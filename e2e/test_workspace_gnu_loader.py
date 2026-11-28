@@ -414,3 +414,38 @@ def test_host_runtime_projected_environment_survives_nested_and_profile_launch(s
     )
     assert refused.returncode != 0
     assert refused.stdout == "", "a changed private environment binding must fail before the package executes"
+
+
+def test_run_starts_in_the_callers_directory_or_cwd(sandbox):
+    """#424: `--repo` names the catalog, not where the command runs."""
+    repo = declare(sandbox, shell_payload())
+    elsewhere = sandbox / "elsewhere"
+    (elsewhere / "sub").mkdir(parents=True)
+    (elsewhere / "input.txt").write_text("relative arguments resolve here\n")
+
+    def where(*extra, cwd):
+        result = grip("run", "--repo", str(repo), *extra, "--env", "dev", "--",
+                      "probe", "-c", "pwd -P; test -f input.txt && echo found || echo absent",
+                      cwd=cwd)
+        assert result.returncode == 0, result.stdout + result.stderr
+        return result.stdout.splitlines()
+
+    assert where(cwd=elsewhere) == [str(elsewhere.resolve()), "found"]
+    assert where("--cwd", "sub", cwd=elsewhere) == [str((elsewhere / "sub").resolve()), "absent"]
+    assert where("--cwd", str(elsewhere), cwd=repo) == [str(elsewhere.resolve()), "found"]
+
+    # Without --repo the repository is the caller's directory: unchanged from 0.60.
+    plain = grip("run", "--env", "dev", "--", "probe", "-c", "pwd -P", cwd=repo)
+    assert plain.returncode == 0, plain.stdout + plain.stderr
+    assert plain.stdout.strip() == str(repo.resolve())
+
+
+def test_run_refuses_a_missing_cwd_before_realization(sandbox):
+    repo = declare(sandbox, shell_payload())
+    refused = grip("run", "--cwd", str(sandbox / "missing"), "--env", "dev", "--",
+                   "probe", "-c", "true", cwd=repo)
+    assert refused.returncode == 2, refused.stdout + refused.stderr
+    assert "--cwd" in refused.stderr and "not a directory" in refused.stderr
+    # Nothing was realized: the package was never acquired into the store.
+    store = sandbox / ".local/share/gripsack/store"
+    assert not store.exists() or not any("tools" in p.name for p in store.iterdir())
