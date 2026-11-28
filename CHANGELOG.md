@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [0.61.0] — Project environments where you work, and an upgrade gate
+
 ### Changed
 
 - `grip run` and `grip shell` start in the directory you call them from, so
@@ -14,7 +16,6 @@ User-visible changes per release. Design decisions live in the
   anything is evaluated or realized. Without `--repo` nothing changes: the
   repository is the current directory. `grip task` still runs in the checkout.
   [#424](https://github.com/gripsack-dev/gripsack/issues/424)
-
 - `env` maps in `environment(...)`, `exec(...)` and `runBash(...)` (and the
   fluent `.env(name, value)`) accept a plain string as `lit(string)`; the
   emitted IR is byte-identical. A value that is neither a string nor a typed
