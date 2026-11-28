@@ -124,6 +124,17 @@
         "url": "https://github.com/gripsack-dev/gripsack-dev.github.io.git",
         "commit": "7ad659e719643b8b4605523398be3e3306c77026"
       }
+    },
+    "previous_release": {
+      "version": "0.60.0",
+      "core": {
+        "url": "https://github.com/gripsack-dev/gripsack/releases/download/core-v0.60.0/gripsack-0.60.0-x86_64-unknown-linux-musl.tar.gz",
+        "sha256": "8cdb87c4810beddb065510273a7399518de3804db1eb0767cf36c7158142ac3d"
+      },
+      "helper": {
+        "url": "https://github.com/gripsack-dev/gripsack/releases/download/core-v0.60.0/gripsack-conda-0.60.0-x86_64-unknown-linux-musl",
+        "sha256": "4878a88510bae8f1a56ce670cfd2871b0bb103935bd0e14078f0443e2875136e"
+      }
     }
   }
 }

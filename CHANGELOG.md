@@ -44,6 +44,18 @@ User-visible changes per release. Design decisions live in the
   `frontend/ts-<version>-<content digest>/`.
   [#427](https://github.com/gripsack-dev/gripsack/issues/427)
 
+### Verification
+
+- New upgrade gate in the release smoke: the previous published release
+  (pinned by checksum in `.ci/pilot.json`) applies a fixture workspace with a
+  release package, a Conda environment, a managed launcher, copied, linked and
+  managed-block files and two generations; the candidate then replaces that
+  binary in place and must plan no changes, apply as a no-op, run the
+  launcher, pass `store-verify`, roll back to the old release's generation and
+  `gc`. Calibrated on real releases: 0.58.0 → 0.59.0 fails with the #414
+  receipt error, 0.59.0 → 0.60.0 and 0.60.0 → 0.61.0 pass.
+  [#417](https://github.com/gripsack-dev/gripsack/issues/417)
+
 ## [0.60.0] — Upgrading from 0.58 works again
 
 ### Fixed

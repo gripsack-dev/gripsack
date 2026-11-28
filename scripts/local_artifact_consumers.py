@@ -339,10 +339,30 @@ class Consumer:
             "frozen_lock_sha256": sha(lock), "retained_prefixes": retained,
             "network": "Conda archives are lock-pinned after the candidate locks; retained reuse is not a network-namespace isolation claim"}
 
+    def upgrade(self):
+        # #417: the pinned previous release writes a store in a private home;
+        # this candidate must re-read it (scripts/upgrade_journey.py).
+        pin = json.loads((ROOT / ".ci/pilot.json").read_text())["external_inputs"]["previous_release"]
+        previous = self.args.previous.resolve()
+        require(sha(previous / f"gripsack-conda-{pin['version']}-{TARGET}") == pin["helper"]["sha256"],
+                "previous helper differs from its pin")
+        reported = self.run([previous / "grip", "--version"]).strip()
+        require(reported == f"grip {pin['version']}", f"previous release reports {reported!r}")
+        report = self.work / "upgrade.json"
+        self.run([sys.executable, ROOT / "scripts/upgrade_journey.py",
+                  "--previous", previous / "grip", "--previous-mirror", previous,
+                  "--candidate", self.grip, "--candidate-mirror", self.args.dist.resolve(),
+                  "--work", self.work, "--report", report])
+        outcome = json.loads(report.read_text())
+        require(outcome["status"] == "passed", f"upgrade gate failed: {outcome.get('error')}")
+        self.receipt["upgrade"] = {"previous": pin["version"], "republished": outcome["republished"],
+                                   "report": str(report), "sha256": sha(report)}
+
     def execute(self):
         self.source_identity()
         self.artifacts()
         self.journeys()
+        self.upgrade()
         self.external_consumer()
         from local_ci_conda_consumer import consume_archives
         consume_archives(self)
@@ -351,7 +371,7 @@ class Consumer:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("dist", "site", "report"):
+    for option in ("dist", "site", "report", "previous"):
         parser.add_argument(f"--{option}", required=True, type=Path)
     args = parser.parse_args()
     os.umask(0o077)

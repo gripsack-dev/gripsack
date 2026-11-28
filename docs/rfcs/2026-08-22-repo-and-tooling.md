@@ -159,6 +159,13 @@ kept behind shims. An incompatible authoring change increments the IR version.
 Persisted generation/lock/receipt/journal contracts are distinct: retain their
 meaning, and never reinterpret stored bytes merely because authoring changed.
 
+Alpha upgrade contract (#417): formats may change between releases, but a store
+written by the previous release must apply under the candidate automatically
+(reuse, republish or rebuild — never a manual store edit). The smoke's upgrade
+gate (`scripts/upgrade_journey.py`, predecessor pinned in `.ci/pilot.json`
+`external_inputs.previous_release`) decides it. The one expected repository
+change is the lock's `definitions` pin, which every release moves.
+
 ## 9. Qualification status
 
 The protected context is `local-practical-qualification`. Its producer privately
