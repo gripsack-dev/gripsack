@@ -4,8 +4,8 @@ use crate::host::AssetTarget;
 pub const CONDA_VERSION: &str = "0.61.0";
 // PLATFORM-LINUX-X64-2026-10-09: only Linux/WSL x86_64 is supported.
 // Measured in two independent pinned native release builds; source-input SHA-256
-// 45ea6e18e394e5cd1c843ecaa2c2d6a58bd94fb2a8f3ee4b6a756570a3d2c0ad.
+// 41e4f599e68fc49759aef95f69fb36eeca41751c311cffb46e00b95826573a70.
 pub const CONDA_SHA256: &[(AssetTarget, &str)] = &[(
     AssetTarget::LinuxX86_64Musl,
-    "4878a88510bae8f1a56ce670cfd2871b0bb103935bd0e14078f0443e2875136e",
+    "bf246070f50f7bc5498f2f7efc919495e3318beee5e6ccb8e534936337f27e18",
 )];
