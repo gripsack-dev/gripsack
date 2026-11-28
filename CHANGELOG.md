@@ -21,6 +21,15 @@ User-visible changes per release. Design decisions live in the
   argument is refused with the key and the accepted forms, instead of
   `must be an object`. [#426](https://github.com/gripsack-dev/gripsack/issues/426)
 
+### Fixed
+
+- `grip self-update --check --version X.Y.Z` no longer announces a version
+  that was never published. An explicit version is confirmed against this
+  platform's release asset (its checksum file; no tarball is downloaded) and
+  exits non-zero with "not found" otherwise. Unreachable release metadata is
+  an error, never "available".
+  [#379](https://github.com/gripsack-dev/gripsack/issues/379)
+
 ## [0.60.0] — Upgrading from 0.58 works again
 
 ### Fixed

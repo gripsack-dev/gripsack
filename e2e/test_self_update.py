@@ -68,3 +68,37 @@ def test_checksum_mismatch_preserves_the_installed_binary(release, exe, sandbox)
     assert result.returncode != 0
     assert "checksum mismatch" in result.stderr
     assert exe.read_bytes() == before
+
+
+def test_check_refuses_an_unpublished_explicit_version(release, exe, sandbox):
+    """#379: a requested version is not a published one."""
+    release.publish("99.0.0")
+    before = exe.read_bytes()
+    result = self_update(exe, release, sandbox, "--check", "--version", "99.99.99")
+    assert result.returncode != 0, result.stdout
+    assert "not found" in result.stderr
+    assert "available" not in result.stdout
+    assert exe.read_bytes() == before
+    assert not any(path.endswith(".tar.gz") for path in release.requests)
+
+
+def test_check_reports_a_published_explicit_version(release, exe, sandbox):
+    release.publish("99.0.0")
+    release.publish("98.0.0", latest=False)
+    result = self_update(exe, release, sandbox, "--check", "--version", "98.0.0")
+    assert result.returncode == 0, result.stderr
+    assert "98.0.0 available" in result.stdout
+    assert not any(path.endswith(".tar.gz") for path in release.requests)
+
+
+def test_check_with_unreachable_metadata_never_claims_availability(exe, sandbox):
+    dead = FakeRelease()
+    url = dead.url
+    dead.close()
+    env = {"HOME": str(sandbox), "GRIPSACK_HOME": str(sandbox / ".local/share/gripsack"),
+           "GRIPSACK_RELEASE_BASE_URL": url, "PATH": "/usr/bin:/bin"}
+    for extra in ([], ["--version", "99.0.0"]):
+        result = subprocess.run([str(exe), "self-update", "--check", *extra], env=env,
+                                capture_output=True, text=True, timeout=120)
+        assert result.returncode != 0, result.stdout
+        assert "available" not in result.stdout

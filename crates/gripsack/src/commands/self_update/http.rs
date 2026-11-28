@@ -43,6 +43,16 @@ fn get(agent: &ureq::Agent, url: &str) -> Result<ureq::Response, String> {
         .map_err(|e| format!("GET {url}: {e}"))
 }
 
+/// Whether `url` names a published object: `Ok(false)` only for 404, so an
+/// unreachable host or other failure is an error, never "absent".
+pub(super) fn exists(url: &str) -> Result<bool, String> {
+    match agent(5)?.get(url).set("User-Agent", "gripsack").call() {
+        Ok(_) => Ok(true),
+        Err(ureq::Error::Status(404, _)) => Ok(false),
+        Err(e) => Err(format!("GET {url}: {e}")),
+    }
+}
+
 /// The `Location` of `url`'s redirect, resolved against `url`.
 pub(super) fn redirect_location(url: &str) -> Result<String, String> {
     let response = get(&agent(0)?, url)?;
