@@ -6,6 +6,14 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Changed
+
+- `env` maps in `environment(...)`, `exec(...)` and `runBash(...)` (and the
+  fluent `.env(name, value)`) accept a plain string as `lit(string)`; the
+  emitted IR is byte-identical. A value that is neither a string nor a typed
+  argument is refused with the key and the accepted forms, instead of
+  `must be an object`. [#426](https://github.com/gripsack-dev/gripsack/issues/426)
+
 ## [0.60.0] — Upgrading from 0.58 works again
 
 ### Fixed

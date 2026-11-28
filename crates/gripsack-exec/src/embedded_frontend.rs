@@ -1086,7 +1086,7 @@ import type {
 } from "./ir.ts";
 import {
   asArg,
-  asEnv,
+  asAuthoredEnv,
   asName,
   asPath,
   asRecord,
@@ -1148,7 +1148,7 @@ export function packageCommand(pkg: string, command: string, sha256?: string): W
  *  `build()` uses the same normalization as object-form `exec({ argv })`. */
 export interface ExecBuilder {
   arg(value: WorkspaceArg): ExecBuilder;
-  env(name: string, value: WorkspaceArg): ExecBuilder;
+  env(name: string, value: WorkspaceArg | string): ExecBuilder;
   cwd(path: WorkspacePath): ExecBuilder;
   build(): WorkspaceExecCommand;
 }
@@ -1159,9 +1159,9 @@ function execBuilder(spec: ExecSpec): ExecBuilder {
       const arg = freezeDeep(asArg(value, "exec(...).arg"));
       return execBuilder({ ...spec, argv: [...spec.argv, arg] });
     },
-    env(name: string, value: WorkspaceArg): ExecBuilder {
+    env(name: string, value: WorkspaceArg | string): ExecBuilder {
       const key = asName(name, "exec(...).env(name)");
-      const entry = asEnv({ [key]: value }, "exec(...).env")!;
+      const entry = asAuthoredEnv({ [key]: value }, "exec(...).env")!;
       return execBuilder({ ...spec, env: { ...spec.env, ...freezeDeep(entry) } });
     },
     cwd(path: WorkspacePath): ExecBuilder {
@@ -1189,7 +1189,7 @@ export function exec(spec: ExecSpec | WorkspaceArg): WorkspaceExecCommand | Exec
   if (!Array.isArray(fields.argv) || fields.argv.length === 0) throw new Error(`${what}: argv must contain an executable argument`);
   const span = nodeSpan(fields.span, what);
   const argv = fields.argv.map((a, i) => asArg(a, `${what}: argv[${i}]`));
-  const env = asEnv(fields.env, `${what}: env`);
+  const env = asAuthoredEnv(fields.env, `${what}: env`);
   const node: WorkspaceExecCommand = {
     kind: "exec",
     span,
@@ -1295,7 +1295,7 @@ export function runBash(spec: RunBashSpec): WorkspaceRunBashCommand {
     );
   }
   const { text, lineMap } = dedent(body, bodySpan);
-  const env = asEnv(spec.env, `${what}: env`);
+  const env = asAuthoredEnv(spec.env, `${what}: env`);
   const node: WorkspaceRunBashCommand = {
     kind: "run_bash",
     span,
@@ -1337,16 +1337,16 @@ class LiteralBash implements BashBuilder {
 
 /** Immutable Bash command authoring after a literal body is supplied. */
 export interface BashCommandBuilder {
-  env(name: string, value: WorkspaceArg): BashCommandBuilder;
+  env(name: string, value: WorkspaceArg | string): BashCommandBuilder;
   cwd(path: WorkspacePath): BashCommandBuilder;
   build(): WorkspaceRunBashCommand;
 }
 
 function bashCommandBuilder(spec: RunBashSpec): BashCommandBuilder {
   return Object.freeze({
-    env(name: string, value: WorkspaceArg): BashCommandBuilder {
+    env(name: string, value: WorkspaceArg | string): BashCommandBuilder {
       const key = asName(name, "bash`...`.env(name)");
-      const entry = asEnv({ [key]: value }, "bash`...`.env")!;
+      const entry = asAuthoredEnv({ [key]: value }, "bash`...`.env")!;
       return bashCommandBuilder({ ...spec, env: { ...spec.env, ...freezeDeep(entry) } });
     },
     cwd(path: WorkspacePath): BashCommandBuilder {
@@ -2422,7 +2422,7 @@ export interface EnvironmentSpec {
   packages: string[];
   target: WorkspacePlatform;
   prefix?: string;
-  env?: Record<string, WorkspaceArg>;
+  env?: Record<string, WorkspaceArg | string>;  // a string is lit(string)
   span?: Span;
 }
 
@@ -2478,7 +2478,7 @@ export interface HookSpec {
 
 export interface ExecSpec {
   argv: WorkspaceArg[];
-  env?: Record<string, WorkspaceArg>;
+  env?: Record<string, WorkspaceArg | string>;  // a string is lit(string)
   cwd?: WorkspacePath;
   span?: Span;
 }
@@ -2500,7 +2500,7 @@ export interface RunBashSpec {
    *  reference alone does not establish a resolved byte pin; A1-05
    *  must bind it before execution. */
   interpreter: WorkspacePackageCommand;
-  env?: Record<string, WorkspaceArg>;
+  env?: Record<string, WorkspaceArg | string>;  // a string is lit(string)
   cwd?: WorkspacePath;
   span?: Span;
 }
@@ -2577,7 +2577,7 @@ import type {
 import {
   asCalendar,
   asCommand,
-  asEnv,
+  asAuthoredEnv,
   asFile,
   asDestinationPath,
   asHostRuntime,
@@ -2780,7 +2780,7 @@ export function environment(
   rejectUnknownFields(what, spec, ["packages", "target", "prefix", "env", "span"]);
   const span = nodeSpan(spec.span, what);
   const packages = asNames(spec.packages, `${what}: packages`) ?? [];
-  const env = asEnv(spec.env, `${what}: env`);
+  const env = asAuthoredEnv(spec.env, `${what}: env`);
   const node: EnvironmentNode = {
     name,
     span,
@@ -3474,7 +3474,14 @@ export function asEnv(
     if (k.length === 0 || k.includes("=") || k.includes("\0")) {
       throw new Error(`${where}: environment names must be nonempty and contain neither '=' nor NUL`);
     }
-    const a = asArg(rec[k], `${where}["${k}"]`);
+    const value = rec[k];
+    if (value === null || typeof value !== "object") {
+      throw new Error(
+        `${where}["${k}"]: expected a string, lit("…"), artifact(…), sourcePath(…) or outputPath(…) — ` +
+          `got ${value === null ? "null" : typeof value}`,
+      );
+    }
+    const a = asArg(value, `${where}["${k}"]`);
     if (a.kind === "package_command") {
       throw new Error(
         `${where}["${k}"] cannot be a package_command reference; environment values are ` +
@@ -3484,6 +3491,21 @@ export function asEnv(
     entries.push([k, a]);
   }
   return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+/** Authoring sugar (#426): a bare string in an `env` map is `lit(string)`.
+ *  Emits bytes identical to the explicit form; wire IR stays strict. */
+export function asAuthoredEnv(
+  v: Record<string, WorkspaceArg | string> | undefined,
+  where: string,
+): Record<string, WorkspaceArg> | undefined {
+  if (v === undefined) return undefined;
+  const rec = asRecord(v, where);
+  const out: Record<string, unknown> = {};
+  for (const [k, value] of Object.entries(rec)) {
+    out[k] = typeof value === "string" ? { kind: "literal", value } : value;
+  }
+  return asEnv(out as Record<string, WorkspaceArg>, where);
 }
 
 export function asNames(v: unknown, where: string): string[] | undefined {

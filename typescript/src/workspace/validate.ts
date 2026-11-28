@@ -174,7 +174,14 @@ export function asEnv(
     if (k.length === 0 || k.includes("=") || k.includes("\0")) {
       throw new Error(`${where}: environment names must be nonempty and contain neither '=' nor NUL`);
     }
-    const a = asArg(rec[k], `${where}["${k}"]`);
+    const value = rec[k];
+    if (value === null || typeof value !== "object") {
+      throw new Error(
+        `${where}["${k}"]: expected a string, lit("…"), artifact(…), sourcePath(…) or outputPath(…) — ` +
+          `got ${value === null ? "null" : typeof value}`,
+      );
+    }
+    const a = asArg(value, `${where}["${k}"]`);
     if (a.kind === "package_command") {
       throw new Error(
         `${where}["${k}"] cannot be a package_command reference; environment values are ` +
@@ -184,6 +191,21 @@ export function asEnv(
     entries.push([k, a]);
   }
   return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+/** Authoring sugar (#426): a bare string in an `env` map is `lit(string)`.
+ *  Emits bytes identical to the explicit form; wire IR stays strict. */
+export function asAuthoredEnv(
+  v: Record<string, WorkspaceArg | string> | undefined,
+  where: string,
+): Record<string, WorkspaceArg> | undefined {
+  if (v === undefined) return undefined;
+  const rec = asRecord(v, where);
+  const out: Record<string, unknown> = {};
+  for (const [k, value] of Object.entries(rec)) {
+    out[k] = typeof value === "string" ? { kind: "literal", value } : value;
+  }
+  return asEnv(out as Record<string, WorkspaceArg>, where);
 }
 
 export function asNames(v: unknown, where: string): string[] | undefined {

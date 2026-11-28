@@ -40,7 +40,7 @@ import type {
 import {
   asCalendar,
   asCommand,
-  asEnv,
+  asAuthoredEnv,
   asFile,
   asDestinationPath,
   asHostRuntime,
@@ -243,7 +243,7 @@ export function environment(
   rejectUnknownFields(what, spec, ["packages", "target", "prefix", "env", "span"]);
   const span = nodeSpan(spec.span, what);
   const packages = asNames(spec.packages, `${what}: packages`) ?? [];
-  const env = asEnv(spec.env, `${what}: env`);
+  const env = asAuthoredEnv(spec.env, `${what}: env`);
   const node: EnvironmentNode = {
     name,
     span,

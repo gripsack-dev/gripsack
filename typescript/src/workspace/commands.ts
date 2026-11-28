@@ -19,7 +19,7 @@ import type {
 } from "./ir.ts";
 import {
   asArg,
-  asEnv,
+  asAuthoredEnv,
   asName,
   asPath,
   asRecord,
@@ -81,7 +81,7 @@ export function packageCommand(pkg: string, command: string, sha256?: string): W
  *  `build()` uses the same normalization as object-form `exec({ argv })`. */
 export interface ExecBuilder {
   arg(value: WorkspaceArg): ExecBuilder;
-  env(name: string, value: WorkspaceArg): ExecBuilder;
+  env(name: string, value: WorkspaceArg | string): ExecBuilder;
   cwd(path: WorkspacePath): ExecBuilder;
   build(): WorkspaceExecCommand;
 }
@@ -92,9 +92,9 @@ function execBuilder(spec: ExecSpec): ExecBuilder {
       const arg = freezeDeep(asArg(value, "exec(...).arg"));
       return execBuilder({ ...spec, argv: [...spec.argv, arg] });
     },
-    env(name: string, value: WorkspaceArg): ExecBuilder {
+    env(name: string, value: WorkspaceArg | string): ExecBuilder {
       const key = asName(name, "exec(...).env(name)");
-      const entry = asEnv({ [key]: value }, "exec(...).env")!;
+      const entry = asAuthoredEnv({ [key]: value }, "exec(...).env")!;
       return execBuilder({ ...spec, env: { ...spec.env, ...freezeDeep(entry) } });
     },
     cwd(path: WorkspacePath): ExecBuilder {
@@ -122,7 +122,7 @@ export function exec(spec: ExecSpec | WorkspaceArg): WorkspaceExecCommand | Exec
   if (!Array.isArray(fields.argv) || fields.argv.length === 0) throw new Error(`${what}: argv must contain an executable argument`);
   const span = nodeSpan(fields.span, what);
   const argv = fields.argv.map((a, i) => asArg(a, `${what}: argv[${i}]`));
-  const env = asEnv(fields.env, `${what}: env`);
+  const env = asAuthoredEnv(fields.env, `${what}: env`);
   const node: WorkspaceExecCommand = {
     kind: "exec",
     span,
@@ -228,7 +228,7 @@ export function runBash(spec: RunBashSpec): WorkspaceRunBashCommand {
     );
   }
   const { text, lineMap } = dedent(body, bodySpan);
-  const env = asEnv(spec.env, `${what}: env`);
+  const env = asAuthoredEnv(spec.env, `${what}: env`);
   const node: WorkspaceRunBashCommand = {
     kind: "run_bash",
     span,
@@ -270,16 +270,16 @@ class LiteralBash implements BashBuilder {
 
 /** Immutable Bash command authoring after a literal body is supplied. */
 export interface BashCommandBuilder {
-  env(name: string, value: WorkspaceArg): BashCommandBuilder;
+  env(name: string, value: WorkspaceArg | string): BashCommandBuilder;
   cwd(path: WorkspacePath): BashCommandBuilder;
   build(): WorkspaceRunBashCommand;
 }
 
 function bashCommandBuilder(spec: RunBashSpec): BashCommandBuilder {
   return Object.freeze({
-    env(name: string, value: WorkspaceArg): BashCommandBuilder {
+    env(name: string, value: WorkspaceArg | string): BashCommandBuilder {
       const key = asName(name, "bash`...`.env(name)");
-      const entry = asEnv({ [key]: value }, "bash`...`.env")!;
+      const entry = asAuthoredEnv({ [key]: value }, "bash`...`.env")!;
       return bashCommandBuilder({ ...spec, env: { ...spec.env, ...freezeDeep(entry) } });
     },
     cwd(path: WorkspacePath): BashCommandBuilder {
