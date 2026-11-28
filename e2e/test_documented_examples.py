@@ -60,6 +60,7 @@ NETWORK = {
     "11-bash-task": ((), "conda-forge solve + pinned Conda helper"),
     "13-scheduled-bash-task": (("personal",), "conda-forge solve + pinned Conda helper"),
     "16-conda-python": ((), "conda-forge solve + pinned Conda helper"),
+    "18-conda-cxx-toolchain": ((), "conda-forge solve + pinned Conda helper"),
 }
 
 

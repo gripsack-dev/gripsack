@@ -59,6 +59,13 @@ impl Diagnostic {
         }
     }
 
+    pub fn warning(code: &'static str, message: impl Into<String>) -> Self {
+        Diagnostic {
+            severity: Severity::Warning,
+            ..Self::error(code, message)
+        }
+    }
+
     pub fn with_label(mut self, span: Option<Span>, note: impl Into<String>) -> Self {
         self.labels.push(Label {
             span,

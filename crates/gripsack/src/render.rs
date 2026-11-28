@@ -298,12 +298,24 @@ impl DiagnosticSink {
         for (index, diagnostic) in diagnostics.iter().enumerate() {
             let mut attributed = diagnostic.clone();
             self.owners.attribute(&mut attributed);
-            tracing::error!(
-                code = attributed.code.as_ref(),
-                span = ?attributed.labels.iter().find_map(|label| label.span.as_ref().map(ToString::to_string)),
-                "{}",
-                attributed.message
-            );
+            let span = attributed
+                .labels
+                .iter()
+                .find_map(|label| label.span.as_ref().map(ToString::to_string));
+            match attributed.severity {
+                gripsack_ir::Severity::Error => tracing::error!(
+                    code = attributed.code.as_ref(),
+                    span = ?span,
+                    "{}",
+                    attributed.message
+                ),
+                gripsack_ir::Severity::Warning => tracing::warn!(
+                    code = attributed.code.as_ref(),
+                    span = ?span,
+                    "{}",
+                    attributed.message
+                ),
+            }
             let diagnostic = &attributed;
             let diagnostic = match &self.captured {
                 Some(sources) => logical_diagnostic(sources, diagnostic),

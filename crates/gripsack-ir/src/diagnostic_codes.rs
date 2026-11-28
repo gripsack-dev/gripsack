@@ -43,3 +43,5 @@ pub const EXEC_FETCH: &str = "E201";
 pub const EXEC_STEP: &str = "E301";
 /// Invalid configuration.
 pub const CONFIG: &str = "E400";
+/// Conda compiler sysroot predates the host glibc libdl merge (2.34); links can fail.
+pub const CONDA_TOOLCHAIN_SYSROOT: &str = "W301";

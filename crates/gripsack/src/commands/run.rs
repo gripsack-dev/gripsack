@@ -223,6 +223,16 @@ fn inner(
             Box::new(move |event| live.render(event))
         }),
     };
+    if let NativeRequest::Consumer(
+        ConsumerRequest::Run { environment, .. } | ConsumerRequest::Shell { environment, .. },
+    ) = &request
+    {
+        let warnings =
+            gripsack_exec::conda_toolchain_warnings(&ir, &ctx.repository, Some(environment));
+        if !warnings.is_empty() {
+            sink.report(&warnings);
+        }
+    }
     let options = BuildOptions {
         environment: &environment,
         deadline,

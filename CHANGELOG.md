@@ -21,6 +21,16 @@ User-visible changes per release. Design decisions live in the
   argument is refused with the key and the accepted forms, instead of
   `must be an object`. [#426](https://github.com/gripsack-dev/gripsack/issues/426)
 
+### Added
+
+- `grip check`, `grip run` and `grip shell` warn (W301, never an error) when a
+  Conda C/C++ compiler environment is locked with a `sysroot_linux-64` older
+  than glibc 2.34 on a host with glibc 2.34 or newer. Such a toolchain realizes
+  but `g++ main.cpp` fails to link (`undefined reference to
+  dladdr@GLIBC_2.2.5`); the warning names the pin that fixes it. New example:
+  `examples/workspaces/18-conda-cxx-toolchain`.
+  [#425](https://github.com/gripsack-dev/gripsack/issues/425)
+
 ### Fixed
 
 - `grip self-update --check --version X.Y.Z` no longer announces a version

@@ -59,6 +59,7 @@ pub use workspace::{
 };
 pub use workspace::{
     BuildOptions, BuildResult, BuiltOutput, build_workspace, check_command_inputs,
+    conda_toolchain_warnings,
 };
 pub use workspace::{ConsumerOutcome, ConsumerRequest, consume, run_package_command};
 pub use workspace::{ResolvedPayloadPath, preview_payload_paths};

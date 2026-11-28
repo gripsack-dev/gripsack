@@ -47,6 +47,11 @@ pub fn check(repo: &Path, host: Option<String>, mut sink: DiagnosticSink) -> Exi
         sink.report(&[diagnostic]);
         return sink.finish_failure(ExitCode::FAILURE);
     }
+    // Advisory: reported, never a failure (#425).
+    let warnings = gripsack_exec::conda_toolchain_warnings(&ir, &repository, None);
+    if !warnings.is_empty() {
+        sink.report(&warnings);
+    }
     check_workspace(&ir, workspace_outputs(&ir, &outcome.sources), sink)
 }
 
