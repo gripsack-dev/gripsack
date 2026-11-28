@@ -39,6 +39,10 @@ User-visible changes per release. Design decisions live in the
   exits non-zero with "not found" otherwise. Unreachable release metadata is
   an error, never "available".
   [#379](https://github.com/gripsack-dev/gripsack/issues/379)
+- A grip built from source no longer evaluates with a stale SDK left by a
+  release of the same version: the embedded frontend is materialized under
+  `frontend/ts-<version>-<content digest>/`.
+  [#427](https://github.com/gripsack-dev/gripsack/issues/427)
 
 ## [0.60.0] — Upgrading from 0.58 works again
 

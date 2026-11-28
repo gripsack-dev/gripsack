@@ -36,7 +36,7 @@ mod workspace;
 pub use apply::apply;
 pub use ctx::{Ctx, ExecError, Outcome};
 pub use env::{profile_path, retains_profile};
-pub use frontend::{ensure_deno, ensure_ts_frontend};
+pub use frontend::{ensure_deno, ensure_ts_frontend, ts_frontend_dir_name};
 pub use gc::{GcReport, PathOwner, gc, why_owns};
 pub use progress::{
     Phase, Progress, ProgressCallback, Reporter, Verification, VerificationKind, VerificationLabel,

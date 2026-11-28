@@ -92,7 +92,9 @@ impl PreparedEvaluation {
         let frontend = if existing_only {
             let path = home
                 .join("frontend")
-                .join(format!("ts-{}", env!("CARGO_PKG_VERSION")));
+                .join(gripsack_exec::ts_frontend_dir_name(env!(
+                    "CARGO_PKG_VERSION"
+                )));
             if !path.join(".complete").is_file() {
                 return Err(operational(io::Error::other(
                     "saved apply requires the captured frontend; run explicit live planning",
