@@ -31,8 +31,29 @@ fn ensure_supported_platform() -> Result<(), String> {
 
 /// The exact requested version, or the one GitHub's `releases/latest` redirects to.
 pub(super) fn resolve(requested: Option<&str>) -> Result<String, String> {
-    if let Some(version) = requested {
-        return Ok(version.to_owned());
+    if let Some(requested) = requested {
+        // A requested version is not a published one (#379): confirm this
+        // platform's release asset exists via its small checksum sidecar, so
+        // `--check` never announces a release that cannot be installed.
+        let version = requested.trim_start_matches('v');
+        if super::parse_version(version).is_none() {
+            return Err(format!(
+                "--version {requested:?} is not a release version (X.Y.Z)"
+            ));
+        }
+        ensure_supported_platform()?;
+        let name = format!("gripsack-{version}-{TARGET}.tar.gz");
+        let sidecar = format!(
+            "{}/releases/download/core-v{version}/{name}.sha256",
+            base_url()
+        );
+        return match http::exists(&sidecar) {
+            Ok(true) => Ok(version.to_owned()),
+            Ok(false) => Err(format!(
+                "grip {version} not found: no published release for {TARGET}"
+            )),
+            Err(e) => Err(format!("cannot confirm grip {version} is published: {e}")),
+        };
     }
     let location = http::redirect_location(&format!("{}/releases/latest", base_url()))
         .map_err(|e| format!("cannot resolve the latest release: {e}"))?;

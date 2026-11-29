@@ -6,6 +6,57 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [0.61.0] — Project environments where you work, and an upgrade gate
+
+### Changed
+
+- `grip run` and `grip shell` start in the directory you call them from, so
+  `grip run --repo ~/dotfiles --env cpp -- g++ main.cpp` compiles `./main.cpp`.
+  A new `--cwd <dir>` picks another directory; a missing one is refused before
+  anything is evaluated or realized. Without `--repo` nothing changes: the
+  repository is the current directory. `grip task` still runs in the checkout.
+  [#424](https://github.com/gripsack-dev/gripsack/issues/424)
+- `env` maps in `environment(...)`, `exec(...)` and `runBash(...)` (and the
+  fluent `.env(name, value)`) accept a plain string as `lit(string)`; the
+  emitted IR is byte-identical. A value that is neither a string nor a typed
+  argument is refused with the key and the accepted forms, instead of
+  `must be an object`. [#426](https://github.com/gripsack-dev/gripsack/issues/426)
+
+### Added
+
+- `grip check`, `grip run` and `grip shell` warn (W301, never an error) when a
+  Conda C/C++ compiler environment is locked with a `sysroot_linux-64` older
+  than glibc 2.34 on a host with glibc 2.34 or newer. Such a toolchain realizes
+  but `g++ main.cpp` fails to link (`undefined reference to
+  dladdr@GLIBC_2.2.5`); the warning names the pin that fixes it. New example:
+  `examples/workspaces/18-conda-cxx-toolchain`.
+  [#425](https://github.com/gripsack-dev/gripsack/issues/425)
+
+### Fixed
+
+- `grip self-update --check --version X.Y.Z` no longer announces a version
+  that was never published. An explicit version is confirmed against this
+  platform's release asset (its checksum file; no tarball is downloaded) and
+  exits non-zero with "not found" otherwise. Unreachable release metadata is
+  an error, never "available".
+  [#379](https://github.com/gripsack-dev/gripsack/issues/379)
+- A grip built from source no longer evaluates with a stale SDK left by a
+  release of the same version: the embedded frontend is materialized under
+  `frontend/ts-<version>-<content digest>/`.
+  [#427](https://github.com/gripsack-dev/gripsack/issues/427)
+
+### Verification
+
+- New upgrade gate in the release smoke: the previous published release
+  (pinned by checksum in `.ci/pilot.json`) applies a fixture workspace with a
+  release package, a Conda environment, a managed launcher, copied, linked and
+  managed-block files and two generations; the candidate then replaces that
+  binary in place and must plan no changes, apply as a no-op, run the
+  launcher, pass `store-verify`, roll back to the old release's generation and
+  `gc`. Calibrated on real releases: 0.58.0 → 0.59.0 fails with the #414
+  receipt error, 0.59.0 → 0.60.0 and 0.60.0 → 0.61.0 pass.
+  [#417](https://github.com/gripsack-dev/gripsack/issues/417)
+
 ## [0.60.0] — Upgrading from 0.58 works again
 
 ### Fixed

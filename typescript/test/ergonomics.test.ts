@@ -154,3 +154,39 @@ Deno.test("managed launchers require an explicit unique command selection and en
   assert.throws(() => emit(tool(), tool("other"), api.environment("editor", { packages: ["tools", "other"], target }), profile));
 });
 
+
+Deno.test("env maps accept bare strings as lit() with identical IR (#426)", () => {
+  const sugared = emit(tool(), api.environment("dev", { packages: ["tools"], target, span, env: { MODE: "cpp", EMPTY: "" } }));
+  const explicit = emit(tool(), api.environment("dev", { packages: ["tools"], target, span, env: { MODE: api.lit("cpp"), EMPTY: api.lit("") } }));
+  assert.deepEqual(sugared, explicit);
+
+  const argv = [api.packageCommand("tools", "tool")];
+  assert.deepEqual(
+    { ...api.exec({ argv, env: { A: "1" }, span }) },
+    { ...api.exec({ argv, env: { A: api.lit("1") }, span }) },
+  );
+  assert.deepEqual(
+    api.exec(argv[0]!).env("A", "1").build().env,
+    api.exec(argv[0]!).env("A", api.lit("1")).build().env,
+  );
+  const interpreter = api.packageCommand("tools", "tool");
+  assert.deepEqual(
+    api.runBash({ interpreter, body: api.bash`true`, env: { A: "1" }, span }).env,
+    api.runBash({ interpreter, body: api.bash`true`, env: { A: api.lit("1") }, span }).env,
+  );
+});
+
+Deno.test("env maps refuse non-argument values naming the key and accepted forms (#426)", () => {
+  for (const bad of [42, true, null]) {
+    assert.throws(
+      // deno-lint-ignore no-explicit-any
+      () => api.environment("dev", { packages: ["tools"], target, env: { MODE: bad as any } }),
+      (e: Error) => e.message.includes(`env["MODE"]`) && e.message.includes(`lit(`) && e.message.includes("string"),
+    );
+  }
+  assert.throws(() => api.environment("dev", { packages: ["tools"], target, env: { MODE: "a\0b" } }), /NUL/);
+  assert.throws(
+    () => api.environment("dev", { packages: ["tools"], target, env: { MODE: api.packageCommand("tools", "tool") } }),
+    /package_command/,
+  );
+});

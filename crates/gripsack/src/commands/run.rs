@@ -1,8 +1,8 @@
 //! `grip run` / `grip shell` / `grip task` — native project consumers over a
 //! current workspace catalog. One shared path: evaluate, realize the selected closure
 //! through native package acquisition, then launch through the common
-//! consumer service. No personal generation is created and the live
-//! checkout stays the working directory.
+//! consumer service. No personal generation is created. `run`/`shell` start
+//! in the caller's directory (or `--cwd`); `task` runs in the checkout.
 use super::{eval_repo, validated_ir};
 use crate::live::LiveRenderer;
 use crate::render::{DiagnosticSink, Palette};
@@ -36,6 +36,9 @@ pub struct RunArgs {
     pub env: String,
     #[arg(long)]
     pub repo: Option<String>,
+    /// Working directory for the command (default: the current directory).
+    #[arg(long, value_name = "DIR")]
+    pub cwd: Option<PathBuf>,
     /// Deadline for realization and launch admission; an interactive session
     /// itself is unbounded.
     #[arg(long, default_value = "1800")]
@@ -51,6 +54,9 @@ pub struct ShellArgs {
     pub env: String,
     #[arg(long)]
     pub repo: Option<String>,
+    /// Working directory for the shell (default: the current directory).
+    #[arg(long, value_name = "DIR")]
+    pub cwd: Option<PathBuf>,
     #[arg(long, default_value = "1800")]
     pub timeout_seconds: NonZeroU64,
 }
@@ -96,10 +102,41 @@ pub fn package_command(args: PackageCommandArgs, palette: Palette) -> ExitCode {
     }
 }
 
+/// The launch directory, admitted before evaluation or realization: the
+/// explicit `--cwd` (relative to the caller) or the caller's directory.
+fn launch_directory(explicit: Option<&Path>) -> Result<PathBuf, ExitCode> {
+    let here = std::env::current_dir().map_err(|error| {
+        eprintln!(
+            "grip: cannot read the current directory: {}",
+            tame(error.to_string())
+        );
+        ExitCode::from(2)
+    })?;
+    let Some(explicit) = explicit else {
+        return Ok(here);
+    };
+    let path = here.join(explicit);
+    match std::fs::canonicalize(&path) {
+        Ok(path) if path.is_dir() => Ok(path),
+        _ => {
+            eprintln!(
+                "grip: --cwd {} is not a directory",
+                tame(explicit.display().to_string())
+            );
+            Err(ExitCode::from(2))
+        }
+    }
+}
+
 pub fn run(repo: &Path, args: RunArgs, palette: Palette) -> ExitCode {
+    let cwd = match launch_directory(args.cwd.as_deref()) {
+        Ok(cwd) => cwd,
+        Err(code) => return code,
+    };
     let request = ConsumerRequest::Run {
         environment: &args.env,
         argv: args.argv,
+        cwd,
     };
     inner(
         repo,
@@ -116,9 +153,14 @@ pub fn shell(repo: &Path, args: ShellArgs, palette: Palette) -> ExitCode {
     let shell = std::env::var_os("SHELL")
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| OsString::from("sh"));
+    let cwd = match launch_directory(args.cwd.as_deref()) {
+        Ok(cwd) => cwd,
+        Err(code) => return code,
+    };
     let request = ConsumerRequest::Shell {
         environment: &args.env,
         shell,
+        cwd,
     };
     inner(
         repo,
@@ -181,6 +223,16 @@ fn inner(
             Box::new(move |event| live.render(event))
         }),
     };
+    if let NativeRequest::Consumer(
+        ConsumerRequest::Run { environment, .. } | ConsumerRequest::Shell { environment, .. },
+    ) = &request
+    {
+        let warnings =
+            gripsack_exec::conda_toolchain_warnings(&ir, &ctx.repository, Some(environment));
+        if !warnings.is_empty() {
+            sink.report(&warnings);
+        }
+    }
     let options = BuildOptions {
         environment: &environment,
         deadline,

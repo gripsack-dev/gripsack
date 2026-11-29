@@ -43,16 +43,21 @@ use std::{
     path::{Path, PathBuf},
 };
 
+/// `cwd` is the operator's working directory for the launched process (the
+/// caller's directory or `--cwd`), chosen at the CLI — never the repository:
+/// a project environment is used on files that live elsewhere (#424).
 pub enum ConsumerRequest<'a> {
     Run {
         environment: &'a str,
         argv: Vec<OsString>,
+        cwd: PathBuf,
     },
     /// The shell program is operator-selected at the CLI (its SHELL, else
     /// `sh`); the repository never names the operator's shell.
     Shell {
         environment: &'a str,
         shell: OsString,
+        cwd: PathBuf,
     },
 }
 
@@ -140,17 +145,17 @@ pub fn consume(
     roots::register_project_root(&held.session, &selection_id, &retention)?;
     let realize::HeldRealization { session, .. } = held;
     match request {
-        ConsumerRequest::Run { argv, .. } => run_launch(
+        ConsumerRequest::Run { argv, cwd, .. } => run_launch(
             ctx,
             session,
             &plan,
             &environment_span,
             argv,
-            &live_checkout(ctx)?,
+            working_directory(cwd)?,
             options,
         ),
-        ConsumerRequest::Shell { shell, .. } => {
-            shell_launch(ctx, session, &plan, shell, &live_checkout(ctx)?, options)
+        ConsumerRequest::Shell { shell, cwd, .. } => {
+            shell_launch(ctx, session, &plan, shell, working_directory(cwd)?, options)
         }
     }
 }
@@ -342,6 +347,18 @@ fn live_checkout(ctx: &Ctx) -> Result<PathBuf, ExecError> {
         return Err(failure("the live repository checkout is not a directory"));
     }
     Ok(checkout.to_path_buf())
+}
+
+/// Re-checked at launch: the directory the CLI admitted may have gone away
+/// during realization.
+fn working_directory(cwd: &Path) -> Result<&Path, ExecError> {
+    if !cwd.is_dir() {
+        return Err(failure(&format!(
+            "working directory {} is not a directory",
+            cwd.display()
+        )));
+    }
+    Ok(cwd)
 }
 
 fn absolute_directories(value: &str, span: &Span, key: &str) -> Result<Vec<PathBuf>, ExecError> {

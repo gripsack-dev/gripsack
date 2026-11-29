@@ -21,6 +21,7 @@
     {"rust": "UNSAFE_EVAL_READ_GRANT", "code": "E133", "description": "Comma in an evaluator read-grant path"},
     {"rust": "EXEC_FETCH", "code": "E201", "description": "Fetch or source resolution failed"},
     {"rust": "EXEC_STEP", "code": "E301", "description": "Execution step failed"},
-    {"rust": "CONFIG", "code": "E400", "description": "Invalid configuration"}
+    {"rust": "CONFIG", "code": "E400", "description": "Invalid configuration"},
+    {"rust": "CONDA_TOOLCHAIN_SYSROOT", "code": "W301", "description": "Conda compiler sysroot predates the host glibc libdl merge (2.34); links can fail"}
   ]
 }

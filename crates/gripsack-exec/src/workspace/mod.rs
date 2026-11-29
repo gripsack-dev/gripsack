@@ -8,6 +8,7 @@ mod consumer;
 pub(crate) mod hooks;
 mod image;
 mod inputs;
+pub use conda::conda_toolchain_warnings;
 pub use inputs::check_command_inputs;
 pub(crate) mod integrity;
 mod paths;

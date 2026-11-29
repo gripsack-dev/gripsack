@@ -1,0 +1,50 @@
+// Upgrade-gate fixture (#417): one of each persisted kind, applied by the
+// previous release and then re-read by the candidate. `@@TOOL_URL@@` is
+// substituted by scripts/upgrade_journey.py with a local static tool tarball.
+import {
+  artifactFile, conda, defineWorkspace, environment, file, identity, literalText,
+  managedBlock, pkg, profile, provider, repoFile, symlinkTo, tarball, targetPlatform,
+  trackedCopyTo, workspace,
+} from "@gripsack/core";
+
+const target = targetPlatform({ os: "linux", arch: "x86_64" });
+const gnu = targetPlatform({ os: "linux", arch: "x86_64", abi: "gnu" });
+
+const tool = pkg("tool", {
+  producer: provider(tarball("@@TOOL_URL@@")),
+  commands: { tool: "bin/tool" },
+  target,
+  layout: { kind: "relocatable" },
+});
+const ripgrep = pkg("ripgrep", {
+  producer: provider(conda.environment({
+    channels: ["conda-forge"],
+    packages: { ripgrep: "*" },
+    systemRequirements: { libc: { family: "glibc", version: "2.28" }, linux: "4.18" },
+  })),
+  commands: { rg: "bin/rg" },
+  target: gnu,
+  layout: { kind: "prefix_materialized" },
+});
+
+export default defineWorkspace(() => workspace({
+  outputs: [
+    tool,
+    ripgrep,
+    environment("search", { packages: ["ripgrep"], target: gnu }),
+    profile("personal", {
+      environment: "search",
+      launchers: { directory: "~/.local/bin", commands: ["rg"] },
+      files: [
+        file({ source: artifactFile("tool", "bin/tool"), content: identity(),
+          destination: symlinkTo("~/.local/bin/tool") }),
+        file({ source: repoFile("config/app.toml"), content: identity(),
+          destination: trackedCopyTo("~/.config/app/app.toml") }),
+        file({ source: repoFile("config/app.toml"), content: identity(),
+          destination: symlinkTo("~/.config/app/linked.toml") }),
+        file({ content: literalText("export UPGRADE_GATE=1\n"),
+          destination: managedBlock("~/.profile", "upgrade-gate") }),
+      ],
+    }),
+  ],
+}));

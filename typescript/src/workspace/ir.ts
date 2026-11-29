@@ -406,7 +406,7 @@ export interface EnvironmentSpec {
   packages: string[];
   target: WorkspacePlatform;
   prefix?: string;
-  env?: Record<string, WorkspaceArg>;
+  env?: Record<string, WorkspaceArg | string>;  // a string is lit(string)
   span?: Span;
 }
 
@@ -462,7 +462,7 @@ export interface HookSpec {
 
 export interface ExecSpec {
   argv: WorkspaceArg[];
-  env?: Record<string, WorkspaceArg>;
+  env?: Record<string, WorkspaceArg | string>;  // a string is lit(string)
   cwd?: WorkspacePath;
   span?: Span;
 }
@@ -484,7 +484,7 @@ export interface RunBashSpec {
    *  reference alone does not establish a resolved byte pin; A1-05
    *  must bind it before execution. */
   interpreter: WorkspacePackageCommand;
-  env?: Record<string, WorkspaceArg>;
+  env?: Record<string, WorkspaceArg | string>;  // a string is lit(string)
   cwd?: WorkspacePath;
   span?: Span;
 }

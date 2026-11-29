@@ -176,19 +176,37 @@ pub fn has_embedded_frontend() -> bool {
 }
 
 /// The embedded frontend, materialized under
-/// `$GRIPSACK_HOME/frontend/ts-<version>/` — the typescript source
+/// `$GRIPSACK_HOME/frontend/ts-<version>-<digest>/` — the typescript source
 /// tree (driver + @gripsack/core) compiled into the binary, plus the
 /// frontend's deno.json import map when the tree ships one. None when
 /// this binary lacks the embed (crates.io builds don't carry the
 /// repo's typescript tree). Per-file atomic writes with a marker
 /// landing last: two concurrent grips can interleave, but never
 /// observe a torn file; a partial materialization is redone next run.
+/// `ts-<version>-<digest>`: the embedded tree's content is part of the
+/// name, so a build whose SDK changed without a version bump (a dev or
+/// candidate build) never reuses a stale materialization of the same
+/// version.
+pub fn ts_frontend_dir_name(core_version: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    for (rel, source) in embedded::FRONTEND_FILES {
+        for part in [rel.as_bytes(), source.as_bytes()] {
+            hasher.update((part.len() as u64).to_le_bytes());
+            hasher.update(part);
+        }
+    }
+    let digest = hasher.finalize();
+    let short: String = digest[..6].iter().map(|b| format!("{b:02x}")).collect();
+    format!("ts-{core_version}-{short}")
+}
+
 pub fn ensure_ts_frontend(home: &Path, core_version: &str) -> io::Result<Option<PathBuf>> {
     if !has_embedded_frontend() {
         return Ok(None);
     }
     let frontend = home.join("frontend");
-    let versioned = format!("ts-{core_version}");
+    let versioned = ts_frontend_dir_name(core_version);
     let dir = frontend.join(&versioned);
     if dir.join(".complete").exists() {
         point_current(&frontend, &versioned);
@@ -299,7 +317,7 @@ mod tests {
         let current = home.path().join("frontend/current");
         assert_eq!(
             std::fs::read_link(&current).unwrap(),
-            Path::new("ts-9.9.9"),
+            Path::new(&ts_frontend_dir_name("9.9.9")),
             "current points at the materialized version"
         );
         assert!(
@@ -313,7 +331,7 @@ mod tests {
             .expect("embed present");
         assert_eq!(
             std::fs::read_link(&current).unwrap(),
-            Path::new("ts-9.9.10")
+            Path::new(&ts_frontend_dir_name("9.9.10"))
         );
         assert!(dir.join(".complete").exists());
     }

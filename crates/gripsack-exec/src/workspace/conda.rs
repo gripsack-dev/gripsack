@@ -12,6 +12,8 @@ mod activation;
 mod archive;
 mod prefix;
 mod runtime;
+mod toolchain;
+pub use toolchain::conda_toolchain_warnings;
 mod validate;
 
 pub(super) use activation::activation_environment;
