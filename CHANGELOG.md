@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [0.62.0] — Upgrades without lock traps, and a store that says what it's doing
+
 ### Changed
 
 - A grip command that has to wait for another one (an `apply`, `update` or
