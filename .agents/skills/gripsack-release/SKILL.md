@@ -20,6 +20,18 @@ is manual, unsigned and GitHub-asset-only; no npm/crates.io publication.
    `scripts/test_release.py` fails if they drift), and regenerate the embedded
    frontend (`python3 scripts/gen_frontend_embed.py`; it embeds
    `typescript/package.json`, so the `test` gate fails on a stale copy).
+   The previous release's `publish` already moved `.ci/pilot.json`
+   `external_inputs.previous_release`; commit that with the bump, together
+   with the released-bytes corpus it implies (#418). The corpus is the
+   metadata that release persisted, exported by the upgrade gate:
+   ```sh
+   python3 scripts/upgrade_journey.py --previous <previous grip> --candidate <any newer grip> \
+     --previous-mirror <its helper dir> --candidate-mirror <helper dir> \
+     --export-corpus crates/gripsack-exec/tests/released/<previous version>
+   ```
+   Remove the older `tests/released/<version>` directory (one release back
+   is the contract). `cargo test -p gripsack-exec released_corpus` names any
+   persisted type, file and field this release reads differently.
    Open a release PR. Its head must be the commit you qualify.
 2. Qualify a clean checkout of the release commit on a local branch:
    ```sh
