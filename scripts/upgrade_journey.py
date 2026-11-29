@@ -56,6 +56,7 @@ class Journey:
         self.repo = work / "workspace"
         self.steps: list[dict] = []
         self.republished: dict = {}
+        self.export: Path | None = None
 
     def install(self, which: str) -> None:
         source = self.previous if which == "previous" else self.candidate
@@ -157,6 +158,8 @@ class Journey:
         self.previous_run("apply", *self.yes(), "personal")
         before = self.generations()
         require(len(before) >= 2, f"previous release did not record two generations: {before}")
+        if self.export is not None:
+            self.export_corpus(self.export)
         launcher = self.home / ".local/bin/rg"
         self.run("previous", [launcher, "--version"])
         lock = (self.repo / "gripsack.lock").read_bytes()
@@ -211,6 +214,38 @@ class Journey:
         return {"status": "passed", "republished": self.republished, "steps": self.steps}
 
 
+    def export_corpus(self, destination: Path) -> None:
+        """#418: copy the metadata the previous release persisted (never
+        payloads) with machine paths replaced by placeholders, for the
+        released-bytes corpus test in the `test` gate."""
+        state = self.home / ".gs"
+        picked: list[tuple[Path, str]] = [(self.repo / "gripsack.lock", "gripsack.lock"),
+                                          (self.home / ".local/bin/rg", "launchers/rg")]
+        for path in sorted(state.rglob("*")):
+            relative = path.relative_to(state)
+            parts = relative.parts
+            if not path.is_file() or path.is_symlink():
+                continue
+            if parts[0] == "generations" or parts[0] == "roots" or parts[0] == "journal" \
+                    or (parts[0] == "store" and len(parts) == 3 and path.suffix == ".json") \
+                    or relative.as_posix() == "reviewed.json":
+                picked.append((path, relative.as_posix()))
+        if destination.exists():
+            shutil.rmtree(destination)
+        for source, name in picked:
+            target = destination / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            text = source.read_text()
+            for real, placeholder in ((str(self.repo), "@@REPO@@"), (str(self.home), "@@HOME@@")):
+                text = text.replace(real, placeholder)
+            target.write_text(text)
+        # The real paths let the corpus test rebuild the exact bytes the previous
+        # release hashed (receipt digests cover absolute store paths).
+        version = self.run("previous", [self.grip, "--version"]).split()[-1]
+        (destination / "corpus.json").write_text(json.dumps(
+            {"version": version, "home": str(self.home), "repo": str(self.repo)}, indent=2) + "\n")
+        print(f"[export] {len(picked)} metadata files -> {destination}", flush=True)
+
     def repair_previous_producer(self) -> None:
         """#414/#420: corrupt a producer entry the previous release wrote; the
         candidate's `store-verify --repair` removes it and the next ordinary
@@ -239,11 +274,14 @@ def main() -> int:
     parser.add_argument("--candidate-mirror", type=Path, help="directory holding the candidate's Conda helper")
     parser.add_argument("--work", type=Path, help="scratch directory (default: a new temporary one)")
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--export-corpus", type=Path,
+                        help="also copy the previous release's persisted metadata here (#418)")
     args = parser.parse_args()
     os.umask(0o077)
     work = Path(tempfile.mkdtemp(prefix="upgrade-journey-", dir=args.work))
     journey = Journey(work, args.previous.resolve(), args.candidate.resolve(),
                       args.previous_mirror, args.candidate_mirror)
+    journey.export = args.export_corpus.resolve() if args.export_corpus else None
     try:
         receipt = journey.execute()
     except (GateFailure, subprocess.TimeoutExpired) as error:

@@ -353,3 +353,6 @@ impl NativeProfiles {
         })
     }
 }
+
+#[cfg(test)]
+mod released_corpus_tests;

@@ -1,0 +1,9 @@
+{
+  "@@REPO@@": {
+    "hooks": [],
+    "domains": [
+      "conda.anaconda.org"
+    ],
+    "outside_home": []
+  }
+}

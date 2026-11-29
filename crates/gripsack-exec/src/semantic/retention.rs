@@ -15,7 +15,7 @@ const RECORD: &str = "snapshot.json";
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Record {
+pub(crate) struct Record {
     profile: SubjectRef,
     snapshot: SnapshotDocument,
 }

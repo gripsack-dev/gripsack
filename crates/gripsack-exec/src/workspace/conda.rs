@@ -70,12 +70,23 @@ impl CondaRuntimeReceipt {
     /// evidence measured from the hash-pinned tree on every realization, so a
     /// newer scanner (more detail, different exclusions) may describe the same
     /// prefix differently without it being a different package (#414).
+    ///
+    /// Destructured without `..` (#418): a new field does not compile until it
+    /// is placed on the binding side or explicitly as evidence.
     pub(crate) fn binds_same_prefix(&self, other: &Self) -> bool {
-        self.platform == other.platform
-            && self.materialization == other.materialization
-            && self.final_prefix == other.final_prefix
-            && self.closure == other.closure
-            && self.platform_libraries == other.platform_libraries
+        let Self {
+            platform,
+            materialization,
+            final_prefix,
+            closure,
+            system: _evidence,
+            platform_libraries,
+        } = self;
+        *platform == other.platform
+            && *materialization == other.materialization
+            && *final_prefix == other.final_prefix
+            && *closure == other.closure
+            && *platform_libraries == other.platform_libraries
     }
 
     /// `binds_same_prefix` over optional receipts: both absent, or both bind

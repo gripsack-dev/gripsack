@@ -149,7 +149,7 @@ struct RecipeReceipt {
 }
 #[derive(Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PackageReceipt {
+pub(super) struct PackageReceipt {
     version: u32,
     package: PackageDigest,
     producer_root: PathBuf,
@@ -178,33 +178,54 @@ impl PackageReceipt {
     /// binary computes. Measured evidence (conda `system`) is not binding, so
     /// a receipt written by an earlier release is reused when only that
     /// evidence was described differently (#414). Names feed diagnostics (#415).
-    fn binding_differences(&self, other: &Self) -> Vec<&'static str> {
+    ///
+    /// Destructured without `..` (#418): a new field does not compile until it
+    /// is classified here, so a derived field cannot silently become binding
+    /// (or a binding one silently ignored).
+    pub(super) fn binding_differences(&self, other: &Self) -> Vec<&'static str> {
+        let Self {
+            version,
+            package,
+            producer_root,
+            producer_payload,
+            tree,
+            commands,
+            runtime,
+            target,
+            layout,
+            conda,
+            host_runtime,
+            runtime_receipts,
+            archive_root,
+            selected_root,
+            producer_retention,
+        } = self;
         let conda =
-            super::conda::CondaRuntimeReceipt::bind_same(self.conda.as_ref(), other.conda.as_ref());
+            super::conda::CondaRuntimeReceipt::bind_same(conda.as_ref(), other.conda.as_ref());
         [
-            ("version", self.version == other.version),
-            ("package", self.package == other.package),
-            ("producer_root", self.producer_root == other.producer_root),
+            ("version", *version == other.version),
+            ("package", *package == other.package),
+            ("producer_root", *producer_root == other.producer_root),
             (
                 "producer_payload",
-                self.producer_payload == other.producer_payload,
+                *producer_payload == other.producer_payload,
             ),
-            ("tree", self.tree == other.tree),
-            ("commands", self.commands == other.commands),
-            ("runtime", self.runtime == other.runtime),
-            ("target", self.target == other.target),
-            ("layout", self.layout == other.layout),
+            ("tree", *tree == other.tree),
+            ("commands", *commands == other.commands),
+            ("runtime", *runtime == other.runtime),
+            ("target", *target == other.target),
+            ("layout", *layout == other.layout),
             ("conda", conda),
-            ("host_runtime", self.host_runtime == other.host_runtime),
+            ("host_runtime", *host_runtime == other.host_runtime),
             (
                 "runtime_receipts",
-                self.runtime_receipts == other.runtime_receipts,
+                *runtime_receipts == other.runtime_receipts,
             ),
-            ("archive_root", self.archive_root == other.archive_root),
-            ("selected_root", self.selected_root == other.selected_root),
+            ("archive_root", *archive_root == other.archive_root),
+            ("selected_root", *selected_root == other.selected_root),
             (
                 "producer_retention",
-                self.producer_retention == other.producer_retention,
+                *producer_retention == other.producer_retention,
             ),
         ]
         .into_iter()
