@@ -6,6 +6,14 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Fixed
+
+- Leaving `grip shell` (or `grip run --env … -- bash -i`) no longer leaves grip
+  stopped: the outer shell used to print `[1]+ Stopped grip shell …`, the
+  terminal was not restored and the run's store lease was never released. An
+  intermittent "Stopped" when the shell *started* is fixed too.
+  ([#431](https://github.com/gripsack-dev/gripsack/issues/431))
+
 ## [0.61.0] — Project environments where you work, and an upgrade gate
 
 ### Changed
