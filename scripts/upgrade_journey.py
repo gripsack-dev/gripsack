@@ -202,12 +202,33 @@ class Journey:
         self.run("candidate", [launcher, "--version"])
         self.run("candidate", [self.home / ".local/bin/tool", "--version"])
         self.run("candidate", [self.grip, "store-verify"])
+        self.repair_previous_producer()
         self.run("candidate", [self.grip, "rollback", "1"])
         app = (self.home / ".config/app/app.toml").read_text()
         require(app == "generation = 1\n", f"rollback to the previous release's generation 1 left {app!r}")
         self.run("candidate", [self.grip, "gc"])
         self.run("candidate", [launcher, "--version"])
         return {"status": "passed", "republished": self.republished, "steps": self.steps}
+
+
+    def repair_previous_producer(self) -> None:
+        """#414/#420: corrupt a producer entry the previous release wrote; the
+        candidate's `store-verify --repair` removes it and the next ordinary
+        apply restores it with no manual step."""
+        store = self.home / ".gs/store"
+        receipts = [json.loads(path.read_text()) for path in store.glob("*-workspace-package/package.json")]
+        [receipt] = [r for r in receipts if "tool" in r.get("commands", {})]
+        payload = Path(receipt["producer_payload"])
+        victim = payload / receipt["commands"]["tool"]["selector"]
+        entry = next(parent for parent in [victim, *victim.parents] if parent.parent == store)
+        victim.chmod(0o755)  # published payloads are read-only
+        victim.write_bytes(b"#!/bin/sh\nexit 99\n")
+        self.run("candidate", [self.grip, "store-verify"], expected=1)
+        self.run("candidate", [self.grip, "store-verify", "--repair"], expected=1)
+        require(not entry.exists(), f"store-verify --repair left the corrupt entry {entry}")
+        self.run("candidate", [self.grip, "apply", "personal"])
+        self.run("candidate", [self.grip, "store-verify"])
+        self.run("candidate", [self.home / ".local/bin/tool", "--version"])
 
 
 def main() -> int:
