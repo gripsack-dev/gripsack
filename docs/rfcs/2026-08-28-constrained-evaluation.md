@@ -5,7 +5,7 @@ status: "accepted"
 implementation: "partial"
 authors: ["tknawara"]
 created: "2026-08-28"
-updated: "2026-11-20"
+updated: "2026-11-29"
 issue: "https://github.com/gripsack-dev/gripsack/issues/263"
 milestone: "core-v0.17.0"
 supersedes: []
@@ -18,6 +18,8 @@ legacy_id: "0013"
 
 > **Backfill note (2026-11-20).** D1–D7 shipped; D8's gripresolve executable protocol never shipped and was explicitly outside that implementation. The old path-only grant and trust-all bypass were replaced by approval of captured source bytes and policy, used consistently across rounds (0048 R1). Workspaces replaced defineEnv (0055); 0059 step 2 separately proposes narrowing what must be approved, not dropping trust or reviving resolver plugins.
 > [Original design 0013](https://github.com/gripsack-dev/gripsack/blob/7924bc2b844d109dbb520040f5954ad237007ff3/plan/0013-constrained-evaluation.md) · [tracking issue #263](https://github.com/gripsack-dev/gripsack/issues/263). The text below is the historical record.
+
+> **Amendment note (2026-11-29).** D7 no longer describes the shipped trust flow. [#409](https://github.com/gripsack-dev/gripsack/issues/409) (core 0.59) removed digest-bound source/policy approval instead of narrowing it, so the last sentence of the backfill note above is superseded: 0059 step 2 ([#319](https://github.com/gripsack-dev/gripsack/issues/319)) was closed as not planned. The as-built flow is recorded under D7; the follow-ups are tracked in [#421](https://github.com/gripsack-dev/gripsack/issues/421) and [#433](https://github.com/gripsack-dev/gripsack/issues/433). The sandbox decisions D1–D6 are unchanged.
 
 - Status: draft
 - Date: 2026-08-28
@@ -192,9 +194,42 @@ reading as nondeterminism.
 
 ### D7 — Captured source and policy require explicit approval
 
-**Superseded by [0048 R1](2026-09-24-review-response-0-42-0.md#r1--approve-and-evaluate-the-same-source-bundle).**
+**Superseded by [0048 R1](2026-09-24-review-response-0-42-0.md#r1--approve-and-evaluate-the-same-source-bundle),
+and again by [#409](https://github.com/gripsack-dev/gripsack/issues/409) in core 0.59.**
 The original path-only convenience rule and ambient CI bypass from this
-decision's first implementation no longer authorize current evaluation.
+decision's first implementation no longer authorize current evaluation. Since
+0.59 the approval described in the rest of this section does not either: the
+paragraphs below the as-built list are the 0048 R1 record, kept for history.
+
+As built since 0.59 (`crates/gripsack/src/commands/guard.rs`, `remote.rs`,
+`trust.rs`):
+
+- Running grip on a repository on disk is consent. There is no source or policy
+  approval, and `trust.toml`, `grip trust add`/`inspect` and
+  `GRIPSACK_TRUST_ALL` are gone; stale trust files in an upgraded home are
+  ignored.
+- The plan is the guardrail. `grip plan` lists hook bodies, fetch domains and
+  destinations outside `~` that are new since the last successful apply of the
+  same repository. `grip apply` asks on a terminal only when such items exist;
+  `--yes` answers for scripts; without a terminal and without `--yes` it
+  refuses and changes nothing.
+- A `--repo <git url>` is trusted on first use, once per normalized origin URL.
+  The prompt comes after the sandboxed evaluation, because it shows what the
+  repository declares; the sandbox (D2), not the prompt, is the boundary.
+  `grip trust list` and `grip trust remove <url>` manage the records.
+- `reviewed.json` in the home records what the last successful apply showed,
+  keyed by repository identity (the checkout path). It is a convenience: only
+  `apply` writes it, it never gates evaluation, and losing it makes every item
+  new again.
+- Evaluation is unchanged: capture precedes evaluation, every fixpoint round
+  reads the same captured bytes, and each evaluation still writes a private
+  receipt of its source, runtime, round inputs and outcome.
+
+Open follow-ups, not decided here: the points in
+[#421](https://github.com/gripsack-dev/gripsack/issues/421) (the 2026-11-29
+grooming pass proposes keeping the behaviour above; the owner may override) and
+the removal of the approval-era plumbing in
+[#433](https://github.com/gripsack-dev/gripsack/issues/433).
 
 The approval key is canonical repository identity + copied source-bundle
 digest + actual evaluator/native-action/runtime policy. HEAD and credential-free

@@ -5,7 +5,7 @@ status: "accepted"
 implementation: "complete"
 authors: ["tknawara"]
 created: "2026-08-22"
-updated: "2026-11-20"
+updated: "2026-11-29"
 issue: "https://github.com/gripsack-dev/gripsack/issues/253"
 milestone: null
 supersedes: []
@@ -165,6 +165,28 @@ written by the previous release must apply under the candidate automatically
 gate (`scripts/upgrade_journey.py`, predecessor pinned in `.ci/pilot.json`
 `external_inputs.previous_release`) decides it. The one expected repository
 change is the lock's `definitions` pin, which every release moves.
+
+Planned for core 0.62 (2026-11-29 grooming; update this paragraph as built in
+the implementing changes):
+- [#428](https://github.com/gripsack-dev/gripsack/issues/428): the pin is
+  refreshed by one explicit command that resolves nothing and moves no package
+  pin, and the refusal names that command. Until it ships, the journey's step is
+  `grip update <an unchanged output>`. Whether a changed embedded-SDK digest
+  should refuse at all is an open owner question on that issue; it would amend
+  "the lockfile is the sole source of pinning" and is not decided here.
+- [#430](https://github.com/gripsack-dev/gripsack/issues/430): the same refresh
+  drops pins of outputs the evaluating host no longer declares, within that
+  host's platform resolutions only; another platform's resolutions are never
+  pruned from this host.
+- [#418](https://github.com/gripsack-dev/gripsack/issues/418): the journey's
+  previous-release home is also the source of a checked-in corpus of persisted
+  metadata, so the `test` gate decodes and re-admits the previous release's
+  bytes at review time. The corpus moves in the same commit as
+  `previous_release`.
+- [#420](https://github.com/gripsack-dev/gripsack/issues/420): the journey gains
+  a repair step (corrupt an entry the previous release wrote, `store-verify
+  --repair`, apply), the sequence that failed in
+  [#414](https://github.com/gripsack-dev/gripsack/issues/414).
 
 ## 9. Qualification status
 

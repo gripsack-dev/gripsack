@@ -5,7 +5,7 @@ status: "accepted"
 implementation: "in-progress"
 authors: ["tknawara"]
 created: "2026-11-09"
-updated: "2026-11-20"
+updated: "2026-11-29"
 issue: "https://github.com/gripsack-dev/gripsack/issues/310"
 milestone: "Later"
 supersedes: []
@@ -79,6 +79,9 @@ Ordered. Each step is one or more PRs under the normal gates.
 - Found on the way, not fixed: a dynamically linked glibc release binary that does not ship its own libc still needs `hostRuntime`, and with it a declared `abi: "gnu"`, because `libc.so.6` is outside a relocatable package's closure. Step 3's inference should cover it.
 
 ### Step 2: approval binds the evaluation closure (rework, M)
+
+> **Not planned (2026-11-24; note added 2026-11-29).** [#319](https://github.com/gripsack-dev/gripsack/issues/319) was closed: per owner direction the digest-bound approval was removed instead of narrowed. [#409](https://github.com/gripsack-dev/gripsack/issues/409) shipped the replacement in core 0.59 (the plan lists new hooks, fetch domains and destinations outside `~`; remotes are trusted on first use). The as-built flow is in [RFC 0013 D7](2026-08-28-constrained-evaluation.md#d7--captured-source-and-policy-require-explicit-approval). The bullets below are the superseded proposal; "steps 2–5 ship together" now reads steps 3–5.
+
 - The approved bundle becomes: the `gripsack.ts` import graph, the files its declarations name, and the SDK identity. A README edit no longer needs re-approval.
 - **Pushback on the review:** the lockfile stays bound, because it decides which bytes run. The fix is that `grip update` re-approves the lock *it just wrote*, recording the delta in the approval. A lock that changed underneath you (`git pull`) still needs approval, with the diff shown.
 - `env.toml` is validated on read. Only its capture-policy bytes stay approved.
