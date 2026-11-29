@@ -23,11 +23,74 @@ pub struct LifecycleSession {
     home: PathBuf,
 }
 
+/// Who this process is when it holds the lifecycle lock, and how it
+/// announces a wait (#422). Set once by the CLI for user-facing commands;
+/// unset (managed launchers, library tests) means: wait silently, record
+/// only the pid.
+struct LockIdentity {
+    command: String,
+    on_wait: fn(Option<&str>),
+}
+static LOCK_IDENTITY: std::sync::OnceLock<LockIdentity> = std::sync::OnceLock::new();
+
+/// Name this process in the lifecycle lock's holder record and announce
+/// waits for it. `on_wait` receives the current holder's description
+/// (`pid 123: grip update`) when one is readable. The library never prints.
+pub fn announce_lifecycle_waits(command: impl Into<String>, on_wait: fn(Option<&str>)) {
+    let _ = LOCK_IDENTITY.set(LockIdentity {
+        command: command.into(),
+        on_wait,
+    });
+}
+
+const LOCK_DIRECTORY: &str = "locks";
+const LIFECYCLE_LOCK: &str = "apply";
+/// The holder record is advisory text, never used for a decision.
+const MAX_HOLDER_BYTES: u64 = 256;
+
+/// The live holder's self-description, if its record names a running pid.
+fn lifecycle_holder(lock: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    std::fs::File::open(lock)
+        .ok()?
+        .take(MAX_HOLDER_BYTES)
+        .read_to_string(&mut text)
+        .ok()?;
+    let text = text.trim();
+    let pid: libc::pid_t = text
+        .strip_prefix("pid ")?
+        .split(':')
+        .next()?
+        .trim()
+        .parse()
+        .ok()?;
+    // SAFETY: signal 0 only probes existence; a stale record names no one.
+    (pid > 0 && unsafe { libc::kill(pid, 0) } == 0).then(|| text.to_owned())
+}
+
 impl LifecycleSession {
     /// Take the lifecycle lock for `home`; blocks while another
-    /// gripsack process holds it.
+    /// gripsack process holds it. A blocked caller is announced first
+    /// through [`announce_lifecycle_waits`], and the holder records its
+    /// pid and command in the lock file for the next waiter.
     pub fn acquire(home: &Path) -> io::Result<Self> {
-        let guard = gripsack_host::fs::FlockGuard::acquire(&home.join("locks"), "apply")?;
+        let directory = home.join(LOCK_DIRECTORY);
+        let guard = match gripsack_host::fs::FlockGuard::try_acquire(&directory, LIFECYCLE_LOCK)? {
+            Some(guard) => guard,
+            None => {
+                if let Some(identity) = LOCK_IDENTITY.get() {
+                    let lock = directory.join(format!("{LIFECYCLE_LOCK}.flock"));
+                    (identity.on_wait)(lifecycle_holder(&lock).as_deref());
+                }
+                gripsack_host::fs::FlockGuard::acquire(&directory, LIFECYCLE_LOCK)?
+            }
+        };
+        let command = LOCK_IDENTITY
+            .get()
+            .map_or("grip", |identity| identity.command.as_str());
+        // Best effort: an unwritable record only loses the "held by" text.
+        let _ = guard.record(format!("pid {}: {command}\n", std::process::id()).as_bytes());
         Ok(Self {
             _guard: guard,
             home: home.to_path_buf(),

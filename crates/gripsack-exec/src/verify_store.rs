@@ -16,7 +16,33 @@ pub fn verify_store(
     session: &crate::LifecycleSession,
     repair: bool,
 ) -> Result<Vec<(String, Tone, String)>, ExecError> {
+    verify_store_reporting(session, repair, &mut |_| {}).map(|verification| verification.reports)
+}
+
+/// A verification phase about to start, with the entries it will examine
+/// (#422): a long scan says what it is doing instead of sitting silent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerifyPhase {
+    /// Deployments carried by every retained generation.
+    Generations { generations: usize },
+    /// Native workspace roots (package receipts and their payloads).
+    NativeRoots { roots: usize },
+}
+
+/// Findings plus how many entries were examined, for the summary line.
+pub struct StoreVerification {
+    pub reports: Vec<(String, Tone, String)>,
+    pub verified: usize,
+}
+
+/// [`verify_store`] with phase notifications and the examined-entry count.
+pub fn verify_store_reporting(
+    session: &crate::LifecycleSession,
+    repair: bool,
+    on_phase: &mut dyn FnMut(VerifyPhase),
+) -> Result<StoreVerification, ExecError> {
     let mut out = Vec::new();
+    let mut verified = 0;
     let home = session.home();
     let current = gripsack_host::store::current_generation(home)?;
     let mut native_roots: BTreeMap<PathBuf, RootAuthority> =
@@ -26,7 +52,11 @@ pub fn verify_store(
             .collect();
     // enumeration errors are real (0027 §2) — verify must not read
     // "cannot list generations" as "nothing to verify"
-    for n in gripsack_host::store::list_generations(home)? {
+    let generations = gripsack_host::store::list_generations(home)?;
+    on_phase(VerifyPhase::Generations {
+        generations: generations.len(),
+    });
+    for n in generations {
         let manifest = match gripsack_host::store::read_manifest(home, n) {
             Ok(m) => m,
             Err(e) => {
@@ -41,6 +71,7 @@ pub fn verify_store(
             }
         };
         for (name, state) in &manifest.deployments {
+            verified += 1;
             for root in &state.build_closure {
                 if !native_roots.contains_key(root) {
                     native_roots.insert(root.clone(), RootAuthority::Unclassified);
@@ -217,6 +248,10 @@ pub fn verify_store(
             }
         }
     }
+    on_phase(VerifyPhase::NativeRoots {
+        roots: native_roots.len(),
+    });
+    verified += native_roots.len();
     let findings = integrity::inspect(home, &native_roots)?;
     let native_repair = repair
         && !findings
@@ -250,7 +285,10 @@ pub fn verify_store(
             }
         }
     }
-    Ok(out)
+    Ok(StoreVerification {
+        reports: out,
+        verified,
+    })
 }
 /// Report (or repair) a corrupt store path. Repair removes it — the
 /// next apply re-fetches from the pin. The path comes from a manifest,

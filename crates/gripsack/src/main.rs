@@ -269,6 +269,26 @@ fn main() -> ExitCode {
         Command::Trust { .. } => "Trust",
         Command::Hooks { .. } => "Hooks",
     };
+    // Every user-facing command names itself in the lifecycle lock and says
+    // when it waits for another grip (#422). Managed launchers stay silent:
+    // a short wait must not print into the program they launch.
+    if !matches!(command, Command::RetainedPackage(_)) {
+        let subcommand = command_name
+            .chars()
+            .enumerate()
+            .flat_map(|(index, c)| {
+                let dash = (index > 0 && c.is_ascii_uppercase()).then_some('-');
+                dash.into_iter()
+                    .chain(std::iter::once(c.to_ascii_lowercase()))
+            })
+            .collect::<String>();
+        gripsack_exec::util::announce_lifecycle_waits(format!("grip {subcommand}"), |holder| {
+            match holder {
+                Some(holder) => eprintln!("waiting for the gripsack lock (held by {holder})…"),
+                None => eprintln!("waiting for the gripsack lock (another grip holds it)…"),
+            }
+        });
+    }
     // Retained wrappers name their private store explicitly; an absent or
     // unrelated ambient HOME must not redirect their diagnostic state.
     let run = match &command {

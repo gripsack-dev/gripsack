@@ -6,6 +6,18 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Changed
+
+- A grip command that has to wait for another one (an `apply`, `update` or
+  `gc` in another terminal) now says so on stderr instead of hanging
+  silently: `waiting for the gripsack lock (held by pid 4242: grip update)…`.
+  Managed launchers still wait quietly.
+  ([#422](https://github.com/gripsack-dev/gripsack/issues/422))
+- `grip store-verify` names what it is scanning on stderr (`verifying 38
+  generations…`, `verifying 236 native store roots…`) and ends with a summary
+  line: `store: ok (284 entries verified)`, or `store: 284 entries verified,
+  2 problems[, 1 repaired]`.
+
 ### Fixed
 
 - Leaving `grip shell` (or `grip run --env … -- bash -i`) no longer leaves grip
