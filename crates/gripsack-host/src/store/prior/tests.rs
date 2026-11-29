@@ -78,9 +78,10 @@ fn captured_blob_is_private_and_corrupt_bytes_cannot_restore() {
 #[test]
 fn pre_2026_09_27_prior_wire_still_decodes_and_rewrites_current() {
     let hash = "a6d063e6cb44ce074acdc772d43f4a6e6b921aa1490679852be274d961985f1a";
-    let file: Prior =
-        serde_json::from_str(&format!(r#"{{"kind":"file","content":"{hash}","mode":420}}"#))
-            .unwrap();
+    let file: Prior = serde_json::from_str(&format!(
+        r#"{{"kind":"file","content":"{hash}","mode":420}}"#
+    ))
+    .unwrap();
     let Prior::File { hash: id, mode } = &file else {
         panic!("expected saved file")
     };
@@ -92,7 +93,12 @@ fn pre_2026_09_27_prior_wire_still_decodes_and_rewrites_current() {
     );
     let link: Prior =
         serde_json::from_str(r#"{"kind":"symlink","content":"../dotfiles/x"}"#).unwrap();
-    assert_eq!(link, Prior::Symlink { target: "../dotfiles/x".into() });
+    assert_eq!(
+        link,
+        Prior::Symlink {
+            target: "../dotfiles/x".into()
+        }
+    );
     for invalid in [
         // no invented permission bits
         format!(r#"{{"kind":"file","content":"{hash}"}}"#),
@@ -103,7 +109,10 @@ fn pre_2026_09_27_prior_wire_still_decodes_and_rewrites_current() {
         format!(r#"{{"kind":"file","content":"{hash}","hash":"{hash}","mode":420}}"#),
         r#"{"kind":"socket","content":"x"}"#.to_string(),
     ] {
-        assert!(serde_json::from_str::<Prior>(&invalid).is_err(), "{invalid}");
+        assert!(
+            serde_json::from_str::<Prior>(&invalid).is_err(),
+            "{invalid}"
+        );
     }
 }
 
@@ -126,8 +135,7 @@ fn a_pre_2026_09_27_generation_manifest_decodes() {
         }
       }
     }"#;
-    let generation: crate::store::generations::Generation =
-        serde_json::from_str(manifest).unwrap();
+    let generation: crate::store::generations::Generation = serde_json::from_str(manifest).unwrap();
     let entry = &generation.deployments["helix"].entries[0];
     assert!(matches!(entry.prior, Some(Prior::File { .. })));
 }
