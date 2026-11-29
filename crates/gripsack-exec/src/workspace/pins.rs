@@ -40,17 +40,27 @@ impl WorkspacePins {
     }
 
     pub fn admit_definitions(&self, definitions: &DefinitionPins) -> Result<(), ExecError> {
-        if self
+        let Some(lock) = self
             .lock
             .as_ref()
-            .is_some_and(|lock| &lock.definitions != definitions)
-        {
-            return Err(failure(
-                "workspace",
-                "captured frontend/import pins changed; run grip update explicitly",
-            ));
-        }
-        Ok(())
+            .filter(|lock| &lock.definitions != definitions)
+        else {
+            return Ok(());
+        };
+        // The common cause is a new grip: its embedded SDK changes the
+        // frontend pin at every release (#428).
+        let cause = if lock.definitions.imports == definitions.imports {
+            "this grip's SDK differs from the one gripsack.lock records"
+        } else {
+            "the workspace's imported definitions differ from gripsack.lock"
+        };
+        Err(failure(
+            "workspace",
+            format!(
+                "captured frontend/import pins changed: {cause}; run `grip update --refresh` \
+                 (moves no package pin)"
+            ),
+        ))
     }
 
     /// Absence is distinct from corruption or changed intent. The acquisition

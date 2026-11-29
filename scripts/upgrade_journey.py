@@ -163,9 +163,9 @@ class Journey:
 
         self.install("candidate")
         # Committed upgrade expectation: the lock captures the SDK's digest
-        # (`definitions`), so a new release refreshes exactly that pin. Updating
-        # one unchanged output does so without moving any package pin.
-        self.run("candidate", [self.grip, "update", "tool"])
+        # (`definitions`), so a new release refreshes exactly that pin with
+        # `grip update --refresh`, which resolves nothing (#428).
+        self.run("candidate", [self.grip, "update", "--refresh"])
         relocked = json.loads((self.repo / "gripsack.lock").read_text())
         original = json.loads(lock)
         require({k: v for k, v in relocked.items() if k != "definitions"}

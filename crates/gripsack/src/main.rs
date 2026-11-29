@@ -180,6 +180,11 @@ enum Command {
         /// Resolve without publishing sources or writing the lock; exit 1 on changes
         #[arg(long)]
         check: bool,
+        /// Only re-pin what this grip and checkout captured (the SDK/import
+        /// definitions and the lock format); resolve nothing and move no
+        /// package pin. Run it after installing a new grip.
+        #[arg(long, conflicts_with = "outputs")]
+        refresh: bool,
         outputs: Vec<String>,
     },
     /// List generations and their status
@@ -411,8 +416,9 @@ fn main() -> ExitCode {
             repo,
             outputs,
             check,
+            refresh,
         } => match commands::resolve_repo(repo.as_deref()) {
-            Ok(repo) => commands::update(&repo, host, outputs, palette, check),
+            Ok(repo) => commands::update(&repo, host, outputs, palette, check, refresh),
             Err(code) => {
                 if check {
                     ExitCode::from(2)

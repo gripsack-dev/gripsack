@@ -102,26 +102,12 @@ pub(crate) fn update(ir: &Ir, ctx: &Ctx, mode: UpdateMode) -> Result<UpdateSurve
             + usize::from(changed_definitions)
             + usize::from(previous_format.is_some()),
     );
-    if changed_definitions {
-        reports.push(UpdateReport {
-            output: "workspace frontend/import pins".into(),
-            status: UpdateStatus::Bumped {
-                old: had_definitions.then(|| "previous captured definitions".into()),
-                new: "current captured definitions".into(),
-            },
-            layout: Default::default(),
-        })?;
-    }
-    if let Some(version) = previous_format {
-        reports.push(UpdateReport {
-            output: "workspace lock format".into(),
-            status: UpdateStatus::Bumped {
-                old: Some(format!("v{version}")),
-                new: format!("v{WORKSPACE_LOCK_VERSION}"),
-            },
-            layout: Default::default(),
-        })?;
-    }
+    definition_rows(
+        &mut reports,
+        changed_definitions,
+        had_definitions,
+        previous_format,
+    )?;
     for name in removed {
         remove_conda(&mut lock, name);
         reports.push(UpdateReport {
@@ -176,6 +162,83 @@ pub(crate) fn update(ir: &Ir, ctx: &Ctx, mode: UpdateMode) -> Result<UpdateSurve
     if mode == UpdateMode::Publish {
         let publish_lock = survey.summary().publishes_lock(mode);
         let roots = LockRoots::plan(ctx, &session, old_conda, Some(&lock), acquired)?;
+        if publish_lock || roots.as_ref().is_some_and(LockRoots::needs_reconciliation) {
+            pins.publish(ctx, &session, publish_lock.then_some(lock), roots)?;
+        }
+    }
+    Ok(survey)
+}
+
+/// The rows every lock publication reports for its captured definitions and
+/// format, whether or not any output is resolved.
+fn definition_rows(
+    reports: &mut SurveyReports,
+    changed_definitions: bool,
+    had_definitions: bool,
+    previous_format: Option<u32>,
+) -> Result<(), ExecError> {
+    if changed_definitions {
+        reports.push(UpdateReport {
+            output: "workspace frontend/import pins".into(),
+            status: UpdateStatus::Bumped {
+                old: had_definitions.then(|| "previous captured definitions".into()),
+                new: "current captured definitions".into(),
+            },
+            layout: Default::default(),
+        })?;
+    }
+    if let Some(version) = previous_format {
+        reports.push(UpdateReport {
+            output: "workspace lock format".into(),
+            status: UpdateStatus::Bumped {
+                old: Some(format!("v{version}")),
+                new: format!("v{WORKSPACE_LOCK_VERSION}"),
+            },
+            layout: Default::default(),
+        })?;
+    }
+    Ok(())
+}
+
+/// `grip update --refresh` (#428): re-pin only what this grip and checkout
+/// captured — the frontend/import definitions and the lock format — and
+/// resolve nothing, so no package pin moves. This is the step after
+/// installing a new grip, whose embedded SDK changes `definitions.frontend`.
+pub(crate) fn refresh(ir: &Ir, ctx: &Ctx, mode: UpdateMode) -> Result<UpdateSurvey, ExecError> {
+    if let Some(diagnostic) = gripsack_ir::sema::run(ir)
+        .into_iter()
+        .find(|diagnostic| diagnostic.severity == Severity::Error)
+    {
+        return Err(ExecError::Gate(diagnostic));
+    }
+    let session = LifecycleSession::acquire(&ctx.home)?;
+    let mut pins = WorkspacePins::read(&ctx.repository)?;
+    let Some(current) = pins.lock.as_ref() else {
+        return Err(ExecError::Gate(Diagnostic::error(
+            codes::EXEC_STEP,
+            "there is no gripsack.lock to refresh; run `grip update` to create one",
+        )));
+    };
+    let old_conda: BTreeSet<_> = current
+        .resolutions
+        .values()
+        .flat_map(|resolution| &resolution.pins)
+        .filter(|pin| pin.conda.is_some())
+        .map(|pin| pin.output.clone())
+        .collect();
+    let definitions = captured_definitions(&ctx.repository)?;
+    let changed_definitions = current.definitions != definitions;
+    let previous_format =
+        Some(current.lock_version).filter(|version| *version != WORKSPACE_LOCK_VERSION);
+    let lock = pins.take_for_update(definitions);
+    let mut reports = SurveyReports::new(
+        usize::from(changed_definitions) + usize::from(previous_format.is_some()),
+    );
+    definition_rows(&mut reports, changed_definitions, true, previous_format)?;
+    let survey = reports.finish()?;
+    if mode == UpdateMode::Publish {
+        let publish_lock = survey.summary().publishes_lock(mode);
+        let roots = LockRoots::plan(ctx, &session, old_conda, Some(&lock), Acquired::default())?;
         if publish_lock || roots.as_ref().is_some_and(LockRoots::needs_reconciliation) {
             pins.publish(ctx, &session, publish_lock.then_some(lock), roots)?;
         }

@@ -168,12 +168,12 @@ change is the lock's `definitions` pin, which every release moves.
 
 Planned for core 0.62 (2026-11-29 grooming; update this paragraph as built in
 the implementing changes):
-- [#428](https://github.com/gripsack-dev/gripsack/issues/428): the pin is
-  refreshed by one explicit command that resolves nothing and moves no package
-  pin, and the refusal names that command. Until it ships, the journey's step is
-  `grip update <an unchanged output>`. A changed embedded-SDK digest keeps
-  refusing (owner decision, 2026-11-29): the lockfile stays the sole source of
-  pinning, and the refusal names the refresh command.
+- [#428](https://github.com/gripsack-dev/gripsack/issues/428) (built): the pin
+  is refreshed by `grip update --refresh`, which rewrites only `definitions`
+  and the lock format, resolves nothing and moves no package pin; the refusal
+  names it and says whether the SDK or the workspace's imports changed. The
+  journey's step is that command. A changed embedded-SDK digest keeps refusing
+  (owner decision, 2026-11-29): the lockfile stays the sole source of pinning.
 - [#430](https://github.com/gripsack-dev/gripsack/issues/430): the same refresh
   drops pins of outputs the evaluating host no longer declares, within that
   host's platform resolutions only; another platform's resolutions are never

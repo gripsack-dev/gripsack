@@ -18,6 +18,12 @@ User-visible changes per release. Design decisions live in the
   line: `store: ok (284 entries verified)`, or `store: 284 entries verified,
   2 problems[, 1 repaired]`.
 
+- After installing a new grip, `grip update --refresh` is the one step that
+  re-pins its SDK in `gripsack.lock`: it rewrites only the captured
+  definitions (and the lock format), resolves nothing and moves no package
+  pin. The refusal on the first `plan`/`apply` now names it.
+  ([#428](https://github.com/gripsack-dev/gripsack/issues/428))
+
 ### Fixed
 
 - Leaving `grip shell` (or `grip run --env … -- bash -i`) no longer leaves grip
