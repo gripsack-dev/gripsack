@@ -174,10 +174,11 @@ the implementing changes):
   names it and says whether the SDK or the workspace's imports changed. The
   journey's step is that command. A changed embedded-SDK digest keeps refusing
   (owner decision, 2026-11-29): the lockfile stays the sole source of pinning.
-- [#430](https://github.com/gripsack-dev/gripsack/issues/430): the same refresh
-  drops pins of outputs the evaluating host no longer declares, within that
-  host's platform resolutions only; another platform's resolutions are never
-  pruned from this host.
+- [#430](https://github.com/gripsack-dev/gripsack/issues/430) (built): every
+  lock publication (bare, targeted or `--refresh`) drops pins of outputs the
+  evaluation no longer declares as a package or service, within the evaluating
+  host's os/arch resolutions only; another platform's resolutions are never
+  pruned from this host. `--check` reports them.
 - [#418](https://github.com/gripsack-dev/gripsack/issues/418): the journey's
   previous-release home is also the source of a checked-in corpus of persisted
   metadata, so the `test` gate decodes and re-admits the previous release's

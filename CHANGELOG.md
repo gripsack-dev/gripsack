@@ -23,6 +23,12 @@ User-visible changes per release. Design decisions live in the
   definitions (and the lock format), resolves nothing and moves no package
   pin. The refusal on the first `plan`/`apply` now names it.
   ([#428](https://github.com/gripsack-dev/gripsack/issues/428))
+- Renaming or removing an output no longer leaves its pins behind in
+  `gripsack.lock`: every `grip update` (bare, for one output, or `--refresh`)
+  drops pins of outputs that are no longer declared, and `--check` lists
+  them. Only this machine's platform entries are pruned; another platform's
+  entries may belong to a machine that still declares the output.
+  ([#430](https://github.com/gripsack-dev/gripsack/issues/430))
 
 ### Fixed
 
