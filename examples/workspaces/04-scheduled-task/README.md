@@ -22,8 +22,9 @@ Requirements:
   characters, which systemd 255 refuses in executable names. Spaces, Unicode,
   percent signs and dollar signs are encoded without shell interpretation.
 
-From this example directory, approve its exact inspected source/policy digests
-using the ordinary `grip trust inspect` / `grip trust add` workflow, then:
+From this example directory (a local checkout needs no approval; `grip plan`
+lists any new hooks, fetch domains or destinations outside `~` before `apply`
+asks about them):
 
 ```sh
 grip jobs capability --json

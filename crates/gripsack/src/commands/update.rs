@@ -13,6 +13,7 @@ pub fn update(
     outputs: Vec<String>,
     palette: Palette,
     check: bool,
+    refresh: bool,
 ) -> ExitCode {
     let failed = if check {
         ExitCode::from(2)
@@ -56,7 +57,11 @@ pub fn update(
     } else {
         UpdateMode::Publish
     };
-    let result = gripsack_exec::update(&ir, &ctx, mode);
+    let result = if refresh {
+        gripsack_exec::refresh(&ir, &ctx, mode)
+    } else {
+        gripsack_exec::update(&ir, &ctx, mode)
+    };
     gripsack_fetch::throttle::save_global();
     let survey = match result {
         Ok(reports) => reports,
@@ -66,7 +71,11 @@ pub fn update(
         }
     };
     if survey.reports().is_empty() {
-        println!("nothing to resolve — no selected outputs");
+        if refresh {
+            println!("gripsack.lock already matches this grip — nothing to refresh");
+        } else {
+            println!("nothing to resolve — no selected outputs");
+        }
     }
     for report in survey.reports() {
         let status = match &report.status {

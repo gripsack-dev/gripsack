@@ -110,6 +110,19 @@ and each guide on the site is one: [packages](https://gripsack.dev/docs/packages
 - The design is [the verified-foundation RFC](docs/rfcs/2026-11-08-verified-foundation.md); the proofs are
   in [`proofs/`](proofs/) over [`crates/gripsack-kernel`](crates/gripsack-kernel).
 
+**Trust.** Running grip on a checkout on disk is consent: there is no
+approval step. The guardrail is the plan. `grip plan` lists hook bodies, fetch
+domains and destinations outside `~` that are new since this checkout's last
+successful apply, and `grip apply` asks about them on a terminal. Scripts pass
+`--yes`; without a terminal and without `--yes`, an apply with new items
+refuses and changes nothing, while one with nothing new just runs. What was
+reviewed is recorded per checkout path in `reviewed.json` by a successful
+`apply` only (`plan` never writes it, rollback leaves it alone); a second
+machine or a moved checkout asks once. A `--repo <git url>` is evaluated in the
+sandbox first, so the prompt can show what it declares, and is then trusted on
+first use per origin URL (`grip trust list`, `grip trust remove <url>`). The
+sandbox, not the prompt, is the boundary.
+
 Generations protect managed files and launchers. They do not undo a database
 migration, a scheduled task's effects or anything a hook did. Keep independent
 backups of anything irreplaceable.

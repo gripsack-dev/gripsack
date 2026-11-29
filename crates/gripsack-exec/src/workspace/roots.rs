@@ -116,7 +116,7 @@ struct RetainedAttemptIdentity {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BuildAttempt {
+pub(super) struct BuildAttempt {
     identity: RetainedAttemptIdentity,
     worker: Option<RetainedWorker>,
 }
@@ -138,7 +138,7 @@ fn retained_session<'de, D: serde::Deserializer<'de>>(decoder: D) -> Result<Stri
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct RootFile<I = RootId, P = BTreeSet<PathBuf>, B = BuildAttempt> {
+pub(super) struct RootFile<I = RootId, P = BTreeSet<PathBuf>, B = BuildAttempt> {
     version: u32,
     kind: RootKind,
     id: I,

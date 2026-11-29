@@ -111,7 +111,7 @@ impl Terminal {
 
 /// Terminal ownership changes are legal from a background process only with
 /// SIGTTOU blocked. Restore exactly this thread's prior signal mask afterwards.
-fn terminal_change(change: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+pub(super) fn terminal_change(change: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     let mut set: libc::sigset_t = unsafe { std::mem::zeroed() };
     let mut previous: libc::sigset_t = unsafe { std::mem::zeroed() };
     // SAFETY: initialized local signal sets; modifies only the calling thread.

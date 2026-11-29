@@ -56,6 +56,7 @@ class Journey:
         self.repo = work / "workspace"
         self.steps: list[dict] = []
         self.republished: dict = {}
+        self.export: Path | None = None
 
     def install(self, which: str) -> None:
         source = self.previous if which == "previous" else self.candidate
@@ -157,15 +158,17 @@ class Journey:
         self.previous_run("apply", *self.yes(), "personal")
         before = self.generations()
         require(len(before) >= 2, f"previous release did not record two generations: {before}")
+        if self.export is not None:
+            self.export_corpus(self.export)
         launcher = self.home / ".local/bin/rg"
         self.run("previous", [launcher, "--version"])
         lock = (self.repo / "gripsack.lock").read_bytes()
 
         self.install("candidate")
         # Committed upgrade expectation: the lock captures the SDK's digest
-        # (`definitions`), so a new release refreshes exactly that pin. Updating
-        # one unchanged output does so without moving any package pin.
-        self.run("candidate", [self.grip, "update", "tool"])
+        # (`definitions`), so a new release refreshes exactly that pin with
+        # `grip update --refresh`, which resolves nothing (#428).
+        self.run("candidate", [self.grip, "update", "--refresh"])
         relocked = json.loads((self.repo / "gripsack.lock").read_text())
         original = json.loads(lock)
         require({k: v for k, v in relocked.items() if k != "definitions"}
@@ -182,7 +185,10 @@ class Journey:
                    if op.get("kind") not in ("satisfied", "deferred", "preserved")
                    or op.get("authority") != "none"]
         require(not changed, f"candidate plans changes on the previous release's store: {changed[:5]}")
-        self.run("candidate", [self.grip, "apply", *self.yes(), "personal"])
+        # No --yes and no terminal (#421): everything the previous release
+        # applied was reviewed, so an upgrade that made any hook, fetch domain
+        # or outside destination "new" again refuses here and fails the gate.
+        self.run("candidate", [self.grip, "apply", "personal"])
         after = self.generations()
         if after != before:
             # The refreshed frontend pin is a new semantic review, so one
@@ -199,12 +205,65 @@ class Journey:
         self.run("candidate", [launcher, "--version"])
         self.run("candidate", [self.home / ".local/bin/tool", "--version"])
         self.run("candidate", [self.grip, "store-verify"])
+        self.repair_previous_producer()
         self.run("candidate", [self.grip, "rollback", "1"])
         app = (self.home / ".config/app/app.toml").read_text()
         require(app == "generation = 1\n", f"rollback to the previous release's generation 1 left {app!r}")
         self.run("candidate", [self.grip, "gc"])
         self.run("candidate", [launcher, "--version"])
         return {"status": "passed", "republished": self.republished, "steps": self.steps}
+
+
+    def export_corpus(self, destination: Path) -> None:
+        """#418: copy the metadata the previous release persisted (never
+        payloads) with machine paths replaced by placeholders, for the
+        released-bytes corpus test in the `test` gate."""
+        state = self.home / ".gs"
+        picked: list[tuple[Path, str]] = [(self.repo / "gripsack.lock", "gripsack.lock"),
+                                          (self.home / ".local/bin/rg", "launchers/rg")]
+        for path in sorted(state.rglob("*")):
+            relative = path.relative_to(state)
+            parts = relative.parts
+            if not path.is_file() or path.is_symlink():
+                continue
+            if parts[0] == "generations" or parts[0] == "roots" or parts[0] == "journal" \
+                    or (parts[0] == "store" and len(parts) == 3 and path.suffix == ".json") \
+                    or relative.as_posix() == "reviewed.json":
+                picked.append((path, relative.as_posix()))
+        if destination.exists():
+            shutil.rmtree(destination)
+        for source, name in picked:
+            target = destination / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            text = source.read_text()
+            for real, placeholder in ((str(self.repo), "@@REPO@@"), (str(self.home), "@@HOME@@")):
+                text = text.replace(real, placeholder)
+            target.write_text(text)
+        # The real paths let the corpus test rebuild the exact bytes the previous
+        # release hashed (receipt digests cover absolute store paths).
+        version = self.run("previous", [self.grip, "--version"]).split()[-1]
+        (destination / "corpus.json").write_text(json.dumps(
+            {"version": version, "home": str(self.home), "repo": str(self.repo)}, indent=2) + "\n")
+        print(f"[export] {len(picked)} metadata files -> {destination}", flush=True)
+
+    def repair_previous_producer(self) -> None:
+        """#414/#420: corrupt a producer entry the previous release wrote; the
+        candidate's `store-verify --repair` removes it and the next ordinary
+        apply restores it with no manual step."""
+        store = self.home / ".gs/store"
+        receipts = [json.loads(path.read_text()) for path in store.glob("*-workspace-package/package.json")]
+        [receipt] = [r for r in receipts if "tool" in r.get("commands", {})]
+        payload = Path(receipt["producer_payload"])
+        victim = payload / receipt["commands"]["tool"]["selector"]
+        entry = next(parent for parent in [victim, *victim.parents] if parent.parent == store)
+        victim.chmod(0o755)  # published payloads are read-only
+        victim.write_bytes(b"#!/bin/sh\nexit 99\n")
+        self.run("candidate", [self.grip, "store-verify"], expected=1)
+        self.run("candidate", [self.grip, "store-verify", "--repair"], expected=1)
+        require(not entry.exists(), f"store-verify --repair left the corrupt entry {entry}")
+        self.run("candidate", [self.grip, "apply", "personal"])
+        self.run("candidate", [self.grip, "store-verify"])
+        self.run("candidate", [self.home / ".local/bin/tool", "--version"])
 
 
 def main() -> int:
@@ -215,11 +274,14 @@ def main() -> int:
     parser.add_argument("--candidate-mirror", type=Path, help="directory holding the candidate's Conda helper")
     parser.add_argument("--work", type=Path, help="scratch directory (default: a new temporary one)")
     parser.add_argument("--report", type=Path)
+    parser.add_argument("--export-corpus", type=Path,
+                        help="also copy the previous release's persisted metadata here (#418)")
     args = parser.parse_args()
     os.umask(0o077)
     work = Path(tempfile.mkdtemp(prefix="upgrade-journey-", dir=args.work))
     journey = Journey(work, args.previous.resolve(), args.candidate.resolve(),
                       args.previous_mirror, args.candidate_mirror)
+    journey.export = args.export_corpus.resolve() if args.export_corpus else None
     try:
         receipt = journey.execute()
     except (GateFailure, subprocess.TimeoutExpired) as error:

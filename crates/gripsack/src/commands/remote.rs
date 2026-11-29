@@ -114,6 +114,9 @@ pub fn confirm_first_use(home: &Path, origin: &str, found: &Findings) -> Result<
     }
     let shown = gripsack_host::process::terminal::tame(normalize(origin));
     println!("first use of remote repo {shown}");
+    println!(
+        "it was evaluated in grip's sandbox; nothing has been fetched or written outside grip's cache"
+    );
     if found.is_empty() {
         println!("it declares no hooks, fetch domains or destinations outside ~");
     } else {

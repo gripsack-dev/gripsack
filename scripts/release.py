@@ -490,7 +490,9 @@ def publish(args):
     helper = next(path for path in files if path.name == f"gripsack-conda-{version}-{TARGET}")
     core = next(path for path in files if path.name == f"gripsack-{version}-{TARGET}.tar.gz")
     write_previous_pin(previous_pin(version, sha256(core), sha256(helper)))
-    print(f".ci/pilot.json previous_release → {version}; commit it with the next version bump")
+    print(f".ci/pilot.json previous_release → {version}; commit it with the next version bump, "
+          f"with crates/gripsack-exec/tests/released/{version} re-exported "
+          "(scripts/upgrade_journey.py --export-corpus; see the release skill)")
 
 
 def pin_previous(args):

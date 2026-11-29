@@ -14,7 +14,7 @@
 //! remain outside cleanup, exactly as documented for the piped path.
 use super::{
     Enforcement, NativeOutcome, ProcessDisposition, ProcessReceipt, ProcessRole, exec_payload,
-    invocation::Invocation, sys,
+    invocation::Invocation, sys, task::terminal_change,
 };
 use std::{
     ffi::OsStr,
@@ -114,23 +114,33 @@ impl Terminal {
         let own_group = unsafe { libc::getpgrp() };
         Ok(Some(Self { own_group, saved }))
     }
+    /// Every terminal change runs with SIGTTOU blocked (#431): once a
+    /// job-control child (`bash -i`) has taken the terminal, this supervisor
+    /// is a background group, and an unguarded `tcsetpgrp`/`tcsetattr` would
+    /// stop it — leaving a "Stopped" job, the tty unrestored and the process
+    /// lease unreleased.
     fn foreground(&self, group: libc::pid_t) -> io::Result<()> {
-        loop {
-            // SAFETY: stdin is a live terminal (checked at claim); the group
-            // is either this supervisor's own or the owned child's.
-            if unsafe { libc::tcsetpgrp(libc::STDIN_FILENO, group) } == 0 {
-                return Ok(());
+        terminal_change(|| {
+            loop {
+                // SAFETY: stdin is a live terminal (checked at claim); the
+                // group is either this supervisor's own or the owned child's.
+                if unsafe { libc::tcsetpgrp(libc::STDIN_FILENO, group) } == 0 {
+                    return Ok(());
+                }
+                let error = io::Error::last_os_error();
+                if error.kind() != io::ErrorKind::Interrupted {
+                    return Err(error);
+                }
             }
-            let error = io::Error::last_os_error();
-            if error.kind() != io::ErrorKind::Interrupted {
-                return Err(error);
-            }
-        }
+        })
     }
     fn restore(&self) {
         let _ = self.foreground(self.own_group);
-        // SAFETY: `saved` was captured from this terminal at claim time.
-        unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSADRAIN, &self.saved) };
+        let _ = terminal_change(|| {
+            // SAFETY: `saved` was captured from this terminal at claim time.
+            unsafe { libc::tcsetattr(libc::STDIN_FILENO, libc::TCSADRAIN, &self.saved) };
+            Ok(())
+        });
     }
 }
 
@@ -252,6 +262,15 @@ fn supervise(
         receipt.disposition = ProcessDisposition::Io;
         receipt.error = Some(super::NativeIoError::capture(&error));
         return Err(error);
+    }
+    if terminal.is_some() {
+        // A job-control child (`bash -i`) that checks the terminal before the
+        // handoff above stops its own group with SIGTTIN. That stop is not
+        // the operator's job control: resume it (as the task path does), and
+        // since a continue clears the pending stop report, the wait loop
+        // below never relays it. SAFETY: the owned group; ESRCH is the
+        // observed-exit race.
+        unsafe { libc::killpg(pid, libc::SIGCONT) };
     }
     let result = wait_loop(pid, terminal, receipt);
     if result.is_err() {

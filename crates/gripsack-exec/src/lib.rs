@@ -50,7 +50,7 @@ pub use rollback::rollback_generation;
 pub use source::preflight::{
     DeferredLayoutCheck, LayoutEvidence, inspect_known as inspect_known_layouts,
 };
-pub use update::{UpdateMode, update};
+pub use update::{UpdateMode, refresh, update};
 pub use util::LifecycleSession;
 pub use workspace::{
     AttemptId, BusyPolicy, InvocationId, TaskExecutionBinding, TaskNodeReport, TaskOutputMode,

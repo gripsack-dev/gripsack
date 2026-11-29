@@ -6,6 +6,49 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [0.62.0] — Upgrades without lock traps, and a store that says what it's doing
+
+### Changed
+
+- A grip command that has to wait for another one (an `apply`, `update` or
+  `gc` in another terminal) now says so on stderr instead of hanging
+  silently: `waiting for the gripsack lock (held by pid 4242: grip update)…`.
+  Managed launchers still wait quietly.
+  ([#422](https://github.com/gripsack-dev/gripsack/issues/422))
+- `grip store-verify` names what it is scanning on stderr (`verifying 38
+  generations…`, `verifying 236 native store roots…`) and ends with a summary
+  line: `store: ok (284 entries verified)`, or `store: 284 entries verified,
+  2 problems[, 1 repaired]`.
+
+- After installing a new grip, `grip update --refresh` is the one step that
+  re-pins its SDK in `gripsack.lock`: it rewrites only the captured
+  definitions (and the lock format), resolves nothing and moves no package
+  pin. The refusal on the first `plan`/`apply` now names it.
+  ([#428](https://github.com/gripsack-dev/gripsack/issues/428))
+- Renaming or removing an output no longer leaves its pins behind in
+  `gripsack.lock`: every `grip update` (bare, for one output, or `--refresh`)
+  drops pins of outputs that are no longer declared, and `--check` lists
+  them. Only this machine's platform entries are pruned; another platform's
+  entries may belong to a machine that still declares the output.
+  ([#430](https://github.com/gripsack-dev/gripsack/issues/430))
+- The first-use prompt for a `--repo <git url>` now says the repository was
+  evaluated in grip's sandbox and nothing was fetched or written outside
+  grip's cache. The README's Safety section documents the trust model: a
+  local checkout needs no approval, the plan lists what is new, and scripts
+  pass `--yes`. ([#421](https://github.com/gripsack-dev/gripsack/issues/421))
+
+### Fixed
+
+- Leaving `grip shell` (or `grip run --env … -- bash -i`) no longer leaves grip
+  stopped: the outer shell used to print `[1]+ Stopped grip shell …`, the
+  terminal was not restored and the run's store lease was never released. An
+  intermittent "Stopped" when the shell *started* is fixed too.
+  ([#431](https://github.com/gripsack-dev/gripsack/issues/431))
+- `grip gc` and rollback work again on homes that still keep a generation
+  written before 2026-09-27. Such a generation's record of a file grip took
+  over used an older field name, and since then every `gc` failed with `data
+  did not match any variant of untagged enum Wire`.
+
 ## [0.61.0] — Project environments where you work, and an upgrade gate
 
 ### Changed

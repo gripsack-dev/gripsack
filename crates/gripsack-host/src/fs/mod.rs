@@ -420,6 +420,15 @@ impl FlockGuard {
         Ok(Self(file))
     }
 
+    /// Replace the lock file's advisory contents while holding it. The
+    /// lock is the open file description, not the bytes, so rewriting them
+    /// never affects exclusion.
+    pub fn record(&self, contents: &[u8]) -> io::Result<()> {
+        use std::os::unix::fs::FileExt;
+        self.0.set_len(0)?;
+        self.0.write_all_at(contents, 0)
+    }
+
     /// Retain this same open-file-description lock across an explicitly
     /// admitted child exec. Exclusion lasts until the final handle closes.
     pub fn duplicate_handle(&self) -> io::Result<std::fs::File> {

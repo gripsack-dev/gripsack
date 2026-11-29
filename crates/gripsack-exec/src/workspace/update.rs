@@ -54,7 +54,11 @@ pub(crate) fn update(ir: &Ir, ctx: &Ctx, mode: UpdateMode) -> Result<UpdateSurve
         .filter(|pin| pin.conda.is_some())
         .map(|pin| pin.output.clone())
         .collect();
-    if selected.is_empty() && old_conda.is_empty() {
+    let has_orphans = pins
+        .lock
+        .clone()
+        .is_some_and(|mut lock| !prune_orphans(&mut lock, workspace).is_empty());
+    if selected.is_empty() && old_conda.is_empty() && !has_orphans {
         // An interrupted removal can leave the lock's former closure protected
         // even when no declaration remains to visit on the next publication.
         if mode == UpdateMode::Publish
@@ -75,15 +79,6 @@ pub(crate) fn update(ir: &Ir, ctx: &Ctx, mode: UpdateMode) -> Result<UpdateSurve
     } else {
         Some(Selection::admit(workspace, selected)?)
     };
-    let removed: Vec<_> = old_conda
-        .iter()
-        .filter(|name| {
-            ctx.only.is_empty()
-                && !selection
-                    .as_ref()
-                    .is_some_and(|s| s.outputs.contains_key(name.as_str()))
-        })
-        .collect();
     let definitions = captured_definitions(&ctx.repository)?;
     let changed_definitions = pins
         .lock
@@ -96,43 +91,20 @@ pub(crate) fn update(ir: &Ir, ctx: &Ctx, mode: UpdateMode) -> Result<UpdateSurve
         .map(|lock| lock.lock_version)
         .filter(|version| *version != WORKSPACE_LOCK_VERSION);
     let mut lock = pins.take_for_update(definitions);
+    let orphans = prune_orphans(&mut lock, workspace);
     let mut reports = SurveyReports::new(
         selection.as_ref().map_or(0, |s| s.required.len())
-            + removed.len()
+            + orphans.len()
             + usize::from(changed_definitions)
             + usize::from(previous_format.is_some()),
     );
-    if changed_definitions {
-        reports.push(UpdateReport {
-            output: "workspace frontend/import pins".into(),
-            status: UpdateStatus::Bumped {
-                old: had_definitions.then(|| "previous captured definitions".into()),
-                new: "current captured definitions".into(),
-            },
-            layout: Default::default(),
-        })?;
-    }
-    if let Some(version) = previous_format {
-        reports.push(UpdateReport {
-            output: "workspace lock format".into(),
-            status: UpdateStatus::Bumped {
-                old: Some(format!("v{version}")),
-                new: format!("v{WORKSPACE_LOCK_VERSION}"),
-            },
-            layout: Default::default(),
-        })?;
-    }
-    for name in removed {
-        remove_conda(&mut lock, name);
-        reports.push(UpdateReport {
-            output: name.clone(),
-            status: UpdateStatus::Bumped {
-                old: Some("frozen Conda resolution".into()),
-                new: "output no longer declared".into(),
-            },
-            layout: Default::default(),
-        })?;
-    }
+    definition_rows(
+        &mut reports,
+        changed_definitions,
+        had_definitions,
+        previous_format,
+    )?;
+    orphan_rows(&mut reports, orphans)?;
     let mut acquired = Acquired::default();
     if let Some(selection) = selection {
         for name in selection.required {
@@ -176,6 +148,144 @@ pub(crate) fn update(ir: &Ir, ctx: &Ctx, mode: UpdateMode) -> Result<UpdateSurve
     if mode == UpdateMode::Publish {
         let publish_lock = survey.summary().publishes_lock(mode);
         let roots = LockRoots::plan(ctx, &session, old_conda, Some(&lock), acquired)?;
+        if publish_lock || roots.as_ref().is_some_and(LockRoots::needs_reconciliation) {
+            pins.publish(ctx, &session, publish_lock.then_some(lock), roots)?;
+        }
+    }
+    Ok(survey)
+}
+
+/// The rows every lock publication reports for its captured definitions and
+/// format, whether or not any output is resolved.
+fn definition_rows(
+    reports: &mut SurveyReports,
+    changed_definitions: bool,
+    had_definitions: bool,
+    previous_format: Option<u32>,
+) -> Result<(), ExecError> {
+    if changed_definitions {
+        reports.push(UpdateReport {
+            output: "workspace frontend/import pins".into(),
+            status: UpdateStatus::Bumped {
+                old: had_definitions.then(|| "previous captured definitions".into()),
+                new: "current captured definitions".into(),
+            },
+            layout: Default::default(),
+        })?;
+    }
+    if let Some(version) = previous_format {
+        reports.push(UpdateReport {
+            output: "workspace lock format".into(),
+            status: UpdateStatus::Bumped {
+                old: Some(format!("v{version}")),
+                new: format!("v{WORKSPACE_LOCK_VERSION}"),
+            },
+            layout: Default::default(),
+        })?;
+    }
+    Ok(())
+}
+
+/// Drop pins whose output this evaluation no longer declares as something
+/// that can carry one (#430): a package or a service. Only this host's
+/// os/arch resolutions are touched, whatever their ABI suffix: an output this
+/// host does not declare may be declared on another machine sharing the lock.
+/// Returns `(output, platform key)` for each dropped pin.
+fn prune_orphans(lock: &mut WorkspaceLock, workspace: &WorkspaceCatalog) -> Vec<(String, String)> {
+    let carriers: BTreeSet<&str> = workspace
+        .outputs
+        .iter()
+        .filter(|output| {
+            matches!(
+                output,
+                WorkspaceOutput::Package(_) | WorkspaceOutput::Service(_)
+            )
+        })
+        .map(WorkspaceOutput::name)
+        .collect();
+    let host = format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH);
+    let mut dropped = Vec::new();
+    let mut emptied = Vec::new();
+    for (key, resolution) in &mut lock.resolutions {
+        if key != &host && !key.starts_with(&format!("{host}-")) {
+            continue;
+        }
+        let before = resolution.pins.len();
+        resolution.pins.retain(|pin| {
+            let keep = carriers.contains(pin.output.as_str());
+            if !keep {
+                dropped.push((pin.output.clone(), key.clone()));
+            }
+            keep
+        });
+        if before != 0 && resolution.pins.is_empty() && resolution.transitive.is_empty() {
+            emptied.push(key.clone());
+        }
+    }
+    for key in emptied {
+        lock.resolutions.remove(&key);
+    }
+    dropped
+}
+
+fn orphan_rows(
+    reports: &mut SurveyReports,
+    orphans: Vec<(String, String)>,
+) -> Result<(), ExecError> {
+    for (output, platform) in orphans {
+        reports.push(UpdateReport {
+            output: format!("{output} ({platform})"),
+            status: UpdateStatus::Bumped {
+                old: Some("pinned".into()),
+                new: "removed: output no longer declared".into(),
+            },
+            layout: Default::default(),
+        })?;
+    }
+    Ok(())
+}
+
+/// `grip update --refresh` (#428): re-pin only what this grip and checkout
+/// captured — the frontend/import definitions and the lock format — and
+/// resolve nothing, so no package pin moves. This is the step after
+/// installing a new grip, whose embedded SDK changes `definitions.frontend`.
+pub(crate) fn refresh(ir: &Ir, ctx: &Ctx, mode: UpdateMode) -> Result<UpdateSurvey, ExecError> {
+    if let Some(diagnostic) = gripsack_ir::sema::run(ir)
+        .into_iter()
+        .find(|diagnostic| diagnostic.severity == Severity::Error)
+    {
+        return Err(ExecError::Gate(diagnostic));
+    }
+    let session = LifecycleSession::acquire(&ctx.home)?;
+    let mut pins = WorkspacePins::read(&ctx.repository)?;
+    let Some(current) = pins.lock.as_ref() else {
+        return Err(ExecError::Gate(Diagnostic::error(
+            codes::EXEC_STEP,
+            "there is no gripsack.lock to refresh; run `grip update` to create one",
+        )));
+    };
+    let old_conda: BTreeSet<_> = current
+        .resolutions
+        .values()
+        .flat_map(|resolution| &resolution.pins)
+        .filter(|pin| pin.conda.is_some())
+        .map(|pin| pin.output.clone())
+        .collect();
+    let definitions = captured_definitions(&ctx.repository)?;
+    let changed_definitions = current.definitions != definitions;
+    let previous_format =
+        Some(current.lock_version).filter(|version| *version != WORKSPACE_LOCK_VERSION);
+    let mut lock = pins.take_for_update(definitions);
+    let orphans = prune_orphans(&mut lock, &ir.workspace);
+    let mut reports = SurveyReports::new(
+        usize::from(changed_definitions) + usize::from(previous_format.is_some()) + orphans.len(),
+    );
+    definition_rows(&mut reports, changed_definitions, true, previous_format)?;
+    orphan_rows(&mut reports, orphans)?;
+    let survey = reports.finish()?;
+    if mode == UpdateMode::Publish {
+        let publish_lock = survey.summary().publishes_lock(mode);
+        let roots = LockRoots::plan(ctx, &session, old_conda, Some(&lock), Acquired::default())?;
         if publish_lock || roots.as_ref().is_some_and(LockRoots::needs_reconciliation) {
             pins.publish(ctx, &session, publish_lock.then_some(lock), roots)?;
         }
