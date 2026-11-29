@@ -182,7 +182,10 @@ class Journey:
                    if op.get("kind") not in ("satisfied", "deferred", "preserved")
                    or op.get("authority") != "none"]
         require(not changed, f"candidate plans changes on the previous release's store: {changed[:5]}")
-        self.run("candidate", [self.grip, "apply", *self.yes(), "personal"])
+        # No --yes and no terminal (#421): everything the previous release
+        # applied was reviewed, so an upgrade that made any hook, fetch domain
+        # or outside destination "new" again refuses here and fails the gate.
+        self.run("candidate", [self.grip, "apply", "personal"])
         after = self.generations()
         if after != before:
             # The refreshed frontend pin is a new semantic review, so one

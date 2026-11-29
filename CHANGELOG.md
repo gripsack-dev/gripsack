@@ -29,6 +29,11 @@ User-visible changes per release. Design decisions live in the
   them. Only this machine's platform entries are pruned; another platform's
   entries may belong to a machine that still declares the output.
   ([#430](https://github.com/gripsack-dev/gripsack/issues/430))
+- The first-use prompt for a `--repo <git url>` now says the repository was
+  evaluated in grip's sandbox and nothing was fetched or written outside
+  grip's cache. The README's Safety section documents the trust model: a
+  local checkout needs no approval, the plan lists what is new, and scripts
+  pass `--yes`. ([#421](https://github.com/gripsack-dev/gripsack/issues/421))
 
 ### Fixed
 

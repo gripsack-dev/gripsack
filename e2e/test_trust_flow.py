@@ -111,11 +111,17 @@ def test_apply_confirms_only_new_items_and_scripts_need_yes(sandbox):
     assert quiet.returncode == 0, quiet.stdout + quiet.stderr
     assert "needs review" not in quiet.stdout and "new since" not in quiet.stdout
 
-    # A changed hook body or a new domain is new again.
-    declare(repo, url="https://other.example.test/install.sh")
+    # A changed hook body or a new domain is new again, and without a
+    # terminal or --yes the refusal changes nothing (#421).
+    generation = current(sandbox).resolve()
+    owned = (sandbox / ".trust-flow-owned").read_bytes()
+    declare(repo, url="https://other.example.test/install.sh", content="w")
     again = grip("apply", cwd=repo, approve=False)
     assert again.returncode != 0
     assert "other.example.test" in again.stdout
+    assert "re-run with --yes" in again.stderr
+    assert current(sandbox).resolve() == generation
+    assert (sandbox / ".trust-flow-owned").read_bytes() == owned
 
 
 @pytest.mark.skipif(not shutil.which("script"), reason="script(1) not available")
@@ -174,6 +180,7 @@ def test_remote_repo_is_trusted_on_first_use_by_origin_url(sandbox):
     refused = grip("check", "--repo", url, cwd=sandbox, approve=False)
     assert refused.returncode != 0
     assert "first use of remote repo" in refused.stdout
+    assert "evaluated in grip's sandbox; nothing has been fetched or written" in refused.stdout
     assert "hook setup" in refused.stdout and "downloads.example.test" in refused.stdout
     assert "re-run with --yes" in refused.stderr
     assert known(sandbox) == []
