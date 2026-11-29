@@ -13,6 +13,10 @@ User-visible changes per release. Design decisions live in the
   terminal was not restored and the run's store lease was never released. An
   intermittent "Stopped" when the shell *started* is fixed too.
   ([#431](https://github.com/gripsack-dev/gripsack/issues/431))
+- `grip gc` and rollback work again on homes that still keep a generation
+  written before 2026-09-27. Such a generation's record of a file grip took
+  over used an older field name, and since then every `gc` failed with `data
+  did not match any variant of untagged enum Wire`.
 
 ## [0.61.0] — Project environments where you work, and an upgrade gate
 
