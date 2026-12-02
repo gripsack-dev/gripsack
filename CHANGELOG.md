@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [0.63.0] — Shell bodies you can trust before they run
+
 ### Added
 
 - `` sh`…` `` writes multiline hook, check and task bodies for the host shell,
