@@ -138,11 +138,15 @@ pub(crate) fn prepare_apply_in_session(
     let predecessor = NativeProfiles::migration_predecessor(&ctx.home)?;
     let check_retention = if workspace.outputs.iter().any(|output| {
         matches!(output, WorkspaceOutput::Profile(profile)
-            if selected.contains(&profile.name) && profile.files.iter().any(|file| !file.checks.is_empty()))
+            if selected.contains(&profile.name)
+                && (!profile.hooks.is_empty()
+                    || profile.files.iter().any(|file| !file.checks.is_empty())))
     }) {
         Some(super::roots::RetentionSet::admit(
             &held.session,
-            held.closures.iter().flat_map(|(_, paths)| paths.iter().cloned()),
+            held.closures
+                .iter()
+                .flat_map(|(_, paths)| paths.iter().cloned()),
         )?)
     } else {
         None

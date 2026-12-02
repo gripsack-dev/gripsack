@@ -271,6 +271,11 @@ write `2n+1` backslashes to retain `n` shell backslashes (for example,
 `$NAME`, `$(command)`, quoting, heredocs and parameter expansion are Bash syntax,
 not JavaScript interpolation.
 
+`grip apply` syntax-checks each `bash` hook and check body with the pinned
+interpreter (`-n`, with `extglob` enabled) before the generation flips. A syntax
+error refuses the apply, changes nothing, and cites the original `gripsack.ts`
+line. `grip plan` and `grip check` run nothing, so they do not report it.
+
 JavaScript substitutions (`${expression}` without the template escape) are type
 errors and are rejected with a source-located diagnostic at runtime. JavaScript
 evaluates substitution expressions **before** calling any tag: this API does not

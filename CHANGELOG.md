@@ -18,6 +18,12 @@ User-visible changes per release. Design decisions live in the
   `examples/workspaces/19-host-shell-hook`.
   ([#444](https://github.com/gripsack-dev/gripsack/issues/444))
 
+- `grip apply` now syntax-checks every `bash` hook and file-check body (with
+  `bash -n`) before the generation is linked. A syntax error refuses the apply,
+  leaves the current generation and your files untouched, and points at the
+  offending line of `gripsack.ts`. `grip plan` and `grip check` still run
+  nothing. ([#445](https://github.com/gripsack-dev/gripsack/issues/445))
+
 ### Documentation
 
 - The SDK README now says how a body relaxes the fixed strict mode explicitly
