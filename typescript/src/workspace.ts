@@ -9,8 +9,8 @@
  * value/target admission, commands, files, outputs and emission.
  */
 
-export { artifact, bash, exec, hostPath, lit, packageCommand, runBash, sourcePath, outputPath } from "./workspace/commands.ts";
-export type { BashBuilder, BashCommandBuilder, ExecBuilder } from "./workspace/commands.ts";
+export { artifact, bash, exec, hostPath, lit, packageCommand, runBash, sh, sourcePath, outputPath } from "./workspace/commands.ts";
+export type { BashBuilder, BashCommandBuilder, ExecBuilder, ShBuilder } from "./workspace/commands.ts";
 export { ensureArtifact, input, inputDirectory, inputFile, lock } from "./workspace/bindings.ts";
 export { service } from "./workspace/services.ts";
 export {

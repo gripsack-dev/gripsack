@@ -6,6 +6,25 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Added
+
+- `` sh`…` `` writes multiline hook, check and task bodies for the host shell,
+  so driving host tools no longer needs a pinned Bash package or an inline
+  `exec(["/bin/sh", "-c", script])` string. The body runs as
+  `/bin/sh -e -u -c <body>` (POSIX `sh` has no `pipefail`), the plan prints
+  that command, and the `bash` literal rules apply: dedented bodies, no
+  JavaScript interpolation, typed `.env()`/`.cwd()`.
+  `.with(packageCommand(...))` pins an interpreter instead. Example:
+  `examples/workspaces/19-host-shell-hook`.
+  ([#444](https://github.com/gripsack-dev/gripsack/issues/444))
+
+### Documentation
+
+- The SDK README now says how a body relaxes the fixed strict mode explicitly
+  (`set +e`, `cmd || true`) and recommends a repository script deployed with
+  `file()` and checked with a `pre_flip` `sh -n` for long scripts.
+  ([#446](https://github.com/gripsack-dev/gripsack/issues/446))
+
 ## [0.62.0] — Upgrades without lock traps, and a store that says what it's doing
 
 ### Changed

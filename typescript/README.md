@@ -176,6 +176,52 @@ Scheduled jobs freeze selectors before capturing their declarations; replay uses
 those concrete paths without consulting today's lock. Older captured literal
 selectors—including brace filenames—retain their original meaning.
 
+Use the `sh` tag for multiline hook, check and task bodies that drive host
+tools living outside the store (an editor CLI, `jq` over a settings file you
+own). It runs the host's `/bin/sh` — an absolute, declared path, never a `PATH`
+lookup — as `/bin/sh -e -u -c <body> gripsack-sh`, and the plan prints that
+command. POSIX `sh` has no `pipefail` (Debian and Ubuntu's dash rejects
+`-o pipefail`), so `sh` bodies get only `-e -u`. `.with(packageCommand(...))`
+pins a packaged interpreter instead. Literal rules are the same as `bash`
+below: dedented bodies, no JavaScript interpolation, typed `.env()` and
+`.cwd()`.
+
+<!-- example: examples/workspaces/19-host-shell-hook/gripsack.ts -->
+```ts
+import {
+  defineWorkspace, file, hook, lit, literalText, profile, sh, symlinkTo, workspace,
+} from "@gripsack/core";
+
+// sh`...` runs on the host /bin/sh with -e -u (POSIX sh has no pipefail).
+// Use it for hooks that drive host tools living outside the store.
+const register = hook("register-editor", {
+  trigger: "post_link",
+  run: sh`
+    state="$HOME/.local/state/editor"
+    mkdir -p "$state"
+    # Optional host tool: skip it explicitly instead of failing the hook.
+    if command -v editor-cli >/dev/null 2>&1; then
+      editor-cli theme set "$THEME"
+    fi
+    printf '%s\n' "$THEME" > "$state/registered"
+  `.env("THEME", lit("dark")).build(),
+});
+
+const dotfiles = profile("dotfiles", {
+  files: [file({
+    content: literalText('theme = "dark"\n'),
+    destination: symlinkTo("~/.config/editor/config.toml"),
+  })],
+  hooks: ["register-editor"],
+});
+
+export default defineWorkspace(() => workspace({ outputs: [register, dotfiles] }));
+```
+
+Until IR11 (#322) an `sh` command is recorded as an ordinary `exec`: runtime
+errors name `gripsack-sh: line N` in the dedented body rather than the
+`gripsack.ts` line, and the body is not syntax-checked before the flip.
+
 Use the `bash` tag for literal scripts, then bind an explicitly declared package
 interpreter. For example, with a package named `shell` exporting `bash`:
 
@@ -209,7 +255,11 @@ const same = runBash({
 The interpreter is resolved from the package's pinned artifact, never discovered
 from `PATH`; `packageCommand` can additionally require an executable SHA-256.
 Bash always receives `-e -u -o pipefail`. Options cannot silently override these
-strict defaults. Typed environment values and cwd paths remain typed until native
+strict defaults, but a body can relax them explicitly and visibly: `cmd || true`
+tolerates one failing command, and `set +e` makes the rest of the body
+fail-open (`-u` and `pipefail` stay on unless the body also runs `set +u` or
+`set +o pipefail`). A hook that still exits non-zero is recorded as failed
+(degraded) and never rolls the generation back; `grip hooks list` shows it. Typed environment values and cwd paths remain typed until native
 execution; env values are not pasted into the script.
 
 Leading-newline literals are dedented, with each generated line mapped to its
@@ -227,6 +277,12 @@ evaluates substitution expressions **before** calling any tag: this API does not
 sandbox those expressions or authorize their effects. Use literal scripts and
 typed `.env(...)` bindings instead. Plain object-form strings support one-line
 scripts; use `bash` for multiline bodies so diagnostics retain their source map.
+
+For long scripts, keep the script as a repository file: deploy it with `file()`,
+run it with `exec`, and attach a `pre_flip` check such as `/bin/sh -n` (see
+[12-file-check](../examples/workspaces/12-file-check/gripsack.ts)). The script
+keeps shellcheck and editor support, and a syntax error stops `apply` before
+anything is linked.
 
 `task` declares steps, prerequisites, optional environment, mutation locks and
 postcondition checks. `check` names a subject and command. `hook` declares a

@@ -5,7 +5,7 @@ status: "accepted"
 implementation: "in-progress"
 authors: ["tknawara"]
 created: "2026-11-09"
-updated: "2026-11-29"
+updated: "2026-12-02"
 issue: "https://github.com/gripsack-dev/gripsack/issues/310"
 milestone: "Later"
 supersedes: []
@@ -101,6 +101,7 @@ Ordered. Each step is one or more PRs under the normal gates.
 ### Step 4: the host shell by default (rework, S)
 - `` sh`…` `` runs `/bin/sh` with the environment's binaries on `PATH`, and the plan prints the interpreter. `sh.with(pkg)` pins one.
 - Tasks are already unsandboxed on the live checkout, so the pinned-Bash prerequisite bought nothing.
+- **As built (2026-12-02, #444, core 0.63):** by owner decision on 2026-12-01, the authoring API ships ahead of IR11 and §5's grouping no longer holds for it. `` sh`…` `` lowers to an IR10 `exec` of `/bin/sh -e -u -c <body> gripsack-sh`, and `` sh`…`.with(packageCommand(...)) `` pins an interpreter. There is no `pipefail`, because dash, Ubuntu's `/bin/sh`, rejects `-o pipefail`. The command kind with a `line_map`, which brings `sh` bodies under the pre-flip syntax check (#445), stays with IR11 in #322. Open owner question: #448, the identity of a retained host program.
 
 ### Step 5: cut the second products (cut, M total)
 - **Remove** `grip package` with its OCI transport, Ed25519 trust and `sharing-reference.md`.

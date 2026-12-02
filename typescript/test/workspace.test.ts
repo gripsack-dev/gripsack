@@ -27,6 +27,7 @@ import {
   repoFile,
   runBash,
   schedule,
+  sh,
   symlinkTo,
   targetPlatform,
   task,
@@ -233,6 +234,71 @@ echo bottom`;
     () => runBash({ interpreter: packageCommand("bash", "bash"), body: "echo one\necho two" }),
     /multiline body needs bash/,
   );
+});
+
+Deno.test("sh lowers to /bin/sh -e -u -c without pipefail and keeps literal rules", async () => {
+  const command = sh`
+      printf '%s\n' "\${MESSAGE:-ready}"
+      jq . "$HOME/settings.json" >/dev/null
+    `.env("MESSAGE", lit("two words")).cwd(hostPath("/tmp")).build();
+  assert.equal(command.kind, "exec");
+  assert.deepEqual(command.argv, [
+    { kind: "literal", value: "/bin/sh" },
+    { kind: "literal", value: "-e" },
+    { kind: "literal", value: "-u" },
+    { kind: "literal", value: "-c" },
+    { kind: "literal", value: 'printf \'%s\\n\' "${MESSAGE:-ready}"\njq . "$HOME/settings.json" >/dev/null' },
+    { kind: "literal", value: "gripsack-sh" },
+  ]);
+  assert.ok(!JSON.stringify(command.argv).includes("pipefail"), "POSIX sh has no pipefail");
+  assert.deepEqual(command.env, { MESSAGE: { kind: "literal", value: "two words" } });
+  assert.deepEqual(command.cwd, { kind: "host", path: "/tmp" });
+  const file = (await Deno.readTextFile(new URL(import.meta.url))).split("\n");
+  const site = file.findIndex((line) => line.trim() === "const command = sh`") + 1;
+  assert.equal(command.span.line, site, "the command span is the template's opening line");
+  assert.match(command.span.file, /workspace\.test\.ts$/);
+  assert.ok(Object.isFrozen(command) && Object.isFrozen(command.argv));
+  const evaluated = thrownDiagnostic(
+    // @ts-expect-error JavaScript substitutions are not typed command bindings.
+    () => sh`echo ${"dynamic"}`,
+    "E130",
+  );
+  assert.match(evaluated.message, /^sh: JavaScript interpolation is not a literal shell body/);
+  const interpolationSite = file.findIndex((line) => line.includes('() => sh`echo ${"dynamic"}`')) + 1;
+  assert.equal(evaluated.labels[0]?.span?.line, interpolationSite);
+});
+
+Deno.test("sh pins an interpreter only through a declared package command", () => {
+  const body = sh`echo pinned`;
+  const pinned = body.with(packageCommand("shell", "dash")).env("B", lit("2")).env("A", lit("1")).build();
+  assert.deepEqual(pinned.argv[0], { kind: "package_command", package: "shell", command: "dash" });
+  assert.deepEqual(pinned.argv.slice(1).map((arg) => (arg as { value: string }).value), [
+    "-e", "-u", "-c", "echo pinned", "gripsack-sh",
+  ]);
+  assert.deepEqual(Object.keys(pinned.env ?? {}), ["A", "B"]);
+  assert.deepEqual(body.build().argv[0], { kind: "literal", value: "/bin/sh" }, "branches never share state");
+  for (const ambient of [lit("bash"), hostPath("/bin/bash")]) {
+    assert.throws(() => body.with(ambient as never));
+  }
+  const diagnostic = thrownDiagnostic(() => body.with(lit("bash") as never), "E128");
+  assert.ok(diagnostic.labels[0]?.span?.file.endsWith("workspace.test.ts"));
+  assert.throws(() => body.env("COMMAND", packageCommand("tools", "jq")), /environment values are/);
+});
+
+Deno.test("sh commands are accepted wherever exec commands are", () => {
+  const ir = emit(workspace({
+    outputs: [
+      hook("register-mcp", {
+        trigger: "post_link",
+        run: sh`
+          claude mcp add example -- example-server
+        `.build(),
+      }),
+    ],
+  }));
+  const output = ir.workspace.outputs.find((o: { name: string }) => o.name === "register-mcp");
+  assert.equal(output.run.kind, "exec");
+  assert.equal(output.run.argv[4].value, "claude mcp add example -- example-server");
 });
 
 Deno.test("Bash fluent and object forms normalize without sharing mutable state", () => {

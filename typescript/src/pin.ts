@@ -43,6 +43,7 @@ export const service = api.service;
 export const repoFile = api.repoFile;
 export const runBash = api.runBash;
 export const schedule = api.schedule;
+export const sh = api.sh;
 export const symlinkTo = api.symlinkTo;
 export const targetPlatform = api.targetPlatform;
 export const task = api.task;
@@ -68,6 +69,7 @@ export type {
   EnvironmentSpec,
   ExecBuilder,
   ExecSpec,
+  ShBuilder,
   FactView,
   FetchSource,
   Fetch,

@@ -411,3 +411,42 @@ def test_run_bash_package_interpreter_freezes_argv_and_replays_identity(sandbox,
     run(repo, "apply")
     assert effect.read_text().splitlines() == expected
     assert outcomes(repo) == final
+
+
+def test_sh_tag_runs_a_multiline_body_on_the_host_posix_shell(sandbox):
+    """sh`...` (#444): dedented literal body, typed env, /bin/sh -e -u, no pipefail."""
+    repo = sandbox / "sh-hooks"
+    repo.mkdir()
+    effect = sandbox / "sh-effect"
+    (repo / "gripsack.ts").write_text(r'''import {
+  defineWorkspace, workspace, profile, file, literalText, trackedCopyTo,
+  hook, lit, sh,
+} from "@gripsack/core";
+const register = hook("register", {
+  trigger: "post_link",
+  run: sh`
+    # A POSIX body: dash would reject -o pipefail, so sh never passes it.
+    printf '%s|%s\n' "$MESSAGE" "$0" >> "$EFFECT"
+    case "$(cat "$HOME/.workspace-hook-owned")" in
+      active) printf 'linked\n' >> "$EFFECT" ;;
+    esac
+  `.env("MESSAGE", lit("two words; not shell code")).env("EFFECT", lit(''' + json.dumps(str(effect)) + r''')).build(),
+});
+const strict = hook("strict", {
+  trigger: "post_link",
+  run: sh`
+    printf '%s\n' "$NOT_DECLARED"
+  `.build(),
+});
+export default defineWorkspace(() => workspace({outputs: [register, strict,
+  profile("personal", {files: [file({content: literalText("active"),
+    destination: trackedCopyTo("~/.workspace-hook-owned")})], hooks: ["register", "strict"]})]}));
+''')
+    planned = run(repo, "plan")
+    assert "/bin/sh" in planned.stdout + planned.stderr
+    run(repo, "apply")
+    assert effect.read_text() == "two words; not shell code|gripsack-sh\nlinked\n"
+    rows = outcomes(repo)
+    # -u is on: an undeclared variable fails the hook (degraded, never rolled back).
+    assert sorted(row["state"]["kind"] for row in rows) == ["failed", "succeeded"], rows
+    assert (sandbox / ".workspace-hook-owned").read_text() == "active"
