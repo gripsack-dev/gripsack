@@ -6,6 +6,14 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Added
+
+- `grip apply` now syntax-checks every `bash` hook and file-check body (with
+  `bash -n`) before the generation is linked. A syntax error refuses the apply,
+  leaves the current generation and your files untouched, and points at the
+  offending line of `gripsack.ts`. `grip plan` and `grip check` still run
+  nothing. ([#445](https://github.com/gripsack-dev/gripsack/issues/445))
+
 ## [0.62.0] — Upgrades without lock traps, and a store that says what it's doing
 
 ### Changed
