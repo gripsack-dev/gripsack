@@ -495,6 +495,7 @@ export {
   repoTree,
   runBash,
   schedule,
+  sh,
   symlinkTo,
   targetPlatform,
   task,
@@ -518,6 +519,7 @@ export type {
   EnvironmentSpec,
   ExecBuilder,
   ExecSpec,
+  ShBuilder,
   HookSpec,
   PackageLayout,
   PackageSpec,
@@ -781,6 +783,7 @@ export const service = api.service;
 export const repoFile = api.repoFile;
 export const runBash = api.runBash;
 export const schedule = api.schedule;
+export const sh = api.sh;
 export const symlinkTo = api.symlinkTo;
 export const targetPlatform = api.targetPlatform;
 export const task = api.task;
@@ -806,6 +809,7 @@ export type {
   EnvironmentSpec,
   ExecBuilder,
   ExecSpec,
+  ShBuilder,
   FactView,
   FetchSource,
   Fetch,
@@ -1232,18 +1236,18 @@ function dedent(body: string, span: Span): { text: string; lineMap?: number[] } 
   };
 }
 
-/** Literal Bash authoring. JavaScript substitutions are never command
- * bindings: use typed env values instead. Decode template delimiters
- * (\` and \${) and their preceding escape pairs, not shell escapes. */
-export function bash(parts: TemplateStringsArray, ...values: never[]): BashBuilder {
-  const span = nodeSpan(undefined, "bash`...`");
+/** Decode one tagged template literal shared by `bash` and `sh`: reject
+ *  JavaScript substitutions and keep raw shell bytes except template
+ *  delimiters (\` and \${) and their preceding escape pairs. */
+function literalTemplate(tag: string, parts: TemplateStringsArray, values: readonly unknown[]): { text: string; span: Span } {
+  const span = nodeSpan(undefined, `${tag}\`...\``);
   if (values.length !== 0 || parts.raw.length !== 1) {
     const before = parts.raw[0] ?? "";
     const line = span.line + before.split("\n").length - 1;
     throw new DiagnosticError({
       code: diagnosticCodes.invalidWorkspaceValue,
       severity: "error",
-      message: "bash: JavaScript interpolation is not a literal Bash body",
+      message: `${tag}: JavaScript interpolation is not a literal ${tag === "sh" ? "shell" : "Bash"} body`,
       labels: [{ span: { file: span.file, line }, note: "interpolation rejected here" }],
       help: "pass dynamic values through typed env/argv bindings",
     });
@@ -1253,7 +1257,91 @@ export function bash(parts: TemplateStringsArray, ...values: never[]): BashBuild
   const text = parts.raw[0]!.replace(/(\\+)(`|\$\{)/g, (match, slashes: string, delimiter: string) =>
     slashes.length % 2 === 1 ? slashes.slice(0, (slashes.length - 1) / 2) + delimiter : match
   );
-  return Object.freeze(new LiteralBash(text, freezeDeep(span)));
+  return { text, span: freezeDeep(span) };
+}
+
+/** Literal Bash authoring. JavaScript substitutions are never command
+ * bindings: use typed env values instead. Decode template delimiters
+ * (\` and \${) and their preceding escape pairs, not shell escapes. */
+export function bash(parts: TemplateStringsArray, ...values: never[]): BashBuilder {
+  const { text, span } = literalTemplate("bash", parts, values);
+  return Object.freeze(new LiteralBash(text, span));
+}
+
+/** The host POSIX shell `sh` runs by default: an absolute, declared path,
+ *  never a PATH lookup (A1-03). */
+export const HOST_SH = "/bin/sh";
+
+/** POSIX strict options for `sh` bodies. POSIX sh has no `pipefail`
+ *  (dash rejects `-o pipefail`), so only `-e -u` are fixed. */
+export const SH_OPTIONS = Object.freeze(["-e", "-u"] as const);
+
+/** Literal POSIX shell authoring (RFC 0059 step 4). The body runs as
+ *  `/bin/sh -e -u -c <body> gripsack-sh`, or under `.with(packageCommand(...))`
+ *  when pinned. Same literal rules as `bash`: no interpolation, typed
+ *  `.env()` bindings, dedented multiline bodies. Lowers to an `exec`. */
+export function sh(parts: TemplateStringsArray, ...values: never[]): ShBuilder {
+  const { text, span } = literalTemplate("sh", parts, values);
+  return shBuilder({ text, span, interpreter: freezeDeep(lit(HOST_SH)) });
+}
+
+/** Immutable `sh` authoring; each method returns a new branch. */
+export interface ShBuilder {
+  /** Pin the interpreter to a declared package command instead of /bin/sh. */
+  with(command: WorkspacePackageCommand): ShBuilder;
+  env(name: string, value: WorkspaceArg | string): ShBuilder;
+  cwd(path: WorkspacePath): ShBuilder;
+  build(): WorkspaceExecCommand;
+}
+
+interface ShSpec {
+  readonly text: string;
+  readonly span: Span;
+  readonly interpreter: WorkspaceArg;
+  readonly env?: Record<string, WorkspaceArg>;
+  readonly cwd?: WorkspacePath;
+}
+
+function shBuilder(spec: ShSpec): ShBuilder {
+  return Object.freeze({
+    with(command: WorkspacePackageCommand): ShBuilder {
+      const pin = asArg(command, "sh`...`.with");
+      if (pin.kind !== "package_command") {
+        throw errorAt(
+          diagnosticCodes.badWorkspaceContext,
+          "sh`...`.with requires a declared packageCommand — the default interpreter is /bin/sh; ambient shells are never discovered (A1-03)",
+          spec.span,
+          "shell literal declared here",
+        );
+      }
+      return shBuilder({ ...spec, interpreter: freezeDeep(pin) });
+    },
+    env(name: string, value: WorkspaceArg | string): ShBuilder {
+      const key = asName(name, "sh`...`.env(name)");
+      const entry = asAuthoredEnv({ [key]: value }, "sh`...`.env")!;
+      return shBuilder({ ...spec, env: { ...spec.env, ...freezeDeep(entry) } });
+    },
+    cwd(path: WorkspacePath): ShBuilder {
+      return shBuilder({ ...spec, cwd: freezeDeep(asPath(path, "sh`...`.cwd")) });
+    },
+    build(): WorkspaceExecCommand {
+      // IR10 has no shell command kind for a host interpreter; lower to the
+      // exact argv the core already admits. IR11 (#322) adds a line map.
+      const { text } = dedent(spec.text, spec.span);
+      return exec({
+        argv: [
+          spec.interpreter,
+          ...SH_OPTIONS.map((option) => lit(option)),
+          lit("-c"),
+          lit(text),
+          lit("gripsack-sh"),
+        ],
+        ...(spec.env ? { env: spec.env } : {}),
+        ...(spec.cwd !== undefined ? { cwd: spec.cwd } : {}),
+        span: spec.span,
+      });
+    },
+  });
 }
 
 /** A literal Bash body run under a pinned package interpreter. The
@@ -3961,8 +4049,8 @@ export function duplicateError(name: string, first: Span, again: Span): Diagnost
  * value/target admission, commands, files, outputs and emission.
  */
 
-export { artifact, bash, exec, hostPath, lit, packageCommand, runBash, sourcePath, outputPath } from "./workspace/commands.ts";
-export type { BashBuilder, BashCommandBuilder, ExecBuilder } from "./workspace/commands.ts";
+export { artifact, bash, exec, hostPath, lit, packageCommand, runBash, sh, sourcePath, outputPath } from "./workspace/commands.ts";
+export type { BashBuilder, BashCommandBuilder, ExecBuilder, ShBuilder } from "./workspace/commands.ts";
 export { ensureArtifact, input, inputDirectory, inputFile, lock } from "./workspace/bindings.ts";
 export { service } from "./workspace/services.ts";
 export {
@@ -4084,7 +4172,7 @@ export const source = { package: packageSource };
 "#),
     ("package.json", r#"{
   "name": "@gripsack/core",
-  "version": "0.62.0",
+  "version": "0.63.0",
   "description": "gripsack TypeScript workspace SDK — typed declarations, emits IR10",
   "license": "MIT",
   "type": "module",

@@ -3,6 +3,7 @@
 //! replay verifies it and repeats native executable/layout admission.
 mod command;
 pub(super) mod snapshot;
+pub(in crate::workspace) mod syntax;
 
 use super::{consumer, realize::Realization};
 use crate::ExecError;
@@ -63,6 +64,7 @@ pub(super) fn prepare(
     stage: &Path,
     host: &consumer::admit::NativeContext<'_>,
     deadline: Instant,
+    protection: &super::profile_checks::Protection<'_>,
 ) -> Result<Vec<PreparedHook>, ExecError> {
     let environment = OperatorEnvironment::capture()?;
     let options = super::BuildOptions {
@@ -82,6 +84,15 @@ pub(super) fn prepare(
             ));
         };
         let context = snapshot::capture(&hook.run, realization, home, host, &options)?;
+        syntax::check(
+            &hook.run,
+            &hook.run,
+            hook.run.span(),
+            realization,
+            host,
+            &options,
+            protection,
+        )?;
         let bytes = context
             .encode()
             .map_err(|error| super::file_failure(&hook.span, error))?;

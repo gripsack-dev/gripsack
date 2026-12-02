@@ -46,6 +46,10 @@ APPLY = {
     "12-file-check": ("dotfiles", {".config/shell/settings.sh": 'export EDITOR=vi\nalias ll="ls -l"\n'}),
     "14-managed-block": ("dotfiles", {".profile": None}),
     "15-symlink-dotfile": ("dotfiles", {".config/editor/config.toml": 'theme = "dark"\n'}),
+    "19-host-shell-hook": ("dotfiles", {
+        ".config/editor/config.toml": 'theme = "dark"\n',
+        ".local/state/editor/registered": "dark\n",
+    }),
 }
 # Run in full by test_release_archive_example_runs_on_glibc against a fixture.
 RELEASE = "06-release-archive"

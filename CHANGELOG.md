@@ -6,6 +6,39 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [0.63.0] — Shell bodies you can trust before they run
+
+### Added
+
+- `` sh`…` `` writes multiline hook, check and task bodies for the host shell,
+  so driving host tools no longer needs a pinned Bash package or an inline
+  `exec(["/bin/sh", "-c", script])` string. The body runs as
+  `/bin/sh -e -u -c <body>` (POSIX `sh` has no `pipefail`), the plan prints
+  that command, and the `bash` literal rules apply: dedented bodies, no
+  JavaScript interpolation, typed `.env()`/`.cwd()`.
+  `.with(packageCommand(...))` pins an interpreter instead. Example:
+  `examples/workspaces/19-host-shell-hook`.
+  ([#444](https://github.com/gripsack-dev/gripsack/issues/444))
+
+- `grip apply` now syntax-checks every `bash` hook and file-check body (with
+  `bash -n`) before the generation is linked. A syntax error refuses the apply,
+  leaves the current generation and your files untouched, and points at the
+  offending line of `gripsack.ts`. `grip plan` and `grip check` still run
+  nothing. ([#445](https://github.com/gripsack-dev/gripsack/issues/445))
+
+### Security
+
+- Workspace-sharing signatures now use `ed25519-dalek` 3.0 (on
+  `curve25519-dalek` 5.1), which fixes RUSTSEC-2026-0620 (an arithmetic bug
+  in the AVX-512 scalar-multiplication backend). The yanked `pin-project-lite` 0.2.17 is now 0.2.19.
+
+### Documentation
+
+- The SDK README now says how a body relaxes the fixed strict mode explicitly
+  (`set +e`, `cmd || true`) and recommends a repository script deployed with
+  `file()` and checked with a `pre_flip` `sh -n` for long scripts.
+  ([#446](https://github.com/gripsack-dev/gripsack/issues/446))
+
 ## [0.62.0] — Upgrades without lock traps, and a store that says what it's doing
 
 ### Changed

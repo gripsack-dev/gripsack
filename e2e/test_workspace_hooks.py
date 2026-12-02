@@ -411,3 +411,122 @@ def test_run_bash_package_interpreter_freezes_argv_and_replays_identity(sandbox,
     run(repo, "apply")
     assert effect.read_text().splitlines() == expected
     assert outcomes(repo) == final
+
+
+def test_sh_tag_runs_a_multiline_body_on_the_host_posix_shell(sandbox):
+    """sh`...` (#444): dedented literal body, typed env, /bin/sh -e -u, no pipefail."""
+    repo = sandbox / "sh-hooks"
+    repo.mkdir()
+    effect = sandbox / "sh-effect"
+    (repo / "gripsack.ts").write_text(r'''import {
+  defineWorkspace, workspace, profile, file, literalText, trackedCopyTo,
+  hook, lit, sh,
+} from "@gripsack/core";
+const register = hook("register", {
+  trigger: "post_link",
+  run: sh`
+    # A POSIX body: dash would reject -o pipefail, so sh never passes it.
+    printf '%s|%s\n' "$MESSAGE" "$0" >> "$EFFECT"
+    case "$(cat "$HOME/.workspace-hook-owned")" in
+      active) printf 'linked\n' >> "$EFFECT" ;;
+    esac
+  `.env("MESSAGE", lit("two words; not shell code")).env("EFFECT", lit(''' + json.dumps(str(effect)) + r''')).build(),
+});
+const strict = hook("strict", {
+  trigger: "post_link",
+  run: sh`
+    printf '%s\n' "$NOT_DECLARED"
+  `.build(),
+});
+export default defineWorkspace(() => workspace({outputs: [register, strict,
+  profile("personal", {files: [file({content: literalText("active"),
+    destination: trackedCopyTo("~/.workspace-hook-owned")})], hooks: ["register", "strict"]})]}));
+''')
+    planned = run(repo, "plan")
+    assert "/bin/sh" in planned.stdout + planned.stderr
+    run(repo, "apply")
+    assert effect.read_text() == "two words; not shell code|gripsack-sh\nlinked\n"
+    rows = outcomes(repo)
+    # -u is on: an undeclared variable fails the hook (degraded, never rolled back).
+    assert sorted(row["state"]["kind"] for row in rows) == ["failed", "succeeded"], rows
+    assert (sandbox / ".workspace-hook-owned").read_text() == "active"
+
+
+def bash_workspace(sandbox, repo, *, hook_body=None, check_body=None, content="active"):
+    """A workspace whose bash bodies run through a package-owned two-line
+    `bash` wrapper, optionally as a post_link hook and/or a file check."""
+    import hashlib
+    from conftest import make_toolchain_tarball
+    launcher = b'#!/bin/bash\nexec /bin/bash "$@"\n'
+    archive = make_toolchain_tarball(sandbox / "bash-syntax.tar.gz", {"bin/bash": launcher})
+    digest = hashlib.sha256(launcher).hexdigest()
+    interpreter = '.interpreter(packageCommand("shell", "bash", ' + json.dumps(digest) + '))'
+    outputs = ['''pkg("shell", {producer: provider(tarball(''' + json.dumps(archive.as_uri()) + ''')),
+        commands: {bash: "bin/bash"}, target: {os: ctx.facts.os, arch: ctx.facts.arch},
+        layout: {kind: "relocatable"}})''']
+    hooks, checks = "", ""
+    if hook_body is not None:
+        outputs.append('hook("after", {trigger: "post_link", run: bash`' + hook_body + '`' + interpreter + '.build()})')
+        hooks = '"after"'
+    if check_body is not None:
+        outputs.append('check("validate", {subject: "personal", run: bash`' + check_body + '`' + interpreter + '.build()})')
+        checks = ', checks: [{check: "validate", subject: "rendered", stage: "pre_flip"}]'
+    outputs.append('profile("personal", {files: [file({content: literalText(' + json.dumps(content)
+                   + '), destination: trackedCopyTo("~/.workspace-hook-owned")' + checks + '})], hooks: [' + hooks + ']})')
+    repo.mkdir(exist_ok=True)
+    (repo / "gripsack.ts").write_text('''import {
+      defineWorkspace, workspace, profile, hook, check, bash, packageCommand,
+      file, literalText, trackedCopyTo, pkg, provider, tarball,
+    } from "@gripsack/core";
+    export default defineWorkspace(ctx => workspace({outputs: [
+      ''' + ',\n      '.join(outputs) + '''
+    ]}));\n''')
+
+
+def source_line(repo, needle):
+    lines = (repo / "gripsack.ts").read_text().splitlines()
+    return next(index for index, text in enumerate(lines, 1) if needle in text)
+
+
+@pytest.mark.parametrize("kind", ["hook", "check"])
+def test_bash_syntax_error_refuses_apply_and_cites_the_authored_line(sandbox, kind):
+    repo, effect = sandbox / "bash-syntax", sandbox / "syntax-effects"
+    destination = sandbox / ".workspace-hook-owned"
+    good = f'\n        echo ok >> {shlex.quote(str(effect))}\n      '
+    bad = f'\n        echo first >> {shlex.quote(str(effect))}\n        if then\n        fi\n      '
+    key = "hook_body" if kind == "hook" else "check_body"
+    bash_workspace(sandbox, repo, **{key: good}, content="old")
+    run(repo, "update", "shell")
+    run(repo, "apply")
+    generation = current(sandbox)
+    assert destination.read_text() == "old"
+    effects = effect.read_bytes() if effect.exists() else b""
+    bash_workspace(sandbox, repo, **{key: bad}, content="new")
+    line = source_line(repo, "if then")
+    result = grip("apply", cwd=repo)
+    output = result.stdout + result.stderr
+    assert result.returncode != 0, output
+    assert "syntax error" in output and "then" in output, output
+    assert f"gripsack.ts:{line}" in output, output
+    assert "gripsack-bash: -c: line" not in output, output
+    assert current(sandbox) == generation
+    assert destination.read_text() == "old"
+    assert (effect.read_bytes() if effect.exists() else b"") == effects
+    # Plan and check never launch the interpreter, so they do not refuse.
+    run(repo, "check")
+    run(repo, "plan")
+
+
+@pytest.mark.parametrize("kind", ["hook", "check"])
+def test_bash_extglob_body_passes_the_syntax_check(sandbox, kind):
+    repo, effect = sandbox / "bash-extglob", sandbox / "extglob-effects"
+    body = f'''
+        shopt -s extglob
+        for name in !(skipped); do :; done
+        echo extglob >> {shlex.quote(str(effect))}
+      '''
+    bash_workspace(sandbox, repo, **{"hook_body" if kind == "hook" else "check_body": body})
+    run(repo, "update", "shell")
+    run(repo, "apply")
+    assert (sandbox / ".workspace-hook-owned").read_text() == "active"
+    assert effect.read_text().strip() == "extglob"
