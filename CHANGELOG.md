@@ -29,9 +29,8 @@ User-visible changes per release. Design decisions live in the
 ### Security
 
 - Workspace-sharing signatures now use `ed25519-dalek` 3.0 (on
-  `curve25519-dalek` 5.1), which clears RUSTSEC-2026-0620. That advisory
-  affects only the AVX-512 backend, which gripsack's stable builds never
-  enabled. The yanked `pin-project-lite` 0.2.17 is now 0.2.19.
+  `curve25519-dalek` 5.1), which fixes RUSTSEC-2026-0620 (an arithmetic bug
+  in the AVX-512 scalar-multiplication backend). The yanked `pin-project-lite` 0.2.17 is now 0.2.19.
 
 ### Documentation
 
