@@ -26,6 +26,13 @@ User-visible changes per release. Design decisions live in the
   offending line of `gripsack.ts`. `grip plan` and `grip check` still run
   nothing. ([#445](https://github.com/gripsack-dev/gripsack/issues/445))
 
+### Security
+
+- Workspace-sharing signatures now use `ed25519-dalek` 3.0 (on
+  `curve25519-dalek` 5.1), which clears RUSTSEC-2026-0620. That advisory
+  affects only the AVX-512 backend, which gripsack's stable builds never
+  enabled. The yanked `pin-project-lite` 0.2.17 is now 0.2.19.
+
 ### Documentation
 
 - The SDK README now says how a body relaxes the fixed strict mode explicitly
