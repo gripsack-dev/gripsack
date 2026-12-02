@@ -33,6 +33,8 @@ pub(super) struct Protection<'a> {
 pub(super) struct PreparedChecks {
     pub hooks: Vec<hooks::PreparedHook>,
     pub pre_flip: Vec<PreparedCheck>,
+    /// Checks whose bash body already passed this apply's syntax check.
+    syntax_checked: std::collections::BTreeSet<String>,
 }
 
 pub(super) struct PreparedCheck {
@@ -171,6 +173,17 @@ pub(super) fn prepare(
                 host,
                 &options,
             )?;
+            if prepared.syntax_checked.insert(check.check.clone()) {
+                hooks::syntax::check(
+                    &declaration.run,
+                    &bound,
+                    &retained_span(declaration.run.span()),
+                    realization,
+                    host,
+                    &options,
+                    protection,
+                )?;
+            }
             let bytes = context.encode()?;
             let digest = Sha256Digest::of(&bytes);
             // Content address, not a random staging name or invocation timestamp:

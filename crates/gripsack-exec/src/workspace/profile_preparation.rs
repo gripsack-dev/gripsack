@@ -277,6 +277,12 @@ impl NativeProfiles {
                         file_failure(output.span(), "hooks require native admission")
                     })?,
                     deadline,
+                    protection.ok_or_else(|| {
+                        file_failure(
+                            output.span(),
+                            "hooks require a held lifecycle and retention set",
+                        )
+                    })?,
                 )?
             };
             prepared_hooks.extend(prepared_checks.hooks);
