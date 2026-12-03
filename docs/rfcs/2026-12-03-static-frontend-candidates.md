@@ -90,6 +90,41 @@ include, secret lookup or automatic program generation. A manifest may be
 machine generated, but ordinary operation consumes the selected data file;
 it does not discover and execute a nearby generator.
 
+### Real dotfiles migration evidence
+
+The owner subsequently requested a conversion of the actual
+[`tknawara/dotfiles` workspace at 8319bd8](https://github.com/tknawara/dotfiles/tree/8319bd8576aeecf94bb0a87216f3c055d2625261).
+[Dotfiles PR #2](https://github.com/tknawara/dotfiles/pull/2) contains a complete
+TOML candidate and exact extracted hook bodies. It covers 31 packages, 45
+package-command mappings, two hooks, the `cpp` environment and a personal
+profile with 50 file declarations. Fixed TypeScript helper/map expansion becomes
+named data and finite declaration expansion; no imperative authoring fallback
+was needed for this corpus.
+
+The original TypeScript and an independent temporary TOML bridge were evaluated
+through the actual SDK constructors/emitter at c005e52 under Node 24.22.3.
+Both outputs passed IR10 JSON Schema and matched exactly after excluding only
+`span` and `line_map` diagnostic provenance; array order and hook body bytes
+were preserved. Workspace/capture/history settings also matched. The dotfiles
+proposal README records the method, result and limits.
+
+This strengthens the recommendation to implement TOML first. The corpus does
+not require CUE or a Rust generator, so neither is a prerequisite for that work.
+It does require more than the minimal example: native release/Git/Conda sources,
+explicit host-runtime policy, managed blocks, trees, internal commands, an
+absolute WSL destination and retained package references in runtime hooks.
+The compatibility-oriented corpus and reduced illustrative schema are separate
+prototypes; a production design must settle one schema explicitly rather than
+guess between two version-zero shapes.
+
+The comparison is one-fixture declaration evidence, not a proof of a new Rust
+frontend, Rust semantic admission, Deno sandbox parity, lock migration, installed
+payload validity or live apply. Existing locks and frontend/definition identity
+checks still need a deliberate transition. Diagnostic source mapping must be
+implemented for the new files. [#463](https://github.com/gripsack-dev/gripsack/issues/463)
+tracks the static implementation and complete Deno-retirement inventory after
+those proof and migration obligations are discharged.
+
 ## Proof obligations
 
 **This documentation change adds no production decision or proof.** The entry
@@ -288,6 +323,37 @@ environment. The candidate must show how stale generated output is diagnosed
 by an explicit regeneration comparison. Source maps and compiler versions
 cannot be omitted from the comparison just because the resulting JSON parses.
 
+### Optional Rust generation, without an implicit executable frontend
+
+The owner also suggested Rust recipes resembling Cargo's `build.rs`. A Rust
+program can be a useful **explicit external generator** of the same admitted
+JSON/TOML. The generator runs when the author requests it; ordinary Gripsack
+operations consume its output as finite untrusted data through the shared
+admission boundary. The real dotfiles above do not currently need this escape
+hatch.
+
+[Cargo build scripts](https://doc.rust-lang.org/cargo/reference/build-scripts.html)
+are compiled and executed automatically during package builds. Adopting that
+automatic behavior for `grip apply` would reintroduce an executable authoring
+runtime: toolchain/dependency identity, filesystem/environment observations,
+resource limits, compilation effects and invalidation would all need a contract.
+Rust's implementation language does not establish purity or determinism, and
+Cargo rebuild hints are not a proof that every semantic input was captured.
+
+Do not automatically discover `build.rs`, invoke Cargo, fetch crates, execute
+dependency build scripts/procedural macros or run a generator from static
+check/plan/apply. Keep external generation outside the normal path. If managed
+generation is later justified, specify its complete compilation and execution
+inputs, enforced capabilities, output admission and cache-soundness obligations
+in a separate design. Native arbitrary Rust code is not automatically covered
+by the Aeneas/Lean proofs of the small core decisions.
+
+Existing runtime hooks are a separate capability. The dotfiles' two post-link
+Bash hooks use explicit package interpreters and artifact bindings. TOML can
+describe those effects without executing them during parsing; removing Deno
+does not imply removing all runtime shell programs or turning their writes into
+owned deployment records.
+
 ### Retained native import versus external delegation
 
 The fixture's `pixi_lock` asks Gripsack to capture the explicit manifest and lock
@@ -378,11 +444,13 @@ as the control representation lets the comparison measure that tradeoff.
    TypeScript fixtures, and exercise missing/changed inputs and adversarial
    parser/path cases. Run the applicable repository gates on the exact source.
 
-This draft's performed checks are limited to TOML/JSON parsing, structural
-schema validation, value equality, malformed-input cases and byte-equal Pixi
-fixture copies. Tool versions and limits are recorded in the example README.
-CUE was not run. No production Rust decision, proof or host operation is
-implemented by this corpus, and no installed-consumer qualification is claimed.
+This draft's performed checks include TOML/JSON parsing, structural schema
+validation, value equality, malformed-input cases and byte-equal Pixi fixture
+copies. The separate real-dotfiles corpus also passed the SDK-level comparison
+described above. Tool versions and limits are recorded in the respective
+proposal READMEs. CUE was not run. No production Rust decision, proof or host
+deployment is implemented by either corpus, and no installed-consumer
+qualification is claimed.
 
 The observable finish line for this issue is a defensible selection with an
 executable comparison corpus and an explicit implementation/migration contract,
@@ -410,3 +478,9 @@ not a new default file extension shipped without migration evidence.
   request for detailed RFCs, candidate comparisons and proof-first sequencing.
   TOML is the recommended first prototype; no candidate is accepted, no
   implementation is started, and existing frontend decisions remain in force.
+- **2026-12-03:** The owner made Deno retirement conditional on a faithful real
+  dotfiles conversion and suggested a Rust fallback. Dotfiles PR #2 passes the
+  SDK-level semantic comparison for that snapshot without needing an imperative
+  authoring fallback. #463 now records the production proof, compatibility and
+  Deno-removal work. The RFC remains draft; the comparison does not implement
+  that work or settle every migration/schema decision.

@@ -145,6 +145,28 @@ source capture plus probe evaluation in `commands::eval`. The current apply time
 starts after evaluation/validation, so it does not represent full process wall
 time. #454 contains the detailed pinned call sites and initial measurement matrix.
 
+### A concrete owner corpus
+
+The [dotfiles TOML migration comparison](https://github.com/tknawara/dotfiles/pull/2)
+provides a real configuration corpus, independently of its authoring format.
+At [dotfiles 8319bd8](https://github.com/tknawara/dotfiles/tree/8319bd8576aeecf94bb0a87216f3c055d2625261),
+the personal profile depends on `cpp-toolchain` through the `clangd-gcc15` hook's
+`CPP_GXX` artifact, even though its compiler commands are kept off personal PATH.
+Changing that hook or its preparation policy would be a behavior change; do not
+omit this dependency as a performance shortcut.
+
+The existing lock lists 15 Conda package occurrences for `cli-conda`, 42 for
+`cpp-toolchain` and 100 for Python: 157 occurrences across 137 distinct archive
+SHA-256 values. It is therefore a useful fixture for measuring coherent-prefix
+validation and shared-archive admission. These are source/lock counts, not
+measured time or evidence that the helper runs on every warm apply. No live
+apply, acquisition or hook was executed during the migration comparison.
+
+[#463](https://github.com/gripsack-dev/gripsack/issues/463) tracks eventual Deno
+retirement after static authoring is implemented and proved. Removing evaluation
+can simplify that phase, but does not make the remaining archive/prefix work
+disappear or replace this issue's phase/counter measurements.
+
 ### Keep identities separate
 
 | Identity/evidence | What it binds | What it must not accidentally mean |
