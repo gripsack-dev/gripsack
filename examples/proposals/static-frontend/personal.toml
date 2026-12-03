@@ -1,0 +1,27 @@
+# Proposal fixture only. Home deployment is explicit and optional.
+schema_version = 0
+
+[sources.search]
+kind = "pixi_lock"
+manifest = "inputs/pixi.toml"
+lock = "inputs/pixi.lock"
+environment = "default"
+commands = { rg = "bin/rg" }
+
+[environments.dev]
+sources = ["search"]
+variables = { EDITOR = "vi" }
+
+[environments.ci]
+sources = ["search"]
+variables = { CI = "1" }
+
+[home]
+environment = "dev"
+commands = ["rg"]
+bin_directory = { base = "home", path = ".local/bin" }
+
+[[home.files]]
+source = "dotfiles/gitconfig"
+destination = { base = "home", path = ".gitconfig" }
+ownership = "tracked_copy"

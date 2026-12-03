@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Illustrative Gripsack static frontend candidate, version 0",
+  "description": "Proposal fixture schema, not a shipped Gripsack input format. It checks structure only; semantic admission, source capture, provenance, identity and effects require the RFC's production Rust boundary.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "sources", "environments"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 0 },
+    "sources": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/pixiSource" }
+    },
+    "environments": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "$ref": "#/$defs/name" },
+      "additionalProperties": { "$ref": "#/$defs/environment" }
+    },
+    "home": { "$ref": "#/$defs/home" }
+  },
+  "$defs": {
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$(?![\\s\\S])"
+    },
+    "relativePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "pattern": "^(?!.*(?:^|/)\\.{1,2}(?:/|$))[^/\\\\\\u0000-\\u001f\\u007f]+(?:/[^/\\\\\\u0000-\\u001f\\u007f]+)*$(?![\\s\\S])"
+    },
+    "homePath": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["base", "path"],
+      "properties": {
+        "base": { "const": "home" },
+        "path": { "$ref": "#/$defs/relativePath" }
+      }
+    },
+    "pixiSource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "manifest", "lock", "environment", "commands"],
+      "properties": {
+        "kind": { "const": "pixi_lock" },
+        "manifest": { "$ref": "#/$defs/relativePath" },
+        "lock": { "$ref": "#/$defs/relativePath" },
+        "environment": { "$ref": "#/$defs/name" },
+        "commands": {
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/name" },
+          "additionalProperties": { "$ref": "#/$defs/relativePath" }
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sources"],
+      "properties": {
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/name" }
+        },
+        "variables": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$(?![\\s\\S])" },
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 65536,
+            "pattern": "^[^\\u0000]*$"
+          }
+        }
+      }
+    },
+    "home": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["environment", "commands", "bin_directory", "files"],
+      "properties": {
+        "environment": { "$ref": "#/$defs/name" },
+        "commands": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/name" }
+        },
+        "bin_directory": { "$ref": "#/$defs/homePath" },
+        "files": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/file" }
+        }
+      }
+    },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "destination", "ownership"],
+      "properties": {
+        "source": { "$ref": "#/$defs/relativePath" },
+        "destination": { "$ref": "#/$defs/homePath" },
+        "ownership": { "const": "tracked_copy" }
+      }
+    }
+  }
+}

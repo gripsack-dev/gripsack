@@ -36,6 +36,8 @@ The old headings, status lines, promises, release numbers and paths in historica
 
 Start with the [verified foundation (#306)](https://github.com/gripsack-dev/gripsack/issues/306) for remaining storage proofs and the [front door (#310)](https://github.com/gripsack-dev/gripsack/issues/310) for IR11 and daily-use commands. The [handover reconciliation (#309)](https://github.com/gripsack-dev/gripsack/issues/309) links the surviving follow-ups; its closed state is for the review, not those changes.
 
+The [environment and home-deployment direction (#455)](2026-12-03-environments-and-owned-deployment.md) introduces a draft comparison of a smaller product model, static frontend candidates, deployment history and external tool ownership. Its companion RFCs remain proposals; they do not supersede accepted contracts. The [warm preparation investigation (#454)](2026-12-03-incremental-preparation-and-reuse.md) proceeds independently of those product decisions. [Worked frontend examples](../../examples/proposals/static-frontend/README.md) are illustrative data, not supported input to the released CLI.
+
 ## Registry
 
 Creation order; new proposals use `—` in the Legacy column.
@@ -103,3 +105,8 @@ Creation order; new proposals use `—` in the Legacy column.
 | <a id="legacy-0058"></a>0058 | [Close the historical handover and identify surviving work](2026-11-09-handover-final.md) | accepted | complete | [#309](https://github.com/gripsack-dev/gripsack/issues/309) |
 | <a id="legacy-0059"></a>0059 | [Simplify approval, workspace syntax and everyday commands](2026-11-09-front-door.md) | accepted | in-progress | [#310](https://github.com/gripsack-dev/gripsack/issues/310) |
 | — | [Syntax-check bash hook and check bodies before the generation flips](2026-12-02-shell-body-syntax-check.md) | accepted | complete | [#445](https://github.com/gripsack-dev/gripsack/issues/445) |
+| — | [Focus Gripsack on environments and owned home deployment](2026-12-03-environments-and-owned-deployment.md) | draft | not-started | [#455](https://github.com/gripsack-dev/gripsack/issues/455) |
+| — | [Evaluate a static frontend with TOML, JSON and CUE candidates](2026-12-03-static-frontend-candidates.md) | draft | not-started | [#456](https://github.com/gripsack-dev/gripsack/issues/456) |
+| — | [Keep necessary deployment evidence and make history a separate policy](2026-12-03-minimal-deployment-state.md) | draft | not-started | [#457](https://github.com/gripsack-dev/gripsack/issues/457) |
+| — | [Separate preparation from launch and external tool ownership](2026-12-03-preparation-and-external-tools.md) | draft | not-started | [#458](https://github.com/gripsack-dev/gripsack/issues/458) |
+| — | [Make warm preparation incremental without weakening admission](2026-12-03-incremental-preparation-and-reuse.md) | draft | not-started | [#454](https://github.com/gripsack-dev/gripsack/issues/454) |
