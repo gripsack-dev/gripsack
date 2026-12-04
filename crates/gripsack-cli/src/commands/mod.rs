@@ -25,7 +25,21 @@ fn reserved(command: &Command) -> Option<(&'static str, &'static str)> {
         Command::Adopt { .. } => Some(("adopt", "1.1.0")),
         Command::Env => Some(("env", "1.2.0")),
         Command::Hook { .. } => Some(("hook", "1.2.0")),
-        _ => None,
+        Command::Init { .. }
+        | Command::Check { .. }
+        | Command::Lock { .. }
+        | Command::Update { .. }
+        | Command::Sync(_)
+        | Command::Run { .. }
+        | Command::Shell(_)
+        | Command::Plan { .. }
+        | Command::Apply { .. }
+        | Command::Rollback { .. }
+        | Command::Generations
+        | Command::Status { .. }
+        | Command::Gc { .. }
+        | Command::Doctor { .. }
+        | Command::SelfUpdate(_) => None,
     }
 }
 
@@ -68,6 +82,11 @@ pub trait Carried {
 /// The name a diagnostic shows for the file.
 const MANIFEST: &str = "gripsack.toml";
 
+#[expect(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "until a command writes to the `Output` it is given (docs/spec/cli.md, #483)"
+)]
 pub fn dispatch(cli: Cli, palette: Palette, carried: &impl Carried) -> ExitCode {
     let command = cli.command;
     if let Command::SelfUpdate(args) = command {

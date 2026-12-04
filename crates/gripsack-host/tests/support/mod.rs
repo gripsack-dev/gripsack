@@ -4,7 +4,7 @@
 //! the order the real code issues them, so `MemFs` can explore them. Each
 //! helper names the function it mirrors; the `*Order` enums add the
 //! calibration mutants (orders a past release shipped or a review feared).
-#![allow(dead_code)] // each test crate uses a different subset
+#![allow(dead_code, reason = "each test crate uses a different subset")]
 
 use gripsack_engine::port::{Fs, FsRead, MemFs, Name, ObjectKind, Permissions};
 use std::io;

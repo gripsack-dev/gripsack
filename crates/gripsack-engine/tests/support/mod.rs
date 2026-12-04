@@ -3,7 +3,7 @@
 //! What the store's tests share: a state directory on a `MemFs`, archives
 //! to serve, one fetch with the fakes, and the check every crash image must
 //! pass.
-#![allow(dead_code)] // each test crate uses a different subset
+#![allow(dead_code, reason = "each test crate uses a different subset")]
 
 use gripsack_engine::fetch::download::Fetch;
 use gripsack_engine::fetch::limits::FetchLimits;
