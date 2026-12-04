@@ -82,6 +82,9 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | Converge | Live object, result of each step | `converge::step` | Observe, create, exchange, withdraw, keep, restore, splice, sync, finish |
 | Compose an environment | The keys each layer claims: variables, hooks, home files, `[files]` entries, download mirrors | `layer::winners` | The one layer that supplies each key |
 | Fetch | A locked URL with its digest, and the machine's mirror rules | `mirror::route` | The URL to ask and the digest to check, which is the lock's |
+| Send a token | The URL about to be requested, and the prefixes the adapter has a token for | `mirror::bearer` | The token's index, or none |
+| Lock for a stated glibc | The glibc stated for a tool and the one its ELF files need | `version::admits` | Fits, or refuse |
+| Land a copy | The permission bits of the file it replaces, if any, and the source's executable bit | `deploy::landing` | The bits the copy gets |
 | Collect | Generations, manifests, roots, store inventory | `retention::plan` | Generations to prune, digests to delete |
 
 **Ports** live in `gripsack_engine::port`. They are the only way the engine reaches the world, and each driver's signature lists the ports it may use:
@@ -90,7 +93,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 |---|---|---|
 | `FsRead` | `open_dir`, `read`, `read_link`, `metadata`, `read_dir`; one name relative to a held directory, never a path | everything |
 | `Fs: FsRead` | `create_file`, `write`, `set_mode`, `symlink`, `rename`, `rename_noreplace`, `exchange`, `unlink`, `sync_file`, `sync_dir` | lock (to write), sync, apply, rollback, gc |
-| `Net` | `get(url, limits) -> Body`; bounded in bytes and time, HTTPS only. The body is whole when `get` returns and can be read and sought | lock, update, sync |
+| `Net` | `get(url, token, limits) -> Body`; bounded in bytes and time, HTTPS only. The body is whole when `get` returns and can be read and sought. `tokens()`: the URL prefixes the adapter holds a token for, never a token; `token` is an index into them ([store.md](store.md), Credentials) | lock, update, sync |
 | `Spawn` | `run(launch) -> Status`: bounded, with the output captured. `exec(launch) -> !`. A `Launch` is the program, its arguments, its whole environment and its directory; nothing is inherited | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
 | `Locks` | `shared(name)`, `exclusive(name)`: wait, then a guard that releases when dropped. `held(name)`: whether anyone holds it; never waits | see Locks below |
 | `Host` | A snapshot taken once: `HOME`, `SHELL`, `PATH`, `XDG_*`, `GRIPSACK_*`, glibc version, system library directories | resolve, launch |
@@ -107,7 +110,7 @@ What the code has today:
 - A lock's name is a `Name`, and `FlockLocks` is one directory of lock files. `MemLocks` stands for every process of a test, so a request that would wait fails there with `WouldBlock`.
 - `Spawn::exec` returns `io::Result<Infallible>`: only the reason it could not. `MemSpawn` is a table of programs, each a function from the launch to its status; a program not in the table does not exist.
 - `git` runs through `Spawn` (`lock/git.rs`, over the pure `fetch/git.rs`), with `PATH` and `HOME` from `Host` and no other variable of the caller. The Conda helper does not yet: the host's `proc/conda.rs` speaks protocol 4 and is called by nothing (#519).
-- `Net` fails with a closed `NetError`: not `https`, a status, too large, out of time, or anything else. `RealNet` spools the body to an unlinked temporary file and attaches no credential; `MemNet` answers canned URLs and records every request.
+- `Net` fails with a closed `NetError`: not `https`, a status, too large, out of time, or anything else. It has `get(url, limits)` and no `tokens`: `RealNet` spools the body to an unlinked temporary file and attaches no credential until #520; `MemNet` answers canned URLs and records every request.
 - `self-update` still carries its own HTTP, archive and filesystem code in the binary; moving it behind `Net`, `Fs` and `Clock` (`update::replace_binary`, [cli.md](cli.md)) is what remains of #501.
 - Filesystem errors are `io::Error` with the platform errno. `MemFs` produces them through `port/errno.rs`, a local table, because the engine may not depend on `rustix` or `libc`.
 - `MemFs` cuts a protocol after every effect (`explore`: kill, and every subset of the pending updates under power loss) and lands another process's write before a chosen operation (`inject`), which is how a test places an edit between a check and an exchange. A power-loss witness names each lost update, so the two sides of a rename or an exchange across directories are told apart.
@@ -121,12 +124,12 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 | Kernel module | Decides | From 0.63 | Spec |
 |---|---|---|---|
 | `select`, `glob`, `tree` | Asset, archive root, commands | new | [select.md](select.md) |
-| `version`, `lock` | Version choice; which pins move | new | [lock.md](lock.md) |
-| `deploy`, `converge` | What may be written at a destination; the converge sequence | new; replaces `ownership`, `apply`, `rollback`, `recover`, `journal*`, `activation`, `directory`, `selection`, `update_survey` | [deploy.md](deploy.md) |
+| `version`, `lock` | Version choice; whether a tool fits the stated glibc; which pins move | new | [lock.md](lock.md) |
+| `deploy`, `converge` | What may be written at a destination, and with which permission bits; the converge sequence | new; replaces `ownership`, `apply`, `rollback`, `recover`, `journal*`, `activation`, `directory`, `selection`, `update_survey` | [deploy.md](deploy.md) |
 | `block` | Managed-block splice | kept with its proofs (K5) | [deploy.md](deploy.md) |
 | `retention` | Generations to prune, digests to delete | kept with its proofs (K4); restated over one inventory by #507 | [gc.md](gc.md) |
 | `layer` | Which layer of an environment supplies each variable, hook and file | new | [machines.md](machines.md) |
-| `mirror` | Which URL a download is requested from; the expected digest passes through unchanged | new | [store.md](store.md) |
+| `mirror` | Which URL a download is requested from; the expected digest passes through unchanged; which request carries a token | new | [store.md](store.md) |
 | `generation`, `publication` | Numbering: the next number is above the floor and the floor never lowers | kept (K6) | [deploy.md](deploy.md) |
 | `selection`, `ids` | Transaction identity: `TransactionId` and `SelectionIdentity` with byte-exact `same`, and `fresh` (a flip binds a transaction that differs from the one it replaces); the interned `DestId`, `Digest`, `CmdId` | kept (K6); the 0.63 commit classifier is not | [deploy.md](deploy.md) |
 
@@ -157,6 +160,7 @@ One row per thing a user relies on. "0.63" is what the proofs covered before the
 | Globs (`asset`, `path`, `exclude`) | — | tested against a reference | proved equal to the spec |
 | Reading `gripsack.toml` | — (TypeScript) | tested, fuzzed, effect-free by type | |
 | What may be written at a destination ([DEP](deploy.md)) | proved (K1) | **proved** (decision table, carry, work list) | |
+| A file is its name, kind, bytes and permission bits: a copy never gains a bit, a `chmod` is an edit, what was displaced returns as it was (D-0030) | tested in the host; `FileMode.tla` | **proved** (`landing`, bits in `decide`, removal before install); checked by TLC (bits in `Lifecycle.tla`); conformance on real filesystems | |
 | Nothing of the user's is lost; old or new; recovery (T1, T2, T3) | proved for the undo journal's machines, storage level open | checked by TLC; crash cuts at every step | **proved** over the converge machine and a world with edits and crashes (1.4.0) |
 | Atomic switch, idempotent apply (T4, T7) | — | tested | **proved** (1.4.0) |
 | Bytes outside a managed block (T6) | proved (K5) | **proved** (kept) | |
@@ -165,6 +169,8 @@ One row per thing a user relies on. "0.63" is what the proofs covered before the
 | No command clash in an environment; the host can run a tool; which workspace a command uses | — | tested | proved as kernel functions |
 | A later layer adds or replaces and never removes; no destination is given twice ([MACH](machines.md)) | — | **proved** | |
 | A download mirror changes where bytes come from and never which digest they must have ([MIR](store.md)) | — | **proved** (rewrite and digest); tested end to end | |
+| A token reaches only its own API ([NET](store.md)) | tested in the adapter | **proved** (the prefix choice); tested end to end; the engine cannot hold one, by type | |
+| A lock made for a stated glibc is the same on every machine ([LOCK](lock.md)) | — | **proved** (`admits`); tested | |
 | Generation numbers are never reused | proved (K6) | **proved** (kept) | |
 | Store objects match their digest; unpacking stays inside its directory ([STORE](store.md)) | tested | tested, fuzzed; escape impossible by capability | |
 | The filesystem does what the model says | assumed, conformance-tested | assumed (A1 to A6), conformance-tested | |
