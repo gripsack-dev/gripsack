@@ -32,6 +32,11 @@ impl<D> Staged<D> {
     pub fn root(&self) -> &D {
         &self.root
     }
+
+    /// Its name under `staging/`, for a program that is given its path.
+    pub fn name(&self) -> &Name {
+        &self.name
+    }
 }
 
 /// A [`Staged`] whose digest was computed and whose content is read-only and
@@ -155,6 +160,62 @@ pub fn publish<F: Fs>(
     fs: &F,
 ) -> Result<Sha256, StoreError> {
     let Sealed { staged, digest } = sealed;
+    place(staged, &digest, home, fs)?;
+    Ok(digest)
+}
+
+/// The SHA-256 of bytes that were hashed in this process. Only
+/// [`Hashed::of`] builds one, so a Package object cannot be named by a
+/// digest somebody merely stated (`STORE-1`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hashed(Sha256);
+
+impl Hashed {
+    pub fn of(bytes: &[u8]) -> Self {
+        Self(Sha256::of(bytes))
+    }
+
+    pub fn digest(&self) -> Sha256 {
+        self.0
+    }
+}
+
+/// Publish a sealed tree as the Package object of the Conda archive it was
+/// extracted from: `store/ARCHIVE`, named by the digest of the archive and
+/// not by its tree (D-0007). Returns the tree digest, which whoever refers
+/// to the package records beside its name: it is what `doctor --store`
+/// compares the object with.
+pub fn publish_package<F: Fs>(
+    sealed: Sealed<F::Dir>,
+    archive: &Hashed,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<Sha256, StoreError> {
+    let Sealed { staged, digest } = sealed;
+    place(staged, &archive.digest(), home, fs)?;
+    Ok(digest)
+}
+
+/// Whether the object `name` holds the tree `tree`: [`verify`] for an
+/// object that is not named by its tree.
+pub fn verify_package<F: FsRead>(
+    name: &Sha256,
+    tree: &Sha256,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> io::Result<bool> {
+    let root = fs.open_dir(&home.store, &name.name()?)?;
+    Ok(tree::digest(fs, &root)? == *tree)
+}
+
+/// The rename that makes a staged tree the object `name`.
+fn place<F: Fs>(
+    staged: Staged<F::Dir>,
+    name: &Sha256,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<(), StoreError> {
+    let digest = name;
     match fs.rename_noreplace(&home.staging, &staged.name, &home.store, &digest.name()?) {
         Ok(()) => {
             fs.sync_dir(&home.store)?;
@@ -162,11 +223,11 @@ pub fn publish<F: Fs>(
         }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
             abandon(staged, home, fs);
-            present(&digest, home, fs)?;
+            present(digest, home, fs)?;
         }
         Err(error) => return Err(error.into()),
     }
-    Ok(digest)
+    Ok(())
 }
 
 /// Whether the store holds `digest`. An object whose root a crash left

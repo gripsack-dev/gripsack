@@ -54,6 +54,17 @@ User-visible changes per release. Design decisions live in the
 
 ### Removed
 
+- **The Conda helper only solves and downloads.** It no longer builds a
+  prefix, writes receipts or runs anything of a package: Gripsack hashes every
+  archive the helper fetched, extracts it itself and owns the store. The
+  helper is given the proxy and certificate variables and nothing else of
+  your environment. ([#519](https://github.com/gripsack-dev/gripsack/issues/519))
+- Explicit wheels in Conda environments. A Python package that the channels
+  do not carry is installed by your own `pip` or `uv` inside a project.
+  ([#467](https://github.com/gripsack-dev/gripsack/issues/467))
+- Frozen Pixi lock import. Write the tool as `"conda:NAME"` with `with`, or
+  keep running Pixi for that project.
+  ([#472](https://github.com/gripsack-dev/gripsack/issues/472))
 - The unused `griplint` crate and its 20 config-linter data packs, together
   with the weekly pack-freshness watch that opened "tables lag upstream"
   issues. No `grip` command or workspace setting used them; validate a
