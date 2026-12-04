@@ -6,17 +6,23 @@
 //! store, and `env.sh` and `env.fish` with the variables. The directory is
 //! built under `staging/` and renamed into place, and it is never edited: a
 //! different environment is a different directory.
+//!
+//! A download is requested and unpacked; a `git:` tool is its locked commit,
+//! checked out by `lock/git.rs` as it was when it was locked; a `path:` tool
+//! has no object, and its commands link into the workspace.
 
 use super::{EnvError, SyncCaps};
 use crate::fetch::download::Fetch;
 use crate::fetch::{FetchCaps, fetch_stripped};
+use crate::lock::git::{Git, TreeError};
 use crate::lock::github::Repository;
-use crate::port::{Fs, Name, Net, Permissions, Spool};
-use crate::store::{Sha256, object};
+use crate::port::{Fs, Name, Net, Permissions, Spawn, Spool};
+use crate::store::{Sha256, StoreError, object};
 use gripsack_manifest::model::{EnvValue, Source};
-use gripsack_manifest::resolve::{EnvDigest, ResolvedEnv, ResolvedTool};
+use gripsack_manifest::names::ToolName;
+use gripsack_manifest::resolve::{EnvDigest, ResolvedEnv, ResolvedTool, StorePath};
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The variables of an environment for a POSIX shell.
 pub const ENV_SH: &str = "env.sh";
@@ -52,10 +58,28 @@ fn not_built(tool: &ResolvedTool, what: &'static str) -> EnvError {
     }
 }
 
-/// The request for a tool's download, the leading directories the lock
-/// says to strip from it, and the tree that is left.
-fn request(tool: &ResolvedTool) -> Result<(Fetch, u32, Sha256), EnvError> {
+/// How a tool's object comes into the store.
+enum Bring<'a> {
+    /// A download, the leading directories the lock says to strip from it,
+    /// and the tree that is left.
+    Download(Fetch, u32, Sha256),
+    /// A commit of a repository and the tree it checks out to.
+    Git {
+        url: &'a str,
+        rev: &'a str,
+        tree: Sha256,
+    },
+    /// A `path:` tool: its tree is the workspace's own, so nothing is
+    /// brought.
+    Nothing,
+}
+
+/// What is to be done for `tool`, from its block of the lock alone.
+fn bring(tool: &ResolvedTool) -> Result<Bring<'_>, EnvError> {
     let platform = &tool.locked.platform;
+    let tree = platform
+        .tree
+        .map(|tree| Sha256::from_bytes(*tree.as_bytes()));
     let another = match &tool.locked.source {
         Source::Github { host: None, .. } | Source::Url(_) => None,
         Source::Github {
@@ -68,11 +92,17 @@ fn request(tool: &ResolvedTool) -> Result<(Fetch, u32, Sha256), EnvError> {
             repo,
         }),
         Source::Conda { .. } => return Err(not_built(tool, "a `conda:` tool (#495)")),
-        Source::Git { .. } => return Err(not_built(tool, "a `git:` tool")),
-        Source::Path(_) => return Err(not_built(tool, "a `path:` tool")),
+        Source::Git { url } => {
+            let tree = tree.ok_or_else(|| not_built(tool, "locked without a tree"))?;
+            return Ok(Bring::Git {
+                url: url.as_str(),
+                rev: &tool.locked.version,
+                tree,
+            });
+        }
+        Source::Path(_) => return Ok(Bring::Nothing),
     };
-    let (Some(url), Some(sha256), Some(tree)) = (&platform.url, platform.sha256, platform.tree)
-    else {
+    let (Some(url), Some(sha256), Some(tree)) = (&platform.url, platform.sha256, tree) else {
         return Err(not_built(tool, "locked without a download"));
     };
     let sha256 = Sha256::from_bytes(*sha256.as_bytes());
@@ -85,11 +115,73 @@ fn request(tool: &ResolvedTool) -> Result<(Fetch, u32, Sha256), EnvError> {
         (Some(_), None) => return Err(not_built(tool, "locked without an asset id")),
         (None, _) => Fetch::direct(url.as_str(), sha256),
     };
-    Ok((
-        fetch,
-        platform.strip.unwrap_or(0),
-        Sha256::from_bytes(*tree.as_bytes()),
-    ))
+    Ok(Bring::Download(fetch, platform.strip.unwrap_or(0), tree))
+}
+
+/// The locked commit of a `git:` tool as the object `tree`: checked out,
+/// stripped of git's own directory, and sealed only if it is the tree the
+/// lock names. An object the store already holds is the answer and `git` is
+/// not started.
+fn checkout<F: Fs, N, P, L, S: Spawn>(
+    tool: &ResolvedTool,
+    url: &str,
+    rev: &str,
+    tree: &Sha256,
+    caps: &SyncCaps<'_, F, N, P, L, S>,
+) -> Result<Sha256, EnvError> {
+    let home = caps.state.home();
+    let refused = |source: StoreError| EnvError::Fetch {
+        tool: tool.name.to_string(),
+        source,
+    };
+    if object::present(tree, home, caps.fs).map_err(|error| refused(error.into()))? {
+        return Ok(*tree);
+    }
+    let git = Git::new(caps.spawn, caps.host, caps.network);
+    let (staged, _commit) =
+        git.tree(caps.fs, caps.state, url, rev)
+            .map_err(|error| match error {
+                TreeError::Git(source) => EnvError::Git {
+                    tool: tool.name.to_string(),
+                    url: url.to_owned(),
+                    source,
+                },
+                TreeError::Io(error) => refused(error.into()),
+            })?;
+    object::seal(staged, Some(tree), home, caps.fs)
+        .and_then(|sealed| object::publish(sealed, home, caps.fs))
+        .map_err(refused)
+}
+
+/// Each `path:` tool of `env` with the directory it names in `workspace`,
+/// ascending by tool.
+fn working_trees<'e>(env: &'e ResolvedEnv, workspace: &Path) -> Vec<(&'e ToolName, PathBuf)> {
+    let mut trees: Vec<(&ToolName, PathBuf)> = env
+        .tools
+        .iter()
+        .filter_map(|tool| match &tool.locked.source {
+            Source::Path(path) => Some((&tool.name, workspace.join(path.as_str()))),
+            Source::Github { .. } | Source::Conda { .. } | Source::Git { .. } | Source::Url(_) => {
+                None
+            }
+        })
+        .collect();
+    trees.sort();
+    trees
+}
+
+/// What the link of a command names: its program in the tool's object in
+/// the store, or in the tool's working tree. None for a tool that has
+/// neither.
+fn program(at: &StorePath, store: &Path, trees: &[(&ToolName, PathBuf)]) -> Option<PathBuf> {
+    let root = match at.tree {
+        Some(tree) => store.join(tree.to_string()),
+        None => trees
+            .iter()
+            .find(|(tool, _)| **tool == at.tool)
+            .map(|(_, directory)| directory.clone())?,
+    };
+    Some(root.join(at.path.as_str()))
 }
 
 /// `'text'` for a POSIX shell.
@@ -129,15 +221,17 @@ fn fill<F: Fs>(
     root: &F::Dir,
     env: &ResolvedEnv,
     vars: &[(String, EnvValue)],
-    store: &std::path::Path,
+    store: &Path,
+    trees: &[(&ToolName, PathBuf)],
 ) -> io::Result<()> {
     let bin = Name::new(BIN)?;
     fs.create_dir(root, &bin, DIRECTORY)?;
     let bin = fs.open_dir(root, &bin)?;
     fs.set_dir_mode(&bin, DIRECTORY)?;
     for (command, at) in env.commands.iter() {
-        let Some(tree) = at.tree else { continue };
-        let target = store.join(tree.to_string()).join(at.path.as_str());
+        let Some(target) = program(at, store, trees) else {
+            continue;
+        };
         fs.symlink(&bin, &Name::new(command.as_str())?, &target)?;
     }
     fs.sync_dir(&bin)?;
@@ -154,11 +248,12 @@ fn fill<F: Fs>(
 
 /// Make `envs/DIGEST` unless it is there: built under `staging/`, then
 /// renamed, so the name never holds half a directory.
-fn build<F: Fs, N, P, L>(
+fn build<F: Fs, N, P, L, S>(
     env: &ResolvedEnv,
     vars: &[(String, EnvValue)],
+    trees: &[(&ToolName, PathBuf)],
     name: &Name,
-    caps: &SyncCaps<'_, F, N, P, L>,
+    caps: &SyncCaps<'_, F, N, P, L, S>,
 ) -> io::Result<()> {
     let (fs, state) = (caps.fs, caps.state);
     match fs.metadata(state.envs(), name) {
@@ -168,7 +263,7 @@ fn build<F: Fs, N, P, L>(
     }
     let staged = object::stage(state.home(), fs)?;
     let store = state.path().join("store");
-    if let Err(error) = fill(fs, staged.root(), env, vars, &store) {
+    if let Err(error) = fill(fs, staged.root(), env, vars, &store, trees) {
         object::abandon(staged, state.home(), fs);
         return Err(error);
     }
@@ -188,18 +283,22 @@ fn build<F: Fs, N, P, L>(
 
 /// Bring every object of `env` into the store, verified against the lock,
 /// and make its `envs/DIGEST`. With a filled store and a directory that is
-/// there, nothing is requested and nothing is written. The caller holds the
-/// store lock, shared.
+/// there, nothing is requested, no program is started and nothing is
+/// written. The caller holds the store lock, shared.
+///
+/// The directory of an environment with a `path:` tool is named for the
+/// workspace too ([`EnvDigest::with_trees`]): its links leave the store.
 ///
 /// # Errors
 ///
 /// [`EnvError::NotBuilt`] for a tool this build cannot fetch, before anything
-/// is requested; [`EnvError::Fetch`] when a download or its tree is not what
-/// the lock names, or did not arrive; [`EnvError::Io`] when the directory
-/// cannot be built.
-pub fn prepare<F: Fs, N: Net, P: Spool, L>(
+/// is requested; [`EnvError::Fetch`] when a download or a tree is not what
+/// the lock names, or a download did not arrive; [`EnvError::Git`] when a
+/// commit did not arrive; [`EnvError::Io`] when the directory cannot be
+/// built.
+pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
     env: &ResolvedEnv,
-    caps: &SyncCaps<'_, F, N, P, L>,
+    caps: &SyncCaps<'_, F, N, P, L, S>,
 ) -> Result<Prepared, EnvError> {
     let fetch_caps = FetchCaps {
         fs: caps.fs,
@@ -210,21 +309,28 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L>(
         time: caps.time,
     };
     // Every refusal that needs no network comes before the first request.
-    let requests = env
+    let plan = env
         .tools
         .iter()
-        .map(|tool| request(tool).map(|request| (tool, request)))
+        .map(|tool| bring(tool).map(|bring| (tool, bring)))
         .collect::<Result<Vec<_>, _>>()?;
     let mut objects = Vec::new();
-    for (tool, (request, strip, tree)) in requests {
-        let digest =
-            fetch_stripped(&request, strip, Some(&tree), &fetch_caps).map_err(|source| {
-                EnvError::Fetch {
-                    tool: tool.name.to_string(),
-                    source,
-                }
-            })?;
-        objects.push(digest);
+    for (tool, bring) in plan {
+        match bring {
+            Bring::Download(request, strip, tree) => {
+                let digest = fetch_stripped(&request, strip, Some(&tree), &fetch_caps).map_err(
+                    |source| EnvError::Fetch {
+                        tool: tool.name.to_string(),
+                        source,
+                    },
+                )?;
+                objects.push(digest);
+            }
+            Bring::Git { url, rev, tree } => {
+                objects.push(checkout(tool, url, rev, &tree, caps)?);
+            }
+            Bring::Nothing => {}
+        }
     }
     objects.sort();
     objects.dedup();
@@ -233,11 +339,17 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L>(
         .iter()
         .map(|(name, value)| (name.as_str().to_owned(), value.clone()))
         .collect();
-    let name = Name::new(env.digest.to_string())?;
-    build(env, &vars, &name, caps)?;
+    let trees = working_trees(env, caps.workspace);
+    let digest = env.digest.with_trees(
+        trees
+            .iter()
+            .map(|(tool, directory)| (*tool, directory.as_os_str().as_encoded_bytes())),
+    );
+    let name = Name::new(digest.to_string())?;
+    build(env, &vars, &trees, &name, caps)?;
     Ok(Prepared {
         name: env.label().to_owned(),
-        digest: env.digest,
+        digest,
         bin: caps
             .state
             .path()

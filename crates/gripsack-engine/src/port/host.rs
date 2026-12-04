@@ -5,19 +5,44 @@
 //! two drivers in one run cannot see two different homes. The host crate
 //! fills it once in `main`; a test writes one down.
 //!
+//! One fact costs a process to learn, the glibc version, and most commands
+//! never ask for it. [`Host::deferred`] takes the question in place of the
+//! answer: it is asked when [`Host::glibc`] is first called, once, and the
+//! answer is then part of the snapshot like any other (#548).
+//!
 //! It holds no host name, user name or machine identifier, so none can select
 //! anything (`MACH-6`).
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// How the glibc version of a machine is learned: `(major, minor)`, or none
+/// on a host without glibc.
+pub type GlibcProbe = fn() -> Option<(u32, u32)>;
+
+#[derive(Debug, Clone, Default)]
 pub struct Host {
     variables: BTreeMap<String, OsString>,
-    glibc: Option<(u32, u32)>,
+    /// Empty until the version is known.
+    glibc: OnceLock<Option<(u32, u32)>>,
+    /// What fills `glibc` when it is first asked for; none says "no glibc".
+    probe: Option<GlibcProbe>,
     library_directories: Vec<PathBuf>,
 }
+
+/// Two snapshots are equal when they say the same of the machine; whether
+/// the glibc version was already asked for is not part of what they say.
+impl PartialEq for Host {
+    fn eq(&self, other: &Self) -> bool {
+        self.variables == other.variables
+            && self.library_directories == other.library_directories
+            && self.glibc() == other.glibc()
+    }
+}
+
+impl Eq for Host {}
 
 /// Whether the snapshot keeps an environment variable: `HOME`, `SHELL`,
 /// `PATH`, and every `XDG_*` and `GRIPSACK_*`.
@@ -37,12 +62,27 @@ impl Host {
         library_directories: impl IntoIterator<Item = PathBuf>,
     ) -> Self {
         Self {
+            glibc: OnceLock::from(glibc),
+            ..Self::deferred(variables, || None, library_directories)
+        }
+    }
+
+    /// [`Host::new`] for a machine whose glibc version is not known yet:
+    /// `probe` is called when [`Host::glibc`] is first asked, and never
+    /// again. A command that does not ask does not pay for the answer.
+    pub fn deferred(
+        variables: impl IntoIterator<Item = (OsString, OsString)>,
+        probe: GlibcProbe,
+        library_directories: impl IntoIterator<Item = PathBuf>,
+    ) -> Self {
+        Self {
             variables: variables
                 .into_iter()
                 .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
                 .filter(|(name, _)| admits(name))
                 .collect(),
-            glibc,
+            glibc: OnceLock::new(),
+            probe: Some(probe),
             library_directories: library_directories
                 .into_iter()
                 .filter(|directory| directory.is_absolute())
@@ -62,8 +102,12 @@ impl Host {
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
     }
 
+    /// The glibc version as `(major, minor)`, when the host has one. On a
+    /// [`Host::deferred`] snapshot the first call asks the machine.
     pub fn glibc(&self) -> Option<(u32, u32)> {
-        self.glibc
+        *self
+            .glibc
+            .get_or_init(|| self.probe.and_then(|probe| probe()))
     }
 
     pub fn library_directories(&self) -> &[PathBuf] {
@@ -118,5 +162,44 @@ mod tests {
         assert_eq!(host.glibc(), Some((2, 39)));
         assert_eq!(host.library_directories(), [PathBuf::from("/lib64")]);
         check(&host).unwrap();
+    }
+
+    // #548: the version is asked for when it is first needed and once.
+    #[test]
+    fn a_deferred_glibc_is_asked_once_and_only_when_needed() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static ASKED: AtomicUsize = AtomicUsize::new(0);
+        fn probe() -> Option<(u32, u32)> {
+            ASKED.fetch_add(1, Ordering::SeqCst);
+            Some((2, 36))
+        }
+        let host = Host::deferred(
+            [("HOME".into(), "/home/u".into())],
+            probe,
+            ["/lib64".into()],
+        );
+        assert_eq!(host.var("HOME"), Some(OsStr::new("/home/u")));
+        assert_eq!(host.library_directories(), [PathBuf::from("/lib64")]);
+        check(&host).unwrap();
+        let copy = host.clone();
+        assert_eq!(ASKED.load(Ordering::SeqCst), 0, "nothing asked for it yet");
+
+        assert_eq!(host.glibc(), Some((2, 36)));
+        assert_eq!(host.glibc(), Some((2, 36)));
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+        // The answer is part of the snapshot: equal to one written down.
+        assert_eq!(
+            host,
+            Host::new(
+                [("HOME".into(), "/home/u".into())],
+                Some((2, 36)),
+                ["/lib64".into()]
+            )
+        );
+        assert_eq!(ASKED.load(Ordering::SeqCst), 1);
+        // A copy taken before the question asks for itself.
+        assert_eq!(copy.glibc(), Some((2, 36)));
+        assert_eq!(ASKED.load(Ordering::SeqCst), 2);
+        assert_eq!(Host::default().glibc(), None);
     }
 }

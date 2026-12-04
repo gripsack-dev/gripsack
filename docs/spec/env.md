@@ -17,6 +17,7 @@ pub struct ResolvedTool { pub name: ToolName, pub tree: Option<Sha256>, pub lock
 pub struct StorePath { pub tool: ToolName, pub tree: Option<Sha256>, pub path: RelPath }
 pub struct ResolvedEnv { pub name: Option<EnvName>, pub tools: Vec<ResolvedTool>, pub commands: Map<CommandName, StorePath>,
                          pub vars: Map<VarName, EnvValue>, pub digest: EnvDigest }
+impl EnvDigest { pub fn with_trees(self, trees: impl IntoIterator<Item = (&ToolName, &[u8])>) -> EnvDigest }   // each `path:` tool and its directory; unchanged when there is none
 pub fn resolve(m: &Manifest, lock: &Lock, env: Option<&EnvName>, host: &HostFacts) -> Result<ResolvedEnv, Report>;
 
 // gripsack-engine::env
@@ -46,6 +47,7 @@ An `EnvError` has the code of its diagnostic, as a `StoreError` has ([store.md](
 - **Conda commands are not activated.** `CONDA_PREFIX` is not set, and no script under `etc/conda/activate.d` and no post-link script of a package is run or read: not by a link, not by `grip run`, not by `grip shell`. Locking names the packages that carry one (`W0308`, [store.md](store.md)). A tool that needs a variable gets it from `[env]`. A script that needs the prefix reaches it through a `[files]` entry `{ tool = "NAME" }` at a destination of its choice, which follows the current generation.
 - **Where commands sit on `PATH`.** Home commands are linked into `~/.local/bin` and nowhere else; the directory is not a setting. Whether it comes before or after another directory is the shell's `PATH`, set in a profile the home deploys: `export PATH="$PATH:$HOME/.local/bin"` in a layer's drop-in lets a machine's own tools win. A command that must be found without any profile (a hook's clean environment, an editor's server, `sudo`) is a `[files]` line with an absolute destination, `"/usr/local/bin/NAME" = { tool = "TOOL", path = "bin/NAME" }`: a stable link like any other ([deploy.md](deploy.md)).
 - **Prepared environment.** `envs/DIGEST/bin/NAME` are symlinks to the commands in the store, and `envs/DIGEST/env.sh`, `env.fish` hold the variables. `DIGEST` is over the sorted (command, store path) pairs and variables, so a prepared directory is never edited: a different environment is a different directory. It is derived state; deleting it costs one `sync`.
+- **A `path:` tool has no object.** Its tree is the directory of the workspace it names, as it is now: nothing is copied into the store, a root pins nothing for it, and `bin/NAME` links to the program in the workspace, at the path the lock records for the command. Such a link leaves the store, so the directory of an environment with a `path:` tool is named by `DIGEST` hashed again with each such tool's name and directory (`EnvDigest::with_trees`): the same file in two workspaces is two directories, and an environment without a `path:` tool keeps the `DIGEST` every machine computes.
 
 ## Launch protocol
 
@@ -59,7 +61,7 @@ An `EnvError` has the code of its diagnostic, as a `StoreError` has ([store.md](
 
 `grip` does not stay behind as a supervisor: after step 4 the tool is the process, and its exit status is the command's.
 
-What is built today: a tool that is a download (`github:` on github.com or on another GitHub, and `url:`), fetched with the lock's `strip`. A `conda:`, `git:` or `path:` tool is refused before anything is requested. Step 1 completes the lock with `grip lock`'s driver unless `--locked` forbids it; what is locked is said as `grip lock` says it, and a lock that already answers costs one reading of the two files.
+What is built today: a tool that is a download (`github:` on github.com or on another GitHub, and `url:`), fetched with the lock's `strip`; a `git:` tool, whose locked commit is checked out by `git` through `Spawn` into `staging/`, without git's own directory, and published only when its tree digest is the lock's (`E0302` otherwise; `E0305` when `git` is missing or fails), by the code that locked it ([lock.md](lock.md)); and a `path:` tool. An object the store holds is not fetched again, so `git` is then not started. A `conda:` tool is refused before anything is requested. Step 1 completes the lock with `grip lock`'s driver unless `--locked` forbids it; what is locked is said as `grip lock` says it, and a lock that already answers costs one reading of the two files.
 
 ## A prompt
 
@@ -92,6 +94,8 @@ Without a prompt framework, one line in `~/.bashrc` or `~/.zshrc`: `PS1="${GRIPS
 | `ENV-8` | A command started through its link runs the tool's own executable with the caller's environment unchanged, and for a Conda tool no file under `etc/conda/activate.d` is opened | test | `e2e/test_commands.py::links_are_direct` |
 | `ENV-10` | `run` and `shell` set `GRIPSACK_SHELL` to the environment's name in the home workspace and to `PROJECT` or `PROJECT:ENV` in a project, and `GRIPSACK_ROOT` to the workspace's directory; a `grip shell` inside another replaces both | test | `crates/gripsack-engine/tests/launch.rs::the_shell_is_named_for_the_prompt`; the real binary in `e2e/test_env.py::the_shell_names_itself` |
 | `ENV-9` | The line `grip hook` prints leaves `PATH` unchanged when it already has `~/.local/bin`, at whatever position, and otherwise adds it as the last entry | test | `e2e/test_activation.py::path_is_appended_never_moved` |
+| `ENV-11` | A locked `git:` tool is published only as the tree the lock names, on any machine, by the checkout that locked it; with the object in the store `git` is not started | test | `crates/gripsack-engine/tests/prepare.rs::a_git_tool_is_checked_out_again_as_the_tree_the_lock_names`; the real binary in `e2e/test_trees.py::a_git_tool_runs_from_the_locked_tree` |
+| `ENV-12` | A `path:` tool has no store object; its commands are exactly those `bin` names, linked to the workspace's own files, and two workspaces never share a prepared directory that holds such a link | test | `crates/gripsack-engine/tests/prepare.rs::a_path_tool_links_its_commands_into_the_workspace`; the real binary in `e2e/test_trees.py::a_path_tool_runs_from_the_workspace` |
 
 Relies on A6.
 

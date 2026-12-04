@@ -305,11 +305,14 @@ fn the_protocol_is_the_models() {
             net: &world.net,
             spool: &world.spool,
             locks: &locks,
+            spawn: &world.spawn,
+            host: &world.host,
+            network: &world.network,
             state: &world.state,
+            workspace: std::path::Path::new(support::env::WORKSPACE),
             limits: Default::default(),
             time: std::time::Duration::from_secs(60),
         },
-        spawn: &world.spawn,
         roots: &roots,
     };
     let before = world.fs.effects();

@@ -1,7 +1,10 @@
 //! Spec: docs/spec/architecture.md
 //!
 //! The `Host` snapshot of this machine: the environment of this process, the
-//! glibc version `ldd` reports and the loader's directories that exist.
+//! loader's directories that exist, and the glibc version `ldd` reports. `ldd`
+//! is a process, so it is run when a command first asks for the version and
+//! not when the snapshot is taken: `check`, `init`, `--version` and a `lock`
+//! that already answers start nothing (#548).
 
 use crate::proc::{
     Control, FrameByteLimit, InputByteLimit, Limits, RetainedStderrLimit, StderrByteLimit,
@@ -13,9 +16,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-/// Take the snapshot. Call it once, in `main`.
+/// Take the snapshot. Call it once, in `main`. The glibc version is asked
+/// of `ldd` when it is first needed.
 pub fn host_facts() -> Host {
-    Host::new(std::env::vars_os(), glibc(), library_directories())
+    Host::deferred(std::env::vars_os(), glibc, library_directories())
 }
 
 fn library_directories() -> Vec<PathBuf> {

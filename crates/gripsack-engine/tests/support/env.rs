@@ -8,7 +8,7 @@ use super::{Item, fetch_in, home, tarball};
 use gripsack_engine::env::{LaunchCaps, State, SyncCaps, open_state};
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::port::{
-    FsRead, MemDir, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, Status,
+    FsRead, Host, MemDir, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings, Status,
 };
 use gripsack_engine::store::Sha256;
 use gripsack_manifest::diag::Sources;
@@ -39,6 +39,9 @@ CC = "gcc"
 
 /// Where the state directory is on the fake filesystem.
 pub const STATE: &str = "/home/u/.local/share/gripsack";
+
+/// Where the workspace is on the fake filesystem.
+pub const WORKSPACE: &str = "/home/u/api";
 
 pub fn url(name: &str) -> String {
     format!("https://example.org/dist/{name}.tar")
@@ -125,6 +128,9 @@ pub struct World {
     /// `roots/processes/`.
     pub roots: MemLocks,
     pub spawn: MemSpawn,
+    /// The machine `git` is started on.
+    pub host: Host,
+    pub network: NetSettings,
     pub state: State<MemDir>,
 }
 
@@ -143,17 +149,23 @@ impl World {
             spawn: MemSpawn::new()
                 .program("/bin/zsh", |_| Status::exited(0))
                 .program("tool", |_| Status::exited(0)),
+            host: Host::default(),
+            network: NetSettings::default(),
             state,
         }
     }
 
-    pub fn sync_caps(&self) -> SyncCaps<'_, MemFs, MemNet, MemSpool, MemLocks> {
+    pub fn sync_caps(&self) -> SyncCaps<'_, MemFs, MemNet, MemSpool, MemLocks, MemSpawn> {
         SyncCaps {
             fs: &self.fs,
             net: &self.net,
             spool: &self.spool,
             locks: &self.locks,
+            spawn: &self.spawn,
+            host: &self.host,
+            network: &self.network,
             state: &self.state,
+            workspace: Path::new(WORKSPACE),
             limits: FetchLimits::default(),
             time: Duration::from_secs(60),
         }
@@ -162,7 +174,6 @@ impl World {
     pub fn launch_caps(&self) -> LaunchCaps<'_, MemFs, MemNet, MemSpool, MemLocks, MemSpawn> {
         LaunchCaps {
             sync: self.sync_caps(),
-            spawn: &self.spawn,
             roots: &self.roots,
         }
     }
