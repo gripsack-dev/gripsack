@@ -979,7 +979,11 @@ fn prepared_from(manifest: &str, lock: &str, net: &MemNet) -> (String, Sha256) {
         net,
         spool: &MemSpool::new(),
         locks: &MemLocks::new(),
+        spawn: &MemSpawn::new(),
+        host: &gripsack_engine::port::Host::default(),
+        network: &gripsack_engine::port::NetSettings::default(),
         state: &state,
+        workspace: std::path::Path::new("/ws"),
         limits: gripsack_engine::fetch::limits::FetchLimits::default(),
         time: std::time::Duration::from_secs(60),
     };

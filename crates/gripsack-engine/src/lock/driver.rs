@@ -1161,27 +1161,18 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 .head(&routed, caps.state.path())
                 .map_err(|error| failed(&error))?,
         };
-        let staged = object::stage(home, caps.fs)
-            .map_err(|error| self.state_refusal(&StoreError::Io(error)))?;
-        let dest = caps
-            .state
-            .path()
-            .join("staging")
-            .join(staged.name().as_path());
-        let fetched = runner
-            .checkout(&routed, &rev, &dest)
-            .map_err(|error| failed(&error))
-            .and_then(|commit| {
-                git::strip(caps.fs, staged.root())
-                    .and_then(|()| infer::entries(caps.fs, staged.root()))
-                    .map(|entries| (commit, entries))
-                    .map_err(|error| self.state_refusal(&StoreError::Io(error)))
-            });
-        let (commit, entries) = match fetched {
-            Ok(fetched) => fetched,
-            Err(diagnostic) => {
+        let (staged, commit) =
+            runner
+                .tree(caps.fs, caps.state, &routed, &rev)
+                .map_err(|error| match error {
+                    git::TreeError::Git(error) => failed(&error),
+                    git::TreeError::Io(error) => self.state_refusal(&StoreError::Io(error)),
+                })?;
+        let entries = match infer::entries(caps.fs, staged.root()) {
+            Ok(entries) => entries,
+            Err(error) => {
                 object::abandon(staged, home, caps.fs);
-                return Err(diagnostic);
+                return Err(self.state_refusal(&StoreError::Io(error)));
             }
         };
         let done = self.publish(Staged {
