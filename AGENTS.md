@@ -113,9 +113,10 @@ permissions or preserved engine identity: verify both and run a retained image.
 ## Where things are
 
 Six crates, one per ring plus the binary (Tauten layout: authority-free code is a core-tier crate, the binary holds `main` and wiring). Dependencies point down the table only;
-`scripts/check_architecture.py` (in the `test` gate) checks the edges, the
-third-party allowlists, the Tauten tiers and that `gripsack-cli` does not import
-the host.
+`scripts/check_architecture.py` (in the `test` gate) checks the edges, each
+crate's third-party list against the table in `docs/spec/architecture.md`
+(closed and exact: to add or drop a dependency, edit that table), the Tauten
+tiers and that `gripsack-cli` names neither the host nor ambient authority.
 
 | Path | Ring | Contents |
 |---|---|---|

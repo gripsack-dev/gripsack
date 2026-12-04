@@ -82,12 +82,13 @@ RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/regist
     && cargo fmt --manifest-path tools/conda-helper/Cargo.toml --all --check \
     && CARGO_TARGET_DIR=/app/target cargo clippy --locked --manifest-path tools/conda-helper/Cargo.toml --all-targets -- -D warnings \
     && CARGO_TARGET_DIR=/app/target cargo test --locked --manifest-path tools/conda-helper/Cargo.toml --all-targets
-# CI-only script changes must not invalidate Rust compilation layers.
+# CI-only script and spec changes must not invalidate Rust compilation layers.
+# check_architecture.py reads each crate's third-party list from architecture.md.
 COPY scripts ./scripts
+COPY docs/spec ./docs/spec
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     python3 scripts/check_architecture.py --self-check --resolved-manifest tools/conda-helper/Cargo.toml
 # Specs, claims, proofs, tests and module headers agree (docs/spec/README.md).
-COPY docs/spec ./docs/spec
 COPY proofs ./proofs
 COPY e2e ./e2e
 RUN python3 scripts/check_spec.py --self-check

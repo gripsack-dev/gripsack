@@ -9,10 +9,13 @@ Dependencies point down the ring table only: `gripsack` (the binary, wiring) ->
 Every workspace member declares the workspace crates it may depend on
 (`INWARD`); an edge outside that set, an undeclared member, or a crate of an
 earlier layout (`RETIRED`) reappearing as a member or a dependency is a
-violation. Every crate has a closed third-party allowlist (`EXTERNAL`), no
-member may pull an openssl/native-tls stack (rustls only, AGENTS.md), every
-crate declares its Tauten tier and layer, and no file of `gripsack-cli` imports
-`gripsack-host` (docs/spec/cli.md, CLI-3). The checked universe
+violation. Every crate has a closed and exact third-party list, read from the
+table "Third-party dependencies" of docs/spec/architecture.md (D-0023): a
+dependency the crate's row does not name is a violation, and so is a name under
+"In use" or "Carried" that the crate no longer declares. No member may pull an
+openssl/native-tls stack (rustls only, AGENTS.md), every crate declares its
+Tauten tier and layer, and no file of `gripsack-cli` names `gripsack-host` or
+ambient authority (docs/spec/cli.md, CLI-3). The checked universe
 comes from the root `[workspace]` membership globs, never a `crates/`
 directory listing, so members outside `crates/` (the fuzz crate) cannot escape
 any rule. Manifest parsing (including renamed and target-specific
@@ -21,11 +24,12 @@ dependencies) avoids a source-text grep.
 from __future__ import annotations
 
 import argparse
-import copy
+import re
 import subprocess
 import sys
 import tempfile
 import tomllib
+from dataclasses import dataclass
 from pathlib import Path
 
 # The workspace crates each member may depend on. New edges require a
@@ -57,47 +61,78 @@ TAUTEN: dict[str, tuple[str, str]] = {
     "gripsack": ("edge", "main"),
     "gripsack-fuzz": ("edge", "host"),
 }
-# Closed third-party allowlists. The first set of each crate is the spec's
-# (architecture.md); CARRIED are what the modules moved by #497 still need, each
-# removed when the module that needs it is replaced.
-_SPEC = {
-    "gripsack-kernel": frozenset(),
-    "gripsack-manifest": frozenset({"toml", "sha2"}),
-    "gripsack-engine": frozenset({"sha2", "tar", "zip", "flate2", "xz2", "bzip2", "zstd"}),
-    "gripsack-host": frozenset({"cap-std", "rustix", "libc", "ureq", "rustls"}),
-    "gripsack-cli": frozenset({"clap", "annotate-snippets", "owo-colors"}),
-    "gripsack": frozenset({"clap"}),
-    "gripsack-fuzz": frozenset({"libfuzzer-sys"}),
-}
-_CARRIED = {
-    # Typed errors and data; the Conda helper path (Rattler's record parser, uv
-    # wheel metadata) shared with tools/conda-helper.
-    "gripsack-engine": frozenset({
-        "serde", "serde_json", "thiserror", "rattler_conda_types", "rattler_digest", "jiff",
-        "archspec", "url", "csv", "base64", "hex", "uv-distribution-filename", "uv-pypi-types",
-        "uv-pep440", "astral-ini", "uv-platform-tags", "pep508_rs", "mailparse", "uv-shell",
-        "crc32fast", "tempfile",  # tempfile goes with the carried wheel admission
-    }),
-    # Bounded HTTPS (rustls roots, proxies, dates), temp files for spools.
-    "gripsack-host": frozenset({
-        "serde", "serde_json", "thiserror", "sha2", "tempfile", "getrandom",
-        "rustls-native-certs", "webpki-roots", "url", "httpdate", "parking_lot",
-    }),
-    # `self-update` keeps its own HTTP stack until it moves behind `Net` (#501).
-    "gripsack": frozenset({
-        "owo-colors", "sha2", "flate2", "tar", "ureq", "rustls", "rustls-native-certs", "url", "libc", "rustix",
-        "tempfile",
-    }),
-    "gripsack-fuzz": frozenset({"tempfile"}),
-}
-EXTERNAL: dict[str, frozenset[str]] = {
-    crate: _SPEC[crate] | _CARRIED.get(crate, frozenset()) for crate in _SPEC
-}
-# Dev-dependencies for tests: scratch directories and syscalls, never the kernel.
-DEV_EXTERNAL = frozenset({"tempfile", "libc"})
-# Nothing in the authority-free CLI crate imports the host adapters (CLI-3).
+# The spec that holds each crate's third-party list, and the heading of its table.
+ARCHITECTURE = Path("docs/spec/architecture.md")
+DEPENDENCY_HEADING = "### Third-party dependencies"
+DEV_BULLET = "- **Dev-dependencies:**"
+TICKED = re.compile(r"`([^`]+)`")
+
+
+@dataclass(frozen=True)
+class Allowed:
+    """One crate's row: what it uses, what it may come to use, and what it
+    still carries from 0.63 (debt, with the issue that removes it)."""
+    in_use: frozenset[str] = frozenset()
+    planned: frozenset[str] = frozenset()
+    carried: frozenset[str] = frozenset()
+
+    @property
+    def required(self) -> frozenset[str]:
+        return self.in_use | self.carried
+
+    @property
+    def admitted(self) -> frozenset[str]:
+        return self.in_use | self.planned | self.carried
+
+
+def read_allowlists(root: Path) -> tuple[dict[str, Allowed], frozenset[str], list[str]]:
+    """(row per crate, dev-dependencies any crate but the kernel may have,
+    problems with the table itself), from architecture.md."""
+    path = root / ARCHITECTURE
+    if not path.is_file():
+        return {}, frozenset(), [f"{ARCHITECTURE}: missing; it holds every crate's third-party list"]
+    lines = path.read_text().splitlines()
+    if DEPENDENCY_HEADING not in lines:
+        return {}, frozenset(), [f"{ARCHITECTURE}: no section {DEPENDENCY_HEADING!r}"]
+    rows: dict[str, Allowed] = {}
+    dev: frozenset[str] = frozenset()
+    issues: list[str] = []
+    for line in lines[lines.index(DEPENDENCY_HEADING) + 1:]:
+        if line.startswith("#"):
+            break
+        if line.startswith(DEV_BULLET):
+            dev = frozenset(TICKED.findall(line))
+        if not line.startswith("| `"):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        crate = cells[0].strip("`")
+        if len(cells) != 4:
+            issues.append(f"{ARCHITECTURE}: the row of {crate} has {len(cells)} cells, not crate, in use, planned, carried")
+            continue
+        in_use, planned, carried = (frozenset(TICKED.findall(cell)) for cell in cells[1:])
+        if crate in rows:
+            issues.append(f"{ARCHITECTURE}: {crate} has two dependency rows")
+        if carried and not re.search(r"#\d+", cells[3]):
+            issues.append(f"{ARCHITECTURE}: {crate} carries dependencies without the issue that removes them")
+        for name in sorted((in_use & planned) | (in_use & carried) | (planned & carried)):
+            issues.append(f"{ARCHITECTURE}: {crate} lists {name} in two columns")
+        rows[crate] = Allowed(in_use, planned, carried)
+    for crate in sorted(set(rows) - set(INWARD)):
+        issues.append(f"{ARCHITECTURE}: dependency row for {crate}, which is not a crate of the layout")
+    for crate in sorted(set(INWARD) - set(rows)):
+        issues.append(f"{ARCHITECTURE}: no dependency row for {crate}")
+    return rows, dev, issues
+
+
+# Nothing in the authority-free CLI crate names the host adapters or ambient
+# authority (CLI-3); `std::process::ExitCode` is a value, not an effect.
 # `self-update` is carried in the binary until it moves behind the engine's ports.
 COMMANDS_DIR = Path("crates/gripsack-cli/src")
+COMMAND_BANS = (
+    (re.compile(r"\bgripsack_host\b"), "gripsack-cli must not import gripsack-host"),
+    (re.compile(r"\bstd::(fs|net|env)\b"), "gripsack-cli must not name std::fs, std::net or std::env"),
+    (re.compile(r"\bstd::process\b(?!::ExitCode\b)"), "gripsack-cli must not name std::process (but ExitCode)"),
+)
 WORKSPACE = frozenset(INWARD) | RETIRED
 FORBIDDEN_TLS = frozenset({"openssl", "openssl-sys", "native-tls"})
 SECTIONS = ("dependencies", "build-dependencies", "dev-dependencies")
@@ -119,18 +154,22 @@ def dependencies(manifest: dict) -> list[tuple[str, str]]:
     return seen
 
 
-def violations(manifest: dict, crate: str) -> list[str]:
+def violations(
+    manifest: dict, crate: str, allowed: Allowed | None = Allowed(), dev: frozenset[str] = frozenset(),
+) -> list[str]:
+    """`allowed` is the crate's row of the architecture table; None when the
+    table has no row for it (reported once, by `read_allowlists`)."""
     issues: list[str] = []
     if crate in RETIRED:
         issues.append(f"{crate}: retired crate is a workspace member again")
     elif crate not in INWARD:
         issues.append(f"{crate}: workspace member has no declared ring in INWARD")
     inward = INWARD.get(crate, frozenset())
-    external = EXTERNAL.get(crate)
     declared = manifest.get("package", {}).get("metadata", {}).get("tauten", {})
     wanted = TAUTEN.get(crate)
     if wanted and (declared.get("tier"), declared.get("layer")) != wanted:
         issues.append(f"{crate}: [package.metadata.tauten] must be tier={wanted[0]!r}, layer={wanted[1]!r}")
+    declared_external: set[str] = set()
     for section, package in dependencies(manifest):
         if package in FORBIDDEN_TLS:
             issues.append(f"{crate} {section}: {package} violates rustls-only policy")
@@ -139,10 +178,22 @@ def violations(manifest: dict, crate: str) -> list[str]:
         elif package in WORKSPACE:
             if package not in inward:
                 issues.append(f"{crate} {section}: {package} breaks the inward dependency direction")
-        elif external is not None and package not in external and not (
-            section.endswith("dev-dependencies") and crate != "gripsack-kernel" and package in DEV_EXTERNAL
-        ):
-            issues.append(f"{crate} {section}: {package} crosses the protected domain boundary")
+        elif section.endswith("dev-dependencies"):
+            if crate == "gripsack-kernel" or (package not in dev and (allowed is None or package not in allowed.admitted)):
+                issues.append(f"{crate} {section}: {package} crosses the protected domain boundary")
+        elif allowed is not None:
+            declared_external.add(package)
+            if package not in allowed.admitted:
+                issues.append(
+                    f"{crate} {section}: {package} crosses the protected domain boundary"
+                    f" (not in the crate's row of {ARCHITECTURE})"
+                )
+    if allowed is not None:
+        for package in sorted(allowed.required - declared_external):
+            issues.append(
+                f"{crate}: {ARCHITECTURE} lists {package}, which the crate does not declare;"
+                " remove it from the table"
+            )
     return issues
 
 
@@ -181,20 +232,22 @@ def commands_do_not_import_host(root: Path) -> list[str]:
     if not directory.is_dir():
         return issues
     for path in sorted(directory.rglob("*.rs")):
-        if "gripsack_host" in path.read_text():
-            issues.append(f"{path.relative_to(root)}: gripsack-cli must not import gripsack-host")
+        text = path.read_text()
+        for pattern, message in COMMAND_BANS:
+            if pattern.search(text):
+                issues.append(f"{path.relative_to(root)}: {message}")
     return issues
 
 
 def check(root: Path) -> list[str]:
-    issues: list[str] = []
+    allowlists, dev, issues = read_allowlists(root)
     members: set[str] = set()
     for manifest_path in member_manifests(root):
         with manifest_path.open("rb") as manifest_file:
             manifest = tomllib.load(manifest_file)
         crate = manifest["package"]["name"]
         members.add(crate)
-        issues.extend(violations(manifest, crate))
+        issues.extend(violations(manifest, crate, allowlists.get(crate), dev))
     for required in INWARD:
         if required not in members:
             issues.append(f"required crate missing from workspace members: {required}")
@@ -227,18 +280,46 @@ def write_crate(directory: Path, name: str, extra: str = "") -> None:
     )
 
 
+# The clean scratch workspace: one crate with dependencies in use, one with a
+# planned name it does not declare yet, one with carried debt and its issue.
+SCRATCH_ROWS = {
+    "gripsack-manifest": ("`toml`, `sha2`", "—", "—"),
+    "gripsack-cli": ("`clap`", "`annotate-snippets` (#474)", "—"),
+    "gripsack": ("—", "—", "#501: `tar`"),
+}
+SCRATCH_EXTRA = {
+    "gripsack-manifest": '[dependencies]\ntoml = "0.9"\nsha2 = "0.11"\n',
+    "gripsack-engine": '[dev-dependencies]\nlibc = "0.2"\n',
+    "gripsack-cli": '[dependencies]\nclap = "4"\n',
+    "gripsack": '[dependencies]\ntar = "0.4"\n',
+}
+
+
+def write_architecture(root: Path, rows: dict[str, tuple[str, str, str]], *, heading: str = DEPENDENCY_HEADING) -> None:
+    lines = ["# Architecture", "", heading, "", "| Crate | In use | Planned | Carried |", "|---|---|---|---|"]
+    lines += [f"| `{crate}` | {' | '.join(cells)} |" for crate, cells in rows.items()]
+    lines += ["", f"{DEV_BULLET} `tempfile` and `libc`, in any crate but the kernel.", "", "## Next", ""]
+    path = root / ARCHITECTURE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines))
+
+
 def scratch_workspace(
     root: Path,
     *,
     crates: tuple[str, ...] = tuple(INWARD),
     extra: dict[str, str] | None = None,
-    command: str = "",
+    command: str = "use std::process::ExitCode;\n",
+    rows: dict[str, tuple[str, str, str]] | None = None,
+    heading: str = DEPENDENCY_HEADING,
 ) -> None:
     """A minimal mirror of the real workspace shape: crates under `crates/`
     plus the fuzz member outside it, so calibration exercises member-glob
     discovery rather than a directory listing."""
-    extra = extra or {}
+    extra = {**SCRATCH_EXTRA, **(extra or {})}
     root.mkdir(parents=True, exist_ok=True)
+    table = {crate: ("—", "—", "—") for crate in INWARD} | SCRATCH_ROWS | (rows or {})
+    write_architecture(root, {crate: cells for crate, cells in table.items() if cells is not None}, heading=heading)
     (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*", "fuzz"]\n')
     for name in crates:
         if name == "gripsack-fuzz":
@@ -341,6 +422,56 @@ def self_check() -> list[str]:
         scratch_workspace(imports, command="use gripsack_host::fs::Dir;\n")
         expect("command file importing the host admitted", check(imports), "must not import gripsack-host")
 
+        for label, command, needle in (
+            ("std::fs", "fn f() { let _ = std::fs::read(\"x\"); }\n", "must not name std::fs"),
+            ("std::env", "use std::env;\n", "must not name std::fs, std::net or std::env"),
+            ("std::net", "use std::net::TcpStream;\n", "must not name std::fs, std::net"),
+            ("std::process::Command", "use std::process::Command;\n", "must not name std::process"),
+            ("std::process", "use std::process;\n", "must not name std::process"),
+        ):
+            authority = base / f"authority_{label.replace(':', '_')}"
+            scratch_workspace(authority, command=command)
+            expect(f"command file naming {label} admitted", check(authority), needle)
+
+        # The closed and exact third-party lists of architecture.md.
+        def table_case(label: str, needle: str, **changes) -> None:
+            tree = base / f"table{len(list(base.iterdir()))}"
+            scratch_workspace(tree, **changes)
+            expect(label, check(tree), needle)
+
+        table_case("serde_json admitted in gripsack-manifest", "serde_json crosses the protected domain boundary",
+                   extra={"gripsack-manifest": '[dependencies]\ntoml = "0.9"\nsha2 = "0.11"\nserde_json = "1"\n'})
+        table_case("a target-specific dependency outside the row admitted", "rand crosses the protected domain boundary",
+                   extra={"gripsack-host": "[target.'cfg(unix)'.dependencies]\nrand = \"0.9\"\n"})
+        table_case("a build-dependency outside the row admitted", "cc crosses the protected domain boundary",
+                   extra={"gripsack-engine": '[build-dependencies]\ncc = "1"\n'})
+        table_case("a dev-dependency outside the dev list admitted", "rand crosses the protected domain boundary",
+                   extra={"gripsack-engine": '[dev-dependencies]\nrand = "0.9"\n'})
+        table_case("a listed dependency the crate no longer declares admitted", "lists sha2, which the crate does not declare",
+                   extra={"gripsack-manifest": '[dependencies]\ntoml = "0.9"\n'})
+        table_case("a carried dependency the crate no longer declares admitted", "lists tar, which the crate does not declare",
+                   extra={"gripsack": ""})
+        table_case("carried debt without an issue admitted", "without the issue that removes them",
+                   rows={"gripsack": ("—", "—", "`tar`")})
+        table_case("a name in two columns admitted", "lists clap in two columns",
+                   rows={"gripsack-cli": ("`clap`", "`clap`", "—")})
+        table_case("a crate without a dependency row admitted", "no dependency row for gripsack-engine",
+                   rows={"gripsack-engine": None})
+        table_case("a row for a crate outside the layout admitted", "which is not a crate of the layout",
+                   rows={"gripsack-sources": ("—", "—", "—")})
+        table_case("an architecture spec without the table admitted", "no section", heading="### Elsewhere")
+        no_spec = base / "no_spec"
+        scratch_workspace(no_spec)
+        (no_spec / ARCHITECTURE).unlink()
+        expect("a workspace without architecture.md admitted", check(no_spec), "missing; it holds")
+
+        # The planned name is declared: still clean.
+        adopted = base / "adopted"
+        scratch_workspace(adopted, extra={"gripsack-cli": '[dependencies]\nclap = "4"\nannotate-snippets = "0.11"\n'})
+        adopted_issues = check(adopted)
+        if adopted_issues:
+            failures.append(f"calibration failed: a declared planned dependency is rejected: {adopted_issues}")
+
     return failures
 
 
@@ -365,8 +496,8 @@ def main() -> int:
             for failure in failures:
                 print(failure, file=sys.stderr)
             return 1
-        print("ok: direction, boundary, retired, undeclared, tier, rustls-only, member-discovery, missing-crate and command-import negatives all rejected")
-    print("ok: six crates, dependencies flow inward (gripsack -> cli|host -> engine -> manifest -> kernel)")
+        print("ok: direction, boundary, exact-list, retired, undeclared, tier, rustls-only, member-discovery, missing-crate and command-authority negatives all rejected")
+    print("ok: six crates, dependencies flow inward (gripsack -> cli|host -> engine -> manifest -> kernel), third-party lists equal architecture.md")
     return 0
 
 
