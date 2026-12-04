@@ -1,0 +1,11 @@
+other	hyperfine-v2.0.0-x86_64-unknown-linux-musl/CHANGELOG.md
+other	hyperfine-v2.0.0-x86_64-unknown-linux-musl/LICENSE-APACHE
+other	hyperfine-v2.0.0-x86_64-unknown-linux-musl/LICENSE-MIT
+other	hyperfine-v2.0.0-x86_64-unknown-linux-musl/README.md
+dir	hyperfine-v2.0.0-x86_64-unknown-linux-musl/autocomplete
+other	hyperfine-v2.0.0-x86_64-unknown-linux-musl/autocomplete/_hyperfine.ps1
+other	hyperfine-v2.0.0-x86_64-unknown-linux-musl/autocomplete/_hyperfine
+other	hyperfine-v2.0.0-x86_64-unknown-linux-musl/autocomplete/hyperfine.fish
+other	hyperfine-v2.0.0-x86_64-unknown-linux-musl/autocomplete/hyperfine.bash
+program	hyperfine-v2.0.0-x86_64-unknown-linux-musl/hyperfine
+other	hyperfine-v2.0.0-x86_64-unknown-linux-musl/hyperfine.1

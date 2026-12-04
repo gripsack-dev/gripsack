@@ -1,0 +1,5 @@
+dir	atuin-x86_64-unknown-linux-musl
+other	atuin-x86_64-unknown-linux-musl/README.md
+program	atuin-x86_64-unknown-linux-musl/atuin
+other	atuin-x86_64-unknown-linux-musl/CHANGELOG.md
+other	atuin-x86_64-unknown-linux-musl/LICENSE

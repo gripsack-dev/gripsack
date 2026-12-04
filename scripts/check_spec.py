@@ -16,10 +16,11 @@ Standard library only. The rules, by their README row:
    that spec exists and, for a file under `src/`, lists it under **Code**;
    every path a spec lists under **Code** exists.
 
-And the corpus of `tests/corpus/assets/` is well formed and append-only
-(SEL-9): every row of `expected.tsv` is covered by a seal in `sealed.txt`, and
-a seal no longer matches once a row under it, or the asset list a row names,
-is changed, moved or removed. `--seal` prints the line that seals new rows.
+And the corpora of `tests/corpus/assets/` and `tests/corpus/trees/` are well
+formed and append-only (SEL-9): every row of `expected.tsv` is covered by a
+seal in `sealed.txt`, and a seal no longer matches once a row under it, or
+the list a row names, is changed, moved or removed. `--seal` prints the line
+that seals new rows.
 
 Evidence or code that does not exist yet is listed in `docs/spec/pending.txt`
 as `ID-or-path #issue`. An entry whose evidence or path exists, or that names
@@ -57,7 +58,10 @@ SKIPPED_DIRS = {"target", ".lake", ".venv", "__pycache__", "node_modules", "vend
 # These two quote markers as examples and plant them in scratch trees.
 MARKER_EXEMPT = {"scripts/check_spec.py", "scripts/test_check_spec.py"}
 ASSET_CORPUS = Path("tests/corpus/assets")
+TREE_CORPUS = Path("tests/corpus/trees")
 ASSET_COLUMNS = ["release", "repo", "tag", "result", "pin", "asset"]
+TREE_COLUMNS = ["release", "repo", "tag", "asset", "strip", "commands", "pin_strip", "pin_commands"]
+TREE_KINDS = ("dir", "program", "script", "library", "other")
 
 
 @dataclass(frozen=True)
@@ -310,22 +314,46 @@ def asset_row(fields: list[str], names: list[str]) -> list[str]:
     return wrong
 
 
+def tree_row(fields: list[str], lines: list[str]) -> list[str]:
+    """What is wrong with one row of the tree corpus, given its archive's listing."""
+    wrong: list[str] = []
+    kinds: dict[str, str] = {}
+    for line in lines:
+        kind, _, path = line.partition("\t")
+        if kind not in TREE_KINDS or not path or path in kinds:
+            wrong.append(f"listing line {line!r} is not `KIND<tab>PATH` with a new path and a kind of {', '.join(TREE_KINDS)}")
+        kinds[path] = kind
+    top = next(iter(kinds), "").split("/")[0]
+    for strip, commands, programs in ((fields[4], fields[5], True), (fields[6], fields[7], False)):
+        if strip not in ("0", "1"):
+            wrong.append(f"strip {strip!r} is not 0 or 1")
+        for command in [] if commands == "NONE" else commands.split(" "):
+            kind = kinds.get(f"{top}/{command}" if strip == "1" else command)
+            if kind is None or (programs and kind not in ("program", "script")):
+                wrong.append(f"command {command} is not {'a program or script' if programs else 'an entry'} of its listing")
+    return wrong
+
+
+CORPORA = ((ASSET_CORPUS, ASSET_COLUMNS, asset_row), (TREE_CORPUS, TREE_COLUMNS, tree_row))
+
+
 def corpus_rows(root: Path, corpus: Path) -> tuple[list[tuple[str, bytes]], list[str]]:
     """The rows of `expected.tsv`, each with the bytes of the list it names."""
+    columns, validate = next((columns, validate) for path, columns, validate in CORPORA if path == corpus)
     issues: list[str] = []
     rows: list[tuple[str, bytes]] = []
     expected = root / corpus / "expected.tsv"
     if not expected.is_file():
         return rows, [f"{corpus}/expected.tsv does not exist"]
     lines = expected.read_text().split("\n")
-    if lines[0] != "# " + "\t".join(ASSET_COLUMNS) or lines[-1] != "":
-        issues.append(f"{corpus}/expected.tsv: the first line is the header `# {' '.join(ASSET_COLUMNS)}` and the last ends in a newline")
+    if lines[0] != "# " + "\t".join(columns) or lines[-1] != "":
+        issues.append(f"{corpus}/expected.tsv: the first line is the header `# {' '.join(columns)}` and the last ends in a newline")
     seen: set[str] = set()
     for number, line in enumerate(lines[1:-1], 2):
         where = f"{corpus}/expected.tsv:{number}"
         fields = line.split("\t")
-        if len(fields) != len(ASSET_COLUMNS) or not all(fields):
-            issues.append(f"{where}: a row has the {len(ASSET_COLUMNS)} tab-separated fields of the header, `-` for none")
+        if len(fields) != len(columns) or not all(fields):
+            issues.append(f"{where}: a row has the {len(columns)} tab-separated fields of the header")
             continue
         release = fields[0]
         listing = root / corpus / f"{release}.txt"
@@ -340,7 +368,7 @@ def corpus_rows(root: Path, corpus: Path) -> tuple[list[tuple[str, bytes]], list
             names = content.decode(errors="replace").split("\n")
             if names.pop() != "":
                 issues.append(f"{where}: {corpus}/{release}.txt does not end in a newline")
-            issues.extend(f"{where}: {reason}" for reason in asset_row(fields, names))
+            issues.extend(f"{where}: {reason}" for reason in validate(fields, names))
     for path in sorted((root / corpus).rglob("*.txt")):
         release = path.relative_to(root / corpus).with_suffix("").as_posix()
         if release != "sealed" and release not in seen:
@@ -357,10 +385,14 @@ def corpus_seal(rows: list[tuple[str, bytes]]) -> str:
 
 
 # claim: SEL-9
-def corpus_append_only(root: Path, corpus: Path = ASSET_CORPUS) -> list[str]:
-    """A recorded pick never changes: every seal still matches the rows it was
-    made over, and the last seal covers every row. To add releases, append
+def corpus_append_only(root: Path) -> list[str]:
+    """A recorded result never changes: every seal still matches the rows it
+    was made over, and the last seal covers every row. To add releases, append
     rows and then the line `--seal` prints; never edit either file above that."""
+    return [issue for corpus, _, _ in CORPORA for issue in sealed_corpus(root, corpus)]
+
+
+def sealed_corpus(root: Path, corpus: Path) -> list[str]:
     rows, issues = corpus_rows(root, corpus)
     sealed = root / corpus / "sealed.txt"
     covered = 0
@@ -483,6 +515,10 @@ SCRATCH_EXPECTED = "".join("\t".join(row) + "\n" for row in [
     ["sample/a__b", "a/b", "v2", "b-linux-amd64", "-", "-"],
     ["sample/c__d", "c/d", "v3", "NONE", "-", "-"],
 ])
+SCRATCH_TREES = "".join("\t".join(row) + "\n" for row in [
+    ["# release", "repo", "tag", "asset", "strip", "commands", "pin_strip", "pin_commands"],
+    ["tools/toy", "o/toy", "v1", "toy-linux-x64-musl.tar.gz", "1", "bin/toy", "1", "bin/toy"],
+])
 SCRATCH_FILES = {
     "docs/spec/toy.md": SCRATCH_SPEC,
     "docs/spec/pending.txt": "# later\nTOY-5 #1\ncrates/gripsack-kernel/src/later.rs #1\n",
@@ -497,6 +533,8 @@ SCRATCH_FILES = {
     "tests/corpus/assets/sample/a__b.txt": "b-linux-amd64\nb-cli-linux-amd64\nb-lsp-linux-amd64\n",
     "tests/corpus/assets/sample/c__d.txt": "d-darwin.zip\n",
     "tests/corpus/assets/expected.tsv": SCRATCH_EXPECTED,
+    "tests/corpus/trees/tools/toy.txt": "dir\ttoy-1\ndir\ttoy-1/bin\nprogram\ttoy-1/bin/toy\nlibrary\ttoy-1/bin/libtoy.so\nother\ttoy-1/README\n",
+    "tests/corpus/trees/expected.tsv": SCRATCH_TREES,
 }
 
 
@@ -508,12 +546,15 @@ def scratch_tree(root: Path) -> None:
     # Sealed in two steps, as a corpus that has been appended to once.
     rows, _ = corpus_rows(root, ASSET_CORPUS)
     (root / ASSET_CORPUS / "sealed.txt").write_text(f"2 {corpus_seal(rows[:2])}\n3 {corpus_seal(rows)}\n")
+    rows, _ = corpus_rows(root, TREE_CORPUS)
+    (root / TREE_CORPUS / "sealed.txt").write_text(f"1 {corpus_seal(rows)}\n")
 
 
 def _reseal(root: Path) -> None:
     """What someone does to hide a change: drop the seals and make one anew."""
-    rows, _ = corpus_rows(root, ASSET_CORPUS)
-    (root / ASSET_CORPUS / "sealed.txt").write_text(f"{len(rows)} {corpus_seal(rows)}\n")
+    for corpus, _, _ in CORPORA:
+        rows, _ = corpus_rows(root, corpus)
+        (root / corpus / "sealed.txt").write_text(f"{len(rows)} {corpus_seal(rows)}\n")
 
 
 def _replace(name: str, old: str, new: str):
@@ -547,6 +588,7 @@ def _both(first, second):
 
 SPEC, TEST = "docs/spec/toy.md", "crates/gripsack-kernel/tests/toy.rs"
 LISTS = "tests/corpus/assets/"
+TREES = "tests/corpus/trees/"
 EXPECTED = LISTS + "expected.tsv"
 # (what is planted, how, a fragment of the report it must cause)
 CASES = [
@@ -603,6 +645,13 @@ CASES = [
     ("a list no row names", _write(LISTS + "sample/stray.txt", "x\n"), "stray.txt is named by no row"),
     ("a row whose list is missing", _remove(LISTS + "sample/c__d.txt"), "sample/c__d.txt does not exist"),
     ("a corpus without its expected file", _remove(EXPECTED), "expected.tsv does not exist"),
+    ("recorded commands that changed", _replace(TREES + "expected.tsv", "1\tbin/toy\t1", "1\tNONE\t1"), "trees/sealed.txt:1: the first 1 rows"),
+    ("a recorded listing that changed", _replace(TREES + "tools/toy.txt", "library", "program"), "trees/sealed.txt:1: the first 1 rows"),
+    ("a library recorded as a command",
+     _both(_replace(TREES + "expected.tsv", "1\tbin/toy\t1", "1\tbin/toy bin/libtoy.so\t1"), _reseal),
+     "command bin/libtoy.so is not a program or script"),
+    ("a strip that is not 0 or 1", _both(_replace(TREES + "expected.tsv", "\t1\tbin/toy\t1\t", "\t2\tbin/toy\t1\t"), _reseal), "strip '2' is not 0 or 1"),
+    ("a listing line without a kind", _both(_replace(TREES + "tools/toy.txt", "other\t", "file\t"), _reseal), "is not `KIND<tab>PATH`"),
 ]
 
 
@@ -631,12 +680,16 @@ def main() -> int:
     parser.add_argument("--seal", action="store_true", help="print the line that seals the rows appended to the corpus")
     args = parser.parse_args()
     if args.seal:
-        rows, issues = corpus_rows(args.root, ASSET_CORPUS)
-        for issue in issues:
-            print(f"spec drift: {issue}", file=sys.stderr)
-        if not issues:
-            print(f"{len(rows)} {corpus_seal(rows)}")
-        return 1 if issues else 0
+        status = 0
+        for corpus, _, _ in CORPORA:
+            rows, issues = corpus_rows(args.root, corpus)
+            for issue in issues:
+                print(f"spec drift: {issue}", file=sys.stderr)
+            if issues:
+                status = 1
+            else:
+                print(f"{corpus}/sealed.txt: {len(rows)} {corpus_seal(rows)}")
+        return status
     issues = check(args.root)
     if issues:
         for issue in issues:

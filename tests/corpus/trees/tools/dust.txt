@@ -1,0 +1,3 @@
+other	dust-v1.2.8-x86_64-unknown-linux-musl/LICENSE
+other	dust-v1.2.8-x86_64-unknown-linux-musl/README.md
+program	dust-v1.2.8-x86_64-unknown-linux-musl/dust

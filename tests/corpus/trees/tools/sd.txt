@@ -1,0 +1,12 @@
+dir	sd-v1.1.0-x86_64-unknown-linux-musl
+other	sd-v1.1.0-x86_64-unknown-linux-musl/README.md
+other	sd-v1.1.0-x86_64-unknown-linux-musl/CHANGELOG.md
+other	sd-v1.1.0-x86_64-unknown-linux-musl/LICENSE
+dir	sd-v1.1.0-x86_64-unknown-linux-musl/completions
+other	sd-v1.1.0-x86_64-unknown-linux-musl/completions/sd.elv
+other	sd-v1.1.0-x86_64-unknown-linux-musl/completions/sd.bash
+other	sd-v1.1.0-x86_64-unknown-linux-musl/completions/_sd.ps1
+other	sd-v1.1.0-x86_64-unknown-linux-musl/completions/sd.fish
+other	sd-v1.1.0-x86_64-unknown-linux-musl/completions/_sd
+program	sd-v1.1.0-x86_64-unknown-linux-musl/sd
+other	sd-v1.1.0-x86_64-unknown-linux-musl/sd.1

@@ -1,0 +1,9 @@
+program	btm
+dir	completion
+other	completion/btm.bash
+other	completion/btm.nu
+other	completion/btm.elv
+other	completion/btm.fish
+other	completion/_btm
+other	completion/_btm.ps1
+other	completion/btm.ts

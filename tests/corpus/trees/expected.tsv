@@ -1,0 +1,28 @@
+# release	repo	tag	asset	strip	commands	pin_strip	pin_commands
+tools/atuin	atuinsh/atuin	v18.25.1	atuin-x86_64-unknown-linux-musl.tar.gz	1	atuin	1	atuin
+tools/bat	sharkdp/bat	v0.27.0	bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz	1	bat	1	bat
+tools/bottom	ClementTsang/bottom	0.15.0	bottom_x86_64-unknown-linux-musl.tar.gz	0	btm	0	btm
+tools/delta	dandavison/delta	0.23.0	delta-0.23.0-x86_64-unknown-linux-musl.tar.gz	1	delta	1	delta
+tools/dust	bootandy/dust	v1.2.8	dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz	1	dust	1	dust
+tools/eza	eza-community/eza	v0.23.5	eza_x86_64-unknown-linux-musl.tar.gz	0	eza	0	eza
+tools/fastfetch	fastfetch-cli/fastfetch	2.71.0	fastfetch-linux-amd64.tar.gz	1	usr/bin/flashfetch usr/bin/fastfetch	1	usr/bin/fastfetch
+tools/fd	sharkdp/fd	v10.5.2	fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz	1	fd	1	fd
+tools/fish	fish-shell/fish-shell	4.9.3	fish-4.9.3-linux-x86_64.tar.xz	0	fish	0	fish
+tools/flyline	HalFrgrd/flyline	v1.11.0	libflyline-v1.11.0-x86_64-unknown-linux-gnu.tar.gz	0	NONE	0	NONE
+tools/gh-dash	dlvhdr/gh-dash	v4.27.0	gh-dash_v4.27.0_linux-amd64	0	gh-dash_v4.27.0_linux-amd64	0	gh-dash_v4.27.0_linux-amd64
+tools/gitui	gitui-org/gitui	v0.28.1	gitui-linux-x86_64.tar.gz	0	gitui	0	gitui
+tools/herdr	herdrdev/herdr	v0.9.5	herdr-linux-x86_64	0	herdr-linux-x86_64	0	herdr-linux-x86_64
+tools/hunk	modem-dev/hunk	v0.25.0	hunkdiff-linux-x64.tar.gz	1	hunk	1	hunk
+tools/hyperfine	sharkdp/hyperfine	v2.0.0	hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz	1	hyperfine	1	hyperfine
+tools/lazygit	jesseduffield/lazygit	v0.67.0	lazygit_0.67.0_linux_x86_64.tar.gz	0	lazygit	0	lazygit
+tools/nvim	neovim/neovim	v0.12.6	nvim-linux-x86_64.tar.gz	1	bin/nvim	1	bin/nvim
+tools/procs	dalance/procs	v0.14.12	procs-v0.14.12-x86_64-linux.zip	0	procs	0	procs
+tools/ripgrep	BurntSushi/ripgrep	16.0.0	ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz	1	rg	1	rg
+tools/sd	chmln/sd	v1.1.0	sd-v1.1.0-x86_64-unknown-linux-musl.tar.gz	1	sd	1	sd
+tools/starship	starship/starship	v1.27.0	starship-x86_64-unknown-linux-musl.tar.gz	0	starship	0	starship
+tools/strop	stropdev/strop	v0.80.0	strop-0.80.0-x86_64-unknown-linux-musl.tar.gz	1	strop	1	strop
+tools/tuicr	agavra/tuicr	v0.30.0	tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz	0	tuicr	0	tuicr
+tools/worktrunk	max-sixty/worktrunk	v0.83.0	worktrunk-x86_64-unknown-linux-musl.tar.xz	1	wt git-wt	1	git-wt wt
+tools/xh	ducaale/xh	v0.26.3	xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz	1	xh	1	xh
+tools/yazi	sxyazi/yazi	v26.9.1	yazi-x86_64-unknown-linux-musl.zip	1	yazi ya	1	ya yazi
+tools/zoxide	ajeetdsouza/zoxide	v0.10.0	zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz	0	zoxide	0	zoxide

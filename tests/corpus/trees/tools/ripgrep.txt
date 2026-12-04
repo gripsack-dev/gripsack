@@ -1,0 +1,17 @@
+dir	ripgrep-16.0.0-x86_64-unknown-linux-musl
+dir	ripgrep-16.0.0-x86_64-unknown-linux-musl/complete
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/complete/_rg
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/complete/_rg.ps1
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/complete/rg-completions.nu
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/complete/rg.fish
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/complete/rg.bash
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/LICENSE-MIT
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/UNLICENSE
+dir	ripgrep-16.0.0-x86_64-unknown-linux-musl/doc
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/doc/GUIDE.md
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/doc/rg.1
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/doc/FAQ.md
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/doc/CHANGELOG.md
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/COPYING
+other	ripgrep-16.0.0-x86_64-unknown-linux-musl/README.md
+program	ripgrep-16.0.0-x86_64-unknown-linux-musl/rg

@@ -1,0 +1,11 @@
+other	bat-v0.27.0-x86_64-unknown-linux-musl/CHANGELOG.md
+other	bat-v0.27.0-x86_64-unknown-linux-musl/LICENSE-APACHE
+other	bat-v0.27.0-x86_64-unknown-linux-musl/LICENSE-MIT
+other	bat-v0.27.0-x86_64-unknown-linux-musl/README.md
+dir	bat-v0.27.0-x86_64-unknown-linux-musl/autocomplete
+other	bat-v0.27.0-x86_64-unknown-linux-musl/autocomplete/bat.zsh
+other	bat-v0.27.0-x86_64-unknown-linux-musl/autocomplete/_bat.ps1
+other	bat-v0.27.0-x86_64-unknown-linux-musl/autocomplete/bat.bash
+other	bat-v0.27.0-x86_64-unknown-linux-musl/autocomplete/bat.fish
+program	bat-v0.27.0-x86_64-unknown-linux-musl/bat
+other	bat-v0.27.0-x86_64-unknown-linux-musl/bat.1
