@@ -43,10 +43,15 @@ STORE-6 #506
 STORE-7 #506
 STORE-8 #506
 STORE-9 #495
+STORE-10 #529
 MIR-1 #518
 MIR-2 #518
 MIR-3 #518
 MIR-5 #518
+NET-1 #520
+NET-2 #520
+NET-4 #520
+NET-5 #520
 crates/gripsack-kernel/src/mirror.rs #518
 
 # deploy.md

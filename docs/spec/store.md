@@ -34,6 +34,7 @@ pub struct Fetch { pub url: Vec<u8>, pub sha256: Digest }            // what to 
 pub fn choose(rules: &[Rule], url: &[u8]) -> Option<usize>;          // the rule with the longest `from` that starts `url`
 pub fn rewrite(rules: &[Rule], url: &[u8]) -> Vec<u8>;               // its `to`, then the rest of `url`; `url` when none matches
 pub fn route(rules: &[Rule], url: &[u8], sha256: Digest) -> Fetch;   // rewrites the URL; the digest is the argument
+pub fn bearer(holders: &[Vec<u8>], url: &[u8]) -> Option<usize>;     // the token whose prefix starts `url`, else none
 ```
 
 ## Layout
@@ -42,12 +43,16 @@ pub fn route(rules: &[Rule], url: &[u8], sha256: Digest) -> Fetch;   // rewrites
 
 | Kind | Is | Named by | Verified by |
 |---|---|---|---|
-| Blob | A regular file | SHA-256 of its bytes | Re-hash |
-| Tree | A directory: an unpacked tool | The tree digest below (`tree` in the lock) | Re-hash |
+| Blob | A regular file: the content of a managed block | SHA-256 of its bytes | Re-hash |
+| Tree | A directory: an unpacked tool, or one file or link under its name | The tree digest below (`tree` in the lock) | Re-hash |
 | Package | A directory: one extracted Conda archive | SHA-256 of the archive (`sha256` in the lock's `packages`) | The archive digest at extraction; its tree digest is recorded beside it |
 | Prefix | A directory: one tool's Conda environment | SHA-256 over the sorted package digests of the solve, with a domain tag | Rebuilding it from its packages |
 
-**Tree digest.** SHA-256 over the entries in byte order of their paths; each entry is a kind byte (`f`, `x`, `l`), the path length and path, and then the SHA-256 of the contents (`f` plain, `x` executable) or the link target's length and bytes (`l`). Directories are implied by paths; empty directories, other mode bits, owners and times are not part of it. The stream starts with the domain tag `gripsack-tree-v1\0`, so a tree digest cannot equal a blob digest by construction of the input.
+**Identity.** A tree digest covers everything that makes two trees deploy differently and nothing else, as a Nix archive does: every name; whether an entry is a file, an executable file, a link or an empty directory; the bytes of a file; the target of a link. It is SHA-256 over the domain tag `gripsack-tree-v1\0` and then the entries in byte order of their paths. An entry is a kind byte (`f`, `x`, `l`, `d`), the path's length and bytes, and then the SHA-256 of the contents (`f`, `x`), the target's length and bytes (`l`), or nothing (`d`: a directory with nothing below it; other directories are implied). Paths and targets are bytes and are never converted. The tag keeps a tree digest from ever equalling a blob digest.
+
+**Modes.** Under `store/` a file is `0444` or `0555` by its kind and a directory is `0555`, whatever the archive, the workspace file or the umask said. Owners, times and the other permission bits are not in the digest because the store does not keep them. The bits a file in `$HOME` must have are in the generation manifest, beside the object ([deploy.md](deploy.md)).
+
+**One file is a tree of one entry.** A file the home deploys from the workspace, and a file or link Gripsack displaced, is the tree whose one entry is named by the final component of its destination: `store/DIGEST/NAME`. So a link resolves to a path with the destination's own name and extension; a plain file and an executable file with equal bytes are two objects; and one function names what is in the store and what is observed in `$HOME`. A bare download is the tree of one file named by the last segment of its URL. A file that must find its siblings through its resolved path belongs to a tree that is linked whole: a `path:` tool and a `{ tool = "NAME" }` entry.
 
 ## Protocol
 
@@ -57,11 +62,11 @@ download ─► hash while streaming ─► compare with lock ─► unpack into
 
 | Step | Rule |
 |---|---|
-| Download | HTTPS only, through `Net`, bounded in bytes and time by `GRIPSACK_*` limits. The body goes to `staging/` |
+| Download | HTTPS only, through `Net`, bounded in bytes and time by `GRIPSACK_*` limits. The body goes to `staging/`, a directory of `$GRIPSACK_HOME`: what is published is renamed within one filesystem, and a copy is never the fallback |
 | Verify | The SHA-256 must equal the lock's `sha256` (`E0301`). When locking there is no expected value yet: the digest is recorded, and compared with the release API's when it has one |
 | Unpack | Into a fresh directory capability under `staging/`. Entries are created by name relative to that capability: an absolute path, a `..`, or a link that leaves the tree is `E0303` and aborts. Devices, FIFOs, setuid and setgid bits are dropped. A hard-link entry becomes a second file with its target's bytes and mode; a target that is not a regular file of the same archive is `E0303` (D-0024). Entry count and total size are bounded (`E0304`) |
 | Strip | `strip` from the lock (or from `tree::strip` when locking) is applied while unpacking |
-| Seal | Compute the tree digest; when the lock has one they must be equal (`E0302`). Clear write bits. `sync_file` each file, `sync_dir` each directory |
+| Seal | Compute the tree digest; when the lock has one they must be equal (`E0302`). Set every file to `0444` or `0555` by its kind and every directory to `0555`. Then `sync_file` each file and `sync_dir` each directory: the mode is on disk before the object has its name |
 | Publish | `rename_noreplace(staging/X, store/DIGEST)`. `AlreadyExists` means someone else published the same object: discard the staged copy |
 
 A crash leaves only `staging/` entries, which the next `gc` removes. Nothing under `store/` is ever opened for writing.
@@ -76,13 +81,14 @@ The helper solves and downloads; Gripsack owns the store.
 
 | Request | Carries | Answer |
 |---|---|---|
-| `solve` | The channel URLs in priority order, already routed through the mirrors; the match specifications (the package with its `version`, and `with`); the platform (`linux-64`); the virtual packages the engine measured from `Host`, with a declared `glibc` in place of the measured one | `solved`: for every package of the solve its `name`, `version`, `build`, `subdir`, file name, `sha256` and `size`, and which of the channels it came from |
+| `solve` | The channel URLs in priority order, already routed through the mirrors; the match specifications (the package with its `version`, and `with`); the platform (`linux-64`); the virtual packages, of which `__glibc` is the only one that depends on a machine: it is the glibc the tool is locked for ([lock.md](lock.md)) | `solved`: for every package of the solve its `name`, `version`, `build`, `subdir`, file name, `sha256` and `size`, and which of the channels it came from |
 | `download` | For each archive the URL, SHA-256 and size of a `Fetch` built by `mirror::route`, and an empty directory under `staging/` | `downloaded`: one file per archive in that directory, named by its SHA-256 |
 | either | | `error` with a message: `E0307` |
 
 - The locked Conda tool is the `packages` list of the lock and nothing more: `name`, `version`, `build`, `url`, `sha256` per package. `url` is composed from the declared channel, the `subdir` and the file name, never copied from an answer.
 - The helper's answer is advisory. The engine hashes every downloaded file before it extracts it (`STORE-8`) and extracts it with `fetch/unpack`: a `.tar.bz2` is a tar, a `.conda` is a zip of two zstd tars unpacked into one directory.
-- Not in the protocol: building a prefix (below, and #495), wheels (#467), Pixi lock import (#472), post-link scripts (#405).
+- **A package's scripts are not run.** Its `etc/conda/activate.d` and `deactivate.d` scripts and its post-link script stay in the prefix as files. Nothing runs or reads them, so a linked command is not activated ([env.md](env.md)). When a tool is resolved and its solve has such a package, the `Locked` line is followed by `W0308`, which names the packages and the scripts. Running them is #405.
+- Not in the protocol: building a prefix (below, and #495), wheels (#467), Pixi lock import (#472).
 
 Today the helper and `fetch/conda/` speak protocol 4 of 0.63: `resolve`, `import_pixi` and `materialize`, with wheels and receipts. `fetch/conda/{lock,pins,receipt,wheels}` and `LockedCondaEnvironment` exist only because the helper imports them. #519 replaces all of it with the table above.
 
@@ -91,7 +97,7 @@ Today the helper and `fetch/conda/` speak protocol 4 of 0.63: `resolve`, `import
 1. Each archive of the solve is verified against the lock and extracted once into a **Package** object.
 2. A tool's **Prefix** is built in `staging/` from its packages: files are reflinked, else hard-linked, else copied (through which port method is #495's to say; `Fs` has no `hard_link`, D-0024). A file that embeds the build prefix is always copied and rewritten to the prefix's final path, `store/DIGEST`, which is known beforehand because the digest is over the inputs.
 3. The prefix is published like any object. Two tools that share packages share their bytes; a second tool costs only what it does not share (#495).
-4. Shared files are safe because objects are read-only and tools are run with bytecode caches pointed elsewhere.
+4. Shared files are safe because objects are read-only. A tool that writes beside its own files, as Python does with its bytecode cache, is refused by the filesystem and goes on without. Root is not refused: a home that runs as root sets `PYTHONPYCACHEPREFIX` in `[env]`, and `doctor --store` finds a prefix that was written to.
 
 ## Download mirrors
 
@@ -107,7 +113,23 @@ A mirror is another place to get the same bytes. In the home workspace, `[mirror
 | Locking behind a mirror | Works when the mirror also serves what locking reads: the release list, the channel index. Otherwise `E0305` names the rule and says to lock where upstream is reachable and to use `--locked` here. A digest first recorded behind a mirror is the mirror's word; the first machine that fetches from upstream checks it |
 | Not a mirror | A server with other bytes, such as packages rebuilt in-house. That is another tool: its own `url:` line, or a `conda:` line with its own `channels`, in that layer, with its own pin |
 
-A mirror's certificate is verified like any other; an internal authority is trusted through the system's trust store. Credentials are not written in the file (`E0110`).
+A mirror's certificate is verified like any other. Credentials are not written in the file (`E0110`), and a mirror never receives a token.
+
+## Credentials and the network's settings
+
+Gripsack reads these from its own environment when a command starts, and from nowhere else: not from `gripsack.toml`, `[env]`, the lock or the state directory.
+
+| Variable | Reaches |
+|---|---|
+| `GH_TOKEN`, else `GITHUB_TOKEN` | A request whose URL starts with `https://api.github.com/` |
+| `GH_ENTERPRISE_TOKEN`, else `GITHUB_ENTERPRISE_TOKEN`, with `GH_HOST` | A request whose URL starts with `https://HOST/api/v3/`, HOST being the value of `GH_HOST`. A tool whose `host` is another name gets no token: the file names a host, and only the machine's owner says which host a token is for |
+| `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lower-case spellings | Every request of `Net`; `git`; the Conda helper |
+| `SSL_CERT_FILE`, `SSL_CERT_DIR` | The same three. They stand in for the system's trust store, which is used without them. `Net` also trusts the bundled Mozilla roots |
+
+- **Where a token goes** is `mirror::bearer` over the URL about to be requested, after the mirror rewrite and again for every redirect: the token whose prefix starts the URL, else none. A token therefore travels over `https`, to its own API and nowhere else: not to an asset host, a redirect target, a mirror, a Conda channel, a `url:` or `git:` source, `git`, the helper or a hook.
+- **What uses it.** Release lists, and the asset of a tool with `host`, which is requested from that host's API ([lock.md](lock.md)). An asset on github.com is fetched from its `url` without a token, so a private repository on github.com is not a source in 1.0.0.
+- **Where a token is not.** The engine never holds one. `Host` does not admit the variables; `Net` says which prefixes it has a token for and takes the index `bearer` returned; the adapter adds the header. A failed request names the variable that supplied a token, never its value.
+- **A proxy that re-signs TLS** works when its authority is in the system's trust store or in `SSL_CERT_FILE`: the release list, the download, the Conda solve and the `git` checkout verify against the same roots. Variables of other tools, such as `NODE_EXTRA_CA_CERTS`, are not read.
 
 ## Claims
 
@@ -119,20 +141,26 @@ A mirror's certificate is verified like any other; an internal authority is trus
 | `STORE-4` | Unpacking any byte sequence returns, within the entry and size bounds, without panicking | test | `fuzz/fuzz_targets/archive.rs`, `crates/gripsack-engine/src/fetch/unpack/tests.rs::garbage_returns_an_error_or_a_payload` |
 | `STORE-5` | Killed or powered off at any step, the store holds only complete objects whose digest matches | test | `crates/gripsack-engine/tests/store_crash.rs::every_cut` |
 | `STORE-6` | Two concurrent fetches of one digest leave one correct object and no error | test | `crates/gripsack-engine/tests/store_race.rs::same_digest` |
-| `STORE-7` | The tree digest ignores entry order, times, owners and non-executable mode bits, and changes with any path, content, executable bit or link target | test | `crates/gripsack-engine/tests/tree_digest.rs::properties` |
+| `STORE-7` | The tree digest changes with any name, any kind (file, executable file, link, empty directory), any content and any link target, and with nothing else: not with entry order, times, owners or other permission bits | test | `crates/gripsack-engine/tests/tree_digest.rs::properties` |
 | `STORE-8` | A download whose digest differs from the lock is never unpacked | test | `crates/gripsack-engine/tests/fetch.rs::mismatch_stops` |
 | `STORE-9` | Two Conda tools with a common package store that package's files once | test | `e2e/test_conda_dedup.py::shared_package` |
+| `STORE-10` | Every file of a published object is `0444` or `0555` by its kind and every directory `0555`, under any umask and whatever the archive or the workspace file had; a file deployed from the workspace is `store/DIGEST/NAME` with the final component of its destination | test | `crates/gripsack-host/tests/conformance.rs::store_modes_and_names` |
 | `MIR-1` | `choose` returns a rule whose `from` starts the URL, no other such rule has a longer `from`, and the choice does not depend on the order of the rules | lean | `Gripsack.Kernel.Mirror.choose_longest` |
 | `MIR-2` | `rewrite` returns the URL unchanged when no rule matches, and otherwise the chosen `to` followed by the rest of the URL, byte for byte | lean | `Gripsack.Kernel.Mirror.rewrite_identity`, `Gripsack.Kernel.Mirror.rewrite_keeps_rest` |
 | `MIR-3` | The digest a download is checked against is the one the lock gives for the upstream URL, whatever the rules are | lean | `Gripsack.Kernel.Mirror.route_keeps_digest` |
 | `MIR-4` | A locked object is downloaded only through a `Fetch` that `route` built from its `LockedTool`; a rule has no field that could carry a digest | type | `download(&Fetch, …)`; `Mirrors` holds prefixes only |
 | `MIR-5` | With a mirror that serves the same bytes, the store and the lock equal those of a run without it and no request goes to a host a rule covers; with one that serves other bytes, nothing is unpacked or published | test | `e2e/test_mirrors.py::same_bytes_or_refused` |
+| `NET-1` | `bearer` returns a token's index only when that token's prefix starts the URL, and none when no prefix does | lean | `Gripsack.Kernel.Mirror.bearer_only_under_prefix` |
+| `NET-2` | With both tokens set, the only requests that carry an `Authorization` header are those to `https://api.github.com/` and to `https://HOST/api/v3/` of `GH_HOST`: no asset host, redirect target, mirror, channel, `url:` or `git:` source receives one, and neither do `git` and the helper | test | `e2e/test_credentials.py::token_reaches_only_its_api` |
+| `NET-3` | The engine, the manifest crate and the CLI cannot hold a token | type | `Host` admits `HOME`, `SHELL`, `PATH`, `XDG_*` and `GRIPSACK_*` only; `Net` takes the index of a token, never a header |
+| `NET-4` | A token's value is in no file Gripsack writes and in no output, also when the request fails | test | `e2e/test_credentials.py::canary_is_never_written` |
+| `NET-5` | Behind a proxy that re-signs TLS with an authority found only in the system's trust store or in `SSL_CERT_FILE`, the release list, the download, the Conda solve and download and the `git` checkout succeed; without the authority each fails and names the certificate | test | `e2e/test_proxy.py::intercepting_proxy` |
 
 Relies on A1 (publish), A2 (seal), A4 (names), A5 (nobody else writes the store).
 
 ## Errors
 
-`E0301` download digest mismatch · `E0302` tree digest mismatch · `E0303` archive entry escapes its root · `E0304` archive exceeds a limit · `E0305` download failed (status, timeout, size) · `E0306` unsupported archive format · `E0307` the Conda helper failed · `E0601` a store object does not match its digest (`doctor --store`).
+`E0301` download digest mismatch · `E0302` tree digest mismatch · `E0303` archive entry escapes its root · `E0304` archive exceeds a limit · `E0305` download failed (status, timeout, size) · `E0306` unsupported archive format · `E0307` the Conda helper failed · `W0308` a Conda package carries an activation or post-link script, which is not run · `E0601` a store object does not match its digest (`doctor --store`).
 
 ## Design
 
@@ -142,4 +170,6 @@ Relies on A1 (publish), A2 (seal), A4 (names), A5 (nobody else writes the store)
 - **A mirror changes the route, never the content**: the rewrite is a kernel function and the expected digest never passes through it. See D-0021.
 - **Input-addressed prefixes**: the one object whose content depends on its own path is named by its inputs. See D-0007.
 - **No hard link in the port**: an archive's hard link is unpacked as a copy, so `STORE-3` argues about one way to create a file. See D-0024.
+- **One identity for a file, in the form of a Nix archive**: name, kind, executable bit, target and content, computed by one function for the store and for `$HOME`. See D-0030.
+- **A token is bound to an API prefix by the machine, not by the file**, and the choice is a kernel function. See D-0028.
 - **A helper that cannot write the store**: it solves and downloads, and every byte it hands back is hashed again. See D-0025.
