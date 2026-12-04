@@ -246,3 +246,16 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - Diagnostics render with `annotate-snippets`; one fixture per code holds the exact output (CLI-2).
 
 **Rejected.** Progress always on stderr: `grip run -- CMD | …` would talk about locking in every script.
+
+### D-0074 Which state directories are shared, and what is left as found (2026-12-04)
+**Context.** #537 made D-0060's two roots real. **Decision.**
+- `$GRIPSACK_HOME`, `store/` and `generations/` (with `N/{home,root,bin}`) are created 0711.
+- `private/`, `staging/`, `envs/`, `roots/` and `locks/` are created 0700, under any umask; lock files are 0600.
+- Another user reaches a command through a deployed link or its store path, not through `envs/DIGEST/bin`.
+- An existing directory keeps its mode. E0509 refuses only group/other write on the shared roots, or any group/other bit on a private one.
+- `FlockLocks` recreates a removed lock directory, and missing parents, at 0700.
+- The engine's `store::Area` follows the kernel's `deploy::area` (PRIV-2), which is canonical.
+
+**Rejected.**
+- `envs/` at 0711: an environment is one user's.
+- Opening a pre-existing 0700 `store/` to 0711: Gripsack never widens a mode it did not set.

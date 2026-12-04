@@ -12,8 +12,6 @@ MAN-7 #463
 
 # store.md
 STORE-9 #495
-STORE-11 #537
-PRIV-1 #537
 MIR-5 #518
 
 # deploy.md

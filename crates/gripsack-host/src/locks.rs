@@ -4,20 +4,29 @@
 //! (`$GRIPSACK_HOME/locks/`). A lock is the open file description, not the
 //! file's bytes, and the kernel releases it at the last close, so a lock
 //! never outlives the processes that hold it.
+//!
+//! The directory is `0700` and a lock `0600` under any umask
+//! (docs/spec/store.md, "Shared and private"): a lock another user can open
+//! can be held against `apply` and `gc` for ever.
 
 use gripsack_engine::port::{Locks, Name};
 use rustix::fs::FlockOperation;
-use std::fs::File;
+use std::fs::{DirBuilder, File, Permissions};
 use std::io;
 use std::os::fd::IntoRawFd as _;
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::PathBuf;
 
 /// `flock` locks on the files `DIR/NAME`. The directory and a lock's file
-/// are created when the lock is first taken.
+/// are created when the lock is first taken, for their owner alone; the
+/// mode of what exists is left as it is.
 #[derive(Debug, Clone)]
 pub struct FlockLocks {
     dir: PathBuf,
 }
+
+const DIRECTORY: u32 = 0o700;
+const LOCK: u32 = 0o600;
 
 /// A held `flock`. Closing the file releases it; there is no explicit
 /// unlock, which would also release a duplicate of this description.
@@ -30,15 +39,49 @@ impl FlockLocks {
     }
 
     fn acquire(&self, name: &Name, operation: FlockOperation) -> io::Result<FlockGuard> {
-        std::fs::create_dir_all(&self.dir)?;
-        let file = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(self.dir.join(name.as_path()))?;
+        self.directory()?;
+        let file = self.file(name)?;
         // assume: A6
         rustix::fs::flock(&file, operation)?;
         Ok(FlockGuard(file))
+    }
+}
+
+impl FlockLocks {
+    /// Make the directory, and the missing ones above it, `0700`. The engine
+    /// has made and checked them when the state directory was opened; this
+    /// is for a directory that was removed since.
+    fn directory(&self) -> io::Result<()> {
+        if self.dir.is_dir() {
+            return Ok(());
+        }
+        DirBuilder::new()
+            .recursive(true)
+            .mode(DIRECTORY)
+            .create(&self.dir)?;
+        // The umask has no say.
+        std::fs::set_permissions(&self.dir, Permissions::from_mode(DIRECTORY))
+    }
+
+    /// Open the lock's file, creating it `0600`.
+    fn file(&self, name: &Name) -> io::Result<File> {
+        let path = self.dir.join(name.as_path());
+        let created = File::options()
+            .create_new(true)
+            .write(true)
+            .mode(LOCK)
+            .open(&path);
+        match created {
+            Ok(file) => {
+                file.set_permissions(Permissions::from_mode(LOCK))?;
+                Ok(file)
+            }
+            // Someone made it first: theirs is the lock.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                File::options().write(true).open(&path)
+            }
+            Err(error) => Err(error),
+        }
     }
 }
 

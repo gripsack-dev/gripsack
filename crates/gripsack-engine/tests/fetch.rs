@@ -7,7 +7,7 @@ mod support;
 
 use gripsack_engine::fetch::download::Fetch;
 use gripsack_engine::port::{Errno, FsRead, MemFs, MemNet, NetError};
-use gripsack_engine::store::{Sha256, StoreError, object};
+use gripsack_engine::store::{Area, Sha256, StoreError, object};
 use std::time::Duration;
 use support::{Item, URL, complete, fetch_in, finished, home, mode, name, objects, staged};
 
@@ -55,7 +55,7 @@ fn an_archive_becomes_one_sealed_object_named_by_its_tree() {
     assert_eq!(objects(&fs), [digest.to_string()]);
     assert!(staged(&fs).is_empty());
     finished(&fs).unwrap();
-    assert!(object::verify(&digest, &home, &fs).unwrap());
+    assert!(object::verify(&digest, Area::Shared, &home, &fs).unwrap());
     // By its kind, whatever the archive said: 4775 and 0600 there.
     assert_eq!(mode(&fs, &format!("{digest}/bin/tool")), 0o555);
     assert_eq!(mode(&fs, &format!("{digest}/README")), 0o444);
@@ -188,7 +188,7 @@ fn one_file_is_stored_under_its_name_and_its_kind() {
     let home = home(&fs).unwrap();
     let put = |file: &str, bits: u32| {
         let source = gripsack_engine::port::Permissions::new(bits);
-        object::put_file(&name(file), b"bytes", source, &home, &fs).unwrap()
+        object::put_file(&name(file), b"bytes", source, Area::Shared, &home, &fs).unwrap()
     };
     let plain = put("a.ttf", 0o644);
     assert_eq!(put("a.ttf", 0o600), plain);
@@ -200,6 +200,34 @@ fn one_file_is_stored_under_its_name_and_its_kind() {
     assert_eq!(mode(&fs, &format!("{plain}/a.ttf")), 0o444);
     assert_eq!(mode(&fs, &format!("{executable}/a.ttf")), 0o555);
     assert_eq!(mode(&fs, &format!("{renamed}/b.ttf")), 0o444);
+    assert!(staged(&fs).is_empty());
+    finished(&fs).unwrap();
+}
+
+/// D-0060: the same file under the root its referrer names. What only its
+/// owner reads is an object of `private/`, sealed and named like any other,
+/// and `store/` never holds it.
+#[test]
+fn a_private_object_is_kept_out_of_the_shared_root() {
+    let fs = MemFs::new();
+    let home = home(&fs).unwrap();
+    let source = gripsack_engine::port::Permissions::new(0o600);
+    let put = |area| object::put_file(&name("config"), b"token", source, area, &home, &fs).unwrap();
+    let kept = put(Area::Private);
+    assert!(objects(&fs).is_empty());
+    assert!(object::present(&kept, Area::Private, &home, &fs).unwrap());
+    assert!(!object::present(&kept, Area::Shared, &home, &fs).unwrap());
+    assert!(object::verify(&kept, Area::Private, &home, &fs).unwrap());
+    let root = fs.open_dir(home.private(), &kept.name().unwrap()).unwrap();
+    assert_eq!(fs.read_dir(&root).unwrap(), [name("config")]);
+    let sealed =
+        |dir, at: &gripsack_engine::port::Name| fs.metadata(dir, at).unwrap().permissions.bits();
+    assert_eq!(sealed(home.private(), &kept.name().unwrap()), 0o555);
+    assert_eq!(sealed(&root, &name("config")), 0o444);
+    // Published again, and under the other root: one digest, two objects.
+    assert_eq!(put(Area::Private), kept);
+    assert_eq!(put(Area::Shared), kept);
+    assert_eq!(objects(&fs), [kept.to_string()]);
     assert!(staged(&fs).is_empty());
     finished(&fs).unwrap();
 }

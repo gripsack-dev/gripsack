@@ -13,7 +13,7 @@ use crate::fetch::limits::FetchLimits;
 use crate::fetch::unpack;
 use crate::port::{Fs, Name, Spawn, Spool};
 use crate::store::object::{self, Hashed, Staged};
-use crate::store::{Home, Sha256, StoreError};
+use crate::store::{Area, Home, Sha256, StoreError};
 use std::io::{self, Cursor};
 use std::path::Path;
 
@@ -158,7 +158,7 @@ pub fn fetch_packages<F: Fs, S: Spawn, P: Spool>(
     let mut wanted: Vec<Fetch> = Vec::new();
     for package in packages {
         let known = wanted.iter().any(|fetch| fetch.sha256() == package.sha256);
-        if !known && !object::present(&package.sha256, caps.home, caps.fs)? {
+        if !known && !object::present(&package.sha256, Area::Shared, caps.home, caps.fs)? {
             wanted.push(route(package));
         }
     }

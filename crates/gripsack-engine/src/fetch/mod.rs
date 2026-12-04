@@ -15,7 +15,7 @@ pub mod platform;
 pub mod unpack;
 
 use crate::port::{Fs, Net, NetLimits, Spool};
-use crate::store::{Home, Sha256, StoreError, object};
+use crate::store::{Area, Home, Sha256, StoreError, object};
 use download::Fetch;
 use limits::FetchLimits;
 use std::io;
@@ -62,7 +62,7 @@ pub fn fetch_stripped<F: Fs, N: Net, P: Spool>(
     caps: &FetchCaps<'_, F, N, P>,
 ) -> Result<Sha256, StoreError> {
     if let Some(tree) = tree
-        && object::present(tree, caps.home, caps.fs)?
+        && object::present(tree, Area::Shared, caps.home, caps.fs)?
     {
         return Ok(*tree);
     }
@@ -92,5 +92,5 @@ pub fn fetch_stripped<F: Fs, N: Net, P: Spool>(
         }
     };
     let sealed = object::seal(staged, tree, caps.home, caps.fs)?;
-    object::publish(sealed, caps.home, caps.fs)
+    object::publish(sealed, Area::Shared, caps.home, caps.fs)
 }

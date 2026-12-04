@@ -20,7 +20,7 @@ use crate::port::{
     Fs, FsRead, Host, Locks, Name, Net, NetLimits, NetSettings, ObjectKind, Permissions, Spawn,
     Spool,
 };
-use crate::store::{self, StoreError, object};
+use crate::store::{self, Area, StoreError, object};
 use crate::workspace::{self, LOCK, Workspace};
 use gripsack_kernel::glob::Glob;
 use gripsack_kernel::lock::{self as plan, Action, NameId};
@@ -1010,7 +1010,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             }
         };
         let tree = object::seal(staged.staged, None, home, caps.fs)
-            .and_then(|sealed| object::publish(sealed, home, caps.fs))
+            .and_then(|sealed| object::publish(sealed, Area::Shared, home, caps.fs))
             .map_err(|error| self.state_refusal(&error))?;
         Ok(Published {
             tree,
@@ -1318,7 +1318,8 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 .refuse(Code::UnsupportedArchive, format!("`{upstream}`: {error}"))
                 .help("tar (plain, gz, xz) and zip are unpacked: name another asset with `asset = \"…\"`"),
             StoreError::Unpack(unpack::UnpackError::Io(_))
-            | StoreError::HomeNotPrivate { .. }
+            | StoreError::StateWritable { .. }
+            | StoreError::StateNotPrivate { .. }
             | StoreError::Io(_) => self.state_refusal(error),
         }
     }

@@ -1,9 +1,11 @@
 //! Spec: docs/spec/store.md
 //!
 //! The store: `store/HEX64` under the state directory, one immutable object
-//! per digest. [`open_home`] opens the state directory and keeps it private,
-//! [`object`] stages, seals and publishes, [`tree`] is the one identity
-//! function. `fetch` brings a download in through them.
+//! per digest, under two roots: `store/`, which others pass through because
+//! every deployed link resolves into it, and `private/`, which only its
+//! owner enters (D-0060). [`open_home`] opens the state directory and checks
+//! its modes, [`object`] stages, seals and publishes, [`tree`] is the one
+//! identity function. `fetch` brings a download in through them.
 pub mod object;
 pub mod tree;
 
@@ -78,8 +80,10 @@ pub enum StoreError {
         #[source]
         source: NetError,
     },
-    #[error("the state directory has mode {mode}, open to group or others: chmod 700 it")]
-    HomeNotPrivate { mode: Permissions },
+    #[error("{dir} has mode {mode}, which lets group or others write to it: `chmod go-w` it")]
+    StateWritable { dir: StateDir, mode: Permissions },
+    #[error("{dir} has mode {mode}, open to group or others: `chmod 700` it")]
+    StateNotPrivate { dir: StateDir, mode: Permissions },
     #[error("io: {0}")]
     Io(#[from] io::Error),
 }
@@ -95,7 +99,7 @@ impl StoreError {
             ) => Some("E0304"),
             Self::Download { .. } => Some("E0305"),
             Self::Unpack(UnpackError::Zip(_) | UnpackError::Unsupported(_)) => Some("E0306"),
-            Self::HomeNotPrivate { .. } => Some("E0509"),
+            Self::StateWritable { .. } | Self::StateNotPrivate { .. } => Some("E0509"),
             Self::Unpack(UnpackError::Io(_)) | Self::Io(_) => None,
         }
     }
@@ -110,22 +114,65 @@ impl From<UnpackError> for StoreError {
     }
 }
 
-/// Only its owner enters: the state directory and what is made in it.
+/// A directory of the state directory, as a diagnostic names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StateDir(Option<Name>);
+
+impl fmt::Display for StateDir {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            None => f.write_str("the state directory"),
+            Some(name) => write!(f, "`{}/` in the state directory", name.as_path().display()),
+        }
+    }
+}
+
+/// Others pass through by name and list nothing: the state directory,
+/// `store/`, and a generation with its `home/`, `root/` and `bin/`.
+const SHARED: Permissions = Permissions::new(0o711);
+
+/// Only its owner enters: every other directory outside an object.
 const PRIVATE: Permissions = Permissions::new(0o700);
 
-/// The state directory, opened: its `store/` and its `staging/`, pinned.
-/// Both are in one directory, so publishing is a rename within one
-/// filesystem (A1).
+/// Which of the two roots holds an object (docs/spec/store.md, "Shared and
+/// private"). Known from what refers to the object, like its kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Area {
+    /// `store/`: what a link in `$HOME` resolves to. Tools, and the object
+    /// of a `link` entry. Filled only from the lock and the workspace.
+    Shared,
+    /// `private/`: every other object, and whatever was read from a
+    /// destination.
+    Private,
+}
+
+/// The state directory, opened: its `store/`, its `private/` and their one
+/// `staging/`, pinned. All are in one directory, so publishing is a rename
+/// within one filesystem (A1).
 #[derive(Debug)]
 pub struct Home<D> {
     store: D,
+    private: D,
     staging: D,
 }
 
 impl<D> Home<D> {
-    /// `store/`, to read what was published.
+    /// `store/`, to read what was published for everyone who reaches it.
     pub fn store(&self) -> &D {
         &self.store
+    }
+
+    /// `private/`, to read what was published for its owner alone.
+    pub fn private(&self) -> &D {
+        &self.private
+    }
+
+    /// The root that holds the objects of `area`.
+    pub fn root(&self, area: Area) -> &D {
+        match area {
+            Area::Shared => &self.store,
+            Area::Private => &self.private,
+        }
     }
 
     /// `staging/`: what is not yet an object, and what a crash left.
@@ -134,40 +181,71 @@ impl<D> Home<D> {
     }
 }
 
-/// Open the state directory `name` of `parent`, making it and its `store/`
-/// and `staging/` when they are missing, each `0700` under any umask. One
-/// that group or others can read, write or enter is refused: the store
-/// keeps displaced files `0444`, and only this directory hides them.
+/// Open the state directory `name` of `parent`, making it when it is
+/// missing: `0711` with its `store/` and `generations/`, and `0700` for
+/// `private/` and `staging/`, under any umask. The mode of one that exists
+/// is its owner's and is never changed. One whose shared directories group
+/// or others can write, or whose private directories give them any bit, is
+/// refused before anything is read from it: whoever writes beside `current`
+/// replaces every command, and `private/` keeps displaced files `0444`.
 // claim: STORE-11
 pub fn open_home<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> Result<Home<F::Dir>, StoreError> {
-    let home = private_dir(fs, parent, name)?;
-    let mode = fs.metadata(parent, name)?.permissions;
-    if mode.bits() & 0o077 != 0 {
-        return Err(StoreError::HomeNotPrivate { mode });
-    }
+    let home = state_dir(fs, parent, name, StateDir(None), SHARED)?;
+    let sub = |text: &str, mode| {
+        let name = Name::new(text).map_err(io::Error::from)?;
+        state_dir(fs, &home, &name, StateDir(Some(name.clone())), mode)
+    };
+    let store = sub("store", SHARED)?;
+    sub("generations", SHARED)?;
     Ok(Home {
-        store: state_dir(fs, &home, "store")?,
-        staging: state_dir(fs, &home, "staging")?,
+        store,
+        private: sub("private", PRIVATE)?,
+        staging: sub("staging", PRIVATE)?,
     })
 }
 
-fn state_dir<F: Fs>(fs: &F, home: &F::Dir, name: &str) -> io::Result<F::Dir> {
-    private_dir(fs, home, &Name::new(name)?)
+/// The directory `name` of `parent`, which others pass through: made `0711`
+/// and durable when nothing was there, refused when group or others can
+/// write it. A generation's `home/`, `root/` and `bin/` trees are made with
+/// it.
+pub fn shared_dir<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> Result<F::Dir, StoreError> {
+    state_dir(fs, parent, name, StateDir(Some(name.clone())), SHARED)
 }
 
-/// The directory `name` of `parent`; made private and durable when nothing
-/// was there.
-pub(crate) fn private_dir<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> io::Result<F::Dir> {
-    match fs.create_dir(parent, name, PRIVATE) {
+/// The directory `name` of `parent`, which only its owner enters: made
+/// `0700` and durable when nothing was there, refused when it gives group
+/// or others any bit.
+pub fn private_dir<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> Result<F::Dir, StoreError> {
+    state_dir(fs, parent, name, StateDir(Some(name.clone())), PRIVATE)
+}
+
+fn state_dir<F: Fs>(
+    fs: &F,
+    parent: &F::Dir,
+    name: &Name,
+    dir: StateDir,
+    made: Permissions,
+) -> Result<F::Dir, StoreError> {
+    match fs.create_dir(parent, name, made) {
         Ok(()) => {
-            let dir = fs.open_dir(parent, name)?;
-            fs.set_dir_mode(&dir, PRIVATE)?;
-            fs.sync_dir(&dir)?;
+            let created = fs.open_dir(parent, name)?;
+            // The umask has no say.
+            fs.set_dir_mode(&created, made)?;
+            fs.sync_dir(&created)?;
             fs.sync_dir(parent)?;
-            Ok(dir)
+            Ok(created)
         }
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => fs.open_dir(parent, name),
-        Err(error) => Err(error),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            let mode = fs.metadata(parent, name)?.permissions;
+            if made == PRIVATE && mode.bits() & 0o077 != 0 {
+                return Err(StoreError::StateNotPrivate { dir, mode });
+            }
+            if mode.bits() & 0o022 != 0 {
+                return Err(StoreError::StateWritable { dir, mode });
+            }
+            Ok(fs.open_dir(parent, name)?)
+        }
+        Err(error) => Err(error.into()),
     }
 }
 

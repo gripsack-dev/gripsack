@@ -116,7 +116,8 @@ impl EnvError {
 
 /// The state directory, opened for environments: the store, `envs/` and
 /// `roots/processes/`, pinned, and the path the links of an environment
-/// resolve through.
+/// resolve through. `locks/` is made and checked with them, so the adapter
+/// that locks its files finds a directory only its owner opens.
 #[derive(Debug)]
 pub struct State<D> {
     path: PathBuf,
@@ -131,7 +132,7 @@ impl<D> State<D> {
         &self.path
     }
 
-    /// Its `store/` and `staging/`.
+    /// Its `store/`, `private/` and `staging/`.
     pub fn home(&self) -> &Home<D> {
         &self.home
     }
@@ -213,15 +214,22 @@ fn state_place<F: Fs>(fs: &F, location: &Path) -> io::Result<(F::Dir, PathBuf, N
 ///
 /// # Errors
 ///
-/// [`EnvError::State`] when the directory is open to group or others;
-/// [`EnvError::Io`] when it cannot be reached or made.
+/// [`EnvError::State`] when group or others can write the directory, its
+/// `store/` or its `generations/`, or have any bit on one of its private
+/// directories (`E0509`); [`EnvError::Io`] when it cannot be reached or made.
 pub fn open_state<F: Fs>(fs: &F, location: &Path) -> Result<State<F::Dir>, EnvError> {
     let (parent, resolved, name) = state_place(fs, location)?;
     let home = store::open_home(fs, &parent, &name).map_err(EnvError::State)?;
     let dir = fs.open_dir(&parent, &name)?;
-    let envs = store::private_dir(fs, &dir, &Name::new("envs")?)?;
-    let roots = store::private_dir(fs, &dir, &Name::new("roots")?)?;
-    let roots = store::private_dir(fs, &roots, &Name::new("processes")?)?;
+    let private = |parent: &F::Dir, name: &str| {
+        store::private_dir(fs, parent, &Name::new(name)?).map_err(EnvError::State)
+    };
+    // A lock another user can open can be held against `apply` and `gc`
+    // for ever.
+    private(&dir, "locks")?;
+    let envs = private(&dir, "envs")?;
+    let roots = private(&dir, "roots")?;
+    let roots = private(&roots, "processes")?;
     Ok(State {
         path: resolved.join(name.as_path()),
         home,
