@@ -29,6 +29,9 @@ pub(crate) struct Lower {
     declared: BTreeMap<String, Span>,
     /// Every `tool = "NAME"` of the file.
     references: Vec<Spanned<ToolName>>,
+    /// Where the destination of each `[files]` entry is written, by the span
+    /// of the entry's value.
+    destinations: BTreeMap<Span, Span>,
 }
 
 impl Lower {
@@ -133,6 +136,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
         out: Vec::new(),
         declared: BTreeMap::new(),
         references: Vec::new(),
+        destinations: BTreeMap::new(),
     };
     let l = &mut lower;
 

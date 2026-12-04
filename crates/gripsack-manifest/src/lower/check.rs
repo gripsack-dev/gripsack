@@ -47,9 +47,10 @@ pub(super) fn destinations(l: &mut Lower, manifest: &Manifest) {
             .filter_map(|layer| layers::files_of(manifest, layer.as_ref()))
             .flat_map(|files| files.iter())
         {
+            let written = l.destinations.get(&rule.span).copied().unwrap_or(rule.span);
             match spellings.get(&destination.folded()) {
                 Some((spelling, first)) if *spelling != destination.as_str() => {
-                    if reported.insert((rule.span, *first)) {
+                    if reported.insert((written, *first)) {
                         l.report(
                             Diagnostic::new(
                                 Code::DestinationClash,
@@ -57,7 +58,7 @@ pub(super) fn destinations(l: &mut Lower, manifest: &Manifest) {
                                     "`{destination}` and `{spelling}` differ only in case and are one destination"
                                 ),
                             )
-                            .at(rule.span)
+                            .at(written)
                             .label(*first, "the spelling of an earlier layer")
                             .note(format!("both are layers of the environment `{name}`"))
                             .help(format!("spell it `{spelling}` in both layers")),
@@ -66,7 +67,7 @@ pub(super) fn destinations(l: &mut Lower, manifest: &Manifest) {
                 }
                 Some(_) => {}
                 None => {
-                    spellings.insert(destination.folded(), (destination.as_str(), rule.span));
+                    spellings.insert(destination.folded(), (destination.as_str(), written));
                 }
             }
         }

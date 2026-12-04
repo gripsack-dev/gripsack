@@ -1,0 +1,8 @@
+[tools]
+a = { github = "team/a", host = "https://ghe.corp.example" }
+b = { github = "team/b", host = "ghe.corp.example:8443" }
+c = { github = "team/c", host = "github.com" }
+d = { github = "team/d", host = "ghe.corp.example/api/v3" }
+e = { github = "team/e", host = "me@ghe.corp.example" }
+f = { github = "team/f", host = "GHE.corp.example" }
+g = { github = "team/g", host = "ghe" }

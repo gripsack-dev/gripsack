@@ -1,0 +1,27 @@
+error[E0109]: `host` is not valid for a `conda` tool
+ --> 2:26..2:30 `host`
+  = help: remove it; `host` belongs to `github` tools
+error[E0109]: `asset` is not valid for a `conda` tool
+ --> 2:53..2:58 `asset`
+  = help: remove it; `asset` belongs to `github` tools
+error[E0109]: `with` is not valid for a `github` tool
+ --> 3:37..3:41 `with`
+  = help: remove it; `with` belongs to `conda` tools
+error[E0109]: `channels` is not valid for a `github` tool
+ --> 3:58..3:66 `channels`
+  = help: remove it; `channels` belongs to `conda` tools
+error[E0109]: `glibc` is not valid for a `git` tool
+ --> 4:54..4:59 `glibc`
+  = help: remove it; `glibc` belongs to `conda`, `github` and `url` tools
+error[E0109]: `glibc` is not valid for a `path` tool
+ --> 5:38..5:43 `glibc`
+  = help: remove it; `glibc` belongs to `conda`, `github` and `url` tools
+error[E0109]: `version` is not valid for a `path` tool
+ --> 5:54..5:61 `version`
+  = help: remove it; `version` belongs to `github`, `conda` and `git` tools
+error[E0109]: `version` is not valid for a `url` tool
+ --> 6:40..6:47 `version`
+  = help: remove it; `version` belongs to `github`, `conda` and `git` tools
+error[E0109]: `asset` is not valid for a `url` tool
+ --> 6:57..6:62 `asset`
+  = help: remove it; `asset` belongs to `github` tools

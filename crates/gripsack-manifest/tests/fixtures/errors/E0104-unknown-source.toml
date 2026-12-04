@@ -1,0 +1,12 @@
+[tools]
+ripgrep = "BurntSushi/ripgrep"
+eslint = "npm:eslint"
+bat = "github:bat"
+fd = "github:sharkdp/fd/releases"
+python = "conda:Python"
+tpm = "git:git@github.com:tmux-plugins/tpm"
+jq = "url:http://example.org/jq"
+yq = "url:https://user:secret@example.org/yq"
+just = { version = "1" }
+ruff = { github = "astral-sh/ruff", conda = "ruff" }
+uv = { github = "astral-sh/uv@0.9" }

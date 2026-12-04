@@ -52,6 +52,7 @@ pub(super) fn lower(
             }
         };
         if let (Some(destination), Some(rule), true) = (destination, rule, l.clean_since(mark)) {
+            l.destinations.insert(span, entry.key.span);
             map.insert(destination, Spanned::new(rule, span));
         }
     }

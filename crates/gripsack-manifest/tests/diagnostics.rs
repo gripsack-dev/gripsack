@@ -1,0 +1,505 @@
+//! Spec: docs/spec/manifest.md
+//!
+//! One test per diagnostic code of the reader: the code, the span and, where
+//! there is one right answer, the help line. The exact reports are the
+//! fixtures of `fixtures.rs`.
+
+mod support;
+
+use gripsack_manifest::diag::{Code, Severity};
+use support::{codes, diagnostics, refused};
+
+#[test]
+fn e0101_toml_syntax_or_duplicate_key() {
+    refused(
+        "[tools]\na = \"conda:a\"\na = \"conda:b\"\n",
+        Code::TomlSyntax,
+        "a",
+    );
+    refused("[tools]\n[tools]\n", Code::TomlSyntax, "tools");
+    assert_eq!(codes("[tools\n"), [Code::TomlSyntax]);
+    assert_eq!(codes("a = \n"), [Code::TomlSyntax]);
+    // A file that does not parse is not lowered: nothing else is reported.
+    assert_eq!(codes("colour = 1\n[tools\n"), [Code::TomlSyntax]);
+}
+
+#[test]
+fn e0102_unknown_key() {
+    let diagnostic = refused("[home]\nkeep = 3\n", Code::UnknownKey, "keep");
+    assert_eq!(
+        diagnostic.help.as_deref(),
+        Some("`[home]` takes `keep_generations` and `exclude`")
+    );
+    refused("[packages]\n", Code::UnknownKey, "packages");
+    refused("schema_version = 1\n", Code::UnknownKey, "schema_version");
+    refused(
+        "[tools]\na = { conda = \"a\", layout = \"relocatable\" }\n",
+        Code::UnknownKey,
+        "layout",
+    );
+}
+
+#[test]
+fn e0103_wrong_type() {
+    refused("tools = 1\n", Code::WrongType, "1");
+    refused("[env]\nA = 1\n", Code::WrongType, "1");
+    refused("[home]\nkeep_generations = -1\n", Code::WrongType, "-1");
+    refused(
+        "[home]\nkeep_generations = 4294967296\n",
+        Code::WrongType,
+        "4294967296",
+    );
+    refused(
+        "[home]\nkeep_generations = 99999999999999999999\n",
+        Code::WrongType,
+        "99999999999999999999",
+    );
+    refused("[home]\nkeep_generations = 2.0\n", Code::WrongType, "2.0");
+    let diagnostic = refused(
+        "[files]\n\"~/.x\" = \"symlink\"\n",
+        Code::WrongType,
+        "\"symlink\"",
+    );
+    assert!(
+        diagnostic
+            .help
+            .unwrap()
+            .contains("\"link\", \"copy\" or \"block\"")
+    );
+    refused(
+        "[defaults]\nlibc = \"uclibc\"\n",
+        Code::WrongType,
+        "\"uclibc\"",
+    );
+    refused(
+        "[env]\nA = \"a\\u0000b\"\n",
+        Code::WrongType,
+        "\"a\\u0000b\"",
+    );
+    refused("[[tools]]\nname = \"a\"\n", Code::WrongType, "[[tools]]");
+}
+
+#[test]
+fn e0104_unknown_source_or_malformed_tool_string() {
+    let diagnostic = refused("[tools]\na = \"npm:a\"\n", Code::UnknownSource, "\"npm:a\"");
+    assert!(
+        diagnostic
+            .help
+            .unwrap()
+            .contains("`github:`, `conda:`, `git:`, `url:` and `path:`")
+    );
+    refused(
+        "[tools]\na = \"ripgrep\"\n",
+        Code::UnknownSource,
+        "\"ripgrep\"",
+    );
+    refused(
+        "[tools]\na = \"github:ripgrep\"\n",
+        Code::UnknownSource,
+        "\"github:ripgrep\"",
+    );
+    refused(
+        "[tools]\na = \"GitHub:o/r\"\n",
+        Code::UnknownSource,
+        "\"GitHub:o/r\"",
+    );
+    refused(
+        "[tools]\na = \"url:ftp://h.example/x\"\n",
+        Code::UnknownSource,
+        "\"url:ftp://h.example/x\"",
+    );
+    refused(
+        "[tools]\na = \"git:https://h.example/\"\n",
+        Code::UnknownSource,
+        "\"git:https://h.example/\"",
+    );
+    refused(
+        "[tools]\na = { version = \"1\" }\n",
+        Code::UnknownSource,
+        "{ version = \"1\" }",
+    );
+    refused(
+        "[tools]\na = { url = \"https://h.example/x\", path = \"x\" }\n",
+        Code::UnknownSource,
+        "path",
+    );
+}
+
+#[test]
+fn e0105_invalid_name() {
+    refused("[tools]\nA = \"conda:a\"\n", Code::InvalidName, "A");
+    refused(
+        &format!("[tools]\n{} = \"conda:a\"\n", "a".repeat(65)),
+        Code::InvalidName,
+        &"a".repeat(65),
+    );
+    refused("[env]\n\"A B\" = \"1\"\n", Code::InvalidName, "\"A B\"");
+    refused(
+        "[hooks]\n\"a/b\" = \"hooks/a.sh\"\n",
+        Code::InvalidName,
+        "\"a/b\"",
+    );
+    refused(
+        "[tools]\na = { conda = \"a\", bin = [\"..\"] }\n",
+        Code::InvalidName,
+        "\"..\"",
+    );
+    let diagnostic = refused("[environments.default]\n", Code::InvalidName, "default");
+    assert!(diagnostic.help.unwrap().contains("top-level tables"));
+    refused("[environments.\"a@b\"]\n", Code::InvalidName, "\"a@b\"");
+}
+
+#[test]
+fn e0106_invalid_path_or_destination() {
+    refused(
+        "[files]\n\"bashrc\" = \"copy\"\n",
+        Code::InvalidPath,
+        "\"bashrc\"",
+    );
+    refused("[files]\n\"~\" = \"copy\"\n", Code::InvalidPath, "\"~\"");
+    refused(
+        "[files]\n\"/a/../b\" = \"copy\"\n",
+        Code::InvalidPath,
+        "\"/a/../b\"",
+    );
+    refused(
+        "[files]\n\"/a/\" = \"copy\"\n",
+        Code::InvalidPath,
+        "\"/a/\"",
+    );
+    refused(
+        "[files]\n\"~/.x\" = { copy = \"/etc/x\" }\n",
+        Code::InvalidPath,
+        "\"/etc/x\"",
+    );
+    refused(
+        "[hooks]\na = \"../a.sh\"\n",
+        Code::InvalidPath,
+        "\"../a.sh\"",
+    );
+    refused("[tools]\na = \"path:\"\n", Code::InvalidPath, "\"path:\"");
+    refused(
+        "[tools]\na = { conda = \"a\", bin = [{ b = \"\" }] }\n",
+        Code::InvalidPath,
+        "\"\"",
+    );
+}
+
+#[test]
+fn e0107_invalid_glob() {
+    refused("[home]\nexclude = [\"/x\"]\n", Code::InvalidGlob, "\"/x\"");
+    refused(
+        "[home]\nexclude = [\"a/**b\"]\n",
+        Code::InvalidGlob,
+        "\"a/**b\"",
+    );
+    refused(
+        "[tools]\na = { github = \"o/r\", asset = \"a/b\" }\n",
+        Code::InvalidGlob,
+        "\"a/b\"",
+    );
+    refused(
+        "[tools]\nt = \"conda:t\"\n[files]\n\"~/.x\" = { tool = \"t\", path = \"\" }\n",
+        Code::InvalidGlob,
+        "\"\"",
+    );
+}
+
+#[test]
+fn e0108_invalid_version_requirement() {
+    refused(
+        "[tools]\na = \"github:o/r@\"\n",
+        Code::InvalidVersion,
+        "\"github:o/r@\"",
+    );
+    refused(
+        "[tools]\na = \"github:o/r@^1\"\n",
+        Code::InvalidVersion,
+        "\"github:o/r@^1\"",
+    );
+    refused(
+        "[tools]\na = { conda = \"a\", version = \"3 13\" }\n",
+        Code::InvalidVersion,
+        "\"3 13\"",
+    );
+    refused(
+        "[tools]\na = { conda = \"a\", with = [\"b==\"] }\n",
+        Code::InvalidVersion,
+        "\"b==\"",
+    );
+    refused(
+        "[tools]\na = { conda = \"a\", glibc = \"2.28.1\" }\n",
+        Code::InvalidVersion,
+        "\"2.28.1\"",
+    );
+    refused(
+        "[defaults]\nglibc = \"new\"\n",
+        Code::InvalidVersion,
+        "\"new\"",
+    );
+    assert!(codes("[tools]\na = { conda = \"a\", version = \">=3.12,<3.14\" }\n").is_empty());
+}
+
+#[test]
+fn e0109_key_not_valid_for_this_source() {
+    let diagnostic = refused(
+        "[tools]\na = { conda = \"a\", host = \"ghe.corp.example\" }\n",
+        Code::KeyNotForSource,
+        "host",
+    );
+    assert_eq!(
+        diagnostic.help.as_deref(),
+        Some("remove it; `host` belongs to `github` tools")
+    );
+    refused(
+        "[tools]\na = { git = \"https://h.example/r\", glibc = \"2.28\" }\n",
+        Code::KeyNotForSource,
+        "glibc",
+    );
+    refused(
+        "[tools]\na = { path = \"vendor/a\", glibc = \"2.28\" }\n",
+        Code::KeyNotForSource,
+        "glibc",
+    );
+    refused(
+        "[tools]\na = { github = \"o/r\", with = [\"b\"] }\n",
+        Code::KeyNotForSource,
+        "with",
+    );
+    refused(
+        "[tools]\na = { url = \"https://h.example/a\", asset = \"a\" }\n",
+        Code::KeyNotForSource,
+        "asset",
+    );
+    // `glibc` is valid on downloads (D-0029) and `bin` on every source.
+    for tool in [
+        "{ github = \"o/r\", glibc = \"2.28\", bin = [] }",
+        "{ url = \"https://h.example/a\", glibc = \"2.28\", bin = [] }",
+        "{ conda = \"a\", glibc = \"2.28\", bin = [] }",
+        "{ git = \"https://h.example/r\", bin = [\"a\"], version = \"main\" }",
+        "{ path = \"vendor/a\", bin = [\"a\"] }",
+    ] {
+        assert!(
+            codes(&format!("[tools]\na = {tool}\n")).is_empty(),
+            "{tool}"
+        );
+    }
+}
+
+#[test]
+fn e0110_invalid_download_mirror() {
+    let diagnostic = refused(
+        "[mirrors]\n\"https://github.com\" = \"https://m.example/gh/\"\n",
+        Code::InvalidMirror,
+        "\"https://github.com\"",
+    );
+    assert_eq!(
+        diagnostic.help.as_deref(),
+        Some("write \"https://github.com/\"")
+    );
+    for mirror in [
+        "http://m.example/",
+        "https://u:p@m.example/",
+        "https://m.example/x",
+        "https://m.example/?q=1",
+        "https://m.example/#f",
+    ] {
+        refused(
+            &format!("[environments.work.mirrors]\n\"https://github.com/\" = \"{mirror}\"\n"),
+            Code::InvalidMirror,
+            &format!("\"{mirror}\""),
+        );
+    }
+}
+
+#[test]
+fn e0111_invalid_host() {
+    for host in [
+        "https://ghe.corp.example",
+        "ghe.corp.example:8443",
+        "github.com",
+        "ghe.corp.example/x",
+        "u@ghe.corp.example",
+        "Ghe.corp.example",
+        "ghe",
+        "ghe..example",
+        "-ghe.example",
+        "",
+    ] {
+        refused(
+            &format!("[tools]\na = {{ github = \"o/r\", host = \"{host}\" }}\n"),
+            Code::InvalidHost,
+            &format!("\"{host}\""),
+        );
+    }
+    let diagnostic = refused(
+        "[tools]\na = { github = \"o/r\", host = \"github.com\" }\n",
+        Code::InvalidHost,
+        "\"github.com\"",
+    );
+    assert!(diagnostic.help.unwrap().starts_with("remove the line"));
+}
+
+#[test]
+fn e0120_tool_name_used_twice() {
+    let text = "[tools]\na = \"conda:a\"\n[environments.x.tools]\na = \"conda:b\"\n";
+    let diagnostic = refused(text, Code::DuplicateTool, "a");
+    assert_eq!(
+        diagnostic.primary.unwrap().start as usize,
+        text.rfind("a = ").unwrap()
+    );
+    assert_eq!(diagnostic.labels.len(), 1);
+    assert_eq!(support::covered(text, diagnostic.labels[0].0), "a");
+    assert_eq!(
+        diagnostic.labels[0].0.start as usize,
+        text.find("a = ").unwrap()
+    );
+    // Between two named environments as well.
+    assert_eq!(
+        codes("[environments.x.tools]\na = \"conda:a\"\n[environments.y.tools]\na = \"conda:a\"\n"),
+        [Code::DuplicateTool]
+    );
+}
+
+#[test]
+fn e0121_unknown_tool() {
+    refused(
+        "[files]\n\"~/.x\" = { tool = \"t\" }\n",
+        Code::UnknownTool,
+        "\"t\"",
+    );
+    refused(
+        "[tools]\nt = \"conda:t\"\n[hooks]\nh = { run = \"h.sh\", env = { A = { tool = \"u\" } } }\n",
+        Code::UnknownTool,
+        "\"u\"",
+    );
+    // A tool of any environment can be named from any table: names are unique in the file.
+    assert!(codes("[environments.cpp.tools]\ngcc = \"conda:gcc\"\n[hooks]\nh = { run = \"h.sh\", env = { A = { tool = \"gcc\", path = \"bin/g++\" } } }\n").is_empty());
+}
+
+#[test]
+fn e0122_unknown_environment_in_the_file() {
+    let diagnostic = refused(
+        "[environments.a]\nextends = [\"b\"]\n",
+        Code::UnknownEnvironment,
+        "\"b\"",
+    );
+    assert_eq!(diagnostic.notes, ["this file has no other environment"]);
+}
+
+#[test]
+fn e0123_path_in_env() {
+    refused("[env]\nPATH = \"/bin\"\n", Code::PathInEnv, "PATH");
+    refused(
+        "[environments.a.env]\nPATH = \"/bin\"\n",
+        Code::PathInEnv,
+        "PATH",
+    );
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", env = { PATH = \"/bin\" } }\n",
+        Code::PathInEnv,
+        "PATH",
+    );
+    // Only the variable itself: a name that contains it is a name.
+    assert!(codes("[env]\nMANPATH = \"/man\"\npath = \"x\"\n").is_empty());
+}
+
+#[test]
+fn e0124_unsupported_schema() {
+    let diagnostic = refused("schema = 2\n", Code::UnsupportedSchema, "2");
+    assert!(diagnostic.message.contains("this file needs a newer grip"));
+    refused("schema = 0\n", Code::UnsupportedSchema, "0");
+    assert!(codes("schema = 1\n").is_empty());
+}
+
+#[test]
+fn e0127_invalid_extends() {
+    refused(
+        "[environments.a]\nextends = [\"a\"]\n",
+        Code::InvalidExtends,
+        "\"a\"",
+    );
+    let twice = "[environments.b]\n[environments.a]\nextends = [\"b\", \"b\"]\n";
+    assert_eq!(
+        refused(twice, Code::InvalidExtends, "\"b\"")
+            .primary
+            .unwrap()
+            .start as usize,
+        twice.rfind("\"b\"").unwrap()
+    );
+    let nested = "[environments.c]\n[environments.b]\nextends = [\"c\"]\n[environments.a]\nextends = [\"b\"]\n";
+    let diagnostic = refused(nested, Code::InvalidExtends, "\"b\"");
+    assert_eq!(
+        diagnostic.help.as_deref(),
+        Some("list its layers here instead of \"b\": \"c\", \"b\"")
+    );
+    // Two environments that extend each other: each is refused, so no cycle can be written.
+    assert_eq!(
+        codes("[environments.a]\nextends = [\"b\"]\n[environments.b]\nextends = [\"a\"]\n"),
+        [Code::InvalidExtends, Code::InvalidExtends]
+    );
+}
+
+#[test]
+fn e0129_destination_given_twice_in_two_cases() {
+    refused(
+        "[files]\n\"~/.A\" = \"copy\"\n\"~/.a\" = \"copy\"\n",
+        Code::DestinationClash,
+        "\"~/.a\"",
+    );
+    refused(
+        "[files]\n\"~/.a\" = \"copy\"\n[environments.e.files]\n\"~/.A\" = \"copy\"\n",
+        Code::DestinationClash,
+        "\"~/.A\"",
+    );
+    // The same spelling in two layers is an override, and two environments
+    // that are never layers of one another do not meet.
+    assert!(
+        codes("[files]\n\"~/.a\" = \"copy\"\n[environments.e.files]\n\"~/.a\" = \"block\"\n")
+            .is_empty()
+    );
+    assert!(codes("[environments.e.files]\n\"~/.a\" = \"copy\"\n[environments.f.files]\n\"~/.A\" = \"copy\"\n").is_empty());
+    assert_eq!(
+        codes(
+            "[environments.e.files]\n\"~/.a\" = \"copy\"\n[environments.f.files]\n\"~/.A\" = \"copy\"\n[environments.g]\nextends = [\"e\", \"f\"]\n"
+        ),
+        [Code::DestinationClash]
+    );
+}
+
+#[test]
+fn every_error_is_collected_and_sorted_by_position() {
+    let text = "[home]\nkeep = 1\n[tools]\nA = \"conda:a\"\nb = \"npm:b\"\n[env]\nPATH = \"x\"\n";
+    let found = diagnostics(text);
+    assert_eq!(
+        found
+            .iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect::<Vec<_>>(),
+        [
+            Code::UnknownKey,
+            Code::InvalidName,
+            Code::UnknownSource,
+            Code::PathInEnv
+        ]
+    );
+    let starts: Vec<_> = found
+        .iter()
+        .map(|diagnostic| diagnostic.primary.unwrap().start)
+        .collect();
+    assert!(starts.is_sorted());
+}
+
+#[test]
+fn codes_are_stable_numbers() {
+    let numbers: Vec<u16> = Code::ALL.iter().map(|code| code.number()).collect();
+    assert!(numbers.is_sorted_by(|a, b| a < b), "ascending and unique");
+    assert_eq!(Code::UnknownKey.to_string(), "E0102");
+    assert_eq!(Code::HomeOnlyTable.to_string(), "W0130");
+    assert_eq!(Code::UnmatchedHomeDirectory.to_string(), "W0131");
+    for code in Code::READER {
+        assert!(Code::ALL.contains(code));
+        assert_eq!(code.severity(), Severity::Error);
+        assert!((101..=129).contains(&code.number()));
+    }
+}

@@ -1,0 +1,6 @@
+error[E0121]: there is no tool `tmp` in this file
+ --> 8:41..8:46 `"tmp"`
+  = note: the tools are `gcc`, `tpm`
+error[E0121]: there is no tool `g++` in this file
+ --> 12:62..12:67 `"g++"`
+  = note: the tools are `gcc`, `tpm`

@@ -148,12 +148,17 @@ fn extends(l: &mut Lower, written: &Written) {
                         });
                     }
                     Some((declared, Some(inner))) => {
-                        let flat: Vec<_> = inner
+                        let mut flat: Vec<String> = Vec::new();
+                        for name in inner
                             .iter()
                             .map(|name| name.value.as_str())
                             .chain([layer_name])
-                            .map(|name| format!("\"{name}\""))
-                            .collect();
+                        {
+                            let quoted = format!("\"{name}\"");
+                            if !flat.contains(&quoted) {
+                                flat.push(quoted);
+                            }
+                        }
                         l.report(
                             refuse(format!(
                                 "`{environment}` extends `{layer_name}`, which has an `extends` of its own"

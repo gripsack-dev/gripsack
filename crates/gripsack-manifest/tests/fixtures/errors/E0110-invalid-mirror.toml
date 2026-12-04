@@ -1,0 +1,8 @@
+[mirrors]
+"http://github.com/" = "https://mirror.corp.example/github/"
+"https://conda.anaconda.org/" = "https://user:secret@mirror.corp.example/conda/"
+"https://github.com" = "https://mirror.corp.example/github"
+"https://objects.githubusercontent.com/" = "https://mirror.corp.example/objects/?via=proxy"
+
+[environments.work.mirrors]
+"github.com/" = "https://mirror.corp.example/github/"
