@@ -1,0 +1,87 @@
+error[E0106]: `/opt/scripts` is not a valid path: it must be relative to the workspace
+ --> gripsack.toml:2:11
+  |
+2 | scripts = "path:/opt/scripts"
+  |           ^^^^^^^^^^^^^^^^^^^
+  |
+  = help: write `path:DIR`, a directory inside the workspace
+
+error[E0106]: `../vendor` is not a valid path: `.` and `..` are not allowed
+ --> gripsack.toml:3:19
+  |
+3 | vendor = { path = "../vendor" }
+  |                   ^^^^^^^^^^^
+  |
+  = help: write `path:DIR`, a directory inside the workspace
+
+error[E0106]: `/usr/bin/gcc` is not a valid path: it must be relative to the workspace
+ --> gripsack.toml:4:38
+  |
+4 | gcc = { conda = "gcc", bin = [{ cc = "/usr/bin/gcc" }] }
+  |                                      ^^^^^^^^^^^^^^
+  |
+  = help: write the path of the executable inside the tool, as in "bin/gcc"
+
+error[E0106]: `.bashrc` is not a valid destination: a destination starts with `~/` or `/`
+ --> gripsack.toml:7:1
+  |
+7 | ".bashrc" = "copy"
+  | ^^^^^^^^^
+  |
+  = help: write the destination as `"~/PATH"` or as an absolute path
+
+error[E0106]: `~/` is not a valid destination: it names a directory, not a file or tree inside it
+ --> gripsack.toml:8:1
+  |
+8 | "~/" = "copy"
+  | ^^^^
+  |
+  = help: write the destination as `"~/PATH"` or as an absolute path
+
+error[E0106]: `~/.config/../.ssh/config` is not a valid destination: `.` and `..` are not allowed
+ --> gripsack.toml:9:1
+  |
+9 | "~/.config/../.ssh/config" = "copy"
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: write the destination as `"~/PATH"` or as an absolute path
+
+error[E0106]: `/etc//hosts` is not a valid destination: it has an empty component
+  --> gripsack.toml:10:1
+   |
+10 | "/etc//hosts" = "copy"
+   | ^^^^^^^^^^^^^
+   |
+   = help: write the destination as `"~/PATH"` or as an absolute path
+
+error[E0106]: `~/dotfiles/vimrc` is not a valid path: it must be relative to the workspace, not to `~`
+  --> gripsack.toml:11:23
+   |
+11 | "~/.vimrc" = { copy = "~/dotfiles/vimrc" }
+   |                       ^^^^^^^^^^^^^^^^^^
+   |
+   = help: write the path of a file or tree inside the workspace
+
+error[E0106]: `zsh/./zshrc` is not a valid path: `.` and `..` are not allowed
+  --> gripsack.toml:12:24
+   |
+12 | "~/.zshrc" = { block = "zsh/./zshrc" }
+   |                        ^^^^^^^^^^^^^
+   |
+   = help: write the path of a file or tree inside the workspace
+
+error[E0106]: `/usr/local/bin/fonts.sh` is not a valid script path: it must be relative to the workspace
+  --> gripsack.toml:15:9
+   |
+15 | fonts = "/usr/local/bin/fonts.sh"
+   |         ^^^^^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: write the path of a script inside the workspace, as in "hooks/NAME.sh"
+
+error[E0106]: `hooks//cache.sh` is not a valid script path: it has an empty component
+  --> gripsack.toml:16:17
+   |
+16 | cache = { run = "hooks//cache.sh" }
+   |                 ^^^^^^^^^^^^^^^^^
+   |
+   = help: write the path of a script inside the workspace, as in "hooks/NAME.sh"

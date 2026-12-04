@@ -1,0 +1,7 @@
+error[E0201]: this lock needs a newer grip: it states a `version` other than 1
+ --> gripsack.lock:2:11
+  |
+2 | version = 2
+  |           ^
+  |
+  = help: update with `grip self-update`

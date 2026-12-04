@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0509","severity":"error","message":"the state directory has mode 0777, open to group or others: chmod 700 it","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"check the state directory's mode and the space left, and run the command again"}]}

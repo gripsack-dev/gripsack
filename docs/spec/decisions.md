@@ -213,3 +213,49 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 
 ### D-0070 Trees outside the store, unlistable ancestors and a deferred host probe (2026-12-04)
 **Context.** #553, #547, #548. **Decision.** A `git:` tool is checked out again at launch as the tree the lock names (`E0302` on a mismatch, `E0305` when `git` fails), and `git` is not started when the store holds the tree. A `path:` tool is not copied into the store: its commands link to the workspace, and the environment directory of an environment with `path:` tools is named by `EnvDigest::with_trees` (the D-0065 digest with each such tool's name and absolute directory), so two workspaces never share one. Opening a directory needs search permission, not read: the adapter holds an unreadable directory with `O_PATH`, and listing it is `EACCES`. `Host` may defer its glibc probe to first use, so only commands that need it run `ldd`; activation never asks it (ENV-7). **Rejected.** A traversal method on `FsRead`; copying a `path:` tree into the store (a `path:` tool is the working tree as it is now).
+
+### D-0071 What the converge machine does where deploy.md was silent (2026-12-04)
+**Context.** Proving `converge::step` (#504, #555) met cases the spec and models left open. **Decision.**
+- A block entry of `from` that displaced a file, with nothing at that destination in `to` and a user's file there again: the machine records what was displaced, then cuts the block out. It never exchanges the displaced file in over the user's file (theorem `step_records_before_leaving`, mutant `block-cut-unrecorded`).
+- After a `Record` is acknowledged the destination is observed again; a lost race (three retries) records what the turn forsakes before it reports; an unexpected event halts `Refused`; `Failed` halts `Failed`.
+- `known` is false at any block destination and for an `Absent`, `Span` or `Other` object, so those are kept.
+- A `Manifest` carries the rest digest and whether it is vacant; `ForgetHooks` is emitted exactly when `from` is vacant.
+- `DEP-10`'s second sentence excepts a file that is exactly a recorded displaced object, which is compared by all twelve bits.
+- `step_writes_as_decided` is the Lean half of DEP-14; `Command` and `Event` belong in deploy.md's interface block.
+
+**Rejected.** Restoring the displaced file over the user's new one: destroys the newer edit.
+
+### D-0072 The adapter owns the proxy tunnel; what a failed fetch says about tokens (2026-12-04)
+**Context.** #520, #522; round 2 asked for a failed fetch on an Enterprise host to say why no token was sent. **Decision.**
+- The host adapter makes the CONNECT tunnel itself and writes origin-form requests inside it. One agent per proxied origin. Only `http://` proxies, with optional Basic credentials, are accepted; `socks*://` is refused up front.
+- `Net::credentials()` gives the token variable names and `GH_HOST` as unset, not a host name, or a named host. A value that is not a bare host name is never repeated, since it may be a URL with a password.
+- The NET-6 help line is shown only when the server answered with an error status; timeouts, certificate and proxy failures keep their own help.
+- `git` gets the proxy and CA variables and never a token (NET-2).
+- Release lists send no `Accept: application/vnd.github+json`: GitHub answers JSON without it. Assets send `application/octet-stream` (#522).
+
+**Rejected.**
+- Keeping the absolute form inside a tunnel: legal, but unusual enough to break some servers.
+- A token for `git`: a 1.x feature if a private-host `git:` tool needs one.
+### D-0073 How commands write (2026-12-04)
+**Context.** #483, #474. **Decision.**
+- Every command returns an outcome or a `Report`, and `dispatch` renders it through the `Output` it is given; nothing prints directly. Colour follows stderr, where diagnostics go.
+- Progress (`Locking N tools`, what `sync`/`run`/`shell` lock on the way) goes to stderr only on a terminal or under the global `--verbose`; statements of what changed (`Locked`, `Updated`, `Would …`, `Created`) are always written.
+- One spelling per option, except `-e`/`--env`: `--dir` and `-y` are gone.
+- `E0701` answers a reserved command and a 1.0.0 command a development build lacks. `self-update --check` exits 1 when a newer release exists.
+- Engine failures without a code of their own are `E0509`. A command that is found but cannot be started is `E0403` until it earns its own code (#527).
+- Diagnostics render with `annotate-snippets`; one fixture per code holds the exact output (CLI-2).
+
+**Rejected.** Progress always on stderr: `grip run -- CMD | …` would talk about locking in every script.
+
+### D-0074 Which state directories are shared, and what is left as found (2026-12-04)
+**Context.** #537 made D-0060's two roots real. **Decision.**
+- `$GRIPSACK_HOME`, `store/` and `generations/` (with `N/{home,root,bin}`) are created 0711.
+- `private/`, `staging/`, `envs/`, `roots/` and `locks/` are created 0700, under any umask; lock files are 0600.
+- Another user reaches a command through a deployed link or its store path, not through `envs/DIGEST/bin`.
+- An existing directory keeps its mode. E0509 refuses only group/other write on the shared roots, or any group/other bit on a private one.
+- `FlockLocks` recreates a removed lock directory, and missing parents, at 0700.
+- The engine's `store::Area` follows the kernel's `deploy::area` (PRIV-2), which is canonical.
+
+**Rejected.**
+- `envs/` at 0711: an environment is one user's.
+- Opening a pre-existing 0700 `store/` to 0711: Gripsack never widens a mode it did not set.

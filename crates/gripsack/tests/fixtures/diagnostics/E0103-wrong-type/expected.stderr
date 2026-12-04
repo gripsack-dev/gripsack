@@ -1,0 +1,131 @@
+error[E0103]: `schema` must be the integer 1, found a string
+ --> gripsack.toml:1:10
+  |
+1 | schema = "1"
+  |          ^^^
+
+error[E0103]: `tools` must be a table, found an array
+ --> gripsack.toml:2:9
+  |
+2 | tools = ["ripgrep"]
+  |         ^^^^^^^^^^^
+
+error[E0103]: the variable `JOBS` must be a string, found an integer
+ --> gripsack.toml:5:8
+  |
+5 | JOBS = 8
+  |        ^
+
+error[E0103]: `libc` must be "musl" or "gnu", found "glibc"
+ --> gripsack.toml:8:8
+  |
+8 | libc = "glibc"
+  |        ^^^^^^^
+  |
+  = help: write `libc = "musl"` or `libc = "gnu"`
+
+error[E0103]: `keep_generations` must be a whole number from 0 to 4294967295
+  --> gripsack.toml:11:20
+   |
+11 | keep_generations = "20"
+   |                    ^^^^
+   |
+   = help: write how many generations to keep, as in `keep_generations = 5`
+
+error[E0103]: `exclude` must be an array of strings, found a string
+  --> gripsack.toml:12:11
+   |
+12 | exclude = "*.bak"
+   |           ^^^^^^^
+
+error[E0103]: `symlink` is not a file mode
+  --> gripsack.toml:15:15
+   |
+15 | "~/.bashrc" = "symlink"
+   |               ^^^^^^^^^
+   |
+   = help: write "link", "copy" or "block", or a table: `{ link = "PATH" }`, `{ copy = "PATH" }`, `{ block = "PATH" }` or `{ tool = "NAME" }`
+
+error[E0103]: the entry of `~/.profile` must be a string or a table, found a boolean
+  --> gripsack.toml:16:16
+   |
+16 | "~/.profile" = true
+   |                ^^^^
+
+error[E0103]: the entry of `~/.vimrc` has none of `link`, `copy`, `block` and `tool`
+  --> gripsack.toml:17:14
+   |
+17 | "~/.vimrc" = {}
+   |              ^^
+   |
+   = help: write "link", "copy" or "block", or a table: `{ link = "PATH" }`, `{ copy = "PATH" }`, `{ block = "PATH" }` or `{ tool = "NAME" }`
+
+error[E0103]: the entry of `~/.zshrc` has both `copy` and `block`
+  --> gripsack.toml:18:36
+   |
+18 | "~/.zshrc" = { copy = "zsh/zshrc", block = "zsh/zshrc" }
+   |                                    ^^^^^
+   |
+   = help: a destination has one source: keep one of the two
+
+error[E0103]: the hook `fonts` must be a script path or a `{ run = "script" }` table, found an integer
+  --> gripsack.toml:21:9
+   |
+21 | fonts = 1
+   |         ^
+
+error[E0103]: the hook `cache` has no `run`
+  --> gripsack.toml:22:9
+   |
+22 | cache = { env = { A = "b" } }
+   |         ^^^^^^^^^^^^^^^^^^^^^
+   |
+   = help: name its script, as in `{ run = "hooks/NAME.sh" }`
+
+error[E0103]: the variable `A` must be a string or a `{ tool = "NAME", path = "…" }` table, found an integer
+  --> gripsack.toml:23:47
+   |
+23 | shell = { run = "hooks/shell.sh", env = { A = 1, B = { path = "bin" } } }
+   |                                               ^
+
+error[E0103]: the variable `B` names no `tool`
+  --> gripsack.toml:23:54
+   |
+23 | shell = { run = "hooks/shell.sh", env = { A = 1, B = { path = "bin" } } }
+   |                                                      ^^^^^^^^^^^^^^^^
+   |
+   = help: write a string, or `{ tool = "NAME", path = "…" }`
+
+error[E0103]: `bin` must be an array of names and `{ name = "path" }` tables, found a string
+  --> gripsack.toml:26:30
+   |
+26 | gcc = { conda = "gcc", bin = "gcc" }
+   |                              ^^^^^
+
+error[E0103]: an entry of `bin` must be a name or a `{ name = "path" }` table, found an integer
+  --> gripsack.toml:27:31
+   |
+27 | gdb = { conda = "gdb", bin = [1, {}], channels = [] }
+   |                               ^
+
+error[E0103]: an alias in `bin` must name a command
+  --> gripsack.toml:27:34
+   |
+27 | gdb = { conda = "gdb", bin = [1, {}], channels = [] }
+   |                                  ^^
+   |
+   = help: write `{ NAME = "PATH" }`, as in `{ cc = "bin/gcc" }`
+
+error[E0103]: `channels` must name at least one channel
+  --> gripsack.toml:27:50
+   |
+27 | gdb = { conda = "gdb", bin = [1, {}], channels = [] }
+   |                                                  ^^
+   |
+   = help: remove the key to use `conda-forge`
+
+error[E0103]: the tool `make` must be a string such as "github:OWNER/REPO" or a table, found an integer
+  --> gripsack.toml:28:8
+   |
+28 | make = 4
+   |        ^

@@ -102,10 +102,10 @@ def test_with_neither_one_error_says_how_to_create_either(sandbox):
         assert result.returncode == 2
         assert result.stdout == ""
         lines = result.stderr.splitlines()
-        assert len(lines) == 2, result.stderr
+        assert len(lines) == 3 and lines[1] == " |", result.stderr
         assert lines[0].startswith("error[E0404]: no workspace found: ")
         assert f"no home workspace at `{sandbox}/.config/gripsack`" in lines[0]
-        assert "= help: run `grip init" in lines[1] and "grip init --home" in lines[1]
+        assert "= help: run `grip init" in lines[2] and "grip init --home" in lines[2]
     # `--home` in a project does not fall back to the project.
     project = write(sandbox / "project", GOOD)
     assert grip("check", cwd=project).returncode == 0

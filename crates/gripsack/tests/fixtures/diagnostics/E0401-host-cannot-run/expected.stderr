@@ -1,0 +1,7 @@
+error[E0401]: this machine cannot run `tool`: it needs glibc 2.38, and this machine has 2.17
+ --> gripsack.toml:2:8
+  |
+2 | tool = "url:https://example.org/dl/tool"
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: lock for this machine: `glibc = "2.17"` under `[defaults]`, then `grip update tool`

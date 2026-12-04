@@ -1,0 +1,23 @@
+error[E0120]: the tool name `python` is used twice
+ --> gripsack.toml:8:1
+  |
+2 | python = "conda:python@3.13"
+  | ------ first declared here
+...
+8 | python = { conda = "python", version = "3.12", with = ["pandas"] }
+  | ^^^^^^
+  |
+  = note: tool names are unique in the file, across the default and every environment; this one is in `[environments.data.tools]`
+  = help: give one of the two another name
+
+error[E0120]: the tool name `gcc` is used twice
+ --> gripsack.toml:9:1
+  |
+5 | gcc = "conda:gcc"
+  | --- first declared here
+...
+9 | gcc = "conda:gcc@15"
+  | ^^^
+  |
+  = note: tool names are unique in the file, across the default and every environment; this one is in `[environments.data.tools]`
+  = help: give one of the two another name

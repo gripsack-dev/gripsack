@@ -1,0 +1,55 @@
+error[E0111]: `https://ghe.corp.example` is not a valid `host`: a host is a name, without a scheme
+ --> gripsack.toml:2:33
+  |
+2 | a = { github = "team/a", host = "https://ghe.corp.example" }
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: write the server's name alone, as in `host = "ghe.corp.example"`
+
+error[E0111]: `ghe.corp.example:8443` is not a valid `host`: a host is a name, without a port
+ --> gripsack.toml:3:33
+  |
+3 | b = { github = "team/b", host = "ghe.corp.example:8443" }
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: write the server's name alone, as in `host = "ghe.corp.example"`
+
+error[E0111]: `github.com` is not a valid `host`: `github.com` is what no `host` means
+ --> gripsack.toml:4:33
+  |
+4 | c = { github = "team/c", host = "github.com" }
+  |                                 ^^^^^^^^^^^^
+  |
+  = help: remove the line: a tool without `host` comes from github.com
+
+error[E0111]: `ghe.corp.example/api/v3` is not a valid `host`: a host is a name, without a path
+ --> gripsack.toml:5:33
+  |
+5 | d = { github = "team/d", host = "ghe.corp.example/api/v3" }
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: write the server's name alone, as in `host = "ghe.corp.example"`
+
+error[E0111]: `me@ghe.corp.example` is not a valid `host`: a host is a name, without a user
+ --> gripsack.toml:6:33
+  |
+6 | e = { github = "team/e", host = "me@ghe.corp.example" }
+  |                                 ^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: write the server's name alone, as in `host = "ghe.corp.example"`
+
+error[E0111]: `GHE.corp.example` is not a valid `host`: a host is written in lower case
+ --> gripsack.toml:7:33
+  |
+7 | f = { github = "team/f", host = "GHE.corp.example" }
+  |                                 ^^^^^^^^^^^^^^^^^^
+  |
+  = help: write the server's name alone, as in `host = "ghe.corp.example"`
+
+error[E0111]: `ghe` is not a valid `host`: a host has at least two labels, as in `ghe.corp.example`
+ --> gripsack.toml:8:33
+  |
+8 | g = { github = "team/g", host = "ghe" }
+  |                                 ^^^^^
+  |
+  = help: write the server's name alone, as in `host = "ghe.corp.example"`

@@ -47,6 +47,10 @@ struct Record {
     seen: Mutex<Vec<Seen>>,
     /// The whole head of every `CONNECT` the proxy received.
     connects: Mutex<Vec<String>>,
+    /// The whole head of every request that arrived inside TLS.
+    heads: Mutex<Vec<String>>,
+    /// The proxy answers every `CONNECT` with 403.
+    refuse: AtomicBool,
     done: AtomicBool,
 }
 
@@ -115,14 +119,10 @@ fn serve(stream: TcpStream, tls: Arc<rustls::ServerConfig>, record: &Record) -> 
     let connection = rustls::ServerConnection::new(tls).map_err(io::Error::other)?;
     let mut stream = rustls::StreamOwned::new(connection, stream);
     let head = head(&mut stream)?;
-    // Through a proxy the client writes the absolute form, which a server
-    // must accept (RFC 9112, 3.2.2): the path is what follows the authority.
-    let target = head.split(' ').nth(1).unwrap_or_default();
-    let path = match target.strip_prefix("https://") {
-        Some(rest) => rest.find('/').map_or("/", |at| &rest[at..]),
-        None => target,
-    }
-    .to_owned();
+    // The request target as it was written. Inside a tunnel too it is the
+    // origin form (RFC 9112, 3.2.1), so every path asserted below is one.
+    let path = head.split(' ').nth(1).unwrap_or_default().to_owned();
+    record.heads.lock().unwrap().push(head.clone());
     record.seen.lock().unwrap().push(Seen {
         host: header(&head, "host").unwrap_or_default().to_owned(),
         path: path.clone(),
@@ -141,6 +141,9 @@ fn tunnel(mut client: TcpStream, origin: u16, record: &Record) -> io::Result<()>
     record.connects.lock().unwrap().push(head.clone());
     if !head.starts_with("CONNECT ") {
         return client.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n");
+    }
+    if record.refuse.load(Ordering::Relaxed) {
+        return client.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n");
     }
     let mut upstream = TcpStream::connect(("127.0.0.1", origin))?;
     client.write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")?;
@@ -383,6 +386,64 @@ fn the_proxy_is_used_for_every_request_no_proxy_excepts_a_host_and_tls_is_still_
     assert!(matches!(error, NetError::Other(_)), "{}", failure(&error));
     assert_eq!(network.seen().len(), answered);
     assert_eq!(network.connects().len(), before);
+}
+
+// claim: NET-5
+#[test]
+fn inside_a_tunnel_the_request_is_written_as_to_the_origin() {
+    let network = Network::start();
+    // The proxy's URL names a user: that is for the proxy alone.
+    let proxy = format!("http://user:canary-proxy@127.0.0.1:{}", network.proxy);
+    let net = net(&[("HTTPS_PROXY", &proxy), ("SSL_CERT_FILE", AUTHORITY)]);
+    let url = "https://api.github.com/repos/o/r/releases?per_page=100&page=1";
+    assert_eq!(body(&net, url), NET_BODY);
+    assert_eq!(body(&net, "https://ghe.corp.example:8443"), NET_BODY);
+
+    // The tunnel is asked for by host and port, with the proxy's credentials.
+    let heads = network.record.connects.lock().unwrap().clone();
+    assert_eq!(
+        heads,
+        [
+            "CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\
+             User-Agent: gripsack\r\nProxy-Authorization: Basic dXNlcjpjYW5hcnktcHJveHk=\r\n\r\n",
+            "CONNECT ghe.corp.example:8443 HTTP/1.1\r\nHost: ghe.corp.example:8443\r\n\
+             User-Agent: gripsack\r\nProxy-Authorization: Basic dXNlcjpjYW5hcnktcHJveHk=\r\n\r\n",
+        ]
+    );
+    // Inside it: the origin form of the target, the origin's `Host`, and
+    // nothing of the proxy's.
+    let heads = network.record.heads.lock().unwrap().clone();
+    let [list, root] = heads.as_slice() else {
+        panic!("{heads:?}");
+    };
+    assert!(
+        list.starts_with("GET /repos/o/r/releases?per_page=100&page=1 HTTP/1.1\r\n"),
+        "{list}"
+    );
+    assert_eq!(header(list, "host"), Some("api.github.com"));
+    assert!(root.starts_with("GET / HTTP/1.1\r\n"), "{root}");
+    assert_eq!(header(root, "host"), Some("ghe.corp.example:8443"));
+    for head in &heads {
+        assert!(!head.to_ascii_lowercase().contains("proxy-"), "{head}");
+        assert!(!head.contains("dXNlcjpjYW5hcnktcHJveHk="), "{head}");
+    }
+
+    // A proxy that refuses the tunnel is named by its status; nothing is
+    // sent to the origin and the proxy's password is not printed.
+    network.record.refuse.store(true, Ordering::Relaxed);
+    let error = net
+        .get("https://mirror.corp.example/a", None, LIMITS)
+        .unwrap_err();
+    let text = failure(&error);
+    assert!(
+        text.contains("the proxy answered CONNECT with status 403"),
+        "{text}"
+    );
+    assert!(text.contains("proxy or request configuration"), "{text}");
+    assert!(!text.contains("canary"), "{text}");
+    assert_eq!(network.seen().len(), 2);
+    // It was asked once: a refusal is not a broken connection to retry.
+    assert_eq!(network.record.connects.lock().unwrap().len(), 3);
 }
 
 /// Both tokens, the proxy and the authority: the environment of `NET-2`.

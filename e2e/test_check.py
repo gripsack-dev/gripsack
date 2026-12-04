@@ -59,6 +59,7 @@ error[E0104]: unknown source `npm:`
   |
 2 | fish = "npm:fish"
   |        ^^^^^^^^^^
+  |
   = help: write "KIND:LOCATION" or "KIND:LOCATION@VERSION"; the sources are `github:`, `conda:`, `git:`, `url:` and `path:`
 
 error[E0111]: `github.com` is not a valid `host`: `github.com` is what no `host` means
@@ -66,6 +67,7 @@ error[E0111]: `github.com` is not a valid `host`: `github.com` is what no `host`
   |
 3 | bat  = { github = "sharkdp/bat", host = "github.com" }
   |                                         ^^^^^^^^^^^^
+  |
   = help: remove the line: a tool without `host` comes from github.com
 
 error[E0102]: unknown key `keep` in `[home]`
@@ -73,6 +75,7 @@ error[E0102]: unknown key `keep` in `[home]`
   |
 6 | keep = 20
   | ^^^^
+  |
   = help: `[home]` takes `keep_generations` and `exclude`
 """
 
@@ -227,14 +230,11 @@ error[E0220]: the lock is not settled and `--locked` forbids completing it: `bat
   |
 2 | bat = "github:sharkdp/bat"
   |       ^^^^^^^^^^^^^^^^^^^^
- --> gripsack.toml:4:11
-  |
-4 | fd      = "github:sharkdp/fd@9"
-  |           --------------------- changed since it was locked
- --> gripsack.toml:3:6
-  |
 3 | rg = "github:BurntSushi/ripgrep"
   |      --------------------------- not in the lock
+4 | fd      = "github:sharkdp/fd@9"
+  |           --------------------- changed since it was locked
+  |
   = note: `bat` is not in the lock
   = note: `ripgrep` is in the lock and no longer in the file
   = help: run `grip lock` and commit `gripsack.lock`, or drop `--locked`
@@ -260,6 +260,7 @@ error[E0201]: this lock needs a newer grip: it states a `version` other than 1
   |
 2 | version = 2
   |           ^
+  |
   = help: update with `grip self-update`
 """
 
@@ -296,6 +297,7 @@ warning[W0130]: `[files]` is not deployed from a project
    |
 10 | "~/.config/git/config" = "copy"      # a real file; your edits are kept
    |                          ^^^^^^
+   |
    = help: it takes effect in the home workspace; `grip init --home` makes this directory the home workspace
 
 warning[W0130]: `[home]` is not deployed from a project
@@ -303,10 +305,12 @@ warning[W0130]: `[home]` is not deployed from a project
    |
 14 | keep_generations = 3
    |                    ^
+   |
    = help: it takes effect in the home workspace; `grip init --home` makes this directory the home workspace
 
 warning[W0130]: `home/` is not deployed from a project
-  = help: it takes effect in the home workspace; `grip init --home` makes this directory the home workspace
+ |
+ = help: it takes effect in the home workspace; `grip init --home` makes this directory the home workspace
 """
     codes = [d["code"] for d in json.loads(grip("check", "--json", cwd=directory).stdout)["diagnostics"]]
     assert codes == ["W0130", "W0130", "W0130"]

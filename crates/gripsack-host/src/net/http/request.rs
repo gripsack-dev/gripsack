@@ -3,7 +3,9 @@
 use super::super::Error as FetchError;
 use super::Client;
 use super::body::{BodyReadFailure, ResponseReader, TransferBudget};
-use super::failure::{HttpFailure, HttpFailureKind, safe_url, tls_detail, transport_kind};
+use super::failure::{
+    HttpFailure, HttpFailureKind, safe_url, tls_detail, transport_kind, tunnel_detail,
+};
 use super::retry::{RequestBudget, RetryDecision, RetryStopReason};
 use std::io::{self, Read};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -355,7 +357,7 @@ impl Client {
                         )
                     }
                     Answer::Transport(error) => {
-                        detail = tls_detail(&error);
+                        detail = tls_detail(&error).or_else(|| tunnel_detail(&error));
                         (
                             transport_kind(&error),
                             error.url().map(|url| safe_url(url.as_str())),

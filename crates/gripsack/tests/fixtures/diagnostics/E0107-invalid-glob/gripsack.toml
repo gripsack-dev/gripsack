@@ -1,0 +1,13 @@
+[tools]
+fish = { github = "fish-shell/fish-shell", asset = "linux/fish-*.tar.xz" }
+bat = { github = "sharkdp/bat", asset = "" }
+
+[files]
+"~/.config/fish" = { link = "configs/fish", exclude = ["/tmp/*", "a**b"] }
+"~/.local/lib/x.so" = { tool = "fish", path = "../lib*.so" }
+
+[hooks]
+cache = { run = "hooks/cache.sh", env = { FISH = { tool = "fish", path = "bin//fish" } } }
+
+[home]
+exclude = ["**/README.md", "./*.bak"]

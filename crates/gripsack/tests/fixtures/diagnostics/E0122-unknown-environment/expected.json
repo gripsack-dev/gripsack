@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0122","severity":"error","message":"`extends` of `laptop` names `wsl`, which is not an environment of this file","file":"gripsack.toml","start":113,"end":118,"line":5,"column":20,"notes":["the other environments are `work`"],"help":null}]}

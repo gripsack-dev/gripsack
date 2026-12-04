@@ -9,7 +9,9 @@
 //! Credentials (docs/spec/store.md, D-0028): the adapter holds the tokens and
 //! the engine never sees one. [`Net::tokens`] says which URL prefixes have a
 //! token, `fetch::bearer` (the kernel's `mirror::bearer`) picks one for a URL,
-//! and `get` takes that index.
+//! and `get` takes that index. [`Net::credentials`] is what a diagnostic may
+//! say about them: the variable a token came from and the host `GH_HOST`
+//! names, never a token.
 //! [`NetSettings`] is what a program that reaches the network itself is
 //! given: the proxy and the certificates, and by construction no token.
 
@@ -45,6 +47,31 @@ pub enum NetError {
     Other(#[source] io::Error),
 }
 
+/// What `GH_HOST` holds: the host the machine's owner bound the Enterprise
+/// token to.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum TokenHost {
+    /// Not set, or set to nothing.
+    #[default]
+    Unset,
+    /// Set to something that is not a bare host name. Its text is not kept:
+    /// it may be a URL with a user and a password.
+    NotAHost,
+    /// The host it names, in lower case.
+    Named(String),
+}
+
+/// What an adapter says about the credentials it holds, for a diagnostic
+/// (docs/spec/store.md, `NET-6`): names, and by construction no token.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Credentials {
+    /// The variable that supplied each token, in the order of
+    /// [`Net::tokens`].
+    pub variables: Vec<&'static str>,
+    /// What `GH_HOST` holds, whether or not a token is set for it.
+    pub host: TokenHost,
+}
+
 pub trait Net {
     /// A whole response body, positioned at its start.
     type Body: Read + Seek;
@@ -74,6 +101,10 @@ pub trait Net {
 
     /// The URL prefixes this adapter holds a token for. Never a token.
     fn tokens(&self) -> &[String];
+
+    /// Where those tokens came from and what `GH_HOST` holds: what a failed
+    /// request says about the token it carried or did not. Never a token.
+    fn credentials(&self) -> &Credentials;
 }
 
 /// Whether [`NetSettings`] keeps an environment variable: the proxy and the
@@ -157,6 +188,7 @@ struct State {
 pub struct MemNet {
     answers: BTreeMap<String, Canned>,
     tokens: Vec<String>,
+    credentials: Credentials,
     state: Mutex<State>,
 }
 
@@ -178,9 +210,24 @@ impl MemNet {
         self
     }
 
-    /// Hold a token for the URLs `prefix` starts.
+    /// Hold a token for the URLs `prefix` starts, as the variable an
+    /// adapter reads for that prefix supplies it: `GH_TOKEN` for github.com's
+    /// API, `GH_ENTERPRISE_TOKEN` for any other.
     pub fn token(mut self, prefix: &str) -> Self {
         self.tokens.push(prefix.to_owned());
+        self.credentials
+            .variables
+            .push(if prefix == "https://api.github.com/" {
+                "GH_TOKEN"
+            } else {
+                "GH_ENTERPRISE_TOKEN"
+            });
+        self
+    }
+
+    /// Say that `GH_HOST` holds `host`.
+    pub fn gh_host(mut self, host: TokenHost) -> Self {
+        self.credentials.host = host;
         self
     }
 
@@ -260,6 +307,10 @@ impl Net for MemNet {
 
     fn tokens(&self) -> &[String] {
         &self.tokens
+    }
+
+    fn credentials(&self) -> &Credentials {
+        &self.credentials
     }
 }
 

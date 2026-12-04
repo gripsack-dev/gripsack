@@ -1,0 +1,4 @@
+[tools]
+bat = "github:sharkdp/bat"
+fd = "github:sharkdp/fd"
+fzf = "git:https://github.com/junegunn/fzf"

@@ -1,0 +1,103 @@
+error[E0102]: unknown key `schema_version` in the file
+ --> gripsack.toml:2:1
+  |
+2 | schema_version = 1
+  | ^^^^^^^^^^^^^^
+  |
+  = help: the file takes `schema`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+
+error[E0102]: unknown key `colour` in the file
+ --> gripsack.toml:3:1
+  |
+3 | colour = true
+  | ^^^^^^
+  |
+  = help: the file takes `schema`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+
+error[E0102]: unknown key `archive_root` in the tool `ripgrep`
+ --> gripsack.toml:6:44
+  |
+6 | ripgrep = { github = "BurntSushi/ripgrep", archive_root = "single_directory" }
+  |                                            ^^^^^^^^^^^^
+  |
+  = help: the tool `ripgrep` takes a source (`github`, `conda`, `git`, `url` or `path`) and `version`, `asset`, `host`, `bin`, `with`, `channels`, `glibc`
+
+error[E0102]: unknown key `packages` in the file
+ --> gripsack.toml:8:2
+  |
+8 | [packages.fd]
+  |  ^^^^^^^^
+  |
+  = help: the file takes `schema`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+
+error[E0102]: unknown key `profiles` in the file
+  --> gripsack.toml:11:2
+   |
+11 | [profiles.laptop]
+   |  ^^^^^^^^
+   |
+   = help: the file takes `schema`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+
+error[E0102]: unknown key `arch` in `[defaults]`
+  --> gripsack.toml:15:1
+   |
+15 | arch = "x86_64"
+   | ^^^^
+   |
+   = help: `[defaults]` takes `libc` and `glibc`
+
+error[E0102]: unknown key `bin` in `[home]`
+  --> gripsack.toml:18:1
+   |
+18 | bin = "/usr/local/bin"
+   | ^^^
+   |
+   = help: `[home]` takes `keep_generations` and `exclude`
+
+error[E0102]: unknown key `exclude` in the entry of `~/.bashrc`
+  --> gripsack.toml:21:41
+   |
+21 | "~/.bashrc" = { block = "shell/bashrc", exclude = ["*.bak"] }
+   |                                         ^^^^^^^
+   |
+   = help: a block comes from one file; `exclude` is for a tree that is linked or copied
+
+error[E0102]: unknown key `mode` in the entry of `~/.vimrc`
+  --> gripsack.toml:22:36
+   |
+22 | "~/.vimrc" = { copy = "vim/vimrc", mode = "0600" }
+   |                                    ^^^^
+   |
+   = help: the entry of `~/.vimrc` takes `copy` and, for a tree that is linked or copied, `exclude`
+
+error[E0102]: unknown key `include` in the entry of `~/.local/lib/tool`
+  --> gripsack.toml:23:43
+   |
+23 | "~/.local/lib/tool" = { tool = "ripgrep", include = ["*.so"] }
+   |                                           ^^^^^^^
+   |
+   = help: the entry of `~/.local/lib/tool` takes `tool` and `path`
+
+error[E0102]: unknown key `trigger` in the hook `fonts`
+  --> gripsack.toml:26:35
+   |
+26 | fonts = { run = "hooks/fonts.sh", trigger = "post_link" }
+   |                                   ^^^^^^^
+   |
+   = help: the hook `fonts` takes `run` and `env`
+
+error[E0102]: unknown key `bin` in the variable `RG`
+  --> gripsack.toml:27:68
+   |
+27 | cache = { run = "hooks/cache.sh", env = { RG = { tool = "ripgrep", bin = "rg" } } }
+   |                                                                    ^^^
+   |
+   = help: the variable `RG` takes `tool` and `path`
+
+error[E0102]: unknown key `target` in `[environments.cpp]`
+  --> gripsack.toml:30:1
+   |
+30 | target = "linux-x64"
+   | ^^^^^^
+   |
+   = help: `[environments.cpp]` takes `extends`, `tools`, `env`, `files`, `hooks` and `mirrors`

@@ -21,3 +21,4 @@ gripsack-manifest.workspace = true
 gripsack-engine.workspace = true
 clap.workspace = true
 owo-colors.workspace = true
+annotate-snippets.workspace = true

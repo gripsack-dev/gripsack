@@ -26,14 +26,17 @@ impl<K: Ord, V> Map<K, V> {
         self.0.insert(key, value)
     }
 
+    /// The value under `key`, if the table has it.
     pub fn get(&self, key: &K) -> Option<&V> {
         self.0.get(key)
     }
 
+    /// The key as stored, with its value, if the table has `key`.
     pub fn get_key_value(&self, key: &K) -> Option<(&K, &V)> {
         self.0.get_key_value(key)
     }
 
+    /// Whether the table has an entry for `key`.
     pub fn contains_key(&self, key: &K) -> bool {
         self.0.contains_key(key)
     }
@@ -43,18 +46,22 @@ impl<K: Ord, V> Map<K, V> {
         self.0.iter()
     }
 
+    /// The keys, ascending.
     pub fn keys(&self) -> impl Iterator<Item = &K> {
         self.0.keys()
     }
 
+    /// The values, in the order of their keys.
     pub fn values(&self) -> impl Iterator<Item = &V> {
         self.0.values()
     }
 
+    /// How many entries the table has.
     pub fn len(&self) -> usize {
         self.0.len()
     }
 
+    /// Whether the table has no entry.
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
@@ -140,7 +147,9 @@ impl Manifest {
 /// `[defaults]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Defaults {
+    /// `libc`: the build preferred when a release has both, or `None` when the file does not say.
     pub libc: Option<Spanned<Libc>>,
+    /// `glibc`: the glibc the lock is made for, or `None` when the file does not say.
     pub glibc: Option<Spanned<Version>>,
 }
 
@@ -151,54 +160,81 @@ impl Defaults {
     }
 }
 
+/// The C library a `github:` release is preferred for, as `[defaults] libc` says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Libc {
+    /// `"musl"`: the statically linked build.
     Musl,
+    /// `"gnu"`: the build for glibc.
     Gnu,
 }
 
 /// One tool, the same value for the short and the table form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tool {
+    /// Where the tool comes from: the kind key (`github`, `conda`, `git`, `url` or `path`) and its location.
     pub source: Source,
+    /// `version`: what limits the release, the Conda solve or the Git ref, or `None` for the latest.
     pub version: Option<VersionReq>,
+    /// `asset`: the glob that picks the release asset of a `github:` or `url:` tool, or `None` to select by platform.
     pub asset: Option<Glob>,
     /// `None`: the commands are inferred. `Some(vec![])`: none is exposed.
     pub bin: Option<Vec<Bin>>,
+    /// `with`: extra Conda packages solved into the tool's environment.
     pub with: Vec<MatchSpec>,
     /// Empty: `conda-forge`.
     pub channels: Vec<Channel>,
+    /// `glibc`: the glibc the tool is made for, or `None` for `[defaults] glibc`.
     pub glibc: Option<Version>,
 }
 
+/// Where a tool is fetched from: the kind key of a `[tools]` entry and its location.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
+    /// `github = "OWNER/REPO"`: a release of a GitHub repository.
     Github {
+        /// `host`: the GitHub Enterprise Server, or `None` for `github.com`.
         host: Option<GithubHost>,
+        /// The account part of `OWNER/REPO`.
         owner: Owner,
+        /// The repository part of `OWNER/REPO`.
         repo: Repo,
     },
+    /// `conda = "PACKAGE"`: a package from Conda channels.
     Conda {
+        /// The Conda package name.
         package: PackageName,
     },
+    /// `git = "URL"`: a Git repository, taken as a working tree.
     Git {
+        /// The repository URL.
         url: GitUrl,
     },
+    /// `url = "URL"`: a download over `https`.
     Url(HttpsUrl),
+    /// `path = "PATH"`: a directory or file of the workspace.
     Path(RelPath),
 }
 
 /// One entry of `bin`: a command under its own name, or under another.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Bin {
+    /// A command exposed under its own name.
     Name(CommandName),
-    Alias { name: CommandName, path: RelPath },
+    /// A command exposed under another name than its file.
+    Alias {
+        /// The command name, as the user runs it.
+        name: CommandName,
+        /// The file of the tool's tree that the command runs.
+        path: RelPath,
+    },
 }
 
 /// A variable's value: literal, or a path under the home directory when it
 /// was written with a leading `~/`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnvValue {
+    /// A literal string, used as written.
     Literal(String),
     /// What follows `~/`.
     UnderHome(String),
@@ -209,22 +245,34 @@ pub enum EnvValue {
 pub struct Environment {
     /// Where the name is written first.
     pub span: Span,
+    /// `extends`: the other environments whose tools, files and variables this one also has, in the order written.
     pub extends: Vec<Spanned<EnvName>>,
+    /// `[environments.NAME.tools]`: the tools this environment adds.
     pub tools: Map<ToolName, Spanned<Tool>>,
+    /// `[environments.NAME.env]`: the variables this environment sets.
     pub env: Map<VarName, Spanned<EnvValue>>,
+    /// `[environments.NAME.files]`: the files this environment deploys.
     pub files: Map<Destination, Spanned<FileRule>>,
+    /// `[environments.NAME.hooks]`: the hooks this environment runs.
     pub hooks: Map<HookName, Spanned<Hook>>,
+    /// `[environments.NAME.mirrors]`: the mirror rules this environment adds.
     pub mirrors: Map<UrlPrefix, Spanned<UrlPrefix>>,
 }
 
 /// A `[files]` entry: what the destination is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileRule {
+    /// `link`: the destination is a symlink to the content.
     Link(Origin),
+    /// `copy`: the destination is a copy of the content.
     Copy(Origin),
+    /// `block`: the content is spliced into the destination as a marked block.
     Block(Origin),
+    /// `{ tool = "NAME" }`: the destination is the tree of a tool, or one entry of it.
     Tool {
+        /// The tool whose tree is deployed.
         tool: Spanned<ToolName>,
+        /// `path`: the glob that picks one entry of the tool's tree, or `None` for the whole tree.
         path: Option<Glob>,
     },
 }
@@ -235,22 +283,33 @@ pub enum Origin {
     /// The file at the same path under `home/`.
     Mirror,
     /// A file or tree elsewhere in the workspace.
-    Workspace { path: RelPath, exclude: Vec<Glob> },
+    Workspace {
+        /// The file or directory, relative to the workspace.
+        path: RelPath,
+        /// Globs, relative to `path`, that are left out.
+        exclude: Vec<Glob>,
+    },
 }
 
 /// A hook: a script of the workspace and its own variables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hook {
+    /// `run`: the script of the workspace that the hook runs.
     pub run: RelPath,
+    /// `[hooks.NAME.env]`: the variables the script sees.
     pub env: Map<VarName, Spanned<HookValue>>,
 }
 
+/// The value of a variable of a hook.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HookValue {
+    /// A literal string, or a path under the home directory.
     Literal(EnvValue),
     /// A tool's tree, or the one entry of it the glob matches.
     Tool {
+        /// The tool whose tree the variable points at.
         tool: Spanned<ToolName>,
+        /// `path`: the glob that picks one entry of the tool's tree, or `None` for the whole tree.
         path: Option<Glob>,
     },
 }
@@ -258,12 +317,14 @@ pub enum HookValue {
 /// `[home]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HomeSettings {
+    /// `keep_generations`: how many past generations are kept, or `None` for the default.
     pub keep_generations: Option<Spanned<u32>>,
     /// Globs under `home/` that are not deployed.
     pub exclude: Vec<Spanned<Glob>>,
 }
 
 impl HomeSettings {
+    /// The number of generations kept when `keep_generations` is not set.
     pub const KEEP_GENERATIONS: u32 = 5;
 
     /// How many generations are kept: 5 unless stated.

@@ -86,11 +86,12 @@ def test_a_named_environment_has_the_default_and_its_own(sandbox, host):
     assert result.stdout == ""
     assert result.stderr == (
         "error[E0403]: `extra` is not a command of the environment `default` and is not on `PATH`\n"
-        "  = help: add the tool that has it to `[tools]`, or install it on this machine\n"
+        " |\n"
+        " = help: add the tool that has it to `[tools]`, or install it on this machine\n"
     )
     result = run("run", "-e", "rust", "--", "hello", cwd=api, host=host)
     assert result.returncode == 2
-    assert result.stderr == "error[E0402]: unknown environment `rust`\n  = help: the file has `default`, `cpp`\n"
+    assert result.stderr == "error[E0402]: unknown environment `rust`\n |\n = help: the file has `default`, `cpp`\n"
 
 
 def test_the_caller_keeps_its_environment_and_its_path(sandbox, host):
@@ -183,7 +184,9 @@ def test_locked_refuses_before_anything_is_fetched(sandbox, host):
     # step 1) and runs. The block it writes is the one written by hand here.
     result = run("run", "--", "hello", cwd=api, host=host)
     assert (result.returncode, result.stdout) == (0, "hello 1.2.3\n")
-    assert result.stderr == "     Locking 1 tool\n      Locked hello (hello.tar)   hello\n"
+    # What completing the lock says is progress: stderr is a pipe here, so
+    # the command's output is all there is (docs/spec/cli.md, Rendering).
+    assert result.stderr == ""
     assert api.joinpath("gripsack.lock").read_text() == (
         "# gripsack.lock. Written by grip; do not edit.\nversion = 1\n"
         + EXTRA.block(host.url(EXTRA)) + HELLO.block(host.url(HELLO)))

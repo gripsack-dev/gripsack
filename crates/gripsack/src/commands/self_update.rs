@@ -9,10 +9,8 @@ mod verified;
 
 use gripsack_cli::cli::SelfUpdateArgs;
 use gripsack_cli::exit;
-use gripsack_cli::render::Palette;
-use owo_colors::OwoColorize;
+use gripsack_cli::output::Output;
 use std::path::Path;
-use std::process::ExitCode;
 
 fn requested_version(value: &str) -> Result<String, String> {
     let Some(Version {
@@ -99,35 +97,48 @@ fn should_replace(args: &SelfUpdateArgs, selected: &str, current: &str) -> Resul
         || (args.reinstall && selected_version == current_version))
 }
 
-pub fn self_update(palette: Palette, args: SelfUpdateArgs) -> ExitCode {
-    let checked = match args.version.as_deref().map(requested_version).transpose() {
-        Ok(version) => SelfUpdateArgs { version, ..args },
-        Err(e) => {
-            eprintln!("grip: {e}");
-            return exit::code(exit::FAILURE);
-        }
-    };
-    match run(&checked) {
-        Ok(line) => {
-            if palette.enabled {
-                println!("{}", line.green());
-            } else {
-                println!("{line}");
-            }
-            ExitCode::SUCCESS
-        }
-        Err(e) => {
-            if palette.enabled {
-                eprintln!("{} {e}", "grip:".red().bold());
-            } else {
-                eprintln!("grip: {e}");
-            }
-            exit::code(exit::FAILURE)
-        }
+/// What a self-update that did not fail found.
+struct Answer {
+    /// The line that says it.
+    line: String,
+    /// A newer release exists and was not installed: what `--check` asks.
+    newer: bool,
+}
+
+impl Answer {
+    fn current(line: String) -> Self {
+        Self { line, newer: false }
     }
 }
 
-fn run(args: &SelfUpdateArgs) -> Result<String, String> {
+/// `grip self-update`: the result on stdout, a failure as one line on
+/// stderr, and the exit status: 1 when `--check` finds a newer release.
+pub fn self_update(args: SelfUpdateArgs, out: &mut Output<'_>) -> u8 {
+    let failed = |out: &mut Output<'_>, why: &str| {
+        let grip = out.palette().error("grip:");
+        out.say(&format!("{grip} {why}\n"));
+        exit::FAILURE
+    };
+    let check = args.check;
+    let checked = match args.version.as_deref().map(requested_version).transpose() {
+        Ok(version) => SelfUpdateArgs { version, ..args },
+        Err(why) => return failed(out, &why),
+    };
+    match run(&checked) {
+        Ok(answer) => {
+            let line = out.result_palette().good(&answer.line);
+            out.line(&format!("{line}\n"));
+            if check && answer.newer {
+                exit::DIFFERENCE
+            } else {
+                exit::SUCCESS
+            }
+        }
+        Err(why) => failed(out, &why),
+    }
+}
+
+fn run(args: &SelfUpdateArgs) -> Result<Answer, String> {
     // Resolve symlink installations to their actual target and capture before
     // any network activity, including the Linux deleted-executable case.
     let exe = installation::current_target().map_err(|e| e.to_string())?;
@@ -150,19 +161,20 @@ fn run(args: &SelfUpdateArgs) -> Result<String, String> {
     if !direct || args.check {
         let current = env!("CARGO_PKG_VERSION");
         if !should_replace(args, &latest, current)? {
-            return Ok(format!("grip {current} is current"));
+            return Ok(Answer::current(format!("grip {current} is current")));
         }
         let delegated = match channel {
             Channel::Cargo => Some(("cargo", "cargo install gripsack")),
             Channel::Mise => Some(("mise", "mise up gripsack")),
             _ => None,
         };
-        return Ok(match delegated {
+        let line = match delegated {
             Some((how, cmd)) => {
                 format!("{current} → {latest} — you installed via {how}: run `{cmd}`")
             }
             None => format!("{current} → {latest} available (run `grip self-update`)"),
-        });
+        };
+        return Ok(Answer { line, newer: true });
     }
 
     let Some(installed) = pinned else {
@@ -179,7 +191,7 @@ fn run(args: &SelfUpdateArgs) -> Result<String, String> {
         .require_snapshot(&before)
         .map_err(|e| e.to_string())?;
     if !should_replace(args, &latest, &current)? {
-        return Ok(format!("grip {current} is current"));
+        return Ok(Answer::current(format!("grip {current} is current")));
     }
 
     verified::stage(&latest, staging.path())?;
@@ -209,13 +221,13 @@ fn run(args: &SelfUpdateArgs) -> Result<String, String> {
         return Err(format!("cannot replace {}: {e}", exe.display()));
     }
     if args.reinstall && parse_version(&latest) == parse_version(&current) {
-        return Ok(format!(
+        return Ok(Answer::current(format!(
             "reinstalled {latest} — replacement takes effect on next launch"
-        ));
+        )));
     }
-    Ok(format!(
+    Ok(Answer::current(format!(
         "updated {current} → {latest} — takes effect on next launch · what's new: https://github.com/gripsack-dev/gripsack/blob/main/CHANGELOG.md"
-    ))
+    )))
 }
 
 #[cfg(test)]

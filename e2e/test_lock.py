@@ -46,10 +46,9 @@ def test_a_github_tool_is_locked_and_the_lock_round_trips(sandbox, github):
 
     result = github.run("lock", cwd=api)
     assert (result.returncode, result.stdout) == (0, ""), result.stderr
-    assert result.stderr == (
-        "     Locking 1 tool\n"
-        f"      Locked hello v1.2.0 ({release.asset})   hello\n"
-    )
+    # The line of each tool is what `lock` says, on a terminal or not;
+    # `Locking 1 tool` is progress and is not written to a pipe.
+    assert result.stderr == f"      Locked hello v1.2.0 ({release.asset})   hello\n"
     # The list from the API, the asset from the web host, and nothing else.
     assert [(host, path.split("?")[0]) for host, path, _, _ in github.requests] == [
         ("api.github.com", "/repos/acme/hello/releases"),
@@ -132,7 +131,7 @@ def test_update_moves_only_the_tool_it_names(sandbox, github):
     api = project(sandbox, '[tools]\nhello = "github:acme/hello"\nextra = "github:acme/extra"\n')
     result = github.run("lock", cwd=api)
     assert result.returncode == 0, result.stderr
-    assert result.stderr.startswith("     Locking 2 tools\n")
+    assert result.stderr.count("      Locked ") == 2 and "Locking" not in result.stderr
     before = {name: block(api, name) for name in ("hello", "extra")}
 
     # Nothing newer: an update finds every pin where it is.
@@ -151,10 +150,11 @@ def test_update_moves_only_the_tool_it_names(sandbox, github):
     # `--check` reports and writes nothing.
     result = github.run("update", "--check", "hello", cwd=api)
     assert (result.returncode, result.stdout) == (1, "")
-    assert result.stderr == "     Locking 1 tool\nWould update hello v1.2.0 → v1.3.0\n"
+    assert result.stderr == "Would update hello v1.2.0 → v1.3.0\n"
     assert (api / "gripsack.lock").read_text() == text
 
-    result = github.run("update", "hello", cwd=api)
+    # `--verbose` writes the progress to a pipe as well.
+    result = github.run("--verbose", "update", "hello", cwd=api)
     assert (result.returncode, result.stdout) == (0, "")
     assert result.stderr == "     Locking 1 tool\n     Updated hello v1.2.0 → v1.3.0\n"
     assert 'version = "v1.3.0"' in block(api, "hello")
@@ -177,7 +177,7 @@ def test_update_moves_only_the_tool_it_names(sandbox, github):
     # Without a name every pin moves.
     result = github.run("update", cwd=api)
     assert result.returncode == 0
-    assert result.stderr == "     Locking 2 tools\n     Updated extra v9.0.0 → v9.1.0\n"
+    assert result.stderr == "     Updated extra v9.0.0 → v9.1.0\n"
     assert 'version = "v9.1.0"' in block(api, "extra")
     result = github.run("--locked", "run", "--", "extra", cwd=api)
     assert (result.returncode, result.stdout) == (0, "extra 9.1.0\n")
@@ -191,8 +191,9 @@ def test_a_command_completes_the_lock_unless_locked(sandbox, github):
     assert result.returncode == 2 and result.stderr.startswith("error[E0220]")
     assert github.requests == [] and not (api / "gripsack.lock").exists()
     # Without it the command locks what is missing, as the RFC's first
-    # example shows, and then runs.
-    result = github.run("run", "--", "hello", cwd=api)
+    # example shows, and then runs. What it locked is progress: written to a
+    # terminal, and to a pipe only under `--verbose`.
+    result = github.run("--verbose", "run", "--", "hello", cwd=api)
     assert (result.returncode, result.stdout) == (0, "hello 1.2.0\n")
     assert result.stderr == (
         "     Locking 1 tool\n"

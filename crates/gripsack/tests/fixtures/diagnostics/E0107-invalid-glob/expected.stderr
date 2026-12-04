@@ -1,0 +1,41 @@
+error[E0107]: `linux/fish-*.tar.xz` is not a valid asset glob: a name has no `/`
+ --> gripsack.toml:2:52
+  |
+2 | fish = { github = "fish-shell/fish-shell", asset = "linux/fish-*.tar.xz" }
+  |                                                    ^^^^^^^^^^^^^^^^^^^^^
+
+error[E0107]: `` is not a valid asset glob: it is empty
+ --> gripsack.toml:3:41
+  |
+3 | bat = { github = "sharkdp/bat", asset = "" }
+  |                                         ^^
+
+error[E0107]: `/tmp/*` is not a valid glob: it must be relative to the workspace
+ --> gripsack.toml:6:56
+  |
+6 | "~/.config/fish" = { link = "configs/fish", exclude = ["/tmp/*", "a**b"] }
+  |                                                        ^^^^^^^^
+
+error[E0107]: `a**b` is not a valid glob: `**` must be a whole component, as in `**/NAME`
+ --> gripsack.toml:6:66
+  |
+6 | "~/.config/fish" = { link = "configs/fish", exclude = ["/tmp/*", "a**b"] }
+  |                                                                  ^^^^^^
+
+error[E0107]: `../lib*.so` is not a valid glob: `.` and `..` are not allowed
+ --> gripsack.toml:7:47
+  |
+7 | "~/.local/lib/x.so" = { tool = "fish", path = "../lib*.so" }
+  |                                               ^^^^^^^^^^^^
+
+error[E0107]: `bin//fish` is not a valid glob: it has an empty component
+  --> gripsack.toml:10:74
+   |
+10 | cache = { run = "hooks/cache.sh", env = { FISH = { tool = "fish", path = "bin//fish" } } }
+   |                                                                          ^^^^^^^^^^^
+
+error[E0107]: `./*.bak` is not a valid glob: `.` and `..` are not allowed
+  --> gripsack.toml:13:28
+   |
+13 | exclude = ["**/README.md", "./*.bak"]
+   |                            ^^^^^^^^^

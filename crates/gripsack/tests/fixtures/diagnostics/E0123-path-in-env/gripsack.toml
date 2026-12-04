@@ -1,0 +1,8 @@
+[env]
+PATH = "~/bin:/usr/bin"
+
+[environments.cpp.env]
+PATH = "/opt/gcc/bin"
+
+[hooks]
+fonts = { run = "hooks/fonts.sh", env = { PATH = "/usr/bin" } }

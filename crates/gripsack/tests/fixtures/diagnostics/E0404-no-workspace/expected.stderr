@@ -1,0 +1,3 @@
+error[E0404]: no workspace found: there is no `gripsack.toml` in `/ws` or in a directory above it, and there is no home workspace at `/home/u/.config/gripsack`
+ |
+ = help: run `grip init` to start a project here, or `grip init --home` to make this directory the home workspace

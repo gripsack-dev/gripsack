@@ -27,6 +27,7 @@ impl SpecDigest {
             .ok_or(Invalid("a spec digest is 16 lower-case hexadecimal digits"))
     }
 
+    /// The eight bytes of the digest, as stored in the `spec` key of a `gripsack.lock` entry.
     pub fn as_bytes(&self) -> &[u8; 8] {
         &self.0
     }

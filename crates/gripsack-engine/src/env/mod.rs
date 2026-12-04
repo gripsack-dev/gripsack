@@ -45,7 +45,10 @@ pub enum EnvError {
         tool: String,
         /// Why the store refused it.
         #[source]
-        source: StoreError,
+        source: Box<StoreError>,
+        /// What a refused request says about its token (`NET-6`): the help
+        /// line of the diagnostic.
+        help: Option<String>,
     },
     /// The commit of a `git:` tool did not arrive: `git` could not be run,
     /// or one of its steps failed (`E0305`).
@@ -102,7 +105,8 @@ impl EnvError {
     /// The code of the diagnostic, when the failure has one.
     pub fn code(&self) -> Option<&'static str> {
         match self {
-            Self::Fetch { source, .. } | Self::State(source) => source.code(),
+            Self::Fetch { source, .. } => source.code(),
+            Self::State(source) => source.code(),
             Self::Git { .. } => Some("E0305"),
             Self::CommandNotFound { .. } => Some("E0403"),
             Self::NotBuilt { .. } | Self::Exec { .. } | Self::Io(_) => None,

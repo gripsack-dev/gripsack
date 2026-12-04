@@ -1,0 +1,8 @@
+error[E0307]: `python` is a `conda:` tool, and this build of grip cannot lock one yet
+ --> gripsack.toml:2:10
+  |
+2 | python = "conda:python@3.13"
+  |          ^^^^^^^^^^^^^^^^^^^
+  |
+  = note: locking a Conda tool is one solve by the Conda helper, which this build does not start (gripsack-dev/gripsack#495)
+  = help: use a `github:` or `url:` tool for now, or keep the tool in a file this build does not lock
