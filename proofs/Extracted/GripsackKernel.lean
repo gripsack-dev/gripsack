@@ -3511,7 +3511,7 @@ inductive deploy.Action where
 | Drift : deploy.Action
 
 /-- [gripsack_kernel::converge::owed]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 421:0-441:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 422:0-436:1 -/
 def converge.owed
   (turn : converge.Turn) (action : deploy.Action) (live : deploy.Live) :
   Result (Option deploy.Kept)
@@ -3533,15 +3533,15 @@ def converge.owed
     let o ← converge.asked turn.from
     let o1 ← converge.asked turn.to
     deploy.dropped o o1
-  | deploy.Action.Restore kept =>
+  | deploy.Action.Restore _ =>
     let b ← converge.occupied turn live
     if b
-    then ok (some kept)
+    then converge.forsaken turn
     else
       let o ← converge.asked turn.from
       let o1 ← converge.asked turn.to
       deploy.dropped o o1
-  | deploy.Action.Unrestored kept => ok (some kept)
+  | deploy.Action.Unrestored _ => converge.forsaken turn
   | deploy.Action.Drift =>
     let o ← converge.asked turn.from
     let o1 ← converge.asked turn.to
@@ -3651,7 +3651,7 @@ def deploy.decide
             else ok deploy.Action.Drift
 
 /-- [gripsack_kernel::converge::act]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 448:0-488:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 443:0-483:1 -/
 def converge.act
   (state : converge.Converge) (turn : converge.Turn) (live : deploy.Live) :
   Result (converge.Converge × converge.Command)
@@ -3738,7 +3738,7 @@ def converge.act
     | some kept => converge.record state turn.dest kept
 
 /-- [gripsack_kernel::converge::observed]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 490:0-508:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 485:0-503:1 -/
 def converge.observed
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -3761,7 +3761,7 @@ def converge.observed
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::recorded]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 510:0-532:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 505:0-527:1 -/
 def converge.recorded
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -3783,7 +3783,7 @@ def converge.recorded
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::created]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 534:0-549:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 529:0-544:1 -/
 def converge.created
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -3803,7 +3803,7 @@ def converge.created
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::took]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 551:0-565:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 546:0-560:1 -/
 def converge.took
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -3825,7 +3825,7 @@ def converge.took
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::spliced]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 571:0-597:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 566:0-592:1 -/
 def converge.spliced
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -3854,7 +3854,7 @@ def converge.spliced
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::reverted]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 602:0-632:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 597:0-627:1 -/
 def converge.reverted
   (state : converge.Converge) (turn : converge.Turn) (wrote : deploy.Kept)
   (event : converge.Event) :
@@ -3892,7 +3892,7 @@ def converge.reverted
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::acknowledged]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 635:0-650:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 630:0-645:1 -/
 def converge.acknowledged
   (state : converge.Converge) (turn : converge.Turn) («then» : converge.Then)
   (event : converge.Event) :
@@ -3913,7 +3913,7 @@ def converge.acknowledged
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::kept]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 652:0-667:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 647:0-662:1 -/
 def converge.kept
   (state : converge.Converge) (turn : converge.Turn) («then» : converge.Then)
   (event : converge.Event) :
@@ -3934,40 +3934,48 @@ def converge.kept
   | converge.Event.Done => converge.halt state converge.End.Refused
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
+/-- [gripsack_kernel::converge::done]:
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 665:0-680:1 -/
+def converge.done (event : converge.Event) : Result Bool := do
+  match event with
+  | converge.Event.Observed _ _ => ok false
+  | converge.Event.Created => ok false
+  | converge.Event.Exists => ok false
+  | converge.Event.Exchanged _ => ok false
+  | converge.Event.Withdrawn _ => ok false
+  | converge.Event.Missing => ok false
+  | converge.Event.Spliced _ _ _ => ok false
+  | converge.Event.Reverted _ _ => ok false
+  | converge.Event.Stored => ok false
+  | converge.Event.Synced => ok false
+  | converge.Event.Done => ok true
+  | converge.Event.Failed => ok false
+
+/-- [gripsack_kernel::converge::synced]:
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 683:0-698:1 -/
+def converge.synced (event : converge.Event) : Result Bool := do
+  match event with
+  | converge.Event.Observed _ _ => ok false
+  | converge.Event.Created => ok false
+  | converge.Event.Exists => ok false
+  | converge.Event.Exchanged _ => ok false
+  | converge.Event.Withdrawn _ => ok false
+  | converge.Event.Missing => ok false
+  | converge.Event.Spliced _ _ _ => ok false
+  | converge.Event.Reverted _ _ => ok false
+  | converge.Event.Stored => ok false
+  | converge.Event.Synced => ok true
+  | converge.Event.Done => ok false
+  | converge.Event.Failed => ok false
+
 /-- [gripsack_kernel::converge::finish]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 673:0-744:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 704:0-749:1 -/
 def converge.finish
   (state : converge.Converge) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
   := do
-  let done1 ←
-    match event with
-    | converge.Event.Observed _ _ => ok false
-    | converge.Event.Created => ok false
-    | converge.Event.Exists => ok false
-    | converge.Event.Exchanged _ => ok false
-    | converge.Event.Withdrawn _ => ok false
-    | converge.Event.Missing => ok false
-    | converge.Event.Spliced _ _ _ => ok false
-    | converge.Event.Reverted _ _ => ok false
-    | converge.Event.Stored => ok false
-    | converge.Event.Synced => ok false
-    | converge.Event.Done => ok true
-    | converge.Event.Failed => ok false
-  let synced ←
-    match event with
-    | converge.Event.Observed _ _ => ok false
-    | converge.Event.Created => ok false
-    | converge.Event.Exists => ok false
-    | converge.Event.Exchanged _ => ok false
-    | converge.Event.Withdrawn _ => ok false
-    | converge.Event.Missing => ok false
-    | converge.Event.Spliced _ _ _ => ok false
-    | converge.Event.Reverted _ _ => ok false
-    | converge.Event.Stored => ok false
-    | converge.Event.Synced => ok true
-    | converge.Event.Done => ok false
-    | converge.Event.Failed => ok false
+  let done1 ← converge.done event
+  let synced ← converge.synced event
   match state.phase with
   | converge.Phase.Observing => converge.halt state converge.End.Refused
   | converge.Phase.Recording => converge.halt state converge.End.Refused
@@ -4008,7 +4016,7 @@ def converge.finish
   | converge.Phase.Halted _ => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::visit]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 747:0-776:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 752:0-781:1 -/
 def converge.visit
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -4031,17 +4039,57 @@ def converge.visit
   | converge.Phase.Clearing => converge.finish state event
   | converge.Phase.Halted _ => converge.finish state event
 
+/-- [gripsack_kernel::converge::ended]:
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 784:0-801:1 -/
+def converge.ended
+  (state : converge.Converge) : Result (Option converge.End) := do
+  match state.phase with
+  | converge.Phase.Observing => ok none
+  | converge.Phase.Recording => ok none
+  | converge.Phase.Creating => ok none
+  | converge.Phase.Taking => ok none
+  | converge.Phase.Splicing => ok none
+  | converge.Phase.Reverting _ => ok none
+  | converge.Phase.Discarding _ => ok none
+  | converge.Phase.Keeping _ => ok none
+  | converge.Phase.Reporting _ => ok none
+  | converge.Phase.Syncing => ok none
+  | converge.Phase.Forgetting => ok none
+  | converge.Phase.Announcing => ok none
+  | converge.Phase.Clearing => ok none
+  | converge.Phase.Halted «end» => ok (some «end»)
+
+/-- [gripsack_kernel::converge::failed]:
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 804:0-819:1 -/
+def converge.failed (event : converge.Event) : Result Bool := do
+  match event with
+  | converge.Event.Observed _ _ => ok false
+  | converge.Event.Created => ok false
+  | converge.Event.Exists => ok false
+  | converge.Event.Exchanged _ => ok false
+  | converge.Event.Withdrawn _ => ok false
+  | converge.Event.Missing => ok false
+  | converge.Event.Spliced _ _ _ => ok false
+  | converge.Event.Reverted _ _ => ok false
+  | converge.Event.Stored => ok false
+  | converge.Event.Synced => ok false
+  | converge.Event.Done => ok false
+  | converge.Event.Failed => ok true
+
 /-- [gripsack_kernel::converge::step]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 781:0-795:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 824:0-837:1
     Visibility: public -/
 def converge.step
   (state : converge.Converge) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
   := do
-  match state.phase with
-  | converge.Phase.Observing =>
-    match event with
-    | converge.Event.Observed _ _ =>
+  let o ← converge.ended state
+  match o with
+  | none =>
+    let b ← converge.failed event
+    if b
+    then converge.halt state converge.End.Failed
+    else
       let i := alloc.vec.Vec.len state.work
       if state.next < i
       then
@@ -4050,1322 +4098,7 @@ def converge.step
             converge.Turn) state.work state.next
         converge.visit state turn event
       else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Recording =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Creating =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Taking =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Splicing =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Reverting _ =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Discarding _ =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Keeping _ =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Reporting _ =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Syncing =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Forgetting =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Announcing =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Clearing =>
-    match event with
-    | converge.Event.Observed _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Created =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Created
-      else converge.finish state converge.Event.Created
-    | converge.Event.Exists =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Exists
-      else converge.finish state converge.Event.Exists
-    | converge.Event.Exchanged _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Withdrawn _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Missing =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Missing
-      else converge.finish state converge.Event.Missing
-    | converge.Event.Spliced _ _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Reverted _ _ =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn event
-      else converge.finish state event
-    | converge.Event.Stored =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Stored
-      else converge.finish state converge.Event.Stored
-    | converge.Event.Synced =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Synced
-      else converge.finish state converge.Event.Synced
-    | converge.Event.Done =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then
-        let turn ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            converge.Turn) state.work state.next
-        converge.visit state turn converge.Event.Done
-      else converge.finish state converge.Event.Done
-    | converge.Event.Failed => converge.halt state converge.End.Failed
-  | converge.Phase.Halted «end» => converge.halt state «end»
+  | some «end» => converge.halt state «end»
 
 /-- [gripsack_kernel::deploy::Area]
     Source: 'crates/gripsack-kernel/src/deploy.rs', lines 85:0-90:1

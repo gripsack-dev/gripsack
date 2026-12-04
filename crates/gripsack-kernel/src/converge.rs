@@ -416,20 +416,15 @@ fn occupied(turn: &Turn, live: &Live) -> bool {
     }
 }
 
-/// What the action owes a record: what Unrestored names, what a restore
-/// cannot put back over the user's file, or what `to` dropped.
+/// What the action owes a record before anything else is done. Unrestored
+/// forsakes what `from` displaced, and so does a restore that cannot put it
+/// back over the user's file; any other action owes what `to` dropped.
 fn owed(turn: &Turn, action: &Action, live: &Live) -> Option<Kept> {
     match action {
-        Action::Unrestored(kept) => Some(Kept {
-            object: kept.object,
-            perm: kept.perm,
-        }),
-        Action::Restore(kept) => {
+        Action::Unrestored(_) => forsaken(turn),
+        Action::Restore(_) => {
             if occupied(turn, live) {
-                Some(Kept {
-                    object: kept.object,
-                    perm: kept.perm,
-                })
+                forsaken(turn)
             } else {
                 dropped(asked(&turn.from), asked(&turn.to))
             }
@@ -666,12 +661,9 @@ fn kept(state: Converge, turn: &Turn, then: Then, event: Event) -> (Converge, Co
     }
 }
 
-/// claim: DEP-7
-/// The end of the list: `Sync`, then `ForgetHooks` when the converge started
-/// from no generation, `Announce`, `ClearPending`, `Halt`, each in answer to
-/// the one before.
-fn finish(state: Converge, event: Event) -> (Converge, Command) {
-    let done = match &event {
+/// The last command was carried out and returns nothing.
+fn done(event: &Event) -> bool {
+    match event {
         Event::Done => true,
         Event::Observed { .. }
         | Event::Created
@@ -684,8 +676,12 @@ fn finish(state: Converge, event: Event) -> (Converge, Command) {
         | Event::Stored
         | Event::Synced
         | Event::Failed => false,
-    };
-    let synced = match &event {
+    }
+}
+
+/// The directories and the state directory are synced.
+fn synced(event: &Event) -> bool {
+    match event {
         Event::Synced => true,
         Event::Observed { .. }
         | Event::Created
@@ -698,7 +694,16 @@ fn finish(state: Converge, event: Event) -> (Converge, Command) {
         | Event::Stored
         | Event::Done
         | Event::Failed => false,
-    };
+    }
+}
+
+/// claim: DEP-7
+/// The end of the list: `Sync`, then `ForgetHooks` when the converge started
+/// from no generation, `Announce`, `ClearPending`, `Halt`, each in answer to
+/// the one before.
+fn finish(state: Converge, event: Event) -> (Converge, Command) {
+    let done = done(&event);
+    let synced = synced(&event);
     match &state.phase {
         Phase::Syncing => {
             if !synced {
@@ -775,15 +780,52 @@ fn visit(state: Converge, turn: &Turn, event: Event) -> (Converge, Command) {
     }
 }
 
+/// How the machine ended, once it has.
+fn ended(state: &Converge) -> Option<End> {
+    match &state.phase {
+        Phase::Halted(end) => Some(*end),
+        Phase::Observing
+        | Phase::Recording
+        | Phase::Creating
+        | Phase::Taking
+        | Phase::Splicing
+        | Phase::Reverting(_)
+        | Phase::Discarding(_)
+        | Phase::Keeping(_)
+        | Phase::Reporting(_)
+        | Phase::Syncing
+        | Phase::Forgetting
+        | Phase::Announcing
+        | Phase::Clearing => None,
+    }
+}
+
+/// The effect of the last command failed.
+fn failed(event: &Event) -> bool {
+    match event {
+        Event::Failed => true,
+        Event::Observed { .. }
+        | Event::Created
+        | Event::Exists
+        | Event::Exchanged(_)
+        | Event::Withdrawn(_)
+        | Event::Missing
+        | Event::Spliced { .. }
+        | Event::Reverted { .. }
+        | Event::Stored
+        | Event::Synced
+        | Event::Done => false,
+    }
+}
+
 /// The next command, given the result of the last. A halted machine stays
 /// halted; a failed effect halts with `pending` in place; an event the state
 /// does not expect halts as a refusal.
 pub fn step(state: Converge, event: Event) -> (Converge, Command) {
-    if let Phase::Halted(end) = &state.phase {
-        let end = *end;
+    if let Some(end) = ended(&state) {
         return halt(state, end);
     }
-    if let Event::Failed = &event {
+    if failed(&event) {
         return halt(state, End::Failed);
     }
     if state.next < state.work.len() {
