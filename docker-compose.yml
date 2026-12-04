@@ -5,6 +5,7 @@
 # Required gates and commands: .ci/pilot.json, implemented by scripts/local_ci.py.
 #   python3 scripts/local_ci.py test          # Rust compose test + Python script tests
 #   docker compose run --build --rm proofs    # extraction, Lean, axiom audit, mutants
+#   docker compose run --build --rm model     # TLC: models/*.tla pass, models/mutants/* are rejected
 #   docker compose run --build --rm e2e       # flow tests (offline)
 #   docker compose run --build --rm audit     # cargo audit (core + helper locks)
 #   python3 scripts/release.py prepare        # release/helper/tools services -> ./dist/
@@ -24,6 +25,15 @@ services:
     # The gate runs at image-build time (RUN steps); if the image
     # exists, the gate passed. The command is just a confirmation.
     command: 'echo "gate passed: fmt + clippy -D warnings + cargo test"'
+
+  # D-0014: TLC over models/*.tla, with the planted defects of models/mutants/.
+  model:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: model
+    # TLC runs at image-build time; if the image exists, the gate passed.
+    command: 'echo "gate passed: TLC, the models pass and every mutant configuration is rejected"'
 
   build:
     build:

@@ -55,7 +55,7 @@ pub fn activation(lock: &Lock, prepared: &[EnvDigest], dir: &Path) -> Activation
 | `ENV-2` | In one environment no two tools expose the same command | test | `crates/gripsack-manifest/tests/resolve.rs::command_clash` |
 | `ENV-3` | `launch_plan` puts the environment's commands first on `PATH`, keeps the caller's `PATH` after it, and sets no variable the manifest did not name except `PATH` and `GRIP_ENV` | test | `crates/gripsack-engine/tests/launch.rs::environment_is_exact` |
 | `ENV-4` | No store object named by a live process root, or by a process holding the shared store lock, is deleted | tlc | `models/Launch.tla:NoUseAfterFree` |
-| `ENV-5` | The lock protocol cannot deadlock | tlc | `models/Launch.tla` (TLC deadlock check) |
+| `ENV-5` | The lock protocol cannot deadlock | tlc | `models/Launch.tla:NoWaitCycle` (no process waits for itself through others), with TLC's deadlock check on |
 | `ENV-6` | A root whose process and heirs have exited is collectable; one that has a live heir is not | test | `e2e/test_roots.py::dead_supervisor_live_child` |
 | `ENV-7` | Activation performs no write and opens no connection | type | `activation` is pure; `grip env` receives `FsRead` and `Host` |
 

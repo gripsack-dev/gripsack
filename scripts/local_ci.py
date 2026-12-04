@@ -12,6 +12,7 @@ Nothing here publishes.
     smoke     release.py verify: static binary, embedded SBOM, versions, checksums, helper
               manifest and the installer
     proofs    compose `proofs` (plan/0056 §7): Lean proofs, drift check, axiom audit, mutants
+    model     compose `model` (D-0014): TLC over models/*.tla; every models/mutants/*.cfg is rejected
 """
 from __future__ import annotations
 
@@ -35,6 +36,7 @@ GATES = {
     "package": [[sys.executable, "scripts/release.py", "prepare"]],
     "smoke": [[sys.executable, "scripts/release.py", "verify"]],
     "proofs": compose("proofs"),
+    "model": compose("model"),
 }
 
 

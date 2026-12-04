@@ -21,6 +21,7 @@ contract; the image does. Images build with BuildKit.
 
 ```
 python3 scripts/local_ci.py test          # compose test (fmt, clippy, Rust tests, architecture check) + Python script tests
+docker compose run --build --rm model     # TLC: models/*.tla pass, each models/mutants/*.cfg is rejected
 docker compose run --build --rm e2e       # offline flow tests: the real binary and a fake release host
 docker compose run --build --rm audit     # cargo audit, core + helper locks
 docker compose run --build --rm proofs    # extraction drift, Lean, axiom audit and source mutants
@@ -32,10 +33,8 @@ python3 scripts/check_spec.py             # specs, claims, proofs, tests and mod
 
 The local Buildbot runs the required gates declared in [`.ci/pilot.json`](.ci/pilot.json)
 via `scripts/local_ci.py` (see Workflow): `test`, `e2e`, `audit`, `proofs`,
-`package` and `smoke`. Optional and only when asked: `fuzz`,
-`scripts/check_reproducible.sh`. The `model` gate (TLC) returns with
-[#502](https://github.com/gripsack-dev/gripsack/issues/502). Never dispatch fuzz
-without an owner request.
+`model`, `package` and `smoke`. Optional and only when asked: `fuzz`,
+`scripts/check_reproducible.sh`. Never dispatch fuzz without an owner request.
 
 `--build` after every source change or the image runs stale code. Host
 `cargo test` / `pytest e2e` are fine for fast iteration; always finish
@@ -46,9 +45,11 @@ Scope is Linux/WSL x86_64 only (`PLATFORM-LINUX-X64-2026-10-09`).
 Other architectures, macOS and native Windows are out of scope until an
 explicit owner decision.
 
-TLC (once #502 lands) writes run artifacts next to the model (`models/states/`,
-`*_TTrace_*`, root-owned). Commit models and cfgs, never run debris. Keep a
-counterexample as a cfg that must FAIL, not as a committed trace.
+The `model` gate runs TLC on a private copy inside the image
+(`scripts/check_models.sh`). Run by hand, TLC writes `states/` and `*_TTrace_*`
+next to the model: commit models and cfgs, never run debris. A counterexample
+is kept as a cfg under `models/mutants/` that must FAIL, with the property it
+breaks on its `\* expect:` line, not as a committed trace.
 
 ## Storage hygiene — standing owner authorization
 
@@ -127,9 +128,10 @@ tiers and that `gripsack-cli` names neither the host nor ambient authority.
 | `crates/gripsack` | wiring | `grip`: `main.rs` builds the adapters and wires the ports into `gripsack-cli`; carries `self_update` until it moves behind the ports |
 | `tools/conda-helper` | — | The separately locked, pinned Rattler/Pixi/UV helper and its release packaging |
 | `fuzz/` | — | The archive fuzz target |
+| `models/` | — | TLA+ models for TLC (D-0014): `Launch.tla` (locks, process roots, gc), each with the cfg that must pass and `mutants/*.cfg` that must be rejected |
 | `proofs/` | — | Lean project: `Extracted/` (Charon + Aeneas translation, committed), `Kernel/` proofs, `Audit.lean` (required claims, axiom audit), `mutants.py`, `gate.sh` |
 | `e2e/` | — | pytest flow tests against the real binary (`test_cli`, `test_self_update`, `test_installer`) with a fake release host |
-| `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_spec.py` (specs against claims, proofs, tests and module headers; planned evidence is listed in `docs/spec/pending.txt`), `check_pins.py`, fuzz and reproducibility drivers |
+| `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_spec.py` (specs against claims, proofs, tests and module headers; planned evidence is listed in `docs/spec/pending.txt`), `check_pins.py`, `check_models.sh` (the `model` gate), fuzz and reproducibility drivers |
 | `docs/rfcs/` | — | Dated design contracts and the [RFC registry](docs/rfcs/README.md). New work starts in [GitHub issues](https://github.com/gripsack-dev/gripsack/issues) |
 | `docs/spec/` | — | Living component specs (PR #496) |
 | `docs/operations/` | — | Workstation operator runbooks (storage) |

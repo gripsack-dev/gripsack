@@ -191,6 +191,20 @@ COPY scripts ./scripts
 ENV FUZZ_TOOLCHAIN=1.98.0
 CMD ["sh", "scripts/check_fuzz.sh"]
 
+# The model gate (D-0014): TLC over models/*.tla through scripts/check_models.sh.
+# The protocols must pass and every configuration under models/mutants/ must be
+# rejected for the property it names. tla2tools is the stable release, pinned
+# by checksum; the base image is pinned by digest like the rest. TLC runs while
+# the image builds, so no run debris reaches the checkout.
+FROM eclipse-temurin:21-jre@sha256:7a65df4b22d2de92d4e04056e884f3b9122d70b21e2847fd66084278bd0ce037 AS model
+ARG TLA_TOOLS_VERSION=1.7.4
+ARG TLA_TOOLS_SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+ADD --checksum=sha256:${TLA_TOOLS_SHA256} https://github.com/tlaplus/tlaplus/releases/download/v${TLA_TOOLS_VERSION}/tla2tools.jar /tla/tla2tools.jar
+WORKDIR /work
+COPY models ./models
+COPY scripts/check_models.sh ./scripts/check_models.sh
+RUN sh scripts/check_models.sh /tla/tla2tools.jar
+
 # Shipping image: just the binary.
 FROM scratch AS ship
 COPY --from=release /app/release-bin/grip /grip

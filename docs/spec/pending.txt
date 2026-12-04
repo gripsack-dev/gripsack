@@ -69,10 +69,7 @@ proofs/Model/ #490
 # env.md
 ENV-2 #476
 ENV-3 #476
-ENV-4 #502
-ENV-5 #502
 ENV-6 #436
-models/Launch.tla #502
 
 # machines.md
 MACH-1 #514

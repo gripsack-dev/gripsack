@@ -51,6 +51,17 @@
       "outputs": []
     },
     {
+      "id": "model",
+      "argv": [
+        "python3",
+        "scripts/local_ci.py",
+        "model"
+      ],
+      "timeout_seconds": 1800,
+      "inputs": [],
+      "outputs": []
+    },
+    {
       "id": "package",
       "argv": [
         "python3",
