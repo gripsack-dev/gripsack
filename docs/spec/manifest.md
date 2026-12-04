@@ -14,7 +14,7 @@ Turn the bytes of a `gripsack.toml` into a `Manifest` value in which every name,
 pub fn read(file: FileId, text: &str) -> Result<Manifest, Report>;          // all checks, or every diagnostic found
 
 pub struct Manifest {
-    pub defaults: Defaults,                         // [defaults] libc
+    pub defaults: Defaults,                         // [defaults] libc, glibc
     pub tools: Map<ToolName, Spanned<Tool>>,        // the default environment
     pub env: Map<VarName, Spanned<EnvValue>>,
     pub environments: Map<EnvName, Environment>,    // extends, tools, env, and for home: files, hooks, mirrors
@@ -25,7 +25,7 @@ pub struct Manifest {
 }
 pub struct Tool { pub source: Source, pub version: Option<VersionReq>, pub asset: Option<Glob>,
                   pub bin: Option<Vec<Bin>>, pub with: Vec<MatchSpec>, pub channels: Vec<Channel>, pub glibc: Option<Version> }
-pub enum Source { Github { owner: Owner, repo: Repo }, Conda { package: PackageName }, Git { url: GitUrl }, Url(HttpsUrl), Path(RelPath) }
+pub enum Source { Github { host: Option<GithubHost>, owner: Owner, repo: Repo }, Conda { package: PackageName }, Git { url: GitUrl }, Url(HttpsUrl), Path(RelPath) }
 pub enum FileRule { Link(Origin), Copy(Origin), Block(Origin), Tool { tool: ToolName, path: Option<Glob> } }
 pub enum Origin { Mirror, Workspace { path: RelPath, exclude: Vec<Glob> } }   // "link" is Link(Mirror)
 
@@ -44,12 +44,16 @@ bytes ──syntax──► Doc (spanned TOML tree) ──lower──► Manifes
 | Stage | Does | Fails with |
 |---|---|---|
 | `syntax` | The `toml` crate's spanned document parser (`toml::de::DeTable::parse`), without `serde`: spans on every key and value, duplicate keys refused | `E0101` |
-| `lower` | One hand-written function per table. Each takes the keys it knows out of the table; what is left is an unknown key. Strings become newtypes through their only constructor | `E0102` to `E0109` |
+| `lower` | One hand-written function per table. Each takes the keys it knows out of the table; what is left is an unknown key. Strings become newtypes through their only constructor | `E0102` to `E0111` |
 | cross-checks, inside `read` | Tool names unique across all environments; every `tool = "NAME"` and hook reference exists; every name in `extends` is another environment that has no `extends`, listed once ([machines.md](machines.md)); `PATH` not in `[env]`; `schema`, if present, is `1` | `E0120` to `E0129` |
 
 There is no separate `validate`. A `Manifest` exists only as the result of `read`, so holding one is the proof that it was checked.
 
-**Short and table forms.** `"github:OWNER/REPO@VERSION"` and `{ github = "OWNER/REPO", version = "VERSION" }` lower to the same `Tool`. The grammar of the string is `KIND ":" LOCATION ["@" VERSION]` with `KIND` one of `github conda git url path`; any other value is `E0104`.
+**Short and table forms.** `"github:OWNER/REPO@VERSION"` and `{ github = "OWNER/REPO", version = "VERSION" }` lower to the same `Tool`. The grammar of the string is `KIND ":" LOCATION ["@" VERSION]` with `KIND` one of `github conda git url path`; any other value is `E0104`. `asset`, `bin`, `with`, `channels`, `glibc` and `host` have no place in the string: a tool that needs one is written as a table.
+
+**Another GitHub.** `{ github = "OWNER/REPO", host = "ghe.corp.example" }` names a repository on a GitHub Enterprise Server. The host is part of the source, so it is in the spec digest and in the lock. It is a name and nothing else: a scheme, a port, a path or a user is `E0111`, and so is `github.com`, which is what no `host` means. A token is never written here ([store.md](store.md), Credentials). `host` on any other source is `E0109`.
+
+**`[defaults]`.** `libc = "musl" | "gnu"` is the preference of [select.md](select.md). `glibc = "2.28"` is the glibc the lock is made for, on whatever machine it is made ([lock.md](lock.md)): the default of a tool's own `glibc`, which a `conda:` tool solves for and a `github:` or `url:` tool may not exceed. A tool's `glibc` on a `git:` or `path:` source is `E0109`.
 
 **No tombstones.** A key of an earlier candidate schema (`schema_version`, `[packages]`, `[profiles]`, `layout`, …) is an unknown key like any other (`E0102`). Nothing was released with those keys, so no code knows about them.
 
@@ -63,9 +67,10 @@ There is no separate `validate`. A `Manifest` exists only as the result of `read
 | `CommandName` | One path component, not `.` or `..`, no `/` or NUL |
 | `VarName` | `[A-Za-z_][A-Za-z0-9_]*`, not `PATH` |
 | `RelPath` | Relative, `/`-separated, no empty, `.` or `..` component, no NUL |
-| `Destination` | `~/` followed by a `RelPath`, or an absolute normalized path. Never inside `$GRIPSACK_HOME` |
+| `Destination` | `~/` followed by a `RelPath`, or an absolute normalized path. Never inside `$GRIPSACK_HOME`. Two destinations that differ only in case are one, on every machine (`E0129`): the file is written on one filesystem and applied on another. A name under `home/` that is not UTF-8 is `E0106`; a name is never converted |
 | `Glob` | Bytes with `*` and `?`; for paths `*` stops at `/` and `**` does not |
 | `Owner`, `Repo`, `PackageName`, `Channel` | The host's own grammar for each |
+| `GithubHost` | A DNS name in lower case with at least two labels of `[a-z0-9-]`; not `github.com` (`E0111`) |
 | `HttpsUrl`, `GitUrl` | Parsed; no credentials; `https` (Git also `ssh`) |
 | `UrlPrefix` | An `HttpsUrl` with no query or fragment whose path ends in `/` (`E0110`) |
 | `Sha256`, `SpecDigest` | 32 bytes; 8 bytes |
@@ -74,7 +79,7 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 
 ## The spec digest
 
-`spec` in the lock is the first 8 bytes of SHA-256 over a framed encoding of what the user declared for one tool: the source, then `version`, `asset`, `bin`, `with`, `channels`, `glibc`, each as a tag byte, a length and the bytes, absent fields as a zero tag; for a `github:` tool without `asset`, the effective `[defaults] libc` as well. Whitespace, key order, comments and the choice of short or table form do not enter it.
+`spec` in the lock is the first 8 bytes of SHA-256 over a framed encoding of what the user declared for one tool: the source, then `version`, `asset`, `bin`, `with`, `channels`, `glibc`, each as a tag byte, a length and the bytes, absent fields as a zero tag; for a `github:` tool without `asset`, the effective `[defaults] libc` as well; for a `conda:` tool without `glibc`, the effective `[defaults] glibc`. The source of a `github:` tool includes its `host`. Whitespace, key order, comments and the choice of short or table form do not enter it.
 
 ## Claims
 

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-When a `github:` tool is locked, choose one release asset, how many directories to strip, and which files are commands. The answer is recorded in the lock and never computed again. The rule is small enough to prove, and it refuses instead of guessing: a case it cannot decide gets an `asset` or `bin` line.
+When a download is locked, choose how many directories to strip and which files are commands, and for a `github:` tool choose one release asset first. A `url:` tool names its one file, so only the tree rule applies to it; a `git:` or `path:` tool is a working tree and is not inferred at all ([lock.md](lock.md)). The answer is recorded in the lock and never computed again. The rule is small enough to prove, and it refuses instead of guessing: a case it cannot decide gets an `asset` or `bin` line.
 
 ## Code
 
@@ -80,7 +80,7 @@ The preference is a strict partial order, not a total one. It has to be partial:
 - **`strip`** is 1 when every entry lies under one top-level directory, and 0 otherwise (including a single top-level file).
 - **`commands`**, on paths after stripping: the `Program` and `Script` entries directly in `bin/`; if there are none, those directly at the root; if none, those directly in `usr/bin/`; else none. One tier only. The command's name is the file's name.
 - **Kinds** (engine, from the bytes): a regular file with an executable bit is `Script` if it starts with `#!`, `Program` if it is an ELF `ET_EXEC` or an `ET_DYN` with `PT_INTERP` or `DF_1_PIE`, `Library` if it is any other `ET_DYN`; everything else is `Other`.
-- A bare-binary asset is one command named after the tool.
+- **A bare download** (not an archive) has no mode, so its bytes decide: it is a `Program` or a `Script` by the tests above without the executable bit, and `Other` otherwise. A `Program` or `Script` is stored executable and is one command named after the tool. Anything else, a font or a data file, is stored as a plain file and is no command, so it needs no `bin = []`. In the tree the file keeps the last segment of its URL as its name ([store.md](store.md)).
 - A stated `bin` replaces `commands` entirely.
 
 ## Claims
@@ -103,6 +103,7 @@ The preference is a strict partial order, not a total one. It has to be partial:
 | `TREE-2` | Every command is a `Program` or `Script`; a `Library` is never a command | lean | `Gripsack.Kernel.Tree.commands_executable` |
 | `TREE-3` | All commands come from the first non-empty tier of `bin/`, root, `usr/bin/`, and the result does not depend on entry order | lean | `Gripsack.Kernel.Tree.commands_one_tier` |
 | `TREE-4` | Conformance: on the 27 archive listings the rule gives the pinned strip and commands for 25, adds `flashfetch` for fastfetch and gives none for flyline | test | `crates/gripsack-kernel/tests/corpus.rs::trees` |
+| `TREE-5` | A bare download is stored executable and exposed as one command exactly when its bytes are an ELF executable or start with `#!`; any other file is stored plain and exposes none | test | `crates/gripsack-engine/tests/infer.rs::bare_download_kind` |
 
 The corpora are `tests/corpus/assets/` and `tests/corpus/trees/`, taken from `research/492-package-sources`. A prototype of exactly this rule gives the same result as the research script on all 244 releases.
 

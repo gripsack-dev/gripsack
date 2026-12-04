@@ -20,6 +20,7 @@ pub fn settled(plan: &[(NameId, Action)]) -> bool;       // every action is Keep
 // gripsack-kernel::version
 pub struct Tag { pub parts: Vec<u64>, pub prerelease: bool }   // parts is empty when the tag is not a version
 pub fn choose(tags: &[Tag], wanted: &[u64]) -> Option<usize>;
+pub fn admits(target: &[u64], needs: &[u64]) -> bool;           // `needs` is not greater than `target`, part by part
 
 // gripsack-manifest::lock
 pub fn read(file: FileId, text: &str) -> Result<Lock, Report>;
@@ -62,12 +63,16 @@ tags, assets (Net) ─► version::choose ─► select::select ─► download,
 - **Version choice.** `wanted` is the numeric prefix the manifest gave (`"14"` is `[14]`; none is `[]`). A tag's `parts` are its leading numeric components after an optional `v`. `choose` returns the tag with the greatest `parts` among those that are not pre-releases and whose `parts` start with `wanted`; equal `parts` resolve to the earlier position in `tags`. A requirement that is not numeric (`@nightly`) selects the tag with exactly that name, pre-release or not, in the driver. No tag: `E0222`.
 - **Integrity when locking.** The download's SHA-256 is compared with the digest the release API reports for the asset, when it reports one; a mismatch is `E0301`.
 - **Conda** is one solve by the helper; the lock records every package of the solve. **Git** records the commit and tree digest; a full commit in the manifest never moves.
-- **Host check when locking.** After the ELF facts are read, the candidate is checked against the locking host (glibc version, host libraries, and that a dynamically linked musl program is not chosen on a glibc host); a failure is `E0223` and shows the other candidates.
+- **Which sources infer.** A download (`github:`, `url:`) gets its `strip`, its commands and its ELF facts from the rules of [select.md](select.md). A working tree (`git:`, `path:`) is taken as it is: nothing is stripped, it exposes only the commands `bin` names, and the ELF facts are read for those.
+- **The glibc a tool is locked for** is its own `glibc`, else `[defaults] glibc`, else the glibc of the machine that locks. For a Conda tool it is the `__glibc` of the solve ([store.md](store.md)). For a download it is the most the tool may need: after the ELF facts are read, `version::admits` decides, and a candidate that needs more is refused with the other candidates shown, as `E0224` when the file states the glibc and as `E0223` when it is this machine's. With `[defaults] glibc`, no glibc of the locking machine enters the lock, so a laptop locks for an older machine.
+- **A stated glibc is checked again by `resolve`**, offline, for every tool of every environment: a locked tool that records a greater `glibc` than the one stated for it is `E0224`. Lowering `[defaults] glibc` therefore names every tool that has to change, on any machine.
+- **Other host checks when locking** stay with the machine that locks: host libraries, and that a dynamically linked musl program is not chosen on a glibc host (`E0223`, with the other candidates). #516 narrows them to the environment in use.
 
 ## The file
 
 The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by name, facts per platform under `[tool.linux-x86_64]`.
 
+- **Another GitHub.** A tool with `host` records `host` after `source`, and `asset_id` in its platform table: the number that host's API gave the asset. Its `url` is composed as for github.com, `https://HOST/OWNER/REPO/releases/download/TAG/NAME`, and names the asset. The bytes are requested from the API, `https://HOST/api/v3/repos/OWNER/REPO/releases/assets/ID`, the one place where the host takes a token ([store.md](store.md), Credentials). The number is a route, like a mirror: it cannot change what `sha256` admits.
 - **Upstream only.** Every URL in the lock is upstream's, composed from the declaration. A download mirror is never written, so the lock is the same behind a mirror and without one ([store.md](store.md)).
 - **Writer.** One fixed layout: key order, quoting and line breaks are a function of the data. A `Keep` tool is written from its `raw` block, byte for byte, so fields a newer `grip` added survive.
 - **Reader.** Refuses any `version` but `1` (`E0201`). Ignores unknown keys in a known table and unknown top-level tables, and carries them in `raw` and `foreign`. A tool whose `inferred` list names a fact that is missing is `E0202`.
@@ -87,10 +92,13 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 | `LOCK-8` | A lock with unknown keys or an unknown top-level table reads, and writing it back keeps them | test | `crates/gripsack-manifest/tests/lock.rs::unknown_survives` |
 | `LOCK-9` | From the lock alone a second machine produces the same tree digests | test | `e2e/test_reproduce.py::second_machine` |
 | `LOCK-10` | With a settled lock and a filled store no command opens a connection | test | `e2e/test_offline.py::refusing_server` |
+| `LOCK-11` | `admits(target, needs)` is true exactly when `needs` is not greater than `target`, the parts compared as numbers from the left, so `2.9` is less than `2.28` | lean | `Gripsack.Kernel.Version.admits_iff_le` |
+| `LOCK-12` | With `[defaults] glibc`, two machines with different glibc write the same lock, and a download that needs more than the stated glibc is refused on both | test | `crates/gripsack-engine/tests/lock.rs::stated_glibc_is_host_independent` |
+| `LOCK-13` | A tool with `host` is listed and fetched from that host's API and from no other host, and its download and tree are checked against the lock as for github.com | test | `e2e/test_github_host.py::enterprise_release` |
 
 ## Errors
 
-`E0201` unsupported lock version · `E0202` incomplete tool block · `E0220` lock is not settled under `--locked` · `E0221` update of an undeclared tool · `E0222` no release satisfies the version · `E0223` the chosen asset cannot run on this host · `E0211` to `E0215` from [select.md](select.md).
+`E0201` unsupported lock version · `E0202` incomplete tool block · `E0220` lock is not settled under `--locked` · `E0221` update of an undeclared tool · `E0222` no release satisfies the version · `E0223` the chosen asset cannot run on this host · `E0224` a tool needs a newer glibc than the one stated for it · `E0211` to `E0215` from [select.md](select.md).
 
 ## Design
 
