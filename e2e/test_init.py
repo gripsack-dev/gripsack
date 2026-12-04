@@ -37,7 +37,8 @@ def test_init_never_writes_over_a_file(sandbox):
         assert result.stdout == ""
         assert result.stderr == (
             f"error[E0405]: `{project}/gripsack.toml` exists already\n"
-            "  = help: edit that file; `grip check` validates it\n"
+            " |\n"
+            " = help: edit that file; `grip check` validates it\n"
         )
         assert (project / "gripsack.toml").read_text() == mine
     # Twice in a row: the second refuses.

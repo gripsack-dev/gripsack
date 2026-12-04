@@ -236,3 +236,13 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 **Rejected.**
 - Keeping the absolute form inside a tunnel: legal, but unusual enough to break some servers.
 - A token for `git`: a 1.x feature if a private-host `git:` tool needs one.
+### D-0073 How commands write (2026-12-04)
+**Context.** #483, #474. **Decision.**
+- Every command returns an outcome or a `Report`, and `dispatch` renders it through the `Output` it is given; nothing prints directly. Colour follows stderr, where diagnostics go.
+- Progress (`Locking N tools`, what `sync`/`run`/`shell` lock on the way) goes to stderr only on a terminal or under the global `--verbose`; statements of what changed (`Locked`, `Updated`, `Would …`, `Created`) are always written.
+- One spelling per option, except `-e`/`--env`: `--dir` and `-y` are gone.
+- `E0701` answers a reserved command and a 1.0.0 command a development build lacks. `self-update --check` exits 1 when a newer release exists.
+- Engine failures without a code of their own are `E0509`. A command that is found but cannot be started is `E0403` until it earns its own code (#527).
+- Diagnostics render with `annotate-snippets`; one fixture per code holds the exact output (CLI-2).
+
+**Rejected.** Progress always on stderr: `grip run -- CMD | …` would talk about locking in every script.

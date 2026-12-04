@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0220","severity":"error","message":"the lock is not settled and `--locked` forbids completing it: `bat`, `ripgrep`","file":"gripsack.toml","start":52,"end":72,"line":3,"column":7,"notes":["`bat` is not in the lock"],"help":"run `grip lock` and commit `gripsack.lock`, or drop `--locked`"}]}

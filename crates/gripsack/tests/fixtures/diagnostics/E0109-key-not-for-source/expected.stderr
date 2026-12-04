@@ -1,0 +1,71 @@
+error[E0109]: `host` is not valid for a `conda` tool
+ --> gripsack.toml:2:26
+  |
+2 | tmux = { conda = "tmux", host = "ghe.corp.example", asset = "tmux-*.conda" }
+  |                          ^^^^
+  |
+  = help: remove it; `host` belongs to `github` tools
+
+error[E0109]: `asset` is not valid for a `conda` tool
+ --> gripsack.toml:2:53
+  |
+2 | tmux = { conda = "tmux", host = "ghe.corp.example", asset = "tmux-*.conda" }
+  |                                                     ^^^^^
+  |
+  = help: remove it; `asset` belongs to `github` tools
+
+error[E0109]: `with` is not valid for a `github` tool
+ --> gripsack.toml:3:37
+  |
+3 | ruff = { github = "astral-sh/ruff", with = ["ruff-lsp"], channels = ["conda-forge"] }
+  |                                     ^^^^
+  |
+  = help: remove it; `with` belongs to `conda` tools
+
+error[E0109]: `channels` is not valid for a `github` tool
+ --> gripsack.toml:3:58
+  |
+3 | ruff = { github = "astral-sh/ruff", with = ["ruff-lsp"], channels = ["conda-forge"] }
+  |                                                          ^^^^^^^^
+  |
+  = help: remove it; `channels` belongs to `conda` tools
+
+error[E0109]: `glibc` is not valid for a `git` tool
+ --> gripsack.toml:4:54
+  |
+4 | tpm = { git = "https://github.com/tmux-plugins/tpm", glibc = "2.28" }
+  |                                                      ^^^^^
+  |
+  = help: remove it; `glibc` belongs to `conda`, `github` and `url` tools
+
+error[E0109]: `glibc` is not valid for a `path` tool
+ --> gripsack.toml:5:38
+  |
+5 | scripts = { path = "vendor/scripts", glibc = "2.28", version = "1" }
+  |                                      ^^^^^
+  |
+  = help: remove it; `glibc` belongs to `conda`, `github` and `url` tools
+
+error[E0109]: `version` is not valid for a `path` tool
+ --> gripsack.toml:5:54
+  |
+5 | scripts = { path = "vendor/scripts", glibc = "2.28", version = "1" }
+  |                                                      ^^^^^^^
+  |
+  = help: remove it; `version` belongs to `github`, `conda` and `git` tools
+
+error[E0109]: `version` is not valid for a `url` tool
+ --> gripsack.toml:6:40
+  |
+6 | jq = { url = "https://example.org/jq", version = "1.8", asset = "jq-*" }
+  |                                        ^^^^^^^
+  |
+  = help: remove it; `version` belongs to `github`, `conda` and `git` tools
+
+error[E0109]: `asset` is not valid for a `url` tool
+ --> gripsack.toml:6:57
+  |
+6 | jq = { url = "https://example.org/jq", version = "1.8", asset = "jq-*" }
+  |                                                         ^^^^^
+  |
+  = help: remove it; `asset` belongs to `github` tools

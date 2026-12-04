@@ -21,6 +21,7 @@ macro_rules! text_newtype {
         pub struct $name(String);
 
         impl $name {
+            /// The text as written in the file.
             pub fn as_str(&self) -> &str {
                 &self.0
             }
@@ -76,6 +77,11 @@ text_newtype!(
 );
 
 impl ToolName {
+    /// Accepts a tool name.
+    ///
+    /// # Errors
+    ///
+    /// `text` is empty, does not start with a lower-case letter or a digit, is longer than 64 bytes, or holds a character other than lower-case letters, digits, `.`, `_`, `+` and `-`.
     pub fn new(text: &str) -> Checked<Self> {
         name(text).map(|()| ToolName(text.to_owned()))
     }
@@ -86,6 +92,11 @@ impl EnvName {
     /// environment's own.
     pub const DEFAULT: &'static str = "default";
 
+    /// Accepts an environment name.
+    ///
+    /// # Errors
+    ///
+    /// `text` is `default`, or is not a valid tool name.
     pub fn new(text: &str) -> Checked<Self> {
         if text == Self::DEFAULT {
             return Err(Invalid("`default` names the top-level tables"));
@@ -95,6 +106,11 @@ impl EnvName {
 }
 
 impl HookName {
+    /// Accepts a hook name.
+    ///
+    /// # Errors
+    ///
+    /// `text` is not a valid tool name.
     pub fn new(text: &str) -> Checked<Self> {
         name(text).map(|()| HookName(text.to_owned()))
     }
@@ -106,6 +122,11 @@ text_newtype!(
 );
 
 impl CommandName {
+    /// Accepts a command name.
+    ///
+    /// # Errors
+    ///
+    /// `text` is empty, `.` or `..`, contains `/` or NUL, or is longer than 255 bytes.
     pub fn new(text: &str) -> Checked<Self> {
         component(text)?;
         Ok(CommandName(text.to_owned()))
@@ -118,6 +139,11 @@ text_newtype!(
 );
 
 impl VarName {
+    /// Accepts a variable name.
+    ///
+    /// # Errors
+    ///
+    /// `text` is empty, starts with a digit, holds a character other than letters, digits and `_`, or is `PATH`.
     pub fn new(text: &str) -> Checked<Self> {
         let bytes = text.as_bytes();
         match bytes.first() {
@@ -174,6 +200,11 @@ text_newtype!(
 );
 
 impl RelPath {
+    /// Accepts a workspace-relative path.
+    ///
+    /// # Errors
+    ///
+    /// `text` is empty, absolute, starts with `~`, or has an empty, `.` or `..` component, a NUL, or a component longer than 255 bytes.
     pub fn new(text: &str) -> Checked<Self> {
         relative(text).map(|()| RelPath(text.to_owned()))
     }
@@ -185,6 +216,11 @@ impl RelPath {
 pub struct Destination(String);
 
 impl Destination {
+    /// Accepts a destination.
+    ///
+    /// # Errors
+    ///
+    /// `text` does not start with `~/` or `/`, names only a directory, or has an invalid path component.
     pub fn new(text: &str) -> Checked<Self> {
         let rest = if let Some(rest) = text.strip_prefix("~/") {
             rest
@@ -202,6 +238,7 @@ impl Destination {
         Ok(Destination(text.to_owned()))
     }
 
+    /// The destination as written.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -233,6 +270,10 @@ text_newtype!(
 
 impl Glob {
     /// A glob over one name, such as a release asset's.
+    ///
+    /// # Errors
+    ///
+    /// `text` is empty, or contains `/` or NUL.
     pub fn name(text: &str) -> Checked<Self> {
         if text.is_empty() {
             return Err(Invalid("it is empty"));
@@ -247,6 +288,10 @@ impl Glob {
     }
 
     /// A glob over relative paths.
+    ///
+    /// # Errors
+    ///
+    /// `text` is not a relative path, or has a component that holds `**` and is not `**`.
     pub fn path(text: &str) -> Checked<Self> {
         relative(text)?;
         if text
@@ -265,6 +310,11 @@ text_newtype!(
 );
 
 impl Owner {
+    /// Accepts a GitHub account.
+    ///
+    /// # Errors
+    ///
+    /// `text` is empty, does not start with a letter or a digit, is longer than 39 bytes, or holds a character other than letters, digits, `-` and `_`.
     pub fn new(text: &str) -> Checked<Self> {
         let bytes = text.as_bytes();
         match bytes.first() {
@@ -293,6 +343,11 @@ text_newtype!(
 );
 
 impl Repo {
+    /// Accepts a GitHub repository name.
+    ///
+    /// # Errors
+    ///
+    /// `text` is empty, `.` or `..`, is longer than 100 bytes, or holds a character other than letters, digits, `.`, `_` and `-`.
     pub fn new(text: &str) -> Checked<Self> {
         if text.is_empty() {
             return Err(Invalid("the repository is empty"));
@@ -347,6 +402,11 @@ text_newtype!(
 );
 
 impl PackageName {
+    /// Accepts a Conda package name.
+    ///
+    /// # Errors
+    ///
+    /// `text` is empty, does not start with a lower-case letter, a digit or `_`, is longer than 128 bytes, or holds a character other than lower-case letters, digits, `.`, `_` and `-`.
     pub fn new(text: &str) -> Checked<Self> {
         conda_name(text).map(|()| PackageName(text.to_owned()))
     }
@@ -385,6 +445,11 @@ text_newtype!(
 );
 
 impl MatchSpec {
+    /// Accepts a match specification.
+    ///
+    /// # Errors
+    ///
+    /// Its package name is not a valid Conda package name, or its constraint is not an operator and a version, joined by `,` or `|`.
     pub fn new(text: &str) -> Checked<Self> {
         let end = text
             .find(['=', '<', '>', '!', '~', ' '])
@@ -406,6 +471,11 @@ text_newtype!(
 );
 
 impl Channel {
+    /// Accepts a Conda channel.
+    ///
+    /// # Errors
+    ///
+    /// `text` is not a name of letters, digits, `.`, `_` and `-` in `/`-separated segments, or is a URL that is not a valid `https` URL.
     pub fn new(text: &str) -> Checked<Self> {
         if text.contains("://") {
             HttpsUrl::new(text)?;
@@ -462,6 +532,11 @@ text_newtype!(
 );
 
 impl GithubHost {
+    /// Accepts a GitHub Enterprise Server host.
+    ///
+    /// # Errors
+    ///
+    /// `text` has a scheme, user, path or port, has upper-case letters, is not a DNS name of at least two labels, or is `github.com`.
     pub fn new(text: &str) -> Checked<Self> {
         if text.contains("://") {
             return Err(Invalid("a host is a name, without a scheme"));
@@ -551,6 +626,11 @@ text_newtype!(
 );
 
 impl HttpsUrl {
+    /// Accepts an `https` URL.
+    ///
+    /// # Errors
+    ///
+    /// `text` is not a URL, its scheme is not `https`, or it holds a user or password.
     pub fn new(text: &str) -> Checked<Self> {
         let parts = url(text)?;
         if parts.scheme != "https" {
@@ -570,6 +650,11 @@ text_newtype!(
 );
 
 impl GitUrl {
+    /// Accepts a Git repository URL.
+    ///
+    /// # Errors
+    ///
+    /// `text` is not a URL, its scheme is not `https` or `ssh`, it holds a password or an invalid user, it has a query or fragment, or it names no repository.
     pub fn new(text: &str) -> Checked<Self> {
         let parts = url(text)?;
         match (parts.scheme, parts.user) {
@@ -603,6 +688,11 @@ text_newtype!(
 );
 
 impl UrlPrefix {
+    /// Accepts a mirror prefix.
+    ///
+    /// # Errors
+    ///
+    /// `text` is not an `https` URL, holds a user or password, has a query or fragment, or its path does not end in `/`.
     pub fn new(text: &str) -> Checked<Self> {
         let parts = url(text)?;
         if parts.scheme != "https" {
@@ -631,6 +721,11 @@ pub struct Version {
 }
 
 impl Version {
+    /// Accepts a glibc version.
+    ///
+    /// # Errors
+    ///
+    /// `text` is not two numbers without leading zeros, joined by `.`.
     pub fn new(text: &str) -> Checked<Self> {
         const SHAPE: Invalid = Invalid("a glibc version is two numbers, as in `2.28`");
         let part = |digits: &str| -> Checked<u32> {
@@ -649,10 +744,12 @@ impl Version {
         })
     }
 
+    /// The `MAJOR` part.
     pub fn major(self) -> u32 {
         self.major
     }
 
+    /// The `MINOR` part.
     pub fn minor(self) -> u32 {
         self.minor
     }
@@ -668,8 +765,11 @@ impl fmt::Display for Version {
 /// names a Git ref.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VersionKind {
+    /// A release version: the leading parts of a release's version, as `github:` and `url:` tools write it.
     Release,
+    /// A Conda constraint, as a `conda:` tool writes it.
     Conda,
+    /// A Git branch, tag or commit, as a `git:` tool writes it.
     GitRef,
 }
 
@@ -681,6 +781,11 @@ text_newtype!(
 );
 
 impl VersionReq {
+    /// Accepts a `version` of the given kind.
+    ///
+    /// # Errors
+    ///
+    /// `text` is empty, is longer than 128 bytes, or does not follow the grammar of `kind`.
     pub fn new(kind: VersionKind, text: &str) -> Checked<Self> {
         if text.is_empty() {
             return Err(Invalid("it is empty"));

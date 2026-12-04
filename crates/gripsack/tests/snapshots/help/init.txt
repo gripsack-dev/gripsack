@@ -1,0 +1,14 @@
+Write a starter file; with --home, make this directory the home workspace
+
+Usage: grip init [OPTIONS] [DIR]
+
+Arguments:
+  [DIR]  The directory to initialise, instead of the current one
+
+Options:
+  -C <DIR>       Act as if started in DIR
+      --home     Make the directory the home workspace: keep its file, create home/ and link it
+      --locked   Fail instead of completing the lock
+      --yes      Answer yes to confirmations
+      --verbose  Write progress to stderr also when it is not a terminal
+  -h, --help     Print help

@@ -1,12 +1,15 @@
 //! Spec: docs/spec/cli.md
 //!
 //! The command line as clap types, and nothing else. The 1.0.0 command set is
-//! the RFC's command table; a command that is not built yet fails with one
-//! clear error (see `commands::not_yet_implemented`).
+//! the RFC's command table and its options are the table of
+//! docs/spec/cli.md; `tests/help.rs` of the binary holds the help this prints
+//! to its snapshots (`CLI-1`). A command that is reserved or not built yet
+//! answers `E0701` (see `commands`).
 
 use clap::{Args, Parser, Subcommand};
 use std::path::PathBuf;
 
+/// `grip`: the options every command takes, and the command.
 #[derive(Parser)]
 #[command(
     name = "grip",
@@ -16,7 +19,7 @@ use std::path::PathBuf;
 )]
 pub struct Cli {
     /// Act as if started in DIR
-    #[arg(short = 'C', long, global = true, value_name = "DIR")]
+    #[arg(short = 'C', global = true, value_name = "DIR")]
     pub dir: Option<PathBuf>,
     /// Use the home workspace, skipping the search for a gripsack.toml
     #[arg(long, global = true)]
@@ -25,8 +28,12 @@ pub struct Cli {
     #[arg(long, global = true)]
     pub locked: bool,
     /// Answer yes to confirmations
-    #[arg(short = 'y', long, global = true)]
+    #[arg(long, global = true)]
     pub yes: bool,
+    /// Write progress to stderr also when it is not a terminal
+    #[arg(long, global = true)]
+    pub verbose: bool,
+    /// The command to run.
     #[command(subcommand)]
     pub command: Command,
 }
@@ -44,6 +51,8 @@ with Starship, add to ~/.config/starship.toml:
 
 In plain bash or zsh: PS1=\"${GRIPSACK_SHELL:+($GRIPSACK_SHELL) }$PS1\"";
 
+/// The commands of 1.0.0, in the order `grip --help` lists them, and the
+/// names reserved for later releases.
 #[derive(Subcommand)]
 pub enum Command {
     /// Write a starter file; with --home, make this directory the home workspace
@@ -58,6 +67,7 @@ pub enum Command {
     },
     /// Validate the file and the lock, offline
     Check {
+        /// Write the diagnostics as one JSON object to stdout
         #[arg(long)]
         json: bool,
     },
@@ -69,6 +79,8 @@ pub enum Command {
     },
     /// Move pins: all of them, or the named tools
     Update {
+        /// The tools whose pins move, instead of all
+        #[arg(value_name = "NAME")]
         names: Vec<String>,
         /// Report and exit 1 if something would move
         #[arg(long)]
@@ -78,9 +90,16 @@ pub enum Command {
     Sync(EnvArg),
     /// Run one command in the environment
     Run {
+        /// The environment to run it in.
         #[command(flatten)]
         env: EnvArg,
-        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        /// The command and its arguments
+        #[arg(
+            trailing_var_arg = true,
+            allow_hyphen_values = true,
+            required = true,
+            value_name = "COMMAND"
+        )]
         command: Vec<String>,
     },
     /// Start $SHELL in the environment
@@ -88,34 +107,54 @@ pub enum Command {
     Shell(EnvArg),
     /// List the change in $HOME
     Plan {
+        /// The environment to deploy: `default`, or one of the file; the current generation's when absent
+        #[arg(value_name = "ENV")]
         env: Option<String>,
+        /// Exit 1 if apply would change anything
+        #[arg(long)]
+        check: bool,
+        /// Write the plan and the diagnostics as one JSON object to stdout
         #[arg(long)]
         json: bool,
     },
     /// Make the change in $HOME
     Apply {
+        /// The environment to deploy: `default`, or one of the file; the current generation's when absent
+        #[arg(value_name = "ENV")]
         env: Option<String>,
-        /// Replace drifted destinations, keeping your version
+        /// Replace drifted destinations, keeping your version: the named ones, or all when no PATH follows; write it after ENV
         #[arg(long, num_args = 0.., value_name = "PATH")]
         take_over: Option<Vec<PathBuf>>,
     },
     /// Return to an earlier generation
-    Rollback { generation: Option<u64> },
+    Rollback {
+        /// The generation to return to, instead of the one before the current
+        #[arg(value_name = "N")]
+        generation: Option<u64>,
+    },
     /// List the generations
     Generations,
     /// The home generation and the lock at a glance; with a path, who owns it
-    Status { path: Option<PathBuf> },
+    Status {
+        /// A path in $HOME: say whether a generation manages it
+        #[arg(value_name = "PATH")]
+        path: Option<PathBuf>,
+    },
     /// Delete what nothing kept needs
     Gc {
+        /// List what would be deleted, and delete nothing
         #[arg(long)]
         dry_run: bool,
+        /// Keep the newest N generations, instead of `keep_generations`
         #[arg(long, value_name = "N")]
         keep: Option<u64>,
     },
     /// Check the installation; re-hash the store; drop what is corrupt
     Doctor {
+        /// Re-hash every object of the store
         #[arg(long)]
         store: bool,
+        /// Delete the objects that are corrupt
         #[arg(long)]
         repair: bool,
     },
@@ -123,22 +162,42 @@ pub enum Command {
     SelfUpdate(SelfUpdateArgs),
 
     // Reserved in 1.0.0 (docs/spec/cli.md, E0701): named so that the error says
-    // which release brings them. They are not listed in `--help`.
+    // which release brings them, whatever follows the name. They are not
+    // listed in `--help`.
+    /// Reserved: edits `[tools]` and the lock.
     #[command(hide = true)]
-    Add { specs: Vec<String> },
+    Add(Reserved),
+    /// Reserved: edits `[tools]` and the lock.
     #[command(hide = true)]
-    Remove { names: Vec<String> },
+    Remove(Reserved),
+    /// Reserved: brings a home file into `home/`.
     #[command(hide = true)]
-    Adopt { path: PathBuf },
+    Adopt(Reserved),
+    /// Reserved: prints the environment for `eval`.
     #[command(hide = true)]
-    Env,
+    Env(Reserved),
+    /// Reserved: activates on `cd`.
     #[command(hide = true)]
-    Hook { shell: String },
+    Hook(Reserved),
 }
 
+/// What follows a reserved command's name: taken whole and never read.
+#[derive(Args)]
+pub struct Reserved {
+    /// Every word after the name.
+    #[arg(
+        trailing_var_arg = true,
+        allow_hyphen_values = true,
+        hide = true,
+        value_name = "ARGS"
+    )]
+    pub rest: Vec<String>,
+}
+
+/// `-e ENV` of `sync`, `run` and `shell`.
 #[derive(Args)]
 pub struct EnvArg {
-    /// The environment to use
+    /// The environment to use: `default`, or one of the file
     #[arg(short = 'e', long = "env", value_name = "ENV")]
     pub env: Option<String>,
 }
@@ -147,13 +206,13 @@ pub struct EnvArg {
 /// the rules for a release version belong to the installer.
 #[derive(Debug, Args)]
 pub struct SelfUpdateArgs {
-    /// Verify release availability without replacing the installed executable.
+    /// Exit 1 if a newer release exists, and replace nothing
     #[arg(long, conflicts_with = "reinstall")]
     pub check: bool,
-    /// Reverify and atomically replace the same release version.
+    /// Verify and replace the installed release with itself
     #[arg(long, conflicts_with = "check")]
     pub reinstall: bool,
-    /// Select an exact stable release; older state readers are never installed.
-    #[arg(long)]
+    /// The exact release to install, instead of the latest; never an older one
+    #[arg(long, value_name = "VERSION")]
     pub version: Option<String>,
 }

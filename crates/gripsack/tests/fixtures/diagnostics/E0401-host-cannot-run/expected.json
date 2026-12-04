@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0401","severity":"error","message":"this machine cannot run `tool`: it needs glibc 2.38, and this machine has 2.17","file":"gripsack.toml","start":15,"end":48,"line":2,"column":8,"notes":[],"help":"lock for this machine: `glibc = \"2.17\"` under `[defaults]`, then `grip update tool`"}]}

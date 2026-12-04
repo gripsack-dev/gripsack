@@ -1,0 +1,8 @@
+error[E0212]: `tool`: release `v1.2.0` has no asset for Linux x86_64
+ --> gripsack.toml:2:8
+  |
+2 | tool = "github:o/r"
+  |        ^^^^^^^^^^^^
+  |
+  = note: its assets: `tool-v1.2.0-aarch64-apple-darwin.tar.gz`, `tool-v1.2.0-x86_64-pc-windows-msvc.zip`, `checksums.txt`
+  = help: name the asset to use with `asset = "…"`: a named asset is taken as it is

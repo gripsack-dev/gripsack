@@ -1,0 +1,13 @@
+Check the installation; re-hash the store; drop what is corrupt
+
+Usage: grip doctor [OPTIONS]
+
+Options:
+  -C <DIR>       Act as if started in DIR
+      --store    Re-hash every object of the store
+      --home     Use the home workspace, skipping the search for a gripsack.toml
+      --repair   Delete the objects that are corrupt
+      --locked   Fail instead of completing the lock
+      --yes      Answer yes to confirmations
+      --verbose  Write progress to stderr also when it is not a terminal
+  -h, --help     Print help

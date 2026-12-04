@@ -27,13 +27,14 @@ Each crate's list is closed and exact ([D-0023](decisions.md)). A crate's row is
 | `gripsack-manifest` | `toml`, `sha2` | — | — |
 | `gripsack-engine` | `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd`, `crc32fast`, `hex`, `url`, `thiserror`, `serde`, `serde_json` | — | — |
 | `gripsack-host` | `cap-std`, `rustix`, `libc`, `ureq`, `rustls`, `rustls-native-certs`, `webpki-roots`, `url`, `httpdate`, `parking_lot`, `sha2`, `tempfile`, `serde`, `serde_json`, `thiserror` | — | — |
-| `gripsack-cli` | `clap`, `owo-colors` | `annotate-snippets` (#474) | — |
-| `gripsack` | `clap` | — | #501: `owo-colors`, `sha2`, `flate2`, `tar`, `ureq`, `rustls`, `rustls-native-certs`, `url`, `libc`, `rustix`, `tempfile` |
+| `gripsack-cli` | `clap`, `owo-colors`, `annotate-snippets` | — | — |
+| `gripsack` | `clap` | — | #501: `sha2`, `flate2`, `tar`, `ureq`, `rustls`, `rustls-native-certs`, `url`, `libc`, `rustix`, `tempfile` |
 | `gripsack-fuzz` | `libfuzzer-sys`, `tempfile` | — | — |
 
 - **Dev-dependencies:** `tempfile` and `libc`, in any crate but the kernel, which has none. Tauten does not see dev-dependencies; the script checks them.
 - **Engine, in use:** the decoders, of which `bzip2` and `zstd` also open the two forms of a Conda archive; `crc32fast` checks zip entries; `hex` prints digests; `url` finds the last path segment of a download's URL (`fetch/download.rs`); `thiserror` derives the one error enum per module; `serde` and `serde_json` are the frames of the helper protocol and nothing else (the manifest and the lock are lowered by hand, D-0004).
 - **Host, in use:** `rustls-native-certs` and `webpki-roots` are the trust roots; `url` and `httpdate` parse what HTTP returns; `parking_lot` is the timed mutex of the per-host cooldown table; `sha2` hashes a body while it streams; `tempfile` is the unlinked file behind `Spool` (`net/spool.rs`, `TempSpool`); `serde` and `serde_json` read release lists and helper frames.
+- **CLI, in use:** `clap` reads the command line; `owo-colors` colours the words of a status line; `annotate-snippets` lays a diagnostic out as rustc does (`render.rs`, #474).
 - **Binary, carried:** `self-update` has its own HTTP and archive stack until its effects are behind `Net` and `Fs` (#501).
 - rustls only: no crate, and no resolved graph of the helper, may contain `openssl`, `openssl-sys` or `native-tls`.
 

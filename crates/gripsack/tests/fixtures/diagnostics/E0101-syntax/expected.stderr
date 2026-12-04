@@ -1,0 +1,5 @@
+error[E0101]: unclosed table, expected `]`
+ --> gripsack.toml:1:7
+  |
+1 | [tools
+  |       ^

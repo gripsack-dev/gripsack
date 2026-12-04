@@ -1,0 +1,5 @@
+[defaults]
+glibc = "2.28"
+
+[tools]
+tool = "url:https://example.org/dl/tool"

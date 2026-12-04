@@ -1,0 +1,10 @@
+error[E0220]: the lock is not settled and `--locked` forbids completing it: `bat`, `ripgrep`
+ --> gripsack.toml:3:7
+  |
+2 | ripgrep = "github:BurntSushi/ripgrep"
+  |           --------------------------- not in the lock
+3 | bat = "github:sharkdp/bat"
+  |       ^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: `bat` is not in the lock
+  = help: run `grip lock` and commit `gripsack.lock`, or drop `--locked`

@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0403","severity":"error","message":"`just` is not a command of the environment `default` and is not on `PATH`","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"add the tool that has it to `[tools]`, or install it on this machine"}]}

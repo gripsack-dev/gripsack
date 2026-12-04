@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0224","severity":"error","message":"`tool`: its programs need glibc 2.38, and the file states glibc 2.28","file":"gripsack.toml","start":42,"end":75,"line":5,"column":8,"notes":[],"help":"name an asset built for glibc 2.28 or older, or a static one, with `asset = \"…\"`; or raise the stated `glibc`"}]}

@@ -1,0 +1,36 @@
+Start $SHELL in the environment
+
+Usage: grip shell [OPTIONS]
+
+Options:
+  -C <DIR>
+          Act as if started in DIR
+
+  -e, --env <ENV>
+          The environment to use: `default`, or one of the file
+
+      --home
+          Use the home workspace, skipping the search for a gripsack.toml
+
+      --locked
+          Fail instead of completing the lock
+
+      --yes
+          Answer yes to confirmations
+
+      --verbose
+          Write progress to stderr also when it is not a terminal
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+Inside the shell, GRIPSACK_SHELL names it (`api`, or `api:cpp` with `-e cpp`;
+`default` or the environment's name in the home workspace) and GRIPSACK_ROOT
+is the workspace's directory. Your prompt is not changed. To show the name
+with Starship, add to ~/.config/starship.toml:
+
+  [env_var.GRIPSACK_SHELL]
+  format = "[🎒 $env_value]($style) "
+  style  = "bold green"
+
+In plain bash or zsh: PS1="${GRIPSACK_SHELL:+($GRIPSACK_SHELL) }$PS1"

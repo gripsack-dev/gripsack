@@ -1,0 +1,30 @@
+Your tools, environments and dotfiles in one TOML file
+
+Usage: grip [OPTIONS] <COMMAND>
+
+Commands:
+  init         Write a starter file; with --home, make this directory the home workspace
+  check        Validate the file and the lock, offline
+  lock         Complete the lock
+  update       Move pins: all of them, or the named tools
+  sync         Fetch and unpack what the environment needs
+  run          Run one command in the environment
+  shell        Start $SHELL in the environment
+  plan         List the change in $HOME
+  apply        Make the change in $HOME
+  rollback     Return to an earlier generation
+  generations  List the generations
+  status       The home generation and the lock at a glance; with a path, who owns it
+  gc           Delete what nothing kept needs
+  doctor       Check the installation; re-hash the store; drop what is corrupt
+  self-update  Replace grip with the latest release
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+  -C <DIR>       Act as if started in DIR
+      --home     Use the home workspace, skipping the search for a gripsack.toml
+      --locked   Fail instead of completing the lock
+      --yes      Answer yes to confirmations
+      --verbose  Write progress to stderr also when it is not a terminal
+  -h, --help     Print help
+  -V, --version  Print version

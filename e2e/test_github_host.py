@@ -30,10 +30,7 @@ def test_enterprise_release(sandbox, github):
 
     result = github.run("lock", cwd=api, env=tokens)
     assert (result.returncode, result.stdout) == (0, ""), result.stderr
-    assert result.stderr == (
-        "     Locking 1 tool\n"
-        f"      Locked hello v1.2.0 ({release.asset})   hello\n"
-    )
+    assert result.stderr == f"      Locked hello v1.2.0 ({release.asset})   hello\n"
     # Listed and fetched from that host's API, with a token, the asset asked
     # for as bytes; no other host saw a connection.
     route = f"/api/v3/repos/acme/hello/releases/assets/{release.id}"

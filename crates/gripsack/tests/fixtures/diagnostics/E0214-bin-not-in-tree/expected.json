@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0214","severity":"error","message":"`tool`: `bin` names `tool-fmt`, and `vendor/tool` has no file `bin/tool-fmt` or `tool-fmt` or `usr/bin/tool-fmt`","file":"gripsack.toml","start":15,"end":67,"line":2,"column":8,"notes":[],"help":"give the program's path in the tree, as in `bin = [{ name = \"path/in/tree\" }]`"}]}

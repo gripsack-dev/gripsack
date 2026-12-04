@@ -23,6 +23,10 @@ use model::Manifest;
 /// or every diagnostic found, sorted by position. It takes the text and
 /// nothing else, so it cannot read another file, the environment or the
 /// network. `file` is only what the spans say they point into.
+///
+/// # Errors
+///
+/// Every problem found in `text`, as a report: a TOML syntax error, an unknown key, a value of the wrong type or an invalid value, or a failed cross-check between tables.
 pub fn read(file: FileId, text: &str) -> Result<Manifest, Report> {
     let failed = |diagnostics| match Report::new(diagnostics) {
         Some(report) => report,

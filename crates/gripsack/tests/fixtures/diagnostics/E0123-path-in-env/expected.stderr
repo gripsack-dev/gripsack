@@ -1,0 +1,26 @@
+error[E0123]: `PATH` cannot be set in `[env]`
+ --> gripsack.toml:2:1
+  |
+2 | PATH = "~/bin:/usr/bin"
+  | ^^^^
+  |
+  = note: grip composes `PATH` from the commands of the environment
+  = help: remove the line; add a directory to `PATH` in your shell profile
+
+error[E0123]: `PATH` cannot be set in `[environments.cpp.env]`
+ --> gripsack.toml:5:1
+  |
+5 | PATH = "/opt/gcc/bin"
+  | ^^^^
+  |
+  = note: grip composes `PATH` from the commands of the environment
+  = help: remove the line; add a directory to `PATH` in your shell profile
+
+error[E0123]: `PATH` cannot be set in the hook `fonts` of `[hooks]`
+ --> gripsack.toml:8:43
+  |
+8 | fonts = { run = "hooks/fonts.sh", env = { PATH = "/usr/bin" } }
+  |                                           ^^^^
+  |
+  = note: grip composes `PATH` from the commands of the environment
+  = help: remove the line; add a directory to `PATH` in your shell profile

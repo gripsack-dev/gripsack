@@ -1,0 +1,62 @@
+version = 1
+
+[[tool]]
+source = "github:BurntSushi/ripgrep"
+
+[[tool]]
+name = "bat"
+source = "github:sharkdp/bat"
+spec = "5d0c9e1f2a4b7c88"
+version = "v0.25.0"
+
+[[tool]]
+name = "fd"
+source = "github:sharkdp/fd"
+spec = "5d0c9e1f2a4b7c88"
+version = "v10.2.0"
+inferred = ["asset", "strip", "bin"]
+
+[tool.linux-x86_64]
+sha256 = "8bd574fdb05c2dc5017188a2f4c32d5b81963e0a33eccba92404e968c665006d"
+tree = "8dc33f9f5a7efcc5fd647acaa02c83ac97789fd18ea5cdc86c229df9b5b285e5"
+
+[[tool]]
+name = "fzf"
+source = "git:https://github.com/junegunn/fzf"
+spec = "a0b1c2d3e4f5a6b7"
+version = "0.56"
+
+[tool.linux-x86_64]
+bin = {}
+
+[[tool]]
+name = "internal"
+source = "github:platform/internal-cli"
+host = "ghe.corp.example"
+spec = "fedcba9876543210"
+version = "v2.4.0"
+
+[tool.linux-x86_64]
+url = "https://ghe.corp.example/platform/internal-cli/releases/download/v2.4.0/internal-cli.tar.gz"
+sha256 = "3bed2cb3a3acf7b6a8ef408420cc682d5520e26976d354254f528c965612054f"
+tree = "fce9469d1fdb860812ad4f2b7b5e37f8da8024b3a79873bbe1bcd192c49f14e8"
+strip = 0
+bin = { internal = "internal" }
+
+[[tool]]
+name = "python"
+source = "conda:python"
+spec = "c41f77a0993be2d6"
+version = "3.13.1"
+
+[tool.linux-x86_64]
+bin = { python = "bin/python" }
+
+[[tool]]
+name = "scripts"
+source = "path:tools/scripts"
+spec = "0123456789abcdef"
+inferred = ["strip"]
+
+[tool.linux-x86_64]
+bin = {}

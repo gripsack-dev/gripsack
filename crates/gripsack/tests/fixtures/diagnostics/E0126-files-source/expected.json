@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0126","severity":"error","message":"the source `config/nvim` of `~/.config/nvim` is not in the workspace","file":"gripsack.toml","start":36,"end":49,"line":2,"column":29,"notes":[],"help":"create `config/nvim`, or name the file or directory that is there"}]}

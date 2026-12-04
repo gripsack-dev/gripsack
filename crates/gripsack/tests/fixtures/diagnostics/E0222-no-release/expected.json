@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0222","severity":"error","message":"`tool`: no release of `o/r` satisfies version `2`","file":"gripsack.toml","start":15,"end":29,"line":2,"column":8,"notes":["its newest releases: `v1.2.0`, `v1.1.0`"],"help":"a version is the leading numbers of a release, as in `version = \"14\"`; any other text names one tag exactly"}]}
