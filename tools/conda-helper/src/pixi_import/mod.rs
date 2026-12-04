@@ -1,11 +1,11 @@
 //! Offline admission of a captured Pixi manifest/lock pair. Pixi owns manifest
 //! selection and spec conversion; Rattler owns record and MatchSpec semantics.
 use super::{HResult, fail, normalize_record};
-use gripsack_conda::protocol::ImportPixiRequest;
-use gripsack_ir::workspace_model::lock::{
+use gripsack_engine::fetch::conda::lock::{
     BytecodePolicy, ChannelPriority, LockedCondaEnvironment, LockedCondaSystemRequirements,
     LockedVirtualPackage, LockedVirtualPackageRequirement, MaterializerPolicy, ReceiptPolicy,
 };
+use gripsack_engine::fetch::conda::protocol::ImportPixiRequest;
 use pixi_manifest::{
     Feature, FeatureName, FeaturesExt, HasFeaturesIter, HasWorkspaceManifest, SystemRequirements,
     WorkspaceManifest,
@@ -48,7 +48,7 @@ fn channel(raw: &str) -> HResult<String> {
     if let Ok(url) = reqwest::Url::parse(raw) {
         anonymous_url(&url)?;
     }
-    let canonical = gripsack_conda::channels::canonicalize_channel(raw)
+    let canonical = gripsack_engine::fetch::conda::channels::canonicalize_channel(raw)
         .map_err(|error| fail("invalid_channel", error.to_string()))?;
     let url = reqwest::Url::parse(&canonical)
         .map_err(|error| fail("invalid_channel", error.to_string()))?;
@@ -575,10 +575,9 @@ fn condition_holds(
                     format!("conditional '{spec}' needs lock-recorded virtual facts"),
                 ));
             }
-            let matched = records
-                .iter()
-                .any(|record| gripsack_conda::records::matches_repository(spec, record))
-                || virtuals.iter().any(|fact| spec.matches(fact));
+            let matched = records.iter().any(|record| {
+                gripsack_engine::fetch::conda::records::matches_repository(spec, record)
+            }) || virtuals.iter().any(|fact| spec.matches(fact));
             matched
                 && match &spec.condition {
                     Some(condition) => condition_holds(condition, records, virtuals)?,
@@ -644,7 +643,7 @@ fn validate_closure(
             return Err(unsatisfied(format!("locked closure is missing '{spec}'")));
         };
         let record = &records[index];
-        if !gripsack_conda::records::matches_repository(&spec, record) {
+        if !gripsack_engine::fetch::conda::records::matches_repository(&spec, record) {
             return Err(unsatisfied(format!(
                 "locked package '{name}' does not satisfy '{spec}'"
             )));

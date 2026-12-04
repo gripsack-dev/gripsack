@@ -1,3 +1,5 @@
+//! Spec: docs/spec/cli.md
+//!
 //! Durable self-update for release installs; other channels retain delegation.
 
 mod http;
@@ -5,26 +7,20 @@ mod installation;
 mod payload;
 mod verified;
 
-use crate::render::Palette;
+use gripsack_cli::cli::SelfUpdateArgs;
+use gripsack_cli::exit;
+use gripsack_cli::render::Palette;
 use owo_colors::OwoColorize;
 use std::path::Path;
 use std::process::ExitCode;
 
-#[derive(Debug, clap::Args)]
-pub struct SelfUpdateArgs {
-    /// Verify release availability without replacing the installed executable.
-    #[arg(long, conflicts_with = "reinstall")]
-    check: bool,
-    /// Reverify and atomically replace the same release version.
-    #[arg(long, conflicts_with = "check")]
-    reinstall: bool,
-    /// Select an exact stable release; older state readers are never installed.
-    #[arg(long, value_parser = requested_version)]
-    version: Option<String>,
-}
-
 fn requested_version(value: &str) -> Result<String, String> {
-    let Some((major, minor, patch)) = parse_version(value) else {
+    let Some(Version {
+        core: (major, minor, patch),
+        stable: true,
+        ..
+    }) = parse_version(value)
+    else {
         return Err("expected a stable version such as 0.47.0".into());
     };
     let canonical = format!("{major}.{minor}.{patch}");
@@ -55,15 +51,40 @@ fn channel(exe: &Path) -> Channel {
     }
 }
 
-/// Retain the existing release ordering contract.
-fn parse_version(v: &str) -> Option<(u64, u64, u64)> {
-    let mut it = v.trim_start_matches('v').split('.');
-    let version = (
+/// A release version: `X.Y.Z` or a pre-release `X.Y.Z-PRE` (PRE is ASCII
+/// alphanumerics and dots). Ordered as semver for these forms: a pre-release
+/// sorts before its release, so `0.7.0-dev < 0.7.0`.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Version {
+    core: (u64, u64, u64),
+    /// `true` for a release; `false` sorts a pre-release first.
+    stable: bool,
+    pre: String,
+}
+
+/// Retain the existing release ordering contract, extended to pre-releases.
+fn parse_version(v: &str) -> Option<Version> {
+    let v = v.trim_start_matches('v');
+    let (core, pre) = match v.split_once('-') {
+        Some((core, pre)) => (core, Some(pre)),
+        None => (v, None),
+    };
+    if let Some(pre) = pre
+        && (pre.is_empty() || !pre.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.'))
+    {
+        return None;
+    }
+    let mut it = core.split('.');
+    let parsed = (
         it.next()?.parse().ok()?,
         it.next()?.parse().ok()?,
         it.next()?.parse().ok()?,
     );
-    it.next().is_none().then_some(version)
+    it.next().is_none().then(|| Version {
+        core: parsed,
+        stable: pre.is_none(),
+        pre: pre.unwrap_or_default().to_owned(),
+    })
 }
 
 fn should_replace(args: &SelfUpdateArgs, selected: &str, current: &str) -> Result<bool, String> {
@@ -79,7 +100,14 @@ fn should_replace(args: &SelfUpdateArgs, selected: &str, current: &str) -> Resul
 }
 
 pub fn self_update(palette: Palette, args: SelfUpdateArgs) -> ExitCode {
-    match run(&args) {
+    let checked = match args.version.as_deref().map(requested_version).transpose() {
+        Ok(version) => SelfUpdateArgs { version, ..args },
+        Err(e) => {
+            eprintln!("grip: {e}");
+            return exit::code(exit::FAILURE);
+        }
+    };
+    match run(&checked) {
         Ok(line) => {
             if palette.enabled {
                 println!("{}", line.green());
@@ -94,7 +122,7 @@ pub fn self_update(palette: Palette, args: SelfUpdateArgs) -> ExitCode {
             } else {
                 eprintln!("grip: {e}");
             }
-            ExitCode::FAILURE
+            exit::code(exit::FAILURE)
         }
     }
 }
@@ -183,10 +211,26 @@ fn run(args: &SelfUpdateArgs) -> Result<String, String> {
             "reinstalled {latest} — replacement takes effect on next launch"
         ));
     }
-    let anchor: String = latest.chars().filter(|c| c.is_ascii_digit()).collect();
     Ok(format!(
-        "updated {current} → {latest} — takes effect on next launch · what's new: gripsack.dev/docs/changelog.html#{anchor}"
+        "updated {current} → {latest} — takes effect on next launch · what's new: https://github.com/gripsack-dev/gripsack/blob/main/CHANGELOG.md"
     ))
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::parse_version;
+
+    #[test]
+    fn pre_releases_parse_and_sort_before_their_release() {
+        let dev = parse_version("0.7.0-dev").unwrap();
+        let rel = parse_version("0.7.0").unwrap();
+        assert!(dev < rel);
+        assert!(parse_version("0.6.9").unwrap() < dev);
+        assert!(rel < parse_version("0.7.1-rc.1").unwrap());
+        for bad in ["0.7.0-", "0.7.0-de v", "0.7.0-dev/x", "0.7", "0.7.0.1"] {
+            assert!(parse_version(bad).is_none(), "{bad:?}");
+        }
+    }
 }
 
 #[cfg(test)]

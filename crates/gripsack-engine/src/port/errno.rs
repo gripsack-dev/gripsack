@@ -1,0 +1,32 @@
+//! Spec: docs/spec/architecture.md
+//!
+//! The few Linux errno values `MemFs` reports, so the fake fails with the same
+//! `raw_os_error()` the real adapter does without a `libc` or `rustix`
+//! dependency in the engine.
+
+use std::io;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Errno(i32);
+
+impl Errno {
+    pub const NOENT: Errno = Errno(2);
+    pub const IO: Errno = Errno(5);
+    pub const BADF: Errno = Errno(9);
+    pub const EXIST: Errno = Errno(17);
+    pub const NOTDIR: Errno = Errno(20);
+    pub const ISDIR: Errno = Errno(21);
+    pub const INVAL: Errno = Errno(22);
+    pub const NOTEMPTY: Errno = Errno(39);
+    pub const LOOP: Errno = Errno(40);
+
+    pub const fn raw_os_error(self) -> i32 {
+        self.0
+    }
+}
+
+impl From<Errno> for io::Error {
+    fn from(errno: Errno) -> Self {
+        io::Error::from_raw_os_error(errno.0)
+    }
+}

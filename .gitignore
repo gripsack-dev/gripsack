@@ -1,6 +1,4 @@
 /target
-typescript/node_modules/
-typescript/dist/
 /dist
 **/.venv/
 **/__pycache__/
@@ -13,9 +11,9 @@ typescript/dist/
 
 # Generated verification output is not source or durable evidence.
 *.log
-/specs/**/states/
-/specs/**/*TTrace*
-/specs/**/*.out
+/models/**/states/
+/models/**/*TTrace*
+/models/**/*.out
 *.hprof
 
 # Local qualification scratch (scripts/release.py verify).

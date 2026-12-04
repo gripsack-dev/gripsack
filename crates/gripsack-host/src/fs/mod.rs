@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+//!
 //! Capability-based filesystem primitives (plan/0021).
 //!
 //! gripsack's write paths used to navigate by path strings:
@@ -20,7 +22,7 @@
 //! The `*_at` functions take an absolute path by opening its parent as
 //! a capability on the spot. They exist for incidental writes (trust
 //! list, lockfile, probe receipts) that have no check-then-use window;
-//! the security-relevant paths — deploy destinations, the journal,
+//! the security-relevant paths — deploy destinations, recovery records,
 //! generations — hold a `Dir` opened at check time and never go
 //! through them.
 
@@ -35,11 +37,13 @@ pub use seal::{remove_sealed_tree, seal_tree, unseal_tree};
 mod streamed;
 pub use streamed::{atomic_copy_with_mode, publication_occurred};
 pub mod fault;
+pub mod real;
 pub use directories::{
     create_dir_all, fsync_dir, fsync_pinned_dir, open_or_create, remove_file, rename,
     rename_noreplace, rename_noreplace_between,
 };
 use fault::{Boundary, operation};
+pub use real::{RealDir, RealFile, RealFs};
 pub use scoped::{open_dir_nofollow, open_file_nofollow};
 use std::io;
 use std::path::{Path, PathBuf};

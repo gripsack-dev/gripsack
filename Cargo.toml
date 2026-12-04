@@ -3,11 +3,20 @@ resolver = "2"
 members = ["crates/*", "fuzz"]
 
 [workspace.package]
-version = "0.63.0"
+version = "0.7.0-dev"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/gripsack-dev/gripsack"
 homepage = "https://gripsack.dev"
+
+# Docs: docs/spec/architecture.md. Layers, innermost first. Tiers and layers
+# are declared per crate in `[package.metadata.tauten]`.
+[workspace.metadata.tauten]
+layers = ["kernel", "model", "engine", "host", "cli", "main"]
+
+# An overflow stops the program instead of wrapping (TAU-H001).
+[profile.release]
+overflow-checks = true
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -17,12 +26,8 @@ sha2 = "0.11"
 toml = "0.9"
 clap = { version = "4", features = ["derive"] }
 owo-colors = "4"
-dialoguer = "0.12"
-gripsack-conda = { version = "0.63.0", path = "crates/gripsack-conda" }
-gripsack-ir = { version = "0.63.0", path = "crates/gripsack-ir" }
-gripsack-trace = { version = "0.63.0", path = "crates/gripsack-trace" }
-gripsack-config = { version = "0.63.0", path = "crates/gripsack-config" }
-gripsack-exec = { version = "0.63.0", path = "crates/gripsack-exec" }
-gripsack-fetch = { version = "0.63.0", path = "crates/gripsack-fetch" }
-gripsack-kernel = { version = "0.63.0", path = "crates/gripsack-kernel" }
-gripsack-host = { version = "0.63.0", path = "crates/gripsack-host" }
+gripsack-kernel = { version = "0.7.0-dev", path = "crates/gripsack-kernel" }
+gripsack-manifest = { version = "0.7.0-dev", path = "crates/gripsack-manifest" }
+gripsack-engine = { version = "0.7.0-dev", path = "crates/gripsack-engine" }
+gripsack-cli = { version = "0.7.0-dev", path = "crates/gripsack-cli" }
+gripsack-host = { version = "0.7.0-dev", path = "crates/gripsack-host" }

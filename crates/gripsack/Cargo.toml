@@ -1,42 +1,38 @@
 [package]
 name = "gripsack"
-description = "your whole environment in one bag — the grip CLI"
+description = "your tools, environments and dotfiles in one TOML file: the grip CLI"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-# Cargo's VCS-free file discovery otherwise omits the embedded dotfile.
-include = ["src/**", "template/**", "template/env-repo/.gitignore"]
+
+[package.metadata.tauten]
+tier = "edge"
+layer = "main"
 
 [[bin]]
 name = "grip"
 path = "src/main.rs"
 
+# Spec: docs/spec/architecture.md. All of the other crates, plus the CLI's own
+# libraries. `self-update` still carries its own HTTP stack (ureq, rustls, tar):
+# it moves behind the engine's `Net` port with #501.
 [dependencies]
+gripsack-kernel.workspace = true
+gripsack-manifest.workspace = true
+gripsack-engine.workspace = true
+gripsack-host.workspace = true
+gripsack-cli.workspace = true
 clap.workspace = true
 owo-colors.workspace = true
-dialoguer.workspace = true
 sha2.workspace = true
-indicatif = "0.18"
-gripsack-config.workspace = true
-gripsack-ir.workspace = true
-gripsack-host.workspace = true
-gripsack-trace.workspace = true
-tracing = "0.1"
-gripsack-exec.workspace = true
-gripsack-fetch.workspace = true
 flate2 = "1"
 tar = "0.4"
-# Same HTTP/TLS stack as gripsack-fetch (rustls only, never openssl); kept local
-# so the Conda helper's pinned gripsack-fetch sources stay untouched.
 ureq = { version = "2.12.1", default-features = false }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "logging", "std", "tls12"] }
 rustls-native-certs = "0.8"
 url = "2"
-serde.workspace = true
-serde_json.workspace = true
 libc = "0.2"
 rustix = { version = "1", features = ["process"] }
-
 tempfile = "3"

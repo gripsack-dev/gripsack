@@ -1,147 +1,223 @@
-//! Bounded archive acquisition through the REAL production decoder path.
-//! Arbitrary bytes are content only: they become a sandbox-local FILE
-//! fetched by a real `FetchContext` with fuzz-scale limits. No shadow
-//! decoder, no input-derived path, no global env mutation.
+//! Spec: docs/spec/store.md
+
+//! Bounded archive unpacking through the REAL production unpacker.
+//! Arbitrary bytes are content only: they are unpacked twice over the
+//! engine's in-memory filesystem and once over the real `*at` adapter in a
+//! sandbox directory, with fuzz-scale limits. No shadow decoder, no
+//! input-derived path, no global env mutation beyond the sandbox's own.
 
 use crate::sandbox::Sandbox;
-use gripsack_fetch::{FetchContext, FetchError, FetchLimits, FetchOutcome};
-use gripsack_ir::FetchSpec;
+use gripsack_engine::fetch::limits::FetchLimits;
+use gripsack_engine::fetch::unpack::{Spool, UnpackError, unpack};
+use gripsack_engine::port::{MemFs, Name, ObjectKind, Permissions, Storage};
+use gripsack_host::fs::RealFs;
+use std::collections::BTreeMap;
+use std::io::Cursor;
 use std::num::{NonZeroU64, NonZeroUsize};
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
 /// 0042 E fuzz-scale acquisition limits: 64 KiB download, 1 MiB
 /// expanded, 128 entries, 8 MiB decoder memory.
-const DOWNLOAD: u64 = 64 * 1024;
 const EXPANDED: u64 = 1024 * 1024;
 const ENTRIES: usize = 128;
 
 fn limits() -> FetchLimits {
     FetchLimits {
         concurrent: NonZeroUsize::new(1).unwrap(),
-        download_bytes: NonZeroU64::new(DOWNLOAD).unwrap(),
+        download_bytes: NonZeroU64::new(64 * 1024).unwrap(),
         expanded_bytes: NonZeroU64::new(EXPANDED).unwrap(),
         archive_entries: NonZeroUsize::new(ENTRIES).unwrap(),
         decoder_bytes: NonZeroU64::new(8 * 1024 * 1024).unwrap(),
     }
 }
 
-/// Outcome shape with the harness-controlled destination suffix erased,
-/// so identical inputs must produce identical results.
-fn shape(result: &Result<FetchOutcome, FetchError>) -> String {
+struct Memory;
+
+impl Spool for Memory {
+    type File = Cursor<Vec<u8>>;
+    fn create(&self) -> std::io::Result<Self::File> {
+        Ok(Cursor::new(Vec::new()))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Entry {
+    Dir,
+    File { mode: u32, bytes: Vec<u8> },
+    Link(PathBuf),
+}
+
+/// Outcome shape: identical inputs must produce identical results.
+fn shape(result: &Result<(), UnpackError>) -> String {
     match result {
-        Ok(outcome) => format!("ok:{}", outcome.identity.as_str()),
-        Err(error) => format!("err:{error}")
-            .replace("out-a", "out")
-            .replace("out-b", "out"),
+        Ok(()) => "ok".to_owned(),
+        Err(error) => format!("err:{error}"),
+    }
+}
+
+fn payload_dir<S: Storage>(fs: &S, name: &str) -> S::Dir {
+    let root = fs.root().unwrap();
+    let name = Name::new(name).unwrap();
+    fs.create_dir(&root, &name, Permissions::new(0o755))
+        .unwrap();
+    fs.open_dir(&root, &name).unwrap()
+}
+
+fn run<S: Storage>(fs: &S, name: &str, input: &[u8]) -> (S::Dir, Result<(), UnpackError>) {
+    let dir = payload_dir(fs, name);
+    let result = unpack(
+        fs,
+        &dir,
+        &Memory,
+        &mut Cursor::new(input.to_vec()),
+        "payload.bin",
+        limits(),
+    );
+    (dir, result)
+}
+
+/// Every entry below `dir`, by relative path. The walk never follows symlinks.
+fn snapshot<S: Storage>(fs: &S, dir: &S::Dir, prefix: &Path, out: &mut BTreeMap<PathBuf, Entry>) {
+    for name in fs.read_dir(dir).unwrap() {
+        let path = prefix.join(name.as_path());
+        let meta = fs.metadata(dir, &name).unwrap();
+        match meta.kind {
+            ObjectKind::Dir => {
+                out.insert(path.clone(), Entry::Dir);
+                let child = fs.open_dir(dir, &name).unwrap();
+                snapshot(fs, &child, &path, out);
+            }
+            ObjectKind::File => {
+                let bytes = fs.read(dir, &name).unwrap();
+                out.insert(
+                    path,
+                    Entry::File {
+                        mode: meta.permissions.bits(),
+                        bytes,
+                    },
+                );
+            }
+            ObjectKind::Symlink => {
+                out.insert(path, Entry::Link(fs.read_link(dir, &name).unwrap()));
+            }
+            ObjectKind::Other => panic!("extracted special file {path:?}"),
+        }
+    }
+}
+
+fn tree<S: Storage>(fs: &S, dir: &S::Dir) -> BTreeMap<PathBuf, Entry> {
+    let mut out = BTreeMap::new();
+    snapshot(fs, dir, Path::new(""), &mut out);
+    out
+}
+
+/// Independent containment audit of an extracted payload: entry and byte caps
+/// plus link safety, re-derived here rather than trusted from the unpacker.
+/// Every link is resolved inside the snapshot; one that leaves the payload,
+/// cycles or dangles is a bug. This catches composed
+/// `d/up -> ..; leak -> d/up/../sentinel` that a lexical-depth oracle misses.
+fn audit(tree: &BTreeMap<PathBuf, Entry>) {
+    assert!(
+        tree.len() <= ENTRIES,
+        "{} extracted entries exceed the cap",
+        tree.len()
+    );
+    let bytes: u64 = tree
+        .values()
+        .map(|entry| match entry {
+            Entry::File { bytes, .. } => bytes.len() as u64,
+            _ => 0,
+        })
+        .sum();
+    assert!(bytes <= EXPANDED, "{bytes} extracted bytes exceed the cap");
+    for (path, entry) in tree {
+        if let Entry::File { mode, .. } = entry {
+            assert_eq!(mode & !0o777, 0, "{path:?} kept special mode bits");
+        }
+        if let Entry::Link(target) = entry {
+            resolve(tree, path, target, 0);
+        }
+    }
+}
+
+fn resolve(tree: &BTreeMap<PathBuf, Entry>, link: &Path, target: &Path, hops: usize) {
+    assert!(hops < 64, "accepted link {link:?} cycles");
+    let mut resolved = link.parent().unwrap_or(Path::new("")).to_owned();
+    for part in target.components() {
+        match part {
+            Component::Normal(name) => {
+                resolved.push(name);
+                if let Some(Entry::Link(next)) = tree.get(&resolved) {
+                    let next = next.clone();
+                    let at = resolved.clone();
+                    resolved = at.parent().unwrap_or(Path::new("")).to_owned();
+                    resolve_into(tree, &at, &next, hops + 1, &mut resolved);
+                }
+            }
+            Component::CurDir => {}
+            Component::ParentDir => assert!(
+                resolved.pop(),
+                "accepted link {link:?} -> {target:?} resolves outside the payload"
+            ),
+            _ => panic!("accepted link {link:?} -> {target:?} is absolute"),
+        }
+    }
+    assert!(
+        resolved.as_os_str().is_empty() || tree.contains_key(&resolved),
+        "accepted link {link:?} -> {target:?} is unresolved"
+    );
+}
+
+fn resolve_into(
+    tree: &BTreeMap<PathBuf, Entry>,
+    link: &Path,
+    target: &Path,
+    hops: usize,
+    resolved: &mut PathBuf,
+) {
+    assert!(hops < 64, "accepted link {link:?} cycles");
+    for part in target.components() {
+        match part {
+            Component::Normal(name) => {
+                resolved.push(name);
+                if let Some(Entry::Link(next)) = tree.get(&*resolved) {
+                    let next = next.clone();
+                    let at = resolved.clone();
+                    *resolved = at.parent().unwrap_or(Path::new("")).to_owned();
+                    resolve_into(tree, &at, &next, hops + 1, resolved);
+                }
+            }
+            Component::CurDir => {}
+            Component::ParentDir => assert!(
+                resolved.pop(),
+                "accepted link {link:?} -> {target:?} resolves outside the payload"
+            ),
+            _ => panic!("accepted link {link:?} -> {target:?} is absolute"),
+        }
     }
 }
 
 pub(crate) fn exercise(s: &Sandbox, input: &[u8]) {
-    // The input never names a path: source and both destinations are
-    // harness constants inside the sandbox. Even a core path-handling
-    // bug cannot turn fuzz bytes into a host mutation target.
-    const SOURCE: &str = "archive/payload.bin";
-    s.write(SOURCE, input);
-    let spec = FetchSpec::File {
-        path: s.fixed(SOURCE).to_str().unwrap().to_owned(),
-    };
-    let context = FetchContext::new(limits());
-
-    let first = context.fetch(&spec, &s.fixed("archive/out-a"));
-    let second = context.fetch(&spec, &s.fixed("archive/out-b"));
-    // The same bytes through the real decoder are deterministic.
+    // The input never names a path: both destinations are harness constants.
+    let fs = MemFs::new();
+    let (a, first) = run(&fs, "out-a", input);
+    let (b, second) = run(&fs, "out-b", input);
+    // The same bytes through the real unpacker are deterministic.
     assert_eq!(shape(&first), shape(&second));
-
-    if let Ok(outcome) = &first {
-        // Payload modes are attacker-chosen data (an entry may legitimately
-        // land 0o000); re-own the harness's private trees before reading
-        // them, so audits assert containment, not permission luck.
-        relax(&s.fixed("archive/out-a"));
-        relax(&s.fixed("archive/out-b"));
-        // Transport digest computed independently over the same source
-        // must equal the acquired identity (same Download domain).
-        let hashed = context
-            .payload_hash(&spec)
-            .unwrap()
-            .expect("file payload hashes");
-        assert_eq!(hashed.as_str(), outcome.identity.as_str());
-        // Both destinations materialized identical trees.
-        let (a, b) = (
-            gripsack_host::store::canonical_tree_hash(&s.fixed("archive/out-a")).unwrap(),
-            gripsack_host::store::canonical_tree_hash(&s.fixed("archive/out-b")).unwrap(),
-        );
-        assert_eq!(a.as_str(), b.as_str());
-        let (entries, bytes) = audit(&s.fixed("archive/out-a"));
-        assert!(
-            entries <= ENTRIES,
-            "{entries} extracted entries exceed the cap"
-        );
-        assert!(bytes <= EXPANDED, "{bytes} extracted bytes exceed the cap");
+    let (tree_a, tree_b) = (tree(&fs, &a), tree(&fs, &b));
+    assert_eq!(tree_a, tree_b);
+    // Nothing was written next to the payload directories.
+    assert_eq!(fs.read_dir(&fs.root().unwrap()).unwrap().len(), 2);
+    if first.is_ok() {
+        audit(&tree_a);
     }
-    // Acquisition never rewrites its source.
-    assert_eq!(std::fs::read(s.fixed(SOURCE)).unwrap(), input);
-}
-
-/// Independent containment audit of an extracted payload: entry and
-/// byte caps plus link safety, re-derived here rather than trusted
-/// from the decoder. The walk never follows symlinks; only each link's
-/// fully resolved destination is inspected. This catches composed
-/// `d/up -> ..; leak -> d/up/../sentinel` that a lexical-depth oracle misses.
-fn audit(dest: &Path) -> (usize, u64) {
-    let mut entries = 0usize;
-    let mut bytes = 0u64;
-    let canonical_root = std::fs::canonicalize(dest).unwrap();
-    let mut pending = vec![dest.to_owned()];
-    while let Some(directory) = pending.pop() {
-        for child in std::fs::read_dir(&directory).unwrap() {
-            let child = child.unwrap();
-            entries += 1;
-            let path = child.path();
-            let kind = child.file_type().unwrap();
-            if kind.is_dir() {
-                pending.push(path);
-            } else if kind.is_file() {
-                bytes += std::fs::symlink_metadata(&path).unwrap().len();
-            } else if kind.is_symlink() {
-                let target = std::fs::read_link(&path).unwrap();
-                let resolved = std::fs::canonicalize(&path).unwrap_or_else(|error| {
-                    panic!("accepted link {path:?} -> {target:?} is unresolved: {error}")
-                });
-                assert!(
-                    resolved.starts_with(&canonical_root),
-                    "accepted link {path:?} -> {target:?} resolves outside the payload: {resolved:?}"
-                );
-            } else {
-                panic!("extracted special file {path:?}");
-            }
-        }
-    }
-    (entries, bytes)
-}
-
-/// Grant owner rwx on every regular file and directory under `root`,
-/// without following symlinks. The trees are the harness's own; this only
-/// undoes payload-declared permission bits so reads and walks succeed.
-fn relax(root: &Path) {
-    let mut pending = vec![root.to_owned()];
-    while let Some(directory) = pending.pop() {
-        for entry in std::fs::read_dir(&directory).unwrap() {
-            let entry = entry.unwrap();
-            let path = entry.path();
-            let metadata = std::fs::symlink_metadata(&path).unwrap();
-            if metadata.is_symlink() {
-                continue;
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                let mode = metadata.permissions().mode();
-                std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode | 0o700))
-                    .unwrap();
-            }
-            if metadata.is_dir() {
-                pending.push(path);
-            }
-        }
+    // The real adapter agrees with the fake on accept or refuse, and on the tree.
+    let real = RealFs::new(s.home());
+    let (c, third) = run(&real, "out-c", input);
+    assert_eq!(shape(&first), shape(&third));
+    if third.is_ok() {
+        let real_tree = tree(&real, &c);
+        audit(&real_tree);
+        assert_eq!(tree_a, real_tree);
     }
 }

@@ -1,9 +1,9 @@
-# plan/0056: the Lean 4 proof project over the Charon/Aeneas translation of
+# The Lean 4 proof project over the Charon/Aeneas translation of
 # crates/gripsack-kernel. Built only inside the `proofs` compose image, where
 # `aeneas` is the pinned release unpacked at /opt/aeneas (proofs/Dockerfile);
 # lake-manifest.json pins mathlib and the rest of the dependency graph.
 name = "gripsack-proofs"
-defaultTargets = ["Extracted", "Kernel", "Storage", "Protocol", "Audit"]
+defaultTargets = ["Extracted", "Kernel", "Audit"]
 
 [[require]]
 name = "aeneas"
@@ -23,13 +23,6 @@ name = "Kernel"
 name = "Tauten"
 srcDir = "/opt/tauten/proofs"
 roots = ["Tauten.Machine"]
-
-[[lean_lib]]
-name = "Storage"
-
-[[lean_lib]]
-name = "Protocol"
-globs = ["Protocol.+"]
 
 # Every theorem's axioms, printed and checked against Lean's standard three.
 [[lean_lib]]

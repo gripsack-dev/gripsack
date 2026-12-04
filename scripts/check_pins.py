@@ -26,23 +26,18 @@ Coupled pins move as ONE proposal each:
           and the Conda helper's matching builder/compiler pins. The
           alpine digest must match the version-specific alpine manifest.
           The proof-extraction compiler has its own independent pin.
-  deno    Dockerfile (image tag/digest, DENO_VERSION, DENO_SHA256) and
-          host.rs DENO_RELEASE (version and Linux x86_64 asset checksum).
-          There is no hosted Deno toolchain pin.
-  tools   cargo-auditable (version + both musl tarball sha256s), tla2tools
-          (version + jar sha256), uv (version + Linux x86_64 wheel hash),
-          node (pinned major + Linux x64 distribution checksum).
-  images  other digest-pinned FROM lines (eclipse-temurin, python) —
-          tag-scoped digests coupled to nothing else.
+  tools   cargo-auditable (version + both musl tarball sha256s) and uv
+          (version + Linux x86_64 wheel hash).
+  images  other digest-pinned FROM lines (python) — tag-scoped digests
+          coupled to nothing else.
 
 Metadata sources (official, read-only): Docker Hub registry API
 (manifest digests), static.rust-lang.org stable channel, GitHub
-releases API (latest tags + asset sha256 digests), deno release
-.zip.sha256sum sidecars, PyPI JSON (uv wheels), nodejs.org dist index and SHASUMS256.txt.
+releases API (latest tags + asset sha256 digests) and PyPI JSON (uv wheels).
 
 Deliberately unsupported (fail closed, the issue asks for manual work):
 a checksum/digest upstream does not publish at any of those sources
-(e.g. a missing deno sidecar or GitHub asset digest), an image not yet
+(e.g. a missing GitHub asset digest), an image not yet
 republished for the new toolchain, pin sites diverging among themselves
 with no upstream bump to ride on (never auto-downgrade), or a pin site
 that moved from its expected spelling (repo layout changed). A pin
@@ -77,16 +72,6 @@ MANIFEST_ACCEPT = ", ".join([
 HELPER_PACKAGE = "tools/conda-helper/package.py"
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 SHA256 = r"[0-9a-f]{64}"
-HOST_RS = "crates/gripsack-fetch/src/host.rs"
-
-# deno asset name per host.rs AssetTarget slot (glibc builds for the
-# linux slots — deno ships no musl build, host.rs maps them)
-DENO_TARGETS = {
-    "LinuxX86_64Musl": "x86_64-unknown-linux-gnu",
-}
-
-
-# --- official metadata (read-only) ---------------------------------------
 
 def fetch_json(url: str, headers: dict[str, str] | None = None) -> object:
     req = urllib.request.Request(url, headers={"Accept": "application/json", **UA, **(headers or {})})
@@ -150,21 +135,6 @@ def channel_stable() -> tuple[str, str] | None:
         return (match[1], full) if match else None
     except Exception as e:
         print(f"  ! rust stable channel: {e}")
-        return None
-
-
-def deno_sidecar_sha(version: str, triple: str) -> str | None:
-    """Per-asset sha256 from deno's release sidecars — the same source
-    host.rs's pin comment names. No download-and-hash fallback: if the
-    sidecar is missing, the checksum work is manual, never fabricated."""
-    url = (f"https://github.com/denoland/deno/releases/download/"
-           f"v{version}/deno-{triple}.zip.sha256sum")
-    try:
-        text = urllib.request.urlopen(
-            urllib.request.Request(url, headers=UA), timeout=30).read().decode()
-        m = re.search(r"\b[0-9a-f]{64}\b", text)
-        return m.group(0) if m else None
-    except Exception:
         return None
 
 
@@ -233,19 +203,6 @@ class PinSites:
             name, tag = ref.rsplit(":", 1)
             out[name] = (tag, dig)
         return out
-
-    def host_deno(self) -> tuple[str, dict[str, str]] | None:
-        """(version, {AssetTarget: sha256}) from host.rs DENO_RELEASE."""
-        src = self.text(HOST_RS)
-        m = re.search(r"pub const DENO_RELEASE: ToolRelease = ToolRelease \{(.*?)\n\};", src, re.S)
-        if not m:
-            return None
-        ver = re.search(r'version:\s*"([^"]+)"', m.group(1))
-        pairs = re.findall(r"AssetTarget::(\w+),\s*\n?\s*\"([0-9a-f]{64})\"", m.group(1))
-        if not ver or len(pairs) != len(DENO_TARGETS) or set(dict(pairs)) != set(DENO_TARGETS):
-            return None
-        return ver.group(1), dict(pairs)
-
 
 # --- proposals ------------------------------------------------------------
 
@@ -389,87 +346,6 @@ def unit_rust(sites: PinSites) -> PinUnit:
     return u
 
 
-def unit_deno(sites: PinSites) -> PinUnit:
-    u = PinUnit(key="deno", summary="deno")
-    froms = sites.dockerfile_froms()
-    dver = sites.dockerfile_arg("DENO_VERSION")
-    dsha = sites.dockerfile_arg("DENO_SHA256")
-    host = sites.host_deno()
-    if not (dver and dsha and host and "denoland/deno" in froms):
-        return u.sites_missing()
-    hver, hashes = host
-    if dver == hver and dsha != hashes["LinuxX86_64Musl"]:
-        return u.blocked(
-            f"Dockerfile and DENO_RELEASE disagree about the Linux x86_64 asset at v{dver}",
-            "pins: deno: coupled asset checksums disagree")
-    latest = (github_latest("denoland/deno") or "").lstrip("v")
-    if not latest:
-        u.status, u.note = "unknown", "deno upstream metadata unreachable this run"
-        return u
-    tag, pin_digest = froms["denoland/deno"]
-    all_sites = {tag, dver, hver}
-
-    if all_sites == {latest}:
-        if (cur := docker_hub_digest("denoland/deno", tag)) is None:
-            u.status, u.note = "unknown", "deno image digest unreachable this run"
-            return u
-        if cur == pin_digest:
-            u.note = f"deno {latest} current everywhere (Docker images and runtime)"
-            return u
-        u.status, u.summary = "ready", f"deno {latest} image digest refresh"
-        u.note = f"same deno {latest}; the denoland/deno:{tag} tag was republished."
-        u.sources = [f"https://registry-1.docker.io/v2/denoland/deno/manifests/{tag} — `sha256:{cur}`"]
-        u.edits = [Edit("Dockerfile", f"denoland/deno:{tag}@sha256:{pin_digest}",
-                        f"denoland/deno:{tag}@sha256:{cur}")]
-        return u
-
-    ahead = max(all_sites, key=vtuple)
-    if vtuple(latest) < vtuple(ahead):
-        if all_sites == {ahead}:
-            u.note = (f"deno {ahead} everywhere, deliberately ahead of upstream latest {latest} "
-                      "(the /latest endpoint lags or the pin ran ahead) — nothing to do")
-            return u
-        return u.blocked(
-            f"deno pin sites diverged and upstream latest {latest} is below the highest "
-            f"({sorted(all_sites)}) — never auto-downgrade; inspect manually",
-            "pins: deno: pin sites diverged above upstream latest")
-
-    new_hashes = {t: deno_sidecar_sha(latest, triple) for t, triple in DENO_TARGETS.items()}
-    if missing := [DENO_TARGETS[t] for t, h in new_hashes.items() if not h]:
-        return u.blocked(
-            f"upstream publishes no .zip.sha256sum sidecar for {missing} at v{latest} — the "
-            "platform checksums must be taken manually (download + shasum), never guessed",
-            f"pins: deno {latest}: missing asset checksum sidecars")
-    if (img := docker_hub_digest("denoland/deno", latest)) is None:
-        return u.blocked(f"no denoland/deno:{latest} image tag published yet — wait for the image",
-                         f"pins: deno {dver} → {latest} (docker image not published yet)")
-
-    u.summary = f"deno {dver} → {latest}"
-    u.note = "Image tag/digest, e2e download and host runtime pin move together."
-    if len(all_sites) > 1:
-        u.note += f" (sites had diverged: {sorted(all_sites)} — all normalized to {latest}.)"
-    u.sources = [
-        f"https://api.github.com/repos/denoland/deno/releases/latest — `v{latest}`",
-        f"https://registry-1.docker.io/v2/denoland/deno/manifests/{latest} — `sha256:{img}`",
-        *[f"https://github.com/denoland/deno/releases/download/v{latest}/deno-{DENO_TARGETS[t]}.zip.sha256sum — "
-          f"`{h}`" for t, h in new_hashes.items()],
-    ]
-    e = u.edits
-    e.append(Edit("Dockerfile", f"denoland/deno:{tag}@sha256:{pin_digest}",
-                  f"denoland/deno:{latest}@sha256:{img}"))
-    e.append(Edit("Dockerfile", f"ARG DENO_VERSION={dver}", f"ARG DENO_VERSION={latest}"))
-    e.append(Edit("Dockerfile", f"ARG DENO_SHA256={dsha}", f"ARG DENO_SHA256={new_hashes['LinuxX86_64Musl']}"))
-    e.append(Edit(HOST_RS, f'version: "{hver}"', f'version: "{latest}"'))
-    for t, old_h in hashes.items():
-        e.append(Edit(HOST_RS, old_h, new_hashes[t]))
-    if host_comment := re.search(r"Hashes from v[\d.]+", sites.text(HOST_RS)):
-        e.append(Edit(HOST_RS, host_comment.group(0), f"Hashes from v{latest}"))
-    if f"CI pins {dver}," in sites.text("scripts/check_examples.py"):
-        e.append(Edit("scripts/check_examples.py", f"CI pins {dver},", f"CI pins {latest},"))
-    u.status = "ready"
-    return u
-
-
 def unit_cargo_auditable(sites: PinSites) -> PinUnit:
     u = PinUnit(key="cargo-auditable", summary="cargo-auditable")
     pinned = sites.dockerfile_arg("CARGO_AUDITABLE_VERSION")
@@ -500,44 +376,6 @@ def unit_cargo_auditable(sites: PinSites) -> PinUnit:
                     f"ARG CARGO_AUDITABLE_VERSION={latest}")]
     for arch, name in names.items():
         u.edits.append(Edit("Dockerfile", f"sha={shas[arch]}", f"sha={assets[name]}"))
-    u.status = "ready"
-    return u
-
-
-def unit_tla(sites: PinSites) -> PinUnit:
-    u = PinUnit(key="tla2tools", summary="tla2tools")
-    pinned = sites.dockerfile_arg("TLA_TOOLS_VERSION")
-    psha = sites.dockerfile_arg("TLA_TOOLS_SHA256")
-    if not pinned or not psha:
-        return u.sites_missing()
-    latest = (github_latest("tlaplus/tlaplus") or "").lstrip("v")
-    if not latest:
-        u.status, u.note = "unknown", "tlaplus upstream metadata unreachable this run"
-        return u
-    # the pin has deliberately run ahead of the latest stable tag before;
-    # only being BEHIND the latest stable triggers an update.
-    if vtuple(latest) <= vtuple(pinned):
-        u.note = f"tla2tools {pinned} current (latest stable {latest} not ahead)"
-        return u
-    assets = github_asset_digests("tlaplus/tlaplus", f"v{latest}")
-    if not assets or not assets.get("tla2tools.jar"):
-        return u.blocked(f"upstream publishes no API asset digest for tla2tools.jar at v{latest}",
-                         f"pins: tla2tools {pinned} → {latest}: missing jar digest")
-    u.summary = f"tla2tools {pinned} → {latest}"
-    u.sources = [
-        f"https://api.github.com/repos/tlaplus/tlaplus/releases/latest — `v{latest}`",
-        f"https://api.github.com/repos/tlaplus/tlaplus/releases/tags/v{latest} — tla2tools.jar `digest`",
-    ]
-    u.edits = [
-        Edit("Dockerfile", f"ARG TLA_TOOLS_VERSION={pinned}", f"ARG TLA_TOOLS_VERSION={latest}"),
-        Edit("Dockerfile", f"ARG TLA_TOOLS_SHA256={psha}", f"ARG TLA_TOOLS_SHA256={assets['tla2tools.jar']}"),
-    ]
-    if comment := re.search(r"# tla2tools is checksum-pinned[^\n]*\n#[^\n]*", sites.text("Dockerfile")):
-        # the old "deliberately ahead of the latest stable" claim is no
-        # longer true after this bump — the prose moves with the pin
-        u.edits.append(Edit("Dockerfile", comment.group(0),
-                            f"# tla2tools is checksum-pinned to the latest stable tag (v{latest}). "
-                            f"Base\n# image digest-pinned like the rest."))
     u.status = "ready"
     return u
 
@@ -583,57 +421,12 @@ def unit_uv(sites: PinSites) -> PinUnit:
     )
 
 
-def unit_node(sites: PinSites) -> PinUnit:
-    u = PinUnit(key="node", summary="node")
-    df = sites.text("Dockerfile")
-    version_arg = _line(df, "ARG LOCAL_NODE_VERSION=")
-    sha_arg = _line(df, "ARG LOCAL_NODE_SHA256=")
-    pinned = version_arg.removeprefix("ARG LOCAL_NODE_VERSION=")
-    download = _line(df, "ADD --checksum=sha256:${LOCAL_NODE_SHA256} ")
-    if (not re.fullmatch(VERSION, pinned) or not re.fullmatch(rf"ARG LOCAL_NODE_SHA256={SHA256}", sha_arg)
-            or download != "ADD --checksum=sha256:${LOCAL_NODE_SHA256} https://nodejs.org/dist/"
-                           "v${LOCAL_NODE_VERSION}/node-v${LOCAL_NODE_VERSION}-linux-x64.tar.xz /tmp/node.tar.xz"):
-        return u.sites_missing()
-    major = pinned.split(".")[0]
-    dist = "https://nodejs.org/dist"
-    try:
-        index = fetch_json(f"{dist}/index.json")
-        latest = max((row["version"][1:] for row in index
-                      if re.fullmatch(rf"v{major}\.[0-9]+\.[0-9]+", row["version"])), key=vtuple)
-    except Exception as e:
-        print(f"  ! node: {e}")
-        u.status, u.note = "unknown", f"no stable Node {major} in the dist index this run"
-        return u
-    if vtuple(latest) <= vtuple(pinned):
-        u.note = f"node {pinned} current (upstream {latest} not ahead)"
-        return u
-    url = f"{dist}/v{latest}/SHASUMS256.txt"
-    artifact = f"node-v{latest}-linux-x64.tar.xz"
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=30) as response:
-            rows = [line.split() for line in response.read().decode("ascii").splitlines()]
-        matches = [row for row in rows if row and row[-1] == artifact]
-    except Exception as e:
-        print(f"  ! {url}: {e}")
-        matches = []
-    if len(matches) != 1 or len(matches[0]) != 2 or not re.fullmatch(SHA256, matches[0][0]):
-        return u.blocked(f"No unique valid checksum for {artifact} in {url}",
-                         f"pins: node {pinned} → {latest}: missing or ambiguous Linux checksum")
-    sha = matches[0][0]
-    u.summary = f"node {pinned} → {latest}"
-    u.sources = [f"{dist}/index.json — `{latest}` (stable major {major})", f"{url} — `{sha}  {artifact}`"]
-    return u.propose_lines(sites,
-        ("Dockerfile", version_arg, f"ARG LOCAL_NODE_VERSION={latest}"),
-        ("Dockerfile", sha_arg, f"ARG LOCAL_NODE_SHA256={sha}"),
-    )
-
-
 def unit_base_images(sites: PinSites) -> list[PinUnit]:
-    """Digest-only FROM pins coupled to nothing else (temurin, python…)."""
+    """Digest-only FROM pins coupled to nothing else (python…)."""
     out = []
     for name, (tag, pin_digest) in sites.dockerfile_froms().items():
-        if name in ("rust", "denoland/deno"):
-            continue  # owned by the coupled rust/deno units
+        if name == "rust":
+            continue  # owned by the coupled rust unit
         u = PinUnit(key=f"img-{name}-{tag}".replace(":", "-").replace("/", "-"),
                     summary=f"base image {name}:{tag} digest refresh")
         repository = name if "/" in name else f"library/{name}"
@@ -652,8 +445,7 @@ def unit_base_images(sites: PinSites) -> list[PinUnit]:
 
 
 def build_units(sites: PinSites) -> list[PinUnit]:
-    return [unit_rust(sites), unit_deno(sites), unit_cargo_auditable(sites),
-            unit_tla(sites), unit_uv(sites), unit_node(sites), *unit_base_images(sites)]
+    return [unit_rust(sites), unit_cargo_auditable(sites), unit_uv(sites), *unit_base_images(sites)]
 
 
 # --- report (dry-run) and authorized application --------------------------
@@ -716,8 +508,7 @@ def apply_units(units: list[PinUnit]) -> int:
     if not (os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")):
         print("error: --apply needs GH_TOKEN/GITHUB_TOKEN (authorized CI)", file=sys.stderr)
         return 2
-    builders = {"rust": unit_rust, "deno": unit_deno, "cargo-auditable": unit_cargo_auditable,
-                "tla2tools": unit_tla, "uv": unit_uv, "node": unit_node}
+    builders = {"rust": unit_rust, "cargo-auditable": unit_cargo_auditable, "uv": unit_uv}
 
     def rebuild(key: str):
         if key in builders:
@@ -749,7 +540,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--apply", action="store_true",
                    help="authorized CI: push pins/* branches, open/reuse PRs, dispatch gates, issue fail-closed pins")
     ap.add_argument("--units", default=None,
-                    help="comma-separated unit keys to consider (rust,deno,tla2tools,uv,node,cargo-auditable,img-*)")
+                    help="comma-separated unit keys to consider (rust,uv,cargo-auditable,img-*)")
     args = ap.parse_args(argv)
 
     units = build_units(PinSites())

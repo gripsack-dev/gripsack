@@ -1,7 +1,0 @@
-[workspace]
-name = "search"
-channels = ["conda-forge"]
-platforms = ["linux-64"]
-
-[dependencies]
-ripgrep = "*"

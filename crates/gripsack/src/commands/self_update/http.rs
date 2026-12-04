@@ -1,3 +1,5 @@
+//! Spec: docs/spec/cli.md
+//!
 //! Minimal HTTP for release downloads: rustls with the system roots (no
 //! openssl), bounded size, a timeout, and `HTTPS_PROXY` for https URLs.
 

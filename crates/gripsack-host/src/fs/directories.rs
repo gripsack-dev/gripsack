@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+//!
 //! Directory birth is part of publication durability, not just file fsync.
 use super::{Boundary, Dir, open, operation, parent_rel};
 use std::{io, path::Path};

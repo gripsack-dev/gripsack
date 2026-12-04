@@ -1,6 +1,6 @@
 //! Frozen PyPI policy, wheel normalization and selected dependency admission.
 use super::{HResult, Selection, anonymous_url, fail, parse_spec, unsatisfied};
-use gripsack_ir::workspace_model::lock::LockedWheel;
+use gripsack_engine::fetch::conda::lock::LockedWheel;
 use pep508_rs::{MarkerEnvironment, MarkerEnvironmentBuilder, Requirement, VersionOrUrl};
 use pixi_manifest::FeaturesExt;
 use pixi_pypi_spec::PixiPypiSource;

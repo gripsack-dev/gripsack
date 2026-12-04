@@ -19,12 +19,11 @@ gains. You will get an acknowledgement within a week.
 In scope:
 
 - the `grip` binary and the Conda helper;
-- the TypeScript SDK;
-- the evaluation sandbox, meaning anything a workspace module can do beyond the
-  [evaluation boundary](docs/rfcs/2026-08-28-constrained-evaluation.md);
+- the reader of `gripsack.toml` and `gripsack.lock`, and the unpacking of
+  archives, which take untrusted bytes;
 - the store, generations and rollback;
 - the release assets and `install.sh`.
 
 What gripsack proves, tests and assumes is listed at
-<https://gripsack.dev/docs/guarantees.html>. A way to break a stated guarantee
+[the wiki](https://github.com/gripsack-dev/gripsack/wiki). A way to break a stated guarantee
 is in scope even when it needs a hostile local process.

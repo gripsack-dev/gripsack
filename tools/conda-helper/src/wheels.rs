@@ -8,9 +8,9 @@ use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use gripsack_conda::protocol::{ArchiveRef, MaterializedWheel};
-use gripsack_conda::wheels::{ExpectedWheelFile, PythonTarget, WheelArchive};
-use gripsack_ir::workspace_model::lock::{LockedCondaEnvironment, LockedWheel};
+use gripsack_engine::fetch::conda::lock::{LockedCondaEnvironment, LockedWheel};
+use gripsack_engine::fetch::conda::protocol::{ArchiveRef, MaterializedWheel};
+use gripsack_engine::fetch::conda::wheels::{ExpectedWheelFile, PythonTarget, WheelArchive};
 use rattler::install::PythonInfo;
 use rattler_conda_types::package::PathsJson;
 use uv_distribution_filename::WheelFilename;
@@ -24,7 +24,7 @@ fn invalid(message: impl std::fmt::Display) -> super::Failure {
 }
 
 pub(super) fn validate_lock(closure: &LockedCondaEnvironment) -> HResult<()> {
-    gripsack_conda::wheels::validate_lock(closure).map_err(invalid)
+    gripsack_engine::fetch::conda::wheels::validate_lock(closure).map_err(invalid)
 }
 
 struct PreparedWheel<'a> {
@@ -72,7 +72,8 @@ pub(super) fn prepare<'a>(
         conda.python,
         &target.site_packages,
     )?;
-    gripsack_conda::wheels::validate_dependencies(closure, &metadata).map_err(invalid)?;
+    gripsack_engine::fetch::conda::wheels::validate_dependencies(closure, &metadata)
+        .map_err(invalid)?;
     let python_version = target.version.to_string();
     let mut wheels = Vec::with_capacity(closure.wheels.len());
     for record in &closure.wheels {
@@ -104,7 +105,7 @@ pub(super) fn prepare<'a>(
         }
         claim_path(
             owners,
-            Path::new(&gripsack_conda::receipt::wheel_path(record)),
+            Path::new(&gripsack_engine::fetch::conda::receipt::wheel_path(record)),
             &owner,
         )?;
         wheels.push(PreparedWheel {
@@ -260,10 +261,10 @@ fn conda_metadata(
                 return Err(invalid("Conda distribution metadata is not a regular file"));
             }
             let mut bytes = Vec::new();
-            file.take(gripsack_conda::protocol::MAX_REQUEST_BYTES + 1)
+            file.take(gripsack_engine::fetch::conda::protocol::MAX_REQUEST_BYTES + 1)
                 .read_to_end(&mut bytes)
                 .map_err(invalid)?;
-            if bytes.len() as u64 > gripsack_conda::protocol::MAX_REQUEST_BYTES {
+            if bytes.len() as u64 > gripsack_engine::fetch::conda::protocol::MAX_REQUEST_BYTES {
                 return Err(invalid(
                     "Conda distribution metadata exceeds admission budget",
                 ));
@@ -342,7 +343,7 @@ impl PreparedWheels<'_> {
                         .to_owned(),
                 );
             }
-            let wheel_meta = gripsack_conda::receipt::wheel_path(wheel.record);
+            let wheel_meta = gripsack_engine::fetch::conda::receipt::wheel_path(wheel.record);
             create_parents(staging, Path::new(&wheel_meta))?;
             let mut receipt = fs::OpenOptions::new()
                 .write(true)
@@ -351,10 +352,10 @@ impl PreparedWheels<'_> {
                 .map_err(invalid)?;
             receipt
                 .set_permissions(fs::Permissions::from_mode(
-                    gripsack_conda::receipt::FILE_MODE,
+                    gripsack_engine::fetch::conda::receipt::FILE_MODE,
                 ))
                 .map_err(invalid)?;
-            gripsack_conda::receipt::write_wheel(
+            gripsack_engine::fetch::conda::receipt::write_wheel(
                 &mut receipt,
                 wheel.record,
                 &files,

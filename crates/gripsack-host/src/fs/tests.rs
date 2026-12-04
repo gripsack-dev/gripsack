@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+
 use super::*;
 
 #[test]
@@ -53,9 +55,9 @@ fn atomic_write_lands_content_without_leftovers() {
 fn atomic_write_creates_parent_dirs() {
     let dir = tempfile::tempdir().unwrap();
     let cap = open(dir.path()).unwrap();
-    atomic_write(&cap, Path::new("journal/abc.json"), b"x").unwrap();
+    atomic_write(&cap, Path::new("records/abc.json"), b"x").unwrap();
     assert_eq!(
-        std::fs::read(dir.path().join("journal/abc.json")).unwrap(),
+        std::fs::read(dir.path().join("records/abc.json")).unwrap(),
         b"x"
     );
 }

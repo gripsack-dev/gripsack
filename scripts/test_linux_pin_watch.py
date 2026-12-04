@@ -17,7 +17,6 @@ SOURCE = Path(__file__).resolve().parents[1]
 HELPER = "tools/conda-helper/package.py"
 CHANNEL = "https://static.rust-lang.org/dist/channel-rust-stable.toml"
 REGISTRY = "https://registry-1.docker.io/v2/library/rust/manifests/"
-NODE = "https://nodejs.org/dist"
 PYPI = "https://pypi.org/pypi/uv"
 
 
@@ -125,32 +124,6 @@ class LinuxPinWatch(unittest.TestCase):
                 else:
                     self.urls[REGISTRY + tag] = header
                 self.assert_no_patch(watch.unit_rust)
-
-    def node_metadata(self):
-        pinned = self.sites().dockerfile_arg("LOCAL_NODE_VERSION")
-        version = bump(pinned)
-        self.urls[NODE + "/index.json"] = [{"version": v} for v in
-                                          ("v99.0.0", "v" + pinned, "v" + bump(version) + "-rc.1", "v" + version)]
-        url = f"{NODE}/v{version}/SHASUMS256.txt"
-        return version, url, f"node-v{version}-linux-x64.tar.xz"
-
-    def test_node_updates_the_exact_linux_x64_tarball(self):
-        version, url, artifact = self.node_metadata()
-        self.urls[url] = "c" * 64 + "  " + artifact.replace("x64", "arm64") + "\n" + "d" * 64 + "  " + artifact
-        self.assert_proposal(watch.unit_node, {"Dockerfile": {
-            "ARG LOCAL_NODE_VERSION=": f"ARG LOCAL_NODE_VERSION={version}",
-            "ARG LOCAL_NODE_SHA256=": "ARG LOCAL_NODE_SHA256=" + "d" * 64,
-        }})
-
-    def test_node_refuses_missing_ambiguous_and_wrong_artifact_metadata(self):
-        self.assert_no_patch(watch.unit_node, "unknown")
-        _, url, artifact = self.node_metadata()
-        self.assert_no_patch(watch.unit_node)
-        row = "d" * 64 + "  " + artifact + "\n"
-        for rows in (row.replace("x64", "arm64"), row * 2, "bad  " + artifact):
-            with self.subTest(rows=rows):
-                self.urls[url] = rows
-                self.assert_no_patch(watch.unit_node)
 
     def uv_metadata(self):
         version = bump(self.sites().dockerfile_arg("UV_VERSION"))

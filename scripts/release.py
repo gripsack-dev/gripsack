@@ -2,8 +2,8 @@
 """Build, verify and (only when told to) publish a coordinated gripsack release.
 
     release.py prepare [--helper-from DIR]   build every asset into ./dist via docker compose
-    release.py verify [--dist DIR] [--no-smoke]
-                                             check the assets; run the installed-consumer smoke
+    release.py verify [--dist DIR]           check the assets: static binary, embedded SBOM, versions,
+                                             checksums, helper manifest, installer
     release.py status CANDIDATE              post `local-practical-qualification` for a
                                              qualified Buildbot candidate's commit (host only)
     release.py publish CANDIDATE --notes F [--yes]
@@ -14,7 +14,8 @@
 green qualification has already run them on the exact source. `publish` never
 rebuilds: it copies the qualified artifacts out of the ci-infra archive, checks
 their recorded digests, re-runs the artifact checks and uploads them unchanged.
-Core, Conda helper and SDK share one version; the tag is `core-vX.Y.Z`.
+Core and Conda helper share one version; the tag is `core-vX.Y.Z`. A pre-release such as
+`0.7.0-dev` is an ordinary version string here: assets and the tag carry it unchanged.
 """
 from __future__ import annotations
 
@@ -56,9 +57,8 @@ def require(condition, message):
 
 # --- pure logic (unit-tested in test_release.py) -----------------------------
 
-def coordinated_version(core: str, helper: str, sdk: str) -> str:
-    require(core == helper == sdk,
-            f"core {core}, helper {helper} and SDK {sdk} versions must match")
+def coordinated_version(core: str, helper: str) -> str:
+    require(core == helper, f"core {core} and helper {helper} versions must match")
     return core
 
 
@@ -67,8 +67,7 @@ def asset_names(version: str) -> list[str]:
     core = f"gripsack-{version}-{TARGET}.tar.gz"
     helper = f"gripsack-conda-{version}-{TARGET}"
     return [core, f"{core}.sha256", helper, f"{helper}.sha256", f"{helper}.manifest.json",
-            *(f"{helper}.{notice}" for notice in HELPER_NOTICES),
-            f"gripsack-core-{version}.tgz", "install.sh"]
+            *(f"{helper}.{notice}" for notice in HELPER_NOTICES), "install.sh"]
 
 
 def sidecar_ok(text: str, name: str, digest: str) -> bool:
@@ -182,8 +181,7 @@ def sha256(path: Path) -> str:
 def workspace_version() -> str:
     core = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
     helper = tomllib.loads((ROOT / "tools/conda-helper/Cargo.toml").read_text())["package"]["version"]
-    sdk = json.loads((ROOT / "typescript/package.json").read_text())["version"]
-    return coordinated_version(core, helper, sdk)
+    return coordinated_version(core, helper)
 
 
 def owner() -> list[str]:
@@ -208,9 +206,9 @@ def tag_published(version: str) -> bool:
 
 
 def pinned_helper_digest() -> str:
-    text = (ROOT / "crates/gripsack-fetch/src/conda_pins.rs").read_text()
+    text = (ROOT / "crates/gripsack-engine/src/fetch/conda/pins.rs").read_text()
     match = re.search(r"LinuxX86_64Musl,\s*\"([0-9a-f]{64})\"", text)
-    require(match is not None, "no linux-x86_64-musl helper pin in conda_pins.rs")
+    require(match is not None, "no linux-x86_64-musl helper pin in conda/pins.rs")
     return match.group(1)
 
 
@@ -273,11 +271,6 @@ def prepare(args):
             print(build.result() if build not in failed else build.exception(), end="", flush=True)
         if failed:
             raise ReleaseError(f"{len(failed)} of the concurrent core/helper builds failed (logs above)")
-    compose("run", "--build", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
-            "-e", "HOME=/tmp/home", "-v", f"{dist}:/out", "tools", "sh", "-ec",
-            "cp -r /app/typescript /tmp/sdk && cd /tmp/sdk"
-            " && npm ci --no-audit --no-fund && npm run build"
-            " && npm pack --silent --pack-destination /out", profile="tools")
     shutil.copyfile(ROOT / "install.sh", dist / "install.sh")
     print(f"prepared {len(asset_names(version))} assets for {version} in {dist}")
 
@@ -290,7 +283,7 @@ def verify_assets(dist: Path, version: str, installer: bytes):
     require(present == sorted(names), f"dist inventory {present} != expected {sorted(names)}")
     for name in names:
         require((dist / name).is_file() and not (dist / name).is_symlink(), f"{name}: not a regular file")
-    core, helper, sdk = names[0], names[2], names[8]
+    core, helper = names[0], names[2]
     for name in (core, helper):
         require(sidecar_ok((dist / f"{name}.sha256").read_text(), name, sha256(dist / name)),
                 f"{name}: checksum sidecar mismatch")
@@ -319,99 +312,15 @@ def verify_assets(dist: Path, version: str, installer: bytes):
     require(manifest.get("licenses") == {f"{helper}.{notice}": sha256(dist / f"{helper}.{notice}")
                                          for notice in HELPER_NOTICES}, "helper license inventory mismatch")
 
-    with tarfile.open(dist / sdk, "r:gz") as archive:
-        package = json.load(archive.extractfile("package/package.json"))
-    require((package.get("name"), package.get("version")) == ("@gripsack/core", version),
-            f"SDK package is {package.get('name')}@{package.get('version')}, want @gripsack/core@{version}")
     require((dist / "install.sh").read_bytes() == installer, "install.sh differs from the source installer")
     print(f"verified {len(names)} assets for {version}: static core with "
-          f"{len(sbom['packages'])}-package embedded SBOM, helper, SDK, installer")
-
-
-def external_checkouts() -> dict[str, Path]:
-    """Fresh checkout of the pinned website repository."""
-    pins = json.loads((ROOT / ".ci/pilot.json").read_text())["external_inputs"]["repositories"]
-    base = ROOT / "local-ci/external"
-    checkouts = {}
-    for name, pin in pins.items():
-        checkout = base / name
-        if checkout.exists():
-            shutil.rmtree(checkout)
-        checkout.mkdir(parents=True)
-        run(["git", "init", "-q", checkout])
-        run(["git", "-C", checkout, "fetch", "-q", "--depth=1", pin["url"], pin["commit"]])
-        run(["git", "-C", checkout, "-c", "advice.detachedHead=false", "checkout", "-q", "FETCH_HEAD"])
-        require(capture(["git", "-C", checkout, "rev-parse", "HEAD"]) == pin["commit"],
-                f"{name} did not resolve to its pinned commit")
-        checkouts[name] = checkout
-    return checkouts
-
-
-def previous_pin(version: str, core_sha256: str, helper_sha256: str) -> dict:
-    """The `external_inputs.previous_release` record for a published version."""
-    base = f"https://github.com/{REPOSITORY}/releases/download/{tag_for(version)}"
-    return {"version": version,
-            "core": {"url": f"{base}/gripsack-{version}-{TARGET}.tar.gz", "sha256": core_sha256},
-            "helper": {"url": f"{base}/gripsack-conda-{version}-{TARGET}", "sha256": helper_sha256}}
-
-
-def write_previous_pin(pin: dict, profile_path: Path = ROOT / ".ci/pilot.json") -> None:
-    profile = json.loads(profile_path.read_text())
-    profile["external_inputs"]["previous_release"] = pin
-    profile_path.write_text(json.dumps(profile, indent=2) + "\n")
-
-
-def previous_release() -> Path:
-    """The pinned previous release (#417), digest-checked on the host before the
-    container starts: `grip` plus its Conda helper under the asset name, so the
-    directory doubles as that release's GRIPSACK_CONDA_HELPER_MIRROR."""
-    pin = json.loads((ROOT / ".ci/pilot.json").read_text())["external_inputs"]["previous_release"]
-    base = ROOT / "local-ci/external/previous"
-    if base.exists():
-        shutil.rmtree(base)
-    base.mkdir(parents=True)
-    fetched = {}
-    for kind in ("core", "helper"):
-        url, expected = pin[kind]["url"], pin[kind]["sha256"]
-        target = base / url.rsplit("/", 1)[1]
-        with urllib.request.urlopen(url, timeout=300) as response, target.open("wb") as out:
-            shutil.copyfileobj(response, out)
-        require(sha256(target) == expected, f"previous {kind} {target.name} differs from its pin")
-        fetched[kind] = target
-    root = f"gripsack-{pin['version']}-{TARGET}"
-    with tarfile.open(fetched["core"], "r:gz") as archive:
-        names = {member.name for member in archive.getmembers()}
-        member = f"{root}/grip" if f"{root}/grip" in names else "grip"
-        (base / "grip").write_bytes(archive.extractfile(member).read())
-    fetched["core"].unlink()
-    (base / "grip").chmod(0o755)
-    fetched["helper"].chmod(0o555)
-    return base
-
-
-def smoke(dist: Path):
-    """Install the exact artifacts into private homes and drive real consumers."""
-    checkouts = external_checkouts()
-    previous = previous_release()
-    report = ROOT / "local-ci"
-    report.mkdir(exist_ok=True)
-    commit = capture(["git", "rev-parse", "HEAD"])
-    compose("run", "--build", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
-            "-e", "HOME=/tmp/home", "-e", f"GRIPSACK_CANDIDATE_COMMIT={commit}",
-            "-v", f"{dist.resolve()}:/app/dist:ro", "-v", f"{report}:/app/local-ci",
-            *(arg for name, path in checkouts.items() for arg in ("-v", f"{path}:/app/{name}:ro")),
-            "-v", f"{previous}:/app/previous:ro",
-            "tools", "python3", "scripts/local_artifact_consumers.py", "--dist", "/app/dist",
-            "--site", "/app/site", "--previous", "/app/previous",
-            "--report", "/app/local-ci/consumers.json", profile="tools")
+          f"{len(sbom['packages'])}-package embedded SBOM, helper, installer")
 
 
 def verify(args):
     version = workspace_version()
     dist = (args.dist or ROOT / "dist").resolve()
     verify_assets(dist, version, (ROOT / "install.sh").read_bytes())
-    if not args.no_smoke:
-        smoke(dist)
 
 
 # --- status / publish (host only; uses the operator's gh credentials) ---------
@@ -486,27 +395,6 @@ def publish(args):
         for path in files:
             require(sha256(Path(readback) / path.name) == sha256(path), f"{path.name}: published bytes differ")
     print(f"published {tag} ({len(files)} assets, byte-identical readback)")
-    # The upgrade gate (#417) of the next release starts from this one.
-    helper = next(path for path in files if path.name == f"gripsack-conda-{version}-{TARGET}")
-    core = next(path for path in files if path.name == f"gripsack-{version}-{TARGET}.tar.gz")
-    write_previous_pin(previous_pin(version, sha256(core), sha256(helper)))
-    print(f".ci/pilot.json previous_release → {version}; commit it with the next version bump, "
-          f"with crates/gripsack-exec/tests/released/{version} re-exported "
-          "(scripts/upgrade_journey.py --export-corpus; see the release skill)")
-
-
-def pin_previous(args):
-    """Pin a published release by its published checksum sidecars."""
-    pin = previous_pin(args.version, "", "")
-    for kind in ("core", "helper"):
-        url = pin[kind]["url"]
-        with urllib.request.urlopen(f"{url}.sha256", timeout=60) as response:
-            sidecar = response.read().decode()
-        digest, _, name = sidecar.strip().partition("  ")
-        require(name == url.rsplit("/", 1)[1] and len(digest) == 64, f"unexpected sidecar for {url}")
-        pin[kind]["sha256"] = digest
-    write_previous_pin(pin)
-    print(f".ci/pilot.json previous_release → {args.version}")
 
 
 def main(argv=None):
@@ -515,13 +403,9 @@ def main(argv=None):
     p = commands.add_parser("prepare", help="build every release asset into ./dist")
     p.add_argument("--helper-from", type=Path, help="reuse measured helper bytes from this directory")
     p.set_defaults(func=prepare)
-    v = commands.add_parser("verify", help="check assets and run the installed-consumer smoke")
+    v = commands.add_parser("verify", help="check the release assets")
     v.add_argument("--dist", type=Path)
-    v.add_argument("--no-smoke", action="store_true", help="artifact checks only")
     v.set_defaults(func=verify)
-    pp = commands.add_parser("pin-previous", help="pin a published release as the upgrade gate's predecessor")
-    pp.add_argument("version")
-    pp.set_defaults(func=pin_previous)
     for name, func, text in (("status", status, "post the qualification status for a candidate"),
                              ("publish", publish, "publish a qualified candidate (dry run without --yes)")):
         c = commands.add_parser(name, help=text)

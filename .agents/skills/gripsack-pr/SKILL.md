@@ -23,8 +23,7 @@ link the governing RFC if one is required>
 
 ## checklist
 - [ ] relevant compose gates identified; actual results or checks not run stated
-- [ ] IR touched? schema + rust + typescript in this PR (gripsack-ir skill)
-      + golden IR generated directly when corpus replay is excluded
+- [ ] spec touched? `docs/spec/` edited in the same PR as the code it describes
 - [ ] changed flow exercised through the actual program
 - [ ] kernel/protocol change? Rust, Aeneas translation and Lean proofs updated together
 - [ ] docs, changelog and applicable RFC implementation state + registry row updated
@@ -32,13 +31,12 @@ link the governing RFC if one is required>
 
 ## Evidence contract
 
-- **Behavior changes**: e2e output showing the flow (apply/rollback
-  transcript against a fixture env repo), pasted in a fenced block.
+- **Behavior changes**: e2e output showing the flow (a transcript of the real binary in a sandboxed home), pasted in a fenced block.
 - **CLI output changes**: paste the before/after terminal text.
 - **Visual/user-facing**: explain flows with the website's animated diagrams
   (gripsack-dev.github.io) or `docs/diagrams/*.d2`, not terminal recordings.
-- **IR changes**: show current emitted workspace IR and rejection of retired
-  envelopes; retained storage behavior is a separate lifecycle check.
+- **Format or contract changes** (`gripsack.toml`, `gripsack.lock`, state on disk):
+  show the file before and after and the refusal of what is no longer read.
 
 ## Process
 

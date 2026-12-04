@@ -28,8 +28,8 @@ def read_pins(path, toolchain):
         source = directory / "pins.rs"
         source.write_text(
             "#![allow(dead_code)]\n"
-            "mod host { #[derive(Debug)] pub enum AssetTarget {"
-            + ",".join(PIN_VARIANTS) + "} }\n"
+            "#[derive(Debug)] pub enum AssetTarget {"
+            + ",".join(PIN_VARIANTS) + "}\n"
             + f"#[path = {json.dumps(str(path))}] mod pins;\n"
             + 'fn main() { println!("{:?}", pins::CONDA_VERSION);'
             + 'for (slot, hash) in pins::CONDA_SHA256 { println!("[\\"{:?}\\",{:?}]", slot, hash); } }\n'
@@ -87,7 +87,7 @@ def portable_notice_sources(here):
 
 
 def check_portable_notices(here):
-    embedded = here.parent.parent / "crates/gripsack-exec/src/workspace/sharing/notices"
+    embedded = here / "notices"
     for name, source in portable_notice_sources(here).items():
         copy = embedded / name
         if not copy.is_file() or copy.read_bytes() != source.read_bytes():
@@ -104,7 +104,7 @@ def source_digest(here):
     inputs.update(path for path in (here / "vendor").rglob("*") if path.is_file())
     # Notice copies are standalone-crate package inputs even though they are
     # not linked into the helper executable. Bind canonical and embedded bytes.
-    embedded = repo / "crates/gripsack-exec/src/workspace/sharing/notices"
+    embedded = here / "notices"
     for name, source in portable_notice_sources(here).items():
         inputs.update((source, embedded / name))
     pending = [here]
@@ -150,7 +150,7 @@ def source_digest(here):
                     pending.append(directory / dependency["path"])
     # The pin is checked independently against the measured binary. Hashing the
     # pin table into its own measurement would create a self-reference cycle.
-    inputs.discard(repo / "crates/gripsack-fetch/src/conda_pins.rs")
+    inputs.discard(repo / "crates/gripsack-engine/src/fetch/conda/pins.rs")
     result = hashlib.sha256(json.dumps(inherited, sort_keys=True, separators=(",", ":")).encode())
     for path in sorted(inputs):
         if not path.resolve().is_relative_to(repo):
@@ -166,7 +166,7 @@ def reuse(here, repo, source, dist, version, target, toolchain):
     manifest = json.loads((source / f"{name}.manifest.json").read_text())
     binary = source / name
     digest = sha(binary)
-    check_pin(version, target, digest, read_pins(repo / "crates/gripsack-fetch/src/conda_pins.rs", toolchain))
+    check_pin(version, target, digest, read_pins(repo / "crates/gripsack-engine/src/fetch/conda/pins.rs", toolchain))
     expected = {"schema": 1, "version": version, "target": target, "asset": name,
                 "sha256": digest, "bytes": binary.stat().st_size,
                 "lock_sha256": sha(here / "Cargo.lock"), "source_sha256": source_digest(here),
@@ -244,7 +244,7 @@ def main():
         env.pop(key, None)
     env.update(SOURCE_DATE_EPOCH="0", CARGO_INCREMENTAL="0", TZ="UTC", LC_ALL="C")
     toolchain = [] if os.environ.get("GRIPSACK_CONDA_PACKAGING_CONTAINER") else [f"+{COMPILER}"]
-    committed = read_pins(repo / "crates/gripsack-fetch/src/conda_pins.rs", toolchain) if args.check else None
+    committed = read_pins(repo / "crates/gripsack-engine/src/fetch/conda/pins.rs", toolchain) if args.check else None
     compiler = subprocess.check_output(["rustc", *toolchain, "-Vv"], text=True)
     if not compiler.startswith(f"rustc {COMPILER} "):
         raise SystemExit(f"expected Rust {COMPILER}, got {compiler}")

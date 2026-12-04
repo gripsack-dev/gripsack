@@ -1,10 +1,11 @@
-use std::path::{Path, PathBuf};
+//! Spec: docs/spec/store.md
+
+use std::path::Path;
 use std::sync::Mutex;
 
 pub static SERIAL: Mutex<()> = Mutex::new(());
 
 pub(crate) struct Sandbox {
-    cap: gripsack_host::fs::Dir,
     temp: tempfile::TempDir,
     old: Vec<(&'static str, Option<std::ffi::OsString>)>,
 }
@@ -15,7 +16,6 @@ impl Sandbox {
             .prefix("gripsack-case-")
             .tempdir_in("/tmp")
             .unwrap();
-        let cap = gripsack_host::fs::open_or_create(temp.path()).unwrap();
         let mut old = Vec::new();
         for key in [
             "HOME",
@@ -29,21 +29,11 @@ impl Sandbox {
             // All harness entries are serialized, and none starts worker threads.
             unsafe { std::env::set_var(key, temp.path()) };
         }
-        Self { cap, temp, old }
+        Self { temp, old }
     }
 
     pub fn home(&self) -> &Path {
         self.temp.path()
-    }
-    pub fn cap(&self) -> &gripsack_host::fs::Dir {
-        &self.cap
-    }
-    pub fn fixed(&self, relative: &'static str) -> PathBuf {
-        self.home().join(relative)
-    }
-
-    pub fn write(&self, relative: &'static str, bytes: &[u8]) {
-        gripsack_host::fs::atomic_write(&self.cap, Path::new(relative), bytes).unwrap();
     }
 }
 

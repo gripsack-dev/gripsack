@@ -6,6 +6,20 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Changed
+
+- **Gripsack 0.7 is a rewrite, in place.** `release/0.7.0` holds five new crates
+  (`gripsack-kernel`, `-manifest`, `-engine`, `-host`, `gripsack`) and carries
+  only what earns its place: the proved kernel modules and their Lean, the
+  storage port, the cap-std adapter, bounded HTTPS, archive unpacking, ELF facts,
+  the Conda helper path, `grip self-update` and the CI and release tooling. The
+  `gripsack.ts` frontend, the IR, the executor and the undo journal are not
+  carried, and 0.7 does not read the configuration or state of earlier releases.
+  The development build lists the 0.7.0 commands and answers all but
+  `self-update` with "not yet implemented". See the
+  [scope and progress of 0.7](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
+  and the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
+
 ### Removed
 
 - The unused `griplint` crate and its 20 config-linter data packs, together
@@ -324,7 +338,7 @@ User-visible changes per release. Design decisions live in the
 - `grip task status` and `task log` can inspect a retained invocation after
   its checkout is gone. Truncation warnings go to stderr without changing
   the saved bytes on stdout or JSON output. The full-history error links to
-  a [procedure for archiving terminal receipt/log pairs](https://gripsack.dev/docs/tasks.html#archiving-task-history);
+  a procedure for archiving terminal receipt/log pairs (see the [wiki](https://github.com/gripsack-dev/gripsack/wiki));
   active and indeterminate task evidence is not pruned.
 - SDK preflight diagnoses command bindings without an owning subject,
   incompatible runtime dependencies and package layouts, colliding literal
@@ -3103,8 +3117,7 @@ Breaking: the Python frontend, bun, and uv are removed.
   the mandatory sha256 sidecar, and atomically swap the running binary
   (takes effect next launch). brew/cargo/mise installs get their
   manager's command instead. `--check` reports only.
-- This changelog, mirrored at
-  [gripsack.dev/docs/changelog](https://gripsack.dev/docs/changelog.html).
+- This changelog; the documentation is on the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
 
 ## [0.16.2] — 2026-08-28
 

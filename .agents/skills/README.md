@@ -5,7 +5,6 @@ gotchas, and conventions.
 
 | Skill | Purpose |
 |---|---|
-| [gripsack-ir](gripsack-ir/SKILL.md) | evolve the IR schema safely (three sides, versioning, provenance) |
-| [gripsack-e2e](gripsack-e2e/SKILL.md) | write flow tests: fixture env repos, sandboxed HOME, generation assertions |
-| [gripsack-release](gripsack-release/SKILL.md) | the two-artifact release process (core/ts tags, registries) |
+| [gripsack-e2e](gripsack-e2e/SKILL.md) | write flow tests: the real binary, sandboxed HOME, a fake release host |
+| [gripsack-release](gripsack-release/SKILL.md) | the release process (core and Conda helper share one `core-vX.Y.Z`) |
 | [gripsack-pr](gripsack-pr/SKILL.md) | author PRs: template + evidence contract |

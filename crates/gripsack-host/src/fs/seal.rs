@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+//!
 //! Read-only published store trees (issue #404).
 //!
 //! Publication already strips write bits from regular files (0016 §D3). Sealing

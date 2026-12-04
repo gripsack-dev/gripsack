@@ -6,12 +6,11 @@ fresh committed checkout; the same commands work in any developer checkout.
 Nothing here publishes.
 
     test      fmt + clippy -D warnings + cargo test (compose `test`) + script unit tests
-    ts-test   deno frontend tests and example type-checks (compose `ts-test`)
     e2e       flow tests against the real debug binary (compose `e2e`)
     audit     cargo audit of the core and helper lockfiles (compose `audit`)
-    package   release.py prepare: core tarball, Conda helper (pin-checked), SDK, installer
-    smoke     release.py verify: static binary, embedded SBOM, versions, checksums and the
-              installed-consumer smoke against the pinned website/example repositories
+    package   release.py prepare: core tarball, Conda helper (pin-checked), installer
+    smoke     release.py verify: static binary, embedded SBOM, versions, checksums, helper
+              manifest and the installer
     proofs    compose `proofs` (plan/0056 §7): Lean proofs, drift check, axiom audit, mutants
 """
 from __future__ import annotations
@@ -31,7 +30,6 @@ def compose(service):
 
 GATES = {
     "test": compose("test") + [[sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"]],
-    "ts-test": compose("ts-test"),
     "e2e": compose("e2e"),
     "audit": compose("audit"),
     "package": [[sys.executable, "scripts/release.py", "prepare"]],

@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+//!
 //! One atomic-file implementation with explicit file and namespace barriers.
 use crate::fs::{
     Boundary, Dir, create_dir_all, create_temp, fsync_dir, operation, parent_rel, remove_file,

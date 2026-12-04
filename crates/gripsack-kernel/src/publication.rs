@@ -1,3 +1,5 @@
+//! Spec: docs/spec/deploy.md
+//!
 //! Generation numbering and publication (plan/0056 K6, F2 step 5).
 //!
 //! Generations are immutable history: a number names one published state

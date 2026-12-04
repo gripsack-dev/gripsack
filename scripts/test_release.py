@@ -2,7 +2,6 @@
 import json
 from pathlib import Path
 import struct
-import tempfile
 import unittest
 import zlib
 
@@ -49,9 +48,10 @@ SBOM = zlib.compress(json.dumps({"packages": [
 
 class PureLogic(unittest.TestCase):
     def test_versions_must_be_coordinated(self):
-        self.assertEqual(release.coordinated_version("1.2.3", "1.2.3", "1.2.3"), "1.2.3")
+        self.assertEqual(release.coordinated_version("1.2.3", "1.2.3"), "1.2.3")
+        self.assertEqual(release.coordinated_version("0.7.0-dev", "0.7.0-dev"), "0.7.0-dev")
         with self.assertRaises(release.ReleaseError):
-            release.coordinated_version("1.2.3", "1.2.3", "1.2.4")
+            release.coordinated_version("1.2.3", "1.2.4")
 
     def test_asset_set_matches_last_release_minus_evidence(self):
         self.assertEqual(release.asset_names("0.51.0"), [
@@ -63,7 +63,7 @@ class PureLogic(unittest.TestCase):
             "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.LICENSE-pixi",
             "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.LICENSE-UV-MIT",
             "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.LICENSE-rattler",
-            "gripsack-core-0.51.0.tgz", "install.sh"])
+            "install.sh"])
         self.assertEqual(release.tag_for("0.51.0"), "core-v0.51.0")
 
     def test_profile_declares_the_release_assets(self):
@@ -74,30 +74,6 @@ class PureLogic(unittest.TestCase):
         self.assertEqual(gates["package"]["outputs"], expected)
         self.assertEqual(gates["smoke"]["inputs"], expected)
         self.assertEqual(profile["version"], release.workspace_version())
-
-    def test_profile_pins_a_published_previous_release(self):
-        profile = json.loads((ROOT / ".ci/pilot.json").read_text())
-        pin = profile["external_inputs"]["previous_release"]
-        self.assertEqual(pin, release.previous_pin(pin["version"], pin["core"]["sha256"], pin["helper"]["sha256"]))
-        for kind in ("core", "helper"):
-            self.assertRegex(pin[kind]["sha256"], r"^[0-9a-f]{64}$")
-        older = tuple(map(int, pin["version"].split(".")))
-        self.assertLess(older, tuple(map(int, profile["version"].split("."))),
-                        "the upgrade gate's predecessor must be an earlier release")
-
-    def test_publishing_moves_the_previous_release_pin(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            path = Path(scratch) / "pilot.json"
-            original = json.loads((ROOT / ".ci/pilot.json").read_text())
-            path.write_text(json.dumps(original, indent=2) + "\n")
-            release.write_previous_pin(release.previous_pin("9.9.9", "a" * 64, "b" * 64), path)
-            moved = json.loads(path.read_text())
-            self.assertEqual(moved["external_inputs"]["previous_release"]["version"], "9.9.9")
-            self.assertTrue(moved["external_inputs"]["previous_release"]["helper"]["url"]
-                            .endswith("/core-v9.9.9/gripsack-conda-9.9.9-x86_64-unknown-linux-musl"))
-            moved["external_inputs"].pop("previous_release")
-            original["external_inputs"].pop("previous_release")
-            self.assertEqual(moved, original, "only the pin moves")
 
     def test_sidecar(self):
         self.assertTrue(release.sidecar_ok("ab  x.tar.gz\n", "x.tar.gz", "ab"))
@@ -140,7 +116,7 @@ class PureLogic(unittest.TestCase):
 
     def test_qualification_must_cover_gates_and_assets(self):
         record, candidate, candidate_id = self.qualified()
-        self.assertEqual(len(release.qualification_artifacts(record, candidate, candidate_id)), 10)
+        self.assertEqual(len(release.qualification_artifacts(record, candidate, candidate_id)), 9)
         with self.assertRaises(release.ReleaseError):
             release.qualification_artifacts(record, candidate, "d" * 64)
         record["gates"] = record["gates"][:-1]

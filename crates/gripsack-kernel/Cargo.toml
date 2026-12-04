@@ -1,6 +1,6 @@
 [package]
 name = "gripsack-kernel"
-description = "gripsack ring-0 kernel (plan/0056): pure decisions in plain safe Rust, translated to Lean 4 by Charon/Aeneas and proved under proofs/"
+description = "gripsack ring-0 kernel (docs/spec/architecture.md): pure decisions in plain safe Rust, translated to Lean 4 by Charon/Aeneas and proved under proofs/"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,6 +10,10 @@ repository.workspace = true
 # no floats, no `dyn`, `no_std` + `alloc`. scripts/check_architecture.py
 # enforces the empty set.
 [dependencies]
+
+[package.metadata.tauten]
+tier = "kernel"
+layer = "kernel"
 
 # Read by Charon when the `proofs` gate translates this crate
 # (proofs/extract.sh). Translation starts from the decision modules under
@@ -21,16 +25,6 @@ start_from = [
     "gripsack_kernel::generation",
     "gripsack_kernel::selection",
     "gripsack_kernel::retention",
-    "gripsack_kernel::journal",
-    "gripsack_kernel::journal_run",
-    "gripsack_kernel::recover",
-    "gripsack_kernel::ownership",
-    "gripsack_kernel::rollback",
-    "gripsack_kernel::gc",
     "gripsack_kernel::block",
-    "gripsack_kernel::activation",
     "gripsack_kernel::publication",
-    "gripsack_kernel::apply",
-    "gripsack_kernel::directory",
-    "gripsack_kernel::update_survey",
 ]

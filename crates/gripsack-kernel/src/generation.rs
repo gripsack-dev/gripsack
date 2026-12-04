@@ -1,3 +1,5 @@
+//! Spec: docs/spec/deploy.md
+//!
 //! Generation identities and strictly ordered inventories. Serialization and
 //! filesystem enumeration stay in the store; the kernel receives admitted
 //! values.

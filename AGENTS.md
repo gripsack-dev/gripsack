@@ -1,12 +1,19 @@
 # AGENTS.md — working agreements for gripsack
 
-Your whole environment in one bag: packages from any source plus dotfiles,
-described once in typed TypeScript, deployed by a Rust core into a
-hash-addressed store with generations and rollback. The frontend
-evaluates a workspace to IR (JSON) inside a sandboxed, provisioned Deno —
-facts are core-injected, effects are explicit probes — and the core
-only ever consumes IR ([RFC 0001](docs/rfcs/2026-08-22-architecture.md), [RFC 0013](docs/rfcs/2026-08-28-constrained-evaluation.md)). Sourcing splits into
-core-side resolution and exec-time transports ([RFC 0002](docs/rfcs/2026-08-22-sourcing.md)).
+Your tools, environments and dotfiles in one TOML file. Gripsack 0.7 reads
+`gripsack.toml`, pins every input in `gripsack.lock`, runs commands in named
+environments (`grip run`, `grip shell`) and deploys a home workspace as
+generations in a hash-addressed store, with rollback. It is a rewrite in place
+([#497](https://github.com/gripsack-dev/gripsack/issues/497)): this branch,
+`release/0.7.0`, holds six crates and only what earns its place; `main` stays
+0.63 until 0.7 replaces it. The development build lists the 0.7.0 commands and
+implements `self-update`; the rest say "not yet implemented".
+
+Every decision is a pure function over data and every effect is a small command
+that something else interprets. Decisions live in the kernel and are proved;
+drivers interpret commands over ports; adapters implement the ports. Read
+`docs/spec/architecture.md` first (it arrives with PR #496; until then
+`git show origin/docs/0.7-architecture:docs/spec/architecture.md`).
 
 ## Build & test — docker first
 
@@ -14,20 +21,21 @@ Run the gates in containers, not on the host. The host has no toolchain
 contract; the image does. Images build with BuildKit.
 
 ```
-python3 scripts/local_ci.py test          # compose test (fmt/clippy/Rust tests) + Python script tests
-docker compose run --build --rm ts-test   # typescript frontend tests (deno)
-docker compose run --build --rm e2e       # offline flow tests (real binary + real frontend)
+python3 scripts/local_ci.py test          # compose test (fmt, clippy, Rust tests, architecture check) + Python script tests
+docker compose run --build --rm e2e       # offline flow tests: the real binary and a fake release host
 docker compose run --build --rm audit     # cargo audit, core + helper locks
 docker compose run --build --rm proofs    # extraction drift, Lean, axiom audit and source mutants
 python3 scripts/release.py prepare        # release assets → ./dist/
-python3 scripts/release.py verify         # artifact checks + installed-consumer smoke
-docker compose run --build --rm diagram   # render docs/diagrams/*.d2
+python3 scripts/release.py verify         # artifact checks: static binary, SBOM, versions, checksums, installer
+python3 scripts/check_architecture.py     # the six crates, their rings and allowlists
 ```
 
 The local Buildbot runs the required gates declared in [`.ci/pilot.json`](.ci/pilot.json)
-via `scripts/local_ci.py` (see Workflow). Optional and only when asked: `model` (TLC), `fuzz`,
-`scripts/check_reproducible.sh`. Never dispatch fuzz without an
-owner request.
+via `scripts/local_ci.py` (see Workflow): `test`, `e2e`, `audit`, `proofs`,
+`package` and `smoke`. Optional and only when asked: `fuzz`,
+`scripts/check_reproducible.sh`. The `model` gate (TLC) returns with
+[#502](https://github.com/gripsack-dev/gripsack/issues/502). Never dispatch fuzz
+without an owner request.
 
 `--build` after every source change or the image runs stale code. Host
 `cargo test` / `pytest e2e` are fine for fast iteration; always finish
@@ -38,8 +46,8 @@ Scope is Linux/WSL x86_64 only (`PLATFORM-LINUX-X64-2026-10-09`).
 Other architectures, macOS and native Windows are out of scope until an
 explicit owner decision.
 
-TLC writes run artifacts next to the spec (`specs/states/`, `*_TTrace_*`,
-root-owned). Commit specs and cfgs, never run debris. Keep a
+TLC (once #502 lands) writes run artifacts next to the model (`models/states/`,
+`*_TTrace_*`, root-owned). Commit models and cfgs, never run debris. Keep a
 counterexample as a cfg that must FAIL, not as a committed trace.
 
 ## Storage hygiene — standing owner authorization
@@ -79,132 +87,56 @@ permissions or preserved engine identity: verify both and run a retained image.
 
 ## Where things are
 
-| Path | Contents |
-|---|---|
-| [RFC registry](docs/rfcs/README.md) | Design contracts, historical IDs and tracking issues. New work starts in [GitHub issues](https://github.com/gripsack-dev/gripsack/issues), not a numbered plan. |
-| [Verified foundation](docs/rfcs/2026-11-08-verified-foundation.md) | **the active epic**: rings, Lean-proved kernel, target crate layout, trim register, phase ledger |
-| `docs/diagrams/` | d2 sources + rendered SVGs (end-state architecture) |
-| `docs/operations/` | workstation operator runbooks (storage) |
-| `schema/ir/v10.json` | Current native workspace, service and portable-package authoring contract. Strict historical readers exist only for retained data; current execution admits IR10 |
-| `crates/gripsack-ir` | IR types + validation (mirrors the schema) |
-| `crates/gripsack-kernel` | ring 0: pure decisions and protocol machines, no dependencies, proved in Lean under `proofs/` |
-| `crates/gripsack-host` | ring 2: storage trait + MemFs, protocol drivers, cap-std `fs`, process supervisor (`process`), store layout and wire codecs (`store`: paths, hashes, journal, manifests, selections, generations, activation storage) |
-| `crates/gripsack-exec` | Native package/task/profile lifecycle, services, scheduled jobs, semantic review and portable sharing |
-| `crates/gripsack-fetch` | built-in fetchers + tool provisioning (deno) |
-| `crates/gripsack-conda` | Coherent Conda/wheel lock, archive, protocol and installed-tree admission |
-| `tools/conda-helper` | Separately locked, pinned Rattler/Pixi/UV materializer and release packaging |
-| `crates/gripsack` | the `grip` CLI |
-| `typescript/` | The typed workspace SDK (`@gripsack/core`); also embedded in the binary |
-| `e2e/` | pytest flow tests against the real binary + golden IR corpus |
-| `specs/` | TLA+ models: TLC cfgs are bug-finders (no TLAPS) |
-| `.agents/skills/` | maintainer skills: IR evolution, e2e, release, PR |
-| `skills/` | public skills: `gripsack-debug` (reading run logs), `gripsack-adopt` |
-| `crates/gripsack-trace` | run tracing: JSONL logs with causal spans |
+Six crates, one per ring plus the binary (Tauten layout: authority-free code is a core-tier crate, the binary holds `main` and wiring). Dependencies point down the table only;
+`scripts/check_architecture.py` (in the `test` gate) checks the edges, the
+third-party allowlists, the Tauten tiers and that `gripsack-cli` does not import
+the host.
 
-### Native sharing ownership
-
-`gripsack-exec::workspace::sharing` owns the passive portable package boundary:
-`format` admits strict canonical closure metadata, `trust` authenticates exact
-DSSE bytes against local namespace/layout/validator policy, `registry` transfers
-digest-bound OCI artifact envelopes, and `runtime`/`receipt` validate, publish
-and re-admit through the existing store/lifecycle roots. `pack` is an explicit
-publisher effect, not a relocator. `sharing::conda` passes original archives and
-the core-pinned helper to the ordinary independently validated Conda materializer.
-`gripsack-conda::wheels` owns bounded original-wheel admission, Python/tag/
-dependency compatibility and expected installed inventories. The separately
-pinned helper's UV installer owns effects; `workspace::conda::validate` merges
-Conda/wheel ownership before execution and independently validates the complete
-result and normalized receipts afterward. No wheel resolver or pip invocation
-is introduced.
-The CLI supplies private signing/authentication files only to those effect
-adapters; no key or registry credential enters IR, semantic snapshots or receipts.
-Consumers and retained jobs call common current-trust admission before launch.
-Transport cannot activate profiles, execute publisher checks or register jobs.
-Retention contains imported receipts, payloads, original archives and helper
-objects independently of producer paths and registry availability.
-
-### Service, job and review ownership
-
-`gripsack-exec::services` owns Docker Engine Unix-HTTP effects, workspace-private
-resource ownership and readiness. Only explicit `up` grants startup authority;
-task prerequisites observe existing health. No Docker CLI parsing, remote socket
-fallback, Gripsack daemon or implicit volume deletion. Inherited credentials are
-resolved only by that launch adapter, never by evaluation or snapshot capture.
-
-`workspace::schedules` owns captured revisions and checked systemd user units.
-The existing profile journal, activation ledger and lifecycle session own
-registration and admission; the common task runner owns each finite invocation.
-Unknown manager/process outcomes retain their roots. No automatic hook rollback.
-
-`semantic` owns bounded admitted snapshots and pure old/new comparisons;
-configuration views explain exact proposed bytes without rewriting them.
-`saved_plan` revalidates the reviewed scope under the existing lifecycle session
-before the shared planner. Reports and publisher signatures never grant host-write
-authority. BuildKit, Homebrew and their executable authoring paths are retired;
-stored data needed for rollback and integrity retains its original meaning.
-
+| Path | Ring | Contents |
+|---|---|---|
+| `crates/gripsack-kernel` | 0 | Pure decisions in the Aeneas subset, `no_std`, no dependencies, proved in Lean under `proofs/`. Carried: `block` (K5), `generation`, `publication`, `selection` (the transaction identity), `ids` (K6) and `retention` (K4). Skeletons for what comes: `select`, `glob`, `tree`, `version`, `lock`, `deploy`, `converge` |
+| `crates/gripsack-manifest` | 1 | The `gripsack.toml` reader and typed model, the `gripsack.lock` codec, `resolve`, the home plan, diagnostics as data. No capability parameters. Skeletons only |
+| `crates/gripsack-engine` | 2 | `port/` (the `Storage` trait, `MemFs` and the crash explorer, the conformance suite), `fetch/` (hardened unpacking through the port, verified download, ELF facts, the Conda helper protocol), skeleton drivers for lock, store, deploy, env, gc. Never names an adapter |
+| `crates/gripsack-host` | 3 | The adapters: `fs/` (cap-std and `RealFs`), `net/` (bounded HTTPS over rustls), `proc/` (bounded spawn, the Conda helper process), `locks` |
+| `crates/gripsack-cli` | 4 | Core tier, never the host: `cli.rs` (clap types), `commands/` (one per command, effects through port traits), `render.rs`, `exit.rs` |
+| `crates/gripsack` | wiring | `grip`: `main.rs` builds the adapters and wires the ports into `gripsack-cli`; carries `self_update` until it moves behind the ports |
+| `tools/conda-helper` | — | The separately locked, pinned Rattler/Pixi/UV helper and its release packaging |
+| `fuzz/` | — | The archive fuzz target |
+| `proofs/` | — | Lean project: `Extracted/` (Charon + Aeneas translation, committed), `Kernel/` proofs, `Audit.lean` (required claims, axiom audit), `mutants.py`, `gate.sh` |
+| `e2e/` | — | pytest flow tests against the real binary (`test_cli`, `test_self_update`, `test_installer`) with a fake release host |
+| `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_pins.py`, fuzz and reproducibility drivers |
+| `docs/rfcs/` | — | Dated design contracts and the [RFC registry](docs/rfcs/README.md). New work starts in [GitHub issues](https://github.com/gripsack-dev/gripsack/issues) |
+| `docs/spec/` | — | Living component specs (PR #496) |
+| `docs/operations/` | — | Workstation operator runbooks (storage) |
 
 ## Contracts to read before changing behavior
 
-- [Verified foundation](docs/rfcs/2026-11-08-verified-foundation.md) — the active direction. It supersedes
-  0047's tooling decisions and 0048's verification/evidence/release contract.
-
-- [One workspace surface](docs/rfcs/2026-10-27-workspace-only-product.md) — current workspace-only API and
-  clean alpha cutover; supersedes historical module and old-reader contracts.
-
-- [Architecture](docs/rfcs/2026-08-22-architecture.md) — modules, store, generations, ownership
-  modes, activation, invariants (§9 holds or nothing does).
-- [Sourcing](docs/rfcs/2026-08-22-sourcing.md) — resolver/transport split, fetcher protocol,
-  hash verification rules.
-- [Constrained evaluation](docs/rfcs/2026-08-28-constrained-evaluation.md) — the eval boundary: one
-  frontend, sandboxed Deno, injected facts, probes. Approval is not a gate (#409): local repos are
-  trusted, remotes are trusted on first use, and `grip plan`/`apply` flag new hooks, fetch domains
-  and destinations outside `~`.
-- [Repository and tooling](docs/rfcs/2026-08-22-repo-and-tooling.md) — this file's details: gates, releases,
-  versioning, IR compatibility policy.
-- `.agents/skills/gripsack-ir/` — how to evolve the IR safely.
+- The 0.7 RFC (PR #491) fixes the product: schema, lock, commands, state and
+  the deployment model. `docs/spec/` (PR #496) fixes how it is built; a change
+  to a contract the RFC fixes needs the owner and an RFC amendment.
+- [RFC registry](docs/rfcs/README.md) — earlier contracts and their status.
 
 ## Hard rules
 
 - **rustls only, never openssl** — the musl static binary is the north
   star; openssl breaks it.
-- **IR changes touch all three sides in one PR**: `schema/`,
-  `crates/gripsack-ir`, `typescript/`. Bump `ir_version` on breaking
-  change.
-- **Provenance is mandatory** — every semantic IR declaration carries
-  its emitting source location (`span: {file, line, col?}` on the
-  current wire); nested field values inherit their declaring node's
-  location. Provenance is required throughout the workspace contract.
-- The core never evaluates authored code; IR and the evaluator never receive
-  credentials. Narrow native signing/authentication adapters own explicitly
-  selected secrets and exclude them from IR, receipts and logs. The
-  frontend runs sandboxed (no env vars, no network, no subprocesses);
-  host facts arrive via the inputs envelope, effects as probes. The
-  lockfile is the sole source of pinning.
-- Never auto-rollback on post-activation hook failure (0001 §3.8).
-
-## Foundation rules (RFC 0056)
-
-- **Rings.** Ring 0 kernel (pure decisions) and ring 1 protocol machines
-  (sans-IO) are proved in Lean over the Aeneas translation of the shipped
-  Rust. Ring 2 host code stays small with registered assumptions; ring 3
-  admits untrusted input. Move code inward to gain guarantees.
-  Dependencies flow inward only: `gripsack → exec/fetch → host → kernel`,
-  `ir → kernel`; `scripts/check_architecture.py` (in the `test` gate)
-  enforces the edge map and rejects the retired `-store`/`-policy`/`-fs`/
-  `-process` crates.
-- **Kernel code** (`gripsack-kernel`, once it exists): no IO, no floats, no
-  `dyn`, no dependencies. Change it together with its Lean proofs; the
+- **Kernel code** (`gripsack-kernel`): no IO, no floats, no `dyn`, no
+  dependencies, `no_std`. Change it together with its Lean proofs; the
   `proofs` gate checks the committed translation has not drifted.
-- **One proof language.** Verus is gone (RFC 0056 F2 step 10a). Don't add
-  TLAPS proofs or hand-mirrored Rust "model" explorers. Never close a theorem with `sorry`
-  or an axiom that assumes the claim; the axiom audit rejects it.
+- **The engine never names an adapter.** Every effect is a port method, so
+  every driver runs against the in-memory fakes with faults injected. A
+  decision found above ring 0 is a defect in the design: move it into the
+  kernel and prove it.
+- **One proof language.** Don't add TLAPS proofs or hand-mirrored Rust "model"
+  explorers. Never close a theorem with `sorry` or an axiom that assumes the
+  claim; the axiom audit rejects it.
 - **The survival rule.** An artifact stays only if it is a machine-checked
   proof, a test guarding user-visible behaviour, or a counterexample finder
   that caught a real bug. No committed logs, receipts, evidence indexes,
   waiver IDs or checkers of checkers.
 - **The release rule.** A release is the required gates green on the exact
   source. Nothing hand-assembled.
+- A failing hook is reported and never undoes a generation.
 
 ## Workflow
 
@@ -219,12 +151,11 @@ stored data needed for rollback and integrity retains its original meaning.
   see `~/workspace/SHARED-BUILDBOT-CI-PLAN.md` §15), then post the status with
   `python3 scripts/release.py status <candidate_id>`. `ci-infra` and the
   shared plan serve several projects — don't edit them from here.
-- Hosted workflows (`audit`, `upstream-watch`,
-  `template-mirror`, `fuzz`) are diagnostics or maintenance and never gate
-  anything.
+- Hosted workflows (`audit`, `upstream-watch`, `fuzz`) are diagnostics or
+  maintenance and never gate anything.
 - Releases: `python3 scripts/release.py publish <candidate_id> --notes N.md
   [--yes]` uploads the qualified bytes (never rebuilt) as immutable
-  `core-vX.Y.Z` matching the `gripsack` crate version. Unsigned,
+  `core-vX.Y.Z` matching the `gripsack` crate version (a pre-release such as `0.7.0-dev` is an ordinary version string to `scripts/release.py`). Unsigned,
   GitHub-asset-only; no npm/crates.io. See `.agents/skills/gripsack-release`.
 - The website lives in `gripsack-dev/gripsack-dev.github.io` — edit there,
   not here. Build static pages locally from a selected core commit and

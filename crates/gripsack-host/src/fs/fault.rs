@@ -1,22 +1,11 @@
+//! Spec: docs/spec/store.md
+//!
 //! Debug/test-only observation and fault injection at real filesystem calls.
 //! Release builds inline directly to the operation; no environment lookups.
 
 use std::{io, path::Path};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Boundary {
-    /// Opt-in read failures; excluded from the durability-only trace by default.
-    Read,
-    Write,
-    Mode,
-    FileSync,
-    DirSync,
-    FilePublish,
-    TreePublish,
-    Unlink,
-    Mkdir,
-    Symlink,
-}
+pub use gripsack_engine::port::Boundary;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edge {
     Before,

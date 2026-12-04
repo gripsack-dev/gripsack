@@ -1,8 +1,10 @@
-//! gripsack ring-0 kernel (plan/0056): pure decisions over typed state.
+//! Spec: docs/spec/architecture.md
+//!
+//! gripsack ring-0 kernel: pure decisions over typed state.
 //!
 //! Everything here is plain safe Rust shaped for the Charon/Aeneas
 //! translation: no IO, no floats, no `dyn`, no dependencies, `no_std`
-//! plus `alloc`. The `proofs` compose gate translates this crate to Lean 4
+//! plus `alloc`. The `proofs` gate translates this crate to Lean 4
 //! (`proofs/Extracted/`, committed) and proves the kernel theorems over
 //! that translation (`proofs/Kernel/`). Proofs are about the shipped code:
 //! there is no hand-written Lean copy of these functions.
@@ -17,24 +19,24 @@
 
 extern crate alloc;
 
-pub mod activation;
-pub mod apply;
+// Carried from 0.63 with their proofs: block splice (K5), numbering (K6),
+// retention (K4).
 pub mod block;
 pub mod convenience;
-pub mod directory;
-pub mod gc;
 pub mod generation;
 pub mod ids;
-pub mod journal;
-pub mod journal_run;
-pub mod ownership;
 pub mod publication;
-pub mod recover;
 pub mod retention;
-pub mod rollback;
 pub mod selection;
-pub mod update_survey;
+
+// New in 0.7; each lands with its theorems (docs/spec).
+pub mod converge;
+pub mod deploy;
+pub mod glob;
+pub mod lock;
+pub mod select;
+pub mod tree;
+pub mod version;
 
 pub use generation::{GenerationId, GenerationList};
 pub use ids::{CmdId, DestId, Digest, GenId, TxId};
-pub use selection::Classification;

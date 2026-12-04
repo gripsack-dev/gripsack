@@ -17,7 +17,7 @@ A [GitHub issue](https://github.com/gripsack-dev/gripsack/issues) tracks a probl
 | `rfc` | The issue tracks a specific RFC; link the file from the issue and the issue from the RFC. Replace `needs-rfc` when the RFC is linked; its frontmatter records the decision. |
 | `needs-proof` | A ring 0 decision or ring 1 protocol needs Lean proof over the Aeneas translation of the shipped Rust. Remove when the obligation is discharged, not when a test passes. |
 
-Use a type label (`bug`, `enhancement`, or `documentation`). Add an area when it helps route work: `area/kernel` (includes proofs), `area/host`, `area/ir` (includes the TypeScript SDK), `area/exec`, `area/fetch`, `area/cli`, or `area/release`. A blocker or area is not a triage decision.
+Use a type label (`bug`, `enhancement`, or `documentation`). Add an area when it helps route work: `area/kernel` (includes proofs), `area/manifest`, `area/engine`, `area/host`, `area/cli`, or `area/release`. A blocker or area is not a triage decision.
 
 ## Scheduling and closure
 

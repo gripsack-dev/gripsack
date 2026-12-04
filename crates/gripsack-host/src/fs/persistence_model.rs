@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+//!
 //! The model consumes traces from the shipped primitives, not a shadow writer.
 //! At any cut before directory sync a name may be old or new, but a published
 //! new file must already have durable bytes AND mode. A synced directory must

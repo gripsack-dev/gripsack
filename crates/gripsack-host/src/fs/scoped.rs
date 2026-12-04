@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+//!
 //! Pin a real child object without following its final symlink. Path
 //! containment remains cap-std's responsibility; raw syscall flags live here.
 use crate::fs::{Dir, cap_std};

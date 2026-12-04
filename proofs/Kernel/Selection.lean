@@ -1,13 +1,11 @@
 import Extracted.GripsackKernel
 
 /-!
-# Commit classification — CLASSIFY-001 (plan/0056 K3)
+# Selection identity (K6)
 
 Theorems over the Aeneas translation of `gripsack_kernel::selection`
 (`Extracted/GripsackKernel.lean`): the kernel's identity functions are
-equality, and `classify` satisfies the three biconditionals of the former
-Verus contract — Committed iff current = target; Uncommitted iff fresh with
-no current, or current = previous ≠ target; Ambiguous otherwise. Equality is
+equality, and `fresh` admits a flip only onto a new transaction. Equality is
 exact identity: generation number, pointer shape and every transaction byte.
 
 Every theorem is a total-correctness Hoare triple `f args ⦃ r => P r ⦄`: the
@@ -100,48 +98,6 @@ theorem SelectionIdentity.same_spec (a b : selection.SelectionIdentity) :
     · step with TransactionId.same_spec as ⟨ r', hr' ⟩
       simp_all
     · simp_all
-
-/-- Case analysis shared by the three CLASSIFY-001 biconditionals. -/
-macro "classify_cases" facts:ident : tactic => `(tactic| (
-  unfold selection.classify
-  rcases $facts:ident with ⟨previous, target, current⟩
-  cases current <;> cases previous
-  case none.none => simp
-  case none.some => simp
-  case some.none =>
-    step with SelectionIdentity.same_spec as ⟨ r, hr ⟩
-    split_ifs with h1 <;> simp_all
-  case some.some =>
-    step with SelectionIdentity.same_spec as ⟨ r, hr ⟩
-    split_ifs with h1
-    · simp_all
-    · step with SelectionIdentity.same_spec as ⟨ r', hr' ⟩
-      split_ifs with h2 <;> simp_all))
-
-/-- CLASSIFY-001 (i): Committed iff the live pointer is exactly the target. -/
-theorem classify_committed_iff (facts : selection.RecoveryFacts) :
-    selection.classify facts ⦃ c =>
-      c = .Committed ↔ facts.current = some facts.target ⦄ := by
-  classify_cases facts
-
-/-- CLASSIFY-001 (ii): Uncommitted iff the run was fresh with no current
-pointer, or the pointer is still the previous selection and not the target. -/
-theorem classify_uncommitted_iff (facts : selection.RecoveryFacts) :
-    selection.classify facts ⦃ c =>
-      c = .Uncommitted ↔
-        ((facts.current = none ∧ facts.previous = none) ∨
-         (facts.previous.isSome ∧ facts.current = facts.previous ∧
-          facts.current ≠ some facts.target)) ⦄ := by
-  classify_cases facts
-
-/-- CLASSIFY-001 (iii): Ambiguous otherwise — recovery changes nothing. -/
-theorem classify_ambiguous_iff (facts : selection.RecoveryFacts) :
-    selection.classify facts ⦃ c =>
-      c = .Ambiguous ↔
-        (facts.current ≠ some facts.target ∧
-         ¬ (facts.current = none ∧ facts.previous = none) ∧
-         ¬ (facts.previous.isSome ∧ facts.current = facts.previous)) ⦄ := by
-  classify_cases facts
 
 /-- (K6) A flip binds a transaction that differs from the one it replaces
 (never a legacy pointer). Apply's publication and rollback's reselection both

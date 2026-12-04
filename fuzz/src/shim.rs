@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+
 // Include!()'d by every fuzz_targets/*.rs bin — a bin's own compilation units
 // participate in the link whole, so this definition is always present.
 //

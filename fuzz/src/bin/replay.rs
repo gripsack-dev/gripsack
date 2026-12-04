@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+
 use std::path::PathBuf;
 
 fn main() {

@@ -10,11 +10,11 @@
 
 mod support;
 
-use gripsack_host::storage::{
+use gripsack_engine::port::Errno;
+use gripsack_engine::port::{
     CrashKinds, CrashPoint, ExploreError, MemDir, MemFs, PendingBound, Permissions, Storage,
     explore,
 };
-use rustix::io::Errno;
 use std::io;
 use support::{
     ExistingDirs, STAGED, WriteOrder, atomic_write, create_dir_all, file_at, name, symlink_replace,

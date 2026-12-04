@@ -156,7 +156,7 @@ fn uv_installs_exact_independent_inventory_at_final_prefix_without_bytecode() {
         .filter(|(path, owner)| owner.as_str() == "wheel:demo" && !path.starts_with("conda-meta/"))
         .map(|(path, _)| path.clone())
         .collect();
-    gripsack_conda::receipt::verify_wheel(
+    gripsack_engine::fetch::conda::receipt::verify_wheel(
         fs::File::open(staging.join(&receipts[0].wheel_meta)).unwrap(),
         &closure.wheels[0],
         &installed,
@@ -298,13 +298,13 @@ fn closure_uses_actual_conda_distribution_metadata_and_extra_fixedpoint() {
     let mut closure = closure(wheel);
     closure.wheels[0].requires_dist =
         vec!["different_project[fast]>=2; sys_platform == 'linux'".into()];
-    assert!(gripsack_conda::wheels::validate_dependencies(&closure, &[]).is_err());
+    assert!(gripsack_engine::fetch::conda::wheels::validate_dependencies(&closure, &[]).is_err());
     let metadata = vec![
         ("lib/python3.12/site-packages/different_project-2.0.dist-info/METADATA".into(),
             b"Metadata-Version: 2.3\nName: Different.Project\nVersion: 2.0\nRequires-Dist: accelerator>=1; extra == 'fast'\n\n".to_vec()),
     ];
     assert!(
-        gripsack_conda::wheels::validate_dependencies(&closure, &metadata).is_err(),
+        gripsack_engine::fetch::conda::wheels::validate_dependencies(&closure, &metadata).is_err(),
         "an activated dependency extra requires its complete closure"
     );
     let mut complete = metadata;
@@ -312,13 +312,13 @@ fn closure_uses_actual_conda_distribution_metadata_and_extra_fixedpoint() {
         "lib/python3.12/site-packages/accelerator-1.0.dist-info/METADATA".into(),
         b"Metadata-Version: 2.3\nName: accelerator\nVersion: 1.0\n\n".to_vec(),
     ));
-    gripsack_conda::wheels::validate_dependencies(&closure, &complete).unwrap();
+    gripsack_engine::fetch::conda::wheels::validate_dependencies(&closure, &complete).unwrap();
     complete.push((
         "lib/python3.12/site-packages/demo-1.0.dist-info/METADATA".into(),
         b"Metadata-Version: 2.3\nName: demo\nVersion: 1.0\n\n".to_vec(),
     ));
     assert!(
-        gripsack_conda::wheels::validate_dependencies(&closure, &complete).is_err(),
+        gripsack_engine::fetch::conda::wheels::validate_dependencies(&closure, &complete).is_err(),
         "Conda and wheel must never both own one normalized Python distribution"
     );
 }
@@ -340,7 +340,7 @@ fn string_markers_preserve_conditional_dependency_admission() {
     ] {
         closure.wheels[0].requires_dist = vec![requirement.into()];
         assert_eq!(
-            gripsack_conda::wheels::validate_dependencies(&closure, &[]).is_ok(),
+            gripsack_engine::fetch::conda::wheels::validate_dependencies(&closure, &[]).is_ok(),
             admitted,
             "{requirement}"
         );
@@ -360,7 +360,7 @@ fn dependency_versions_python_constraints_and_unretained_urls_reject() {
     ] {
         closure.wheels[0].requires_dist = vec![requirement.into()];
         assert!(
-            gripsack_conda::wheels::validate_dependencies(&closure, &[]).is_err(),
+            gripsack_engine::fetch::conda::wheels::validate_dependencies(&closure, &[]).is_err(),
             "{requirement}"
         );
     }
@@ -466,9 +466,9 @@ async fn prepared_native_wheel_rejects_incompatible_abi_before_linking() {
     let staging = temporary.path().join("untouched-staging");
     fs::create_dir(&staging).unwrap();
     let final_prefix = temporary.path().join("final-prefix");
-    let request = gripsack_conda::protocol::MaterializeRequest {
+    let request = gripsack_engine::fetch::conda::protocol::MaterializeRequest {
         attempt: 1,
-        lock_digest: gripsack_ir::workspace_model::identity::conda_closure_digest(&closure)
+        lock_digest: gripsack_engine::fetch::conda::lock::conda_closure_digest(&closure)
             .to_string(),
         closure: std::borrow::Cow::Owned(closure),
         final_prefix: final_prefix.to_str().unwrap().into(),

@@ -20,2168 +20,8 @@ set_option maxRecDepth 2048
 
 namespace gripsack_kernel
 
-/-- [gripsack_kernel::activation::AttemptNumber]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 44:0-46:1
-    Visibility: public -/
-structure activation.AttemptNumber where
-  number : Std.U64
-
-/-- [gripsack_kernel::activation::{gripsack_kernel::activation::AttemptNumber}::admit]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 50:4-56:5
-    Visibility: public -/
-def activation.AttemptNumber.admit
-  (number : Std.U64) : Result (Option activation.AttemptNumber) := do
-  if number = 0#u64
-  then ok none
-  else ok (some { number })
-
-/-- [gripsack_kernel::activation::{gripsack_kernel::activation::AttemptNumber}::first]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 58:4-60:5
-    Visibility: public -/
-def activation.AttemptNumber.first : Result activation.AttemptNumber := do
-  ok { number := 1#u64 }
-
-/-- [gripsack_kernel::activation::{gripsack_kernel::activation::AttemptNumber}::value]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 62:4-64:5
-    Visibility: public -/
-def activation.AttemptNumber.value
-  (self : activation.AttemptNumber) : Result Std.U64 := do
-  ok self.number
-
-/-- [gripsack_kernel::activation::{gripsack_kernel::activation::AttemptNumber}::same]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 66:4-68:5
-    Visibility: public -/
-def activation.AttemptNumber.same
-  (self : activation.AttemptNumber) (other : activation.AttemptNumber) :
-  Result Bool
-  := do
-  ok (self.number = other.number)
-
-/-- [gripsack_kernel::activation::{gripsack_kernel::activation::AttemptNumber}::checked_next]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 70:4-78:5
-    Visibility: public -/
-def activation.AttemptNumber.checked_next
-  (self : activation.AttemptNumber) :
-  Result (Option activation.AttemptNumber)
-  := do
-  if self.number = core.num.U64.MAX
-  then ok none
-  else let i ← self.number + 1#u64
-       ok (some { number := i })
-
-/-- [gripsack_kernel::activation::IntentState]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 82:0-100:1
-    Visibility: public -/
-@[discriminant isize]
-inductive activation.IntentState where
-| Pending : activation.IntentState
-| Started : activation.AttemptNumber → activation.IntentState
-| Succeeded : activation.AttemptNumber → activation.IntentState
-| Failed : activation.AttemptNumber → activation.IntentState
-| Superseded : Option activation.AttemptNumber → activation.IntentState
-
-/-- [gripsack_kernel::activation::HookResult]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 103:0-106:1
-    Visibility: public -/
-@[discriminant isize]
-inductive activation.HookResult where
-| Succeeded : activation.HookResult
-| Failed : activation.HookResult
-
-/-- [gripsack_kernel::activation::StartDecision]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 109:0-115:1
-    Visibility: public -/
-@[discriminant isize]
-inductive activation.StartDecision where
-| Start : activation.AttemptNumber → activation.StartDecision
-| Terminal : activation.StartDecision
-| Exhausted : activation.StartDecision
-
-/-- [gripsack_kernel::activation::terminal]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 118:0-125:1
-    Visibility: public -/
-def activation.terminal (state : activation.IntentState) : Result Bool := do
-  match state with
-  | activation.IntentState.Pending => ok false
-  | activation.IntentState.Started _ => ok false
-  | activation.IntentState.Succeeded _ => ok true
-  | activation.IntentState.Failed _ => ok true
-  | activation.IntentState.Superseded _ => ok true
-
-/-- [gripsack_kernel::activation::last_attempt]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 128:0-136:1
-    Visibility: public -/
-def activation.last_attempt
-  (state : activation.IntentState) :
-  Result (Option activation.AttemptNumber)
-  := do
-  match state with
-  | activation.IntentState.Pending => ok none
-  | activation.IntentState.Started attempt => ok (some attempt)
-  | activation.IntentState.Succeeded attempt => ok (some attempt)
-  | activation.IntentState.Failed attempt => ok (some attempt)
-  | activation.IntentState.Superseded last_attempt => ok last_attempt
-
-/-- [gripsack_kernel::activation::next_attempt]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 141:0-152:1
-    Visibility: public -/
-def activation.next_attempt
-  (state : activation.IntentState) : Result activation.StartDecision := do
-  match state with
-  | activation.IntentState.Pending =>
-    let an ← activation.AttemptNumber.first
-    ok (activation.StartDecision.Start an)
-  | activation.IntentState.Started attempt =>
-    let o ← activation.AttemptNumber.checked_next attempt
-    match o with
-    | none => ok activation.StartDecision.Exhausted
-    | some next => ok (activation.StartDecision.Start next)
-  | activation.IntentState.Succeeded _ => ok activation.StartDecision.Terminal
-  | activation.IntentState.Failed _ => ok activation.StartDecision.Terminal
-  | activation.IntentState.Superseded _ => ok activation.StartDecision.Terminal
-
-/-- [gripsack_kernel::activation::finish_attempt]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 157:0-175:1
-    Visibility: public -/
-def activation.finish_attempt
-  (state : activation.IntentState) (attempt : activation.AttemptNumber)
-  (result : activation.HookResult) :
-  Result (Option activation.IntentState)
-  := do
-  match state with
-  | activation.IntentState.Pending => ok none
-  | activation.IntentState.Started active =>
-    let b ← activation.AttemptNumber.same active attempt
-    if b
-    then
-      match result with
-      | activation.HookResult.Succeeded =>
-        ok (some (activation.IntentState.Succeeded attempt))
-      | activation.HookResult.Failed =>
-        ok (some (activation.IntentState.Failed attempt))
-    else ok none
-  | activation.IntentState.Succeeded _ => ok none
-  | activation.IntentState.Failed _ => ok none
-  | activation.IntentState.Superseded _ => ok none
-
-/-- [gripsack_kernel::activation::supersede]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 179:0-191:1
-    Visibility: public -/
-def activation.supersede
-  (state : activation.IntentState) : Result activation.IntentState := do
-  match state with
-  | activation.IntentState.Pending =>
-    ok (activation.IntentState.Superseded none)
-  | activation.IntentState.Started attempt =>
-    ok (activation.IntentState.Superseded (some attempt))
-  | activation.IntentState.Succeeded _ => ok state
-  | activation.IntentState.Failed _ => ok state
-  | activation.IntentState.Superseded _ => ok state
-
-/-- [gripsack_kernel::selection::TransactionId]
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 28:0-30:1
-    Visibility: public -/
-structure selection.TransactionId where
-  bytes : Array Std.U8 32#usize
-
-/-- [gripsack_kernel::generation::GenerationId]
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 10:0-12:1
-    Visibility: public -/
-structure generation.GenerationId where
-  number : Std.U64
-
-/-- [gripsack_kernel::selection::SelectionIdentity]
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 56:0-64:1
-    Visibility: public -/
-@[discriminant isize]
-inductive selection.SelectionIdentity where
-| Legacy : generation.GenerationId → selection.SelectionIdentity
-| Transaction :
-  generation.GenerationId →
-  selection.TransactionId →
-  selection.SelectionIdentity
-
-/-- [gripsack_kernel::activation::BatchFacts]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 194:0-199:1
-    Visibility: public -/
-structure activation.BatchFacts where
-  selection : selection.SelectionIdentity
-  intents : Std.U32
-
-/-- [gripsack_kernel::activation::Mode]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 202:0-205:1
-    Visibility: public -/
-@[discriminant isize]
-inductive activation.Mode where
-| Run : activation.Mode
-| Supersede : activation.Mode
-
-/-- [gripsack_kernel::activation::Outcome]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 207:0-214:1
-    Visibility: public -/
-@[discriminant isize]
-inductive activation.Outcome where
-| Nothing : activation.Outcome
-| Activated : activation.Outcome
-| Superseded : activation.Outcome
-
-/-- [gripsack_kernel::activation::Refusal]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 218:0-229:1
-    Visibility: public -/
-@[discriminant isize]
-inductive activation.Refusal where
-| Exhausted : Std.U32 → activation.Refusal
-| Drifted : Std.U32 → activation.Refusal
-| Malformed : activation.Refusal
-| Failed : activation.Refusal
-| Protocol : activation.Refusal
-
-/-- [gripsack_kernel::activation::Command]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 231:0-261:1
-    Visibility: public -/
-@[discriminant isize]
-inductive activation.Command where
-| ReadBatch : activation.Command
-| ReadCurrent : activation.Command
-| Authorize : selection.SelectionIdentity → activation.Command
-| ReadIntent : Std.U32 → activation.Command
-| Persist : Std.U32 → activation.IntentState → activation.Command
-| RunHook :
-  Std.U32 →
-  activation.AttemptNumber →
-  selection.SelectionIdentity →
-  activation.Command
-| Archive : activation.Command
-| Clear : activation.Command
-| Finish : activation.Outcome → activation.Command
-| Abort : activation.Refusal → activation.Command
-
-/-- [gripsack_kernel::recover::Failure]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 293:0-298:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Failure where
-| Drift : recover.Failure
-| Io : Std.I32 → recover.Failure
-
-/-- [gripsack_kernel::activation::Event]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 263:0-272:1
-    Visibility: public -/
-@[discriminant isize]
-inductive activation.Event where
-| Start : activation.Event
-| NoBatch : activation.Event
-| BatchRead : activation.BatchFacts → activation.Event
-| CurrentRead : Option selection.SelectionIdentity → activation.Event
-| IntentRead : activation.IntentState → activation.Event
-| Done : activation.Event
-| Returned : activation.HookResult → activation.Event
-| Failed : recover.Failure → activation.Event
-
-/-- [gripsack_kernel::activation::Phase]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 274:0-292:1
-    Visibility: public -/
-@[discriminant isize]
-inductive activation.Phase where
-| Start : activation.Phase
-| ReadingBatch : activation.Phase
-| ReadingCurrent : activation.Phase
-| Authorizing : activation.Phase
-| ReadingIntent : activation.Phase
-| Superseding : activation.Phase
-| Starting : activation.Phase
-| Running : activation.Phase
-| Settling : activation.Phase
-| Archiving : activation.Phase
-| Clearing : activation.Phase
-| Finished : activation.Phase
-| Aborted : activation.Phase
-
-/-- [gripsack_kernel::activation::ActivationState]
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 294:0-304:1
-    Visibility: public -/
-structure activation.ActivationState where
-  phase : activation.Phase
-  mode : activation.Mode
-  batch : activation.BatchFacts
-  current : Option selection.SelectionIdentity
-  index : Std.U32
-  record : activation.IntentState
-
-/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationId}::new]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 16:4-18:5
-    Visibility: public -/
-def generation.GenerationId.new
-  (number : Std.U64) : Result generation.GenerationId := do
-  ok { number }
-
-/-- [gripsack_kernel::activation::{gripsack_kernel::activation::ActivationState}::new]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 307:4-321:5
-    Visibility: public -/
-def activation.ActivationState.new : Result activation.ActivationState := do
-  let gi ← generation.GenerationId.new 0#u64
-  ok
-    {
-      phase := activation.Phase.Start,
-      mode := activation.Mode.Supersede,
-      batch :=
-        {
-          selection := (selection.SelectionIdentity.Legacy gi),
-          intents := 0#u32
-        },
-      current := none,
-      index := 0#u32,
-      record := activation.IntentState.Pending
-    }
-
-/-- [gripsack_kernel::selection::TRANSACTION_ID_BYTES]
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 26:0-26:43
-    Visibility: public -/
-@[global_simps, irreducible]
-def selection.TRANSACTION_ID_BYTES : Std.Usize := 32#usize
-
-/-- [gripsack_kernel::selection::{gripsack_kernel::selection::TransactionId}::same]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 44:8-51:5
-    Visibility: public -/
-@[rust_loop_body]
-def selection.TransactionId.same_loop.body
-  (self : selection.TransactionId) (other : selection.TransactionId)
-  (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  if i < selection.TRANSACTION_ID_BYTES
-  then
-    let i1 ← Array.index_usize self.bytes i
-    let i2 ← Array.index_usize other.bytes i
-    if i1 != i2
-    then ok (done false)
-    else let i3 ← i + 1#usize
-         ok (cont i3)
-  else ok (done true)
-
-/-- [gripsack_kernel::selection::{gripsack_kernel::selection::TransactionId}::same]: loop 0:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 44:8-51:5
-    Visibility: public -/
-@[rust_loop]
-def selection.TransactionId.same_loop
-  (self : selection.TransactionId) (other : selection.TransactionId)
-  (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => selection.TransactionId.same_loop.body self other i1)
-    i
-
-/-- [gripsack_kernel::selection::{gripsack_kernel::selection::TransactionId}::same]:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 42:4-51:5
-    Visibility: public -/
-@[reducible]
-def selection.TransactionId.same
-  (self : selection.TransactionId) (other : selection.TransactionId) :
-  Result Bool
-  := do
-  selection.TransactionId.same_loop self other 0#usize
-
-/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationId}::same]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 26:4-28:5
-    Visibility: public -/
-def generation.GenerationId.same
-  (self : generation.GenerationId) (other : generation.GenerationId) :
-  Result Bool
-  := do
-  ok (self.number = other.number)
-
-/-- [gripsack_kernel::selection::{gripsack_kernel::selection::SelectionIdentity}::same]:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 95:4-110:5
-    Visibility: public -/
-def selection.SelectionIdentity.same
-  (self : selection.SelectionIdentity) (other : selection.SelectionIdentity) :
-  Result Bool
-  := do
-  match self with
-  | selection.SelectionIdentity.Legacy a =>
-    match other with
-    | selection.SelectionIdentity.Legacy b => generation.GenerationId.same a b
-    | selection.SelectionIdentity.Transaction _ _ => ok false
-  | selection.SelectionIdentity.Transaction a ta =>
-    match other with
-    | selection.SelectionIdentity.Legacy _ => ok false
-    | selection.SelectionIdentity.Transaction b tb =>
-      let b1 ← generation.GenerationId.same a b
-      if b1
-      then selection.TransactionId.same ta tb
-      else ok false
-
-/-- [gripsack_kernel::activation::bound]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 326:0-331:1
-    Visibility: public -/
-def activation.bound
-  (current : Option selection.SelectionIdentity)
-  (batch : selection.SelectionIdentity) :
-  Result Bool
-  := do
-  match current with
-  | none => ok false
-  | some current1 => selection.SelectionIdentity.same current1 batch
-
-/-- [gripsack_kernel::activation::refuse]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 333:0-336:1 -/
-def activation.refuse
-  (state : activation.ActivationState) (refusal : activation.Refusal) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  ok ({ state with phase := activation.Phase.Aborted },
-    activation.Command.Abort refusal)
-
-/-- [gripsack_kernel::activation::failed_or_protocol]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 338:0-343:1 -/
-def activation.failed_or_protocol
-  (state : activation.ActivationState) (event : activation.Event) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  match event with
-  | activation.Event.Start =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.Event.NoBatch =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.Event.BatchRead _ =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.Event.CurrentRead _ =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.Event.IntentRead _ =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.Event.Done =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.Event.Returned _ =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.Event.Failed _ =>
-    activation.refuse state activation.Refusal.Failed
-
-/-- [gripsack_kernel::activation::proceed]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 346:0-355:1 -/
-def activation.proceed
-  (state : activation.ActivationState) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  if state.index < state.batch.intents
-  then
-    ok ({ state with phase := activation.Phase.ReadingIntent },
-      activation.Command.ReadIntent state.index)
-  else
-    ok ({ state with phase := activation.Phase.Archiving },
-      activation.Command.Archive)
-
-/-- [gripsack_kernel::activation::advance]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 358:0-366:1 -/
-def activation.advance
-  (state : activation.ActivationState) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  let o ← lift (U32.checked_add state.index 1#u32)
-  match o with
-  | none => activation.refuse state activation.Refusal.Malformed
-  | some next => activation.proceed { state with index := next }
-
-/-- [gripsack_kernel::activation::persist]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 368:0-383:1 -/
-def activation.persist
-  (state : activation.ActivationState) (phase : activation.Phase)
-  (record : activation.IntentState) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  ok ({ state with phase, record }, activation.Command.Persist state.index
-    record)
-
-/-- [gripsack_kernel::activation::on_current]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 385:0-400:1 -/
-def activation.on_current
-  (state : activation.ActivationState)
-  (current : Option selection.SelectionIdentity) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  let b ← activation.bound current state.batch.selection
-  if b
-  then
-    ok
-      ({
-         state
-           with
-           phase := activation.Phase.Authorizing,
-           mode := activation.Mode.Run,
-           current,
-           index := 0#u32
-       }, activation.Command.Authorize state.batch.selection)
-  else
-    activation.proceed
-      { state with mode := activation.Mode.Supersede, current, index := 0#u32 }
-
-/-- [gripsack_kernel::activation::on_intent]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 402:0-423:1 -/
-def activation.on_intent
-  (state : activation.ActivationState) (record : activation.IntentState) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  match state.mode with
-  | activation.Mode.Run =>
-    let sd ← activation.next_attempt record
-    match sd with
-    | activation.StartDecision.Start attempt =>
-      activation.persist { state with record } activation.Phase.Starting
-        (activation.IntentState.Started attempt)
-    | activation.StartDecision.Terminal =>
-      activation.advance { state with record }
-    | activation.StartDecision.Exhausted =>
-      activation.refuse { state with record } (activation.Refusal.Exhausted
-        state.index)
-  | activation.Mode.Supersede =>
-    let b ← activation.terminal record
-    if b
-    then activation.advance { state with record }
-    else
-      let is ← activation.supersede record
-      activation.persist { state with record } activation.Phase.Superseding is
-
-/-- [gripsack_kernel::activation::on_started]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 426:0-443:1 -/
-def activation.on_started
-  (state : activation.ActivationState) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  match state.record with
-  | activation.IntentState.Pending =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.IntentState.Started attempt =>
-    ok ({ state with phase := activation.Phase.Running },
-      activation.Command.RunHook state.index attempt state.batch.selection)
-  | activation.IntentState.Succeeded _ =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.IntentState.Failed _ =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.IntentState.Superseded _ =>
-    activation.refuse state activation.Refusal.Protocol
-
-/-- [gripsack_kernel::activation::on_returned]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 445:0-453:1 -/
-def activation.on_returned
-  (state : activation.ActivationState) (result : activation.HookResult) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  match state.record with
-  | activation.IntentState.Pending =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.IntentState.Started attempt =>
-    let o ← activation.finish_attempt state.record attempt result
-    match o with
-    | none => activation.refuse state activation.Refusal.Protocol
-    | some settled =>
-      activation.persist state activation.Phase.Settling settled
-  | activation.IntentState.Succeeded _ =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.IntentState.Failed _ =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.IntentState.Superseded _ =>
-    activation.refuse state activation.Refusal.Protocol
-
-/-- [gripsack_kernel::activation::on_launch_failed]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 455:0-463:1 -/
-def activation.on_launch_failed
-  (state : activation.ActivationState) (failure : recover.Failure) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  match failure with
-  | recover.Failure.Drift =>
-    activation.refuse state (activation.Refusal.Drifted state.index)
-  | recover.Failure.Io _ => activation.refuse state activation.Refusal.Failed
-
-/-- [gripsack_kernel::activation::finished]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 465:0-472:1 -/
-def activation.finished
-  (state : activation.ActivationState) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  match state.mode with
-  | activation.Mode.Run =>
-    ok ({ state with phase := activation.Phase.Finished },
-      activation.Command.Finish activation.Outcome.Activated)
-  | activation.Mode.Supersede =>
-    ok ({ state with phase := activation.Phase.Finished },
-      activation.Command.Finish activation.Outcome.Superseded)
-
-/-- [gripsack_kernel::activation::activation_step]:
-    Source: 'crates/gripsack-kernel/src/activation.rs', lines 478:0-541:1
-    Visibility: public -/
-def activation.activation_step
-  (state : activation.ActivationState) (event : activation.Event) :
-  Result (activation.ActivationState × activation.Command)
-  := do
-  match state.phase with
-  | activation.Phase.Start =>
-    match event with
-    | activation.Event.Start =>
-      ok ({ state with phase := activation.Phase.ReadingBatch },
-        activation.Command.ReadBatch)
-    | activation.Event.NoBatch =>
-      activation.failed_or_protocol state activation.Event.NoBatch
-    | activation.Event.BatchRead _ => activation.failed_or_protocol state event
-    | activation.Event.CurrentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.IntentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.Done =>
-      activation.failed_or_protocol state activation.Event.Done
-    | activation.Event.Returned _ => activation.failed_or_protocol state event
-    | activation.Event.Failed _ => activation.failed_or_protocol state event
-  | activation.Phase.ReadingBatch =>
-    match event with
-    | activation.Event.Start =>
-      activation.failed_or_protocol state activation.Event.Start
-    | activation.Event.NoBatch =>
-      ok ({ state with phase := activation.Phase.Finished },
-        activation.Command.Finish activation.Outcome.Nothing)
-    | activation.Event.BatchRead batch =>
-      ok ({ state with phase := activation.Phase.ReadingCurrent, batch },
-        activation.Command.ReadCurrent)
-    | activation.Event.CurrentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.IntentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.Done =>
-      activation.failed_or_protocol state activation.Event.Done
-    | activation.Event.Returned _ => activation.failed_or_protocol state event
-    | activation.Event.Failed _ => activation.failed_or_protocol state event
-  | activation.Phase.ReadingCurrent =>
-    match event with
-    | activation.Event.Start =>
-      activation.failed_or_protocol state activation.Event.Start
-    | activation.Event.NoBatch =>
-      activation.failed_or_protocol state activation.Event.NoBatch
-    | activation.Event.BatchRead _ => activation.failed_or_protocol state event
-    | activation.Event.CurrentRead current =>
-      activation.on_current state current
-    | activation.Event.IntentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.Done =>
-      activation.failed_or_protocol state activation.Event.Done
-    | activation.Event.Returned _ => activation.failed_or_protocol state event
-    | activation.Event.Failed _ => activation.failed_or_protocol state event
-  | activation.Phase.Authorizing =>
-    match event with
-    | activation.Event.Start =>
-      activation.failed_or_protocol state activation.Event.Start
-    | activation.Event.NoBatch =>
-      activation.failed_or_protocol state activation.Event.NoBatch
-    | activation.Event.BatchRead _ => activation.failed_or_protocol state event
-    | activation.Event.CurrentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.IntentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.Done => activation.proceed state
-    | activation.Event.Returned _ => activation.failed_or_protocol state event
-    | activation.Event.Failed _ => activation.failed_or_protocol state event
-  | activation.Phase.ReadingIntent =>
-    match event with
-    | activation.Event.Start =>
-      activation.failed_or_protocol state activation.Event.Start
-    | activation.Event.NoBatch =>
-      activation.failed_or_protocol state activation.Event.NoBatch
-    | activation.Event.BatchRead _ => activation.failed_or_protocol state event
-    | activation.Event.CurrentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.IntentRead record => activation.on_intent state record
-    | activation.Event.Done =>
-      activation.failed_or_protocol state activation.Event.Done
-    | activation.Event.Returned _ => activation.failed_or_protocol state event
-    | activation.Event.Failed _ => activation.failed_or_protocol state event
-  | activation.Phase.Superseding =>
-    match event with
-    | activation.Event.Start =>
-      activation.failed_or_protocol state activation.Event.Start
-    | activation.Event.NoBatch =>
-      activation.failed_or_protocol state activation.Event.NoBatch
-    | activation.Event.BatchRead _ => activation.failed_or_protocol state event
-    | activation.Event.CurrentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.IntentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.Done => activation.advance state
-    | activation.Event.Returned _ => activation.failed_or_protocol state event
-    | activation.Event.Failed _ => activation.failed_or_protocol state event
-  | activation.Phase.Starting =>
-    match event with
-    | activation.Event.Start =>
-      activation.failed_or_protocol state activation.Event.Start
-    | activation.Event.NoBatch =>
-      activation.failed_or_protocol state activation.Event.NoBatch
-    | activation.Event.BatchRead _ => activation.failed_or_protocol state event
-    | activation.Event.CurrentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.IntentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.Done => activation.on_started state
-    | activation.Event.Returned _ => activation.failed_or_protocol state event
-    | activation.Event.Failed _ => activation.failed_or_protocol state event
-  | activation.Phase.Running =>
-    match event with
-    | activation.Event.Start =>
-      activation.refuse state activation.Refusal.Protocol
-    | activation.Event.NoBatch =>
-      activation.refuse state activation.Refusal.Protocol
-    | activation.Event.BatchRead _ =>
-      activation.refuse state activation.Refusal.Protocol
-    | activation.Event.CurrentRead _ =>
-      activation.refuse state activation.Refusal.Protocol
-    | activation.Event.IntentRead _ =>
-      activation.refuse state activation.Refusal.Protocol
-    | activation.Event.Done =>
-      activation.refuse state activation.Refusal.Protocol
-    | activation.Event.Returned result => activation.on_returned state result
-    | activation.Event.Failed failure =>
-      activation.on_launch_failed state failure
-  | activation.Phase.Settling =>
-    match event with
-    | activation.Event.Start =>
-      activation.failed_or_protocol state activation.Event.Start
-    | activation.Event.NoBatch =>
-      activation.failed_or_protocol state activation.Event.NoBatch
-    | activation.Event.BatchRead _ => activation.failed_or_protocol state event
-    | activation.Event.CurrentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.IntentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.Done => activation.advance state
-    | activation.Event.Returned _ => activation.failed_or_protocol state event
-    | activation.Event.Failed _ => activation.failed_or_protocol state event
-  | activation.Phase.Archiving =>
-    match event with
-    | activation.Event.Start =>
-      activation.failed_or_protocol state activation.Event.Start
-    | activation.Event.NoBatch =>
-      activation.failed_or_protocol state activation.Event.NoBatch
-    | activation.Event.BatchRead _ => activation.failed_or_protocol state event
-    | activation.Event.CurrentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.IntentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.Done =>
-      ok ({ state with phase := activation.Phase.Clearing },
-        activation.Command.Clear)
-    | activation.Event.Returned _ => activation.failed_or_protocol state event
-    | activation.Event.Failed _ => activation.failed_or_protocol state event
-  | activation.Phase.Clearing =>
-    match event with
-    | activation.Event.Start =>
-      activation.failed_or_protocol state activation.Event.Start
-    | activation.Event.NoBatch =>
-      activation.failed_or_protocol state activation.Event.NoBatch
-    | activation.Event.BatchRead _ => activation.failed_or_protocol state event
-    | activation.Event.CurrentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.IntentRead _ =>
-      activation.failed_or_protocol state event
-    | activation.Event.Done => activation.finished state
-    | activation.Event.Returned _ => activation.failed_or_protocol state event
-    | activation.Event.Failed _ => activation.failed_or_protocol state event
-  | activation.Phase.Finished =>
-    activation.refuse state activation.Refusal.Protocol
-  | activation.Phase.Aborted =>
-    activation.refuse state activation.Refusal.Protocol
-
-/-- [gripsack_kernel::apply::Slot]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 81:0-84:1
-    Visibility: public -/
-@[discriminant isize]
-inductive apply.Slot where
-| Whole : apply.Slot
-| Block : Std.U32 → apply.Slot
-
-/-- [gripsack_kernel::ids::DestId]
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 25:0-27:1
-    Visibility: public -/
-structure ids.DestId where
-  index : Std.U32
-
-/-- [gripsack_kernel::apply::Claim]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 87:0-90:1
-    Visibility: public -/
-structure apply.Claim where
-  dest : ids.DestId
-  slot : apply.Slot
-
-/-- [gripsack_kernel::ids::Digest]
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 48:0-50:1
-    Visibility: public -/
-structure ids.Digest where
-  bytes : Array Std.U8 32#usize
-
-/-- [gripsack_kernel::recover::Ident]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 50:0-53:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Ident where
-| File : ids.Digest → recover.Ident
-| Link : ids.Digest → recover.Ident
-
-/-- [gripsack_kernel::recover::Intended]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 104:0-107:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Intended where
-| Removed : recover.Intended
-| Obj : recover.Ident → recover.Intended
-
-/-- [gripsack_kernel::apply::Want]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 93:0-107:1
-    Visibility: public -/
-@[discriminant isize]
-inductive apply.Want where
-| Deploy : recover.Ident → recover.Ident → apply.Want
-| Release : recover.Intended → apply.Want
-| Clear : recover.Intended → apply.Want
-
-/-- [gripsack_kernel::apply::OnDrift]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 110:0-116:1
-    Visibility: public -/
-@[discriminant isize]
-inductive apply.OnDrift where
-| Keep : apply.OnDrift
-| Stop : apply.OnDrift
-
-/-- [gripsack_kernel::recover::Route]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 111:0-114:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Route where
-| Leaf : recover.Route
-| Delegated : recover.Route
-
-/-- [gripsack_kernel::ownership::TakeOver]
-    Source: 'crates/gripsack-kernel/src/ownership.rs', lines 60:0-63:1
-    Visibility: public -/
-@[discriminant isize]
-inductive ownership.TakeOver where
-| Withheld : ownership.TakeOver
-| Granted : ownership.TakeOver
-
-/-- [gripsack_kernel::ownership::Consent]
-    Source: 'crates/gripsack-kernel/src/ownership.rs', lines 68:0-70:1
-    Visibility: public -/
-structure ownership.Consent where
-  take_over : ownership.TakeOver
-
-/-- [gripsack_kernel::ownership::Recorded]
-    Source: 'crates/gripsack-kernel/src/ownership.rs', lines 37:0-46:1
-    Visibility: public -/
-@[discriminant isize]
-inductive ownership.Recorded where
-| Unrecorded : ownership.Recorded
-| Observed : ownership.Recorded
-| Wrote : recover.Ident → ownership.Recorded
-
-/-- [gripsack_kernel::apply::UnitFacts]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 119:0-128:1
-    Visibility: public -/
-structure apply.UnitFacts where
-  dest : ids.DestId
-  slot : apply.Slot
-  route : recover.Route
-  recorded : ownership.Recorded
-  want : apply.Want
-  consent : ownership.Consent
-  drift : apply.OnDrift
-
-/-- [gripsack_kernel::apply::Write]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 131:0-138:1
-    Visibility: public -/
-@[discriminant isize]
-inductive apply.Write where
-| Create : apply.Write
-| Replace : apply.Write
-| TakeOver : apply.Write
-
-/-- [gripsack_kernel::ownership::Refusal]
-    Source: 'crates/gripsack-kernel/src/ownership.rs', lines 82:0-91:1
-    Visibility: public -/
-@[discriminant isize]
-inductive ownership.Refusal where
-| Drifted : ownership.Refusal
-| Unowned : ownership.Refusal
-| Unsupported : ownership.Refusal
-
-/-- [gripsack_kernel::apply::Settled]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 141:0-157:1
-    Visibility: public -/
-@[discriminant isize]
-inductive apply.Settled where
-| Applied : apply.Settled
-| Already : apply.Settled
-| Kept : ownership.Refusal → apply.Settled
-| Declared : apply.Settled
-| Delegated : Bool → apply.Settled
-| Held : apply.Settled
-| Directory : Bool → apply.Settled
-
-/-- [gripsack_kernel::publication::CommitRefusal]
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 119:0-128:1
-    Visibility: public -/
-@[discriminant isize]
-inductive publication.CommitRefusal where
-| Reused : publication.CommitRefusal
-| Misbound : publication.CommitRefusal
-| BelowFloor : publication.CommitRefusal
-| Exists : publication.CommitRefusal
-
-/-- [gripsack_kernel::apply::Refusal]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 195:0-227:1
-    Visibility: public -/
-@[discriminant isize]
-inductive apply.Refusal where
-| Refused : Std.U32 → ids.DestId → ownership.Refusal → apply.Refusal
-| Drifted : Std.U32 → ids.DestId → apply.Refusal
-| NotApplied : Std.U32 → ids.DestId → apply.Refusal
-| Delegated : Std.U32 → ids.DestId → apply.Refusal
-| Order : Std.U32 → apply.Refusal
-| Overlap : Std.U32 → ids.DestId → apply.Refusal
-| Blocked : Std.U32 → ids.DestId → apply.Refusal
-| Directory : Std.U32 → ids.DestId → apply.Refusal
-| Unpublishable : publication.CommitRefusal → apply.Refusal
-| Malformed : apply.Refusal
-| Failed : apply.Refusal
-| Protocol : apply.Refusal
-
-/-- [gripsack_kernel::apply::Step]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 160:0-167:1
-    Visibility: public -/
-@[discriminant isize]
-inductive apply.Step where
-| Write : recover.Intended → apply.Write → apply.Step
-| Leave : apply.Settled → apply.Step
-| Refuse : apply.Refusal → apply.Step
-
-/-- [gripsack_kernel::apply::CommitInputs]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 171:0-184:1
-    Visibility: public -/
-structure apply.CommitInputs where
-  previous : Option selection.SelectionIdentity
-  reserved : selection.SelectionIdentity
-  allocated : generation.GenerationId
-  floor : Option generation.GenerationId
-  unchanged : Bool
-  «exists» : Bool
-
-/-- [gripsack_kernel::apply::Outcome]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 186:0-191:1
-    Visibility: public -/
-@[discriminant isize]
-inductive apply.Outcome where
-| Vacuous : apply.Outcome
-| Applied : apply.Outcome
-
-/-- [gripsack_kernel::recover::Live]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 69:0-73:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Live where
-| Absent : recover.Live
-| Obj : recover.Ident → recover.Live
-| Unsupported : recover.Live
-
-/-- [gripsack_kernel::directory::Action]
-    Source: 'crates/gripsack-kernel/src/directory.rs', lines 82:0-108:1
-    Visibility: public -/
-@[discriminant isize]
-inductive directory.Action where
-| Bind : directory.Action
-| Birth : directory.Action
-| Plan : directory.Action
-| Evolve : directory.Action
-| Shape : directory.Action
-| Exchange : directory.Action
-| Reactivate : directory.Action
-| Hold : directory.Action
-| Finish : directory.Action
-| Retire : directory.Action
-
-/-- [gripsack_kernel::apply::Command]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 229:0-278:1
-    Visibility: public -/
-@[discriminant isize]
-inductive apply.Command where
-| ReadUnit : Std.U32 → apply.Command
-| Observe : Std.U32 → ids.DestId → apply.Command
-| Mutate :
-  Std.U32 →
-  ids.DestId →
-  recover.Live →
-  recover.Intended →
-  apply.Write →
-  apply.Command
-| Delegate : Std.U32 → ids.DestId → apply.Command
-| Report : Std.U32 → ids.DestId → apply.Settled → apply.Command
-| Directory : Std.U32 → ids.DestId → directory.Action → apply.Command
-| ReadCommit : apply.Command
-| Publish : generation.GenerationId → apply.Command
-| Flip : selection.SelectionIdentity → apply.Command
-| Activate : apply.Command
-| Finish : apply.Outcome → apply.Command
-| Abort : apply.Refusal → apply.Command
-
-/-- [gripsack_kernel::directory::DirectoryFacts]
-    Source: 'crates/gripsack-kernel/src/directory.rs', lines 111:0-115:1
-    Visibility: public -/
-structure directory.DirectoryFacts where
-  dest : ids.DestId
-  action : directory.Action
-
-/-- [gripsack_kernel::apply::Event]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 280:0-307:1
-    Visibility: public -/
-@[discriminant isize]
-inductive apply.Event where
-| Start : apply.Event
-| UnitRead : apply.UnitFacts → apply.Event
-| DirectoryRead : directory.DirectoryFacts → apply.Event
-| Exhausted : apply.Event
-| Observed : ids.DestId → recover.Live → apply.Event
-| Landed : recover.Live → apply.Event
-| Delegated : Bool → apply.Event
-| Directed : Bool → apply.Event
-| Refused : apply.Event
-| Done : apply.Event
-| CommitRead : apply.CommitInputs → apply.Event
-| Failed : recover.Failure → apply.Event
-
-/-- [gripsack_kernel::apply::Phase]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 309:0-323:1
-    Visibility: public -/
-@[discriminant isize]
-inductive apply.Phase where
-| Start : apply.Phase
-| ReadingUnit : apply.Phase
-| Observing : apply.Phase
-| Writing : apply.Phase
-| Delegating : apply.Phase
-| Reporting : apply.Phase
-| Directing : apply.Phase
-| ReadingCommit : apply.Phase
-| Publishing : apply.Phase
-| Flipping : apply.Phase
-| Activating : apply.Phase
-| Finished : apply.Phase
-| Aborted : apply.Phase
-
-/-- [gripsack_kernel::publication::CommitFacts]
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 102:0-117:1
-    Visibility: public -/
-structure publication.CommitFacts where
-  previous : Option selection.SelectionIdentity
-  reserved : selection.SelectionIdentity
-  allocated : generation.GenerationId
-  floor : Option generation.GenerationId
-  unchanged : Bool
-  touched : Bool
-  «exists» : Bool
-
-/-- [gripsack_kernel::directory::Stage]
-    Source: 'crates/gripsack-kernel/src/directory.rs', lines 45:0-61:1
-    Visibility: public -/
-@[discriminant isize]
-inductive directory.Stage where
-| Opening : directory.Stage
-| Clearing : directory.Stage
-| Shaping : directory.Stage
-| Holding : directory.Stage
-| Units : directory.Stage
-| Releases : directory.Stage
-| Closing : directory.Stage
-
-/-- [gripsack_kernel::apply::ApplyState]
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 325:0-346:1
-    Visibility: public -/
-structure apply.ApplyState where
-  phase : apply.Phase
-  index : Std.U32
-  unit : Option apply.UnitFacts
-  install : Option recover.Intended
-  declared : alloc.vec.Vec apply.Claim
-  stage : directory.Stage
-  holds : alloc.vec.Vec ids.DestId
-  step : Option directory.DirectoryFacts
-  mutated : Bool
-  commit : Option publication.CommitFacts
-
-/-- [gripsack_kernel::apply::{gripsack_kernel::apply::ApplyState}::new]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 349:4-362:5
-    Visibility: public -/
-def apply.ApplyState.new : Result apply.ApplyState := do
-  ok
-    {
-      phase := apply.Phase.Start,
-      index := 0#u32,
-      unit := none,
-      install := none,
-      declared := (alloc.vec.Vec.new apply.Claim),
-      stage := directory.Stage.Opening,
-      holds := (alloc.vec.Vec.new ids.DestId),
-      step := none,
-      mutated := false,
-      commit := none
-    }
-
-/-- [gripsack_kernel::ids::{gripsack_kernel::ids::DestId}::same]:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 39:4-41:5
-    Visibility: public -/
-def ids.DestId.same
-  (self : ids.DestId) (other : ids.DestId) : Result Bool := do
-  ok (self.index = other.index)
-
-/-- [gripsack_kernel::apply::covers]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 368:0-379:1
-    Visibility: public -/
-def apply.covers
-  (claim : apply.Claim) (dest : ids.DestId) (slot : apply.Slot) :
-  Result Bool
-  := do
-  let b ← ids.DestId.same claim.dest dest
-  if b
-  then
-    match slot with
-    | apply.Slot.Whole => ok true
-    | apply.Slot.Block owner =>
-      match claim.slot with
-      | apply.Slot.Whole => ok false
-      | apply.Slot.Block other => ok (other = owner)
-  else ok false
-
-/-- [gripsack_kernel::apply::covered]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 384:4-391:1
-    Visibility: public -/
-@[rust_loop_body]
-def apply.covered_loop.body
-  (declared : Slice apply.Claim) (dest : ids.DestId) (slot : apply.Slot)
-  (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len declared
-  if i < i1
-  then
-    let c ← Slice.index_usize declared i
-    let b ← apply.covers c dest slot
-    if b
-    then ok (done true)
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else ok (done false)
-
-/-- [gripsack_kernel::apply::covered]: loop 0:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 384:4-391:1
-    Visibility: public -/
-@[rust_loop]
-def apply.covered_loop
-  (declared : Slice apply.Claim) (dest : ids.DestId) (slot : apply.Slot)
-  (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => apply.covered_loop.body declared dest slot i1)
-    i
-
-/-- [gripsack_kernel::apply::covered]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 382:0-391:1
-    Visibility: public -/
-@[reducible]
-def apply.covered
-  (declared : Slice apply.Claim) (dest : ids.DestId) (slot : apply.Slot) :
-  Result Bool
-  := do
-  apply.covered_loop declared dest slot 0#usize
-
-/-- [gripsack_kernel::apply::claimed]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 396:4-403:1
-    Visibility: public -/
-@[rust_loop_body]
-def apply.claimed_loop.body
-  (declared : Slice apply.Claim) (dest : ids.DestId) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len declared
-  if i < i1
-  then
-    let c ← Slice.index_usize declared i
-    let b ← ids.DestId.same c.dest dest
-    if b
-    then ok (done true)
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else ok (done false)
-
-/-- [gripsack_kernel::apply::claimed]: loop 0:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 396:4-403:1
-    Visibility: public -/
-@[rust_loop]
-def apply.claimed_loop
-  (declared : Slice apply.Claim) (dest : ids.DestId) (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => apply.claimed_loop.body declared dest i1)
-    i
-
-/-- [gripsack_kernel::apply::claimed]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 394:0-403:1
-    Visibility: public -/
-@[reducible]
-def apply.claimed
-  (declared : Slice apply.Claim) (dest : ids.DestId) : Result Bool := do
-  apply.claimed_loop declared dest 0#usize
-
-/-- [gripsack_kernel::apply::unit_stage]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 406:0-412:1
-    Visibility: public -/
-def apply.unit_stage (want : apply.Want) : Result directory.Stage := do
-  match want with
-  | apply.Want.Deploy _ _ => ok directory.Stage.Units
-  | apply.Want.Release _ => ok directory.Stage.Releases
-  | apply.Want.Clear _ => ok directory.Stage.Clearing
-
-/-- [gripsack_kernel::apply::asked]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 416:0-422:1
-    Visibility: public -/
-def apply.asked (want : apply.Want) : Result recover.Intended := do
-  match want with
-  | apply.Want.Deploy ident _ => ok (recover.Intended.Obj ident)
-  | apply.Want.Release _ => ok recover.Intended.Removed
-  | apply.Want.Clear _ => ok recover.Intended.Removed
-
-/-- [gripsack_kernel::apply::install]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 425:0-446:1
-    Visibility: public -/
-def apply.install
-  (want : apply.Want) (write : apply.Write) :
-  Result (Option recover.Intended)
-  := do
-  match want with
-  | apply.Want.Deploy ident adopted =>
-    match write with
-    | apply.Write.Create => ok (some (recover.Intended.Obj ident))
-    | apply.Write.Replace => ok (some (recover.Intended.Obj ident))
-    | apply.Write.TakeOver => ok (some (recover.Intended.Obj adopted))
-  | apply.Want.Release origin =>
-    match write with
-    | apply.Write.Create => ok none
-    | apply.Write.Replace => ok (some origin)
-    | apply.Write.TakeOver => ok none
-  | apply.Want.Clear origin =>
-    match write with
-    | apply.Write.Create => ok none
-    | apply.Write.Replace =>
-      match origin with
-      | recover.Intended.Removed => ok (some recover.Intended.Removed)
-      | recover.Intended.Obj _ => ok none
-    | apply.Write.TakeOver => ok none
-
-/-- [gripsack_kernel::apply::written]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 448:0-467:1 -/
-def apply.written
-  (index : Std.U32) (unit : apply.UnitFacts) (write : apply.Write) :
-  Result apply.Step
-  := do
-  let o ← apply.install unit.want write
-  match o with
-  | none =>
-    match unit.want with
-    | apply.Want.Deploy _ _ => ok (apply.Step.Refuse apply.Refusal.Malformed)
-    | apply.Want.Release _ => ok (apply.Step.Refuse apply.Refusal.Malformed)
-    | apply.Want.Clear _ =>
-      ok (apply.Step.Refuse (apply.Refusal.Blocked index unit.dest))
-  | some intended => ok (apply.Step.Write intended write)
-
-/-- [gripsack_kernel::apply::stops]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 469:0-474:1 -/
-def apply.stops (drift : apply.OnDrift) : Result Bool := do
-  match drift with
-  | apply.OnDrift.Keep => ok false
-  | apply.OnDrift.Stop => ok true
-
-/-- [gripsack_kernel::apply::refusal_stops]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 480:0-490:1 -/
-def apply.refusal_stops
-  (unit : apply.UnitFacts) (why : ownership.Refusal) : Result Bool := do
-  match unit.want with
-  | apply.Want.Deploy _ _ =>
-    match why with
-    | ownership.Refusal.Drifted => apply.stops unit.drift
-    | ownership.Refusal.Unowned => apply.stops unit.drift
-    | ownership.Refusal.Unsupported => ok true
-  | apply.Want.Release _ => ok false
-  | apply.Want.Clear _ => ok true
-
-/-- [gripsack_kernel::ids::DIGEST_BYTES]
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 44:0-44:35
-    Visibility: public -/
-@[global_simps, irreducible] def ids.DIGEST_BYTES : Std.Usize := 32#usize
-
-/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 64:8-71:5
-    Visibility: public -/
-@[rust_loop_body]
-def ids.Digest.same_loop.body
-  (self : ids.Digest) (other : ids.Digest) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  if i < ids.DIGEST_BYTES
-  then
-    let i1 ← Array.index_usize self.bytes i
-    let i2 ← Array.index_usize other.bytes i
-    if i1 != i2
-    then ok (done false)
-    else let i3 ← i + 1#usize
-         ok (cont i3)
-  else ok (done true)
-
-/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]: loop 0:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 64:8-71:5
-    Visibility: public -/
-@[rust_loop]
-def ids.Digest.same_loop
-  (self : ids.Digest) (other : ids.Digest) (i : Std.Usize) : Result Bool := do
-  loop
-    (fun i1 => ids.Digest.same_loop.body self other i1)
-    i
-
-/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 62:4-71:5
-    Visibility: public -/
-@[reducible]
-def ids.Digest.same
-  (self : ids.Digest) (other : ids.Digest) : Result Bool := do
-  ids.Digest.same_loop self other 0#usize
-
-/-- [gripsack_kernel::recover::{gripsack_kernel::recover::Ident}::same]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 56:4-62:5
-    Visibility: public -/
-def recover.Ident.same
-  (self : recover.Ident) (other : recover.Ident) : Result Bool := do
-  match self with
-  | recover.Ident.File a =>
-    match other with
-    | recover.Ident.File b => ids.Digest.same a b
-    | recover.Ident.Link _ => ok false
-  | recover.Ident.Link a =>
-    match other with
-    | recover.Ident.File _ => ok false
-    | recover.Ident.Link b => ids.Digest.same a b
-
-/-- [gripsack_kernel::recover::intends]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 183:0-188:1 -/
-def recover.intends
-  (intended : recover.Intended) (object : recover.Ident) : Result Bool := do
-  match intended with
-  | recover.Intended.Removed => ok false
-  | recover.Intended.Obj ident => recover.Ident.same ident object
-
-/-- [gripsack_kernel::ownership::refusal]:
-    Source: 'crates/gripsack-kernel/src/ownership.rs', lines 166:0-172:1 -/
-def ownership.refusal
-  (recorded : ownership.Recorded) : Result ownership.Refusal := do
-  match recorded with
-  | ownership.Recorded.Unrecorded => ok ownership.Refusal.Unowned
-  | ownership.Recorded.Observed => ok ownership.Refusal.Drifted
-  | ownership.Recorded.Wrote _ => ok ownership.Refusal.Drifted
-
-/-- [gripsack_kernel::ownership::{gripsack_kernel::ownership::Consent}::grants_take_over]:
-    Source: 'crates/gripsack-kernel/src/ownership.rs', lines 73:4-78:5
-    Visibility: public -/
-def ownership.Consent.grants_take_over
-  (self : ownership.Consent) : Result Bool := do
-  match self.take_over with
-  | ownership.TakeOver.Withheld => ok false
-  | ownership.TakeOver.Granted => ok true
-
-/-- [gripsack_kernel::ownership::acquires]:
-    Source: 'crates/gripsack-kernel/src/ownership.rs', lines 159:0-164:1 -/
-def ownership.acquires
-  (consent : ownership.Consent) (intended : recover.Intended) :
-  Result Bool
-  := do
-  match intended with
-  | recover.Intended.Removed => ok false
-  | recover.Intended.Obj _ => ownership.Consent.grants_take_over consent
-
-/-- [gripsack_kernel::ownership::Decision]
-    Source: 'crates/gripsack-kernel/src/ownership.rs', lines 94:0-107:1
-    Visibility: public -/
-@[discriminant isize]
-inductive ownership.Decision where
-| Create : ownership.Decision
-| Satisfied : ownership.Decision
-| ReplaceOwn : ownership.Decision
-| TakeOver : ownership.Decision
-| Refuse : ownership.Refusal → ownership.Decision
-
-/-- [gripsack_kernel::ownership::{gripsack_kernel::ownership::Recorded}::wrote]:
-    Source: 'crates/gripsack-kernel/src/ownership.rs', lines 50:4-56:5
-    Visibility: public -/
-def ownership.Recorded.wrote
-  (self : ownership.Recorded) (object : recover.Ident) : Result Bool := do
-  match self with
-  | ownership.Recorded.Unrecorded => ok false
-  | ownership.Recorded.Observed => ok false
-  | ownership.Recorded.Wrote ident => recover.Ident.same ident object
-
-/-- [gripsack_kernel::ownership::decide_unit]:
-    Source: 'crates/gripsack-kernel/src/ownership.rs', lines 128:0-156:1
-    Visibility: public -/
-def ownership.decide_unit
-  (recorded : ownership.Recorded) (live : recover.Live)
-  (intended : recover.Intended) (consent : ownership.Consent) :
-  Result ownership.Decision
-  := do
-  match live with
-  | recover.Live.Absent =>
-    match intended with
-    | recover.Intended.Removed => ok ownership.Decision.Satisfied
-    | recover.Intended.Obj _ => ok ownership.Decision.Create
-  | recover.Live.Obj object =>
-    let b ← ownership.Recorded.wrote recorded object
-    if b
-    then
-      let b1 ← recover.intends intended object
-      if b1
-      then ok ownership.Decision.Satisfied
-      else ok ownership.Decision.ReplaceOwn
-    else
-      let b1 ← ownership.acquires consent intended
-      if b1
-      then ok ownership.Decision.TakeOver
-      else
-        let b2 ← recover.intends intended object
-        if b2
-        then ok ownership.Decision.Satisfied
-        else
-          let r ← ownership.refusal recorded
-          ok (ownership.Decision.Refuse r)
-  | recover.Live.Unsupported =>
-    ok (ownership.Decision.Refuse ownership.Refusal.Unsupported)
-
-/-- [gripsack_kernel::apply::decide_apply]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 495:0-513:1
-    Visibility: public -/
-def apply.decide_apply
-  (index : Std.U32) (unit : apply.UnitFacts) (live : recover.Live) :
-  Result apply.Step
-  := do
-  let i ← apply.asked unit.want
-  let d ← ownership.decide_unit unit.recorded live i unit.consent
-  match d with
-  | ownership.Decision.Create => apply.written index unit apply.Write.Create
-  | ownership.Decision.Satisfied => ok (apply.Step.Leave apply.Settled.Already)
-  | ownership.Decision.ReplaceOwn =>
-    apply.written index unit apply.Write.Replace
-  | ownership.Decision.TakeOver =>
-    apply.written index unit apply.Write.TakeOver
-  | ownership.Decision.Refuse why =>
-    let b ← apply.refusal_stops unit why
-    if b
-    then ok (apply.Step.Refuse (apply.Refusal.Refused index unit.dest why))
-    else ok (apply.Step.Leave (apply.Settled.Kept why))
-
-/-- [gripsack_kernel::apply::refuse]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 515:0-518:1 -/
-def apply.refuse
-  (state : apply.ApplyState) (refusal : apply.Refusal) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  ok ({ state with phase := apply.Phase.Aborted }, apply.Command.Abort refusal)
-
-/-- [gripsack_kernel::apply::failed_or_protocol]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 520:0-525:1 -/
-def apply.failed_or_protocol
-  (state : apply.ApplyState) (event : apply.Event) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  match event with
-  | apply.Event.Start => apply.refuse state apply.Refusal.Protocol
-  | apply.Event.UnitRead _ => apply.refuse state apply.Refusal.Protocol
-  | apply.Event.DirectoryRead _ => apply.refuse state apply.Refusal.Protocol
-  | apply.Event.Exhausted => apply.refuse state apply.Refusal.Protocol
-  | apply.Event.Observed _ _ => apply.refuse state apply.Refusal.Protocol
-  | apply.Event.Landed _ => apply.refuse state apply.Refusal.Protocol
-  | apply.Event.Delegated _ => apply.refuse state apply.Refusal.Protocol
-  | apply.Event.Directed _ => apply.refuse state apply.Refusal.Protocol
-  | apply.Event.Refused => apply.refuse state apply.Refusal.Protocol
-  | apply.Event.Done => apply.refuse state apply.Refusal.Protocol
-  | apply.Event.CommitRead _ => apply.refuse state apply.Refusal.Protocol
-  | apply.Event.Failed _ => apply.refuse state apply.Refusal.Failed
-
-/-- [gripsack_kernel::apply::read_unit]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 527:0-531:1 -/
-def apply.read_unit
-  (state : apply.ApplyState) : Result (apply.ApplyState × apply.Command) := do
-  ok ({ state with phase := apply.Phase.ReadingUnit }, apply.Command.ReadUnit
-    state.index)
-
-/-- [gripsack_kernel::apply::advance]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 534:0-545:1 -/
-def apply.advance
-  (state : apply.ApplyState) : Result (apply.ApplyState × apply.Command) := do
-  let o ← lift (U32.checked_add state.index 1#u32)
-  match o with
-  | none =>
-    apply.refuse { state with unit := none, install := none, step := none }
-      apply.Refusal.Malformed
-  | some next =>
-    apply.read_unit
-      { state with index := next, unit := none, install := none, step := none }
-
-/-- [gripsack_kernel::apply::report]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 547:0-558:1 -/
-def apply.report
-  (state : apply.ApplyState) (dest : ids.DestId) (settled : apply.Settled) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  ok ({ state with phase := apply.Phase.Reporting }, apply.Command.Report
-    state.index dest settled)
-
-/-- [gripsack_kernel::apply::examine]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 561:0-576:1 -/
-def apply.examine
-  (state : apply.ApplyState) (facts : apply.UnitFacts) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  match facts.route with
-  | recover.Route.Leaf =>
-    ok ({ state with phase := apply.Phase.Observing, unit := (some facts) },
-      apply.Command.Observe state.index facts.dest)
-  | recover.Route.Delegated =>
-    ok ({ state with phase := apply.Phase.Delegating, unit := (some facts) },
-      apply.Command.Delegate state.index facts.dest)
-
-/-- [gripsack_kernel::directory::names]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/directory.rs', lines 153:4-160:1
-    Visibility: public -/
-@[rust_loop_body]
-def directory.names_loop.body
-  (dests : Slice ids.DestId) (dest : ids.DestId) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len dests
-  if i < i1
-  then
-    let di ← Slice.index_usize dests i
-    let b ← ids.DestId.same di dest
-    if b
-    then ok (done true)
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else ok (done false)
-
-/-- [gripsack_kernel::directory::names]: loop 0:
-    Source: 'crates/gripsack-kernel/src/directory.rs', lines 153:4-160:1
-    Visibility: public -/
-@[rust_loop]
-def directory.names_loop
-  (dests : Slice ids.DestId) (dest : ids.DestId) (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => directory.names_loop.body dests dest i1)
-    i
-
-/-- [gripsack_kernel::directory::names]:
-    Source: 'crates/gripsack-kernel/src/directory.rs', lines 151:0-160:1
-    Visibility: public -/
-@[reducible]
-def directory.names
-  (dests : Slice ids.DestId) (dest : ids.DestId) : Result Bool := do
-  directory.names_loop dests dest 0#usize
-
-/-- [gripsack_kernel::directory::rank]:
-    Source: 'crates/gripsack-kernel/src/directory.rs', lines 64:0-74:1
-    Visibility: public -/
-def directory.rank (stage : directory.Stage) : Result Std.U8 := do
-  match stage with
-  | directory.Stage.Opening => ok 0#u8
-  | directory.Stage.Clearing => ok 1#u8
-  | directory.Stage.Shaping => ok 2#u8
-  | directory.Stage.Holding => ok 3#u8
-  | directory.Stage.Units => ok 4#u8
-  | directory.Stage.Releases => ok 5#u8
-  | directory.Stage.Closing => ok 6#u8
-
-/-- [gripsack_kernel::directory::ordered]:
-    Source: 'crates/gripsack-kernel/src/directory.rs', lines 77:0-79:1
-    Visibility: public -/
-def directory.ordered
-  (current : directory.Stage) (next : directory.Stage) : Result Bool := do
-  let i ← directory.rank current
-  let i1 ← directory.rank next
-  ok (i <= i1)
-
-/-- [gripsack_kernel::apply::on_unit]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 578:0-620:1 -/
-def apply.on_unit
-  (state : apply.ApplyState) (facts : apply.UnitFacts) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  let next ← apply.unit_stage facts.want
-  let b ← directory.ordered state.stage next
-  if b
-  then
-    match facts.want with
-    | apply.Want.Deploy _ _ =>
-      let s := alloc.vec.Vec.deref state.holds
-      let b1 ← directory.names s facts.dest
-      if b1
-      then
-        apply.refuse { state with stage := next } (apply.Refusal.Overlap
-          state.index facts.dest)
-      else
-        let i := alloc.vec.Vec.len state.declared
-        if i = core.num.Usize.MAX
-        then apply.refuse { state with stage := next } apply.Refusal.Malformed
-        else
-          let v ←
-            alloc.vec.Vec.push state.declared
-              ({ dest := facts.dest, slot := facts.slot } : apply.Claim)
-          apply.examine { state with declared := v, stage := next } facts
-    | apply.Want.Release _ =>
-      let s := alloc.vec.Vec.deref state.declared
-      let b1 ← apply.covered s facts.dest facts.slot
-      if b1
-      then
-        apply.report { state with unit := (some facts), stage := next }
-          facts.dest apply.Settled.Declared
-      else
-        let s1 := alloc.vec.Vec.deref state.holds
-        let b2 ← directory.names s1 facts.dest
-        if b2
-        then
-          apply.report { state with unit := (some facts), stage := next }
-            facts.dest apply.Settled.Held
-        else apply.examine { state with stage := next } facts
-    | apply.Want.Clear _ =>
-      let s := alloc.vec.Vec.deref state.holds
-      let b1 ← directory.names s facts.dest
-      if b1
-      then
-        apply.refuse { state with stage := next } (apply.Refusal.Overlap
-          state.index facts.dest)
-      else apply.examine { state with stage := next } facts
-  else apply.refuse state (apply.Refusal.Order state.index)
-
-/-- [gripsack_kernel::directory::commands]:
-    Source: 'crates/gripsack-kernel/src/directory.rs', lines 134:0-147:1
-    Visibility: public -/
-def directory.commands (action : directory.Action) : Result Bool := do
-  match action with
-  | directory.Action.Bind => ok true
-  | directory.Action.Birth => ok true
-  | directory.Action.Plan => ok true
-  | directory.Action.Evolve => ok true
-  | directory.Action.Shape => ok true
-  | directory.Action.Exchange => ok true
-  | directory.Action.Reactivate => ok true
-  | directory.Action.Hold => ok false
-  | directory.Action.Finish => ok true
-  | directory.Action.Retire => ok true
-
-/-- [gripsack_kernel::directory::stage]:
-    Source: 'crates/gripsack-kernel/src/directory.rs', lines 118:0-131:1
-    Visibility: public -/
-def directory.stage (action : directory.Action) : Result directory.Stage := do
-  match action with
-  | directory.Action.Bind => ok directory.Stage.Opening
-  | directory.Action.Birth => ok directory.Stage.Opening
-  | directory.Action.Plan => ok directory.Stage.Opening
-  | directory.Action.Evolve => ok directory.Stage.Shaping
-  | directory.Action.Shape => ok directory.Stage.Shaping
-  | directory.Action.Exchange => ok directory.Stage.Shaping
-  | directory.Action.Reactivate => ok directory.Stage.Shaping
-  | directory.Action.Hold => ok directory.Stage.Holding
-  | directory.Action.Finish => ok directory.Stage.Closing
-  | directory.Action.Retire => ok directory.Stage.Closing
-
-/-- [gripsack_kernel::apply::on_directory]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 624:0-647:1 -/
-def apply.on_directory
-  (state : apply.ApplyState) (facts : directory.DirectoryFacts) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  let next ← directory.stage facts.action
-  let b ← directory.ordered state.stage next
-  if b
-  then
-    let s := alloc.vec.Vec.deref state.declared
-    let b1 ← apply.claimed s facts.dest
-    if b1
-    then
-      apply.refuse { state with stage := next } (apply.Refusal.Overlap
-        state.index facts.dest)
-    else
-      let b2 ← directory.commands facts.action
-      if b2
-      then
-        ok
-          ({
-             state
-               with
-               phase := apply.Phase.Directing,
-               stage := next,
-               step := (some facts)
-           }, apply.Command.Directory state.index facts.dest facts.action)
-      else
-        let i := alloc.vec.Vec.len state.holds
-        if i = core.num.Usize.MAX
-        then
-          apply.refuse { state with stage := next, step := (some facts) }
-            apply.Refusal.Malformed
-        else
-          let v ← alloc.vec.Vec.push state.holds facts.dest
-          apply.report
-            { state with stage := next, holds := v, step := (some facts) }
-            facts.dest apply.Settled.Held
-  else apply.refuse state (apply.Refusal.Order state.index)
-
-/-- [gripsack_kernel::apply::on_directed]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 649:0-672:1 -/
-def apply.on_directed
-  (state : apply.ApplyState) (event : apply.Event) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  match state.step with
-  | none => apply.refuse state apply.Refusal.Protocol
-  | some facts =>
-    match event with
-    | apply.Event.Start => apply.failed_or_protocol state apply.Event.Start
-    | apply.Event.UnitRead _ => apply.failed_or_protocol state event
-    | apply.Event.DirectoryRead _ => apply.failed_or_protocol state event
-    | apply.Event.Exhausted =>
-      apply.failed_or_protocol state apply.Event.Exhausted
-    | apply.Event.Observed _ _ => apply.failed_or_protocol state event
-    | apply.Event.Landed _ => apply.failed_or_protocol state event
-    | apply.Event.Delegated _ => apply.failed_or_protocol state event
-    | apply.Event.Directed mutated =>
-      let b ← if mutated
-                then ok true
-                else ok state.mutated
-      apply.report { state with mutated := b } facts.dest
-        (apply.Settled.Directory mutated)
-    | apply.Event.Refused =>
-      apply.refuse state (apply.Refusal.Directory state.index facts.dest)
-    | apply.Event.Done => apply.failed_or_protocol state apply.Event.Done
-    | apply.Event.CommitRead _ => apply.failed_or_protocol state event
-    | apply.Event.Failed _ => apply.failed_or_protocol state event
-
-/-- [gripsack_kernel::apply::on_observed]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 674:0-701:1 -/
-def apply.on_observed
-  (state : apply.ApplyState) (dest : ids.DestId) (live : recover.Live) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  match state.unit with
-  | none => apply.refuse state apply.Refusal.Protocol
-  | some facts =>
-    let b ← ids.DestId.same facts.dest dest
-    if b
-    then
-      let s ← apply.decide_apply state.index facts live
-      match s with
-      | apply.Step.Write install write =>
-        ok
-          ({ state with phase := apply.Phase.Writing, install := (some install)
-           }, apply.Command.Mutate state.index dest live install write)
-      | apply.Step.Leave settled => apply.report state dest settled
-      | apply.Step.Refuse refusal => apply.refuse state refusal
-    else apply.refuse state apply.Refusal.Protocol
-
-/-- [gripsack_kernel::rollback::lands]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 448:0-454:1
-    Visibility: public -/
-def rollback.lands
-  (install : recover.Intended) (live : recover.Live) : Result Bool := do
-  match install with
-  | recover.Intended.Removed =>
-    match live with
-    | recover.Live.Absent => ok true
-    | recover.Live.Obj _ => ok false
-    | recover.Live.Unsupported => ok false
-  | recover.Intended.Obj ident =>
-    match live with
-    | recover.Live.Absent => ok false
-    | recover.Live.Obj object => recover.Ident.same ident object
-    | recover.Live.Unsupported => ok false
-
-/-- [gripsack_kernel::apply::on_landed]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 703:0-722:1 -/
-def apply.on_landed
-  (state : apply.ApplyState) (live : recover.Live) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  match state.unit with
-  | none => apply.refuse state apply.Refusal.Protocol
-  | some facts =>
-    match state.install with
-    | none => apply.refuse state apply.Refusal.Protocol
-    | some install =>
-      let b ← rollback.lands install live
-      if b
-      then
-        apply.report { state with mutated := true } facts.dest
-          apply.Settled.Applied
-      else apply.refuse state (apply.Refusal.NotApplied state.index facts.dest)
-
-/-- [gripsack_kernel::apply::on_write_failed]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 724:0-741:1 -/
-def apply.on_write_failed
-  (state : apply.ApplyState) (failure : recover.Failure) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  match failure with
-  | recover.Failure.Drift =>
-    match state.unit with
-    | none => apply.refuse state apply.Refusal.Protocol
-    | some facts =>
-      apply.refuse state (apply.Refusal.Drifted state.index facts.dest)
-  | recover.Failure.Io _ => apply.refuse state apply.Refusal.Failed
-
-/-- [gripsack_kernel::apply::on_delegated]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 743:0-766:1 -/
-def apply.on_delegated
-  (state : apply.ApplyState) (event : apply.Event) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  match state.unit with
-  | none => apply.refuse state apply.Refusal.Protocol
-  | some facts =>
-    match event with
-    | apply.Event.Start => apply.failed_or_protocol state apply.Event.Start
-    | apply.Event.UnitRead _ => apply.failed_or_protocol state event
-    | apply.Event.DirectoryRead _ => apply.failed_or_protocol state event
-    | apply.Event.Exhausted =>
-      apply.failed_or_protocol state apply.Event.Exhausted
-    | apply.Event.Observed _ _ => apply.failed_or_protocol state event
-    | apply.Event.Landed _ => apply.failed_or_protocol state event
-    | apply.Event.Delegated mutated =>
-      let b ← if mutated
-                then ok true
-                else ok state.mutated
-      apply.report { state with mutated := b } facts.dest
-        (apply.Settled.Delegated mutated)
-    | apply.Event.Directed _ => apply.failed_or_protocol state event
-    | apply.Event.Refused =>
-      apply.refuse state (apply.Refusal.Delegated state.index facts.dest)
-    | apply.Event.Done => apply.failed_or_protocol state apply.Event.Done
-    | apply.Event.CommitRead _ => apply.failed_or_protocol state event
-    | apply.Event.Failed _ => apply.failed_or_protocol state event
-
-/-- [gripsack_kernel::apply::on_reading]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 768:0-778:1 -/
-def apply.on_reading
-  (state : apply.ApplyState) (event : apply.Event) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  match event with
-  | apply.Event.Start => apply.failed_or_protocol state apply.Event.Start
-  | apply.Event.UnitRead facts => apply.on_unit state facts
-  | apply.Event.DirectoryRead facts => apply.on_directory state facts
-  | apply.Event.Exhausted =>
-    ok ({ state with phase := apply.Phase.ReadingCommit },
-      apply.Command.ReadCommit)
-  | apply.Event.Observed _ _ => apply.failed_or_protocol state event
-  | apply.Event.Landed _ => apply.failed_or_protocol state event
-  | apply.Event.Delegated _ => apply.failed_or_protocol state event
-  | apply.Event.Directed _ => apply.failed_or_protocol state event
-  | apply.Event.Refused => apply.failed_or_protocol state apply.Event.Refused
-  | apply.Event.Done => apply.failed_or_protocol state apply.Event.Done
-  | apply.Event.CommitRead _ => apply.failed_or_protocol state event
-  | apply.Event.Failed _ => apply.failed_or_protocol state event
-
-/-- [gripsack_kernel::apply::commit_facts]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 783:0-793:1
-    Visibility: public -/
-def apply.commit_facts
-  (inputs : apply.CommitInputs) (mutated : Bool) :
-  Result publication.CommitFacts
-  := do
-  ok
-    {
-      previous := inputs.previous,
-      reserved := inputs.reserved,
-      allocated := inputs.allocated,
-      floor := inputs.floor,
-      unchanged := inputs.unchanged,
-      touched := mutated,
-      «exists» := inputs.exists
-    }
-
-/-- [gripsack_kernel::selection::fresh]:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 150:0-162:1
-    Visibility: public -/
-def selection.fresh
-  (reselect : selection.SelectionIdentity)
-  (previous : Option selection.SelectionIdentity) :
-  Result Bool
-  := do
-  match reselect with
-  | selection.SelectionIdentity.Legacy _ => ok false
-  | selection.SelectionIdentity.Transaction _ transaction =>
-    match previous with
-    | none => ok true
-    | some si =>
-      match si with
-      | selection.SelectionIdentity.Legacy _ => ok true
-      | selection.SelectionIdentity.Transaction _ replaced =>
-        let b ← selection.TransactionId.same transaction replaced
-        ok (¬ b)
-
-/-- [gripsack_kernel::selection::{gripsack_kernel::selection::SelectionIdentity}::generation]:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 78:4-83:5
-    Visibility: public -/
-def selection.SelectionIdentity.generation
-  (self : selection.SelectionIdentity) : Result generation.GenerationId := do
-  match self with
-  | selection.SelectionIdentity.Legacy generation => ok generation
-  | selection.SelectionIdentity.Transaction generation _ => ok generation
-
-/-- [gripsack_kernel::publication::Commit]
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 130:0-136:1
-    Visibility: public -/
-@[discriminant isize]
-inductive publication.Commit where
-| Vacuous : publication.Commit
-| Publish : publication.Commit
-| Refuse : publication.CommitRefusal → publication.Commit
-
-/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationId}::value]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 21:4-23:5
-    Visibility: public -/
-def generation.GenerationId.value
-  (self : generation.GenerationId) : Result Std.U64 := do
-  ok self.number
-
-/-- [gripsack_kernel::publication::above]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 55:0-60:1
-    Visibility: public -/
-def publication.above
-  (number : generation.GenerationId) (floor : Option generation.GenerationId) :
-  Result Bool
-  := do
-  match floor with
-  | none => ok true
-  | some floor1 =>
-    let i ← generation.GenerationId.value floor1
-    let i1 ← generation.GenerationId.value number
-    ok (i < i1)
-
-/-- [gripsack_kernel::publication::admit_publication]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 158:0-170:1
-    Visibility: public -/
-def publication.admit_publication
-  (facts : publication.CommitFacts) : Result publication.Commit := do
-  let b ← selection.fresh facts.reserved facts.previous
-  if b
-  then
-    let gi ← selection.SelectionIdentity.generation facts.reserved
-    let b1 ← generation.GenerationId.same gi facts.allocated
-    if b1
-    then
-      let b2 ← publication.above facts.allocated facts.floor
-      if b2
-      then
-        if facts.exists
-        then ok (publication.Commit.Refuse publication.CommitRefusal.Exists)
-        else ok publication.Commit.Publish
-      else ok (publication.Commit.Refuse publication.CommitRefusal.BelowFloor)
-    else ok (publication.Commit.Refuse publication.CommitRefusal.Misbound)
-  else ok (publication.Commit.Refuse publication.CommitRefusal.Reused)
-
-/-- [gripsack_kernel::publication::vacuous]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 149:0-154:1
-    Visibility: public -/
-def publication.vacuous (facts : publication.CommitFacts) : Result Bool := do
-  match facts.previous with
-  | none => ok false
-  | some _ => if facts.unchanged
-              then ok (¬ facts.touched)
-              else ok false
-
-/-- [gripsack_kernel::publication::decide_commit]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 139:0-145:1
-    Visibility: public -/
-def publication.decide_commit
-  (facts : publication.CommitFacts) : Result publication.Commit := do
-  let b ← publication.vacuous facts
-  if b
-  then ok publication.Commit.Vacuous
-  else publication.admit_publication facts
-
-/-- [gripsack_kernel::apply::on_commit]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 795:0-809:1 -/
-def apply.on_commit
-  (state : apply.ApplyState) (inputs : apply.CommitInputs) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  let facts ← apply.commit_facts inputs state.mutated
-  let c ← publication.decide_commit facts
-  match c with
-  | publication.Commit.Vacuous =>
-    ok ({ state with phase := apply.Phase.Finished }, apply.Command.Finish
-      apply.Outcome.Vacuous)
-  | publication.Commit.Publish =>
-    ok ({ state with phase := apply.Phase.Publishing, commit := (some facts) },
-      apply.Command.Publish facts.allocated)
-  | publication.Commit.Refuse why =>
-    apply.refuse state (apply.Refusal.Unpublishable why)
-
-/-- [gripsack_kernel::apply::on_published]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 811:0-819:1 -/
-def apply.on_published
-  (state : apply.ApplyState) : Result (apply.ApplyState × apply.Command) := do
-  match state.commit with
-  | none => apply.refuse state apply.Refusal.Protocol
-  | some facts =>
-    ok ({ state with phase := apply.Phase.Flipping }, apply.Command.Flip
-      facts.reserved)
-
-/-- [gripsack_kernel::apply::apply_step]:
-    Source: 'crates/gripsack-kernel/src/apply.rs', lines 825:0-873:1
-    Visibility: public -/
-def apply.apply_step
-  (state : apply.ApplyState) (event : apply.Event) :
-  Result (apply.ApplyState × apply.Command)
-  := do
-  match state.phase with
-  | apply.Phase.Start =>
-    match event with
-    | apply.Event.Start => apply.read_unit state
-    | apply.Event.UnitRead _ => apply.failed_or_protocol state event
-    | apply.Event.DirectoryRead _ => apply.failed_or_protocol state event
-    | apply.Event.Exhausted =>
-      apply.failed_or_protocol state apply.Event.Exhausted
-    | apply.Event.Observed _ _ => apply.failed_or_protocol state event
-    | apply.Event.Landed _ => apply.failed_or_protocol state event
-    | apply.Event.Delegated _ => apply.failed_or_protocol state event
-    | apply.Event.Directed _ => apply.failed_or_protocol state event
-    | apply.Event.Refused => apply.failed_or_protocol state apply.Event.Refused
-    | apply.Event.Done => apply.failed_or_protocol state apply.Event.Done
-    | apply.Event.CommitRead _ => apply.failed_or_protocol state event
-    | apply.Event.Failed _ => apply.failed_or_protocol state event
-  | apply.Phase.ReadingUnit => apply.on_reading state event
-  | apply.Phase.Observing =>
-    match event with
-    | apply.Event.Start => apply.failed_or_protocol state apply.Event.Start
-    | apply.Event.UnitRead _ => apply.failed_or_protocol state event
-    | apply.Event.DirectoryRead _ => apply.failed_or_protocol state event
-    | apply.Event.Exhausted =>
-      apply.failed_or_protocol state apply.Event.Exhausted
-    | apply.Event.Observed dest live => apply.on_observed state dest live
-    | apply.Event.Landed _ => apply.failed_or_protocol state event
-    | apply.Event.Delegated _ => apply.failed_or_protocol state event
-    | apply.Event.Directed _ => apply.failed_or_protocol state event
-    | apply.Event.Refused => apply.failed_or_protocol state apply.Event.Refused
-    | apply.Event.Done => apply.failed_or_protocol state apply.Event.Done
-    | apply.Event.CommitRead _ => apply.failed_or_protocol state event
-    | apply.Event.Failed _ => apply.failed_or_protocol state event
-  | apply.Phase.Writing =>
-    match event with
-    | apply.Event.Start => apply.refuse state apply.Refusal.Protocol
-    | apply.Event.UnitRead _ => apply.refuse state apply.Refusal.Protocol
-    | apply.Event.DirectoryRead _ => apply.refuse state apply.Refusal.Protocol
-    | apply.Event.Exhausted => apply.refuse state apply.Refusal.Protocol
-    | apply.Event.Observed _ _ => apply.refuse state apply.Refusal.Protocol
-    | apply.Event.Landed live => apply.on_landed state live
-    | apply.Event.Delegated _ => apply.refuse state apply.Refusal.Protocol
-    | apply.Event.Directed _ => apply.refuse state apply.Refusal.Protocol
-    | apply.Event.Refused => apply.refuse state apply.Refusal.Protocol
-    | apply.Event.Done => apply.refuse state apply.Refusal.Protocol
-    | apply.Event.CommitRead _ => apply.refuse state apply.Refusal.Protocol
-    | apply.Event.Failed failure => apply.on_write_failed state failure
-  | apply.Phase.Delegating => apply.on_delegated state event
-  | apply.Phase.Reporting =>
-    match event with
-    | apply.Event.Start => apply.failed_or_protocol state apply.Event.Start
-    | apply.Event.UnitRead _ => apply.failed_or_protocol state event
-    | apply.Event.DirectoryRead _ => apply.failed_or_protocol state event
-    | apply.Event.Exhausted =>
-      apply.failed_or_protocol state apply.Event.Exhausted
-    | apply.Event.Observed _ _ => apply.failed_or_protocol state event
-    | apply.Event.Landed _ => apply.failed_or_protocol state event
-    | apply.Event.Delegated _ => apply.failed_or_protocol state event
-    | apply.Event.Directed _ => apply.failed_or_protocol state event
-    | apply.Event.Refused => apply.failed_or_protocol state apply.Event.Refused
-    | apply.Event.Done => apply.advance state
-    | apply.Event.CommitRead _ => apply.failed_or_protocol state event
-    | apply.Event.Failed _ => apply.failed_or_protocol state event
-  | apply.Phase.Directing => apply.on_directed state event
-  | apply.Phase.ReadingCommit =>
-    match event with
-    | apply.Event.Start => apply.failed_or_protocol state apply.Event.Start
-    | apply.Event.UnitRead _ => apply.failed_or_protocol state event
-    | apply.Event.DirectoryRead _ => apply.failed_or_protocol state event
-    | apply.Event.Exhausted =>
-      apply.failed_or_protocol state apply.Event.Exhausted
-    | apply.Event.Observed _ _ => apply.failed_or_protocol state event
-    | apply.Event.Landed _ => apply.failed_or_protocol state event
-    | apply.Event.Delegated _ => apply.failed_or_protocol state event
-    | apply.Event.Directed _ => apply.failed_or_protocol state event
-    | apply.Event.Refused => apply.failed_or_protocol state apply.Event.Refused
-    | apply.Event.Done => apply.failed_or_protocol state apply.Event.Done
-    | apply.Event.CommitRead inputs => apply.on_commit state inputs
-    | apply.Event.Failed _ => apply.failed_or_protocol state event
-  | apply.Phase.Publishing =>
-    match event with
-    | apply.Event.Start => apply.failed_or_protocol state apply.Event.Start
-    | apply.Event.UnitRead _ => apply.failed_or_protocol state event
-    | apply.Event.DirectoryRead _ => apply.failed_or_protocol state event
-    | apply.Event.Exhausted =>
-      apply.failed_or_protocol state apply.Event.Exhausted
-    | apply.Event.Observed _ _ => apply.failed_or_protocol state event
-    | apply.Event.Landed _ => apply.failed_or_protocol state event
-    | apply.Event.Delegated _ => apply.failed_or_protocol state event
-    | apply.Event.Directed _ => apply.failed_or_protocol state event
-    | apply.Event.Refused => apply.failed_or_protocol state apply.Event.Refused
-    | apply.Event.Done => apply.on_published state
-    | apply.Event.CommitRead _ => apply.failed_or_protocol state event
-    | apply.Event.Failed _ => apply.failed_or_protocol state event
-  | apply.Phase.Flipping =>
-    match event with
-    | apply.Event.Start => apply.failed_or_protocol state apply.Event.Start
-    | apply.Event.UnitRead _ => apply.failed_or_protocol state event
-    | apply.Event.DirectoryRead _ => apply.failed_or_protocol state event
-    | apply.Event.Exhausted =>
-      apply.failed_or_protocol state apply.Event.Exhausted
-    | apply.Event.Observed _ _ => apply.failed_or_protocol state event
-    | apply.Event.Landed _ => apply.failed_or_protocol state event
-    | apply.Event.Delegated _ => apply.failed_or_protocol state event
-    | apply.Event.Directed _ => apply.failed_or_protocol state event
-    | apply.Event.Refused => apply.failed_or_protocol state apply.Event.Refused
-    | apply.Event.Done =>
-      ok ({ state with phase := apply.Phase.Activating },
-        apply.Command.Activate)
-    | apply.Event.CommitRead _ => apply.failed_or_protocol state event
-    | apply.Event.Failed _ => apply.failed_or_protocol state event
-  | apply.Phase.Activating =>
-    match event with
-    | apply.Event.Start => apply.failed_or_protocol state apply.Event.Start
-    | apply.Event.UnitRead _ => apply.failed_or_protocol state event
-    | apply.Event.DirectoryRead _ => apply.failed_or_protocol state event
-    | apply.Event.Exhausted =>
-      apply.failed_or_protocol state apply.Event.Exhausted
-    | apply.Event.Observed _ _ => apply.failed_or_protocol state event
-    | apply.Event.Landed _ => apply.failed_or_protocol state event
-    | apply.Event.Delegated _ => apply.failed_or_protocol state event
-    | apply.Event.Directed _ => apply.failed_or_protocol state event
-    | apply.Event.Refused => apply.failed_or_protocol state apply.Event.Refused
-    | apply.Event.Done =>
-      ok ({ state with phase := apply.Phase.Finished }, apply.Command.Finish
-        apply.Outcome.Applied)
-    | apply.Event.CommitRead _ => apply.failed_or_protocol state event
-    | apply.Event.Failed _ => apply.failed_or_protocol state event
-  | apply.Phase.Finished => apply.refuse state apply.Refusal.Protocol
-  | apply.Phase.Aborted => apply.refuse state apply.Refusal.Protocol
-
 /-- [gripsack_kernel::block::OPEN_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 59:0-59:52 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 61:0-61:52 -/
 @[global_simps, irreducible]
 def block.OPEN_KEY : Array Std.U8 20#usize :=
   Array.make 20#usize [
@@ -2190,7 +30,7 @@ def block.OPEN_KEY : Array Std.U8 20#usize :=
     ]
 
 /-- [gripsack_kernel::block::CLOSE_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 61:0-61:53 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 63:0-63:53 -/
 @[global_simps, irreducible]
 def block.CLOSE_KEY : Array Std.U8 20#usize :=
   Array.make 20#usize [
@@ -2199,7 +39,7 @@ def block.CLOSE_KEY : Array Std.U8 20#usize :=
     ]
 
 /-- [gripsack_kernel::block::HEADER]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 64:0-64:100 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 66:0-66:100 -/
 @[global_simps, irreducible]
 def block.HEADER : Array Std.U8 61#usize :=
   Array.make 61#usize [
@@ -2213,43 +53,43 @@ def block.HEADER : Array Std.U8 61#usize :=
     ]
 
 /-- [gripsack_kernel::block::SHA_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 65:0-65:34 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 67:0-67:34 -/
 @[global_simps, irreducible]
 def block.SHA_KEY : Array Std.U8 4#usize :=
   Array.make 4#usize [ 115#u8, 104#u8, 97#u8, 61#u8 ]
 
 /-- [gripsack_kernel::block::MODE_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 66:0-66:36 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 68:0-68:36 -/
 @[global_simps, irreducible]
 def block.MODE_KEY : Array Std.U8 5#usize :=
   Array.make 5#usize [ 109#u8, 111#u8, 100#u8, 101#u8, 61#u8 ]
 
 /-- [gripsack_kernel::block::OPEN_END]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 70:0-70:26 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 72:0-72:26 -/
 @[global_simps, irreducible] def block.OPEN_END : Std.U8 := 62#u8
 
 /-- [gripsack_kernel::block::CLOSE_END]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 71:0-71:27 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 73:0-73:27 -/
 @[global_simps, irreducible] def block.CLOSE_END : Std.U8 := 60#u8
 
 /-- [gripsack_kernel::block::HTML_END]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 72:0-72:34 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 74:0-74:34 -/
 @[global_simps, irreducible]
 def block.HTML_END : Array Std.U8 3#usize :=
   Array.make 3#usize [ 45#u8, 45#u8, 62#u8 ]
 
 /-- [gripsack_kernel::block::MARK_DIGITS]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 74:0-74:34
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 76:0-76:34
     Visibility: public -/
 @[global_simps, irreducible] def block.MARK_DIGITS : Std.Usize := 16#usize
 
 /-- [gripsack_kernel::block::MODE_MAX]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 76:0-76:31
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 78:0-78:31
     Visibility: public -/
 @[global_simps, irreducible] def block.MODE_MAX : Std.U32 := 4095#u32
 
 /-- [gripsack_kernel::block::whitespace_at]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 83:0-112:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 85:0-114:1 -/
 def block.whitespace_at
   (text : Slice Std.U8) (i : Std.Usize) («to» : Std.Usize) :
   Result Std.Usize
@@ -2881,7 +721,7 @@ def block.whitespace_at
             else ok 0#usize
 
 /-- [gripsack_kernel::block::next_word]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 118:4-124:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 120:4-126:5 -/
 @[rust_loop_body]
 def block.next_word_loop0.body
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
@@ -2897,7 +737,7 @@ def block.next_word_loop0.body
   else ok (done i)
 
 /-- [gripsack_kernel::block::next_word]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 118:4-124:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 120:4-126:5 -/
 @[rust_loop]
 def block.next_word_loop0
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
@@ -2908,7 +748,7 @@ def block.next_word_loop0
     i
 
 /-- [gripsack_kernel::block::next_word]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 129:4-134:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 131:4-136:5 -/
 @[rust_loop_body]
 def block.next_word_loop1.body
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
@@ -2924,7 +764,7 @@ def block.next_word_loop1.body
   else ok (done i)
 
 /-- [gripsack_kernel::block::next_word]: loop 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 129:4-134:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 131:4-136:5 -/
 @[rust_loop]
 def block.next_word_loop1
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
@@ -2935,7 +775,7 @@ def block.next_word_loop1
     i
 
 /-- [gripsack_kernel::block::next_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 116:0-136:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 118:0-138:1 -/
 def block.next_word
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
   Result (Std.Usize × Std.Usize)
@@ -2947,7 +787,7 @@ def block.next_word
        ok (i, i1)
 
 /-- [gripsack_kernel::block::trimmed]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 144:4-156:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 146:4-158:5 -/
 @[rust_loop_body]
 def block.trimmed_loop.body
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize)
@@ -2970,7 +810,7 @@ def block.trimmed_loop.body
   else ok (done (start, «end»))
 
 /-- [gripsack_kernel::block::trimmed]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 144:4-156:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 146:4-158:5 -/
 @[rust_loop]
 def block.trimmed_loop
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize)
@@ -2983,7 +823,7 @@ def block.trimmed_loop
     (i, start, «end», seen)
 
 /-- [gripsack_kernel::block::trimmed]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 139:0-158:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 141:0-160:1 -/
 @[reducible]
 def block.trimmed
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
@@ -2992,7 +832,7 @@ def block.trimmed
   block.trimmed_loop text «to» «from» «to» «to» false
 
 /-- [gripsack_kernel::block::matches_at]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 163:4-170:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 165:4-172:1 -/
 @[rust_loop_body]
 def block.matches_at_loop.body
   (text : Slice Std.U8) («at» : Std.Usize) (key : Slice Std.U8)
@@ -3012,7 +852,7 @@ def block.matches_at_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::block::matches_at]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 163:4-170:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 165:4-172:1 -/
 @[rust_loop]
 def block.matches_at_loop
   (text : Slice Std.U8) («at» : Std.Usize) (key : Slice Std.U8)
@@ -3024,7 +864,7 @@ def block.matches_at_loop
     j
 
 /-- [gripsack_kernel::block::matches_at]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 161:0-170:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 163:0-172:1 -/
 @[reducible]
 def block.matches_at
   (text : Slice Std.U8) («at» : Std.Usize) (key : Slice Std.U8) :
@@ -3033,7 +873,7 @@ def block.matches_at
   block.matches_at_loop text «at» key 0#usize
 
 /-- [gripsack_kernel::block::find]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 179:4-186:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 181:4-188:1 -/
 @[rust_loop_body]
 def block.find_loop.body
   (text : Slice Std.U8) (key : Slice Std.U8) (last : Std.Usize) (i : Std.Usize)
@@ -3050,7 +890,7 @@ def block.find_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::block::find]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 179:4-186:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 181:4-188:1 -/
 @[rust_loop]
 def block.find_loop
   (text : Slice Std.U8) (key : Slice Std.U8) (last : Std.Usize) (i : Std.Usize)
@@ -3062,7 +902,7 @@ def block.find_loop
     i
 
 /-- [gripsack_kernel::block::find]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 173:0-186:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 175:0-188:1 -/
 def block.find
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize)
   (key : Slice Std.U8) :
@@ -3081,7 +921,7 @@ def block.find
       block.find_loop text key last «from»
 
 /-- [gripsack_kernel::block::is_triple]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 189:0-191:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 191:0-193:1 -/
 def block.is_triple
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (byte : Std.U8) :
@@ -3105,7 +945,7 @@ def block.is_triple
   else ok false
 
 /-- [gripsack_kernel::block::push_triple]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 193:0-197:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 195:0-199:1 -/
 def block.push_triple
   (out : alloc.vec.Vec Std.U8) (byte : Std.U8) :
   Result (alloc.vec.Vec Std.U8)
@@ -3115,7 +955,7 @@ def block.push_triple
   alloc.vec.Vec.push out2 byte
 
 /-- [gripsack_kernel::block::is_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 200:0-202:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 202:0-204:1 -/
 def block.is_word
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (word : Slice Std.U8) :
@@ -3128,7 +968,7 @@ def block.is_word
   else ok false
 
 /-- [gripsack_kernel::block::same_range]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 210:4-217:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 212:4-219:1 -/
 @[rust_loop_body]
 def block.same_range_loop.body
   (text : Slice Std.U8) (a : Std.Usize) (a_end : Std.Usize) (b : Std.Usize)
@@ -3149,7 +989,7 @@ def block.same_range_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::block::same_range]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 210:4-217:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 212:4-219:1 -/
 @[rust_loop]
 def block.same_range_loop
   (text : Slice Std.U8) (a : Std.Usize) (a_end : Std.Usize) (b : Std.Usize)
@@ -3161,7 +1001,7 @@ def block.same_range_loop
     j
 
 /-- [gripsack_kernel::block::same_range]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 205:0-217:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 207:0-219:1 -/
 def block.same_range
   (text : Slice Std.U8) (a : Std.Usize) (a_end : Std.Usize) (b : Std.Usize)
   (b_end : Std.Usize) :
@@ -3174,7 +1014,7 @@ def block.same_range
   else block.same_range_loop text a a_end b 0#usize
 
 /-- [gripsack_kernel::block::at_most_one_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 220:0-224:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 222:0-226:1 -/
 def block.at_most_one_word
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
   Result Bool
@@ -3184,7 +1024,7 @@ def block.at_most_one_word
   ok (start = «to»)
 
 /-- [gripsack_kernel::block::hex_digit]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 226:0-230:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 228:0-232:1 -/
 def block.hex_digit (byte : Std.U8) : Result Bool := do
   if byte >= 48#u8
   then
@@ -3214,7 +1054,7 @@ def block.hex_digit (byte : Std.U8) : Result Bool := do
          else ok false
 
 /-- [gripsack_kernel::block::sha_word]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 238:4-245:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 240:4-247:1 -/
 @[rust_loop_body]
 def block.sha_word_loop.body
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
@@ -3236,7 +1076,7 @@ def block.sha_word_loop.body
     ok (done (some i2))
 
 /-- [gripsack_kernel::block::sha_word]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 238:4-245:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 240:4-247:1 -/
 @[rust_loop]
 def block.sha_word_loop
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
@@ -3248,7 +1088,7 @@ def block.sha_word_loop
     i
 
 /-- [gripsack_kernel::block::sha_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 233:0-245:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 235:0-247:1 -/
 def block.sha_word
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result (Option Std.Usize)
@@ -3271,7 +1111,7 @@ def block.sha_word
     else ok none
 
 /-- [gripsack_kernel::block::octal_mode]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 255:4-267:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 257:4-269:1 -/
 @[rust_loop_body]
 def block.octal_mode_loop.body
   (text : Slice Std.U8) («end» : Std.Usize) (value : Std.U32) (i : Std.Usize)
@@ -3298,7 +1138,7 @@ def block.octal_mode_loop.body
   else ok (done (some value))
 
 /-- [gripsack_kernel::block::octal_mode]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 255:4-267:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 257:4-269:1 -/
 @[rust_loop]
 def block.octal_mode_loop
   (text : Slice Std.U8) («end» : Std.Usize) (value : Std.U32) (i : Std.Usize)
@@ -3310,7 +1150,7 @@ def block.octal_mode_loop
     (value, i)
 
 /-- [gripsack_kernel::block::octal_mode]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 249:0-267:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 251:0-269:1 -/
 def block.octal_mode
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result (Option Std.U32)
@@ -3324,7 +1164,7 @@ def block.octal_mode
     else block.octal_mode_loop text «end» 0#u32 start
 
 /-- [gripsack_kernel::block::valid_tail]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 270:0-280:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 272:0-282:1 -/
 def block.valid_tail
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
   Result Bool
@@ -3342,7 +1182,7 @@ def block.valid_tail
     else ok false
 
 /-- [gripsack_kernel::block::LineKind]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 283:0-297:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 285:0-299:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.LineKind where
@@ -3357,7 +1197,7 @@ inductive block.LineKind where
 | Malformed : block.LineKind
 
 /-- [gripsack_kernel::block::classify]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 301:0-358:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 303:0-360:1
     Visibility: public -/
 def block.classify
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
@@ -3465,7 +1305,7 @@ def block.classify
     else ok block.LineKind.Content
 
 /-- [gripsack_kernel::block::contains]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 361:0-366:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 363:0-368:1 -/
 def block.contains
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize)
   (key : Slice Std.U8) :
@@ -3477,7 +1317,7 @@ def block.contains
   | some _ => ok true
 
 /-- [gripsack_kernel::block::line_end]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 374:4-381:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 376:4-383:1 -/
 @[rust_loop_body]
 def block.line_end_loop.body
   (text : Slice Std.U8) (i : Std.Usize) :
@@ -3496,7 +1336,7 @@ def block.line_end_loop.body
        ok (done i2)
 
 /-- [gripsack_kernel::block::line_end]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 374:4-381:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 376:4-383:1 -/
 @[rust_loop]
 def block.line_end_loop
   (text : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
@@ -3505,14 +1345,14 @@ def block.line_end_loop
     i
 
 /-- [gripsack_kernel::block::line_end]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 372:0-381:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 374:0-383:1 -/
 @[reducible]
 def block.line_end
   (text : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
   block.line_end_loop text start
 
 /-- [gripsack_kernel::block::Block]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 388:0-395:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 390:0-397:1
     Visibility: public -/
 structure block.Block where
   start : Std.Usize
@@ -3523,7 +1363,7 @@ structure block.Block where
   mode : Option Std.U32
 
 /-- [gripsack_kernel::block::Malformation]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 399:0-410:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 401:0-412:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.Malformation where
@@ -3534,14 +1374,14 @@ inductive block.Malformation where
 | Unclosed : block.Malformation
 
 /-- [gripsack_kernel::block::ScanFailure]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 413:0-416:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 415:0-418:1
     Visibility: public -/
 structure block.ScanFailure where
   line : Std.Usize
   malformation : block.Malformation
 
 /-- [gripsack_kernel::block::Opening]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 419:0-429:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 421:0-431:1 -/
 structure block.Opening where
   start : Std.Usize
   content_start : Std.Usize
@@ -3553,7 +1393,7 @@ structure block.Opening where
   first : Bool
 
 /-- [gripsack_kernel::block::scan]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 438:4-537:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 440:4-539:1
     Visibility: public -/
 @[rust_loop_body]
 def block.scan_loop.body
@@ -3651,7 +1491,7 @@ def block.scan_loop.body
         { line := active.line, malformation := block.Malformation.Unclosed }))
 
 /-- [gripsack_kernel::block::scan]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 438:4-537:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 440:4-539:1
     Visibility: public -/
 @[rust_loop]
 def block.scan_loop
@@ -3666,7 +1506,7 @@ def block.scan_loop
     (blocks, opening, offset, number)
 
 /-- [gripsack_kernel::block::scan]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 433:0-537:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 435:0-539:1
     Visibility: public -/
 @[reducible]
 def block.scan
@@ -3677,7 +1517,7 @@ def block.scan
     0#usize
 
 /-- [gripsack_kernel::block::normalize]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 564:12-567:13
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 566:12-569:13
     Visibility: public -/
 @[rust_loop_body]
 def block.normalize_loop0_loop0.body
@@ -3693,7 +1533,7 @@ def block.normalize_loop0_loop0.body
   else ok (done (out, returns))
 
 /-- [gripsack_kernel::block::normalize]: loop 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 564:12-567:13
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 566:12-569:13
     Visibility: public -/
 @[rust_loop]
 def block.normalize_loop0_loop0
@@ -3705,7 +1545,7 @@ def block.normalize_loop0_loop0
     (out, returns)
 
 /-- [gripsack_kernel::block::normalize]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 556:4-572:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 558:4-574:5
     Visibility: public -/
 @[rust_loop_body]
 def block.normalize_loop0.body
@@ -3738,7 +1578,7 @@ def block.normalize_loop0.body
   else ok (done (out, keep))
 
 /-- [gripsack_kernel::block::normalize]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 556:4-572:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 558:4-574:5
     Visibility: public -/
 @[rust_loop]
 def block.normalize_loop0
@@ -3752,7 +1592,7 @@ def block.normalize_loop0
     (out, returns, keep, i)
 
 /-- [gripsack_kernel::block::normalize]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 549:0-576:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 551:0-578:1
     Visibility: public -/
 def block.normalize
   (content : Slice Std.U8) : Result (alloc.vec.Vec Std.U8) := do
@@ -3766,7 +1606,7 @@ def block.normalize
     s
 
 /-- [gripsack_kernel::block::Newline]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 579:0-582:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 581:0-584:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.Newline where
@@ -3774,7 +1614,7 @@ inductive block.Newline where
 | CrLf : block.Newline
 
 /-- [gripsack_kernel::block::{gripsack_kernel::block::Newline}::same]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 585:4-592:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 587:4-594:5
     Visibility: public -/
 def block.Newline.same
   (self : block.Newline) (other : block.Newline) : Result Bool := do
@@ -3789,7 +1629,7 @@ def block.Newline.same
     | block.Newline.CrLf => ok true
 
 /-- [gripsack_kernel::block::newline_of]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 598:4-605:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 600:4-607:1
     Visibility: public -/
 @[rust_loop_body]
 def block.newline_of_loop.body
@@ -3811,7 +1651,7 @@ def block.newline_of_loop.body
   else ok (done block.Newline.Lf)
 
 /-- [gripsack_kernel::block::newline_of]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 598:4-605:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 600:4-607:1
     Visibility: public -/
 @[rust_loop]
 def block.newline_of_loop
@@ -3821,14 +1661,14 @@ def block.newline_of_loop
     i
 
 /-- [gripsack_kernel::block::newline_of]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 596:0-605:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 598:0-607:1
     Visibility: public -/
 @[reducible]
 def block.newline_of (text : Slice Std.U8) : Result block.Newline := do
   block.newline_of_loop text 0#usize
 
 /-- [gripsack_kernel::block::push_newline]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 607:0-613:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 609:0-615:1 -/
 def block.push_newline
   (out : alloc.vec.Vec Std.U8) (newline : block.Newline) :
   Result (alloc.vec.Vec Std.U8)
@@ -3840,14 +1680,14 @@ def block.push_newline
   alloc.vec.Vec.push out1 10#u8
 
 /-- [gripsack_kernel::block::Style]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 617:0-620:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 619:0-622:1
     Visibility: public -/
 structure block.Style where
   «prefix» : alloc.vec.Vec Std.U8
   html : Bool
 
 /-- [gripsack_kernel::block::push_style_end]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 622:0-628:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 624:0-630:1 -/
 def block.push_style_end
   (out : alloc.vec.Vec Std.U8) (style : block.Style) (newline : block.Newline)
   :
@@ -3863,15 +1703,21 @@ def block.push_style_end
     else ok out
   block.push_newline out1 newline
 
+/-- [gripsack_kernel::ids::Digest]
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 50:0-52:1
+    Visibility: public -/
+structure ids.Digest where
+  bytes : Array Std.U8 32#usize
+
 /-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::as_bytes]:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 57:4-59:5
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 59:4-61:5
     Visibility: public -/
 def ids.Digest.as_bytes
   (self : ids.Digest) : Result (Array Std.U8 32#usize) := do
   ok self.bytes
 
 /-- [gripsack_kernel::block::hex_lower]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 643:0-649:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 645:0-651:1 -/
 def block.hex_lower (nibble : Std.U8) : Result Std.U8 := do
   if nibble < 10#u8
   then 48#u8 + nibble
@@ -3879,7 +1725,7 @@ def block.hex_lower (nibble : Std.U8) : Result Std.U8 := do
        97#u8 + i
 
 /-- [gripsack_kernel::block::mark]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 635:4-639:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 637:4-641:5
     Visibility: public -/
 @[rust_loop_body]
 def block.mark_loop.body
@@ -3905,7 +1751,7 @@ def block.mark_loop.body
   else ok (done digits)
 
 /-- [gripsack_kernel::block::mark]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 635:4-639:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 637:4-641:5
     Visibility: public -/
 @[rust_loop]
 def block.mark_loop
@@ -3918,7 +1764,7 @@ def block.mark_loop
     (digits, i)
 
 /-- [gripsack_kernel::block::mark]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 631:0-641:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 633:0-643:1
     Visibility: public -/
 def block.mark (digest : ids.Digest) : Result (Array Std.U8 16#usize) := do
   let bytes ← ids.Digest.as_bytes digest
@@ -3926,7 +1772,7 @@ def block.mark (digest : ids.Digest) : Result (Array Std.U8 16#usize) := do
   block.mark_loop bytes digits 0#usize
 
 /-- [gripsack_kernel::block::lower]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 651:0-657:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 653:0-659:1 -/
 def block.lower (byte : Std.U8) : Result Std.U8 := do
   if byte >= 65#u8
   then if byte <= 90#u8
@@ -3935,7 +1781,7 @@ def block.lower (byte : Std.U8) : Result Std.U8 := do
   else ok byte
 
 /-- [gripsack_kernel::block::marks]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 664:4-671:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 666:4-673:1
     Visibility: public -/
 @[rust_loop_body]
 def block.marks_loop.body
@@ -3955,7 +1801,7 @@ def block.marks_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::block::marks]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 664:4-671:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 666:4-673:1
     Visibility: public -/
 @[rust_loop]
 def block.marks_loop
@@ -3968,7 +1814,7 @@ def block.marks_loop
     i
 
 /-- [gripsack_kernel::block::marks]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 661:0-671:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 663:0-673:1
     Visibility: public -/
 def block.marks
   (sha : Array Std.U8 16#usize) (digest : ids.Digest) : Result Bool := do
@@ -3976,7 +1822,7 @@ def block.marks
   block.marks_loop sha expected 0#usize
 
 /-- [gripsack_kernel::block::push_octal]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 678:4-681:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 680:4-683:5 -/
 @[rust_loop_body]
 def block.push_octal_loop0.body
   (digits : alloc.vec.Vec Std.U8) (rest : Std.U32) :
@@ -3994,7 +1840,7 @@ def block.push_octal_loop0.body
   else ok (done digits)
 
 /-- [gripsack_kernel::block::push_octal]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 678:4-681:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 680:4-683:5 -/
 @[rust_loop]
 def block.push_octal_loop0
   (digits : alloc.vec.Vec Std.U8) (rest : Std.U32) :
@@ -4005,7 +1851,7 @@ def block.push_octal_loop0
     (digits, rest)
 
 /-- [gripsack_kernel::block::push_octal]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 683:4-686:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 685:4-688:5 -/
 @[rust_loop_body]
 def block.push_octal_loop1.body
   (digits : alloc.vec.Vec Std.U8) (out : alloc.vec.Vec Std.U8) (i : Std.Usize)
@@ -4024,7 +1870,7 @@ def block.push_octal_loop1.body
   else ok (done out)
 
 /-- [gripsack_kernel::block::push_octal]: loop 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 683:4-686:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 685:4-688:5 -/
 @[rust_loop]
 def block.push_octal_loop1
   (out : alloc.vec.Vec Std.U8) (digits : alloc.vec.Vec Std.U8) (i : Std.Usize)
@@ -4036,7 +1882,7 @@ def block.push_octal_loop1
     (out, i)
 
 /-- [gripsack_kernel::block::push_octal]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 673:0-687:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 675:0-689:1 -/
 def block.push_octal
   (out : alloc.vec.Vec Std.U8) (mode : Std.U32) :
   Result (alloc.vec.Vec Std.U8)
@@ -4051,7 +1897,7 @@ def block.push_octal
   block.push_octal_loop1 out digits1 i3
 
 /-- [gripsack_kernel::block::render]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 721:4-728:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 723:4-730:5
     Visibility: public -/
 @[rust_loop_body]
 def block.render_loop.body
@@ -4082,7 +1928,7 @@ def block.render_loop.body
   else ok (done (out, start))
 
 /-- [gripsack_kernel::block::render]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 721:4-728:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 723:4-730:5
     Visibility: public -/
 @[rust_loop]
 def block.render_loop
@@ -4096,7 +1942,7 @@ def block.render_loop
     (out, start, i)
 
 /-- [gripsack_kernel::block::render]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 692:0-741:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 694:0-743:1
     Visibility: public -/
 def block.render
   (style : block.Style) (owner : Slice Std.U8) (sha : Array Std.U8 16#usize)
@@ -4155,7 +2001,7 @@ def block.render
   block.push_style_end out25 style newline
 
 /-- [gripsack_kernel::block::ordered]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 750:4-759:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 752:4-761:1
     Visibility: public -/
 @[rust_loop_body]
 def block.ordered_loop.body
@@ -4180,7 +2026,7 @@ def block.ordered_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::block::ordered]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 750:4-759:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 752:4-761:1
     Visibility: public -/
 @[rust_loop]
 def block.ordered_loop
@@ -4193,7 +2039,7 @@ def block.ordered_loop
     (cursor, i)
 
 /-- [gripsack_kernel::block::ordered]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 747:0-759:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 749:0-761:1
     Visibility: public -/
 @[reducible]
 def block.ordered
@@ -4201,7 +2047,7 @@ def block.ordered
   block.ordered_loop blocks len 0#usize 0#usize
 
 /-- [gripsack_kernel::block::splice]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 768:4-775:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 770:4-777:5
     Visibility: public -/
 @[rust_loop_body]
 def block.splice_loop.body
@@ -4228,7 +2074,7 @@ def block.splice_loop.body
   else ok (done (out, cursor))
 
 /-- [gripsack_kernel::block::splice]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 768:4-775:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 770:4-777:5
     Visibility: public -/
 @[rust_loop]
 def block.splice_loop
@@ -4243,7 +2089,7 @@ def block.splice_loop
     (out, cursor, i)
 
 /-- [gripsack_kernel::block::splice]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 764:0-778:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 766:0-780:1
     Visibility: public -/
 def block.splice
   (text : Slice Std.U8) (blocks : Slice block.Block)
@@ -4260,7 +2106,7 @@ def block.splice
   alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
 
 /-- [gripsack_kernel::block::append]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 782:0-790:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 784:0-792:1
     Visibility: public -/
 def block.append
   (text : Slice Std.U8) (newline : block.Newline) (rendered : Slice Std.U8) :
@@ -4284,7 +2130,7 @@ def block.append
   alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 rendered
 
 /-- [gripsack_kernel::block::SpliceRefusal]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 793:0-802:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 795:0-804:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.SpliceRefusal where
@@ -4293,7 +2139,7 @@ inductive block.SpliceRefusal where
 | Unrecognized : block.SpliceRefusal
 
 /-- [gripsack_kernel::block::holds]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 805:0-810:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 807:0-812:1 -/
 def block.holds
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (bytes : Slice Std.U8) :
@@ -4313,14 +2159,14 @@ def block.holds
   else ok false
 
 /-- [gripsack_kernel::block::same_mode]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 996:0-1001:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 998:0-1003:1 -/
 def block.same_mode (a : Option Std.U32) (mode : Std.U32) : Result Bool := do
   match a with
   | none => ok false
   | some a1 => ok (a1 = mode)
 
 /-- [gripsack_kernel::block::settled]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 817:0-845:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 819:0-847:1 -/
 def block.settled
   (out : Slice Std.U8) (owner : Slice Std.U8) (rendered : Slice Std.U8)
   (normalized : Slice Std.U8) (newline : block.Newline)
@@ -4387,7 +2233,7 @@ def block.settled
   | core.result.Result.Err _ => ok false
 
 /-- [gripsack_kernel::block::upsert]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 852:0-881:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 854:0-883:1
     Visibility: public -/
 def block.upsert
   (text : Slice Std.U8) (owner : Slice Std.U8) (style : block.Style)
@@ -4429,7 +2275,7 @@ def block.upsert
     ok (core.result.Result.Err (block.SpliceRefusal.Malformed failure))
 
 /-- [gripsack_kernel::block::remove]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 885:0-897:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 887:0-899:1
     Visibility: public -/
 def block.remove
   (text : Slice Std.U8) (owner : Slice Std.U8) :
@@ -4457,7 +2303,7 @@ def block.remove
     ok (core.result.Result.Err (block.SpliceRefusal.Malformed failure))
 
 /-- [gripsack_kernel::block::Host]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 902:0-910:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 904:0-912:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.Host where
@@ -4466,7 +2312,7 @@ inductive block.Host where
 | Foreign : block.Host
 
 /-- [gripsack_kernel::block::Seen]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 913:0-921:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 915:0-923:1
     Visibility: public -/
 structure block.Seen where
   content : ids.Digest
@@ -4474,7 +2320,7 @@ structure block.Seen where
   mode : Option Std.U32
 
 /-- [gripsack_kernel::block::BlockRecord]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 924:0-931:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 926:0-933:1
     Visibility: public -/
 structure block.BlockRecord where
   hash : Option ids.Digest
@@ -4482,7 +2328,7 @@ structure block.BlockRecord where
   preserved : Bool
 
 /-- [gripsack_kernel::block::BlockIntent]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 934:0-947:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 936:0-949:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.BlockIntent where
@@ -4491,7 +2337,7 @@ inductive block.BlockIntent where
 | Remove : block.BlockIntent
 
 /-- [gripsack_kernel::block::BlockRefusal]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 950:0-955:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 952:0-957:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.BlockRefusal where
@@ -4499,7 +2345,7 @@ inductive block.BlockRefusal where
 | Unrestorable : block.BlockRefusal
 
 /-- [gripsack_kernel::block::BlockDecision]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 958:0-972:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 960:0-974:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.BlockDecision where
@@ -4512,7 +2358,7 @@ inductive block.BlockDecision where
 | Refuse : block.BlockRefusal → block.BlockDecision
 
 /-- [gripsack_kernel::block::{gripsack_kernel::block::BlockDecision}::writes]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 976:4-986:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 978:4-988:5
     Visibility: public -/
 def block.BlockDecision.writes (self : block.BlockDecision) : Result Bool := do
   match self with
@@ -4524,8 +2370,49 @@ def block.BlockDecision.writes (self : block.BlockDecision) : Result Bool := do
   | block.BlockDecision.Absent => ok false
   | block.BlockDecision.Refuse _ => ok false
 
+/-- [gripsack_kernel::ids::DIGEST_BYTES]
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 46:0-46:35
+    Visibility: public -/
+@[global_simps, irreducible] def ids.DIGEST_BYTES : Std.Usize := 32#usize
+
+/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 66:8-73:5
+    Visibility: public -/
+@[rust_loop_body]
+def ids.Digest.same_loop.body
+  (self : ids.Digest) (other : ids.Digest) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if i < ids.DIGEST_BYTES
+  then
+    let i1 ← Array.index_usize self.bytes i
+    let i2 ← Array.index_usize other.bytes i
+    if i1 != i2
+    then ok (done false)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done true)
+
+/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]: loop 0:
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 66:8-73:5
+    Visibility: public -/
+@[rust_loop]
+def ids.Digest.same_loop
+  (self : ids.Digest) (other : ids.Digest) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => ids.Digest.same_loop.body self other i1)
+    i
+
+/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]:
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 64:4-73:5
+    Visibility: public -/
+@[reducible]
+def ids.Digest.same
+  (self : ids.Digest) (other : ids.Digest) : Result Bool := do
+  ids.Digest.same_loop self other 0#usize
+
 /-- [gripsack_kernel::block::same_digest]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 989:0-994:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 991:0-996:1 -/
 def block.same_digest
   (a : Option ids.Digest) (b : ids.Digest) : Result Bool := do
   match a with
@@ -4533,7 +2420,7 @@ def block.same_digest
   | some a1 => ids.Digest.same a1 b
 
 /-- [gripsack_kernel::block::other_mode]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1004:0-1009:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 1006:0-1011:1 -/
 def block.other_mode
   (mode : Option Std.U32) (live : Std.U32) : Result Bool := do
   match mode with
@@ -4541,7 +2428,7 @@ def block.other_mode
   | some mode1 => ok (mode1 != live)
 
 /-- [gripsack_kernel::block::mode_conflict]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1014:4-1033:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 1016:4-1035:1 -/
 @[rust_loop_body]
 def block.mode_conflict_loop.body
   (record : Option block.BlockRecord) (blocks : Slice block.Seen)
@@ -4569,7 +2456,7 @@ def block.mode_conflict_loop.body
         | some mode => ok (done (mode != live))
 
 /-- [gripsack_kernel::block::mode_conflict]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1014:4-1033:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 1016:4-1035:1 -/
 @[rust_loop]
 def block.mode_conflict_loop
   (record : Option block.BlockRecord) (blocks : Slice block.Seen)
@@ -4581,7 +2468,7 @@ def block.mode_conflict_loop
     i
 
 /-- [gripsack_kernel::block::mode_conflict]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1012:0-1033:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 1014:0-1035:1 -/
 @[reducible]
 def block.mode_conflict
   (record : Option block.BlockRecord) (blocks : Slice block.Seen)
@@ -4591,7 +2478,7 @@ def block.mode_conflict
   block.mode_conflict_loop record blocks live 0#usize
 
 /-- [gripsack_kernel::block::holds_intent]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1036:0-1042:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 1038:0-1044:1 -/
 def block.holds_intent
   (blocks : Slice block.Seen) (desired : ids.Digest) (mode : Std.U32) :
   Result Bool
@@ -4610,7 +2497,7 @@ def block.holds_intent
     else ok false
 
 /-- [gripsack_kernel::block::intact]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1047:0-1064:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 1049:0-1066:1
     Visibility: public -/
 def block.intact
   (record : block.BlockRecord) (blocks : Slice block.Seen) (live : Std.U32) :
@@ -4645,7 +2532,7 @@ def block.intact
       else ok false
 
 /-- [gripsack_kernel::block::deploy]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1068:0-1088:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 1070:0-1090:1 -/
 def block.deploy
   (record : Option block.BlockRecord) (host : block.Host)
   (blocks : Slice block.Seen) (desired : ids.Digest) (mode : Std.U32) :
@@ -4680,7 +2567,7 @@ def block.deploy
     ok (block.BlockDecision.Refuse block.BlockRefusal.Foreign)
 
 /-- [gripsack_kernel::block::decide_block]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1094:0-1143:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 1096:0-1145:1
     Visibility: public -/
 def block.decide_block
   (record : Option block.BlockRecord) (host : block.Host)
@@ -4723,201 +2610,415 @@ def block.decide_block
           else ok block.BlockDecision.Keep
     | block.Host.Foreign => ok block.BlockDecision.Keep
 
-/-- [gripsack_kernel::gc::Mode]
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 52:0-57:1
+/-- [gripsack_kernel::generation::GenerationId]
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 12:0-14:1
     Visibility: public -/
-@[discriminant isize]
-inductive gc.Mode where
-| Preview : gc.Mode
-| Collect : gc.Mode
+structure generation.GenerationId where
+  number : Std.U64
+
+/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationId}::new]:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 18:4-20:5
+    Visibility: public -/
+def generation.GenerationId.new
+  (number : Std.U64) : Result generation.GenerationId := do
+  ok { number }
+
+/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationId}::value]:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 23:4-25:5
+    Visibility: public -/
+def generation.GenerationId.value
+  (self : generation.GenerationId) : Result Std.U64 := do
+  ok self.number
+
+/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationId}::same]:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 28:4-30:5
+    Visibility: public -/
+def generation.GenerationId.same
+  (self : generation.GenerationId) (other : generation.GenerationId) :
+  Result Bool
+  := do
+  ok (self.number = other.number)
+
+/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationId}::checked_next]:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 32:4-40:5
+    Visibility: public -/
+def generation.GenerationId.checked_next
+  (self : generation.GenerationId) :
+  Result (Option generation.GenerationId)
+  := do
+  if self.number = core.num.U64.MAX
+  then ok none
+  else let i ← self.number + 1#u64
+       ok (some { number := i })
+
+/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationId}::checked_previous]:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 42:4-50:5
+    Visibility: public -/
+def generation.GenerationId.checked_previous
+  (self : generation.GenerationId) :
+  Result (Option generation.GenerationId)
+  := do
+  if self.number = 0#u64
+  then ok none
+  else let i ← self.number - 1#u64
+       ok (some { number := i })
+
+/-- [gripsack_kernel::generation::names_generation]:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 57:0-62:1
+    Visibility: public -/
+def generation.names_generation
+  (current : Option generation.GenerationId)
+  (candidate : generation.GenerationId) :
+  Result Bool
+  := do
+  match current with
+  | none => ok false
+  | some current1 => generation.GenerationId.same current1 candidate
+
+/-- [gripsack_kernel::generation::strictly_ascending]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 68:4-75:1
+    Visibility: public -/
+@[rust_loop_body]
+def generation.strictly_ascending_loop.body
+  (ids : Slice generation.GenerationId) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len ids
+  if i < i1
+  then
+    let i2 ← i - 1#usize
+    let gi ← Slice.index_usize ids i2
+    let gi1 ← Slice.index_usize ids i
+    if gi.number >= gi1.number
+    then ok (done false)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done true)
+
+/-- [gripsack_kernel::generation::strictly_ascending]: loop 0:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 68:4-75:1
+    Visibility: public -/
+@[rust_loop]
+def generation.strictly_ascending_loop
+  (ids : Slice generation.GenerationId) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => generation.strictly_ascending_loop.body ids i1)
+    i
+
+/-- [gripsack_kernel::generation::strictly_ascending]:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 66:0-75:1
+    Visibility: public -/
+@[reducible]
+def generation.strictly_ascending
+  (ids : Slice generation.GenerationId) : Result Bool := do
+  generation.strictly_ascending_loop ids 1#usize
 
 /-- [gripsack_kernel::generation::GenerationList]
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 82:0-84:1
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 84:0-86:1
     Visibility: public -/
 structure generation.GenerationList where
   ids : alloc.vec.Vec generation.GenerationId
 
-/-- [gripsack_kernel::gc::InventoryFacts]
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 60:0-66:1
+/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationList}::new]:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 90:4-96:5
     Visibility: public -/
-structure gc.InventoryFacts where
-  recovery_pending : Bool
-  current : Option generation.GenerationId
-  generations : generation.GenerationList
-
-/-- [gripsack_kernel::gc::Outcome]
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 68:0-73:1
-    Visibility: public -/
-@[discriminant isize]
-inductive gc.Outcome where
-| Previewed : gc.Outcome
-| Collected : gc.Outcome
-
-/-- [gripsack_kernel::gc::Refusal]
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 77:0-95:1
-    Visibility: public -/
-@[discriminant isize]
-inductive gc.Refusal where
-| RecoveryPending : gc.Refusal
-| CorruptCurrent : gc.Refusal
-| MissingPredecessor : generation.GenerationId → gc.Refusal
-| Malformed : gc.Refusal
-| Drifted : gc.Refusal
-| Failed : gc.Refusal
-| Protocol : gc.Refusal
-
-/-- [gripsack_kernel::retention::Stamp]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 172:0-175:1
-    Visibility: public -/
-structure retention.Stamp where
-  filesystem : Std.U64
-  inode : Std.U64
-
-/-- [gripsack_kernel::gc::Command]
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 97:0-129:1
-    Visibility: public -/
-@[discriminant isize]
-inductive gc.Command where
-| ReadInventory : gc.Command
-| ReadManifest : generation.GenerationId → gc.Command
-| ReadRoots : gc.Command
-| ReadCandidates : gc.Command
-| Plan : gc.Command
-| SealFloor : gc.Command
-| Retire :
-  generation.GenerationId →
-  Option generation.GenerationId →
-  gc.Command
-| Barrier : gc.Command
-| Delegate : gc.Command
-| Remove : Std.Usize → retention.Stamp → gc.Command
-| Finish : gc.Outcome → gc.Command
-| Abort : gc.Refusal → gc.Command
-
-/-- [gripsack_kernel::retention::Scope]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 158:0-167:1
-    Visibility: public -/
-@[discriminant isize]
-inductive retention.Scope where
-| Store : retention.Scope
-| Prior : retention.Scope
-| Staging : retention.Scope
-
-/-- [gripsack_kernel::retention::Candidate]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 178:0-182:1
-    Visibility: public -/
-structure retention.Candidate where
-  scope : retention.Scope
-  path : alloc.vec.Vec Std.U8
-  stamp : retention.Stamp
-
-/-- [gripsack_kernel::retention::ManifestFacts]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 125:0-134:1
-    Visibility: public -/
-structure retention.ManifestFacts where
-  id : generation.GenerationId
-  predecessors : alloc.vec.Vec generation.GenerationId
-  roots : alloc.vec.Vec (alloc.vec.Vec Std.U8)
-
-/-- [gripsack_kernel::gc::Event]
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 131:0-139:1
-    Visibility: public -/
-@[discriminant isize]
-inductive gc.Event where
-| Start : gc.Event
-| Inventory : gc.InventoryFacts → gc.Event
-| Manifest : retention.ManifestFacts → gc.Event
-| Roots : alloc.vec.Vec (alloc.vec.Vec Std.U8) → gc.Event
-| Candidates : alloc.vec.Vec retention.Candidate → gc.Event
-| Done : gc.Event
-| Failed : recover.Failure → gc.Event
-
-/-- [gripsack_kernel::gc::Phase]
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 141:0-155:1
-    Visibility: public -/
-@[discriminant isize]
-inductive gc.Phase where
-| Start : gc.Phase
-| ReadingInventory : gc.Phase
-| ReadingManifests : gc.Phase
-| ReadingRoots : gc.Phase
-| ReadingCandidates : gc.Phase
-| Planning : gc.Phase
-| SealingFloor : gc.Phase
-| Retiring : gc.Phase
-| Sealing : gc.Phase
-| Delegating : gc.Phase
-| Removing : gc.Phase
-| Finished : gc.Phase
-| Aborted : gc.Phase
-
-/-- [gripsack_kernel::retention::Fate]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 137:0-140:1
-    Visibility: public -/
-@[discriminant isize]
-inductive retention.Fate where
-| Retained : retention.Fate
-| Retired : retention.Fate
-
-/-- [gripsack_kernel::retention::Manifest]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 152:0-155:1
-    Visibility: public -/
-structure retention.Manifest where
-  facts : retention.ManifestFacts
-  fate : retention.Fate
-
-/-- [gripsack_kernel::gc::GcState]
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 157:0-174:1
-    Visibility: public -/
-structure gc.GcState where
-  phase : gc.Phase
-  mode : gc.Mode
-  keep : Option Std.Usize
-  inventory : gc.InventoryFacts
-  prune : alloc.vec.Vec generation.GenerationId
-  manifests : alloc.vec.Vec retention.Manifest
-  external : alloc.vec.Vec (alloc.vec.Vec Std.U8)
-  candidates : alloc.vec.Vec retention.Candidate
-  doomed : alloc.vec.Vec Std.Usize
-  index : Std.Usize
+def generation.GenerationList.new
+  (ids : alloc.vec.Vec generation.GenerationId) :
+  Result (Option generation.GenerationList)
+  := do
+  let s := alloc.vec.Vec.deref ids
+  let b ← generation.strictly_ascending s
+  if b
+  then ok (some { ids })
+  else ok none
 
 /-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationList}::empty]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 97:4-99:5
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 99:4-101:5
     Visibility: public -/
 def generation.GenerationList.empty : Result generation.GenerationList := do
   ok { ids := (alloc.vec.Vec.new generation.GenerationId) }
 
-/-- [gripsack_kernel::gc::{gripsack_kernel::gc::GcState}::new]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 177:4-194:5
+/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationList}::as_slice]:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 103:4-105:5
     Visibility: public -/
-def gc.GcState.new
-  (mode : gc.Mode) (keep : Option Std.Usize) : Result gc.GcState := do
-  let gl ← generation.GenerationList.empty
-  ok
-    {
-      phase := gc.Phase.Start,
-      mode,
-      keep,
-      inventory :=
-        { recovery_pending := true, current := none, generations := gl },
-      prune := (alloc.vec.Vec.new generation.GenerationId),
-      manifests := (alloc.vec.Vec.new retention.Manifest),
-      external := (alloc.vec.Vec.new (alloc.vec.Vec Std.U8)),
-      candidates := (alloc.vec.Vec.new retention.Candidate),
-      doomed := (alloc.vec.Vec.new Std.Usize),
-      index := 0#usize
-    }
+def generation.GenerationList.as_slice
+  (self : generation.GenerationList) :
+  Result (Slice generation.GenerationId)
+  := do
+  ok (alloc.vec.Vec.deref self.ids)
 
-/-- [gripsack_kernel::retention::{gripsack_kernel::retention::Fate}::retained]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 143:4-148:5
+/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationList}::into_vec]:
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 107:4-109:5 -/
+def generation.GenerationList.into_vec
+  (self : generation.GenerationList) :
+  Result (alloc.vec.Vec generation.GenerationId)
+  := do
+  ok self.ids
+
+/-- [gripsack_kernel::publication::Allocation]
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 29:0-36:1
     Visibility: public -/
-def retention.Fate.retained (self : retention.Fate) : Result Bool := do
+structure publication.Allocation where
+  current : Option generation.GenerationId
+  newest : Option generation.GenerationId
+  floor : Option generation.GenerationId
+
+/-- [gripsack_kernel::publication::later]:
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 39:0-52:1
+    Visibility: public -/
+def publication.later
+  (a : Option generation.GenerationId) (b : Option generation.GenerationId) :
+  Result (Option generation.GenerationId)
+  := do
+  match a with
+  | none => match b with
+            | none => ok none
+            | some _ => ok b
+  | some a1 =>
+    match b with
+    | none => ok a
+    | some b1 =>
+      let i ← generation.GenerationId.value a1
+      let i1 ← generation.GenerationId.value b1
+      if i < i1
+      then ok b
+      else ok a
+
+/-- [gripsack_kernel::publication::above]:
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 57:0-62:1
+    Visibility: public -/
+def publication.above
+  (number : generation.GenerationId) (floor : Option generation.GenerationId) :
+  Result Bool
+  := do
+  match floor with
+  | none => ok true
+  | some floor1 =>
+    let i ← generation.GenerationId.value floor1
+    let i1 ← generation.GenerationId.value number
+    ok (i < i1)
+
+/-- [gripsack_kernel::publication::allocate]:
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 66:0-71:1
+    Visibility: public -/
+def publication.allocate
+  (observed : publication.Allocation) :
+  Result (Option generation.GenerationId)
+  := do
+  let o ← publication.later observed.current observed.newest
+  let o1 ← publication.later o observed.floor
+  match o1 with
+  | none => let gi ← generation.GenerationId.new 1#u64
+            ok (some gi)
+  | some top => generation.GenerationId.checked_next top
+
+/-- [gripsack_kernel::publication::FloorAction]
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 74:0-82:1
+    Visibility: public -/
+@[discriminant isize]
+inductive publication.FloorAction where
+| Nothing : publication.FloorAction
+| Seal : publication.FloorAction
+| Raise : generation.GenerationId → publication.FloorAction
+
+/-- [gripsack_kernel::publication::floor_action]:
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 87:0-101:1
+    Visibility: public -/
+def publication.floor_action
+  (observed : Option generation.GenerationId)
+  (retained : Option generation.GenerationId) :
+  Result publication.FloorAction
+  := do
+  let o ← publication.later observed retained
+  match o with
+  | none => ok publication.FloorAction.Nothing
+  | some floor =>
+    match observed with
+    | none => ok (publication.FloorAction.Raise floor)
+    | some observed1 =>
+      let b ← generation.GenerationId.same observed1 floor
+      if b
+      then ok publication.FloorAction.Seal
+      else ok (publication.FloorAction.Raise floor)
+
+/-- [gripsack_kernel::selection::TransactionId]
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 11:0-13:1
+    Visibility: public -/
+structure selection.TransactionId where
+  bytes : Array Std.U8 32#usize
+
+/-- [gripsack_kernel::selection::SelectionIdentity]
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 39:0-47:1
+    Visibility: public -/
+@[discriminant isize]
+inductive selection.SelectionIdentity where
+| Legacy : generation.GenerationId → selection.SelectionIdentity
+| Transaction :
+  generation.GenerationId →
+  selection.TransactionId →
+  selection.SelectionIdentity
+
+/-- [gripsack_kernel::publication::CommitFacts]
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 104:0-119:1
+    Visibility: public -/
+structure publication.CommitFacts where
+  previous : Option selection.SelectionIdentity
+  reserved : selection.SelectionIdentity
+  allocated : generation.GenerationId
+  floor : Option generation.GenerationId
+  unchanged : Bool
+  touched : Bool
+  «exists» : Bool
+
+/-- [gripsack_kernel::publication::CommitRefusal]
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 121:0-130:1
+    Visibility: public -/
+@[discriminant isize]
+inductive publication.CommitRefusal where
+| Reused : publication.CommitRefusal
+| Misbound : publication.CommitRefusal
+| BelowFloor : publication.CommitRefusal
+| Exists : publication.CommitRefusal
+
+/-- [gripsack_kernel::publication::Commit]
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 132:0-138:1
+    Visibility: public -/
+@[discriminant isize]
+inductive publication.Commit where
+| Vacuous : publication.Commit
+| Publish : publication.Commit
+| Refuse : publication.CommitRefusal → publication.Commit
+
+/-- [gripsack_kernel::selection::TRANSACTION_ID_BYTES]
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 9:0-9:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def selection.TRANSACTION_ID_BYTES : Std.Usize := 32#usize
+
+/-- [gripsack_kernel::selection::{gripsack_kernel::selection::TransactionId}::same]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 27:8-34:5
+    Visibility: public -/
+@[rust_loop_body]
+def selection.TransactionId.same_loop.body
+  (self : selection.TransactionId) (other : selection.TransactionId)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if i < selection.TRANSACTION_ID_BYTES
+  then
+    let i1 ← Array.index_usize self.bytes i
+    let i2 ← Array.index_usize other.bytes i
+    if i1 != i2
+    then ok (done false)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done true)
+
+/-- [gripsack_kernel::selection::{gripsack_kernel::selection::TransactionId}::same]: loop 0:
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 27:8-34:5
+    Visibility: public -/
+@[rust_loop]
+def selection.TransactionId.same_loop
+  (self : selection.TransactionId) (other : selection.TransactionId)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => selection.TransactionId.same_loop.body self other i1)
+    i
+
+/-- [gripsack_kernel::selection::{gripsack_kernel::selection::TransactionId}::same]:
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 25:4-34:5
+    Visibility: public -/
+@[reducible]
+def selection.TransactionId.same
+  (self : selection.TransactionId) (other : selection.TransactionId) :
+  Result Bool
+  := do
+  selection.TransactionId.same_loop self other 0#usize
+
+/-- [gripsack_kernel::selection::fresh]:
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 99:0-111:1
+    Visibility: public -/
+def selection.fresh
+  (reselect : selection.SelectionIdentity)
+  (previous : Option selection.SelectionIdentity) :
+  Result Bool
+  := do
+  match reselect with
+  | selection.SelectionIdentity.Legacy _ => ok false
+  | selection.SelectionIdentity.Transaction _ transaction =>
+    match previous with
+    | none => ok true
+    | some si =>
+      match si with
+      | selection.SelectionIdentity.Legacy _ => ok true
+      | selection.SelectionIdentity.Transaction _ replaced =>
+        let b ← selection.TransactionId.same transaction replaced
+        ok (¬ b)
+
+/-- [gripsack_kernel::selection::{gripsack_kernel::selection::SelectionIdentity}::generation]:
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 61:4-66:5
+    Visibility: public -/
+def selection.SelectionIdentity.generation
+  (self : selection.SelectionIdentity) : Result generation.GenerationId := do
   match self with
-  | retention.Fate.Retained => ok true
-  | retention.Fate.Retired => ok false
+  | selection.SelectionIdentity.Legacy generation => ok generation
+  | selection.SelectionIdentity.Transaction generation _ => ok generation
+
+/-- [gripsack_kernel::publication::admit_publication]:
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 160:0-172:1
+    Visibility: public -/
+def publication.admit_publication
+  (facts : publication.CommitFacts) : Result publication.Commit := do
+  let b ← selection.fresh facts.reserved facts.previous
+  if b
+  then
+    let gi ← selection.SelectionIdentity.generation facts.reserved
+    let b1 ← generation.GenerationId.same gi facts.allocated
+    if b1
+    then
+      let b2 ← publication.above facts.allocated facts.floor
+      if b2
+      then
+        if facts.exists
+        then ok (publication.Commit.Refuse publication.CommitRefusal.Exists)
+        else ok publication.Commit.Publish
+      else ok (publication.Commit.Refuse publication.CommitRefusal.BelowFloor)
+    else ok (publication.Commit.Refuse publication.CommitRefusal.Misbound)
+  else ok (publication.Commit.Refuse publication.CommitRefusal.Reused)
+
+/-- [gripsack_kernel::publication::vacuous]:
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 151:0-156:1
+    Visibility: public -/
+def publication.vacuous (facts : publication.CommitFacts) : Result Bool := do
+  match facts.previous with
+  | none => ok false
+  | some _ => if facts.unchanged
+              then ok (¬ facts.touched)
+              else ok false
+
+/-- [gripsack_kernel::publication::decide_commit]:
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 141:0-147:1
+    Visibility: public -/
+def publication.decide_commit
+  (facts : publication.CommitFacts) : Result publication.Commit := do
+  let b ← publication.vacuous facts
+  if b
+  then ok publication.Commit.Vacuous
+  else publication.admit_publication facts
+
+/-- [gripsack_kernel::retention::GcAdmission]
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 25:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive retention.GcAdmission where
+| Admitted : retention.GcAdmission
+| RecoveryPending : retention.GcAdmission
+| CorruptCurrent : retention.GcAdmission
 
 /-- [gripsack_kernel::retention::contains_generation]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 61:4-68:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 63:4-70:1
     Visibility: public -/
 @[rust_loop_body]
 def retention.contains_generation_loop.body
@@ -4937,7 +3038,7 @@ def retention.contains_generation_loop.body
   else ok (done false)
 
 /-- [gripsack_kernel::retention::contains_generation]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 61:4-68:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 63:4-70:1
     Visibility: public -/
 @[rust_loop]
 def retention.contains_generation_loop
@@ -4950,7 +3051,7 @@ def retention.contains_generation_loop
     i
 
 /-- [gripsack_kernel::retention::contains_generation]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 59:0-68:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 61:0-70:1
     Visibility: public -/
 @[reducible]
 def retention.contains_generation
@@ -4960,272 +3061,28 @@ def retention.contains_generation
   := do
   retention.contains_generation_loop haystack needle 0#usize
 
-/-- [gripsack_kernel::retention::needs]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 191:0-193:1
+/-- [gripsack_kernel::retention::admit_gc]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 40:0-58:1
     Visibility: public -/
-def retention.needs
-  (manifest : retention.Manifest) (generation : generation.GenerationId) :
-  Result Bool
+def retention.admit_gc
+  (recovery_pending : Bool) (current : Option generation.GenerationId)
+  (inventory : generation.GenerationList) :
+  Result retention.GcAdmission
   := do
-  let b ← retention.Fate.retained manifest.fate
-  if b
-  then
-    let s := alloc.vec.Vec.deref manifest.facts.predecessors
-    retention.contains_generation s generation
-  else ok false
-
-/-- [gripsack_kernel::retention::required]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 203:4-210:1
-    Visibility: public -/
-@[rust_loop_body]
-def retention.required_loop.body
-  (manifests : Slice retention.Manifest) (generation : generation.GenerationId)
-  (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len manifests
-  if i < i1
-  then
-    let m ← Slice.index_usize manifests i
-    let b ← retention.needs m generation
-    if b
-    then ok (done true)
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else ok (done false)
-
-/-- [gripsack_kernel::retention::required]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 203:4-210:1
-    Visibility: public -/
-@[rust_loop]
-def retention.required_loop
-  (manifests : Slice retention.Manifest) (generation : generation.GenerationId)
-  (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => retention.required_loop.body manifests generation i1)
-    i
-
-/-- [gripsack_kernel::retention::required]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 201:0-210:1
-    Visibility: public -/
-@[reducible]
-def retention.required
-  (manifests : Slice retention.Manifest) (generation : generation.GenerationId)
-  :
-  Result Bool
-  := do
-  retention.required_loop manifests generation 0#usize
-
-/-- [gripsack_kernel::gc::fate]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 199:0-205:1
-    Visibility: public -/
-def gc.fate
-  (prune : Slice generation.GenerationId)
-  (manifests : Slice retention.Manifest) (generation : generation.GenerationId)
-  :
-  Result retention.Fate
-  := do
-  let b ← retention.contains_generation prune generation
-  if b
-  then
-    let b1 ← retention.required manifests generation
-    if b1
-    then ok retention.Fate.Retained
-    else ok retention.Fate.Retired
-  else ok retention.Fate.Retained
-
-/-- [gripsack_kernel::gc::refuse]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 207:0-210:1 -/
-def gc.refuse
-  (state : gc.GcState) (refusal : gc.Refusal) :
-  Result (gc.GcState × gc.Command)
-  := do
-  ok ({ state with phase := gc.Phase.Aborted }, gc.Command.Abort refusal)
-
-/-- [gripsack_kernel::gc::failed_or_protocol]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 212:0-220:1 -/
-def gc.failed_or_protocol
-  (state : gc.GcState) (event : gc.Event) :
-  Result (gc.GcState × gc.Command)
-  := do
-  match event with
-  | gc.Event.Start => gc.refuse state gc.Refusal.Protocol
-  | gc.Event.Inventory _ => gc.refuse state gc.Refusal.Protocol
-  | gc.Event.Manifest _ => gc.refuse state gc.Refusal.Protocol
-  | gc.Event.Roots _ => gc.refuse state gc.Refusal.Protocol
-  | gc.Event.Candidates _ => gc.refuse state gc.Refusal.Protocol
-  | gc.Event.Done => gc.refuse state gc.Refusal.Protocol
-  | gc.Event.Failed failure =>
-    match failure with
-    | recover.Failure.Drift => gc.refuse state gc.Refusal.Drifted
-    | recover.Failure.Io _ => gc.refuse state gc.Refusal.Failed
-
-/-- [gripsack_kernel::retention::Unclosed]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 225:0-231:1
-    Visibility: public -/
-@[discriminant isize]
-inductive retention.Unclosed where
-| MissingPredecessor : generation.GenerationId → retention.Unclosed
-| Required : generation.GenerationId → retention.Unclosed
-
-/-- [gripsack_kernel::retention::known]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 215:4-222:1
-    Visibility: public -/
-@[rust_loop_body]
-def retention.known_loop.body
-  (predecessors : Slice generation.GenerationId)
-  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len predecessors
-  if i < i1
-  then
-    let gi ← Slice.index_usize predecessors i
-    let b ← retention.contains_generation inventory gi
-    if b
-    then let i2 ← i + 1#usize
-         ok (cont i2)
-    else ok (done false)
-  else ok (done true)
-
-/-- [gripsack_kernel::retention::known]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 215:4-222:1
-    Visibility: public -/
-@[rust_loop]
-def retention.known_loop
-  (predecessors : Slice generation.GenerationId)
-  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => retention.known_loop.body predecessors inventory i1)
-    i
-
-/-- [gripsack_kernel::retention::known]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 213:0-222:1
-    Visibility: public -/
-@[reducible]
-def retention.known
-  (predecessors : Slice generation.GenerationId)
-  (inventory : Slice generation.GenerationId) :
-  Result Bool
-  := do
-  retention.known_loop predecessors inventory 0#usize
-
-/-- [gripsack_kernel::retention::closes]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 248:0-270:1
-    Visibility: public -/
-def retention.closes
-  (manifests : Slice retention.Manifest) (manifest : retention.Manifest)
-  (inventory : Slice generation.GenerationId) :
-  Result (Option retention.Unclosed)
-  := do
-  match manifest.fate with
-  | retention.Fate.Retained =>
-    let s := alloc.vec.Vec.deref manifest.facts.predecessors
-    let b ← retention.known s inventory
-    if b
-    then ok none
-    else ok (some (retention.Unclosed.MissingPredecessor manifest.facts.id))
-  | retention.Fate.Retired =>
-    let b ← retention.required manifests manifest.facts.id
-    if b
-    then ok (some (retention.Unclosed.Required manifest.facts.id))
-    else ok none
-
-/-- [gripsack_kernel::retention::closure]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 237:4-244:1
-    Visibility: public -/
-@[rust_loop_body]
-def retention.closure_loop.body
-  (manifests : Slice retention.Manifest)
-  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize (Option retention.Unclosed))
-  := do
-  let i1 := Slice.len manifests
-  if i < i1
-  then
-    let m ← Slice.index_usize manifests i
-    let o ← retention.closes manifests m inventory
-    match o with
-    | none => let i2 ← i + 1#usize
-              ok (cont i2)
-    | some _ => ok (done o)
-  else ok (done none)
-
-/-- [gripsack_kernel::retention::closure]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 237:4-244:1
-    Visibility: public -/
-@[rust_loop]
-def retention.closure_loop
-  (manifests : Slice retention.Manifest)
-  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
-  Result (Option retention.Unclosed)
-  := do
-  loop
-    (fun i1 => retention.closure_loop.body manifests inventory i1)
-    i
-
-/-- [gripsack_kernel::retention::closure]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 235:0-244:1
-    Visibility: public -/
-@[reducible]
-def retention.closure
-  (manifests : Slice retention.Manifest)
-  (inventory : Slice generation.GenerationId) :
-  Result (Option retention.Unclosed)
-  := do
-  retention.closure_loop manifests inventory 0#usize
-
-/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationList}::as_slice]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 101:4-103:5
-    Visibility: public -/
-def generation.GenerationList.as_slice
-  (self : generation.GenerationList) :
-  Result (Slice generation.GenerationId)
-  := do
-  ok (alloc.vec.Vec.deref self.ids)
-
-/-- [gripsack_kernel::gc::next_manifest]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 224:0-241:1 -/
-def gc.next_manifest
-  (state : gc.GcState) : Result (gc.GcState × gc.Command) := do
-  if state.index > 0#usize
-  then
-    let s ← generation.GenerationList.as_slice state.inventory.generations
-    let i ← state.index - 1#usize
-    let generation ← Slice.index_usize s i
-    ok ({ state with phase := gc.Phase.ReadingManifests },
-      gc.Command.ReadManifest generation)
+  if recovery_pending
+  then ok retention.GcAdmission.RecoveryPending
   else
-    let s := alloc.vec.Vec.deref state.manifests
-    let s1 ← generation.GenerationList.as_slice state.inventory.generations
-    let o ← retention.closure s s1
-    match o with
-    | none =>
-      ok ({ state with phase := gc.Phase.ReadingRoots }, gc.Command.ReadRoots)
-    | some u =>
-      match u with
-      | retention.Unclosed.MissingPredecessor generation =>
-        gc.refuse state (gc.Refusal.MissingPredecessor generation)
-      | retention.Unclosed.Required _ => gc.refuse state gc.Refusal.Malformed
-
-/-- [gripsack_kernel::generation::names_generation]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 55:0-60:1
-    Visibility: public -/
-def generation.names_generation
-  (current : Option generation.GenerationId)
-  (candidate : generation.GenerationId) :
-  Result Bool
-  := do
-  match current with
-  | none => ok false
-  | some current1 => generation.GenerationId.same current1 candidate
+    match current with
+    | none => ok retention.GcAdmission.Admitted
+    | some current1 =>
+      let s ← generation.GenerationList.as_slice inventory
+      let b ← retention.contains_generation s current1
+      if b
+      then ok retention.GcAdmission.Admitted
+      else ok retention.GcAdmission.CorruptCurrent
 
 /-- [gripsack_kernel::retention::plan_prune]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 85:4-91:5
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 87:4-93:5
     Visibility: public -/
 @[rust_loop_body]
 def retention.plan_prune_loop.body
@@ -5248,7 +3105,7 @@ def retention.plan_prune_loop.body
   else ok (done pruned)
 
 /-- [gripsack_kernel::retention::plan_prune]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 85:4-91:5
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 87:4-93:5
     Visibility: public -/
 @[rust_loop]
 def retention.plan_prune_loop
@@ -5263,7 +3120,7 @@ def retention.plan_prune_loop
     (pruned, i)
 
 /-- [gripsack_kernel::retention::plan_prune]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 73:0-93:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 75:0-95:1
     Visibility: public -/
 def retention.plan_prune
   (inventory : generation.GenerationList)
@@ -5283,80 +3140,8 @@ def retention.plan_prune
   retention.plan_prune_loop current generations excess (alloc.vec.Vec.new
     generation.GenerationId) 0#usize
 
-/-- [gripsack_kernel::retention::GcAdmission]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 23:0-33:1
-    Visibility: public -/
-@[discriminant isize]
-inductive retention.GcAdmission where
-| Admitted : retention.GcAdmission
-| RecoveryPending : retention.GcAdmission
-| CorruptCurrent : retention.GcAdmission
-
-/-- [gripsack_kernel::retention::admit_gc]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 38:0-56:1
-    Visibility: public -/
-def retention.admit_gc
-  (recovery_pending : Bool) (current : Option generation.GenerationId)
-  (inventory : generation.GenerationList) :
-  Result retention.GcAdmission
-  := do
-  if recovery_pending
-  then ok retention.GcAdmission.RecoveryPending
-  else
-    match current with
-    | none => ok retention.GcAdmission.Admitted
-    | some current1 =>
-      let s ← generation.GenerationList.as_slice inventory
-      let b ← retention.contains_generation s current1
-      if b
-      then ok retention.GcAdmission.Admitted
-      else ok retention.GcAdmission.CorruptCurrent
-
-/-- [gripsack_kernel::gc::on_inventory]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 243:0-254:1 -/
-def gc.on_inventory
-  (state : gc.GcState) (facts : gc.InventoryFacts) :
-  Result (gc.GcState × gc.Command)
-  := do
-  let ga ←
-    retention.admit_gc facts.recovery_pending facts.current facts.generations
-  match ga with
-  | retention.GcAdmission.Admitted =>
-    let v ← retention.plan_prune facts.generations facts.current state.keep
-    let s ← generation.GenerationList.as_slice facts.generations
-    let i := Slice.len s
-    gc.next_manifest { state with inventory := facts, prune := v, index := i }
-  | retention.GcAdmission.RecoveryPending =>
-    gc.refuse state gc.Refusal.RecoveryPending
-  | retention.GcAdmission.CorruptCurrent =>
-    gc.refuse state gc.Refusal.CorruptCurrent
-
-/-- [gripsack_kernel::gc::on_manifest]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 256:0-272:1 -/
-def gc.on_manifest
-  (state : gc.GcState) (facts : retention.ManifestFacts) :
-  Result (gc.GcState × gc.Command)
-  := do
-  if state.index = 0#usize
-  then gc.refuse state gc.Refusal.Protocol
-  else
-    let unread ← state.index - 1#usize
-    let s ← generation.GenerationList.as_slice state.inventory.generations
-    let expected ← Slice.index_usize s unread
-    let b ← generation.GenerationId.same facts.id expected
-    if b
-    then
-      let s1 := alloc.vec.Vec.deref state.prune
-      let s2 := alloc.vec.Vec.deref state.manifests
-      let decided ← gc.fate s1 s2 facts.id
-      let v ←
-        alloc.vec.Vec.push state.manifests ({ facts, fate := decided } :
-          retention.Manifest)
-      gc.next_manifest { state with manifests := v, index := unread }
-    else gc.refuse state gc.Refusal.Protocol
-
 /-- [gripsack_kernel::retention::same_bytes]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 101:4-108:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 103:4-110:1
     Visibility: public -/
 @[rust_loop_body]
 def retention.same_bytes_loop.body
@@ -5375,7 +3160,7 @@ def retention.same_bytes_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::retention::same_bytes]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 101:4-108:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 103:4-110:1
     Visibility: public -/
 @[rust_loop]
 def retention.same_bytes_loop
@@ -5385,7 +3170,7 @@ def retention.same_bytes_loop
     i
 
 /-- [gripsack_kernel::retention::same_bytes]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 96:0-108:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 98:0-110:1
     Visibility: public -/
 def retention.same_bytes
   (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
@@ -5396,7 +3181,7 @@ def retention.same_bytes
   else retention.same_bytes_loop a b 0#usize
 
 /-- [gripsack_kernel::retention::contains_bytes]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 115:4-122:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 117:4-124:1
     Visibility: public -/
 @[rust_loop_body]
 def retention.contains_bytes_loop.body
@@ -5417,7 +3202,7 @@ def retention.contains_bytes_loop.body
   else ok (done false)
 
 /-- [gripsack_kernel::retention::contains_bytes]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 115:4-122:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 117:4-124:1
     Visibility: public -/
 @[rust_loop]
 def retention.contains_bytes_loop
@@ -5430,7 +3215,7 @@ def retention.contains_bytes_loop
     i
 
 /-- [gripsack_kernel::retention::contains_bytes]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 113:0-122:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 115:0-124:1
     Visibility: public -/
 @[reducible]
 def retention.contains_bytes
@@ -5439,8 +3224,84 @@ def retention.contains_bytes
   := do
   retention.contains_bytes_loop haystack needle 0#usize
 
+/-- [gripsack_kernel::retention::ManifestFacts]
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 127:0-136:1
+    Visibility: public -/
+structure retention.ManifestFacts where
+  id : generation.GenerationId
+  predecessors : alloc.vec.Vec generation.GenerationId
+  roots : alloc.vec.Vec (alloc.vec.Vec Std.U8)
+
+/-- [gripsack_kernel::retention::Fate]
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 139:0-142:1
+    Visibility: public -/
+@[discriminant isize]
+inductive retention.Fate where
+| Retained : retention.Fate
+| Retired : retention.Fate
+
+/-- [gripsack_kernel::retention::{gripsack_kernel::retention::Fate}::retained]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 145:4-150:5
+    Visibility: public -/
+def retention.Fate.retained (self : retention.Fate) : Result Bool := do
+  match self with
+  | retention.Fate.Retained => ok true
+  | retention.Fate.Retired => ok false
+
+/-- [gripsack_kernel::retention::Manifest]
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 154:0-157:1
+    Visibility: public -/
+structure retention.Manifest where
+  facts : retention.ManifestFacts
+  fate : retention.Fate
+
+/-- [gripsack_kernel::retention::Scope]
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 160:0-169:1
+    Visibility: public -/
+@[discriminant isize]
+inductive retention.Scope where
+| Store : retention.Scope
+| Prior : retention.Scope
+| Staging : retention.Scope
+
+/-- [gripsack_kernel::retention::Stamp]
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 174:0-177:1
+    Visibility: public -/
+structure retention.Stamp where
+  filesystem : Std.U64
+  inode : Std.U64
+
+/-- [gripsack_kernel::retention::Candidate]
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 180:0-184:1
+    Visibility: public -/
+structure retention.Candidate where
+  scope : retention.Scope
+  path : alloc.vec.Vec Std.U8
+  stamp : retention.Stamp
+
+/-- [gripsack_kernel::retention::{gripsack_kernel::retention::Candidate}::path]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 187:4-189:5
+    Visibility: public -/
+def retention.Candidate.impl.path
+  (self : retention.Candidate) : Result (Slice Std.U8) := do
+  ok (alloc.vec.Vec.deref self.path)
+
+/-- [gripsack_kernel::retention::needs]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 193:0-195:1
+    Visibility: public -/
+def retention.needs
+  (manifest : retention.Manifest) (generation : generation.GenerationId) :
+  Result Bool
+  := do
+  let b ← retention.Fate.retained manifest.fate
+  if b
+  then
+    let s := alloc.vec.Vec.deref manifest.facts.predecessors
+    retention.contains_generation s generation
+  else ok false
+
 /-- [gripsack_kernel::retention::pins]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 196:0-198:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 198:0-200:1
     Visibility: public -/
 def retention.pins
   (manifest : retention.Manifest) (path : Slice Std.U8) : Result Bool := do
@@ -5451,8 +3312,169 @@ def retention.pins
     retention.contains_bytes s path
   else ok false
 
+/-- [gripsack_kernel::retention::required]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 205:4-212:1
+    Visibility: public -/
+@[rust_loop_body]
+def retention.required_loop.body
+  (manifests : Slice retention.Manifest) (generation : generation.GenerationId)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len manifests
+  if i < i1
+  then
+    let m ← Slice.index_usize manifests i
+    let b ← retention.needs m generation
+    if b
+    then ok (done true)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [gripsack_kernel::retention::required]: loop 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 205:4-212:1
+    Visibility: public -/
+@[rust_loop]
+def retention.required_loop
+  (manifests : Slice retention.Manifest) (generation : generation.GenerationId)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => retention.required_loop.body manifests generation i1)
+    i
+
+/-- [gripsack_kernel::retention::required]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 203:0-212:1
+    Visibility: public -/
+@[reducible]
+def retention.required
+  (manifests : Slice retention.Manifest) (generation : generation.GenerationId)
+  :
+  Result Bool
+  := do
+  retention.required_loop manifests generation 0#usize
+
+/-- [gripsack_kernel::retention::known]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 217:4-224:1
+    Visibility: public -/
+@[rust_loop_body]
+def retention.known_loop.body
+  (predecessors : Slice generation.GenerationId)
+  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len predecessors
+  if i < i1
+  then
+    let gi ← Slice.index_usize predecessors i
+    let b ← retention.contains_generation inventory gi
+    if b
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else ok (done false)
+  else ok (done true)
+
+/-- [gripsack_kernel::retention::known]: loop 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 217:4-224:1
+    Visibility: public -/
+@[rust_loop]
+def retention.known_loop
+  (predecessors : Slice generation.GenerationId)
+  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => retention.known_loop.body predecessors inventory i1)
+    i
+
+/-- [gripsack_kernel::retention::known]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 215:0-224:1
+    Visibility: public -/
+@[reducible]
+def retention.known
+  (predecessors : Slice generation.GenerationId)
+  (inventory : Slice generation.GenerationId) :
+  Result Bool
+  := do
+  retention.known_loop predecessors inventory 0#usize
+
+/-- [gripsack_kernel::retention::Unclosed]
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 227:0-233:1
+    Visibility: public -/
+@[discriminant isize]
+inductive retention.Unclosed where
+| MissingPredecessor : generation.GenerationId → retention.Unclosed
+| Required : generation.GenerationId → retention.Unclosed
+
+/-- [gripsack_kernel::retention::closes]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 250:0-272:1
+    Visibility: public -/
+def retention.closes
+  (manifests : Slice retention.Manifest) (manifest : retention.Manifest)
+  (inventory : Slice generation.GenerationId) :
+  Result (Option retention.Unclosed)
+  := do
+  match manifest.fate with
+  | retention.Fate.Retained =>
+    let s := alloc.vec.Vec.deref manifest.facts.predecessors
+    let b ← retention.known s inventory
+    if b
+    then ok none
+    else ok (some (retention.Unclosed.MissingPredecessor manifest.facts.id))
+  | retention.Fate.Retired =>
+    let b ← retention.required manifests manifest.facts.id
+    if b
+    then ok (some (retention.Unclosed.Required manifest.facts.id))
+    else ok none
+
+/-- [gripsack_kernel::retention::closure]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 239:4-246:1
+    Visibility: public -/
+@[rust_loop_body]
+def retention.closure_loop.body
+  (manifests : Slice retention.Manifest)
+  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option retention.Unclosed))
+  := do
+  let i1 := Slice.len manifests
+  if i < i1
+  then
+    let m ← Slice.index_usize manifests i
+    let o ← retention.closes manifests m inventory
+    match o with
+    | none => let i2 ← i + 1#usize
+              ok (cont i2)
+    | some _ => ok (done o)
+  else ok (done none)
+
+/-- [gripsack_kernel::retention::closure]: loop 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 239:4-246:1
+    Visibility: public -/
+@[rust_loop]
+def retention.closure_loop
+  (manifests : Slice retention.Manifest)
+  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
+  Result (Option retention.Unclosed)
+  := do
+  loop
+    (fun i1 => retention.closure_loop.body manifests inventory i1)
+    i
+
+/-- [gripsack_kernel::retention::closure]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 237:0-246:1
+    Visibility: public -/
+@[reducible]
+def retention.closure
+  (manifests : Slice retention.Manifest)
+  (inventory : Slice generation.GenerationId) :
+  Result (Option retention.Unclosed)
+  := do
+  retention.closure_loop manifests inventory 0#usize
+
 /-- [gripsack_kernel::retention::pinned]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 275:4-282:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 277:4-284:1
     Visibility: public -/
 @[rust_loop_body]
 def retention.pinned_loop.body
@@ -5472,7 +3494,7 @@ def retention.pinned_loop.body
   else ok (done false)
 
 /-- [gripsack_kernel::retention::pinned]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 275:4-282:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 277:4-284:1
     Visibility: public -/
 @[rust_loop]
 def retention.pinned_loop
@@ -5485,7 +3507,7 @@ def retention.pinned_loop
     i
 
 /-- [gripsack_kernel::retention::pinned]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 273:0-282:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 275:0-284:1
     Visibility: public -/
 @[reducible]
 def retention.pinned
@@ -5495,7 +3517,7 @@ def retention.pinned
   retention.pinned_loop manifests path 0#usize
 
 /-- [gripsack_kernel::retention::rooted]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 286:0-288:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 288:0-290:1
     Visibility: public -/
 def retention.rooted
   (manifests : Slice retention.Manifest)
@@ -5507,15 +3529,8 @@ def retention.rooted
   then ok true
   else retention.contains_bytes external path
 
-/-- [gripsack_kernel::retention::{gripsack_kernel::retention::Candidate}::path]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 185:4-187:5
-    Visibility: public -/
-def retention.Candidate.impl.path
-  (self : retention.Candidate) : Result (Slice Std.U8) := do
-  ok (alloc.vec.Vec.deref self.path)
-
 /-- [gripsack_kernel::retention::plan_delete]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 299:4-304:5
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 301:4-306:5
     Visibility: public -/
 @[rust_loop_body]
 def retention.plan_delete_loop.body
@@ -5541,7 +3556,7 @@ def retention.plan_delete_loop.body
   else ok (done deletions)
 
 /-- [gripsack_kernel::retention::plan_delete]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 299:4-304:5
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 301:4-306:5
     Visibility: public -/
 @[rust_loop]
 def retention.plan_delete_loop
@@ -5557,7 +3572,7 @@ def retention.plan_delete_loop
     (deletions, i)
 
 /-- [gripsack_kernel::retention::plan_delete]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 292:0-306:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 294:0-308:1
     Visibility: public -/
 @[reducible]
 def retention.plan_delete
@@ -5569,2855 +3584,22 @@ def retention.plan_delete
   retention.plan_delete_loop manifests external candidates (alloc.vec.Vec.new
     Std.Usize) 0#usize
 
-/-- [gripsack_kernel::gc::on_candidates]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 274:0-279:1 -/
-def gc.on_candidates
-  (state : gc.GcState) (candidates : alloc.vec.Vec retention.Candidate) :
-  Result (gc.GcState × gc.Command)
-  := do
-  let s := alloc.vec.Vec.deref state.manifests
-  let s1 := alloc.vec.Vec.deref state.external
-  let s2 := alloc.vec.Vec.deref candidates
-  let v ← retention.plan_delete s s1 s2
-  ok ({ state with phase := gc.Phase.Planning, candidates, doomed := v },
-    gc.Command.Plan)
-
-/-- [gripsack_kernel::gc::next_retired]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 284:4-291:1
-    Visibility: public -/
-@[rust_loop_body]
-def gc.next_retired_loop.body
-  (manifests : Slice retention.Manifest) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize (Option Std.Usize))
-  := do
-  let i1 := Slice.len manifests
-  if i < i1
-  then
-    let m ← Slice.index_usize manifests i
-    let b ← retention.Fate.retained m.fate
-    if b
-    then let i2 ← i + 1#usize
-         ok (cont i2)
-    else ok (done (some i))
-  else ok (done none)
-
-/-- [gripsack_kernel::gc::next_retired]: loop 0:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 284:4-291:1
-    Visibility: public -/
-@[rust_loop]
-def gc.next_retired_loop
-  (manifests : Slice retention.Manifest) (i : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  loop
-    (fun i1 => gc.next_retired_loop.body manifests i1)
-    i
-
-/-- [gripsack_kernel::gc::next_retired]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 282:0-291:1
-    Visibility: public -/
-@[reducible]
-def gc.next_retired
-  (manifests : Slice retention.Manifest) («from» : Std.Usize) :
-  Result (Option Std.Usize)
-  := do
-  gc.next_retired_loop manifests «from»
-
-/-- [gripsack_kernel::gc::retire_next]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 295:0-315:1 -/
-def gc.retire_next
-  (state : gc.GcState) : Result (gc.GcState × gc.Command) := do
-  let s := alloc.vec.Vec.deref state.manifests
-  let o ← gc.next_retired s state.index
-  match o with
-  | none => ok ({ state with phase := gc.Phase.Sealing }, gc.Command.Barrier)
-  | some position =>
-    let m ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        retention.Manifest) state.manifests position
-    ok ({ state with phase := gc.Phase.Retiring, index := position },
-      gc.Command.Retire m.facts.id state.inventory.current)
-
-/-- [gripsack_kernel::gc::remove_next]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 318:0-332:1 -/
-def gc.remove_next
-  (state : gc.GcState) : Result (gc.GcState × gc.Command) := do
-  let i := alloc.vec.Vec.len state.doomed
-  if state.index < i
-  then
-    let candidate ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
-        state.doomed state.index
-    let i1 := alloc.vec.Vec.len state.candidates
-    if candidate < i1
-    then
-      let c ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          retention.Candidate) state.candidates candidate
-      ok ({ state with phase := gc.Phase.Removing }, gc.Command.Remove
-        candidate c.stamp)
-    else gc.refuse state gc.Refusal.Protocol
-  else
-    ok ({ state with phase := gc.Phase.Finished }, gc.Command.Finish
-      gc.Outcome.Collected)
-
-/-- [gripsack_kernel::gc::gc_step]:
-    Source: 'crates/gripsack-kernel/src/gc.rs', lines 338:0-433:1
-    Visibility: public -/
-def gc.gc_step
-  (state : gc.GcState) (event : gc.Event) :
-  Result (gc.GcState × gc.Command)
-  := do
-  match state.phase with
-  | gc.Phase.Start =>
-    match event with
-    | gc.Event.Start =>
-      ok ({ state with phase := gc.Phase.ReadingInventory },
-        gc.Command.ReadInventory)
-    | gc.Event.Inventory _ => gc.failed_or_protocol state event
-    | gc.Event.Manifest _ => gc.failed_or_protocol state event
-    | gc.Event.Roots _ => gc.failed_or_protocol state event
-    | gc.Event.Candidates _ => gc.failed_or_protocol state event
-    | gc.Event.Done => gc.failed_or_protocol state gc.Event.Done
-    | gc.Event.Failed _ => gc.failed_or_protocol state event
-  | gc.Phase.ReadingInventory =>
-    match event with
-    | gc.Event.Start => gc.failed_or_protocol state gc.Event.Start
-    | gc.Event.Inventory facts => gc.on_inventory state facts
-    | gc.Event.Manifest _ => gc.failed_or_protocol state event
-    | gc.Event.Roots _ => gc.failed_or_protocol state event
-    | gc.Event.Candidates _ => gc.failed_or_protocol state event
-    | gc.Event.Done => gc.failed_or_protocol state gc.Event.Done
-    | gc.Event.Failed _ => gc.failed_or_protocol state event
-  | gc.Phase.ReadingManifests =>
-    match event with
-    | gc.Event.Start => gc.failed_or_protocol state gc.Event.Start
-    | gc.Event.Inventory _ => gc.failed_or_protocol state event
-    | gc.Event.Manifest facts => gc.on_manifest state facts
-    | gc.Event.Roots _ => gc.failed_or_protocol state event
-    | gc.Event.Candidates _ => gc.failed_or_protocol state event
-    | gc.Event.Done => gc.failed_or_protocol state gc.Event.Done
-    | gc.Event.Failed _ => gc.failed_or_protocol state event
-  | gc.Phase.ReadingRoots =>
-    match event with
-    | gc.Event.Start => gc.failed_or_protocol state gc.Event.Start
-    | gc.Event.Inventory _ => gc.failed_or_protocol state event
-    | gc.Event.Manifest _ => gc.failed_or_protocol state event
-    | gc.Event.Roots external =>
-      ok ({ state with phase := gc.Phase.ReadingCandidates, external },
-        gc.Command.ReadCandidates)
-    | gc.Event.Candidates _ => gc.failed_or_protocol state event
-    | gc.Event.Done => gc.failed_or_protocol state gc.Event.Done
-    | gc.Event.Failed _ => gc.failed_or_protocol state event
-  | gc.Phase.ReadingCandidates =>
-    match event with
-    | gc.Event.Start => gc.failed_or_protocol state gc.Event.Start
-    | gc.Event.Inventory _ => gc.failed_or_protocol state event
-    | gc.Event.Manifest _ => gc.failed_or_protocol state event
-    | gc.Event.Roots _ => gc.failed_or_protocol state event
-    | gc.Event.Candidates candidates => gc.on_candidates state candidates
-    | gc.Event.Done => gc.failed_or_protocol state gc.Event.Done
-    | gc.Event.Failed _ => gc.failed_or_protocol state event
-  | gc.Phase.Planning =>
-    match event with
-    | gc.Event.Start => gc.failed_or_protocol state gc.Event.Start
-    | gc.Event.Inventory _ => gc.failed_or_protocol state event
-    | gc.Event.Manifest _ => gc.failed_or_protocol state event
-    | gc.Event.Roots _ => gc.failed_or_protocol state event
-    | gc.Event.Candidates _ => gc.failed_or_protocol state event
-    | gc.Event.Done =>
-      match state.mode with
-      | gc.Mode.Preview =>
-        ok ({ state with phase := gc.Phase.Finished }, gc.Command.Finish
-          gc.Outcome.Previewed)
-      | gc.Mode.Collect =>
-        ok ({ state with phase := gc.Phase.SealingFloor },
-          gc.Command.SealFloor)
-    | gc.Event.Failed _ => gc.failed_or_protocol state event
-  | gc.Phase.SealingFloor =>
-    match event with
-    | gc.Event.Start => gc.failed_or_protocol state gc.Event.Start
-    | gc.Event.Inventory _ => gc.failed_or_protocol state event
-    | gc.Event.Manifest _ => gc.failed_or_protocol state event
-    | gc.Event.Roots _ => gc.failed_or_protocol state event
-    | gc.Event.Candidates _ => gc.failed_or_protocol state event
-    | gc.Event.Done => gc.retire_next { state with index := 0#usize }
-    | gc.Event.Failed _ => gc.failed_or_protocol state event
-  | gc.Phase.Retiring =>
-    match event with
-    | gc.Event.Start => gc.failed_or_protocol state gc.Event.Start
-    | gc.Event.Inventory _ => gc.failed_or_protocol state event
-    | gc.Event.Manifest _ => gc.failed_or_protocol state event
-    | gc.Event.Roots _ => gc.failed_or_protocol state event
-    | gc.Event.Candidates _ => gc.failed_or_protocol state event
-    | gc.Event.Done =>
-      let o ← lift (Usize.checked_add state.index 1#usize)
-      match o with
-      | none => gc.refuse state gc.Refusal.Malformed
-      | some index => gc.retire_next { state with index }
-    | gc.Event.Failed _ => gc.failed_or_protocol state event
-  | gc.Phase.Sealing =>
-    match event with
-    | gc.Event.Start => gc.failed_or_protocol state gc.Event.Start
-    | gc.Event.Inventory _ => gc.failed_or_protocol state event
-    | gc.Event.Manifest _ => gc.failed_or_protocol state event
-    | gc.Event.Roots _ => gc.failed_or_protocol state event
-    | gc.Event.Candidates _ => gc.failed_or_protocol state event
-    | gc.Event.Done =>
-      ok ({ state with phase := gc.Phase.Delegating }, gc.Command.Delegate)
-    | gc.Event.Failed _ => gc.failed_or_protocol state event
-  | gc.Phase.Delegating =>
-    match event with
-    | gc.Event.Start => gc.failed_or_protocol state gc.Event.Start
-    | gc.Event.Inventory _ => gc.failed_or_protocol state event
-    | gc.Event.Manifest _ => gc.failed_or_protocol state event
-    | gc.Event.Roots _ => gc.failed_or_protocol state event
-    | gc.Event.Candidates _ => gc.failed_or_protocol state event
-    | gc.Event.Done => gc.remove_next { state with index := 0#usize }
-    | gc.Event.Failed _ => gc.failed_or_protocol state event
-  | gc.Phase.Removing =>
-    match event with
-    | gc.Event.Start => gc.failed_or_protocol state gc.Event.Start
-    | gc.Event.Inventory _ => gc.failed_or_protocol state event
-    | gc.Event.Manifest _ => gc.failed_or_protocol state event
-    | gc.Event.Roots _ => gc.failed_or_protocol state event
-    | gc.Event.Candidates _ => gc.failed_or_protocol state event
-    | gc.Event.Done =>
-      let o ← lift (Usize.checked_add state.index 1#usize)
-      match o with
-      | none => gc.refuse state gc.Refusal.Malformed
-      | some index => gc.remove_next { state with index }
-    | gc.Event.Failed _ => gc.failed_or_protocol state event
-  | gc.Phase.Finished => gc.refuse state gc.Refusal.Protocol
-  | gc.Phase.Aborted => gc.refuse state gc.Refusal.Protocol
-
-/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationId}::checked_next]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 30:4-38:5
-    Visibility: public -/
-def generation.GenerationId.checked_next
-  (self : generation.GenerationId) :
-  Result (Option generation.GenerationId)
-  := do
-  if self.number = core.num.U64.MAX
-  then ok none
-  else let i ← self.number + 1#u64
-       ok (some { number := i })
-
-/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationId}::checked_previous]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 40:4-48:5
-    Visibility: public -/
-def generation.GenerationId.checked_previous
-  (self : generation.GenerationId) :
-  Result (Option generation.GenerationId)
-  := do
-  if self.number = 0#u64
-  then ok none
-  else let i ← self.number - 1#u64
-       ok (some { number := i })
-
-/-- [gripsack_kernel::generation::strictly_ascending]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 66:4-73:1
-    Visibility: public -/
-@[rust_loop_body]
-def generation.strictly_ascending_loop.body
-  (ids : Slice generation.GenerationId) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len ids
-  if i < i1
-  then
-    let i2 ← i - 1#usize
-    let gi ← Slice.index_usize ids i2
-    let gi1 ← Slice.index_usize ids i
-    if gi.number >= gi1.number
-    then ok (done false)
-    else let i3 ← i + 1#usize
-         ok (cont i3)
-  else ok (done true)
-
-/-- [gripsack_kernel::generation::strictly_ascending]: loop 0:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 66:4-73:1
-    Visibility: public -/
-@[rust_loop]
-def generation.strictly_ascending_loop
-  (ids : Slice generation.GenerationId) (i : Std.Usize) : Result Bool := do
-  loop
-    (fun i1 => generation.strictly_ascending_loop.body ids i1)
-    i
-
-/-- [gripsack_kernel::generation::strictly_ascending]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 64:0-73:1
-    Visibility: public -/
-@[reducible]
-def generation.strictly_ascending
-  (ids : Slice generation.GenerationId) : Result Bool := do
-  generation.strictly_ascending_loop ids 1#usize
-
-/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationList}::new]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 88:4-94:5
-    Visibility: public -/
-def generation.GenerationList.new
-  (ids : alloc.vec.Vec generation.GenerationId) :
-  Result (Option generation.GenerationList)
-  := do
-  let s := alloc.vec.Vec.deref ids
-  let b ← generation.strictly_ascending s
-  if b
-  then ok (some { ids })
-  else ok none
-
-/-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationList}::into_vec]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 105:4-107:5 -/
-def generation.GenerationList.into_vec
-  (self : generation.GenerationList) :
-  Result (alloc.vec.Vec generation.GenerationId)
-  := do
-  ok self.ids
-
-/-- [gripsack_kernel::journal::RecordRole]
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 12:0-15:1
-    Visibility: public -/
-@[discriminant isize]
-inductive journal.RecordRole where
-| RunMarker : journal.RecordRole
-| MutationEntry : journal.RecordRole
-
-/-- [gripsack_kernel::journal::{gripsack_kernel::journal::RecordRole}::same]:
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 18:4-23:5
-    Visibility: public -/
-def journal.RecordRole.same
-  (self : journal.RecordRole) (other : journal.RecordRole) : Result Bool := do
-  match self with
-  | journal.RecordRole.RunMarker =>
-    match other with
-    | journal.RecordRole.RunMarker => ok true
-    | journal.RecordRole.MutationEntry => ok false
-  | journal.RecordRole.MutationEntry =>
-    match other with
-    | journal.RecordRole.RunMarker => ok false
-    | journal.RecordRole.MutationEntry => ok true
-
-/-- [gripsack_kernel::journal::PublicationAction]
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 26:0-33:1
-    Visibility: public -/
-@[discriminant isize]
-inductive journal.PublicationAction where
-| Stage : journal.PublicationAction
-| SyncFile : journal.PublicationAction
-| PublishName : journal.PublicationAction
-| SyncNamespace : journal.PublicationAction
-| Complete : journal.PublicationAction
-| Refused : journal.PublicationAction
-
-/-- [gripsack_kernel::journal::{gripsack_kernel::journal::PublicationAction}::same]:
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 36:4-46:5
-    Visibility: public -/
-def journal.PublicationAction.same
-  (self : journal.PublicationAction) (other : journal.PublicationAction) :
-  Result Bool
-  := do
-  match self with
-  | journal.PublicationAction.Stage =>
-    match other with
-    | journal.PublicationAction.Stage => ok true
-    | journal.PublicationAction.SyncFile => ok false
-    | journal.PublicationAction.PublishName => ok false
-    | journal.PublicationAction.SyncNamespace => ok false
-    | journal.PublicationAction.Complete => ok false
-    | journal.PublicationAction.Refused => ok false
-  | journal.PublicationAction.SyncFile =>
-    match other with
-    | journal.PublicationAction.Stage => ok false
-    | journal.PublicationAction.SyncFile => ok true
-    | journal.PublicationAction.PublishName => ok false
-    | journal.PublicationAction.SyncNamespace => ok false
-    | journal.PublicationAction.Complete => ok false
-    | journal.PublicationAction.Refused => ok false
-  | journal.PublicationAction.PublishName =>
-    match other with
-    | journal.PublicationAction.Stage => ok false
-    | journal.PublicationAction.SyncFile => ok false
-    | journal.PublicationAction.PublishName => ok true
-    | journal.PublicationAction.SyncNamespace => ok false
-    | journal.PublicationAction.Complete => ok false
-    | journal.PublicationAction.Refused => ok false
-  | journal.PublicationAction.SyncNamespace =>
-    match other with
-    | journal.PublicationAction.Stage => ok false
-    | journal.PublicationAction.SyncFile => ok false
-    | journal.PublicationAction.PublishName => ok false
-    | journal.PublicationAction.SyncNamespace => ok true
-    | journal.PublicationAction.Complete => ok false
-    | journal.PublicationAction.Refused => ok false
-  | journal.PublicationAction.Complete =>
-    match other with
-    | journal.PublicationAction.Stage => ok false
-    | journal.PublicationAction.SyncFile => ok false
-    | journal.PublicationAction.PublishName => ok false
-    | journal.PublicationAction.SyncNamespace => ok false
-    | journal.PublicationAction.Complete => ok true
-    | journal.PublicationAction.Refused => ok false
-  | journal.PublicationAction.Refused =>
-    match other with
-    | journal.PublicationAction.Stage => ok false
-    | journal.PublicationAction.SyncFile => ok false
-    | journal.PublicationAction.PublishName => ok false
-    | journal.PublicationAction.SyncNamespace => ok false
-    | journal.PublicationAction.Complete => ok false
-    | journal.PublicationAction.Refused => ok true
-
-/-- [gripsack_kernel::journal::{gripsack_kernel::journal::PublicationAction}::successor]:
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 51:4-59:5
-    Visibility: public -/
-def journal.PublicationAction.successor
-  (self : journal.PublicationAction) : Result journal.PublicationAction := do
-  match self with
-  | journal.PublicationAction.Stage => ok journal.PublicationAction.SyncFile
-  | journal.PublicationAction.SyncFile =>
-    ok journal.PublicationAction.PublishName
-  | journal.PublicationAction.PublishName =>
-    ok journal.PublicationAction.SyncNamespace
-  | journal.PublicationAction.SyncNamespace =>
-    ok journal.PublicationAction.Complete
-  | journal.PublicationAction.Complete => ok journal.PublicationAction.Refused
-  | journal.PublicationAction.Refused => ok journal.PublicationAction.Refused
-
-/-- [gripsack_kernel::journal::RecordPublication]
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 63:0-66:1
-    Visibility: public -/
-structure journal.RecordPublication where
-  role : journal.RecordRole
-  next : journal.PublicationAction
-
-/-- [gripsack_kernel::journal::DurableRecord]
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 69:0-71:1
-    Visibility: public -/
-structure journal.DurableRecord where
-  role : journal.RecordRole
-
-/-- [gripsack_kernel::journal::{gripsack_kernel::journal::DurableRecord}::role]:
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 74:4-76:5
-    Visibility: public -/
-def journal.DurableRecord.impl.role
-  (self : journal.DurableRecord) : Result journal.RecordRole := do
-  ok self.role
-
-/-- [gripsack_kernel::journal::{gripsack_kernel::journal::RecordPublication}::new]:
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 80:4-85:5
-    Visibility: public -/
-def journal.RecordPublication.new
-  (role : journal.RecordRole) : Result journal.RecordPublication := do
-  ok { role, next := journal.PublicationAction.Stage }
-
-/-- [gripsack_kernel::journal::{gripsack_kernel::journal::RecordPublication}::role]:
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 87:4-89:5
-    Visibility: public -/
-def journal.RecordPublication.impl.role
-  (self : journal.RecordPublication) : Result journal.RecordRole := do
-  ok self.role
-
-/-- [gripsack_kernel::journal::{gripsack_kernel::journal::RecordPublication}::action]:
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 91:4-93:5
-    Visibility: public -/
-def journal.RecordPublication.action
-  (self : journal.RecordPublication) : Result journal.PublicationAction := do
-  ok self.next
-
-/-- [gripsack_kernel::journal::{gripsack_kernel::journal::RecordPublication}::acknowledge]:
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 98:4-105:5
-    Visibility: public -/
-def journal.RecordPublication.acknowledge
-  (self : journal.RecordPublication) (action : journal.PublicationAction)
-  (succeeded : Bool) :
-  Result (Bool × journal.RecordPublication)
-  := do
-  if succeeded
-  then
-    let b ← journal.PublicationAction.same action self.next
-    if b
-    then
-      let pa ← journal.PublicationAction.successor action
-      let b1 ←
-        journal.PublicationAction.same pa journal.PublicationAction.Refused
-      ok (¬ b1, { self with next := pa })
-    else ok (false, { self with next := journal.PublicationAction.Refused })
-  else ok (false, { self with next := journal.PublicationAction.Refused })
-
-/-- [gripsack_kernel::journal::{gripsack_kernel::journal::RecordPublication}::finish]:
-    Source: 'crates/gripsack-kernel/src/journal.rs', lines 107:4-113:5
-    Visibility: public -/
-def journal.RecordPublication.finish
-  (self : journal.RecordPublication) :
-  Result (Option journal.DurableRecord)
-  := do
-  let b ←
-    journal.PublicationAction.same self.next journal.PublicationAction.Complete
-  if b
-  then ok (some { role := self.role })
-  else ok none
-
-/-- [gripsack_kernel::journal_run::UnitFacts]
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 47:0-55:1
-    Visibility: public -/
-structure journal_run.UnitFacts where
-  dest : ids.DestId
-  expect : recover.Live
-  intended : recover.Intended
-  follows : Option recover.Intended
-
-/-- [gripsack_kernel::journal_run::Record]
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 58:0-62:1
-    Visibility: public -/
-@[discriminant isize]
-inductive journal_run.Record where
-| Marker : journal_run.Record
-| Entry : journal_run.Record
-
-/-- [gripsack_kernel::journal_run::Settle]
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 65:0-70:1
-    Visibility: public -/
-@[discriminant isize]
-inductive journal_run.Settle where
-| Committed : journal_run.Settle
-| Ended : journal_run.Settle
-
-/-- [gripsack_kernel::journal_run::Outcome]
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 72:0-75:1
-    Visibility: public -/
-@[discriminant isize]
-inductive journal_run.Outcome where
-| Committed : journal_run.Outcome
-| Ended : journal_run.Outcome
-
-/-- [gripsack_kernel::journal_run::Refusal]
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 78:0-97:1
-    Visibility: public -/
-@[discriminant isize]
-inductive journal_run.Refusal where
-| Drifted : Std.U32 → ids.DestId → journal_run.Refusal
-| Interleaved : Std.U32 → ids.DestId → journal_run.Refusal
-| Unsupported : Std.U32 → ids.DestId → journal_run.Refusal
-| NotLanded : Std.U32 → ids.DestId → journal_run.Refusal
-| Unfinished : journal_run.Refusal
-| Failed : journal_run.Refusal
-| Protocol : journal_run.Refusal
-| Overflow : journal_run.Refusal
-
-/-- [gripsack_kernel::recover::JournalName]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 199:0-202:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.JournalName where
-| Record : Std.U32 → recover.JournalName
-| Marker : recover.JournalName
-
-/-- [gripsack_kernel::journal_run::Command]
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 99:0-135:1
-    Visibility: public -/
-@[discriminant isize]
-inductive journal_run.Command where
-| Publish :
-  journal_run.Record →
-  journal.PublicationAction →
-  journal_run.Command
-| Ready : journal_run.Command
-| Observe : Std.U32 → ids.DestId → journal_run.Command
-| CapturePrior :
-  Std.U32 →
-  ids.DestId →
-  recover.Live →
-  journal_run.Command
-| Mutate :
-  Std.U32 →
-  ids.DestId →
-  recover.Live →
-  recover.Intended →
-  journal_run.Command
-| Flip : journal_run.Command
-| Settle : journal_run.Settle → journal_run.Command
-| Unlink : recover.JournalName → journal_run.Command
-| Barrier : journal_run.Command
-| Finish : journal_run.Outcome → journal_run.Command
-| Abort : journal_run.Refusal → journal_run.Command
-
-/-- [gripsack_kernel::journal_run::Event]
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 137:0-158:1
-    Visibility: public -/
-@[discriminant isize]
-inductive journal_run.Event where
-| Start : journal_run.Event
-| Done : journal_run.Event
-| Failed : recover.Failure → journal_run.Event
-| Unit : journal_run.UnitFacts → journal_run.Event
-| Commit : journal_run.Event
-| End : journal_run.Event
-| Observed : ids.DestId → recover.Live → journal_run.Event
-| Landed : recover.Live → journal_run.Event
-| Settled : Std.U32 → journal_run.Event
-
-/-- [gripsack_kernel::journal_run::Phase]
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 160:0-176:1
-    Visibility: public -/
-@[discriminant isize]
-inductive journal_run.Phase where
-| Start : journal_run.Phase
-| PublishingMarker : journal_run.Phase
-| Ready : journal_run.Phase
-| Observing : journal_run.Phase
-| Capturing : journal_run.Phase
-| PublishingEntry : journal_run.Phase
-| Mutating : journal_run.Phase
-| Flipping : journal_run.Phase
-| Settling : journal_run.Phase
-| UnlinkingRecord : journal_run.Phase
-| SyncingRecords : journal_run.Phase
-| UnlinkingMarker : journal_run.Phase
-| SyncingMarker : journal_run.Phase
-| Finished : journal_run.Phase
-| Aborted : journal_run.Phase
-
-/-- [gripsack_kernel::journal_run::RunState]
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 178:0-193:1
-    Visibility: public -/
-structure journal_run.RunState where
-  phase : journal_run.Phase
-  step : journal.PublicationAction
-  committed : Bool
-  units : Std.U32
-  unit : Option journal_run.UnitFacts
-  observed : recover.Live
-  records : Std.U32
-  index : Std.U32
-
-/-- [gripsack_kernel::journal_run::{gripsack_kernel::journal_run::RunState}::new]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 196:4-207:5
-    Visibility: public -/
-def journal_run.RunState.new : Result journal_run.RunState := do
-  ok
-    {
-      phase := journal_run.Phase.Start,
-      step := journal.PublicationAction.Stage,
-      committed := false,
-      units := 0#u32,
-      unit := none,
-      observed := recover.Live.Absent,
-      records := 0#u32,
-      index := 0#u32
-    }
-
-/-- [gripsack_kernel::journal_run::refuse]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 210:0-213:1 -/
-def journal_run.refuse
-  (state : journal_run.RunState) (refusal : journal_run.Refusal) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  ok ({ state with phase := journal_run.Phase.Aborted },
-    journal_run.Command.Abort refusal)
-
-/-- [gripsack_kernel::journal_run::failed_or_protocol]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 215:0-220:1 -/
-def journal_run.failed_or_protocol
-  (state : journal_run.RunState) (event : journal_run.Event) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  match event with
-  | journal_run.Event.Start =>
-    journal_run.refuse state journal_run.Refusal.Protocol
-  | journal_run.Event.Done =>
-    journal_run.refuse state journal_run.Refusal.Protocol
-  | journal_run.Event.Failed _ =>
-    journal_run.refuse state journal_run.Refusal.Failed
-  | journal_run.Event.Unit _ =>
-    journal_run.refuse state journal_run.Refusal.Protocol
-  | journal_run.Event.Commit =>
-    journal_run.refuse state journal_run.Refusal.Protocol
-  | journal_run.Event.End =>
-    journal_run.refuse state journal_run.Refusal.Protocol
-  | journal_run.Event.Observed _ _ =>
-    journal_run.refuse state journal_run.Refusal.Protocol
-  | journal_run.Event.Landed _ =>
-    journal_run.refuse state journal_run.Refusal.Protocol
-  | journal_run.Event.Settled _ =>
-    journal_run.refuse state journal_run.Refusal.Protocol
-
-/-- [gripsack_kernel::journal_run::on_marker_step]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 224:0-242:1 -/
-def journal_run.on_marker_step
-  (state : journal_run.RunState) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  let next ← journal.PublicationAction.successor state.step
-  match next with
-  | journal.PublicationAction.Stage =>
-    ok ({ state with step := journal.PublicationAction.Stage },
-      journal_run.Command.Publish journal_run.Record.Marker
-      journal.PublicationAction.Stage)
-  | journal.PublicationAction.SyncFile =>
-    ok ({ state with step := journal.PublicationAction.SyncFile },
-      journal_run.Command.Publish journal_run.Record.Marker
-      journal.PublicationAction.SyncFile)
-  | journal.PublicationAction.PublishName =>
-    ok ({ state with step := journal.PublicationAction.PublishName },
-      journal_run.Command.Publish journal_run.Record.Marker
-      journal.PublicationAction.PublishName)
-  | journal.PublicationAction.SyncNamespace =>
-    ok ({ state with step := journal.PublicationAction.SyncNamespace },
-      journal_run.Command.Publish journal_run.Record.Marker
-      journal.PublicationAction.SyncNamespace)
-  | journal.PublicationAction.Complete =>
-    ok ({ state with phase := journal_run.Phase.Ready },
-      journal_run.Command.Ready)
-  | journal.PublicationAction.Refused =>
-    ok ({ state with step := journal.PublicationAction.Refused },
-      journal_run.Command.Publish journal_run.Record.Marker
-      journal.PublicationAction.Refused)
-
-/-- [gripsack_kernel::journal_run::on_unit]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 244:0-251:1 -/
-def journal_run.on_unit
-  (state : journal_run.RunState) (facts : journal_run.UnitFacts) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  ok
-    ({
-       state
-         with
-         phase := journal_run.Phase.Observing,
-         unit := (some facts),
-         observed := recover.Live.Absent
-     }, journal_run.Command.Observe state.units facts.dest)
-
-/-- [gripsack_kernel::journal_run::follows]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 254:0-259:1 -/
-def journal_run.follows
-  (previous : Option recover.Intended) (live : recover.Live) :
-  Result Bool
-  := do
-  match previous with
-  | none => ok true
-  | some intended => rollback.lands intended live
-
-/-- [gripsack_kernel::recover::{gripsack_kernel::recover::Live}::same]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 76:4-83:5
-    Visibility: public -/
-def recover.Live.same
-  (self : recover.Live) (other : recover.Live) : Result Bool := do
-  match self with
-  | recover.Live.Absent =>
-    match other with
-    | recover.Live.Absent => ok true
-    | recover.Live.Obj _ => ok false
-    | recover.Live.Unsupported => ok false
-  | recover.Live.Obj a =>
-    match other with
-    | recover.Live.Absent => ok false
-    | recover.Live.Obj b => recover.Ident.same a b
-    | recover.Live.Unsupported => ok false
-  | recover.Live.Unsupported =>
-    match other with
-    | recover.Live.Absent => ok false
-    | recover.Live.Obj _ => ok false
-    | recover.Live.Unsupported => ok true
-
-/-- [gripsack_kernel::journal_run::on_observed]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 261:0-291:1 -/
-def journal_run.on_observed
-  (state : journal_run.RunState) (dest : ids.DestId) (live : recover.Live) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  match state.unit with
-  | none => journal_run.refuse state journal_run.Refusal.Protocol
-  | some facts =>
-    let b ← ids.DestId.same facts.dest dest
-    if b
-    then
-      match live with
-      | recover.Live.Absent =>
-        let b1 ← recover.Live.same recover.Live.Absent facts.expect
-        if b1
-        then
-          let b2 ← journal_run.follows facts.follows recover.Live.Absent
-          if b2
-          then
-            ok
-              ({
-                 state
-                   with
-                   phase := journal_run.Phase.Capturing,
-                   observed := recover.Live.Absent
-               }, journal_run.Command.CapturePrior state.units dest
-              recover.Live.Absent)
-          else
-            journal_run.refuse state (journal_run.Refusal.Interleaved
-              state.units dest)
-        else
-          journal_run.refuse state (journal_run.Refusal.Drifted state.units
-            dest)
-      | recover.Live.Obj _ =>
-        let b1 ← recover.Live.same live facts.expect
-        if b1
-        then
-          let b2 ← journal_run.follows facts.follows live
-          if b2
-          then
-            ok
-              ({
-                 state
-                   with
-                   phase := journal_run.Phase.Capturing, observed := live
-               }, journal_run.Command.CapturePrior state.units dest live)
-          else
-            journal_run.refuse state (journal_run.Refusal.Interleaved
-              state.units dest)
-        else
-          journal_run.refuse state (journal_run.Refusal.Drifted state.units
-            dest)
-      | recover.Live.Unsupported =>
-        journal_run.refuse state (journal_run.Refusal.Unsupported state.units
-          dest)
-    else journal_run.refuse state journal_run.Refusal.Protocol
-
-/-- [gripsack_kernel::journal_run::on_act_failed]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 294:0-311:1 -/
-def journal_run.on_act_failed
-  (state : journal_run.RunState) (failure : recover.Failure) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  match failure with
-  | recover.Failure.Drift =>
-    match state.unit with
-    | none => journal_run.refuse state journal_run.Refusal.Protocol
-    | some facts =>
-      journal_run.refuse state (journal_run.Refusal.Drifted state.units
-        facts.dest)
-  | recover.Failure.Io _ => journal_run.refuse state journal_run.Refusal.Failed
-
-/-- [gripsack_kernel::journal_run::on_captured]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 313:0-323:1 -/
-def journal_run.on_captured
-  (state : journal_run.RunState) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  ok
-    ({
-       state
-         with
-         phase := journal_run.Phase.PublishingEntry,
-         step := journal.PublicationAction.Stage
-     }, journal_run.Command.Publish journal_run.Record.Entry
-    journal.PublicationAction.Stage)
-
-/-- [gripsack_kernel::journal_run::on_entry_step]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 327:0-359:1 -/
-def journal_run.on_entry_step
-  (state : journal_run.RunState) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  match state.unit with
-  | none => journal_run.refuse state journal_run.Refusal.Protocol
-  | some facts =>
-    let next ← journal.PublicationAction.successor state.step
-    match next with
-    | journal.PublicationAction.Stage =>
-      ok ({ state with step := journal.PublicationAction.Stage },
-        journal_run.Command.Publish journal_run.Record.Entry
-        journal.PublicationAction.Stage)
-    | journal.PublicationAction.SyncFile =>
-      ok ({ state with step := journal.PublicationAction.SyncFile },
-        journal_run.Command.Publish journal_run.Record.Entry
-        journal.PublicationAction.SyncFile)
-    | journal.PublicationAction.PublishName =>
-      ok ({ state with step := journal.PublicationAction.PublishName },
-        journal_run.Command.Publish journal_run.Record.Entry
-        journal.PublicationAction.PublishName)
-    | journal.PublicationAction.SyncNamespace =>
-      ok ({ state with step := journal.PublicationAction.SyncNamespace },
-        journal_run.Command.Publish journal_run.Record.Entry
-        journal.PublicationAction.SyncNamespace)
-    | journal.PublicationAction.Complete =>
-      ok ({ state with phase := journal_run.Phase.Mutating },
-        journal_run.Command.Mutate state.units facts.dest state.observed
-        facts.intended)
-    | journal.PublicationAction.Refused =>
-      ok ({ state with step := journal.PublicationAction.Refused },
-        journal_run.Command.Publish journal_run.Record.Entry
-        journal.PublicationAction.Refused)
-
-/-- [gripsack_kernel::journal_run::on_landed]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 361:0-385:1 -/
-def journal_run.on_landed
-  (state : journal_run.RunState) (live : recover.Live) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  match state.unit with
-  | none => journal_run.refuse state journal_run.Refusal.Protocol
-  | some facts =>
-    let b ← rollback.lands facts.intended live
-    if b
-    then
-      let o ← lift (U32.checked_add state.units 1#u32)
-      match o with
-      | none => journal_run.refuse state journal_run.Refusal.Overflow
-      | some units =>
-        ok
-          ({ state with phase := journal_run.Phase.Ready, units, unit := none },
-          journal_run.Command.Ready)
-    else
-      journal_run.refuse state (journal_run.Refusal.NotLanded state.units
-        facts.dest)
-
-/-- [gripsack_kernel::journal_run::on_end]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 387:0-393:1 -/
-def journal_run.on_end
-  (state : journal_run.RunState) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  if state.units != 0#u32
-  then journal_run.refuse state journal_run.Refusal.Unfinished
-  else
-    ok ({ state with phase := journal_run.Phase.Settling },
-      journal_run.Command.Settle journal_run.Settle.Ended)
-
-/-- [gripsack_kernel::journal_run::next_unlink]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 396:0-405:1 -/
-def journal_run.next_unlink
-  (state : journal_run.RunState) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  if state.index < state.records
-  then
-    ok ({ state with phase := journal_run.Phase.UnlinkingRecord },
-      journal_run.Command.Unlink (recover.JournalName.Record state.index))
-  else
-    ok ({ state with phase := journal_run.Phase.SyncingRecords },
-      journal_run.Command.Barrier)
-
-/-- [gripsack_kernel::journal_run::finish]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 407:0-414:1 -/
-def journal_run.finish
-  (state : journal_run.RunState) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  if state.committed
-  then
-    ok ({ state with phase := journal_run.Phase.Finished },
-      journal_run.Command.Finish journal_run.Outcome.Committed)
-  else
-    ok ({ state with phase := journal_run.Phase.Finished },
-      journal_run.Command.Finish journal_run.Outcome.Ended)
-
-/-- [gripsack_kernel::journal_run::run_step]:
-    Source: 'crates/gripsack-kernel/src/journal_run.rs', lines 420:0-520:1
-    Visibility: public -/
-def journal_run.run_step
-  (state : journal_run.RunState) (event : journal_run.Event) :
-  Result (journal_run.RunState × journal_run.Command)
-  := do
-  match state.phase with
-  | journal_run.Phase.Start =>
-    match event with
-    | journal_run.Event.Start =>
-      ok
-        ({
-           state
-             with
-             phase := journal_run.Phase.PublishingMarker,
-             step := journal.PublicationAction.Stage
-         }, journal_run.Command.Publish journal_run.Record.Marker
-        journal.PublicationAction.Stage)
-    | journal_run.Event.Done =>
-      journal_run.failed_or_protocol state journal_run.Event.Done
-    | journal_run.Event.Failed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Unit _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Commit =>
-      journal_run.failed_or_protocol state journal_run.Event.Commit
-    | journal_run.Event.End =>
-      journal_run.failed_or_protocol state journal_run.Event.End
-    | journal_run.Event.Observed _ _ =>
-      journal_run.failed_or_protocol state event
-    | journal_run.Event.Landed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Settled _ => journal_run.failed_or_protocol state event
-  | journal_run.Phase.PublishingMarker =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.failed_or_protocol state journal_run.Event.Start
-    | journal_run.Event.Done => journal_run.on_marker_step state
-    | journal_run.Event.Failed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Unit _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Commit =>
-      journal_run.failed_or_protocol state journal_run.Event.Commit
-    | journal_run.Event.End =>
-      journal_run.failed_or_protocol state journal_run.Event.End
-    | journal_run.Event.Observed _ _ =>
-      journal_run.failed_or_protocol state event
-    | journal_run.Event.Landed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Settled _ => journal_run.failed_or_protocol state event
-  | journal_run.Phase.Ready =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.failed_or_protocol state journal_run.Event.Start
-    | journal_run.Event.Done =>
-      journal_run.failed_or_protocol state journal_run.Event.Done
-    | journal_run.Event.Failed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Unit facts => journal_run.on_unit state facts
-    | journal_run.Event.Commit =>
-      ok ({ state with phase := journal_run.Phase.Flipping },
-        journal_run.Command.Flip)
-    | journal_run.Event.End => journal_run.on_end state
-    | journal_run.Event.Observed _ _ =>
-      journal_run.failed_or_protocol state event
-    | journal_run.Event.Landed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Settled _ => journal_run.failed_or_protocol state event
-  | journal_run.Phase.Observing =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.failed_or_protocol state journal_run.Event.Start
-    | journal_run.Event.Done =>
-      journal_run.failed_or_protocol state journal_run.Event.Done
-    | journal_run.Event.Failed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Unit _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Commit =>
-      journal_run.failed_or_protocol state journal_run.Event.Commit
-    | journal_run.Event.End =>
-      journal_run.failed_or_protocol state journal_run.Event.End
-    | journal_run.Event.Observed dest live =>
-      journal_run.on_observed state dest live
-    | journal_run.Event.Landed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Settled _ => journal_run.failed_or_protocol state event
-  | journal_run.Phase.Capturing =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.Done => journal_run.on_captured state
-    | journal_run.Event.Failed failure =>
-      journal_run.on_act_failed state failure
-    | journal_run.Event.Unit _ =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.Commit =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.End =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.Observed _ _ =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.Landed _ =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.Settled _ =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-  | journal_run.Phase.PublishingEntry =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.failed_or_protocol state journal_run.Event.Start
-    | journal_run.Event.Done => journal_run.on_entry_step state
-    | journal_run.Event.Failed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Unit _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Commit =>
-      journal_run.failed_or_protocol state journal_run.Event.Commit
-    | journal_run.Event.End =>
-      journal_run.failed_or_protocol state journal_run.Event.End
-    | journal_run.Event.Observed _ _ =>
-      journal_run.failed_or_protocol state event
-    | journal_run.Event.Landed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Settled _ => journal_run.failed_or_protocol state event
-  | journal_run.Phase.Mutating =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.Done =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.Failed failure =>
-      journal_run.on_act_failed state failure
-    | journal_run.Event.Unit _ =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.Commit =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.End =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.Observed _ _ =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-    | journal_run.Event.Landed live => journal_run.on_landed state live
-    | journal_run.Event.Settled _ =>
-      journal_run.refuse state journal_run.Refusal.Protocol
-  | journal_run.Phase.Flipping =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.failed_or_protocol state journal_run.Event.Start
-    | journal_run.Event.Done =>
-      ok
-        ({ state with phase := journal_run.Phase.Settling, committed := true },
-        journal_run.Command.Settle journal_run.Settle.Committed)
-    | journal_run.Event.Failed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Unit _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Commit =>
-      journal_run.failed_or_protocol state journal_run.Event.Commit
-    | journal_run.Event.End =>
-      journal_run.failed_or_protocol state journal_run.Event.End
-    | journal_run.Event.Observed _ _ =>
-      journal_run.failed_or_protocol state event
-    | journal_run.Event.Landed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Settled _ => journal_run.failed_or_protocol state event
-  | journal_run.Phase.Settling =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.failed_or_protocol state journal_run.Event.Start
-    | journal_run.Event.Done =>
-      journal_run.failed_or_protocol state journal_run.Event.Done
-    | journal_run.Event.Failed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Unit _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Commit =>
-      journal_run.failed_or_protocol state journal_run.Event.Commit
-    | journal_run.Event.End =>
-      journal_run.failed_or_protocol state journal_run.Event.End
-    | journal_run.Event.Observed _ _ =>
-      journal_run.failed_or_protocol state event
-    | journal_run.Event.Landed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Settled records =>
-      journal_run.next_unlink { state with records, index := 0#u32 }
-  | journal_run.Phase.UnlinkingRecord =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.failed_or_protocol state journal_run.Event.Start
-    | journal_run.Event.Done =>
-      let o ← lift (U32.checked_add state.index 1#u32)
-      match o with
-      | none => journal_run.refuse state journal_run.Refusal.Overflow
-      | some index => journal_run.next_unlink { state with index }
-    | journal_run.Event.Failed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Unit _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Commit =>
-      journal_run.failed_or_protocol state journal_run.Event.Commit
-    | journal_run.Event.End =>
-      journal_run.failed_or_protocol state journal_run.Event.End
-    | journal_run.Event.Observed _ _ =>
-      journal_run.failed_or_protocol state event
-    | journal_run.Event.Landed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Settled _ => journal_run.failed_or_protocol state event
-  | journal_run.Phase.SyncingRecords =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.failed_or_protocol state journal_run.Event.Start
-    | journal_run.Event.Done =>
-      ok ({ state with phase := journal_run.Phase.UnlinkingMarker },
-        journal_run.Command.Unlink recover.JournalName.Marker)
-    | journal_run.Event.Failed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Unit _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Commit =>
-      journal_run.failed_or_protocol state journal_run.Event.Commit
-    | journal_run.Event.End =>
-      journal_run.failed_or_protocol state journal_run.Event.End
-    | journal_run.Event.Observed _ _ =>
-      journal_run.failed_or_protocol state event
-    | journal_run.Event.Landed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Settled _ => journal_run.failed_or_protocol state event
-  | journal_run.Phase.UnlinkingMarker =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.failed_or_protocol state journal_run.Event.Start
-    | journal_run.Event.Done =>
-      ok ({ state with phase := journal_run.Phase.SyncingMarker },
-        journal_run.Command.Barrier)
-    | journal_run.Event.Failed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Unit _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Commit =>
-      journal_run.failed_or_protocol state journal_run.Event.Commit
-    | journal_run.Event.End =>
-      journal_run.failed_or_protocol state journal_run.Event.End
-    | journal_run.Event.Observed _ _ =>
-      journal_run.failed_or_protocol state event
-    | journal_run.Event.Landed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Settled _ => journal_run.failed_or_protocol state event
-  | journal_run.Phase.SyncingMarker =>
-    match event with
-    | journal_run.Event.Start =>
-      journal_run.failed_or_protocol state journal_run.Event.Start
-    | journal_run.Event.Done => journal_run.finish state
-    | journal_run.Event.Failed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Unit _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Commit =>
-      journal_run.failed_or_protocol state journal_run.Event.Commit
-    | journal_run.Event.End =>
-      journal_run.failed_or_protocol state journal_run.Event.End
-    | journal_run.Event.Observed _ _ =>
-      journal_run.failed_or_protocol state event
-    | journal_run.Event.Landed _ => journal_run.failed_or_protocol state event
-    | journal_run.Event.Settled _ => journal_run.failed_or_protocol state event
-  | journal_run.Phase.Finished =>
-    journal_run.refuse state journal_run.Refusal.Protocol
-  | journal_run.Phase.Aborted =>
-    journal_run.refuse state journal_run.Refusal.Protocol
-
-/-- [gripsack_kernel::ownership::{gripsack_kernel::ownership::Decision}::writes]:
-    Source: 'crates/gripsack-kernel/src/ownership.rs', lines 111:4-119:5
-    Visibility: public -/
-def ownership.Decision.writes (self : ownership.Decision) : Result Bool := do
-  match self with
-  | ownership.Decision.Create => ok true
-  | ownership.Decision.Satisfied => ok false
-  | ownership.Decision.ReplaceOwn => ok true
-  | ownership.Decision.TakeOver => ok true
-  | ownership.Decision.Refuse _ => ok false
-
-/-- [gripsack_kernel::publication::Allocation]
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 27:0-34:1
-    Visibility: public -/
-structure publication.Allocation where
-  current : Option generation.GenerationId
-  newest : Option generation.GenerationId
-  floor : Option generation.GenerationId
-
-/-- [gripsack_kernel::publication::later]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 37:0-50:1
-    Visibility: public -/
-def publication.later
-  (a : Option generation.GenerationId) (b : Option generation.GenerationId) :
-  Result (Option generation.GenerationId)
-  := do
-  match a with
-  | none => match b with
-            | none => ok none
-            | some _ => ok b
-  | some a1 =>
-    match b with
-    | none => ok a
-    | some b1 =>
-      let i ← generation.GenerationId.value a1
-      let i1 ← generation.GenerationId.value b1
-      if i < i1
-      then ok b
-      else ok a
-
-/-- [gripsack_kernel::publication::allocate]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 64:0-69:1
-    Visibility: public -/
-def publication.allocate
-  (observed : publication.Allocation) :
-  Result (Option generation.GenerationId)
-  := do
-  let o ← publication.later observed.current observed.newest
-  let o1 ← publication.later o observed.floor
-  match o1 with
-  | none => let gi ← generation.GenerationId.new 1#u64
-            ok (some gi)
-  | some top => generation.GenerationId.checked_next top
-
-/-- [gripsack_kernel::publication::FloorAction]
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 72:0-80:1
-    Visibility: public -/
-@[discriminant isize]
-inductive publication.FloorAction where
-| Nothing : publication.FloorAction
-| Seal : publication.FloorAction
-| Raise : generation.GenerationId → publication.FloorAction
-
-/-- [gripsack_kernel::publication::floor_action]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 85:0-99:1
-    Visibility: public -/
-def publication.floor_action
-  (observed : Option generation.GenerationId)
-  (retained : Option generation.GenerationId) :
-  Result publication.FloorAction
-  := do
-  let o ← publication.later observed retained
-  match o with
-  | none => ok publication.FloorAction.Nothing
-  | some floor =>
-    match observed with
-    | none => ok (publication.FloorAction.Raise floor)
-    | some observed1 =>
-      let b ← generation.GenerationId.same observed1 floor
-      if b
-      then ok publication.FloorAction.Seal
-      else ok (publication.FloorAction.Raise floor)
-
-/-- [gripsack_kernel::recover::Prior]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 87:0-90:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Prior where
-| Absent : recover.Prior
-| Obj : recover.Ident → recover.Prior
-
-/-- [gripsack_kernel::recover::{gripsack_kernel::recover::Prior}::matches]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 94:4-100:5
-    Visibility: public -/
-def recover.Prior.matches
-  (self : recover.Prior) (live : recover.Live) : Result Bool := do
-  match self with
-  | recover.Prior.Absent =>
-    match live with
-    | recover.Live.Absent => ok true
-    | recover.Live.Obj _ => ok false
-    | recover.Live.Unsupported => ok false
-  | recover.Prior.Obj a =>
-    match live with
-    | recover.Live.Absent => ok false
-    | recover.Live.Obj b => recover.Ident.same a b
-    | recover.Live.Unsupported => ok false
-
-/-- [gripsack_kernel::recover::EntryFacts]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 119:0-125:1
-    Visibility: public -/
-structure recover.EntryFacts where
-  dest : ids.DestId
-  prior : recover.Prior
-  before : Option recover.Ident
-  intended : recover.Intended
-  route : recover.Route
-
-/-- [gripsack_kernel::recover::MarkerFacts]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 128:0-131:1
-    Visibility: public -/
-structure recover.MarkerFacts where
-  previous : Option selection.SelectionIdentity
-  target : selection.SelectionIdentity
-
-/-- [gripsack_kernel::recover::JournalFacts]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 136:0-141:1
-    Visibility: public -/
-structure recover.JournalFacts where
-  entries : Std.U32
-  directories : Std.U32
-  reverse_roots : Std.U32
-  marker : Option recover.MarkerFacts
-
-/-- [gripsack_kernel::recover::Decision]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 144:0-155:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Decision where
-| Restore : recover.Decision
-| Unchanged : recover.Decision
-| Preserve : recover.Decision
-| Refuse : recover.Decision
-
-/-- [gripsack_kernel::recover::precedes]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 190:0-195:1 -/
-def recover.precedes
-  (before : Option recover.Ident) (object : recover.Ident) : Result Bool := do
-  match before with
-  | none => ok false
-  | some ident => recover.Ident.same ident object
-
-/-- [gripsack_kernel::recover::decide]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 160:0-179:1
-    Visibility: public -/
-def recover.decide
-  (entry : recover.EntryFacts) (live : recover.Live) :
-  Result recover.Decision
-  := do
-  match live with
-  | recover.Live.Absent =>
-    match entry.prior with
-    | recover.Prior.Absent => ok recover.Decision.Unchanged
-    | recover.Prior.Obj _ => ok recover.Decision.Restore
-  | recover.Live.Obj object =>
-    let b ← recover.intends entry.intended object
-    if b
-    then ok recover.Decision.Restore
-    else
-      let b1 ← recover.Prior.matches entry.prior live
-      if b1
-      then ok recover.Decision.Unchanged
-      else
-        let b2 ← recover.precedes entry.before object
-        if b2
-        then ok recover.Decision.Restore
-        else ok recover.Decision.Preserve
-  | recover.Live.Unsupported => ok recover.Decision.Refuse
-
-/-- [gripsack_kernel::recover::Scope]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 205:0-210:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Scope where
-| Journal : recover.Scope
-| Selection : recover.Scope
-
-/-- [gripsack_kernel::recover::Delegated]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 213:0-220:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Delegated where
-| Committed : recover.Delegated
-| BeforeLeaves : recover.Delegated
-| AfterLeaves : recover.Delegated
-
-/-- [gripsack_kernel::recover::Effect]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 223:0-226:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Effect where
-| Restore : recover.Prior → recover.Effect
-
-/-- [gripsack_kernel::recover::Outcome]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 228:0-235:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Outcome where
-| NoJournal : recover.Outcome
-| Committed : recover.Outcome
-| Recovered : recover.Outcome
-
-/-- [gripsack_kernel::recover::Refusal]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 238:0-255:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Refusal where
-| Ambiguous : recover.Refusal
-| MarkerMissing : recover.Refusal
-| Malformed : recover.Refusal
-| Unrestorable : Std.U32 → ids.DestId → recover.Refusal
-| Drifted : Std.U32 → ids.DestId → recover.Refusal
-| NotRestored : Std.U32 → ids.DestId → recover.Refusal
-| Failed : recover.Refusal
-| Protocol : recover.Refusal
-
-/-- [gripsack_kernel::recover::Command]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 257:0-291:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Command where
-| ReadJournal : recover.Command
-| ReadCurrent : recover.Command
-| ReadEntry : Std.U32 → recover.Command
-| Observe : Std.U32 → ids.DestId → recover.Command
-| Mutate :
-  Std.U32 →
-  ids.DestId →
-  recover.Live →
-  recover.Effect →
-  recover.Command
-| Seal :
-  Std.U32 →
-  ids.DestId →
-  recover.Live →
-  recover.Prior →
-  recover.Command
-| Preserve : Std.U32 → ids.DestId → recover.Command
-| Delegate : recover.Delegated → recover.Command
-| Unlink : recover.JournalName → recover.Command
-| Barrier : recover.Scope → recover.Command
-| Finish : recover.Outcome → recover.Command
-| Abort : recover.Refusal → recover.Command
-
-/-- [gripsack_kernel::recover::Event]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 300:0-310:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Event where
-| Start : recover.Event
-| NoJournal : recover.Event
-| JournalRead : recover.JournalFacts → recover.Event
-| CurrentRead : Option selection.SelectionIdentity → recover.Event
-| EntryRead : recover.EntryFacts → recover.Event
-| Observed : ids.DestId → recover.Live → recover.Event
-| Landed : recover.Live → recover.Event
-| Done : recover.Event
-| Failed : recover.Failure → recover.Event
-
-/-- [gripsack_kernel::recover::Phase]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 312:0-331:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Phase where
-| Start : recover.Phase
-| ReadingJournal : recover.Phase
-| ReadingCurrent : recover.Phase
-| SealingSelection : recover.Phase
-| SettlingDirectories : recover.Phase
-| OpeningLeaves : recover.Phase
-| ReadingEntry : recover.Phase
-| Observing : recover.Phase
-| Restoring : recover.Phase
-| Sealing : recover.Phase
-| Preserving : recover.Phase
-| ClosingLeaves : recover.Phase
-| UnlinkingRecord : recover.Phase
-| SyncingRecords : recover.Phase
-| UnlinkingMarker : recover.Phase
-| SyncingMarker : recover.Phase
-| Finished : recover.Phase
-| Aborted : recover.Phase
-
-/-- [gripsack_kernel::recover::Verdict]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 334:0-338:1
-    Visibility: public -/
-@[discriminant isize]
-inductive recover.Verdict where
-| Pending : recover.Verdict
-| Committed : recover.Verdict
-| Uncommitted : recover.Verdict
-
-/-- [gripsack_kernel::recover::RecoverState]
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 340:0-353:1
-    Visibility: public -/
-structure recover.RecoverState where
-  phase : recover.Phase
-  journal : recover.JournalFacts
-  records : Std.U32
-  current : Option selection.SelectionIdentity
-  verdict : recover.Verdict
-  index : Std.U32
-  leaves_open : Bool
-  entry : Option recover.EntryFacts
-
-/-- [gripsack_kernel::recover::{gripsack_kernel::recover::RecoverState}::new]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 356:4-372:5
-    Visibility: public -/
-def recover.RecoverState.new : Result recover.RecoverState := do
-  ok
-    {
-      phase := recover.Phase.Start,
-      journal :=
-        {
-          entries := 0#u32,
-          directories := 0#u32,
-          reverse_roots := 0#u32,
-          marker := none
-        },
-      records := 0#u32,
-      current := none,
-      verdict := recover.Verdict.Pending,
-      index := 0#u32,
-      leaves_open := false,
-      entry := none
-    }
-
-/-- [gripsack_kernel::recover::refuse]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 375:0-378:1 -/
-def recover.refuse
-  (state : recover.RecoverState) (refusal : recover.Refusal) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  ok ({ state with phase := recover.Phase.Aborted }, recover.Command.Abort
-    refusal)
-
-/-- [gripsack_kernel::recover::failed_or_protocol]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 380:0-385:1 -/
-def recover.failed_or_protocol
-  (state : recover.RecoverState) (event : recover.Event) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  match event with
-  | recover.Event.Start => recover.refuse state recover.Refusal.Protocol
-  | recover.Event.NoJournal => recover.refuse state recover.Refusal.Protocol
-  | recover.Event.JournalRead _ =>
-    recover.refuse state recover.Refusal.Protocol
-  | recover.Event.CurrentRead _ =>
-    recover.refuse state recover.Refusal.Protocol
-  | recover.Event.EntryRead _ => recover.refuse state recover.Refusal.Protocol
-  | recover.Event.Observed _ _ => recover.refuse state recover.Refusal.Protocol
-  | recover.Event.Landed _ => recover.refuse state recover.Refusal.Protocol
-  | recover.Event.Done => recover.refuse state recover.Refusal.Protocol
-  | recover.Event.Failed _ => recover.refuse state recover.Refusal.Failed
-
-/-- [gripsack_kernel::recover::next_unlink]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 388:0-397:1 -/
-def recover.next_unlink
-  (state : recover.RecoverState) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  if state.index < state.records
-  then
-    ok ({ state with phase := recover.Phase.UnlinkingRecord },
-      recover.Command.Unlink (recover.JournalName.Record state.index))
-  else
-    ok ({ state with phase := recover.Phase.SyncingRecords },
-      recover.Command.Barrier recover.Scope.Journal)
-
-/-- [gripsack_kernel::recover::begin_cleanup]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 399:0-403:1 -/
-def recover.begin_cleanup
-  (state : recover.RecoverState) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  recover.next_unlink { state with index := 0#u32, entry := none }
-
-/-- [gripsack_kernel::recover::proceed]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 408:0-424:1 -/
-def recover.proceed
-  (state : recover.RecoverState) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  if state.journal.directories != 0#u32
-  then
-    if state.leaves_open
-    then
-      if state.index < state.journal.entries
-      then
-        ok ({ state with phase := recover.Phase.ReadingEntry },
-          recover.Command.ReadEntry state.index)
-      else
-        if state.journal.directories != 0#u32
-        then
-          ok ({ state with phase := recover.Phase.ClosingLeaves },
-            recover.Command.Delegate recover.Delegated.AfterLeaves)
-        else recover.begin_cleanup state
-    else
-      if state.index = state.journal.reverse_roots
-      then
-        ok
-          ({
-             state
-               with
-               phase := recover.Phase.OpeningLeaves, leaves_open := true
-           }, recover.Command.Delegate recover.Delegated.BeforeLeaves)
-      else
-        if state.index < state.journal.entries
-        then
-          ok ({ state with phase := recover.Phase.ReadingEntry },
-            recover.Command.ReadEntry state.index)
-        else
-          if state.journal.directories != 0#u32
-          then
-            ok ({ state with phase := recover.Phase.ClosingLeaves },
-              recover.Command.Delegate recover.Delegated.AfterLeaves)
-          else recover.begin_cleanup state
-  else
-    if state.index < state.journal.entries
-    then
-      ok ({ state with phase := recover.Phase.ReadingEntry },
-        recover.Command.ReadEntry state.index)
-    else
-      if state.journal.directories != 0#u32
-      then
-        ok ({ state with phase := recover.Phase.ClosingLeaves },
-          recover.Command.Delegate recover.Delegated.AfterLeaves)
-      else recover.begin_cleanup state
-
-/-- [gripsack_kernel::recover::advance]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 427:0-436:1 -/
-def recover.advance
-  (state : recover.RecoverState) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  let o ← lift (U32.checked_add state.index 1#u32)
-  match o with
-  | none =>
-    recover.refuse { state with entry := none } recover.Refusal.Malformed
-  | some next => recover.proceed { state with index := next, entry := none }
-
-/-- [gripsack_kernel::recover::on_journal]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 438:0-463:1 -/
-def recover.on_journal
-  (state : recover.RecoverState) (journal : recover.JournalFacts) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  if journal.reverse_roots > journal.entries
-  then recover.refuse state recover.Refusal.Malformed
-  else
-    let o ← lift (U32.checked_add journal.entries journal.directories)
-    match o with
-    | none => recover.refuse state recover.Refusal.Malformed
-    | some records =>
-      match journal.marker with
-      | none =>
-        if journal.directories != 0#u32
-        then
-          recover.refuse { state with journal, records }
-            recover.Refusal.MarkerMissing
-        else
-          recover.proceed
-            {
-              state
-                with
-                journal,
-                records,
-                verdict := recover.Verdict.Uncommitted,
-                index := 0#u32
-            }
-      | some _ =>
-        ok
-          ({ state with phase := recover.Phase.ReadingCurrent, journal, records
-           }, recover.Command.ReadCurrent)
-
-/-- [gripsack_kernel::selection::RecoveryFacts]
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 116:0-120:1
-    Visibility: public -/
-structure selection.RecoveryFacts where
-  previous : Option selection.SelectionIdentity
-  target : selection.SelectionIdentity
-  current : Option selection.SelectionIdentity
-
-/-- [gripsack_kernel::selection::Classification]
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 16:0-24:1
-    Visibility: public -/
-@[discriminant isize]
-inductive selection.Classification where
-| Committed : selection.Classification
-| Uncommitted : selection.Classification
-| Ambiguous : selection.Classification
-
-/-- [gripsack_kernel::selection::classify]:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 122:0-145:1
-    Visibility: public -/
-def selection.classify
-  (facts : selection.RecoveryFacts) : Result selection.Classification := do
-  match facts.current with
-  | none =>
-    match facts.previous with
-    | none => ok selection.Classification.Uncommitted
-    | some _ => ok selection.Classification.Ambiguous
-  | some current =>
-    let b ← selection.SelectionIdentity.same current facts.target
-    if b
-    then ok selection.Classification.Committed
-    else
-      match facts.previous with
-      | none => ok selection.Classification.Ambiguous
-      | some previous =>
-        let b1 ← selection.SelectionIdentity.same current previous
-        if b1
-        then ok selection.Classification.Uncommitted
-        else ok selection.Classification.Ambiguous
-
-/-- [gripsack_kernel::recover::on_current]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 465:0-493:1 -/
-def recover.on_current
-  (state : recover.RecoverState) (current : Option selection.SelectionIdentity)
-  :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  match state.journal.marker with
-  | none => recover.refuse { state with current } recover.Refusal.Protocol
-  | some marker =>
-    let c ←
-      selection.classify
-        { previous := marker.previous, target := marker.target, current }
-    match c with
-    | selection.Classification.Committed =>
-      ok
-        ({
-           state
-             with
-             phase := recover.Phase.SealingSelection,
-             current,
-             verdict := recover.Verdict.Committed
-         }, recover.Command.Barrier recover.Scope.Selection)
-    | selection.Classification.Uncommitted =>
-      recover.proceed
-        {
-          state
-            with
-            current, verdict := recover.Verdict.Uncommitted, index := 0#u32
-        }
-    | selection.Classification.Ambiguous =>
-      recover.refuse { state with current } recover.Refusal.Ambiguous
-
-/-- [gripsack_kernel::recover::on_entry]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 495:0-506:1 -/
-def recover.on_entry
-  (state : recover.RecoverState) (facts : recover.EntryFacts) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  match facts.route with
-  | recover.Route.Leaf =>
-    ok ({ state with phase := recover.Phase.Observing, entry := (some facts) },
-      recover.Command.Observe state.index facts.dest)
-  | recover.Route.Delegated => recover.advance state
-
-/-- [gripsack_kernel::recover::on_observed]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 508:0-548:1 -/
-def recover.on_observed
-  (state : recover.RecoverState) (dest : ids.DestId) (live : recover.Live) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  match state.entry with
-  | none => recover.refuse state recover.Refusal.Protocol
-  | some facts =>
-    let b ← ids.DestId.same facts.dest dest
-    if b
-    then
-      let d ← recover.decide facts live
-      match d with
-      | recover.Decision.Restore =>
-        ok ({ state with phase := recover.Phase.Restoring },
-          recover.Command.Mutate state.index dest live (recover.Effect.Restore
-          facts.prior))
-      | recover.Decision.Unchanged =>
-        ok ({ state with phase := recover.Phase.Sealing }, recover.Command.Seal
-          state.index dest live facts.prior)
-      | recover.Decision.Preserve =>
-        ok ({ state with phase := recover.Phase.Preserving },
-          recover.Command.Preserve state.index dest)
-      | recover.Decision.Refuse =>
-        recover.refuse state (recover.Refusal.Unrestorable state.index dest)
-    else recover.refuse state recover.Refusal.Protocol
-
-/-- [gripsack_kernel::recover::on_landed]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 550:0-568:1 -/
-def recover.on_landed
-  (state : recover.RecoverState) (live : recover.Live) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  match state.entry with
-  | none => recover.refuse state recover.Refusal.Protocol
-  | some facts =>
-    let b ← recover.Prior.matches facts.prior live
-    if b
-    then recover.advance state
-    else
-      recover.refuse state (recover.Refusal.NotRestored state.index facts.dest)
-
-/-- [gripsack_kernel::recover::on_restore_failed]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 570:0-587:1 -/
-def recover.on_restore_failed
-  (state : recover.RecoverState) (failure : recover.Failure) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  match failure with
-  | recover.Failure.Drift =>
-    match state.entry with
-    | none => recover.refuse state recover.Refusal.Protocol
-    | some facts =>
-      recover.refuse state (recover.Refusal.Drifted state.index facts.dest)
-  | recover.Failure.Io _ => recover.refuse state recover.Refusal.Failed
-
-/-- [gripsack_kernel::recover::finish]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 589:0-595:1 -/
-def recover.finish
-  (state : recover.RecoverState) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  match state.verdict with
-  | recover.Verdict.Pending =>
-    ok ({ state with phase := recover.Phase.Finished }, recover.Command.Finish
-      recover.Outcome.Recovered)
-  | recover.Verdict.Committed =>
-    ok ({ state with phase := recover.Phase.Finished }, recover.Command.Finish
-      recover.Outcome.Committed)
-  | recover.Verdict.Uncommitted =>
-    ok ({ state with phase := recover.Phase.Finished }, recover.Command.Finish
-      recover.Outcome.Recovered)
-
-/-- [gripsack_kernel::recover::recover_step]:
-    Source: 'crates/gripsack-kernel/src/recover.rs', lines 601:0-699:1
-    Visibility: public -/
-def recover.recover_step
-  (state : recover.RecoverState) (event : recover.Event) :
-  Result (recover.RecoverState × recover.Command)
-  := do
-  match state.phase with
-  | recover.Phase.Start =>
-    match event with
-    | recover.Event.Start =>
-      ok ({ state with phase := recover.Phase.ReadingJournal },
-        recover.Command.ReadJournal)
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done => recover.failed_or_protocol state recover.Event.Done
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.ReadingJournal =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      ok ({ state with phase := recover.Phase.Finished },
-        recover.Command.Finish recover.Outcome.NoJournal)
-    | recover.Event.JournalRead journal => recover.on_journal state journal
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done => recover.failed_or_protocol state recover.Event.Done
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.ReadingCurrent =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead current => recover.on_current state current
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done => recover.failed_or_protocol state recover.Event.Done
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.SealingSelection =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done =>
-      if state.journal.directories != 0#u32
-      then
-        ok ({ state with phase := recover.Phase.SettlingDirectories },
-          recover.Command.Delegate recover.Delegated.Committed)
-      else recover.begin_cleanup state
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.SettlingDirectories =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done => recover.begin_cleanup state
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.OpeningLeaves =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done => recover.proceed state
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.ReadingEntry =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead facts => recover.on_entry state facts
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done => recover.failed_or_protocol state recover.Event.Done
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.Observing =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed dest live => recover.on_observed state dest live
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done => recover.failed_or_protocol state recover.Event.Done
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.Restoring =>
-    match event with
-    | recover.Event.Start => recover.refuse state recover.Refusal.Protocol
-    | recover.Event.NoJournal => recover.refuse state recover.Refusal.Protocol
-    | recover.Event.JournalRead _ =>
-      recover.refuse state recover.Refusal.Protocol
-    | recover.Event.CurrentRead _ =>
-      recover.refuse state recover.Refusal.Protocol
-    | recover.Event.EntryRead _ =>
-      recover.refuse state recover.Refusal.Protocol
-    | recover.Event.Observed _ _ =>
-      recover.refuse state recover.Refusal.Protocol
-    | recover.Event.Landed live => recover.on_landed state live
-    | recover.Event.Done => recover.refuse state recover.Refusal.Protocol
-    | recover.Event.Failed failure => recover.on_restore_failed state failure
-  | recover.Phase.Sealing =>
-    match event with
-    | recover.Event.Start => recover.refuse state recover.Refusal.Protocol
-    | recover.Event.NoJournal => recover.refuse state recover.Refusal.Protocol
-    | recover.Event.JournalRead _ =>
-      recover.refuse state recover.Refusal.Protocol
-    | recover.Event.CurrentRead _ =>
-      recover.refuse state recover.Refusal.Protocol
-    | recover.Event.EntryRead _ =>
-      recover.refuse state recover.Refusal.Protocol
-    | recover.Event.Observed _ _ =>
-      recover.refuse state recover.Refusal.Protocol
-    | recover.Event.Landed _ => recover.refuse state recover.Refusal.Protocol
-    | recover.Event.Done => recover.advance state
-    | recover.Event.Failed failure => recover.on_restore_failed state failure
-  | recover.Phase.Preserving =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done => recover.advance state
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.ClosingLeaves =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done => recover.begin_cleanup state
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.UnlinkingRecord =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done =>
-      let o ← lift (U32.checked_add state.index 1#u32)
-      match o with
-      | none => recover.refuse state recover.Refusal.Malformed
-      | some index => recover.next_unlink { state with index }
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.SyncingRecords =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done =>
-      ok ({ state with phase := recover.Phase.UnlinkingMarker },
-        recover.Command.Unlink recover.JournalName.Marker)
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.UnlinkingMarker =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done =>
-      ok ({ state with phase := recover.Phase.SyncingMarker },
-        recover.Command.Barrier recover.Scope.Journal)
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.SyncingMarker =>
-    match event with
-    | recover.Event.Start =>
-      recover.failed_or_protocol state recover.Event.Start
-    | recover.Event.NoJournal =>
-      recover.failed_or_protocol state recover.Event.NoJournal
-    | recover.Event.JournalRead _ => recover.failed_or_protocol state event
-    | recover.Event.CurrentRead _ => recover.failed_or_protocol state event
-    | recover.Event.EntryRead _ => recover.failed_or_protocol state event
-    | recover.Event.Observed _ _ => recover.failed_or_protocol state event
-    | recover.Event.Landed _ => recover.failed_or_protocol state event
-    | recover.Event.Done => recover.finish state
-    | recover.Event.Failed _ => recover.failed_or_protocol state event
-  | recover.Phase.Finished => recover.refuse state recover.Refusal.Protocol
-  | recover.Phase.Aborted => recover.refuse state recover.Refusal.Protocol
-
-/-- [gripsack_kernel::rollback::Place]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 64:0-70:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.Place where
-| Outside : rollback.Place
-| Generation : rollback.Place
-
-/-- [gripsack_kernel::rollback::Bytes]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 75:0-78:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.Bytes where
-| Retained : rollback.Bytes
-| Missing : rollback.Bytes
-
-/-- [gripsack_kernel::rollback::Target]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 81:0-98:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.Target where
-| Released : recover.Intended → rollback.Target
-| Wrote : recover.Ident → rollback.Bytes → rollback.Target
-| Preserved : rollback.Target
-| Cleared : recover.Intended → rollback.Target
-
-/-- [gripsack_kernel::rollback::When]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 101:0-108:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.When where
-| BeforeShape : rollback.When
-| AfterShape : rollback.When
-
-/-- [gripsack_kernel::rollback::UnitFacts]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 111:0-119:1
-    Visibility: public -/
-structure rollback.UnitFacts where
-  dest : ids.DestId
-  place : rollback.Place
-  route : recover.Route
-  current : ownership.Recorded
-  target : rollback.Target
-  when : rollback.When
-
-/-- [gripsack_kernel::rollback::Profile]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 123:0-126:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.Profile where
-| Retained : rollback.Profile
-| Missing : rollback.Profile
-
-/-- [gripsack_kernel::rollback::PlanFacts]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 129:0-136:1
-    Visibility: public -/
-structure rollback.PlanFacts where
-  units : Std.U32
-  reselect : selection.SelectionIdentity
-  previous : Option selection.SelectionIdentity
-  profile : rollback.Profile
-
-/-- [gripsack_kernel::rollback::Settled]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 139:0-157:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.Settled where
-| Restored : rollback.Settled
-| Already : rollback.Settled
-| Kept : ownership.Refusal → rollback.Settled
-| Untouched : rollback.Settled
-| Delegated : rollback.Settled
-| Held : rollback.Settled
-| Directory : rollback.Settled
-
-/-- [gripsack_kernel::rollback::Refusal]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 176:0-208:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.Refusal where
-| ProfileMissing : rollback.Refusal
-| Reused : rollback.Refusal
-| Unrestorable : Std.U32 → ids.DestId → rollback.Refusal
-| Protected : Std.U32 → ids.DestId → rollback.Refusal
-| Drifted : Std.U32 → ids.DestId → rollback.Refusal
-| NotRestored : Std.U32 → ids.DestId → rollback.Refusal
-| Order : Std.U32 → rollback.Refusal
-| Overlap : Std.U32 → ids.DestId → rollback.Refusal
-| Blocked : Std.U32 → ids.DestId → rollback.Refusal
-| Directory : Std.U32 → ids.DestId → rollback.Refusal
-| Malformed : rollback.Refusal
-| Failed : rollback.Refusal
-| Protocol : rollback.Refusal
-
-/-- [gripsack_kernel::rollback::Restore]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 160:0-167:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.Restore where
-| Write : recover.Intended → rollback.Restore
-| Leave : rollback.Settled → rollback.Restore
-| Refuse : rollback.Refusal → rollback.Restore
-
-/-- [gripsack_kernel::rollback::Outcome]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 169:0-172:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.Outcome where
-| RolledBack : rollback.Outcome
-
-/-- [gripsack_kernel::rollback::Command]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 210:0-249:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.Command where
-| ReadPlan : rollback.Command
-| ReadUnit : Std.U32 → rollback.Command
-| Observe : Std.U32 → ids.DestId → rollback.Command
-| Mutate :
-  Std.U32 →
-  ids.DestId →
-  recover.Live →
-  recover.Intended →
-  rollback.Command
-| Delegate : Std.U32 → ids.DestId → rollback.Command
-| Directory : Std.U32 → ids.DestId → directory.Action → rollback.Command
-| Report : Std.U32 → ids.DestId → rollback.Settled → rollback.Command
-| Flip : selection.SelectionIdentity → rollback.Command
-| Finish : rollback.Outcome → rollback.Command
-| Abort : rollback.Refusal → rollback.Command
-
-/-- [gripsack_kernel::rollback::Event]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 251:0-269:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.Event where
-| Start : rollback.Event
-| PlanRead : rollback.PlanFacts → rollback.Event
-| UnitRead : rollback.UnitFacts → rollback.Event
-| DirectoryRead : directory.DirectoryFacts → rollback.Event
-| Observed : ids.DestId → recover.Live → rollback.Event
-| Landed : recover.Live → rollback.Event
-| Done : rollback.Event
-| Refused : rollback.Event
-| Failed : recover.Failure → rollback.Event
-
-/-- [gripsack_kernel::rollback::Phase]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 271:0-283:1
-    Visibility: public -/
-@[discriminant isize]
-inductive rollback.Phase where
-| Start : rollback.Phase
-| ReadingPlan : rollback.Phase
-| ReadingUnit : rollback.Phase
-| Observing : rollback.Phase
-| Writing : rollback.Phase
-| Delegating : rollback.Phase
-| Directing : rollback.Phase
-| Reporting : rollback.Phase
-| Flipping : rollback.Phase
-| Finished : rollback.Phase
-| Aborted : rollback.Phase
-
-/-- [gripsack_kernel::rollback::RollbackState]
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 285:0-301:1
-    Visibility: public -/
-structure rollback.RollbackState where
-  phase : rollback.Phase
-  plan : rollback.PlanFacts
-  index : Std.U32
-  unit : Option rollback.UnitFacts
-  install : Option recover.Intended
-  stage : directory.Stage
-  holds : alloc.vec.Vec ids.DestId
-  claimed : alloc.vec.Vec ids.DestId
-  step : Option directory.DirectoryFacts
-
-/-- [gripsack_kernel::rollback::{gripsack_kernel::rollback::RollbackState}::new]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 304:4-323:5
-    Visibility: public -/
-def rollback.RollbackState.new : Result rollback.RollbackState := do
-  let gi ← generation.GenerationId.new 0#u64
-  ok
-    {
-      phase := rollback.Phase.Start,
-      plan :=
-        {
-          units := 0#u32,
-          reselect := (selection.SelectionIdentity.Legacy gi),
-          previous := none,
-          profile := rollback.Profile.Missing
-        },
-      index := 0#u32,
-      unit := none,
-      install := none,
-      stage := directory.Stage.Opening,
-      holds := (alloc.vec.Vec.new ids.DestId),
-      claimed := (alloc.vec.Vec.new ids.DestId),
-      step := none
-    }
-
-/-- [gripsack_kernel::rollback::withheld]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 327:0-331:1 -/
-def rollback.withheld : Result ownership.Consent := do
-  ok { take_over := ownership.TakeOver.Withheld }
-
-/-- [gripsack_kernel::rollback::authority]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 336:0-343:1 -/
-def rollback.authority
-  (target : rollback.Target) : Result (Option recover.Intended) := do
-  match target with
-  | rollback.Target.Released _ => ok (some recover.Intended.Removed)
-  | rollback.Target.Wrote ident _ => ok (some (recover.Intended.Obj ident))
-  | rollback.Target.Preserved => ok none
-  | rollback.Target.Cleared _ => ok (some recover.Intended.Removed)
-
-/-- [gripsack_kernel::rollback::install]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 346:0-356:1
-    Visibility: public -/
-def rollback.install
-  (target : rollback.Target) : Result (Option recover.Intended) := do
-  match target with
-  | rollback.Target.Released origin => ok (some origin)
-  | rollback.Target.Wrote ident _ => ok (some (recover.Intended.Obj ident))
-  | rollback.Target.Preserved => ok none
-  | rollback.Target.Cleared origin =>
-    match origin with
-    | recover.Intended.Removed => ok (some recover.Intended.Removed)
-    | recover.Intended.Obj _ => ok none
-
-/-- [gripsack_kernel::rollback::retained]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 359:0-369:1 -/
-def rollback.retained (target : rollback.Target) : Result Bool := do
-  match target with
-  | rollback.Target.Released _ => ok true
-  | rollback.Target.Wrote _ bytes =>
-    match bytes with
-    | rollback.Bytes.Retained => ok true
-    | rollback.Bytes.Missing => ok false
-  | rollback.Target.Preserved => ok false
-  | rollback.Target.Cleared _ => ok true
-
-/-- [gripsack_kernel::rollback::clears]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 372:0-379:1 -/
-def rollback.clears (target : rollback.Target) : Result Bool := do
-  match target with
-  | rollback.Target.Released _ => ok false
-  | rollback.Target.Wrote _ _ => ok false
-  | rollback.Target.Preserved => ok false
-  | rollback.Target.Cleared _ => ok true
-
-/-- [gripsack_kernel::rollback::blocked]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 381:0-386:1 -/
-def rollback.blocked
-  (index : Std.U32) (unit : rollback.UnitFacts) : Result rollback.Restore := do
-  ok (rollback.Restore.Refuse (rollback.Refusal.Blocked index unit.dest))
-
-/-- [gripsack_kernel::rollback::writable]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 388:0-393:1 -/
-def rollback.writable (place : rollback.Place) : Result Bool := do
-  match place with
-  | rollback.Place.Outside => ok true
-  | rollback.Place.Generation => ok false
-
-/-- [gripsack_kernel::rollback::writing]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 420:0-445:1 -/
-def rollback.writing
-  (index : Std.U32) (unit : rollback.UnitFacts) : Result rollback.Restore := do
-  let o ← rollback.install unit.target
-  match o with
-  | none =>
-    let b ← rollback.clears unit.target
-    if b
-    then rollback.blocked index unit
-    else ok (rollback.Restore.Leave rollback.Settled.Untouched)
-  | some intended =>
-    let b ← rollback.retained unit.target
-    if b
-    then
-      let b1 ← rollback.writable unit.place
-      if b1
-      then ok (rollback.Restore.Write intended)
-      else
-        ok (rollback.Restore.Refuse (rollback.Refusal.Protected index
-          unit.dest))
-    else
-      ok (rollback.Restore.Refuse (rollback.Refusal.Unrestorable index
-        unit.dest))
-
-/-- [gripsack_kernel::rollback::decide_restore]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 399:0-416:1
-    Visibility: public -/
-def rollback.decide_restore
-  (index : Std.U32) (unit : rollback.UnitFacts) (live : recover.Live) :
-  Result rollback.Restore
-  := do
-  let o ← rollback.authority unit.target
-  match o with
-  | none => ok (rollback.Restore.Leave rollback.Settled.Untouched)
-  | some asked =>
-    let c ← rollback.withheld
-    let d ← ownership.decide_unit unit.current live asked c
-    match d with
-    | ownership.Decision.Create => rollback.writing index unit
-    | ownership.Decision.Satisfied =>
-      ok (rollback.Restore.Leave rollback.Settled.Already)
-    | ownership.Decision.ReplaceOwn => rollback.writing index unit
-    | ownership.Decision.TakeOver => rollback.writing index unit
-    | ownership.Decision.Refuse why =>
-      let b ← rollback.clears unit.target
-      if b
-      then rollback.blocked index unit
-      else ok (rollback.Restore.Leave (rollback.Settled.Kept why))
-
-/-- [gripsack_kernel::rollback::admit]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 458:0-469:1
-    Visibility: public -/
-def rollback.admit
-  (plan : rollback.PlanFacts) : Result (Option rollback.Refusal) := do
-  match plan.profile with
-  | rollback.Profile.Retained =>
-    let b ← selection.fresh plan.reselect plan.previous
-    if b
-    then ok none
-    else ok (some rollback.Refusal.Reused)
-  | rollback.Profile.Missing => ok (some rollback.Refusal.ProfileMissing)
-
-/-- [gripsack_kernel::rollback::refuse]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 471:0-474:1 -/
-def rollback.refuse
-  (state : rollback.RollbackState) (refusal : rollback.Refusal) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  ok ({ state with phase := rollback.Phase.Aborted }, rollback.Command.Abort
-    refusal)
-
-/-- [gripsack_kernel::rollback::failed_or_protocol]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 476:0-481:1 -/
-def rollback.failed_or_protocol
-  (state : rollback.RollbackState) (event : rollback.Event) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  match event with
-  | rollback.Event.Start => rollback.refuse state rollback.Refusal.Protocol
-  | rollback.Event.PlanRead _ =>
-    rollback.refuse state rollback.Refusal.Protocol
-  | rollback.Event.UnitRead _ =>
-    rollback.refuse state rollback.Refusal.Protocol
-  | rollback.Event.DirectoryRead _ =>
-    rollback.refuse state rollback.Refusal.Protocol
-  | rollback.Event.Observed _ _ =>
-    rollback.refuse state rollback.Refusal.Protocol
-  | rollback.Event.Landed _ => rollback.refuse state rollback.Refusal.Protocol
-  | rollback.Event.Done => rollback.refuse state rollback.Refusal.Protocol
-  | rollback.Event.Refused => rollback.refuse state rollback.Refusal.Protocol
-  | rollback.Event.Failed _ => rollback.refuse state rollback.Refusal.Failed
-
-/-- [gripsack_kernel::rollback::proceed]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 484:0-494:1 -/
-def rollback.proceed
-  (state : rollback.RollbackState) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  if state.index < state.plan.units
-  then
-    ok ({ state with phase := rollback.Phase.ReadingUnit },
-      rollback.Command.ReadUnit state.index)
-  else
-    ok ({ state with phase := rollback.Phase.Flipping }, rollback.Command.Flip
-      state.plan.reselect)
-
-/-- [gripsack_kernel::rollback::advance]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 497:0-508:1 -/
-def rollback.advance
-  (state : rollback.RollbackState) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  let o ← lift (U32.checked_add state.index 1#u32)
-  match o with
-  | none =>
-    rollback.refuse { state with unit := none, install := none, step := none }
-      rollback.Refusal.Malformed
-  | some next =>
-    rollback.proceed
-      { state with index := next, unit := none, install := none, step := none }
-
-/-- [gripsack_kernel::rollback::report]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 510:0-521:1 -/
-def rollback.report
-  (state : rollback.RollbackState) (dest : ids.DestId)
-  (settled : rollback.Settled) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  ok ({ state with phase := rollback.Phase.Reporting }, rollback.Command.Report
-    state.index dest settled)
-
-/-- [gripsack_kernel::rollback::on_plan]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 523:0-532:1 -/
-def rollback.on_plan
-  (state : rollback.RollbackState) (plan : rollback.PlanFacts) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  let o ← rollback.admit plan
-  match o with
-  | none => rollback.proceed { state with plan, index := 0#u32 }
-  | some refusal => rollback.refuse state refusal
-
-/-- [gripsack_kernel::rollback::unit_stage]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 536:0-545:1
-    Visibility: public -/
-def rollback.unit_stage
-  (target : rollback.Target) (when : rollback.When) :
-  Result directory.Stage
-  := do
-  let b ← rollback.clears target
-  if b
-  then ok directory.Stage.Clearing
-  else
-    match when with
-    | rollback.When.BeforeShape => ok directory.Stage.Clearing
-    | rollback.When.AfterShape => ok directory.Stage.Units
-
-/-- [gripsack_kernel::rollback::records_write]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 549:0-556:1 -/
-def rollback.records_write (target : rollback.Target) : Result Bool := do
-  match target with
-  | rollback.Target.Released _ => ok false
-  | rollback.Target.Wrote _ _ => ok true
-  | rollback.Target.Preserved => ok false
-  | rollback.Target.Cleared _ => ok false
-
-/-- [gripsack_kernel::rollback::writes_target]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 560:0-567:1 -/
-def rollback.writes_target (target : rollback.Target) : Result Bool := do
-  match target with
-  | rollback.Target.Released _ => ok false
-  | rollback.Target.Wrote _ _ => ok true
-  | rollback.Target.Preserved => ok false
-  | rollback.Target.Cleared _ => ok true
-
-/-- [gripsack_kernel::rollback::on_unit]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 569:0-602:1 -/
-def rollback.on_unit
-  (state : rollback.RollbackState) (facts : rollback.UnitFacts) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  let next ← rollback.unit_stage facts.target facts.when
-  let b ← directory.ordered state.stage next
-  if b
-  then
-    let s := alloc.vec.Vec.deref state.holds
-    let b1 ← directory.names s facts.dest
-    if b1
-    then
-      let b2 ← rollback.writes_target facts.target
-      if b2
-      then
-        rollback.refuse { state with stage := next } (rollback.Refusal.Overlap
-          state.index facts.dest)
-      else
-        rollback.report { state with unit := (some facts), stage := next }
-          facts.dest rollback.Settled.Held
-    else
-      let b2 ← rollback.records_write facts.target
-      if b2
-      then
-        let i := alloc.vec.Vec.len state.claimed
-        if i = core.num.Usize.MAX
-        then
-          rollback.refuse { state with stage := next }
-            rollback.Refusal.Malformed
-        else
-          let v ← alloc.vec.Vec.push state.claimed facts.dest
-          match facts.route with
-          | recover.Route.Leaf =>
-            ok
-              ({
-                 state
-                   with
-                   phase := rollback.Phase.Observing,
-                   unit := (some facts),
-                   stage := next,
-                   claimed := v
-               }, rollback.Command.Observe state.index facts.dest)
-          | recover.Route.Delegated =>
-            ok
-              ({
-                 state
-                   with
-                   phase := rollback.Phase.Delegating,
-                   unit := (some facts),
-                   stage := next,
-                   claimed := v
-               }, rollback.Command.Delegate state.index facts.dest)
-      else
-        match facts.route with
-        | recover.Route.Leaf =>
-          ok
-            ({
-               state
-                 with
-                 phase := rollback.Phase.Observing,
-                 unit := (some facts),
-                 stage := next
-             }, rollback.Command.Observe state.index facts.dest)
-        | recover.Route.Delegated =>
-          ok
-            ({
-               state
-                 with
-                 phase := rollback.Phase.Delegating,
-                 unit := (some facts),
-                 stage := next
-             }, rollback.Command.Delegate state.index facts.dest)
-  else rollback.refuse state (rollback.Refusal.Order state.index)
-
-/-- [gripsack_kernel::rollback::on_directory]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 606:0-629:1 -/
-def rollback.on_directory
-  (state : rollback.RollbackState) (facts : directory.DirectoryFacts) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  let next ← directory.stage facts.action
-  let b ← directory.ordered state.stage next
-  if b
-  then
-    let s := alloc.vec.Vec.deref state.claimed
-    let b1 ← directory.names s facts.dest
-    if b1
-    then
-      rollback.refuse { state with stage := next } (rollback.Refusal.Overlap
-        state.index facts.dest)
-    else
-      let b2 ← directory.commands facts.action
-      if b2
-      then
-        ok
-          ({
-             state
-               with
-               phase := rollback.Phase.Directing,
-               stage := next,
-               step := (some facts)
-           }, rollback.Command.Directory state.index facts.dest facts.action)
-      else
-        let i := alloc.vec.Vec.len state.holds
-        if i = core.num.Usize.MAX
-        then
-          rollback.refuse { state with stage := next, step := (some facts) }
-            rollback.Refusal.Malformed
-        else
-          let v ← alloc.vec.Vec.push state.holds facts.dest
-          rollback.report
-            { state with stage := next, holds := v, step := (some facts) }
-            facts.dest rollback.Settled.Held
-  else rollback.refuse state (rollback.Refusal.Order state.index)
-
-/-- [gripsack_kernel::rollback::on_directed]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 631:0-649:1 -/
-def rollback.on_directed
-  (state : rollback.RollbackState) (event : rollback.Event) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  match state.step with
-  | none => rollback.refuse state rollback.Refusal.Protocol
-  | some facts =>
-    match event with
-    | rollback.Event.Start =>
-      rollback.failed_or_protocol state rollback.Event.Start
-    | rollback.Event.PlanRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.UnitRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.DirectoryRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.Observed _ _ => rollback.failed_or_protocol state event
-    | rollback.Event.Landed _ => rollback.failed_or_protocol state event
-    | rollback.Event.Done =>
-      rollback.report state facts.dest rollback.Settled.Directory
-    | rollback.Event.Refused =>
-      rollback.refuse state (rollback.Refusal.Directory state.index facts.dest)
-    | rollback.Event.Failed _ => rollback.failed_or_protocol state event
-
-/-- [gripsack_kernel::rollback::on_observed]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 651:0-677:1 -/
-def rollback.on_observed
-  (state : rollback.RollbackState) (dest : ids.DestId) (live : recover.Live) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  match state.unit with
-  | none => rollback.refuse state rollback.Refusal.Protocol
-  | some facts =>
-    let b ← ids.DestId.same facts.dest dest
-    if b
-    then
-      let r ← rollback.decide_restore state.index facts live
-      match r with
-      | rollback.Restore.Write install =>
-        ok
-          ({
-             state
-               with
-               phase := rollback.Phase.Writing, install := (some install)
-           }, rollback.Command.Mutate state.index dest live install)
-      | rollback.Restore.Leave settled => rollback.report state dest settled
-      | rollback.Restore.Refuse refusal => rollback.refuse state refusal
-    else rollback.refuse state rollback.Refusal.Protocol
-
-/-- [gripsack_kernel::rollback::on_landed]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 679:0-697:1 -/
-def rollback.on_landed
-  (state : rollback.RollbackState) (live : recover.Live) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  match state.unit with
-  | none => rollback.refuse state rollback.Refusal.Protocol
-  | some facts =>
-    match state.install with
-    | none => rollback.refuse state rollback.Refusal.Protocol
-    | some install =>
-      let b ← rollback.lands install live
-      if b
-      then rollback.report state facts.dest rollback.Settled.Restored
-      else
-        rollback.refuse state (rollback.Refusal.NotRestored state.index
-          facts.dest)
-
-/-- [gripsack_kernel::rollback::on_write_failed]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 699:0-716:1 -/
-def rollback.on_write_failed
-  (state : rollback.RollbackState) (failure : recover.Failure) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  match failure with
-  | recover.Failure.Drift =>
-    match state.unit with
-    | none => rollback.refuse state rollback.Refusal.Protocol
-    | some facts =>
-      rollback.refuse state (rollback.Refusal.Drifted state.index facts.dest)
-  | recover.Failure.Io _ => rollback.refuse state rollback.Refusal.Failed
-
-/-- [gripsack_kernel::rollback::on_delegated]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 718:0-736:1 -/
-def rollback.on_delegated
-  (state : rollback.RollbackState) (event : rollback.Event) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  match state.unit with
-  | none => rollback.refuse state rollback.Refusal.Protocol
-  | some facts =>
-    match event with
-    | rollback.Event.Start =>
-      rollback.failed_or_protocol state rollback.Event.Start
-    | rollback.Event.PlanRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.UnitRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.DirectoryRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.Observed _ _ => rollback.failed_or_protocol state event
-    | rollback.Event.Landed _ => rollback.failed_or_protocol state event
-    | rollback.Event.Done =>
-      rollback.report state facts.dest rollback.Settled.Delegated
-    | rollback.Event.Refused =>
-      rollback.refuse state (rollback.Refusal.Unrestorable state.index
-        facts.dest)
-    | rollback.Event.Failed _ => rollback.failed_or_protocol state event
-
-/-- [gripsack_kernel::rollback::rollback_step]:
-    Source: 'crates/gripsack-kernel/src/rollback.rs', lines 742:0-786:1
-    Visibility: public -/
-def rollback.rollback_step
-  (state : rollback.RollbackState) (event : rollback.Event) :
-  Result (rollback.RollbackState × rollback.Command)
-  := do
-  match state.phase with
-  | rollback.Phase.Start =>
-    match event with
-    | rollback.Event.Start =>
-      ok ({ state with phase := rollback.Phase.ReadingPlan },
-        rollback.Command.ReadPlan)
-    | rollback.Event.PlanRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.UnitRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.DirectoryRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.Observed _ _ => rollback.failed_or_protocol state event
-    | rollback.Event.Landed _ => rollback.failed_or_protocol state event
-    | rollback.Event.Done =>
-      rollback.failed_or_protocol state rollback.Event.Done
-    | rollback.Event.Refused =>
-      rollback.failed_or_protocol state rollback.Event.Refused
-    | rollback.Event.Failed _ => rollback.failed_or_protocol state event
-  | rollback.Phase.ReadingPlan =>
-    match event with
-    | rollback.Event.Start =>
-      rollback.failed_or_protocol state rollback.Event.Start
-    | rollback.Event.PlanRead plan => rollback.on_plan state plan
-    | rollback.Event.UnitRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.DirectoryRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.Observed _ _ => rollback.failed_or_protocol state event
-    | rollback.Event.Landed _ => rollback.failed_or_protocol state event
-    | rollback.Event.Done =>
-      rollback.failed_or_protocol state rollback.Event.Done
-    | rollback.Event.Refused =>
-      rollback.failed_or_protocol state rollback.Event.Refused
-    | rollback.Event.Failed _ => rollback.failed_or_protocol state event
-  | rollback.Phase.ReadingUnit =>
-    match event with
-    | rollback.Event.Start =>
-      rollback.failed_or_protocol state rollback.Event.Start
-    | rollback.Event.PlanRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.UnitRead facts => rollback.on_unit state facts
-    | rollback.Event.DirectoryRead facts => rollback.on_directory state facts
-    | rollback.Event.Observed _ _ => rollback.failed_or_protocol state event
-    | rollback.Event.Landed _ => rollback.failed_or_protocol state event
-    | rollback.Event.Done =>
-      rollback.failed_or_protocol state rollback.Event.Done
-    | rollback.Event.Refused =>
-      rollback.failed_or_protocol state rollback.Event.Refused
-    | rollback.Event.Failed _ => rollback.failed_or_protocol state event
-  | rollback.Phase.Observing =>
-    match event with
-    | rollback.Event.Start =>
-      rollback.failed_or_protocol state rollback.Event.Start
-    | rollback.Event.PlanRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.UnitRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.DirectoryRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.Observed dest live => rollback.on_observed state dest live
-    | rollback.Event.Landed _ => rollback.failed_or_protocol state event
-    | rollback.Event.Done =>
-      rollback.failed_or_protocol state rollback.Event.Done
-    | rollback.Event.Refused =>
-      rollback.failed_or_protocol state rollback.Event.Refused
-    | rollback.Event.Failed _ => rollback.failed_or_protocol state event
-  | rollback.Phase.Writing =>
-    match event with
-    | rollback.Event.Start => rollback.refuse state rollback.Refusal.Protocol
-    | rollback.Event.PlanRead _ =>
-      rollback.refuse state rollback.Refusal.Protocol
-    | rollback.Event.UnitRead _ =>
-      rollback.refuse state rollback.Refusal.Protocol
-    | rollback.Event.DirectoryRead _ =>
-      rollback.refuse state rollback.Refusal.Protocol
-    | rollback.Event.Observed _ _ =>
-      rollback.refuse state rollback.Refusal.Protocol
-    | rollback.Event.Landed live => rollback.on_landed state live
-    | rollback.Event.Done => rollback.refuse state rollback.Refusal.Protocol
-    | rollback.Event.Refused => rollback.refuse state rollback.Refusal.Protocol
-    | rollback.Event.Failed failure => rollback.on_write_failed state failure
-  | rollback.Phase.Delegating => rollback.on_delegated state event
-  | rollback.Phase.Directing => rollback.on_directed state event
-  | rollback.Phase.Reporting =>
-    match event with
-    | rollback.Event.Start =>
-      rollback.failed_or_protocol state rollback.Event.Start
-    | rollback.Event.PlanRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.UnitRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.DirectoryRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.Observed _ _ => rollback.failed_or_protocol state event
-    | rollback.Event.Landed _ => rollback.failed_or_protocol state event
-    | rollback.Event.Done => rollback.advance state
-    | rollback.Event.Refused =>
-      rollback.failed_or_protocol state rollback.Event.Refused
-    | rollback.Event.Failed _ => rollback.failed_or_protocol state event
-  | rollback.Phase.Flipping =>
-    match event with
-    | rollback.Event.Start =>
-      rollback.failed_or_protocol state rollback.Event.Start
-    | rollback.Event.PlanRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.UnitRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.DirectoryRead _ => rollback.failed_or_protocol state event
-    | rollback.Event.Observed _ _ => rollback.failed_or_protocol state event
-    | rollback.Event.Landed _ => rollback.failed_or_protocol state event
-    | rollback.Event.Done =>
-      ok ({ state with phase := rollback.Phase.Finished },
-        rollback.Command.Finish rollback.Outcome.RolledBack)
-    | rollback.Event.Refused =>
-      rollback.failed_or_protocol state rollback.Event.Refused
-    | rollback.Event.Failed _ => rollback.failed_or_protocol state event
-  | rollback.Phase.Finished => rollback.refuse state rollback.Refusal.Protocol
-  | rollback.Phase.Aborted => rollback.refuse state rollback.Refusal.Protocol
-
 /-- [gripsack_kernel::selection::{gripsack_kernel::selection::TransactionId}::from_bytes]:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 33:4-35:5
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 16:4-18:5
     Visibility: public -/
 def selection.TransactionId.from_bytes
   (bytes : Array Std.U8 32#usize) : Result selection.TransactionId := do
   ok { bytes }
 
 /-- [gripsack_kernel::selection::{gripsack_kernel::selection::TransactionId}::as_bytes]:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 37:4-39:5
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 20:4-22:5
     Visibility: public -/
 def selection.TransactionId.as_bytes
   (self : selection.TransactionId) : Result (Array Std.U8 32#usize) := do
   ok self.bytes
 
 /-- [gripsack_kernel::selection::{gripsack_kernel::selection::SelectionIdentity}::legacy]:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 67:4-69:5
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 50:4-52:5
     Visibility: public -/
 def selection.SelectionIdentity.legacy
   (generation : generation.GenerationId) :
@@ -8426,7 +3608,7 @@ def selection.SelectionIdentity.legacy
   ok (selection.SelectionIdentity.Legacy generation)
 
 /-- [gripsack_kernel::selection::{gripsack_kernel::selection::SelectionIdentity}::transaction]:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 71:4-76:5
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 54:4-59:5
     Visibility: public -/
 def selection.SelectionIdentity.transaction
   (generation : generation.GenerationId)
@@ -8436,7 +3618,7 @@ def selection.SelectionIdentity.transaction
   ok (selection.SelectionIdentity.Transaction generation transaction)
 
 /-- [gripsack_kernel::selection::{gripsack_kernel::selection::SelectionIdentity}::transaction_id]:
-    Source: 'crates/gripsack-kernel/src/selection.rs', lines 85:4-90:5
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 68:4-73:5
     Visibility: public -/
 def selection.SelectionIdentity.transaction_id
   (self : selection.SelectionIdentity) :
@@ -8447,191 +3629,25 @@ def selection.SelectionIdentity.transaction_id
   | selection.SelectionIdentity.Transaction _ transaction =>
     ok (some transaction)
 
-/-- [gripsack_kernel::update_survey::UpdateMode]
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 19:0-24:1
+/-- [gripsack_kernel::selection::{gripsack_kernel::selection::SelectionIdentity}::same]:
+    Source: 'crates/gripsack-kernel/src/selection.rs', lines 78:4-93:5
     Visibility: public -/
-@[discriminant isize]
-inductive update_survey.UpdateMode where
-| Publish : update_survey.UpdateMode
-| Check : update_survey.UpdateMode
-
-/-- [gripsack_kernel::update_survey::UpdateDisposition]
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 27:0-32:1
-    Visibility: public -/
-@[discriminant isize]
-inductive update_survey.UpdateDisposition where
-| Unchanged : update_survey.UpdateDisposition
-| Changed : update_survey.UpdateDisposition
-| Skipped : update_survey.UpdateDisposition
-| Failed : update_survey.UpdateDisposition
-
-/-- [gripsack_kernel::update_survey::UpdateCheckOutcome]
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 35:0-39:1
-    Visibility: public -/
-@[discriminant isize]
-inductive update_survey.UpdateCheckOutcome where
-| Current : update_survey.UpdateCheckOutcome
-| ChangesAvailable : update_survey.UpdateCheckOutcome
-| Incomplete : update_survey.UpdateCheckOutcome
-
-/-- [gripsack_kernel::update_survey::SurveyProgress]
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 44:0-51:1
-    Visibility: public -/
-structure update_survey.SurveyProgress where
-  selected : Std.Usize
-  unchanged : Std.Usize
-  changed : Std.Usize
-  skipped : Std.Usize
-  failed : Std.Usize
-  invalid : Bool
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::SurveyProgress}::new]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 54:4-63:5
-    Visibility: public -/
-def update_survey.SurveyProgress.new
-  (selected : Std.Usize) : Result update_survey.SurveyProgress := do
-  ok
-    {
-      selected,
-      unchanged := 0#usize,
-      changed := 0#usize,
-      skipped := 0#usize,
-      failed := 0#usize,
-      invalid := false
-    }
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::SurveyProgress}::counted]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 67:4-69:5 -/
-def update_survey.SurveyProgress.counted
-  (self : update_survey.SurveyProgress) : Result Std.Usize := do
-  let i ← self.unchanged + self.changed
-  let i1 ← i + self.skipped
-  i1 + self.failed
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::SurveyProgress}::selected]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 71:4-73:5
-    Visibility: public -/
-def update_survey.SurveyProgress.impl.selected
-  (self : update_survey.SurveyProgress) : Result Std.Usize := do
-  ok self.selected
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::SurveyProgress}::record]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 78:4-91:5
-    Visibility: public -/
-def update_survey.SurveyProgress.record
-  (self : update_survey.SurveyProgress) (reported : Std.Usize)
-  (disposition : update_survey.UpdateDisposition) :
-  Result (Bool × update_survey.SurveyProgress)
-  := do
-  let counted ← update_survey.SurveyProgress.counted self
-  if self.invalid
-  then ok (false, self)
-  else
-    if reported != counted
-    then ok (false, { self with invalid := true })
-    else
-      if counted = self.selected
-      then ok (false, { self with invalid := true })
-      else
-        match disposition with
-        | update_survey.UpdateDisposition.Unchanged =>
-          let i ← self.unchanged + 1#usize
-          ok (true, { self with unchanged := i })
-        | update_survey.UpdateDisposition.Changed =>
-          let i ← self.changed + 1#usize
-          ok (true, { self with changed := i })
-        | update_survey.UpdateDisposition.Skipped =>
-          let i ← self.skipped + 1#usize
-          ok (true, { self with skipped := i })
-        | update_survey.UpdateDisposition.Failed =>
-          let i ← self.failed + 1#usize
-          ok (true, { self with failed := i })
-
-/-- [gripsack_kernel::update_survey::UpdateSummary]
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 105:0-107:1
-    Visibility: public -/
-structure update_survey.UpdateSummary where
-  counts : update_survey.SurveyProgress
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::SurveyProgress}::finish]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 95:4-101:5
-    Visibility: public -/
-def update_survey.SurveyProgress.finish
-  (self : update_survey.SurveyProgress) (reported : Std.Usize) :
-  Result (Option update_survey.UpdateSummary)
-  := do
-  if self.invalid
-  then ok none
-  else
-    if reported != self.selected
-    then ok none
-    else
-      let i ← update_survey.SurveyProgress.counted self
-      if i != self.selected
-      then ok none
-      else ok (some { counts := self })
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::UpdateSummary}::selected]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 110:4-112:5
-    Visibility: public -/
-def update_survey.UpdateSummary.selected
-  (self : update_survey.UpdateSummary) : Result Std.Usize := do
-  ok self.counts.selected
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::UpdateSummary}::unchanged]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 114:4-116:5
-    Visibility: public -/
-def update_survey.UpdateSummary.unchanged
-  (self : update_survey.UpdateSummary) : Result Std.Usize := do
-  ok self.counts.unchanged
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::UpdateSummary}::changed]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 118:4-120:5
-    Visibility: public -/
-def update_survey.UpdateSummary.changed
-  (self : update_survey.UpdateSummary) : Result Std.Usize := do
-  ok self.counts.changed
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::UpdateSummary}::skipped]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 122:4-124:5
-    Visibility: public -/
-def update_survey.UpdateSummary.skipped
-  (self : update_survey.UpdateSummary) : Result Std.Usize := do
-  ok self.counts.skipped
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::UpdateSummary}::failed]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 126:4-128:5
-    Visibility: public -/
-def update_survey.UpdateSummary.failed
-  (self : update_survey.UpdateSummary) : Result Std.Usize := do
-  ok self.counts.failed
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::UpdateSummary}::outcome]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 132:4-140:5
-    Visibility: public -/
-def update_survey.UpdateSummary.outcome
-  (self : update_survey.UpdateSummary) :
-  Result update_survey.UpdateCheckOutcome
-  := do
-  if self.counts.failed != 0#usize
-  then ok update_survey.UpdateCheckOutcome.Incomplete
-  else
-    if self.counts.changed != 0#usize
-    then ok update_survey.UpdateCheckOutcome.ChangesAvailable
-    else ok update_survey.UpdateCheckOutcome.Current
-
-/-- [gripsack_kernel::update_survey::{gripsack_kernel::update_survey::UpdateSummary}::publishes_lock]:
-    Source: 'crates/gripsack-kernel/src/update_survey.rs', lines 144:4-149:5
-    Visibility: public -/
-def update_survey.UpdateSummary.publishes_lock
-  (self : update_survey.UpdateSummary) (mode : update_survey.UpdateMode) :
+def selection.SelectionIdentity.same
+  (self : selection.SelectionIdentity) (other : selection.SelectionIdentity) :
   Result Bool
   := do
-  match mode with
-  | update_survey.UpdateMode.Publish =>
-    if self.counts.failed = 0#usize
-    then ok (self.counts.changed != 0#usize)
-    else ok false
-  | update_survey.UpdateMode.Check => ok false
+  match self with
+  | selection.SelectionIdentity.Legacy a =>
+    match other with
+    | selection.SelectionIdentity.Legacy b => generation.GenerationId.same a b
+    | selection.SelectionIdentity.Transaction _ _ => ok false
+  | selection.SelectionIdentity.Transaction a ta =>
+    match other with
+    | selection.SelectionIdentity.Legacy _ => ok false
+    | selection.SelectionIdentity.Transaction b tb =>
+      let b1 ← generation.GenerationId.same a b
+      if b1
+      then selection.TransactionId.same ta tb
+      else ok false
 
 end gripsack_kernel

@@ -1,0 +1,20 @@
+[package]
+name = "gripsack-cli"
+description = "the grip command line without authority: arguments, commands, rendering"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[package.metadata.tauten]
+tier = "core"
+layer = "cli"
+
+# Spec: docs/spec/architecture.md. Never the host: every effect is a port.
+[dependencies]
+gripsack-kernel.workspace = true
+gripsack-manifest.workspace = true
+gripsack-engine.workspace = true
+clap.workspace = true
+owo-colors.workspace = true

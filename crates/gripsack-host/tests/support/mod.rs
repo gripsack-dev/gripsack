@@ -4,7 +4,7 @@
 //! calibration mutants (orders a past release shipped or a review feared).
 #![allow(dead_code)] // each test crate uses a different subset
 
-use gripsack_host::storage::{MemFs, Name, ObjectKind, Permissions, Storage};
+use gripsack_engine::port::{MemFs, Name, ObjectKind, Permissions, Storage};
 use std::io;
 
 pub fn name(text: &str) -> Name {
@@ -92,7 +92,7 @@ pub enum WriteOrder {
 pub const STAGED: Permissions = Permissions::new(0o644);
 
 /// `StagedFileWrite::with_mode(..).sync_file().publish().sync_parent()`
-/// (`atomic_write_with_mode`, `Journal::write`, `atomic_copy_with_mode`).
+/// (`atomic_write_with_mode`, `atomic_copy_with_mode`).
 pub fn atomic_write<S: Storage>(
     fs: &S,
     dir: &S::Dir,

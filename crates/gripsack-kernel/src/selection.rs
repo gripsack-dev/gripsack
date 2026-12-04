@@ -1,27 +1,10 @@
-//! Exact lifecycle selection identity, separate from the selected generation,
-//! and the commit classifier over it (0019, 0026 §4, 0028). The store admits
-//! pointer/marker bytes and allocates transaction identities; this module
-//! compares only admitted values and never touches the filesystem.
+//! Spec: docs/spec/deploy.md
 //!
-//! Proved (proofs/Kernel/Selection.lean, CLASSIFY-001): `classify` returns
-//! Committed iff current = target; Uncommitted iff fresh with no current or
-//! current = previous ≠ target; Ambiguous otherwise. Numeric order never
-//! decides — equality is exact identity, transaction bytes included.
+//! Exact lifecycle selection identity: a transaction identity and the
+//! selection (generation plus transaction) a flip binds. Compares only
+//! admitted values and never touches the filesystem. The commit classifier
+//! of 0.63 is not carried; `fresh` (K6) and byte-exact `same` are.
 use crate::GenerationId;
-
-/// The commit classification of an interrupted run: recovery compares the
-/// run marker's declared transaction against the live `current` pointer by
-/// EXACT identity. A crashed roll-forward has current < target before the
-/// flip and is not committed by it.
-pub enum Classification {
-    /// The flip landed: the generation owns the truth; journal cleanup only.
-    Committed,
-    /// The flip never landed: restore every journaled prior.
-    Uncommitted,
-    /// Neither: corruption or tampering — recovery changes nothing and keeps
-    /// the journal intact (fail closed).
-    Ambiguous,
-}
 
 pub const TRANSACTION_ID_BYTES: usize = 32;
 
@@ -107,40 +90,6 @@ impl SelectionIdentity {
             ) => a.same(*b) && ta.same(tb),
             _ => false,
         }
-    }
-}
-
-/// One observed transaction, identity roles named explicitly. Values are
-/// owned copies of the admitted marker and pointer: the classifier compares
-/// identities, it never holds the store's state.
-pub struct RecoveryFacts {
-    pub previous: Option<SelectionIdentity>,
-    pub target: SelectionIdentity,
-    pub current: Option<SelectionIdentity>,
-}
-
-pub fn classify(facts: RecoveryFacts) -> Classification {
-    match facts.current {
-        Some(current) => {
-            if current.same(&facts.target) {
-                Classification::Committed
-            } else {
-                match facts.previous {
-                    Some(previous) => {
-                        if current.same(&previous) {
-                            Classification::Uncommitted
-                        } else {
-                            Classification::Ambiguous
-                        }
-                    }
-                    None => Classification::Ambiguous,
-                }
-            }
-        }
-        None => match facts.previous {
-            None => Classification::Uncommitted,
-            Some(_) => Classification::Ambiguous,
-        },
     }
 }
 

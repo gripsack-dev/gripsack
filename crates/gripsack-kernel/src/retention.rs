@@ -1,3 +1,5 @@
+//! Spec: docs/spec/gc.md
+//!
 //! GC retention as a pure kernel (0046 §5.3, 0056 K4): admission, generation
 //! pruning, the retained closure over admitted manifests, and the deletion
 //! set over an admitted inventory. The GC machine (`gc.rs`) sequences these
@@ -23,8 +25,8 @@ use alloc::vec::Vec;
 pub enum GcAdmission {
     /// Inventory is sound and recovery is finished — plan away.
     Admitted,
-    /// A run marker, journal entries, a quarantine or a pending activation
-    /// exist: journaled prior blobs may be referenced by no manifest, so no
+    /// A run marker, recovery records, a quarantine or a pending activation
+    /// exist: blobs held for recovery may be referenced by no manifest, so no
     /// deletion set is computable. Reconcile first.
     RecoveryPending,
     /// The current generation has no directory on disk — corruption;
@@ -34,7 +36,7 @@ pub enum GcAdmission {
 
 /// Admit or refuse destructive collection. Recovery state wins over inventory
 /// shape: while recovery is pending, even a sound inventory proves nothing
-/// about journal-only blobs.
+/// about blobs held only for recovery.
 pub fn admit_gc(
     recovery_pending: bool,
     current: Option<GenerationId>,

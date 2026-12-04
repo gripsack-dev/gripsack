@@ -1,7 +1,7 @@
 //! `gripsack-conda` helper: the out-of-process Rattler solver and installer.
 //!
 //! Speaks one-shot protocol v4 (one versioned length-prefixed request and
-//! response over stdio), implemented by `gripsack_conda::protocol`.
+//! response over stdio), implemented by `gripsack_engine::fetch::conda::protocol`.
 //!
 //! * `resolve` — queries channel repodata over anonymous rustls HTTPS and
 //!   solves via `rattler_solve` (resolvo backend, strict channel priority)
@@ -23,13 +23,13 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::str::FromStr;
 
-use gripsack_conda::protocol::{
-    self, ArchiveRef, ErrorResponse, ImportedResponse, MaterializeRequest, MaterializedPackage,
-    MaterializedResponse, Request, ResolveRequest, ResolvedResponse, Response,
-};
-use gripsack_ir::workspace_model::lock::{
+use gripsack_engine::fetch::conda::lock::{
     BytecodePolicy, ChannelPriority, LockedCondaEnvironment, LockedCondaPackage, LockedNoArch,
     LockedRunExports, MaterializerPolicy, ReceiptPolicy,
+};
+use gripsack_engine::fetch::conda::protocol::{
+    self, ArchiveRef, ErrorResponse, ImportedResponse, MaterializeRequest, MaterializedPackage,
+    MaterializedResponse, Request, ResolveRequest, ResolvedResponse, Response,
 };
 use rattler::install::{ClobberMode, InstallDriver, InstallOptions, PythonInfo, link_package};
 use rattler_conda_types::package::{IndexJson, LinkJson, NoArchLinks, PackageFile, PathsJson};
@@ -207,7 +207,7 @@ async fn resolve(request: ResolveRequest) -> HResult<LockedCondaEnvironment> {
             "native Conda system requirements support only Linux".into(),
         ));
     }
-    gripsack_conda::virtuals::validate_solve_baseline(
+    gripsack_engine::fetch::conda::virtuals::validate_solve_baseline(
         &request.system_requirements,
         &request.virtual_packages,
     )
@@ -217,7 +217,7 @@ async fn resolve(request: ResolveRequest) -> HResult<LockedCondaEnvironment> {
     for raw in &request.channels {
         // Contract C1: bare names canonicalize to conda.anaconda.org;
         // absolute https:// URLs pass through; everything else refuses.
-        let canonical = gripsack_conda::channels::canonicalize_channel(raw)
+        let canonical = gripsack_engine::fetch::conda::channels::canonicalize_channel(raw)
             .map_err(|error| fail("invalid_channel", error.to_string()))?;
         let url = reqwest::Url::parse(&canonical).map_err(|error| {
             fail(
@@ -615,7 +615,7 @@ async fn materialize(request: MaterializeRequest<'_>) -> HResult<MaterializedRes
     } = closure.materializer;
 
     let lock_digest = validate_sha256_hex(&request.lock_digest, "lock_digest")?;
-    if gripsack_ir::workspace_model::identity::conda_closure_digest(&closure).to_string()
+    if gripsack_engine::fetch::conda::lock::conda_closure_digest(&closure).to_string()
         != lock_digest
     {
         return Err(fail(
@@ -1041,7 +1041,7 @@ fn prepare_archive<'a>(
             ),
         )
     })?;
-    let frozen = gripsack_conda::records::package_record(record)
+    let frozen = gripsack_engine::fetch::conda::records::package_record(record)
         .map_err(|error| fail("invalid_record", error.to_string()))?;
     if index.name != frozen.name
         || index.version != frozen.version
@@ -1111,7 +1111,7 @@ fn write_receipt(
     })?;
     use std::os::unix::fs::PermissionsExt;
     file.set_permissions(std::fs::Permissions::from_mode(
-        gripsack_conda::receipt::FILE_MODE,
+        gripsack_engine::fetch::conda::receipt::FILE_MODE,
     ))
     .map_err(|error| {
         fail(
@@ -1123,7 +1123,7 @@ fn write_receipt(
         )
     })?;
     let mut writer = io::BufWriter::new(file);
-    gripsack_conda::receipt::write(&mut writer, record, files, final_prefix)
+    gripsack_engine::fetch::conda::receipt::write(&mut writer, record, files, final_prefix)
         .map_err(|error| fail("io", format!("writing {}: {error}", receipt_path.display())))?;
     writer.flush().map_err(|error| {
         fail(
@@ -1144,7 +1144,7 @@ mod baseline_tests {
 
     #[tokio::test(flavor = "current_thread")]
     async fn helper_rejects_wrong_baseline_facts_and_foreign_targets_before_repodata() {
-        let declared: gripsack_ir::workspace_model::CondaSystemRequirements =
+        let declared: gripsack_engine::fetch::conda::lock::CondaSystemRequirements =
             serde_json::from_value(json!({"libc":{"family":"glibc","version":"2.28"}})).unwrap();
         for (platform, version) in [("linux-64", "2.39"), ("osx-arm64", "2.28")] {
             let request: ResolveRequest = serde_json::from_value(json!({

@@ -1,10 +1,10 @@
+//! Spec: docs/spec/store.md
+
 pub mod archive;
-pub mod journal;
-pub mod manifest;
 mod sandbox;
 
 pub const MAX_INPUT: usize = 65_536;
-pub const TARGETS: &[&str] = &["manifest", "journal", "archive"];
+pub const TARGETS: &[&str] = &["archive"];
 
 /// Replay and libFuzzer enter the identical implementation.
 pub fn dispatch(target: &str, input: &[u8]) {
@@ -21,8 +21,6 @@ pub fn dispatch(target: &str, input: &[u8]) {
     let _guard = sandbox::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let sandbox = sandbox::Sandbox::new();
     match target {
-        "manifest" => manifest::exercise(&sandbox, input),
-        "journal" => journal::exercise(&sandbox, input),
         "archive" => archive::exercise(&sandbox, input),
         _ => unreachable!(),
     }

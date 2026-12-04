@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+//!
 //! Streamed, mode-checked atomic publication. Errors retain the commit point.
 
 use super::fault::{Boundary, operation};

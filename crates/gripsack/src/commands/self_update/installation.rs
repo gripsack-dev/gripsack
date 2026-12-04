@@ -1,8 +1,11 @@
+//! Spec: docs/spec/cli.md
+//!
 //! Pinned installation identity and capability-relative coordination/publication.
 
 use cap_std::fs::MetadataExt as _;
 use cap_std::fs::OpenOptionsExt as _;
 use gripsack_host::fs::{Dir, cap_std};
+use sha2::Digest;
 use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
@@ -95,7 +98,10 @@ impl Installation {
 
     pub(super) fn lock(&self) -> io::Result<Lock> {
         self.validate_parent()?;
-        let digest = gripsack_host::store::hash::hex_sha256(self.name.as_os_str().as_bytes());
+        let digest: String = sha2::Sha256::digest(self.name.as_os_str().as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         let name = format!(".grip-self-update-{digest}.flock");
         let mut options = cap_std::fs::OpenOptions::new();
         options.write(true).create(true).truncate(false);

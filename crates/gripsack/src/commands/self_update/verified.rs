@@ -1,3 +1,5 @@
+//! Spec: docs/spec/cli.md
+//!
 //! Checksum-verified release acquisition: the same steps as `install.sh`.
 //! Resolve the version, download the tarball and its `.sha256` sidecar,
 //! compare digests, and extract `grip` into the staging directory.

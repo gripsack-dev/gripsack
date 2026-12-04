@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+//!
 //! Filesystem identity plus immutable inode birth identity, never st_dev or a
 //! mount ID. Ext4 derives fsid from its on-disk UUID; other filesystem lifetime
 //! guarantees require qualification. Missing birth/FS identity fails closed.
