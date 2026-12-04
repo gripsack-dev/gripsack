@@ -151,7 +151,7 @@ impl fmt::Display for Update {
 pub(super) enum Barrier {
     /// `fsync(file)`: the inode's bytes and mode.
     File(Ino),
-    /// `fsync(dir)`: the directory's entries.
+    /// `fsync(dir)`: the directory's entries and mode.
     Dir(Ino),
 }
 
@@ -203,7 +203,10 @@ impl Update {
                 *ino == file
             }
             (
-                Update::Entry { dir, .. } | Update::Rename { dir, .. } | Update::Swap { dir, .. },
+                Update::Entry { dir, .. }
+                | Update::Rename { dir, .. }
+                | Update::Swap { dir, .. }
+                | Update::Mode { ino: dir, .. },
                 Barrier::Dir(barrier),
             ) => *dir == barrier,
             _ => false,
