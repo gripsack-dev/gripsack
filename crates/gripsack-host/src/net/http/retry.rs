@@ -220,7 +220,6 @@ mod tests {
             HttpFailureKind::Status(403),
             HttpFailureKind::Status(404),
             HttpFailureKind::Tls,
-            HttpFailureKind::InvalidMetadata,
             HttpFailureKind::LoginPage,
         ] {
             let mut budget = RequestBudget::new(now).unwrap();

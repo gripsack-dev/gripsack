@@ -29,6 +29,13 @@ User-visible changes per release. Design decisions live in the
   code (`E0101` to `E0129`), its line and column and, where there is one right
   answer, the text to write. `--json` prints the same diagnostics as one
   object. ([#463](https://github.com/gripsack-dev/gripsack/issues/463))
+- **Tokens, proxies and company certificates.** `GH_TOKEN` or `GITHUB_TOKEN`
+  is sent to `https://api.github.com/` and nowhere else; `GH_ENTERPRISE_TOKEN`
+  or `GITHUB_ENTERPRISE_TOKEN` to the API of the host `GH_HOST` names. A token
+  never goes to an asset host, a redirect target or a mirror, and is in no
+  file or message. `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` are honoured, and
+  `SSL_CERT_FILE` or `SSL_CERT_DIR` stand in for the system's trust store, for
+  `git` too. ([#520](https://github.com/gripsack-dev/gripsack/issues/520))
 
 ### Removed
 

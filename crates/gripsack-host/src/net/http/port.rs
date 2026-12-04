@@ -4,10 +4,12 @@
 //! body is spooled to an unlinked temporary file while it is counted against
 //! the byte limit, so what `get` returns is whole and can be sought.
 //!
-//! A request is the client's `Tool` kind: redirects stay on `https`, the
-//! deadline is the caller's, and no credential is attached.
+//! Redirects stay on `https`, the deadline is the caller's, and a token
+//! goes out only with a URL its prefix starts (docs/spec/store.md,
+//! Credentials): the caller names the token by its index in `tokens()` and
+//! never holds it.
 
-use super::{Client, HttpFailureKind, RequestKind};
+use super::{Client, HttpFailureKind};
 use crate::net::{Error, NetEnv};
 use gripsack_engine::port::{Net, NetError, NetLimits};
 use std::fs::File;
@@ -19,7 +21,7 @@ pub struct RealNet {
 }
 
 impl RealNet {
-    /// A client with the proxy and certificate settings of `env`.
+    /// A client with the proxy, the certificates and the tokens of `env`.
     pub fn from_env(env: &NetEnv) -> Self {
         Self {
             client: Client::from_env(env),
@@ -30,12 +32,15 @@ impl RealNet {
 fn fetch(
     client: &Client,
     url: &str,
-    kind: RequestKind<'_>,
+    token: Option<usize>,
     limits: NetLimits,
 ) -> Result<File, NetError> {
+    let deadline = Instant::now()
+        .checked_add(limits.time)
+        .ok_or_else(|| NetError::Other(io::ErrorKind::InvalidInput.into()))?;
     let mut file = tempfile::tempfile().map_err(NetError::Other)?;
     client
-        .consume(url, kind, limits.bytes, |reader| {
+        .consume(url, token, deadline, limits.bytes, |reader| {
             // An attempt that is retried starts the body again.
             file.set_len(0)?;
             file.rewind()?;
@@ -54,26 +59,26 @@ fn refusal(error: Error, limits: NetLimits) -> NetError {
         Error::Http(failure) => match (failure.status(), failure.kind()) {
             (Some(status), _) => NetError::Status(status),
             (None, HttpFailureKind::Timeout) => NetError::TimedOut,
-            (None, HttpFailureKind::InsecureCredential) => NetError::NotHttps,
+            (None, HttpFailureKind::NotHttps) => NetError::NotHttps,
             (None, _) => NetError::Other(io::Error::other(failure)),
         },
         Error::Io(error) if error.kind() == io::ErrorKind::TimedOut => NetError::TimedOut,
         Error::Io(error) => NetError::Other(error),
-        other @ Error::HashMismatch { .. } => NetError::Other(io::Error::other(other)),
     }
 }
 
 impl Net for RealNet {
     type Body = File;
 
-    fn get(&self, url: &str, limits: NetLimits) -> Result<File, NetError> {
+    fn get(&self, url: &str, token: Option<usize>, limits: NetLimits) -> Result<File, NetError> {
         if !url::Url::parse(url).is_ok_and(|url| url.scheme() == "https") {
             return Err(NetError::NotHttps);
         }
-        let deadline = Instant::now()
-            .checked_add(limits.time)
-            .ok_or_else(|| NetError::Other(io::ErrorKind::InvalidInput.into()))?;
-        fetch(&self.client, url, RequestKind::Tool { deadline }, limits)
+        fetch(&self.client, url, token, limits)
+    }
+
+    fn tokens(&self) -> &[String] {
+        self.client.prefixes()
     }
 }
 
@@ -91,20 +96,24 @@ mod tests {
         conformance::net_refusals(&RealNet::from_env(&NetEnv::default()));
     }
 
-    /// The adapter's transfer path on plain HTTP. TLS is the one step this
-    /// cannot show: `get` itself asks for nothing but `https`.
+    /// The adapter's transfer path on plain HTTP, for the suite's bounds.
+    /// TLS, the proxy and the tokens are exercised in `tests/net.rs`.
     struct Loopback(Client);
 
     impl Net for Loopback {
         type Body = File;
 
-        fn get(&self, url: &str, limits: NetLimits) -> Result<File, NetError> {
-            fetch(
-                &self.0,
-                url,
-                RequestKind::Artifact { api_url: None },
-                limits,
-            )
+        fn get(
+            &self,
+            url: &str,
+            token: Option<usize>,
+            limits: NetLimits,
+        ) -> Result<File, NetError> {
+            fetch(&self.0, url, token, limits)
+        }
+
+        fn tokens(&self) -> &[String] {
+            self.0.prefixes()
         }
     }
 
@@ -161,11 +170,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
         let mut client = Client::from_env(&NetEnv::default());
-        client.proxy = None;
-        client.policy.no_proxy = "*".into();
-        client.policy.github = None;
-        client.policy.enterprise = None;
-        client.policy.enterprise_host = None;
+        client.https_only = false;
         let done = AtomicBool::new(false);
         std::thread::scope(|scope| {
             scope.spawn(|| serve(listener, &done));
