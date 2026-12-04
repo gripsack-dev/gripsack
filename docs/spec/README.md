@@ -81,6 +81,8 @@ theorem select_one_is_least …
 | 7 | A module file under `crates/` does not start with `//! Spec: docs/spec/NAME.md`, names a spec that does not list it under **Code**, or a spec lists a module that does not exist |
 | 8 | A diagnostic code exists in `gripsack-manifest::diag::Code` and not in the table of [cli.md](cli.md), or the reverse, or a code has no fixture |
 
+While the rewrite is in progress, a claim whose evidence does not exist yet is listed in `docs/spec/pending.txt` with the issue that delivers it. The script fails on an entry whose issue is closed and on an entry whose evidence exists. The file is empty before 0.7.0 is released.
+
 The script has a `--self-check` mode that plants one violation of each row in a scratch tree and requires each to be reported, as `scripts/check_architecture.py` does.
 
 ## Changing a component

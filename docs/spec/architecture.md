@@ -115,6 +115,7 @@ One row per thing a user relies on. "0.63" is what the proofs covered before the
 | Bytes outside a managed block (T6) | proved (K5) | **proved** (kept) | |
 | gc deletes nothing live, for one process (T5) | proved relative to a root inventory | **proved** including displaced files and all root kinds | |
 | gc against concurrent `run`, `shell`, `sync` | tested | checked by TLC (`Launch.tla`) | |
+| No command clash in an environment; the host can run a tool; which workspace a command uses | — | tested | proved as kernel functions |
 | Generation numbers are never reused | proved (K6) | **proved** (kept) | |
 | Store objects match their digest; unpacking stays inside its directory ([STORE](store.md)) | tested | tested, fuzzed; escape impossible by capability | |
 | The filesystem does what the model says | assumed, conformance-tested | assumed (A1 to A6), conformance-tested | |
@@ -180,5 +181,7 @@ overflow-checks = true
 tier = "core"
 layer = "engine"
 ```
+
+Gaps filed upstream, each with the local rule that stands in until it lands: project-declared banned APIs and `ureq` (tauten-dev/tauten#114; review rule), closed dependency lists outside the kernel tier (tauten-dev/tauten#115; `check_architecture.py`), authority confined to declared modules of an edge crate (tauten-dev/tauten#116; `check_architecture.py`), runs and quiet progress for extracted machines (tauten-dev/tauten#117; needed in 0.7.4), proof credit from an existing gate (tauten-dev/tauten#118; the kernel baseline).
 
 Tauten is used as a checker and for one Lean module (`Tauten.Machine`). Gripsack does not depend on Tauten's runtime crates. Its own benchmark found no reduction in defects from the profile; it is adopted here for what it does establish mechanically, which is that the pure crates are pure.
