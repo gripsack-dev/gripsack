@@ -213,3 +213,14 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 
 ### D-0070 Trees outside the store, unlistable ancestors and a deferred host probe (2026-12-04)
 **Context.** #553, #547, #548. **Decision.** A `git:` tool is checked out again at launch as the tree the lock names (`E0302` on a mismatch, `E0305` when `git` fails), and `git` is not started when the store holds the tree. A `path:` tool is not copied into the store: its commands link to the workspace, and the environment directory of an environment with `path:` tools is named by `EnvDigest::with_trees` (the D-0065 digest with each such tool's name and absolute directory), so two workspaces never share one. Opening a directory needs search permission, not read: the adapter holds an unreadable directory with `O_PATH`, and listing it is `EACCES`. `Host` may defer its glibc probe to first use, so only commands that need it run `ldd`; activation never asks it (ENV-7). **Rejected.** A traversal method on `FsRead`; copying a `path:` tree into the store (a `path:` tool is the working tree as it is now).
+
+### D-0071 What the converge machine does where deploy.md was silent (2026-12-04)
+**Context.** Proving `converge::step` (#504, #555) met cases the spec and models left open. **Decision.**
+- A block entry of `from` that displaced a file, with nothing at that destination in `to` and a user's file there again: the machine records what was displaced, then cuts the block out. It never exchanges the displaced file in over the user's file (theorem `step_records_before_leaving`, mutant `block-cut-unrecorded`).
+- After a `Record` is acknowledged the destination is observed again; a lost race (three retries) records what the turn forsakes before it reports; an unexpected event halts `Refused`; `Failed` halts `Failed`.
+- `known` is false at any block destination and for an `Absent`, `Span` or `Other` object, so those are kept.
+- A `Manifest` carries the rest digest and whether it is vacant; `ForgetHooks` is emitted exactly when `from` is vacant.
+- `DEP-10`'s second sentence excepts a file that is exactly a recorded displaced object, which is compared by all twelve bits.
+- `step_writes_as_decided` is the Lean half of DEP-14; `Command` and `Event` belong in deploy.md's interface block.
+
+**Rejected.** Restoring the displaced file over the user's new one: destroys the newer edit.

@@ -60,7 +60,22 @@ New in 1.0:
   the declared tools with their specs and no other.
 * `LOCK-4` and `LOCK-11`, versions: the chosen tag is an eligible one that no
   eligible tag exceeds, the first of equals; a glibc is admitted exactly when
-  it is not greater than the target, parts compared as numbers. -/
+  it is not greater than the target, parts compared as numbers.
+* `DEP-1`, `DEP-2`, `DEP-4`, `DEP-5`, `DEP-9` to `DEP-11` and `PRIV-2`, the
+  deployment decision (docs/spec/deploy.md): `decide` writes only over what is
+  absent, Gripsack's own, the same, or exactly what `to` records as displaced;
+  performing its action leaves nothing to do; the private bit is part of what
+  a file is and no other permission bit is read; a copy lands with the entry's
+  two bits and never a read or a write bit more; `carry` keeps what was
+  displaced; the work list has every destination once, what only `from` has
+  first; only a link's object is shared.
+* `DEP-7`, the converge machine, one call of `step` at a time: it discards
+  only what is known, records before it leaves, gives up or cuts a block out,
+  ends in the order `Sync`, `Announce`, `ClearPending`, and writes a
+  destination only as `decide` says, a restore in one command with the bits
+  that were displaced. The predicates these are stated with are the kernel's
+  own: `private`, `identical`, `exactly` and `known` compute `Private`, `Is`,
+  `Exactly` and `Known`, and `record` sets nothing but the phase. -/
 def claims : List Name := [
   ``Gripsack.Kernel.TransactionId.same_spec,
   ``Gripsack.Kernel.fresh_spec,
@@ -114,7 +129,26 @@ def claims : List Name := [
   ``Gripsack.Kernel.Lock.settled_iff,
   ``Gripsack.Kernel.Lock.unknown_spec,
   ``Gripsack.Kernel.Version.choose_greatest,
-  ``Gripsack.Kernel.Version.admits_iff_le
+  ``Gripsack.Kernel.Version.admits_iff_le,
+  ``Gripsack.Kernel.Deploy.decide_writes_only,
+  ``Gripsack.Kernel.Deploy.decide_idempotent,
+  ``Gripsack.Kernel.Deploy.decide_bits_are_identity,
+  ``Gripsack.Kernel.Deploy.decide_ignores_other_bits,
+  ``Gripsack.Kernel.Deploy.landing_never_widens,
+  ``Gripsack.Kernel.Deploy.written_is_the_entry,
+  ``Gripsack.Kernel.Deploy.carry_keeps_displaced,
+  ``Gripsack.Kernel.Deploy.worklist_complete,
+  ``Gripsack.Kernel.Deploy.worklist_removes_first,
+  ``Gripsack.Kernel.Deploy.area_shared_iff_link,
+  ``Gripsack.Kernel.Converge.step_discards_only_known,
+  ``Gripsack.Kernel.Converge.step_records_before_leaving,
+  ``Gripsack.Kernel.Converge.step_clears_after_sync,
+  ``Gripsack.Kernel.Converge.step_writes_as_decided,
+  ``Gripsack.Kernel.Deploy.private_spec,
+  ``Gripsack.Kernel.Deploy.identical_spec,
+  ``Gripsack.Kernel.Deploy.exactly_spec,
+  ``Gripsack.Kernel.Deploy.known_spec,
+  ``Gripsack.Kernel.Converge.record_spec
 ]
 
 /-- Every Gripsack theorem, including transitive use of the upstream library. -/
