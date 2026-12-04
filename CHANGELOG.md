@@ -106,7 +106,12 @@ User-visible changes per release. Design decisions live in the
   never goes to an asset host, a redirect target or a mirror, and is in no
   file or message. `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` are honoured, and
   `SSL_CERT_FILE` or `SSL_CERT_DIR` stand in for the system's trust store, for
-  `git` too. ([#520](https://github.com/gripsack-dev/gripsack/issues/520))
+  `git` too. A proxy is an `http://` URL, with a user and a password when it
+  asks for them. When a private GitHub refuses a request, the message says
+  whether a token was sent: which variable it came from, or what `GH_HOST`
+  holds and what to set.
+  ([#520](https://github.com/gripsack-dev/gripsack/issues/520),
+  [#522](https://github.com/gripsack-dev/gripsack/issues/522))
 
 ### Removed
 

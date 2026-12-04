@@ -253,6 +253,13 @@ pub(super) fn transport_kind(error: &ureq::Transport) -> HttpFailureKind {
             return HttpFailureKind::Dns;
         }
         if let Some(error) = cause.downcast_ref::<std::io::Error>() {
+            // A proxy that refuses the tunnel will refuse it again.
+            if error
+                .get_ref()
+                .is_some_and(|inner| inner.is::<super::tunnel::Refused>())
+            {
+                return HttpFailureKind::InvalidRequest;
+            }
             let kind = io_kind(error, false);
             if kind == HttpFailureKind::Tls {
                 return kind;

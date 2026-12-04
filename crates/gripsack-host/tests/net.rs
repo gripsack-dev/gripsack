@@ -439,8 +439,11 @@ fn inside_a_tunnel_the_request_is_written_as_to_the_origin() {
         text.contains("the proxy answered CONNECT with status 403"),
         "{text}"
     );
+    assert!(text.contains("proxy or request configuration"), "{text}");
     assert!(!text.contains("canary"), "{text}");
     assert_eq!(network.seen().len(), 2);
+    // It was asked once: a refusal is not a broken connection to retry.
+    assert_eq!(network.record.connects.lock().unwrap().len(), 3);
 }
 
 /// Both tokens, the proxy and the authority: the environment of `NET-2`.
