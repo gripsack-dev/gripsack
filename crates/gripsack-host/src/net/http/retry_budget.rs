@@ -2,7 +2,7 @@
 //!
 //! One HTTP operation: legal attempt order, cumulative waits and terminal precedence.
 //! Response classification, clocks and transport effects are separate adapters.
-use crate::net::budget::OperationBudget;
+use crate::budget::OperationBudget;
 
 pub const OPERATION_NANOSECONDS: u128 = 600000000000;
 pub const RETRY_WAIT_NANOSECONDS: u64 = 30000000000;

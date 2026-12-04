@@ -121,7 +121,7 @@ the host.
 | `crates/gripsack-kernel` | 0 | Pure decisions in the Aeneas subset, `no_std`, no dependencies, proved in Lean under `proofs/`. Carried: `block` (K5), `generation`, `publication`, `selection` (the transaction identity), `ids` (K6) and `retention` (K4). Skeletons for what comes: `select`, `glob`, `tree`, `version`, `lock`, `deploy`, `converge` |
 | `crates/gripsack-manifest` | 1 | The `gripsack.toml` reader and typed model, the `gripsack.lock` codec, `resolve`, the home plan, diagnostics as data. No capability parameters. Skeletons only |
 | `crates/gripsack-engine` | 2 | `port/` (the `Storage` trait, `MemFs` and the crash explorer, the conformance suite), `fetch/` (hardened unpacking through the port, verified download, ELF facts, the Conda helper protocol), skeleton drivers for lock, store, deploy, env, gc. Never names an adapter |
-| `crates/gripsack-host` | 3 | The adapters: `fs/` (cap-std and `RealFs`), `net/` (bounded HTTPS over rustls), `proc/` (bounded spawn, the Conda helper process), `locks` |
+| `crates/gripsack-host` | 3 | The adapters: `fs/` (cap-std and `RealFs`), `net/` (bounded HTTPS over rustls), `proc/` (bounded spawn, the Conda helper process), `locks`, `budget` (the elapsed-time budget `net` and `proc` share) |
 | `crates/gripsack-cli` | 4 | Core tier, never the host: `cli.rs` (clap types), `commands/` (one per command, effects through port traits), `render.rs`, `exit.rs` |
 | `crates/gripsack` | wiring | `grip`: `main.rs` builds the adapters and wires the ports into `gripsack-cli`; carries `self_update` until it moves behind the ports |
 | `tools/conda-helper` | — | The separately locked, pinned Rattler/Pixi/UV helper and its release packaging |

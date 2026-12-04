@@ -6,16 +6,41 @@ The product is fixed by the [0.7 RFC](../rfcs/2026-12-04-gripsack-0-7.md). This 
 
 Six crates. Dependencies point down the table only, except that `gripsack-cli` never depends on `gripsack-host` ([D-0022](decisions.md)).
 
-| Crate | Ring | Tauten tier, layer | Holds | May depend on |
+| Crate | Ring | Tauten tier, layer | Holds | Workspace crates it may depend on |
 |---|---|---|---|---|
-| `gripsack-kernel` | 0 | `kernel`, `kernel` | Decisions and plans in the Aeneas subset: asset selection, archive root, commands, version choice, lock plan, the layer fold, the mirror rewrite, per-destination decision, converge machine, block splice, retention, numbering | Nothing. `no_std` + `alloc` |
-| `gripsack-manifest` | 1 | `core`, `model` | `gripsack.toml` reader and typed model, `gripsack.lock` codec, `resolve`, the home plan, diagnostics as data. No capability parameters at all | kernel; `toml`, `sha2` |
-| `gripsack-engine` | 2 | `core`, `engine` | Ports (traits for effects) with in-memory fakes; the drivers for lock, fetch, store, deploy, environments, gc, doctor; archive and ELF readers | manifest, kernel; `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd` |
-| `gripsack-host` | 3 | `edge`, `host` | The real adapters for the ports: cap-std filesystem with `renameat2`, HTTP over rustls, process spawn and `exec`, `flock`, the Conda helper process | engine, kernel; `cap-std`, `rustix`, `libc`, `ureq`, `rustls` |
-| `gripsack-cli` | 4 | `core`, `cli` | clap types, one function per command, rendering, exit codes, diagnostics. Effects arrive as ports; no I/O of its own | manifest, engine, kernel; `clap`, `annotate-snippets`, `owo-colors` |
+| `gripsack-kernel` | 0 | `kernel`, `kernel` | Decisions and plans in the Aeneas subset: asset selection, archive root, commands, version choice, lock plan, the layer fold, the mirror rewrite, per-destination decision, converge machine, block splice, retention, numbering, transaction identity | None. `no_std` + `alloc` |
+| `gripsack-manifest` | 1 | `core`, `model` | `gripsack.toml` reader and typed model, `gripsack.lock` codec, `resolve`, the home plan, diagnostics as data. No capability parameters at all | kernel |
+| `gripsack-engine` | 2 | `core`, `engine` | Ports (traits for effects) with in-memory fakes; the drivers for lock, fetch, store, deploy, environments, gc, doctor; archive and ELF readers; the pure side of the Conda helper protocol | manifest, kernel |
+| `gripsack-host` | 3 | `edge`, `host` | The real adapters for the ports: cap-std filesystem with `renameat2`, HTTP over rustls, process spawn and `exec`, `flock`, the Conda helper process | engine, kernel |
+| `gripsack-cli` | 4 | `core`, `cli` | clap types, one function per command, rendering, exit codes, diagnostics. Effects arrive as ports; no I/O of its own | manifest, engine, kernel |
 | `gripsack` | – | `edge`, `main` | `grip`: `main`, building the adapters and handing them to the commands; `self-update` | all |
 
-`tools/conda-helper` stays a separately locked binary (Rattler). `fuzz/` is `edge`.
+`tools/conda-helper` stays a separately locked binary (Rattler). `fuzz/` (`gripsack-fuzz`) is `edge` and may depend on the engine and the host.
+
+### Third-party dependencies
+
+Each crate's list is closed and exact ([D-0023](decisions.md)). `scripts/check_architecture.py` reads this table: a dependency a crate declares and its row does not name fails the gate, and so does a name under **In use** or **Carried** that the crate no longer declares. A name under **Planned** may be declared or not.
+
+| Crate | In use | Planned | Carried: the issue that removes it, then the names |
+|---|---|---|---|
+| `gripsack-kernel` | — | — | — |
+| `gripsack-manifest` | `toml`, `sha2` | — | — |
+| `gripsack-engine` | `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd`, `crc32fast`, `hex`, `thiserror`, `serde`, `serde_json` | — | #519: `tempfile`, `url`, `rattler_conda_types`, `rattler_digest`, `jiff`, `archspec`, `csv`, `base64`, `mailparse`, `astral-ini`, `pep508_rs`, `uv-distribution-filename`, `uv-pypi-types`, `uv-pep440`, `uv-platform-tags`, `uv-shell` |
+| `gripsack-host` | `cap-std`, `rustix`, `libc`, `ureq`, `rustls`, `rustls-native-certs`, `webpki-roots`, `url`, `httpdate`, `parking_lot`, `sha2`, `tempfile`, `serde`, `serde_json`, `thiserror` | — | — |
+| `gripsack-cli` | `clap`, `owo-colors` | `annotate-snippets` (#474) | — |
+| `gripsack` | `clap` | — | #501: `owo-colors`, `sha2`, `flate2`, `tar`, `ureq`, `rustls`, `rustls-native-certs`, `url`, `libc`, `rustix`, `tempfile` |
+| `gripsack-fuzz` | `libfuzzer-sys`, `tempfile` | — | — |
+
+- **Dev-dependencies:** `tempfile` and `libc`, in any crate but the kernel, which has none.
+- **Engine, in use:** the decoders; `crc32fast` checks zip entries; `hex` prints digests; `thiserror` derives the one error enum per module; `serde` and `serde_json` are the frames of the helper protocol and nothing else (the manifest and the lock are lowered by hand, D-0004).
+- **Engine, carried:** everything the 0.63 Conda path needs beyond the frames. `tempfile` is the debt that matters: `fetch/conda/wheels` unpacks into private temporary directories, which breaks "the engine never names `std::fs`". It leaves with the wheel admission when the helper speaks the 0.7 protocol (#519, [store.md](store.md)). A carried name that turns out to be needed moves to **In use** with its reason in the pull request that closes #519.
+- **Host, in use:** `rustls-native-certs` and `webpki-roots` are the trust roots; `url` and `httpdate` parse what HTTP returns; `parking_lot` is the timed mutex of the per-host cooldown table; `sha2` hashes a body while it streams; `tempfile` is the unlinked file behind `Spool`; `serde` and `serde_json` read release lists and helper frames.
+- **Binary, carried:** `self-update` has its own HTTP and archive stack until its effects are behind `Net` and `Fs` (#501).
+- rustls only: no crate, and no resolved graph of the helper, may contain `openssl`, `openssl-sys` or `native-tls`.
+
+## Code
+
+The modules whose contract is this document. `gripsack-kernel`: `lib.rs`, `convenience.rs` (`Debug`, `Display`, `FromStr`, `Ord`, `Hash` and iteration for kernel types; outside the Charon start set, so never translated and never under proof). `gripsack-engine`: `lib.rs`, `port/mod.rs` (`Storage`, `Name`, `Boundary`), `port/errno.rs`, `port/mem/` (`MemFs`, the crash explorer), `port/conformance.rs`, `port/net.rs`, `port/spawn.rs`, `port/locks.rs`, `port/host.rs`, `port/clock.rs`. `gripsack-host`: `lib.rs`, `locks.rs`, `budget.rs` (`OperationBudget`: monotone elapsed-time admission, shared by `net` and `proc`).
 
 What each boundary buys, since a crate must earn its place:
 
@@ -57,7 +82,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | Converge | Live object, result of each step | `converge::step` | Observe, create, exchange, withdraw, keep, restore, splice, sync, finish |
 | Compose an environment | The keys each layer claims: variables, hooks, home files, `[files]` entries, download mirrors | `layer::winners` | The one layer that supplies each key |
 | Fetch | A locked URL with its digest, and the machine's mirror rules | `mirror::route` | The URL to ask and the digest to check, which is the lock's |
-| Collect | Generations, manifests, roots, store inventory | `retain::plan` | Generations to prune, digests to delete |
+| Collect | Generations, manifests, roots, store inventory | `retention::plan` | Generations to prune, digests to delete |
 
 **Ports** live in `gripsack_engine::port`. They are the only way the engine reaches the world, and each driver's signature lists the ports it may use:
 
@@ -66,10 +91,21 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | `FsRead` | `open_dir`, `read`, `read_link`, `metadata`, `read_dir`; one name relative to a held directory, never a path | everything |
 | `Fs: FsRead` | `create_file`, `write`, `set_mode`, `symlink`, `rename`, `rename_noreplace`, `exchange`, `unlink`, `sync_file`, `sync_dir` | lock (to write), sync, apply, rollback, gc |
 | `Net` | `get(url, limits) -> Body`; bounded, HTTPS only | lock, update, sync |
-| `Spawn` | `run(launch) -> Status`, `exec(launch) -> !` | run, shell, hooks, the Conda helper |
+| `Spawn` | `run(launch) -> Status`, `exec(launch) -> !` | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
 | `Locks` | `shared(name)`, `exclusive(name)`, `held(name)` | see Locks below |
 | `Host` | A snapshot taken once: `HOME`, `SHELL`, `PATH`, `XDG_*`, `GRIPSACK_*`, glibc version, system library directories | resolve, launch |
 | `Clock` | `now()` for deadlines only | fetch |
+| `Spool` | `create() -> File`: scratch space that can be read, written and sought, and has no name | unpack, for decoder output whose size is not known beforehand |
+
+`Boundary` is not a port. It is the one vocabulary of filesystem effects (`Write`, `FileSync`, `DirSync`, `FilePublish`, …) in `port/mod.rs`: `MemFs` records a trace in it and cuts at each, and the real adapter's debug-build fault controls fail at the same names, so a fault test names one point on both.
+
+What the code has today, and what #501 changes:
+
+- `FsRead` and `Fs` are one trait, `port::Storage`, with `root`, `create_dir`, `remove_dir` and `remove_tree` besides the methods above, and without `exchange`. #501 splits the read half off and adds `exchange`.
+- `Fs` has no `hard_link` and gets none ([D-0024](decisions.md)).
+- `Spool` is declared in `fetch/unpack.rs`. Its home is `port/spool.rs`, beside an in-memory fake; it moves with #501.
+- `Net`, `Spawn`, `Locks`, `Host` and `Clock` are module headers only. Until `Spawn` exists nothing in the engine runs `git` or the helper: `fetch/git.rs` is the pure part (which revisions are safe arguments, what to remove before sealing) and the host's `proc/conda.rs` is called by nothing.
+- Port errors are `io::Error` with the platform errno. `MemFs` produces them through `port/errno.rs`, a local table, because the engine may not depend on `rustix` or `libc`.
 
 What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and the `--locked` path take `FsRead` and cannot write; apply takes no `Net` after sync; nothing that writes a lock or a generation manifest takes `Clock`, so no timestamp can reach them.
 
@@ -83,10 +119,11 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 | `version`, `lock` | Version choice; which pins move | new | [lock.md](lock.md) |
 | `deploy`, `converge` | What may be written at a destination; the converge sequence | new; replaces `ownership`, `apply`, `rollback`, `recover`, `journal*`, `activation`, `directory`, `selection`, `update_survey` | [deploy.md](deploy.md) |
 | `block` | Managed-block splice | kept with its proofs (K5) | [deploy.md](deploy.md) |
-| `retain` | Generations to prune, digests to delete | `retention` and `gc` restated over one inventory (K4) | [gc.md](gc.md) |
+| `retention` | Generations to prune, digests to delete | kept with its proofs (K4); restated over one inventory by #507 | [gc.md](gc.md) |
 | `layer` | Which layer of an environment supplies each variable, hook and file | new | [machines.md](machines.md) |
 | `mirror` | Which URL a download is requested from; the expected digest passes through unchanged | new | [store.md](store.md) |
-| `generation` | Numbering | `generation` and `publication` kept (K6) | [deploy.md](deploy.md) |
+| `generation`, `publication` | Numbering: the next number is above the floor and the floor never lowers | kept (K6) | [deploy.md](deploy.md) |
+| `selection`, `ids` | Transaction identity: `TransactionId` and `SelectionIdentity` with byte-exact `same`, and `fresh` (a flip binds a transaction that differs from the one it replaces); the interned `DestId`, `Digest`, `CmdId` | kept (K6); the 0.63 commit classifier is not | [deploy.md](deploy.md) |
 
 **Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Lifecycle.tla`: stage, commit, converge, crash and user edits over two destinations and two generations, as a counterexample finder for T1 to T3 until their Lean proofs land. The old `specs/` directory is not carried.
 
@@ -170,7 +207,7 @@ All locks are `flock` on files under `$GRIPSACK_HOME/locks/`, always taken in th
 |---|---|---|
 | `cargo tauten check` (Tauten 0.6.0, pinned by SHA-256 in the test image, Rust 1.98.0) | Tiers and layers (TAU-T001 to T004); no ambient authority in `kernel` and `core` (A000, A001); no `unwrap`, panics, indexing or unchecked arithmetic (P, N); no wildcard arm over a workspace enum (M001); typed errors (E002); no `unsafe` outside `edge` (U001); no stubs (S001); kernel purity and attributes (K001 to K003); every exception is an `#[expect]` with a reason and none in the kernel (X) | gate `test` |
 | No Tauten baseline for `manifest`, `engine`, `host`, `cli`, `gripsack` | New code starts clean and stays clean | `tauten-baseline.json` lists kernel entries only: arithmetic and indexing in the kept, proved modules |
-| `scripts/check_architecture.py` | What Tauten does not: the closed third-party allowlist of every crate (the table above), rustls only, and that `gripsack-cli` does not import `gripsack-host` | gate `test` |
+| `scripts/check_architecture.py` | What Tauten does not: the six crates and their inward edges, the closed and exact third-party list of every crate (read from "Third-party dependencies" above), rustls only, and that `gripsack-cli` does not import `gripsack-host` | gate `test` |
 | `scripts/check_spec.py` | Spec, claim, proof, model, test and code references agree ([README](README.md)) | gate `test` |
 | `proofs/gate.sh` | Translation drift, proofs, axioms, mutants | gate `proofs` |
 | Module header `//! Spec: docs/spec/NAME.md` | Whoever opens a file is one line from its contract | `check_spec.py` row 7 |
@@ -179,7 +216,7 @@ All locks are `flock` on files under `$GRIPSACK_HOME/locks/`, always taken in th
 ```toml
 # Cargo.toml (workspace)
 [workspace.metadata.tauten]
-layers = ["kernel", "model", "engine", "host", "cli"]
+layers = ["kernel", "model", "engine", "host", "cli", "main"]
 [profile.release]
 overflow-checks = true
 

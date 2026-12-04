@@ -6,7 +6,13 @@ Bring bytes named by the lock into `$GRIPSACK_HOME/store` and prove on the way i
 
 ## Code
 
-`gripsack-kernel`: `mirror.rs`. `gripsack-engine`: `store/object.rs` (digests, publish), `store/tree.rs` (tree digest), `fetch/download.rs`, `fetch/unpack.rs` (tar, zip, bare), `fetch/elf.rs`, `fetch/conda.rs`, `fetch/git.rs`. Adapters: `gripsack-host::{fs, net}`.
+`gripsack-kernel`: `mirror.rs`. `gripsack-engine`: `store/mod.rs`, `store/object.rs` (digests, publish), `store/tree.rs` (tree digest), `fetch/mod.rs`, `fetch/download.rs`, `fetch/limits.rs` (`FetchLimits`; `Limited`, the reader that caps decoder output), `fetch/unpack.rs` and `fetch/unpack/` (tar, zip, bare), `fetch/archive_root.rs` and `fetch/platform.rs` (carried; replaced by `tree::strip` and `select`, #320), `fetch/elf.rs` and `fetch/elf/`, `fetch/git.rs` (the pure part of a `git:` source), `fetch/conda.rs` and `fetch/conda/` (the pure side of the helper protocol). `gripsack-host`: `fs/` (cap-std, `RealFs`), `net/` (`http.rs` bounded HTTPS, `limits.rs` the gate on concurrent downloads, `spool.rs` the temporary file behind `Spool` and the hashing download), `proc/conda.rs` and `proc/conda/` (the helper process). Fuzzing: `fuzz/`.
+
+Where a line runs between the two crates:
+
+- **Limits.** The unpacker enforces the entry, size and decoder bounds, so `FetchLimits` and `Limited` are the engine's and the host re-exports them. The host's own `Limited` in `net/spool.rs` is a copy and goes with #506.
+- **Git.** `fetch/git.rs` says which revisions are safe arguments, reads an object ID and names what is removed before sealing (`.git`). Running `git` is an effect: `lock/git.rs` does it through `Spawn` (#501), and until then nothing runs it.
+- **Conda.** The frames and their types are the engine's (`fetch/conda/`). The process is the host's (`proc/conda.rs`), because only the host spawns; once `Spawn` exists the exchange is an engine driver over it.
 
 ## Interface
 
@@ -53,7 +59,7 @@ download ─► hash while streaming ─► compare with lock ─► unpack into
 |---|---|
 | Download | HTTPS only, through `Net`, bounded in bytes and time by `GRIPSACK_*` limits. The body goes to `staging/` |
 | Verify | The SHA-256 must equal the lock's `sha256` (`E0301`). When locking there is no expected value yet: the digest is recorded, and compared with the release API's when it has one |
-| Unpack | Into a fresh directory capability under `staging/`. Entries are created by name relative to that capability: an absolute path, a `..`, or a link that leaves the tree is `E0303` and aborts. Devices, FIFOs, setuid and setgid bits are dropped. Entry count and total size are bounded (`E0304`) |
+| Unpack | Into a fresh directory capability under `staging/`. Entries are created by name relative to that capability: an absolute path, a `..`, or a link that leaves the tree is `E0303` and aborts. Devices, FIFOs, setuid and setgid bits are dropped. A hard-link entry becomes a second file with its target's bytes and mode; a target that is not a regular file of the same archive is `E0303` (D-0024). Entry count and total size are bounded (`E0304`) |
 | Strip | `strip` from the lock (or from `tree::strip` when locking) is applied while unpacking |
 | Seal | Compute the tree digest; when the lock has one they must be equal (`E0302`). Clear write bits. `sync_file` each file, `sync_dir` each directory |
 | Publish | `rename_noreplace(staging/X, store/DIGEST)`. `AlreadyExists` means someone else published the same object: discard the staged copy |
@@ -64,8 +70,26 @@ A crash leaves only `staging/` entries, which the next `gc` removes. Nothing und
 
 The helper solves and downloads; Gripsack owns the store.
 
+### The helper protocol
+
+`tools/conda-helper` runs once per request: one JSON frame on standard input and one on standard output, both bounded, each with `protocol = 5` and the request's `attempt`. It never sees the store (D-0025).
+
+| Request | Carries | Answer |
+|---|---|---|
+| `solve` | The channel URLs in priority order, already routed through the mirrors; the match specifications (the package with its `version`, and `with`); the platform (`linux-64`); the virtual packages the engine measured from `Host`, with a declared `glibc` in place of the measured one | `solved`: for every package of the solve its `name`, `version`, `build`, `subdir`, file name, `sha256` and `size`, and which of the channels it came from |
+| `download` | For each archive the URL, SHA-256 and size of a `Fetch` built by `mirror::route`, and an empty directory under `staging/` | `downloaded`: one file per archive in that directory, named by its SHA-256 |
+| either | | `error` with a message: `E0307` |
+
+- The locked Conda tool is the `packages` list of the lock and nothing more: `name`, `version`, `build`, `url`, `sha256` per package. `url` is composed from the declared channel, the `subdir` and the file name, never copied from an answer.
+- The helper's answer is advisory. The engine hashes every downloaded file before it extracts it (`STORE-8`) and extracts it with `fetch/unpack`: a `.tar.bz2` is a tar, a `.conda` is a zip of two zstd tars unpacked into one directory.
+- Not in the protocol: building a prefix (below, and #495), wheels (#467), Pixi lock import (#472), post-link scripts (#405).
+
+Today the helper and `fetch/conda/` speak protocol 4 of 0.63: `resolve`, `import_pixi` and `materialize`, with wheels and receipts. `fetch/conda/{lock,pins,receipt,wheels}` and `LockedCondaEnvironment` exist only because the helper imports them. #519 replaces all of it with the table above.
+
+### Packages and prefixes
+
 1. Each archive of the solve is verified against the lock and extracted once into a **Package** object.
-2. A tool's **Prefix** is built in `staging/` from its packages: files are reflinked, else hard-linked, else copied. A file that embeds the build prefix is always copied and rewritten to the prefix's final path, `store/DIGEST`, which is known beforehand because the digest is over the inputs.
+2. A tool's **Prefix** is built in `staging/` from its packages: files are reflinked, else hard-linked, else copied (through which port method is #495's to say; `Fs` has no `hard_link`, D-0024). A file that embeds the build prefix is always copied and rewritten to the prefix's final path, `store/DIGEST`, which is known beforehand because the digest is over the inputs.
 3. The prefix is published like any object. Two tools that share packages share their bytes; a second tool costs only what it does not share (#495).
 4. Shared files are safe because objects are read-only and tools are run with bytecode caches pointed elsewhere.
 
@@ -118,3 +142,5 @@ Relies on A1 (publish), A2 (seal), A4 (names), A5 (nobody else writes the store)
 - **Capability-scoped unpacking**: path traversal is prevented by what the unpacker can name, not by checking strings.
 - **A mirror changes the route, never the content**: the rewrite is a kernel function and the expected digest never passes through it. See D-0021.
 - **Input-addressed prefixes**: the one object whose content depends on its own path is named by its inputs. See D-0007.
+- **No hard link in the port**: an archive's hard link is unpacked as a copy, so `STORE-3` argues about one way to create a file. See D-0024.
+- **A helper that cannot write the store**: it solves and downloads, and every byte it hands back is hashed again. See D-0025.

@@ -7,7 +7,6 @@
 //! carried: the per-URL rate limiter (`throttle`) and `FetchContext`; the
 //! `Net` port that fronts this module is #501.
 
-pub mod budget;
 pub mod http;
 pub mod limits;
 pub mod spool;

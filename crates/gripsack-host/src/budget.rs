@@ -1,4 +1,4 @@
-//! Spec: docs/spec/store.md
+//! Spec: docs/spec/architecture.md
 //!
 //! Monotone elapsed-time admission with irreversible terminal failure.
 //! Callers own the original clock origin/deadline and supply observations.

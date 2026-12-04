@@ -6,7 +6,7 @@ An environment is the default tools and variables plus, optionally, one named en
 
 ## Code
 
-`gripsack-manifest`: `resolve.rs`. `gripsack-engine`: `env/prepare.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs` (0.7.2). Model: `models/Launch.tla`.
+`gripsack-manifest`: `resolve.rs`. `gripsack-engine`: `env/mod.rs`, `env/prepare.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs` (0.7.2). `gripsack-host`: `proc/` (bounded spawn and `exec`, the adapter behind `Spawn`; `proc/conda.rs` belongs to [store.md](store.md)). Model: `models/Launch.tla`.
 
 ## Interface
 

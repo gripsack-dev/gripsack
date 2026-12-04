@@ -22,7 +22,6 @@ cap-std = "4"
 rustix = { version = "1", features = ["fs", "process"] }
 libc = "0.2"
 tempfile = "3"
-getrandom = "0.4"
 # Bounded HTTPS. Keep the forward-proxy HTTP semantics; TLS is supplied
 # explicitly through the connector API.
 ureq = { version = "2.12.1", default-features = false, features = ["json"] }

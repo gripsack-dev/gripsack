@@ -990,7 +990,6 @@ name = "gripsack-host"
 version = "0.7.0-dev"
 dependencies = [
  "cap-std",
- "getrandom 0.4.3",
  "gripsack-engine",
  "gripsack-kernel",
  "httpdate",

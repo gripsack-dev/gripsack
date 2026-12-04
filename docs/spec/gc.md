@@ -6,12 +6,14 @@
 
 ## Code
 
-`gripsack-kernel`: `retain.rs`. `gripsack-engine`: `gc/inventory.rs`, `gc/sweep.rs`. Model: `models/Launch.tla`.
+`gripsack-kernel`: `retention.rs`. `gripsack-engine`: `gc/mod.rs`, `gc/inventory.rs`, `gc/sweep.rs`. Model: `models/Launch.tla`.
+
+Today `retention.rs` is the 0.63 module, kept with its proofs (K4): `admit_gc`, `plan_prune`, `plan_delete`, `closure` and `rooted` over manifests and paths, under the theorems `Gripsack.Kernel.admit_gc_spec`, `plan_prune_spec`, `plan_delete_spec`, `closure_spec` and `rooted_spec`. #507 restates it as the one `plan` over an `Inventory` below, and the claims name the theorems of that function. The file keeps its name, `retention.rs` and not `retain.rs`: the Lean files and the mutants are keyed to it.
 
 ## Interface
 
 ```rust
-// gripsack-kernel::retain — digests and generation numbers only
+// gripsack-kernel::retention — digests and generation numbers only
 pub struct Inventory { pub generations: Vec<GenerationId>,            // ascending
                        pub current: Option<GenerationId>, pub pending: Option<GenerationId>,
                        pub manifests: Vec<(GenerationId, Vec<Digest>)>, // every digest a manifest names, displaced included
@@ -44,7 +46,7 @@ pub fn preview(keep: usize, fs: &impl FsRead, locks: &impl Locks) -> Result<GcRe
 |---|---|---|
 | 1 | `lifecycle` exclusive | `recover` first: `collect` takes `&Settled`, so it cannot run while converge is pending |
 | 2 | `store` exclusive | Read the inventory: generations, manifests, roots (dropping process roots whose lock can be taken), object names |
-| 3 | both | `retain::plan` |
+| 3 | both | `retention::plan` |
 | 4 | both | For each digest in `delete`: rename `store/D` into `staging/`, then remove it. For each generation in `prune`: the same. Remove everything else in `staging/` |
 | 5 | — | Release; report bytes freed |
 
@@ -54,9 +56,9 @@ A crash in step 4 leaves either the object in the store or debris in `staging/`;
 
 | ID | Statement | Kind | Evidence |
 |---|---|---|---|
-| `T5` | `plan.delete` contains no digest named by a retained manifest (as an entry or as displaced) or by `roots` | lean | `Gripsack.Kernel.Retain.plan_deletes_nothing_live` |
-| `GC-1` | `plan.prune` never contains `current`, `pending`, or one of the newest `keep` generations | lean | `Gripsack.Kernel.Retain.plan_prunes_only_old` |
-| `GC-2` | `plan.delete` is a subset of `objects`, and `plan` with `keep` at least the number of generations prunes nothing | lean | `Gripsack.Kernel.Retain.plan_within_inventory` |
+| `T5` | `plan.delete` contains no digest named by a retained manifest (as an entry or as displaced) or by `roots` | lean | `Gripsack.Kernel.Retention.plan_deletes_nothing_live`; until #507, `Gripsack.Kernel.plan_delete_spec` over the carried `plan_delete` |
+| `GC-1` | `plan.prune` never contains `current`, `pending`, or one of the newest `keep` generations | lean | `Gripsack.Kernel.Retention.plan_prunes_only_old`; until #507, `Gripsack.Kernel.plan_prune_spec` over the carried `plan_prune` |
+| `GC-2` | `plan.delete` is a subset of `objects`, and `plan` with `keep` at least the number of generations prunes nothing | lean | `Gripsack.Kernel.Retention.plan_within_inventory` |
 | `GC-3` | The inventory the engine builds contains every root kind of the table above | test | `crates/gripsack-engine/tests/gc.rs::every_root_kind_pins` |
 | `GC-4` | `preview` deletes nothing | type | `preview` takes `FsRead` |
 | `GC-5` | Killed at any step, the store holds only complete objects and every live digest is still present | test | `crates/gripsack-engine/tests/gc_crash.rs::every_cut` |

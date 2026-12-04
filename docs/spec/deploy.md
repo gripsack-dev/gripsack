@@ -6,7 +6,9 @@ Make `$HOME` match a generation, switch generations in one rename, and never los
 
 ## Code
 
-`gripsack-kernel`: `deploy.rs` (entries, `decide`, `carry`, `worklist`), `converge.rs` (the machine), `block.rs` (splice), `generation.rs` (numbering). `gripsack-engine`: `deploy/stage.rs`, `deploy/commit.rs`, `deploy/interpret.rs`, `deploy/observe.rs`, `deploy/hooks.rs`, `state.rs` (layout). Models: `models/Lifecycle.tla`; from 0.7.4 `proofs/Model/`.
+`gripsack-kernel`: `deploy.rs` (entries, `decide`, `carry`, `worklist`), `converge.rs` (the machine), `block.rs` (splice), `generation.rs` and `publication.rs` (numbering), `selection.rs` (transaction identity: `TransactionId`, `SelectionIdentity`, byte-exact `same`, `fresh`), `ids.rs` (the interned `DestId`, `Digest` and `CmdId`; `GenId` and `TxId` name the two above). `gripsack-engine`: `deploy/mod.rs`, `deploy/stage.rs`, `deploy/commit.rs`, `deploy/interpret.rs`, `deploy/observe.rs`, `deploy/hooks.rs`, `state.rs` (layout). Models: `models/Lifecycle.tla`; from 0.7.4 `proofs/Model/`.
+
+`selection.rs` is carried from 0.63 with its proofs (K6) and nothing in 0.7 calls it yet: the design below has `current` and `pending` and no transaction. #479 either names a generation's identity with it in the manifest or deletes it with its theorems and mutant; it does not stay unused.
 
 ## State
 

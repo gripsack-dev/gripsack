@@ -2,7 +2,7 @@
 //!
 //! Clock observations for the verified operation-budget state machine.
 //! The original end is immutable; observations may only reduce admission time.
-use crate::net::budget::{OperationBudget, RemainingTime};
+use crate::budget::{OperationBudget, RemainingTime};
 use std::time::{Duration, Instant};
 
 const NANOS_PER_SECOND: u128 = 1_000_000_000;

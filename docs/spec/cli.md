@@ -6,7 +6,7 @@
 
 ## Code
 
-`gripsack`: `main.rs` (builds the adapters, nothing else), `cli.rs` (clap types only), `commands/NAME.rs` (one per command), `render.rs` (diagnostics and reports), `exit.rs`. `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
+`gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `render.rs` (diagnostics and reports), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else), `commands/mod.rs`, `commands/self_update.rs` and `commands/self_update/` (carried with its own HTTP stack until its effects are behind ports, #501). `gripsack-engine`: `update.rs`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
 
 ## Interface
 
