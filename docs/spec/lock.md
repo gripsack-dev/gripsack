@@ -35,6 +35,8 @@ pub enum Mode { Write, Check, Locked }
 
 ## The plan
 
+`declared` is every tool of the file, in every environment: one lock serves every environment and every machine ([machines.md](machines.md)).
+
 | Tool is | `Complete` | `UpdateAll` | `Update(names)` |
 |---|---|---|---|
 | Declared, not in the lock | Resolve | Resolve | Resolve |

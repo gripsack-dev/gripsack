@@ -17,7 +17,7 @@ pub struct Manifest {
     pub defaults: Defaults,                         // [defaults] libc
     pub tools: Map<ToolName, Spanned<Tool>>,        // the default environment
     pub env: Map<VarName, Spanned<EnvValue>>,
-    pub environments: Map<EnvName, Environment>,    // tools, env, and for home: files, hooks
+    pub environments: Map<EnvName, Environment>,    // extends, tools, env, and for home: files, hooks
     pub files: Map<Destination, Spanned<FileRule>>,
     pub hooks: Map<HookName, Spanned<Hook>>,
     pub home: HomeSettings,                         // keep_generations (5), exclude
@@ -44,7 +44,7 @@ bytes ──syntax──► Doc (spanned TOML tree) ──lower──► Manifes
 |---|---|---|
 | `syntax` | The `toml` crate's spanned document parser (`toml::de::DeTable::parse`), without `serde`: spans on every key and value, duplicate keys refused | `E0101` |
 | `lower` | One hand-written function per table. Each takes the keys it knows out of the table; what is left is an unknown key. Strings become newtypes through their only constructor | `E0102` to `E0109` |
-| cross-checks, inside `read` | Tool names unique across all environments; every `tool = "NAME"` and hook reference exists; `PATH` not in `[env]`; `schema`, if present, is `1` | `E0120` to `E0129` |
+| cross-checks, inside `read` | Tool names unique across all environments; every `tool = "NAME"` and hook reference exists; every name in `extends` is another environment that has no `extends`, listed once ([machines.md](machines.md)); `PATH` not in `[env]`; `schema`, if present, is `1` | `E0120` to `E0129` |
 
 There is no separate `validate`. A `Manifest` exists only as the result of `read`, so holding one is the proof that it was checked.
 
@@ -58,7 +58,7 @@ There is no separate `validate`. A `Manifest` exists only as the result of `read
 
 | Type | Invariant, enforced by its only constructor |
 |---|---|
-| `ToolName`, `EnvName`, `HookName` | `[a-z0-9][a-z0-9._+-]*`, at most 64 bytes |
+| `ToolName`, `EnvName`, `HookName` | `[a-z0-9][a-z0-9._+-]*`, at most 64 bytes. An `EnvName` is not `default`, which names the top-level tables |
 | `CommandName` | One path component, not `.` or `..`, no `/` or NUL |
 | `VarName` | `[A-Za-z_][A-Za-z0-9_]*`, not `PATH` |
 | `RelPath` | Relative, `/`-separated, no empty, `.` or `..` component, no NUL |
@@ -96,4 +96,4 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 - **Parse, don't validate**, with **hand-written lowering instead of `serde` derives**. Derived untagged enums (string or table) lose the span and report "data did not match any variant"; a lowering function knows which key it was reading. See D-0004.
 - **Newtypes with one constructor** make illegal values unrepresentable past the reader.
 - **Spans throughout**: later stages (inference, resolve, the home plan) attach their diagnostics to the line that caused them.
-- **Sans-IO**: `home_plan` takes a listing of `home/` as data, so the plan is a pure function and `grip plan` can be tested without a filesystem.
+- **Sans-IO**: `home_plan` takes a listing of `home/` and of each `home.NAME/` as data, so the plan is a pure function and `grip plan` can be tested without a filesystem. How the layers of an environment are combined is in [machines.md](machines.md).
