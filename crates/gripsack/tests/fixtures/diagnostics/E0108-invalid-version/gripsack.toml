@@ -1,0 +1,10 @@
+[tools]
+bat = "github:sharkdp/bat@"
+fd = "github:sharkdp/fd@>=10"
+python = "conda:python@3.13 or newer"
+tpm = "git:https://github.com/tmux-plugins/tpm@v3..v4"
+gcc = { conda = "gcc", version = ">=", with = ["gxx=", "cmake >= 3 < 4"], glibc = "2" }
+ruff = { github = "astral-sh/ruff", glibc = "2.028" }
+
+[defaults]
+glibc = "glibc-2.28"

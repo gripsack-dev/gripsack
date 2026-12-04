@@ -1,0 +1,5 @@
+error[E0101]: duplicate key
+ --> gripsack.toml:3:1
+  |
+3 | ripgrep = "conda:ripgrep"
+  | ^^^^^^^

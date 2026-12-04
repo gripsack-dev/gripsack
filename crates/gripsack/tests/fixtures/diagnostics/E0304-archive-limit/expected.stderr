@@ -1,0 +1,7 @@
+error[E0304]: `tool`: `https://example.org/dl/tool.tar`: payload exceeds the 100000 entry cap
+ --> gripsack.toml:2:8
+  |
+2 | tool = "url:https://example.org/dl/tool.tar"
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: the archive is larger than a tool's may be

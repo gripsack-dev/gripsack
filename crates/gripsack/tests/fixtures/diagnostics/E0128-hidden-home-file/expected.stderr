@@ -1,0 +1,7 @@
+error[E0128]: `home/.gitconfig` is hidden by the `[files]` entry `~/.gitconfig`
+ --> gripsack.toml:2:1
+  |
+2 | "~/.gitconfig" = { copy = "config/gitconfig" }
+  | ^^^^^^^^^^^^^^
+  |
+  = help: remove `home/.gitconfig`, or the entry

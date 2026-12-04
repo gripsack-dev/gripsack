@@ -1,0 +1,3 @@
+[tools]
+ripgrep = "github:BurntSushi/ripgrep"
+bat = "github:sharkdp/bat"

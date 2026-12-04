@@ -11,80 +11,83 @@ mod env;
 mod lock;
 
 use crate::cli::{Cli, Command, SelfUpdateArgs};
-use crate::exit;
-use crate::render::{self, Palette};
+use crate::exit::{self, Outcome};
+use crate::output::Output;
 use gripsack_engine::lock::driver;
 use gripsack_engine::port::{
     Fs, FsRead, Host, Locks, Name, Net, NetSettings, ObjectKind, Spawn, Spool,
 };
 use gripsack_engine::workspace::{self, Kind, Scope, Workspace};
-use gripsack_manifest::diag::{Code, Diagnostic, Severity, Sources, Span};
+use gripsack_manifest::diag::{Code, Diagnostic, Report, Severity, Sources, Span};
 use gripsack_manifest::lock::Lock;
 use gripsack_manifest::model::Manifest;
 use gripsack_manifest::names::EnvName;
 use gripsack_manifest::resolve::{self, HostFacts};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// Commands that exist in the grammar and in the RFC but have no implementation
-/// in this development build.
-pub const NOT_YET_IMPLEMENTED: &str = "not yet implemented in this 1.0 development build";
+/// The release that brings the commands this development build lists and
+/// does not have yet.
+const THIS_RELEASE: &str = "1.0.0";
 
-/// The release that first ships a reserved command (docs/spec/cli.md, E0701).
-fn reserved(command: &Command) -> Option<(&'static str, &'static str)> {
-    match command {
-        Command::Add { .. } => Some(("add", "1.1.0")),
-        Command::Remove { .. } => Some(("remove", "1.1.0")),
-        Command::Adopt { .. } => Some(("adopt", "1.1.0")),
-        Command::Env => Some(("env", "1.2.0")),
-        Command::Hook { .. } => Some(("hook", "1.2.0")),
-        Command::Init { .. }
-        | Command::Check { .. }
-        | Command::Lock { .. }
-        | Command::Update { .. }
-        | Command::Sync(_)
-        | Command::Run { .. }
-        | Command::Shell(_)
-        | Command::Plan { .. }
-        | Command::Apply { .. }
-        | Command::Rollback { .. }
-        | Command::Generations
-        | Command::Status { .. }
-        | Command::Gc { .. }
-        | Command::Doctor { .. }
-        | Command::SelfUpdate(_) => None,
+/// A command whose name is taken and that this build cannot run: its name,
+/// the release that brings it, and what to do until then.
+struct Later {
+    name: &'static str,
+    release: &'static str,
+    /// Reserved for a later release, and not merely unbuilt in this one.
+    reserved: bool,
+    until: &'static str,
+}
+
+const EDIT: &str = "until then, edit `[tools]` in `gripsack.toml` and run `grip lock`";
+const ADOPT: &str = "until then, copy the file into `home/` and run `grip apply --take-over PATH`";
+const LAUNCH: &str = "until then, `grip run -- COMMAND` and `grip shell` use the environment";
+const DEVELOPMENT: &str = "this is a development build: the release has the command";
+
+/// A name reserved in 1.0.0 (docs/spec/cli.md).
+fn reserved(name: &'static str, release: &'static str, until: &'static str) -> Later {
+    Later {
+        name,
+        release,
+        reserved: true,
+        until,
     }
 }
 
-fn name(command: &Command) -> &'static str {
-    match command {
-        Command::Init { .. } => "init",
-        Command::Check { .. } => "check",
-        Command::Lock { .. } => "lock",
-        Command::Update { .. } => "update",
-        Command::Sync(_) => "sync",
-        Command::Run { .. } => "run",
-        Command::Shell(_) => "shell",
-        Command::Plan { .. } => "plan",
-        Command::Apply { .. } => "apply",
-        Command::Rollback { .. } => "rollback",
-        Command::Generations => "generations",
-        Command::Status { .. } => "status",
-        Command::Gc { .. } => "gc",
-        Command::Doctor { .. } => "doctor",
-        Command::SelfUpdate(_) => "self-update",
-        Command::Add { .. } => "add",
-        Command::Remove { .. } => "remove",
-        Command::Adopt { .. } => "adopt",
-        Command::Env => "env",
-        Command::Hook { .. } => "hook",
+/// A command of 1.0.0 that this development build lacks.
+fn unbuilt(name: &'static str) -> Later {
+    Later {
+        name,
+        release: THIS_RELEASE,
+        reserved: false,
+        until: DEVELOPMENT,
     }
+}
+
+/// `E0701` for a command this build cannot run.
+fn not_here(later: &Later) -> Report {
+    let message = if later.reserved {
+        format!(
+            "`grip {}` is reserved and arrives in {}",
+            later.name, later.release
+        )
+    } else {
+        format!(
+            "`grip {}` is not built yet and arrives in {}",
+            later.name, later.release
+        )
+    };
+    Report::one(Diagnostic::new(Code::ReservedCommand, message).help(later.until))
 }
 
 /// What is not behind a port yet. The binary implements it and passes itself
 /// in.
 pub trait Carried {
-    fn self_update(&self, palette: Palette, args: SelfUpdateArgs) -> ExitCode;
+    /// `grip self-update`: writes what it has to say to `out` and returns the
+    /// exit status. Until its effects are behind ports (#501) a failure is
+    /// one line and no diagnostic.
+    fn self_update(&self, args: SelfUpdateArgs, out: &mut Output<'_>) -> u8;
 }
 
 /// The locks of the state directory, which is known once the machine names
@@ -119,56 +122,64 @@ pub struct Caps<'a, F, N, P, S, L> {
     pub state: Option<StateLocks<'a, L>>,
 }
 
-/// Runs the command `cli` names through `caps`, writes what it says to the
-/// terminal, and returns the exit status of `grip`. `run` and `shell` do not
+/// What every command is told besides its own arguments: where it was
+/// started and the two options that every command takes.
+struct Told {
+    /// The current directory, or `-C DIR`. Absolute.
+    start: PathBuf,
+    /// `--home` skips the search for a project.
+    scope: Scope,
+    /// `--locked`: the lock must already answer the file.
+    locked: bool,
+}
+
+/// Runs the command `cli` names through `caps`, writes what it says to
+/// `out`, and returns the exit status of `grip`. `run` and `shell` do not
 /// return when the command starts: it is then this process.
-#[expect(
-    clippy::print_stdout,
-    clippy::print_stderr,
-    reason = "until a command writes to the `Output` it is given (docs/spec/cli.md, #483)"
-)]
 pub fn dispatch<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     cli: Cli,
-    palette: Palette,
     carried: &impl Carried,
     caps: &Caps<'_, F, N, P, S, L>,
+    out: &mut Output<'_>,
 ) -> ExitCode {
-    // `-C DIR`: act as if started in DIR.
-    let start = match &cli.dir {
-        Some(dir) => caps.cwd.join(dir),
-        None => caps.cwd.to_path_buf(),
+    exit::code(status(cli, carried, caps, out))
+}
+
+/// [`dispatch`], with the exit status as a number: 0, 1 or 2.
+pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    cli: Cli,
+    carried: &impl Carried,
+    caps: &Caps<'_, F, N, P, S, L>,
+    out: &mut Output<'_>,
+) -> u8 {
+    out.set_verbose(cli.verbose);
+    let told = Told {
+        // `-C DIR`: act as if started in DIR.
+        start: match &cli.dir {
+            Some(dir) => caps.cwd.join(dir),
+            None => caps.cwd.to_path_buf(),
+        },
+        scope: if cli.home {
+            Scope::Home
+        } else {
+            Scope::ProjectOrHome
+        },
+        locked: cli.locked,
     };
-    let scope = if cli.home {
-        Scope::Home
-    } else {
-        Scope::ProjectOrHome
-    };
-    let command = cli.command;
-    if let Command::SelfUpdate(args) = command {
-        return carried.self_update(palette, args);
-    }
-    if let Command::Init { directory, home } = &command {
-        let directory = match directory {
-            Some(dir) => start.join(dir),
-            None => start,
-        };
-        let (status, said) = init(caps.fs, caps.host, &directory, *home || cli.home, palette);
-        eprint!("{said}");
-        return exit::code(status);
-    }
-    if let Command::Check { json } = command {
-        let (status, said) = check(caps.fs, caps.host, &start, scope, cli.locked, json, palette);
-        match said {
-            Checked::Text(text) => eprint!("{text}"),
-            Checked::Json(object) => println!("{object}"),
+    let command = match cli.command {
+        Command::SelfUpdate(args) => {
+            let status = carried.self_update(args, out);
+            out.finish();
+            return status;
         }
-        return exit::code(status);
-    }
-    let asked = match &command {
-        Command::Lock { check } => Some((lock::Asked::Lock, *check)),
-        Command::Update { names, check } => Some((lock::Asked::Update(names.clone()), *check)),
-        Command::Init { .. }
-        | Command::Check { .. }
+        Command::Init { directory, home } => Command::Init {
+            directory,
+            // `grip --home init` and `grip init --home` are one request.
+            home: home || cli.home,
+        },
+        command @ (Command::Check { .. }
+        | Command::Lock { .. }
+        | Command::Update { .. }
         | Command::Sync(_)
         | Command::Run { .. }
         | Command::Shell(_)
@@ -179,159 +190,136 @@ pub fn dispatch<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         | Command::Status { .. }
         | Command::Gc { .. }
         | Command::Doctor { .. }
-        | Command::SelfUpdate(_)
-        | Command::Add { .. }
-        | Command::Remove { .. }
-        | Command::Adopt { .. }
-        | Command::Env
-        | Command::Hook { .. } => None,
+        | Command::Add(_)
+        | Command::Remove(_)
+        | Command::Adopt(_)
+        | Command::Env(_)
+        | Command::Hook(_)) => command,
     };
-    if let Some((asked, check)) = asked {
-        let request = lock::Request {
-            start: &start,
-            scope,
-            locked: cli.locked,
-            check,
-            asked,
-        };
-        let status = lock::lock(caps, &request, palette, &mut |line| eprint!("{line}"));
-        return exit::code(status);
+    let result = run(command, &told, caps, out);
+    if let Err(report) = &result {
+        out.diagnostics(report.diagnostics());
     }
-    let (selected, action) = match command {
-        Command::Sync(selected) => (selected.env, env::Action::Sync),
-        Command::Shell(selected) => (selected.env, env::Action::Shell),
+    out.finish();
+    exit::status(&result)
+}
+
+/// One command: every one has this shape (docs/spec/cli.md). What it has to
+/// say goes to `out` as it happens; what it refuses is the `Report`.
+fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    command: Command,
+    told: &Told,
+    caps: &Caps<'_, F, N, P, S, L>,
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    let later = match command {
+        Command::Init { directory, home } => {
+            let directory = match directory {
+                Some(dir) => told.start.join(dir),
+                None => told.start.clone(),
+            };
+            return init(caps.fs, caps.host, &directory, home, out);
+        }
+        Command::Check { json } => {
+            out.set_json(json);
+            return check(caps.fs, caps.host, told, out);
+        }
+        Command::Lock { check } => {
+            return lock::lock(caps, told, &lock::Asked::Lock, check, out);
+        }
+        Command::Update { names, check } => {
+            return lock::lock(caps, told, &lock::Asked::Update(names), check, out);
+        }
+        Command::Sync(selected) => {
+            let selected = selected.env.as_deref();
+            return env::environment(caps, told, selected, env::Action::Sync, out);
+        }
+        Command::Shell(selected) => {
+            let selected = selected.env.as_deref();
+            return env::environment(caps, told, selected, env::Action::Shell, out);
+        }
         Command::Run {
             env: selected,
             command,
-        } => (selected.env, env::Action::Run(command)),
-        other @ (Command::Init { .. }
-        | Command::Check { .. }
-        | Command::Lock { .. }
-        | Command::Update { .. }
-        | Command::Plan { .. }
-        | Command::Apply { .. }
-        | Command::Rollback { .. }
-        | Command::Generations
-        | Command::Status { .. }
-        | Command::Gc { .. }
-        | Command::Doctor { .. }
-        | Command::SelfUpdate(_)
-        | Command::Add { .. }
-        | Command::Remove { .. }
-        | Command::Adopt { .. }
-        | Command::Env
-        | Command::Hook { .. }) => return unbuilt(&other, palette),
+        } => {
+            let selected = selected.env.as_deref();
+            return env::environment(caps, told, selected, env::Action::Run(command), out);
+        }
+        Command::Add(_) => reserved("add", "1.1.0", EDIT),
+        Command::Remove(_) => reserved("remove", "1.1.0", EDIT),
+        Command::Adopt(_) => reserved("adopt", "1.1.0", ADOPT),
+        Command::Env(_) => reserved("env", "1.2.0", LAUNCH),
+        Command::Hook(_) => reserved("hook", "1.2.0", LAUNCH),
+        Command::Plan { json, .. } => {
+            out.set_json(json);
+            unbuilt("plan")
+        }
+        Command::Apply { .. } => unbuilt("apply"),
+        Command::Rollback { .. } => unbuilt("rollback"),
+        Command::Generations => unbuilt("generations"),
+        Command::Status { .. } => unbuilt("status"),
+        Command::Gc { .. } => unbuilt("gc"),
+        Command::Doctor { .. } => unbuilt("doctor"),
+        // The binary's own until #501: `status` hands it over and never
+        // passes it here.
+        Command::SelfUpdate(_) => unbuilt("self-update"),
     };
-    let request = env::Request {
-        start: &start,
-        scope,
-        locked: cli.locked,
-        selected: selected.as_deref(),
-        action,
-    };
-    let (status, said) = env::environment(caps, request, palette, &mut |line| eprint!("{line}"));
-    eprint!("{said}");
-    exit::code(status)
+    Err(not_here(&later))
 }
 
-/// What a command without an implementation says: the release that brings a
-/// reserved one (`E0701`), else that this build does not have it yet.
-#[expect(
-    clippy::print_stderr,
-    reason = "until a command writes to the `Output` it is given (docs/spec/cli.md, #483)"
-)]
-fn unbuilt(command: &Command, palette: Palette) -> ExitCode {
-    if let Some((reserved_name, release)) = reserved(command) {
-        eprintln!(
-            "{}: `grip {reserved_name}` is reserved and arrives in {release}",
-            palette.error("error[E0701]")
-        );
-    } else {
-        eprintln!(
-            "{}: `grip {}` is {NOT_YET_IMPLEMENTED}",
-            palette.error("error"),
-            name(command)
-        );
-    }
-    exit::code(exit::FAILURE)
-}
-
-/// A report as text, one diagnostic after another.
-fn rendered(diagnostics: &[Diagnostic], sources: &Sources, palette: Palette) -> String {
-    let texts: Vec<String> = diagnostics
-        .iter()
-        .map(|diagnostic| render::text(diagnostic, sources, palette))
-        .collect();
-    texts.join("\n")
-}
-
-/// `grip init [DIR] [--home]`: the text for stderr that says what it made, or
-/// why it made nothing. Prints nothing itself.
+/// `grip init [DIR] [--home]`: says what it made.
+///
+/// # Errors
+///
+/// `E0405` when it would replace a file or a home workspace, or cannot write.
 fn init<F: Fs>(
     fs: &F,
     host: &Host,
     directory: &Path,
     home: bool,
-    palette: Palette,
-) -> (u8, String) {
-    match workspace::init(fs, host, directory, home) {
-        Ok(done) => {
-            let created = palette.good("Created");
-            let mut said = Vec::new();
-            if done.wrote_manifest {
-                said.push(format!("{created} {}\n", done.manifest.display()));
-            }
-            if let Some(tree) = &done.home_tree {
-                said.push(format!("{created} {}/\n", tree.display()));
-            }
-            if let Some(link) = &done.link {
-                let target = done.manifest.parent().unwrap_or(directory);
-                said.push(format!(
-                    "{created} {} -> {}\n",
-                    link.display(),
-                    target.display()
-                ));
-            }
-            (exit::SUCCESS, said.concat())
-        }
-        Err(report) => (
-            exit::FAILURE,
-            rendered(report.diagnostics(), &Sources::new(), palette),
-        ),
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    let done = workspace::init(fs, host, directory, home)?;
+    let created = out.palette().good("Created");
+    if done.wrote_manifest {
+        out.say(&format!("{created} {}\n", done.manifest.display()));
     }
+    if let Some(tree) = &done.home_tree {
+        out.say(&format!("{created} {}/\n", tree.display()));
+    }
+    if let Some(link) = &done.link {
+        let target = done.manifest.parent().unwrap_or(directory);
+        out.say(&format!(
+            "{created} {} -> {}\n",
+            link.display(),
+            target.display()
+        ));
+    }
+    Ok(Outcome::Done)
 }
 
-/// What `check` has to say: text for stderr, or one JSON object for stdout.
-enum Checked {
-    Text(String),
-    Json(String),
-}
-
-/// `grip check`: validates the file and the lock, offline, and prints
-/// nothing itself. `resolve` joins it with #476.
+/// `grip check`: validates the file and the lock, offline. Warnings alone
+/// are reported and do not fail it.
+///
+/// # Errors
+///
+/// Everything it found, in order, when any of it is an error.
 fn check<F: FsRead>(
     fs: &F,
     host: &Host,
-    start: &Path,
-    scope: Scope,
-    locked: bool,
-    json: bool,
-    palette: Palette,
-) -> (u8, Checked) {
-    let mut sources = Sources::new();
-    let diagnostics = match workspace::discover(fs, host, start, scope) {
-        Ok(found) => checked(fs, &found, start, locked, &mut sources),
-        Err(report) => report.diagnostics().to_vec(),
-    };
+    told: &Told,
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    let found = workspace::discover(fs, host, &told.start, told.scope)?;
+    let diagnostics = checked(fs, &found, &told.start, told.locked, out.sources());
     let failed = diagnostics
         .iter()
         .any(|diagnostic| diagnostic.severity() == Severity::Error);
-    let said = if json {
-        Checked::Json(render::json(&diagnostics, &sources))
-    } else {
-        Checked::Text(rendered(&diagnostics, &sources, palette))
-    };
-    (if failed { exit::FAILURE } else { exit::SUCCESS }, said)
+    if failed && let Some(report) = Report::in_order(diagnostics.clone()) {
+        return Err(report);
+    }
+    out.diagnostics(&diagnostics);
+    Ok(Outcome::Done)
 }
 
 /// The file and the lock of a workspace, read: each is `None` when it could

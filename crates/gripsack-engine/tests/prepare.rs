@@ -280,15 +280,32 @@ fn the_state_directory_is_made_with_its_parents_and_found_through_a_link() {
     }
     assert_eq!(
         fs.read_dir(&dir).unwrap(),
-        ["envs", "roots", "staging", "store"].map(name)
+        [
+            "envs",
+            "generations",
+            "locks",
+            "private",
+            "roots",
+            "staging",
+            "store"
+        ]
+        .map(name)
     );
-    for private in ["envs", "roots", "staging"] {
+    // D-0060: others pass through to the store and the generations, and
+    // nothing else is theirs to enter.
+    for (made, bits) in [
+        ("store", 0o711),
+        ("generations", 0o711),
+        ("private", 0o700),
+        ("envs", 0o700),
+        ("locks", 0o700),
+        ("roots", 0o700),
+        ("staging", 0o700),
+    ] {
         assert_eq!(
-            fs.metadata(&dir, &name(private))
-                .unwrap()
-                .permissions
-                .bits(),
-            0o700
+            fs.metadata(&dir, &name(made)).unwrap().permissions.bits(),
+            bits,
+            "{made}"
         );
     }
     let roots = fs.open_dir(&dir, &name("roots")).unwrap();

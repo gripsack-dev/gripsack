@@ -27,13 +27,14 @@ Each crate's list is closed and exact ([D-0023](decisions.md)). A crate's row is
 | `gripsack-manifest` | `toml`, `sha2` | — | — |
 | `gripsack-engine` | `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd`, `crc32fast`, `hex`, `url`, `thiserror`, `serde`, `serde_json` | — | — |
 | `gripsack-host` | `cap-std`, `rustix`, `libc`, `ureq`, `rustls`, `rustls-native-certs`, `webpki-roots`, `url`, `httpdate`, `parking_lot`, `sha2`, `tempfile`, `serde`, `serde_json`, `thiserror` | — | — |
-| `gripsack-cli` | `clap`, `owo-colors` | `annotate-snippets` (#474) | — |
-| `gripsack` | `clap` | — | #501: `owo-colors`, `sha2`, `flate2`, `tar`, `ureq`, `rustls`, `rustls-native-certs`, `url`, `libc`, `rustix`, `tempfile` |
+| `gripsack-cli` | `clap`, `owo-colors`, `annotate-snippets` | — | — |
+| `gripsack` | `clap` | — | #501: `sha2`, `flate2`, `tar`, `ureq`, `rustls`, `rustls-native-certs`, `url`, `libc`, `rustix`, `tempfile` |
 | `gripsack-fuzz` | `libfuzzer-sys`, `tempfile` | — | — |
 
 - **Dev-dependencies:** `tempfile` and `libc`, in any crate but the kernel, which has none. Tauten does not see dev-dependencies; the script checks them.
 - **Engine, in use:** the decoders, of which `bzip2` and `zstd` also open the two forms of a Conda archive; `crc32fast` checks zip entries; `hex` prints digests; `url` finds the last path segment of a download's URL (`fetch/download.rs`); `thiserror` derives the one error enum per module; `serde` and `serde_json` are the frames of the helper protocol and nothing else (the manifest and the lock are lowered by hand, D-0004).
 - **Host, in use:** `rustls-native-certs` and `webpki-roots` are the trust roots; `url` and `httpdate` parse what HTTP returns; `parking_lot` is the timed mutex of the per-host cooldown table; `sha2` hashes a body while it streams; `tempfile` is the unlinked file behind `Spool` (`net/spool.rs`, `TempSpool`); `serde` and `serde_json` read release lists and helper frames.
+- **CLI, in use:** `clap` reads the command line; `owo-colors` colours the words of a status line; `annotate-snippets` lays a diagnostic out as rustc does (`render.rs`, #474).
 - **Binary, carried:** `self-update` has its own HTTP and archive stack until its effects are behind `Net` and `Fs` (#501).
 - rustls only: no crate, and no resolved graph of the helper, may contain `openssl`, `openssl-sys` or `native-tls`.
 
@@ -92,7 +93,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 |---|---|---|
 | `FsRead` | `open_dir`, `read`, `read_link`, `metadata`, `read_dir`; one name relative to a held directory, never a path | everything |
 | `Fs: FsRead` | `create_file`, `write`, `set_mode`, `set_dir_mode`, `symlink`, `rename`, `rename_noreplace`, `exchange`, `unlink`, `sync_file`, `sync_dir` | lock (to write), sync, apply, rollback, gc |
-| `Net` | `get(url, token, limits) -> Body`, and `get_bytes`, the same request asking for the resource's bytes (`Accept: application/octet-stream`), which is how a GitHub API serves an asset; bounded in bytes and time, HTTPS only. The body is whole when `get` returns and can be read and sought. `tokens()`: the URL prefixes the adapter holds a token for, never a token; `token` is an index into them ([store.md](store.md), Credentials) | lock, update, sync |
+| `Net` | `get(url, token, limits) -> Body`, and `get_bytes`, the same request asking for the resource's bytes (`Accept: application/octet-stream`), which is how a GitHub API serves an asset; bounded in bytes and time, HTTPS only. The body is whole when `get` returns and can be read and sought. `tokens()`: the URL prefixes the adapter holds a token for, never a token; `token` is an index into them. `credentials()`: the name of the variable each of those tokens came from and what `GH_HOST` holds (unset, not a host name, or the host), which is what a refused request says about its token (`NET-6`); names only, so the engine still cannot hold a token ([store.md](store.md), Credentials) | lock, update, sync |
 | `Spawn` | `run(launch) -> Status`: bounded, with the output captured. `exec(launch) -> !`. A `Launch` is the program, its arguments, its variables and its directory. For `run` they are the whole environment and nothing is inherited; `exec` is the user's own command, which keeps the environment of the process with the launch's variables set over it ([env.md](env.md)) | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
 | `Locks` | `shared(name)`, `exclusive(name)`: wait, then a guard that releases when dropped. `held(name)`: whether anyone holds it; never waits. `pass_on(guard)`: the lock stays with the program this process `exec`s and with its heirs, until the last of them exits | see Locks below |
 | `Host` | A snapshot taken once: `HOME`, `SHELL`, `PATH`, `XDG_*`, `GRIPSACK_*`, glibc version, system library directories | resolve, launch |

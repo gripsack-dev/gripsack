@@ -45,7 +45,8 @@ def test_check_reports_without_replacing(release, exe, sandbox):
     release.publish("99.0.0")
     before = exe.read_bytes()
     result = self_update(exe, release, sandbox, "--check")
-    assert result.returncode == 0, result.stderr
+    # A newer release is the difference a `--check` exits 1 for (docs/spec/cli.md).
+    assert result.returncode == 1, result.stderr
     assert "99.0.0" in result.stdout
     assert exe.read_bytes() == before
     assert not any(".tar.gz" in path for path in release.requests)
@@ -86,7 +87,7 @@ def test_check_reports_a_published_explicit_version(release, exe, sandbox):
     release.publish("99.0.0")
     release.publish("98.0.0", latest=False)
     result = self_update(exe, release, sandbox, "--check", "--version", "98.0.0")
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 1, result.stderr
     assert "98.0.0 available" in result.stdout
     assert not any(path.endswith(".tar.gz") for path in release.requests)
 

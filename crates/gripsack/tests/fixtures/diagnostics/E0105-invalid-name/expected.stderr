@@ -1,0 +1,75 @@
+error[E0105]: `RipGrep` is not a valid tool name: it must start with a lower-case letter or a digit
+ --> gripsack.toml:2:1
+  |
+2 | RipGrep = "github:BurntSushi/ripgrep"
+  | ^^^^^^^
+
+error[E0105]: `my tool` is not a valid tool name: only lower-case letters, digits, `.`, `_`, `+` and `-` are allowed
+ --> gripsack.toml:3:1
+  |
+3 | "my tool" = "conda:tmux"
+  | ^^^^^^^^^
+
+error[E0105]: `bin/gcc` is not a valid command name: it contains `/`
+ --> gripsack.toml:4:31
+  |
+4 | gcc = { conda = "gcc", bin = ["bin/gcc", { "." = "bin/g++" }], channels = ["conda forge"] }
+  |                               ^^^^^^^^^
+
+error[E0105]: `.` is not a valid command name: `.` and `..` are not allowed
+ --> gripsack.toml:4:44
+  |
+4 | gcc = { conda = "gcc", bin = ["bin/gcc", { "." = "bin/g++" }], channels = ["conda forge"] }
+  |                                            ^^^
+
+error[E0105]: `conda forge` is not a valid channel: a channel is a name such as `conda-forge` or an `https://` URL
+ --> gripsack.toml:4:76
+  |
+4 | gcc = { conda = "gcc", bin = ["bin/gcc", { "." = "bin/g++" }], channels = ["conda forge"] }
+  |                                                                            ^^^^^^^^^^^^^
+
+error[E0105]: `MY-VAR` is not a valid variable name: only letters, digits and `_` are allowed
+ --> gripsack.toml:7:1
+  |
+7 | "MY-VAR" = "1"
+  | ^^^^^^^^
+
+error[E0105]: `2FA` is not a valid variable name: it must start with a letter or `_`
+ --> gripsack.toml:8:1
+  |
+8 | 2FA = "x"
+  | ^^^
+
+error[E0105]: `Fonts!` is not a valid hook name: it must start with a lower-case letter or a digit
+  --> gripsack.toml:11:1
+   |
+11 | "Fonts!" = "hooks/fonts.sh"
+   | ^^^^^^^^
+
+error[E0105]: `Rip Grep` is not a valid tool name: it must start with a lower-case letter or a digit
+  --> gripsack.toml:14:26
+   |
+14 | "~/.config/x" = { tool = "Rip Grep" }
+   |                          ^^^^^^^^^^
+
+error[E0105]: `default` is not a valid environment name: `default` names the top-level tables
+  --> gripsack.toml:16:15
+   |
+16 | [environments.default.env]
+   |               ^^^^^^^
+   |
+   = help: `default` is every environment's first layer: write its content in the top-level tables
+
+error[E0105]: `Work Laptop` is not a valid environment name: it must start with a lower-case letter or a digit
+  --> gripsack.toml:19:15
+   |
+19 | [environments."Work Laptop"]
+   |               ^^^^^^^^^^^^^
+
+error[E0105]: `default` is not a valid environment name: `default` names the top-level tables
+  --> gripsack.toml:20:12
+   |
+20 | extends = ["default"]
+   |            ^^^^^^^^^
+   |
+   = help: `default` is every environment's first layer: write its content in the top-level tables

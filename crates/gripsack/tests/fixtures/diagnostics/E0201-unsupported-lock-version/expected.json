@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0201","severity":"error","message":"this lock needs a newer grip: it states a `version` other than 1","file":"gripsack.lock","start":57,"end":58,"line":2,"column":11,"notes":[],"help":"update with `grip self-update`"}]}

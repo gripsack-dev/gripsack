@@ -1,0 +1,33 @@
+error[E0129]: `~/.config/git/config` and `~/.config/Git/config` in `[files]` differ only in case and are one destination
+ --> gripsack.toml:3:1
+  |
+2 | "~/.config/Git/config" = "copy"
+  | ---------------------- the other spelling
+3 | "~/.config/git/config" = "copy"
+  | ^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = note: the file is written on one filesystem and applied on another, which may fold case
+  = help: keep one of the two lines
+
+error[E0129]: `~/.bashrc` and `~/.Bashrc` in `[environments.work.files]` differ only in case and are one destination
+ --> gripsack.toml:8:1
+  |
+7 | "~/.Bashrc" = { block = "work/bashrc" }
+  | ----------- the other spelling
+8 | "~/.bashrc" = { block = "work/bashrc" }
+  | ^^^^^^^^^^^
+  |
+  = note: the file is written on one filesystem and applied on another, which may fold case
+  = help: keep one of the two lines
+
+error[E0129]: `~/.BASHRC` and `~/.bashrc` differ only in case and are one destination
+  --> gripsack.toml:11:1
+   |
+ 4 | "~/.bashrc" = "block"
+   | ----------- the spelling of an earlier layer
+...
+11 | "~/.BASHRC" = "block"
+   | ^^^^^^^^^^^
+   |
+   = note: both are layers of the environment `laptop`
+   = help: spell it `~/.bashrc` in both layers

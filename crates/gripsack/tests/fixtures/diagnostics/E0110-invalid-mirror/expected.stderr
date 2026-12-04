@@ -1,0 +1,47 @@
+error[E0110]: the upstream prefix `http://github.com/` is not valid: a mirror rule is an `https://` prefix
+ --> gripsack.toml:2:1
+  |
+2 | "http://github.com/" = "https://mirror.corp.example/github/"
+  | ^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: a mirror rule is `"https://UPSTREAM/" = "https://MIRROR/"`
+
+error[E0110]: the mirror prefix `https://user:secret@mirror.corp.example/conda/` is not valid: a mirror rule holds no user or password; credentials are never written in the file
+ --> gripsack.toml:3:33
+  |
+3 | "https://conda.anaconda.org/" = "https://user:secret@mirror.corp.example/conda/"
+  |                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: a mirror rule is `"https://UPSTREAM/" = "https://MIRROR/"`
+
+error[E0110]: the upstream prefix `https://github.com` is not valid: a prefix ends in `/`
+ --> gripsack.toml:4:1
+  |
+4 | "https://github.com" = "https://mirror.corp.example/github"
+  | ^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: write "https://github.com/"
+
+error[E0110]: the mirror prefix `https://mirror.corp.example/github` is not valid: a prefix ends in `/`
+ --> gripsack.toml:4:24
+  |
+4 | "https://github.com" = "https://mirror.corp.example/github"
+  |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: write "https://mirror.corp.example/github/"
+
+error[E0110]: the mirror prefix `https://mirror.corp.example/objects/?via=proxy` is not valid: a prefix has no query and no fragment
+ --> gripsack.toml:5:44
+  |
+5 | "https://objects.githubusercontent.com/" = "https://mirror.corp.example/objects/?via=proxy"
+  |                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: a mirror rule is `"https://UPSTREAM/" = "https://MIRROR/"`
+
+error[E0110]: the upstream prefix `github.com/` is not valid: a URL starts with a scheme, as in `https://`
+ --> gripsack.toml:8:1
+  |
+8 | "github.com/" = "https://mirror.corp.example/github/"
+  | ^^^^^^^^^^^^^
+  |
+  = help: a mirror rule is `"https://UPSTREAM/" = "https://MIRROR/"`

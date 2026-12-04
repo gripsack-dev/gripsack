@@ -12,8 +12,11 @@ pub struct FileId(pub u32);
 /// A byte range of one source text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Span {
+    /// The text the range is in.
     pub file: FileId,
+    /// The first byte of the range.
     pub start: u32,
+    /// The byte after the last one of the range.
     pub end: u32,
 }
 
@@ -36,50 +39,81 @@ impl Span {
 /// A value with the place it was written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Spanned<T> {
+    /// What was written, lowered.
     pub value: T,
+    /// Where it was written.
     pub span: Span,
 }
 
 impl<T> Spanned<T> {
+    /// `value`, written at `span`.
     pub fn new(value: T, span: Span) -> Self {
         Spanned { value, span }
     }
 }
 
+/// Whether a diagnostic fails the command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
+    /// The command fails: an `E` code.
     Error,
+    /// The command goes on: a `W` code.
     Warning,
 }
 
 /// The codes (docs/spec/cli.md): `E01xx` for `gripsack.toml`, `E02xx` for the
-/// lock and inference, `E03xx` for fetching, `E04xx` for the workspace, `E05xx` for deployment. A code keeps its meaning forever. The
-/// codes of the other areas are added by the components that report them.
+/// lock and inference, `E03xx` for fetching, `E04xx` for the workspace,
+/// `E05xx` for deployment and `E07xx` for the command line. A code keeps its
+/// meaning forever. The codes of the other areas are added by the components
+/// that report them, each with its fixture (`CLI-2`).
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Code {
+    /// `E0101`: the text is not TOML, or a key is written twice.
     TomlSyntax = 101,
+    /// `E0102`: a key no table of the file takes.
     UnknownKey = 102,
+    /// `E0103`: a value of another type than its key takes.
     WrongType = 103,
+    /// `E0104`: a tool names no source, an unknown one or two, or its string is malformed.
     UnknownSource = 104,
+    /// `E0105`: a tool, environment, hook, command or variable name that is not one.
     InvalidName = 105,
+    /// `E0106`: a path or a destination that is not one.
     InvalidPath = 106,
+    /// `E0107`: a pattern that is not a glob.
     InvalidGlob = 107,
+    /// `E0108`: a version requirement that cannot be read.
     InvalidVersion = 108,
+    /// `E0109`: a key that the tool's source does not take.
     KeyNotForSource = 109,
+    /// `E0110`: a mirror that is not an `https` prefix ending in `/`, or has credentials.
     InvalidMirror = 110,
+    /// `E0111`: a `host` that is not a bare DNS name, or is `github.com`.
     InvalidHost = 111,
+    /// `E0120`: one tool name used twice in the file.
     DuplicateTool = 120,
+    /// `E0121`: a reference to a tool the file does not declare.
     UnknownTool = 121,
+    /// `E0122`: a reference to an environment the file does not declare.
     UnknownEnvironment = 122,
+    /// `E0123`: `PATH` set in an `[env]` table.
     PathInEnv = 123,
+    /// `E0124`: a `schema` this `grip` does not read.
     UnsupportedSchema = 124,
+    /// `E0125`: a hook's first line names no interpreter.
     HookInterpreter = 125,
+    /// `E0126`: a `[files]` source is missing, or its glob does not match exactly one entry.
     FilesSource = 126,
+    /// `E0127`: an `extends` that names itself, an unknown or extending environment, or one twice.
     InvalidExtends = 127,
+    /// `E0128`: a file under `home/` or `home.NAME/` is hidden by a `[files]` entry.
     HiddenHomeFile = 128,
+    /// `E0129`: one destination lies inside another or is given twice.
     DestinationClash = 129,
+    /// `W0130`: a project's file has a table that only a home workspace deploys.
     HomeOnlyTable = 130,
+    /// `W0131`: a `home.NAME/` directory matches no environment.
     UnmatchedHomeDirectory = 131,
     /// `E0201`: the lock's `version` is missing or is not the one this `grip` reads.
     UnsupportedLockVersion = 201,
@@ -125,6 +159,7 @@ pub enum Code {
     NoSuchEnvironment = 402,
     /// `E0403`: the command is not in the environment and not on `PATH`.
     CommandNotFound = 403,
+    /// `E0404`: no workspace was found, or its files cannot be read or written.
     NoWorkspace = 404,
     /// `E0405`: `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write.
     InitRefused = 405,
@@ -154,6 +189,8 @@ pub enum Code {
     KeptDisplaced = 512,
     /// `E0513`: a hook's interpreter is a path at which this machine has no executable file.
     NoInterpreter = 513,
+    /// `E0701`: a command that is reserved for a later release, with that release.
+    ReservedCommand = 701,
 }
 
 impl Code {
@@ -219,6 +256,7 @@ impl Code {
         Code::NoAtomicExchange,
         Code::KeptDisplaced,
         Code::NoInterpreter,
+        Code::ReservedCommand,
     ];
 
     /// The codes [`lock::read`](crate::lock::read) can report, besides
@@ -251,6 +289,7 @@ impl Code {
         Code::DestinationClash,
     ];
 
+    /// The number of the code, without its letter: 102 for `E0102`.
     #[expect(
         clippy::as_conversions,
         reason = "the discriminant of a `#[repr(u16)]` enum: the cast cannot lose a bit"
@@ -259,6 +298,7 @@ impl Code {
         self as u16
     }
 
+    /// Whether the code is an error or a warning.
     pub fn severity(self) -> Severity {
         match self {
             Code::HomeOnlyTable
@@ -319,6 +359,7 @@ impl Code {
             | Code::MissingObject
             | Code::NoInterpreter
             | Code::StateDirectory
+            | Code::ReservedCommand
             | Code::NoWorkspace
             | Code::InitRefused => Severity::Error,
         }
@@ -339,15 +380,22 @@ impl fmt::Display for Code {
 /// One finding: what is wrong, where, and what to write instead.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Diagnostic {
+    /// Which failure it is.
     pub code: Code,
+    /// What is wrong, in terms of the user's file.
     pub message: String,
+    /// The text that is wrong, when a file holds it.
     pub primary: Option<Span>,
+    /// Other places that explain it, each with what to say there.
     pub labels: Vec<(Span, String)>,
+    /// Facts that explain it, one line each.
     pub notes: Vec<String>,
+    /// What to write or run instead.
     pub help: Option<String>,
 }
 
 impl Diagnostic {
+    /// A diagnostic with a code and a message, and nothing else yet.
     pub fn new(code: Code, message: impl Into<String>) -> Self {
         Diagnostic {
             code,
@@ -359,37 +407,43 @@ impl Diagnostic {
         }
     }
 
+    /// The same, pointing at `span`.
     pub fn at(mut self, span: Span) -> Self {
         self.primary = Some(span);
         self
     }
 
+    /// The same, with `text` said at a second place.
     pub fn label(mut self, span: Span, text: impl Into<String>) -> Self {
         self.labels.push((span, text.into()));
         self
     }
 
+    /// The same, with one more note.
     pub fn note(mut self, text: impl Into<String>) -> Self {
         self.notes.push(text.into());
         self
     }
 
+    /// The same, with `text` as its help line.
     pub fn help(mut self, text: impl Into<String>) -> Self {
         self.help = Some(text.into());
         self
     }
 
+    /// Whether it is an error or a warning: its code's.
     pub fn severity(&self) -> Severity {
         self.code.severity()
     }
 }
 
-/// One or more diagnostics, sorted by position. Never empty.
+/// One or more diagnostics in the order they are shown. Never empty.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report(Vec<Diagnostic>);
 
 impl Report {
-    /// The report of `diagnostics`, or `None` when there is nothing to report.
+    /// The report of `diagnostics`, sorted by position, or `None` when there
+    /// is nothing to report.
     pub fn new(mut diagnostics: Vec<Diagnostic>) -> Option<Self> {
         if diagnostics.is_empty() {
             return None;
@@ -398,10 +452,22 @@ impl Report {
         Some(Report(diagnostics))
     }
 
+    /// The report of `diagnostics` as they are listed: those of one file
+    /// sorted already, a file's before its lock's, or `None` when there is
+    /// nothing to report.
+    pub fn in_order(diagnostics: Vec<Diagnostic>) -> Option<Self> {
+        if diagnostics.is_empty() {
+            return None;
+        }
+        Some(Report(diagnostics))
+    }
+
+    /// The report of one diagnostic.
     pub fn one(diagnostic: Diagnostic) -> Self {
         Report(vec![diagnostic])
     }
 
+    /// What the report holds, in order.
     pub fn diagnostics(&self) -> &[Diagnostic] {
         &self.0
     }
@@ -410,7 +476,9 @@ impl Report {
 /// A line and a column, both from 1. The column counts characters.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
+    /// The line, from 1.
     pub line: u32,
+    /// The character in the line, from 1.
     pub column: u32,
 }
 
@@ -421,10 +489,13 @@ pub struct Sources {
 }
 
 impl Sources {
+    /// No text yet.
     pub fn new() -> Self {
         Sources::default()
     }
 
+    /// Registers `text` under the name shown for it, and returns the id its
+    /// spans carry.
     pub fn add(&mut self, name: impl Into<String>, text: impl Into<String>) -> FileId {
         let id = FileId(clamp(self.files.len()));
         self.files.push((name.into(), text.into()));
@@ -435,10 +506,12 @@ impl Sources {
         self.files.get(usize::try_from(id.0).ok()?)
     }
 
+    /// The name shown for `id`.
     pub fn name(&self, id: FileId) -> Option<&str> {
         self.file(id).map(|(name, _)| name.as_str())
     }
 
+    /// The whole text of `id`.
     pub fn text(&self, id: FileId) -> Option<&str> {
         self.file(id).map(|(_, text)| text.as_str())
     }
@@ -452,6 +525,15 @@ impl Sources {
             offset = offset.saturating_sub(1);
         }
         text.get(..offset)
+    }
+
+    /// The bytes `span` covers in its text, with each end moved back to a
+    /// character boundary inside the text, so that the range can always be
+    /// sliced. `None` when the text is not registered.
+    pub fn range(&self, span: Span) -> Option<std::ops::Range<usize>> {
+        let start = self.before(span.file, span.start)?.len();
+        let end = self.before(span.file, span.end)?.len();
+        Some(start..end.max(start))
     }
 
     /// Where byte `offset` of `file` is.

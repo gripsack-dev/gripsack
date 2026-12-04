@@ -142,7 +142,7 @@ fn store_modes_and_names() {
     use gripsack_engine::fetch::download::Fetch;
     use gripsack_engine::fetch::{FetchCaps, fetch};
     use gripsack_engine::port::{FsRead, MemNet, MemSpool, Name, Permissions};
-    use gripsack_engine::store::{Sha256, object, open_home};
+    use gripsack_engine::store::{Area, Sha256, object, open_home};
 
     under_each_umask(|fs, state| {
         let home = open_home(fs, &fs.root().unwrap(), &Name::new("state").unwrap()).unwrap();
@@ -152,7 +152,15 @@ fn store_modes_and_names() {
         // final component of where it is deployed, and two kinds.
         let put = |name: &str, bits: u32| {
             let name = Name::new(name).unwrap();
-            object::put_file(&name, b"glyphs", Permissions::new(bits), &home, fs).unwrap()
+            object::put_file(
+                &name,
+                b"glyphs",
+                Permissions::new(bits),
+                Area::Shared,
+                &home,
+                fs,
+            )
+            .unwrap()
         };
         let plain = put("Mono.ttf", 0o644);
         assert_eq!(put("Mono.ttf", 0o664), plain);
@@ -199,7 +207,7 @@ fn store_modes_and_names() {
         ] {
             assert_eq!(mode(&root.join(path)), bits, "{path}");
         }
-        assert!(object::verify(&tree, &home, fs).unwrap());
+        assert!(object::verify(&tree, Area::Shared, &home, fs).unwrap());
         assert!(
             std::fs::read_dir(state.join("staging"))
                 .unwrap()
@@ -211,41 +219,159 @@ fn store_modes_and_names() {
 
 // claim: STORE-11
 #[test]
-fn home_is_private() {
-    use gripsack_engine::port::{FsRead, Name, Permissions};
-    use gripsack_engine::store::{StoreError, object, open_home};
+fn state_modes() {
+    use gripsack_engine::env::{EnvError, open_state};
+    use gripsack_engine::port::{FsRead, Locks, Name, Permissions};
+    use gripsack_engine::store::{Area, StoreError, object, private_dir, shared_dir};
     use std::os::unix::fs::PermissionsExt;
 
+    const SHARED: [&str; 3] = ["", "store", "generations"];
+    const PRIVATE: [&str; 6] = [
+        "private",
+        "staging",
+        "envs",
+        "roots",
+        "roots/processes",
+        "locks",
+    ];
+    let name = |text: &str| Name::new(text).unwrap();
+    let chmod = |path: &std::path::Path, bits: u32| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(bits)).unwrap();
+    };
+
     under_each_umask(|fs, state| {
-        let name = Name::new("state").unwrap();
-        let open = || open_home(fs, &fs.root().unwrap(), &name);
-        let home = open().unwrap();
-        for dir in [state.to_owned(), state.join("store"), state.join("staging")] {
-            assert_eq!(mode(&dir), 0o700, "{dir:?}");
+        let open = || open_state(fs, std::path::Path::new("/state"));
+        let opened = open().unwrap();
+        let home = opened.home();
+        for dir in SHARED {
+            assert_eq!(mode(&state.join(dir)), 0o711, "{dir}");
+        }
+        for dir in PRIVATE {
+            assert_eq!(mode(&state.join(dir)), 0o700, "{dir}");
         }
 
-        // A displaced private file is `0444` in the store, and no one but
-        // its owner gets as far as the store.
-        let secret = Name::new("id_ed25519").unwrap();
-        let kept = object::put_file(&secret, b"key", Permissions::new(0o600), &home, fs).unwrap();
+        // A generation is passed through like the store: its `home/`,
+        // `root/` and `bin/` with their directories. Its `session/` is not.
+        let generations = shared_dir(
+            fs,
+            &fs.open_dir(&fs.root().unwrap(), &name("state")).unwrap(),
+            &name("generations"),
+        )
+        .unwrap();
+        let generation = shared_dir(fs, &generations, &name("1")).unwrap();
+        for tree in ["home", "root", "bin"] {
+            let top = shared_dir(fs, &generation, &name(tree)).unwrap();
+            shared_dir(fs, &top, &name(".config")).unwrap();
+            for dir in [tree.to_owned(), format!("{tree}/.config")] {
+                assert_eq!(
+                    mode(&state.join("generations/1").join(&dir)),
+                    0o711,
+                    "{dir}"
+                );
+            }
+        }
+        assert_eq!(mode(&state.join("generations/1")), 0o711);
+        private_dir(fs, &generation, &name("session")).unwrap();
+        assert_eq!(mode(&state.join("generations/1/session")), 0o700);
+
+        // A file outside an object is its owner's: a lock, also in a
+        // directory the adapter has to make itself.
+        for dir in ["locks", "roots/processes"] {
+            let dir = state.join(dir);
+            drop(FlockLocks::new(&dir).exclusive(&name("held")).unwrap());
+            assert_eq!(mode(&dir.join("held")), 0o600);
+            assert_eq!(mode(&dir), 0o700);
+            std::fs::remove_file(dir.join("held")).unwrap();
+        }
+        std::fs::remove_dir(state.join("locks")).unwrap();
+        drop(
+            FlockLocks::new(state.join("locks"))
+                .shared(&name("store"))
+                .unwrap(),
+        );
+        assert_eq!(mode(&state.join("locks")), 0o700);
+        assert_eq!(mode(&state.join("locks/store")), 0o600);
+
+        // What was read from a destination is kept under `private/`, sealed
+        // like any object, and `store/` does not get it.
+        let secret = name("id_ed25519");
+        let put = |area| {
+            object::put_file(&secret, b"key", Permissions::new(0o600), area, home, fs).unwrap()
+        };
+        let kept = put(Area::Private);
         let file = state
-            .join("store")
+            .join("private")
             .join(kept.to_string())
             .join("id_ed25519");
+        assert_eq!(std::fs::read(&file).unwrap(), b"key");
         assert_eq!(mode(&file), 0o444);
-        assert_eq!(mode(state), 0o700);
+        assert_eq!(mode(file.parent().unwrap()), 0o555);
+        assert!(object::verify(&kept, Area::Private, home, fs).unwrap());
+        assert!(!object::present(&kept, Area::Shared, home, fs).unwrap());
+        assert!(
+            std::fs::read_dir(state.join("store"))
+                .unwrap()
+                .next()
+                .is_none()
+        );
+        assert_eq!(put(Area::Shared), kept);
+        assert!(state.join("store").join(kept.to_string()).is_dir());
+        assert_eq!(mode(&state.join("private")), 0o700);
 
-        // One that group or others can read, write or enter is refused,
-        // and is not changed.
-        for open_to in [0o750, 0o705, 0o720, 0o702, 0o710, 0o701, 0o755, 0o777] {
-            std::fs::set_permissions(state, std::fs::Permissions::from_mode(open_to)).unwrap();
-            let refused = open().unwrap_err();
-            assert_eq!(refused.code(), Some("E0509"), "{open_to:o}");
-            assert!(matches!(refused, StoreError::HomeNotPrivate { .. }));
-            assert!(refused.to_string().contains("chmod 700"));
-            assert_eq!(mode(state), open_to);
+        // The mode of a state directory that exists is its owner's: closed,
+        // open to read, or as it was made. None is changed.
+        for theirs in [0o700, 0o710, 0o701, 0o750, 0o755, 0o711] {
+            chmod(state, theirs);
+            open().unwrap();
+            assert_eq!(mode(state), theirs);
         }
-        std::fs::set_permissions(state, std::fs::Permissions::from_mode(0o700)).unwrap();
-        open().unwrap();
+
+        // Group or others writing where `current` and the objects are.
+        for dir in SHARED {
+            let dir = state.join(dir);
+            for open_to in [0o731, 0o713, 0o775, 0o757, 0o777, 0o720, 0o702] {
+                chmod(&dir, open_to);
+                let refused = open().unwrap_err();
+                assert_eq!(refused.code(), Some("E0509"), "{dir:?} {open_to:o}");
+                assert!(
+                    matches!(refused, EnvError::State(StoreError::StateWritable { .. })),
+                    "{refused:?}"
+                );
+                assert!(refused.to_string().contains("chmod go-w"), "{refused}");
+                assert_eq!(mode(&dir), open_to);
+            }
+            chmod(&dir, 0o711);
+            open().unwrap();
+        }
+
+        // Any bit of theirs on a directory that is its owner's alone.
+        for dir in PRIVATE {
+            let dir = state.join(dir);
+            for open_to in [
+                0o710, 0o701, 0o740, 0o704, 0o720, 0o702, 0o711, 0o755, 0o777,
+            ] {
+                chmod(&dir, open_to);
+                let refused = open().unwrap_err();
+                assert_eq!(refused.code(), Some("E0509"), "{dir:?} {open_to:o}");
+                assert!(
+                    matches!(refused, EnvError::State(StoreError::StateNotPrivate { .. })),
+                    "{refused:?}"
+                );
+                assert!(refused.to_string().contains("chmod 700"), "{refused}");
+                assert_eq!(mode(&dir), open_to);
+            }
+            chmod(&dir, 0o700);
+            open().unwrap();
+        }
+
+        // A directory made by hand before the first use keeps its mode too,
+        // and what is made in it has the modes above.
+        let by_hand = state.with_file_name("by-hand");
+        std::fs::create_dir(&by_hand).unwrap();
+        chmod(&by_hand, 0o755);
+        open_state(fs, std::path::Path::new("/by-hand")).unwrap();
+        assert_eq!(mode(&by_hand), 0o755);
+        assert_eq!(mode(&by_hand.join("store")), 0o711);
+        assert_eq!(mode(&by_hand.join("private")), 0o700);
     });
 }

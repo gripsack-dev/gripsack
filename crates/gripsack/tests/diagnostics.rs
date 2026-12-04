@@ -1,0 +1,441 @@
+//! Spec: docs/spec/cli.md
+//!
+//! One fixture or more for every `Code` (`CLI-2`). A fixture is a directory
+//! of `tests/fixtures/diagnostics/` named `CODE-what`: the files of a
+//! workspace as the user wrote them, `args` (the command line; `check`
+//! when the file is absent), and the two renderings of what `grip` then
+//! reports, checked byte for byte: `expected.stderr`, the text of the
+//! terminal, and `expected.json`, the object of `--json`.
+//!
+//! The command runs whole, from the clap types to the `Output`, over the
+//! in-memory ports. What a file of the workspace cannot say (what the
+//! network answers, the machine's glibc, the mode of the state directory) is
+//! the fixture's scene in [`SCENES`]. A code that no command of this build
+//! reports yet has its diagnostic written out in [`PLANNED`], so its
+//! rendering is fixed before its reader lands.
+//!
+//! `BLESS=1 cargo test -p gripsack --test diagnostics` rewrites the expected
+//! files; read the diff before committing it.
+
+#[expect(
+    dead_code,
+    reason = "the engine's test machine: this crate uses a part"
+)]
+#[path = "../../gripsack-engine/tests/support/world.rs"]
+mod world;
+
+use clap::Parser;
+use gripsack_cli::cli::{Cli, SelfUpdateArgs};
+use gripsack_cli::commands::{self, Caps, StateLocks};
+use gripsack_cli::output::{Output, Terminal};
+use gripsack_cli::render;
+use gripsack_engine::port::{
+    Fs, FsRead, Host, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings, Permissions,
+};
+use gripsack_manifest::diag::{Code, Diagnostic, Span};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use world::{STATE, WORKSPACE};
+
+/// What a fixture's files cannot say.
+struct Scene {
+    fs: MemFs,
+    net: MemNet,
+    /// The glibc of the machine.
+    glibc: Option<(u32, u32)>,
+    /// The fixture's directory, for the bodies the network serves.
+    fixture: PathBuf,
+}
+
+impl Scene {
+    /// Serve `body` at `url`.
+    fn serve(&mut self, url: &str, body: impl Into<Vec<u8>>) {
+        self.net = std::mem::take(&mut self.net).serve(url, body);
+    }
+
+    /// Serve the fixture's file `name` at `url`.
+    fn serve_file(&mut self, url: &str, name: &str) {
+        let body = std::fs::read(self.fixture.join(name)).unwrap();
+        self.serve(url, body);
+    }
+}
+
+/// A tar archive of one file.
+fn tar_of(path: &str, bytes: &[u8]) -> tar::Builder<Vec<u8>> {
+    let mut builder = tar::Builder::new(Vec::new());
+    let mut header = tar::Header::new_gnu();
+    header.set_size(bytes.len() as u64);
+    header.set_mode(0o755);
+    builder.append_data(&mut header, path, bytes).unwrap();
+    builder
+}
+
+const TOOL_URL: &str = "https://example.org/dl/tool";
+const ARCHIVE_URL: &str = "https://example.org/dl/tool.tar";
+
+/// Sets a scene.
+type Set = fn(&mut Scene);
+
+/// The scene of each fixture that has one, by the fixture's name.
+const SCENES: &[(&str, Set)] = &[
+    ("E0211-ambiguous-asset", |scene| {
+        scene.serve_file(world::RELEASES, "releases.json");
+    }),
+    ("E0212-no-asset", |scene| {
+        scene.serve_file(world::RELEASES, "releases.json");
+    }),
+    ("E0213-asset-not-matched", |scene| {
+        scene.serve_file(world::RELEASES, "releases.json");
+    }),
+    ("E0222-no-release", |scene| {
+        scene.serve_file(world::RELEASES, "releases.json");
+    }),
+    // A program linked against musl, locked on a machine that has glibc.
+    ("E0223-asset-cannot-run", |scene| {
+        let musl = world::Elf {
+            loader: Some(world::MUSL_LOADER),
+            needed: &["libc.musl-x86_64.so.1"],
+            ..world::gnu(&[])
+        };
+        scene.serve(TOOL_URL, world::elf(musl));
+    }),
+    // A program that needs glibc 2.38, for a file that states 2.28.
+    ("E0224-glibc-too-new", |scene| {
+        scene.serve(TOOL_URL, world::elf(world::gnu(&["GLIBC_2.38"])));
+    }),
+    // The host serves other bytes than the lock names.
+    ("E0301-download-digest", |scene| {
+        scene.serve(TOOL_URL, "#!/bin/sh\necho changed\n");
+    }),
+    // The bytes the lock names, which are not the tree it names.
+    ("E0302-tree-digest", |scene| {
+        scene.serve(TOOL_URL, "#!/bin/sh\necho tool 1.0\n");
+    }),
+    // A link that leaves the archive's root.
+    ("E0303-unsafe-archive", |scene| {
+        let mut builder = tar_of("tool/bin/tool", b"#!/bin/sh\n");
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(tar::EntryType::Symlink);
+        header.set_size(0);
+        builder
+            .append_link(&mut header, "tool/out", "../../etc/passwd")
+            .unwrap();
+        scene.serve(ARCHIVE_URL, builder.into_inner().unwrap());
+    }),
+    // One entry more than an archive may have.
+    ("E0304-archive-limit", |scene| {
+        let mut builder = tar::Builder::new(Vec::new());
+        for index in 0..=100_000 {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(0);
+            header.set_mode(0o644);
+            builder
+                .append_data(&mut header, format!("tool/{index}"), std::io::empty())
+                .unwrap();
+        }
+        scene.serve(ARCHIVE_URL, builder.into_inner().unwrap());
+    }),
+    // E0305: the host has nothing at the URL, which needs no scene.
+    // A zip whose one entry is compressed with LZMA.
+    ("E0306-unsupported-archive", |scene| {
+        scene.serve_file("https://example.org/dl/tool.zip", "tool.zip");
+    }),
+    ("E0401-host-cannot-run", |scene| scene.glibc = Some((2, 17))),
+    // Group and others can write the state directory.
+    ("E0509-state-directory", |scene| {
+        let root = scene.fs.root().unwrap();
+        let name = Name::new(STATE.trim_start_matches('/')).unwrap();
+        scene
+            .fs
+            .create_dir(&root, &name, Permissions::new(0o777))
+            .unwrap();
+    }),
+];
+
+/// A diagnostic no command of this build reports yet, pointing at `at` in
+/// the fixture's `gripsack.toml`.
+struct Planned {
+    fixture: &'static str,
+    /// The issue that brings the code's reader: the fixture then runs it.
+    issue: &'static str,
+    at: &'static str,
+    diagnostic: fn(Option<Span>) -> Diagnostic,
+}
+
+/// The codes of the home plan (docs/spec/deploy.md, docs/spec/machines.md),
+/// which is not built: `E0125`, `E0126`, `E0128` and `W0131`.
+const PLANNED: &[Planned] = &[
+    Planned {
+        fixture: "E0125-hook-interpreter",
+        issue: "#538",
+        at: "\"hooks/fonts.sh\"",
+        diagnostic: |span| {
+            located(
+                Diagnostic::new(
+                    Code::HookInterpreter,
+                    "the first line of `hooks/fonts.sh` names no interpreter: `#!/usr/bin/env fc-cache` is not a command or a tool of the environment `default`",
+                ),
+                span,
+            )
+            .help("write `#!/bin/sh`, another absolute path, or `#!/usr/bin/env NAME` with a tool of the environment")
+        },
+    },
+    Planned {
+        fixture: "E0126-files-source",
+        issue: "#478",
+        at: "\"config/nvim\"",
+        diagnostic: |span| {
+            located(
+                Diagnostic::new(
+                    Code::FilesSource,
+                    "the source `config/nvim` of `~/.config/nvim` is not in the workspace",
+                ),
+                span,
+            )
+            .help("create `config/nvim`, or name the file or directory that is there")
+        },
+    },
+    Planned {
+        fixture: "E0128-hidden-home-file",
+        issue: "#478",
+        at: "\"~/.gitconfig\"",
+        diagnostic: |span| {
+            located(
+                Diagnostic::new(
+                    Code::HiddenHomeFile,
+                    "`home/.gitconfig` is hidden by the `[files]` entry `~/.gitconfig`",
+                ),
+                span,
+            )
+            .help("remove `home/.gitconfig`, or the entry")
+        },
+    },
+    Planned {
+        fixture: "W0131-unmatched-home-directory",
+        issue: "#478",
+        at: "",
+        diagnostic: |_| {
+            Diagnostic::new(
+                Code::UnmatchedHomeDirectory,
+                "`home.laptop/` matches no environment of the file",
+            )
+            .help("add `[environments.laptop]`, or rename the directory after an environment")
+        },
+    },
+];
+
+fn located(diagnostic: Diagnostic, span: Option<Span>) -> Diagnostic {
+    match span {
+        Some(span) => diagnostic.at(span),
+        None => diagnostic,
+    }
+}
+
+/// `grip self-update` is the binary's own and has no diagnostic (#501).
+struct NoSelfUpdate;
+
+impl commands::Carried for NoSelfUpdate {
+    fn self_update(&self, _: SelfUpdateArgs, _: &mut Output<'_>) -> u8 {
+        panic!("no fixture runs self-update")
+    }
+}
+
+/// Every file below `from`, relative to it.
+fn files(from: &Path, below: &Path, found: &mut Vec<PathBuf>) {
+    let mut entries: Vec<_> = std::fs::read_dir(from.join(below))
+        .unwrap()
+        .map(|entry| entry.unwrap())
+        .collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = below.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            files(from, &path, found);
+        } else {
+            found.push(path);
+        }
+    }
+}
+
+/// What the fixture's directory holds beside the workspace.
+const NOT_OF_THE_WORKSPACE: &[&str] = &[
+    "args",
+    "expected.stderr",
+    "expected.json",
+    "releases.json",
+    "tool.zip",
+];
+
+/// The text of the terminal and the object of `--json` for one fixture, and
+/// the codes it reported.
+fn run(fixture: &Path) -> (String, String, Vec<Code>) {
+    let name = fixture.file_name().unwrap().to_str().unwrap();
+    let mut scene = Scene {
+        fs: MemFs::new(),
+        net: MemNet::new(),
+        glibc: Some((2, 39)),
+        fixture: fixture.to_path_buf(),
+    };
+    world::dir(&scene.fs, WORKSPACE);
+    let mut found = Vec::new();
+    files(fixture, Path::new(""), &mut found);
+    for path in found {
+        let relative = path.to_str().unwrap();
+        if NOT_OF_THE_WORKSPACE.contains(&relative) {
+            continue;
+        }
+        let bytes = std::fs::read(fixture.join(&path)).unwrap();
+        let mode = if relative.contains("/bin/") {
+            0o755
+        } else {
+            0o644
+        };
+        world::file(&scene.fs, &format!("{WORKSPACE}/{relative}"), &bytes, mode);
+    }
+    if let Some((_, set)) = SCENES.iter().find(|(scene, _)| *scene == name) {
+        set(&mut scene);
+    }
+
+    let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+    let mut out = Output::new(&mut stdout, &mut stderr, Terminal::default());
+    if let Some(planned) = PLANNED.iter().find(|planned| planned.fixture == name) {
+        assert!(planned.issue.starts_with('#'));
+        let text = std::fs::read_to_string(fixture.join("gripsack.toml")).unwrap();
+        let file = out.sources().add("gripsack.toml", text.clone());
+        let span = text
+            .find(planned.at)
+            .filter(|_| !planned.at.is_empty())
+            .map(|start| Span::new(file, start..start + planned.at.len()));
+        out.diagnostics(&[(planned.diagnostic)(span)]);
+    } else {
+        let args = std::fs::read_to_string(fixture.join("args")).unwrap_or_else(|_| "check".into());
+        let cli = Cli::try_parse_from(std::iter::once("grip").chain(args.split_whitespace()))
+            .unwrap_or_else(|error| panic!("{name}: {error}"));
+        let host: Host = world::host(scene.glibc);
+        let (locks, roots) = (MemLocks::new(), MemLocks::new());
+        let caps = Caps {
+            fs: &scene.fs,
+            host: &host,
+            cwd: Path::new(WORKSPACE),
+            net: &scene.net,
+            network: &NetSettings::default(),
+            spool: &MemSpool::new(),
+            spawn: &MemSpawn::new(),
+            state: Some(StateLocks {
+                locks: &locks,
+                roots: &roots,
+            }),
+        };
+        let status = commands::status(cli, &NoSelfUpdate, &caps, &mut out);
+        let failed = out
+            .reported()
+            .iter()
+            .any(|diagnostic| diagnostic.code.to_string().starts_with('E'));
+        assert_eq!(
+            status,
+            if failed { 2 } else { 0 },
+            "{name}: the exit status"
+        );
+    }
+    let codes = out
+        .reported()
+        .iter()
+        .map(|diagnostic| diagnostic.code)
+        .collect();
+    let mut json = render::json(out.reported(), out.registered());
+    json.push('\n');
+    drop(out);
+    assert_eq!(stdout, b"", "{name}: nothing is a result");
+    (String::from_utf8(stderr).unwrap(), json, codes)
+}
+
+// claim: CLI-2
+#[test]
+fn every_code() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/diagnostics");
+    let mut fixtures: Vec<PathBuf> = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    fixtures.sort();
+    let bless = std::env::var_os("BLESS").is_some();
+    let mut covered = BTreeSet::new();
+    let mut wrong = Vec::new();
+    for fixture in &fixtures {
+        let name = fixture.file_name().unwrap().to_str().unwrap();
+        let (text, json, codes) = run(fixture);
+        let Some(code) = codes
+            .iter()
+            .copied()
+            .find(|code| name.starts_with(&format!("{code}-")))
+        else {
+            wrong.push(format!(
+                "{name} does not report the code it is named after:\n{text}"
+            ));
+            continue;
+        };
+        if let Some(other) = codes.iter().find(|other| **other != code) {
+            wrong.push(format!("{name} reports {other} as well:\n{text}"));
+        }
+        covered.insert(code);
+        for (file, rendered) in [("expected.stderr", &text), ("expected.json", &json)] {
+            let expected = fixture.join(file);
+            if bless {
+                std::fs::write(&expected, rendered).unwrap();
+            } else if std::fs::read_to_string(&expected).ok().as_ref() != Some(rendered) {
+                wrong.push(format!(
+                    "{name}/{file} is not what is rendered:\n{rendered}"
+                ));
+            }
+        }
+        // Text and JSON come from one structure: each code is in both.
+        assert_eq!(
+            text.matches(&format!("[{code}]: ")).count(),
+            json.matches(&format!("\"code\":\"{code}\"")).count(),
+            "{name}"
+        );
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let all: BTreeSet<Code> = Code::ALL.iter().copied().collect();
+    let missing: Vec<String> = all.difference(&covered).map(Code::to_string).collect();
+    assert!(
+        missing.is_empty(),
+        "codes without a fixture under {}: {}",
+        root.display(),
+        missing.join(", ")
+    );
+    for (scene, _) in SCENES {
+        assert!(
+            root.join(scene).is_dir(),
+            "a scene without a fixture: {scene}"
+        );
+    }
+    for planned in PLANNED {
+        assert!(root.join(planned.fixture).is_dir(), "{}", planned.fixture);
+    }
+}
+
+/// `Code::ALL` is every variant: a code that is added to the enum and not to
+/// the list would have no fixture and nobody would know.
+#[test]
+fn the_list_of_codes_is_the_enum() {
+    let mut numbers: Vec<u16> = Code::ALL.iter().map(|code| code.number()).collect();
+    let listed = numbers.len();
+    numbers.dedup();
+    assert_eq!(numbers.len(), listed, "a code is listed twice");
+    assert!(numbers.is_sorted(), "the codes are in number order");
+    let source = include_str!("../../gripsack-manifest/src/diag.rs");
+    let body = source
+        .split_once("pub enum Code {")
+        .and_then(|(_, rest)| rest.split_once("\n}"))
+        .map(|(body, _)| body)
+        .unwrap();
+    let variants = body
+        .lines()
+        .filter(|line| line.contains(" = ") && !line.trim_start().starts_with("//"))
+        .count();
+    assert_eq!(
+        variants, listed,
+        "`Code::ALL` lists every variant of `Code`"
+    );
+}

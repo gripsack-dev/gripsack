@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0221","severity":"error","message":"`grip update` names `rg`, which `gripsack.toml` does not declare","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"name a tool the file declares: `bat`, `ripgrep`"}]}

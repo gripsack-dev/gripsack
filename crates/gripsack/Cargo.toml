@@ -14,7 +14,6 @@ layer = "main"
 # "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
 allowed-deps = [
     "clap",
-    "owo-colors",
     "sha2",
     "flate2",
     "tar",
@@ -41,7 +40,6 @@ gripsack-engine.workspace = true
 gripsack-host.workspace = true
 gripsack-cli.workspace = true
 clap.workspace = true
-owo-colors.workspace = true
 sha2.workspace = true
 flate2 = "1"
 tar = "0.4"

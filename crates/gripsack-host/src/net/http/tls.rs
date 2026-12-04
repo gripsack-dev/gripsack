@@ -12,6 +12,16 @@ use std::{
 
 pub(super) struct Connector {
     pub(super) config: Arc<rustls::ClientConfig>,
+    /// The connection this is given leads to a proxy: open a tunnel to the
+    /// origin before the handshake.
+    pub(super) tunnel: Option<Tunnel>,
+}
+
+/// The tunnel of one origin through the proxy.
+pub(super) struct Tunnel {
+    /// The origin's `HOST:PORT`.
+    pub(super) authority: String,
+    pub(super) proxy: Arc<super::tunnel::Proxy>,
 }
 
 impl ureq::TlsConnector for Connector {
@@ -29,6 +39,9 @@ impl ureq::TlsConnector for Connector {
             .to_owned();
         let mut connection = rustls::ClientConnection::new(Arc::clone(&self.config), server)
             .map_err(io::Error::other)?;
+        if let Some(tunnel) = &self.tunnel {
+            tunnel.proxy.open(&tunnel.authority, &mut *transport)?;
+        }
         // Verify the peer before any HTTP bytes are sent. The original I/O
         // error chain preserves certificate failures and transport timeouts.
         connection.complete_io(&mut transport)?;

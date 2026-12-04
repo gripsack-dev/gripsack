@@ -1,0 +1,29 @@
+[
+  {
+    "tag_name": "v1.2.0",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "id": 1,
+        "name": "tool-cli-x86_64-unknown-linux-gnu.tar.xz",
+        "digest": null
+      },
+      {
+        "id": 2,
+        "name": "tool-lsp-x86_64-unknown-linux-gnu.tar.xz",
+        "digest": null
+      },
+      {
+        "id": 3,
+        "name": "tool-v1.2.0-aarch64-apple-darwin.tar.gz",
+        "digest": null
+      },
+      {
+        "id": 4,
+        "name": "checksums.txt",
+        "digest": null
+      }
+    ]
+  }
+]

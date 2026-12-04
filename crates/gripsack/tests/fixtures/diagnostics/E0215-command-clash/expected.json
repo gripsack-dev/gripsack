@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0215","severity":"error","message":"`fd` and `fdfind` both expose the command `fd`","file":"gripsack.toml","start":59,"end":99,"line":3,"column":10,"notes":[],"help":"give one of them another name: `bin = [{ NAME = \"bin/fd\" }]` in `fdfind`, or `bin = []` to expose none"}]}

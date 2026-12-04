@@ -1,0 +1,12 @@
+Validate the file and the lock, offline
+
+Usage: grip check [OPTIONS]
+
+Options:
+  -C <DIR>       Act as if started in DIR
+      --json     Write the diagnostics as one JSON object to stdout
+      --home     Use the home workspace, skipping the search for a gripsack.toml
+      --locked   Fail instead of completing the lock
+      --yes      Answer yes to confirmations
+      --verbose  Write progress to stderr also when it is not a terminal
+  -h, --help     Print help

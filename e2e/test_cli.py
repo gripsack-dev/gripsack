@@ -6,7 +6,6 @@ from conftest import grip
 COMMANDS = ["init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply",
             "rollback", "generations", "status", "gc", "doctor", "self-update"]
 RESERVED = {"add": "1.1.0", "remove": "1.1.0", "adopt": "1.1.0", "env": "1.2.0", "hook": "1.2.0"}
-UNBUILT = "not yet implemented in this 1.0 development build"
 
 
 def listed(help_text: str) -> list[str]:
@@ -34,7 +33,11 @@ def test_unbuilt_commands_fail_with_one_clear_error(sandbox, command):
     result = grip(command)
     assert result.returncode == 2
     assert result.stdout == ""
-    assert result.stderr.strip().splitlines() == [f"error: `grip {command}` is {UNBUILT}"]
+    assert result.stderr == (
+        f"error[E0701]: `grip {command}` is not built yet and arrives in 1.0.0\n"
+        " |\n"
+        " = help: this is a development build: the release has the command\n"
+    )
 
 
 def test_run_takes_a_command(sandbox):
@@ -49,10 +52,12 @@ def test_run_takes_a_command(sandbox):
 
 @pytest.mark.parametrize("command, release", RESERVED.items())
 def test_reserved_commands_name_their_release(sandbox, command, release):
-    args = {"add": ["x"], "remove": ["x"], "adopt": ["x"], "hook": ["bash"]}.get(command, [])
-    result = grip(command, *args)
-    assert result.returncode == 2
-    assert f"error[E0701]: `grip {command}` is reserved and arrives in {release}" in result.stderr
+    # Whatever follows the name: the arguments it will take, or none.
+    for args in ([], ["x", "-e", "cpp"], ["--help-me"]):
+        result = grip(command, *args)
+        assert result.returncode == 2
+        assert result.stdout == ""
+        assert result.stderr.startswith(f"error[E0701]: `grip {command}` is reserved and arrives in {release}\n |\n = help: ")
     assert command not in listed(grip("--help").stdout)
 
 
@@ -60,3 +65,13 @@ def test_a_command_of_an_earlier_release_is_unknown(sandbox):
     result = grip("why-owns", "x")
     assert result.returncode == 2
     assert "unrecognized subcommand" in result.stderr
+
+
+def test_the_options_have_one_spelling_each(sandbox):
+    """docs/spec/cli.md, Global options: `-C` and `--yes` have no second form."""
+    for args in (["--dir", ".", "check"], ["-y", "check"], ["-v", "check"]):
+        result = grip(*args)
+        assert result.returncode == 2
+        assert "unexpected argument" in result.stderr
+    assert grip("--yes", "--verbose", "-C", str(sandbox), "check").returncode == 2  # E0404, not a usage error
+    assert "E0404" in grip("--yes", "--verbose", "-C", str(sandbox), "check").stderr

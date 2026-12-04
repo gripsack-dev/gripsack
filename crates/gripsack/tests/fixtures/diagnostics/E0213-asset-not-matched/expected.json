@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0213","severity":"error","message":"`tool`: `asset = \"tool-*-linux-amd64.zip\"` matches no asset of release `v1.2.0`","file":"gripsack.toml","start":15,"end":67,"line":2,"column":8,"notes":["its assets: `tool-v1.2.0-x86_64-unknown-linux-musl.tar.gz`, `tool-v1.2.0-aarch64-apple-darwin.tar.gz`"],"help":"write a pattern that matches exactly one asset"}]}

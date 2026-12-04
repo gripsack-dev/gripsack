@@ -407,6 +407,17 @@ pub fn net_refusals<N: Net>(net: &N) {
         net.get("https://gripsack.invalid/a", None, spent),
         Err(NetError::TimedOut)
     ));
+    // Every token has the variable it came from, and that is a name.
+    let credentials = net.credentials();
+    assert_eq!(credentials.variables.len(), net.tokens().len());
+    for variable in &credentials.variables {
+        assert!(
+            variable
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte == b'_'),
+            "{variable}"
+        );
+    }
 }
 
 /// The transfer suite, for a [`Net`] and the URLs its harness serves.
