@@ -1,0 +1,5 @@
+vtest_0.1.0_checksums.txt
+vtest_darwin_i386.tar.gz
+vtest_darwin_x86_64.tar.gz
+vtest_linux_i386.tar.gz
+vtest_linux_x86_64.tar.gz

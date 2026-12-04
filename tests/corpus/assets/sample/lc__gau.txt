@@ -1,0 +1,9 @@
+gau_2.2.4_checksums.txt
+gau_2.2.4_checksums.txt.sig
+gau_2.2.4_darwin_amd64.tar.gz
+gau_2.2.4_darwin_arm64.tar.gz
+gau_2.2.4_linux_386.tar.gz
+gau_2.2.4_linux_amd64.tar.gz
+gau_2.2.4_linux_arm64.tar.gz
+gau_2.2.4_windows_386.zip
+gau_2.2.4_windows_amd64.zip

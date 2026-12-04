@@ -1,0 +1,15 @@
+opengrep_linux_aarch64
+opengrep_linux_aarch64.cert
+opengrep_linux_aarch64.sig
+opengrep_linux_x86
+opengrep_linux_x86.cert
+opengrep_linux_x86.sig
+opengrep_osx_arm64
+opengrep_osx_arm64.cert
+opengrep_osx_arm64.sig
+opengrep_osx_x86
+opengrep_osx_x86.cert
+opengrep_osx_x86.sig
+opengrep_windows_x86.zip
+opengrep_windows_x86.zip.cert
+opengrep_windows_x86.zip.sig

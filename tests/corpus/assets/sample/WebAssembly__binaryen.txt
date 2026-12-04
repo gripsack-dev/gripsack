@@ -1,0 +1,12 @@
+binaryen-version_134.a-aarch64-linux.tar.gz
+binaryen-version_134.a-aarch64-linux.tar.gz.sha256
+binaryen-version_134.a-arm64-macos.tar.gz
+binaryen-version_134.a-arm64-macos.tar.gz.sha256
+binaryen-version_134.a-arm64-windows.tar.gz
+binaryen-version_134.a-arm64-windows.tar.gz.sha256
+binaryen-version_134.a-x86_64-linux.tar.gz
+binaryen-version_134.a-x86_64-linux.tar.gz.sha256
+binaryen-version_134.a-x86_64-macos.tar.gz
+binaryen-version_134.a-x86_64-macos.tar.gz.sha256
+binaryen-version_134.a-x86_64-windows.tar.gz
+binaryen-version_134.a-x86_64-windows.tar.gz.sha256

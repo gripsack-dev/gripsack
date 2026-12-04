@@ -1,0 +1,4 @@
+tere-1.6.0-aarch64-unknown-linux-gnu.zip
+tere-1.6.0-x86_64-pc-windows-gnu.zip
+tere-1.6.0-x86_64-unknown-linux-gnu.zip
+tere-1.6.0-x86_64-unknown-linux-musl.zip

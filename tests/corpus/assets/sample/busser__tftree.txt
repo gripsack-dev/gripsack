@@ -1,0 +1,9 @@
+checksums.txt
+tftree_0.2.0_darwin_amd64.tar.gz
+tftree_0.2.0_darwin_arm64.tar.gz
+tftree_0.2.0_linux_386.tar.gz
+tftree_0.2.0_linux_amd64.tar.gz
+tftree_0.2.0_linux_arm64.tar.gz
+tftree_0.2.0_windows_386.zip
+tftree_0.2.0_windows_amd64.zip
+tftree_0.2.0_windows_arm64.zip

@@ -1,0 +1,14 @@
+trdsql_v1.2.3_darwin_amd64.zip
+trdsql_v1.2.3_darwin_arm64.zip
+trdsql_v1.2.3_linux_386.zip
+trdsql_v1.2.3_linux_amd64.zip
+trdsql_v1.2.3_linux_arm-5.zip
+trdsql_v1.2.3_linux_arm-6.zip
+trdsql_v1.2.3_linux_arm-7.zip
+trdsql_v1.2.3_linux_arm64.zip
+trdsql_v1.2.3_linux_mips.zip
+trdsql_v1.2.3_linux_mips64.zip
+trdsql_v1.2.3_linux_mipsle.zip
+trdsql_v1.2.3_linux_old_amd64.zip
+trdsql_v1.2.3_windows_386.zip
+trdsql_v1.2.3_windows_amd64.zip

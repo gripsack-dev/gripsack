@@ -1,0 +1,10 @@
+darwin_amd64.tar
+darwin_amd64.tar.md5.txt
+darwin_arm64.tar
+darwin_arm64.tar.md5.txt
+linux_amd64.tar
+linux_amd64.tar.md5.txt
+linux_arm64.tar
+linux_arm64.tar.md5.txt
+windows_amd64.zip
+windows_amd64.zip.md5.txt

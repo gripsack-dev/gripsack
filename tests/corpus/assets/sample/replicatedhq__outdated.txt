@@ -1,0 +1,8 @@
+outdated_0.4.1_checksums.txt
+outdated_darwin_amd64.tar.gz
+outdated_darwin_arm64.tar.gz
+outdated_linux_386.tar.gz
+outdated_linux_amd64.tar.gz
+outdated_linux_arm64.tar.gz
+outdated_windows_386.zip
+outdated_windows_amd64.zip

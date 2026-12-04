@@ -1,0 +1,9 @@
+weaviate-v1.41.0-darwin-all.zip
+weaviate-v1.41.0-darwin-all.zip.md5
+weaviate-v1.41.0-darwin-all.zip.sha256
+weaviate-v1.41.0-linux-amd64.tar.gz
+weaviate-v1.41.0-linux-amd64.tar.gz.md5
+weaviate-v1.41.0-linux-amd64.tar.gz.sha256
+weaviate-v1.41.0-linux-arm64.tar.gz
+weaviate-v1.41.0-linux-arm64.tar.gz.md5
+weaviate-v1.41.0-linux-arm64.tar.gz.sha256

@@ -1,0 +1,6 @@
+replibyte_v0.10.0_x86_64-apple-darwin.zip
+replibyte_v0.10.0_x86_64-apple-darwin.zip.sha256sum
+replibyte_v0.10.0_x86_64-pc-windows-gnu.exe.zip
+replibyte_v0.10.0_x86_64-pc-windows-gnu.exe.zip.sha256sum
+replibyte_v0.10.0_x86_64-unknown-linux-musl.tar.gz
+replibyte_v0.10.0_x86_64-unknown-linux-musl.tar.gz.sha256sum

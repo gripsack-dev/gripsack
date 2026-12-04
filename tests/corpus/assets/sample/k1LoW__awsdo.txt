@@ -1,0 +1,9 @@
+awsdo_1.4.5-1_amd64.deb
+awsdo_1.4.5-1_amd64.rpm
+awsdo_1.4.5-1_arm64.deb
+awsdo_1.4.5-1_arm64.rpm
+awsdo_v1.4.5_darwin_amd64.zip
+awsdo_v1.4.5_darwin_arm64.zip
+awsdo_v1.4.5_linux_amd64.tar.gz
+awsdo_v1.4.5_linux_arm64.tar.gz
+checksums.txt

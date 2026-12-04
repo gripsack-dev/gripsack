@@ -1,0 +1,6 @@
+jiq_darwin_amd64
+jiq_freebsd_amd64
+jiq_linux_386
+jiq_linux_amd64
+jiq_linux_arm
+jiq_windows_amd64.exe

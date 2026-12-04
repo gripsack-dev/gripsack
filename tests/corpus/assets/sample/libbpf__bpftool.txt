@@ -1,0 +1,5 @@
+bpftool-libbpf-v7.8.1-sources.tar.gz
+bpftool-v7.8.1-amd64.tar.gz
+bpftool-v7.8.1-amd64.tar.gz.sha256sum
+bpftool-v7.8.1-arm64.tar.gz
+bpftool-v7.8.1-arm64.tar.gz.sha256sum

@@ -16,16 +16,22 @@ Standard library only. The rules, by their README row:
    that spec exists and, for a file under `src/`, lists it under **Code**;
    every path a spec lists under **Code** exists.
 
+And the corpus of `tests/corpus/assets/` is well formed and append-only
+(SEL-9): every row of `expected.tsv` is covered by a seal in `sealed.txt`, and
+a seal no longer matches once a row under it, or the asset list a row names,
+is changed, moved or removed. `--seal` prints the line that seals new rows.
+
 Evidence or code that does not exist yet is listed in `docs/spec/pending.txt`
 as `ID-or-path #issue`. An entry whose evidence or path exists, or that names
 nothing a spec states, is an error, so the file can only shrink.
 
-Rules 3 and 8, the mutant half of rule 2, the closed-issue rule for pending
-entries and the append-only corpus (SEL-9) are not checked here yet.
+Rules 3 and 8, the mutant half of rule 2 and the closed-issue rule for pending
+entries are not checked here yet.
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import re
 import sys
 import tempfile
@@ -50,6 +56,8 @@ MARKER_SUFFIXES = {".rs", ".py", ".lean", ".tla", ".cfg", ".sh"}
 SKIPPED_DIRS = {"target", ".lake", ".venv", "__pycache__", "node_modules", "vendor", "Extracted"}
 # These two quote markers as examples and plant them in scratch trees.
 MARKER_EXEMPT = {"scripts/check_spec.py", "scripts/test_check_spec.py"}
+ASSET_CORPUS = Path("tests/corpus/assets")
+ASSET_COLUMNS = ["release", "repo", "tag", "result", "pin", "asset"]
 
 
 @dataclass(frozen=True)
@@ -269,6 +277,114 @@ def missing_evidence(claim: Claim, root: Path, theorems: set[str], audit: set[st
     return missing
 
 
+def glob_matches(pattern: str, name: str) -> bool:
+    """The glob of select.md: `*` is any run, `?` is one byte, all else is literal."""
+    parts = (".*" if char == "*" else "." if char == "?" else re.escape(char) for char in pattern)
+    return re.fullmatch("".join(parts), name, re.S) is not None
+
+
+def asset_row(fields: list[str], names: list[str]) -> list[str]:
+    """What is wrong with one row of the asset corpus, given its release's names."""
+    _, _, _, result, pin, asset = fields
+    wrong: list[str] = []
+    if any(not name or name != name.strip() or len(name.split()) != 1 for name in names) or len(set(names)) != len(names):
+        wrong.append("its list has an empty, repeated or spaced name")
+    picked = result.split(" ")
+    if result == "NONE":
+        picked = []
+    elif picked[0] == "MANY":
+        picked = picked[1:]
+        if len(picked) < 2:
+            wrong.append("MANY needs at least two candidates")
+    elif len(picked) != 1:
+        wrong.append(f"result {result!r} is not a name, NONE or MANY with candidates")
+    wrong.extend(f"result names {name}, which its list does not have" for name in picked if name not in names)
+    if pin != "-" and pin not in names:
+        wrong.append(f"pin {pin} is not in its list")
+    if asset != "-":
+        matched = [name for name in names if glob_matches(asset, name)]
+        if pin == "-" or matched != [pin]:
+            wrong.append(f"asset {asset!r} must match the pin and nothing else; it matches {matched}")
+    elif pin != "-" and result != pin:
+        wrong.append("the pick is not the pin, so the row must give the `asset` line that selects the pin")
+    return wrong
+
+
+def corpus_rows(root: Path, corpus: Path) -> tuple[list[tuple[str, bytes]], list[str]]:
+    """The rows of `expected.tsv`, each with the bytes of the list it names."""
+    issues: list[str] = []
+    rows: list[tuple[str, bytes]] = []
+    expected = root / corpus / "expected.tsv"
+    if not expected.is_file():
+        return rows, [f"{corpus}/expected.tsv does not exist"]
+    lines = expected.read_text().split("\n")
+    if lines[0] != "# " + "\t".join(ASSET_COLUMNS) or lines[-1] != "":
+        issues.append(f"{corpus}/expected.tsv: the first line is the header `# {' '.join(ASSET_COLUMNS)}` and the last ends in a newline")
+    seen: set[str] = set()
+    for number, line in enumerate(lines[1:-1], 2):
+        where = f"{corpus}/expected.tsv:{number}"
+        fields = line.split("\t")
+        if len(fields) != len(ASSET_COLUMNS) or not all(fields):
+            issues.append(f"{where}: a row has the {len(ASSET_COLUMNS)} tab-separated fields of the header, `-` for none")
+            continue
+        release = fields[0]
+        listing = root / corpus / f"{release}.txt"
+        if not re.fullmatch(r"[a-z]+/[A-Za-z0-9._-]+", release) or release in seen:
+            issues.append(f"{where}: release {release!r} is repeated or is not GROUP/NAME")
+        elif not listing.is_file():
+            issues.append(f"{where}: {corpus}/{release}.txt does not exist")
+        else:
+            seen.add(release)
+            content = listing.read_bytes()
+            rows.append((line, content))
+            names = content.decode(errors="replace").split("\n")
+            if names.pop() != "":
+                issues.append(f"{where}: {corpus}/{release}.txt does not end in a newline")
+            issues.extend(f"{where}: {reason}" for reason in asset_row(fields, names))
+    for path in sorted((root / corpus).rglob("*.txt")):
+        release = path.relative_to(root / corpus).with_suffix("").as_posix()
+        if release != "sealed" and release not in seen:
+            issues.append(f"{corpus}/{release}.txt is named by no row of expected.tsv")
+    return rows, issues
+
+
+def corpus_seal(rows: list[tuple[str, bytes]]) -> str:
+    """One digest over rows and the lists they name, in order."""
+    digest = hashlib.sha256()
+    for line, content in rows:
+        digest.update(line.encode() + b"\n" + hashlib.sha256(content).hexdigest().encode() + b"\n")
+    return digest.hexdigest()
+
+
+# claim: SEL-9
+def corpus_append_only(root: Path, corpus: Path = ASSET_CORPUS) -> list[str]:
+    """A recorded pick never changes: every seal still matches the rows it was
+    made over, and the last seal covers every row. To add releases, append
+    rows and then the line `--seal` prints; never edit either file above that."""
+    rows, issues = corpus_rows(root, corpus)
+    sealed = root / corpus / "sealed.txt"
+    covered = 0
+    for number, line in enumerate(sealed.read_text().splitlines() if sealed.is_file() else [], 1):
+        where = f"{corpus}/sealed.txt:{number}"
+        seal = re.fullmatch(r"(\d+) ([0-9a-f]{64})", line)
+        if not seal or int(seal.group(1)) <= covered:
+            issues.append(f"{where}: expected `ROWS SHA256` with more rows than the line before")
+            continue
+        covered = int(seal.group(1))
+        if covered > len(rows) or corpus_seal(rows[:covered]) != seal.group(2):
+            issues.append(
+                f"{where}: the first {covered} rows of expected.tsv or their lists are not what was sealed; "
+                "the corpus is append-only (SEL-9): restore them"
+            )
+    if covered < len(rows):
+        issues.append(
+            f"{corpus}/sealed.txt: rows {covered + 1} to {len(rows)} of expected.tsv are not sealed; "
+            f"append `{len(rows)} {corpus_seal(rows)}` (scripts/check_spec.py --seal)"
+        )
+    return issues
+
+
+
 def check(root: Path) -> list[str]:
     issues: list[str] = []
     spec_dir = root / SPEC_DIR
@@ -338,6 +454,7 @@ def check(root: Path) -> list[str]:
 
     for key in sorted(set(pending) - used):
         issues.append(f"{PENDING}: {key} is not a claim with checked evidence or a Code path of any spec")
+    issues.extend(corpus_append_only(root))
     return issues
 
 
@@ -360,6 +477,12 @@ SCRATCH_SPEC = """# Toy
 | `TOY-5` | It will hold | lean | `Gripsack.Kernel.Toy.later` |
 | `TOY-6` | It is checked end to end | test | `e2e/test_toy.py::flow`; `crates/gripsack-kernel/tests/toy.rs::runs` |
 """
+SCRATCH_EXPECTED = "".join("\t".join(row) + "\n" for row in [
+    ["# release", "repo", "tag", "result", "pin", "asset"],
+    ["tools/toy", "o/toy", "v1", "toy-linux-x64-musl.tar.gz", "toy-linux-x64-gnu.tar.gz", "*-gnu.tar.gz"],
+    ["sample/a__b", "a/b", "v2", "b-linux-amd64", "-", "-"],
+    ["sample/c__d", "c/d", "v3", "NONE", "-", "-"],
+])
 SCRATCH_FILES = {
     "docs/spec/toy.md": SCRATCH_SPEC,
     "docs/spec/pending.txt": "# later\nTOY-5 #1\ncrates/gripsack-kernel/src/later.rs #1\n",
@@ -370,6 +493,10 @@ SCRATCH_FILES = {
     "models/Toy.cfg": "INVARIANT Safe\n",
     "proofs/Kernel/Toy.lean": "namespace Gripsack.Kernel.Toy\ntheorem holds : True := trivial\nend Gripsack.Kernel.Toy\n",
     "proofs/Audit.lean": "def claims : List Name := [\n  ``Gripsack.Kernel.Toy.holds\n]\n",
+    "tests/corpus/assets/tools/toy.txt": "toy-linux-x64-gnu.tar.gz\ntoy-linux-x64-musl.tar.gz\ntoy.sha256\n",
+    "tests/corpus/assets/sample/a__b.txt": "b-linux-amd64\nb-cli-linux-amd64\nb-lsp-linux-amd64\n",
+    "tests/corpus/assets/sample/c__d.txt": "d-darwin.zip\n",
+    "tests/corpus/assets/expected.tsv": SCRATCH_EXPECTED,
 }
 
 
@@ -378,6 +505,15 @@ def scratch_tree(root: Path) -> None:
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
+    # Sealed in two steps, as a corpus that has been appended to once.
+    rows, _ = corpus_rows(root, ASSET_CORPUS)
+    (root / ASSET_CORPUS / "sealed.txt").write_text(f"2 {corpus_seal(rows[:2])}\n3 {corpus_seal(rows)}\n")
+
+
+def _reseal(root: Path) -> None:
+    """What someone does to hide a change: drop the seals and make one anew."""
+    rows, _ = corpus_rows(root, ASSET_CORPUS)
+    (root / ASSET_CORPUS / "sealed.txt").write_text(f"{len(rows)} {corpus_seal(rows)}\n")
 
 
 def _replace(name: str, old: str, new: str):
@@ -410,6 +546,8 @@ def _both(first, second):
 
 
 SPEC, TEST = "docs/spec/toy.md", "crates/gripsack-kernel/tests/toy.rs"
+LISTS = "tests/corpus/assets/"
+EXPECTED = LISTS + "expected.tsv"
 # (what is planted, how, a fragment of the report it must cause)
 CASES = [
     ("a duplicate claim ID", _replace(SPEC, "| `TOY-3` | It cannot", "| `TOY-2` | It cannot"), "TOY-2 is already defined"),
@@ -443,6 +581,28 @@ CASES = [
     ("a pending entry that names nothing", _replace("docs/spec/pending.txt", "TOY-5 #1", "TOY-5 #1\nTOY-8 #1"),
      "TOY-8 is not a claim"),
     ("a pending entry without an issue", _replace("docs/spec/pending.txt", "TOY-5 #1", "TOY-5"), "expected `ID-or-path #issue`"),
+    ("a recorded pick that changed", _replace(EXPECTED, "b-linux-amd64\t", "b-cli-linux-amd64\t"), "sealed.txt:1: the first 2 rows"),
+    ("a recorded refusal that became a pick", _replace(EXPECTED, "NONE", "d-darwin.zip"), "sealed.txt:2: the first 3 rows"),
+    ("a recorded row that was removed", _replace(EXPECTED, "sample/a__b\ta/b\tv2\tb-linux-amd64\t-\t-\n", ""), "are not what was sealed"),
+    ("recorded rows in another order",
+     _replace(EXPECTED, SCRATCH_EXPECTED.split("\n", 1)[1], "".join(reversed(SCRATCH_EXPECTED.split("\n", 1)[1].splitlines(True)))),
+     "are not what was sealed"),
+    ("a recorded asset list that changed", _replace(LISTS + "sample/c__d.txt", "d-darwin.zip", "d-linux-x64.zip"),
+     "sealed.txt:2: the first 3 rows"),
+    ("a row that no seal covers",
+     _both(_write(LISTS + "sample/e__f.txt", "f-linux-x64\n"),
+           _replace(EXPECTED, "\tNONE\t-\t-\n", "\tNONE\t-\t-\nsample/e__f\te/f\tv4\tf-linux-x64\t-\t-\n")),
+     "rows 4 to 4 of expected.tsv are not sealed"),
+    ("a seal that is not `ROWS SHA256`", _replace(LISTS + "sealed.txt", "\n3 ", "\n1 "), "more rows than the line before"),
+    ("a pick the list does not have",
+     _both(_replace(EXPECTED, "\tb-linux-amd64\t", "\tb-linux-arm64\t"), _reseal), "which its list does not have"),
+    ("a pin the pick misses without an asset line", _both(_replace(EXPECTED, "*-gnu.tar.gz", "-"), _reseal),
+     "must give the `asset` line"),
+    ("an asset line that matches two names", _both(_replace(EXPECTED, "*-gnu.tar.gz", "*.tar.gz"), _reseal), "must match the pin and nothing else"),
+    ("MANY with one candidate", _both(_replace(EXPECTED, "\tb-linux-amd64\t", "\tMANY b-linux-amd64\t"), _reseal), "MANY needs at least two"),
+    ("a list no row names", _write(LISTS + "sample/stray.txt", "x\n"), "stray.txt is named by no row"),
+    ("a row whose list is missing", _remove(LISTS + "sample/c__d.txt"), "sample/c__d.txt does not exist"),
+    ("a corpus without its expected file", _remove(EXPECTED), "expected.tsv does not exist"),
 ]
 
 
@@ -468,7 +628,15 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--self-check", action="store_true", help="plant one violation of each rule and require its report")
+    parser.add_argument("--seal", action="store_true", help="print the line that seals the rows appended to the corpus")
     args = parser.parse_args()
+    if args.seal:
+        rows, issues = corpus_rows(args.root, ASSET_CORPUS)
+        for issue in issues:
+            print(f"spec drift: {issue}", file=sys.stderr)
+        if not issues:
+            print(f"{len(rows)} {corpus_seal(rows)}")
+        return 1 if issues else 0
     issues = check(args.root)
     if issues:
         for issue in issues:
@@ -481,7 +649,7 @@ def main() -> int:
                 print(failure, file=sys.stderr)
             return 1
         print(f"ok: {len(CASES)} planted violations all reported")
-    print("ok: specs, claims, proofs, tests and module headers agree")
+    print("ok: specs, claims, proofs, tests, module headers and the corpus agree")
     return 0
 
 

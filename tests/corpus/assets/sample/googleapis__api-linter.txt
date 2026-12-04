@@ -1,0 +1,6 @@
+api-linter-2.4.1-darwin-amd64.tar.gz
+api-linter-2.4.1-darwin-arm64.tar.gz
+api-linter-2.4.1-linux-amd64.tar.gz
+api-linter-2.4.1-linux-arm.tar.gz
+api-linter-2.4.1-linux-arm64.tar.gz
+api-linter-2.4.1-windows-amd64.tar.gz

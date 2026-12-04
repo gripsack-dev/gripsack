@@ -1,0 +1,4 @@
+dismember-linux-386
+dismember-linux-amd64
+dismember-linux-arm64
+dismember_0.0.1_checksums.txt

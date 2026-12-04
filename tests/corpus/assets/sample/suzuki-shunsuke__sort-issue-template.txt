@@ -1,0 +1,15 @@
+packslip.sigstore.json
+sort-issue-template_0.1.5_checksums.txt
+sort-issue-template_0.1.5_checksums.txt.sigstore.json
+sort-issue-template_darwin_amd64.tar.gz
+sort-issue-template_darwin_amd64.tar.gz.sbom.json
+sort-issue-template_darwin_arm64.tar.gz
+sort-issue-template_darwin_arm64.tar.gz.sbom.json
+sort-issue-template_linux_amd64.tar.gz
+sort-issue-template_linux_amd64.tar.gz.sbom.json
+sort-issue-template_linux_arm64.tar.gz
+sort-issue-template_linux_arm64.tar.gz.sbom.json
+sort-issue-template_windows_amd64.zip
+sort-issue-template_windows_amd64.zip.sbom.json
+sort-issue-template_windows_arm64.zip
+sort-issue-template_windows_arm64.zip.sbom.json

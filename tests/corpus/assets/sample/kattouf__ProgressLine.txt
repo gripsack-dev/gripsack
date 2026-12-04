@@ -1,0 +1,4 @@
+progressline-0.2.4-aarch64-unknown-linux-gnu.zip
+progressline-0.2.4-arm64-apple-macosx.zip
+progressline-0.2.4-x86_64-apple-macosx.zip
+progressline-0.2.4-x86_64-unknown-linux-gnu.zip

@@ -1,0 +1,5 @@
+checksums.txt
+powerpipe.darwin.amd64.tar.gz
+powerpipe.darwin.arm64.tar.gz
+powerpipe.linux.amd64.tar.gz
+powerpipe.linux.arm64.tar.gz

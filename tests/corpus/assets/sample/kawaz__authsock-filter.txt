@@ -1,0 +1,4 @@
+authsock-filter-aarch64-apple-darwin.tar.gz
+authsock-filter-aarch64-unknown-linux-gnu.tar.gz
+authsock-filter-x86_64-apple-darwin.tar.gz
+authsock-filter-x86_64-unknown-linux-gnu.tar.gz

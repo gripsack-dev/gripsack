@@ -1,0 +1,15 @@
+panache-3.20.0-1.aarch64.rpm
+panache-3.20.0-1.x86_64.rpm
+panache-aarch64-apple-darwin.tar.gz
+panache-aarch64-pc-windows-msvc.zip
+panache-aarch64-unknown-linux-gnu.tar.gz
+panache-aarch64-unknown-linux-musl.tar.gz
+panache-installer.ps1
+panache-installer.sh
+panache-x86_64-apple-darwin.tar.gz
+panache-x86_64-pc-windows-msvc.zip
+panache-x86_64-unknown-linux-gnu.tar.gz
+panache-x86_64-unknown-linux-musl.tar.gz
+panache_3.20.0-1_amd64.deb
+panache_3.20.0-1_arm64.deb
+SHA256SUMS

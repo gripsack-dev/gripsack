@@ -1,0 +1,10 @@
+checksums.txt
+checksums.txt.sigstore.json
+templ_Darwin_arm64.tar.gz
+templ_Darwin_x86_64.tar.gz
+templ_Linux_arm64.tar.gz
+templ_Linux_i386.tar.gz
+templ_Linux_x86_64.tar.gz
+templ_Windows_arm64.tar.gz
+templ_Windows_i386.tar.gz
+templ_Windows_x86_64.tar.gz

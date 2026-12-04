@@ -1,0 +1,6 @@
+serie-0.11.1-aarch64-apple-darwin.tar.gz
+serie-0.11.1-aarch64-unknown-linux-gnu.tar.gz
+serie-0.11.1-aarch64-unknown-linux-musl.tar.gz
+serie-0.11.1-x86_64-apple-darwin.tar.gz
+serie-0.11.1-x86_64-unknown-linux-gnu.tar.gz
+serie-0.11.1-x86_64-unknown-linux-musl.tar.gz

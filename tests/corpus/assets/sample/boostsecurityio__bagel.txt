@@ -1,0 +1,8 @@
+bagel_0.7.2_checksums.txt
+bagel_0.7.2_checksums.txt.sigstore.json
+bagel_Darwin_arm64.tar.gz
+bagel_Darwin_x86_64.tar.gz
+bagel_Linux_arm64.tar.gz
+bagel_Linux_armv7.tar.gz
+bagel_Linux_x86_64.tar.gz
+bagel_Windows_x86_64.zip

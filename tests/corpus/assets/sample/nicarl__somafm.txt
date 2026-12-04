@@ -1,0 +1,4 @@
+somafm-v1.0.4-darwin-amd64
+somafm-v1.0.4-darwin-arm64
+somafm-v1.0.4-linux-amd64
+somafm-v1.0.4-windows-amd64.exe

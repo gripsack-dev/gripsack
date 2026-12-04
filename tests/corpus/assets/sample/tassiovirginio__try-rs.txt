@@ -1,0 +1,4 @@
+try-rs-v1.7.17-linux-x86_64.tar.gz
+try-rs-v1.7.17-linux-x86_64.tar.gz.sha256
+try-rs-windows-x86_64.exe
+try-rs_1.7.17-1_amd64.deb

@@ -82,7 +82,9 @@ theorem select_one_is_least …
 | 7 | A Rust file under `crates/` does not start with `//! Spec: docs/spec/NAME.md`, names a spec that does not exist or does not list it under **Code**, or a spec lists a path that does not exist | yes |
 | 8 | A diagnostic code exists in `gripsack-manifest::diag::Code` and not in the table of [cli.md](cli.md), or the reverse, or a code has no fixture | not yet (#474) |
 
-A row that is not checked yet is a review rule; so is the append-only corpus (`SEL-9`, #503).
+A row that is not checked yet is a review rule.
+
+The script also keeps the corpus of `tests/corpus/assets/` append-only (`SEL-9`): `sealed.txt` holds a digest over the first rows of `expected.tsv` and the asset lists they name, one line per addition. A row or a list that changes under a seal fails the check, and so does a row no seal covers. To add releases, append the rows and then the line `python3 scripts/check_spec.py --seal` prints.
 
 **How the script reads a spec.** Claims are the rows of tables headed `| ID | Statement | Kind | Evidence |`. The evidence it checks is the code spans before the first semicolon: full theorem names starting with `Gripsack.`, `models/FILE.tla:Invariant`, and `PATH::NAME` from the repository root (`PATH` alone for a fuzz target). What follows a semicolon is weaker evidence and is not checked. The **Code** list is the first paragraph under `## Code`: a crate is named as `` `gripsack-engine`: `` and the spans after it that end in `.rs` or `/` are paths under that crate's `src/`; a span that starts with `crates/`, `models/`, `proofs/`, `fuzz/`, `e2e/`, `scripts/` or `tools/` is a path from the root.
 

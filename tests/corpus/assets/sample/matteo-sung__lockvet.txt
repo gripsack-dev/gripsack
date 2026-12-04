@@ -1,0 +1,14 @@
+checksums.txt
+lockvet_v0.6.20.intoto.jsonl
+lockvet_v0.6.20_darwin_amd64.tar.gz
+lockvet_v0.6.20_darwin_arm64.tar.gz
+lockvet_v0.6.20_linux_amd64.apk
+lockvet_v0.6.20_linux_amd64.deb
+lockvet_v0.6.20_linux_amd64.rpm
+lockvet_v0.6.20_linux_amd64.tar.gz
+lockvet_v0.6.20_linux_arm64.apk
+lockvet_v0.6.20_linux_arm64.deb
+lockvet_v0.6.20_linux_arm64.rpm
+lockvet_v0.6.20_linux_arm64.tar.gz
+lockvet_v0.6.20_windows_amd64.zip
+lockvet_v0.6.20_windows_arm64.zip

@@ -1,0 +1,5 @@
+sha256sums.txt
+slackcat-1.7.3-darwin-amd64
+slackcat-1.7.3-freebsd-amd64
+slackcat-1.7.3-linux-amd64
+slackcat-1.7.3-linux-arm

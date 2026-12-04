@@ -1,0 +1,15 @@
+checksums.txt
+checksums.txt.bundle
+terratidy-0.4.1-darwin-amd64.tar.gz
+terratidy-0.4.1-darwin-amd64.tar.gz.sbom.json
+terratidy-0.4.1-darwin-arm64.tar.gz
+terratidy-0.4.1-darwin-arm64.tar.gz.sbom.json
+terratidy-0.4.1-linux-amd64.tar.gz
+terratidy-0.4.1-linux-amd64.tar.gz.sbom.json
+terratidy-0.4.1-linux-arm64.tar.gz
+terratidy-0.4.1-linux-arm64.tar.gz.sbom.json
+terratidy-0.4.1-windows-amd64.zip
+terratidy-0.4.1-windows-amd64.zip.sbom.json
+terratidy-0.4.1-windows-arm64.zip
+terratidy-0.4.1-windows-arm64.zip.sbom.json
+terratidy.vsix

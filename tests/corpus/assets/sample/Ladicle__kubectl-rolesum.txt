@@ -1,0 +1,7 @@
+checksums.txt
+kubectl-rolesum_darwin-amd64.tar.gz
+kubectl-rolesum_darwin-arm64.tar.gz
+kubectl-rolesum_linux-amd64.tar.gz
+kubectl-rolesum_linux-arm64.tar.gz
+kubectl-rolesum_windows-amd64.tar.gz
+kubectl-rolesum_windows-arm64.tar.gz

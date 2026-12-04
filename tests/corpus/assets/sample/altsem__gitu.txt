@@ -1,0 +1,5 @@
+gitu-v0.44.0-aarch64-apple-darwin.zip
+gitu-v0.44.0-x86_64-apple-darwin.zip
+gitu-v0.44.0-x86_64-pc-windows-msvc.zip
+gitu-v0.44.0-x86_64-unknown-linux-gnu.zip
+gitu-v0.44.0-x86_64-unknown-linux-musl.zip

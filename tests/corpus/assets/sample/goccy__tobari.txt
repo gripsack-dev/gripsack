@@ -1,0 +1,13 @@
+checksums.txt
+tobari_0.14.0-1_amd64.apk
+tobari_0.14.0-1_amd64.deb
+tobari_0.14.0-1_amd64.rpm
+tobari_0.14.0-1_arm64.apk
+tobari_0.14.0-1_arm64.deb
+tobari_0.14.0-1_arm64.rpm
+tobari_v0.14.0_darwin_amd64.tar.gz
+tobari_v0.14.0_darwin_arm64.tar.gz
+tobari_v0.14.0_linux_amd64.tar.gz
+tobari_v0.14.0_linux_arm64.tar.gz
+tobari_v0.14.0_windows_amd64.zip
+tobari_v0.14.0_windows_arm64.zip

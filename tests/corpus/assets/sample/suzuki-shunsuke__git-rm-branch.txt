@@ -1,0 +1,4 @@
+git-rm-branch_1.0.5_checksums.txt
+git-rm-branch_1.0.5_darwin_amd64.tar.gz
+git-rm-branch_1.0.5_linux_amd64.tar.gz
+git-rm-branch_1.0.5_windows_amd64.tar.gz

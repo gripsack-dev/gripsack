@@ -1,0 +1,6 @@
+hylo-v0.0.9-linux-arm64.tar.zst
+hylo-v0.0.9-linux-x64.tar.zst
+hylo-v0.0.9-macos-arm64.tar.zst
+hylo-v0.0.9-macos-x64.tar.zst
+hylo-v0.0.9-windows-arm64.tar.zst
+hylo-v0.0.9-windows-x64.tar.zst

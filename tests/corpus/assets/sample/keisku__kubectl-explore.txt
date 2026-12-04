@@ -1,0 +1,6 @@
+kubectl-explore_0.14.1_checksums.txt
+kubectl-explore_v0.14.1_darwin_amd64.tar.gz
+kubectl-explore_v0.14.1_darwin_arm64.tar.gz
+kubectl-explore_v0.14.1_linux_amd64.tar.gz
+kubectl-explore_v0.14.1_linux_arm64.tar.gz
+kubectl-explore_v0.14.1_windows_amd64.tar.gz

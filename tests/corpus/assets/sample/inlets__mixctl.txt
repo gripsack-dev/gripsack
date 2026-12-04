@@ -1,0 +1,12 @@
+mixctl
+mixctl-arm64
+mixctl-arm64.sha256
+mixctl-armhf
+mixctl-armhf.sha256
+mixctl-darwin
+mixctl-darwin-arm64
+mixctl-darwin-arm64.sha256
+mixctl-darwin.sha256
+mixctl.exe
+mixctl.exe.sha256
+mixctl.sha256

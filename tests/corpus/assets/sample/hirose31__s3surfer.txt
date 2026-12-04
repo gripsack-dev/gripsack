@@ -1,0 +1,5 @@
+s3surfer_v1.0.6_darwin_amd64.zip
+s3surfer_v1.0.6_darwin_arm64.zip
+s3surfer_v1.0.6_linux_amd64.tar.gz
+s3surfer_v1.0.6_linux_arm64.tar.gz
+s3surfer_v1.0.6_windows_amd64.zip

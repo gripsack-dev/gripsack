@@ -1,0 +1,13 @@
+konf-go_0.7.0_checksums.txt
+konf-go_0.7.0_darwin_amd64.tar.gz
+konf-go_0.7.0_darwin_arm64.tar.gz
+konf-go_0.7.0_linux_amd64.tar.gz
+konf-go_0.7.0_linux_arm64.tar.gz
+konf-go_0.7.0_linux_armv6.tar.gz
+konf-go_0.7.0_linux_armv7.tar.gz
+konf-go_0.7.0_linux_ppc64le.tar.gz
+konf-go_0.7.0_linux_s390x.tar.gz
+konf-go_0.7.0_windows_amd64.tar.gz
+konf-go_0.7.0_windows_arm64.tar.gz
+konf-go_0.7.0_windows_armv6.tar.gz
+konf-go_0.7.0_windows_armv7.tar.gz

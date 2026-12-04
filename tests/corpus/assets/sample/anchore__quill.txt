@@ -1,0 +1,17 @@
+quill_0.7.1_checksums.txt
+quill_0.7.1_darwin_amd64.tar.gz
+quill_0.7.1_darwin_arm64.tar.gz
+quill_0.7.1_linux_amd64.deb
+quill_0.7.1_linux_amd64.rpm
+quill_0.7.1_linux_amd64.tar.gz
+quill_0.7.1_linux_arm64.deb
+quill_0.7.1_linux_arm64.rpm
+quill_0.7.1_linux_arm64.tar.gz
+quill_0.7.1_linux_ppc64le.deb
+quill_0.7.1_linux_ppc64le.rpm
+quill_0.7.1_linux_ppc64le.tar.gz
+quill_0.7.1_linux_s390x.deb
+quill_0.7.1_linux_s390x.rpm
+quill_0.7.1_linux_s390x.tar.gz
+quill_0.7.1_netbsd_amd64.tar.gz
+quill_0.7.1_windows_amd64.zip

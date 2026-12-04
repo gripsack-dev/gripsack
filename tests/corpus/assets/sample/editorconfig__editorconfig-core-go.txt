@@ -1,0 +1,16 @@
+checksums.txt
+checksums.txt.sig
+editorconfig-core-go_2.6.5_darwin_amd64.tar.gz
+editorconfig-core-go_2.6.5_darwin_arm64.tar.gz
+editorconfig-core-go_2.6.5_linux_386.deb
+editorconfig-core-go_2.6.5_linux_386.rpm
+editorconfig-core-go_2.6.5_linux_386.tar.gz
+editorconfig-core-go_2.6.5_linux_amd64.deb
+editorconfig-core-go_2.6.5_linux_amd64.rpm
+editorconfig-core-go_2.6.5_linux_amd64.tar.gz
+editorconfig-core-go_2.6.5_linux_arm64.deb
+editorconfig-core-go_2.6.5_linux_arm64.rpm
+editorconfig-core-go_2.6.5_linux_arm64.tar.gz
+editorconfig-core-go_2.6.5_windows_386.zip
+editorconfig-core-go_2.6.5_windows_amd64.zip
+editorconfig-core-go_2.6.5_windows_arm64.zip

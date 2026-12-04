@@ -1,0 +1,11 @@
+latest
+okteto-Darwin-arm64
+okteto-Darwin-arm64.sha256
+okteto-Darwin-x86_64
+okteto-Darwin-x86_64.sha256
+okteto-Linux-arm64
+okteto-Linux-arm64.sha256
+okteto-Linux-x86_64
+okteto-Linux-x86_64.sha256
+okteto.exe
+okteto.exe.sha256

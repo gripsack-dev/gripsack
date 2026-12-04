@@ -1,0 +1,5 @@
+completions.zip
+dotter-linux-arm64-musl
+dotter-linux-x64-musl
+dotter-macos-arm64.arm
+dotter-windows-x64-msvc.exe

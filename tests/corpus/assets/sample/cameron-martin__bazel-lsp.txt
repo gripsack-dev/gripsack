@@ -1,0 +1,5 @@
+bazel-lsp-0.6.4-linux-amd64
+bazel-lsp-0.6.4-linux-arm64
+bazel-lsp-0.6.4-osx-amd64
+bazel-lsp-0.6.4-osx-arm64
+bazel-lsp-0.6.4-windows-amd64.exe

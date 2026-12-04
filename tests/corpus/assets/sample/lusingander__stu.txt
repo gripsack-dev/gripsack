@@ -1,0 +1,6 @@
+stu-0.8.0-aarch64-apple-darwin.tar.gz
+stu-0.8.0-aarch64-unknown-linux-gnu.tar.gz
+stu-0.8.0-aarch64-unknown-linux-musl.tar.gz
+stu-0.8.0-x86_64-apple-darwin.tar.gz
+stu-0.8.0-x86_64-unknown-linux-gnu.tar.gz
+stu-0.8.0-x86_64-unknown-linux-musl.tar.gz

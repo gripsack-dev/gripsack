@@ -91,6 +91,8 @@ RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/regist
 # Specs, claims, proofs, tests and module headers agree (docs/spec/README.md).
 COPY proofs ./proofs
 COPY e2e ./e2e
+COPY models ./models
+COPY tests ./tests
 RUN python3 scripts/check_spec.py --self-check
 
 # The e2e binary: the builder's dev profile (assertions, overflow checks and

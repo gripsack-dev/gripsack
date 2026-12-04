@@ -1,0 +1,10 @@
+dstask-darwin-amd64
+dstask-darwin-arm64
+dstask-import-darwin-amd64
+dstask-import-darwin-arm64
+dstask-import-linux-amd64
+dstask-import-linux-arm5
+dstask-import-windows-amd64.exe
+dstask-linux-amd64
+dstask-linux-arm5
+dstask-windows-amd64.exe

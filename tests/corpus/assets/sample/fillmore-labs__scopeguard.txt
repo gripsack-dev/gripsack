@@ -1,0 +1,7 @@
+checksums.txt
+scopeguard_darwin_amd64.tar.gz
+scopeguard_darwin_arm64.tar.gz
+scopeguard_linux_amd64.tar.gz
+scopeguard_linux_arm64.tar.gz
+scopeguard_windows_amd64.zip
+scopeguard_windows_arm64.zip

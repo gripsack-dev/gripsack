@@ -1,0 +1,5 @@
+kubent-0.7.3-darwin-amd64.tar.gz
+kubent-0.7.3-darwin-arm64.tar.gz
+kubent-0.7.3-linux-amd64.tar.gz
+kubent-0.7.3-linux-arm64.tar.gz
+kubent-0.7.3-windows-amd64.tar.gz

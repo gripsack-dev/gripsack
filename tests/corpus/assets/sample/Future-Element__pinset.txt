@@ -1,0 +1,11 @@
+local-verification.json
+pinset-linux-aarch64.sbom.json
+pinset-linux-x86_64.sbom.json
+pinset-macos-aarch64.sbom.json
+pinset-v3.1.1-linux-aarch64.zip
+pinset-v3.1.1-linux-x86_64.zip
+pinset-v3.1.1-macos-aarch64.zip
+pinset-v3.1.1-windows-x86_64.zip
+pinset-vscode.vsix
+pinset-windows-x86_64.sbom.json
+SHA256SUMS

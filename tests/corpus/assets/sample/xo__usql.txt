@@ -1,0 +1,9 @@
+usql-0.21.6-darwin-amd64.tar.bz2
+usql-0.21.6-darwin-arm64.tar.bz2
+usql-0.21.6-darwin-universal.tar.bz2
+usql-0.21.6-linux-amd64.tar.bz2
+usql-0.21.6-linux-arm.tar.bz2
+usql-0.21.6-linux-arm64.tar.bz2
+usql-0.21.6-windows-amd64.zip
+usql_static-0.21.6-linux-amd64.tar.bz2
+usql_static-0.21.6-linux-arm64.tar.bz2

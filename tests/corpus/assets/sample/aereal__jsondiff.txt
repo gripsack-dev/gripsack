@@ -1,0 +1,7 @@
+jsondiff_0.4.1_checksums.txt
+jsondiff_0.4.1_darwin_amd64.tar.gz
+jsondiff_0.4.1_darwin_arm64.tar.gz
+jsondiff_0.4.1_linux_amd64.tar.gz
+jsondiff_0.4.1_linux_arm64.tar.gz
+jsondiff_0.4.1_windows_amd64.tar.gz
+jsondiff_0.4.1_windows_arm64.tar.gz

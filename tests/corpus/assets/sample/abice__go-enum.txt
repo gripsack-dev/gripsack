@@ -1,0 +1,11 @@
+go-enum_checksums.txt
+go-enum_Darwin_aarch64
+go-enum_Darwin_arm64
+go-enum_Darwin_x86_64
+go-enum_Linux_aarch64
+go-enum_Linux_arm64
+go-enum_Linux_i386
+go-enum_Linux_x86_64
+go-enum_Windows_arm64.exe
+go-enum_Windows_i386.exe
+go-enum_Windows_x86_64.exe

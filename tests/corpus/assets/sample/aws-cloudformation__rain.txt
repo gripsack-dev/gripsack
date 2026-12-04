@@ -1,0 +1,16 @@
+rain-v1.24.4_darwin-amd64-nocgo.zip
+rain-v1.24.4_darwin-amd64.zip
+rain-v1.24.4_darwin-arm64-nocgo.zip
+rain-v1.24.4_darwin-arm64.zip
+rain-v1.24.4_linux-amd64-nocgo.zip
+rain-v1.24.4_linux-amd64.zip
+rain-v1.24.4_linux-arm-nocgo.zip
+rain-v1.24.4_linux-arm.zip
+rain-v1.24.4_linux-arm64-nocgo.zip
+rain-v1.24.4_linux-arm64.zip
+rain-v1.24.4_linux-i386-nocgo.zip
+rain-v1.24.4_linux-i386.zip
+rain-v1.24.4_windows-amd64-nocgo.zip
+rain-v1.24.4_windows-amd64.zip
+rain-v1.24.4_windows-i386-nocgo.zip
+rain-v1.24.4_windows-i386.zip

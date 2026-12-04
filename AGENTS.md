@@ -130,8 +130,9 @@ tiers and that `gripsack-cli` names neither the host nor ambient authority.
 | `fuzz/` | — | The archive fuzz target |
 | `models/` | — | TLA+ models for TLC (D-0014): `Launch.tla` (locks, process roots, gc) and `Lifecycle.tla` (stage, commit, converge under crashes and edits; until T1 to T3 are Lean theorems), each with the cfg that must pass and `mutants/*.cfg` that must be rejected |
 | `proofs/` | — | Lean project: `Extracted/` (Charon + Aeneas translation, committed), `Kernel/` proofs, `Audit.lean` (required claims, axiom audit), `mutants.py`, `gate.sh` |
+| `tests/corpus/` | — | Recorded inputs and results for inference: `assets/` (244 releases, the result for each). Append-only, sealed by `sealed.txt`, checked by `check_spec.py` (`SEL-9`) |
 | `e2e/` | — | pytest flow tests against the real binary (`test_cli`, `test_self_update`, `test_installer`) with a fake release host |
-| `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_spec.py` (specs against claims, proofs, tests and module headers; planned evidence is listed in `docs/spec/pending.txt`), `check_pins.py`, `check_models.sh` (the `model` gate), fuzz and reproducibility drivers |
+| `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_spec.py` (specs against claims, proofs, models, tests and module headers, and the append-only corpus; planned evidence is listed in `docs/spec/pending.txt`), `check_pins.py`, `check_models.sh` (the `model` gate), fuzz and reproducibility drivers |
 | `docs/rfcs/` | — | Dated design contracts and the [RFC registry](docs/rfcs/README.md). New work starts in [GitHub issues](https://github.com/gripsack-dev/gripsack/issues) |
 | `docs/spec/` | — | Living component specs (PR #496) |
 | `docs/operations/` | — | Workstation operator runbooks (storage) |

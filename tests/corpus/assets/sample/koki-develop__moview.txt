@@ -1,0 +1,9 @@
+moview_0.1.2_checksums.txt
+moview_Darwin_arm64.tar.gz
+moview_Darwin_x86_64.tar.gz
+moview_Linux_arm64.tar.gz
+moview_Linux_i386.tar.gz
+moview_Linux_x86_64.tar.gz
+moview_Windows_arm64.zip
+moview_Windows_i386.zip
+moview_Windows_x86_64.zip

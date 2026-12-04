@@ -1,0 +1,11 @@
+checksums.txt
+om-darwin-amd64-7.22.5
+om-darwin-amd64-7.22.5.tar.gz
+om-darwin-arm64-7.22.5
+om-darwin-arm64-7.22.5.tar.gz
+om-linux-amd64-7.22.5
+om-linux-amd64-7.22.5.tar.gz
+om-linux-arm64-7.22.5
+om-linux-arm64-7.22.5.tar.gz
+om-windows-amd64-7.22.5.exe
+om-windows-amd64-7.22.5.zip

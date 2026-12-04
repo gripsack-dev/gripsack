@@ -1,0 +1,5 @@
+mocword-aarch64-apple-darwin
+mocword-aarch64-unknown-linux-musl
+mocword-x86_64-apple-darwin
+mocword-x86_64-pc-windows-gnu.exe
+mocword-x86_64-unknown-linux-musl

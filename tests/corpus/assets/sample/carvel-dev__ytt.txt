@@ -1,0 +1,10 @@
+checksums.txt
+checksums.txt.pem
+checksums.txt.sig
+ytt-darwin-amd64
+ytt-darwin-arm64
+ytt-linux-amd64
+ytt-linux-arm64
+ytt-linux-riscv64
+ytt-windows-amd64.exe
+ytt-windows-arm64.exe
