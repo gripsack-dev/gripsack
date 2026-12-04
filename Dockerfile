@@ -69,12 +69,39 @@ COPY fuzz ./fuzz
 FROM builder AS test
 COPY tools/conda-helper ./tools/conda-helper
 RUN apk add --no-cache python3 build-base cmake perl linux-headers xz-dev bzip2-dev zstd-dev
+# Tauten, the strictness checker (D-0012; docs/spec/architecture.md, "Checks
+# that keep this true"). The release tarball and the binary inside it are both
+# pinned by SHA-256 (gripsack-dev/gripsack#498); a new version is a deliberate
+# edit of these three lines. Built from source it is
+# `cargo +1.98.0 install --locked --version 0.7.0 cargo-tauten`.
+ARG TAUTEN_VERSION=0.7.0
+ARG TAUTEN_SHA256=9a95ca27bec3a9c836593cbbddae690fea8b6b1d8ff09a841febe2987b3030c2
+ARG TAUTEN_BIN_SHA256=d22db565d9325b57d242d8d9f443d0a751d934d6415ebbb7913be9a93dc13744
+ADD --checksum=sha256:${TAUTEN_SHA256} https://github.com/tauten-dev/tauten/releases/download/v${TAUTEN_VERSION}/cargo-tauten-${TAUTEN_VERSION}-x86_64-unknown-linux-musl.tar.gz /tmp/tauten.tgz
+RUN tar -xzf /tmp/tauten.tgz -C /usr/local/bin cargo-tauten \
+    && echo "${TAUTEN_BIN_SHA256}  /usr/local/bin/cargo-tauten" | sha256sum -c - \
+    && rm /tmp/tauten.tgz \
+    && cargo tauten --version
+# The only findings Tauten may pass over: the kept, proved kernel modules.
+COPY tauten-baseline.json ./
+# `cargo tauten check` runs last, in the step that has the target cache. The
+# whole profile holds for the kernel (over its baseline), the manifest crate,
+# the CLI and the binary. The engine, the host and the fuzz crate still have
+# findings in code carried from 0.63 (#498 lists them with their issues) and
+# get no baseline: until they are clean they are held to the rules Tauten
+# decides without clippy, the closed dependency lists and the layers among
+# them. A crate that becomes clean moves to the first command; when all have,
+# the two are one `cargo tauten check`.
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
     find crates -type f -exec touch {} + \
     && cargo fmt --check \
     && cargo clippy --locked --workspace --all-targets -- -D warnings \
-    && cargo test --locked
+    && cargo test --locked \
+    && cargo tauten check --package gripsack-kernel --package gripsack-manifest \
+        --package gripsack-cli --package gripsack \
+    && cargo tauten check --structure-only --no-baseline --package gripsack-engine \
+        --package gripsack-host --package gripsack-fuzz
 # The optional installer has its own dependency lock, but not an optional gate.
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
