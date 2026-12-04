@@ -331,6 +331,170 @@ MUTANTS = (
            "    !greater(needs, target)",
            "    !greater(target, needs)",
            ("Gripsack.Kernel.Version.admits_iff_le",)),
+    # --- the deployment decision (docs/spec/deploy.md). Where a TLC mutant of
+    # models/mutants/ has a kernel form, the mutant here has its name.
+    # DEP-1: a foreign object is installed over
+    Mutant("decide-drift-installs", "deploy.rs",
+           "            } else {\n                Action::Drift\n            }",
+           "            } else {\n                Action::Install\n            }",
+           ("Gripsack.Kernel.Deploy.decide_writes_only", "Gripsack.Kernel.Deploy.decide_bits_are_identity")),
+    # DEP-2, Lifecycle-restored-unrecognized: the file that was put back is not done
+    Mutant("restored-unrecognized", "deploy.rs",
+           "                    if exactly(kept, live) {\n                        Action::Nothing\n                    } else if absent(live) || own(from, live) {",
+           "                    if absent(live) || own(from, live) {",
+           ("Gripsack.Kernel.Deploy.decide_idempotent",)),
+    # DEP-10, Lifecycle-examine-ignores-bits: a file is what it is by its bytes alone
+    Mutant("examine-ignores-bits", "deploy.rs",
+           "        Live::Node { object, perm } => entry.object.same(object) && private(*perm) == entry.private,",
+           "        Live::Node { object, perm: _ } => entry.object.same(object),",
+           ("Gripsack.Kernel.Deploy.identical_spec",)),
+    # Lifecycle-displaced-two-bits, Splice-splice-compares-bytes: what was
+    # displaced, or what a splice read, is compared without its twelve bits
+    Mutant("exactly-ignores-bits", "deploy.rs",
+           "        Live::Node { object, perm } => kept.object.same(object) && kept.perm == *perm,",
+           "        Live::Node { object, perm: _ } => kept.object.same(object),",
+           ("Gripsack.Kernel.Deploy.exactly_spec",)),
+    # DEP-10: the private bit is read from the group's bits only
+    Mutant("private-reads-one-class", "deploy.rs",
+           "    perm / 64 * 64 == perm",
+           "    perm / 8 * 8 == perm",
+           ("Gripsack.Kernel.Deploy.private_spec",)),
+    # DEP-9: others get the group's bits; Lifecycle-install-keeps-bits: a
+    # copy lands with whatever private bit stands there
+    Mutant("landing-widens", "deploy.rs",
+           "            let others = class(perm % 8, exec);",
+           "            let others = class(perm / 8 % 8, exec);",
+           ("Gripsack.Kernel.Deploy.landing_never_widens",)),
+    Mutant("install-keeps-bits", "deploy.rs",
+           "    if executable(landed) == to.exec && private(landed) == to.private {",
+           "    if executable(landed) == to.exec {",
+           ("Gripsack.Kernel.Deploy.written_is_the_entry",)),
+    # DEP-4: a path that stays managed forgets what it displaced
+    Mutant("carry-drops-displaced", "deploy.rs",
+           "            displaced: from.displaced,\n        },\n        None => to,",
+           "            displaced: to.displaced,\n        },\n        None => to,",
+           ("Gripsack.Kernel.Deploy.carry_keeps_displaced",)),
+    # DEP-5, Lifecycle-worklist-skips-links: a destination in both generations is left out
+    Mutant("worklist-skips-links", "deploy.rs",
+           "        out.push(to.slots[j].dest);\n        j += 1;",
+           "        if lacks(&from.slots, to.slots[j].dest) {\n            out.push(to.slots[j].dest);\n        }\n        j += 1;",
+           ("Gripsack.Kernel.Deploy.worklist_complete", "Gripsack.Kernel.Deploy.worklist_removes_first")),
+    # DEP-11: what only `from` has is withdrawn last
+    Mutant("worklist-installs-first", "deploy.rs",
+           "    let mut i = 0;\n    while i < from.slots.len() {\n        let dest = from.slots[i].dest;\n        if lacks(&to.slots, dest) {\n            out.push(dest);\n        }\n        i += 1;\n    }\n    let mut j = 0;\n    while j < to.slots.len() {\n        out.push(to.slots[j].dest);\n        j += 1;\n    }",
+           "    let mut j = 0;\n    while j < to.slots.len() {\n        out.push(to.slots[j].dest);\n        j += 1;\n    }\n    let mut i = 0;\n    while i < from.slots.len() {\n        let dest = from.slots[i].dest;\n        if lacks(&to.slots, dest) {\n            out.push(dest);\n        }\n        i += 1;\n    }",
+           ("Gripsack.Kernel.Deploy.worklist_complete", "Gripsack.Kernel.Deploy.worklist_removes_first")),
+    # PRIV-2: a copy's object is published under the shared root
+    Mutant("area-copy-shared", "deploy.rs",
+           "        Mode::Link => Area::Shared,\n        Mode::Copy | Mode::Block => Area::Private,",
+           "        Mode::Link | Mode::Copy => Area::Shared,\n        Mode::Block => Area::Private,",
+           ("Gripsack.Kernel.Deploy.area_shared_iff_link",)),
+    # DEP-7: at a block destination the user's file is taken for known
+    Mutant("known-at-a-block", "deploy.rs",
+           "    if block(from) || block(to) {\n        return false;\n    }\n",
+           "",
+           ("Gripsack.Kernel.Deploy.known_spec",)),
+    # --- the converge machine. DEP-7, first sentence.
+    # Lifecycle-exchange-unexamined: what an exchange returns is discarded unexamined
+    Mutant("exchange-unexamined", "converge.rs",
+           "    if known(asked(&turn.from), asked(&turn.to), out) {",
+           "    if known(asked(&turn.from), asked(&turn.to), out) || true {",
+           ("Gripsack.Kernel.Converge.step_discards_only_known",)),
+    # Lifecycle-recovery-drops-temporaries, Splice-stale-dropped: the temporary
+    # a kill left beside a destination is removed unexamined
+    Mutant("recovery-drops-temporaries", "converge.rs",
+           "            Some(stale) => examine(state, turn, &stale, Then::Again),",
+           "            Some(_) => (\n                set(state, Phase::Discarding(Then::Again)),\n                Command::Discard(turn.dest),\n            ),",
+           ("Gripsack.Kernel.Converge.step_discards_only_known",)),
+    # what a splice took out is discarded whatever it read
+    Mutant("splice-unexamined", "converge.rs",
+           "            if exactly(&read, &out) {",
+           "            if exactly(&read, &out) || true {",
+           ("Gripsack.Kernel.Converge.step_discards_only_known",)),
+    # Splice-back-by-value: equal bytes and bits are taken for the splice's own file
+    Mutant("back-by-value", "converge.rs",
+           "            if ours && exactly(wrote, &out) {",
+           "            if exactly(wrote, &out) {",
+           ("Gripsack.Kernel.Converge.step_discards_only_known",)),
+    # Splice-back-unexamined: what the exchange back returns is not compared
+    Mutant("back-unexamined", "converge.rs",
+           "            if ours && exactly(wrote, &out) {",
+           "            if ours {",
+           ("Gripsack.Kernel.Converge.step_discards_only_known",)),
+    # DEP-7, second sentence. Lifecycle-forsake-unrecorded: Unrestored is
+    # reported and what `from` displaced has no record
+    Mutant("forsake-unrecorded", "converge.rs",
+           "        Action::Unrestored(_) => forsaken(turn),",
+           "        Action::Unrestored(_) => dropped(asked(&turn.from), asked(&turn.to)),",
+           ("Gripsack.Kernel.Converge.step_records_before_leaving",)),
+    # the machine leaves a destination and what `to` dropped there has no record
+    Mutant("leave-unrecorded", "converge.rs",
+           "    match outstanding(&state, dropped(asked(&turn.from), asked(&turn.to))) {\n        Some(kept) => record(state, turn.dest, kept),",
+           "    match outstanding(&state, dropped(asked(&turn.from), asked(&turn.to))) {\n        Some(_) => advance(state),",
+           ("Gripsack.Kernel.Converge.step_records_before_leaving",)),
+    # a lost race gives up on a destination without the record
+    Mutant("race-unrecorded", "converge.rs",
+           "    match outstanding(&state, forsaken(turn)) {\n        Some(kept) => record(state, turn.dest, kept),",
+           "    match outstanding(&state, forsaken(turn)) {\n        Some(_) => report(state, turn.dest, Note::Raced, Then::Next),",
+           ("Gripsack.Kernel.Converge.step_records_before_leaving",)),
+    # a block that displaced a file is cut out of the user's file, and what
+    # was displaced has no record
+    Mutant("block-cut-unrecorded", "converge.rs",
+           "            if occupied(turn, live) {\n                forsaken(turn)\n            } else {\n                dropped(asked(&turn.from), asked(&turn.to))\n            }",
+           "            dropped(asked(&turn.from), asked(&turn.to))",
+           ("Gripsack.Kernel.Converge.step_records_before_leaving",)),
+    # the record counts before it is acknowledged
+    Mutant("record-unacknowledged", "converge.rs",
+           "fn record(state: Converge, dest: DestId, kept: Kept) -> (Converge, Command) {\n    (set(state, Phase::Recording), Command::Record(dest, kept))",
+           "fn record(state: Converge, dest: DestId, kept: Kept) -> (Converge, Command) {\n    (\n        Converge {\n            recorded: true,\n            phase: Phase::Recording,\n            ..state\n        },\n        Command::Record(dest, kept),\n    )",
+           ("Gripsack.Kernel.Converge.record_spec",)),
+    # DEP-7, third sentence. Lifecycle-clear-before-sync: `pending` is removed
+    # before the home is synced
+    Mutant("clear-before-sync", "converge.rs",
+           "        (set(state, Phase::Syncing), Command::Sync)",
+           "        (set(state, Phase::Clearing), Command::ClearPending)",
+           ("Gripsack.Kernel.Converge.step_clears_after_sync",)),
+    # Lifecycle-switch-unsynced, Lifecycle-clear-unsynced: the machine goes on
+    # before the sync is acknowledged; it settles without removing `pending`
+    Mutant("sync-unacknowledged", "converge.rs",
+           "            if !synced {\n                halt(state, End::Refused)\n            } else if state.forget {",
+           "            if state.forget {",
+           ("Gripsack.Kernel.Converge.step_clears_after_sync",)),
+    Mutant("settled-without-clearing", "converge.rs",
+           "                (set(state, Phase::Clearing), Command::ClearPending)\n            } else {",
+           "                halt(state, End::Settled)\n            } else {",
+           ("Gripsack.Kernel.Converge.step_clears_after_sync",)),
+    # a converge that started from a generation forgets its hooks' records
+    Mutant("forgets-hooks-always", "converge.rs",
+           "            } else if state.forget {",
+           "            } else if state.forget || true {",
+           ("Gripsack.Kernel.Converge.step_clears_after_sync",)),
+    # DEP-2, DEP-14. Lifecycle-withdraw-then-create: a restore over an object
+    # begins with a withdrawal
+    Mutant("withdraw-then-create", "converge.rs",
+           "                put(\n                    state,\n                    turn.dest,\n                    live,\n                    Fill::Node {\n                        object: kept.object,\n                        perm: kept.perm,\n                    },\n                )",
+           "                if absent(live) {\n                    put(\n                        state,\n                        turn.dest,\n                        live,\n                        Fill::Node {\n                            object: kept.object,\n                            perm: kept.perm,\n                        },\n                    )\n                } else {\n                    (set(state, Phase::Taking), Command::Withdraw(turn.dest))\n                }",
+           ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
+    # Lifecycle-restore-default-bits: what was displaced comes back 0644
+    Mutant("restore-default-bits", "converge.rs",
+           "                        object: kept.object,\n                        perm: kept.perm,",
+           "                        object: kept.object,\n                        perm: 0o644,",
+           ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
+    # DEP-9, DEP-12: a copy over a standing file lands as into absence
+    Mutant("install-forgets-standing-bits", "converge.rs",
+           "            let perm = written(to, standing(live));",
+           "            let perm = written(to, None);",
+           ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
+    # Drift is written over
+    Mutant("drift-is-installed", "converge.rs",
+           "        Action::Drift => report(state, turn.dest, Note::Drift, Then::Next),",
+           "        Action::Drift => splice(state, turn.dest, Cut::Upsert),",
+           ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
+    # an object is renamed over instead of exchanged out
+    Mutant("create-over-an-object", "converge.rs",
+           "    if absent(live) {\n        (set(state, Phase::Creating), Command::Create(dest, fill))",
+           "    if absent(live) || true {\n        (set(state, Phase::Creating), Command::Create(dest, fill))",
+           ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
 )
 
 # lake reports `error: <path>.lean:<line>:<col>: <message>`

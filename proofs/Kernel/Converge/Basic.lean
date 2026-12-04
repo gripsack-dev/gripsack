@@ -54,7 +54,7 @@ macro "converge_walk" "[" fs:ident,* "]" "using" "[" ls:Lean.Parser.Tactic.simpL
      step*
      all_goals
        (converge_forget
-        first | (simp_all [$ls,*]; done) | simp_all +contextual [$ls,*])))
+        simp_all +contextual [$ls,*])))
 
 /-! ## The functions that only build a result -/
 
@@ -150,13 +150,14 @@ theorem decide_spec (f t : Option deploy.Entry) (l : deploy.Live) :
       | none => simp
       | some old =>
         simp only
-        cases hk : old.displaced <;> simp only <;> step* <;> simp_all
+        cases hk : old.displaced <;> simp only <;> step*
+        simp_all
         intro e k he
         subst he
         simp [hk]
     | some e =>
       simp only
-      step* <;> simp_all
+      step*
   obtain ⟨a, ha, hp⟩ := spec_exists_ok h
   rw [ha]
   exact (WP.spec_ok _).mpr ⟨rfl, hp⟩

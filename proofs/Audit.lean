@@ -73,7 +73,9 @@ New in 1.0:
   only what is known, records before it leaves, gives up or cuts a block out,
   ends in the order `Sync`, `Announce`, `ClearPending`, and writes a
   destination only as `decide` says, a restore in one command with the bits
-  that were displaced. -/
+  that were displaced. The predicates these are stated with are the kernel's
+  own: `private`, `identical`, `exactly` and `known` compute `Private`, `Is`,
+  `Exactly` and `Known`, and `record` sets nothing but the phase. -/
 def claims : List Name := [
   ``Gripsack.Kernel.TransactionId.same_spec,
   ``Gripsack.Kernel.fresh_spec,
@@ -141,7 +143,12 @@ def claims : List Name := [
   ``Gripsack.Kernel.Converge.step_discards_only_known,
   ``Gripsack.Kernel.Converge.step_records_before_leaving,
   ``Gripsack.Kernel.Converge.step_clears_after_sync,
-  ``Gripsack.Kernel.Converge.step_writes_as_decided
+  ``Gripsack.Kernel.Converge.step_writes_as_decided,
+  ``Gripsack.Kernel.Deploy.private_spec,
+  ``Gripsack.Kernel.Deploy.identical_spec,
+  ``Gripsack.Kernel.Deploy.exactly_spec,
+  ``Gripsack.Kernel.Deploy.known_spec,
+  ``Gripsack.Kernel.Converge.record_spec
 ]
 
 /-- Every Gripsack theorem, including transitive use of the upstream library. -/
