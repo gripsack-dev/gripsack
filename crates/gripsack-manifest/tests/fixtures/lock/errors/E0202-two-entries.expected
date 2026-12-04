@@ -1,0 +1,4 @@
+error[E0202]: the lock has two entries for the tool `scripts`
+ --> 11:1..11:9 `[[tool]]`
+  |  3:1..3:9 `[[tool]]`: the first entry
+  = help: remove one `[[tool]]` block of `scripts`, then run `grip lock`

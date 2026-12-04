@@ -6,7 +6,7 @@
 
 ## Code
 
-`gripsack-kernel`: `lock.rs` (the plan), `version.rs` (version choice). `gripsack-manifest`: `lock/mod.rs`, `lock/model.rs`, `lock/read.rs`, `lock/write.rs`. `gripsack-engine`: `lock/mod.rs`, `lock/driver.rs`, `lock/infer.rs`, `lock/github.rs`, `lock/conda.rs`, `lock/git.rs`.
+`gripsack-kernel`: `lock.rs` (the plan), `version.rs` (version choice). `gripsack-manifest`: `lock/mod.rs` (the inputs of the plan), `lock/model.rs`, `lock/read.rs`, `lock/raw.rs` (the file as pieces of text), `lock/write.rs`. `gripsack-engine`: `lock/mod.rs`, `lock/driver.rs`, `lock/infer.rs`, `lock/github.rs`, `lock/conda.rs`, `lock/git.rs`.
 
 ## Interface
 
@@ -25,9 +25,14 @@ pub fn admits(target: &[u64], needs: &[u64]) -> bool;           // `needs` is no
 // gripsack-manifest::lock
 pub fn read(file: FileId, text: &str) -> Result<Lock, Report>;
 pub fn write(lock: &Lock) -> String;
-pub struct Lock { pub tools: Vec<LockedTool>, /* sorted by name */ pub foreign: Vec<RawBlock> }
-pub struct LockedTool { pub name: ToolName, pub source: Source, pub spec: SpecDigest, pub version: String,
-                        pub inferred: Vec<Fact>, pub platform: Platform, pub raw: Option<RawBlock> }
+pub struct Lock { pub tools: Vec<LockedTool>, /* sorted by name */ pub keys: Vec<RawBlock>, pub foreign: Vec<RawBlock> }
+pub struct LockedTool { pub name: ToolName, pub source: Source, pub requirement: Option<VersionReq>, pub spec: SpecDigest,
+                        pub version: String, pub inferred: Vec<Fact>, pub channels: Vec<Channel>,
+                        pub platform: Platform, pub raw: Option<RawBlock> }
+pub fn declared(m: &Manifest) -> Vec<(&ToolName, SpecDigest)>;   // the two inputs of `plan`, ascending by name
+pub fn locked(lock: &Lock) -> Vec<(&ToolName, SpecDigest)>;
+pub enum Stale { Missing, Changed, Extra }
+pub fn stale(m: &Manifest, lock: &Lock) -> Vec<(&ToolName, Stale)>;   // empty exactly when the lock is settled
 
 // gripsack-engine::lock
 pub fn ensure(ws: &Workspace, request: Request, mode: Mode, caps: &LockCaps) -> Result<Outcome, Report>;
@@ -74,8 +79,10 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 
 - **Another GitHub.** A tool with `host` records `host` after `source`, and `asset_id` in its platform table: the number that host's API gave the asset. Its `url` is composed as for github.com, `https://HOST/OWNER/REPO/releases/download/TAG/NAME`, and names the asset. The bytes are requested from the API, `https://HOST/api/v3/repos/OWNER/REPO/releases/assets/ID`, the one place where the host takes a token ([store.md](store.md), Credentials). The number is a route, like a mirror: it cannot change what `sha256` admits.
 - **Upstream only.** Every URL in the lock is upstream's, composed from the declaration. A download mirror is never written, so the lock is the same behind a mirror and without one ([store.md](store.md)).
-- **Writer.** One fixed layout: key order, quoting and line breaks are a function of the data. A `Keep` tool is written from its `raw` block, byte for byte, so fields a newer `grip` added survive.
-- **Reader.** Refuses any `version` but `1` (`E0201`). Ignores unknown keys in a known table and unknown top-level tables, and carries them in `raw` and `foreign`. A tool whose `inferred` list names a fact that is missing is `E0202`.
+- **A tool block.** `name`, `source`, `host` (another GitHub only), `spec`, `version`, `inferred`, `channels` (Conda only), then `[tool.linux-x86_64]` with `url`, `asset_id`, `sha256`, `tree`, `strip`, `bin`, `glibc`, `host_libraries`, `packages`, in this order; a key with nothing to say is left out, but `bin` is always written. `source` is the short form of the declaration, `KIND:LOCATION[@VERSION]`. A `git:` tool has `rev`, its commit, where the others have `version`; a `url:` or `path:` tool may have neither. `bin` maps each command to the path of its program in the tree.
+- **Writer.** One fixed layout: key order, quoting and line breaks are a function of the data. A `Keep` tool is written from its `raw` block, byte for byte, so fields a newer `grip` added survive. A block is the text from its `[[tool]]` line to the next `[[tool]]` line or unknown table, comments included, without the blank lines that end it. Unknown top-level keys follow `version`; unknown tables follow the tools.
+- **Reader.** Refuses any `version` but `1` (`E0201`), and then looks at nothing else. Ignores unknown keys in a known table and unknown top-level tables, and carries them in `raw`, `keys` and `foreign`. A tool whose `inferred` list names a fact that is missing is `E0202`. So is a block that cannot be used: a name twice; a key of the wrong type or a value its type refuses; no `[tool.linux-x86_64]`; a `github:` or `url:` tool without `url`, `sha256`, `tree`, `strip` or `bin`, or with `host` and no `asset_id`; a `conda:` tool without `bin` or `packages`; a `git:` tool without `rev`, `tree` or `bin`; a `path:` tool without `bin`; and tools that are not written as `[[tool]]` blocks, each followed by its own tables. Text that is not TOML is `E0101`.
+- **Staleness.** `stale` joins `declared` and `locked` by name: a declared tool that is not locked is `Missing`, one locked for another spec digest is `Changed`, a locked tool that is not declared is `Extra`. It is what `plan` under `Complete` resolves and drops; `grip check --locked` reports it as `E0220`.
 - **Atomicity.** The driver writes `gripsack.lock.tmp`, syncs, renames, under the workspace lock.
 
 ## Claims

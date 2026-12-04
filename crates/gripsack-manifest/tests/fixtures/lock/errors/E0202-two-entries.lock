@@ -1,0 +1,17 @@
+version = 1
+
+[[tool]]
+name = "scripts"
+source = "path:tools/scripts"
+spec = "0123456789abcdef"
+
+[tool.linux-x86_64]
+bin = {}
+
+[[tool]]
+name = "scripts"
+source = "path:tools/other"
+spec = "0123456789abcdef"
+
+[tool.linux-x86_64]
+bin = {}

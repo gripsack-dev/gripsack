@@ -128,7 +128,7 @@ tiers and that `gripsack-cli` names neither the host nor ambient authority.
 | `crates/gripsack-cli` | 4 | Core tier, never the host: `cli.rs` (clap types), `commands/` (one per command, effects through port traits), `render.rs`, `exit.rs` |
 | `crates/gripsack` | wiring | `grip`: `main.rs` builds the adapters and wires the ports into `gripsack-cli`; carries `self_update` until it moves behind the ports |
 | `tools/conda-helper` | — | The separately locked, pinned Rattler/Pixi/UV helper and its release packaging |
-| `fuzz/` | — | The archive fuzz target |
+| `fuzz/` | — | The fuzz targets: `archive`, `lock` |
 | `models/` | — | TLA+ models for TLC (D-0014): `Launch.tla` (locks, process roots, gc) and `Lifecycle.tla` (stage, commit, converge under crashes and edits; until T1 to T3 are Lean theorems), each with the cfg that must pass and `mutants/*.cfg` that must be rejected |
 | `proofs/` | — | Lean project: `Extracted/` (Charon + Aeneas translation, committed), `Kernel/` proofs, `Audit.lean` (required claims, axiom audit), `mutants.py`, `gate.sh` |
 | `tests/corpus/` | — | Recorded inputs and results for inference: `assets/` (244 releases, the result for each) and `trees/` (27 archive listings, strip and commands). Append-only, each sealed by its `sealed.txt`, checked by `check_spec.py` (`SEL-9`) |
