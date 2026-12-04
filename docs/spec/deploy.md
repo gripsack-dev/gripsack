@@ -21,7 +21,7 @@ On disk, under `$GRIPSACK_HOME` (the RFC's table is the contract):
 | `generations/N/{home,root,bin,session}/` | Links into the store, derived from the manifest. `home/P` serves the destination `~/P`, `root/P` the absolute destination `/P` |
 | `current` | Symlink to `generations/N`, replaced by rename |
 | `pending` | Present while converge is unfinished: the number of the generation being left, `0` for none |
-| `hooks/NAME` | Digest of the hook run that last succeeded: over its script, its variables and the tools it names. A hook runs when this differs or is absent, so an empty state directory runs every hook again |
+| `hooks/NAME` | Digest of the hook run that last succeeded: over its script, its variables and the tools it names. Removed before the hook starts and written when it exits 0. A hook is due when this differs or is absent, so an empty state directory runs every hook again ([Hooks](#hooks)) |
 
 The lifecycle phase is a function of two names, so a process that starts after a crash knows where it is without any memory:
 
@@ -89,13 +89,13 @@ With neither `from` nor `to`, the action is Nothing. This is the RFC's table wit
 
 | Phase | Event | Next | Durable effect |
 |---|---|---|---|
-| Settled | `stage`, manifest `same` as current, every destination `met` | Settled | None (T7) |
-| Settled | `stage`, manifest `same` as current, some destination not `met` | Converging | No generation. Write `pending` as `0`, sync: converge runs as from the empty manifest, so its work list is every destination, links included. It repairs what is absent or `own` and reports the rest as Drift. |
+| Settled | `stage`, manifest `same` as current, every destination `met` | Settled | None (T7), then the hooks that are due |
+| Settled | `stage`, manifest `same` as current, some destination not `met` | Converging | No generation. Write `pending` as `0`, sync: converge runs as from the empty manifest, so its work list is every destination, links included. It repairs what is absent or `own` and reports the rest as Drift. Every hook runs after it ([Hooks](#hooks)) |
 | Settled | `stage`, another manifest, some destination is Drift without consent | Settled | None outside the state directory; refused |
 | Settled | `stage`, otherwise | Staged(N) | Store filled, displaced objects stored, `generations/N` written and synced. Consent for a drifted destination of an equal manifest is this row: the displaced digest makes the manifest differ |
 | Staged(N) | `commit` | Converging | Write `pending`, sync; rename `current`, sync |
 | Settled | `rollback(K)` | Converging | The same commit, to an existing generation. Refused before the switch when an object that generation names is not in the store (`E0508`): a rollback restores exactly or does not start |
-| Converging | `converge` | Settled | One command per destination of the work list; sync; remove `pending`; then hooks |
+| Converging | `converge` | Settled | One command per destination of the work list; sync; when `pending` is `0`, remove every `hooks/NAME`; remove `pending`; then the hooks that are due |
 | Staged(N) | crash | Settled | `generations/N` is unreferenced; gc removes it; its number is not reused |
 | Converging | crash | Converging | The next command that takes the lifecycle lock calls `recover` first |
 | Converging | `stage`, `rollback`, `gc` | — | Not reachable: these take `&Settled`, which only `recover` and `converge` return |
@@ -114,13 +114,24 @@ A crash between writing `pending` and renaming `current` leaves Converging from 
 | Install over an object, Displace | `Exchange(d)`: temporary ↔ destination | `Exchanged(out)`: if `out` is what was observed, `Discard`; otherwise `Keep(out)` and `Report(d, Displaced)` |
 | Remove | `Withdraw(d)`: rename the destination to the temporary | `Withdrawn(out)`: the same examination; then `Create(d)` of what was displaced, with its kind and all twelve of its bits, if there is one |
 | Any action on a `Block` | `Splice(d)`: read, `block::upsert` or `block::remove`, write a temporary, `Exchange` | `Exchanged(out)`: if `out` is not the bytes that were read, exchange back and observe again |
-| End of list | `Sync`, `ClearPending`, `Halt(report)` | |
+| End of list | `Sync`, `ForgetHooks` when the converge started from no generation, `ClearPending`, `Halt(report)` | |
 
 `Keep(out)` stores `out` as a tree of one entry, records it as displaced with all its permission bits and only then removes it; nothing that came out of `$HOME` is deleted unless it is already in the store. What is discarded is `own` or `same`: its bytes and its two bits are an entry's, and its other bits are not kept.
 
 **Temporaries.** Whatever is on its way into or out of a destination has a name in the destination's own directory: `.gripsack.` and sixteen hexadecimal digits of the SHA-256 of the destination's final component. The name is bounded however long the destination's is, and is the same after a crash. `staging/` is for the store only. So no rename or exchange crosses a filesystem (A1), and a destination on another volume or on a Windows drive is not a special case. A temporary is created exclusively, given its content, its kind and the bits `written` gives for what was observed at the destination, and synced, and only then renamed or exchanged; a splice gives it the bits of the file it replaces, and `0644` when it creates the file. A temporary that is already there was left by a crash: converge examines it exactly like an object that came out, and discards it only when it is `own`, `same` or in the store. Recovery walks the same work list, so it visits every directory that can hold one.
 
 **Order.** The work list has the destinations only `from` has before those of `to`. A path whose spelling, case or kind changed (a file where a directory was) is therefore withdrawn before it is installed, and a filesystem that folds case cannot have the removal delete what was just written. On such a filesystem the new spelling reads as occupied when the apply is staged, and the apply is refused before any write. Directories are created as needed and never removed. A destination whose directory resolves into the workspace or into `$GRIPSACK_HOME` is refused at stage (`E0507`): a deployment never writes into its own source. The engine's interpreter is one `match` over `Command` with one port call per arm and no decision of its own. On a filesystem without atomic exchange (A1 does not hold: WSL `drvfs`), `Exchange` is performed as check then rename and the destination is marked best-effort in `plan` and `status`. Where the filesystem does not keep permission bits, a destination is observed with the kind and the two bits of its entry, so that bytes alone are compared, and it is marked best-effort too (#416).
+
+## Hooks
+
+A hook is **due** when `hooks/NAME` is absent or is not the digest of the hook: its script, its variables and the tools it names. Every `apply`, every `rollback` and every recovery ends by running the hooks of the current generation that are due, in name order, after `pending` is removed. An `apply` that finds nothing else to do runs them too.
+
+| Rule | Why |
+|---|---|
+| `hooks/NAME` is removed, and the removal synced, before the hook starts; it is written when the hook exits 0 | A hook that failed, or that a crash or a signal cut short, has no record: it is due at every `apply` until it succeeds (`E0505` each time; the generation stands and the other hooks still run) |
+| A converge that starts from no generation (`pending` is `0`) removes every `hooks/NAME` after its `Sync` and before `ClearPending`: the first apply, and the repair of an equal manifest | A home that had to be repaired may have lost what its hooks did, and no destination shows that: a machine was rebuilt and its state directory outlived its `$HOME` ([machines.md](machines.md)). A crash before `ClearPending` leaves `pending` at `0` and recovery removes them again; after it they are gone |
+
+So a hook runs at least once for the home it is applied to, and again whenever it changes. The cost is stated: removing one deployed copy and applying runs every hook, which is why a hook must be harmless to repeat. With every destination `met` and every hook recorded, an apply of an equal manifest writes nothing (`T7`), and `grip plan --check` exits 0 only then ([cli.md](cli.md)). See D-0038.
 
 ## Claims
 
@@ -141,12 +152,14 @@ A crash between writing `pending` and renaming `current` leaves Converging from 
 | `DEP-13` | Every temporary is in its destination's directory under a bounded name and is created exclusively: a destination on another filesystem than the state directory installs, updates, displaces and restores, and no rename crosses a filesystem | test | `crates/gripsack-engine/tests/deploy.rs::temporaries_are_siblings` |
 | `DEP-14` | What was displaced comes back as it was: a file or a link, its bytes or its target, and all twelve of its permission bits, not only the two that identify it | tlc | `models/Lifecycle.tla:RestoredExact`; `crates/gripsack-engine/tests/deploy.rs::restore_is_exact` |
 | `DEP-15` | A `[files]` entry with an absolute destination outside `~` that names a tool is a stable link through `current/root/` and resolves to the tool's file | test | `e2e/test_links.py::absolute_destination_into_a_tool` |
+| `DEP-16` | A converge that starts from no generation runs every hook of the generation: from a settled home, removing one deployed copy and applying runs each hook once | test | `e2e/test_hooks.py::repair_runs_every_hook` |
+| `DEP-17` | A hook that exited with a failure, or was killed, runs at the next `apply` that has nothing else to do, and not at the one after it exited 0 | test | `e2e/test_hooks.py::failed_hook_runs_again` |
 | `T1` | Old or new: every destination holds what `from` put there, what `to` puts there, or what an edit put there, the executable and the private bit included | tlc | `models/Lifecycle.tla:OldOrNew`; `crates/gripsack-engine/tests/deploy_crash.rs::every_cut` |
 | `T2` | Recovery: converge then finish reaches Settled with every destination `met` or Drift, and repeating it changes nothing | tlc | `models/Lifecycle.tla:RecoveryConverges`; `deploy_crash.rs::recovery_is_idempotent` |
 | `T3` | Nothing silently lost: an object replaced or removed is in the store by its bytes and its two bits, a displaced one is kept with all its permission bits, and it is reported | tlc | `models/Lifecycle.tla:NothingLost`; `deploy_crash.rs::edit_between_check_and_exchange` |
 | `T4` | Atomic switch: a destination linked in both generations changes content exactly at commit, and no inode in `$HOME` changes | test | `e2e/test_generations.py::update_changes_no_inode` |
 | `T6` | A block install or removal leaves every byte outside the span unchanged | lean | `Gripsack.Kernel.Block.upsert_preserves_outside`, `Gripsack.Kernel.Block.remove_preserves_outside` |
-| `T7` | Applying a manifest equal to the current one creates no generation. When every destination is `met` it performs no write; otherwise it writes only what converge decides for the destinations that are not | test | `crates/gripsack-engine/tests/deploy.rs::equal_manifest_is_a_no_op`, `crates/gripsack-engine/tests/deploy.rs::equal_manifest_repairs` |
+| `T7` | Applying a manifest equal to the current one creates no generation. When every destination is `met` and no hook is due it performs no write; otherwise it writes only what converge decides for the destinations that are not, and the records of the hooks it runs | test | `crates/gripsack-engine/tests/deploy.rs::equal_manifest_is_a_no_op`, `crates/gripsack-engine/tests/deploy.rs::equal_manifest_repairs` |
 
 `T5` is in [gc.md](gc.md). From 1.4.0, `T1` to `T4` and `T7` become `lean`: the machine is `Tauten.Machine.RMachine` over the extracted `converge::step`, the world interprets its commands on the storage model and adds `edit` and `crash` as adversary steps, and each theorem is an invariant proved with `rsys_inv_of_step`. Relies on A1, A2, A3, A5.
 
@@ -161,4 +174,5 @@ A crash between writing `pending` and renaming `current` leaves Converging from 
 - **Idempotent reconcile, snapshot not log**: no journal exists; the manifest that `current` names is the only truth, and recovery is converge again.
 - **Displace, never destroy**: every removal from `$HOME` is a rename whose result is examined.
 - **A file is its name, kind, bytes and two permission bits, executable and private, in one comparison**; what is displaced keeps all twelve. See D-0030 and D-0037.
+- **A hook runs at least once for the home it is applied to**: after a repair every hook, after a failure that hook. See D-0038.
 - **Temporaries beside the destination**, so that the atomic step exists wherever the destination is. See D-0031.

@@ -84,7 +84,7 @@ One `gripsack.lock` per workspace, for all machines. `lock::plan` takes as `decl
 | The clone becomes the home workspace | `--yes` accepts the offer of [cli.md](cli.md) |
 | Files the image left in `$HOME` | A bare `--take-over` consents for every drifted destination of this plan. Each displaced file is kept and returns on rollback. A block needs no consent |
 | Identical bytes, no resolution | `--locked`: the lock must be settled. No API is asked; only URLs in the lock are fetched, and each is verified |
-| Time | Only the tools of the applied layers are fetched, in parallel. A lean machine extends fewer layers. With `GRIPSACK_HOME` on a disk that outlives the rebuild, nothing is fetched: an apply of an equal manifest still converges ([deploy.md](deploy.md)) |
+| Time | Only the tools of the applied layers are fetched, in parallel. A lean machine extends fewer layers. With `GRIPSACK_HOME` on a disk that outlives the rebuild, nothing is fetched: an apply of an equal manifest still converges, and because the home had to be repaired every hook runs again ([deploy.md](deploy.md), Hooks) |
 | The network only reaches internal mirrors | `[environments.work.mirrors]`. The lock is made where upstream is reachable; here `--locked` fetches the same digests from the mirror |
 | Which machine this is | The script passes the name. The script may look at the machine; Gripsack does not |
 

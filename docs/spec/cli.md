@@ -52,7 +52,7 @@ Reserved in 1.0.0 and answered with `E0701`: `add`, `remove`, `adopt`, `env`, `h
 
 **Who owns a path.** `grip status PATH` says whether a path is a destination of the current generation, and then its mode, the layer that supplies it and what it displaced. It is what `why-owns` was. Its `--json` comes with 1.3.0 (#327); until then a script reads the managed destinations from `grip plan --json`, which lists every destination of the plan with its action, also those with nothing to do.
 
-**`plan --check`** is the read-only question "is this home what the workspace says": it exits 0 when the manifest equals the current generation's, every destination is `met` and no convergence is pending ([deploy.md](deploy.md), T7), and 1 otherwise. Per-destination drift in `status` is 1.3.0 (#325).
+**`plan --check`** is the read-only question "is this home what the workspace says": it exits 0 when the manifest equals the current generation's, every destination is `met`, no hook is due and no convergence is pending ([deploy.md](deploy.md), T7), and 1 otherwise. Per-destination drift in `status` is 1.3.0 (#325).
 
 **Global options:** `-C DIR`, `--home`, `--locked`, `--yes`; `--json` on `check` and `plan`; `--check` on `lock`, `update`, `plan` and `self-update`.
 
@@ -90,7 +90,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `CLI-4` | The exit status is 1 only for a `--check` difference and 2 for every `Report` | test | `crates/gripsack/tests/exit.rs::mapping` |
 | `CLI-5` | Workspace discovery finds the nearest file from any depth and never leaves the home workspace for home commands | test | `crates/gripsack-engine/tests/discover.rs::table` |
 | `CLI-6` | Every example on the website and in the RFC runs as written | test | `e2e/test_documented_examples.py::all` |
-| `CLI-7` | `grip plan --check` exits 0 exactly when an `apply` at that moment would create no generation and write nothing, and it writes nothing itself | test | `e2e/test_plan_check.py::agrees_with_apply` |
+| `CLI-7` | `grip plan --check` exits 0 exactly when an `apply` at that moment would create no generation, write nothing and run no hook, and it writes nothing itself | test | `e2e/test_plan_check.py::agrees_with_apply` |
 
 ## Errors
 
