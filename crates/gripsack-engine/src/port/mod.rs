@@ -37,7 +37,7 @@ mod spool;
 
 pub use clock::{Clock, MemClock};
 pub use errno::Errno;
-pub use host::Host;
+pub use host::{GlibcProbe, Host};
 pub use locks::{Locks, MemGuard, MemLocks};
 pub use mem::{
     Crash, CrashKinds, CrashPoint, Exploration, ExploreError, ExternalWrite, Lost, MemDir, MemFile,
