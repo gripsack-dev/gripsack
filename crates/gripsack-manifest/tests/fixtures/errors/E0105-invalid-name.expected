@@ -1,0 +1,26 @@
+error[E0105]: `RipGrep` is not a valid tool name: it must start with a lower-case letter or a digit
+ --> 2:1..2:8 `RipGrep`
+error[E0105]: `my tool` is not a valid tool name: only lower-case letters, digits, `.`, `_`, `+` and `-` are allowed
+ --> 3:1..3:10 `"my tool"`
+error[E0105]: `bin/gcc` is not a valid command name: it contains `/`
+ --> 4:31..4:40 `"bin/gcc"`
+error[E0105]: `.` is not a valid command name: `.` and `..` are not allowed
+ --> 4:44..4:47 `"."`
+error[E0105]: `conda forge` is not a valid channel: a channel is a name such as `conda-forge` or an `https://` URL
+ --> 4:76..4:89 `"conda forge"`
+error[E0105]: `MY-VAR` is not a valid variable name: only letters, digits and `_` are allowed
+ --> 7:1..7:9 `"MY-VAR"`
+error[E0105]: `2FA` is not a valid variable name: it must start with a letter or `_`
+ --> 8:1..8:4 `2FA`
+error[E0105]: `Fonts!` is not a valid hook name: it must start with a lower-case letter or a digit
+ --> 11:1..11:9 `"Fonts!"`
+error[E0105]: `Rip Grep` is not a valid tool name: it must start with a lower-case letter or a digit
+ --> 14:26..14:36 `"Rip Grep"`
+error[E0105]: `default` is not a valid environment name: `default` names the top-level tables
+ --> 16:15..16:22 `default`
+  = help: `default` is every environment's first layer: write its content in the top-level tables
+error[E0105]: `Work Laptop` is not a valid environment name: it must start with a lower-case letter or a digit
+ --> 19:15..19:28 `"Work Laptop"`
+error[E0105]: `default` is not a valid environment name: `default` names the top-level tables
+ --> 20:12..20:21 `"default"`
+  = help: `default` is every environment's first layer: write its content in the top-level tables

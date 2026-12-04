@@ -1,0 +1,211 @@
+//! Spec: docs/spec/manifest.md
+//!
+//! `[files]` and `[environments.NAME.files]`: the destinations that are not
+//! plain links from `home/`.
+
+use super::{Lower, home, invalid};
+use crate::diag::{Code, Diagnostic, Span, Spanned};
+use crate::model::{FileRule, Map, Origin};
+use crate::names::{Destination, Glob, RelPath, ToolName};
+use crate::syntax::{Table, Value};
+use std::collections::BTreeMap;
+
+const FORMS: &str = "write \"link\", \"copy\" or \"block\", or a table: `{ link = \"PATH\" }`, `{ copy = \"PATH\" }`, `{ block = \"PATH\" }` or `{ tool = \"NAME\" }`";
+
+pub(super) fn lower(
+    l: &mut Lower,
+    table: Table,
+    place: &str,
+) -> Map<Destination, Spanned<FileRule>> {
+    let mut map = Map::new();
+    let mut spellings: BTreeMap<String, (String, Span)> = BTreeMap::new();
+    for entry in table.into_entries() {
+        let span = entry.value.span;
+        let destination = destination(l, &entry.key, &mut spellings, place);
+        let mark = l.mark();
+        let rule = match entry.value.value {
+            Value::String(mode) => match mode.as_str() {
+                "link" => Some(FileRule::Link(Origin::Mirror)),
+                "copy" => Some(FileRule::Copy(Origin::Mirror)),
+                "block" => Some(FileRule::Block(Origin::Mirror)),
+                _ => {
+                    l.report(
+                        Diagnostic::new(Code::WrongType, format!("`{mode}` is not a file mode"))
+                            .at(span)
+                            .help(FORMS),
+                    );
+                    None
+                }
+            },
+            Value::Table(table) => rule(l, table, &entry.key.value),
+            Value::Integer(_)
+            | Value::Boolean(_)
+            | Value::Float
+            | Value::Datetime
+            | Value::Array(_) => {
+                l.wrong_type(
+                    &entry.value,
+                    &format!("the entry of `{}`", entry.key.value),
+                    "a string or a table",
+                );
+                None
+            }
+        };
+        if let (Some(destination), Some(rule), true) = (destination, rule, l.clean_since(mark)) {
+            l.destinations.insert(span, entry.key.span);
+            map.insert(destination, Spanned::new(rule, span));
+        }
+    }
+    map
+}
+
+/// A destination, given once in its table whatever the case (`E0129`).
+fn destination(
+    l: &mut Lower,
+    key: &Spanned<String>,
+    spellings: &mut BTreeMap<String, (String, Span)>,
+    place: &str,
+) -> Option<Destination> {
+    let destination = match Destination::new(&key.value) {
+        Ok(destination) => destination,
+        Err(why) => {
+            l.report(
+                invalid(Code::InvalidPath, "destination", key, why)
+                    .help("write the destination as `\"~/PATH\"` or as an absolute path"),
+            );
+            return None;
+        }
+    };
+    if let Some((spelling, first)) = spellings.get(&destination.folded()) {
+        l.report(
+            Diagnostic::new(
+                Code::DestinationClash,
+                format!(
+                    "`{}` and `{spelling}` in {place} differ only in case and are one destination",
+                    key.value
+                ),
+            )
+            .at(key.span)
+            .label(*first, "the other spelling")
+            .note(
+                "the file is written on one filesystem and applied on another, which may fold case",
+            )
+            .help("keep one of the two lines"),
+        );
+        return None;
+    }
+    spellings.insert(destination.folded(), (key.value.clone(), key.span));
+    Some(destination)
+}
+
+/// `{ link | copy | block = "path", exclude = […] }` or `{ tool = "NAME", path = "glob" }`.
+fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> {
+    let mut modes: Vec<_> = ["link", "copy", "block", "tool"]
+        .iter()
+        .filter_map(|mode| Some((*mode, table.take(mode)?)))
+        .collect();
+    modes.sort_by_key(|(_, entry)| entry.key.span);
+    let mut modes = modes.into_iter();
+    let (mode, entry) = match (modes.next(), modes.next()) {
+        (Some(one), None) => one,
+        (None, _) => {
+            l.report(
+                Diagnostic::new(
+                    Code::WrongType,
+                    format!("the entry of `{destination}` has none of `link`, `copy`, `block` and `tool`"),
+                )
+                .at(table.span)
+                .help(FORMS),
+            );
+            return None;
+        }
+        (Some((first, _)), Some((second, extra))) => {
+            l.report(
+                Diagnostic::new(
+                    Code::WrongType,
+                    format!("the entry of `{destination}` has both `{first}` and `{second}`"),
+                )
+                .at(extra.key.span)
+                .help("a destination has one source: keep one of the two"),
+            );
+            return None;
+        }
+    };
+    let text = l.string(entry.value, &format!("`{mode}`"));
+    let rule = if mode == "tool" {
+        let path = table
+            .take("path")
+            .and_then(|entry| l.string(entry.value, "`path`"))
+            .and_then(|text| {
+                Glob::path(&text.value)
+                    .map_err(|why| l.report(invalid(Code::InvalidGlob, "glob", &text, why)))
+                    .ok()
+            });
+        l.unknown(
+            table,
+            &format!("the entry of `{destination}`"),
+            "`tool` and `path`",
+        );
+        FileRule::Tool {
+            tool: tool(l, &text?)?,
+            path,
+        }
+    } else {
+        let exclude = match (mode, table.take("exclude")) {
+            ("link" | "copy", Some(entry)) => home::globs(l, entry.value, "`exclude`")
+                .into_iter()
+                .map(|glob| glob.value)
+                .collect(),
+            (_, Some(entry)) => {
+                l.report(
+                    Diagnostic::new(
+                        Code::UnknownKey,
+                        format!("unknown key `exclude` in the entry of `{destination}`"),
+                    )
+                    .at(entry.key.span)
+                    .help("a block comes from one file; `exclude` is for a tree that is linked or copied"),
+                );
+                Vec::new()
+            }
+            (_, None) => Vec::new(),
+        };
+        l.unknown(
+            table,
+            &format!("the entry of `{destination}`"),
+            &format!("`{mode}` and, for a tree that is linked or copied, `exclude`"),
+        );
+        let text = text?;
+        let path = RelPath::new(&text.value)
+            .map_err(|why| {
+                l.report(
+                    invalid(Code::InvalidPath, "path", &text, why)
+                        .help("write the path of a file or tree inside the workspace"),
+                )
+            })
+            .ok()?;
+        let origin = Origin::Workspace { path, exclude };
+        match mode {
+            "link" => FileRule::Link(origin),
+            "copy" => FileRule::Copy(origin),
+            "block" => FileRule::Block(origin),
+            // `mode` is one of the four keys taken above.
+            _ => return None,
+        }
+    };
+    Some(rule)
+}
+
+/// A `tool = "NAME"` reference; that the tool exists is checked at the end.
+pub(super) fn tool(l: &mut Lower, text: &Spanned<String>) -> Option<Spanned<ToolName>> {
+    match ToolName::new(&text.value) {
+        Ok(name) => {
+            let reference = Spanned::new(name, text.span);
+            l.references.push(reference.clone());
+            Some(reference)
+        }
+        Err(why) => {
+            l.report(invalid(Code::InvalidName, "tool name", text, why));
+            None
+        }
+    }
+}

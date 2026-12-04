@@ -1,0 +1,30 @@
+# No table is open, and a key of an earlier candidate schema is a key like any other.
+schema_version = 1
+colour = true
+
+[tools]
+ripgrep = { github = "BurntSushi/ripgrep", archive_root = "single_directory" }
+
+[packages.fd]
+source = "github_release"
+
+[profiles.laptop]
+environment = "default"
+
+[defaults]
+arch = "x86_64"
+
+[home]
+bin = "/usr/local/bin"
+
+[files]
+"~/.bashrc" = { block = "shell/bashrc", exclude = ["*.bak"] }
+"~/.vimrc" = { copy = "vim/vimrc", mode = "0600" }
+"~/.local/lib/tool" = { tool = "ripgrep", include = ["*.so"] }
+
+[hooks]
+fonts = { run = "hooks/fonts.sh", trigger = "post_link" }
+cache = { run = "hooks/cache.sh", env = { RG = { tool = "ripgrep", bin = "rg" } } }
+
+[environments.cpp]
+target = "linux-x64"

@@ -1,0 +1,16 @@
+[tools]
+scripts = "path:/opt/scripts"
+vendor = { path = "../vendor" }
+gcc = { conda = "gcc", bin = [{ cc = "/usr/bin/gcc" }] }
+
+[files]
+".bashrc" = "copy"
+"~/" = "copy"
+"~/.config/../.ssh/config" = "copy"
+"/etc//hosts" = "copy"
+"~/.vimrc" = { copy = "~/dotfiles/vimrc" }
+"~/.zshrc" = { block = "zsh/./zshrc" }
+
+[hooks]
+fonts = "/usr/local/bin/fonts.sh"
+cache = { run = "hooks//cache.sh" }
