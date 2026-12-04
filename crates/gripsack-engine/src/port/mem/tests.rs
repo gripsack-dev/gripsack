@@ -501,6 +501,33 @@ fn a_directory_mode_is_durable_after_its_own_barrier() {
     assert_eq!(mode(&all_lost(&fs)), 0o555);
 }
 
+/// As for a user who is not root: a directory without its read bit opens,
+/// its entries are reached by name, and it is not listed (#547).
+#[test]
+fn a_directory_that_is_not_readable_is_searched_and_not_listed() {
+    let fs = MemFs::new();
+    let root = fs.root().unwrap();
+    fs.create_dir(&root, &name("d"), Permissions::new(0o755))
+        .unwrap();
+    let d = fs.open_dir(&root, &name("d")).unwrap();
+    fs.create_dir(&d, &name("inner"), Permissions::new(0o755))
+        .unwrap();
+    fs.set_dir_mode(&d, Permissions::new(0o311)).unwrap();
+    let d = fs.open_dir(&root, &name("d")).unwrap();
+    assert_eq!(
+        fs.read_dir(&d).unwrap_err().raw_os_error(),
+        Some(Errno::ACCES.raw_os_error())
+    );
+    assert_eq!(
+        fs.metadata(&d, &name("inner")).unwrap().kind,
+        ObjectKind::Dir
+    );
+    let inner = fs.open_dir(&d, &name("inner")).unwrap();
+    assert!(fs.read_dir(&inner).unwrap().is_empty());
+    fs.set_dir_mode(&d, Permissions::new(0o711)).unwrap();
+    assert_eq!(fs.read_dir(&d).unwrap(), [name("inner")]);
+}
+
 /// As for a user who is not root: a read-only directory keeps its entries
 /// and stays under its parent.
 #[test]

@@ -22,6 +22,12 @@ pub struct RealFs {
 
 /// A read-only directory descriptor: a valid `*at` base and fsync-able,
 /// unlike Linux's `O_PATH` handles.
+///
+/// The one exception is a directory this user may search and not list
+/// (`0711` to anyone but its owner): [`FsRead::open_dir`] pins it with
+/// `O_PATH`. Its entries are reached by name; listing it is refused with
+/// `EACCES`, as the directory itself says, and it cannot be synced or given
+/// a mode, which only its owner could do anyway.
 #[derive(Debug)]
 pub struct RealDir(OwnedFd);
 
@@ -55,6 +61,10 @@ impl RealDir {
 const DIR_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
     .union(OFlags::CLOEXEC);
+
+/// A handle for looking entries up by name, which needs search permission
+/// alone.
+const SEARCH_FLAGS: OFlags = OFlags::PATH.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
 
 #[allow(clippy::unnecessary_cast)] // RawMode is u16 on Apple targets
 fn mode(permissions: Permissions) -> Mode {
@@ -98,12 +108,21 @@ impl FsRead for RealFs {
 
     fn open_dir(&self, parent: &RealDir, name: &Name) -> io::Result<RealDir> {
         operation(Boundary::Read, label(name), || {
-            Ok(RealDir(rustix::fs::openat(
-                &parent.0,
-                name.as_os_str(),
-                DIR_FLAGS | OFlags::NOFOLLOW,
-                Mode::empty(),
-            )?))
+            let open = |flags: OFlags| {
+                rustix::fs::openat(
+                    &parent.0,
+                    name.as_os_str(),
+                    flags | OFlags::NOFOLLOW,
+                    Mode::empty(),
+                )
+            };
+            match open(DIR_FLAGS) {
+                // Not readable. It may still be searchable, which is all a
+                // walk through it needs (#547): `/home` at `0711`, another
+                // user's state directory.
+                Err(Errno::ACCESS) => Ok(RealDir(open(SEARCH_FLAGS)?)),
+                opened => Ok(RealDir(opened?)),
+            }
         })
     }
 
@@ -163,8 +182,14 @@ impl FsRead for RealFs {
     fn read_dir(&self, dir: &RealDir) -> io::Result<Vec<Name>> {
         operation(Boundary::Read, Path::new("<dir>"), || {
             let mut names = Vec::new();
-            for entry in rustix::fs::Dir::read_from(&dir.0)? {
-                let entry = entry?;
+            // A handle that only searches (`open_dir`) is not open for
+            // reading: the directory refuses to be listed.
+            let listable = |error: Errno| match error {
+                Errno::BADF => Errno::ACCESS,
+                other => other,
+            };
+            for entry in rustix::fs::Dir::read_from(&dir.0).map_err(listable)? {
+                let entry = entry.map_err(listable)?;
                 let bytes = entry.file_name().to_bytes();
                 if bytes == b"." || bytes == b".." {
                     continue;
@@ -364,5 +389,52 @@ mod tests {
             fs.open_file(&root, &fifo).unwrap_err().raw_os_error(),
             Some(Errno::INVAL.raw_os_error())
         );
+    }
+
+    // #547: a directory that may be searched and not listed is passed
+    // through by name. To its owner that is `0311`; to anyone else, `0711`.
+    #[test]
+    fn a_directory_that_is_searchable_and_not_readable_is_passed_through() {
+        let home = tempfile::tempdir().unwrap();
+        let fs = RealFs::new(home.path());
+        let root = fs.root().unwrap();
+        let name = |text: &str| Name::new(text).unwrap();
+        fs.create_dir(&root, &name("closed"), Permissions::new(0o755))
+            .unwrap();
+        let closed = fs.open_dir(&root, &name("closed")).unwrap();
+        fs.create_dir(&closed, &name("project"), Permissions::new(0o755))
+            .unwrap();
+        let project = fs.open_dir(&closed, &name("project")).unwrap();
+        let mut file = fs
+            .create_file(&project, &name("gripsack.toml"), Permissions::new(0o644))
+            .unwrap();
+        fs.write(&mut file, b"[tools]\n").unwrap();
+        fs.set_dir_mode(&closed, Permissions::new(0o311)).unwrap();
+
+        let closed = fs.open_dir(&root, &name("closed")).unwrap();
+        assert_eq!(
+            fs.metadata(&closed, &name("project")).unwrap().kind,
+            ObjectKind::Dir
+        );
+        let project = fs.open_dir(&closed, &name("project")).unwrap();
+        assert_eq!(
+            fs.read(&project, &name("gripsack.toml")).unwrap(),
+            b"[tools]\n"
+        );
+        assert_eq!(fs.read_dir(&project).unwrap(), [name("gripsack.toml")]);
+        // Root lists any directory; an ordinary user is refused, with the
+        // error of the directory and not of the handle.
+        if rustix::process::geteuid().as_raw() != 0 {
+            assert_eq!(
+                fs.read_dir(&closed).unwrap_err().kind(),
+                io::ErrorKind::PermissionDenied
+            );
+        }
+        // So that the temporary directory can be removed.
+        std::fs::set_permissions(
+            home.path().join("closed"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
     }
 }

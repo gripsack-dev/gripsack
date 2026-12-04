@@ -103,7 +103,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 
 What the code has today:
 
-- `FsRead` and `Fs` have `root`, `open_file`, `create_dir`, `remove_dir` and `remove_tree` besides the methods above. `exchange` needs both names to exist (`NotFound` otherwise) and removes nothing: the caller still holds what was displaced.
+- `FsRead` and `Fs` have `root`, `open_file`, `create_dir`, `remove_dir` and `remove_tree` besides the methods above. `open_dir` needs the directory to be searchable or readable: one that is only searchable is held for lookups by name, and `read_dir` on it is `EACCES` (`MemFs` refuses the same for a directory without its read bit). `exchange` needs both names to exist (`NotFound` otherwise) and removes nothing: the caller still holds what was displaced.
 - `Fs` has no `hard_link` and gets none ([D-0024](decisions.md)).
 - `Host` is a value, not a trait: `host_facts()` fills it once in `main` and a test writes one down. A variable the table does not name is not in it.
 - A lock's name is a `Name`, and `FlockLocks` is one directory of lock files: `locks/` for the three locks below, and `roots/processes/` for the process roots, whose files are their own locks. `MemLocks` stands for every process of a test, so a request that would wait fails there with `WouldBlock`.

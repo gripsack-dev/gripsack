@@ -29,7 +29,10 @@
 //! places a read-only store object meets them: a directory gains or loses an
 //! entry only while its owner may write it, and moves to another parent only
 //! while its owner may write the directory itself (its `..` changes). Both
-//! are `EACCES`. Root is not refused on a real filesystem.
+//! are `EACCES`. So is listing a directory its owner may not read: such a
+//! directory still opens, and its entries are reached by name, which is what
+//! a directory that is `0711` is to everyone but its owner. Root is not
+//! refused on a real filesystem.
 //!
 //! Inode creation itself (with its initial mode, or a symlink's target) is
 //! durable at once: an inode is unreachable until an entry names it, and
@@ -693,9 +696,16 @@ impl FsRead for MemFs {
     }
 
     fn read_dir(&self, dir: &MemDir) -> io::Result<Vec<Name>> {
-        self.observe(None, |state| match state.volatile.entries(dir.ino) {
-            Some(entries) => Ok(entries.keys().cloned().collect()),
-            None => Err(Errno::NOTDIR.into()),
+        self.observe(None, |state| {
+            if let Node::Dir { permissions, .. } = state.node(dir.ino)
+                && permissions.bits() & 0o400 == 0
+            {
+                return Err(Errno::ACCES.into());
+            }
+            match state.volatile.entries(dir.ino) {
+                Some(entries) => Ok(entries.keys().cloned().collect()),
+                None => Err(Errno::NOTDIR.into()),
+            }
         })
     }
 }
