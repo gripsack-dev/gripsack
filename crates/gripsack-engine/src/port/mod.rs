@@ -69,6 +69,8 @@ pub enum Boundary {
     Unlink,
     Mkdir,
     Symlink,
+    /// A second name for an existing file.
+    Link,
 }
 
 /// One directory entry name: a single, non-empty path component that is
@@ -293,6 +295,21 @@ pub trait Fs: FsRead {
 
     /// Create a symlink holding `target` verbatim; nothing is resolved.
     fn symlink(&self, parent: &Self::Dir, name: &Name, target: &Path) -> io::Result<()>;
+
+    /// `linkat` without following: `to` in `to_dir` becomes a second name
+    /// of the regular file `from` in `from_dir`, the same inode, mode and
+    /// bytes. `AlreadyExists` if anything is at `to`; another filesystem, a
+    /// filesystem without hard links or a file at its link limit is an
+    /// error, after which the caller copies. Only a Conda prefix uses it: a
+    /// file of a published Package object gains a name in a prefix that is
+    /// being built (D-0007).
+    fn hard_link(
+        &self,
+        from_dir: &Self::Dir,
+        from: &Name,
+        to_dir: &Self::Dir,
+        to: &Name,
+    ) -> io::Result<()>;
 
     /// Remove `name` and everything below it, children first. Not atomic
     /// (S1): a crash leaves any prefix of the unlinks, and no barrier is

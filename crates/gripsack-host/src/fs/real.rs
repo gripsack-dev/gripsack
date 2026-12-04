@@ -357,6 +357,24 @@ impl Fs for RealFs {
             Ok(rustix::fs::symlinkat(target, &parent.0, name.as_os_str())?)
         })
     }
+
+    fn hard_link(
+        &self,
+        from_dir: &RealDir,
+        from: &Name,
+        to_dir: &RealDir,
+        to: &Name,
+    ) -> io::Result<()> {
+        operation(Boundary::Link, label(to), || {
+            Ok(rustix::fs::linkat(
+                &from_dir.0,
+                from.as_os_str(),
+                &to_dir.0,
+                to.as_os_str(),
+                AtFlags::empty(),
+            )?)
+        })
+    }
 }
 
 #[cfg(unix)]

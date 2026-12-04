@@ -13,6 +13,7 @@ mod lock;
 use crate::cli::{Cli, Command, SelfUpdateArgs};
 use crate::exit::{self, Outcome};
 use crate::output::Output;
+use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::lock::driver;
 use gripsack_engine::port::{
     Fs, FsRead, Host, Locks, Name, Net, NetSettings, ObjectKind, Spawn, Spool,
@@ -118,6 +119,8 @@ pub struct Caps<'a, F, N, P, S, L> {
     pub spool: &'a P,
     /// `exec`, for `run` and `shell`.
     pub spawn: &'a S,
+    /// What starts the Conda helper: only the pinned one in a release.
+    pub helper: HelperProcess<'a>,
     /// None when the machine names no state directory (`state::location`).
     pub state: Option<StateLocks<'a, L>>,
 }

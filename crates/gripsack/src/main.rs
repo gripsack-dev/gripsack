@@ -13,11 +13,14 @@ use gripsack_cli::cli::{Cli, SelfUpdateArgs};
 use gripsack_cli::commands::{Caps, StateLocks};
 use gripsack_cli::exit;
 use gripsack_cli::output::{Output, Terminal};
+use gripsack_engine::fetch::conda::helper::HelperProcess;
+use gripsack_engine::fetch::conda::locate;
 use gripsack_host::fs::RealFs;
 use gripsack_host::locks::FlockLocks;
 use gripsack_host::net::spool::TempSpool;
 use gripsack_host::net::{NetEnv, RealNet};
-use gripsack_host::proc::RealSpawn;
+use gripsack_host::proc::conda::PinnedHelper;
+use gripsack_host::proc::{Limits, RealSpawn};
 use gripsack_manifest::diag::{Code, Diagnostic};
 use std::io::IsTerminal;
 use std::process::ExitCode;
@@ -69,6 +72,13 @@ fn main() -> ExitCode {
         )
     });
     let network = NetEnv::capture();
+    // A release starts only the pinned Conda helper. A development build
+    // also runs the one `GRIPSACK_CONDA_HELPER` names, which it was built
+    // with and which was never measured.
+    let unpinned = cfg!(debug_assertions)
+        .then(|| host.var(locate::VARIABLE).map(std::path::PathBuf::from))
+        .flatten();
+    let helper = PinnedHelper::new(unpinned, Limits::default());
     let caps = Caps {
         fs: &RealFs::new("/"),
         host: &host,
@@ -77,6 +87,7 @@ fn main() -> ExitCode {
         network: &network.settings(),
         spool: &TempSpool,
         spawn: &RealSpawn::default(),
+        helper: HelperProcess(&helper),
         state: state
             .as_ref()
             .map(|(locks, roots)| StateLocks { locks, roots }),

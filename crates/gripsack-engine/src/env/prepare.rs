@@ -8,17 +8,21 @@
 //! different environment is a different directory.
 //!
 //! A download is requested and unpacked; a `git:` tool is its locked commit,
-//! checked out by `lock/git.rs` as it was when it was locked; a `path:` tool
-//! has no object, and its commands link into the workspace.
+//! checked out by `lock/git.rs` as it was when it was locked; a `conda:`
+//! tool is its prefix, built from its packages (`fetch/conda/tool.rs`); a
+//! `path:` tool has no object, and its commands link into the workspace.
 
 use super::{EnvError, SyncCaps};
 use crate::fetch::bearer::token_help;
+use crate::fetch::conda::records::LockedPackage;
+use crate::fetch::conda::tool::{CondaCaps, ensure_prefix};
 use crate::fetch::download::Fetch;
 use crate::fetch::{FetchCaps, fetch_stripped};
 use crate::lock::git::{Git, TreeError};
 use crate::lock::github::Repository;
 use crate::port::{Fs, Name, Net, Permissions, Spawn, Spool};
 use crate::store::{Area, Sha256, StoreError, object};
+use gripsack_manifest::lock::Package;
 use gripsack_manifest::model::{EnvValue, Source};
 use gripsack_manifest::names::{GithubHost, ToolName};
 use gripsack_manifest::resolve::{EnvDigest, ResolvedEnv, ResolvedTool, StorePath};
@@ -71,6 +75,8 @@ enum Bring<'a> {
         rev: &'a str,
         tree: Sha256,
     },
+    /// A `conda:` tool: its packages, from which its prefix is built.
+    Conda(&'a [Package]),
     /// A `path:` tool: its tree is the workspace's own, so nothing is
     /// brought.
     Nothing,
@@ -93,7 +99,12 @@ fn bring(tool: &ResolvedTool) -> Result<Bring<'_>, EnvError> {
             owner,
             repo,
         }),
-        Source::Conda { .. } => return Err(not_built(tool, "a `conda:` tool (#495)")),
+        Source::Conda { .. } => {
+            if platform.packages.is_empty() {
+                return Err(not_built(tool, "locked without packages"));
+            }
+            return Ok(Bring::Conda(&platform.packages));
+        }
         Source::Git { url } => {
             let tree = tree.ok_or_else(|| not_built(tool, "locked without a tree"))?;
             return Ok(Bring::Git {
@@ -345,6 +356,44 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
             }
             Bring::Git { url, rev, tree } => {
                 objects.push(checkout(tool, url, rev, &tree, caps)?);
+            }
+            Bring::Conda(packages) => {
+                let locked: Vec<LockedPackage> = packages
+                    .iter()
+                    .map(|package| LockedPackage {
+                        name: package.name.clone(),
+                        version: package.version.clone(),
+                        build: package.build.clone(),
+                        url: package.url.as_str().to_owned(),
+                        sha256: Sha256::from_bytes(*package.sha256.as_bytes()),
+                    })
+                    .collect();
+                let conda_caps = CondaCaps {
+                    fetch: FetchCaps {
+                        fs: caps.fs,
+                        net: caps.net,
+                        spool: caps.spool,
+                        home: caps.state.home(),
+                        limits: caps.limits,
+                        time: caps.time,
+                    },
+                    helper: caps.helper,
+                    host: caps.host,
+                    network: caps.network,
+                    state: caps.state.path(),
+                    // The mirrors of a machine are those of its current
+                    // generation, which `apply` writes (#479).
+                    mirrors: &[],
+                };
+                let prefix = ensure_prefix(&locked, None, &conda_caps).map_err(|source| {
+                    EnvError::Conda {
+                        tool: tool.name.to_string(),
+                        source: Box::new(source),
+                    }
+                })?;
+                objects.push(prefix);
+                // What the prefix is built from: a root keeps them too.
+                objects.extend(locked.iter().map(|package| package.sha256));
             }
             Bring::Nothing => {}
         }
