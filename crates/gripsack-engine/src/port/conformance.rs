@@ -352,6 +352,95 @@ fn mem_spawn_meets_the_suite() {
     spawn(&MemSpawn::new().program("/bin/sh", sh), Path::new("/work"));
 }
 
+/// The body every [`Served::present`] URL answers with.
+pub const NET_BODY: &[u8] = b"gripsack conformance body\n";
+
+/// Two URLs a harness serves for [`net_transfers`].
+#[derive(Debug, Clone, Copy)]
+pub struct Served<'a> {
+    /// Answers 200 with [`NET_BODY`].
+    pub present: &'a str,
+    /// Answers 404.
+    pub absent: &'a str,
+}
+
+/// What every [`Net`] refuses before it asks anyone: a URL that is not
+/// `https`, and a request with no time left.
+pub fn net_refusals<N: Net>(net: &N) {
+    use std::time::Duration;
+    let limits = NetLimits {
+        bytes: 1024,
+        time: Duration::from_secs(5),
+    };
+    for url in [
+        "http://gripsack.invalid/a",
+        "file:///etc/hostname",
+        "gripsack.invalid/a",
+    ] {
+        assert!(
+            matches!(net.get(url, limits), Err(NetError::NotHttps)),
+            "{url}"
+        );
+    }
+    let spent = NetLimits {
+        time: Duration::ZERO,
+        ..limits
+    };
+    assert!(matches!(
+        net.get("https://gripsack.invalid/a", spent),
+        Err(NetError::TimedOut)
+    ));
+}
+
+/// The transfer suite, for a [`Net`] and the URLs its harness serves.
+pub fn net_transfers<N: Net>(net: &N, served: Served<'_>) {
+    use std::io::{Read, Seek, SeekFrom};
+    use std::time::Duration;
+    let limits = |bytes: usize| NetLimits {
+        bytes: bytes as u64,
+        time: Duration::from_secs(30),
+    };
+
+    // the body is whole, starts at its beginning and can be read again
+    let mut body = net.get(served.present, limits(1 << 20)).unwrap();
+    let mut bytes = Vec::new();
+    body.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, NET_BODY);
+    body.seek(SeekFrom::Start(9)).unwrap();
+    bytes.clear();
+    body.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, &NET_BODY[9..]);
+
+    // the byte limit admits a body of exactly that size and refuses, rather
+    // than cuts, a longer one
+    net.get(served.present, limits(NET_BODY.len())).unwrap();
+    let short = NET_BODY.len() - 1;
+    assert!(matches!(
+        net.get(served.present, limits(short)),
+        Err(NetError::TooLarge { limit }) if limit == short as u64
+    ));
+
+    // an error status is that status
+    assert!(matches!(
+        net.get(served.absent, limits(1 << 20)),
+        Err(NetError::Status(404))
+    ));
+}
+
+#[test]
+fn mem_net_meets_the_suite() {
+    let present = "https://gripsack.test/present";
+    let net = MemNet::new().serve(present, NET_BODY);
+    net_refusals(&net);
+    net_transfers(
+        &net,
+        Served {
+            present,
+            absent: "https://gripsack.test/absent",
+        },
+    );
+}
+
 #[test]
 fn mem_locks_meet_the_suite() {
     locks(&MemLocks::new());

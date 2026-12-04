@@ -31,7 +31,7 @@ mod errno;
 mod host;
 mod locks;
 mod mem;
-pub mod net;
+mod net;
 mod spawn;
 mod spool;
 
@@ -44,6 +44,7 @@ pub use mem::{
     MemFs, Operation, PendingBound, TraceEvent, Violation, explore,
 };
 
+pub use net::{MemNet, Net, NetError, NetLimits};
 pub use spawn::{Launch, MemSpawn, Spawn, Status};
 pub use spool::{MemSpool, MemSpoolFile, Spool};
 

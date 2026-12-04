@@ -6,6 +6,7 @@
 
 mod body;
 mod failure;
+mod port;
 mod request;
 pub(crate) mod retry;
 mod retry_budget;
@@ -13,6 +14,7 @@ mod roots;
 mod tls;
 pub use failure::safe_location;
 pub use failure::{HttpFailure, HttpFailureKind};
+pub use port::RealNet;
 pub use request::RequestKind;
 pub use retry::RetryStopReason;
 

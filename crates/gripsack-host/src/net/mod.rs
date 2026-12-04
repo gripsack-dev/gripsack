@@ -4,8 +4,8 @@
 //!
 //! Carried from `gripsack-fetch` (0.63): the HTTP client with its credential
 //! routing, retry budget and proxy policy, the spool and the limits. Not
-//! carried: the per-URL rate limiter (`throttle`) and `FetchContext`; the
-//! `Net` port that fronts this module is #501.
+//! carried: the per-URL rate limiter (`throttle`) and `FetchContext`.
+//! [`RealNet`] is the `Net` port over it.
 
 pub mod http;
 pub mod limits;
@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io;
 
-pub use http::{HttpFailure, HttpFailureKind, RetryStopReason};
+pub use http::{HttpFailure, HttpFailureKind, RealNet, RetryStopReason};
 pub use spool::DownloadHash;
 
 /// A snapshot of the environment variables the HTTP client reads (proxy,

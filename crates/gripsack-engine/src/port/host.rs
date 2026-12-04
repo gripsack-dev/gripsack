@@ -2,8 +2,8 @@
 //!
 //! `Host`: what the machine is and how the user set it up, taken once. It is
 //! a value, not a trait: after the snapshot nothing asks the world again, so
-//! two drivers in one run cannot see two different homes. The adapter fills
-//! it (`gripsack_host::host::host_facts`); a test writes one down.
+//! two drivers in one run cannot see two different homes. The host crate
+//! fills it once in `main`; a test writes one down.
 //!
 //! It holds no host name, user name or machine identifier, so none can select
 //! anything (`MACH-6`).
