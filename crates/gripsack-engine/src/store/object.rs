@@ -33,7 +33,8 @@ impl<D> Staged<D> {
         &self.root
     }
 
-    /// Its name under `staging/`, for a program that is given its path.
+    /// Its name under `staging/`, for a program given its path, or what is
+    /// renamed somewhere other than `store/`: a prepared environment.
     pub fn name(&self) -> &Name {
         &self.name
     }

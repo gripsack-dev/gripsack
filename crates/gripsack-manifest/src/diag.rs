@@ -85,8 +85,16 @@ pub enum Code {
     UnsupportedLockVersion = 201,
     /// `E0202`: a `[[tool]]` block cannot be used, or lacks a fact it says was inferred.
     IncompleteLockEntry = 202,
+    /// `E0215`: two tools of one environment expose the same command.
+    CommandClash = 215,
     /// `E0220`: under `--locked`, the lock does not answer the file tool for tool.
     LockNotSettled = 220,
+    /// `E0401`: the host cannot run a tool: its glibc is too old, or a host library is missing.
+    HostCannotRun = 401,
+    /// `E0402`: the environment that was asked for is not in the file.
+    NoSuchEnvironment = 402,
+    /// `E0403`: the command is not in the environment and not on `PATH`.
+    CommandNotFound = 403,
     NoWorkspace = 404,
     /// `E0405`: `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write.
     InitRefused = 405,
@@ -120,7 +128,11 @@ impl Code {
         Code::UnmatchedHomeDirectory,
         Code::UnsupportedLockVersion,
         Code::IncompleteLockEntry,
+        Code::CommandClash,
         Code::LockNotSettled,
+        Code::HostCannotRun,
+        Code::NoSuchEnvironment,
+        Code::CommandNotFound,
         Code::NoWorkspace,
         Code::InitRefused,
     ];
@@ -189,7 +201,11 @@ impl Code {
             | Code::DestinationClash
             | Code::UnsupportedLockVersion
             | Code::IncompleteLockEntry
+            | Code::CommandClash
             | Code::LockNotSettled
+            | Code::HostCannotRun
+            | Code::NoSuchEnvironment
+            | Code::CommandNotFound
             | Code::NoWorkspace
             | Code::InitRefused => Severity::Error,
         }

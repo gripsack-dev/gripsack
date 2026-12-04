@@ -2,8 +2,11 @@
 //!
 //! `Spawn`: start a program. `run` waits for it, bounded, and returns what it
 //! printed; `exec` replaces this process with it and returns only when that
-//! failed. A [`Launch`] is the whole description: the program inherits no
-//! environment and no working directory from `grip`.
+//! failed. For `run` a [`Launch`] is the whole description: the program
+//! inherits no environment and no working directory from `grip`. `exec` is
+//! `grip run` and `grip shell`: the program is the caller's own command, so
+//! it keeps the caller's environment with the launch's variables laid over
+//! it. The engine never sees that environment (`NET-3`).
 
 use super::errno::Errno;
 use std::collections::BTreeMap;
@@ -20,7 +23,9 @@ pub struct Launch {
     pub program: OsString,
     /// The arguments after the program's name.
     pub args: Vec<OsString>,
-    /// The whole environment: nothing is inherited.
+    /// For `run`, the whole environment: nothing is inherited. For `exec`,
+    /// what is set over the environment of this process; a later entry of
+    /// one name wins.
     pub env: Vec<(OsString, OsString)>,
     /// The directory the program starts in. Absolute, or the launch is
     /// refused with `InvalidInput`.
@@ -62,8 +67,10 @@ pub trait Spawn {
     /// output bounds (`TimedOut`, `FileTooLarge`).
     fn run(&self, launch: &Launch) -> io::Result<Status>;
 
-    /// Replace this process with the program. Returns only the reason it
-    /// could not.
+    /// Replace this process with the program, which keeps the standard
+    /// streams and the environment of this process, with `launch.env` set
+    /// over it, and every lock given to `Locks::pass_on`. Returns only the
+    /// reason it could not.
     fn exec(&self, launch: &Launch) -> io::Result<Infallible>;
 }
 

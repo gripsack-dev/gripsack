@@ -1,8 +1,8 @@
 //! Spec: docs/spec/cli.md
 //!
 //! `grip`: parses arguments, builds the host adapters (`RealFs` from the root,
-//! the `Host` snapshot, the current directory) and wires them into
-//! `gripsack-cli`. Nothing else lives here, except `self-update`, which still
+//! the `Host` snapshot, the current directory, the network, `exec` and the
+//! locks of the state directory) and wires them into `gripsack-cli`. Nothing else lives here, except `self-update`, which still
 //! carries its own I/O until it moves behind the engine's `Net` and `Fs` ports
 //! (#501).
 
@@ -10,9 +10,13 @@ mod commands;
 
 use clap::Parser;
 use gripsack_cli::cli::{Cli, SelfUpdateArgs};
-use gripsack_cli::commands::Caps;
+use gripsack_cli::commands::{Caps, StateLocks};
 use gripsack_cli::render::Palette;
 use gripsack_host::fs::RealFs;
+use gripsack_host::locks::FlockLocks;
+use gripsack_host::net::spool::TempSpool;
+use gripsack_host::net::{NetEnv, RealNet};
+use gripsack_host::proc::RealSpawn;
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
@@ -45,10 +49,24 @@ fn main() -> ExitCode {
             return gripsack_cli::exit::code(gripsack_cli::exit::FAILURE);
         }
     };
+    let host = gripsack_host::host::host_facts();
+    // The two directories of the state directory whose files are locks.
+    let state = gripsack_engine::state::location(&host).map(|state| {
+        (
+            FlockLocks::new(state.join("locks")),
+            FlockLocks::new(state.join("roots/processes")),
+        )
+    });
     let caps = Caps {
         fs: &RealFs::new("/"),
-        host: &gripsack_host::host::host_facts(),
+        host: &host,
         cwd: &cwd,
+        net: &RealNet::from_env(&NetEnv::capture()),
+        spool: &TempSpool,
+        spawn: &RealSpawn::default(),
+        state: state
+            .as_ref()
+            .map(|(locks, roots)| StateLocks { locks, roots }),
     };
     gripsack_cli::commands::dispatch(cli, palette, &Carried, &caps)
 }

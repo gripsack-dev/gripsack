@@ -26,7 +26,10 @@ def test_version_names_the_development_build(sandbox):
     assert result.stdout.split()[:2] == ["grip", "1.0.0-dev"]
 
 
-@pytest.mark.parametrize("command", [c for c in COMMANDS if c not in ("self-update", "run", "check", "init")])
+BUILT = ("self-update", "init", "check", "sync", "run", "shell")
+
+
+@pytest.mark.parametrize("command", [c for c in COMMANDS if c not in BUILT])
 def test_unbuilt_commands_fail_with_one_clear_error(sandbox, command):
     result = grip(command)
     assert result.returncode == 2
@@ -35,9 +38,13 @@ def test_unbuilt_commands_fail_with_one_clear_error(sandbox, command):
 
 
 def test_run_takes_a_command(sandbox):
+    result = grip("run")
+    assert result.returncode == 2
+    assert "<COMMAND>..." in result.stderr
+    # With one, it looks for the workspace to run it in.
     result = grip("run", "--", "true")
     assert result.returncode == 2
-    assert UNBUILT in result.stderr
+    assert result.stderr.startswith("error[E0404]: no workspace found")
 
 
 @pytest.mark.parametrize("command, release", RESERVED.items())
