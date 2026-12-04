@@ -1,0 +1,6 @@
+[tools]
+tmux = { conda = "tmux", host = "ghe.corp.example", asset = "tmux-*.conda" }
+ruff = { github = "astral-sh/ruff", with = ["ruff-lsp"], channels = ["conda-forge"] }
+tpm = { git = "https://github.com/tmux-plugins/tpm", glibc = "2.28" }
+scripts = { path = "vendor/scripts", glibc = "2.28", version = "1" }
+jq = { url = "https://example.org/jq", version = "1.8", asset = "jq-*" }

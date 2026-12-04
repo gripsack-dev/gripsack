@@ -15,7 +15,7 @@ Six crates. Dependencies point down the table only, except that `gripsack-cli` n
 | `gripsack-cli` | 4 | `core`, `cli` | clap types, one function per command, rendering, exit codes, diagnostics. Effects arrive as ports; no I/O of its own | manifest, engine, kernel |
 | `gripsack` | – | `edge`, `main` | `grip`: `main`, building the adapters and handing them to the commands; `self-update` | all |
 
-`tools/conda-helper` stays a separately locked binary (Rattler). `fuzz/` (`gripsack-fuzz`) is `edge` and may depend on the engine and the host.
+`tools/conda-helper` stays a separately locked binary (Rattler). `fuzz/` (`gripsack-fuzz`) is `edge` and may depend on the manifest crate, the engine and the host (D-0041).
 
 ### Third-party dependencies
 
@@ -84,7 +84,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | Fetch | A locked URL with its digest, and the machine's mirror rules | `mirror::route` | The URL to ask and the digest to check, which is the lock's |
 | Send a token | The URL about to be requested, and the prefixes the adapter has a token for | `mirror::bearer` | The token's index, or none |
 | Lock for a stated glibc | The glibc stated for a tool and the one its ELF files need | `version::admits` | Fits, or refuse |
-| Land a copy | The permission bits of the file it replaces, if any, and the source's executable bit | `deploy::landing` | The bits the copy gets |
+| Land a copy | The permission bits of the file it replaces, if any, and the entry's executable and private bit | `deploy::landing`, `deploy::written` | The bits the copy gets |
 | Collect | Generations, manifests, roots, store inventory | `retention::plan` | Generations to prune, digests to delete |
 
 **Ports** live in `gripsack_engine::port`. They are the only way the engine reaches the world, and each driver's signature lists the ports it may use:
@@ -109,8 +109,9 @@ What the code has today:
 - `Host` is a value, not a trait: `host_facts()` fills it once in `main` and a test writes one down. A variable the table does not name is not in it.
 - A lock's name is a `Name`, and `FlockLocks` is one directory of lock files. `MemLocks` stands for every process of a test, so a request that would wait fails there with `WouldBlock`.
 - `Spawn::exec` returns `io::Result<Infallible>`: only the reason it could not. `MemSpawn` is a table of programs, each a function from the launch to its status; a program not in the table does not exist.
-- `git` runs through `Spawn` (`lock/git.rs`, over the pure `fetch/git.rs`), with `PATH` and `HOME` from `Host` and no other variable of the caller. The Conda helper does not yet: the host's `proc/conda.rs` speaks protocol 4 and is called by nothing (#519).
-- `Net` fails with a closed `NetError`: not `https`, a status, too large, out of time, or anything else. It has `get(url, limits)` and no `tokens`: `RealNet` spools the body to an unlinked temporary file and attaches no credential until #520; `MemNet` answers canned URLs and records every request.
+- `git` runs through `Spawn` (`lock/git.rs`, over the pure `fetch/git.rs`), with `PATH` and `HOME` from `Host`, the proxy and certificate variables from `NetSettings`, and no other variable of the caller. The Conda helper does not yet: the host's `proc/conda.rs` speaks protocol 4 and is called by nothing (#519).
+- `Net` fails with a closed `NetError`: not `https`, a status, too large, out of time, or anything else. `RealNet` spools the body to an unlinked temporary file, follows redirects itself and adds a token's header only while `bearer` gives the caller's index for the URL of that hop; `MemNet` answers canned URLs, holds prefixes and records every request and which ones carried a token. `bearer` is `fetch/bearer.rs` of the engine until `mirror.rs` is in the kernel (#518).
+- `NetSettings` is a value like `Host`, in `port/net.rs`: the proxy and certificate variables of [store.md](store.md) and no other, so no token. The host's `NetEnv` reads the environment once and gives `RealNet` the tokens and the engine the settings.
 - `self-update` still carries its own HTTP, archive and filesystem code in the binary; moving it behind `Net`, `Fs` and `Clock` (`update::replace_binary`, [cli.md](cli.md)) is what remains of #501.
 - Filesystem errors are `io::Error` with the platform errno. `MemFs` produces them through `port/errno.rs`, a local table, because the engine may not depend on `rustix` or `libc`.
 - `MemFs` cuts a protocol after every effect (`explore`: kill, and every subset of the pending updates under power loss) and lands another process's write before a chosen operation (`inject`), which is how a test places an edit between a check and an exchange. A power-loss witness names each lost update, so the two sides of a rename or an exchange across directories are told apart.
@@ -160,7 +161,7 @@ One row per thing a user relies on. "0.63" is what the proofs covered before the
 | Globs (`asset`, `path`, `exclude`) | — | tested against a reference | proved equal to the spec |
 | Reading `gripsack.toml` | — (TypeScript) | tested, fuzzed, effect-free by type | |
 | What may be written at a destination ([DEP](deploy.md)) | proved (K1) | **proved** (decision table, carry, work list) | |
-| A file is its name, kind, bytes and permission bits: a copy never gains a bit, a `chmod` is an edit, what was displaced returns as it was (D-0030) | tested in the host; `FileMode.tla` | **proved** (`landing`, bits in `decide`, removal before install); checked by TLC (bits in `Lifecycle.tla`); conformance on real filesystems | |
+| A file is its name, kind, bytes and two permission bits, executable and private: a copy never gains a read or a write bit, a `chmod` of either is an edit, other bits are no difference, and what was displaced returns with all its bits (D-0030, D-0037) | tested in the host; `FileMode.tla` | **proved** (`landing`, `written`, the two bits in `decide`, removal before install); checked by TLC (the bits in `Lifecycle.tla`); conformance on real filesystems | |
 | Nothing of the user's is lost; old or new; recovery (T1, T2, T3) | proved for the undo journal's machines, storage level open | checked by TLC; crash cuts at every step | **proved** over the converge machine and a world with edits and crashes (1.4.0) |
 | Atomic switch, idempotent apply (T4, T7) | — | tested | **proved** (1.4.0) |
 | Bytes outside a managed block (T6) | proved (K5) | **proved** (kept) | |

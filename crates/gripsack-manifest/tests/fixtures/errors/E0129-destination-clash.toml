@@ -1,0 +1,14 @@
+[files]
+"~/.config/Git/config" = "copy"
+"~/.config/git/config" = "copy"
+"~/.bashrc" = "block"
+
+[environments.work.files]
+"~/.Bashrc" = { block = "work/bashrc" }
+"~/.bashrc" = { block = "work/bashrc" }
+
+[environments.wsl.files]
+"~/.BASHRC" = "block"
+
+[environments.laptop]
+extends = ["work", "wsl"]

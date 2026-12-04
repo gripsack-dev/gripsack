@@ -44,7 +44,7 @@ pub use mem::{
     MemFs, Operation, PendingBound, TraceEvent, Violation, explore,
 };
 
-pub use net::{MemNet, Net, NetError, NetLimits};
+pub use net::{MemNet, Net, NetError, NetLimits, NetSettings};
 pub use spawn::{Launch, MemSpawn, Spawn, Status};
 pub use spool::{MemSpool, MemSpoolFile, Spool};
 

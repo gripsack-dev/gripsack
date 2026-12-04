@@ -1,0 +1,2 @@
+error[E0101]: unclosed table, expected `]`
+ --> 1:7..1:7 ``

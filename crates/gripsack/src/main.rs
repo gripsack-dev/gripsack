@@ -10,7 +10,8 @@ mod commands;
 use clap::Parser;
 use gripsack_cli::cli::{Cli, SelfUpdateArgs};
 use gripsack_cli::render::Palette;
-use std::io::IsTerminal;
+use std::io::{self, IsTerminal};
+use std::path::Path;
 use std::process::ExitCode;
 
 struct Carried;
@@ -18,6 +19,12 @@ struct Carried;
 impl gripsack_cli::commands::Carried for Carried {
     fn self_update(&self, palette: Palette, args: SelfUpdateArgs) -> ExitCode {
         commands::self_update::self_update(palette, args)
+    }
+
+    /// Reads `DIR/gripsack.toml` as it is. Discovery through the engine's
+    /// `FsRead` port replaces this with #475.
+    fn manifest_text(&self, dir: Option<&Path>) -> io::Result<String> {
+        std::fs::read_to_string(dir.unwrap_or(Path::new(".")).join("gripsack.toml"))
     }
 }
 
@@ -29,5 +36,5 @@ fn palette() -> Palette {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-    gripsack_cli::commands::dispatch(cli.command, palette(), &Carried)
+    gripsack_cli::commands::dispatch(cli, palette(), &Carried)
 }

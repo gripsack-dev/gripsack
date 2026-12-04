@@ -10,13 +10,6 @@ pub(super) struct BodyReadFailure {
     pub kind: HttpFailureKind,
 }
 
-#[derive(Debug, thiserror::Error)]
-#[error("invalid JSON metadata at line {line}, column {column}")]
-pub(super) struct MetadataDecodeFailure {
-    pub line: usize,
-    pub column: usize,
-}
-
 pub(super) struct TransferBudget {
     pub remaining: u64,
     pub limit: u64,

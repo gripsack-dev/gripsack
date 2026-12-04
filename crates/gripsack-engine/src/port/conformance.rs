@@ -378,7 +378,7 @@ pub fn net_refusals<N: Net>(net: &N) {
         "gripsack.invalid/a",
     ] {
         assert!(
-            matches!(net.get(url, limits), Err(NetError::NotHttps)),
+            matches!(net.get(url, None, limits), Err(NetError::NotHttps)),
             "{url}"
         );
     }
@@ -387,7 +387,7 @@ pub fn net_refusals<N: Net>(net: &N) {
         ..limits
     };
     assert!(matches!(
-        net.get("https://gripsack.invalid/a", spent),
+        net.get("https://gripsack.invalid/a", None, spent),
         Err(NetError::TimedOut)
     ));
 }
@@ -402,7 +402,7 @@ pub fn net_transfers<N: Net>(net: &N, served: Served<'_>) {
     };
 
     // the body is whole, starts at its beginning and can be read again
-    let mut body = net.get(served.present, limits(1 << 20)).unwrap();
+    let mut body = net.get(served.present, None, limits(1 << 20)).unwrap();
     let mut bytes = Vec::new();
     body.read_to_end(&mut bytes).unwrap();
     assert_eq!(bytes, NET_BODY);
@@ -413,16 +413,17 @@ pub fn net_transfers<N: Net>(net: &N, served: Served<'_>) {
 
     // the byte limit admits a body of exactly that size and refuses, rather
     // than cuts, a longer one
-    net.get(served.present, limits(NET_BODY.len())).unwrap();
+    net.get(served.present, None, limits(NET_BODY.len()))
+        .unwrap();
     let short = NET_BODY.len() - 1;
     assert!(matches!(
-        net.get(served.present, limits(short)),
+        net.get(served.present, None, limits(short)),
         Err(NetError::TooLarge { limit }) if limit == short as u64
     ));
 
     // an error status is that status
     assert!(matches!(
-        net.get(served.absent, limits(1 << 20)),
+        net.get(served.absent, None, limits(1 << 20)),
         Err(NetError::Status(404))
     ));
 }

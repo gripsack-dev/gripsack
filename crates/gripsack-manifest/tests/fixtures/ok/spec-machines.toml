@@ -1,0 +1,22 @@
+# gripsack.toml, after [tools], [env] and [files], which every machine has:
+[environments.work.env]                    # a layer: what both work machines add
+HTTPS_PROXY = "http://proxy.corp.example:3128"
+
+[environments.work.mirrors]                # the same bytes, from inside the network
+"https://github.com/"         = "https://mirror.corp.example/github/"
+"https://conda.anaconda.org/" = "https://mirror.corp.example/conda/"
+
+[environments.work.hooks]
+secrets = "hooks/work-secrets.sh"          # asks the vault and writes ~/.netrc itself
+
+[environments.wsl.files]                   # a layer: machines with a Windows side
+"/mnt/c/Users/me/.poshthemes/amber.omp.json" = { copy = "windows/amber.omp.json" }
+
+[environments.laptop]
+extends = ["work", "wsl"]
+
+[environments.space]                       # rebuilt every week
+extends = ["work"]
+
+[environments.desktop]                     # home
+extends = ["wsl"]

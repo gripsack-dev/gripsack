@@ -1,0 +1,14 @@
+[environments.work.env]
+HTTPS_PROXY = "http://proxy.corp.example:3128"
+
+[environments.wsl.files]
+"/mnt/c/Users/me/.wezterm.lua" = { copy = "windows/wezterm.lua" }
+
+[environments.laptop]
+extends = ["work", "wsl", "work"]
+
+[environments.loop]
+extends = ["loop"]
+
+[environments.travel]
+extends = ["laptop"]
