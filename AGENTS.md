@@ -7,7 +7,8 @@ generations in a hash-addressed store, with rollback. It is a rewrite in place
 ([#497](https://github.com/gripsack-dev/gripsack/issues/497)): this branch,
 `release/1.0.0`, holds six crates and only what earns its place; `main` stays
 0.63 until 1.0 replaces it. The development build lists the 1.0.0 commands and
-implements `self-update` and `check` (the `gripsack.toml` reader); the rest say
+implements `self-update`, `init` and `check` (workspace discovery, the
+`gripsack.toml` reader and the `gripsack.lock` reader); the rest say
 "not yet implemented".
 
 Every decision is a pure function over data and every effect is a small command
@@ -21,14 +22,14 @@ Run the gates in containers, not on the host. The host has no toolchain
 contract; the image does. Images build with BuildKit.
 
 ```
-python3 scripts/local_ci.py test          # compose test (fmt, clippy, Rust tests, architecture check) + Python script tests
+python3 scripts/local_ci.py test          # compose test (fmt, clippy, Rust tests, cargo tauten check, architecture and spec checks) + Python script tests
 docker compose run --build --rm model     # TLC: models/*.tla pass, each models/mutants/*.cfg is rejected
 docker compose run --build --rm e2e       # offline flow tests: the real binary and a fake release host
 docker compose run --build --rm audit     # cargo audit, core + helper locks
 docker compose run --build --rm proofs    # extraction drift, Lean, axiom audit and source mutants
 python3 scripts/release.py prepare        # release assets → ./dist/
 python3 scripts/release.py verify         # artifact checks: static binary, SBOM, versions, checksums, installer
-python3 scripts/check_architecture.py     # the six crates, their rings and allowlists
+python3 scripts/check_architecture.py     # the six crates, their rings, and that each allowed-deps is its row of architecture.md
 python3 scripts/check_spec.py             # specs, claims, proofs, tests and module headers agree
 ```
 
@@ -110,29 +111,35 @@ permissions or preserved engine identity: verify both and run a retained image.
 
 **Gates:** `test` (includes `cargo tauten check`, `scripts/check_architecture.py`, `scripts/check_spec.py`), `proofs`, `model`, `e2e`. `cargo tauten explain TAU-XXXX` prints the repair for a finding.
 
+**Tauten** is 0.7.0, pinned by SHA-256 in the `test` stage of the `Dockerfile` (#498); the same binary is `cargo +1.98.0 install --locked --version 0.7.0 cargo-tauten`. Its configuration is Cargo metadata and nothing else: a crate's tier, layer and `allowed-deps` in its `[package.metadata.tauten]`, the layers and the project's bans (`[[workspace.metadata.tauten.ban]]`, kernel and core tiers) in the root `Cargo.toml`. To add or drop a dependency, edit the crate's row in `docs/spec/architecture.md` and its `allowed-deps` together. The whole profile holds for `gripsack-manifest`, `gripsack-cli` and `gripsack`. `gripsack-kernel`, `gripsack-engine`, `gripsack-host` and `gripsack-fuzz` still have findings and get no baseline for them (`tauten-baseline.json` holds only the clippy allowance of `block.rs`): the gate holds them to the closed lists, the layers and the attribute rules, and each moves under the whole profile when it is clean (`docs/spec/architecture.md`, "Checks that keep this true"). Code you add to them is written to the profile all the same: `cargo tauten check --package gripsack-engine` shows what is left.
+
 
 ## Where things are
 
 Six crates, one per ring plus the binary (Tauten layout: authority-free code is a core-tier crate, the binary holds `main` and wiring). Dependencies point down the table only;
-`scripts/check_architecture.py` (in the `test` gate) checks the edges, each
-crate's third-party list against the table in `docs/spec/architecture.md`
-(closed and exact: to add or drop a dependency, edit that table), the Tauten
-tiers and that `gripsack-cli` names neither the host nor ambient authority.
+`cargo tauten check` (in the `test` gate) checks the tiers, that a crate
+depends on nothing outside its `allowed-deps`, and that kernel and core code
+calls no ambient authority and no banned API. `scripts/check_architecture.py`
+(same gate) checks what Tauten does not: the edges crate by crate, that each
+`allowed-deps` is the crate's row of the table in `docs/spec/architecture.md`
+(closed and exact: to add or drop a dependency, edit that table and the list),
+the dev-dependencies, the declared tiers, and that `gripsack-cli` names neither
+the host nor ambient authority.
 
 | Path | Ring | Contents |
 |---|---|---|
-| `crates/gripsack-kernel` | 0 | Pure decisions in the Aeneas subset, `no_std`, no dependencies, proved in Lean under `proofs/`. Carried: `block` (K5), `generation`, `publication`, `selection` (the transaction identity), `ids` (K6) and `retention` (K4). New in 1.0: `select` (the asset choice), `glob` (the `asset` matcher) and `tree` (archive root and commands), proved and not yet called. Skeletons for what comes: `version`, `lock`, `deploy`, `converge` |
-| `crates/gripsack-manifest` | 1 | The `gripsack.toml` reader and typed model, the `gripsack.lock` codec, `resolve`, the home plan, diagnostics as data. No capability parameters. Built: the reader (`read`, `syntax`, `lower/`, `model`, `names`, `spec`, `layers`) and `diag`; the lock codec, `resolve` and the home plan are skeletons |
-| `crates/gripsack-engine` | 2 | `port/` (`FsRead`, `Fs`, `Net`, `Spawn`, `Locks`, `Host`, `Clock`, `Spool`, each with its in-memory fake; `MemFs` and the crash explorer; one conformance suite per port), `fetch/` (the fetch driver: verified download, hardened unpacking through the port, seal and publish; which request carries a token, ELF facts, and `fetch/conda/`: the helper protocol 5 (`solve`, `download`), the helper through `Spawn`, the lock's package records, verified archives into Package objects, the scripts that are not run), `store/` (the tree digest, staging, sealing and publishing by rename, the private state directory), `lock/git.rs` (running `git` through `Spawn`), skeleton drivers for lock, deploy, env, gc. Never names an adapter |
+| `crates/gripsack-kernel` | 0 | Pure decisions in the Aeneas subset, `no_std`, no dependencies, proved in Lean under `proofs/`. Carried: `block` (K5), `generation`, `publication`, `selection` (the transaction identity), `ids` (K6) and `retention` (K4). New in 1.0: `select` (the asset choice), `glob` (the `asset` matcher) and `tree` (archive root and commands), proved and not yet called; `layer` (the layer fold, `MACH-1` to `MACH-3`) and `mirror` (the mirror route and which request carries a token, `MIR-1` to `MIR-3`, `NET-1`). Skeletons for what comes: `version`, `lock`, `deploy`, `converge` |
+| `crates/gripsack-manifest` | 1 | The `gripsack.toml` reader and typed model, the `gripsack.lock` codec, `resolve`, the home plan, diagnostics as data. No capability parameters. Built: the reader (`read`, `syntax`, `lower/`, `model`, `names`, `spec`, `layers`), `diag` and the lock codec (`lock/`: model, reader, writer, the text of each block kept as written, staleness by name and spec digest); `resolve` and the home plan are skeletons |
+| `crates/gripsack-engine` | 2 | `port/` (`FsRead`, `Fs`, `Net`, `Spawn`, `Locks`, `Host`, `Clock`, `Spool`, each with its in-memory fake; `MemFs` and the crash explorer; one conformance suite per port), `fetch/` (the fetch driver: verified download, hardened unpacking through the port, seal and publish; which request carries a token, ELF facts, and `fetch/conda/`: the helper protocol 5 (`solve`, `download`), the helper through `Spawn`, the lock's package records, verified archives into Package objects, the scripts that are not run), `store/` (the tree digest, staging, sealing and publishing by rename, the private state directory), `lock/git.rs` (running `git` through `Spawn`), `workspace` (discovery through `FsRead`, `init`), skeleton drivers for lock, deploy, env, gc. Never names an adapter |
 | `crates/gripsack-host` | 3 | The adapters: `fs/` (cap-std and `RealFs`), `net/` (bounded HTTPS over rustls with the proxy, the trust roots and the tokens, `RealNet`, `TempSpool`), `proc/` (bounded spawn, `RealSpawn`, and `HelperSpawn`, which starts the pinned Conda helper from a sealed image with a closed environment), `locks` (`FlockLocks`), `host` (`host_facts`), `clock`, `budget` (the elapsed-time budget `net` and `proc` share) |
 | `crates/gripsack-cli` | 4 | Core tier, never the host: `cli.rs` (clap types), `commands/` (one per command, effects through port traits), `render.rs`, `exit.rs` |
-| `crates/gripsack` | wiring | `grip`: `main.rs` builds the adapters and wires the ports into `gripsack-cli`; carries `self_update` until it moves behind the ports |
+| `crates/gripsack` | wiring | `grip`: `main.rs` builds the adapters (`RealFs` from `/`, the `Host` snapshot, the current directory) and wires the ports into `gripsack-cli`; carries `self_update` until it moves behind the ports |
 | `tools/conda-helper` | — | The separately locked, pinned Rattler helper (it solves and downloads, protocol 5; no Gripsack crate, it compiles the engine's `fetch/conda/protocol.rs`), its offline test against a local channel and its release packaging |
-| `fuzz/` | — | The archive fuzz target |
+| `fuzz/` | — | The fuzz targets: `archive`, `lock` |
 | `models/` | — | TLA+ models for TLC (D-0014): `Launch.tla` (locks, process roots, gc) and `Lifecycle.tla` (stage, commit, converge under crashes and edits; until T1 to T3 are Lean theorems), each with the cfg that must pass and `mutants/*.cfg` that must be rejected |
 | `proofs/` | — | Lean project: `Extracted/` (Charon + Aeneas translation, committed), `Kernel/` proofs, `Audit.lean` (required claims, axiom audit), `mutants.py`, `gate.sh` |
 | `tests/corpus/` | — | Recorded inputs and results for inference: `assets/` (244 releases, the result for each) and `trees/` (27 archive listings, strip and commands). Append-only, each sealed by its `sealed.txt`, checked by `check_spec.py` (`SEL-9`) |
-| `e2e/` | — | pytest flow tests against the real binary (`test_cli`, `test_check`, `test_self_update`, `test_installer`) with a fake release host |
+| `e2e/` | — | pytest flow tests against the real binary (`test_cli`, `test_check`, `test_discovery`, `test_init`, `test_self_update`, `test_installer`) with a fake release host |
 | `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_spec.py` (specs against claims, proofs, models, tests and module headers, and the append-only corpus; planned evidence is listed in `docs/spec/pending.txt`), `check_pins.py`, `check_models.sh` (the `model` gate), fuzz and reproducibility drivers |
 | `docs/rfcs/` | — | Dated design contracts and the [RFC registry](docs/rfcs/README.md). New work starts in [GitHub issues](https://github.com/gripsack-dev/gripsack/issues) |
 | `docs/spec/` | — | Living component specs (PR #496) |

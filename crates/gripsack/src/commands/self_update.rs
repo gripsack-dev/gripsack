@@ -165,7 +165,9 @@ fn run(args: &SelfUpdateArgs) -> Result<String, String> {
         });
     }
 
-    let installed = pinned.expect("direct mutation pins the installation");
+    let Some(installed) = pinned else {
+        return Err("internal error: a direct installation was not pinned".into());
+    };
     let _lock = installed
         .lock()
         .map_err(|e| format!("cannot lock executable: {e}"))?;

@@ -1,0 +1,42 @@
+# gripsack.lock. Written by grip; do not edit.
+version = 1
+generator = "grip 1.3.0"
+features = [
+  ["attestations", 2],
+  "[[tool]]",
+]
+
+[[tool]]
+name = "ripgrep"
+source = "github:BurntSushi/ripgrep"
+spec = "5d0c9e1f2a4b7c88"
+version = "14.1.1"
+inferred = ["asset", "strip", "bin", "abi", "attestation"]
+license = "MIT OR Unlicense"
+
+[tool.linux-x86_64]
+url = "https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "4cf900a3f3ff868603876ea774d1d272912a4949e738597a944cfc6050b84d8e"
+tree = "81a74bfd769a7c72ac11ea51290d29ba9e0774c25bcae0f4b984101232cc20c4"
+strip = 1
+bin = { rg = "rg" }
+attestation = """
+[[tool]]
+not a header # nor a comment
+"""
+
+[tool.darwin-arm64]
+url = "https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-aarch64-apple-darwin.tar.gz"
+sha256 = "a3f156fc97b0d4f77ef463ce7fc5f73c80394a4d42ca3546f5f667bb0358a7f0"
+
+[[tool.linux-x86_64.mirrors-seen]]
+at = 2026-12-04T10:00:00Z
+
+[provenance]
+policy = "slsa-3"
+
+[provenance.signers]
+ripgrep = ["BurntSushi"]
+
+[[advisory]]
+id = "GHSA-0000"

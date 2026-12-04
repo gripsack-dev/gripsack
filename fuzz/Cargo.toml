@@ -10,11 +10,15 @@ cargo-fuzz = true
 [package.metadata.tauten]
 tier = "edge"
 layer = "host"
+# Closed (TAU-T003). The row of this crate in docs/spec/architecture.md,
+# "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
+allowed-deps = ["libfuzzer-sys", "tempfile"]
 
 [features]
 fuzzing = ["dep:libfuzzer-sys"]
 
 [dependencies]
+gripsack-manifest.workspace = true
 gripsack-engine.workspace = true
 gripsack-host.workspace = true
 tempfile = "3"
@@ -27,4 +31,9 @@ path = "src/bin/replay.rs"
 [[bin]]
 name = "archive"
 path = "fuzz_targets/archive.rs"
+required-features = ["fuzzing"]
+
+[[bin]]
+name = "lock"
+path = "fuzz_targets/lock.rs"
 required-features = ["fuzzing"]

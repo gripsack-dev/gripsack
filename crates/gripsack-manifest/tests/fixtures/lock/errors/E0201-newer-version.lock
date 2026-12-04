@@ -1,0 +1,6 @@
+# gripsack.lock. Written by grip; do not edit.
+version = 2
+
+[[tool]]
+name = "ripgrep"
+layout = "something this grip has never seen"

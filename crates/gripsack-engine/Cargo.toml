@@ -9,6 +9,23 @@ repository.workspace = true
 [package.metadata.tauten]
 tier = "core"
 layer = "engine"
+# Closed (TAU-T003). The row of this crate in docs/spec/architecture.md,
+# "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
+allowed-deps = [
+    "sha2",
+    "tar",
+    "zip",
+    "flate2",
+    "xz2",
+    "bzip2",
+    "zstd",
+    "crc32fast",
+    "hex",
+    "url",
+    "thiserror",
+    "serde",
+    "serde_json",
+]
 
 # Spec: docs/spec/architecture.md. The engine never names an adapter: no
 # std::fs, std::net, std::process or clock outside the ports.

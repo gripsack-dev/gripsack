@@ -168,3 +168,18 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 
 ### D-0063 A release candidate comes before the freeze (2026-12-04)
 **Context.** After 1.0.0 only additions are possible, and so far every contract has been reviewed by reading. A user asked for a pre-release with release binaries, to run `check`, `lock` and `plan` against a real workspace on two machines before the formats are fixed (early user feedback, round 2, 2026-12-04). **Decision.** `1.0.0-rc.1` is published from `release/1.0.0`, by the release script and as a GitHub pre-release, once `check`, `lock` and `plan` work on the release binary; more candidates follow as needed (#485). The contracts freeze at the `1.0.0` tag and not at a candidate. A candidate promises nothing: 1.0.0 may refuse or misread its lock and its state directory, so it is run with a scratch `GRIPSACK_HOME` and its lock is not committed. `self-update` and the installer do not offer it. **Rejected.** Freezing at the candidate: its purpose is to find what must still change. A `format` or a lock `version` of its own for candidates: a reader for a format that is gone a week later (D-0036). Waiting for `apply`: `check`, `lock` and `plan` exercise the formats, and they are what was asked for.
+
+### D-0052 The lock block's layout is fixed (2026-12-04)
+**Context.** lock.md left the key order, the git pin and the extent of a raw block open (#473). **Decision.** A `[[tool]]` block writes its keys in one fixed order; `source` is the declaration's short form with its requirement (`conda:python@3.13`); a `git:` tool pins `rev`, `url:` and `path:` pin neither `version` nor `rev`; each source has a fixed set of required facts (`E0202` when one is missing, mistyped or malformed); a raw block runs from its `[[tool]]` line to the next header, comments included, and unknown top-level keys survive beside unknown blocks. **Rejected.** Free key order (diffs that move without a change).
+
+### D-0053 `grip init` refuses with `E0405` (2026-12-04)
+**Context.** `init` had no code for an existing file, a second home workspace or a directory it cannot write. **Decision.** `E0405` covers all three and says which; I/O failures reading a workspace file reuse `E0404`. `grip init DIR` needs DIR to exist; `init --home` keeps an existing `gripsack.toml`, repeats harmlessly, and refuses a second home workspace before writing. **Rejected.** A code per cause: the message already names it.
+
+### D-0054 A workspace is its link-resolved directory (2026-12-04)
+**Context.** The home workspace can be reached as `~/dotfiles` and through `~/.config/gripsack`. **Decision.** Workspaces are compared by their link-resolved path, so both are one workspace. A `gripsack.toml` that is itself a symbolic link does not make a workspace. **Rejected.** Following a linked `gripsack.toml`: two directories that claim one file.
+
+### D-0055 Home-only tables in a project warn (2026-12-04)
+**Context.** A project file may carry tables only a home applies. **Decision.** `W0130` names `[files]`, `[hooks]`, `[mirrors]`, `[home]`, their per-environment tables, and a `home/` or `home.NAME/` directory in a project. **Rejected.** An error: a file moved from a home into a project should still check.
+
+### D-0056 `check` reports a stale lock only under `--locked` (2026-12-04)
+**Context.** cli.md did not say whether `grip check` reports lock staleness. **Decision.** As lock.md's mode table says: `E0220` only under `--locked`; otherwise a missing lock counts as empty and a stale one is not an error. When #505's `plan` lands, `check` uses `plan` and `settled` in place of the manifest crate's `stale` join. **Rejected.** Always reporting: `check` on a fresh clone before `grip lock` would fail.

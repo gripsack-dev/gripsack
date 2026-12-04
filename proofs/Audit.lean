@@ -42,7 +42,17 @@ And the inference rules of 1.0 (docs/spec/select.md):
   not a candidate changes nothing. Classification and the glob are total.
 * `TREE-1` to `TREE-3`, the tree: `strip` is 1 exactly under one shared
   top-level directory; a command is a program or a script; the commands are
-  the executables of the first tier that has any, whatever the entry order. -/
+  the executables of the first tier that has any, whatever the entry order.
+
+New in 1.0:
+
+* `MACH-1` to `MACH-3`, the layer fold: every claimed key once and no other,
+  each with its latest layer, whatever the order of the claims.
+* `MIR-1` to `MIR-3`, download mirrors: the longest matching rule, whatever
+  the order of the rules; the URL itself or the chosen `to` and the rest; the
+  digest that was given.
+* `NET-1`, tokens: a token goes only to a URL its prefix starts, and a
+  redirect never gains one. -/
 def claims : List Name := [
   ``Gripsack.Kernel.TransactionId.same_spec,
   ``Gripsack.Kernel.fresh_spec,
@@ -78,7 +88,17 @@ def claims : List Name := [
   ``Gripsack.Kernel.Tree.strip_iff,
   ``Gripsack.Kernel.Tree.commands_executable,
   ``Gripsack.Kernel.Tree.commands_one_tier,
-  ``Gripsack.Kernel.Tree.commands_perm
+  ``Gripsack.Kernel.Tree.commands_perm,
+  ``Gripsack.Kernel.Layer.winners_once,
+  ``Gripsack.Kernel.Layer.winners_latest,
+  ``Gripsack.Kernel.Layer.winners_order_free,
+  ``Gripsack.Kernel.Mirror.choose_longest,
+  ``Gripsack.Kernel.Mirror.choose_order_free,
+  ``Gripsack.Kernel.Mirror.rewrite_identity,
+  ``Gripsack.Kernel.Mirror.rewrite_keeps_rest,
+  ``Gripsack.Kernel.Mirror.route_keeps_digest,
+  ``Gripsack.Kernel.Mirror.bearer_only_under_prefix,
+  ``Gripsack.Kernel.Mirror.sent_never_gains
 ]
 
 /-- Every Gripsack theorem, including transitive use of the upstream library. -/

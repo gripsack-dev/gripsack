@@ -2,7 +2,7 @@
 //!
 //! Shared by the reader's tests: reading a text, a compact exact rendering of
 //! a report, and a small deterministic generator for the property tests.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test target uses a different subset")]
 
 use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources, Span};
 use gripsack_manifest::model::Manifest;

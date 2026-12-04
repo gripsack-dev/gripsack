@@ -1,40 +1,14 @@
 //! Spec: docs/spec/machines.md
 //!
 //! Layers: the order of an environment's layers, the folds over them and the
-//! choice of the environment to apply. All pure.
+//! choice of the environment to apply. All pure. Which layer supplies a key
+//! is the kernel's `layer::winners` (`MACH-1` to `MACH-3`); `fold` interns the
+//! keys for it.
 
 use crate::diag::Spanned;
 use crate::model::{EnvValue, FileRule, Hook, Manifest, Map, Tool};
 use crate::names::{Destination, EnvName, HookName, ToolName, UrlPrefix, VarName};
-use std::collections::BTreeMap;
-
-// ---------------------------------------------------------------------------
-// TO MOVE TO THE KERNEL (#514): `gripsack_kernel::layer::{Claim, winners}`.
-// The kernel has no `layer.rs` yet. This is the decision of machines.md,
-// written as the pure function the kernel will hold and prove (`MACH-1` to
-// `MACH-3`); when it lands there, delete this block and import it.
-
-/// A layer's claim on a key. Keys are interned by the caller; a layer is its
-/// position in the order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Claim {
-    pub key: u32,
-    pub layer: u32,
-}
-
-/// One claim per key, ascending by key: the claim of the greatest layer.
-pub fn winners(claims: &[Claim]) -> Vec<Claim> {
-    let mut latest: BTreeMap<u32, u32> = BTreeMap::new();
-    for claim in claims {
-        let layer = latest.entry(claim.key).or_insert(claim.layer);
-        *layer = (*layer).max(claim.layer);
-    }
-    latest
-        .into_iter()
-        .map(|(key, layer)| Claim { key, layer })
-        .collect()
-}
-// ---------------------------------------------------------------------------
+use gripsack_kernel::layer::{Claim, winners};
 
 /// The layers of `env`, first to last: the default (`None`), each environment
 /// in its `extends` as written, then the environment itself. An environment
@@ -85,7 +59,8 @@ pub struct Supplied<'m, K, V> {
 /// the file has that layer.
 type Layers<'m, K, V> = Vec<(Option<EnvName>, Option<&'m Map<K, V>>)>;
 
-/// Gives each key to the latest layer that has it. Ascending by key.
+/// Gives each key to the latest layer that has it, as `layer::winners`
+/// decides. Ascending by key.
 fn fold<'m, K: Ord, V>(layers: Layers<'m, K, V>) -> Vec<Supplied<'m, K, V>> {
     let mut keys: Vec<&K> = layers
         .iter()

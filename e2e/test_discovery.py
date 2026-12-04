@@ -1,0 +1,106 @@
+"""Workspace discovery (docs/spec/cli.md): the nearest `gripsack.toml` at or above the
+current directory or `-C DIR`, else the home workspace; `--home` skips the search.
+"""
+import json
+
+from conftest import grip
+
+GOOD = '[tools]\nripgrep = "github:BurntSushi/ripgrep"\n'
+BAD = '[tools]\nfish = "npm:fish"\n'
+
+
+def write(directory, text):
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "gripsack.toml").write_text(text)
+    return directory
+
+
+def file_of(result):
+    """The file `check --json` blames: which workspace was used."""
+    return json.loads(result.stdout)["diagnostics"][0]["file"]
+
+
+def test_the_nearest_file_is_found_from_any_depth(sandbox):
+    project = write(sandbox / "project", BAD)
+    deep = project / "one/two/three"
+    deep.mkdir(parents=True)
+    result = grip("check", cwd=deep)
+    assert result.returncode == 2
+    # Started below the workspace, the file is shown by its whole path.
+    assert result.stderr.startswith(f"error[E0104]: unknown source `npm:`\n --> {project}/gripsack.toml:2:8\n")
+    assert grip("check", cwd=project).stderr.startswith("error[E0104]: unknown source `npm:`\n --> gripsack.toml:2:8\n")
+
+    # A workspace inside another is nearer.
+    inner = write(project / "one/two", GOOD)
+    assert grip("check", cwd=deep).returncode == 0
+    assert grip("check", cwd=inner).returncode == 0
+    assert grip("check", cwd=project / "one").returncode == 2
+
+
+def test_dash_c_is_where_the_search_starts(sandbox):
+    project = write(sandbox / "project", BAD)
+    (project / "src/deep").mkdir(parents=True)
+    other = write(sandbox / "other", GOOD)
+    assert grip("-C", str(project / "src/deep"), "check", cwd=other).returncode == 2
+    assert grip("check", "-C", str(other), cwd=project).returncode == 0
+    # Relative to the current directory, and through `..`.
+    assert grip("-C", "src/deep", "check", "--json", cwd=project).returncode == 2
+    assert file_of(grip("-C", "../project/src", "check", "--json", cwd=other)) == f"{project}/gripsack.toml"
+    # A link to the directory is that directory.
+    (sandbox / "link").symlink_to(project / "src")
+    assert file_of(grip("-C", str(sandbox / "link/deep"), "check", "--json", cwd=other)) == f"{project}/gripsack.toml"
+
+    result = grip("-C", str(sandbox / "absent"), "check", cwd=other)
+    assert result.returncode == 2
+    assert result.stderr.startswith(f"error[E0404]: no workspace found: `{sandbox}/absent` cannot be read")
+
+
+def test_outside_a_project_the_home_workspace_is_used(sandbox):
+    home = write(sandbox / ".config/gripsack", BAD)
+    outside = sandbox / "elsewhere/deep"
+    outside.mkdir(parents=True)
+    result = grip("check", "--json", cwd=outside)
+    assert result.returncode == 2
+    assert file_of(result) == f"{home}/gripsack.toml"
+
+    # A project wins over it; `--home` skips the project.
+    project = write(sandbox / "project", GOOD)
+    assert grip("check", cwd=project).returncode == 0
+    result = grip("--home", "check", "--json", cwd=project)
+    assert result.returncode == 2
+    assert file_of(result) == f"{home}/gripsack.toml"
+    assert grip("check", "--home", "-C", str(project), cwd=outside).returncode == 2
+
+
+def test_the_home_workspace_is_usually_a_link_to_a_repository(sandbox, monkeypatch):
+    dotfiles = write(sandbox / "dotfiles", BAD)
+    (sandbox / ".config").mkdir()
+    (sandbox / ".config/gripsack").symlink_to("../dotfiles")
+    outside = sandbox / "elsewhere"
+    outside.mkdir()
+    assert file_of(grip("check", "--json", cwd=outside)) == f"{dotfiles}/gripsack.toml"
+    assert file_of(grip("check", "--json", cwd=sandbox / ".config/gripsack")) == "gripsack.toml"
+
+    # XDG_CONFIG_HOME says where it is.
+    xdg = write(sandbox / "xdg/gripsack", GOOD).parent
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(xdg))
+    assert grip("check", cwd=outside).returncode == 0
+    assert grip("check", "--home", cwd=dotfiles).returncode == 0
+
+
+def test_with_neither_one_error_says_how_to_create_either(sandbox):
+    outside = sandbox / "elsewhere"
+    outside.mkdir()
+    for args in (["check"], ["check", "--home"]):
+        result = grip(*args, cwd=outside)
+        assert result.returncode == 2
+        assert result.stdout == ""
+        lines = result.stderr.splitlines()
+        assert len(lines) == 2, result.stderr
+        assert lines[0].startswith("error[E0404]: no workspace found: ")
+        assert f"no home workspace at `{sandbox}/.config/gripsack`" in lines[0]
+        assert "= help: run `grip init" in lines[1] and "grip init --home" in lines[1]
+    # `--home` in a project does not fall back to the project.
+    project = write(sandbox / "project", GOOD)
+    assert grip("check", cwd=project).returncode == 0
+    assert grip("check", "--home", cwd=project).returncode == 2

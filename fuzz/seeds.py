@@ -1,4 +1,4 @@
-"""Deterministic archive seeds.
+"""Deterministic seeds: archives, and the lock reader's fixtures.
 
 Archive seeds are REAL archives (gzip/xz/zip/tar through Python's own
 encoders with pinned metadata: mtime/uid/gid 0, fixed timestamps) so the
@@ -15,6 +15,15 @@ from pathlib import Path
 
 def build(root: Path) -> None:
     archive_seeds(root / "archive")
+    lock_seeds(root / "lock")
+
+
+def lock_seeds(out: Path) -> None:
+    """The lock reader's fixtures: files that read and files that are refused."""
+    out.mkdir(parents=True, exist_ok=True)
+    fixtures = Path(__file__).resolve().parent.parent / "crates/gripsack-manifest/tests/fixtures/lock"
+    for path in sorted(fixtures.glob("*/*.lock")):
+        (out / f"{path.parent.name}-{path.name}").write_bytes(path.read_bytes())
 
 
 def archive_seeds(out: Path) -> None:

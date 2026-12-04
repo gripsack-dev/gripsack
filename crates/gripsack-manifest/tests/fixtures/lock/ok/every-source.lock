@@ -1,0 +1,66 @@
+# gripsack.lock. Written by grip; do not edit.
+version = 1
+
+[[tool]]
+name = "dotfiles-scripts"
+source = "path:tools/scripts"
+spec = "0123456789abcdef"
+
+[tool.linux-x86_64]
+bin = { "g++" = "bin/g++", git-wip = "git-wip" }
+
+[[tool]]
+name = "fzf"
+source = "git:https://github.com/junegunn/fzf@v0.56"
+spec = "a0b1c2d3e4f5a6b7"
+rev = "ac4e1c213f7276decd6940da9000ac79e552b815"
+
+[tool.linux-x86_64]
+tree = "f182a0930215c88c3380850904a9e7db54dc2c6d1f759edba48cc2e25a8cc18e"
+bin = {}
+
+[[tool]]
+name = "internal"
+source = "github:platform/internal-cli@2"
+host = "ghe.corp.example"
+spec = "fedcba9876543210"
+version = "v2.4.0"
+inferred = ["asset", "strip", "bin", "abi"]
+
+[tool.linux-x86_64]
+url = "https://ghe.corp.example/platform/internal-cli/releases/download/v2.4.0/internal-cli-linux-amd64.tar.gz"
+asset_id = 4711
+sha256 = "3bed2cb3a3acf7b6a8ef408420cc682d5520e26976d354254f528c965612054f"
+tree = "fce9469d1fdb860812ad4f2b7b5e37f8da8024b3a79873bbe1bcd192c49f14e8"
+strip = 0
+bin = { internal = "internal" }
+glibc = "2.28"
+host_libraries = ["libgcc_s.so.1", "libstdc++.so.6"]
+
+[[tool]]
+name = "jq"
+source = "url:https://example.org/dist/jq-1.7.1-linux-amd64"
+spec = "00ff00ff00ff00ff"
+inferred = ["strip", "bin", "abi"]
+
+[tool.linux-x86_64]
+url = "https://example.org/dist/jq-1.7.1-linux-amd64"
+sha256 = "c84d384f2a25cca2a8fde5eb61b0f81f728e5f778a232211b176ea80143877bc"
+tree = "e05ca59cc53fc76435a0b24d28f0c62ea6a6262084cad95bd73925d8e197766d"
+strip = 0
+bin = { jq = "jq-1.7.1-linux-amd64" }
+
+[[tool]]
+name = "python"
+source = "conda:python@3.13"
+spec = "c41f77a0993be2d6"
+version = "3.13.1"
+channels = ["conda-forge"]
+
+[tool.linux-x86_64]
+bin = { python = "bin/python", python3 = "bin/python3" }
+glibc = "2.17"
+packages = [
+  { name = "_libgcc_mutex", version = "0.1", build = "conda_forge", url = "https://conda.anaconda.org/conda-forge/linux-64/_libgcc_mutex-0.1-conda_forge.tar.bz2", sha256 = "96cf2011749fea488db505bd53d1819e61a05ad5b4cddb9ff24a4334052ee226" },
+  { name = "python", version = "3.13.1", build = "h9a34b6e_5_cp313", url = "https://conda.anaconda.org/conda-forge/linux-64/python-3.13.1-h9a34b6e_5_cp313.conda", sha256 = "11a4a60b518bf24989d481468076e5d5982884626aed9faeb35b8576fcd223e1" },
+]

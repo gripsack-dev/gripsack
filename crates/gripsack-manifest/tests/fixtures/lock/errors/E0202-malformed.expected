@@ -1,0 +1,45 @@
+error[E0202]: `Ripgrep` is not a valid tool name: it must start with a lower-case letter or a digit
+ --> 4:8..4:17 `"Ripgrep"`
+  = help: remove the `[[tool]]` block of `Ripgrep`, then run `grip lock`
+error[E0202]: `http://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep.tar.gz` is not a valid download URL: only `https://` is fetched
+ --> 10:7..10:85 `"http://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep.tar.gz"`
+  = help: remove the `[[tool]]` block of `Ripgrep`, then run `grip lock`
+error[E0202]: `4CF9` is not a valid SHA-256: a SHA-256 is 64 lower-case hexadecimal digits
+ --> 11:10..11:16 `"4CF9"`
+  = help: remove the `[[tool]]` block of `Ripgrep`, then run `grip lock`
+error[E0202]: `tree` in the lock entry of `Ripgrep` must be a string, found an integer
+ --> 12:8..12:9 `7`
+  = help: remove the `[[tool]]` block of `Ripgrep`, then run `grip lock`
+error[E0202]: `strip` in the lock entry of `Ripgrep` must be a whole number from 0 up
+ --> 13:9..13:11 `-1`
+  = help: remove the `[[tool]]` block of `Ripgrep`, then run `grip lock`
+error[E0202]: `../rg` is not a valid path inside the tool: `.` and `..` are not allowed
+ --> 14:14..14:21 `"../rg"`
+  = help: remove the `[[tool]]` block of `Ripgrep`, then run `grip lock`
+error[E0202]: `a/b` is not a valid command name: it contains `/`
+ --> 14:23..14:28 `"a/b"`
+  = help: remove the `[[tool]]` block of `Ripgrep`, then run `grip lock`
+error[E0202]: `2` is not a valid glibc version: a glibc version is two numbers, as in `2.28`
+ --> 15:9..15:12 `"2"`
+  = help: remove the `[[tool]]` block of `Ripgrep`, then run `grip lock`
+error[E0202]: `host_libraries` in the lock entry of `Ripgrep` must be an array of strings, found a string
+ --> 16:18..16:33 `"libgcc_s.so.1"`
+  = help: remove the `[[tool]]` block of `Ripgrep`, then run `grip lock`
+error[E0202]: `ftp:example.org/jq` is not a valid source: a source is `github:OWNER/REPO`, `conda:PACKAGE`, `git:URL`, `url:URL` or `path:DIR`, with `@VERSION` after it when one was declared
+ --> 20:10..20:30 `"ftp:example.org/jq"`
+  = help: remove the `[[tool]]` block of `jq`, then run `grip lock`
+error[E0202]: `short` is not a valid spec digest: a spec digest is 16 lower-case hexadecimal digits
+ --> 22:8..22:15 `"short"`
+  = help: remove the `[[tool]]` block of `jq`, then run `grip lock`
+error[E0202]: the lock entry of `python` has a `host`, which only a `github:` tool has
+ --> 24:1..24:9 `[[tool]]`
+  = help: remove the `[[tool]]` block of `python`, then run `grip lock`
+error[E0202]: `channels` in the lock entry of `python` must be an array of strings, found an integer
+ --> 30:28..30:29 `3`
+  = help: remove the `[[tool]]` block of `python`, then run `grip lock`
+error[E0202]: a package in the lock entry of `python` has no `build`
+ --> 35:3..35:196 `{ name = "python", version = "3.13.1", url = "https://conda.anaconda.org/conda-forge/linux-64/python-3.13.1.conda", sha256 = "11a4a60b518bf24989d481468076e5d5982884626aed9faeb35b8576fcd223e1" }`
+  = help: remove the `[[tool]]` block of `python`, then run `grip lock`
+error[E0202]: `packages` in the lock entry of `python` must be an array of tables, found a string
+ --> 36:3..36:11 `"python"`
+  = help: remove the `[[tool]]` block of `python`, then run `grip lock`

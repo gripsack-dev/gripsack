@@ -430,6 +430,7 @@ version = "0.0.0"
 dependencies = [
  "gripsack-engine",
  "gripsack-host",
+ "gripsack-manifest",
  "libfuzzer-sys",
  "tempfile",
 ]
