@@ -6,7 +6,7 @@ Bring bytes named by the lock into `$GRIPSACK_HOME/store` and prove on the way i
 
 ## Code
 
-`gripsack-engine`: `store/object.rs` (digests, publish), `store/tree.rs` (tree digest), `fetch/download.rs`, `fetch/unpack.rs` (tar, zip, bare), `fetch/elf.rs`, `fetch/conda.rs`, `fetch/git.rs`. Adapters: `gripsack-host::{fs, net}`.
+`gripsack-kernel`: `mirror.rs`. `gripsack-engine`: `store/object.rs` (digests, publish), `store/tree.rs` (tree digest), `fetch/download.rs`, `fetch/unpack.rs` (tar, zip, bare), `fetch/elf.rs`, `fetch/conda.rs`, `fetch/git.rs`. Adapters: `gripsack-host::{fs, net}`.
 
 ## Interface
 
@@ -15,12 +15,19 @@ pub enum Object { Blob, Tree, Package, Prefix }                 // what a digest
 pub struct Staged<K> { /* a private directory or file under staging/, not yet visible */ }
 pub struct Sealed<K> { /* a Staged whose digest has been computed; only `seal` builds one */ }
 
-pub fn fetch_tool(tool: &LockedTool, caps: &FetchCaps) -> Result<TreeDigest, Report>;   // no-op when present
+pub fn fetch_tool(tool: &LockedTool, mirrors: &Mirrors, caps: &FetchCaps) -> Result<TreeDigest, Report>;   // no-op when present
 pub fn put_blob(bytes: &[u8], fs: &impl Fs) -> Result<Sha256, Report>;                  // file contents, displaced files
 pub fn seal<K>(staged: Staged<K>, fs: &impl Fs) -> Result<Sealed<K>, Report>;           // hashes, clears write bits, syncs
 pub fn publish<K>(sealed: Sealed<K>, fs: &impl Fs) -> Result<Sha256, Report>;
 pub fn open(digest: &Sha256, fs: &impl FsRead) -> Result<ObjectRef, Report>;            // read-only handle
 pub fn verify(digest: &Sha256, fs: &impl FsRead) -> Result<Verdict, Report>;            // doctor --store
+
+// gripsack-kernel::mirror — URLs are bytes; `from` is unique among the rules
+pub struct Rule { pub from: Vec<u8>, pub to: Vec<u8> }
+pub struct Fetch { pub url: Vec<u8>, pub sha256: Digest }            // what to ask for, and what the answer must hash to
+pub fn choose(rules: &[Rule], url: &[u8]) -> Option<usize>;          // the rule with the longest `from` that starts `url`
+pub fn rewrite(rules: &[Rule], url: &[u8]) -> Vec<u8>;               // its `to`, then the rest of `url`; `url` when none matches
+pub fn route(rules: &[Rule], url: &[u8], sha256: Digest) -> Fetch;   // rewrites the URL; the digest is the argument
 ```
 
 ## Layout
@@ -62,6 +69,22 @@ The helper solves and downloads; Gripsack owns the store.
 3. The prefix is published like any object. Two tools that share packages share their bytes; a second tool costs only what it does not share (#495).
 4. Shared files are safe because objects are read-only and tools are run with bytecode caches pointed elsewhere.
 
+## Download mirrors
+
+A mirror is another place to get the same bytes. In the home workspace, `[mirrors]` and `[environments.NAME.mirrors]` hold rewrites of URL prefixes, `"https://github.com/" = "https://mirror.corp.example/github/"`, folded by layer ([machines.md](machines.md)). They say where a machine fetches from, never what it fetches.
+
+| | Rule |
+|---|---|
+| What is rewritten | Every `https` URL requested to lock or to fetch a tool: release lists and assets, redirect targets, Conda channels and packages (the helper receives them already rewritten), `git:` and `url:` sources. `self-update` is not |
+| Which rule | The one with the longest `from` that starts the URL. `from` and `to` are `https` prefixes that end in `/`, so a match ends at a path boundary. A URL is rewritten once and the result is not matched again. No match: the URL as it is |
+| Which rules | Those of the home's current generation, for every workspace on the machine. `plan` and `apply` use those of the environment they apply. A project's file holds none (`W0130`): the machine's owner chooses the route, not a clone |
+| What is checked | What the lock names. The download's SHA-256 and the tree digest are compared with the lock exactly as without a mirror (`E0301`, `E0302`), and the diagnostic names the rule. There is no fallback to the upstream URL |
+| What is recorded | Nothing. The lock holds the upstream URL, composed from the declaration and never taken from a response, so a lock made behind a mirror equals one made without |
+| Locking behind a mirror | Works when the mirror also serves what locking reads: the release list, the channel index. Otherwise `E0305` names the rule and says to lock where upstream is reachable and to use `--locked` here. A digest first recorded behind a mirror is the mirror's word; the first machine that fetches from upstream checks it |
+| Not a mirror | A server with other bytes, such as packages rebuilt in-house. That is another tool: its own `url:` line, or a `conda:` line with its own `channels`, in that layer, with its own pin |
+
+A mirror's certificate is verified like any other; an internal authority is trusted through the system's trust store. Credentials are not written in the file (`E0110`).
+
 ## Claims
 
 | ID | Statement | Kind | Evidence |
@@ -76,6 +99,12 @@ The helper solves and downloads; Gripsack owns the store.
 | `STORE-8` | A download whose digest differs from the lock is never unpacked | test | `crates/gripsack-engine/tests/fetch.rs::mismatch_stops` |
 | `STORE-9` | Two Conda tools with a common package store that package's files once | test | `e2e/test_conda_dedup.py::shared_package` |
 
+| `MIR-1` | `choose` returns a rule whose `from` starts the URL, no other such rule has a longer `from`, and the choice does not depend on the order of the rules | lean | `Gripsack.Kernel.Mirror.choose_longest` |
+| `MIR-2` | `rewrite` returns the URL unchanged when no rule matches, and otherwise the chosen `to` followed by the rest of the URL, byte for byte | lean | `Gripsack.Kernel.Mirror.rewrite_identity`, `Gripsack.Kernel.Mirror.rewrite_keeps_rest` |
+| `MIR-3` | The digest a download is checked against is the one the lock gives for the upstream URL, whatever the rules are | lean | `Gripsack.Kernel.Mirror.route_keeps_digest` |
+| `MIR-4` | A locked object is downloaded only through a `Fetch` that `route` built from its `LockedTool`; a rule has no field that could carry a digest | type | `download(&Fetch, …)`; `Mirrors` holds prefixes only |
+| `MIR-5` | With a mirror that serves the same bytes, the store and the lock equal those of a run without it and no request goes to a host a rule covers; with one that serves other bytes, nothing is unpacked or published | test | `e2e/test_mirrors.py::same_bytes_or_refused` |
+
 Relies on A1 (publish), A2 (seal), A4 (names), A5 (nobody else writes the store).
 
 ## Errors
@@ -87,4 +116,5 @@ Relies on A1 (publish), A2 (seal), A4 (names), A5 (nobody else writes the store)
 - **Content addressing with publish-by-rename** (Git, Nix): immutability makes concurrency and crash safety trivial, and removes the need for a store lock on the write side.
 - **Typestate for staging**: `Staged`, `Sealed` and a published digest are three types, so an unverified directory cannot be published.
 - **Capability-scoped unpacking**: path traversal is prevented by what the unpacker can name, not by checking strings.
+- **A mirror changes the route, never the content**: the rewrite is a kernel function and the expected digest never passes through it. See D-0021.
 - **Input-addressed prefixes**: the one object whose content depends on its own path is named by its inputs. See D-0007.

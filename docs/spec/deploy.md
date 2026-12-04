@@ -15,7 +15,7 @@ On disk, under `$GRIPSACK_HOME` (the RFC's table is the contract):
 | Path | Holds |
 |---|---|
 | `format` | `1` |
-| `generations/N/manifest` | Destination → entry, sorted; the tools, hooks and environment name of the generation (the name is what a later plain `apply` uses, and `same` compares it: [machines.md](machines.md)). Never changes |
+| `generations/N/manifest` | Destination → entry, sorted; the tools, hooks, environment name and download mirrors of the generation (the name is what a later plain `apply` uses, the mirrors are what every fetch on the machine uses, and `same` compares both: [machines.md](machines.md), [store.md](store.md)). Never changes |
 | `generations/N/{home,bin,session}/` | Links into the store, derived from the manifest |
 | `current` | Symlink to `generations/N`, replaced by rename |
 | `pending` | Present while converge is unfinished: the number of the generation being left, `0` for none |
@@ -78,9 +78,10 @@ With neither `from` nor `to`, the action is Nothing. This is the RFC's table wit
 
 | Phase | Event | Next | Durable effect |
 |---|---|---|---|
-| Settled | `stage`, manifest `same` as current | Settled | None (T7) |
-| Settled | `stage`, some destination is Drift without consent | Settled | None outside the state directory; refused |
-| Settled | `stage`, otherwise | Staged(N) | Store filled, displaced objects stored, `generations/N` written and synced |
+| Settled | `stage`, manifest `same` as current, every destination `met` | Settled | None (T7) |
+| Settled | `stage`, manifest `same` as current, some destination not `met` | Converging | No generation. Write `pending` as `0`, sync: converge runs as from the empty manifest, so its work list is every destination, links included. It repairs what is absent or `own` and reports the rest as Drift |
+| Settled | `stage`, another manifest, some destination is Drift without consent | Settled | None outside the state directory; refused |
+| Settled | `stage`, otherwise | Staged(N) | Store filled, displaced objects stored, `generations/N` written and synced. Consent for a drifted destination of an equal manifest is this row: the displaced digest makes the manifest differ |
 | Staged(N) | `commit` | Converging | Write `pending`, sync; rename `current`, sync |
 | Settled | `rollback(K)` | Converging | The same commit, to an existing generation |
 | Converging | `converge` | Settled | One command per destination of the work list; sync; remove `pending`; then hooks |
@@ -123,7 +124,7 @@ A crash between writing `pending` and renaming `current` leaves Converging from 
 | `T3` | Nothing silently lost: an object replaced or removed has its bytes in the store, and a displaced one is reported | tlc | `models/Lifecycle.tla:NothingLost`; `deploy_crash.rs::edit_between_check_and_exchange` |
 | `T4` | Atomic switch: a destination linked in both generations changes content exactly at commit, and no inode in `$HOME` changes | test | `e2e/test_generations.py::update_changes_no_inode` |
 | `T6` | A block install or removal leaves every byte outside the span unchanged | lean | `Gripsack.Kernel.Block.upsert_preserves_outside`, `Gripsack.Kernel.Block.remove_preserves_outside` |
-| `T7` | Applying a manifest equal to the current one creates no generation and performs no write | test | `crates/gripsack-engine/tests/deploy.rs::equal_manifest_is_a_no_op` |
+| `T7` | Applying a manifest equal to the current one creates no generation. When every destination is `met` it performs no write; otherwise it writes only what converge decides for the destinations that are not | test | `crates/gripsack-engine/tests/deploy.rs::equal_manifest_is_a_no_op`, `crates/gripsack-engine/tests/deploy.rs::equal_manifest_repairs` |
 
 `T5` is in [gc.md](gc.md). From 0.7.4, `T1` to `T4` and `T7` become `lean`: the machine is `Tauten.Machine.RMachine` over the extracted `converge::step`, the world interprets its commands on the storage model and adds `edit` and `crash` as adversary steps, and each theorem is an invariant proved with `rsys_inv_of_step`. Relies on A1, A2, A3, A5.
 

@@ -17,8 +17,9 @@ pub struct Manifest {
     pub defaults: Defaults,                         // [defaults] libc
     pub tools: Map<ToolName, Spanned<Tool>>,        // the default environment
     pub env: Map<VarName, Spanned<EnvValue>>,
-    pub environments: Map<EnvName, Environment>,    // extends, tools, env, and for home: files, hooks
+    pub environments: Map<EnvName, Environment>,    // extends, tools, env, and for home: files, hooks, mirrors
     pub files: Map<Destination, Spanned<FileRule>>,
+    pub mirrors: Map<UrlPrefix, Spanned<UrlPrefix>>,   // home only: where to fetch from (store.md)
     pub hooks: Map<HookName, Spanned<Hook>>,
     pub home: HomeSettings,                         // keep_generations (5), exclude
 }
@@ -66,6 +67,7 @@ There is no separate `validate`. A `Manifest` exists only as the result of `read
 | `Glob` | Bytes with `*` and `?`; for paths `*` stops at `/` and `**` does not |
 | `Owner`, `Repo`, `PackageName`, `Channel` | The host's own grammar for each |
 | `HttpsUrl`, `GitUrl` | Parsed; no credentials; `https` (Git also `ssh`) |
+| `UrlPrefix` | An `HttpsUrl` with no query or fragment whose path ends in `/` (`E0110`) |
 | `Sha256`, `SpecDigest` | 32 bytes; 8 bytes |
 
 Fields are private. Nothing outside `names.rs` can build one from a string, so a function that takes `RelPath` cannot receive `../x`.
