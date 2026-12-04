@@ -50,7 +50,7 @@ Reserved in 1.0.0 and answered with `E0701`: `add`, `remove`, `adopt`, `env`, `h
 
 **Environment of `plan` and `apply`:** the name given; `default` for the default; with no name, the environment of the current generation ([machines.md](machines.md)). A bare `--take-over` consents for every drifted destination of the plan, so it is written after the name.
 
-**Who owns a path.** `grip status PATH` says whether a path is a destination of the current generation, and then its mode, the layer that supplies it and what it displaced. It is what `why-owns` was. Its `--json` comes with 1.3.0 (#327); until then a script reads the managed destinations from `grip plan --json`, which lists every destination of the plan with its action, also those with nothing to do.
+**Who owns a path.** `grip status PATH` says whether a path is a destination of the current generation, and then its mode, the layer that supplies it and what it displaced. Without a path it also lists the records of `roots/displaced/`: each file that converge displaced without a manifest naming it, or could not put back, with its destination and the path `store/DIGEST/NAME` to copy it from (`DEP-22`). It is what `why-owns` was. Its `--json` comes with 1.3.0 (#327); until then a script reads the managed destinations from `grip plan --json`, which lists every destination of the plan with its action, also those with nothing to do.
 
 **`plan --check`** is the read-only question "is this home what the workspace says": it exits 0 when the manifest equals the current generation's, every destination is `met`, no hook is due and no convergence is pending ([deploy.md](deploy.md), T7), and 1 otherwise. Per-destination drift in `status` is 1.3.0 (#325).
 
@@ -75,7 +75,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `E02xx` | Lock and inference | `E0201` · `E0202` · `E0211` to `E0215` · `E0220` to `E0224` ([lock.md](lock.md), [select.md](select.md)) |
 | `E03xx` | Fetch and integrity | `E0301` to `E0307`, `W0308` ([store.md](store.md)) |
 | `E04xx` | Environments | `E0401` to `E0404` ([env.md](env.md)) |
-| `E05xx` | Deployment | `E0501` to `E0509`, `W0510`, `W0511` ([deploy.md](deploy.md)) |
+| `E05xx` | Deployment | `E0501` to `E0509`, `W0510` to `W0512` ([deploy.md](deploy.md)) |
 | `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
 | `E07xx` | Command line | `E0701` reserved command, with the release that brings it |
 | `E09xx` | Internal | `E0901` an invariant failed; this is a bug in grip |

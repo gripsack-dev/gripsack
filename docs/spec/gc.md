@@ -36,6 +36,7 @@ pub fn preview(keep: usize, fs: &impl FsRead, locks: &impl Locks) -> Result<GcRe
 | Projects | `roots/projects/HASH`: the workspace path and the digests its lock names | A `gripsack.toml` still exists at the recorded path |
 | Processes | `roots/processes/ID` | Its `flock` is held ([env.md](env.md)) |
 | Environments | `roots/environments/NAME` (written from 1.2.0) | The file exists |
+| Displaced files | `roots/displaced/NAME`: an object converge took out of `$HOME`, or could not put back, with its destination and its permission bits ([deploy.md](deploy.md)) | The file exists. gc removes none, and 1.0.0 has no command that does: a file of the user's is not deleted because generations were pruned |
 | Dependencies | A prefix keeps its packages; an `envs/DIGEST` directory keeps the trees its links point to | The referrer is live |
 
 `keep` is `[home] keep_generations` (default 5) or `--keep N`. `apply` prunes generations beyond it with the same `plan`, deleting no store object.
@@ -52,6 +53,8 @@ pub fn preview(keep: usize, fs: &impl FsRead, locks: &impl Locks) -> Result<GcRe
 
 A crash in step 4 leaves either the object in the store or debris in `staging/`; neither is a half-deleted object under a valid name.
 
+**`staging/` never holds the only copy of a user's file.** What comes out of a destination stays beside it under the destination's temporary name until it is published and recorded (`Keep`, [deploy.md](deploy.md)); `staging/` sees a copy on its way into the store. So step 4 may remove everything there, after any crash. A temporary beside a destination is not gc's: the next converge that visits the destination examines it.
+
 ## Claims
 
 | ID | Statement | Kind | Evidence |
@@ -62,6 +65,7 @@ A crash in step 4 leaves either the object in the store or debris in `staging/`;
 | `GC-3` | The inventory the engine builds contains every root kind of the table above | test | `crates/gripsack-engine/tests/gc.rs::every_root_kind_pins` |
 | `GC-4` | `preview` deletes nothing | type | `preview` takes `FsRead` |
 | `GC-5` | Killed at any step, the store holds only complete objects and every live digest is still present | test | `crates/gripsack-engine/tests/gc_crash.rs::every_cut` |
+| `GC-6` | `collect` removes no file under `roots/displaced/` and no object one of them names, with every generation but the current one pruned; and it never touches a temporary beside a destination | test | `crates/gripsack-engine/tests/gc.rs::displaced_records_stay` |
 
 `ENV-4` covers `gc` running beside `run`, `shell` and `sync`. Relies on A3, A5, A6.
 

@@ -134,7 +134,7 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 | `generation`, `publication` | Numbering: the next number is above the floor and the floor never lowers | kept (K6) | [deploy.md](deploy.md) |
 | `selection`, `ids` | Transaction identity: `TransactionId` and `SelectionIdentity` with byte-exact `same`, and `fresh` (a flip binds a transaction that differs from the one it replaces); the interned `DestId`, `Digest`, `CmdId` | kept (K6); the 0.63 commit classifier is not | [deploy.md](deploy.md) |
 
-**Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Lifecycle.tla`: stage, commit, converge, crash and user edits over two destinations and two generations, as a counterexample finder for T1 to T3 until their Lean proofs land. The old `specs/` directory is not carried.
+**Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Lifecycle.tla`: stage, commit, converge, gc's pruning, crash, power loss and user edits over copies and links, as a counterexample finder for T1 to T3 until their Lean proofs land. The old `specs/` directory is not carried.
 
 **Host assumptions, all of them.** A1 to A5 are the RFC's; A6 is added for the concurrent-launch protocol.
 

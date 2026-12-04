@@ -69,9 +69,9 @@ download ─► hash while streaming ─► compare with lock ─► unpack into
 | Unpack | Into a fresh directory capability under `staging/`. Entries are created by name relative to that capability: an absolute path, a `..`, or a link that leaves the tree is `E0303` and aborts. Devices, FIFOs, setuid and setgid bits are dropped. A hard-link entry becomes a second file with its target's bytes and mode; a target that is not a regular file of the same archive is `E0303` (D-0024). Entry count and total size are bounded (`E0304`) |
 | Strip | `strip` from the lock (or from `tree::strip` when locking) is applied while unpacking |
 | Seal | Compute the tree digest; when the lock has one they must be equal (`E0302`). Set every file to `0444` or `0555` by its kind and every directory to `0555`. Then `sync_file` each file and `sync_dir` each directory: the mode is on disk before the object has its name |
-| Publish | `rename_noreplace(staging/X, store/DIGEST)`. `AlreadyExists` means someone else published the same object: discard the staged copy |
+| Publish | `rename_noreplace(staging/X, store/DIGEST)`. `AlreadyExists` means someone else published the same object: discard the staged copy. A caller whose next step names the object durably syncs `store/` first: stage before it writes a generation, `Keep` before it writes a record ([deploy.md](deploy.md), "Durability") |
 
-A crash leaves only `staging/` entries, which the next `gc` removes. Nothing under `store/` is ever opened for writing.
+A crash leaves only `staging/` entries, which the next `gc` removes: each is a download, an unpacked tree or a copy, never the only copy of a file that came out of `$HOME`. Nothing under `store/` is ever opened for writing.
 
 ## Conda
 
