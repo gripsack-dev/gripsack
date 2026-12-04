@@ -35,6 +35,7 @@ impl Sandbox {
             name,
             limits,
         )
+        .map(drop)
     }
 
     /// Resolve `path` below the payload directory without following links.
@@ -102,10 +103,25 @@ fn tar_entries(names: &[&str]) -> Vec<u8> {
     builder.into_inner().unwrap()
 }
 
+/// The header of a 64-bit little-endian `ET_EXEC` for x86_64 with no
+/// program headers: the least a file needs to be an ELF executable.
+fn elf_executable() -> Vec<u8> {
+    let mut bytes = vec![0u8; 0x40];
+    bytes[0..4].copy_from_slice(b"\x7fELF");
+    bytes[4] = 2;
+    bytes[5] = 1;
+    bytes[16..18].copy_from_slice(&2u16.to_le_bytes());
+    bytes[18..20].copy_from_slice(&62u16.to_le_bytes());
+    bytes[0x18..0x20].copy_from_slice(&0x400u64.to_le_bytes());
+    bytes[0x20..0x28].copy_from_slice(&0x40u64.to_le_bytes());
+    bytes[0x36..0x38].copy_from_slice(&56u16.to_le_bytes());
+    bytes
+}
+
 #[test]
 fn bare_and_compressed_binaries_preserve_executability() {
     let sandbox = Sandbox::new();
-    let binary = b"\x7fELF fake binary";
+    let binary = &elf_executable();
     sandbox
         .unpack(binary, "bare", FetchLimits::default())
         .unwrap();
@@ -118,9 +134,19 @@ fn bare_and_compressed_binaries_preserve_executability() {
             FetchLimits::default(),
         )
         .unwrap();
-    assert_eq!(sandbox.read("tool"), binary);
+    assert_eq!(&sandbox.read("tool"), binary);
     assert_eq!(sandbox.mode("tool"), 0o755);
     assert_eq!(sandbox.mode("bare"), 0o755);
+    // A script is executable too; the magic of an ELF file alone, or of a
+    // program for another system, is not (docs/spec/select.md, `TREE-5`).
+    for (name, bytes, mode) in [
+        ("script", &b"#!/bin/sh\n"[..], 0o755),
+        ("magic", b"\x7fELF fake binary", 0o644),
+        ("macho", b"\xcf\xfa\xed\xfe\x07\x00\x00\x01", 0o644),
+    ] {
+        sandbox.unpack(bytes, name, FetchLimits::default()).unwrap();
+        assert_eq!(sandbox.mode(name), mode, "{name}");
+    }
 }
 
 #[test]

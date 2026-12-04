@@ -9,7 +9,8 @@
 
 use super::{EnvError, SyncCaps};
 use crate::fetch::download::Fetch;
-use crate::fetch::{FetchCaps, fetch};
+use crate::fetch::{FetchCaps, fetch_stripped};
+use crate::lock::github::Repository;
 use crate::port::{Fs, Name, Net, Permissions, Spool};
 use crate::store::{Sha256, object};
 use gripsack_manifest::model::{EnvValue, Source};
@@ -51,27 +52,42 @@ fn not_built(tool: &ResolvedTool, what: &'static str) -> EnvError {
     }
 }
 
-/// The request for a tool's download and the tree it must unpack to.
-fn request(tool: &ResolvedTool) -> Result<(Fetch, Sha256), EnvError> {
+/// The request for a tool's download, the leading directories the lock
+/// says to strip from it, and the tree that is left.
+fn request(tool: &ResolvedTool) -> Result<(Fetch, u32, Sha256), EnvError> {
     let platform = &tool.locked.platform;
-    match &tool.locked.source {
-        Source::Github { host: None, .. } | Source::Url(_) => {}
-        Source::Github { host: Some(_), .. } => {
-            return Err(not_built(tool, "a release of another GitHub (#522)"));
-        }
+    let another = match &tool.locked.source {
+        Source::Github { host: None, .. } | Source::Url(_) => None,
+        Source::Github {
+            host: Some(host),
+            owner,
+            repo,
+        } => Some(Repository {
+            host: Some(host),
+            owner,
+            repo,
+        }),
         Source::Conda { .. } => return Err(not_built(tool, "a `conda:` tool (#495)")),
         Source::Git { .. } => return Err(not_built(tool, "a `git:` tool")),
         Source::Path(_) => return Err(not_built(tool, "a `path:` tool")),
-    }
+    };
     let (Some(url), Some(sha256), Some(tree)) = (&platform.url, platform.sha256, platform.tree)
     else {
         return Err(not_built(tool, "locked without a download"));
     };
-    if platform.strip.is_some_and(|strip| strip != 0) {
-        return Err(not_built(tool, "an archive with `strip` (#320)"));
-    }
+    let sha256 = Sha256::from_bytes(*sha256.as_bytes());
+    // Another GitHub serves an asset's bytes from its API, by the asset's
+    // id (docs/spec/lock.md, `LOCK-13`); github.com from the URL.
+    let fetch = match (another, platform.asset_id) {
+        (Some(repository), Some(id)) => {
+            Fetch::asset(repository.asset_route(id), url.as_str(), sha256)
+        }
+        (Some(_), None) => return Err(not_built(tool, "locked without an asset id")),
+        (None, _) => Fetch::direct(url.as_str(), sha256),
+    };
     Ok((
-        Fetch::direct(url.as_str(), Sha256::from_bytes(*sha256.as_bytes())),
+        fetch,
+        platform.strip.unwrap_or(0),
         Sha256::from_bytes(*tree.as_bytes()),
     ))
 }
@@ -200,11 +216,13 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L>(
         .map(|tool| request(tool).map(|request| (tool, request)))
         .collect::<Result<Vec<_>, _>>()?;
     let mut objects = Vec::new();
-    for (tool, (request, tree)) in requests {
+    for (tool, (request, strip, tree)) in requests {
         let digest =
-            fetch(&request, Some(&tree), &fetch_caps).map_err(|source| EnvError::Fetch {
-                tool: tool.name.to_string(),
-                source,
+            fetch_stripped(&request, strip, Some(&tree), &fetch_caps).map_err(|source| {
+                EnvError::Fetch {
+                    tool: tool.name.to_string(),
+                    source,
+                }
             })?;
         objects.push(digest);
     }

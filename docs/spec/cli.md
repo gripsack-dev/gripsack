@@ -33,8 +33,8 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 |---|---|---|---|---|
 | `init` | — | `workspace::init` | `Fs` | — |
 | `check` | project or home | `workspace::discover`, `manifest::read`, `lock::read`, `resolve`. With `--locked`, a lock that does not answer the file is `E0220` ([lock.md](lock.md)). In a project, each home-only table and `home/` is a note, `W0130` | — | — |
-| `lock`, `update` | project or home | `lock::ensure` | `Fs`, `Net`, `Spawn`, `Clock`; none with `--check` on `lock` | workspace |
-| `sync` | project or home | `resolve`, `env::sync` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
+| `lock`, `update` | project or home | `lock::driver::ensure`; `pending` first, so a lock that answers ends there. `lock --check` is `pending` alone and `--locked` is `ensure_locked` | `Fs`, `Net`, `Spawn`; none with `--locked` and with `--check` on `lock` | workspace |
+| `sync` | project or home | `lock::driver::ensure` unless `--locked`, `resolve`, `env::sync` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
 | `run`, `shell` | project or home | `resolve`, `env::run` (`prepare`, `roots::pin`, `launch`) | the same | the same, then the process root |
 | `plan` | home | `home_plan`, `deploy::preview` (observes and decides; performs nothing). With `--check`, exits 1 unless `apply` would do nothing | — | lifecycle shared |
 | `apply` | home | `recover`, `stage`, `commit`, `converge` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, lifecycle, store shared |
@@ -69,7 +69,8 @@ Reserved in 1.0.0 and answered with `E0701`: `add`, `remove`, `adopt`, `env`, `h
 
 - Text is rendered with `annotate-snippets`, the renderer rustc uses, to stderr; colour when stderr is a terminal and `NO_COLOR` is unset. The shape is fixed: `error[E0211]: message`, ` --> file:line:column`, the source line with the span underlined, `= note:` lines, one `= help:` line.
 - `--json` writes one object to stdout: `{"diagnostics":[{"code":"E0211","severity":"error","message":…,"file":…,"start":…,"end":…,"line":…,"column":…,"notes":[…],"help":…}], …}`. Text and JSON come from the same `Diagnostic`.
-- Progress lines (`Locking`, `Locked`, `Fetched`) go to stderr and never to a pipe that is not a terminal unless `--verbose`.
+- Progress lines (`Locking`, `Locked`, `Fetched`) go to stderr and never to a pipe that is not a terminal unless `--verbose`. Until a command writes to its `Output` (#483) they are written to stderr always.
+- `lock` and `update` say one line per tool: `Locked NAME VERSION (ASSET)   COMMANDS` for a tool that is new or whose declaration changed, `Updated NAME OLD → NEW` for a pin that moved, `Dropped NAME` for a tool that left the file; a pin an update found where it was says nothing. Under `--check` the words are `Would lock`, `Would update` and `Would drop`. A commit is shown by its first twelve digits.
 - A message states what is wrong in terms of the user's file. A help line gives text that can be pasted. No message mentions an internal type.
 
 ## Codes

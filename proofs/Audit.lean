@@ -52,7 +52,15 @@ New in 1.0:
   the order of the rules; the URL itself or the chosen `to` and the rest; the
   digest that was given.
 * `NET-1`, tokens: a token goes only to a URL its prefix starts, and a
-  redirect never gains one. -/
+  redirect never gains one.
+* `LOCK-1` to `LOCK-3`, the lock plan: one action for every tool that is
+  declared or locked and for no other, the declared ones never dropped; a
+  tool locked with the spec it is declared with moves only when the request
+  names it; the plan under `Complete` is settled exactly when the lock holds
+  the declared tools with their specs and no other.
+* `LOCK-4` and `LOCK-11`, versions: the chosen tag is an eligible one that no
+  eligible tag exceeds, the first of equals; a glibc is admitted exactly when
+  it is not greater than the target, parts compared as numbers. -/
 def claims : List Name := [
   ``Gripsack.Kernel.TransactionId.same_spec,
   ``Gripsack.Kernel.fresh_spec,
@@ -98,7 +106,15 @@ def claims : List Name := [
   ``Gripsack.Kernel.Mirror.rewrite_keeps_rest,
   ``Gripsack.Kernel.Mirror.route_keeps_digest,
   ``Gripsack.Kernel.Mirror.bearer_only_under_prefix,
-  ``Gripsack.Kernel.Mirror.sent_never_gains
+  ``Gripsack.Kernel.Mirror.sent_never_gains,
+  ``Gripsack.Kernel.Lock.plan_covers,
+  ``Gripsack.Kernel.Lock.plan_minimal,
+  ``Gripsack.Kernel.Lock.plan_complete_moves_nothing,
+  ``Gripsack.Kernel.Lock.plan_update_moves_named,
+  ``Gripsack.Kernel.Lock.settled_iff,
+  ``Gripsack.Kernel.Lock.unknown_spec,
+  ``Gripsack.Kernel.Version.choose_greatest,
+  ``Gripsack.Kernel.Version.admits_iff_le
 ]
 
 /-- Every Gripsack theorem, including transitive use of the upstream library. -/

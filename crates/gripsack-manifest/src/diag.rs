@@ -53,7 +53,7 @@ pub enum Severity {
 }
 
 /// The codes (docs/spec/cli.md): `E01xx` for `gripsack.toml`, `E02xx` for the
-/// lock, `E04xx` for the workspace. A code keeps its meaning forever. The
+/// lock and inference, `E03xx` for fetching, `E04xx` for the workspace. A code keeps its meaning forever. The
 /// codes of the other areas are added by the components that report them.
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -85,10 +85,40 @@ pub enum Code {
     UnsupportedLockVersion = 201,
     /// `E0202`: a `[[tool]]` block cannot be used, or lacks a fact it says was inferred.
     IncompleteLockEntry = 202,
+    /// `E0211`: the asset rule cannot rank the candidates of a release.
+    AmbiguousAsset = 211,
+    /// `E0212`: a release has no asset for Linux x86_64.
+    NoAsset = 212,
+    /// `E0213`: a tool's `asset` matches no asset of the release, or several.
+    AssetNotMatched = 213,
+    /// `E0214`: a tool's `bin` names a path that is not in its tree.
+    BinNotInTree = 214,
     /// `E0215`: two tools of one environment expose the same command.
     CommandClash = 215,
     /// `E0220`: under `--locked`, the lock does not answer the file tool for tool.
     LockNotSettled = 220,
+    /// `E0221`: `grip update NAME` names a tool the file does not declare.
+    UndeclaredUpdate = 221,
+    /// `E0222`: no release satisfies the tool's version.
+    NoRelease = 222,
+    /// `E0223`: the chosen asset cannot run on this host.
+    AssetCannotRun = 223,
+    /// `E0224`: a tool needs a newer glibc than the one stated for it.
+    GlibcTooNew = 224,
+    /// `E0301`: a download does not have the digest that is expected of it.
+    DownloadDigest = 301,
+    /// `E0302`: an unpacked tree does not have the digest the lock names.
+    TreeDigest = 302,
+    /// `E0303`: an archive entry escapes the archive's root.
+    UnsafeArchive = 303,
+    /// `E0304`: an archive exceeds a limit.
+    ArchiveLimit = 304,
+    /// `E0305`: a download failed: a status, a timeout, a size.
+    DownloadFailed = 305,
+    /// `E0306`: the archive's format is not one that is unpacked.
+    UnsupportedArchive = 306,
+    /// `E0307`: the Conda helper failed, or a `conda:` tool cannot be locked.
+    CondaHelper = 307,
     /// `E0401`: the host cannot run a tool: its glibc is too old, or a host library is missing.
     HostCannotRun = 401,
     /// `E0402`: the environment that was asked for is not in the file.
@@ -98,6 +128,8 @@ pub enum Code {
     NoWorkspace = 404,
     /// `E0405`: `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write.
     InitRefused = 405,
+    /// `E0509`: the state directory has lost its shape or cannot be used.
+    StateDirectory = 509,
 }
 
 impl Code {
@@ -128,13 +160,29 @@ impl Code {
         Code::UnmatchedHomeDirectory,
         Code::UnsupportedLockVersion,
         Code::IncompleteLockEntry,
+        Code::AmbiguousAsset,
+        Code::NoAsset,
+        Code::AssetNotMatched,
+        Code::BinNotInTree,
         Code::CommandClash,
         Code::LockNotSettled,
+        Code::UndeclaredUpdate,
+        Code::NoRelease,
+        Code::AssetCannotRun,
+        Code::GlibcTooNew,
+        Code::DownloadDigest,
+        Code::TreeDigest,
+        Code::UnsafeArchive,
+        Code::ArchiveLimit,
+        Code::DownloadFailed,
+        Code::UnsupportedArchive,
+        Code::CondaHelper,
         Code::HostCannotRun,
         Code::NoSuchEnvironment,
         Code::CommandNotFound,
         Code::NoWorkspace,
         Code::InitRefused,
+        Code::StateDirectory,
     ];
 
     /// The codes [`lock::read`](crate::lock::read) can report, besides
@@ -201,11 +249,27 @@ impl Code {
             | Code::DestinationClash
             | Code::UnsupportedLockVersion
             | Code::IncompleteLockEntry
+            | Code::AmbiguousAsset
+            | Code::NoAsset
+            | Code::AssetNotMatched
+            | Code::BinNotInTree
             | Code::CommandClash
             | Code::LockNotSettled
+            | Code::UndeclaredUpdate
+            | Code::NoRelease
+            | Code::AssetCannotRun
+            | Code::GlibcTooNew
+            | Code::DownloadDigest
+            | Code::TreeDigest
+            | Code::UnsafeArchive
+            | Code::ArchiveLimit
+            | Code::DownloadFailed
+            | Code::UnsupportedArchive
+            | Code::CondaHelper
             | Code::HostCannotRun
             | Code::NoSuchEnvironment
             | Code::CommandNotFound
+            | Code::StateDirectory
             | Code::NoWorkspace
             | Code::InitRefused => Severity::Error,
         }

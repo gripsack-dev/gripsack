@@ -1,10 +1,11 @@
 //! Spec: docs/spec/env.md
 //!
-//! `grip sync`, `grip run` and `grip shell`: find the workspace, read the
-//! file and the lock, `resolve`, and hand the environment to the engine,
+//! `grip sync`, `grip run` and `grip shell`: find the workspace, complete
+//! its lock unless `--locked`, read the file and the lock, `resolve`, and
+//! hand the environment to the engine,
 //! which prepares it and, for `run` and `shell`, becomes the command.
 
-use super::{Caps, load, not_settled, rendered, selected};
+use super::{Caps, load, lock, not_settled, rendered, selected};
 use crate::exit;
 use crate::render::Palette;
 use gripsack_engine::env::{self, Command, EnvError, LaunchCaps, Place, SyncCaps};
@@ -77,9 +78,9 @@ fn resolved<F: Fs>(
     let (Some(manifest), Some(lock)) = (manifest, lock) else {
         return Err(diagnostics);
     };
-    // Step 1 of the launch protocol. Completing the lock is `grip lock`'s
-    // driver (#477); under `--locked` a lock that is not settled is refused
-    // here, and otherwise `resolve` refuses what the environment needs.
+    // Under `--locked` a lock that is not settled is refused here;
+    // otherwise it was completed before this, and `resolve` refuses what
+    // the environment still lacks.
     if request.locked
         && let Some(diagnostic) = not_settled(&manifest, &lock)
     {
@@ -97,6 +98,7 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     caps: &Caps<'_, F, N, P, S, L>,
     request: Request<'_>,
     palette: Palette,
+    say: &mut dyn FnMut(&str),
 ) -> (u8, String) {
     let mut sources = Sources::new();
     let said = |diagnostics: &[Diagnostic], sources: &Sources| {
@@ -106,6 +108,12 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         Ok(found) => found,
         Err(report) => return said(report.diagnostics(), &sources),
     };
+    // Step 1 of the launch protocol: complete the lock if allowed.
+    if !request.locked
+        && let Err(report) = lock::complete(caps, &found, request.start, palette, &mut sources, say)
+    {
+        return said(report.diagnostics(), &sources);
+    }
     let environment = match resolved(caps.fs, caps.host, &found, &request, &mut sources) {
         Ok(environment) => environment,
         Err(diagnostics) => return said(&diagnostics, &sources),

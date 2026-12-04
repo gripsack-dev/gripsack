@@ -267,6 +267,70 @@ MUTANTS = (
            "            None => None,\n        },\n        None => None,",
            "            None => Some(index),\n        },\n        None => None,",
            ("Gripsack.Kernel.Mirror.sent_never_gains",)),
+    # LOCK-1: the last declared tool gets no action
+    Mutant("lock-drops-a-declared-tool", "lock.rs",
+           "    while i < declared.len() {\n        let (name, spec) = declared[i];",
+           "    while i + 1 < declared.len() {\n        let (name, spec) = declared[i];",
+           ("Gripsack.Kernel.Lock.plan_loop0_spec",)),
+    # LOCK-1: a tool that left the file stays in the lock
+    Mutant("lock-keeps-an-undeclared-tool", "lock.rs",
+           "        if find(declared, name).is_none() {\n            out.push((name, Action::Drop));\n        }",
+           "        if find(declared, name).is_none() {\n            out.push((name, Action::Keep));\n        }",
+           ("Gripsack.Kernel.Lock.plan_loop1_spec",)),
+    # LOCK-2: `Update(names)` moves a tool it does not name; `Complete` moves a pin
+    Mutant("lock-update-moves-unnamed", "lock.rs",
+           "        Request::Update(names) => named(names, name),",
+           "        Request::Update(_) => true,",
+           ("Gripsack.Kernel.Lock.moves_spec",)),
+    Mutant("lock-complete-moves", "lock.rs",
+           "        Request::Complete => false,\n        Request::UpdateAll => true,",
+           "        Request::Complete => true,\n        Request::UpdateAll => true,",
+           ("Gripsack.Kernel.Lock.moves_spec",)),
+    # LOCK-2: a changed declaration keeps its old pin
+    Mutant("lock-keeps-a-changed-spec", "lock.rs",
+           "            if held != spec {\n                Action::Resolve\n            } else if moved {",
+           "            if false {\n                Action::Resolve\n            } else if moved {",
+           ("Gripsack.Kernel.Lock.decide_spec",)),
+    # LOCK-3: a lock with a tool that left the file counts as settled
+    Mutant("lock-drop-is-settled", "lock.rs",
+           "            Action::Keep => {}\n            Action::Resolve | Action::Move | Action::Drop => return false,",
+           "            Action::Keep | Action::Drop => {}\n            Action::Resolve | Action::Move => return false,",
+           ("Gripsack.Kernel.Lock.settled_loop_spec",)),
+    # E0221: a declared name is reported as unknown
+    Mutant("lock-unknown-reports-declared", "lock.rs",
+           "                if find(declared, names[i]).is_none() {\n                    out.push(names[i]);\n                }",
+           "                out.push(names[i]);",
+           # `declared` leaves the loop's signature, so the top-level proof breaks too
+           ("Gripsack.Kernel.Lock.unknown_loop_spec", "Gripsack.Kernel.Lock.unknown_spec")),
+    # LOCK-4: a pre-release is chosen; a tag that is not a version is chosen
+    Mutant("version-accepts-prerelease", "version.rs",
+           "    !tag.prerelease && !tag.parts.is_empty() && starts(&tag.parts, wanted)",
+           "    !tag.parts.is_empty() && starts(&tag.parts, wanted)",
+           ("Gripsack.Kernel.Version.eligible_spec",)),
+    Mutant("version-accepts-a-non-version", "version.rs",
+           "    !tag.prerelease && !tag.parts.is_empty() && starts(&tag.parts, wanted)",
+           "    !tag.prerelease && starts(&tag.parts, wanted)",
+           ("Gripsack.Kernel.Version.eligible_spec",)),
+    # LOCK-4, LOCK-11: only the first part is compared, so 2.9 equals 2.28
+    Mutant("version-compares-first-part-only", "version.rs",
+           "            return a[i] > b[i];\n        }\n        i += 1;",
+           "            return a[i] > b[i];\n        }\n        return false;",
+           # the loop no longer takes a second turn, so its translation and the proof over it change shape
+           ("Gripsack.Kernel.Version.greater_loop_spec", "Gripsack.Kernel.Version.greater_spec")),
+    # LOCK-4: the later of two equal versions; the requirement is not a prefix
+    Mutant("version-latest-of-equals", "version.rs",
+           "            if greater(&tags[candidate].parts, &tags[held].parts) {",
+           "            if !greater(&tags[held].parts, &tags[candidate].parts) {",
+           ("Gripsack.Kernel.Version.better_spec",)),
+    Mutant("version-requirement-short-by-one", "version.rs",
+           "    while i < wanted.len() {\n        if parts[i] != wanted[i] {",
+           "    while i + 1 < wanted.len() {\n        if parts[i] != wanted[i] {",
+           ("Gripsack.Kernel.Version.starts_loop_spec",)),
+    # LOCK-11: the comparison the other way round: 2.28 admits what needs 2.34
+    Mutant("version-admits-reversed", "version.rs",
+           "    !greater(needs, target)",
+           "    !greater(target, needs)",
+           ("Gripsack.Kernel.Version.admits_iff_le",)),
 )
 
 # lake reports `error: <path>.lean:<line>:<col>: <message>`

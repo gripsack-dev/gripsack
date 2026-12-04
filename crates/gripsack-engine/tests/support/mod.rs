@@ -7,7 +7,7 @@
 
 use gripsack_engine::fetch::download::Fetch;
 use gripsack_engine::fetch::limits::FetchLimits;
-use gripsack_engine::fetch::{FetchCaps, fetch};
+use gripsack_engine::fetch::{FetchCaps, fetch, fetch_stripped};
 use gripsack_engine::port::{FsRead, MemDir, MemFs, MemNet, MemSpool, Name, ObjectKind};
 use gripsack_engine::store::{Home, Sha256, StoreError, open_home, tree};
 use std::io;
@@ -87,6 +87,26 @@ pub fn fetch_in(
         time: Duration::from_secs(60),
     };
     fetch(request, tree, &caps)
+}
+
+/// One fetch of a tree the lock records with `strip`.
+pub fn fetch_stripped_in(
+    fs: &MemFs,
+    net: &MemNet,
+    home: &Home<MemDir>,
+    request: &Fetch,
+    strip: u32,
+    tree: Option<&Sha256>,
+) -> Result<Sha256, StoreError> {
+    let caps = FetchCaps {
+        fs,
+        net,
+        spool: &MemSpool::new(),
+        home,
+        limits: FetchLimits::default(),
+        time: Duration::from_secs(60),
+    };
+    fetch_stripped(request, strip, tree, &caps)
 }
 
 /// `state/DIR` without making anything; none when it is not there.
@@ -175,3 +195,4 @@ pub fn finished(fs: &MemFs) -> Result<(), String> {
 }
 
 pub mod env;
+pub mod world;

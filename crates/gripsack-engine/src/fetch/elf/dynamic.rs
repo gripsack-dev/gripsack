@@ -1,13 +1,14 @@
 //! Spec: docs/spec/store.md
 //!
 //! ELF metadata: class, byte order, machine, object kind, entry point,
-//! PT_INTERP loader and the bounded DT_NEEDED/RPATH/RUNPATH inventory.
+//! PT_INTERP loader, the bounded DT_NEEDED/RPATH/RUNPATH inventory, the
+//! `DF_1_PIE` flag and the symbol versions of DT_VERNEED.
 //! String-table addresses resolve through PT_LOAD vaddr windows with
 //! checked arithmetic only.
 use super::metadata::{
     ElfLoaderExtension, Endian, ExecutableArch, ExecutableFormat, ExecutableMetadata, Interpreter,
-    LayoutError, MAX_DYNAMIC_BYTES, MAX_PROGRAM_HEADERS, MAX_STRING_BYTES, ObjectKind, WordClass,
-    field, read_exact_at, read_up_to,
+    LayoutError, MAX_DYNAMIC_BYTES, MAX_PROGRAM_HEADERS, MAX_STRING_BYTES, MAX_VERSION_NEEDS,
+    ObjectKind, WordClass, field, read_exact_at, read_up_to,
 };
 use std::{
     ffi::OsString,
@@ -162,7 +163,13 @@ fn dynamic_entries(
     const DT_AUDIT: i64 = 0x6fff_fefc;
     const DT_AUXILIARY: i64 = 0x7fff_fffd;
     const DT_FILTER: i64 = 0x7fff_ffff;
+    const DT_FLAGS_1: i64 = 0x6fff_fffb;
+    const DT_VERNEED: i64 = 0x6fff_fffe;
+    const DT_VERNEEDNUM: i64 = 0x6fff_ffff;
+    const DF_1_PIE: u64 = 0x0800_0000;
     let mut strtab: Option<u64> = None;
+    let mut verneed: Option<u64> = None;
+    let mut verneed_count = 0u64;
     let mut wanted: Vec<(i64, u64)> = Vec::new();
     for chunk in segment.chunks_exact(entry_size) {
         let tag = endian.i64(field(chunk, 0, 8)?);
@@ -173,6 +180,9 @@ fn dynamic_entries(
         match tag {
             DT_NULL => break,
             DT_STRTAB => strtab = Some(value),
+            DT_FLAGS_1 => metadata.pie = value & DF_1_PIE != 0,
+            DT_VERNEED => verneed = Some(value),
+            DT_VERNEEDNUM => verneed_count = value,
             DT_NEEDED | DT_RPATH | DT_RUNPATH | DT_DEPAUDIT | DT_AUDIT | DT_AUXILIARY
             | DT_FILTER => {
                 wanted.push((tag, value));
@@ -213,7 +223,63 @@ fn dynamic_entries(
             _ => unreachable!("only requested dynamic strings reach this dispatch"),
         }
     }
+    if let Some(vaddr) = verneed {
+        let table = vaddr_to_offset(loads, vaddr)?;
+        metadata.version_needs =
+            version_needs(source, table, verneed_count, strtab_offset, endian)?;
+    }
     Ok(())
+}
+
+/// The names of `DT_VERNEED`: `count` records, one per library, each with a
+/// chain of the versions needed of it. Both record kinds are 16 bytes in
+/// either class. A chain that does not end is cut at the bound, never
+/// followed for ever.
+fn version_needs(
+    source: &mut (impl Read + Seek),
+    table: u64,
+    count: u64,
+    strtab: u64,
+    endian: Endian,
+) -> Result<Vec<OsString>, LayoutError> {
+    const TOO_MANY: LayoutError = LayoutError::Malformed("symbol versions exceed bound");
+    let mut names = Vec::new();
+    let mut record = table;
+    let mut records = 0u64;
+    while records < count {
+        records = records.saturating_add(1);
+        let mut need = [0u8; 16];
+        read_exact_at(source, record, &mut need)?;
+        let versions = endian.u16(field(&need, 2, 2)?);
+        let first = u64::from(endian.u32(field(&need, 8, 4)?));
+        let next = u64::from(endian.u32(field(&need, 12, 4)?));
+        let mut entry = record.checked_add(first).ok_or(LayoutError::OutOfBounds)?;
+        for _ in 0..versions {
+            if names.len() >= MAX_VERSION_NEEDS {
+                return Err(TOO_MANY);
+            }
+            let mut aux = [0u8; 16];
+            read_exact_at(source, entry, &mut aux)?;
+            let name = u64::from(endian.u32(field(&aux, 8, 4)?));
+            let following = u64::from(endian.u32(field(&aux, 12, 4)?));
+            let at = strtab.checked_add(name).ok_or(LayoutError::OutOfBounds)?;
+            names.push(read_c_string(source, at)?);
+            if following == 0 {
+                break;
+            }
+            entry = entry
+                .checked_add(following)
+                .ok_or(LayoutError::OutOfBounds)?;
+        }
+        if next == 0 {
+            break;
+        }
+        if records >= MAX_VERSION_NEEDS as u64 {
+            return Err(TOO_MANY);
+        }
+        record = record.checked_add(next).ok_or(LayoutError::OutOfBounds)?;
+    }
+    Ok(names)
 }
 
 fn vaddr_to_offset(loads: &[(u64, u64, u64)], vaddr: u64) -> Result<u64, LayoutError> {

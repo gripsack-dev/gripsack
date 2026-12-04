@@ -5,7 +5,8 @@
 //! whether the home workspace does) and then chooses with [`choose`], a pure
 //! function of what was seen. `init` writes the starter file and, with
 //! `--home`, makes the directory the home workspace; it never replaces a
-//! file or a home workspace that exists.
+//! file or a home workspace that exists. [`read`] reads the two files of a
+//! workspace through their readers.
 //!
 //! The filesystem is rooted at `/`. A directory is reached one entry at a
 //! time, following links here and not in the port, so the path a workspace
@@ -13,7 +14,9 @@
 //! equal.
 
 use crate::port::{Fs, FsRead, Host, Name, ObjectKind, Permissions};
-use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
+use gripsack_manifest::lock::{self, Lock};
+use gripsack_manifest::model::Manifest;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io;
@@ -187,6 +190,18 @@ pub(crate) fn reach<F: FsRead>(fs: &F, path: &Path) -> io::Result<Reached<F::Dir
         }
     }
     Ok(reached)
+}
+
+/// The directory `path` names, opened from the root with every link on the
+/// way followed, and the path that spells it without a link.
+pub(crate) fn directory<F: FsRead>(fs: &F, path: &Path) -> io::Result<(F::Dir, PathBuf)> {
+    let mut reached = reach(fs, path)?;
+    let spelled = reached.path();
+    reached
+        .dirs
+        .pop()
+        .map(|dir| (dir, spelled))
+        .ok_or_else(not_a_directory)
 }
 
 /// Whether `dir` holds a `gripsack.toml`: a regular file of that name.
@@ -504,4 +519,122 @@ fn make_link<F: Fs>(fs: &F, config: &Path, target: &Path) -> io::Result<()> {
     };
     fs.symlink(&config_dir, &entry("gripsack")?, target)?;
     fs.sync_dir(&config_dir)
+}
+
+/// The two files of a workspace as they were read: the manifest and the
+/// lock when they could be used, and what their readers refused.
+#[derive(Debug)]
+pub struct Files {
+    /// `None` when `gripsack.toml` is gone or was refused.
+    pub manifest: Option<Manifest>,
+    /// `None` when `gripsack.lock` was refused. No lock is an empty lock:
+    /// nothing is pinned yet.
+    pub lock: Option<Lock>,
+    /// The text of `gripsack.lock` as it is on disk, when there is one.
+    pub lock_text: Option<String>,
+    /// What the two readers found, the manifest's first.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// The name a diagnostic shows for a file of the workspace: the bare name
+/// when the command was started in the workspace, else the whole path.
+fn shown(found: &Path, start: &Path, file: &str) -> String {
+    if found == start {
+        file.to_owned()
+    } else {
+        found.join(file).display().to_string()
+    }
+}
+
+/// The text of `file` in the workspace, `None` when there is no such file.
+fn text_of<F: FsRead>(
+    fs: &F,
+    workspace: &Workspace<F::Dir>,
+    file: &str,
+) -> Result<Option<String>, Diagnostic> {
+    let path = workspace.path.join(file);
+    let unreadable = |error: &dyn std::fmt::Display| {
+        Diagnostic::new(
+            Code::NoWorkspace,
+            format!(
+                "the workspace cannot be read: `{}`: {error}",
+                path.display()
+            ),
+        )
+        .help(format!("make `{}` a file you may read", path.display()))
+    };
+    let name = Name::new(file).map_err(|error| unreadable(&error))?;
+    match fs.read(&workspace.dir, &name) {
+        Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|error| {
+            Diagnostic::new(
+                Code::TomlSyntax,
+                format!(
+                    "`{}` is not UTF-8 text: the byte at offset {} is not part of a character",
+                    path.display(),
+                    error.utf8_error().valid_up_to()
+                ),
+            )
+        }),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(unreadable(&error)),
+    }
+}
+
+/// Reads `gripsack.toml` and `gripsack.lock` of `found` through their
+/// readers and registers their text in `sources`, under the names a
+/// diagnostic shows for a command started in `start`. Nothing is written
+/// and nothing else is read.
+pub fn read<F: FsRead>(
+    fs: &F,
+    found: &Workspace<F::Dir>,
+    start: &Path,
+    sources: &mut Sources,
+) -> Files {
+    let mut diagnostics = Vec::new();
+    let mut text = |file: &str, diagnostics: &mut Vec<Diagnostic>| match text_of(fs, found, file) {
+        Ok(Some(text)) => {
+            let id = sources.add(shown(&found.path, start, file), text.as_str());
+            Some((id, text))
+        }
+        Ok(None) => None,
+        Err(diagnostic) => {
+            diagnostics.push(diagnostic);
+            None
+        }
+    };
+    let mark = diagnostics.len();
+    let manifest = text(MANIFEST, &mut diagnostics);
+    if manifest.is_none() && diagnostics.len() == mark {
+        // It was there when the workspace was found.
+        diagnostics.push(
+            Diagnostic::new(
+                Code::NoWorkspace,
+                format!(
+                    "no workspace found: `{}` is gone",
+                    found.path.join(MANIFEST).display()
+                ),
+            )
+            .help("run the command again"),
+        );
+    }
+    let manifest = manifest.and_then(|(file, text)| {
+        gripsack_manifest::read(file, &text)
+            .map_err(|report| diagnostics.extend(report.diagnostics().iter().cloned()))
+            .ok()
+    });
+    let (lock, lock_text) = match text(LOCK, &mut diagnostics) {
+        Some((file, text)) => (
+            lock::read(file, &text)
+                .map_err(|report| diagnostics.extend(report.diagnostics().iter().cloned()))
+                .ok(),
+            Some(text),
+        ),
+        None => (Some(Lock::default()), None),
+    };
+    Files {
+        manifest,
+        lock,
+        lock_text,
+        diagnostics,
+    }
 }
