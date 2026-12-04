@@ -5,11 +5,16 @@
 //! order; otherwise refuse. A tool's `asset` bypasses all of it and must match
 //! exactly one name.
 //!
-//! Proved (proofs/Kernel/Select.lean): `beats` is asymmetric (`SEL-1`), the
-//! pick is the unique candidate that beats all others (`SEL-2`), is a
-//! candidate (`SEL-3`), does not depend on the order of the names (`SEL-4`),
-//! honours the preferred libc (`SEL-6`) and ignores non-candidates (`SEL-7`);
-//! `Named` picks exactly the only matching name (`SEL-5`).
+//! Proved (proofs/Kernel/Select.lean): `classify` is total; `beats` is
+//! asymmetric (`SEL-1`); the pick is the unique candidate that beats all
+//! others (`SEL-2`), is a candidate (`SEL-3`), does not depend on the order of
+//! the names (`SEL-4`), honours the preferred libc (`SEL-6`) and ignores
+//! non-candidates (`SEL-7`); `Named` picks exactly the only matching name
+//! (`SEL-5`).
+//!
+//! Aeneas shape: `while` loops over explicit indexes, and a loop body takes
+//! one decision from a helper (`stray`, `outranks`, `open`) rather than a
+//! `&&` chain, which the translation cannot join inside a loop.
 use crate::glob::{self, Glob};
 use crate::retention::{contains_bytes, same_bytes};
 use alloc::vec::Vec;
@@ -215,30 +220,39 @@ fn junk(tokens: &[Vec<u8>], body: &[Vec<u8>], format: u8) -> bool {
     }
 }
 
+/// Linux, and not Android.
+fn linux(body: &[Vec<u8>]) -> bool {
+    contains_bytes(body, b"linux") && !contains_bytes(body, b"android")
+}
+
+/// x86_64 under any of its names.
+fn x64(body: &[Vec<u8>]) -> bool {
+    contains_bytes(body, b"amd64") || contains_bytes(body, b"x64") || adjacent(body, b"x86", b"64")
+}
+
+/// The libc the name states. A static build runs wherever musl does.
+fn libc(body: &[Vec<u8>]) -> Linkage {
+    if contains_bytes(body, b"musl") || contains_bytes(body, b"static") {
+        Linkage::Musl
+    } else if contains_bytes(body, b"gnu") || contains_bytes(body, b"glibc") {
+        Linkage::Gnu
+    } else {
+        Linkage::Unknown
+    }
+}
+
 /// The facts of one asset name. Total: every name has facts.
 pub fn classify(name: &[u8]) -> Facts {
     let tokens = tokens(name);
     let (format, keep) = format(&tokens);
     let body = prefix(&tokens, keep);
-    let linux = contains_bytes(&body, b"linux") && !contains_bytes(&body, b"android");
-    let x64 = contains_bytes(&body, b"amd64")
-        || contains_bytes(&body, b"x64")
-        || adjacent(&body, b"x86", b"64");
-    let junk = junk(&tokens, &body, format);
-    let libc = if contains_bytes(&body, b"musl") || contains_bytes(&body, b"static") {
-        Linkage::Musl
-    } else if contains_bytes(&body, b"gnu") || contains_bytes(&body, b"glibc") {
-        Linkage::Gnu
-    } else {
-        Linkage::Unknown
-    };
     Facts {
         format,
+        linux: linux(&body),
+        x64: x64(&body),
+        junk: junk(&tokens, &body, format),
+        libc: libc(&body),
         body,
-        linux,
-        x64,
-        junk,
-        libc,
     }
 }
 
@@ -420,7 +434,8 @@ fn settle(found: Vec<usize>) -> Pick {
     }
 }
 
-/// Step 5: the asset of a release, or the refusal.
+/// Step 5: the asset of a release, or the refusal. `None` is no candidate
+/// left unbeaten; `Many` lists the unbeaten ones.
 pub fn select(names: &[Vec<u8>], request: &Request) -> Pick {
     match request {
         Request::Named(asset) => settle(matching(names, asset)),
