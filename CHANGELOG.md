@@ -59,10 +59,13 @@ User-visible changes per release. Design decisions live in the
   lacks is downloaded and checked against `gripsack.lock`; commands are links
   to the tools' own programs. `grip` becomes the command and does not stay
   behind, and a running tool keeps its files through `grip gc` until it and
-  its children exit. A second run fetches and writes nothing. In this
-  development build a tool is a download (`github:`, `url:`). A command
-  completes the lock first unless `--locked` forbids it.
-  [#476](https://github.com/gripsack-dev/gripsack/issues/476)
+  its children exit. A second run fetches and writes nothing. A `git:` tool
+  is its locked commit, checked out with your `git` and accepted only as the
+  tree the lock names; a `path:` tool runs the commands `bin` names straight
+  from the workspace, as the files are now. A command completes the lock
+  first unless `--locked` forbids it.
+  [#476](https://github.com/gripsack-dev/gripsack/issues/476),
+  [#553](https://github.com/gripsack-dev/gripsack/issues/553)
 - **`GRIPSACK_SHELL` and `GRIPSACK_ROOT`.** Inside `grip shell` and `grip run`
   they name the environment (`api`, `api:cpp`, or `default` in the home
   workspace) and the workspace's directory, for a prompt to show. The README
@@ -75,8 +78,15 @@ User-visible changes per release. Design decisions live in the
   over one (`E0405`); `grip init --home [DIR]` makes a directory, such as a
   fresh clone of your dotfiles, the home workspace. With no workspace, one
   error (`E0404`) says how to create either. In a project, `grip check` notes
-  what is only deployed from the home workspace (`W0130`).
-  [#475](https://github.com/gripsack-dev/gripsack/issues/475)
+  what is only deployed from the home workspace (`W0130`). A directory above
+  the workspace that you may pass through and not list, such as a `/home` at
+  mode `0711`, is no obstacle.
+  [#475](https://github.com/gripsack-dev/gripsack/issues/475),
+  [#547](https://github.com/gripsack-dev/gripsack/issues/547)
+- **`grip` starts no process it does not need.** The machine's glibc version
+  is asked of `ldd` only by a command that needs it (`sync`, `run`, `shell`,
+  and locking a tool), not by `check`, `init` or `self-update`.
+  [#548](https://github.com/gripsack-dev/gripsack/issues/548)
 - **`gripsack.lock`, format version 1.** `grip check` reads the lock beside
   the file: another `version` is `E0201`, a tool block that cannot be used is
   `E0202`, and with `--locked` a lock that does not answer the file is

@@ -2,8 +2,14 @@
 current directory or `-C DIR`, else the home workspace; `--home` skips the search.
 """
 import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 
-from conftest import grip
+import pytest
+from conftest import GRIP, grip
 
 GOOD = '[tools]\nripgrep = "github:BurntSushi/ripgrep"\n'
 BAD = '[tools]\nfish = "npm:fish"\n'
@@ -104,3 +110,42 @@ def test_with_neither_one_error_says_how_to_create_either(sandbox):
     project = write(sandbox / "project", GOOD)
     assert grip("check", cwd=project).returncode == 0
     assert grip("check", "--home", cwd=project).returncode == 2
+
+
+# claim: CLI-8
+@pytest.mark.skipif(os.geteuid() != 0, reason="needs root to become another user")
+def test_a_workspace_below_a_directory_another_user_cannot_list(sandbox):
+    """`/home` at `0711`: a user who may pass through a directory and not list
+    it finds the workspace below it (#547)."""
+    user = 65534  # nobody
+    # Not under `tmp_path`, which only its owner enters.
+    base = Path(tempfile.mkdtemp(prefix="gripsack-e2e-", dir="/tmp"))
+    try:
+        base.chmod(0o755)
+        closed = base / "home"
+        project = write(closed / "u/project", BAD)
+        deep = project / "src/deep"
+        deep.mkdir(parents=True)
+        for directory in (closed / "u", project, project / "src", deep):
+            os.chown(directory, user, user)
+        closed.chmod(0o711)
+
+        def as_user(*args: str, cwd: Path) -> subprocess.CompletedProcess:
+            environment = {"HOME": str(closed / "u"), "PATH": os.environ["PATH"]}
+            return subprocess.run([str(GRIP), *args], cwd=cwd, env=environment, user=user, group=user,
+                                  extra_groups=[], capture_output=True, text=True, timeout=60, check=False)
+
+        # The user cannot list `home`, and the workspace above the start is found.
+        listing = subprocess.run(["ls", str(closed)], user=user, group=user, extra_groups=[],
+                                 capture_output=True, check=False)
+        assert listing.returncode != 0
+        result = as_user("check", cwd=deep)
+        assert result.returncode == 2
+        assert result.stderr.startswith(f"error[E0104]: unknown source `npm:`\n --> {project}/gripsack.toml:2:8\n")
+        # No project: the home workspace, below the same directory.
+        write(closed / "u/.config/gripsack", GOOD)
+        elsewhere = closed / "u/elsewhere"
+        elsewhere.mkdir()
+        assert as_user("check", cwd=elsewhere).returncode == 0
+    finally:
+        shutil.rmtree(base)

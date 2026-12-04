@@ -94,6 +94,8 @@ Without a prompt framework, one line in `~/.bashrc` or `~/.zshrc`: `PS1="${GRIPS
 | `ENV-8` | A command started through its link runs the tool's own executable with the caller's environment unchanged, and for a Conda tool no file under `etc/conda/activate.d` is opened | test | `e2e/test_commands.py::links_are_direct` |
 | `ENV-10` | `run` and `shell` set `GRIPSACK_SHELL` to the environment's name in the home workspace and to `PROJECT` or `PROJECT:ENV` in a project, and `GRIPSACK_ROOT` to the workspace's directory; a `grip shell` inside another replaces both | test | `crates/gripsack-engine/tests/launch.rs::the_shell_is_named_for_the_prompt`; the real binary in `e2e/test_env.py::the_shell_names_itself` |
 | `ENV-9` | The line `grip hook` prints leaves `PATH` unchanged when it already has `~/.local/bin`, at whatever position, and otherwise adds it as the last entry | test | `e2e/test_activation.py::path_is_appended_never_moved` |
+| `ENV-11` | A locked `git:` tool is published only as the tree the lock names, on any machine, by the checkout that locked it; with the object in the store `git` is not started | test | `crates/gripsack-engine/tests/prepare.rs::a_git_tool_is_checked_out_again_as_the_tree_the_lock_names`; the real binary in `e2e/test_trees.py::a_git_tool_runs_from_the_locked_tree` |
+| `ENV-12` | A `path:` tool has no store object; its commands are exactly those `bin` names, linked to the workspace's own files, and two workspaces never share a prepared directory that holds such a link | test | `crates/gripsack-engine/tests/prepare.rs::a_path_tool_links_its_commands_into_the_workspace`; the real binary in `e2e/test_trees.py::a_path_tool_runs_from_the_workspace` |
 
 Relies on A6.
 

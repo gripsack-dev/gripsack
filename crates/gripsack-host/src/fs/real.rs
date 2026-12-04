@@ -391,6 +391,7 @@ mod tests {
         );
     }
 
+    // claim: CLI-8
     // #547: a directory that may be searched and not listed is passed
     // through by name. To its owner that is `0311`; to anyone else, `0711`.
     #[test]

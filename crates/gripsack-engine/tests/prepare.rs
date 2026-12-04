@@ -476,6 +476,7 @@ fn locked_tree(lock: &str) -> Sha256 {
     Sha256::from_bytes(*lock.tools[0].platform.tree.unwrap().as_bytes())
 }
 
+// claim: ENV-11
 // What `grip lock` records for a `git:` tool is what `grip sync` makes
 // again on a machine that has only the lock (docs/spec/lock.md, `LOCK-9`).
 #[test]
@@ -587,6 +588,7 @@ fn a_git_that_fails_or_is_missing_is_reported_and_leaves_nothing_staged() {
     assert!(none.names("staging").is_empty());
 }
 
+// claim: ENV-12
 // A `path:` tool exposes the commands `bin` names, from the workspace: no
 // object, and a directory under `envs/` that is this workspace's alone.
 #[test]

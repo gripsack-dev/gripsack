@@ -80,6 +80,7 @@ const HOME: &[(&str, &str)] = &[("HOME", "/home/u")];
 /// gets with its kind; `None` when there is none.
 type Row = (&'static str, Scope, Option<(&'static str, Kind)>);
 
+// claim: CLI-8
 // #547: `/home` at `0711`, or a state directory of another user: every
 // directory above a workspace is passed through by name and none is listed.
 // To the one user of a `MemFs` a directory that others may only search is
