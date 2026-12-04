@@ -6,6 +6,10 @@ Start with a [GitHub issue](https://github.com/gripsack-dev/gripsack/issues). Is
 
 Use an RFC for a user-visible CLI or SDK contract; an IR, lockfile, store or retained-data format; a change in authority, ownership, rollback or recovery; new kernel decision logic or storage assumptions; or a dependency, platform or release policy that would be costly to undo. An ordinary bug fix that restores the existing contract usually needs only an issue and a regression witness. See [Contributing](../../CONTRIBUTING.md) and [Governance](../../GOVERNANCE.md), including the [private security reporting route](../../SECURITY.md).
 
+## RFC or spec
+
+An RFC decides **what** the product does and is a dated record. How a component is built so that the decision holds is a [spec](../spec/README.md): a living contract with checked claims, edited with the code. Design choices inside a component go in the [decision log](../spec/decisions.md), not in a new RFC. From 0.7 on, "new kernel decision logic" needs a spec change and its proof; it needs an RFC only when it changes a contract users see.
+
 ## Propose and decide
 
 1. Find or open the issue. The owner triages it; `needs-rfc` means the design must be reviewed before implementation.

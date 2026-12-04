@@ -1,0 +1,98 @@
+# The CLI and diagnostics
+
+## Purpose
+
+`grip` turns arguments into one request to the engine and turns the answer into text, JSON and an exit status. It decides nothing. Every failure a user sees is a diagnostic with a stable code, a place in a file where there is one, and what to do next.
+
+## Code
+
+`gripsack`: `main.rs` (builds the adapters, nothing else), `cli.rs` (clap types only), `commands/NAME.rs` (one per command), `render.rs` (diagnostics and reports), `exit.rs`. `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
+
+## Interface
+
+```rust
+// gripsack-manifest::diag
+#[repr(u16)] pub enum Code { TomlSyntax = 101, UnknownKey = 102, /* … the table below … */ }
+pub enum Severity { Error, Warning }
+pub struct Span { pub file: FileId, pub start: u32, pub end: u32 }      // bytes
+pub struct Diagnostic { pub code: Code, pub message: String, pub primary: Option<Span>,
+                        pub labels: Vec<(Span, String)>, pub notes: Vec<String>, pub help: Option<String> }
+pub struct Report(Vec<Diagnostic>);                                       // never empty
+
+// gripsack::commands — every command has this shape
+pub fn run(args: Args, caps: &Caps, out: &mut Output) -> Result<Outcome, Report>;
+// gripsack::exit
+pub fn status(result: &Result<Outcome, Report>) -> u8;                    // 0, 1 or 2
+```
+
+## Commands
+
+Names, arguments and exit statuses are the RFC's. Each command is a thin call:
+
+| Command | Workspace | Engine entry | Ports beyond `FsRead`, `Host` | Locks |
+|---|---|---|---|---|
+| `init` | — | `workspace::init` | `Fs` | — |
+| `check` | project or home | `manifest::read`, `lock::read`, `resolve` | — | — |
+| `lock`, `update` | project or home | `lock::ensure` | `Fs`, `Net`, `Spawn`, `Clock`; none with `--check` on `lock` | workspace |
+| `sync` | project or home | `env::prepare` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
+| `run`, `shell` | project or home | `env::prepare`, `env::launch` | the same | the same |
+| `plan` | home | `home_plan`, `deploy::preview` (observes and decides; performs nothing) | — | lifecycle shared |
+| `apply` | home | `recover`, `stage`, `commit`, `converge` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, lifecycle, store shared |
+| `rollback` | home | `recover`, `rollback`, `converge` | `Fs`, `Spawn` | lifecycle |
+| `generations`, `status` | home | `state::read` | — | lifecycle shared |
+| `gc` | — | `gc::collect`; `gc::preview` with `--dry-run` | `Fs` | lifecycle, store |
+| `doctor` | — | `store::verify`; with `--repair`, `gc`-style removal of corrupt objects | `Fs` with `--repair` | lifecycle, store |
+| `self-update` | — | `update::replace_binary` | `Fs`, `Net`, `Clock` | — |
+
+Reserved in 0.7.0 and answered with `E0701`: `add`, `remove`, `adopt`, `env`, `hook`. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
+
+**Workspace discovery** is a pure function of the starting directory's ancestors and `Host`: the nearest `gripsack.toml` at or above `-C DIR` or the current directory; else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home` skips the search. `plan`, `apply`, `rollback`, `generations` and `status` always use the home workspace.
+
+**Environment of `plan` and `apply`:** the name given; `default` for the default; with no name, the environment of the current generation ([machines.md](machines.md)). A bare `--take-over` consents for every drifted destination of the plan, so it is written after the name.
+
+**Global options:** `-C DIR`, `--home`, `--locked`, `--yes`; `--json` on `check` and `plan`.
+
+**Exit status:** 0 success; 1 a `--check` found a difference; 2 anything else. `run` returns the command's own status.
+
+## Rendering
+
+- Text is rendered with `annotate-snippets`, the renderer rustc uses, to stderr; colour when stderr is a terminal and `NO_COLOR` is unset. The shape is fixed: `error[E0211]: message`, ` --> file:line:column`, the source line with the span underlined, `= note:` lines, one `= help:` line.
+- `--json` writes one object to stdout: `{"diagnostics":[{"code":"E0211","severity":"error","message":…,"file":…,"start":…,"end":…,"line":…,"column":…,"notes":[…],"help":…}], …}`. Text and JSON come from the same `Diagnostic`.
+- Progress lines (`Locking`, `Locked`, `Fetched`) go to stderr and never to a pipe that is not a terminal unless `--verbose`.
+- A message states what is wrong in terms of the user's file. A help line gives text that can be pasted. No message mentions an internal type.
+
+## Codes
+
+A code keeps its meaning forever; codes are added, never reused or renumbered. `W` codes are warnings.
+
+| Range | Area | Codes |
+|---|---|---|
+| `E01xx` | `gripsack.toml` | `E0101` TOML syntax or duplicate key · `E0102` unknown key · `E0103` wrong type · `E0104` unknown source or malformed tool string · `E0105` invalid name · `E0106` invalid path or destination · `E0107` invalid glob · `E0108` invalid version requirement · `E0109` key not valid for this source · `E0110` invalid download mirror (not an `https` prefix ending in `/`, or with credentials) · `E0120` tool name used twice · `E0121` unknown tool · `E0122` unknown environment in the file · `E0123` `PATH` in `[env]` · `E0124` unsupported `schema` · `E0125` hook interpreter is not a tool · `E0126` a `[files]` source is missing or its glob does not match exactly one entry · `E0127` invalid `extends` · `E0128` a file under `home/` or `home.NAME/` is hidden by a `[files]` entry · `E0129` one destination lies inside another or is given twice · `W0130` home-only table in a project · `W0131` a `home.NAME/` directory matches no environment |
+| `E02xx` | Lock and inference | `E0201` · `E0202` · `E0211` to `E0215` · `E0220` to `E0223` ([lock.md](lock.md), [select.md](select.md)) |
+| `E03xx` | Fetch and integrity | `E0301` to `E0307` ([store.md](store.md)) |
+| `E04xx` | Environments | `E0401` to `E0404` ([env.md](env.md)) |
+| `E05xx` | Deployment | `E0501` to `E0505`, `W0510`, `W0511` ([deploy.md](deploy.md)) |
+| `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
+| `E07xx` | Command line | `E0701` reserved command, with the release that brings it |
+| `E09xx` | Internal | `E0901` an invariant failed; this is a bug in grip |
+
+## Claims
+
+| ID | Statement | Kind | Evidence |
+|---|---|---|---|
+| `CLI-1` | `grip --help` and every `grip COMMAND --help` equal the checked-in snapshots, which equal the RFC's command table | test | `crates/gripsack/tests/help.rs::snapshots` |
+| `CLI-2` | Every `Code` has a fixture whose rendered text and JSON are checked exactly | test | `crates/gripsack/tests/diagnostics.rs::every_code` |
+| `CLI-3` | No command file touches the world except through `Caps` | test | `scripts/check_architecture.py::commands_do_not_import_host` |
+| `CLI-4` | The exit status is 1 only for a `--check` difference and 2 for every `Report` | test | `crates/gripsack/tests/exit.rs::mapping` |
+| `CLI-5` | Workspace discovery finds the nearest file from any depth and never leaves the home workspace for home commands | test | `crates/gripsack-engine/tests/discover.rs::table` |
+| `CLI-6` | Every example on the website and in the RFC runs as written | test | `e2e/test_documented_examples.py::all` |
+
+## Errors
+
+The registry above.
+
+## Design
+
+- **Functional core, imperative shell**: `main` is the only place that holds real authority, and it holds no logic.
+- **Errors are values with identity.** A code is an enum variant, so adding a failure without a code, a fixture and a row here does not pass `check_spec.py`.
+- **One renderer, one structure** for text and JSON, so they cannot disagree.

@@ -1,0 +1,194 @@
+# Architecture of Gripsack 0.7
+
+The product is fixed by the [0.7 RFC](../rfcs/2026-12-04-gripsack-0-7.md). This document fixes how it is built. One rule drives it: **every decision is a pure function over data, and every effect is a small command that something else interprets.** Decisions can then be proved; effects can be faked, cut and replayed.
+
+## Crates
+
+Six crates. Dependencies point down the table only, except that `gripsack-cli` never depends on `gripsack-host` ([D-0022](decisions.md)).
+
+| Crate | Ring | Tauten tier, layer | Holds | May depend on |
+|---|---|---|---|---|
+| `gripsack-kernel` | 0 | `kernel`, `kernel` | Decisions and plans in the Aeneas subset: asset selection, archive root, commands, version choice, lock plan, the layer fold, the mirror rewrite, per-destination decision, converge machine, block splice, retention, numbering | Nothing. `no_std` + `alloc` |
+| `gripsack-manifest` | 1 | `core`, `model` | `gripsack.toml` reader and typed model, `gripsack.lock` codec, `resolve`, the home plan, diagnostics as data. No capability parameters at all | kernel; `toml`, `sha2` |
+| `gripsack-engine` | 2 | `core`, `engine` | Ports (traits for effects) with in-memory fakes; the drivers for lock, fetch, store, deploy, environments, gc, doctor; archive and ELF readers | manifest, kernel; `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd` |
+| `gripsack-host` | 3 | `edge`, `host` | The real adapters for the ports: cap-std filesystem with `renameat2`, HTTP over rustls, process spawn and `exec`, `flock`, the Conda helper process | engine, kernel; `cap-std`, `rustix`, `libc`, `ureq`, `rustls` |
+| `gripsack-cli` | 4 | `core`, `cli` | clap types, one function per command, rendering, exit codes, diagnostics. Effects arrive as ports; no I/O of its own | manifest, engine, kernel; `clap`, `annotate-snippets`, `owo-colors` |
+| `gripsack` | – | `edge`, `main` | `grip`: `main`, building the adapters and handing them to the commands; `self-update` | all |
+
+`tools/conda-helper` stays a separately locked binary (Rattler). `fuzz/` is `edge`.
+
+What each boundary buys, since a crate must earn its place:
+
+- **kernel / manifest.** The kernel is the only crate translated to Lean, so it takes no dependency and no string type.
+- **manifest / engine.** The manifest crate has no port in scope, so reading and resolving a file cannot touch the world. `grip check` is offline by construction.
+- **engine / host.** The engine cannot name `std::fs`, `std::net`, `std::process` or the clock (TAU-A001). Every effect it has is a port method, so every driver runs against the fakes with faults injected.
+- **host / cli.** Only `main` builds the adapters. Commands live in a core-tier crate that cannot name `gripsack-host`, so Tauten checks the boundary by tier as well as by import.
+
+Gone: `gripsack-ir` (now `gripsack-manifest`), `gripsack-config` (folded into the reader), `gripsack-exec`, `gripsack-fetch`, `gripsack-conda` (folded into the engine), `gripsack-trace` (run logs, if kept, are a module of the CLI).
+
+## Rings and what each guarantees
+
+| Ring | Code | How it is checked | Colour |
+|---|---|---|---|
+| 0 | Kernel decisions | Lean theorems over the shipped Rust, for all inputs; mutants calibrate each theorem | proved |
+| 0 × world | Kernel machines run against a model of the host with crashes, user edits and other processes | TLC over small instances in 0.7.0; Lean (`Tauten.Machine`) from 0.7.4 | checked, then proved |
+| 1 | Pure model code | Property tests, corpora, fuzzing of the readers. No effects exist to test | tested, effect-free by type |
+| 2 | Drivers over ports | Each driver is an interpreter of kernel commands. Run against the in-memory filesystem, cut at every step under kill and power loss | tested with faults |
+| 3 | Adapters | One conformance suite runs against the fake and the real adapter. What it cannot show is a named assumption | assumed |
+| 4 | CLI | End-to-end tests, help snapshots, documented examples | tested |
+
+The goal is to move the boundary of "proved" outward. A decision found in ring 2 or above is a defect in the design: move it into the kernel and prove it.
+
+## Pure core, thin interpreters
+
+A driver never decides. It gathers observations, calls a kernel function, and performs the commands that come back.
+
+```text
+observe (ports) ──► facts ──► kernel decision ──► commands ──► interpret (ports) ──► results ──► kernel …
+```
+
+| Flow | Observations in | Kernel function | Commands out |
+|---|---|---|---|
+| Choose an asset | Asset names of a release | `select::select` | One index, or a refusal with candidates |
+| Choose a version | Tags with pre-release flags | `version::choose` | One index |
+| Read a tree | Entry paths and kinds | `tree::strip`, `tree::commands` | Strip count, command entries |
+| Complete or update a lock | Names and spec digests from manifest and lock | `lock::plan` | Keep, resolve, move or drop per tool |
+| Stage | Live object per destination | `deploy::decide` | Admit or refuse the apply |
+| Converge | Live object, result of each step | `converge::step` | Observe, create, exchange, withdraw, keep, restore, splice, sync, finish |
+| Compose an environment | The keys each layer claims: variables, hooks, home files, `[files]` entries, download mirrors | `layer::winners` | The one layer that supplies each key |
+| Fetch | A locked URL with its digest, and the machine's mirror rules | `mirror::route` | The URL to ask and the digest to check, which is the lock's |
+| Collect | Generations, manifests, roots, store inventory | `retain::plan` | Generations to prune, digests to delete |
+
+**Ports** live in `gripsack_engine::port`. They are the only way the engine reaches the world, and each driver's signature lists the ports it may use:
+
+| Port | Methods (abridged) | Given to |
+|---|---|---|
+| `FsRead` | `open_dir`, `read`, `read_link`, `metadata`, `read_dir`; one name relative to a held directory, never a path | everything |
+| `Fs: FsRead` | `create_file`, `write`, `set_mode`, `symlink`, `rename`, `rename_noreplace`, `exchange`, `unlink`, `sync_file`, `sync_dir` | lock (to write), sync, apply, rollback, gc |
+| `Net` | `get(url, limits) -> Body`; bounded, HTTPS only | lock, update, sync |
+| `Spawn` | `run(launch) -> Status`, `exec(launch) -> !` | run, shell, hooks, the Conda helper |
+| `Locks` | `shared(name)`, `exclusive(name)`, `held(name)` | see Locks below |
+| `Host` | A snapshot taken once: `HOME`, `SHELL`, `PATH`, `XDG_*`, `GRIPSACK_*`, glibc version, system library directories | resolve, launch |
+| `Clock` | `now()` for deadlines only | fetch |
+
+What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and the `--locked` path take `FsRead` and cannot write; apply takes no `Net` after sync; nothing that writes a lock or a generation manifest takes `Clock`, so no timestamp can reach them.
+
+## What is proved, checked, tested, assumed
+
+**Translated to Lean (all of `gripsack-kernel`).** The proof harness is kept as it is: `proofs/extract.sh` (Charon then Aeneas), the committed `proofs/Extracted/` with the drift check, `proofs/Audit.lean` (required claims; axioms limited to Lean's three), `proofs/mutants.py`, the pinned image. Kernel code follows the recorded Aeneas shape: no derives in decision modules, equality as explicit `same` functions, owned values, `while` loops, no closures, no nested borrows, bytes instead of `str`.
+
+| Kernel module | Decides | From 0.63 | Spec |
+|---|---|---|---|
+| `select`, `glob`, `tree` | Asset, archive root, commands | new | [select.md](select.md) |
+| `version`, `lock` | Version choice; which pins move | new | [lock.md](lock.md) |
+| `deploy`, `converge` | What may be written at a destination; the converge sequence | new; replaces `ownership`, `apply`, `rollback`, `recover`, `journal*`, `activation`, `directory`, `selection`, `update_survey` | [deploy.md](deploy.md) |
+| `block` | Managed-block splice | kept with its proofs (K5) | [deploy.md](deploy.md) |
+| `retain` | Generations to prune, digests to delete | `retention` and `gc` restated over one inventory (K4) | [gc.md](gc.md) |
+| `layer` | Which layer of an environment supplies each variable, hook and file | new | [machines.md](machines.md) |
+| `mirror` | Which URL a download is requested from; the expected digest passes through unchanged | new | [store.md](store.md) |
+| `generation` | Numbering | `generation` and `publication` kept (K6) | [deploy.md](deploy.md) |
+
+**Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Lifecycle.tla`: stage, commit, converge, crash and user edits over two destinations and two generations, as a counterexample finder for T1 to T3 until their Lean proofs land. The old `specs/` directory is not carried.
+
+**Host assumptions, all of them.** A1 to A5 are the RFC's; A6 is added for the concurrent-launch protocol.
+
+| | Assumption | Relied on by |
+|---|---|---|
+| A1 | `rename`, `renameat2(NOREPLACE)` and `renameat2(EXCHANGE)` are atomic within one filesystem | `Fs::rename`, `rename_noreplace`, `exchange` |
+| A2 | Data is durable after `fsync` of the file and of its directory | `Fs::sync_file`, `sync_dir` |
+| A3 | One lifecycle writer at a time | `Locks::exclusive(Lifecycle)` |
+| A4 | SHA-256 has no collisions | every digest comparison |
+| A5 | Only Gripsack writes under the state directory | store, generations, roots |
+| A6 | `flock` excludes as documented, and the kernel releases a lock when the last process holding its descriptor exits | store lock, process roots |
+
+### Coverage map
+
+One row per thing a user relies on. "0.63" is what the proofs covered before the rewrite.
+
+| Property | 0.63 | 0.7.0 | Later |
+|---|---|---|---|
+| The asset choice is deterministic, sound, and refuses when ambiguous ([SEL](select.md)) | hand-written per package | **proved** + 244-release corpus | |
+| Archive root and commands ([TREE](select.md)) | hand-written | **proved** | |
+| Version choice; which pins a command may move ([LOCK](lock.md)) | proved survey accounting only | **proved** | |
+| `--locked` and `--check` never write or fetch | tested | by type | |
+| The lock reproduces the same trees | tested | tested (digest check on every fetch; second-machine e2e) | |
+| Globs (`asset`, `path`, `exclude`) | — | tested against a reference | proved equal to the spec |
+| Reading `gripsack.toml` | — (TypeScript) | tested, fuzzed, effect-free by type | |
+| What may be written at a destination ([DEP](deploy.md)) | proved (K1) | **proved** (decision table, carry, work list) | |
+| Nothing of the user's is lost; old or new; recovery (T1, T2, T3) | proved for the undo journal's machines, storage level open | checked by TLC; crash cuts at every step | **proved** over the converge machine and a world with edits and crashes (0.7.4) |
+| Atomic switch, idempotent apply (T4, T7) | — | tested | **proved** (0.7.4) |
+| Bytes outside a managed block (T6) | proved (K5) | **proved** (kept) | |
+| gc deletes nothing live, for one process (T5) | proved relative to a root inventory | **proved** including displaced files and all root kinds | |
+| gc against concurrent `run`, `shell`, `sync` | tested | checked by TLC (`Launch.tla`) | |
+| No command clash in an environment; the host can run a tool; which workspace a command uses | — | tested | proved as kernel functions |
+| A later layer adds or replaces and never removes; no destination is given twice ([MACH](machines.md)) | — | **proved** | |
+| A download mirror changes where bytes come from and never which digest they must have ([MIR](store.md)) | — | **proved** (rewrite and digest); tested end to end | |
+| Generation numbers are never reused | proved (K6) | **proved** (kept) | |
+| Store objects match their digest; unpacking stays inside its directory ([STORE](store.md)) | tested | tested, fuzzed; escape impossible by capability | |
+| The filesystem does what the model says | assumed, conformance-tested | assumed (A1 to A6), conformance-tested | |
+
+## Errors and diagnostics
+
+- **Kernel:** refusals are values of closed enums, never errors.
+- **manifest, engine:** one error enum per module, no strings, no `anyhow`. Anything a user will see is converted to a `Diagnostic` at the place that still holds the span.
+- **`Diagnostic`** (`gripsack_manifest::diag`): a stable `Code`, a severity, a message, a primary `Span` (a byte range in a source file), secondary labels, notes and at most one help. Line and column are computed when rendering. The registry of codes and the renderer are in [cli.md](cli.md).
+- A driver returns `Result<T, Report>`; a `Report` is a non-empty list of diagnostics. The CLI renders it and maps it to an exit status in one place.
+- Internal invariant failures are `E09xx` and say "this is a bug in grip". No `unwrap`, `expect`, `panic!` or indexing outside tests (TAU-P001 to P004).
+
+## Locks and concurrency
+
+All locks are `flock` on files under `$GRIPSACK_HOME/locks/`, always taken in this order:
+
+| # | Lock | Shared | Exclusive |
+|---|---|---|---|
+| 1 | `workspace-HASH` | — | Completing or updating one `gripsack.lock` |
+| 2 | `lifecycle` | `plan`, `status`, `generations` | `apply`, `rollback`, recovery, `gc`, `doctor --repair` |
+| 3 | `store` | `sync`, and `run`/`shell` until the process root is written | The delete phase of `gc` |
+
+- A **process root** is a file `roots/processes/ID` listing the digests in use, held under `flock` by the launched process itself: the descriptor is inherited across `exec`. A root is live exactly while its lock is held, so a dead supervisor cannot pin objects and a live child cannot lose them (#436).
+- Publishing into the store needs no lock: objects are immutable and arrive by `rename_noreplace`, so two writers of one digest race harmlessly.
+- Inside a process, drivers are single-threaded. Downloads run in a bounded scoped thread pool behind `Net`. No async runtime.
+- `Launch.tla` checks: no object is deleted while a live root or a holder of the shared store lock names it; no deadlock.
+
+## Tests
+
+| Layer | Used for | Where |
+|---|---|---|
+| Enumeration | Finite decisions: the whole input space of `decide`, literally against the RFC table | `gripsack-kernel/tests` |
+| Property | Round trips, order independence, differential tests against a reference | `gripsack-manifest`, `gripsack-engine` |
+| Corpus | 27 owner tools and 217 sampled packages for selection; archive listings; the RFC's example files. Expected results are append-only | `tests/corpus/` |
+| Fault | Every driver against `MemFs`, cut after each effect under kill and power loss; injected `Net` and `Fs` errors | `gripsack-engine/tests` |
+| Conformance | One suite, run against `MemFs` and the real adapter on ext4 and tmpfs | `gripsack-host/tests` |
+| Fuzz | Readers of untrusted bytes: TOML lowering, lock, archives, ELF. Only on the owner's request | `fuzz/` |
+| End to end | The real binary with a fake release server: the RFC's dotfiles from an empty home, documented examples, help snapshots | `e2e/` |
+| Model | TLC on `models/*.tla` | gate `model` |
+| Proof | Extraction drift, Lean build, axiom audit, mutants | gate `proofs` |
+
+## Checks that keep this true
+
+| Mechanism | Enforces | Where |
+|---|---|---|
+| `cargo tauten check` (Tauten 0.6.0, pinned by SHA-256 in the test image, Rust 1.98.0) | Tiers and layers (TAU-T001 to T004); no ambient authority in `kernel` and `core` (A000, A001); no `unwrap`, panics, indexing or unchecked arithmetic (P, N); no wildcard arm over a workspace enum (M001); typed errors (E002); no `unsafe` outside `edge` (U001); no stubs (S001); kernel purity and attributes (K001 to K003); every exception is an `#[expect]` with a reason and none in the kernel (X) | gate `test` |
+| No Tauten baseline for `manifest`, `engine`, `host`, `cli`, `gripsack` | New code starts clean and stays clean | `tauten-baseline.json` lists kernel entries only: arithmetic and indexing in the kept, proved modules |
+| `scripts/check_architecture.py` | What Tauten does not: the closed third-party allowlist of every crate (the table above), rustls only, and that `gripsack-cli` does not import `gripsack-host` | gate `test` |
+| `scripts/check_spec.py` | Spec, claim, proof, model, test and code references agree ([README](README.md)) | gate `test` |
+| `proofs/gate.sh` | Translation drift, proofs, axioms, mutants | gate `proofs` |
+| Module header `//! Spec: docs/spec/NAME.md` | Whoever opens a file is one line from its contract | `check_spec.py` row 7 |
+| `overflow-checks = true` in the release profile | An overflow stops the program instead of wrapping (TAU-H001) | `Cargo.toml` |
+
+```toml
+# Cargo.toml (workspace)
+[workspace.metadata.tauten]
+layers = ["kernel", "model", "engine", "host", "cli"]
+[profile.release]
+overflow-checks = true
+
+# crates/gripsack-engine/Cargo.toml
+[package.metadata.tauten]
+tier = "core"
+layer = "engine"
+```
+
+Gaps filed upstream, each with the local rule that stands in until it lands: project-declared banned APIs and `ureq` (tauten-dev/tauten#114; review rule), closed dependency lists outside the kernel tier (tauten-dev/tauten#115; `check_architecture.py`), authority confined to declared modules of an edge crate (tauten-dev/tauten#116; `check_architecture.py`), runs and quiet progress for extracted machines (tauten-dev/tauten#117; needed in 0.7.4), proof credit from an existing gate (tauten-dev/tauten#118; the kernel baseline).
+
+Tauten is used as a checker and for one Lean module (`Tauten.Machine`). Gripsack does not depend on Tauten's runtime crates. Its own benchmark found no reduction in defects from the profile; it is adopted here for what it does establish mechanically, which is that the pure crates are pure.

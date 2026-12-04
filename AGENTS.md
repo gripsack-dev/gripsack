@@ -85,6 +85,30 @@ elevated shell afterward. A successful compaction is not proof of usable WSL
 permissions or preserved engine identity: verify both and run a retained image.
 
 
+## Gripsack 0.7: spec, then proof, then code
+
+0.7 is a rewrite ([RFC](docs/rfcs/2026-12-04-gripsack-0-7.md), #470). Its design lives in [`docs/spec/`](docs/spec/README.md): one current contract per component, [the architecture](docs/spec/architecture.md) and a [decision log](docs/spec/decisions.md). Where an older section of this file disagrees with a spec, the spec wins.
+
+**Before you change a file,** read the spec named on its first line (`//! Spec: docs/spec/NAME.md`).
+
+**To change a component:**
+
+1. **Spec.** Edit the interface, transition table or claims in `docs/spec/`. A new design choice gets a record in `decisions.md`. A change to a contract the RFC fixes needs the owner.
+2. **Proof.** New decision logic is a pure function in `gripsack-kernel`. Translate it (`sh proofs/refresh.sh`), prove its claims in Lean, add them to `proofs/Audit.lean` and add a mutant that breaks each. Nothing calls it yet.
+3. **Code.** Wire it in and add the tests the claims name, each with its `claim: ID` marker.
+
+**Rules that the gates enforce.** Fix the code, never the check:
+
+- A decision lives in `gripsack-kernel`. A driver in `gripsack-engine` observes, calls the kernel and performs the commands it returns; it has no `if` about what should happen.
+- `gripsack-kernel`, `gripsack-manifest` and `gripsack-engine` never name `std::fs`, `std::net`, `std::process`, `std::env` or a clock. Effects go through a port in `gripsack_engine::port`, passed as a parameter. A function gets only the ports it needs.
+- No `unwrap`, `expect`, `panic!`, indexing, unchecked arithmetic, wildcard arm over our own enums, `todo!` or `dbg!` outside tests. No `#[allow]`: an exception is `#[expect(lint, reason = "…")]`, and the kernel has none.
+- Never add an entry to `tauten-baseline.json`, widen a dependency allowlist, weaken or delete a claim, close a theorem with `sorry`, or regenerate an expected file to make a check pass. If a rule is wrong, change the spec in its own pull request and say why.
+- When the rule cannot decide, refuse with a diagnostic that says what to write. Do not add a heuristic.
+- Every user-visible failure is a `Diagnostic` with a code from [`docs/spec/cli.md`](docs/spec/cli.md), a fixture and a help line.
+
+**Gates:** `test` (includes `cargo tauten check`, `scripts/check_architecture.py`, `scripts/check_spec.py`), `proofs`, `model`, `e2e`. `cargo tauten explain TAU-XXXX` prints the repair for a finding.
+
+
 ## Where things are
 
 Six crates, one per ring plus the binary (Tauten layout: authority-free code is a core-tier crate, the binary holds `main` and wiring). Dependencies point down the table only;
