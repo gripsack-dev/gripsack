@@ -21,14 +21,14 @@ Run the gates in containers, not on the host. The host has no toolchain
 contract; the image does. Images build with BuildKit.
 
 ```
-python3 scripts/local_ci.py test          # compose test (fmt, clippy, Rust tests, architecture check) + Python script tests
+python3 scripts/local_ci.py test          # compose test (fmt, clippy, Rust tests, cargo tauten check, architecture and spec checks) + Python script tests
 docker compose run --build --rm model     # TLC: models/*.tla pass, each models/mutants/*.cfg is rejected
 docker compose run --build --rm e2e       # offline flow tests: the real binary and a fake release host
 docker compose run --build --rm audit     # cargo audit, core + helper locks
 docker compose run --build --rm proofs    # extraction drift, Lean, axiom audit and source mutants
 python3 scripts/release.py prepare        # release assets → ./dist/
 python3 scripts/release.py verify         # artifact checks: static binary, SBOM, versions, checksums, installer
-python3 scripts/check_architecture.py     # the six crates, their rings and allowlists
+python3 scripts/check_architecture.py     # the six crates, their rings, and that each allowed-deps is its row of architecture.md
 python3 scripts/check_spec.py             # specs, claims, proofs, tests and module headers agree
 ```
 
@@ -110,14 +110,20 @@ permissions or preserved engine identity: verify both and run a retained image.
 
 **Gates:** `test` (includes `cargo tauten check`, `scripts/check_architecture.py`, `scripts/check_spec.py`), `proofs`, `model`, `e2e`. `cargo tauten explain TAU-XXXX` prints the repair for a finding.
 
+**Tauten** is 0.7.0, pinned by SHA-256 in the `test` stage of the `Dockerfile` (#498); the same binary is `cargo +1.98.0 install --locked --version 0.7.0 cargo-tauten`. Its configuration is Cargo metadata and nothing else: a crate's tier, layer and `allowed-deps` in its `[package.metadata.tauten]`, the layers and the project's bans (`[[workspace.metadata.tauten.ban]]`, kernel and core tiers) in the root `Cargo.toml`. To add or drop a dependency, edit the crate's row in `docs/spec/architecture.md` and its `allowed-deps` together. The whole profile holds for `gripsack-kernel` (over `tauten-baseline.json`, which lists the kept, proved modules and nothing else), `gripsack-manifest`, `gripsack-cli` and `gripsack`. `gripsack-engine`, `gripsack-host` and `gripsack-fuzz` still have findings in code carried from 0.63 and get no baseline: the gate holds them to the closed lists, the layers and the attribute rules, and each moves under the whole profile when it is clean (`docs/spec/architecture.md`, "Checks that keep this true"). Code you add to them is written to the profile all the same: `cargo tauten check --package gripsack-engine` shows what is left.
+
 
 ## Where things are
 
 Six crates, one per ring plus the binary (Tauten layout: authority-free code is a core-tier crate, the binary holds `main` and wiring). Dependencies point down the table only;
-`scripts/check_architecture.py` (in the `test` gate) checks the edges, each
-crate's third-party list against the table in `docs/spec/architecture.md`
-(closed and exact: to add or drop a dependency, edit that table), the Tauten
-tiers and that `gripsack-cli` names neither the host nor ambient authority.
+`cargo tauten check` (in the `test` gate) checks the tiers, that a crate
+depends on nothing outside its `allowed-deps`, and that kernel and core code
+calls no ambient authority and no banned API. `scripts/check_architecture.py`
+(same gate) checks what Tauten does not: the edges crate by crate, that each
+`allowed-deps` is the crate's row of the table in `docs/spec/architecture.md`
+(closed and exact: to add or drop a dependency, edit that table and the list),
+the dev-dependencies, the declared tiers, and that `gripsack-cli` names neither
+the host nor ambient authority.
 
 | Path | Ring | Contents |
 |---|---|---|
