@@ -11,6 +11,8 @@ use crate::{
     block::{
         Block, BlockDecision, BlockRefusal, Malformation, Newline, ScanFailure, SpliceRefusal,
     },
+    converge::{Command, Cut, End, Fill, Note, Phase, Then, Turn},
+    deploy::{Action, Area, Entry, Kept, Live, Mode},
     ids::{CmdId, DestId, Digest},
     layer::Claim,
     mirror::{Fetch, Rule},
@@ -129,6 +131,20 @@ copy_impls!(
     CommitFacts,
     CommitRefusal,
     Commit,
+    Mode,
+    Kept,
+    Entry,
+    Live,
+    Action,
+    Area,
+    Fill,
+    Cut,
+    Note,
+    End,
+    Then,
+    Phase,
+    Turn,
+    Command,
     Claim,
 );
 
@@ -164,6 +180,50 @@ same_eq!(
     Fetch => |a, b| a.url == b.url && a.sha256 == b.sha256,
     Commit => |a, b| match (a, b) {
         (Commit::Refuse(a), Commit::Refuse(b)) => a == b,
+        _ => core::mem::discriminant(a) == core::mem::discriminant(b),
+    },
+    Mode => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
+    Area => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
+    Kept => |a, b| a.object == b.object && a.perm == b.perm,
+    Entry => |a, b| a.same(b),
+    Live => |a, b| match (a, b) {
+        (Live::Node { object: a, perm: p }, Live::Node { object: b, perm: q }) => a == b && p == q,
+        (Live::Span { digest: a }, Live::Span { digest: b }) => a == b,
+        _ => core::mem::discriminant(a) == core::mem::discriminant(b),
+    },
+    Action => |a, b| match (a, b) {
+        (Action::Restore(a), Action::Restore(b)) => a == b,
+        (Action::Unrestored(a), Action::Unrestored(b)) => a == b,
+        _ => core::mem::discriminant(a) == core::mem::discriminant(b),
+    },
+    Fill => |a, b| match (a, b) {
+        (Fill::Node { object: a, perm: p }, Fill::Node { object: b, perm: q }) => a == b && p == q,
+        _ => core::mem::discriminant(a) == core::mem::discriminant(b),
+    },
+    Cut => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
+    Note => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
+    End => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
+    Then => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
+    Phase => |a, b| match (a, b) {
+        (Phase::Reverting(a), Phase::Reverting(b)) => a == b,
+        (Phase::Discarding(a), Phase::Discarding(b)) => a == b,
+        (Phase::Keeping(a), Phase::Keeping(b)) => a == b,
+        (Phase::Reporting(a), Phase::Reporting(b)) => a == b,
+        (Phase::Halted(a), Phase::Halted(b)) => a == b,
+        _ => core::mem::discriminant(a) == core::mem::discriminant(b),
+    },
+    Command => |a, b| match (a, b) {
+        (Command::Observe(a), Command::Observe(b)) => a == b,
+        (Command::Record(a, k), Command::Record(b, l)) => a == b && k == l,
+        (Command::Report(a, m), Command::Report(b, n)) => a == b && m == n,
+        (Command::Create(a, f), Command::Create(b, g)) => a == b && f == g,
+        (Command::Exchange(a, f), Command::Exchange(b, g)) => a == b && f == g,
+        (Command::Withdraw(a), Command::Withdraw(b)) => a == b,
+        (Command::Splice(a, c), Command::Splice(b, d)) => a == b && c == d,
+        (Command::Revert(a), Command::Revert(b)) => a == b,
+        (Command::Discard(a), Command::Discard(b)) => a == b,
+        (Command::Keep(a), Command::Keep(b)) => a == b,
+        (Command::Halt(a), Command::Halt(b)) => a == b,
         _ => core::mem::discriminant(a) == core::mem::discriminant(b),
     },
 );
@@ -207,6 +267,21 @@ unit_debug!(
         BelowFloor,
         Exists
     },
+    Mode { Link, Copy, Block },
+    Area { Shared, Private },
+    Cut { Upsert, Remove },
+    Note {
+        Drift,
+        Unrestored,
+        Raced,
+        Displaced
+    },
+    End {
+        Settled,
+        Failed,
+        Refused
+    },
+    Then { Next, Again },
 );
 
 impl fmt::Debug for GenerationId {
@@ -448,5 +523,103 @@ numeric_order!(DestId, CmdId);
 impl hash::Hash for Digest {
     fn hash<H: hash::Hasher>(&self, state: &mut H) {
         self.as_bytes().hash(state);
+    }
+}
+
+// ---- deployment (docs/spec/deploy.md) ---------------------------------------
+
+impl fmt::Debug for Kept {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Kept({:?}, {:04o})", self.object, self.perm)
+    }
+}
+
+impl fmt::Debug for Entry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Entry")
+            .field("mode", &self.mode)
+            .field("object", &self.object)
+            .field("exec", &self.exec)
+            .field("private", &self.private)
+            .field("displaced", &self.displaced)
+            .finish()
+    }
+}
+
+impl fmt::Debug for Live {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Live::Absent => f.write_str("Absent"),
+            Live::Stable => f.write_str("Stable"),
+            Live::Node { object, perm } => write!(f, "Node({object:?}, {perm:04o})"),
+            Live::Span { digest } => write!(f, "Span({digest:?})"),
+            Live::Other => f.write_str("Other"),
+        }
+    }
+}
+
+impl fmt::Debug for Action {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Action::Nothing => f.write_str("Nothing"),
+            Action::Install => f.write_str("Install"),
+            Action::Displace => f.write_str("Displace"),
+            Action::Remove => f.write_str("Remove"),
+            Action::Restore(kept) => write!(f, "Restore({kept:?})"),
+            Action::Unrestored(kept) => write!(f, "Unrestored({kept:?})"),
+            Action::Drift => f.write_str("Drift"),
+        }
+    }
+}
+
+impl fmt::Debug for Fill {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Fill::Link => f.write_str("Link"),
+            Fill::Node { object, perm } => write!(f, "Node({object:?}, {perm:04o})"),
+        }
+    }
+}
+
+impl fmt::Debug for Phase {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Phase::Observing => f.write_str("Observing"),
+            Phase::Recording => f.write_str("Recording"),
+            Phase::Creating => f.write_str("Creating"),
+            Phase::Taking => f.write_str("Taking"),
+            Phase::Splicing => f.write_str("Splicing"),
+            Phase::Reverting(wrote) => write!(f, "Reverting({wrote:?})"),
+            Phase::Discarding(then) => write!(f, "Discarding({then:?})"),
+            Phase::Keeping(then) => write!(f, "Keeping({then:?})"),
+            Phase::Reporting(then) => write!(f, "Reporting({then:?})"),
+            Phase::Syncing => f.write_str("Syncing"),
+            Phase::Forgetting => f.write_str("Forgetting"),
+            Phase::Announcing => f.write_str("Announcing"),
+            Phase::Clearing => f.write_str("Clearing"),
+            Phase::Halted(end) => write!(f, "Halted({end:?})"),
+        }
+    }
+}
+
+impl fmt::Debug for Command {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Command::Observe(dest) => write!(f, "Observe({})", dest.value()),
+            Command::Record(dest, kept) => write!(f, "Record({}, {kept:?})", dest.value()),
+            Command::Report(dest, note) => write!(f, "Report({}, {note:?})", dest.value()),
+            Command::Create(dest, fill) => write!(f, "Create({}, {fill:?})", dest.value()),
+            Command::Exchange(dest, fill) => write!(f, "Exchange({}, {fill:?})", dest.value()),
+            Command::Withdraw(dest) => write!(f, "Withdraw({})", dest.value()),
+            Command::Splice(dest, cut) => write!(f, "Splice({}, {cut:?})", dest.value()),
+            Command::Revert(dest) => write!(f, "Revert({})", dest.value()),
+            Command::Discard(dest) => write!(f, "Discard({})", dest.value()),
+            Command::Keep(dest) => write!(f, "Keep({})", dest.value()),
+            Command::Sync => f.write_str("Sync"),
+            Command::ForgetHooks => f.write_str("ForgetHooks"),
+            Command::Announce => f.write_str("Announce"),
+            Command::ClearPending => f.write_str("ClearPending"),
+            Command::Halt(end) => write!(f, "Halt({end:?})"),
+        }
     }
 }

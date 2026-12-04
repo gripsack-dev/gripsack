@@ -761,6 +761,134 @@ fn a_tool_on_another_github_is_listed_and_fetched_from_that_hosts_api() {
     assert_eq!(support::finished(&fs), Ok(()));
 }
 
+// claim: NET-6
+#[test]
+fn a_refused_request_says_which_token_it_carried_or_what_to_set() {
+    use gripsack_engine::env::EnvError;
+    use gripsack_engine::port::TokenHost;
+    const UNSET: &str =
+        "no token was sent: GH_HOST is unset; set GH_HOST=ghe.corp.example and GH_ENTERPRISE_TOKEN";
+    const OTHER: &str = "no token was sent: GH_HOST is other.corp.example; set GH_HOST=ghe.corp.example and GH_ENTERPRISE_TOKEN";
+    const TOKEN: &str = "no token was sent: set GH_ENTERPRISE_TOKEN";
+    const CARRIED: &str = "the request carried the token from GH_ENTERPRISE_TOKEN: check that it is valid and may read the repository";
+    let manifest = "[tools]\ntool = { github = \"o/r\", host = \"ghe.corp.example\" }\n";
+    let world = World::new(manifest);
+    let body = script();
+    let api = "https://ghe.corp.example/api/v3/";
+    let list = "https://ghe.corp.example/api/v3/repos/o/r/releases?per_page=100&page=1";
+    let route = "https://ghe.corp.example/api/v3/repos/o/r/releases/assets/4711";
+    let listed = || {
+        releases(&[Listed {
+            tag: "v1.2.0",
+            prerelease: false,
+            assets: &[(MUSL, 4711, None)],
+        }])
+    };
+    let named = |host: &str| TokenHost::Named(host.to_owned());
+    let help = |net: &MemNet| {
+        let report = world.lock_with(net).unwrap_err();
+        assert_eq!(codes(&report), [Code::DownloadFailed]);
+        report.diagnostics()[0].help.clone().unwrap()
+    };
+
+    // The release list of a private host without a token: 404, or 401.
+    assert_eq!(help(&MemNet::new()), UNSET);
+    assert_eq!(help(&MemNet::new().status(list, 401)), UNSET);
+    let other = MemNet::new()
+        .gh_host(named("other.corp.example"))
+        .token("https://other.corp.example/api/v3/")
+        .token("https://api.github.com/");
+    assert_eq!(help(&other), OTHER);
+    assert!(other.authorized().is_empty());
+    assert_eq!(
+        help(&MemNet::new().gh_host(named("ghe.corp.example"))),
+        TOKEN
+    );
+    // The same for the asset, when the list could be read.
+    let asset = MemNet::new().serve(list, listed()).status(route, 404);
+    assert_eq!(help(&asset), UNSET);
+    // A request that carried a token names its variable.
+    let wrong = MemNet::new()
+        .gh_host(named("ghe.corp.example"))
+        .token(api)
+        .status(list, 401);
+    assert_eq!(help(&wrong), CARRIED);
+    let asset = MemNet::new()
+        .gh_host(named("ghe.corp.example"))
+        .token(api)
+        .serve(list, listed())
+        .status(route, 403);
+    assert_eq!(help(&asset), CARRIED);
+    // A server that did not answer says nothing about a token.
+    let silent = MemNet::new();
+    silent.fail_next(NetError::TimedOut);
+    assert!(!help(&silent).contains("token was sent"));
+    // github.com: the variable of a token that was sent, and no word about
+    // `GH_HOST` when none was.
+    let public = World::new(ONE);
+    let report = public
+        .lock_with(
+            &MemNet::new()
+                .token("https://api.github.com/")
+                .status(RELEASES, 403),
+        )
+        .unwrap_err();
+    assert_eq!(
+        report.diagnostics()[0].help.as_deref(),
+        Some(
+            "the request carried the token from GH_TOKEN: check that it is valid and may read the repository"
+        )
+    );
+    let report = public
+        .lock_with(&MemNet::new().status(RELEASES, 403))
+        .unwrap_err();
+    assert!(
+        !report.diagnostics()[0]
+            .help
+            .as_deref()
+            .unwrap()
+            .contains("GH_HOST")
+    );
+
+    // From the lock, on a machine that fetches the asset.
+    world
+        .lock_with(
+            &MemNet::new()
+                .serve(list, listed())
+                .serve(route, body.clone()),
+        )
+        .unwrap();
+    let lock = world.lock().unwrap();
+    let said = |net: &MemNet| {
+        let fs = MemFs::new();
+        let (prepared, _) = prepare_in(&fs, manifest, &lock, net);
+        let error = prepared.unwrap_err();
+        assert_eq!(error.code(), Some("E0305"), "{error}");
+        assert!(support::objects(&fs).is_empty());
+        match error {
+            EnvError::Fetch { help, .. } => help,
+            other => panic!("{other}"),
+        }
+    };
+    assert_eq!(said(&MemNet::new()).as_deref(), Some(UNSET));
+    assert_eq!(
+        said(&MemNet::new().gh_host(named("other.corp.example"))).as_deref(),
+        Some(OTHER)
+    );
+    assert_eq!(
+        said(&MemNet::new().gh_host(named("ghe.corp.example"))).as_deref(),
+        Some(TOKEN)
+    );
+    let wrong = MemNet::new()
+        .gh_host(named("ghe.corp.example"))
+        .token(api)
+        .status(route, 401);
+    assert_eq!(said(&wrong).as_deref(), Some(CARRIED));
+    let silent = MemNet::new();
+    silent.fail_next(NetError::TimedOut);
+    assert_eq!(said(&silent), None);
+}
+
 #[test]
 fn a_url_tool_is_downloaded_and_inferred_like_an_asset() {
     let url = "https://example.org/dist/tool-1.2.0-linux-amd64.tar.gz";
@@ -969,13 +1097,38 @@ fn a_locked_tree_is_fetched_again_with_its_strip() {
 /// with an empty state directory, and return where its command `tool`
 /// points and the tree the lock names.
 fn prepared_from(manifest: &str, lock: &str, net: &MemNet) -> (String, Sha256) {
-    use gripsack_engine::env::{SyncCaps, open_state, prepare};
-    use gripsack_engine::port::{FsRead, MemLocks, MemSpool, Name};
-    use gripsack_manifest::resolve::{HostFacts, resolve};
+    use gripsack_engine::port::{FsRead, Name};
     let fs = MemFs::new();
-    let state = open_state(&fs, std::path::Path::new("/state")).unwrap();
+    let (prepared, digest) = prepare_in(&fs, manifest, lock, net);
+    let tree = Sha256::from_bytes(*read(lock).tools[0].platform.tree.unwrap().as_bytes());
+    assert_eq!(prepared.unwrap().objects, [tree]);
+    let bin = ["state", "envs", &digest, "bin"]
+        .iter()
+        .fold(fs.root().unwrap(), |dir, part| {
+            fs.open_dir(&dir, &Name::new(*part).unwrap()).unwrap()
+        });
+    let link = fs.read_link(&bin, &Name::new("tool").unwrap()).unwrap();
+    (link.to_str().unwrap().to_owned(), tree)
+}
+
+/// What preparing the default environment of `manifest` from `lock` comes
+/// to on a machine whose state directory is the empty `fs`, and the
+/// environment's digest.
+fn prepare_in(
+    fs: &MemFs,
+    manifest: &str,
+    lock: &str,
+    net: &MemNet,
+) -> (
+    Result<gripsack_engine::env::Prepared, gripsack_engine::env::EnvError>,
+    String,
+) {
+    use gripsack_engine::env::{SyncCaps, open_state, prepare};
+    use gripsack_engine::port::{MemLocks, MemSpool};
+    use gripsack_manifest::resolve::{HostFacts, resolve};
+    let state = open_state(fs, std::path::Path::new("/state")).unwrap();
     let caps = SyncCaps {
-        fs: &fs,
+        fs,
         net,
         spool: &MemSpool::new(),
         locks: &MemLocks::new(),
@@ -990,16 +1143,7 @@ fn prepared_from(manifest: &str, lock: &str, net: &MemNet) -> (String, Sha256) {
     let lock = read(lock);
     let manifest = support::env::manifest(manifest);
     let env = resolve(&manifest, &lock, None, &HostFacts::default()).unwrap();
-    let prepared = prepare(&env, &caps).unwrap();
-    let tree = Sha256::from_bytes(*lock.tools[0].platform.tree.unwrap().as_bytes());
-    assert_eq!(prepared.objects, [tree]);
-    let bin = ["state", "envs", &env.digest.to_string(), "bin"]
-        .iter()
-        .fold(fs.root().unwrap(), |dir, part| {
-            fs.open_dir(&dir, &Name::new(*part).unwrap()).unwrap()
-        });
-    let link = fs.read_link(&bin, &Name::new("tool").unwrap()).unwrap();
-    (link.to_str().unwrap().to_owned(), tree)
+    (prepare(&env, &caps), env.digest.to_string())
 }
 
 // What `grip lock` writes is what `grip sync` reads: an archive with one

@@ -16,24 +16,34 @@ pub(crate) mod retry;
 mod retry_budget;
 mod roots;
 mod tls;
+mod tunnel;
 pub use failure::{HttpFailure, HttpFailureKind};
 pub use port::RealNet;
 pub use retry::RetryStopReason;
 
 use gripsack_engine::fetch::bearer::sent;
+use gripsack_engine::port::{Credentials, TokenHost};
 use parking_lot::Mutex;
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 pub struct Client {
-    agents: OnceLock<(ureq::Agent, ureq::Agent)>,
+    /// The verification of every connection, loaded on first use.
+    tls: OnceLock<Arc<rustls::ClientConfig>>,
+    /// The agent of requests that go straight to their host.
+    direct: OnceLock<ureq::Agent>,
+    /// The agent of each origin (`HOST:PORT`) that is reached through the
+    /// proxy: its connections go to the proxy and are tunnels to that one
+    /// origin (`tunnel.rs`), so each keeps its own idle connections.
+    tunnels: Mutex<BTreeMap<String, ureq::Agent>>,
     certificates: roots::Locations,
     proxy: Proxy,
     policy: Policy,
     /// Requests and redirects are `https` only. A unit test of the transfer
     /// path over a plain loopback socket clears it; nothing else does.
     https_only: bool,
-    cooldowns: Mutex<std::collections::BTreeMap<String, request::Cooldown>>,
+    cooldowns: Mutex<BTreeMap<String, request::Cooldown>>,
 }
 
 /// The proxy of this run: the first of these that is set.
@@ -41,7 +51,7 @@ const PROXY_VARIABLES: [&str; 4] = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "
 
 enum Proxy {
     None,
-    Through(ureq::Proxy),
+    Through(Arc<tunnel::Proxy>),
     /// The variable holds something this client cannot use. A request that
     /// would go through the proxy is refused: going direct instead would be
     /// a route the user did not choose.
@@ -64,6 +74,9 @@ struct Policy {
     /// `Net::tokens` returns.
     prefixes: Vec<String>,
     tokens: Vec<Token>,
+    /// What `Net::credentials` returns: the variable of each token and
+    /// what `GH_HOST` holds.
+    credentials: Credentials,
 }
 
 /// The first of `names` that is set to something, as a header value. A value
@@ -81,9 +94,15 @@ fn token(env: &crate::net::NetEnv, names: [&'static str; 2]) -> Option<Token> {
 
 /// `GH_HOST` as the bare DNS name the spec asks for, in lower case. Anything
 /// else (a scheme, a port, a path, a user) binds the enterprise token to
-/// nothing.
-fn enterprise_host(env: &crate::net::NetEnv) -> Option<String> {
-    let host = env.var("GH_HOST")?.trim().to_ascii_lowercase();
+/// nothing, and is not kept: it is not a name to print.
+fn enterprise_host(env: &crate::net::NetEnv) -> TokenHost {
+    let Some(host) = env.var_os("GH_HOST") else {
+        return TokenHost::Unset;
+    };
+    let host = host.to_string_lossy().trim().to_ascii_lowercase();
+    if host.is_empty() {
+        return TokenHost::Unset;
+    }
     let label = |label: &str| {
         !label.is_empty()
             && !label.starts_with('-')
@@ -92,7 +111,11 @@ fn enterprise_host(env: &crate::net::NetEnv) -> Option<String> {
                 .bytes()
                 .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
     };
-    host.split('.').all(label).then_some(host)
+    if host.split('.').all(label) {
+        TokenHost::Named(host)
+    } else {
+        TokenHost::NotAHost
+    }
 }
 
 impl Policy {
@@ -103,7 +126,8 @@ impl Policy {
             prefixes.push("https://api.github.com/".to_owned());
             tokens.push(public);
         }
-        if let Some(host) = enterprise_host(env)
+        let host = enterprise_host(env);
+        if let TokenHost::Named(host) = &host
             && let Some(enterprise) = token(env, ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"])
         {
             prefixes.push(format!("https://{host}/api/v3/"));
@@ -115,6 +139,10 @@ impl Policy {
                 .or_else(|| env.var("no_proxy"))
                 .unwrap_or_default(),
             prefixes,
+            credentials: Credentials {
+                variables: tokens.iter().map(|token| token.variable).collect(),
+                host,
+            },
             tokens,
         }
     }
@@ -143,12 +171,14 @@ impl Client {
         let proxy = PROXY_VARIABLES
             .into_iter()
             .find_map(|name| env.var(name).filter(|url| !url.trim().is_empty()))
-            .map_or(Proxy::None, |url| match ureq::Proxy::new(url.trim()) {
-                Ok(proxy) => Proxy::Through(proxy),
-                Err(_) => Proxy::Unusable,
+            .map_or(Proxy::None, |url| match tunnel::Proxy::parse(&url) {
+                Some(proxy) => Proxy::Through(Arc::new(proxy)),
+                None => Proxy::Unusable,
             });
         Self {
-            agents: OnceLock::new(),
+            tls: OnceLock::new(),
+            direct: OnceLock::new(),
+            tunnels: Mutex::new(BTreeMap::new()),
             certificates: roots::Locations::capture(env),
             proxy,
             policy: Policy::from_env(env),
@@ -162,38 +192,71 @@ impl Client {
         &self.policy.prefixes
     }
 
+    /// The names behind the tokens, for a diagnostic.
+    pub fn credentials(&self) -> &Credentials {
+        &self.policy.credentials
+    }
+
     /// Whether a request for `url` would need the proxy that cannot be used.
     fn proxy_unusable(&self, url: &str) -> bool {
         matches!(self.proxy, Proxy::Unusable) && !self.policy.bypasses(url)
     }
 
-    /// One request, never a redirect: `request.rs` follows those itself, so
-    /// that every hop is asked again whether it carries a token.
-    fn request(&self, url: &str) -> ureq::Request {
-        let (direct, proxied) = self.agents.get_or_init(|| {
-            let tls = tls_config(&self.certificates);
-            let builder = || {
-                ureq::AgentBuilder::new()
-                    .tls_connector(Arc::clone(&tls))
-                    .https_only(self.https_only)
-                    .timeout_connect(Duration::from_secs(30))
-                    .timeout(Duration::from_secs(600))
-                    .try_proxy_from_env(false)
-                    .redirects(0)
-            };
-            let direct = builder().build();
-            let proxied = match &self.proxy {
-                Proxy::Through(proxy) => builder().proxy(proxy.clone()).build(),
-                Proxy::None | Proxy::Unusable => direct.clone(),
-            };
-            (direct, proxied)
-        });
-        if self.policy.bypasses(url) {
-            direct.get(url)
-        } else {
-            proxied.get(url)
-        }
+    fn agent(&self, tunnel: Option<tls::Tunnel>) -> ureq::Agent {
+        let config = self.tls.get_or_init(|| tls_config(&self.certificates));
+        let builder = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(30))
+            .timeout(Duration::from_secs(600))
+            .try_proxy_from_env(false)
+            .redirects(0);
+        let builder = match &tunnel {
+            // Only TLS goes through a tunnel: a cleartext request would
+            // reach the proxy as if the proxy were its origin.
+            Some(tunnel) => builder
+                .https_only(true)
+                .resolver(tunnel::Resolver(Arc::clone(&tunnel.proxy))),
+            None => builder.https_only(self.https_only),
+        };
+        builder
+            .tls_connector(Arc::new(tls::Connector {
+                config: Arc::clone(config),
+                tunnel,
+            }))
+            .build()
     }
+
+    /// One request, never a redirect: `request.rs` follows those itself, so
+    /// that every hop is asked again whether it carries a token. A request
+    /// the proxy is for goes through a tunnel to its origin and is written
+    /// there as any request to an origin is, with the origin form of its
+    /// target.
+    fn request(&self, url: &str) -> ureq::Request {
+        let through = match &self.proxy {
+            Proxy::Through(proxy) if !self.policy.bypasses(url) => {
+                authority(url).map(|authority| (authority, proxy))
+            }
+            Proxy::Through(_) | Proxy::None | Proxy::Unusable => None,
+        };
+        let Some((authority, proxy)) = through else {
+            return self.direct.get_or_init(|| self.agent(None)).get(url);
+        };
+        let mut tunnels = self.tunnels.lock();
+        let agent = tunnels.entry(authority.clone()).or_insert_with(|| {
+            self.agent(Some(tls::Tunnel {
+                authority,
+                proxy: Arc::clone(proxy),
+            }))
+        });
+        agent.get(url)
+    }
+}
+
+/// The `HOST:PORT` of an `https` URL as a `CONNECT` names it: an IPv6
+/// address in brackets, the port always written.
+fn authority(url: &str) -> Option<String> {
+    let url = url::Url::parse(url).ok()?;
+    let port = url.port_or_known_default()?;
+    Some(format!("{}:{port}", url.host_str()?))
 }
 
 /// Use the same URL parser as the transport. Splitting authority text by hand
@@ -225,7 +288,7 @@ fn entry_matches(entry: &str, host: &str, port: Option<&str>) -> bool {
             .is_some_and(|prefix| prefix.ends_with('.'))
 }
 
-fn tls_config(locations: &roots::Locations) -> Arc<tls::Connector> {
+fn tls_config(locations: &roots::Locations) -> Arc<rustls::ClientConfig> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     locations.load(&mut roots);
@@ -236,9 +299,7 @@ fn tls_config(locations: &roots::Locations) -> Arc<tls::Connector> {
         .expect("ring provider supports the default TLS protocol versions")
         .with_root_certificates(roots)
         .with_no_client_auth();
-    Arc::new(tls::Connector {
-        config: Arc::new(config),
-    })
+    Arc::new(config)
 }
 
 #[cfg(test)]
@@ -367,6 +428,38 @@ mod tests {
         );
     }
 
+    // claim: NET-6
+    #[test]
+    fn the_adapter_says_which_variables_and_which_host_and_never_a_value() {
+        let said = |pairs: &[(&str, &str)]| policy(pairs).credentials;
+        let both = said(BOTH);
+        assert_eq!(both.variables, ["GH_TOKEN", "GH_ENTERPRISE_TOKEN"]);
+        assert_eq!(both.host, TokenHost::Named("ghe.corp.example".into()));
+        assert!(!format!("{both:?}").contains("canary"));
+        // The other spelling of each, and a host without a token for it.
+        let other = said(&[
+            ("GITHUB_TOKEN", "a"),
+            ("GITHUB_ENTERPRISE_TOKEN", "b"),
+            ("GH_HOST", "GHE.corp.example"),
+        ]);
+        assert_eq!(other.variables, ["GITHUB_TOKEN", "GITHUB_ENTERPRISE_TOKEN"]);
+        assert_eq!(other.host, TokenHost::Named("ghe.corp.example".into()));
+        let alone = said(&[("GH_HOST", "ghe.corp.example")]);
+        assert!(alone.variables.is_empty());
+        assert_eq!(alone.host, TokenHost::Named("ghe.corp.example".into()));
+        // Unset, empty, and a value that is no host name: not printed, for
+        // it may be a URL with a password.
+        assert_eq!(said(&[("GH_ENTERPRISE_TOKEN", "b")]).host, TokenHost::Unset);
+        assert_eq!(said(&[("GH_HOST", " ")]).host, TokenHost::Unset);
+        let url = said(&[
+            ("GH_HOST", "https://user:canary@ghe.corp.example"),
+            ("GH_ENTERPRISE_TOKEN", "b"),
+        ]);
+        assert_eq!(url.host, TokenHost::NotAHost);
+        assert!(url.variables.is_empty());
+        assert!(!format!("{url:?}").contains("canary"));
+    }
+
     #[test]
     fn the_proxy_is_the_https_one_and_a_value_that_is_no_proxy_is_refused() {
         let through = |pairs: &[(&str, &str)]| Client::from_env(&env(pairs)).proxy;
@@ -388,6 +481,23 @@ mod tests {
         assert!(matches!(client.proxy, Proxy::Unusable));
         assert!(client.proxy_unusable("https://api.github.com/repos"));
         assert!(!client.proxy_unusable("https://direct.corp.example/a"));
+    }
+
+    #[test]
+    fn a_tunnel_is_named_by_host_and_port() {
+        assert_eq!(
+            authority("https://api.github.com/repos/o/r?page=1").as_deref(),
+            Some("api.github.com:443")
+        );
+        assert_eq!(
+            authority("https://ghe.corp.example:8443/api/v3/").as_deref(),
+            Some("ghe.corp.example:8443")
+        );
+        assert_eq!(
+            authority("https://[::1]:8443/a").as_deref(),
+            Some("[::1]:8443")
+        );
+        assert_eq!(authority("nonsense"), None);
     }
 
     #[test]

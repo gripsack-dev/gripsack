@@ -53,9 +53,10 @@ fn failure(error: &EnvError) -> Report {
         EnvError::Git { .. } => {
             "check that `git` is installed and that the repository can be reached"
         }
-        EnvError::Fetch { .. } => {
-            "run the command again; if it fails the same way, `grip update` moves the pin"
-        }
+        // What a refused request says about its token (`NET-6`), else a retry.
+        EnvError::Fetch { help, .. } => help.as_deref().unwrap_or(
+            "run the command again; if it fails the same way, `grip update` moves the pin",
+        ),
         EnvError::NotBuilt { .. } => "this is a development build: the release fetches it",
         EnvError::Exec { .. } => "check that the file is a program this machine can run",
         EnvError::State(_) | EnvError::Io(_) => {

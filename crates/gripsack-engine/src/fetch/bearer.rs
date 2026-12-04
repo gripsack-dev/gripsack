@@ -8,7 +8,12 @@
 //!
 //! The decision is the kernel's `mirror::bearer` and `mirror::sent`, where
 //! `NET-1` is proved. These two only hand it the prefixes as bytes.
+//!
+//! [`token_help`] is what a request the server refused says about its token
+//! (`NET-6`): the variable it came from, or what to set so that one is sent.
+//! It reads names from `Net::credentials` and never a token.
 
+use crate::port::{Net, NetError, TokenHost};
 use gripsack_kernel::mirror;
 
 /// The prefixes as the kernel takes them.
@@ -35,9 +40,54 @@ pub fn sent<P: AsRef<[u8]>>(url: &str, token: Option<usize>, prefixes: &[P]) -> 
     mirror::sent(&holders(prefixes), url.as_bytes(), token)
 }
 
+/// The help line of a request for `url` that the server answered with an
+/// error status. `host` is the tool's `host`, for a tool on another GitHub.
+///
+/// A request that carried a token names the variable that supplied it. One
+/// for a tool with `host` that carried none says so, says what `GH_HOST`
+/// holds and what to set (docs/spec/store.md, Credentials). Nothing is said
+/// when the server did not answer, since no token would have changed that,
+/// or when a token is set for the host and the route is a mirror's, which
+/// never receives one.
+// claim: NET-6
+pub fn token_help<N: Net>(
+    net: &N,
+    url: &str,
+    host: Option<&str>,
+    error: &NetError,
+) -> Option<String> {
+    let NetError::Status(_) = error else {
+        return None;
+    };
+    let credentials = net.credentials();
+    if let Some(index) = bearer(url.as_bytes(), net.tokens()) {
+        let variable = credentials.variables.get(index)?;
+        return Some(format!(
+            "the request carried the token from {variable}: check that it is valid and may read the repository"
+        ));
+    }
+    let host = host?;
+    let set = format!("set GH_HOST={host} and GH_ENTERPRISE_TOKEN");
+    match &credentials.host {
+        TokenHost::Unset => Some(format!("no token was sent: GH_HOST is unset; {set}")),
+        TokenHost::NotAHost => Some(format!(
+            "no token was sent: GH_HOST is not a host name; {set}"
+        )),
+        TokenHost::Named(named) if named != host => {
+            Some(format!("no token was sent: GH_HOST is {named}; {set}"))
+        }
+        TokenHost::Named(_) => {
+            let api = format!("https://{host}/api/v3/");
+            let held = net.tokens().contains(&api);
+            (!held).then(|| String::from("no token was sent: set GH_ENTERPRISE_TOKEN"))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::port::MemNet;
 
     const PUBLIC: &str = "https://api.github.com/";
     const ENTERPRISE: &str = "https://ghe.corp.example/api/v3/";
@@ -152,6 +202,86 @@ mod tests {
             (public, Some(2), None),
         ] {
             assert_eq!(sent(url, token, &prefixes), want, "{url} {token:?}");
+        }
+    }
+
+    // claim: NET-6
+    #[test]
+    fn a_refused_request_says_which_token_it_carried_or_what_to_set() {
+        const HOST: &str = "ghe.corp.example";
+        let route = "https://ghe.corp.example/api/v3/repos/o/r/releases/assets/7";
+        let denied = NetError::Status(404);
+        let help = |net: &MemNet, url: &str, host: Option<&str>| {
+            token_help(net, url, host, &denied).unwrap_or_default()
+        };
+        let named = |host: &str| TokenHost::Named(host.to_owned());
+
+        // The three lines of a request without a token.
+        assert_eq!(
+            help(&MemNet::new(), route, Some(HOST)),
+            "no token was sent: GH_HOST is unset; set GH_HOST=ghe.corp.example and GH_ENTERPRISE_TOKEN"
+        );
+        let other = MemNet::new()
+            .gh_host(named("other.corp.example"))
+            .token("https://other.corp.example/api/v3/");
+        assert_eq!(
+            help(&other, route, Some(HOST)),
+            "no token was sent: GH_HOST is other.corp.example; set GH_HOST=ghe.corp.example and GH_ENTERPRISE_TOKEN"
+        );
+        assert_eq!(
+            help(&MemNet::new().gh_host(named(HOST)), route, Some(HOST)),
+            "no token was sent: set GH_ENTERPRISE_TOKEN"
+        );
+        // A value that is no host name is not repeated.
+        assert_eq!(
+            help(
+                &MemNet::new().gh_host(TokenHost::NotAHost),
+                route,
+                Some(HOST)
+            ),
+            "no token was sent: GH_HOST is not a host name; set GH_HOST=ghe.corp.example and GH_ENTERPRISE_TOKEN"
+        );
+        // The token of github.com's API is no token for this host.
+        let public = MemNet::new().token(PUBLIC);
+        assert!(
+            help(&public, route, Some(HOST)).starts_with("no token was sent: GH_HOST is unset")
+        );
+
+        // A request that carried one names the variable, on either API.
+        let both = MemNet::new()
+            .token(PUBLIC)
+            .token(ENTERPRISE)
+            .gh_host(named(HOST));
+        assert_eq!(
+            help(&both, route, Some(HOST)),
+            "the request carried the token from GH_ENTERPRISE_TOKEN: check that it is valid and may read the repository"
+        );
+        assert_eq!(
+            help(&both, "https://api.github.com/repos/o/r/releases", None),
+            "the request carried the token from GH_TOKEN: check that it is valid and may read the repository"
+        );
+
+        // Nothing to say: github.com without a token, a mirror's route for
+        // a host that has its token, and a server that did not answer.
+        assert_eq!(
+            token_help(
+                &MemNet::new(),
+                "https://api.github.com/repos/o/r",
+                None,
+                &denied
+            ),
+            None
+        );
+        let mirrored = "https://mirror.corp.example/ghe/repos/o/r/releases/assets/7";
+        assert_eq!(token_help(&both, mirrored, Some(HOST), &denied), None);
+        for error in [
+            NetError::TimedOut,
+            NetError::NotHttps,
+            NetError::TooLarge { limit: 1 },
+            NetError::Other(std::io::ErrorKind::ConnectionRefused.into()),
+        ] {
+            assert_eq!(token_help(&MemNet::new(), route, Some(HOST), &error), None);
+            assert_eq!(token_help(&both, route, Some(HOST), &error), None);
         }
     }
 

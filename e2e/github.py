@@ -3,9 +3,16 @@
 `grip` composes the URLs of github.com, of api.github.com and of another
 GitHub's `/api/v3/` itself, so the fake cannot be a loopback URL in the file.
 It is one HTTPS server whose certificate names those hosts, behind a CONNECT
-proxy that `HTTPS_PROXY` names and that sends every tunnel to it. The proxy
-records the hosts that were asked; the server records each request with its
-host, its path, whether it carried a token and what it accepted.
+proxy that `HTTPS_PROXY` names and that sends every tunnel to it: a proxy that
+re-signs TLS with an authority of its own (store.md, `NET-5`). The proxy
+records the hosts that were asked and the head of every `CONNECT`; the server
+records each request with its host, its target as it was written, whether it
+carried a token and what it accepted, and all of its headers.
+
+Beside the releases it serves what the other sources of a tool ask for: a
+redirect, a plain file for a `url:` tool, and a repository for a `git:` tool
+through git's own `http-backend`. A host can be private: without its token it
+answers 404, as GitHub does, and with another 401.
 
 A release's asset is a real program: a static x86_64 ELF executable, built
 here byte by byte, that prints one line and exits.
@@ -32,7 +39,13 @@ from envs import tree_digest
 API = "api.github.com"
 WEB = "github.com"
 ENTERPRISE = "ghe.corp.example"
-HOSTS = (API, WEB, ENTERPRISE)
+# Where github.com and another GitHub send a download, a plain file host
+# and a git host: none of them an API, so none of them ever sees a token.
+OBJECTS = "objects.githubusercontent.com"
+STORAGE = "storage.corp.example"
+FILES = "downloads.example.org"
+GIT = "git.example.org"
+HOSTS = (API, WEB, ENTERPRISE, OBJECTS, STORAGE, FILES, GIT)
 
 
 def static_program(line: str) -> bytes:
@@ -95,24 +108,94 @@ class Github:
         self.releases: dict[tuple[str, str], list[Release]] = {}
         # (host, path, carried a token, the Accept header)
         self.requests: list[tuple[str, str, bool, str]] = []
+        # The headers of each request, in the order of `requests`.
+        self.headers: list[dict[str, str]] = []
         self.tunnels: list[str] = []
+        # The whole head of every CONNECT the proxy received.
+        self.connects: list[str] = []
         self.refuse = False
+        # (host, path) -> the URL it redirects to; (host, path) -> a file.
+        self.redirects: dict[tuple[str, str], str] = {}
+        self.files: dict[tuple[str, str], bytes] = {}
+        # A private host and its token: a request without one is 404, with
+        # another 401.
+        self.private: dict[str, str] = {}
+        # The directory of bare repositories that GIT serves.
+        self.repositories: Path | None = None
         owner = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
+            def _seen(self) -> tuple[str, str]:
                 host = self.headers.get("Host", "").split(":")[0]
-                # A request line may carry the whole URL (RFC 9112, absolute-form).
-                path = self.path
-                if path.startswith("https://"):
-                    path = "/" + path.removeprefix("https://").partition("/")[2]
+                # The target as it was written: inside a tunnel it is the
+                # origin form, so an absolute one matches no route here.
                 token = self.headers.get("Authorization") is not None
-                owner.requests.append((host, path, token, self.headers.get("Accept", "")))
-                body = owner.answer(host, path, self.headers.get("Accept", ""))
-                self.send_response(200 if body is not None else 404)
-                self.send_header("Content-Length", str(len(body or b"")))
+                owner.requests.append((host, self.path, token, self.headers.get("Accept", "")))
+                owner.headers.append(dict(self.headers.items()))
+                return host, self.path
+
+            def _send(self, status: int, body: bytes = b"", headers: dict[str, str] | None = None):
+                self.send_response(status)
+                for name, value in (headers or {}).items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body or b"")
+                self.wfile.write(body)
+
+            def _refused(self, host: str) -> bool:
+                """Whether a private host turned the request away."""
+                expected = owner.private.get(host)
+                given = self.headers.get("Authorization")
+                if expected is None or given == f"Bearer {expected}":
+                    return False
+                self._send(404 if given is None else 401)
+                return True
+
+            def do_GET(self):
+                host, path = self._seen()
+                if self._refused(host):
+                    return
+                if host == GIT and owner.repositories is not None:
+                    return self._git(path, b"")
+                target = owner.redirects.get((host, path))
+                if target is not None:
+                    return self._send(302, headers={"Location": target})
+                body = owner.files.get((host, path))
+                if body is None:
+                    body = owner.answer(host, path, self.headers.get("Accept", ""))
+                self._send(200 if body is not None else 404, body or b"")
+
+            def do_POST(self):
+                host, path = self._seen()
+                body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
+                if host == GIT and owner.repositories is not None:
+                    return self._git(path, body)
+                self._send(405)
+
+            def _git(self, target: str, body: bytes):
+                """git's smart HTTP protocol, by its own CGI program."""
+                path, _, query = target.partition("?")
+                environment = {
+                    "PATH": os.environ["PATH"],
+                    "GIT_PROJECT_ROOT": str(owner.repositories),
+                    "GIT_HTTP_EXPORT_ALL": "1",
+                    "GIT_CONFIG_NOSYSTEM": "1",
+                    "HOME": str(owner.repositories),
+                    "REQUEST_METHOD": self.command,
+                    "PATH_INFO": path,
+                    "QUERY_STRING": query,
+                    "CONTENT_TYPE": self.headers.get("Content-Type", ""),
+                    "CONTENT_LENGTH": str(len(body)),
+                    "GIT_PROTOCOL": self.headers.get("Git-Protocol", ""),
+                }
+                if self.headers.get("Content-Encoding"):
+                    environment["HTTP_CONTENT_ENCODING"] = self.headers["Content-Encoding"]
+                done = subprocess.run(["git", "http-backend"], input=body, env=environment,
+                                      capture_output=True, check=False)
+                head, _, payload = done.stdout.partition(b"\r\n\r\n")
+                fields = dict(line.split(": ", 1) for line in head.decode().split("\r\n") if ": " in line)
+                status = int(fields.pop("Status", "200 OK").split()[0])
+                self._send(status, payload, fields)
 
             def log_message(self, *_args):
                 pass
@@ -166,6 +249,7 @@ class Github:
                 if not chunk:
                     return
                 head += chunk
+            self.connects.append(head.decode(errors="replace"))
             words = head.split(b"\r\n")[0].decode().split()
             if len(words) < 2 or words[0] != "CONNECT":
                 client.sendall(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n")
@@ -195,6 +279,15 @@ class Github:
         self.releases.setdefault((host, release.repo), []).insert(0, release)
         return release
 
+    def serve(self, host: str, path: str, body: bytes) -> str:
+        """A file at `https://HOST/PATH`; its URL."""
+        self.files[(host, path)] = body
+        return f"https://{host}{path}"
+
+    def redirect(self, host: str, path: str, target: str):
+        """`https://HOST/PATH` answers 302 with `target`."""
+        self.redirects[(host, path)] = target
+
     def answer(self, host: str, path: str, accept: str) -> bytes | None:
         """The release list of an API, an asset's bytes from the web host of
         github.com, or from another GitHub's API when bytes were asked for."""
@@ -218,19 +311,53 @@ class Github:
                     return release.archive
         return None
 
-    def environment(self, env: dict[str, str] | None = None) -> dict[str, str]:
-        """This process's environment with the proxy and the authority of the fake."""
+    def repository(self, name: str, files: dict[str, tuple[bytes, bool]]) -> tuple[str, str]:
+        """A repository with one commit of `files` (path -> bytes, executable),
+        served to git at `https://GIT/NAME.git`: its URL and its commit."""
+        root = self.directory / "git"
+        work = root / "work" / name
+        work.mkdir(parents=True)
+        for path, (content, executable) in files.items():
+            (work / path).parent.mkdir(parents=True, exist_ok=True)
+            (work / path).write_bytes(content)
+            (work / path).chmod(0o755 if executable else 0o644)
+
+        def git(*args: str, cwd: Path) -> str:
+            environment = {"PATH": os.environ["PATH"], "HOME": str(root), "GIT_CONFIG_NOSYSTEM": "1"}
+            identity = ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid",
+                        "-c", "init.defaultBranch=main"]
+            done = subprocess.run(["git", *identity, *args], cwd=cwd, env=environment,
+                                  capture_output=True, text=True, check=True)
+            return done.stdout.strip()
+
+        git("init", "--quiet", cwd=work)
+        git("add", ".", cwd=work)
+        git("commit", "--quiet", "-m", "one", cwd=work)
+        commit = git("rev-parse", "HEAD", cwd=work)
+        served = root / "served"
+        bare = served / f"{name}.git"
+        bare.parent.mkdir(parents=True, exist_ok=True)
+        git("clone", "--quiet", "--bare", str(work), str(bare), cwd=root)
+        # A commit is fetched by its name, as a forge allows.
+        git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=bare)
+        self.repositories = served
+        return f"https://{GIT}/{name}.git", commit
+
+    def environment(self, env: dict[str, str] | None = None, *, trust: bool = True) -> dict[str, str]:
+        """This process's environment with the proxy of the fake and, unless
+        `trust` is off, its authority."""
         environment = {name: value for name, value in os.environ.items()
-                       if "proxy" not in name.lower() and not name.startswith(("GH_", "GITHUB_"))}
+                       if "proxy" not in name.lower() and not name.startswith(("GH_", "GITHUB_", "SSL_CERT_"))}
         environment["HTTPS_PROXY"] = f"http://127.0.0.1:{self.proxy_port}"
-        environment["SSL_CERT_FILE"] = str(self.directory / "ca.pem")
+        if trust:
+            environment["SSL_CERT_FILE"] = str(self.directory / "ca.pem")
         environment.update(env or {})
         return environment
 
     def run(self, *args: str, cwd: Path, env: dict[str, str] | None = None,
-            timeout: int = 60) -> subprocess.CompletedProcess:
+            timeout: int = 60, trust: bool = True) -> subprocess.CompletedProcess:
         """`grip` in `cwd`, reaching every host through the proxy."""
-        return subprocess.run([str(GRIP), *args], cwd=cwd, env=self.environment(env),
+        return subprocess.run([str(GRIP), *args], cwd=cwd, env=self.environment(env, trust=trust),
                               capture_output=True, text=True, timeout=timeout, check=False)
 
     def stop(self):
