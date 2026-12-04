@@ -84,7 +84,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | Fetch | A locked URL with its digest, and the machine's mirror rules | `mirror::route` | The URL to ask and the digest to check, which is the lock's |
 | Send a token | The URL about to be requested, and the prefixes the adapter has a token for | `mirror::bearer` | The token's index, or none |
 | Lock for a stated glibc | The glibc stated for a tool and the one its ELF files need | `version::admits` | Fits, or refuse |
-| Land a copy | The permission bits of the file it replaces, if any, and the source's executable bit | `deploy::landing` | The bits the copy gets |
+| Land a copy | The permission bits of the file it replaces, if any, and the entry's executable and private bit | `deploy::landing`, `deploy::written` | The bits the copy gets |
 | Collect | Generations, manifests, roots, store inventory | `retention::plan` | Generations to prune, digests to delete |
 
 **Ports** live in `gripsack_engine::port`. They are the only way the engine reaches the world, and each driver's signature lists the ports it may use:
@@ -160,7 +160,7 @@ One row per thing a user relies on. "0.63" is what the proofs covered before the
 | Globs (`asset`, `path`, `exclude`) | — | tested against a reference | proved equal to the spec |
 | Reading `gripsack.toml` | — (TypeScript) | tested, fuzzed, effect-free by type | |
 | What may be written at a destination ([DEP](deploy.md)) | proved (K1) | **proved** (decision table, carry, work list) | |
-| A file is its name, kind, bytes and permission bits: a copy never gains a bit, a `chmod` is an edit, what was displaced returns as it was (D-0030) | tested in the host; `FileMode.tla` | **proved** (`landing`, bits in `decide`, removal before install); checked by TLC (bits in `Lifecycle.tla`); conformance on real filesystems | |
+| A file is its name, kind, bytes and two permission bits, executable and private: a copy never gains a read or a write bit, a `chmod` of either is an edit, other bits are no difference, and what was displaced returns with all its bits (D-0030, D-0037) | tested in the host; `FileMode.tla` | **proved** (`landing`, `written`, the two bits in `decide`, removal before install); checked by TLC (the bits in `Lifecycle.tla`); conformance on real filesystems | |
 | Nothing of the user's is lost; old or new; recovery (T1, T2, T3) | proved for the undo journal's machines, storage level open | checked by TLC; crash cuts at every step | **proved** over the converge machine and a world with edits and crashes (1.4.0) |
 | Atomic switch, idempotent apply (T4, T7) | — | tested | **proved** (1.4.0) |
 | Bytes outside a managed block (T6) | proved (K5) | **proved** (kept) | |
