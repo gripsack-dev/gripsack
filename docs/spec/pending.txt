@@ -18,11 +18,7 @@ MIR-5 #518
 DEP-8 #501
 DEP-12 #529
 DEP-15 #478
-DEP-16 #478
-DEP-17 #478
 DEP-22 #481
-HOOK-2 #538
-T4 #481
 proofs/Model/ #490
 
 # env.md
@@ -44,4 +40,3 @@ GC-6 #507
 
 # cli.md
 CLI-6 #484
-CLI-7 #527

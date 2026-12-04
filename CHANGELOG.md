@@ -16,12 +16,27 @@ User-visible changes per release. Design decisions live in the
   `gripsack.ts` frontend, the IR, the executor and the undo journal are not
   carried, and 1.0 does not read the configuration or state of earlier releases.
   The development build lists the 1.0.0 commands and answers all but
-  `self-update`, `init`, `check`, `lock`, `update`, `sync`, `run` and `shell`
-  with `E0701` and the release that brings the command. See the
+  `self-update`, `init`, `check`, `lock`, `update`, `sync`, `run`, `shell`,
+  `plan`, `apply` and `rollback` with `E0701` and the release that brings the command. See the
   [scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
   and the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
 
 ### Added
+
+- **`grip plan`, `grip apply` and `grip rollback` deploy the home workspace.**
+  `apply` stages a generation under `generations/N`, switches `current` and
+  converges `$HOME` to it: links through `current/home/`, copies written
+  beside their destination and exchanged into place, blocks spliced between
+  markers. A file it did not write is refused with `E0501` unless
+  `--take-over` names it; what is taken over or found changed is kept under
+  `private/` and comes back, with all its permission bits, when the entry
+  goes or a rollback reaches a generation without it. An interrupted apply
+  is finished by the next command. `plan --check` exits 1 unless an apply
+  would do nothing. Hooks run after the convergence, at least once for the
+  home they are applied to and again until they succeed (`E0505`). A
+  destination on a filesystem without permission bits is compared by its
+  bytes (#416). [#481](https://github.com/gripsack-dev/gripsack/issues/481),
+  [#526](https://github.com/gripsack-dev/gripsack/issues/526)
 
 - **The command surface of 1.0.0, and one shape for every failure.** `grip
   --help` and each `grip COMMAND --help` are fixed by snapshots that are held
