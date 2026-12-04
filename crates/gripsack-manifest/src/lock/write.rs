@@ -7,7 +7,6 @@
 
 use super::model::{Lock, LockedTool, PLATFORM, Package, Platform};
 use crate::model::Source;
-use std::fmt::Write as _;
 
 const HEADER: &str = "# gripsack.lock. Written by grip; do not edit.\nversion = 1\n";
 
@@ -51,8 +50,7 @@ fn quoted(text: &str) -> String {
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
             control if control.is_control() => {
-                // Writing to a `String` cannot fail.
-                let _ = write!(out, "\\u{:04X}", u32::from(control));
+                out.push_str(&format!("\\u{:04X}", u32::from(control)));
             }
             plain => out.push(plain),
         }

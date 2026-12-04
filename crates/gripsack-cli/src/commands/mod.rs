@@ -83,12 +83,16 @@ pub trait Carried {
 /// snapshot of the machine, and the directory `grip` was started in. The
 /// binary builds them; nothing here can reach past them (`CLI-3`).
 pub struct Caps<'a, F> {
+    /// The filesystem, held from its root.
     pub fs: &'a F,
+    /// The machine as it was when `grip` started: its platform and the user's directories.
     pub host: &'a Host,
     /// Absolute.
     pub cwd: &'a Path,
 }
 
+/// Runs the command `cli` names through `caps`, writes what it says to the
+/// terminal, and returns the exit status of `grip`.
 #[expect(
     clippy::print_stdout,
     clippy::print_stderr,
@@ -114,7 +118,9 @@ pub fn dispatch<F: Fs>(
             Some(dir) => start.join(dir),
             None => start,
         };
-        return exit::code(init(caps, &directory, *home || cli.home, palette));
+        let (status, said) = init(caps, &directory, *home || cli.home, palette);
+        eprint!("{said}");
+        return exit::code(status);
     }
     if let Command::Check { json } = command {
         let scope = if cli.home {
@@ -153,30 +159,33 @@ fn rendered(diagnostics: &[Diagnostic], sources: &Sources, palette: Palette) -> 
     texts.join("\n")
 }
 
-/// `grip init [DIR] [--home]`: says what it made, or why it made nothing.
-fn init<F: Fs>(caps: &Caps<'_, F>, directory: &Path, home: bool, palette: Palette) -> u8 {
+/// `grip init [DIR] [--home]`: the text for stderr that says what it made, or
+/// why it made nothing. Prints nothing itself.
+fn init<F: Fs>(caps: &Caps<'_, F>, directory: &Path, home: bool, palette: Palette) -> (u8, String) {
     match workspace::init(caps.fs, caps.host, directory, home) {
         Ok(done) => {
             let created = palette.good("Created");
+            let mut said = Vec::new();
             if done.wrote_manifest {
-                eprintln!("{created} {}", done.manifest.display());
+                said.push(format!("{created} {}\n", done.manifest.display()));
             }
             if let Some(tree) = &done.home_tree {
-                eprintln!("{created} {}/", tree.display());
+                said.push(format!("{created} {}/\n", tree.display()));
             }
             if let Some(link) = &done.link {
                 let target = done.manifest.parent().unwrap_or(directory);
-                eprintln!("{created} {} -> {}", link.display(), target.display());
+                said.push(format!(
+                    "{created} {} -> {}\n",
+                    link.display(),
+                    target.display()
+                ));
             }
-            exit::SUCCESS
+            (exit::SUCCESS, said.concat())
         }
-        Err(report) => {
-            eprint!(
-                "{}",
-                rendered(report.diagnostics(), &Sources::new(), palette)
-            );
-            exit::FAILURE
-        }
+        Err(report) => (
+            exit::FAILURE,
+            rendered(report.diagnostics(), &Sources::new(), palette),
+        ),
     }
 }
 
@@ -215,10 +224,14 @@ fn text_of<F: FsRead>(
     };
     let name = Name::new(file).map_err(|error| unreadable(&error))?;
     match fs.read(&workspace.dir, &name) {
-        Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|_| {
+        Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|error| {
             Diagnostic::new(
                 Code::TomlSyntax,
-                format!("`{}` is not UTF-8 text", path.display()),
+                format!(
+                    "`{}` is not UTF-8 text: the byte at offset {} is not part of a character",
+                    path.display(),
+                    error.utf8_error().valid_up_to()
+                ),
             )
         }),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),

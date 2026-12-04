@@ -17,6 +17,10 @@ pub struct SpecDigest([u8; 8]);
 impl SpecDigest {
     /// The digest written as sixteen lower-case hexadecimal digits, as the
     /// lock holds it.
+    ///
+    /// # Errors
+    ///
+    /// `text` is not exactly 16 digits, or one of them is not `0` to `9` or `a` to `f`.
     pub fn new(text: &str) -> Result<Self, Invalid> {
         hex(text)
             .map(SpecDigest)

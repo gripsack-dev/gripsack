@@ -81,10 +81,14 @@ pub enum Code {
     DestinationClash = 129,
     HomeOnlyTable = 130,
     UnmatchedHomeDirectory = 131,
+    /// `E0201`: the lock's `version` is missing or is not the one this `grip` reads.
     UnsupportedLockVersion = 201,
+    /// `E0202`: a `[[tool]]` block cannot be used, or lacks a fact it says was inferred.
     IncompleteLockEntry = 202,
+    /// `E0220`: under `--locked`, the lock does not answer the file tool for tool.
     LockNotSettled = 220,
     NoWorkspace = 404,
+    /// `E0405`: `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write.
     InitRefused = 405,
 }
 

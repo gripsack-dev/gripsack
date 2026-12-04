@@ -21,6 +21,12 @@ use std::collections::BTreeMap;
 /// Reads the text of a `gripsack.lock`: the lock, or every diagnostic found,
 /// sorted by position. Like the manifest's reader it takes the text and
 /// nothing else.
+///
+/// # Errors
+///
+/// The report holds `E0201` alone for a `version` this `grip` does not read,
+/// else one diagnostic for each fault in the TOML and in each tool block
+/// (`E0202`).
 pub fn read(file: FileId, text: &str) -> Result<Lock, Report> {
     let failed = |diagnostics| match Report::new(diagnostics) {
         Some(report) => report,

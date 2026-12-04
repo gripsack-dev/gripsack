@@ -749,16 +749,23 @@ pub(crate) fn hex<const N: usize>(text: &str) -> Option<[u8; N]> {
 pub struct Sha256([u8; 32]);
 
 impl Sha256 {
+    /// The digest that `text` writes as 64 lower-case hexadecimal digits.
+    ///
+    /// # Errors
+    ///
+    /// `text` is not exactly 64 digits, or one of them is not `0` to `9` or `a` to `f`.
     pub fn new(text: &str) -> Checked<Self> {
         hex(text)
             .map(Sha256)
             .ok_or(Invalid("a SHA-256 is 64 lower-case hexadecimal digits"))
     }
 
+    /// The digest a hasher produced, taken as it is.
     pub fn from_bytes(bytes: [u8; 32]) -> Self {
         Sha256(bytes)
     }
 
+    /// The 32 bytes, for comparing with the digest of bytes just read.
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
