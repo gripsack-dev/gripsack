@@ -25,6 +25,12 @@
 //!   Barriers already completed are respected because they emptied the
 //!   pending set of what they covered.
 //!
+//! Permission bits are enforced as for a user who is not root, in the two
+//! places a read-only store object meets them: a directory gains or loses an
+//! entry only while its owner may write it, and moves to another parent only
+//! while its owner may write the directory itself (its `..` changes). Both
+//! are `EACCES`. Root is not refused on a real filesystem.
+//!
 //! Inode creation itself (with its initial mode, or a symlink's target) is
 //! durable at once: an inode is unreachable until an entry names it, and
 //! that entry is what needs the barrier.
@@ -259,8 +265,19 @@ impl State {
         }
     }
 
+    /// A directory whose owner may add and remove entries.
+    fn writable(&self, dir: Ino) -> io::Result<()> {
+        match self.node(dir) {
+            Node::Dir { permissions, .. } if permissions.bits() & 0o200 == 0 => {
+                Err(Errno::ACCES.into())
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn vacant(&self, dir: Ino, name: &Name) -> io::Result<()> {
         self.live_dir(dir)?;
+        self.writable(dir)?;
         match self.volatile.lookup(dir, name) {
             Some(_) => Err(Errno::EXIST.into()),
             None => Ok(()),
@@ -312,6 +329,11 @@ impl State {
         if source_is_dir && self.contains(source, to_dir) {
             return Err(Errno::INVAL.into());
         }
+        self.writable(from_dir)?;
+        self.writable(to_dir)?;
+        if from_dir != to_dir {
+            self.writable(source)?;
+        }
         if from_dir == to_dir {
             self.stage(Update::Rename {
                 dir: from_dir,
@@ -348,6 +370,12 @@ impl State {
         let b = self.lookup(second_dir, second)?;
         if a == b {
             return Ok(());
+        }
+        self.writable(first_dir)?;
+        self.writable(second_dir)?;
+        if first_dir != second_dir {
+            self.writable(a)?;
+            self.writable(b)?;
         }
         // A directory cannot become its own descendant.
         if self.contains(a, second_dir) || self.contains(b, first_dir) {
@@ -693,6 +721,7 @@ impl Fs for MemFs {
     fn remove_dir(&self, parent: &MemDir, name: &Name) -> io::Result<()> {
         self.effect(Boundary::Unlink, parent.ino, Some(name), |state| {
             let ino = state.lookup(parent.ino, name)?;
+            state.writable(parent.ino)?;
             match state.node(ino) {
                 Node::Dir { entries, .. } if !entries.is_empty() => {
                     return Err(Errno::NOTEMPTY.into());
@@ -771,6 +800,16 @@ impl Fs for MemFs {
         })
     }
 
+    fn set_dir_mode(&self, dir: &MemDir, permissions: Permissions) -> io::Result<()> {
+        self.effect(Boundary::Mode, dir.ino, None, |state| {
+            state.stage(Update::Mode {
+                ino: dir.ino,
+                permissions,
+            });
+            Ok(())
+        })
+    }
+
     fn sync_file(&self, file: &MemFile) -> io::Result<()> {
         self.effect(Boundary::FileSync, file.ino, None, |state| {
             state.barrier(Barrier::File(file.ino));
@@ -821,6 +860,7 @@ impl Fs for MemFs {
             if matches!(state.node(ino), Node::Dir { .. }) {
                 return Err(Errno::ISDIR.into());
             }
+            state.writable(parent.ino)?;
             state.stage(Update::Entry {
                 dir: parent.ino,
                 name: name.clone(),

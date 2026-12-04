@@ -16,7 +16,7 @@
 //!   names atomically; [`Fs::remove_tree`] is *not* atomic, it is the
 //!   sequence of unlinks it issues.
 //! - S2 (A2): [`Fs::sync_file`] makes a file's bytes and mode durable;
-//!   [`Fs::sync_dir`] makes the directory's names durable.
+//!   [`Fs::sync_dir`] makes the directory's names and mode durable.
 //! - S3: crash kinds are a property of an implementation's environment, not
 //!   of this interface; [`MemFs`] injects both.
 //!
@@ -246,10 +246,13 @@ pub trait Fs: FsRead {
     /// `fchmod` on the open file.
     fn set_mode(&self, file: &Self::File, mode: Permissions) -> io::Result<()>;
 
+    /// `fchmod` on the pinned directory: exact bits, whatever the umask.
+    fn set_dir_mode(&self, dir: &Self::Dir, mode: Permissions) -> io::Result<()>;
+
     /// S2 file barrier: the file's bytes and mode are durable.
     fn sync_file(&self, file: &Self::File) -> io::Result<()>;
 
-    /// S2 namespace barrier: this directory's entries are durable.
+    /// S2 namespace barrier: this directory's entries and mode are durable.
     fn sync_dir(&self, dir: &Self::Dir) -> io::Result<()>;
 
     /// Atomic replacing rename (S1). Across two directories each side's

@@ -241,6 +241,12 @@ impl Fs for RealFs {
         })
     }
 
+    fn set_dir_mode(&self, dir: &RealDir, permissions: Permissions) -> io::Result<()> {
+        operation(Boundary::Mode, Path::new("<dir>"), || {
+            Ok(rustix::fs::fchmod(&dir.0, mode(permissions))?)
+        })
+    }
+
     fn sync_file(&self, file: &RealFile) -> io::Result<()> {
         // assume: A2
         operation(Boundary::FileSync, Path::new("<file>"), || {
