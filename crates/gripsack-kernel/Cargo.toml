@@ -30,4 +30,6 @@ start_from = [
     "gripsack_kernel::glob",
     "gripsack_kernel::select",
     "gripsack_kernel::tree",
+    "gripsack_kernel::layer",
+    "gripsack_kernel::mirror",
 ]

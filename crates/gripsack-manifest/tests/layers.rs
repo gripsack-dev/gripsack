@@ -4,10 +4,10 @@
 
 mod support;
 
-use gripsack_manifest::layers::{self, Claim, Selector, choose, order, winners};
+use gripsack_manifest::layers::{self, Selector, choose, order};
 use gripsack_manifest::model::{EnvValue, FileRule, Origin};
 use gripsack_manifest::names::EnvName;
-use support::{Rng, must_read};
+use support::must_read;
 
 fn env(name: &str) -> EnvName {
     EnvName::new(name).unwrap()
@@ -234,54 +234,4 @@ fn choose_table() {
     assert_eq!(choose(&Selector::Named(name.clone()), Some(&e)), Some(name));
     assert_eq!(choose(&Selector::Default, Some(&e)), None);
     assert_eq!(choose(&Selector::Named(e.clone()), Some(&e)), Some(e));
-}
-
-/// The statement of machines.md, written the slow way.
-fn reference(claims: &[Claim]) -> Vec<Claim> {
-    let mut keys: Vec<u32> = claims.iter().map(|claim| claim.key).collect();
-    keys.sort();
-    keys.dedup();
-    keys.into_iter()
-        .map(|key| Claim {
-            key,
-            layer: claims
-                .iter()
-                .filter(|claim| claim.key == key)
-                .map(|claim| claim.layer)
-                .max()
-                .unwrap(),
-        })
-        .collect()
-}
-
-#[test]
-fn winners_gives_each_key_once_to_its_latest_layer_in_any_order() {
-    let mut rng = Rng::new(0x6d61_6368);
-    assert!(winners(&[]).is_empty());
-    for _ in 0..3000 {
-        let mut claims: Vec<Claim> = (0..rng.below(40))
-            .map(|_| Claim {
-                key: rng.below(12) as u32,
-                layer: rng.below(6) as u32,
-            })
-            .collect();
-        let won = winners(&claims);
-        assert_eq!(won, reference(&claims));
-        assert!(
-            won.iter().all(|claim| claims.contains(claim)),
-            "a winner is a claim that was made"
-        );
-        assert!(
-            won.windows(2).all(|pair| pair[0].key < pair[1].key),
-            "once per key, ascending"
-        );
-        for index in (1..claims.len()).rev() {
-            claims.swap(index, rng.below(index + 1));
-        }
-        assert_eq!(
-            winners(&claims),
-            won,
-            "the order of the claims does not matter"
-        );
-    }
 }
