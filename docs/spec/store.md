@@ -10,7 +10,8 @@ Bring bytes named by the lock into `$GRIPSACK_HOME/store` and prove on the way i
 
 Where a line runs between the two crates:
 
-- **Limits.** The unpacker enforces the entry, size and decoder bounds, so `FetchLimits` and `Limited` are the engine's; the host counts a transfer against the byte limit of its `get` and refuses with the engine's `LimitExceeded`.
+- **Limits.** The unpacker enforces the entry, size and decoder bounds, so `FetchLimits` and `Limited` are the engine's; the host counts a transfer against the byte limit of its `get` and refuses with the engine's `LimitExceeded`. `FetchLimits` has no time bound: the time one download may take, retries included, is `FetchCaps::time`, which goes to `Net::get`.
+- **Reading.** `FsRead` has no streaming read yet: a file is read whole, so the tree digest and a copy into the store hold one file in memory at a time.
 - **Git.** `fetch/git.rs` says which revisions are safe arguments, reads an object ID and names what is removed before sealing (`.git`). Running `git` is an effect: `lock/git.rs` does it through `Spawn`, for the head of a remote, for a checkout, and to remove `.git` from one.
 - **Conda.** The frames and their types are the engine's (`fetch/conda/`). The process is the host's (`proc/conda.rs`), because only the host spawns; once `Spawn` exists the exchange is an engine driver over it.
 
@@ -25,6 +26,7 @@ pub fn fetch_tool(tool: &LockedTool, mirrors: &Mirrors, caps: &FetchCaps) -> Res
 pub fn put_blob(bytes: &[u8], fs: &impl Fs) -> Result<Sha256, Report>;                  // file contents, displaced files
 pub fn seal<K>(staged: Staged<K>, fs: &impl Fs) -> Result<Sealed<K>, Report>;           // hashes, clears write bits, syncs
 pub fn publish<K>(sealed: Sealed<K>, fs: &impl Fs) -> Result<Sha256, Report>;
+pub fn present(digest: &Sha256, fs: &impl Fs) -> Result<bool, Report>;                  // whether the store holds it; seals a root a crash left writable
 pub fn open(digest: &Sha256, fs: &impl FsRead) -> Result<ObjectRef, Report>;            // read-only handle
 pub fn verify(digest: &Sha256, fs: &impl FsRead) -> Result<Verdict, Report>;            // doctor --store
 
@@ -48,7 +50,7 @@ pub fn bearer(holders: &[Vec<u8>], url: &[u8]) -> Option<usize>;     // the toke
 | Package | A directory: one extracted Conda archive | SHA-256 of the archive (`sha256` in the lock's `packages`) | The archive digest at extraction; its tree digest is recorded beside it |
 | Prefix | A directory: one tool's Conda environment | SHA-256 over the sorted package digests of the solve, with a domain tag | Rebuilding it from its packages |
 
-**Identity.** A tree digest covers everything that makes two trees deploy differently and nothing else, as a Nix archive does: every name; whether an entry is a file, an executable file (any of its three execute bits is set), a link or an empty directory; the bytes of a file; the target of a link. It is SHA-256 over the domain tag `gripsack-tree-v1\0` and then the entries in byte order of their paths. An entry is a kind byte (`f`, `x`, `l`, `d`), the path's length and bytes, and then the SHA-256 of the contents (`f`, `x`), the target's length and bytes (`l`), or nothing (`d`: a directory with nothing below it; other directories are implied). Paths and targets are bytes and are never converted. The tag keeps a tree digest from ever equalling a blob digest.
+**Identity.** A tree digest covers everything that makes two trees deploy differently and nothing else, as a Nix archive does: every name; whether an entry is a file, an executable file (any of its three execute bits is set), a link or an empty directory; the bytes of a file; the target of a link. It is SHA-256 over the domain tag `gripsack-tree-v1\0` and then the entries in byte order of their paths. An entry is a kind byte (`f`, `x`, `l`, `d`), the path's length and bytes, and then the SHA-256 of the contents (`f`, `x`), the target's length and bytes (`l`), or nothing (`d`: a directory with nothing below it; other directories are implied). A length is the number of bytes as eight bytes, little-endian, as a Nix archive writes its lengths (D-0050). Paths and targets are bytes and are never converted. The tag keeps a tree digest from ever equalling a blob digest.
 
 **The state directory is private.** `$GRIPSACK_HOME` is created `0700`; the store's `0444` and `0555` modes protect against writes, the directory against reads, since displaced files can hold secrets (`STORE-11`).
 
@@ -59,19 +61,19 @@ pub fn bearer(holders: &[Vec<u8>], url: &[u8]) -> Option<usize>;     // the toke
 ## Protocol
 
 ```text
-download ─► hash while streaming ─► compare with lock ─► unpack into staging ─► tree digest ─► compare with lock ─► sync ─► rename_noreplace into store
+download ─► hash ─► compare with lock ─► unpack into staging ─► tree digest ─► compare with lock ─► modes below the root ─► sync ─► rename_noreplace into store ─► mode of the root
 ```
 
 | Step | Rule |
 |---|---|
-| Download | HTTPS only, through `Net`, bounded in bytes and time by `GRIPSACK_*` limits. The body goes to `staging/`, a directory of `$GRIPSACK_HOME`: what is published is renamed within one filesystem, and a copy is never the fallback |
-| Verify | The SHA-256 must equal the lock's `sha256` (`E0301`). When locking there is no expected value yet: the digest is recorded, and compared with the release API's when it has one |
+| Download | HTTPS only, through `Net`, bounded in bytes and time by `GRIPSACK_*` limits. The body is the adapter's: `get` returns it whole, and it is never a file under `staging/`. What is unpacked from it goes to `staging/`, a directory of `$GRIPSACK_HOME`: what is published is renamed within one filesystem, and a copy is never the fallback |
+| Verify | The engine hashes the whole body before it reads it as an archive. The SHA-256 must equal the lock's `sha256` (`E0301`). When locking there is no expected value yet: the digest is recorded, and compared with the release API's when it has one |
 | Unpack | Into a fresh directory capability under `staging/`. Entries are created by name relative to that capability: an absolute path, a `..`, or a link that leaves the tree is `E0303` and aborts. Devices, FIFOs, setuid and setgid bits are dropped. A hard-link entry becomes a second file with its target's bytes and mode; a target that is not a regular file of the same archive is `E0303` (D-0024). Entry count and total size are bounded (`E0304`) |
 | Strip | `strip` from the lock (or from `tree::strip` when locking) is applied while unpacking |
-| Seal | Compute the tree digest; when the lock has one they must be equal (`E0302`). Set every file to `0444` or `0555` by its kind and every directory to `0555`. Then `sync_file` each file and `sync_dir` each directory: the mode is on disk before the object has its name |
-| Publish | `rename_noreplace(staging/X, store/DIGEST)`. `AlreadyExists` means someone else published the same object: discard the staged copy. A caller whose next step names the object durably syncs `store/` first: stage before it writes a generation, `Keep` before it writes a record ([deploy.md](deploy.md), "Durability") |
+| Seal | Compute the tree digest; when the lock has one they must be equal (`E0302`). Set every file to `0444` or `0555` by its kind and every directory below the root to `0555`. Then `sync_file` each file and `sync_dir` each directory: every mode below the root is on disk before the object has its name. The root stays `0700` until it is published, because a directory moves to another parent only while its owner may write it (D-0049) |
+| Publish | `rename_noreplace(staging/X, store/DIGEST)`, `sync_dir` of `store/`, then the root to `0555` and `sync_dir` of the root. `AlreadyExists` means someone else published the same object: discard the staged copy and call `present`, which sets the `0555` of a root that is still writable. An object that was already there need not be durable yet, so a caller whose next step names the object durably syncs `store/` itself: stage before it writes a generation, `Keep` before it writes a record ([deploy.md](deploy.md), "Durability") |
 
-A crash leaves only `staging/` entries, which the next `gc` removes: each is a download, an unpacked tree or a copy, never the only copy of a file that came out of `$HOME`. Nothing under `store/` is ever opened for writing.
+A crash leaves `staging/` entries, which the next `gc` removes: each is an unpacked tree or a copy, never the only copy of a file that came out of `$HOME`. A crash between the rename and the root's `0555` leaves a complete object under its name whose root its owner may still write. Its digest holds, since the root has no mode in the tree digest, and `present` seals it: a fetch that finds an object and a publish that finds one both go through `present`, so an object is named by a lock, a generation or a record only after its root is `0555`. Nothing under `store/` is ever opened for writing; the mode of its root is the one thing that changes on a published object, to `0555` here and back by `gc` alone before it moves the object out ([gc.md](gc.md)).
 
 ## Conda
 
@@ -141,13 +143,13 @@ Gripsack reads these from its own environment when a command starts, and from no
 | `STORE-2` | No API opens a store object for writing or removes one, except `gc::sweep` | type | `ObjectRef` exposes `FsRead` only |
 | `STORE-3` | Unpacking cannot create or change anything outside its staging directory, for any archive | type | Every write goes through one directory capability; names are single components (`port::Name`) |
 | `STORE-4` | Unpacking any byte sequence returns, within the entry and size bounds, without panicking | test | `fuzz/fuzz_targets/archive.rs`, `crates/gripsack-engine/src/fetch/unpack/tests.rs::garbage_returns_an_error_or_a_payload` |
-| `STORE-5` | Killed or powered off at any step, the store holds only complete objects whose digest matches | test | `crates/gripsack-engine/tests/store_crash.rs::every_cut` |
+| `STORE-5` | Killed or powered off at any step, the store holds only complete objects whose digest matches, and the next fetch of the digest leaves the object with its root `0555` | test | `crates/gripsack-engine/tests/store_crash.rs::every_cut` |
 | `STORE-6` | Two concurrent fetches of one digest leave one correct object and no error | test | `crates/gripsack-engine/tests/store_race.rs::same_digest` |
 | `STORE-7` | The tree digest changes with any name, any kind (file, executable file, link, empty directory), any content and any link target, and with nothing else: not with entry order, times, owners or other permission bits | test | `crates/gripsack-engine/tests/tree_digest.rs::properties` |
 | `STORE-8` | A download whose digest differs from the lock is never unpacked | test | `crates/gripsack-engine/tests/fetch.rs::mismatch_stops` |
 | `STORE-9` | Two Conda tools with a common package store that package's files once | test | `e2e/test_conda_dedup.py::shared_package` |
-| `STORE-10` | Every file of a published object is `0444` or `0555` by its kind and every directory `0555`, under any umask and whatever the archive or the workspace file had; its kind is executable exactly when the source had any execute bit, so sources at `0644`, `0664` and `0600` with equal bytes are one object; a file deployed from the workspace is `store/DIGEST/NAME` with the final component of its destination | test | `crates/gripsack-host/tests/conformance.rs::store_modes_and_names` |
-| `STORE-11` | `$GRIPSACK_HOME` and every directory Gripsack creates under it are `0700`, and an existing `$GRIPSACK_HOME` readable or writable by group or others is refused (`E0509`), so a displaced private file, kept `0444` in the store, is never readable by another user | test | `crates/gripsack-host/tests/conformance.rs::home_is_private` |
+| `STORE-10` | Every file of a published object is `0444` or `0555` by its kind and every directory `0555`, the root from when `publish` or `present` returns, under any umask and whatever the archive or the workspace file had; its kind is executable exactly when the source had any execute bit, so sources at `0644`, `0664` and `0600` with equal bytes are one object; a file deployed from the workspace is `store/DIGEST/NAME` with the final component of its destination | test | `crates/gripsack-host/tests/conformance.rs::store_modes_and_names` |
+| `STORE-11` | `$GRIPSACK_HOME` and every directory Gripsack creates under it are `0700`, and an existing `$GRIPSACK_HOME` with any permission bit for group or others is refused (`E0509`), so a displaced private file, kept `0444` in the store, is never readable by another user | test | `crates/gripsack-host/tests/conformance.rs::home_is_private` |
 | `MIR-1` | `choose` returns a rule whose `from` starts the URL, no other such rule has a longer `from`, and the choice does not depend on the order of the rules | lean | `Gripsack.Kernel.Mirror.choose_longest` |
 | `MIR-2` | `rewrite` returns the URL unchanged when no rule matches, and otherwise the chosen `to` followed by the rest of the URL, byte for byte | lean | `Gripsack.Kernel.Mirror.rewrite_identity`, `Gripsack.Kernel.Mirror.rewrite_keeps_rest` |
 | `MIR-3` | The digest a download is checked against is the one the lock gives for the upstream URL, whatever the rules are | lean | `Gripsack.Kernel.Mirror.route_keeps_digest` |
@@ -169,6 +171,7 @@ Relies on A1 (publish), A2 (seal), A4 (names), A5 (nobody else writes the store)
 
 - **Content addressing with publish-by-rename** (Git, Nix): immutability makes concurrency and crash safety trivial, and removes the need for a store lock on the write side.
 - **Typestate for staging**: `Staged`, `Sealed` and a published digest are three types, so an unverified directory cannot be published.
+- **The root is sealed after it has its name**: an ordinary user cannot move a directory it may not write, so the root's `0555` is the last step of publishing and `present` repeats it after a crash. See D-0049.
 - **Capability-scoped unpacking**: path traversal is prevented by what the unpacker can name, not by checking strings.
 - **A mirror changes the route, never the content**: the rewrite is a kernel function and the expected digest never passes through it. See D-0021.
 - **Input-addressed prefixes**: the one object whose content depends on its own path is named by its inputs. See D-0007.

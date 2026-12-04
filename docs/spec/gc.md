@@ -48,10 +48,10 @@ pub fn preview(keep: usize, fs: &impl FsRead, locks: &impl Locks) -> Result<GcRe
 | 1 | `lifecycle` exclusive | `recover` first: `collect` takes `&Settled`, so it cannot run while converge is pending |
 | 2 | `store` exclusive | Read the inventory: generations, manifests, roots (dropping process roots whose lock can be taken), object names |
 | 3 | both | `retention::plan` |
-| 4 | both | For each digest in `delete`: rename `store/D` into `staging/`, then remove it. For each generation in `prune`: the same. Remove everything else in `staging/` |
+| 4 | both | For each digest in `delete`: give the root of `store/D` its owner's write bit back, rename it into `staging/`, then remove it. For each generation in `prune`: rename it into `staging/`, then remove it. Remove everything else in `staging/`. Below `staging/` a directory gets its owner's write bit back before its entries are removed |
 | 5 | — | Release; report bytes freed |
 
-A crash in step 4 leaves either the object in the store or debris in `staging/`; neither is a half-deleted object under a valid name.
+A crash in step 4 leaves either the object in the store or debris in `staging/`; neither is a half-deleted object under a valid name. The object may be left with a root its owner may write: it is complete, the next `gc` plans its deletion again, and a fetch that wants it meanwhile seals the root through `present` ([store.md](store.md), D-0049). The write bit comes first because an ordinary user cannot move a directory it may not write, nor remove an entry from one.
 
 **`staging/` never holds the only copy of a user's file.** What comes out of a destination stays beside it under the destination's temporary name until it is published and recorded (`Keep`, [deploy.md](deploy.md)); `staging/` sees a copy on its way into the store. So step 4 may remove everything there, after any crash. A temporary beside a destination is not gc's: the next converge that visits the destination examines it.
 
