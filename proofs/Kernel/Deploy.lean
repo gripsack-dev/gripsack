@@ -1,0 +1,950 @@
+import Extracted.GripsackKernel
+import Kernel.Ids
+
+/-!
+# The deployment decision (docs/spec/deploy.md)
+
+Theorems over the Aeneas translation of `gripsack_kernel::deploy`.
+-/
+
+open Aeneas Aeneas.Std Result
+open gripsack_kernel
+
+namespace Gripsack.Kernel.Deploy
+
+attribute [local step] Digest.same_spec
+
+/-! ## Permission bits
+
+A permission word is read as octal digits: `p / 64 % 8` is the user's class,
+`p / 8 % 8` the group's, `p % 8` that of others, and `p / 512` the three
+special bits. In a class digit, `d / 2` is its read and write bits and `d % 2`
+its execute bit. `crates/gripsack-kernel/tests/decide.rs` checks these against
+the masks `0o077` and `0o111` on every value of the twelve bits. -/
+
+/-- No bit for group or others. -/
+def Private (p : U16) : Prop := p.val % 64 = 0
+
+/-- Any of the three execute bits. -/
+def Executable (p : U16) : Prop := p.val % 2 = 1 ∨ p.val / 8 % 2 = 1 ∨ p.val / 64 % 2 = 1
+
+/-- `0644`, `0755`, `0600` or `0700`. -/
+def Bits (exec priv : Bool) : Nat :=
+  if priv then (if exec then 0o700 else 0o600) else (if exec then 0o755 else 0o644)
+
+@[step]
+theorem private_spec (p : U16) : deploy.private p ⦃ b => b = true ↔ Private p ⦄ := by
+  unfold deploy.private Private
+  step*
+
+@[step]
+theorem executable_spec (p : U16) : deploy.executable p ⦃ b => b = true ↔ Executable p ⦄ := by
+  unfold deploy.executable Executable
+  step*
+
+@[step]
+theorem bits_spec (exec priv : Bool) : deploy.bits exec priv ⦃ r => r.val = Bits exec priv ⦄ := by
+  unfold deploy.bits Bits
+  cases exec <;> cases priv <;> simp
+
+theorem bits_identity (exec priv : Bool) (r : U16) (h : r.val = Bits exec priv) :
+    (Executable r ↔ exec = true) ∧ (Private r ↔ priv = true) := by
+  unfold Bits at h
+  unfold Executable Private
+  cases exec <;> cases priv <;> simp at h <;> simp [h]
+
+/-- How `landing` changes one class digit: read and write stay, and the
+execute bit is set exactly for an executable file that had it or can be read
+by that class. -/
+def Lands (exec : Bool) (before after : Nat) : Prop :=
+  after / 2 = before / 2 ∧ (after % 2 = 1 ↔ exec = true ∧ (before % 2 = 1 ∨ 4 ≤ before))
+
+/-- One class digit under `landing`. -/
+@[step]
+theorem class_spec (rwx : U16) (exec : Bool) (h : rwx.val < 8) :
+    deploy.class rwx exec ⦃ r => r.val < 8 ∧ Lands exec rwx.val r.val ⦄ := by
+  unfold deploy.class Lands
+  cases exec
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    step*
+    simp only [false_and, iff_false]
+    scalar_tac
+  · simp only [↓reduceIte, true_and]
+    step*
+    all_goals scalar_tac
+
+/-- A word put together from its special bits and three class digits. -/
+theorem digits (a u g o : Nat) (hu : u < 8) (hg : g < 8) (ho : o < 8) :
+    (a * 512 + u * 64 + g * 8 + o) / 512 = a ∧ (a * 512 + u * 64 + g * 8 + o) / 64 % 8 = u ∧
+      (a * 512 + u * 64 + g * 8 + o) / 8 % 8 = g ∧ (a * 512 + u * 64 + g * 8 + o) % 8 = o := by
+  omega
+
+theorem lands_zero {exec : Bool} {after : Nat} (h : Lands exec 0 after) : after = 0 := by
+  obtain ⟨h1, h2⟩ := h
+  have : ¬ after % 2 = 1 := fun h => by simpa using h2.mp h
+  omega
+
+/-- `DEP-9`: into absence a copy lands as `0644` or `0755`. Over a file it
+keeps the special bits and every read and write bit, clears every execute bit
+of a plain file, and gives an executable one execution only in a class that
+can read. It never adds a read or a write bit, so a private file stays
+private. -/
+theorem landing_never_widens (standing : Option U16) (exec : Bool) :
+    deploy.landing standing exec ⦃ r =>
+      (standing = none → r.val = if exec then 0o755 else 0o644) ∧
+      ∀ p, standing = some p →
+        r.val / 512 = p.val / 512 ∧
+        Lands exec (p.val / 64 % 8) (r.val / 64 % 8) ∧
+        Lands exec (p.val / 8 % 8) (r.val / 8 % 8) ∧
+        Lands exec (p.val % 8) (r.val % 8) ∧
+        (Private p → Private r) ⦄ := by
+  unfold deploy.landing
+  cases standing with
+  | none =>
+    simp only
+    step as ⟨ r, hr ⟩
+    simp only [Bits] at hr
+    cases exec <;> simp_all
+  | some p =>
+    simp only
+    step as ⟨ i, hi ⟩
+    step as ⟨ i1, hi1 ⟩
+    step as ⟨ user, huser, hlu ⟩
+    step as ⟨ i2, hi2 ⟩
+    step as ⟨ i3, hi3 ⟩
+    step as ⟨ group, hgroup, hlg ⟩
+    step as ⟨ i4, hi4 ⟩
+    step as ⟨ others, hothers, hlo ⟩
+    step as ⟨ i5, hi5 ⟩
+    step as ⟨ i6, hi6 ⟩
+    step as ⟨ i7, hi7 ⟩
+    step as ⟨ i8, hi8 ⟩
+    step as ⟨ i9, hi9 ⟩
+    step as ⟨ i10, hi10 ⟩
+    step as ⟨ r, hr ⟩
+    have hval : r.val = p.val / 512 * 512 + user.val * 64 + group.val * 8 + others.val := by
+      scalar_tac
+    obtain ⟨d1, d2, d3, d4⟩ := digits (p.val / 512) user.val group.val others.val huser hgroup hothers
+    rw [← hval] at d1 d2 d3 d4
+    have e1 : i1.val = p.val / 64 % 8 := by scalar_tac
+    have e3 : i3.val = p.val / 8 % 8 := by scalar_tac
+    have e4 : i4.val = p.val % 8 := by scalar_tac
+    rw [e1] at hlu
+    rw [e3] at hlg
+    rw [e4] at hlo
+    simp only [reduceCtorEq, IsEmpty.forall_iff, Option.some.injEq, forall_eq', true_and]
+    rw [d1, d2, d3, d4]
+    refine ⟨rfl, hlu, hlg, hlo, ?_⟩
+    intro hp
+    unfold Private at hp ⊢
+    have z3 : p.val / 8 % 8 = 0 := by omega
+    have z4 : p.val % 8 = 0 := by omega
+    rw [z3] at hlg
+    rw [z4] at hlo
+    have := lands_zero hlg
+    have := lands_zero hlo
+    omega
+
+/-- `DEP-9`: `written` has the entry's executable and private bit on every
+input. It is what `landing` gives when that has them, and `0644`, `0755`,
+`0600` or `0700` otherwise. -/
+theorem written_is_the_entry (e : deploy.Entry) (standing : Option U16) :
+    deploy.written e standing ⦃ r =>
+      (Executable r ↔ e.exec = true) ∧ (Private r ↔ e.private = true) ∧
+      ∃ landed, deploy.landing standing e.exec = ok landed ∧
+        ((Executable landed ↔ e.exec = true) ∧ (Private landed ↔ e.private = true) → r = landed) ∧
+        (¬ ((Executable landed ↔ e.exec = true) ∧ (Private landed ↔ e.private = true)) →
+          r.val = Bits e.exec e.private) ⦄ := by
+  unfold deploy.written
+  obtain ⟨landed, hl, -⟩ := spec_exists_ok (landing_never_widens standing e.exec)
+  simp only [hl]
+  step as ⟨ b, hb ⟩
+  have hexec : (Executable landed ↔ e.exec = true) ↔ b = e.exec := by
+    rw [← hb]; cases b <;> cases e.exec <;> simp
+  split_ifs with h1
+  · step as ⟨ b1, hb1 ⟩
+    have hpriv : (Private landed ↔ e.private = true) ↔ b1 = e.private := by
+      rw [← hb1]; cases b1 <;> cases e.private <;> simp
+    split_ifs with h2
+    · simp only [WP.spec_ok]
+      exact ⟨hexec.mpr h1, hpriv.mpr h2, fun _ _ => trivial,
+        fun h => absurd ⟨hexec.mpr h1, hpriv.mpr h2⟩ h⟩
+    · step as ⟨ r, hr ⟩
+      obtain ⟨hx, hp⟩ := bits_identity _ _ r hr
+      exact ⟨hx, hp, fun _ h => absurd (hpriv.mp h) h2, fun _ => hr⟩
+  · step as ⟨ r, hr ⟩
+    obtain ⟨hx, hp⟩ := bits_identity _ _ r hr
+    exact ⟨hx, hp, fun h _ => absurd (hexec.mp h) h1, fun _ => hr⟩
+
+/-! ## The predicates of the decision table -/
+
+/-- The live object is the entry's file: its bytes, and the entry's private
+bit. Any other permission bit may differ. -/
+def Is (e : deploy.Entry) (l : deploy.Live) : Prop :=
+  ∃ p, l = .Node e.object p ∧ (Private p ↔ e.private = true)
+
+/-- The live object is exactly what was displaced: its bytes and all twelve
+permission bits. -/
+def Exactly (k : deploy.Kept) (l : deploy.Live) : Prop := l = .Node k.object k.perm
+
+/-- The live object is exactly what the entry records as displaced. -/
+def Taken (e : deploy.Entry) (l : deploy.Live) : Prop := ∃ k, e.displaced = some k ∧ Exactly k l
+
+/-- Gripsack put the live object there: the stable link, the copy of `from`,
+or a file that holds the block of `from`. -/
+def Own (f : Option deploy.Entry) (l : deploy.Live) : Prop :=
+  l = .Stable ∨ ∃ e, f = some e ∧ (Is e l ∨ l = .Span e.object)
+
+/-- The destination is as the entry wants it. -/
+def Met (e : deploy.Entry) (l : deploy.Live) : Prop :=
+  match e.mode with
+  | .Link => l = .Stable
+  | .Copy => Is e l
+  | .Block => l = .Span e.object
+
+@[step]
+theorem identical_spec (e : deploy.Entry) (l : deploy.Live) :
+    deploy.identical e l ⦃ b => b = true ↔ Is e l ⦄ := by
+  unfold deploy.identical Is
+  cases l <;> simp only [WP.spec_ok, reduceCtorEq, false_and, exists_false, Bool.false_eq_true]
+  rename_i o p
+  step as ⟨ b, hb ⟩
+  split_ifs with h
+  · step as ⟨ b1, hb1 ⟩
+    have ho := hb.mp h
+    simp only [deploy.Live.Node.injEq, ho, true_and, exists_eq_left', decide_eq_true_eq]
+    rw [← hb1]
+    cases b1 <;> cases e.private <;> simp
+  · have ho : ¬ e.object = o := fun h' => h (hb.mpr h')
+    simp only [WP.spec_ok, Bool.false_eq_true, deploy.Live.Node.injEq, false_iff, not_exists,
+      not_and]
+    intro q h'
+    exact absurd h'.1.symm ho
+
+@[step]
+theorem exactly_spec (k : deploy.Kept) (l : deploy.Live) :
+    deploy.exactly k l ⦃ b => b = true ↔ Exactly k l ⦄ := by
+  unfold deploy.exactly Exactly
+  cases l <;> simp only [WP.spec_ok, reduceCtorEq, Bool.false_eq_true]
+  rename_i o p
+  step as ⟨ b, hb ⟩
+  split_ifs with h
+  · have ho := hb.mp h
+    simp only [WP.spec_ok, decide_eq_true_eq, deploy.Live.Node.injEq, ho, true_and]
+    exact eq_comm
+  · have ho : ¬ k.object = o := fun h' => h (hb.mpr h')
+    simp only [WP.spec_ok, Bool.false_eq_true, deploy.Live.Node.injEq, false_iff, not_and]
+    intro h'
+    exact absurd h'.symm ho
+
+@[step]
+theorem taken_spec (e : deploy.Entry) (l : deploy.Live) :
+    deploy.taken e l ⦃ b => b = true ↔ Taken e l ⦄ := by
+  unfold deploy.taken Taken
+  cases h : e.displaced with
+  | none => simp
+  | some k =>
+    simp only [Option.some.injEq, exists_eq_left']
+    step as ⟨ b, hb ⟩
+    exact hb
+
+@[step]
+theorem absent_spec (l : deploy.Live) : deploy.absent l ⦃ b => b = true ↔ l = .Absent ⦄ := by
+  unfold deploy.absent
+  cases l <;> simp
+
+@[step]
+theorem own_spec (f : Option deploy.Entry) (l : deploy.Live) :
+    deploy.own f l ⦃ b => b = true ↔ Own f l ⦄ := by
+  unfold deploy.own Own
+  cases l with
+  | Absent => simp [Is]
+  | Stable => simp
+  | Other => simp [Is]
+  | Node o p =>
+    cases f with
+    | none => simp
+    | some e =>
+      simp only [reduceCtorEq, Option.some.injEq, exists_eq_left', false_or, or_false]
+      step as ⟨ b, hb ⟩
+      exact hb
+  | Span d =>
+    cases f with
+    | none => simp
+    | some e =>
+      simp only [reduceCtorEq, Option.some.injEq, exists_eq_left', false_or, Is, false_and,
+        exists_false, deploy.Live.Span.injEq]
+      step as ⟨ b, hb ⟩
+      rw [hb]
+      exact eq_comm
+
+@[step]
+theorem met_spec (e : deploy.Entry) (l : deploy.Live) :
+    deploy.met e l ⦃ b => b = true ↔ Met e l ⦄ := by
+  unfold deploy.met Met
+  cases e.mode with
+  | Link => cases l <;> simp
+  | Copy =>
+    simp only
+    step as ⟨ b, hb ⟩
+    exact hb
+  | Block =>
+    cases l <;> simp only [WP.spec_ok, reduceCtorEq, Bool.false_eq_true]
+    rename_i d
+    step as ⟨ b, hb ⟩
+    simp only [hb, deploy.Live.Span.injEq]
+    exact eq_comm
+
+/-! ## The decision -/
+
+/-- `DEP-1`: `decide` writes only over what Gripsack may replace. Install is
+returned only when nothing stands there, or the object is Gripsack's own, or
+it already is the entry's file. Remove is returned only over Gripsack's own
+object, and Restore only into absence or over it, with what `from` recorded.
+Displace is returned only when the object is exactly what `to` records as
+displaced, by its bytes and all twelve bits. -/
+theorem decide_writes_only (f t : Option deploy.Entry) (l : deploy.Live) :
+    deploy.decide f t l ⦃ a =>
+      (a = .Install → ∃ e, t = some e ∧ (l = .Absent ∨ Own f l ∨ Is e l)) ∧
+      (a = .Displace → ∃ e, t = some e ∧ Taken e l) ∧
+      (a = .Remove → t = none ∧ Own f l) ∧
+      (∀ k, a = .Restore k → t = none ∧ (∃ e, f = some e ∧ e.displaced = some k) ∧
+        (l = .Absent ∨ Own f l)) ⦄ := by
+  unfold deploy.decide
+  cases t with
+  | none =>
+    cases f with
+    | none => simp
+    | some old =>
+      simp only
+      cases hk : old.displaced <;> simp only <;> step* <;> simp_all
+  | some e =>
+    simp only
+    step* <;> simp_all
+
+/-- What stands at the destination once the write `a` has been carried out:
+an install or a displacement leaves the entry `met`, a removal leaves nothing,
+and a restore leaves what was displaced, with all twelve bits. -/
+def Carried (t : Option deploy.Entry) (a : deploy.Action) (l' : deploy.Live) : Prop :=
+  match a with
+  | .Install => ∃ e, t = some e ∧ Met e l'
+  | .Displace => ∃ e, t = some e ∧ Met e l'
+  | .Remove => l' = .Absent
+  | .Restore k => l' = .Node k.object k.perm
+  | .Nothing => False
+  | .Unrestored _ => False
+  | .Drift => False
+
+/-- `DEP-2`: once an Install, a Displace, a Remove or a Restore has been
+carried out, `decide` on what stands there returns Nothing. Drift and
+Unrestored write nothing (`Converge.step_writes_as_decided`). -/
+theorem decide_idempotent (f t : Option deploy.Entry) (l l' : deploy.Live) :
+    deploy.decide f t l ⦃ a => Carried t a l' → deploy.decide f t l' = ok .Nothing ⦄ := by
+  have hmet : ∀ e, t = some e → Met e l' → deploy.decide f t l' = ok .Nothing := by
+    intro e ht h
+    subst ht
+    have hs : deploy.decide f (some e) l' ⦃ a => a = .Nothing ⦄ := by
+      unfold deploy.decide
+      simp only
+      step* <;> simp_all
+    obtain ⟨a, ha, rfl⟩ := spec_exists_ok hs
+    exact ha
+  have hgone : ∀ old, t = none → f = some old → old.displaced = none → l' = .Absent →
+      deploy.decide f t l' = ok .Nothing := by
+    intro old ht hf hk hl
+    subst ht hf hl
+    have hs : deploy.decide (some old) none .Absent ⦃ a => a = .Nothing ⦄ := by
+      unfold deploy.decide
+      simp only [hk]
+      step* <;> simp_all [Own, Is]
+    obtain ⟨a, ha, rfl⟩ := spec_exists_ok hs
+    exact ha
+  have hback : ∀ old k, t = none → f = some old → old.displaced = some k →
+      l' = .Node k.object k.perm → deploy.decide f t l' = ok .Nothing := by
+    intro old k ht hf hk hl
+    subst ht hf hl
+    have hs : deploy.decide (some old) none (.Node k.object k.perm) ⦃ a => a = .Nothing ⦄ := by
+      unfold deploy.decide
+      simp only [hk]
+      step* <;> simp_all [Exactly]
+    obtain ⟨a, ha, rfl⟩ := spec_exists_ok hs
+    exact ha
+  generalize (deploy.decide f t l' = ok deploy.Action.Nothing) = Q at hmet hgone hback ⊢
+  unfold deploy.decide
+  cases t with
+  | none =>
+    cases f with
+    | none => simp [Carried]
+    | some old =>
+      simp only
+      cases hk : old.displaced <;> simp only <;> step* <;> simp_all [Carried]
+  | some e =>
+    simp only
+    step* <;> simp_all [Carried]
+
+/-- `DEP-10`: a live file whose private bit is not the entry's is not `own`,
+`met` or `same`, whatever its bytes. `decide` writes there only when it is
+exactly what `to` records as displaced. -/
+theorem decide_bits_are_identity (f t : Option deploy.Entry) (o : ids.Digest) (p : U16)
+    (hf : ∀ e, f = some e → ¬ (Private p ↔ e.private = true))
+    (ht : ∀ e, t = some e → ¬ (Private p ↔ e.private = true)) :
+    deploy.decide f t (.Node o p) ⦃ a =>
+      (a = .Nothing ∧ t = none) ∨ a = .Drift ∨ (∃ k, a = .Unrestored k) ∨
+        (a = .Displace ∧ ∃ e, t = some e ∧ Taken e (.Node o p)) ⦄ := by
+  have hsame : ∀ e, ¬ (Private p ↔ e.private = true) → ¬ Is e (.Node o p) := by
+    rintro e hne ⟨q, hq, hp⟩
+    cases hq
+    exact hne hp
+  have hown : ¬ Own f (.Node o p) := by
+    rintro (h | ⟨e, he, h | h⟩)
+    · cases h
+    · exact hsame e (hf e he) h
+    · cases h
+  have hmet : ∀ e, ¬ (Private p ↔ e.private = true) → ¬ Met e (.Node o p) := by
+    intro e hne h
+    unfold Met at h
+    cases hm : e.mode <;> simp only [hm, reduceCtorEq] at h
+    exact hsame e hne h
+  unfold deploy.decide
+  cases t with
+  | none =>
+    cases f with
+    | none => simp
+    | some old =>
+      simp only
+      cases hk : old.displaced <;> simp only <;> step* <;> simp_all
+  | some e =>
+    simp only
+    have h1 := hsame e (ht e rfl)
+    have h2 := hmet e (ht e rfl)
+    step* <;> simp_all
+
+/-- Two computations that decide equivalent propositions return the same. -/
+theorem same_decision {x y : Result Bool} {P Q : Prop} (hx : x ⦃ b => b = true ↔ P ⦄)
+    (hy : y ⦃ b => b = true ↔ Q ⦄) (h : P ↔ Q) : x = y := by
+  obtain ⟨a, rfl, ha⟩ := spec_exists_ok hx
+  obtain ⟨b, rfl, hb⟩ := spec_exists_ok hy
+  congr
+  cases a <;> cases b <;> simp_all
+
+/-- `DEP-10`: two live files with one object whose permission bits agree on
+`private` get the same action, whatever their other bits, unless one of them
+is exactly a file that `from` or `to` displaced: that comparison is by all
+twelve bits. -/
+theorem decide_ignores_other_bits (f t : Option deploy.Entry) (o : ids.Digest) (p q : U16)
+    (hpq : Private p ↔ Private q)
+    (hk : ∀ e k, f = some e ∨ t = some e → e.displaced = some k → k.object = o →
+      k.perm ≠ p ∧ k.perm ≠ q) :
+    deploy.decide f t (.Node o p) = deploy.decide f t (.Node o q) := by
+  have his : ∀ e, Is e (.Node o p) ↔ Is e (.Node o q) := by
+    intro e
+    simp [Is, hpq]
+  have hown : ∀ g, deploy.own g (.Node o p) = deploy.own g (.Node o q) := fun g =>
+    same_decision (own_spec _ _) (own_spec _ _) (by simp [Own, his])
+  have hmet : ∀ e, deploy.met e (.Node o p) = deploy.met e (.Node o q) := fun e =>
+    same_decision (met_spec _ _) (met_spec _ _) (by unfold Met; cases e.mode <;> simp [his])
+  have hsame : ∀ e, deploy.identical e (.Node o p) = deploy.identical e (.Node o q) := fun e =>
+    same_decision (identical_spec _ _) (identical_spec _ _) (his e)
+  have habsent : deploy.absent (.Node o p) = deploy.absent (.Node o q) := rfl
+  have hexact : ∀ e k, f = some e ∨ t = some e → e.displaced = some k →
+      deploy.exactly k (.Node o p) = deploy.exactly k (.Node o q) := by
+    intro e k he hd
+    refine same_decision (exactly_spec _ _) (exactly_spec _ _) ?_
+    simp only [Exactly, deploy.Live.Node.injEq]
+    constructor
+    · rintro ⟨rfl, rfl⟩
+      exact absurd rfl (hk e k he hd rfl).1
+    · rintro ⟨rfl, rfl⟩
+      exact absurd rfl (hk e k he hd rfl).2
+  unfold deploy.decide
+  cases t with
+  | none =>
+    cases f with
+    | none => rfl
+    | some old =>
+      simp only
+      cases hd : old.displaced with
+      | none => simp only [hown]
+      | some k => simp only [hown, hexact old k (Or.inl rfl) hd, habsent]
+  | some e =>
+    simp only [hown, hmet, hsame, habsent]
+    cases hd : e.displaced with
+    | none => simp only [deploy.taken, hd]
+    | some k => simp only [deploy.taken, hd, hexact e k (Or.inr rfl) hd]
+
+/-! ## What converge may discard, and what it must record -/
+
+/-- The entry names the object: it is the entry's file, or exactly what the
+entry displaced. -/
+def Named (e : Option deploy.Entry) (l : deploy.Live) : Prop :=
+  ∃ x, e = some x ∧ (Is x l ∨ Taken x l)
+
+/-- The destination is a block in a file of the user's. -/
+def IsBlock (e : Option deploy.Entry) : Prop := ∃ x, e = some x ∧ x.mode = .Block
+
+/-- An object that came out of a destination is known: the stable link, or a
+file that `from` or `to` names. At a block destination nothing is known: the
+file is the user's. -/
+def Known (f t : Option deploy.Entry) (out : deploy.Live) : Prop :=
+  ¬ IsBlock f ∧ ¬ IsBlock t ∧ (out = .Stable ∨ Named f out ∨ Named t out)
+
+@[step]
+theorem named_spec (e : Option deploy.Entry) (l : deploy.Live) :
+    deploy.named e l ⦃ b => b = true ↔ Named e l ⦄ := by
+  unfold deploy.named Named
+  cases e with
+  | none => simp
+  | some x =>
+    simp only [Option.some.injEq, exists_eq_left']
+    step* <;> simp_all
+
+@[step]
+theorem block_spec (e : Option deploy.Entry) :
+    deploy.block e ⦃ b => b = true ↔ IsBlock e ⦄ := by
+  unfold deploy.block IsBlock
+  cases e with
+  | none => simp
+  | some x =>
+    simp only [Option.some.injEq, exists_eq_left']
+    cases x.mode <;> simp
+
+/-- `DEP-7`: what `known` admits. -/
+@[step]
+theorem known_spec (f t : Option deploy.Entry) (out : deploy.Live) :
+    deploy.known f t out ⦃ b => b = true ↔ Known f t out ⦄ := by
+  unfold deploy.known Known
+  step as ⟨ b, hb ⟩
+  split_ifs with h
+  · simp_all
+  · step as ⟨ b1, hb1 ⟩
+    split_ifs with h1
+    · simp_all
+    · cases out with
+      | Absent => simp_all [Named, Is, Taken, Exactly]
+      | Stable => simp_all
+      | Other => simp_all [Named, Is, Taken, Exactly]
+      | Span d => simp_all [Named, Is, Taken, Exactly]
+      | Node o p =>
+        simp only
+        step* <;> simp_all
+
+/-- `to` is present and does not carry what `from` displaced. -/
+def Dropped (f t : Option deploy.Entry) (k : deploy.Kept) : Prop :=
+  ∃ x y, f = some x ∧ x.displaced = some k ∧ t = some y ∧ y.displaced ≠ some k
+
+theorem carries_spec (e : deploy.Entry) (k : deploy.Kept) :
+    deploy.carries e k ⦃ b => b = true ↔ e.displaced = some k ⦄ := by
+  unfold deploy.carries
+  cases hd : e.displaced with
+  | none => simp
+  | some c =>
+    simp only [Option.some.injEq]
+    step as ⟨ b, hb ⟩
+    obtain ⟨co, cp⟩ := c
+    obtain ⟨ko, kp⟩ := k
+    simp only [deploy.Kept.mk.injEq] at hb ⊢
+    split_ifs with h <;> simp_all
+
+@[step]
+theorem dropped_spec (f t : Option deploy.Entry) :
+    deploy.dropped f t ⦃ r => ∀ k, r = some k ↔ Dropped f t k ⦄ := by
+  unfold deploy.dropped Dropped
+  cases f with
+  | none => simp
+  | some x =>
+    simp only
+    cases hd : x.displaced with
+    | none => simp [hd]
+    | some kept =>
+      cases t with
+      | none => simp
+      | some y =>
+        simp only
+        step with carries_spec as ⟨ b, hb ⟩
+        split_ifs with h
+        · simp only [WP.spec_ok, reduceCtorEq, false_iff]
+          rintro k ⟨x', y', hx, hk, hy, hne⟩
+          cases hx
+          cases hy
+          rw [hd] at hk
+          cases hk
+          exact hne (hb.mp h)
+        · simp only [WP.spec_ok, hd, Option.some.injEq]
+          intro k
+          constructor
+          · rintro rfl
+            exact ⟨x, y, rfl, hd, rfl, fun h' => h (hb.mpr h')⟩
+          · rintro ⟨x', y', hx, hk, hy, hne⟩
+            cases hx
+            rw [hd] at hk
+            exact Option.some.inj hk
+
+/-- `DEP-4`: `carry` changes nothing but `displaced`, and keeps the
+`displaced` of `from` exactly when the destination is in both manifests. A
+carried entry drops nothing, so no record is owed for it. -/
+theorem carry_keeps_displaced (f : Option deploy.Entry) (t : deploy.Entry) :
+    deploy.carry f t ⦃ r =>
+      r.mode = t.mode ∧ r.object = t.object ∧ r.exec = t.exec ∧ r.private = t.private ∧
+      (∀ e, f = some e → r.displaced = e.displaced) ∧ (f = none → r = t) ∧
+      ∀ k, ¬ Dropped f (some r) k ⦄ := by
+  unfold deploy.carry Dropped
+  cases f with
+  | none => simp
+  | some e => simp
+
+/-- `PRIV-2`: an entry's object is published under the shared root exactly
+when the entry is a link. -/
+theorem area_shared_iff_link (mode : deploy.Mode) :
+    deploy.area mode ⦃ a => a = .Shared ↔ mode = .Link ⦄ := by
+  unfold deploy.area
+  cases mode <;> simp
+
+/-! ## The manifest and the worklist -/
+
+attribute [local instance] Classical.propDecidable
+
+@[step]
+theorem DestId.same_spec (a b : ids.DestId) : ids.DestId.same a b ⦃ r => r = true ↔ a = b ⦄ := by
+  unfold ids.DestId.same
+  obtain ⟨x⟩ := a
+  obtain ⟨y⟩ := b
+  simp
+
+@[step]
+theorem DestId.value_spec (a : ids.DestId) : ids.DestId.value a ⦃ r => r = a.index ⦄ := by
+  unfold ids.DestId.value
+  simp
+
+@[simp]
+theorem deref_val {α : Type} (v : alloc.vec.Vec α) : (alloc.vec.Vec.deref v).val = v.val := by
+  simp [alloc.vec.Vec.deref]
+
+/-- The destinations of a manifest, in its order. -/
+def Dests (m : deploy.Manifest) : List ids.DestId := m.slots.val.map (·.dest)
+
+/-- The destinations only `f` has, in its order. -/
+noncomputable def Removed (f t : deploy.Manifest) : List ids.DestId :=
+  (f.slots.val.filter (fun s => decide (s.dest ∉ Dests t))).map (·.dest)
+
+theorem mem_removed (f t : deploy.Manifest) (d : ids.DestId) :
+    d ∈ Removed f t ↔ d ∈ Dests f ∧ d ∉ Dests t := by
+  unfold Removed
+  simp only [List.mem_map, List.mem_filter, decide_eq_true_eq, Dests]
+  constructor
+  · rintro ⟨s, ⟨hs, hn⟩, rfl⟩
+    exact ⟨⟨s, hs, rfl⟩, hn⟩
+  · rintro ⟨⟨s, hs, rfl⟩, hn⟩
+    exact ⟨s, ⟨hs, hn⟩, rfl⟩
+
+/-- Slots are in strictly ascending order of destination. -/
+def Ascending (slots : List deploy.Slot) : Prop :=
+  ∀ j (h : j < slots.length), 0 < j → slots[j - 1].dest.index.val < slots[j].dest.index.val
+
+/-- Ascending slots name every destination once. -/
+theorem ascending_nodup {l : List deploy.Slot} (h : Ascending l) : (l.map (·.dest)).Nodup := by
+  have mono : ∀ j (hj : j < l.length) i, i < j →
+      ∃ hi : i < l.length, l[i].dest.index.val < l[j].dest.index.val := by
+    intro j
+    induction j with
+    | zero => intro _ i hi; omega
+    | succ n ih =>
+      intro hj i hi
+      have hstep := h (n + 1) hj (by omega)
+      simp only [Nat.add_sub_cancel] at hstep
+      by_cases hin : i = n
+      · subst hin
+        exact ⟨by omega, hstep⟩
+      · obtain ⟨hi', hlt⟩ := ih (by omega) i (by omega)
+        exact ⟨hi', by omega⟩
+  rw [List.Nodup, List.pairwise_iff_getElem]
+  intro i j hi hj hij heq
+  simp only [List.length_map] at hi hj
+  simp only [List.getElem_map] at heq
+  obtain ⟨_, hlt⟩ := mono j hj i hij
+  rw [heq] at hlt
+  omega
+
+theorem ascending_spec (slots : Slice deploy.Slot) :
+    deploy.ascending slots ⦃ r => r = true ↔ Ascending slots.val ⦄ := by
+  unfold deploy.ascending deploy.ascending_loop
+  apply loop.spec_decr_nat (fun i : Usize => slots.val.length - i.val)
+    (fun i : Usize => 1 ≤ i.val ∧ ∀ j (h : j < slots.val.length), 0 < j → j < i.val →
+      slots.val[j - 1].dest.index.val < slots.val[j].dest.index.val)
+  · intro i ⟨hi, hprefix⟩
+    unfold deploy.ascending_loop.body
+    dsimp only
+    by_cases hlt : i < slots.len
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : i.val < slots.val.length := by scalar_tac
+      step as ⟨ i2, hi2 ⟩
+      have hi2' : i2.val = i.val - 1 := hi2
+      step as ⟨ x, hx ⟩
+      step as ⟨ a, ha ⟩
+      step as ⟨ y, hy ⟩
+      step as ⟨ b, hb ⟩
+      simp only [hi2'] at hx
+      by_cases hge : a ≥ b
+      · simp only [hge, ↓reduceIte, WP.spec_ok, Bool.false_eq_true, false_iff]
+        intro hasc
+        have := hasc i.val hlt' (by omega)
+        rw [← hx, ← hy, ← ha, ← hb] at this
+        scalar_tac
+      · simp only [hge, ↓reduceIte]
+        step as ⟨ i5, hi5 ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        intro j hj hpos hji
+        by_cases hlt'' : j < i.val
+        · exact hprefix j hj hpos hlt''
+        · have : j = i.val := by scalar_tac
+          subst this
+          rw [← hx, ← hy, ← ha, ← hb]
+          scalar_tac
+    · simp only [hlt, ↓reduceIte, WP.spec_ok, true_iff]
+      intro j hj hpos
+      exact hprefix j hj hpos (by scalar_tac)
+  · refine ⟨by simp, ?_⟩
+    intro j _ hpos hj
+    simp at hj
+    omega
+
+/-- A manifest is admitted exactly when its slots ascend, and then it names
+every destination once. -/
+theorem Manifest.new_spec (slots : alloc.vec.Vec deploy.Slot) (rest : ids.Digest) :
+    deploy.Manifest.new slots rest ⦃ r =>
+      (r = none ↔ ¬ Ascending slots.val) ∧
+      ∀ m, r = some m → m.slots = slots ∧ m.rest = rest ∧ m.vacant = false ∧ (Dests m).Nodup ⦄ := by
+  unfold deploy.Manifest.new
+  step with ascending_spec as ⟨ b, hb ⟩
+  have hb' : b = true ↔ Ascending slots.val := by simpa using hb
+  split_ifs with h
+  · simp only [WP.spec_ok, reduceCtorEq, false_iff, not_not, Option.some.injEq]
+    refine ⟨hb'.mp h, ?_⟩
+    rintro m rfl
+    exact ⟨rfl, rfl, rfl, ascending_nodup (hb'.mp h)⟩
+  · simp only [WP.spec_ok, true_iff]
+    exact ⟨fun h' => h (hb'.mpr h'), fun m hm => by cases hm⟩
+
+/-- The first slot of a destination, if any. -/
+theorem position_spec (slots : Slice deploy.Slot) (d : ids.DestId) :
+    deploy.position slots d ⦃ r =>
+      (r = none → d ∉ slots.val.map (·.dest)) ∧
+      ∀ i, r = some i → ∃ h : i.val < slots.val.length, slots.val[i.val].dest = d ⦄ := by
+  unfold deploy.position deploy.position_loop
+  apply loop.spec_decr_nat (fun i : Usize => slots.val.length - i.val)
+    (fun i : Usize => ∀ j (hj : j < slots.val.length), j < i.val → slots.val[j].dest ≠ d)
+  · intro i hprefix
+    unfold deploy.position_loop.body
+    dsimp only
+    by_cases hlt : i < slots.len
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : i.val < slots.val.length := by scalar_tac
+      step as ⟨ s, hs ⟩
+      step as ⟨ b, hb ⟩
+      by_cases hbt : b = true
+      · simp only [hbt, ↓reduceIte, WP.spec_ok]
+        refine ⟨nofun, ?_⟩
+        intro i' hi'
+        cases hi'
+        exact ⟨hlt', by rw [← hs]; exact hb.mp hbt⟩
+      · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
+        step as ⟨ i2, hi2 ⟩
+        refine ⟨?_, by scalar_tac⟩
+        intro j hj hji
+        by_cases hlt'' : j < i.val
+        · exact hprefix j hj hlt''
+        · have : j = i.val := by scalar_tac
+          subst this
+          rw [← hs]
+          exact fun h => hbt (hb.mpr h)
+    · simp only [hlt, ↓reduceIte, WP.spec_ok]
+      refine ⟨fun _ => ?_, fun i' h => by cases h⟩
+      rw [List.mem_map]
+      rintro ⟨s, hs, rfl⟩
+      obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hs
+      exact hprefix k hk (by scalar_tac) rfl
+  · intro j hj hji
+    simp at hji
+
+@[step]
+theorem lacks_spec (slots : Slice deploy.Slot) (d : ids.DestId) :
+    deploy.lacks slots d ⦃ b => b = true ↔ d ∉ slots.val.map (·.dest) ⦄ := by
+  unfold deploy.lacks
+  step with position_spec as ⟨ o, h1, h2 ⟩
+  cases o with
+  | none => simpa using h1 rfl
+  | some i =>
+    obtain ⟨h, hd⟩ := h2 i rfl
+    have : d ∈ slots.val.map (·.dest) := List.mem_map.mpr ⟨_, List.getElem_mem h, hd⟩
+    simpa using this
+
+/-- The entry of a destination: none exactly when the manifest does not name
+it, and otherwise the entry of one of its slots. -/
+theorem Manifest.entry_spec (m : deploy.Manifest) (d : ids.DestId) :
+    deploy.Manifest.entry m d ⦃ r =>
+      (r = none ↔ d ∉ Dests m) ∧
+      ∀ e, r = some e → ({ dest := d, entry := e } : deploy.Slot) ∈ m.slots.val ⦄ := by
+  unfold deploy.Manifest.entry
+  step with position_spec as ⟨ o, h1, h2 ⟩
+  cases o with
+  | none =>
+    simp only [WP.spec_ok, true_iff, reduceCtorEq, IsEmpty.forall_iff, implies_true, and_true]
+    simpa [Dests] using h1 rfl
+  | some i =>
+    obtain ⟨h, hd⟩ := h2 i rfl
+    simp only [deref_val] at h hd
+    simp only
+    step as ⟨ s, hs ⟩
+    have hmem : s ∈ m.slots.val := by
+      rw [hs]
+      exact List.getElem_mem _
+    have hdest : s.dest = d := by
+      rw [hs]
+      simpa using hd
+    refine ⟨?_, ?_⟩
+    · simp only [reduceCtorEq, false_iff, not_not, Dests]
+      exact List.mem_map.mpr ⟨s, hmem, hdest⟩
+    · intro e he
+      cases he
+      rw [← hdest]
+      exact hmem
+
+/-- A loop over a list that appends `g x` for each `x` with `keep x`, in
+order, to what it was given. -/
+theorem append_spec {α β γ : Type} (xs : List γ) (keep : γ → Bool) (g : γ → α)
+    (ret : alloc.vec.Vec α → β) (acc0 : alloc.vec.Vec α)
+    (body : alloc.vec.Vec α × Usize → Result (ControlFlow (alloc.vec.Vec α × Usize) β))
+    (hbody : ∀ (acc : alloc.vec.Vec α) (i : Usize), acc.val.length ≤ acc0.val.length + i.val →
+      body (acc, i) ⦃ r =>
+        (xs.length ≤ i.val ∧ r = .done (ret acc)) ∨
+        (∃ h : i.val < xs.length, ∃ (acc' : alloc.vec.Vec α) (i' : Usize), r = .cont (acc', i') ∧
+          i'.val = i.val + 1 ∧
+          acc'.val = if keep xs[i.val] then acc.val ++ [g xs[i.val]] else acc.val) ⦄) :
+    loop body (acc0, 0#usize) ⦃ r =>
+      ∃ acc, r = ret acc ∧ acc.val = acc0.val ++ (xs.filter keep).map g ⦄ := by
+  apply loop.spec_decr_nat (fun s : alloc.vec.Vec α × Usize => xs.length - s.2.val)
+    (fun s : alloc.vec.Vec α × Usize => s.1.val.length ≤ acc0.val.length + s.2.val ∧
+      s.2.val ≤ xs.length ∧ s.1.val = acc0.val ++ ((xs.take s.2.val).filter keep).map g)
+  · rintro ⟨acc, i⟩ ⟨hlen, hin, hacc⟩
+    dsimp only at hlen hin hacc
+    refine WP.spec_mono (hbody acc i hlen) ?_
+    rintro r (⟨hn, rfl⟩ | ⟨hn, acc', i', rfl, hi', hacc'⟩)
+    · have : i.val = xs.length := by omega
+      dsimp only
+      refine ⟨acc, rfl, ?_⟩
+      rw [hacc, this, List.take_length]
+    · dsimp only
+      refine ⟨⟨?_, by omega, ?_⟩, by omega⟩
+      · rw [hacc']
+        split_ifs <;> (try simp) <;> omega
+      · rw [hacc', hi', List.take_succ_eq_append_getElem hn, List.filter_append, List.map_append,
+          hacc]
+        by_cases hp : keep xs[i.val] <;> simp [hp]
+  · simp
+
+set_option hygiene false in
+/-- The exact form of `worklist`: the destinations only `f` has, then every
+destination of `t`. Each theorem below proves it for itself, so a change to
+the loops is rejected by the theorem that states what the change breaks. -/
+local macro "worklist_exact" : tactic => `(tactic| (
+  unfold deploy.worklist
+  have h0 : deploy.worklist_loop0 f t (alloc.vec.Vec.new ids.DestId) 0#usize ⦃ r =>
+      r.1 = t ∧ r.2.val = Removed f t ⦄ := by
+    unfold deploy.worklist_loop0
+    refine WP.spec_mono (append_spec f.slots.val (fun s => decide (s.dest ∉ Dests t)) (·.dest)
+      (fun acc => (t, acc)) (alloc.vec.Vec.new ids.DestId) _ ?_) ?_
+    · intro acc i hlen
+      dsimp only
+      unfold deploy.worklist_loop0.body
+      dsimp only
+      by_cases hlt : i < alloc.vec.Vec.len f.slots
+      · simp only [hlt, ↓reduceIte]
+        have hlt' : i.val < f.slots.val.length := by scalar_tac
+        step as ⟨ s, hs ⟩
+        step as ⟨ b, hb ⟩
+        have hb' : b = true ↔ s.dest ∉ Dests t := by simpa [Dests] using hb
+        have hlen' : acc.val.length ≤ i.val := by simpa using hlen
+        have hroom' : acc.val.length < Usize.max := by scalar_tac
+        by_cases hbt : b = true
+        · simp only [hbt, ↓reduceIte]
+          step as ⟨ out1, hout1 ⟩
+          step as ⟨ i2, hi2 ⟩
+          refine Or.inr ⟨hlt', out1, i2, rfl, hi2, ?_⟩
+          simp [← hs, hb'.mp hbt, hout1]
+        · simp only [hbt, Bool.false_eq_true, ↓reduceIte, bind_tc_ok]
+          step as ⟨ i2, hi2 ⟩
+          refine Or.inr ⟨hlt', acc, i2, rfl, hi2, ?_⟩
+          have hin : s.dest ∈ Dests t := by
+            by_contra hn
+            exact hbt (hb'.mpr hn)
+          simp [← hs, hin]
+      · simp only [hlt, ↓reduceIte]
+        exact (WP.spec_ok _).mpr (Or.inl ⟨by scalar_tac, rfl⟩)
+    · rintro r ⟨acc, rfl, hacc⟩
+      exact ⟨rfl, by simpa [Removed] using hacc⟩
+  have h1 : ∀ out : alloc.vec.Vec ids.DestId, out.val.length ≤ f.slots.val.length →
+      deploy.worklist_loop1 t out 0#usize ⦃ r => r.val = out.val ++ Dests t ⦄ := by
+    intro out hout
+    unfold deploy.worklist_loop1
+    refine WP.spec_mono (append_spec t.slots.val (fun _ => true) (·.dest) id out _ ?_) ?_
+    · intro acc i hlen
+      dsimp only
+      unfold deploy.worklist_loop1.body
+      dsimp only
+      by_cases hlt : i < alloc.vec.Vec.len t.slots
+      · simp only [hlt, ↓reduceIte]
+        have hlt' : i.val < t.slots.val.length := by scalar_tac
+        step as ⟨ s, hs ⟩
+        have hroom' : acc.val.length < Usize.max := by scalar_tac
+        step as ⟨ out1, hout1 ⟩
+        step as ⟨ j1, hj1 ⟩
+        exact Or.inr ⟨hlt', out1, j1, rfl, hj1, by simp [← hs, hout1]⟩
+      · simp only [hlt, ↓reduceIte]
+        exact (WP.spec_ok _).mpr (Or.inl ⟨by scalar_tac, rfl⟩)
+    · rintro r ⟨acc, rfl, hacc⟩
+      simpa [Dests] using hacc
+  apply WP.spec_bind h0
+  rintro ⟨to1, out⟩ ⟨hto, hout⟩
+  dsimp only at hto hout ⊢
+  subst hto
+  refine WP.spec_mono (h1 out ?_) ?_
+  · rw [hout]
+    simp only [Removed, List.length_map]
+    exact List.length_filter_le _ _
+  · intro r hr
+    rw [hr, hout]))
+
+/-- `DEP-5`: `worklist` contains every destination of `from ∪ to`, and each
+once: a destination in both, a link that does not change included. -/
+theorem worklist_complete (f t : deploy.Manifest)
+    (hroom : f.slots.val.length + t.slots.val.length ≤ Usize.max)
+    (hf : (Dests f).Nodup) (ht : (Dests t).Nodup) :
+    deploy.worklist f t ⦃ out =>
+      (∀ d, d ∈ out.val ↔ d ∈ Dests f ∨ d ∈ Dests t) ∧ out.val.Nodup ⦄ := by
+  have hexact : deploy.worklist f t ⦃ out => out.val = Removed f t ++ Dests t ⦄ := by
+    worklist_exact
+  refine WP.spec_mono hexact ?_
+  intro out hout
+  rw [hout]
+  refine ⟨?_, ?_⟩
+  · intro d
+    rw [List.mem_append, mem_removed]
+    by_cases h : d ∈ Dests t <;> simp [h]
+  · have hrem : (Removed f t).Nodup :=
+      List.Nodup.sublist (List.Sublist.map _ List.filter_sublist) hf
+    exact List.Nodup.append hrem ht (fun d h1 h2 => ((mem_removed f t d).mp h1).2 h2)
+
+/-- `DEP-11`: `worklist` puts every destination that only `from` has before
+every destination of `to`, which follow in the order of `to`. -/
+theorem worklist_removes_first (f t : deploy.Manifest)
+    (hroom : f.slots.val.length + t.slots.val.length ≤ Usize.max) :
+    deploy.worklist f t ⦃ out =>
+      ∃ pre, out.val = pre ++ Dests t ∧ (∀ d ∈ pre, d ∈ Dests f ∧ d ∉ Dests t) ∧
+        ∀ d ∈ Dests f, d ∉ Dests t → d ∈ pre ⦄ := by
+  have hexact : deploy.worklist f t ⦃ out => out.val = Removed f t ++ Dests t ⦄ := by
+    worklist_exact
+  refine WP.spec_mono hexact ?_
+  intro out hout
+  exact ⟨Removed f t, hout, fun d hd => (mem_removed f t d).mp hd,
+    fun d hd hn => (mem_removed f t d).mpr ⟨hd, hn⟩⟩
+
+end Gripsack.Kernel.Deploy
