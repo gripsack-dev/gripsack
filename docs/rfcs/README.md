@@ -34,7 +34,7 @@ This workflow follows [writfold's adoption of Omnigraph's RFC process](https://g
 
 The old headings, status lines, promises, release numbers and paths in historical prose describe their time. Each RFC links its exact original and its tracking issue, including later changes of direction. Numeric citations such as `plan/0002 §4` in historical commits, code comments and versioned schemas resolve by **Legacy** below. For an old revision, use the original path in that revision. Import dates on GitHub are not historical acceptance or completion dates. The drafting date is the document's stated date where available, otherwise the first recorded Git addition. The credited Git author is not a claim of sole authorship.
 
-Start with the [verified foundation (#306)](https://github.com/gripsack-dev/gripsack/issues/306) for remaining storage proofs and the [front door (#310)](https://github.com/gripsack-dev/gripsack/issues/310) for IR11 and daily-use commands. The [handover reconciliation (#309)](https://github.com/gripsack-dev/gripsack/issues/309) links the surviving follow-ups; its closed state is for the review, not those changes.
+Start with [Gripsack 0.7 (#470)](https://github.com/gripsack-dev/gripsack/issues/470) for the schema, the lock, the commands and the deployment model, and the [verified foundation (#306)](https://github.com/gripsack-dev/gripsack/issues/306) for the proof toolchain and gate. The [front door (#310)](https://github.com/gripsack-dev/gripsack/issues/310) is superseded. The [handover reconciliation (#309)](https://github.com/gripsack-dev/gripsack/issues/309) links the surviving follow-ups; its closed state is for the review, not those changes.
 
 ## Registry
 
@@ -101,5 +101,6 @@ Creation order; new proposals use `—` in the Legacy column.
 | <a id="legacy-0056a"></a>0056a | [Reconcile the original handover against the 0.51 tree](2026-11-08-handover-reconciliation.md) | superseded | complete | [#307](https://github.com/gripsack-dev/gripsack/issues/307) |
 | <a id="legacy-0057"></a>0057 | [Shorten qualification without dropping gates](2026-11-08-fast-qualification.md) | accepted | complete | [#308](https://github.com/gripsack-dev/gripsack/issues/308) |
 | <a id="legacy-0058"></a>0058 | [Close the historical handover and identify surviving work](2026-11-09-handover-final.md) | accepted | complete | [#309](https://github.com/gripsack-dev/gripsack/issues/309) |
-| <a id="legacy-0059"></a>0059 | [Simplify approval, workspace syntax and everyday commands](2026-11-09-front-door.md) | accepted | in-progress | [#310](https://github.com/gripsack-dev/gripsack/issues/310) |
+| <a id="legacy-0059"></a>0059 | [Simplify approval, workspace syntax and everyday commands](2026-11-09-front-door.md) | superseded | partial | [#310](https://github.com/gripsack-dev/gripsack/issues/310) |
 | — | [Syntax-check bash hook and check bodies before the generation flips](2026-12-02-shell-body-syntax-check.md) | accepted | complete | [#445](https://github.com/gripsack-dev/gripsack/issues/445) |
+| — | [Gripsack 0.7: one small file for project shells and the home directory](2026-12-04-gripsack-0-7.md) | accepted | in-progress | [#470](https://github.com/gripsack-dev/gripsack/issues/470) |

@@ -5,7 +5,7 @@ status: "accepted"
 implementation: "in-progress"
 authors: ["tknawara"]
 created: "2026-11-08"
-updated: "2026-11-22"
+updated: "2026-12-04"
 issue: "https://github.com/gripsack-dev/gripsack/issues/306"
 milestone: "Later"
 supersedes: ["2026-09-10-verified-policy-kernels", "2026-09-24-handover-bundle-import"]
@@ -15,6 +15,8 @@ legacy_id: "0056"
 ---
 
 # RFC: Build a Lean-proved transaction kernel and explicit storage protocols
+
+> **Amended 2026-12-04** by [Gripsack 0.7](2026-12-04-gripsack-0-7.md), sections "Deployment model" and "Kernel and proofs". The rings, the Aeneas and Lean toolchain, the axiom audit and the proof gate stand. The undo-journal machines (journal run, recover, apply, rollback, activation), the directory fence and phases F3 and F5 are replaced by the stage, commit, converge model and its theorems T1 to T7. The text below is the record of what was built before that decision.
 
 > **Backfill note (2026-11-20).** Owner-approved 2026-11-08. F0 and F1/GO landed in 0.52 ([#212](https://github.com/gripsack-dev/gripsack/pull/212)); §24.4, not the stale ‘F2 in progress’ header, records every F2 exit box checked. [#214](https://github.com/gripsack-dev/gripsack/pull/214)/#221/#222/#223/#229/#231/#233/#234/#236/#237/#238/#239 delivered all ten steps through dissolution; 0.54 ([#240](https://github.com/gripsack-dev/gripsack/pull/240)) shipped the result. K1–K6 and kernel ordering claims are not end-to-end storage P1–P4. A debug-only legacy recovery residue explicitly remains outside the F2 exit. The plan replaces 0047’s tooling decision, 0048 §§6/9/10 as gates and the formal/evidence portions of 0049–0055, not those whole RFCs or their runtime safety guarantees.
 > [Original design 0056](https://github.com/gripsack-dev/gripsack/blob/7924bc2b844d109dbb520040f5954ad237007ff3/plan/0056-verified-foundation.md) · [tracking issue #306](https://github.com/gripsack-dev/gripsack/issues/306). The text below is the historical record.
