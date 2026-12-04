@@ -1,18 +1,18 @@
 //! Spec: docs/spec/store.md
 //!
 //! Staging, sealing and publishing a tree. The three steps are three types,
-//! so nothing reaches `store/` that was not hashed here (`STORE-1`):
-//! [`stage`] gives a private directory under `staging/`, [`seal`] names it by
-//! its digest, fixes its modes and syncs it, and [`publish`] renames it to
-//! `store/DIGEST`. A crash leaves debris in `staging/`, never a partial
-//! object.
+//! so nothing reaches `store/` or `private/` that was not hashed here
+//! (`STORE-1`): [`stage`] gives a private directory under `staging/`,
+//! [`seal`] names it by its digest, fixes its modes and syncs it, and
+//! [`publish`] renames it to `DIGEST` under the root of its [`Area`]. A
+//! crash leaves debris in `staging/`, never a partial object.
 //!
 //! The root of an object is the one directory that gets its `0555` after it
 //! has its name: a directory moves to another parent only while its owner
 //! may write it. [`present`] finishes a root a crash left in between.
 
 use super::tree;
-use super::{Home, PRIVATE, Sha256, StoreError};
+use super::{Area, Home, PRIVATE, Sha256, StoreError};
 use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
 use std::io;
 
@@ -208,16 +208,17 @@ fn close<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<()> {
     fs.sync_dir(dir)
 }
 
-/// Give the sealed tree its name, `store/DIGEST`, in one rename. When the
-/// name is taken, someone published the same object: theirs is kept as it
-/// is and the staged copy is removed.
+/// Give the sealed tree its name, `DIGEST` under the root of `area`, in one
+/// rename. When the name is taken, someone published the same object:
+/// theirs is kept as it is and the staged copy is removed.
 pub fn publish<F: Fs>(
     sealed: Sealed<F::Dir>,
+    area: Area,
     home: &Home<F::Dir>,
     fs: &F,
 ) -> Result<Sha256, StoreError> {
     let Sealed { staged, digest } = sealed;
-    place(staged, &digest, home, fs)?;
+    place(staged, &digest, area, home, fs)?;
     Ok(digest)
 }
 
@@ -239,7 +240,7 @@ impl Hashed {
 
 /// Publish a sealed tree as the Package object of the Conda archive it was
 /// extracted from: `store/ARCHIVE`, named by the digest of the archive and
-/// not by its tree (D-0007). Returns the tree digest, which whoever refers
+/// not by its tree (D-0007). A package is part of a tool, so it is shared. Returns the tree digest, which whoever refers
 /// to the package records beside its name: it is what `doctor --store`
 /// compares the object with.
 pub fn publish_package<F: Fs>(
@@ -249,7 +250,7 @@ pub fn publish_package<F: Fs>(
     fs: &F,
 ) -> Result<Sha256, StoreError> {
     let Sealed { staged, digest } = sealed;
-    place(staged, &archive.digest(), home, fs)?;
+    place(staged, &archive.digest(), Area::Shared, home, fs)?;
     Ok(digest)
 }
 
@@ -269,32 +270,40 @@ pub fn verify_package<F: FsRead>(
 fn place<F: Fs>(
     staged: Staged<F::Dir>,
     name: &Sha256,
+    area: Area,
     home: &Home<F::Dir>,
     fs: &F,
 ) -> Result<(), StoreError> {
     let digest = name;
-    match fs.rename_noreplace(&home.staging, &staged.name, &home.store, &digest.name()?) {
+    let root = home.root(area);
+    match fs.rename_noreplace(&home.staging, &staged.name, root, &digest.name()?) {
         Ok(()) => {
-            fs.sync_dir(&home.store)?;
+            fs.sync_dir(root)?;
             close(fs, &staged.root)?;
         }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
             abandon(staged, home, fs);
-            present(digest, home, fs)?;
+            present(digest, area, home, fs)?;
         }
         Err(error) => return Err(error.into()),
     }
     Ok(())
 }
 
-/// Whether the store holds `digest`. An object whose root a crash left
-/// writable, between its rename and its `0555`, gets it here.
-pub fn present<F: Fs>(digest: &Sha256, home: &Home<F::Dir>, fs: &F) -> io::Result<bool> {
+/// Whether the root of `area` holds `digest`. An object whose root a crash
+/// left writable, between its rename and its `0555`, gets it here.
+pub fn present<F: Fs>(
+    digest: &Sha256,
+    area: Area,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> io::Result<bool> {
     let name = digest.name()?;
-    match fs.metadata(&home.store, &name) {
+    let root = home.root(area);
+    match fs.metadata(root, &name) {
         Ok(found) => {
             if found.permissions != DIRECTORY {
-                close(fs, &fs.open_dir(&home.store, &name)?)?;
+                close(fs, &fs.open_dir(root, &name)?)?;
             }
             Ok(true)
         }
@@ -303,19 +312,27 @@ pub fn present<F: Fs>(digest: &Sha256, home: &Home<F::Dir>, fs: &F) -> io::Resul
     }
 }
 
-/// Whether the object `digest` still hashes to its name (`doctor --store`).
-pub fn verify<F: FsRead>(digest: &Sha256, home: &Home<F::Dir>, fs: &F) -> io::Result<bool> {
-    let root = fs.open_dir(&home.store, &digest.name()?)?;
+/// Whether the object `digest` of `area` still hashes to its name
+/// (`doctor --store`).
+pub fn verify<F: FsRead>(
+    digest: &Sha256,
+    area: Area,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> io::Result<bool> {
+    let root = fs.open_dir(home.root(area), &digest.name()?)?;
     Ok(tree::digest(fs, &root)? == *digest)
 }
 
-/// Store one file as the tree of one entry, `store/DIGEST/NAME`: `name` is
-/// the final component of where it is deployed, and its kind is executable
-/// exactly when `source` has an execute bit.
+/// Store one file as the tree of one entry, `store/DIGEST/NAME` or
+/// `private/DIGEST/NAME` by `area`: `name` is the final component of where
+/// it is deployed, and its kind is executable exactly when `source` has an
+/// execute bit.
 pub fn put_file<F: Fs>(
     name: &Name,
     bytes: &[u8],
     source: Permissions,
+    area: Area,
     home: &Home<F::Dir>,
     fs: &F,
 ) -> Result<Sha256, StoreError> {
@@ -324,7 +341,7 @@ pub fn put_file<F: Fs>(
         abandon(staged, home, fs);
         return Err(error.into());
     }
-    publish(seal(staged, None, home, fs)?, home, fs)
+    publish(seal(staged, None, home, fs)?, area, home, fs)
 }
 
 fn write_one<F: Fs>(

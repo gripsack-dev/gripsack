@@ -17,7 +17,7 @@ use crate::fetch::{FetchCaps, fetch_stripped};
 use crate::lock::git::{Git, TreeError};
 use crate::lock::github::Repository;
 use crate::port::{Fs, Name, Net, Permissions, Spawn, Spool};
-use crate::store::{Sha256, StoreError, object};
+use crate::store::{Area, Sha256, StoreError, object};
 use gripsack_manifest::model::{EnvValue, Source};
 use gripsack_manifest::names::ToolName;
 use gripsack_manifest::resolve::{EnvDigest, ResolvedEnv, ResolvedTool, StorePath};
@@ -134,7 +134,7 @@ fn checkout<F: Fs, N, P, L, S: Spawn>(
         tool: tool.name.to_string(),
         source,
     };
-    if object::present(tree, home, caps.fs).map_err(|error| refused(error.into()))? {
+    if object::present(tree, Area::Shared, home, caps.fs).map_err(|error| refused(error.into()))? {
         return Ok(*tree);
     }
     let git = Git::new(caps.spawn, caps.host, caps.network);
@@ -149,7 +149,7 @@ fn checkout<F: Fs, N, P, L, S: Spawn>(
                 TreeError::Io(error) => refused(error.into()),
             })?;
     object::seal(staged, Some(tree), home, caps.fs)
-        .and_then(|sealed| object::publish(sealed, home, caps.fs))
+        .and_then(|sealed| object::publish(sealed, Area::Shared, home, caps.fs))
         .map_err(refused)
 }
 
