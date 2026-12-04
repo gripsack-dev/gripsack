@@ -8,8 +8,8 @@
 //! Fetching the bytes (HTTP, `file://`) is an adapter's work: `gripsack-host::net`.
 
 use super::limits::{FetchLimits, Limited};
-use super::unpack::{Spool, UnpackError, unpack};
-use crate::port::Fs;
+use super::unpack::{UnpackError, unpack};
+use crate::port::{Fs, Spool};
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Seek, SeekFrom};
 
@@ -87,16 +87,8 @@ pub fn verify_and_unpack<S: Fs, P: Spool, R: Read + Seek>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::port::{FsRead, MemFs, Name, Permissions};
+    use crate::port::{FsRead, MemFs, MemSpool, Name, Permissions};
     use std::io::Cursor;
-
-    struct Memory;
-    impl Spool for Memory {
-        type File = Cursor<Vec<u8>>;
-        fn create(&self) -> io::Result<Self::File> {
-            Ok(Cursor::new(Vec::new()))
-        }
-    }
 
     fn tarball() -> Vec<u8> {
         let mut builder = tar::Builder::new(Vec::new());
@@ -120,7 +112,7 @@ mod tests {
         let result = verify_and_unpack(
             &fs,
             &out,
-            &Memory,
+            &MemSpool::new(),
             &mut Cursor::new(tarball()),
             "https://example.test/hello.tar",
             Some(&"0".repeat(64)),
@@ -142,7 +134,7 @@ mod tests {
         let digest = verify_and_unpack(
             &fs,
             &out,
-            &Memory,
+            &MemSpool::new(),
             &mut Cursor::new(bytes),
             "https://example.test/hello.tar",
             Some(&expected),

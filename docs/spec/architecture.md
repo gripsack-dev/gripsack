@@ -34,13 +34,13 @@ Each crate's list is closed and exact ([D-0023](decisions.md)). `scripts/check_a
 - **Dev-dependencies:** `tempfile` and `libc`, in any crate but the kernel, which has none.
 - **Engine, in use:** the decoders; `crc32fast` checks zip entries; `hex` prints digests; `thiserror` derives the one error enum per module; `serde` and `serde_json` are the frames of the helper protocol and nothing else (the manifest and the lock are lowered by hand, D-0004).
 - **Engine, carried:** everything the 0.63 Conda path needs beyond the frames. `tempfile` is the debt that matters: `fetch/conda/wheels` unpacks into private temporary directories, which breaks "the engine never names `std::fs`". It leaves with the wheel admission when the helper speaks the 0.7 protocol (#519, [store.md](store.md)). A carried name that turns out to be needed moves to **In use** with its reason in the pull request that closes #519.
-- **Host, in use:** `rustls-native-certs` and `webpki-roots` are the trust roots; `url` and `httpdate` parse what HTTP returns; `parking_lot` is the timed mutex of the per-host cooldown table; `sha2` hashes a body while it streams; `tempfile` is the unlinked file behind `Spool`; `serde` and `serde_json` read release lists and helper frames.
+- **Host, in use:** `rustls-native-certs` and `webpki-roots` are the trust roots; `url` and `httpdate` parse what HTTP returns; `parking_lot` is the timed mutex of the per-host cooldown table; `sha2` hashes a body while it streams; `tempfile` is the unlinked file behind `Spool` (`net/spool.rs`, `TempSpool`); `serde` and `serde_json` read release lists and helper frames.
 - **Binary, carried:** `self-update` has its own HTTP and archive stack until its effects are behind `Net` and `Fs` (#501).
 - rustls only: no crate, and no resolved graph of the helper, may contain `openssl`, `openssl-sys` or `native-tls`.
 
 ## Code
 
-The modules whose contract is this document. `gripsack-kernel`: `lib.rs`, `convenience.rs` (`Debug`, `Display`, `FromStr`, `Ord`, `Hash` and iteration for kernel types; outside the Charon start set, so never translated and never under proof). `gripsack-engine`: `lib.rs`, `port/mod.rs` (`FsRead`, `Fs`, `Name`, `Boundary`), `port/errno.rs`, `port/mem/` (`MemFs`, the crash explorer), `port/conformance.rs`, `port/net.rs`, `port/spawn.rs`, `port/locks.rs`, `port/host.rs`, `port/clock.rs`. `gripsack-host`: `lib.rs`, `locks.rs`, `budget.rs` (`OperationBudget`: monotone elapsed-time admission, shared by `net` and `proc`).
+The modules whose contract is this document. `gripsack-kernel`: `lib.rs`, `convenience.rs` (`Debug`, `Display`, `FromStr`, `Ord`, `Hash` and iteration for kernel types; outside the Charon start set, so never translated and never under proof). `gripsack-engine`: `lib.rs`, `port/mod.rs` (`FsRead`, `Fs`, `Name`, `Boundary`), `port/errno.rs`, `port/mem/` (`MemFs`, the crash explorer), `port/conformance.rs`, `port/spool.rs` (`Spool`, `MemSpool`), `port/net.rs`, `port/spawn.rs`, `port/locks.rs`, `port/host.rs`, `port/clock.rs`. `gripsack-host`: `lib.rs`, `locks.rs`, `budget.rs` (`OperationBudget`: monotone elapsed-time admission, shared by `net` and `proc`).
 
 What each boundary buys, since a crate must earn its place:
 
@@ -103,7 +103,6 @@ What the code has today:
 
 - `FsRead` and `Fs` have `root`, `open_file`, `create_dir`, `remove_dir` and `remove_tree` besides the methods above. `exchange` needs both names to exist (`NotFound` otherwise) and removes nothing: the caller still holds what was displaced.
 - `Fs` has no `hard_link` and gets none ([D-0024](decisions.md)).
-- `Spool` is declared in `fetch/unpack.rs`. Its home is `port/spool.rs`, beside an in-memory fake; it moves with #501.
 - `Net`, `Spawn`, `Locks`, `Host` and `Clock` are module headers only. Until `Spawn` exists nothing in the engine runs `git` or the helper: `fetch/git.rs` is the pure part (which revisions are safe arguments, what to remove before sealing) and the host's `proc/conda.rs` is called by nothing.
 - Filesystem errors are `io::Error` with the platform errno. `MemFs` produces them through `port/errno.rs`, a local table, because the engine may not depend on `rustix` or `libc`.
 - `MemFs` cuts a protocol after every effect (`explore`: kill, and every subset of the pending updates under power loss) and lands another process's write before a chosen operation (`inject`), which is how a test places an edit between a check and an exchange. A power-loss witness names each lost update, so the two sides of a rename or an exchange across directories are told apart.

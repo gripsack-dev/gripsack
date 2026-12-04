@@ -85,7 +85,7 @@ impl Read for ResponseReader<'_> {
             } else {
                 Err(io::Error::new(
                     io::ErrorKind::InvalidData,
-                    crate::net::spool::LimitExceeded {
+                    gripsack_engine::fetch::limits::LimitExceeded {
                         what: "HTTP transfer across attempts",
                         limit: self.budget.limit,
                     },
@@ -136,7 +136,7 @@ mod tests {
             error
                 .get_ref()
                 .unwrap()
-                .is::<crate::net::spool::LimitExceeded>()
+                .is::<gripsack_engine::fetch::limits::LimitExceeded>()
         );
     }
 }

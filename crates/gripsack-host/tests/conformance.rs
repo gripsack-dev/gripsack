@@ -7,11 +7,17 @@
 
 use gripsack_engine::port::conformance;
 use gripsack_host::fs::RealFs;
+use gripsack_host::net::spool::TempSpool;
 
 #[test]
 fn real_fs_meets_the_suite() {
     let home = tempfile::tempdir().unwrap();
     conformance::fs(&RealFs::new(home.path()));
+}
+
+#[test]
+fn temp_spool_meets_the_suite() {
+    conformance::spool(&TempSpool);
 }
 
 /// The same cases on tmpfs, where the image provides one at `/dev/shm`.

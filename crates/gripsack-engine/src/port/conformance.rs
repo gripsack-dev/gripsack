@@ -161,6 +161,45 @@ pub fn fs<S: Fs>(fs: &S) {
     fs.sync_dir(&root).unwrap();
 }
 
+/// The scratch-space suite, for any [`Spool`].
+pub fn spool<P: Spool>(spool: &P) {
+    use std::io::{Read, Seek, SeekFrom, Write};
+    let mut file = spool.create().unwrap();
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes).unwrap();
+    assert!(bytes.is_empty(), "a new spool file is empty");
+
+    // what was written is read back from the start, whole
+    file.write_all(b"hello ").unwrap();
+    file.write_all(b"world").unwrap();
+    assert_eq!(file.seek(SeekFrom::Start(0)).unwrap(), 0);
+    file.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"hello world");
+
+    // seeking addresses bytes: overwrite in place, measure from the end
+    file.seek(SeekFrom::Start(6)).unwrap();
+    file.write_all(b"W").unwrap();
+    assert_eq!(file.seek(SeekFrom::End(0)).unwrap(), 11);
+    file.seek(SeekFrom::Start(6)).unwrap();
+    let mut tail = [0; 5];
+    file.read_exact(&mut tail).unwrap();
+    assert_eq!(&tail, b"World");
+
+    // files are independent of each other
+    let mut other = spool.create().unwrap();
+    other.write_all(b"x").unwrap();
+    other.seek(SeekFrom::Start(0)).unwrap();
+    bytes.clear();
+    other.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, b"x");
+    assert_eq!(file.seek(SeekFrom::End(0)).unwrap(), 11);
+}
+
+#[test]
+fn mem_spool_meets_the_suite() {
+    spool(&MemSpool::new());
+}
+
 #[test]
 fn mem_fs_meets_the_suite() {
     fs(&MemFs::new());

@@ -1,17 +1,8 @@
 //! Spec: docs/spec/store.md
 
 use super::*;
-use crate::port::{FsRead, MemDir, MemFs, Name, ObjectKind};
+use crate::port::{FsRead, MemDir, MemFs, MemSpool, Name, ObjectKind};
 use std::io::{Cursor, Write};
-
-struct Memory;
-
-impl Spool for Memory {
-    type File = Cursor<Vec<u8>>;
-    fn create(&self) -> io::Result<Self::File> {
-        Ok(Cursor::new(Vec::new()))
-    }
-}
 
 /// A sandbox with a sentinel next to the payload directory `out`.
 struct Sandbox {
@@ -39,7 +30,7 @@ impl Sandbox {
         unpack(
             &self.fs,
             &self.out,
-            &Memory,
+            &MemSpool::new(),
             &mut Cursor::new(bytes.to_vec()),
             name,
             limits,

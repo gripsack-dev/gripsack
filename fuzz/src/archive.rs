@@ -8,8 +8,8 @@
 
 use crate::sandbox::Sandbox;
 use gripsack_engine::fetch::limits::FetchLimits;
-use gripsack_engine::fetch::unpack::{Spool, UnpackError, unpack};
-use gripsack_engine::port::{Fs, FsRead, MemFs, Name, ObjectKind, Permissions};
+use gripsack_engine::fetch::unpack::{UnpackError, unpack};
+use gripsack_engine::port::{Fs, FsRead, MemFs, MemSpool, Name, ObjectKind, Permissions};
 use gripsack_host::fs::RealFs;
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -28,15 +28,6 @@ fn limits() -> FetchLimits {
         expanded_bytes: NonZeroU64::new(EXPANDED).unwrap(),
         archive_entries: NonZeroUsize::new(ENTRIES).unwrap(),
         decoder_bytes: NonZeroU64::new(8 * 1024 * 1024).unwrap(),
-    }
-}
-
-struct Memory;
-
-impl Spool for Memory {
-    type File = Cursor<Vec<u8>>;
-    fn create(&self) -> std::io::Result<Self::File> {
-        Ok(Cursor::new(Vec::new()))
     }
 }
 
@@ -68,7 +59,7 @@ fn run<S: Fs>(fs: &S, name: &str, input: &[u8]) -> (S::Dir, Result<(), UnpackErr
     let result = unpack(
         fs,
         &dir,
-        &Memory,
+        &MemSpool::new(),
         &mut Cursor::new(input.to_vec()),
         "payload.bin",
         limits(),

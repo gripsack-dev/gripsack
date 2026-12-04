@@ -18,8 +18,8 @@ mod tests;
 mod zip;
 
 use super::limits::{FetchLimits, Limited};
-use crate::port::{Fs, Permissions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use crate::port::{Fs, Permissions, Spool};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 #[derive(Debug, thiserror::Error)]
@@ -55,13 +55,6 @@ impl From<io::Error> for UnpackError {
             Self::Io(error)
         }
     }
-}
-
-/// Scratch space for expanded payloads. The engine cannot name a temporary
-/// file; the host provides one (an unlinked temp file), tests use memory.
-pub trait Spool {
-    type File: Read + Write + Seek;
-    fn create(&self) -> io::Result<Self::File>;
 }
 
 /// Unpack `source` (a verified download) into `dest`, a directory capability

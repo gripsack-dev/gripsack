@@ -33,12 +33,15 @@ pub mod locks;
 mod mem;
 pub mod net;
 pub mod spawn;
+mod spool;
 
 pub use errno::Errno;
 pub use mem::{
     Crash, CrashKinds, CrashPoint, Exploration, ExploreError, ExternalWrite, Lost, MemDir, MemFile,
     MemFs, Operation, PendingBound, TraceEvent, Violation, explore,
 };
+
+pub use spool::{MemSpool, MemSpoolFile, Spool};
 
 use std::ffi::{OsStr, OsString};
 use std::fmt;

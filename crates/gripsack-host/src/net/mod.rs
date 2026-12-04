@@ -86,12 +86,7 @@ pub enum Error {
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
         let inner = error.get_ref();
-        if let Some(limit) = inner.and_then(|inner| inner.downcast_ref::<spool::LimitExceeded>()) {
-            Self::PayloadTooLarge {
-                what: limit.what.into(),
-                limit: limit.limit,
-            }
-        } else if let Some(limit) = inner
+        if let Some(limit) = inner
             .and_then(|inner| inner.downcast_ref::<gripsack_engine::fetch::limits::LimitExceeded>())
         {
             Self::PayloadTooLarge {

@@ -1,8 +1,10 @@
 //! Spec: docs/spec/store.md
 //!
-//! Fixed-buffer streams and private seekable spools, never payload-sized Vecs.
+//! The hashing download and the unlinked temporary file behind `Spool`:
+//! fixed-buffer streams, never payload-sized Vecs. The byte cap is the
+//! engine's `Limited`.
 
-use super::Error;
+use gripsack_engine::fetch::limits::Limited;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Write};
 
@@ -51,86 +53,9 @@ impl From<DownloadHash> for String {
     }
 }
 
-#[derive(Debug)]
-pub struct LimitExceeded {
-    pub what: &'static str,
-    pub limit: u64,
-}
-impl std::fmt::Display for LimitExceeded {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} exceeds the {} byte cap", self.what, self.limit)
-    }
-}
-impl std::error::Error for LimitExceeded {}
-
-pub struct Limited<R> {
-    reader: R,
-    remaining: u64,
-    limit: u64,
-    what: &'static str,
-}
-impl<R> Limited<R> {
-    pub fn new(reader: R, limit: u64, what: &'static str) -> Self {
-        Self {
-            reader,
-            remaining: limit,
-            limit,
-            what,
-        }
-    }
-}
-impl<R: Read> Read for Limited<R> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        if buffer.is_empty() {
-            return Ok(0);
-        }
-        if self.remaining == 0 {
-            let mut probe = [0];
-            return match self.reader.read(&mut probe)? {
-                0 => Ok(0),
-                _ => Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    LimitExceeded {
-                        what: self.what,
-                        limit: self.limit,
-                    },
-                )),
-            };
-        }
-        let max = self.remaining.min(buffer.len() as u64) as usize;
-        let read = self.reader.read(&mut buffer[..max])?;
-        self.remaining -= read as u64;
-        Ok(read)
-    }
-}
-
 pub struct Download {
     pub file: tempfile::NamedTempFile,
     pub hash: DownloadHash,
-}
-
-/// A caller's absolute operation deadline also applies to local tool mirrors.
-pub struct DeadlineReader<R> {
-    pub reader: R,
-    pub deadline: std::time::Instant,
-}
-impl<R: Read> Read for DeadlineReader<R> {
-    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        if std::time::Instant::now() >= self.deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "tool acquisition deadline expired",
-            ));
-        }
-        let count = self.reader.read(buffer)?;
-        if std::time::Instant::now() >= self.deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "tool acquisition deadline expired",
-            ));
-        }
-        Ok(count)
-    }
 }
 
 pub fn download(reader: impl Read, limit: u64) -> io::Result<Download> {
@@ -163,21 +88,12 @@ pub fn copy_hashed(
     Ok(DownloadHash::finish(digest))
 }
 
-pub fn expanded_spool(reader: impl Read, limit: u64) -> Result<tempfile::NamedTempFile, Error> {
-    let mut input = Limited::new(reader, limit, "expanded payload");
-    let mut file = tempfile::Builder::new()
-        .prefix("grip-expanded-")
-        .tempfile()?;
-    io::copy(&mut input, file.as_file_mut())?;
-    Ok(file)
-}
-
 /// The engine's scratch space for expanded payloads: an unlinked temporary
 /// file, so nothing outlives the process.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct TempSpool;
 
-impl gripsack_engine::fetch::unpack::Spool for TempSpool {
+impl gripsack_engine::port::Spool for TempSpool {
     type File = std::fs::File;
 
     fn create(&self) -> io::Result<Self::File> {
