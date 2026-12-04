@@ -5,8 +5,17 @@
 //! bytes. Nothing but `https` is ever requested, and what a response says
 //! about itself is not part of the port: a caller trusts a body only after
 //! it has compared its digest.
+//!
+//! Credentials (docs/spec/store.md, D-0028): the adapter holds the tokens and
+//! the engine never sees one. [`Net::tokens`] says which URL prefixes have a
+//! token, `fetch::bearer` picks one for a URL, and `get` takes that index.
+//! [`NetSettings`] is what a program that reaches the network itself is
+//! given: the proxy and the certificates, and by construction no token.
 
+use crate::fetch::bearer::sent;
 use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::fmt;
 use std::io::{self, Cursor, Read, Seek};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
@@ -39,7 +48,76 @@ pub trait Net {
     /// A whole response body, positioned at its start.
     type Body: Read + Seek;
 
-    fn get(&self, url: &str, limits: NetLimits) -> Result<Self::Body, NetError>;
+    /// Request `url`. `token` is an index into [`Net::tokens`], as `bearer`
+    /// returned it for this URL, or none. The adapter sends that token only
+    /// while its prefix starts the URL being requested: not with a URL the
+    /// index does not belong to, and not to a redirect target outside it.
+    fn get(
+        &self,
+        url: &str,
+        token: Option<usize>,
+        limits: NetLimits,
+    ) -> Result<Self::Body, NetError>;
+
+    /// The URL prefixes this adapter holds a token for. Never a token.
+    fn tokens(&self) -> &[String];
+}
+
+/// Whether [`NetSettings`] keeps an environment variable: the proxy and the
+/// certificate locations (docs/spec/store.md), in both spellings of the
+/// proxy names. No variable that holds a token is one of them.
+pub fn carries(name: &str) -> bool {
+    matches!(
+        name,
+        "HTTPS_PROXY"
+            | "https_proxy"
+            | "ALL_PROXY"
+            | "all_proxy"
+            | "NO_PROXY"
+            | "no_proxy"
+            | "SSL_CERT_FILE"
+            | "SSL_CERT_DIR"
+    )
+}
+
+/// The network settings of this run, taken once like [`Host`](super::Host):
+/// what `git` and the Conda helper need to use the same proxy and the same
+/// certificates as `Net`. It cannot hold a token (`NET-3`).
+#[derive(Clone, PartialEq, Eq, Default)]
+pub struct NetSettings {
+    variables: BTreeMap<String, OsString>,
+}
+
+impl NetSettings {
+    /// Those of `variables` that [`carries`] keeps.
+    pub fn new(variables: impl IntoIterator<Item = (OsString, OsString)>) -> Self {
+        Self {
+            variables: variables
+                .into_iter()
+                .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
+                .filter(|(name, _)| carries(name))
+                .collect(),
+        }
+    }
+
+    /// The value of a kept variable, when it was set.
+    pub fn var(&self, name: &str) -> Option<&OsStr> {
+        self.variables.get(name).map(OsString::as_os_str)
+    }
+
+    /// Every kept variable, in name order.
+    pub fn variables(&self) -> impl Iterator<Item = (&str, &OsStr)> {
+        self.variables
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_os_str()))
+    }
+}
+
+/// Names only: a proxy URL may carry a password.
+impl fmt::Debug for NetSettings {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_set().entries(self.variables.keys()).finish()
+    }
 }
 
 #[derive(Debug)]
@@ -51,15 +129,19 @@ enum Canned {
 #[derive(Debug, Default)]
 struct State {
     requests: Vec<String>,
+    /// The requests that carried a token: the URL and the token's index.
+    authorized: Vec<(String, usize)>,
     /// Fail the next request once with this error, whatever its URL.
     fail_next: Option<NetError>,
 }
 
 /// An in-memory [`Net`]: canned answers by URL, a record of every request
-/// and one injected failure. A URL nobody canned is a 404.
+/// and one injected failure. A URL nobody canned is a 404. It holds token
+/// prefixes and no token, and records which requests would have carried one.
 #[derive(Debug, Default)]
 pub struct MemNet {
     answers: BTreeMap<String, Canned>,
+    tokens: Vec<String>,
     state: Mutex<State>,
 }
 
@@ -81,10 +163,22 @@ impl MemNet {
         self
     }
 
+    /// Hold a token for the URLs `prefix` starts.
+    pub fn token(mut self, prefix: &str) -> Self {
+        self.tokens.push(prefix.to_owned());
+        self
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// The requests that carried a token, in order: the URL and the index of
+    /// the token.
+    pub fn authorized(&self) -> Vec<(String, usize)> {
+        self.lock().authorized.clone()
     }
 
     /// Fail the next `get` once with `error`.
@@ -102,11 +196,19 @@ impl MemNet {
 impl Net for MemNet {
     type Body = Cursor<Vec<u8>>;
 
-    fn get(&self, url: &str, limits: NetLimits) -> Result<Self::Body, NetError> {
+    fn get(
+        &self,
+        url: &str,
+        token: Option<usize>,
+        limits: NetLimits,
+    ) -> Result<Self::Body, NetError> {
         let mut state = self.lock();
         state.requests.push(url.to_owned());
         if !url.starts_with("https://") {
             return Err(NetError::NotHttps);
+        }
+        if let Some(index) = sent(url, token, &self.tokens) {
+            state.authorized.push((url.to_owned(), index));
         }
         if let Some(error) = state.fail_next.take() {
             return Err(error);
@@ -125,6 +227,10 @@ impl Net for MemNet {
             None => Err(NetError::Status(404)),
         }
     }
+
+    fn tokens(&self) -> &[String] {
+        &self.tokens
+    }
 }
 
 #[cfg(test)]
@@ -141,17 +247,85 @@ mod tests {
         let net = MemNet::new().serve("https://h.test/a", "a");
         net.fail_next(NetError::Status(503));
         assert!(matches!(
-            net.get("https://h.test/a", LIMITS),
+            net.get("https://h.test/a", None, LIMITS),
             Err(NetError::Status(503))
         ));
-        net.get("https://h.test/a", LIMITS).unwrap();
+        net.get("https://h.test/a", None, LIMITS).unwrap();
         assert!(matches!(
-            net.get("https://h.test/b", LIMITS),
+            net.get("https://h.test/b", None, LIMITS),
             Err(NetError::Status(404))
         ));
         assert_eq!(
             net.requests(),
             ["https://h.test/a", "https://h.test/a", "https://h.test/b"]
         );
+    }
+
+    // claim: NET-2
+    #[test]
+    fn a_token_is_sent_only_where_its_prefix_starts_the_url() {
+        let api = "https://api.github.com/";
+        let ghe = "https://ghe.corp.example/api/v3/";
+        let net = MemNet::new().token(api).token(ghe);
+        assert_eq!(net.tokens(), [api, ghe]);
+        for (url, token) in [
+            ("https://api.github.com/repos/o/r/releases", Some(0)),
+            (
+                "https://ghe.corp.example/api/v3/repos/o/r/releases",
+                Some(1),
+            ),
+            // No token was named.
+            ("https://api.github.com/repos/o/r/tags", None),
+            // The index of a token that is not this URL's.
+            ("https://api.github.com/repos/o/r", Some(1)),
+            ("https://ghe.corp.example/api/v3/repos", Some(0)),
+            ("https://github.com/o/r/releases/download/v1/a", Some(0)),
+            (
+                "https://ghe.corp.example/o/r/releases/download/v1/a",
+                Some(1),
+            ),
+            ("https://mirror.corp.example/a", Some(0)),
+            ("https://api.github.com/repos", Some(7)),
+        ] {
+            let _ = net.get(url, token, LIMITS);
+        }
+        assert_eq!(
+            net.authorized(),
+            [
+                ("https://api.github.com/repos/o/r/releases".to_owned(), 0),
+                (
+                    "https://ghe.corp.example/api/v3/repos/o/r/releases".to_owned(),
+                    1
+                ),
+            ]
+        );
+        assert_eq!(net.requests().len(), 9);
+    }
+
+    // claim: NET-3
+    #[test]
+    fn the_settings_keep_the_proxy_and_the_certificates_and_no_token() {
+        let settings = NetSettings::new(
+            [
+                ("HTTPS_PROXY", "http://user:canary@proxy.corp.example:3128"),
+                ("no_proxy", ".corp.example"),
+                ("SSL_CERT_FILE", "/etc/corp/ca.pem"),
+                ("HTTP_PROXY", "http://proxy.corp.example:3128"),
+                ("GH_TOKEN", "canary"),
+                ("GITHUB_TOKEN", "canary"),
+                ("GH_ENTERPRISE_TOKEN", "canary"),
+                ("GITHUB_ENTERPRISE_TOKEN", "canary"),
+                ("GH_HOST", "ghe.corp.example"),
+                ("NODE_EXTRA_CA_CERTS", "/etc/corp/node.pem"),
+            ]
+            .map(|(name, value)| (name.into(), value.into())),
+        );
+        let names: Vec<&str> = settings.variables().map(|(name, _)| name).collect();
+        assert_eq!(names, ["HTTPS_PROXY", "SSL_CERT_FILE", "no_proxy"]);
+        assert_eq!(
+            settings.var("SSL_CERT_FILE"),
+            Some(OsStr::new("/etc/corp/ca.pem"))
+        );
+        assert!(!format!("{settings:?}").contains("canary"));
     }
 }

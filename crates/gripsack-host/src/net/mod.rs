@@ -2,42 +2,58 @@
 //!
 //! Bounded HTTPS (rustls only) and the spool.
 //!
-//! Carried from `gripsack-fetch` (0.63): the HTTP client with its credential
-//! routing, retry budget and proxy policy, the spool and the limits. Not
-//! carried: the per-URL rate limiter (`throttle`) and `FetchContext`.
-//! [`RealNet`] is the `Net` port over it.
+//! Carried from `gripsack-fetch` (0.63): the HTTP client with its retry
+//! budget and proxy policy, and the spool. [`RealNet`] is the `Net` port over
+//! it. [`NetEnv`] is the one place the network's settings and credentials are
+//! read from the environment (docs/spec/store.md, "Credentials and the
+//! network's settings").
 
 pub mod http;
 pub mod spool;
 
+use gripsack_engine::port::NetSettings;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io;
 
 pub use http::{HttpFailure, HttpFailureKind, RealNet, RetryStopReason};
 
-/// A snapshot of the environment variables the HTTP client reads (proxy,
-/// certificate locations). The adapter takes it once; nothing here reads the
-/// process environment after that.
-#[derive(Debug, Default, Clone)]
+/// A snapshot of the environment variables the network reads: the proxy,
+/// the certificate locations and the tokens. The adapter takes it once;
+/// nothing here reads the process environment after that. It holds secrets,
+/// so it prints names only and hands the engine [`NetEnv::settings`], which
+/// cannot hold a token.
+#[derive(Default, Clone)]
 pub struct NetEnv {
     values: BTreeMap<String, OsString>,
 }
 
+/// Names only: a token and a proxy password are values.
+impl std::fmt::Debug for NetEnv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_set().entries(self.values.keys()).finish()
+    }
+}
+
 impl NetEnv {
-    /// The variables of this process that the client consults.
+    /// The variables of this process that the network consults, and no
+    /// other: not `HTTP_PROXY` (nothing but `https` is requested) and not
+    /// another tool's certificate variable.
     pub fn capture() -> Self {
         const NAMES: &[&str] = &[
-            "ALL_PROXY",
-            "all_proxy",
             "HTTPS_PROXY",
             "https_proxy",
-            "HTTP_PROXY",
-            "http_proxy",
+            "ALL_PROXY",
+            "all_proxy",
             "NO_PROXY",
             "no_proxy",
             "SSL_CERT_FILE",
             "SSL_CERT_DIR",
+            "GH_TOKEN",
+            "GITHUB_TOKEN",
+            "GH_ENTERPRISE_TOKEN",
+            "GITHUB_ENTERPRISE_TOKEN",
+            "GH_HOST",
         ];
         Self::from_pairs(
             NAMES
@@ -50,6 +66,16 @@ impl NetEnv {
         Self {
             values: pairs.into_iter().collect(),
         }
+    }
+
+    /// What `git` and the Conda helper are given: the proxy and the
+    /// certificate locations. The type keeps no token.
+    pub fn settings(&self) -> NetSettings {
+        NetSettings::new(
+            self.values
+                .iter()
+                .map(|(name, value)| (name.into(), value.clone())),
+        )
     }
 
     pub(crate) fn var(&self, name: &str) -> Option<String> {
@@ -94,5 +120,33 @@ impl From<io::Error> for Error {
 impl From<HttpFailure> for Error {
     fn from(error: HttpFailure) -> Self {
         Self::Http(Box::new(error))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // claim: NET-4
+    #[test]
+    fn the_snapshot_prints_no_value_and_its_settings_hold_no_token() {
+        let env = NetEnv::from_pairs(
+            [
+                ("GH_TOKEN", "canary-public"),
+                ("GH_ENTERPRISE_TOKEN", "canary-enterprise"),
+                ("GH_HOST", "ghe.corp.example"),
+                (
+                    "HTTPS_PROXY",
+                    "http://user:canary-proxy@proxy.corp.example:3128",
+                ),
+                ("SSL_CERT_FILE", "/etc/corp/ca.pem"),
+            ]
+            .map(|(name, value)| (name.to_owned(), value.into())),
+        );
+        let printed = format!("{env:?} {:?}", env.settings());
+        assert!(!printed.contains("canary"), "{printed}");
+        let settings = env.settings();
+        let names: Vec<&str> = settings.variables().map(|(name, _)| name).collect();
+        assert_eq!(names, ["HTTPS_PROXY", "SSL_CERT_FILE"]);
     }
 }

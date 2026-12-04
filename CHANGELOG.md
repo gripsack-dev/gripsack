@@ -20,6 +20,16 @@ User-visible changes per release. Design decisions live in the
   [scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
   and the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
 
+### Added
+
+- **Tokens, proxies and company certificates.** `GH_TOKEN` or `GITHUB_TOKEN`
+  is sent to `https://api.github.com/` and nowhere else; `GH_ENTERPRISE_TOKEN`
+  or `GITHUB_ENTERPRISE_TOKEN` to the API of the host `GH_HOST` names. A token
+  never goes to an asset host, a redirect target or a mirror, and is in no
+  file or message. `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` are honoured, and
+  `SSL_CERT_FILE` or `SSL_CERT_DIR` stand in for the system's trust store, for
+  `git` too. ([#520](https://github.com/gripsack-dev/gripsack/issues/520))
+
 ### Removed
 
 - The unused `griplint` crate and its 20 config-linter data packs, together

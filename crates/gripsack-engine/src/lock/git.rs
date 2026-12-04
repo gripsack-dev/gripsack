@@ -6,7 +6,7 @@
 //! in order and stops at the first that fails.
 
 use crate::fetch::git::{self, FETCH_MACHINERY, GitError, Step};
-use crate::port::{Fs, Host, Launch, Name, Spawn};
+use crate::port::{Fs, Host, Launch, Name, NetSettings, Spawn};
 use std::ffi::OsString;
 use std::io;
 use std::path::Path;
@@ -26,20 +26,22 @@ pub enum GitRunError {
     },
 }
 
-/// `git` as found on the host's `PATH`, with the host's `HOME` and no other
-/// variable of the caller, and never a prompt for credentials.
+/// `git` as found on the host's `PATH`, with the host's `HOME`, the run's
+/// proxy and certificates and no other variable of the caller: no token, and
+/// never a prompt for credentials.
 pub struct Git<'a, S> {
     spawn: &'a S,
     env: Vec<(OsString, OsString)>,
 }
 
 impl<'a, S: Spawn> Git<'a, S> {
-    pub fn new(spawn: &'a S, host: &Host) -> Self {
+    pub fn new(spawn: &'a S, host: &Host, network: &NetSettings) -> Self {
         let mut env: Vec<(OsString, OsString)> = ["PATH", "HOME"]
             .into_iter()
             .filter_map(|name| Some((name.into(), host.var(name)?.to_owned())))
             .collect();
         env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
+        env.extend(git::network_env(network));
         Self { spawn, env }
     }
 
@@ -137,7 +139,7 @@ mod tests {
     #[test]
     fn a_checkout_runs_every_step_in_the_destination_and_returns_the_commit() {
         let spawn = fake(None);
-        let git = Git::new(&spawn, &host());
+        let git = Git::new(&spawn, &host(), &NetSettings::default());
         let commit = git
             .checkout(
                 "https://example.test/r.git",
@@ -157,10 +159,44 @@ mod tests {
         }
     }
 
+    // claim: NET-2
+    // claim: NET-5
+    #[test]
+    fn git_gets_the_proxy_and_the_certificates_and_never_a_token() {
+        let spawn = fake(None);
+        let network = NetSettings::new(
+            [
+                ("https_proxy", "http://proxy.corp.example:3128"),
+                ("SSL_CERT_FILE", "/etc/corp/ca.pem"),
+                ("GH_TOKEN", "canary"),
+                ("GH_ENTERPRISE_TOKEN", "canary"),
+            ]
+            .map(|(name, value)| (name.into(), value.into())),
+        );
+        let git = Git::new(&spawn, &host(), &network);
+        git.checkout("https://example.test/r.git", "v1", Path::new("/d"))
+            .unwrap();
+        for launch in spawn.launches() {
+            let names: Vec<&OsStr> = launch.env.iter().map(|(name, _)| &**name).collect();
+            assert_eq!(
+                names,
+                [
+                    "PATH",
+                    "HOME",
+                    "GIT_TERMINAL_PROMPT",
+                    "SSL_CERT_FILE",
+                    "https_proxy",
+                    "GIT_SSL_CAINFO"
+                ]
+            );
+            assert!(launch.env.iter().all(|(_, value)| value != "canary"));
+        }
+    }
+
     #[test]
     fn head_reads_the_object_id_git_printed() {
         let spawn = fake(None);
-        let git = Git::new(&spawn, &host());
+        let git = Git::new(&spawn, &host(), &NetSettings::default());
         assert_eq!(
             git.head("https://example.test/r.git", Path::new("/state"))
                 .unwrap(),
@@ -173,7 +209,7 @@ mod tests {
     #[test]
     fn the_first_failing_step_stops_the_checkout() {
         let spawn = fake(Some("fetch"));
-        let git = Git::new(&spawn, &host());
+        let git = Git::new(&spawn, &host(), &NetSettings::default());
         let error = git.checkout("u", "main", Path::new("/d")).unwrap_err();
         let GitRunError::Failed { step, code, stderr } = error else {
             panic!("{error}");
@@ -186,7 +222,7 @@ mod tests {
     #[test]
     fn an_unsafe_revision_and_a_missing_git_start_nothing_more() {
         let spawn = fake(None);
-        let git = Git::new(&spawn, &host());
+        let git = Git::new(&spawn, &host(), &NetSettings::default());
         let error = git
             .checkout("u", "--upload-pack=x", Path::new("/d"))
             .unwrap_err();

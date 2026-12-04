@@ -7,6 +7,7 @@
 //! unpack, download, git, elf, platform, archive_root, conda.
 
 pub mod archive_root;
+pub mod bearer;
 pub mod conda;
 pub mod download;
 pub mod elf;

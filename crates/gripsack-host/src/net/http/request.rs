@@ -1,25 +1,26 @@
 //! Spec: docs/spec/store.md
 
 use super::super::Error as FetchError;
+use super::Client;
 use super::body::{BodyReadFailure, ResponseReader, TransferBudget};
-use super::failure::{
-    AuthenticationDisposition, HttpFailure, HttpFailureKind, safe_url, transport_kind,
-};
+use super::failure::{HttpFailure, HttpFailureKind, safe_url, tls_detail, transport_kind};
 use super::retry::{RequestBudget, RetryDecision, RetryStopReason};
-use super::{Client, CredentialRoute};
 use std::io::{self, Read};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-#[derive(Clone, Copy)]
-pub enum RequestKind<'a> {
-    GithubMetadata,
-    Artifact {
-        api_url: Option<&'a str>,
-    },
-    /// Trusted bootstrap bytes: no host-bound credentials, HTTPS-only redirects.
-    Tool {
-        deadline: Instant,
-    },
+/// The most redirects one attempt follows.
+const REDIRECT_LIMIT: u8 = 10;
+
+/// What one attempt came to, redirects followed.
+enum Answer {
+    /// A 2xx response, with the URL that gave it.
+    Body(ureq::Response),
+    /// Any other status, 3xx that is no redirect included.
+    Status(u16, ureq::Response),
+    Transport(Box<ureq::Transport>),
+    /// A redirect that is not followed: no or an unusable `Location`, a
+    /// target that is not `https`, or too many of them.
+    Redirect(HttpFailureKind, Option<String>),
 }
 
 #[derive(Clone, Copy)]
@@ -75,59 +76,93 @@ fn delay_from_headers(response: &ureq::Response, primary: bool, limited: bool) -
 }
 
 impl Client {
+    /// Request `url` and hand the body to `consume`, within `limit` bytes
+    /// and until `deadline`, retries included. `token` is the caller's index
+    /// into [`Client::prefixes`]; whether a request carries it is asked
+    /// again for every URL that is requested.
     pub fn consume<T>(
         &self,
         url: &str,
-        kind: RequestKind<'_>,
+        token: Option<usize>,
+        deadline: Instant,
         limit: u64,
         consume: impl FnMut(&mut dyn Read) -> io::Result<T>,
     ) -> Result<T, FetchError> {
-        self.consume_at(url, kind, limit, Instant::now(), consume)
+        self.consume_at(url, token, deadline, limit, Instant::now(), consume)
+    }
+
+    /// One attempt: the request and the redirects it leads to. Each hop is
+    /// a request of its own, so the token is decided for each: a redirect
+    /// out of the token's prefix goes without it.
+    // claim: NET-2
+    fn attempt(&self, url: &str, token: Option<usize>, deadline: Instant) -> Answer {
+        let mut url = url.to_owned();
+        let mut hops = 0u8;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Answer::Redirect(HttpFailureKind::Timeout, Some(safe_url(&url)));
+            }
+            let mut request = self
+                .request(&url)
+                .set("User-Agent", "gripsack")
+                .timeout(remaining);
+            if let Some(token) = self.policy.sent(&url, token) {
+                request = request.set("Authorization", &token.header);
+            }
+            let response = match request.call() {
+                Ok(response) => response,
+                Err(ureq::Error::Status(status, response)) => {
+                    return Answer::Status(status, response);
+                }
+                Err(ureq::Error::Transport(error)) => return Answer::Transport(Box::new(error)),
+            };
+            let status = response.status();
+            if (200..300).contains(&status) {
+                return Answer::Body(response);
+            }
+            if !matches!(status, 301 | 302 | 303 | 307 | 308) {
+                return Answer::Status(status, response);
+            }
+            let refused = |kind| Answer::Redirect(kind, Some(safe_url(&url)));
+            let target = response.header("location").and_then(|location| {
+                url::Url::parse(&url)
+                    .and_then(|base| base.join(location))
+                    .ok()
+            });
+            let Some(target) = target else {
+                return refused(HttpFailureKind::InvalidResponse);
+            };
+            if self.https_only && target.scheme() != "https" {
+                return refused(HttpFailureKind::NotHttps);
+            }
+            hops = hops.saturating_add(1);
+            if hops > REDIRECT_LIMIT {
+                return refused(HttpFailureKind::InvalidResponse);
+            }
+            url = target.into();
+        }
     }
 
     fn consume_at<T>(
         &self,
         url: &str,
-        kind: RequestKind<'_>,
+        token: Option<usize>,
+        deadline: Instant,
         limit: u64,
         started: Instant,
         mut consume: impl FnMut(&mut dyn Read) -> io::Result<T>,
     ) -> Result<T, FetchError> {
-        let api_url = match kind {
-            RequestKind::Artifact { api_url } => api_url,
-            _ => None,
-        };
-        // Select a bound API URL even when it is cleartext: dropping it
-        // would silently fetch the browser URL without the intended auth.
-        // Parse the selected route once; retry attempts reuse its header.
-        let route_for = |value| {
-            if matches!(kind, RequestKind::Tool { .. }) {
-                CredentialRoute::Unbound
-            } else {
-                self.policy.route(value)
-            }
-        };
-        let (selected, credential) = match api_url {
-            Some(api) => match route_for(api) {
-                CredentialRoute::Unbound => (url, route_for(url)),
-                bound => (api, bound),
-            },
-            None => (url, route_for(url)),
-        };
-        let safe = safe_url(selected);
-        let host = super::host_port(selected).map(|(host, _)| host);
-        let mut budget = match kind {
-            RequestKind::Tool { deadline } => RequestBudget::until(started, deadline)?,
-            _ => RequestBudget::new(started)?,
-        };
+        let safe = safe_url(url);
+        let host = super::host_port(url).map(|(host, _)| host);
+        let mut budget = RequestBudget::until(started, deadline)?;
         let mut transfer = TransferBudget::new(limit);
-        let authentication = || match kind {
-            RequestKind::Tool { .. } => AuthenticationDisposition::Absent,
-            _ => self.policy.authentication(selected),
-        };
+        // The variable whose token the first request carries: named in a
+        // failure, never its value.
+        let variable = self.policy.sent(url, token).map(|token| token.variable);
         let failure = |kind, budget: &RequestBudget, stop| {
-            let mut error = HttpFailure::new(selected, kind, budget, stop, authentication());
-            error.api_host = api_url.and_then(super::host_port).map(|(host, _)| host);
+            let mut error = HttpFailure::new(url, kind, budget, stop);
+            error.token = variable;
             error
         };
         let admission_failure = |budget: &RequestBudget, stop: RetryStopReason| -> FetchError {
@@ -137,18 +172,18 @@ impl Client {
                 failure(HttpFailureKind::Timeout, budget, stop).into()
             }
         };
-        // Refuse the entire operation rather than silently dropping a bound
-        // credential and falling back to a cleartext API/browser URL.
-        let insecure_tool = matches!(kind, RequestKind::Tool { .. })
-            && !url::Url::parse(selected).is_ok_and(|url| url.scheme() == "https");
-        if matches!(credential, CredentialRoute::Insecure) || insecure_tool {
+        let not_https =
+            self.https_only && !url::Url::parse(url).is_ok_and(|url| url.scheme() == "https");
+        let refused = if not_https {
+            Some(HttpFailureKind::NotHttps)
+        } else if self.proxy_unusable(url) {
+            Some(HttpFailureKind::InvalidRequest)
+        } else {
+            None
+        };
+        if let Some(kind) = refused {
             budget.stop(super::retry_budget::RetryRefusal::NonRetryable);
-            return Err(failure(
-                HttpFailureKind::InsecureCredential,
-                &budget,
-                RetryStopReason::NonRetryable,
-            )
-            .into());
+            return Err(failure(kind, &budget, RetryStopReason::NonRetryable).into());
         }
         if let Some(host) = &host {
             let mut cooldowns = self
@@ -166,131 +201,121 @@ impl Client {
                     error.server_wait = cooldown
                         .until
                         .map(|until| until.saturating_duration_since(Instant::now()));
-                    if matches!(kind, RequestKind::GithubMetadata) {
-                        error.github_context(Some(selected));
-                    }
                     return Err(error.into());
                 }
                 cooldowns.remove(host);
             }
         }
         loop {
-            let mut request = if matches!(kind, RequestKind::Tool { .. }) {
-                self.request_with_tls_policy(selected, true)
-            } else {
-                self.request(selected)
-            }
-            .set("User-Agent", "gripsack");
             let remaining = budget
                 .begin(Instant::now())
                 .map_err(|stop| admission_failure(&budget, stop))?;
-            request = request.timeout(remaining);
-            let authorization = match credential {
-                CredentialRoute::Https(header) => Some(header),
-                CredentialRoute::Unbound | CredentialRoute::Insecure => None,
-            };
-            if let Some(header) = authorization {
-                request = request.set("Authorization", header);
-            }
-            if api_url.is_some_and(|api| api == selected) {
-                request = request.set("Accept", "application/octet-stream");
-            }
-            let (failure_kind, effective, server_delay) = match request.call() {
-                Ok(response) => {
-                    let effective = safe_url(response.get_url());
-                    let expected_remaining = content_length(&response);
-                    let html = response.header("content-type").is_some_and(|value| {
-                        value
-                            .split(';')
-                            .next()
-                            .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/html"))
-                    });
-                    if html {
-                        (
-                            HttpFailureKind::LoginPage,
-                            Some(effective),
-                            ServerDelay::None,
-                        )
-                    } else {
+            let attempt_deadline = Instant::now()
+                .checked_add(remaining)
+                .map_or(budget.deadline(), |end| end.min(budget.deadline()));
+            let mut detail = None;
+            let (failure_kind, effective, server_delay) =
+                match self.attempt(url, token, attempt_deadline) {
+                    Answer::Body(response) => {
+                        let effective = safe_url(response.get_url());
+                        let expected_remaining = content_length(&response);
+                        let html = response.header("content-type").is_some_and(|value| {
+                            value
+                                .split(';')
+                                .next()
+                                .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/html"))
+                        });
+                        if html {
+                            (
+                                HttpFailureKind::LoginPage,
+                                Some(effective),
+                                ServerDelay::None,
+                            )
+                        } else {
+                            let mut reader = ResponseReader {
+                                inner: response.into_reader(),
+                                budget: &mut transfer,
+                                deadline: budget.deadline(),
+                                expected_remaining,
+                            };
+                            match consume(&mut reader) {
+                                Ok(value) => {
+                                    budget
+                                        .complete(Instant::now())
+                                        .map_err(|stop| admission_failure(&budget, stop))?;
+                                    return Ok(value);
+                                }
+                                Err(error) => {
+                                    let classified = error
+                                        .get_ref()
+                                        .and_then(|cause| cause.downcast_ref::<BodyReadFailure>())
+                                        .map(|failure| failure.kind);
+                                    match classified {
+                                        Some(kind) => (kind, Some(effective), ServerDelay::None),
+                                        None => {
+                                            budget.stop(
+                                                super::retry_budget::RetryRefusal::NonRetryable,
+                                            );
+                                            return Err(error.into());
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Answer::Status(status, response) => {
+                        let effective = safe_url(response.get_url());
+                        let headers_at = Instant::now();
+                        let expected_remaining = content_length(&response);
+                        let primary = response.header("x-ratelimit-remaining") == Some("0");
+                        let has_delay = response.header("retry-after").is_some();
+                        let delay = delay_from_headers(&response, primary, status == 429);
+                        let mut error_body = Vec::new();
                         let mut reader = ResponseReader {
                             inner: response.into_reader(),
                             budget: &mut transfer,
                             deadline: budget.deadline(),
                             expected_remaining,
                         };
-                        match consume(&mut reader) {
-                            Ok(value) => {
-                                budget
-                                    .complete(Instant::now())
-                                    .map_err(|stop| admission_failure(&budget, stop))?;
-                                return Ok(value);
-                            }
-                            Err(error) => {
-                                let classified = error
-                                    .get_ref()
-                                    .and_then(|cause| cause.downcast_ref::<BodyReadFailure>())
-                                    .map(|failure| failure.kind);
-                                match classified {
-                                    Some(kind) => (kind, Some(effective), ServerDelay::None),
-                                    None => {
-                                        budget
-                                            .stop(super::retry_budget::RetryRefusal::NonRetryable);
-                                        return Err(error.into());
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                Err(ureq::Error::Status(status, response)) => {
-                    let effective = safe_url(response.get_url());
-                    let headers_at = Instant::now();
-                    let expected_remaining = content_length(&response);
-                    let primary = response.header("x-ratelimit-remaining") == Some("0");
-                    let has_delay = response.header("retry-after").is_some();
-                    let delay = delay_from_headers(&response, primary, status == 429);
-                    let mut error_body = Vec::new();
-                    let mut reader = ResponseReader {
-                        inner: response.into_reader(),
-                        budget: &mut transfer,
-                        deadline: budget.deadline(),
-                        expected_remaining,
-                    };
-                    // Only classification is retained; never echo response bodies or header values.
-                    let _ = reader.by_ref().take(8192).read_to_end(&mut error_body);
-                    let secondary = status == 403
-                        && String::from_utf8_lossy(&error_body)
-                            .to_ascii_lowercase()
-                            .contains("secondary rate limit");
-                    let limited =
-                        status == 429 || (status == 403 && (primary || has_delay || secondary));
-                    let delay = if secondary && matches!(delay, ServerDelay::None) {
-                        ServerDelay::Minimum(Duration::from_secs(60))
-                    } else {
-                        delay
-                    };
-                    let delay = match delay {
-                        ServerDelay::Minimum(wait) => {
-                            ServerDelay::Minimum(wait.saturating_sub(headers_at.elapsed()))
-                        }
-                        other => other,
-                    };
-                    (
-                        if limited {
-                            HttpFailureKind::RateLimited(status)
+                        // Only classification is retained; never echo response bodies or header values.
+                        let _ = reader.by_ref().take(8192).read_to_end(&mut error_body);
+                        let secondary = status == 403
+                            && String::from_utf8_lossy(&error_body)
+                                .to_ascii_lowercase()
+                                .contains("secondary rate limit");
+                        let limited =
+                            status == 429 || (status == 403 && (primary || has_delay || secondary));
+                        let delay = if secondary && matches!(delay, ServerDelay::None) {
+                            ServerDelay::Minimum(Duration::from_secs(60))
                         } else {
-                            HttpFailureKind::Status(status)
-                        },
-                        Some(effective),
-                        delay,
-                    )
-                }
-                Err(ureq::Error::Transport(error)) => (
-                    transport_kind(&error),
-                    error.url().map(|url| safe_url(url.as_str())),
-                    ServerDelay::None,
-                ),
-            };
+                            delay
+                        };
+                        let delay = match delay {
+                            ServerDelay::Minimum(wait) => {
+                                ServerDelay::Minimum(wait.saturating_sub(headers_at.elapsed()))
+                            }
+                            other => other,
+                        };
+                        (
+                            if limited {
+                                HttpFailureKind::RateLimited(status)
+                            } else {
+                                HttpFailureKind::Status(status)
+                            },
+                            Some(effective),
+                            delay,
+                        )
+                    }
+                    Answer::Transport(error) => {
+                        detail = tls_detail(&error);
+                        (
+                            transport_kind(&error),
+                            error.url().map(|url| safe_url(url.as_str())),
+                            ServerDelay::None,
+                        )
+                    }
+                    Answer::Redirect(kind, effective) => (kind, effective, ServerDelay::None),
+                };
             if matches!(failure_kind, HttpFailureKind::RateLimited(_)) {
                 // Apply evidence to its actual response host, not an unrelated forge.
                 let cooled_host = effective
@@ -345,9 +370,7 @@ impl Client {
                     let mut error = failure(failure_kind, &budget, stop);
                     error.effective_url = effective.filter(|effective| *effective != safe);
                     error.server_wait = server_wait;
-                    if matches!(kind, RequestKind::GithubMetadata) {
-                        error.github_context(Some(selected));
-                    }
+                    error.detail = detail;
                     return Err(error.into());
                 }
             }
@@ -365,11 +388,7 @@ mod tests {
 
     fn loopback_client() -> Client {
         let mut client = Client::from_env(&NetEnv::default());
-        client.proxy = None;
-        client.policy.no_proxy = "*".into();
-        client.policy.github = None;
-        client.policy.enterprise = None;
-        client.policy.enterprise_host = None;
+        client.https_only = false;
         client
     }
 
@@ -417,16 +436,15 @@ mod tests {
             let end = Instant::now() + Duration::from_millis(500);
             let started = end - crate::net::http::retry::OPERATION_TIMEOUT;
             let consumed = Cell::new(false);
-            let result =
-                client.consume_at(&url, RequestKind::GithubMetadata, 8, started, |reader| {
-                    let mut body = String::new();
-                    reader.read_to_string(&mut body)?;
-                    consumed.set(true);
-                    std::thread::sleep(
-                        end.saturating_duration_since(Instant::now()) + Duration::from_millis(20),
-                    );
-                    Ok(body)
-                });
+            let result = client.consume_at(&url, None, end, 8, started, |reader| {
+                let mut body = String::new();
+                reader.read_to_string(&mut body)?;
+                consumed.set(true);
+                std::thread::sleep(
+                    end.saturating_duration_since(Instant::now()) + Duration::from_millis(20),
+                );
+                Ok(body)
+            });
             server.join().unwrap();
             assert!(
                 consumed.get(),
@@ -451,7 +469,8 @@ mod tests {
                 let started = end - crate::net::http::retry::OPERATION_TIMEOUT;
                 let result = shared.consume_at(
                     "http://127.0.0.1:9/never-requested",
-                    RequestKind::GithubMetadata,
+                    None,
+                    end,
                     8,
                     started,
                     |_| Ok(()),
