@@ -48,7 +48,7 @@ pub fn preview(keep: usize, fs: &impl FsRead, locks: &impl Locks) -> Result<GcRe
 | 1 | `lifecycle` exclusive | `recover` first: `collect` takes `&Settled`, so it cannot run while converge is pending |
 | 2 | `store` exclusive | Read the inventory: generations, manifests, roots (dropping process roots whose lock can be taken), object names |
 | 3 | both | `retention::plan` |
-| 4 | both | For each digest in `delete`: give the root of `store/D` its owner's write bit back, rename it into `staging/`, then remove it. For each generation in `prune`: rename it into `staging/`, then remove it. Remove everything else in `staging/`. Below `staging/` a directory gets its owner's write bit back before its entries are removed |
+| 4 | both | For each digest in `delete`: give the root of `store/D` its owner's write bit back, rename it into `staging/`, then remove it. For each generation in `prune`: the same. Remove everything else in `staging/`. Below `staging/` a directory gets its owner's write bit back before its entries are removed |
 | 5 | — | Release; report bytes freed |
 
 A crash in step 4 leaves either the object in the store or debris in `staging/`; neither is a half-deleted object under a valid name. The object may be left with a root its owner may write: it is complete, the next `gc` plans its deletion again, and a fetch that wants it meanwhile seals the root through `present` ([store.md](store.md), D-0049). The write bit comes first because an ordinary user cannot move a directory it may not write, nor remove an entry from one.
