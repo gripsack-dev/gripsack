@@ -73,9 +73,9 @@ pub fn fetch_stripped<F: Fs, N: Net, P: Spool>(
     };
     let mut body = download::download(caps.net, request, bounds)?;
     let staged = object::stage(caps.home, caps.fs)?;
-    let name = download::bare_name(request.url());
+    let name = request.name();
     let limits = caps.limits;
-    if let Err(error) = unpack::unpack(caps.fs, staged.root(), caps.spool, &mut body, &name, limits)
+    if let Err(error) = unpack::unpack(caps.fs, staged.root(), caps.spool, &mut body, name, limits)
     {
         object::abandon(staged, caps.home, caps.fs);
         return Err(error.into());

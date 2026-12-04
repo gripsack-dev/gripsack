@@ -18,6 +18,11 @@ TARGETS = {
 }
 SLOTS = {"x86_64-unknown-linux-musl": "LinuxX86_64Musl"}
 PIN_VARIANTS = tuple(SLOTS.values())
+# The notices shipped beside the helper: (asset suffix, path under vendor/).
+NOTICES = (("LICENSE-rattler", "rattler_package_streaming/LICENSE"),)
+# The frames: the engine's file, compiled into the helper as a module
+# (src/lib.rs). The helper depends on no Gripsack crate.
+PROTOCOL = "crates/gripsack-engine/src/fetch/conda/protocol.rs"
 REQUIRED = set(SLOTS.values())
 
 
@@ -66,7 +71,7 @@ def smoke(binary):
     payload = message.get("payload") if isinstance(message, dict) else None
     detail = payload.pop("message", None) if isinstance(payload, dict) else None
     if result.returncode != 1 or not isinstance(detail, str) or message != {
-        "protocol": 4, "payload": {"kind": "error", "attempt": None, "code": "protocol"}
+        "protocol": 5, "payload": {"kind": "error", "attempt": None}
     }:
         raise SystemExit(f"unexpected native helper smoke result: {message}")
 
@@ -80,8 +85,6 @@ def portable_notice_sources(here):
     """Canonical redistribution inputs shared with the offline helper bundle."""
     return {
         "LICENSE-gripsack": here.parent.parent / "LICENSE",
-        "LICENSE-pixi": here / "vendor/pixi_git/LICENSE",
-        "LICENSE-UV-MIT": here / "vendor/pixi_git/LICENSE-UV-MIT",
         "LICENSE-rattler": here / "vendor/rattler_package_streaming/LICENSE",
     }
 
@@ -100,7 +103,7 @@ def source_digest(here):
     repo = here.parent.parent
     workspace = tomllib.loads((repo / "Cargo.toml").read_text())["workspace"]
     inherited = {"package": {}, "dependencies": {}, "lints": {}}
-    inputs = {here / "Cargo.lock", here / "package.py"}
+    inputs = {here / "Cargo.lock", here / "package.py", repo / PROTOCOL}
     inputs.update(path for path in (here / "vendor").rglob("*") if path.is_file())
     # Notice copies are standalone-crate package inputs even though they are
     # not linked into the helper executable. Bind canonical and embedded bytes.
@@ -181,9 +184,7 @@ def reuse(here, repo, source, dist, version, target, toolchain):
         raise SystemExit("existing helper checksum sidecar differs")
     names = [name, f"{name}.sha256", f"{name}.manifest.json"]
     licenses = {}
-    for suffix, relative in (("LICENSE-pixi", "pixi_git/LICENSE"),
-                             ("LICENSE-UV-MIT", "pixi_git/LICENSE-UV-MIT"),
-                             ("LICENSE-rattler", "rattler_package_streaming/LICENSE")):
+    for suffix, relative in NOTICES:
         filename = f"{name}.{suffix}"
         if (source / filename).read_bytes() != (here / "vendor" / relative).read_bytes():
             raise SystemExit("existing helper license differs")
@@ -287,11 +288,7 @@ def main():
     if platform.system() == "Linux":
         manifest["build_image"] = LINUX_IMAGE
     notices = {}
-    for suffix, source in (
-        ("LICENSE-pixi", "pixi_git/LICENSE"),
-        ("LICENSE-UV-MIT", "pixi_git/LICENSE-UV-MIT"),
-        ("LICENSE-rattler", "rattler_package_streaming/LICENSE"),
-    ):
+    for suffix, source in NOTICES:
         notice = dist / f"{name}.{suffix}"
         shutil.copyfile(here / "vendor" / source, notice)
         notices[notice.name] = sha(notice)

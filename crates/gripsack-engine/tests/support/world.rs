@@ -4,13 +4,13 @@
 //! on a `MemFs`, a GitHub that is a `MemNet`, and ELF programs built byte by
 //! byte so a test can say what a program needs of its host.
 
+use gripsack_engine::env;
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::lock::driver::{self, LockCaps, Mode, Outcome, Request};
 use gripsack_engine::port::{
     Fs, FsRead, Host, MemDir, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings,
     Permissions,
 };
-use gripsack_engine::state;
 use gripsack_engine::store::Sha256;
 use gripsack_engine::workspace::{Kind, Workspace};
 use gripsack_kernel::mirror::Rule;
@@ -134,7 +134,7 @@ impl World {
         mode: Mode,
     ) -> Result<Outcome, Report> {
         let fs: &MemFs = &self.fs;
-        let state = state::open(fs, Path::new(STATE)).unwrap();
+        let state = env::open_state(fs, Path::new(STATE)).unwrap();
         let caps = LockCaps {
             fs,
             net,

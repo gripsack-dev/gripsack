@@ -538,12 +538,12 @@ fn stated_glibc_is_host_independent() {
     let lock = |glibc| world.ensure(&serve(new), &host(glibc), &Request::Complete, Mode::Write);
     for glibc in [Some((2, 28)), None] {
         let report = lock(glibc).unwrap_err();
-        assert_eq!(codes(&report), [Code::HostCannotRun], "{glibc:?}");
+        assert_eq!(codes(&report), [Code::AssetCannotRun], "{glibc:?}");
     }
     // As numbers: 2.9 is older than 2.34.
     assert_eq!(
         codes(&lock(Some((2, 9))).unwrap_err()),
-        [Code::HostCannotRun]
+        [Code::AssetCannotRun]
     );
     lock(Some((2, 34))).unwrap();
 }
@@ -572,7 +572,7 @@ fn a_program_the_host_cannot_run_is_refused_with_the_other_candidates() {
     // A dynamically linked musl program on a glibc host.
     let world = World::new(ONE);
     let report = world.lock_with(&net()).unwrap_err();
-    assert_eq!(codes(&report), [Code::HostCannotRun]);
+    assert_eq!(codes(&report), [Code::AssetCannotRun]);
     assert!(
         report.diagnostics()[0]
             .notes
@@ -608,7 +608,7 @@ fn a_program_the_host_cannot_run_is_refused_with_the_other_candidates() {
     };
     let world = World::new(ONE);
     let report = world.lock_with(&net()).unwrap_err();
-    assert_eq!(codes(&report), [Code::HostCannotRun]);
+    assert_eq!(codes(&report), [Code::AssetCannotRun]);
     assert!(report.diagnostics()[0].message.contains("libstdc++.so.6"));
     file(&world.fs, "/usr/lib/libstdc++.so.6", b"", 0o644);
     world.lock_with(&net()).unwrap();
@@ -630,7 +630,7 @@ fn a_program_the_host_cannot_run_is_refused_with_the_other_candidates() {
     let report = world
         .lock_with(&github("v1.2.0", &archive(arm)))
         .unwrap_err();
-    assert_eq!(codes(&report), [Code::HostCannotRun]);
+    assert_eq!(codes(&report), [Code::AssetCannotRun]);
 }
 
 // claim: MACH-7
@@ -751,7 +751,7 @@ fn a_tool_on_another_github_is_listed_and_fetched_from_that_hosts_api() {
         &fs,
         &again,
         &home,
-        &Fetch::asset(route, sha256),
+        &Fetch::asset(route, platform.url.as_ref().unwrap().as_str(), sha256),
         platform.strip.unwrap(),
         Some(&tree),
     );
@@ -963,4 +963,76 @@ fn a_locked_tree_is_fetched_again_with_its_strip() {
     let refused = support::fetch_stripped_in(&fs, &net, &home, &support::request(&flat), 1, None);
     assert!(refused.is_err());
     assert!(support::objects(&fs).is_empty() && support::staged(&fs).is_empty());
+}
+
+/// Prepare the default environment of `manifest` from `lock` on a machine
+/// with an empty state directory, and return where its command `tool`
+/// points and the tree the lock names.
+fn prepared_from(manifest: &str, lock: &str, net: &MemNet) -> (String, Sha256) {
+    use gripsack_engine::env::{SyncCaps, open_state, prepare};
+    use gripsack_engine::port::{FsRead, MemLocks, MemSpool, Name};
+    use gripsack_manifest::resolve::{HostFacts, resolve};
+    let fs = MemFs::new();
+    let state = open_state(&fs, std::path::Path::new("/state")).unwrap();
+    let caps = SyncCaps {
+        fs: &fs,
+        net,
+        spool: &MemSpool::new(),
+        locks: &MemLocks::new(),
+        state: &state,
+        limits: gripsack_engine::fetch::limits::FetchLimits::default(),
+        time: std::time::Duration::from_secs(60),
+    };
+    let lock = read(lock);
+    let manifest = support::env::manifest(manifest);
+    let env = resolve(&manifest, &lock, None, &HostFacts::default()).unwrap();
+    let prepared = prepare(&env, &caps).unwrap();
+    let tree = Sha256::from_bytes(*lock.tools[0].platform.tree.unwrap().as_bytes());
+    assert_eq!(prepared.objects, [tree]);
+    let bin = ["state", "envs", &env.digest.to_string(), "bin"]
+        .iter()
+        .fold(fs.root().unwrap(), |dir, part| {
+            fs.open_dir(&dir, &Name::new(*part).unwrap()).unwrap()
+        });
+    let link = fs.read_link(&bin, &Name::new("tool").unwrap()).unwrap();
+    (link.to_str().unwrap().to_owned(), tree)
+}
+
+// What `grip lock` writes is what `grip sync` reads: an archive with one
+// top-level directory is locked with `strip = 1`, and the environment's
+// fetch applies it, so the tree it publishes is the one the lock names.
+#[test]
+fn an_environment_is_prepared_from_a_lock_with_strip() {
+    let world = World::new(ONE);
+    let body = script();
+    world.lock_with(&github("v1.2.0", &body)).unwrap();
+    let lock = world.lock().unwrap();
+    assert!(lock.contains("strip = 1"), "{lock}");
+    let net = MemNet::new().serve(&asset_url("v1.2.0", MUSL), body.clone());
+    let (link, tree) = prepared_from(ONE, &lock, &net);
+    assert_eq!(link, format!("/state/store/{tree}/tool"));
+    assert_eq!(net.requests(), [asset_url("v1.2.0", MUSL)]);
+
+    // A tool on another GitHub: the bytes come from that host's API, by
+    // the asset's id, and the tree is the same.
+    let manifest = "[tools]\ntool = { github = \"o/r\", host = \"ghe.corp.example\" }\n";
+    let world = World::new(manifest);
+    let list = "https://ghe.corp.example/api/v3/repos/o/r/releases?per_page=100&page=1";
+    let route = "https://ghe.corp.example/api/v3/repos/o/r/releases/assets/4711";
+    let listed = releases(&[Listed {
+        tag: "v1.2.0",
+        prerelease: false,
+        assets: &[(MUSL, 4711, None)],
+    }]);
+    world
+        .lock_with(&MemNet::new().serve(list, listed).serve(route, body.clone()))
+        .unwrap();
+    let net = MemNet::new()
+        .token("https://ghe.corp.example/api/v3/")
+        .serve(route, body);
+    let (link, other) = prepared_from(manifest, &world.lock().unwrap(), &net);
+    assert_eq!(link, format!("/state/store/{other}/tool"));
+    assert_eq!(other, tree);
+    assert_eq!(net.asked_for_bytes(), [route]);
+    assert_eq!(net.authorized(), [(route.to_owned(), 0)]);
 }

@@ -34,8 +34,8 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `init` | — | `workspace::init` | `Fs` | — |
 | `check` | project or home | `workspace::discover`, `manifest::read`, `lock::read`, `resolve`. With `--locked`, a lock that does not answer the file is `E0220` ([lock.md](lock.md)). In a project, each home-only table and `home/` is a note, `W0130` | — | — |
 | `lock`, `update` | project or home | `lock::ensure` | `Fs`, `Net`, `Spawn`, `Clock`; none with `--check` on `lock` | workspace |
-| `sync` | project or home | `env::prepare` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
-| `run`, `shell` | project or home | `env::prepare`, `env::launch` | the same | the same |
+| `sync` | project or home | `resolve`, `env::sync` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
+| `run`, `shell` | project or home | `resolve`, `env::run` (`prepare`, `roots::pin`, `launch`) | the same | the same, then the process root |
 | `plan` | home | `home_plan`, `deploy::preview` (observes and decides; performs nothing). With `--check`, exits 1 unless `apply` would do nothing | — | lifecycle shared |
 | `apply` | home | `recover`, `stage`, `commit`, `converge` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, lifecycle, store shared |
 | `rollback` | home | `recover`, `rollback`, `converge` | `Fs`, `Spawn` | lifecycle |

@@ -9,6 +9,7 @@ use gripsack_engine::port::{Locks, Name};
 use rustix::fs::FlockOperation;
 use std::fs::File;
 use std::io;
+use std::os::fd::IntoRawFd as _;
 use std::path::PathBuf;
 
 /// `flock` locks on the files `DIR/NAME`. The directory and a lock's file
@@ -21,9 +22,7 @@ pub struct FlockLocks {
 /// A held `flock`. Closing the file releases it; there is no explicit
 /// unlock, which would also release a duplicate of this description.
 #[derive(Debug)]
-pub struct FlockGuard(
-    #[expect(dead_code, reason = "held for its Drop: the close releases the lock")] File,
-);
+pub struct FlockGuard(File);
 
 impl FlockLocks {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
@@ -68,6 +67,14 @@ impl Locks for FlockLocks {
             Err(error) => Err(error.into()),
         }
     }
+
+    fn pass_on(&self, guard: FlockGuard) -> io::Result<()> {
+        // Without close-on-exec the description survives `exec`, and with it
+        // the lock (A6). The descriptor is then never closed by this process.
+        rustix::io::fcntl_setfd(&guard.0, rustix::io::FdFlags::empty())?;
+        let _open_until_exit = guard.0.into_raw_fd();
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -103,5 +110,34 @@ mod tests {
         drop(reader);
         wait.recv_timeout(Duration::from_secs(30)).unwrap();
         waiter.join().unwrap();
+    }
+
+    /// D-0010: a lock that was passed on stays held without its guard, on a
+    /// descriptor that `exec` does not close. That an heir keeps it and the
+    /// last exit releases it is `e2e/test_roots.py`.
+    #[test]
+    fn a_lock_that_was_passed_on_survives_exec() {
+        let home = tempfile::tempdir().unwrap();
+        let locks = FlockLocks::new(home.path().join("roots"));
+        let root = locks.exclusive(&name("1")).unwrap();
+        locks.pass_on(root).unwrap();
+        assert!(locks.held(&name("1")).unwrap());
+        let file = home.path().join("roots/1");
+        let descriptor = std::fs::read_dir("/proc/self/fd")
+            .unwrap()
+            .filter_map(Result::ok)
+            .find(|entry| std::fs::read_link(entry.path()).is_ok_and(|to| to == file))
+            .expect("the descriptor is still open");
+        let info = std::fs::read_to_string(format!(
+            "/proc/self/fdinfo/{}",
+            descriptor.file_name().to_str().unwrap()
+        ))
+        .unwrap();
+        let flags = info
+            .lines()
+            .find_map(|line| line.strip_prefix("flags:"))
+            .map(|flags| u32::from_str_radix(flags.trim(), 8).unwrap())
+            .unwrap();
+        assert_eq!(flags & 0o2_000_000, 0, "close-on-exec is off: {info}");
     }
 }

@@ -157,7 +157,7 @@ fn state_dir<F: Fs>(fs: &F, home: &F::Dir, name: &str) -> io::Result<F::Dir> {
 
 /// The directory `name` of `parent`; made private and durable when nothing
 /// was there.
-fn private_dir<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> io::Result<F::Dir> {
+pub(crate) fn private_dir<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> io::Result<F::Dir> {
     match fs.create_dir(parent, name, PRIVATE) {
         Ok(()) => {
             let dir = fs.open_dir(parent, name)?;

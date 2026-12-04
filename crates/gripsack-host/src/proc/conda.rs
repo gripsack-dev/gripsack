@@ -1,246 +1,139 @@
 //! Spec: docs/spec/store.md
 //!
-//! Typed client for one-shot, natively supervised `gripsack-conda` transactions.
-//! Selected executable bytes, operator environment, deadlines and output bounds
-//! belong to the common process boundary. Helper success remains advisory.
+//! The Conda helper process: the `Spawn` the engine's helper driver
+//! (`gripsack_engine::fetch::conda::helper`) is given. It starts one program
+//! only, the helper whose bytes were selected when it was built: they are
+//! copied into a sealed image and hashed, and must be the release's pin
+//! (`fetch/conda/pins.rs`), so what runs is what was measured even when the
+//! file changes afterwards.
+//!
+//! The environment is closed. Of a launch's variables the helper gets those
+//! the common process boundary admits (`proc/environment.rs`): the proxy and
+//! the certificate locations of this run, and never a token. Nothing is
+//! inherited from `grip`.
 
-mod conda_admission;
-mod exchange;
 #[cfg(test)]
 mod tests;
 
-use super::{OperatorEnvironment, ProcessReceipt, SelectedProgram, Sha256Digest};
-use std::collections::BTreeMap;
+use super::{
+    Control, InputByteLimit, Invocation, Limits, NativeInput, OperatorEnvironment,
+    ProcessDisposition, ProcessRole, SelectedProgram, Sha256Digest, StdoutByteLimit,
+};
+use gripsack_engine::fetch::conda::pins::CONDA_SHA256;
+use gripsack_engine::fetch::conda::{AssetTarget, protocol};
+use gripsack_engine::port::{Launch, Spawn, Status};
+use std::convert::Infallible;
+use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use gripsack_engine::fetch::conda::lock::{
-    LockedCondaEnvironment, LockedCondaSystemRequirements, LockedVirtualPackage,
-    conda_closure_digest,
-};
-
-use gripsack_engine::fetch::conda::protocol::{
-    ArchiveRef, ErrorResponse, FrameError, ImportPixiRequest, MaterializeRequest, Request,
-    ResolveRequest, Response,
-};
-
-/// Everything that can go wrong talking to the helper.
-#[derive(Debug, thiserror::Error)]
-pub enum CondaError {
-    #[error("helper process admission or launch failed: {0}")]
-    Native(#[source] io::Error),
-    #[error("helper process did not complete successfully: {receipt:?}; {stderr}")]
-    Process {
-        receipt: Box<ProcessReceipt>,
-        stderr: String,
-    },
-    /// A request argument could not be encoded for the wire (e.g. a non-UTF-8
-    /// path). Distinct from [`CondaError::Echo`]: this is invalid local
-    /// input, never a helper response that failed request binding.
-    #[error("invalid request input: {0}")]
-    InvalidInput(String),
-    /// A frame carried malformed JSON, or frame-level I/O failed.
-    #[error("malformed helper frame: {0}")]
-    Frame(String),
-    /// The response did not echo the request: stale `attempt`, mismatched
-    /// `lock_digest`/`platform`/`final_prefix`, or an unexpected message
-    /// kind. Native supervision has already completed before response admission.
-    #[error("helper echo violation: {0}")]
-    Echo(String),
-    /// The helper reported a well-formed `error` response; `code` and
-    /// `message` are preserved verbatim.
-    #[error("helper error {code}: {message}")]
-    Helper { code: String, message: String },
-    /// A frame exceeded the protocol hard cap.
-    #[error("helper frame of {actual} bytes exceeds the {limit}-byte cap")]
-    Oversize { limit: u64, actual: u64 },
-    /// The helper's stream ended mid-frame or mid-session.
-    #[error("truncated helper stream")]
-    Truncated,
+/// The SHA-256 the helper of this release must have.
+pub fn pinned() -> io::Result<Sha256Digest> {
+    let (_, digest) = CONDA_SHA256
+        .iter()
+        .find(|(target, _)| *target == AssetTarget::LinuxX86_64Musl)
+        .ok_or_else(|| io::Error::other("this release pins no Conda helper"))?;
+    Sha256Digest::parse(digest)
 }
 
-impl From<FrameError> for CondaError {
-    fn from(error: FrameError) -> Self {
-        match error {
-            FrameError::Oversize { limit, actual } => CondaError::Oversize { limit, actual },
-            FrameError::Truncated => CondaError::Truncated,
-            FrameError::Malformed(source) => CondaError::Frame(source.to_string()),
-            FrameError::Io(source) => CondaError::Frame(source.to_string()),
-            FrameError::Version(version) => {
-                CondaError::Frame(format!("unsupported helper protocol {version}"))
-            }
-            FrameError::EncodingLimit { limit } => {
-                CondaError::InvalidInput(format!("frame exceeds {limit} bytes"))
-            }
-            FrameError::TrailingBytes => {
-                CondaError::Frame("bytes follow the single response frame".into())
-            }
-        }
-    }
-}
-
-/// Immutable helper selection reused across separately supervised transactions.
-pub struct CondaHelper {
+/// Starts the selected Conda helper, and nothing else.
+pub struct HelperSpawn {
+    path: PathBuf,
     program: SelectedProgram,
-    environment: OperatorEnvironment,
-    directory: PathBuf,
-    deadline: Instant,
+    limits: Limits,
 }
 
-impl CondaHelper {
-    /// Select exact helper bytes without starting a child. Every operation gets
-    /// a fresh process, one versioned frame, closed stdin and mandatory cleanup.
+impl HelperSpawn {
+    /// Select the helper at `path`, an absolute path. Its bytes must hash to
+    /// `expected` ([`pinned`] in a release; `None` only where a test or a
+    /// development build runs a helper of its own). `limits` gives the time
+    /// one request may take; the byte limits are those of the protocol.
     pub fn select(
         path: &Path,
-        expected_sha256: Option<Sha256Digest>,
-        directory: &Path,
+        expected: Option<Sha256Digest>,
+        limits: Limits,
         deadline: Instant,
-    ) -> Result<Self, CondaError> {
-        if !directory.is_absolute() {
-            return Err(CondaError::InvalidInput(
-                "helper working directory must be absolute".into(),
+    ) -> io::Result<Self> {
+        if !path.is_absolute() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the Conda helper is named by an absolute path",
             ));
         }
-        let environment = OperatorEnvironment::capture().map_err(CondaError::Native)?;
-        let program = SelectedProgram::select(&environment, path, expected_sha256, deadline)
-            .map_err(CondaError::Native)?;
+        let nothing = OperatorEnvironment::closed([]);
+        let program = SelectedProgram::select(&nothing, path, expected, deadline)?;
+        let frame = protocol::FRAME_HEADER_BYTES as u64;
         Ok(Self {
+            path: path.to_owned(),
             program,
-            environment,
-            directory: directory.to_path_buf(),
-            deadline,
+            limits: Limits {
+                input_bytes: InputByteLimit::new(
+                    usize::try_from(protocol::MAX_REQUEST_BYTES.saturating_add(frame))
+                        .unwrap_or(usize::MAX),
+                ),
+                stdout_bytes: StdoutByteLimit::new(
+                    protocol::MAX_RESPONSE_BYTES.saturating_add(frame),
+                ),
+                ..limits
+            },
         })
     }
 
-    /// `resolve`: solve a closure for `platform` from `channels`, grounded in
-    /// the baseline-adjusted `virtual_packages`. The returned environment is
-    /// advisory data; the core re-validates it.
-    pub fn resolve(
-        &self,
-        attempt: u64,
-        channels: &[String],
-        packages: &BTreeMap<String, String>,
-        platform: &str,
-        virtual_packages: &[LockedVirtualPackage],
-        system_requirements: &LockedCondaSystemRequirements,
-    ) -> Result<LockedCondaEnvironment, CondaError> {
-        let request = Request::Resolve(ResolveRequest {
-            attempt,
-            channels: channels.to_vec(),
-            packages: packages.clone(),
-            platform: platform.to_string(),
-            virtual_packages: virtual_packages.to_vec(),
-            system_requirements: system_requirements.clone(),
-        });
-        match self.exchange(&request)? {
-            Response::Resolved(response) => {
-                // The exchange admits operation, live attempt and platform.
-                Ok(response.environment)
-            }
-            Response::Error(error) => Err(self.helper_error(attempt, error)?),
-            _ => Err(CondaError::Echo("unexpected response to resolve".into())),
-        }
-    }
-
-    /// `import_pixi`: import a captured pixi manifest + lock pair. Advisory;
-    /// the core re-validates.
-    pub fn import_pixi(
-        &self,
-        attempt: u64,
-        manifest: &str,
-        lock: &str,
-        environment: &str,
-        platform: &str,
-    ) -> Result<LockedCondaEnvironment, CondaError> {
-        let request = Request::ImportPixi(ImportPixiRequest {
-            attempt,
-            manifest_bytes: manifest.to_string(),
-            lock_bytes: lock.to_string(),
-            environment: environment.to_string(),
-            platform: platform.to_string(),
-        });
-        match self.exchange(&request)? {
-            Response::Imported(response) => {
-                // The exchange admits operation, live attempt and platform.
-                Ok(response.environment)
-            }
-            Response::Error(error) => Err(self.helper_error(attempt, error)?),
-            _ => Err(CondaError::Echo(
-                "unexpected response to import_pixi".into(),
-            )),
-        }
-    }
-
-    /// `materialize`: install the locked closure into `staging_dir`, patched
-    /// for `final_prefix`. Advisory; the core re-validates the tree. The
-    /// echoes of `lock_digest`, `platform`, and `final_prefix` are validated
-    /// against the request. Returns one `(distribution name, relative receipt
-    /// path)` per installed Conda package or wheel.
-    pub fn materialize(
-        &self,
-        attempt: u64,
-        closure: &LockedCondaEnvironment,
-        final_prefix: &Path,
-        staging_dir: &Path,
-        archives: &[(String, PathBuf)],
-    ) -> Result<Vec<(String, String)>, CondaError> {
-        let request = Request::Materialize(MaterializeRequest {
-            attempt,
-            lock_digest: conda_closure_digest(closure).to_string(),
-            closure: std::borrow::Cow::Borrowed(closure),
-            final_prefix: utf8_path(final_prefix, "final_prefix")?,
-            staging_dir: utf8_path(staging_dir, "staging_dir")?,
-            archives: archives
-                .iter()
-                .map(|(sha256, path)| {
-                    Ok(ArchiveRef {
-                        sha256: sha256.clone(),
-                        path: utf8_path(path, "archive path")?,
-                    })
-                })
-                .collect::<Result<Vec<_>, CondaError>>()?,
-        });
-        match self.exchange(&request)? {
-            Response::Materialized(response) => Ok(response
-                .packages
-                .into_iter()
-                .map(|package| (package.name, package.conda_meta))
-                .chain(
-                    response
-                        .wheels
-                        .into_iter()
-                        .map(|wheel| (wheel.name, wheel.wheel_meta)),
-                )
-                .collect()),
-            Response::Error(error) => Err(self.helper_error(attempt, error)?),
-            _ => Err(CondaError::Echo(
-                "unexpected response to materialize".into(),
-            )),
-        }
-    }
-
-    /// Validates an `error` response's attempt echo and converts it into a
-    /// typed [`CondaError::Helper`] with `code`/`message` preserved verbatim.
-    fn helper_error(&self, sent: u64, error: ErrorResponse) -> Result<CondaError, CondaError> {
-        if let Some(echoed) = error.attempt
-            && echoed != sent
-        {
-            return Err(CondaError::Echo(format!(
-                "stale attempt echo in error response: sent {sent}, got {echoed}"
-            )));
-        }
-        Ok(CondaError::Helper {
-            code: error.code,
-            message: error.message,
-        })
+    /// The path the helper was selected at: the `program` of its launches.
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 }
 
-/// The wire format carries paths as UTF-8 strings; a non-UTF-8 path is
-/// rejected client-side rather than lossily corrupted.
-fn utf8_path(path: &Path, what: &str) -> Result<String, CondaError> {
-    path.to_str()
-        .map(str::to_string)
-        .ok_or_else(|| CondaError::InvalidInput(format!("{what} is not UTF-8: {}", path.display())))
+impl Spawn for HelperSpawn {
+    fn run(&self, launch: &Launch) -> io::Result<Status> {
+        if launch.program != self.path.as_os_str() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "only the selected Conda helper is started here",
+            ));
+        }
+        let environment = OperatorEnvironment::closed(launch.env.iter().cloned());
+        let invocation = Invocation::admit(
+            &environment,
+            ProcessRole::Helper,
+            &self.program,
+            &launch.dir,
+            self.limits,
+        )?;
+        let arguments: Vec<&OsStr> = launch.args.iter().map(|arg| arg.as_os_str()).collect();
+        let mut stdout = Vec::new();
+        let outcome = invocation.run(&arguments, NativeInput::Bytes(&launch.input), |bytes| {
+            stdout.extend_from_slice(bytes);
+            Control::Continue
+        })?;
+        match outcome.receipt.disposition {
+            ProcessDisposition::Exited => Ok(Status {
+                code: outcome.receipt.exit_code,
+                stdout,
+                stderr: outcome.stderr,
+            }),
+            ProcessDisposition::Deadline => Err(io::ErrorKind::TimedOut.into()),
+            ProcessDisposition::InputLimit
+            | ProcessDisposition::LineLimit
+            | ProcessDisposition::StdoutLimit
+            | ProcessDisposition::StderrLimit => Err(io::ErrorKind::FileTooLarge.into()),
+            ProcessDisposition::Io
+            | ProcessDisposition::CleanupFailure
+            | ProcessDisposition::SpawnFailure => Err(outcome
+                .receipt
+                .error
+                .and_then(|error| error.os_code)
+                .map_or_else(
+                    || io::Error::other("the Conda helper could not be supervised"),
+                    io::Error::from_raw_os_error,
+                )),
+        }
+    }
+
+    /// `grip` never becomes the helper.
+    fn exec(&self, _launch: &Launch) -> io::Result<Infallible> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
 }

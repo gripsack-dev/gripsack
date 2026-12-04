@@ -23,13 +23,17 @@ pub struct Fetch {
     sha256: Sha256,
     /// Ask for the resource's bytes: the asset route of a GitHub API.
     bytes: bool,
+    /// What the download is called when it is not an archive.
+    name: String,
 }
 
 impl Fetch {
     /// The lock's `url` as it is, with the lock's `sha256`.
     pub fn direct(url: impl Into<String>, sha256: Sha256) -> Self {
+        let url = url.into();
         Self {
-            url: url.into(),
+            name: bare_name(&url),
+            url,
             sha256,
             bytes: false,
         }
@@ -38,13 +42,21 @@ impl Fetch {
     /// The asset of a tool with `host`: the API route composed from the
     /// lock's `asset_id` (docs/spec/lock.md, "Another GitHub"), asked for
     /// bytes, with the lock's `sha256`. The number is a route: it cannot
-    /// change what the digest admits.
-    pub fn asset(route: impl Into<String>, sha256: Sha256) -> Self {
+    /// change what the digest admits. `upstream` is the lock's `url`, which
+    /// names the download as it does on github.com, so the tree is the same
+    /// whichever way the bytes came.
+    pub fn asset(route: impl Into<String>, upstream: &str, sha256: Sha256) -> Self {
         Self {
             url: route.into(),
             sha256,
             bytes: true,
+            name: bare_name(upstream),
         }
+    }
+
+    /// The name of the download when it is not an archive.
+    pub fn name(&self) -> &str {
+        &self.name
     }
 
     pub fn url(&self) -> &str {

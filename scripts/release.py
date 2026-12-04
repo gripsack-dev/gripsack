@@ -43,7 +43,7 @@ TARGET = "x86_64-unknown-linux-musl"
 REPOSITORY = "gripsack-dev/gripsack"
 CONTEXT = "local-practical-qualification"
 CI_STATE = Path.home() / ".local/share/buildbot-ci"
-HELPER_NOTICES = ("LICENSE-pixi", "LICENSE-UV-MIT", "LICENSE-rattler")
+HELPER_NOTICES = ("LICENSE-rattler",)
 
 
 class ReleaseError(Exception):

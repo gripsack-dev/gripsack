@@ -1,263 +1,205 @@
 //! Spec: docs/spec/store.md
 //!
-//! Real process fixtures: bytes cross supervised native stdio, not a mock
-//! exchange. A correct echo is still only advisory, never a validated tree.
+//! The engine's helper driver over the real adapter: a request frame
+//! crosses a supervised process's standard input and its response frame
+//! comes back, with a shell script standing where the helper goes.
 use super::*;
-use crate::proc::ProcessDisposition;
-use gripsack_engine::fetch::conda::protocol::{
-    self, ImportedResponse, MaterializedResponse, ResolvedResponse,
-};
-use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
+use gripsack_engine::fetch::conda::helper::{Helper, HelperError, Solve};
+use gripsack_engine::fetch::conda::protocol::{Request, Response, SolvedPackage, SolvedResponse};
+use gripsack_engine::port::NetSettings;
+use std::time::Duration;
+use std::{fs, os::unix::fs::PermissionsExt};
 
-fn closure(platform: &str) -> LockedCondaEnvironment {
-    serde_json::from_value(serde_json::json!({
-        "platform": platform, "channels": ["https://example.invalid/conda"],
-        "channel_priority": "strict", "system_requirements": {}, "packages": [],
-        "materializer": {"bytecode": "suppress", "receipt": "normalized_conda_meta"}
+struct Fixture {
+    directory: tempfile::TempDir,
+    spawn: HelperSpawn,
+}
+
+fn package() -> SolvedPackage {
+    SolvedPackage {
+        name: "jq".into(),
+        version: "1.7".into(),
+        build: "h0_0".into(),
+        subdir: "linux-64".into(),
+        file_name: "jq-1.7-h0_0.conda".into(),
+        sha256: "ab".repeat(32),
+        size: 2,
+        channel: 0,
+    }
+}
+
+fn solved(attempt: u64) -> Vec<u8> {
+    protocol::encode_response(&Response::Solved(SolvedResponse {
+        attempt,
+        packages: vec![package()],
     }))
     .unwrap()
 }
 
-fn resolved(attempt: u64, platform: &str) -> Response {
-    Response::Resolved(ResolvedResponse {
-        attempt,
-        environment: closure(platform),
-    })
-}
-
-fn frame(response: &Response) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    protocol::write_response_frame(&mut bytes, response).unwrap();
-    bytes
-}
-
-struct Fixture {
-    directory: tempfile::TempDir,
-    helper: CondaHelper,
-}
-
 impl Fixture {
-    fn new(bytes: &[u8], terminal: &str, budget: Duration) -> Self {
+    /// A helper that keeps its request and its environment, prints
+    /// `response` and then runs `ending`.
+    fn new(response: &[u8], ending: &str, expected: Option<Sha256Digest>) -> io::Result<Self> {
         let directory = tempfile::tempdir().unwrap();
-        fs::write(directory.path().join("response"), bytes).unwrap();
+        fs::write(directory.path().join("response"), response).unwrap();
         let path = directory.path().join("helper");
-        // EOF must be observed before response. The PID is the supervised
-        // leader, not a shell descendant used as a surrogate for cleanup.
-        fs::write(&path, format!(
-            "#!/bin/sh\nset -eu\nprintf '%s' \"$$\" > pid\ncat > request\ncat response\n{terminal}\n"
-        )).unwrap();
+        let script = format!(
+            "#!/bin/sh\nset -eu\n/usr/bin/env > environment\ncat > request\ncat response\n{ending}\n"
+        );
+        fs::write(&path, script).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
-        let helper =
-            CondaHelper::select(&path, None, directory.path(), Instant::now() + budget).unwrap();
-        Self { directory, helper }
+        let limits = Limits {
+            timeout: Duration::from_secs(20),
+            ..Limits::default()
+        };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let spawn = HelperSpawn::select(&path, expected, limits, deadline)?;
+        Ok(Self { directory, spawn })
     }
 
-    fn resolve(&self) -> Result<LockedCondaEnvironment, CondaError> {
-        self.helper.resolve(
+    fn solve(&self, network: &NetSettings) -> Result<Vec<SolvedPackage>, HelperError> {
+        let solve = Solve {
+            channels: vec!["https://conda.anaconda.org/conda-forge".into()],
+            specs: vec!["jq".into()],
+            virtual_packages: Vec::new(),
+        };
+        Helper::new(&self.spawn, self.spawn.path(), network).solve(
             41,
-            &[],
-            &BTreeMap::new(),
-            "linux-64",
-            &[],
-            &Default::default(),
+            &solve,
+            self.directory.path(),
         )
     }
 
-    fn assert_reaped(&self) {
-        let pid: libc::pid_t = fs::read_to_string(self.directory.path().join("pid"))
-            .unwrap()
-            .parse()
-            .unwrap();
-        let mut status = 0;
-        // SAFETY: the fixture's leader PID and a writable status word; WNOHANG
-        // cannot block. ECHILD proves native supervision already reaped it.
-        assert_eq!(
-            unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) },
-            -1
-        );
-        assert_eq!(
-            io::Error::last_os_error().raw_os_error(),
-            Some(libc::ECHILD)
-        );
-        // SAFETY: signal zero observes existence without signalling a process.
-        assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
-        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+    fn kept(&self, name: &str) -> Vec<u8> {
+        fs::read(self.directory.path().join(name)).unwrap()
     }
 }
 
 #[test]
-fn success_frame_cannot_survive_nonzero_native_exit() {
-    let fixture = Fixture::new(
-        &frame(&resolved(41, "linux-64")),
-        "exit 23",
-        Duration::from_secs(5),
+fn a_request_frame_goes_in_and_a_response_frame_comes_out() {
+    let fixture = Fixture::new(&solved(41), "exit 0", None).unwrap();
+    assert_eq!(fixture.solve(&NetSettings::default()).unwrap(), [package()]);
+    let Request::Solve(request) = protocol::decode_request(&fixture.kept("request")).unwrap()
+    else {
+        panic!("not a solve");
+    };
+    assert_eq!(request.attempt, 41);
+    assert_eq!(request.specs, ["jq"]);
+}
+
+// claim: NET-2
+#[test]
+fn the_helper_inherits_nothing_and_gets_no_token() {
+    let fixture = Fixture::new(&solved(41), "exit 0", None).unwrap();
+    // What the engine hands over is only what `NetSettings` keeps; a
+    // variable that is not one of the boundary's is dropped here as well.
+    let network = NetSettings::new(
+        [
+            ("HTTPS_PROXY", "http://proxy.corp.example:3128"),
+            ("HTTP_PROXY", "http://proxy.corp.example:3128"),
+            ("SSL_CERT_FILE", "/etc/corp/ca.pem"),
+            ("GH_TOKEN", "canary"),
+        ]
+        .map(|(name, value)| (name.into(), value.into())),
     );
-    match fixture.resolve().unwrap_err() {
-        CondaError::Process { receipt, .. } => {
-            assert_eq!(receipt.disposition, ProcessDisposition::Exited);
-            assert_eq!(receipt.exit_code, Some(23));
-        }
-        error => panic!("unexpected failure: {error:?}"),
-    }
-    fixture.assert_reaped();
-}
+    fixture.solve(&network).unwrap();
+    let environment = String::from_utf8(fixture.kept("environment")).unwrap();
+    let mut names: Vec<&str> = environment
+        .lines()
+        .filter_map(|line| line.split_once('=').map(|(name, _)| name))
+        // What `sh` sets for itself.
+        .filter(|name| !matches!(*name, "PWD" | "SHLVL" | "_" | "OLDPWD"))
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["HTTPS_PROXY", "SSL_CERT_FILE"]);
+    assert!(!environment.contains("canary"));
 
-#[test]
-fn success_frame_cannot_survive_truncation_trailing_or_conflicting_frames() {
-    let good = frame(&resolved(41, "linux-64"));
-    let mut trailing = good.clone();
-    trailing.push(0);
-    let mut conflicting = good.clone();
-    conflicting.extend(frame(&resolved(40, "osx-arm64")));
-    let mut malformed = 1u64.to_le_bytes().to_vec();
-    malformed.push(b'{');
-    for bytes in [
-        &good[..0],
-        &good[..4],
-        &good[..good.len() - 1],
-        trailing.as_slice(),
-        conflicting.as_slice(),
-        malformed.as_slice(),
-    ] {
-        let fixture = Fixture::new(bytes, "exit 0", Duration::from_secs(5));
-        let error = fixture.resolve().unwrap_err();
-        assert!(
-            matches!(error, CondaError::Truncated | CondaError::Frame(_)),
-            "{error:?}"
-        );
+    let direct = Launch {
+        program: fixture.spawn.path().into(),
+        args: Vec::new(),
+        env: [
+            ("GH_TOKEN", "canary"),
+            ("HTTP_PROXY", "http://p"),
+            ("LD_PRELOAD", "/x.so"),
+        ]
+        .map(|(name, value)| (name.into(), value.into()))
+        .to_vec(),
+        dir: fixture.directory.path().to_owned(),
+        input: Vec::new(),
+    };
+    fixture.spawn.run(&direct).unwrap();
+    let environment = String::from_utf8(fixture.kept("environment")).unwrap();
+    for name in ["GH_TOKEN", "HTTP_PROXY", "LD_PRELOAD", "canary"] {
+        assert!(!environment.contains(name), "{name}");
     }
 }
 
 #[test]
-fn success_frame_cannot_survive_stale_attempt_wrong_platform_or_operation() {
-    for response in [
-        resolved(40, "linux-64"),
-        resolved(41, "osx-arm64"),
-        Response::Imported(ImportedResponse {
-            attempt: 41,
-            environment: closure("linux-64"),
-        }),
-    ] {
-        let fixture = Fixture::new(&frame(&response), "exit 0", Duration::from_secs(5));
-        assert!(matches!(fixture.resolve(), Err(CondaError::Echo(_))));
-    }
-    for (attempt, platform) in [(40, "linux-64"), (41, "osx-arm64")] {
-        let response = Response::Imported(ImportedResponse {
-            attempt,
-            environment: closure(platform),
-        });
-        let fixture = Fixture::new(&frame(&response), "exit 0", Duration::from_secs(5));
-        assert!(matches!(
-            fixture
-                .helper
-                .import_pixi(41, "", "", "default", "linux-64"),
-            Err(CondaError::Echo(_))
-        ));
-    }
-}
-
-#[test]
-fn oversized_or_wrong_version_frame_never_admits_success() {
-    let oversize = (protocol::MAX_RESPONSE_BYTES + 1).to_le_bytes();
-    let fixture = Fixture::new(&oversize, "exit 0", Duration::from_secs(5));
-    assert!(matches!(
-        fixture.resolve(),
-        Err(CondaError::Oversize { .. })
-    ));
-    let mut bytes = frame(&resolved(41, "linux-64"));
-    let offset = bytes
-        .windows(b"\"protocol\":4".len())
-        .position(|part| part == b"\"protocol\":4")
+fn only_bytes_with_the_pinned_digest_are_selected() {
+    let other = Sha256Digest::of(b"another helper");
+    let error = Fixture::new(&solved(41), "exit 0", Some(other))
+        .err()
         .unwrap();
-    bytes[offset + b"\"protocol\":".len()] = b'1';
-    let fixture = Fixture::new(&bytes, "exit 0", Duration::from_secs(5));
-    assert!(matches!(fixture.resolve(), Err(CondaError::Frame(_))));
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+    // The release's pin is a digest, and the fixture is not that helper.
+    let error = Fixture::new(&solved(41), "exit 0", Some(pinned().unwrap()))
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
 }
 
 #[test]
-fn stdout_limit_after_valid_success_remains_terminal_failure() {
-    let mut bytes = frame(&resolved(41, "linux-64"));
-    bytes.resize(
-        protocol::MAX_RESPONSE_BYTES as usize + protocol::FRAME_HEADER_BYTES + 1,
-        b'x',
-    );
-    let fixture = Fixture::new(&bytes, "exit 0", Duration::from_secs(5));
-    match fixture.resolve().unwrap_err() {
-        CondaError::Process { receipt, .. } => {
-            assert_eq!(receipt.disposition, ProcessDisposition::StdoutLimit)
-        }
-        error => panic!("unexpected failure: {error:?}"),
-    }
-    fixture.assert_reaped();
+fn the_selected_bytes_run_even_when_the_file_changes_afterwards() {
+    let fixture = Fixture::new(&solved(41), "exit 0", None).unwrap();
+    fs::write(
+        fixture.directory.path().join("helper"),
+        "#!/bin/sh\nexit 7\n",
+    )
+    .unwrap();
+    assert_eq!(fixture.solve(&NetSettings::default()).unwrap(), [package()]);
 }
 
 #[test]
-fn bounded_deadline_kills_and_reaps_helper_even_after_success() {
-    let start = Instant::now();
-    let fixture = Fixture::new(
-        &frame(&resolved(41, "linux-64")),
-        "trap '' TERM\nwhile :; do :; done",
-        Duration::from_millis(600),
+fn a_success_frame_does_not_survive_a_failing_exit_or_a_stale_attempt() {
+    let failing = Fixture::new(&solved(41), "exit 3", None).unwrap();
+    let error = failing.solve(&NetSettings::default()).unwrap_err();
+    assert!(
+        matches!(error, HelperError::Ended { code: Some(3), .. }),
+        "{error}"
     );
-    match fixture.resolve().unwrap_err() {
-        CondaError::Process { receipt, .. } => {
-            assert_eq!(receipt.disposition, ProcessDisposition::Deadline);
-            assert_eq!(receipt.signal, Some(libc::SIGKILL));
-        }
-        error => panic!("unexpected failure: {error:?}"),
-    }
-    assert!(start.elapsed() < Duration::from_secs(3));
-    fixture.assert_reaped();
-}
-
-#[test]
-fn materialize_binds_full_closure_platform_prefix_attempt_and_operation() {
-    let environment = closure("linux-64");
-    let digest = conda_closure_digest(&environment).to_string();
-    let mut other_closure = environment.clone();
-    other_closure
-        .channels
-        .push("https://example.invalid/other".into());
-    let other_digest = conda_closure_digest(&other_closure).to_string();
-    for (attempt, lock_digest, platform, final_prefix) in [
-        (40, digest.as_str(), "linux-64", "/final"),
-        (41, other_digest.as_str(), "linux-64", "/final"),
-        (41, digest.as_str(), "osx-arm64", "/final"),
-        (41, digest.as_str(), "linux-64", "/other"),
-    ] {
-        let response = Response::Materialized(MaterializedResponse {
-            attempt,
-            lock_digest: lock_digest.into(),
-            platform: platform.into(),
-            final_prefix: final_prefix.into(),
-            packages: vec![],
-            wheels: vec![],
-        });
-        let fixture = Fixture::new(&frame(&response), "exit 0", Duration::from_secs(5));
-        assert!(matches!(
-            fixture.helper.materialize(
-                41,
-                &environment,
-                Path::new("/final"),
-                Path::new("/staging"),
-                &[]
-            ),
-            Err(CondaError::Echo(_))
-        ));
-    }
-    let fixture = Fixture::new(
-        &frame(&resolved(41, "linux-64")),
-        "exit 0",
-        Duration::from_secs(5),
-    );
+    let stale = Fixture::new(&solved(40), "exit 0", None).unwrap();
     assert!(matches!(
-        fixture.helper.materialize(
-            41,
-            &environment,
-            Path::new("/final"),
-            Path::new("/staging"),
-            &[]
-        ),
-        Err(CondaError::Echo(_))
+        stale.solve(&NetSettings::default()),
+        Err(HelperError::Attempt { sent: 41, got: 40 })
     ));
+}
+
+#[test]
+fn another_program_an_exec_and_an_oversized_answer_are_refused() {
+    let fixture = Fixture::new(&solved(41), "exit 0", None).unwrap();
+    let launch = |program: &Path| Launch {
+        program: program.into(),
+        args: Vec::new(),
+        env: Vec::new(),
+        dir: fixture.directory.path().to_owned(),
+        input: Vec::new(),
+    };
+    let error = fixture
+        .spawn
+        .run(&launch(Path::new("/bin/sh")))
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::NotFound);
+    let error = fixture
+        .spawn
+        .exec(&launch(fixture.spawn.path()))
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Unsupported);
+
+    let flood = "head -c 40000000 /dev/zero";
+    let flooding = Fixture::new(b"", flood, None).unwrap();
+    let error = flooding.solve(&NetSettings::default()).unwrap_err();
+    let HelperError::Spawn(source) = &error else {
+        panic!("{error}");
+    };
+    assert_eq!(source.kind(), io::ErrorKind::FileTooLarge);
 }

@@ -11,6 +11,7 @@
 use super::github::{self, Asset, Release, Repository, Wanted};
 use super::infer::{self, Commands, Needs};
 use super::{conda, git};
+use crate::env::State;
 use crate::fetch::bearer::bearer;
 use crate::fetch::download::{bare_name, sha256_of};
 use crate::fetch::limits::FetchLimits;
@@ -19,7 +20,6 @@ use crate::port::{
     Fs, FsRead, Host, Locks, Name, Net, NetLimits, NetSettings, ObjectKind, Permissions, Spawn,
     Spool,
 };
-use crate::state::State;
 use crate::store::{self, StoreError, object};
 use crate::workspace::{self, LOCK, Workspace};
 use gripsack_kernel::glob::Glob;
@@ -391,7 +391,7 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
                     Code::StateDirectory,
                     format!(
                         "the workspace's lock in `{}` cannot be taken: {error}",
-                        caps.state.path.join(crate::state::LOCKS).display()
+                        caps.state.path().join("locks").display()
                     ),
                 )
                 .help("check the state directory's mode and run the command again"),
@@ -711,7 +711,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         let done = self.download(&asked).map_err(|diagnostic| {
             // A candidate the host or the stated glibc refuses: show the
             // others, so the file can name one.
-            if !matches!(diagnostic.code, Code::HostCannotRun | Code::GlibcTooNew) {
+            if !matches!(diagnostic.code, Code::AssetCannotRun | Code::GlibcTooNew) {
                 return diagnostic;
             }
             let others: Vec<String> = candidates(&names)
@@ -926,7 +926,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 actual: sha256,
             });
         }
-        let home = &caps.state.home;
+        let home = &caps.state.home();
         let staged = object::stage(home, caps.fs)?;
         let name = bare_name(asked.upstream);
         let unpacked = unpack::unpack(
@@ -968,7 +968,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     /// then its place in the store. A tree that is refused is removed.
     fn publish(&self, staged: Staged<F::Dir>) -> Result<Published, Diagnostic> {
         let caps = self.caps;
-        let home = &caps.state.home;
+        let home = &caps.state.home();
         let (bin, needs) = match self.exposed(&staged) {
             Ok(exposed) => exposed,
             Err(diagnostic) => {
@@ -1030,7 +1030,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
 
     fn foreign(&self, foreign: &infer::Foreign) -> Diagnostic {
         self.refuse(
-            Code::HostCannotRun,
+            Code::AssetCannotRun,
             format!(
                 "`{}` cannot run on this host: {}",
                 foreign.path, foreign.why
@@ -1052,7 +1052,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         });
         let cannot = |why: String| {
             self.refuse(
-                Code::HostCannotRun,
+                Code::AssetCannotRun,
                 format!("its programs cannot run on this host: {why}"),
             )
             .help("name another asset with `asset = \"…\"`, or lock on the machine that runs it")
@@ -1129,7 +1129,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
 
     fn git(&self, url: &str) -> Result<(LockedTool, Line), Diagnostic> {
         let caps = self.caps;
-        let home = &caps.state.home;
+        let home = &caps.state.home();
         let runner = git::Git::new(caps.spawn, caps.host, caps.network);
         let routed = github::routed(caps.mirrors, url);
         let failed = |error: &dyn std::fmt::Display| {
@@ -1142,14 +1142,14 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         let rev = match &self.tool.value.version {
             Some(rev) => rev.as_str().to_owned(),
             None => runner
-                .head(&routed, &caps.state.path)
+                .head(&routed, caps.state.path())
                 .map_err(|error| failed(&error))?,
         };
         let staged = object::stage(home, caps.fs)
             .map_err(|error| self.state_refusal(&StoreError::Io(error)))?;
         let dest = caps
             .state
-            .path
+            .path()
             .join("staging")
             .join(staged.name().as_path());
         let fetched = runner
@@ -1302,7 +1302,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             Code::StateDirectory,
             format!(
                 "the state directory `{}` cannot be used: {error}",
-                self.caps.state.path.display()
+                self.caps.state.path().display()
             ),
         )
         .help("check its mode and the space left, and run the command again")

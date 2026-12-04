@@ -93,6 +93,8 @@ pub enum Code {
     AssetNotMatched = 213,
     /// `E0214`: a tool's `bin` names a path that is not in its tree.
     BinNotInTree = 214,
+    /// `E0215`: two tools of one environment expose the same command.
+    CommandClash = 215,
     /// `E0220`: under `--locked`, the lock does not answer the file tool for tool.
     LockNotSettled = 220,
     /// `E0221`: `grip update NAME` names a tool the file does not declare.
@@ -100,7 +102,7 @@ pub enum Code {
     /// `E0222`: no release satisfies the tool's version.
     NoRelease = 222,
     /// `E0223`: the chosen asset cannot run on this host.
-    HostCannotRun = 223,
+    AssetCannotRun = 223,
     /// `E0224`: a tool needs a newer glibc than the one stated for it.
     GlibcTooNew = 224,
     /// `E0301`: a download does not have the digest that is expected of it.
@@ -117,11 +119,17 @@ pub enum Code {
     UnsupportedArchive = 306,
     /// `E0307`: the Conda helper failed, or a `conda:` tool cannot be locked.
     CondaHelper = 307,
-    /// `E0509`: the state directory has lost its shape or cannot be used.
-    StateDirectory = 509,
+    /// `E0401`: the host cannot run a tool: its glibc is too old, or a host library is missing.
+    HostCannotRun = 401,
+    /// `E0402`: the environment that was asked for is not in the file.
+    NoSuchEnvironment = 402,
+    /// `E0403`: the command is not in the environment and not on `PATH`.
+    CommandNotFound = 403,
     NoWorkspace = 404,
     /// `E0405`: `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write.
     InitRefused = 405,
+    /// `E0509`: the state directory has lost its shape or cannot be used.
+    StateDirectory = 509,
 }
 
 impl Code {
@@ -156,10 +164,11 @@ impl Code {
         Code::NoAsset,
         Code::AssetNotMatched,
         Code::BinNotInTree,
+        Code::CommandClash,
         Code::LockNotSettled,
         Code::UndeclaredUpdate,
         Code::NoRelease,
-        Code::HostCannotRun,
+        Code::AssetCannotRun,
         Code::GlibcTooNew,
         Code::DownloadDigest,
         Code::TreeDigest,
@@ -168,6 +177,9 @@ impl Code {
         Code::DownloadFailed,
         Code::UnsupportedArchive,
         Code::CondaHelper,
+        Code::HostCannotRun,
+        Code::NoSuchEnvironment,
+        Code::CommandNotFound,
         Code::NoWorkspace,
         Code::InitRefused,
         Code::StateDirectory,
@@ -241,10 +253,11 @@ impl Code {
             | Code::NoAsset
             | Code::AssetNotMatched
             | Code::BinNotInTree
+            | Code::CommandClash
             | Code::LockNotSettled
             | Code::UndeclaredUpdate
             | Code::NoRelease
-            | Code::HostCannotRun
+            | Code::AssetCannotRun
             | Code::GlibcTooNew
             | Code::DownloadDigest
             | Code::TreeDigest
@@ -253,6 +266,9 @@ impl Code {
             | Code::DownloadFailed
             | Code::UnsupportedArchive
             | Code::CondaHelper
+            | Code::HostCannotRun
+            | Code::NoSuchEnvironment
+            | Code::CommandNotFound
             | Code::StateDirectory
             | Code::NoWorkspace
             | Code::InitRefused => Severity::Error,
