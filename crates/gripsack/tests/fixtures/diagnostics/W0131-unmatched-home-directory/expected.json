@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"W0131","severity":"warning","message":"`home.laptop/` matches no environment of the file","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"add `[environments.laptop]`, or rename the directory after an environment"}]}

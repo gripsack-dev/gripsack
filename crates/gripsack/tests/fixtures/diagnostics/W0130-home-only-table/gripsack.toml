@@ -1,0 +1,8 @@
+# A project: found from the directory the command is started in.
+[tools]
+
+[files]
+"~/.gitconfig" = { link = "config/gitconfig" }
+
+[home]
+keep_generations = 3

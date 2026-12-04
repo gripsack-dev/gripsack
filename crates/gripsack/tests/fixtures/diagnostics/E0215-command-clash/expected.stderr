@@ -1,0 +1,9 @@
+error[E0215]: `fd` and `fdfind` both expose the command `fd`
+ --> gripsack.toml:3:10
+  |
+2 | fd = { path = "vendor/fd", bin = ["fd"] }
+  |      ------------------------------------ `fd` is also a command of this tool
+3 | fdfind = { path = "vendor/fdfind", bin = ["fd"] }
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: give one of them another name: `bin = [{ NAME = "bin/fd" }]` in `fdfind`, or `bin = []` to expose none

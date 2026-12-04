@@ -1,0 +1,8 @@
+error[E0222]: `tool`: no release of `o/r` satisfies version `2`
+ --> gripsack.toml:2:8
+  |
+2 | tool = "github:o/r@2"
+  |        ^^^^^^^^^^^^^^
+  |
+  = note: its newest releases: `v1.2.0`, `v1.1.0`
+  = help: a version is the leading numbers of a release, as in `version = "14"`; any other text names one tag exactly

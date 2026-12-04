@@ -1,0 +1,2 @@
+[files]
+"~/.config/nvim" = { link = "config/nvim" }

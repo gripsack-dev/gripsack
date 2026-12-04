@@ -1,0 +1,7 @@
+error[E0125]: the first line of `hooks/fonts.sh` names no interpreter: `#!/usr/bin/env fc-cache` is not a command or a tool of the environment `default`
+ --> gripsack.toml:2:9
+  |
+2 | fonts = "hooks/fonts.sh"
+  |         ^^^^^^^^^^^^^^^^
+  |
+  = help: write `#!/bin/sh`, another absolute path, or `#!/usr/bin/env NAME` with a tool of the environment

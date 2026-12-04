@@ -1,0 +1,14 @@
+Replace grip with the latest release
+
+Usage: grip self-update [OPTIONS]
+
+Options:
+  -C <DIR>                 Act as if started in DIR
+      --check              Exit 1 if a newer release exists, and replace nothing
+      --home               Use the home workspace, skipping the search for a gripsack.toml
+      --reinstall          Verify and replace the installed release with itself
+      --locked             Fail instead of completing the lock
+      --version <VERSION>  The exact release to install, instead of the latest; never an older one
+      --yes                Answer yes to confirmations
+      --verbose            Write progress to stderr also when it is not a terminal
+  -h, --help               Print help

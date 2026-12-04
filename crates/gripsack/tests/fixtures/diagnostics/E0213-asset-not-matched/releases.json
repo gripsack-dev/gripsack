@@ -1,0 +1,19 @@
+[
+  {
+    "tag_name": "v1.2.0",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "id": 1,
+        "name": "tool-v1.2.0-x86_64-unknown-linux-musl.tar.gz",
+        "digest": null
+      },
+      {
+        "id": 2,
+        "name": "tool-v1.2.0-aarch64-apple-darwin.tar.gz",
+        "digest": null
+      }
+    ]
+  }
+]

@@ -1,0 +1,65 @@
+error[E0108]: `` is not a valid release version: it is empty
+ --> gripsack.toml:2:7
+  |
+2 | bat = "github:sharkdp/bat@"
+  |       ^^^^^^^^^^^^^^^^^^^^^
+
+error[E0108]: `>=10` is not a valid release version: a release version is the leading parts of a version, as in `14` or `0.25`
+ --> gripsack.toml:3:6
+  |
+3 | fd = "github:sharkdp/fd@>=10"
+  |      ^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0108]: `3.13 or newer` is not a valid Conda version: a constraint is an operator (`>=`, `<`, `==`, …) and a version, joined by `,` or `|`
+ --> gripsack.toml:4:10
+  |
+4 | python = "conda:python@3.13 or newer"
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0108]: `v3..v4` is not a valid Git ref: a Git ref is a branch, a tag or a commit
+ --> gripsack.toml:5:7
+  |
+5 | tpm = "git:https://github.com/tmux-plugins/tpm@v3..v4"
+  |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error[E0108]: `>=` is not a valid Conda version: a constraint has no version
+ --> gripsack.toml:6:34
+  |
+6 | gcc = { conda = "gcc", version = ">=", with = ["gxx=", "cmake >= 3 < 4"], glibc = "2" }
+  |                                  ^^^^
+
+error[E0108]: `gxx=` is not a valid match specification: a constraint has no version
+ --> gripsack.toml:6:48
+  |
+6 | gcc = { conda = "gcc", version = ">=", with = ["gxx=", "cmake >= 3 < 4"], glibc = "2" }
+  |                                                ^^^^^^
+  |
+  = help: write a package and optionally a version, as in "numpy" or "gxx=15"
+
+error[E0108]: `cmake >= 3 < 4` is not a valid match specification: a constraint is an operator (`>=`, `<`, `==`, …) and a version, joined by `,` or `|`
+ --> gripsack.toml:6:56
+  |
+6 | gcc = { conda = "gcc", version = ">=", with = ["gxx=", "cmake >= 3 < 4"], glibc = "2" }
+  |                                                        ^^^^^^^^^^^^^^^^
+  |
+  = help: write a package and optionally a version, as in "numpy" or "gxx=15"
+
+error[E0108]: `2` is not a valid glibc version: a glibc version is two numbers, as in `2.28`
+ --> gripsack.toml:6:83
+  |
+6 | gcc = { conda = "gcc", version = ">=", with = ["gxx=", "cmake >= 3 < 4"], glibc = "2" }
+  |                                                                                   ^^^
+
+error[E0108]: `2.028` is not a valid glibc version: a glibc version is two numbers, as in `2.28`
+ --> gripsack.toml:7:45
+  |
+7 | ruff = { github = "astral-sh/ruff", glibc = "2.028" }
+  |                                             ^^^^^^^
+
+error[E0108]: `glibc-2.28` is not a valid glibc version: a glibc version is two numbers, as in `2.28`
+  --> gripsack.toml:10:9
+   |
+10 | glibc = "glibc-2.28"
+   |         ^^^^^^^^^^^^
+   |
+   = help: write the glibc the lock is made for, as in `glibc = "2.28"`

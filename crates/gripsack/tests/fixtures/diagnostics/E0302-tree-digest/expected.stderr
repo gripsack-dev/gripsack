@@ -1,0 +1,3 @@
+error[E0302]: `tool` was not fetched: the unpacked tree is df8aba1ef6c7067fa0b2fe3876142a677901165f32525ddd5f7cdd2d810f0ede, and the lock names 0000000000000000000000000000000000000000000000000000000000000000
+ |
+ = help: run the command again; if it fails the same way, `grip update` moves the pin

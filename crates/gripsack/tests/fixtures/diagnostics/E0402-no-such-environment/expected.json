@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0402","severity":"error","message":"unknown environment `python`","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"the file has `default`, `cpp`, `rust`"}]}

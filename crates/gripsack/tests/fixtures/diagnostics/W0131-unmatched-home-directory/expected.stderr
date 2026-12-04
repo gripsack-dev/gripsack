@@ -1,0 +1,3 @@
+warning[W0131]: `home.laptop/` matches no environment of the file
+ |
+ = help: add `[environments.laptop]`, or rename the directory after an environment

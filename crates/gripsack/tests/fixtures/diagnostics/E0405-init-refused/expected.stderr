@@ -1,0 +1,3 @@
+error[E0405]: `/ws/gripsack.toml` exists already
+ |
+ = help: edit that file; `grip check` validates it

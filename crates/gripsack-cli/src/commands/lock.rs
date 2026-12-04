@@ -7,15 +7,16 @@
 //! `sync`, `run` and `shell` complete the lock here too, before they
 //! resolve their environment.
 
-use super::{Caps, rendered};
+use super::Caps;
 use crate::exit;
+use crate::output::Output;
 use crate::render::Palette;
 use gripsack_engine::env;
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::lock::driver::{self, Line, LockCaps, Mode, Outcome};
 use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
-use gripsack_engine::workspace::{self, Scope, Workspace};
+use gripsack_engine::workspace::{self, Workspace};
 use gripsack_kernel::lock::Action;
 use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
 use std::path::Path;
@@ -30,19 +31,6 @@ pub(super) enum Asked {
     Lock,
     /// `grip update [NAME…]`: move every pin, or the pins of the named tools.
     Update(Vec<String>),
-}
-
-/// One `lock` or `update` as the command line gave it.
-pub(super) struct Request<'a> {
-    /// Where the command was started: the current directory, or `-C DIR`.
-    pub start: &'a Path,
-    /// `--home` skips the search for a project.
-    pub scope: Scope,
-    /// `--locked`: refuse unless the lock already answers.
-    pub locked: bool,
-    /// `--check`: write nothing and exit 1 on a difference.
-    pub check: bool,
-    pub asked: Asked,
 }
 
 /// The verb of a line, right-aligned as Cargo's are.
@@ -185,8 +173,8 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
 }
 
 /// Step 1 of a launch (docs/spec/env.md): complete the lock of `found`
-/// unless it already answers the file, and say what was locked through
-/// `say`. The plan is read first, so a settled lock costs no lock on the
+/// unless it already answers the file, and say what was locked as
+/// progress. The plan is read first, so a settled lock costs no lock on the
 /// workspace and no state directory.
 ///
 /// # Errors
@@ -196,20 +184,19 @@ pub(super) fn complete<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     caps: &Caps<'_, F, N, P, S, L>,
     found: &Workspace<F::Dir>,
     start: &Path,
-    palette: Palette,
-    sources: &mut Sources,
-    say: &mut dyn FnMut(&str),
+    out: &mut Output<'_>,
 ) -> Result<(), Report> {
     let request = driver::Request::Complete;
-    let pending = driver::pending(caps.fs, found, start, &request, sources)?;
+    let pending = driver::pending(caps.fs, found, start, &request, out.sources())?;
     if pending.is_empty() {
         return Ok(());
     }
-    say(&locking(&pending, palette));
+    let palette = out.palette();
+    out.progress(&locking(&pending, palette));
     // The files are read again under the workspace's lock: their text is
     // registered once more, and the report speaks of the second reading.
-    let outcome = ensure(caps, found, start, &request, Mode::Write, sources)?;
-    say(&outcome_lines(&outcome, palette, false));
+    let outcome = ensure(caps, found, start, &request, Mode::Write, out.sources())?;
+    out.progress(&outcome_lines(&outcome, palette, false));
     Ok(())
 }
 
@@ -226,58 +213,50 @@ fn locking(pending: &[(String, Action)], palette: Palette) -> String {
     }
 }
 
-/// `grip lock [--check]` and `grip update [NAME…] [--check]`: the exit
-/// status. What the command has to say goes through `say` as it happens.
+/// `grip lock [--check]` and `grip update [NAME…] [--check]`. The line of
+/// each tool is what the command has to say, on a terminal or not;
+/// `Locking N tools` is progress.
+///
+/// # Errors
+///
+/// What the readers and the driver refuse; `E0220` under `--locked`.
 pub(super) fn lock<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     caps: &Caps<'_, F, N, P, S, L>,
-    request: &Request<'_>,
-    palette: Palette,
-    say: &mut dyn FnMut(&str),
-) -> u8 {
-    let mut sources = Sources::new();
-    let asked = match &request.asked {
+    told: &super::Told,
+    asked: &Asked,
+    check: bool,
+    out: &mut Output<'_>,
+) -> Result<exit::Outcome, Report> {
+    let request = match asked {
         Asked::Lock => driver::Request::Complete,
         Asked::Update(names) if names.is_empty() => driver::Request::UpdateAll,
         Asked::Update(names) => driver::Request::Update(names.clone()),
     };
-    let result = workspace::discover(caps.fs, caps.host, request.start, request.scope).and_then(
-        |found| -> Result<u8, Report> {
-            let start = request.start;
-            if request.locked {
-                // `--locked` forbids a change, so there is nothing to check
-                // beyond it: the lock answers, or `E0220`.
-                driver::ensure_locked(caps.fs, &found, start, &asked, &mut sources)?;
-                return Ok(exit::SUCCESS);
-            }
-            let pending = driver::pending(caps.fs, &found, start, &asked, &mut sources)?;
-            if pending.is_empty() {
-                return Ok(exit::SUCCESS);
-            }
-            if request.check && asked == driver::Request::Complete {
-                // `lock --check` stops after the plan.
-                say(&pending_lines(&pending, palette));
-                return Ok(exit::DIFFERENCE);
-            }
-            say(&locking(&pending, palette));
-            let mode = if request.check {
-                Mode::Check
-            } else {
-                Mode::Write
-            };
-            let outcome = ensure(caps, &found, start, &asked, mode, &mut sources)?;
-            say(&outcome_lines(&outcome, palette, request.check));
-            Ok(if request.check && outcome.changed {
-                exit::DIFFERENCE
-            } else {
-                exit::SUCCESS
-            })
-        },
-    );
-    match result {
-        Ok(status) => status,
-        Err(report) => {
-            say(&rendered(report.diagnostics(), &sources, palette));
-            exit::FAILURE
-        }
+    let start = told.start.as_path();
+    let found = workspace::discover(caps.fs, caps.host, start, told.scope)?;
+    if told.locked {
+        // `--locked` forbids a change, so there is nothing to check
+        // beyond it: the lock answers, or `E0220`.
+        driver::ensure_locked(caps.fs, &found, start, &request, out.sources())?;
+        return Ok(exit::Outcome::Done);
     }
+    let pending = driver::pending(caps.fs, &found, start, &request, out.sources())?;
+    if pending.is_empty() {
+        return Ok(exit::Outcome::Done);
+    }
+    let palette = out.palette();
+    if check && request == driver::Request::Complete {
+        // `lock --check` stops after the plan.
+        out.say(&pending_lines(&pending, palette));
+        return Ok(exit::Outcome::Difference);
+    }
+    out.progress(&locking(&pending, palette));
+    let mode = if check { Mode::Check } else { Mode::Write };
+    let outcome = ensure(caps, &found, start, &request, mode, out.sources())?;
+    out.say(&outcome_lines(&outcome, palette, check));
+    Ok(if check && outcome.changed {
+        exit::Outcome::Difference
+    } else {
+        exit::Outcome::Done
+    })
 }

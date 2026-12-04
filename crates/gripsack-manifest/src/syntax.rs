@@ -11,31 +11,45 @@ use toml::de::{DeTable, DeValue};
 /// A table: its entries in the order written.
 #[derive(Debug)]
 pub struct Table {
+    /// The byte range of the table, from its header or opening brace.
     pub span: Span,
     entries: Vec<Entry>,
 }
 
+/// One `key = value` pair of a table.
 #[derive(Debug)]
 pub struct Entry {
+    /// The key, with the byte range it is written at.
     pub key: Spanned<String>,
+    /// The value, with its own byte range.
     pub value: Node,
 }
 
+/// A value of the file together with where it is written.
 #[derive(Debug)]
 pub struct Node {
+    /// The byte range of the value in the file.
     pub span: Span,
+    /// The value itself.
     pub value: Value,
 }
 
+/// The kinds of value a `gripsack.toml` can hold.
 #[derive(Debug)]
 pub enum Value {
+    /// A string, with escapes already resolved.
     String(String),
     /// `None` when the number does not fit 64 bits.
     Integer(Option<i64>),
+    /// `true` or `false`.
     Boolean(bool),
+    /// A float; its number is not kept, as no key takes one.
     Float,
+    /// A TOML date or time; its value is not kept, as no key takes one.
     Datetime,
+    /// An array of values, in the order written.
     Array(Vec<Node>),
+    /// A table, inline or written as a header.
     Table(Table),
 }
 
@@ -76,6 +90,10 @@ impl Table {
 }
 
 /// Parses `text`. Every syntax error and duplicate key is an `E0101`.
+///
+/// # Errors
+///
+/// The TOML syntax errors, and every duplicate key, as `E0101` diagnostics.
 pub fn parse(file: FileId, text: &str) -> Result<Table, Vec<Diagnostic>> {
     let (document, errors) = DeTable::parse_recoverable(text);
     if errors.is_empty() {

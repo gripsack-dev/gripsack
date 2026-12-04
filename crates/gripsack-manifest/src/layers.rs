@@ -31,8 +31,11 @@ pub fn order(m: &Manifest, env: Option<&EnvName>) -> Vec<Option<EnvName>> {
 /// What `plan` and `apply` were told: no argument, `default`, or a name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Selector {
+    /// No argument: the environment of the current generation.
     Remembered,
+    /// `default`: the top-level tables alone, with no environment.
     Default,
+    /// An environment named in `[environments.NAME]`.
     Named(EnvName),
 }
 
@@ -49,7 +52,9 @@ pub fn choose(selector: &Selector, current: Option<&EnvName>) -> Option<EnvName>
 /// One key of a fold with the layer that supplies it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Supplied<'m, K, V> {
+    /// The key of the table entry.
     pub key: &'m K,
+    /// The value the entry holds in the layer that supplies it.
     pub value: &'m V,
     /// `None` is the default.
     pub layer: Option<EnvName>,

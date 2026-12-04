@@ -1,0 +1,7 @@
+error[E0122]: `extends` of `laptop` names `wsl`, which is not an environment of this file
+ --> gripsack.toml:5:20
+  |
+5 | extends = ["work", "wsl"]
+  |                    ^^^^^
+  |
+  = note: the other environments are `work`

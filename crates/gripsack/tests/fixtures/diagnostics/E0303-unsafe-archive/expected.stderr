@@ -1,0 +1,7 @@
+error[E0303]: `tool`: `https://example.org/dl/tool.tar`: refusing archive entry "tool/out": composed link escapes the payload
+ --> gripsack.toml:2:8
+  |
+2 | tool = "url:https://example.org/dl/tool.tar"
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: the archive is not unpacked: report it to its publisher

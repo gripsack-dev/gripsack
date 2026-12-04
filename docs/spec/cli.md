@@ -6,7 +6,7 @@
 
 ## Code
 
-`gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `render.rs` (diagnostics and reports), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else), `commands/mod.rs`, `commands/self_update.rs` and `commands/self_update/` (carried with its own HTTP stack until its effects are behind ports, #501). `gripsack-engine`: `update.rs`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
+`gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `output.rs` (`Output`, the only place a command writes), `render.rs` (diagnostics as text and JSON), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else), `commands/mod.rs`, `commands/self_update.rs` and `commands/self_update/` (carried with its own HTTP stack until its effects are behind ports, #501). `gripsack-engine`: `update.rs`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
 
 ## Interface
 
@@ -19,11 +19,25 @@ pub struct Diagnostic { pub code: Code, pub message: String, pub primary: Option
                         pub labels: Vec<(Span, String)>, pub notes: Vec<String>, pub help: Option<String> }
 pub struct Report(Vec<Diagnostic>);                                       // never empty
 
-// gripsack::commands — every command has this shape
-pub fn run(args: Args, caps: &Caps, out: &mut Output) -> Result<Outcome, Report>;
-// gripsack::exit
+// gripsack-cli::commands: every command has this shape
+fn run(args: Args, caps: &Caps, out: &mut Output) -> Result<Outcome, Report>;
+pub fn dispatch(cli: Cli, carried: &impl Carried, caps: &Caps, out: &mut Output) -> ExitCode;
+// gripsack-cli::output: built by `main` from the two streams, by a test from two buffers
+pub struct Terminal { pub stdout: bool, pub stderr: bool, pub colour: bool }
+impl Output<'_> {
+    pub fn new(stdout: &mut dyn Write, stderr: &mut dyn Write, terminal: Terminal) -> Self;
+    pub fn line(&mut self, text: &str);                 // a result: stdout
+    pub fn say(&mut self, text: &str);                  // what the command itself says: stderr
+    pub fn progress(&mut self, text: &str);             // stderr, on a terminal or under --verbose
+    pub fn diagnostics(&mut self, d: &[Diagnostic]);    // text on stderr; kept for the object under --json
+    pub fn sources(&mut self) -> &mut Sources;          // the texts spans point into
+}
+// gripsack-cli::exit
+pub enum Outcome { Done, Difference }                                     // Difference: what a --check found
 pub fn status(result: &Result<Outcome, Report>) -> u8;                    // 0, 1 or 2
 ```
+
+A command prints nothing: it writes to the `Output` it is given, and no file of `gripsack-cli` has a `print` (clippy's `print_stdout` and `print_stderr` are denied with no exception). `dispatch` renders the `Report` a command returns and decides the exit status. `self-update` is the exception that #501 ends: the binary runs it, it writes to the same `Output`, and a failure is one `grip: MESSAGE` line and no diagnostic.
 
 ## Commands
 
@@ -44,7 +58,7 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `doctor` | — | `store::verify`; with `--repair`, `gc`-style removal of corrupt objects | `Fs` with `--repair` | lifecycle, store |
 | `self-update` | — | `update::replace_binary` | `Fs`, `Net`, `Clock` | — |
 
-Reserved in 1.0.0 and answered with `E0701`: `add`, `remove`, `adopt`, `env`, `hook`. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
+Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `remove`, `adopt`, `env`, `hook`. They are not listed in `--help`. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
 
 **Workspace discovery** is a pure function of the starting directory's ancestors and `Host`: the nearest `gripsack.toml` at or above `-C DIR` or the current directory; else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home` skips the search. `plan`, `apply`, `rollback`, `generations` and `status` always use the home workspace.
 
@@ -61,15 +75,50 @@ Reserved in 1.0.0 and answered with `E0701`: `add`, `remove`, `adopt`, `env`, `h
 
 **`plan --check`** is the read-only question "is this home what the workspace says": it exits 0 when the manifest equals the current generation's, every destination is `met`, no hook is due and no convergence is pending ([deploy.md](deploy.md), T7), and 1 otherwise. Per-destination drift in `status` is 1.3.0 (#325).
 
-**Global options:** `-C DIR`, `--home`, `--locked`, `--yes`; `--json` on `check` and `plan`; `--check` on `lock`, `update`, `plan` and `self-update`.
+**Global options:** `-C DIR`, `--home`, `--locked`, `--yes`, `--verbose`, accepted before or after the command; `--json` on `check` and `plan`; `--check` on `lock`, `update`, `plan` and `self-update`. The whole surface, which `--help` prints and the snapshots fix (`CLI-1`):
 
-**Exit status:** 0 success; 1 a `--check` found a difference; 2 anything else. `run` returns the command's own status.
+| Command | Arguments and options |
+|---|---|
+| `init` | `[DIR]`, `--home` |
+| `check` | `--json` |
+| `lock` | `--check` |
+| `update` | `[NAME]...`, `--check` |
+| `sync` | `-e ENV` |
+| `run` | `-e ENV`, `COMMAND...` |
+| `shell` | `-e ENV` |
+| `plan` | `[ENV]`, `--check`, `--json` |
+| `apply` | `[ENV]`, `--take-over [PATH]...` |
+| `rollback` | `[N]` |
+| `generations` | — |
+| `status` | `[PATH]` |
+| `gc` | `--dry-run`, `--keep N` |
+| `doctor` | `--store`, `--repair` |
+| `self-update` | `--check`, `--reinstall`, `--version VERSION` |
+
+`-e ENV` is also `--env ENV`; `default` names the default environment. No other option has a second spelling: `-C` and `--yes` have no long or short form. `self-update --reinstall` replaces the installed release with itself and `--version VERSION` installs that release and never an older one; the two are the installer's and come from 0.63.
+
+**Exit status:** 0 success; 1 a `--check` found a difference (the lock would change, a pin would move, `apply` would do something, a newer release exists); 2 anything else: every `Report`, and a command line that clap refuses. Warnings alone are 0. `run` and `shell` return the command's own status, whatever it is.
 
 ## Rendering
 
-- Text is rendered with `annotate-snippets`, the renderer rustc uses, to stderr; colour when stderr is a terminal and `NO_COLOR` is unset. The shape is fixed: `error[E0211]: message`, ` --> file:line:column`, the source line with the span underlined, `= note:` lines, one `= help:` line.
+- Text is rendered with `annotate-snippets`, the renderer rustc uses, to stderr; colour when stderr is a terminal and `NO_COLOR` is unset or empty. The shape is fixed: `error[E0211]: message`, ` --> file:line:column`, the source line with the span underlined by carets, `= note:` lines, one `= help:` line. A label is a second place of the same file under dashes with its text, or an excerpt of another file after `:::`. Two diagnostics are separated by an empty line. A diagnostic without a place is its headline, notes and help.
+
+  ```text
+  error[E0104]: unknown source `npm:`
+   --> gripsack.toml:2:8
+    |
+  2 | fish = "npm:fish"
+    |        ^^^^^^^^^^
+    |
+    = help: write "KIND:LOCATION" or "KIND:LOCATION@VERSION"; the sources are `github:`, `conda:`, `git:`, `url:` and `path:`
+
+  error[E0402]: unknown environment `rust`
+   |
+   = help: the file has `default`, `cpp`
+  ```
 - `--json` writes one object to stdout: `{"diagnostics":[{"code":"E0211","severity":"error","message":…,"file":…,"start":…,"end":…,"line":…,"column":…,"notes":[…],"help":…}], …}`. Text and JSON come from the same `Diagnostic`.
-- Progress lines (`Locking`, `Locked`, `Fetched`) go to stderr and never to a pipe that is not a terminal unless `--verbose`. Until a command writes to its `Output` (#483) they are written to stderr always.
+- Progress lines go to stderr and never to a pipe that is not a terminal unless `--verbose`. Progress is what a command says on the way to something else: `Locking N tools` in every command, and the `Locked`, `Updated` and `Dropped` lines when `sync`, `run` or `shell` completes the lock first, so `grip run -- CMD` in a pipe or a script writes what CMD writes and nothing else.
+- What a command was asked to say is not progress and is written to stderr always: the lines of `lock` and `update` below, also under `--check`, and the `Created` lines of `init`. Stdout carries results: the object of `--json`, the line of `self-update`, and the lists of the commands to come.
 - `lock` and `update` say one line per tool: `Locked NAME VERSION (ASSET)   COMMANDS` for a tool that is new or whose declaration changed, `Updated NAME OLD → NEW` for a pin that moved, `Dropped NAME` for a tool that left the file; a pin an update found where it was says nothing. Under `--check` the words are `Would lock`, `Would update` and `Would drop`. A commit is shown by its first twelve digits.
 - A message states what is wrong in terms of the user's file. A help line gives text that can be pasted. No message mentions an internal type.
 
@@ -85,17 +134,17 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `E04xx` | Environments and workspaces | `E0401` to `E0404` ([env.md](env.md)) · `E0405` `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write |
 | `E05xx` | Deployment | `E0501` to `E0509`, `W0510` to `W0512`, `E0513` ([deploy.md](deploy.md)) |
 | `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
-| `E07xx` | Command line | `E0701` reserved command, with the release that brings it |
+| `E07xx` | Command line | `E0701` reserved command, with the release that brings it; in a development build also a command of this release that is not built yet |
 | `E09xx` | Internal | `E0901` an invariant failed; this is a bug in grip |
 
 ## Claims
 
 | ID | Statement | Kind | Evidence |
 |---|---|---|---|
-| `CLI-1` | `grip --help` and every `grip COMMAND --help` equal the checked-in snapshots, which equal the RFC's command table | test | `crates/gripsack/tests/help.rs::snapshots` |
-| `CLI-2` | Every `Code` has a fixture whose rendered text and JSON are checked exactly | test | `crates/gripsack/tests/diagnostics.rs::every_code` |
+| `CLI-1` | `grip --help` and every `grip COMMAND --help` equal the checked-in snapshots, which equal the RFC's command table | test | `crates/gripsack/tests/help.rs::snapshots`; the snapshots against the RFC's table and the table of options above in `scripts/test_command_table.py` |
+| `CLI-2` | Every `Code` has a fixture whose rendered text and JSON are checked exactly | test | `crates/gripsack/tests/diagnostics.rs::every_code`: one directory of `tests/fixtures/diagnostics/` or more per code, the workspace as written and the command line, run whole over the in-memory ports |
 | `CLI-3` | No file of `gripsack-cli` names `gripsack-host`, `std::fs`, `std::net`, `std::env` or `std::process` (but `ExitCode`); a command touches the world only through `Caps` | test | `scripts/check_architecture.py::commands_do_not_import_host`, which `--self-check` calibrates |
-| `CLI-4` | The exit status is 1 only for a `--check` difference and 2 for every `Report` | test | `crates/gripsack/tests/exit.rs::mapping` |
+| `CLI-4` | The exit status is 1 only for a `--check` difference and 2 for every `Report` | test | `crates/gripsack/tests/exit.rs::mapping`, over every code and with the real binary |
 | `CLI-5` | Workspace discovery finds the nearest file from any depth and never leaves the home workspace for home commands | test | `crates/gripsack-engine/tests/discover.rs::table`; `e2e/test_discovery.py` with the real binary |
 | `CLI-6` | Every example on the website and in the RFC runs as written | test | `e2e/test_documented_examples.py::all` |
 | `CLI-7` | `grip plan --check` exits 0 exactly when an `apply` at that moment would create no generation, write nothing and run no hook, and it writes nothing itself | test | `e2e/test_plan_check.py::agrees_with_apply` |
@@ -110,3 +159,4 @@ The registry above.
 - **Functional core, imperative shell**: `main` is the only place that holds real authority, and it holds no logic.
 - **Errors are values with identity.** A code is an enum variant, so adding a failure without a code, a fixture and a row here does not pass `check_spec.py`.
 - **One renderer, one structure** for text and JSON, so they cannot disagree.
+- **One sink.** A command is given its `Output` as it is given its ports, so a test reads exactly what a user would, and whether a line is a result, a statement or progress is decided where it is written and not by which macro was at hand.

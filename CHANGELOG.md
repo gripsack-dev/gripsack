@@ -17,12 +17,29 @@ User-visible changes per release. Design decisions live in the
   carried, and 1.0 does not read the configuration or state of earlier releases.
   The development build lists the 1.0.0 commands and answers all but
   `self-update`, `init`, `check`, `lock`, `update`, `sync`, `run` and `shell`
-  with "not yet implemented". See the
+  with `E0701` and the release that brings the command. See the
   [scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
   and the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
 
 ### Added
 
+- **The command surface of 1.0.0, and one shape for every failure.** `grip
+  --help` and each `grip COMMAND --help` are fixed by snapshots that are held
+  against the RFC's command table. Every option has one spelling: `-C DIR`,
+  `--home`, `--locked`, `--yes` and the new `--verbose`; `-e ENV` is also
+  `--env ENV`; `plan` takes `--check`. Exit statuses are 0, 1 only when a
+  `--check` found a difference (`self-update --check` included, when a newer
+  release exists) and 2 for anything else; `run` and `shell` return the
+  command's own. Every failure is a diagnostic with its code, `file:line:column`,
+  the source line with a caret under what is wrong, and a help line, laid out
+  as rustc lays out its own; `check --json` is the same diagnostics as one
+  object. Progress (`Locking 2 tools`, and what `sync`, `run` and `shell`
+  lock on the way) is written to a terminal and not to a pipe, so `grip run
+  -- CMD` in a script writes what CMD writes; `--verbose` writes it anyway. A
+  reserved command (`add`, `remove`, `adopt`, `env`, `hook`) says which release
+  brings it and what to do until then.
+  [#483](https://github.com/gripsack-dev/gripsack/issues/483),
+  [#474](https://github.com/gripsack-dev/gripsack/issues/474)
 - **`grip lock` and `grip update`.** `grip lock` resolves every tool the lock
   does not answer for and moves no other pin: it lists the releases of a
   `github:` tool, takes the greatest version that starts with the one you
