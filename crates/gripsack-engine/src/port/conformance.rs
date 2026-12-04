@@ -1,8 +1,10 @@
 //! Spec: docs/spec/architecture.md
 //!
-//! One behavioural suite run against both `RealFs` and `MemFs`: the
-//! volatile semantics of every operation (S1, errors, no-follow) must agree,
-//! or `MemFs` explorations would prove things about a different filesystem.
+//! One behavioural suite per port, run against the in-memory fake here and
+//! against the real adapter in `gripsack-host/tests/conformance.rs`. For the
+//! filesystem: the volatile semantics of every operation (S1, errors,
+//! no-follow) must agree, or `MemFs` explorations would prove things about a
+//! different filesystem.
 use super::*;
 use std::io::ErrorKind;
 
@@ -10,7 +12,7 @@ fn name(text: &str) -> Name {
     Name::new(text).unwrap()
 }
 
-fn write_file<S: Storage>(fs: &S, dir: &S::Dir, at: &str, bytes: &[u8]) {
+fn write_file<S: Fs>(fs: &S, dir: &S::Dir, at: &str, bytes: &[u8]) {
     let mut file = fs
         .create_file(dir, &name(at), Permissions::new(0o600))
         .unwrap();
@@ -18,8 +20,8 @@ fn write_file<S: Storage>(fs: &S, dir: &S::Dir, at: &str, bytes: &[u8]) {
     fs.sync_file(&file).unwrap();
 }
 
-/// Run the suite against any [`Storage`]; hosts call it with their real adapter.
-pub fn suite<S: Storage>(fs: &S) {
+/// The filesystem suite, for any [`Fs`] opened on an empty root.
+pub fn fs<S: Fs>(fs: &S) {
     let root = fs.root().unwrap();
     // exclusive creation (S1)
     fs.create_dir(&root, &name("d"), Permissions::new(0o755))
@@ -73,6 +75,42 @@ pub fn suite<S: Storage>(fs: &S) {
         .unwrap();
     assert_eq!(fs.read(&d, &name("c")).unwrap(), b"gamma");
 
+    // RENAME_EXCHANGE swaps two existing names and each object keeps its
+    // inode: within a directory, across directories and between kinds
+    let a_object = fs.metadata(&d, &name("a")).unwrap().object;
+    let c_object = fs.metadata(&d, &name("c")).unwrap().object;
+    fs.exchange(&d, &name("a"), &d, &name("c")).unwrap();
+    assert_eq!(fs.read(&d, &name("a")).unwrap(), b"gamma");
+    assert_eq!(fs.read(&d, &name("c")).unwrap(), b"beta");
+    assert_eq!(fs.metadata(&d, &name("a")).unwrap().object, c_object);
+    assert_eq!(fs.metadata(&d, &name("c")).unwrap().object, a_object);
+    write_file(fs, &root, "top", b"top");
+    fs.exchange(&root, &name("top"), &d, &name("a")).unwrap();
+    assert_eq!(fs.read(&root, &name("top")).unwrap(), b"gamma");
+    assert_eq!(fs.read(&d, &name("a")).unwrap(), b"top");
+    // a missing destination or source is NotFound, and nothing moves
+    for (first, second) in [("top", "missing"), ("missing", "a")] {
+        let error = fs
+            .exchange(&root, &name(first), &d, &name(second))
+            .unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::NotFound, "{first} <-> {second}");
+    }
+    assert_eq!(fs.read(&root, &name("top")).unwrap(), b"gamma");
+    assert_eq!(fs.read(&d, &name("a")).unwrap(), b"top");
+    assert_eq!(fs.read_dir(&d).unwrap(), vec![name("a"), name("c")]);
+    // a file and a directory may swap; a directory and its own child may not
+    fs.create_dir(&root, &name("x"), Permissions::new(0o755))
+        .unwrap();
+    fs.exchange(&root, &name("top"), &root, &name("x")).unwrap();
+    assert_eq!(
+        fs.metadata(&root, &name("top")).unwrap().kind,
+        ObjectKind::Dir
+    );
+    assert_eq!(fs.read(&root, &name("x")).unwrap(), b"gamma");
+    assert!(fs.exchange(&root, &name("d"), &d, &name("a")).is_err());
+    fs.remove_dir(&root, &name("top")).unwrap();
+    fs.unlink(&root, &name("x")).unwrap();
+
     // symlinks are stored verbatim and never followed
     fs.symlink(&root, &name("link"), Path::new("d")).unwrap();
     assert_eq!(
@@ -125,7 +163,7 @@ pub fn suite<S: Storage>(fs: &S) {
 
 #[test]
 fn mem_fs_meets_the_suite() {
-    suite(&MemFs::new());
+    fs(&MemFs::new());
 }
 
 #[test]

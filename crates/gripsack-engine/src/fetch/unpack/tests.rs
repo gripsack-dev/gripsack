@@ -1,7 +1,7 @@
 //! Spec: docs/spec/store.md
 
 use super::*;
-use crate::port::{MemDir, MemFs, Name, ObjectKind};
+use crate::port::{FsRead, MemDir, MemFs, Name, ObjectKind};
 use std::io::{Cursor, Write};
 
 struct Memory;

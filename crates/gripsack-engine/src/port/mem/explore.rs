@@ -8,7 +8,7 @@
 //! subset of the pending updates. The cut after the last effect is
 //! included, so "returned before durability" is a power-loss violation
 //! like any other.
-use super::{MemFs, TraceEvent};
+use super::{Lost, MemFs, TraceEvent};
 use std::fmt;
 use std::io;
 
@@ -45,11 +45,12 @@ impl Default for PendingBound {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Crash {
     Kill,
-    /// Trace indices (absolute, see [`Violation::trace`]) of the effects
-    /// that lost an update. An effect from before the exploration can be
-    /// lost too, when `initial` itself had pending updates (after a kill).
+    /// The updates that were lost, each with the trace index (absolute, see
+    /// [`Violation::trace`]) of its effect. An effect from before the
+    /// exploration can lose one too, when `initial` itself had pending
+    /// updates (after a kill).
     PowerLoss {
-        lost: Vec<usize>,
+        lost: Vec<Lost>,
     },
 }
 
@@ -82,9 +83,13 @@ pub struct Violation {
 
 impl fmt::Display for Violation {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (kind, lost) = match &self.point.crash {
+            Crash::PowerLoss { lost } => ("power loss", lost.as_slice()),
+            Crash::Kill => ("kill", [].as_slice()),
+        };
         writeln!(
             f,
-            "{} after {} effect(s){}: {:?}",
+            "{} after {} effect(s){}: {kind}",
             self.failure,
             self.point.cut,
             if self.point.completed {
@@ -92,14 +97,10 @@ impl fmt::Display for Violation {
             } else {
                 ""
             },
-            self.point.crash
         )?;
-        let lost = match &self.point.crash {
-            Crash::PowerLoss { lost } => lost.as_slice(),
-            Crash::Kill => &[],
-        };
         for (index, event) in self.trace.iter().enumerate() {
-            let mark = if lost.contains(&index) {
+            let dropped = lost.iter().filter(|lost| lost.effect == index);
+            let mark = if dropped.clone().next().is_some() {
                 "LOST"
             } else if index == self.first {
                 "--->"
@@ -107,6 +108,13 @@ impl fmt::Display for Violation {
                 "    "
             };
             writeln!(f, "  {mark} {index:>3} {event}")?;
+            for lost in dropped {
+                writeln!(
+                    f,
+                    "           lost: {} (pending {})",
+                    lost.update, lost.pending
+                )?;
+            }
         }
         Ok(())
     }

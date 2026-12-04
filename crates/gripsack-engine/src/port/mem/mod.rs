@@ -1,6 +1,6 @@
 //! Spec: docs/spec/architecture.md
 //!
-//! `MemFs`: an in-memory [`Storage`] that mirrors the storage model and
+//! `MemFs`: an in-memory [`Fs`] that mirrors the storage model and
 //! injects both crash kinds (plan/0056 §4, S1–S3).
 //!
 //! The model:
@@ -44,8 +44,28 @@ pub use explore::{
     Crash, CrashKinds, CrashPoint, Exploration, ExploreError, PendingBound, Violation, explore,
 };
 
+/// One pending update a power loss dropped. An effect that stages two
+/// updates (a rename or an exchange across directories) can lose either
+/// side, so a witness names the update, not only the effect (#361).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lost {
+    /// Trace index of the effect that staged the update.
+    pub effect: usize,
+    /// Its index among the pending updates: `power_loss(|i| i != pending)`
+    /// loses exactly this one, so a witness can be replayed.
+    pub pending: usize,
+    /// What it would have made durable, such as `remove "f" in ino 1`.
+    pub update: String,
+}
+
+impl fmt::Display for Lost {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "effect {}: {}", self.effect, self.update)
+    }
+}
+
 use super::errno::Errno;
-use super::{Boundary, Metadata, Name, ObjectId, ObjectKind, Permissions, Storage};
+use super::{Boundary, Fs, FsRead, Metadata, Name, ObjectId, ObjectKind, Permissions};
 use image::{Barrier, Image, Ino, Node, ROOT, Update};
 use std::fmt;
 use std::io;
@@ -316,6 +336,43 @@ impl State {
         }
         Ok(())
     }
+
+    /// `RENAME_EXCHANGE`: both names exist and swap their objects. Within one
+    /// directory it is one update (A1); across two it is one per directory.
+    fn exchange(
+        &mut self,
+        (first_dir, first): (Ino, &Name),
+        (second_dir, second): (Ino, &Name),
+    ) -> io::Result<()> {
+        let a = self.lookup(first_dir, first)?;
+        let b = self.lookup(second_dir, second)?;
+        if a == b {
+            return Ok(());
+        }
+        // A directory cannot become its own descendant.
+        if self.contains(a, second_dir) || self.contains(b, first_dir) {
+            return Err(Errno::INVAL.into());
+        }
+        if first_dir == second_dir {
+            self.stage(Update::Swap {
+                dir: first_dir,
+                first: (first.clone(), b),
+                second: (second.clone(), a),
+            });
+        } else {
+            self.stage(Update::Entry {
+                dir: second_dir,
+                name: second.clone(),
+                target: Some(a),
+            });
+            self.stage(Update::Entry {
+                dir: first_dir,
+                name: first.clone(),
+                target: Some(b),
+            });
+        }
+        Ok(())
+    }
 }
 
 /// A crash-injecting in-memory filesystem. See the module docs for the
@@ -420,17 +477,20 @@ impl MemFs {
 
     /// S3 power loss: pending update `i` survives iff `keep(i)`. Survivors
     /// apply in trace order over the durable image; nothing is pending
-    /// afterwards. Returns the filesystem and the trace indices of the
-    /// effects that lost at least one update.
-    pub fn power_loss(&self, keep: impl Fn(usize) -> bool) -> (MemFs, Vec<usize>) {
+    /// afterwards. Returns the filesystem and every update that was lost.
+    pub fn power_loss(&self, keep: impl Fn(usize) -> bool) -> (MemFs, Vec<Lost>) {
         let state = self.lock();
         let mut image = state.durable.clone();
         let mut lost = Vec::new();
         for (index, pending) in state.pending.iter().enumerate() {
             if keep(index) {
                 pending.update.apply(&mut image);
-            } else if lost.last() != Some(&pending.effect) {
-                lost.push(pending.effect);
+            } else {
+                lost.push(Lost {
+                    effect: pending.effect,
+                    pending: index,
+                    update: pending.update.to_string(),
+                });
             }
         }
         let next = State {
@@ -538,7 +598,7 @@ impl MemFs {
     }
 }
 
-impl Storage for MemFs {
+impl FsRead for MemFs {
     type Dir = MemDir;
     type File = MemFile;
 
@@ -557,6 +617,62 @@ impl Storage for MemFs {
         })
     }
 
+    fn open_file_with_metadata(
+        &self,
+        parent: &MemDir,
+        name: &Name,
+    ) -> io::Result<(MemFile, Metadata)> {
+        self.observe(Some(name), |state| {
+            let ino = state.lookup(parent.ino, name)?;
+            let meta = state.metadata(ino);
+            match meta.kind {
+                ObjectKind::File => Ok((
+                    MemFile {
+                        ino,
+                        offset: 0,
+                        writable: false,
+                    },
+                    meta,
+                )),
+                ObjectKind::Dir => Err(Errno::ISDIR.into()),
+                ObjectKind::Symlink => Err(Errno::LOOP.into()),
+                ObjectKind::Other => Err(Errno::INVAL.into()),
+            }
+        })
+    }
+
+    fn read_file(&self, file: &MemFile) -> io::Result<Vec<u8>> {
+        self.observe(None, |state| match state.node(file.ino) {
+            Node::File { data, .. } => Ok(data.clone()),
+            _ => Err(Errno::ISDIR.into()),
+        })
+    }
+
+    fn read_link(&self, parent: &MemDir, name: &Name) -> io::Result<PathBuf> {
+        self.observe(Some(name), |state| {
+            match state.node(state.lookup(parent.ino, name)?) {
+                Node::Symlink { target } => Ok(target.clone()),
+                _ => Err(Errno::INVAL.into()),
+            }
+        })
+    }
+
+    fn metadata(&self, parent: &MemDir, name: &Name) -> io::Result<Metadata> {
+        self.observe(Some(name), |state| {
+            let ino = state.lookup(parent.ino, name)?;
+            Ok(state.metadata(ino))
+        })
+    }
+
+    fn read_dir(&self, dir: &MemDir) -> io::Result<Vec<Name>> {
+        self.observe(None, |state| match state.volatile.entries(dir.ino) {
+            Some(entries) => Ok(entries.keys().cloned().collect()),
+            None => Err(Errno::NOTDIR.into()),
+        })
+    }
+}
+
+impl Fs for MemFs {
     fn create_dir(&self, parent: &MemDir, name: &Name, permissions: Permissions) -> io::Result<()> {
         self.effect(Boundary::Mkdir, parent.ino, Some(name), |state| {
             state.vacant(parent.ino, name)?;
@@ -619,30 +735,6 @@ impl Storage for MemFs {
         })
     }
 
-    fn open_file_with_metadata(
-        &self,
-        parent: &MemDir,
-        name: &Name,
-    ) -> io::Result<(MemFile, Metadata)> {
-        self.observe(Some(name), |state| {
-            let ino = state.lookup(parent.ino, name)?;
-            let meta = state.metadata(ino);
-            match meta.kind {
-                ObjectKind::File => Ok((
-                    MemFile {
-                        ino,
-                        offset: 0,
-                        writable: false,
-                    },
-                    meta,
-                )),
-                ObjectKind::Dir => Err(Errno::ISDIR.into()),
-                ObjectKind::Symlink => Err(Errno::LOOP.into()),
-                ObjectKind::Other => Err(Errno::INVAL.into()),
-            }
-        })
-    }
-
     fn write(&self, file: &mut MemFile, mut bytes: &[u8]) -> io::Result<()> {
         loop {
             let written = self.effect(Boundary::Write, file.ino, None, |state| {
@@ -679,13 +771,6 @@ impl Storage for MemFs {
         })
     }
 
-    fn read_file(&self, file: &MemFile) -> io::Result<Vec<u8>> {
-        self.observe(None, |state| match state.node(file.ino) {
-            Node::File { data, .. } => Ok(data.clone()),
-            _ => Err(Errno::ISDIR.into()),
-        })
-    }
-
     fn sync_file(&self, file: &MemFile) -> io::Result<()> {
         self.effect(Boundary::FileSync, file.ino, None, |state| {
             state.barrier(Barrier::File(file.ino));
@@ -718,6 +803,18 @@ impl Storage for MemFs {
         })
     }
 
+    fn exchange(
+        &self,
+        first_dir: &MemDir,
+        first: &Name,
+        second_dir: &MemDir,
+        second: &Name,
+    ) -> io::Result<()> {
+        self.effect(Boundary::Exchange, second_dir.ino, Some(second), |state| {
+            state.exchange((first_dir.ino, first), (second_dir.ino, second))
+        })
+    }
+
     fn unlink(&self, parent: &MemDir, name: &Name) -> io::Result<()> {
         self.effect(Boundary::Unlink, parent.ino, Some(name), |state| {
             let ino = state.lookup(parent.ino, name)?;
@@ -745,29 +842,6 @@ impl Storage for MemFs {
                 target: Some(ino),
             });
             Ok(())
-        })
-    }
-
-    fn read_link(&self, parent: &MemDir, name: &Name) -> io::Result<PathBuf> {
-        self.observe(Some(name), |state| {
-            match state.node(state.lookup(parent.ino, name)?) {
-                Node::Symlink { target } => Ok(target.clone()),
-                _ => Err(Errno::INVAL.into()),
-            }
-        })
-    }
-
-    fn metadata(&self, parent: &MemDir, name: &Name) -> io::Result<Metadata> {
-        self.observe(Some(name), |state| {
-            let ino = state.lookup(parent.ino, name)?;
-            Ok(state.metadata(ino))
-        })
-    }
-
-    fn read_dir(&self, dir: &MemDir) -> io::Result<Vec<Name>> {
-        self.observe(None, |state| match state.volatile.entries(dir.ino) {
-            Some(entries) => Ok(entries.keys().cloned().collect()),
-            None => Err(Errno::NOTDIR.into()),
         })
     }
 }

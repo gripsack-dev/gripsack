@@ -9,7 +9,7 @@
 use crate::sandbox::Sandbox;
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::fetch::unpack::{Spool, UnpackError, unpack};
-use gripsack_engine::port::{MemFs, Name, ObjectKind, Permissions, Storage};
+use gripsack_engine::port::{Fs, FsRead, MemFs, Name, ObjectKind, Permissions};
 use gripsack_host::fs::RealFs;
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -55,7 +55,7 @@ fn shape(result: &Result<(), UnpackError>) -> String {
     }
 }
 
-fn payload_dir<S: Storage>(fs: &S, name: &str) -> S::Dir {
+fn payload_dir<S: Fs>(fs: &S, name: &str) -> S::Dir {
     let root = fs.root().unwrap();
     let name = Name::new(name).unwrap();
     fs.create_dir(&root, &name, Permissions::new(0o755))
@@ -63,7 +63,7 @@ fn payload_dir<S: Storage>(fs: &S, name: &str) -> S::Dir {
     fs.open_dir(&root, &name).unwrap()
 }
 
-fn run<S: Storage>(fs: &S, name: &str, input: &[u8]) -> (S::Dir, Result<(), UnpackError>) {
+fn run<S: Fs>(fs: &S, name: &str, input: &[u8]) -> (S::Dir, Result<(), UnpackError>) {
     let dir = payload_dir(fs, name);
     let result = unpack(
         fs,
@@ -77,7 +77,7 @@ fn run<S: Storage>(fs: &S, name: &str, input: &[u8]) -> (S::Dir, Result<(), Unpa
 }
 
 /// Every entry below `dir`, by relative path. The walk never follows symlinks.
-fn snapshot<S: Storage>(fs: &S, dir: &S::Dir, prefix: &Path, out: &mut BTreeMap<PathBuf, Entry>) {
+fn snapshot<S: Fs>(fs: &S, dir: &S::Dir, prefix: &Path, out: &mut BTreeMap<PathBuf, Entry>) {
     for name in fs.read_dir(dir).unwrap() {
         let path = prefix.join(name.as_path());
         let meta = fs.metadata(dir, &name).unwrap();
@@ -105,7 +105,7 @@ fn snapshot<S: Storage>(fs: &S, dir: &S::Dir, prefix: &Path, out: &mut BTreeMap<
     }
 }
 
-fn tree<S: Storage>(fs: &S, dir: &S::Dir) -> BTreeMap<PathBuf, Entry> {
+fn tree<S: Fs>(fs: &S, dir: &S::Dir) -> BTreeMap<PathBuf, Entry> {
     let mut out = BTreeMap::new();
     snapshot(fs, dir, Path::new(""), &mut out);
     out

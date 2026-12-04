@@ -5,6 +5,7 @@
 //! from — plus the updates in between.
 use crate::port::{Name, Permissions};
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::PathBuf;
 
 pub(super) type Ino = u64;
@@ -89,6 +90,14 @@ pub(super) enum Update {
         to: Option<Name>,
         ino: Ino,
     },
+    /// Exchange within one directory: one update, so it is atomic (S1).
+    /// Each side is the name and the inode it holds afterwards; a side is
+    /// absent if a later durable external binding superseded it.
+    Swap {
+        dir: Ino,
+        first: (Name, Ino),
+        second: (Name, Ino),
+    },
     /// Bytes at an offset; a gap reads as zeros (a torn write).
     Data {
         ino: Ino,
@@ -99,6 +108,42 @@ pub(super) enum Update {
         ino: Ino,
         permissions: Permissions,
     },
+}
+
+impl fmt::Display for Update {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Update::Entry {
+                dir,
+                name,
+                target: Some(ino),
+            } => write!(f, "set {name:?} in ino {dir} to ino {ino}"),
+            Update::Entry {
+                dir,
+                name,
+                target: None,
+            } => write!(f, "remove {name:?} in ino {dir}"),
+            Update::Rename {
+                dir,
+                from,
+                to: Some(to),
+                ..
+            } => write!(f, "rename {from:?} to {to:?} in ino {dir}"),
+            Update::Rename {
+                dir,
+                from,
+                to: None,
+                ..
+            } => write!(f, "remove {from:?} in ino {dir}"),
+            Update::Swap { dir, first, second } => {
+                write!(f, "exchange {:?} and {:?} in ino {dir}", first.0, second.0)
+            }
+            Update::Data { ino, offset, bytes } => {
+                write!(f, "{} byte(s) at {offset} of ino {ino}", bytes.len())
+            }
+            Update::Mode { ino, permissions } => write!(f, "mode {permissions} of ino {ino}"),
+        }
+    }
 }
 
 /// What a barrier covers (S2).
@@ -131,6 +176,23 @@ impl Update {
                 }
                 true
             }
+            Update::Swap { dir, first, second } if *dir == parent => {
+                let kept = if first.0 == *name {
+                    Some(second.clone())
+                } else if second.0 == *name {
+                    Some(first.clone())
+                } else {
+                    None
+                };
+                if let Some((kept, ino)) = kept {
+                    *self = Update::Entry {
+                        dir: parent,
+                        name: kept,
+                        target: Some(ino),
+                    };
+                }
+                true
+            }
             _ => true,
         }
     }
@@ -140,9 +202,10 @@ impl Update {
             (Update::Data { ino, .. } | Update::Mode { ino, .. }, Barrier::File(file)) => {
                 *ino == file
             }
-            (Update::Entry { dir, .. } | Update::Rename { dir, .. }, Barrier::Dir(barrier)) => {
-                *dir == barrier
-            }
+            (
+                Update::Entry { dir, .. } | Update::Rename { dir, .. } | Update::Swap { dir, .. },
+                Barrier::Dir(barrier),
+            ) => *dir == barrier,
             _ => false,
         }
     }
@@ -168,6 +231,11 @@ impl Update {
                 if entries.get(from) == Some(ino) {
                     entries.remove(from);
                 }
+            }
+            Update::Swap { dir, first, second } => {
+                let entries = image.entries_mut(*dir);
+                entries.insert(first.0.clone(), first.1);
+                entries.insert(second.0.clone(), second.1);
             }
             Update::Data { ino, offset, bytes } => {
                 if let Some(Node::File { data, .. }) = image.nodes.get_mut(ino) {

@@ -1,12 +1,12 @@
 //! Spec: docs/spec/store.md
 //!
-//! The shipped `gripsack_host::fs` primitives, restated as `Storage` operations in
+//! The shipped `gripsack_host::fs` primitives, restated as `Fs` operations in
 //! the order the real code issues them, so `MemFs` can explore them. Each
 //! helper names the function it mirrors; the `*Order` enums add the
 //! calibration mutants (orders a past release shipped or a review feared).
 #![allow(dead_code)] // each test crate uses a different subset
 
-use gripsack_engine::port::{MemFs, Name, ObjectKind, Permissions, Storage};
+use gripsack_engine::port::{Fs, FsRead, MemFs, Name, ObjectKind, Permissions};
 use std::io;
 
 pub fn name(text: &str) -> Name {
@@ -14,7 +14,7 @@ pub fn name(text: &str) -> Name {
 }
 
 /// Walk `components` from `root`, never following symlinks.
-pub fn walk<S: Storage>(fs: &S, root: &S::Dir, components: &[&str]) -> io::Result<S::Dir> {
+pub fn walk<S: Fs>(fs: &S, root: &S::Dir, components: &[&str]) -> io::Result<S::Dir> {
     let mut dir = fs.open_dir(root, &name(components[0]))?;
     for component in &components[1..] {
         dir = fs.open_dir(&dir, &name(component))?;
@@ -22,7 +22,7 @@ pub fn walk<S: Storage>(fs: &S, root: &S::Dir, components: &[&str]) -> io::Resul
     Ok(dir)
 }
 
-fn open_path<S: Storage>(fs: &S, components: &[&str]) -> io::Result<S::Dir> {
+fn open_path<S: Fs>(fs: &S, components: &[&str]) -> io::Result<S::Dir> {
     let root = fs.root()?;
     if components.is_empty() {
         Ok(root)
@@ -42,7 +42,7 @@ pub enum ExistingDirs {
 }
 
 /// `gripsack_host::fs::create_dir_all`: every component durable before return.
-pub fn create_dir_all<S: Storage>(
+pub fn create_dir_all<S: Fs>(
     fs: &S,
     components: &[&str],
     existing: ExistingDirs,
@@ -95,7 +95,7 @@ pub const STAGED: Permissions = Permissions::new(0o644);
 
 /// `StagedFileWrite::with_mode(..).sync_file().publish().sync_parent()`
 /// (`atomic_write_with_mode`, `atomic_copy_with_mode`).
-pub fn atomic_write<S: Storage>(
+pub fn atomic_write<S: Fs>(
     fs: &S,
     dir: &S::Dir,
     at: &str,
@@ -131,7 +131,7 @@ pub fn atomic_write<S: Storage>(
 }
 
 /// `gripsack_host::fs::symlink_replace`: temp link, rename over, fsync parent.
-pub fn symlink_replace<S: Storage>(fs: &S, dir: &S::Dir, at: &str, target: &str) -> io::Result<()> {
+pub fn symlink_replace<S: Fs>(fs: &S, dir: &S::Dir, at: &str, target: &str) -> io::Result<()> {
     let temporary = name(&format!(".tmp-link-{at}"));
     match fs.unlink(dir, &temporary) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),

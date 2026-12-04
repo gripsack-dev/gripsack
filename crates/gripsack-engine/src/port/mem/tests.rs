@@ -77,7 +77,7 @@ fn s3_power_loss_is_not_prefix_closed() {
     let (after, lost) = fs.power_loss(|index| index == 1);
     assert!(!exists(&after, &root, "a"));
     assert!(exists(&after, &root, "b"));
-    assert_eq!(lost, vec![0]);
+    assert_eq!(lost.iter().map(|lost| lost.effect).collect::<Vec<_>>(), [0]);
 }
 
 #[test]
@@ -322,5 +322,162 @@ fn explore_reports_returned_before_durability() {
     .unwrap_err();
     let violation = error.violation().expect("a violation");
     assert!(violation.point.completed);
-    assert_eq!(violation.point.crash, Crash::PowerLoss { lost: vec![0] });
+    let Crash::PowerLoss { lost } = &violation.point.crash else {
+        panic!("a power loss");
+    };
+    assert_eq!(lost.len(), 1);
+    assert_eq!((lost[0].effect, lost[0].pending), (0, 0));
+}
+
+/// #361: a rename across directories stages two updates under one effect.
+/// With a durable source and an absent target, each of the four subsets has
+/// its own witness, and replaying a witness gives the same image.
+#[test]
+fn a_cross_directory_rename_witness_says_which_side_survived() {
+    let fs = MemFs::new();
+    let root = fs.root().unwrap();
+    fs.create_dir(&root, &name("d"), Permissions::new(0o755))
+        .unwrap();
+    let file = unsynced_file(&fs);
+    fs.sync_file(&file).unwrap();
+    fs.sync_dir(&root).unwrap();
+    let d = fs.open_dir(&root, &name("d")).unwrap();
+    fs.rename(&root, &name("f"), &d, &name("g")).unwrap();
+    let effect = fs.effects() - 1;
+
+    let mut witnesses = Vec::new();
+    for mask in 0u8..4 {
+        let (after, lost) = fs.power_loss(|i| mask & (1 << i) != 0);
+        assert!(lost.iter().all(|lost| lost.effect == effect));
+        let (source, target) = (exists(&after, &root, "f"), exists(&after, &d, "g"));
+        let text: Vec<String> = lost.iter().map(Lost::to_string).collect();
+        // which side survived is readable from the witness alone
+        assert_eq!(
+            source,
+            text.iter().any(|line| line.contains("remove \"f\"")),
+            "{text:?}"
+        );
+        assert_eq!(
+            target,
+            !text.iter().any(|line| line.contains("set \"g\"")),
+            "{text:?}"
+        );
+        // and it replays: losing exactly the named updates gives this image
+        let (again, _) = fs.power_loss(|i| !lost.iter().any(|lost| lost.pending == i));
+        assert_eq!(
+            (exists(&again, &root, "f"), exists(&again, &d, "g")),
+            (source, target)
+        );
+        witnesses.push(lost);
+    }
+    for (index, witness) in witnesses.iter().enumerate() {
+        assert!(!witnesses[..index].contains(witness), "{witness:?}");
+    }
+}
+
+#[test]
+fn an_exchange_within_a_directory_is_one_update() {
+    let fs = MemFs::new();
+    let root = fs.root().unwrap();
+    for (at, bytes) in [("a", b"A"), ("b", b"B")] {
+        let mut file = fs
+            .create_file(&root, &name(at), Permissions::new(0o600))
+            .unwrap();
+        fs.write(&mut file, bytes).unwrap();
+        fs.sync_file(&file).unwrap();
+    }
+    fs.sync_dir(&root).unwrap();
+    fs.exchange(&root, &name("a"), &root, &name("b")).unwrap();
+    assert_eq!(fs.pending_updates(), 1);
+    for keep in [false, true] {
+        let (after, _) = fs.power_loss(|_| keep);
+        let (a, b) = if keep { (b"B", b"A") } else { (b"A", b"B") };
+        assert_eq!(after.read(&root, &name("a")).unwrap(), a);
+        assert_eq!(after.read(&root, &name("b")).unwrap(), b);
+    }
+}
+
+#[test]
+fn an_exchange_across_directories_needs_both_barriers() {
+    let fs = MemFs::new();
+    let root = fs.root().unwrap();
+    fs.create_dir(&root, &name("d"), Permissions::new(0o755))
+        .unwrap();
+    let d = fs.open_dir(&root, &name("d")).unwrap();
+    for (dir, bytes) in [(&root, b"A"), (&d, b"B")] {
+        let mut file = fs
+            .create_file(dir, &name("f"), Permissions::new(0o600))
+            .unwrap();
+        fs.write(&mut file, bytes).unwrap();
+        fs.sync_file(&file).unwrap();
+    }
+    fs.sync_dir(&d).unwrap();
+    fs.sync_dir(&root).unwrap();
+    fs.exchange(&root, &name("f"), &d, &name("f")).unwrap();
+    assert_eq!(fs.pending_updates(), 2);
+    // one side alone survives: both names hold the same object, none is lost
+    let (after, lost) = fs.power_loss(|index| index == 0);
+    assert_eq!(lost.len(), 1);
+    assert_eq!(after.read(&root, &name("f")).unwrap(), b"A");
+    assert_eq!(after.read(&d, &name("f")).unwrap(), b"A");
+    fs.sync_dir(&d).unwrap();
+    fs.sync_dir(&root).unwrap();
+    let after = all_lost(&fs);
+    assert_eq!(after.read(&root, &name("f")).unwrap(), b"B");
+    assert_eq!(after.read(&d, &name("f")).unwrap(), b"A");
+}
+
+/// A toy protocol: `pending` says "`data` may be incomplete". The planted
+/// bug clears `pending` before `data` is synced; the explorer must find it,
+/// and must accept the same three lines in the right order.
+#[test]
+fn explore_finds_pending_cleared_before_sync() {
+    let initial = MemFs::new();
+    let root = initial.root().unwrap();
+    let marker = initial
+        .create_file(&root, &name("pending"), Permissions::new(0o600))
+        .unwrap();
+    initial.sync_file(&marker).unwrap();
+    let mut data = initial
+        .create_file(&root, &name("data"), Permissions::new(0o600))
+        .unwrap();
+    initial.sync_dir(&root).unwrap();
+    initial.write(&mut data, b"payload").unwrap();
+    let initial = initial.kill();
+
+    let run = |sync_first: bool| {
+        explore(
+            &initial,
+            CrashKinds::Both,
+            PendingBound::default(),
+            |fs| {
+                let root = fs.root()?;
+                let data = fs.open_file(&root, &name("data"))?;
+                if sync_first {
+                    fs.sync_file(&data)?;
+                }
+                fs.unlink(&root, &name("pending"))?;
+                fs.sync_dir(&root)?;
+                if !sync_first {
+                    fs.sync_file(&data)?;
+                }
+                Ok(())
+            },
+            |fs, _| {
+                let root = fs.root().unwrap();
+                if exists(&fs, &root, "pending")
+                    || fs.read(&root, &name("data")).unwrap() == b"payload"
+                {
+                    Ok(())
+                } else {
+                    Err("pending is clear and data is incomplete".into())
+                }
+            },
+        )
+    };
+    run(true).unwrap();
+    let error = run(false).unwrap_err();
+    let violation = error.violation().expect("a violation");
+    assert!(matches!(violation.point.crash, Crash::PowerLoss { .. }));
+    assert!(violation.to_string().contains("lost: 7 byte(s) at 0"));
 }

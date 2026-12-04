@@ -8,7 +8,7 @@ use super::{
     tar::length,
 };
 use crate::fetch::limits::{FetchLimits, Limited};
-use crate::port::{Permissions, Storage};
+use crate::port::{Fs, Permissions};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -170,7 +170,7 @@ fn decoded<'a, R: Read + ?Sized + 'a>(
     }
 }
 
-pub(super) fn extract<S: Storage, R: Read + Seek>(
+pub(super) fn extract<S: Fs, R: Read + Seek>(
     root: &Root<'_, S>,
     file: &mut R,
     limits: FetchLimits,

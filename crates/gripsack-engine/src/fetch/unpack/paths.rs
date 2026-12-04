@@ -4,11 +4,11 @@
 //!
 //! Paths in an archive are strings; what the unpacker can *name* is a single
 //! `Name` relative to a directory it holds. Existing ancestors must be real
-//! directories (`Storage::open_dir` refuses to follow a symlink), so no archive
+//! directories (`FsRead::open_dir` refuses to follow a symlink), so no archive
 //! link can redirect a later write, and nothing can address a parent.
 
 use super::UnpackError;
-use crate::port::{Name, ObjectKind, Permissions, Storage};
+use crate::port::{Fs, Name, ObjectKind, Permissions};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -60,13 +60,13 @@ fn component_name(path: &Path, part: &std::ffi::OsStr) -> Result<Name, UnpackErr
     Name::new(part).map_err(|_| violation(path, "name is not a single directory entry"))
 }
 
-/// The payload root: one directory capability on a `Storage`.
-pub(super) struct Root<'a, S: Storage> {
+/// The payload root: one directory capability on an `Fs`.
+pub(super) struct Root<'a, S: Fs> {
     storage: &'a S,
     dir: &'a S::Dir,
 }
 
-impl<'a, S: Storage> Root<'a, S> {
+impl<'a, S: Fs> Root<'a, S> {
     pub(super) fn new(storage: &'a S, dir: &'a S::Dir) -> Self {
         Self { storage, dir }
     }

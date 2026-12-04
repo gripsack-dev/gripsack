@@ -14,7 +14,7 @@ mod support;
 
 use gripsack_engine::port::Errno;
 use gripsack_engine::port::{
-    CrashKinds, CrashPoint, ExploreError, MemDir, MemFs, PendingBound, Permissions, Storage,
+    CrashKinds, CrashPoint, ExploreError, Fs, FsRead, MemDir, MemFs, PendingBound, Permissions,
     explore,
 };
 use std::io;

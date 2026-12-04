@@ -9,7 +9,7 @@
 
 use super::limits::{FetchLimits, Limited};
 use super::unpack::{Spool, UnpackError, unpack};
-use crate::port::Storage;
+use crate::port::Fs;
 use sha2::{Digest, Sha256};
 use std::io::{self, Read, Seek, SeekFrom};
 
@@ -62,7 +62,7 @@ pub fn bare_name(url: &str) -> &str {
 
 /// Hash `source`; when `expected` is given it must match (else nothing is
 /// unpacked); then unpack into `dest`. Returns the digest of the bytes.
-pub fn verify_and_unpack<S: Storage, P: Spool, R: Read + Seek>(
+pub fn verify_and_unpack<S: Fs, P: Spool, R: Read + Seek>(
     storage: &S,
     dest: &S::Dir,
     spool: &P,
@@ -87,7 +87,7 @@ pub fn verify_and_unpack<S: Storage, P: Spool, R: Read + Seek>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::port::{MemFs, Name, Permissions};
+    use crate::port::{FsRead, MemFs, Name, Permissions};
     use std::io::Cursor;
 
     struct Memory;

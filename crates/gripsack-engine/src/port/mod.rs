@@ -1,26 +1,28 @@
 //! Spec: docs/spec/architecture.md
 //!
-//! The storage boundary of ring 2 (plan/0056 §4).
+//! The ports of ring 2: the only way the engine reaches the world. Each has
+//! an in-memory fake here, a real adapter in `gripsack-host`, and a suite in
+//! [`conformance`] that both must pass.
 //!
-//! Every operation names one directory entry relative to a pinned directory
-//! handle: there are no multi-component paths, so a walk is a sequence of
-//! [`Storage::open_dir`] calls, each refusing to follow a symlink. That is
-//! the O_NOFOLLOW parent pinning the driver needs to compute `Live` and then
-//! act on the same parent inode.
+//! The filesystem is two traits. [`FsRead`] observes and [`Fs`] changes, so a
+//! signature that takes `FsRead` cannot write. Every operation names one
+//! directory entry relative to a pinned directory handle: there are no
+//! multi-component paths, so a walk is a sequence of [`FsRead::open_dir`]
+//! calls, each refusing to follow a symlink.
 //!
-//! The trait covers exactly what the storage model talks about:
-//!
-//! - S1: [`Storage::rename`] within a directory is atomic and replaces the
-//!   target; [`Storage::rename_noreplace`] and [`Storage::create_dir`] fail
-//!   with `AlreadyExists` if the name exists; [`Storage::remove_tree`] is
-//!   *not* atomic, it is the sequence of unlinks it issues.
-//! - S2: [`Storage::sync_file`] makes a file's bytes and mode durable;
-//!   [`Storage::sync_dir`] makes the directory's names durable.
+//! - S1 (A1): [`Fs::rename`] is atomic and replaces the target;
+//!   [`Fs::rename_noreplace`] and [`Fs::create_dir`] fail with
+//!   `AlreadyExists` if the name exists; [`Fs::exchange`] swaps two existing
+//!   names atomically; [`Fs::remove_tree`] is *not* atomic, it is the
+//!   sequence of unlinks it issues.
+//! - S2 (A2): [`Fs::sync_file`] makes a file's bytes and mode durable;
+//!   [`Fs::sync_dir`] makes the directory's names durable.
 //! - S3: crash kinds are a property of an implementation's environment, not
 //!   of this interface; [`MemFs`] injects both.
 //!
-//! Errors are `io::Error`s carrying the platform errno, so callers match on
-//! `kind()` (or `raw_os_error()`) the same way for both implementations.
+//! Filesystem errors are `io::Error`s carrying the platform errno, so callers
+//! match on `kind()` (or `raw_os_error()`) the same way for both
+//! implementations. `Fs` has no `hard_link` (D-0024).
 #![forbid(unsafe_code)]
 
 pub mod clock;
@@ -34,7 +36,7 @@ pub mod spawn;
 
 pub use errno::Errno;
 pub use mem::{
-    Crash, CrashKinds, CrashPoint, Exploration, ExploreError, ExternalWrite, MemDir, MemFile,
+    Crash, CrashKinds, CrashPoint, Exploration, ExploreError, ExternalWrite, Lost, MemDir, MemFile,
     MemFs, Operation, PendingBound, TraceEvent, Violation, explore,
 };
 
@@ -55,6 +57,7 @@ pub enum Boundary {
     DirSync,
     FilePublish,
     TreePublish,
+    Exchange,
     Unlink,
     Mkdir,
     Symlink,
@@ -159,40 +162,24 @@ pub struct Metadata {
     pub object: ObjectId,
 }
 
-/// The filesystem operations of the storage model, inode-based: handles pin
-/// inodes, names are single entries relative to a pinned directory.
+/// The read half of the filesystem port, inode-based: handles pin inodes,
+/// names are single entries relative to a pinned directory.
 ///
 /// Implementations take `&self`: handles are the per-operation authority,
-/// the storage value is shared.
-pub trait Storage {
+/// the value is shared.
+pub trait FsRead {
     /// A pinned, syncable directory.
     type Dir: fmt::Debug;
-    /// An open regular file. Handles from [`Storage::create_file`] write;
-    /// handles from [`Storage::open_file`] only read and sync.
+    /// An open regular file. Handles from [`Fs::create_file`] write;
+    /// handles from [`FsRead::open_file`] only read and sync.
     type File: fmt::Debug;
 
-    /// The ambient root this storage was opened on.
+    /// The ambient root this filesystem was opened on.
     fn root(&self) -> io::Result<Self::Dir>;
 
     /// Open a child directory without following a symlink (`O_NOFOLLOW`):
     /// a symlink or non-directory at `name` is an error.
     fn open_dir(&self, parent: &Self::Dir, name: &Name) -> io::Result<Self::Dir>;
-
-    /// Exclusive mkdir (S1): `AlreadyExists` if anything is at `name`.
-    fn create_dir(&self, parent: &Self::Dir, name: &Name, mode: Permissions) -> io::Result<()>;
-
-    /// rmdir: the directory must be empty.
-    fn remove_dir(&self, parent: &Self::Dir, name: &Name) -> io::Result<()>;
-
-    /// Exclusive create (`O_CREAT|O_EXCL|O_NOFOLLOW`), opened for writing at
-    /// offset zero. `mode` is subject to the process umask on a real
-    /// filesystem; callers that need exact bits call [`Storage::set_mode`].
-    fn create_file(
-        &self,
-        parent: &Self::Dir,
-        name: &Name,
-        mode: Permissions,
-    ) -> io::Result<Self::File>;
 
     /// Open an existing regular file without following a symlink, for
     /// reading and syncing. A directory or other kind is an error.
@@ -209,14 +196,47 @@ pub trait Storage {
         name: &Name,
     ) -> io::Result<(Self::File, Metadata)>;
 
+    /// The file's whole content, from offset zero.
+    fn read_file(&self, file: &Self::File) -> io::Result<Vec<u8>>;
+
+    /// Open, read whole, close.
+    fn read(&self, parent: &Self::Dir, name: &Name) -> io::Result<Vec<u8>> {
+        let file = self.open_file(parent, name)?;
+        self.read_file(&file)
+    }
+
+    fn read_link(&self, parent: &Self::Dir, name: &Name) -> io::Result<PathBuf>;
+
+    /// `lstat` of the entry.
+    fn metadata(&self, parent: &Self::Dir, name: &Name) -> io::Result<Metadata>;
+
+    /// The directory's entry names, sorted, without `.` and `..`.
+    fn read_dir(&self, dir: &Self::Dir) -> io::Result<Vec<Name>>;
+}
+
+/// The write half of the filesystem port.
+pub trait Fs: FsRead {
+    /// Exclusive mkdir (S1): `AlreadyExists` if anything is at `name`.
+    fn create_dir(&self, parent: &Self::Dir, name: &Name, mode: Permissions) -> io::Result<()>;
+
+    /// rmdir: the directory must be empty.
+    fn remove_dir(&self, parent: &Self::Dir, name: &Name) -> io::Result<()>;
+
+    /// Exclusive create (`O_CREAT|O_EXCL|O_NOFOLLOW`), opened for writing at
+    /// offset zero. `mode` is subject to the process umask on a real
+    /// filesystem; callers that need exact bits call [`Fs::set_mode`].
+    fn create_file(
+        &self,
+        parent: &Self::Dir,
+        name: &Name,
+        mode: Permissions,
+    ) -> io::Result<Self::File>;
+
     /// Append all of `bytes` at the handle's position.
     fn write(&self, file: &mut Self::File, bytes: &[u8]) -> io::Result<()>;
 
     /// `fchmod` on the open file.
     fn set_mode(&self, file: &Self::File, mode: Permissions) -> io::Result<()>;
-
-    /// The file's whole content, from offset zero.
-    fn read_file(&self, file: &Self::File) -> io::Result<Vec<u8>>;
 
     /// S2 file barrier: the file's bytes and mode are durable.
     fn sync_file(&self, file: &Self::File) -> io::Result<()>;
@@ -243,25 +263,23 @@ pub trait Storage {
         to: &Name,
     ) -> io::Result<()>;
 
+    /// `RENAME_EXCHANGE` (S1): the two names swap the objects they hold, in
+    /// one step. Both must exist: `NotFound` if either is missing. Neither
+    /// object is removed, so the caller still holds what was displaced.
+    /// Across two directories each side needs its own directory barrier.
+    fn exchange(
+        &self,
+        first_dir: &Self::Dir,
+        first: &Name,
+        second_dir: &Self::Dir,
+        second: &Name,
+    ) -> io::Result<()>;
+
     /// Remove a non-directory entry (file or symlink, never followed).
     fn unlink(&self, parent: &Self::Dir, name: &Name) -> io::Result<()>;
 
     /// Create a symlink holding `target` verbatim; nothing is resolved.
     fn symlink(&self, parent: &Self::Dir, name: &Name, target: &Path) -> io::Result<()>;
-
-    fn read_link(&self, parent: &Self::Dir, name: &Name) -> io::Result<PathBuf>;
-
-    /// `lstat` of the entry.
-    fn metadata(&self, parent: &Self::Dir, name: &Name) -> io::Result<Metadata>;
-
-    /// The directory's entry names, sorted, without `.` and `..`.
-    fn read_dir(&self, dir: &Self::Dir) -> io::Result<Vec<Name>>;
-
-    /// Open, read whole, close.
-    fn read(&self, parent: &Self::Dir, name: &Name) -> io::Result<Vec<u8>> {
-        let file = self.open_file(parent, name)?;
-        self.read_file(&file)
-    }
 
     /// Remove `name` and everything below it, children first. Not atomic
     /// (S1): a crash leaves any prefix of the unlinks, and no barrier is

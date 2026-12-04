@@ -1,12 +1,12 @@
 //! Spec: docs/spec/store.md
 //!
-//! [`Storage`] over the `*at` syscalls (rustix), one directory descriptor
+//! [`Fs`] over the `*at` syscalls (rustix), one directory descriptor
 //! per pinned directory. Every effect passes the shared fault boundary
 //! (`crate::fs::fault`), so the debug-build trace/cut controls
 //! (`GRIPSACK_FS_TRACE`, `GRIPSACK_FS_CUT`) see these calls exactly like
 //! the legacy primitives.
 use super::fault::{Boundary, operation};
-use gripsack_engine::port::{Metadata, Name, ObjectId, ObjectKind, Permissions, Storage};
+use gripsack_engine::port::{Fs, FsRead, Metadata, Name, ObjectId, ObjectKind, Permissions};
 use rustix::fd::OwnedFd;
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use rustix::io::Errno;
@@ -84,7 +84,7 @@ fn metadata(stat: rustix::fs::Stat) -> Metadata {
     }
 }
 
-impl Storage for RealFs {
+impl FsRead for RealFs {
     type Dir = RealDir;
     type File = RealFile;
 
@@ -107,6 +107,77 @@ impl Storage for RealFs {
         })
     }
 
+    fn open_file_with_metadata(
+        &self,
+        parent: &RealDir,
+        name: &Name,
+    ) -> io::Result<(RealFile, Metadata)> {
+        operation(Boundary::Read, label(name), || {
+            // O_NONBLOCK: a FIFO at `name` is refused below instead of
+            // blocking the open until a writer appears (as `crate::fs`
+            // does for special-file admission). It is inert on regular files.
+            let fd = rustix::fs::openat(
+                &parent.0,
+                name.as_os_str(),
+                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?;
+            let meta = metadata(rustix::fs::fstat(&fd)?);
+            match meta.kind {
+                ObjectKind::File => Ok((RealFile(fd), meta)),
+                ObjectKind::Dir => Err(Errno::ISDIR.into()),
+                _ => Err(Errno::INVAL.into()),
+            }
+        })
+    }
+
+    fn read_file(&self, file: &RealFile) -> io::Result<Vec<u8>> {
+        operation(Boundary::Read, Path::new("<file>"), || {
+            let mut out = Vec::new();
+            let mut chunk = [0u8; 8192];
+            loop {
+                match rustix::io::pread(&file.0, &mut chunk, out.len() as u64) {
+                    Ok(0) => return Ok(out),
+                    Ok(n) => out.extend_from_slice(&chunk[..n]),
+                    Err(Errno::INTR) => {}
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        })
+    }
+
+    fn read_link(&self, parent: &RealDir, name: &Name) -> io::Result<PathBuf> {
+        operation(Boundary::Read, label(name), || {
+            let target = rustix::fs::readlinkat(&parent.0, name.as_os_str(), Vec::new())?;
+            Ok(PathBuf::from(bytes_to_os(target.into_bytes())))
+        })
+    }
+
+    fn metadata(&self, parent: &RealDir, name: &Name) -> io::Result<Metadata> {
+        operation(Boundary::Read, label(name), || {
+            let stat = rustix::fs::statat(&parent.0, name.as_os_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+            Ok(metadata(stat))
+        })
+    }
+
+    fn read_dir(&self, dir: &RealDir) -> io::Result<Vec<Name>> {
+        operation(Boundary::Read, Path::new("<dir>"), || {
+            let mut names = Vec::new();
+            for entry in rustix::fs::Dir::read_from(&dir.0)? {
+                let entry = entry?;
+                let bytes = entry.file_name().to_bytes();
+                if bytes == b"." || bytes == b".." {
+                    continue;
+                }
+                names.push(Name::new(bytes_to_os(bytes.to_vec()))?);
+            }
+            names.sort();
+            Ok(names)
+        })
+    }
+}
+
+impl Fs for RealFs {
     fn create_dir(
         &self,
         parent: &RealDir,
@@ -150,30 +221,6 @@ impl Storage for RealFs {
         })
     }
 
-    fn open_file_with_metadata(
-        &self,
-        parent: &RealDir,
-        name: &Name,
-    ) -> io::Result<(RealFile, Metadata)> {
-        operation(Boundary::Read, label(name), || {
-            // O_NONBLOCK: a FIFO at `name` is refused below instead of
-            // blocking the open until a writer appears (as `crate::fs`
-            // does for special-file admission). It is inert on regular files.
-            let fd = rustix::fs::openat(
-                &parent.0,
-                name.as_os_str(),
-                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-                Mode::empty(),
-            )?;
-            let meta = metadata(rustix::fs::fstat(&fd)?);
-            match meta.kind {
-                ObjectKind::File => Ok((RealFile(fd), meta)),
-                ObjectKind::Dir => Err(Errno::ISDIR.into()),
-                _ => Err(Errno::INVAL.into()),
-            }
-        })
-    }
-
     fn write(&self, file: &mut RealFile, mut bytes: &[u8]) -> io::Result<()> {
         operation(Boundary::Write, Path::new("<file>"), || {
             while !bytes.is_empty() {
@@ -194,28 +241,15 @@ impl Storage for RealFs {
         })
     }
 
-    fn read_file(&self, file: &RealFile) -> io::Result<Vec<u8>> {
-        operation(Boundary::Read, Path::new("<file>"), || {
-            let mut out = Vec::new();
-            let mut chunk = [0u8; 8192];
-            loop {
-                match rustix::io::pread(&file.0, &mut chunk, out.len() as u64) {
-                    Ok(0) => return Ok(out),
-                    Ok(n) => out.extend_from_slice(&chunk[..n]),
-                    Err(Errno::INTR) => {}
-                    Err(error) => return Err(error.into()),
-                }
-            }
-        })
-    }
-
     fn sync_file(&self, file: &RealFile) -> io::Result<()> {
+        // assume: A2
         operation(Boundary::FileSync, Path::new("<file>"), || {
             Ok(rustix::fs::fsync(&file.0)?)
         })
     }
 
     fn sync_dir(&self, dir: &RealDir) -> io::Result<()> {
+        // assume: A2
         operation(Boundary::DirSync, Path::new("<dir>"), || {
             Ok(rustix::fs::fsync(&dir.0)?)
         })
@@ -228,6 +262,7 @@ impl Storage for RealFs {
         to_dir: &RealDir,
         to: &Name,
     ) -> io::Result<()> {
+        // assume: A1
         operation(Boundary::FilePublish, label(to), || {
             Ok(rustix::fs::renameat(
                 &from_dir.0,
@@ -245,6 +280,7 @@ impl Storage for RealFs {
         to_dir: &RealDir,
         to: &Name,
     ) -> io::Result<()> {
+        // assume: A1
         operation(Boundary::TreePublish, label(to), || {
             Ok(rustix::fs::renameat_with(
                 &from_dir.0,
@@ -252,6 +288,25 @@ impl Storage for RealFs {
                 &to_dir.0,
                 to.as_os_str(),
                 RenameFlags::NOREPLACE,
+            )?)
+        })
+    }
+
+    fn exchange(
+        &self,
+        first_dir: &RealDir,
+        first: &Name,
+        second_dir: &RealDir,
+        second: &Name,
+    ) -> io::Result<()> {
+        // assume: A1
+        operation(Boundary::Exchange, label(second), || {
+            Ok(rustix::fs::renameat_with(
+                &first_dir.0,
+                first.as_os_str(),
+                &second_dir.0,
+                second.as_os_str(),
+                RenameFlags::EXCHANGE,
             )?)
         })
     }
@@ -269,36 +324,6 @@ impl Storage for RealFs {
     fn symlink(&self, parent: &RealDir, name: &Name, target: &Path) -> io::Result<()> {
         operation(Boundary::Symlink, label(name), || {
             Ok(rustix::fs::symlinkat(target, &parent.0, name.as_os_str())?)
-        })
-    }
-
-    fn read_link(&self, parent: &RealDir, name: &Name) -> io::Result<PathBuf> {
-        operation(Boundary::Read, label(name), || {
-            let target = rustix::fs::readlinkat(&parent.0, name.as_os_str(), Vec::new())?;
-            Ok(PathBuf::from(bytes_to_os(target.into_bytes())))
-        })
-    }
-
-    fn metadata(&self, parent: &RealDir, name: &Name) -> io::Result<Metadata> {
-        operation(Boundary::Read, label(name), || {
-            let stat = rustix::fs::statat(&parent.0, name.as_os_str(), AtFlags::SYMLINK_NOFOLLOW)?;
-            Ok(metadata(stat))
-        })
-    }
-
-    fn read_dir(&self, dir: &RealDir) -> io::Result<Vec<Name>> {
-        operation(Boundary::Read, Path::new("<dir>"), || {
-            let mut names = Vec::new();
-            for entry in rustix::fs::Dir::read_from(&dir.0)? {
-                let entry = entry?;
-                let bytes = entry.file_name().to_bytes();
-                if bytes == b"." || bytes == b".." {
-                    continue;
-                }
-                names.push(Name::new(bytes_to_os(bytes.to_vec()))?);
-            }
-            names.sort();
-            Ok(names)
         })
     }
 }

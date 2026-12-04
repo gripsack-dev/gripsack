@@ -1,7 +1,7 @@
 //! Spec: docs/spec/store.md
 //!
 //! Fetching and unpacking: verified download, hardened unpacking through the
-//! `Storage` port, ELF facts, the Conda helper protocol.
+//! `Fs` port, ELF facts, the Conda helper protocol.
 //!
 //! Each carried module is enabled here when it builds again:
 //! unpack, download, git, elf, platform, archive_root, conda.

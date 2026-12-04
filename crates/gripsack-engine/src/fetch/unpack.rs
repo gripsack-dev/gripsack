@@ -2,7 +2,7 @@
 //!
 //! Archive unpacking from verified seekable sources (0042; docs/spec/store.md).
 //!
-//! Every write goes through ONE directory capability on a [`Storage`]: names
+//! Every write goes through ONE directory capability on an [`Fs`]: names
 //! are single components, an existing ancestor must be a real directory, and
 //! the link graph of the whole archive is admitted before the first byte is
 //! written. Decoder output is streamed to a [`Spool`] so metadata can be
@@ -18,7 +18,7 @@ mod tests;
 mod zip;
 
 use super::limits::{FetchLimits, Limited};
-use crate::port::{Permissions, Storage};
+use crate::port::{Fs, Permissions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -66,7 +66,7 @@ pub trait Spool {
 
 /// Unpack `source` (a verified download) into `dest`, a directory capability
 /// on `storage`. `bare_name` names a payload that is not an archive.
-pub fn unpack<S: Storage, P: Spool, R: Read + Seek>(
+pub fn unpack<S: Fs, P: Spool, R: Read + Seek>(
     storage: &S,
     dest: &S::Dir,
     spool: &P,
@@ -85,7 +85,7 @@ fn expanded<P: Spool>(spool: &P, reader: impl Read, limit: u64) -> Result<P::Fil
     Ok(file)
 }
 
-fn extract<S: Storage, P: Spool, R: Read + Seek>(
+fn extract<S: Fs, P: Spool, R: Read + Seek>(
     root: &paths::Root<'_, S>,
     spool: &P,
     file: &mut R,
@@ -134,7 +134,7 @@ fn extract<S: Storage, P: Spool, R: Read + Seek>(
     plain(root, file, bare_name, limits)
 }
 
-fn plain<S: Storage, R: Read + Seek>(
+fn plain<S: Fs, R: Read + Seek>(
     root: &paths::Root<'_, S>,
     file: &mut R,
     bare_name: &str,

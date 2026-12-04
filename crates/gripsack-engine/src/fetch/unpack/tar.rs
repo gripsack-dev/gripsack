@@ -7,7 +7,7 @@ use super::{
     paths::{self, Root},
 };
 use crate::fetch::limits::FetchLimits;
-use crate::port::{Permissions, Storage};
+use crate::port::{Fs, Permissions};
 use std::io::{Read, Seek, SeekFrom};
 
 #[derive(Clone, Copy)]
@@ -23,7 +23,7 @@ pub(super) fn length<R: Seek>(file: &mut R) -> std::io::Result<u64> {
     Ok(end)
 }
 
-pub(super) fn extract<S: Storage, R: Read + Seek>(
+pub(super) fn extract<S: Fs, R: Read + Seek>(
     root: &Root<'_, S>,
     file: &mut R,
     limits: FetchLimits,
