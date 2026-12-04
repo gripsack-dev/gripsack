@@ -8,7 +8,8 @@
 //!
 //! Credentials (docs/spec/store.md, D-0028): the adapter holds the tokens and
 //! the engine never sees one. [`Net::tokens`] says which URL prefixes have a
-//! token, `fetch::bearer` picks one for a URL, and `get` takes that index.
+//! token, `fetch::bearer` (the kernel's `mirror::bearer`) picks one for a URL,
+//! and `get` takes that index.
 //! [`NetSettings`] is what a program that reaches the network itself is
 //! given: the proxy and the certificates, and by construction no token.
 

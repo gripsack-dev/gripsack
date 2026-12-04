@@ -6,23 +6,24 @@
 //! look-alike host, another path of the same host, a redirect target and a
 //! mirror start with no prefix and get no token.
 //!
-//! The spec names this decision `mirror::bearer`, in the kernel, where
-//! `NET-1` is proved. It is written here in the kernel's shape (bytes, no
-//! string type, nothing but comparison) and moves there with `mirror.rs`.
+//! The decision is the kernel's `mirror::bearer` and `mirror::sent`, where
+//! `NET-1` is proved. These two only hand it the prefixes as bytes.
+
+use gripsack_kernel::mirror;
+
+/// The prefixes as the kernel takes them.
+fn holders<P: AsRef<[u8]>>(prefixes: &[P]) -> Vec<Vec<u8>> {
+    prefixes
+        .iter()
+        .map(|prefix| prefix.as_ref().to_vec())
+        .collect()
+}
 
 /// The index of the token to send with `url`: the longest of `prefixes` that
 /// starts it, the first of equals, or none. An empty prefix matches nothing.
 // claim: NET-1
 pub fn bearer<P: AsRef<[u8]>>(url: &[u8], prefixes: &[P]) -> Option<usize> {
-    let mut chosen: Option<(usize, usize)> = None;
-    for (index, prefix) in prefixes.iter().enumerate() {
-        let prefix = prefix.as_ref();
-        let longer = chosen.is_none_or(|(_, length)| prefix.len() > length);
-        if !prefix.is_empty() && longer && url.starts_with(prefix) {
-            chosen = Some((index, prefix.len()));
-        }
-    }
-    chosen.map(|(index, _)| index)
+    mirror::bearer(&holders(prefixes), url)
 }
 
 /// The token a request for `url` carries when the caller named `token`: that
@@ -31,7 +32,7 @@ pub fn bearer<P: AsRef<[u8]>>(url: &[u8], prefixes: &[P]) -> Option<usize> {
 /// and a redirect out of the API both end with no token.
 // claim: NET-2
 pub fn sent<P: AsRef<[u8]>>(url: &str, token: Option<usize>, prefixes: &[P]) -> Option<usize> {
-    token.filter(|index| bearer(url.as_bytes(), prefixes) == Some(*index))
+    mirror::sent(&holders(prefixes), url.as_bytes(), token)
 }
 
 #[cfg(test)]
