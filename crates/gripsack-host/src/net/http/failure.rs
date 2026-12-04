@@ -16,7 +16,6 @@ pub enum HttpFailureKind {
     InvalidRequest,
     InsecureCredential,
     InvalidResponse,
-    InvalidMetadata,
     LoginPage,
 }
 impl HttpFailureKind {
@@ -51,7 +50,6 @@ impl std::fmt::Display for HttpFailureKind {
                 Self::InvalidRequest => "invalid URL, proxy or request configuration",
                 Self::InsecureCredential => "refusing bearer credentials over non-HTTPS URL",
                 Self::InvalidResponse => "invalid HTTP response or redirect",
-                Self::InvalidMetadata => "invalid JSON metadata",
                 Self::LoginPage => {
                     "server returned an HTML/login page instead of an asset or API response"
                 }
@@ -194,14 +192,6 @@ pub(crate) fn safe_url(value: &str) -> String {
     }
 }
 
-pub fn safe_location(value: &str) -> std::borrow::Cow<'_, str> {
-    if url::Url::parse(value).is_ok_and(|url| url.host_str().is_some()) {
-        std::borrow::Cow::Owned(safe_url(value))
-    } else {
-        std::borrow::Cow::Borrowed(value)
-    }
-}
-
 pub(super) fn io_kind(error: &std::io::Error, body: bool) -> HttpFailureKind {
     if error
         .get_ref()
@@ -277,12 +267,6 @@ mod tests {
         );
         let text = quota.to_string();
         assert!(!text.contains("PRIVATE-CANARY"));
-        let mismatch = crate::net::Error::HashMismatch {
-            url: url.into(),
-            expected: "expected".into(),
-            actual: "actual".into(),
-        };
-        assert!(!mismatch.to_string().contains("PRIVATE-CANARY"));
     }
     #[test]
     fn certificate_failures_are_not_transient_connections() {

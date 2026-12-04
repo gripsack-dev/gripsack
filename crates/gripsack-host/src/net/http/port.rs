@@ -59,7 +59,6 @@ fn refusal(error: Error, limits: NetLimits) -> NetError {
         },
         Error::Io(error) if error.kind() == io::ErrorKind::TimedOut => NetError::TimedOut,
         Error::Io(error) => NetError::Other(error),
-        other @ Error::HashMismatch { .. } => NetError::Other(io::Error::other(other)),
     }
 }
 

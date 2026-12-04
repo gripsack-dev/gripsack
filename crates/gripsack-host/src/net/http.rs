@@ -12,7 +12,6 @@ pub(crate) mod retry;
 mod retry_budget;
 mod roots;
 mod tls;
-pub use failure::safe_location;
 pub use failure::{HttpFailure, HttpFailureKind};
 pub use port::RealNet;
 pub use request::RequestKind;
@@ -303,12 +302,13 @@ mod tests {
         ));
 
         let client = Client::from_env(&crate::net::NetEnv::default());
-        let Err(error) = client.download(
+        let Err(error) = client.consume(
             "http://127.0.0.1:9/tool",
             RequestKind::Tool {
                 deadline: std::time::Instant::now() + std::time::Duration::from_secs(1),
             },
             1024,
+            |_| Ok(()),
         ) else {
             panic!("an insecure credential route must be refused");
         };

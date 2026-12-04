@@ -1,6 +1,6 @@
 //! Spec: docs/spec/store.md
 //!
-//! Bounded HTTPS (rustls only), the byte limits and the download spool.
+//! Bounded HTTPS (rustls only) and the spool.
 //!
 //! Carried from `gripsack-fetch` (0.63): the HTTP client with its credential
 //! routing, retry budget and proxy policy, the spool and the limits. Not
@@ -8,7 +8,6 @@
 //! [`RealNet`] is the `Net` port over it.
 
 pub mod http;
-pub mod limits;
 pub mod spool;
 
 use std::collections::BTreeMap;
@@ -16,7 +15,6 @@ use std::ffi::OsString;
 use std::io;
 
 pub use http::{HttpFailure, HttpFailureKind, RealNet, RetryStopReason};
-pub use spool::DownloadHash;
 
 /// A snapshot of the environment variables the HTTP client reads (proxy,
 /// certificate locations). The adapter takes it once; nothing here reads the
@@ -73,12 +71,6 @@ pub enum Error {
     Io(io::Error),
     #[error(transparent)]
     Http(Box<HttpFailure>),
-    #[error("sha256 mismatch for {}: expected {expected}, got {actual}", http::safe_location(.url))]
-    HashMismatch {
-        url: String,
-        expected: String,
-        actual: String,
-    },
     #[error("{what} exceeds the {limit} byte cap: refusing to truncate silently")]
     PayloadTooLarge { what: String, limit: u64 },
 }
@@ -102,14 +94,5 @@ impl From<io::Error> for Error {
 impl From<HttpFailure> for Error {
     fn from(error: HttpFailure) -> Self {
         Self::Http(Box::new(error))
-    }
-}
-
-impl Error {
-    pub fn http_status(&self) -> Option<u16> {
-        match self {
-            Self::Http(error) => error.status(),
-            _ => None,
-        }
     }
 }

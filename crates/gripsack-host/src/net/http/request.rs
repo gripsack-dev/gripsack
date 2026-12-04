@@ -1,7 +1,7 @@
 //! Spec: docs/spec/store.md
 
 use super::super::Error as FetchError;
-use super::body::{BodyReadFailure, MetadataDecodeFailure, ResponseReader, TransferBudget};
+use super::body::{BodyReadFailure, ResponseReader, TransferBudget};
 use super::failure::{
     AuthenticationDisposition, HttpFailure, HttpFailureKind, safe_url, transport_kind,
 };
@@ -75,50 +75,6 @@ fn delay_from_headers(response: &ureq::Response, primary: bool, limited: bool) -
 }
 
 impl Client {
-    pub fn json<T: serde::de::DeserializeOwned>(
-        &self,
-        url: &str,
-        kind: RequestKind<'_>,
-    ) -> Result<T, FetchError> {
-        self.consume(url, kind, 8 * 1024 * 1024, |reader| {
-            serde_json::from_reader(reader).map_err(|error| {
-                if error.is_io() {
-                    io::Error::from(error)
-                } else {
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        MetadataDecodeFailure {
-                            line: error.line(),
-                            column: error.column(),
-                        },
-                    )
-                }
-            })
-        })
-    }
-
-    pub fn download(
-        &self,
-        url: &str,
-        kind: RequestKind<'_>,
-        limit: u64,
-    ) -> Result<super::super::spool::Download, FetchError> {
-        self.consume(url, kind, limit, |reader| {
-            super::super::spool::download(reader, limit)
-        })
-    }
-
-    pub fn payload_hash(
-        &self,
-        url: &str,
-        api_url: Option<&str>,
-        limit: u64,
-    ) -> Result<super::super::spool::DownloadHash, FetchError> {
-        self.consume(url, RequestKind::Artifact { api_url }, limit, |reader| {
-            super::super::spool::copy_hashed(reader, io::sink(), limit)
-        })
-    }
-
     pub fn consume<T>(
         &self,
         url: &str,
@@ -273,13 +229,7 @@ impl Client {
                                 let classified = error
                                     .get_ref()
                                     .and_then(|cause| cause.downcast_ref::<BodyReadFailure>())
-                                    .map(|failure| failure.kind)
-                                    .or_else(|| {
-                                        error
-                                            .get_ref()
-                                            .filter(|cause| cause.is::<MetadataDecodeFailure>())
-                                            .map(|_| HttpFailureKind::InvalidMetadata)
-                                    });
+                                    .map(|failure| failure.kind);
                                 match classified {
                                     Some(kind) => (kind, Some(effective), ServerDelay::None),
                                     None => {
