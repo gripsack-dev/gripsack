@@ -2882,21 +2882,21 @@ def layer.winners
   layer.winners_loop claims (alloc.vec.Vec.new layer.Claim) 0#usize
 
 /-- [gripsack_kernel::mirror::Rule]
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 18:0-21:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 20:0-23:1
     Visibility: public -/
 structure mirror.Rule where
   «from» : alloc.vec.Vec Std.U8
   «to» : alloc.vec.Vec Std.U8
 
 /-- [gripsack_kernel::mirror::Fetch]
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 24:0-27:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 26:0-29:1
     Visibility: public -/
 structure mirror.Fetch where
   url : alloc.vec.Vec Std.U8
   sha256 : ids.Digest
 
 /-- [gripsack_kernel::mirror::starts]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 35:4-42:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 37:4-44:1
     Visibility: public -/
 @[rust_loop_body]
 def mirror.starts_loop.body
@@ -2915,7 +2915,7 @@ def mirror.starts_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::mirror::starts]: loop 0:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 35:4-42:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 37:4-44:1
     Visibility: public -/
 @[rust_loop]
 def mirror.starts_loop
@@ -2927,7 +2927,7 @@ def mirror.starts_loop
     i
 
 /-- [gripsack_kernel::mirror::starts]:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 30:0-42:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 32:0-44:1
     Visibility: public -/
 def mirror.starts
   (url : Slice Std.U8) («prefix» : Slice Std.U8) : Result Bool := do
@@ -2938,7 +2938,7 @@ def mirror.starts
   else mirror.starts_loop url «prefix» 0#usize
 
 /-- [gripsack_kernel::mirror::prefer]:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 57:0-76:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 59:0-78:1
     Visibility: public -/
 def mirror.prefer
   (rules : Slice mirror.Rule) (url : Slice Std.U8) (chosen : Option Std.Usize)
@@ -2962,7 +2962,7 @@ def mirror.prefer
   else ok chosen
 
 /-- [gripsack_kernel::mirror::choose]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 48:4-51:5
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 50:4-53:5
     Visibility: public -/
 @[rust_loop_body]
 def mirror.choose_loop.body
@@ -2979,7 +2979,7 @@ def mirror.choose_loop.body
   else ok (done chosen)
 
 /-- [gripsack_kernel::mirror::choose]: loop 0:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 48:4-51:5
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 50:4-53:5
     Visibility: public -/
 @[rust_loop]
 def mirror.choose_loop
@@ -2992,7 +2992,7 @@ def mirror.choose_loop
     (chosen, i)
 
 /-- [gripsack_kernel::mirror::choose]:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 45:0-53:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 47:0-55:1
     Visibility: public -/
 @[reducible]
 def mirror.choose
@@ -3002,7 +3002,7 @@ def mirror.choose
   mirror.choose_loop rules url none 0#usize
 
 /-- [gripsack_kernel::mirror::rewrite]:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 80:0-90:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 82:0-92:1
     Visibility: public -/
 def mirror.rewrite
   (rules : Slice mirror.Rule) (url : Slice Std.U8) :
@@ -3027,7 +3027,7 @@ def mirror.rewrite
     alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s1
 
 /-- [gripsack_kernel::mirror::route]:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 94:0-99:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 96:0-101:1
     Visibility: public -/
 def mirror.route
   (rules : Slice mirror.Rule) (url : Slice Std.U8) (sha256 : ids.Digest) :
@@ -3037,7 +3037,7 @@ def mirror.route
   ok { url := v, sha256 }
 
 /-- [gripsack_kernel::mirror::hold]:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 116:0-135:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 118:0-137:1
     Visibility: public -/
 def mirror.hold
   (holders : Slice (alloc.vec.Vec Std.U8)) (url : Slice Std.U8)
@@ -3065,7 +3065,7 @@ def mirror.hold
     else ok chosen
 
 /-- [gripsack_kernel::mirror::bearer]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 107:4-110:5
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 109:4-112:5
     Visibility: public -/
 @[rust_loop_body]
 def mirror.bearer_loop.body
@@ -3082,7 +3082,7 @@ def mirror.bearer_loop.body
   else ok (done chosen)
 
 /-- [gripsack_kernel::mirror::bearer]: loop 0:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 107:4-110:5
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 109:4-112:5
     Visibility: public -/
 @[rust_loop]
 def mirror.bearer_loop
@@ -3095,7 +3095,7 @@ def mirror.bearer_loop
     (chosen, i)
 
 /-- [gripsack_kernel::mirror::bearer]:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 104:0-112:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 106:0-114:1
     Visibility: public -/
 @[reducible]
 def mirror.bearer
@@ -3105,7 +3105,7 @@ def mirror.bearer
   mirror.bearer_loop holders url none 0#usize
 
 /-- [gripsack_kernel::mirror::sent]:
-    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 141:0-155:1
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 143:0-157:1
     Visibility: public -/
 def mirror.sent
   (holders : Slice (alloc.vec.Vec Std.U8)) (url : Slice Std.U8)

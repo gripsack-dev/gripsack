@@ -1,16 +1,18 @@
 //! Spec: docs/spec/store.md
 //!
-//! Download mirrors: where a URL is requested from. A rule rewrites an
-//! upstream prefix to a mirror's; it has no field for a digest, so a mirror
-//! changes the route and never what the answer must hash to. URLs are bytes.
-//! The caller folds the rules by layer first (`layer::winners`), so `from`
-//! is unique among them.
+//! Download mirrors and tokens: where a URL is requested from, and which
+//! request carries a token. A rule rewrites an upstream prefix to a mirror's;
+//! it has no field for a digest, so a mirror changes the route and never what
+//! the answer must hash to. URLs are bytes. The caller folds the rules by
+//! layer first (`layer::winners`), so `from` is unique among them.
 //!
 //! Proved (proofs/Kernel/Mirror.lean): `choose` returns a rule with the
 //! longest `from` that starts the URL, whatever the order of the rules
 //! (`MIR-1`); `rewrite` returns the URL itself when no rule matches and
 //! otherwise the chosen `to`, then the rest of the URL (`MIR-2`); `route`
-//! returns the digest it was given (`MIR-3`).
+//! returns the digest it was given (`MIR-3`); `bearer` names a token only
+//! for a URL its prefix starts, and `sent` never a token other than the one
+//! the caller named (`NET-1`).
 use crate::ids::Digest;
 use alloc::vec::Vec;
 
