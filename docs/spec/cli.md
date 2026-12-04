@@ -33,8 +33,8 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 |---|---|---|---|---|
 | `init` | — | `workspace::init` | `Fs` | — |
 | `check` | project or home | `workspace::discover`, `manifest::read`, `lock::read`, `resolve`. With `--locked`, a lock that does not answer the file is `E0220` ([lock.md](lock.md)). In a project, each home-only table and `home/` is a note, `W0130` | — | — |
-| `lock`, `update` | project or home | `lock::ensure` | `Fs`, `Net`, `Spawn`, `Clock`; none with `--check` on `lock` | workspace |
-| `sync` | project or home | `resolve`, `env::sync` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
+| `lock`, `update` | project or home | `lock::driver::ensure`; `pending` first, so a lock that answers ends there. `lock --check` is `pending` alone and `--locked` is `ensure_locked` | `Fs`, `Net`, `Spawn`; none with `--locked` and with `--check` on `lock` | workspace |
+| `sync` | project or home | `lock::driver::ensure` unless `--locked`, `resolve`, `env::sync` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
 | `run`, `shell` | project or home | `resolve`, `env::run` (`prepare`, `roots::pin`, `launch`) | the same | the same, then the process root |
 | `plan` | home | `home_plan`, `deploy::preview` (observes and decides; performs nothing). With `--check`, exits 1 unless `apply` would do nothing | — | lifecycle shared |
 | `apply` | home | `recover`, `stage`, `commit`, `converge` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, lifecycle, store shared |
@@ -51,7 +51,7 @@ Reserved in 1.0.0 and answered with `E0701`: `add`, `remove`, `adopt`, `env`, `h
 - `workspace::discover` observes through `FsRead` from the root of the filesystem and then calls `workspace::choose`, which sees only a list of booleans (does this ancestor hold the file), whether the home workspace holds one and where it is among the ancestors. Links are followed while a directory is reached, so a workspace is known by a path with no link in it: started in `~/.config/gripsack` or in the repository it links to, a command is in the home workspace, and not in a project. `XDG_CONFIG_HOME` counts when it is an absolute path.
 - With neither a project nor a home workspace the answer is one `E0404` that says how to create either. A start that is not a directory is `E0404` too, also when a home workspace exists.
 - A diagnostic names a file of the workspace by its bare name when the command was started in the workspace, and by its whole path otherwise.
-- Every directory from the root to the start has to be readable, not only searchable: the port opens each one.
+- Every directory from the root to the start has to be searchable, and none has to be readable: discovery reaches each one by name and lists none, and the port opens a directory that cannot be listed for lookups alone (`/home` at `0711`, a state directory of another user).
 
 **`grip init [DIR]`** writes a starter `gripsack.toml` (a `[tools]` table with one commented tool) into DIR, the starting directory by default, which must exist. The file is written under another name and renamed without replacing, so a `gripsack.toml` that exists is never changed: that is `E0405`. **`grip init --home [DIR]`** makes the directory the home workspace: it keeps a `gripsack.toml` that is there (a fresh clone of a dotfiles repository needs nothing else), writes the starter otherwise, creates `home/`, and links `${XDG_CONFIG_HOME:-~/.config}/gripsack` to the directory unless it is that directory. Run again it does nothing. When another home workspace exists it refuses with `E0405` before it writes anything. It writes no environment.
 
@@ -69,7 +69,8 @@ Reserved in 1.0.0 and answered with `E0701`: `add`, `remove`, `adopt`, `env`, `h
 
 - Text is rendered with `annotate-snippets`, the renderer rustc uses, to stderr; colour when stderr is a terminal and `NO_COLOR` is unset. The shape is fixed: `error[E0211]: message`, ` --> file:line:column`, the source line with the span underlined, `= note:` lines, one `= help:` line.
 - `--json` writes one object to stdout: `{"diagnostics":[{"code":"E0211","severity":"error","message":…,"file":…,"start":…,"end":…,"line":…,"column":…,"notes":[…],"help":…}], …}`. Text and JSON come from the same `Diagnostic`.
-- Progress lines (`Locking`, `Locked`, `Fetched`) go to stderr and never to a pipe that is not a terminal unless `--verbose`.
+- Progress lines (`Locking`, `Locked`, `Fetched`) go to stderr and never to a pipe that is not a terminal unless `--verbose`. Until a command writes to its `Output` (#483) they are written to stderr always.
+- `lock` and `update` say one line per tool: `Locked NAME VERSION (ASSET)   COMMANDS` for a tool that is new or whose declaration changed, `Updated NAME OLD → NEW` for a pin that moved, `Dropped NAME` for a tool that left the file; a pin an update found where it was says nothing. Under `--check` the words are `Would lock`, `Would update` and `Would drop`. A commit is shown by its first twelve digits.
 - A message states what is wrong in terms of the user's file. A help line gives text that can be pasted. No message mentions an internal type.
 
 ## Codes
@@ -98,6 +99,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `CLI-5` | Workspace discovery finds the nearest file from any depth and never leaves the home workspace for home commands | test | `crates/gripsack-engine/tests/discover.rs::table`; `e2e/test_discovery.py` with the real binary |
 | `CLI-6` | Every example on the website and in the RFC runs as written | test | `e2e/test_documented_examples.py::all` |
 | `CLI-7` | `grip plan --check` exits 0 exactly when an `apply` at that moment would create no generation, write nothing and run no hook, and it writes nothing itself | test | `e2e/test_plan_check.py::agrees_with_apply` |
+| `CLI-8` | Discovery lists no directory: a workspace is found below a directory the user may search and not read | test | `crates/gripsack-engine/tests/discover.rs::a_workspace_below_a_directory_that_cannot_be_listed_is_found`; the adapter in `crates/gripsack-host/src/fs/real.rs::a_directory_that_is_searchable_and_not_readable_is_passed_through`; the real binary as another user in `e2e/test_discovery.py::a_workspace_below_a_directory_another_user_cannot_list` |
 
 ## Errors
 

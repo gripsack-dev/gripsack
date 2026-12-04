@@ -18,8 +18,10 @@ mod tar;
 mod tests;
 mod zip;
 
+use super::elf;
 use super::limits::{FetchLimits, Limited};
 use crate::port::{Fs, Permissions, Spool};
+use gripsack_kernel::tree::Kind;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -58,6 +60,17 @@ impl From<io::Error> for UnpackError {
     }
 }
 
+/// What a download turned out to be.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Payload {
+    /// A tar or a zip: its entries carry their modes.
+    Archive,
+    /// One file that is not an archive, stored under the download's name.
+    /// It came without a mode, so its bytes decided the one it has
+    /// (docs/spec/select.md, "A bare download").
+    Bare,
+}
+
 /// Unpack `source` (a verified download) into `dest`, a directory capability
 /// on `storage`. `bare_name` names a payload that is not an archive.
 pub fn unpack<S: Fs, P: Spool, R: Read + Seek>(
@@ -67,7 +80,7 @@ pub fn unpack<S: Fs, P: Spool, R: Read + Seek>(
     source: &mut R,
     bare_name: &str,
     limits: FetchLimits,
-) -> Result<(), UnpackError> {
+) -> Result<Payload, UnpackError> {
     let root = paths::Root::new(storage, dest);
     extract(&root, spool, source, bare_name, limits)
 }
@@ -100,14 +113,15 @@ fn extract<S: Fs, P: Spool, R: Read + Seek>(
     file: &mut R,
     bare_name: &str,
     limits: FetchLimits,
-) -> Result<(), UnpackError> {
+) -> Result<Payload, UnpackError> {
     file.seek(SeekFrom::Start(0))?;
     let mut magic = [0; 6];
     let read = file.read(&mut magic)?;
     file.seek(SeekFrom::Start(0))?;
     let magic = magic.get(..read).unwrap_or_default();
     if magic.starts_with(b"PK\x03\x04") || magic.starts_with(b"PK\x05\x06") {
-        return zip::extract(root, file, limits);
+        zip::extract(root, file, limits)?;
+        return Ok(Payload::Archive);
     }
     if magic.starts_with(b"\xfd7zXZ\x00") {
         let stream = xz2::stream::Stream::new_stream_decoder(
@@ -148,7 +162,7 @@ fn plain<S: Fs, R: Read + Seek>(
     file: &mut R,
     bare_name: &str,
     limits: FetchLimits,
-) -> Result<(), UnpackError> {
+) -> Result<Payload, UnpackError> {
     file.seek(SeekFrom::Start(0))?;
     let mut buffer = [0; 512];
     let mut length = 0;
@@ -168,7 +182,8 @@ fn plain<S: Fs, R: Read + Seek>(
     let empty_tar =
         bare_name.ends_with(".tar") && prefix.len() == 512 && prefix.iter().all(|byte| *byte == 0);
     if tar || empty_tar {
-        return tar::extract(root, file, limits);
+        tar::extract(root, file, limits)?;
+        return Ok(Payload::Archive);
     }
     let relative = paths::relative(Path::new(bare_name))?;
     if relative.components().count() != 1 {
@@ -178,27 +193,15 @@ fn plain<S: Fs, R: Read + Seek>(
         ));
     }
     let mut output = root.file(&relative)?;
-    budget::Budget::new(limits).copy(file, |part| {
+    budget::Budget::new(limits).copy(&mut *file, |part| {
         root.storage().write(&mut output, part).map_err(Into::into)
     })?;
-    let mode = if executable(prefix) { 0o755 } else { 0o644 };
+    // A bare download has no mode: it is executable exactly when its bytes
+    // are a program or a script.
+    let mode = match elf::kind(file) {
+        Kind::Program | Kind::Script => 0o755,
+        Kind::Dir | Kind::Library | Kind::Other => 0o644,
+    };
     root.storage().set_mode(&output, Permissions::new(mode))?;
-    Ok(())
-}
-
-fn executable(prefix: &[u8]) -> bool {
-    prefix.starts_with(b"\x7fELF")
-        || prefix.starts_with(b"#!")
-        || [
-            b"\xfe\xed\xfa\xce",
-            b"\xce\xfa\xed\xfe",
-            b"\xfe\xed\xfa\xcf",
-            b"\xcf\xfa\xed\xfe",
-            b"\xca\xfe\xba\xbe",
-            b"\xbe\xba\xfe\xca",
-            b"\xca\xfe\xba\xbf",
-            b"\xbf\xba\xfe\xca",
-        ]
-        .iter()
-        .any(|magic| prefix.starts_with(magic.as_slice()))
+    Ok(Payload::Bare)
 }

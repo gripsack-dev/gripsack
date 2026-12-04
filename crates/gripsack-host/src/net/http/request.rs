@@ -75,6 +75,23 @@ fn delay_from_headers(response: &ureq::Response, primary: bool, limited: bool) -
     }
 }
 
+/// What a request asks its URL for.
+#[derive(Clone, Copy)]
+enum Asked<'a> {
+    /// Whatever the server gives for the URL.
+    Anything(&'a str),
+    /// The resource's bytes: `Accept: application/octet-stream`.
+    Bytes(&'a str),
+}
+
+impl<'a> Asked<'a> {
+    fn url(self) -> &'a str {
+        match self {
+            Self::Anything(url) | Self::Bytes(url) => url,
+        }
+    }
+}
+
 impl Client {
     /// Request `url` and hand the body to `consume`, within `limit` bytes
     /// and until `deadline`, retries included. `token` is the caller's index
@@ -88,15 +105,42 @@ impl Client {
         limit: u64,
         consume: impl FnMut(&mut dyn Read) -> io::Result<T>,
     ) -> Result<T, FetchError> {
-        self.consume_at(url, token, deadline, limit, Instant::now(), consume)
+        self.consume_at(
+            Asked::Anything(url),
+            token,
+            deadline,
+            limit,
+            Instant::now(),
+            consume,
+        )
+    }
+
+    /// [`Client::consume`], asking for the resource's bytes: the request
+    /// and every redirect it leads to carry `Accept: application/octet-stream`.
+    pub fn consume_bytes<T>(
+        &self,
+        url: &str,
+        token: Option<usize>,
+        deadline: Instant,
+        limit: u64,
+        consume: impl FnMut(&mut dyn Read) -> io::Result<T>,
+    ) -> Result<T, FetchError> {
+        self.consume_at(
+            Asked::Bytes(url),
+            token,
+            deadline,
+            limit,
+            Instant::now(),
+            consume,
+        )
     }
 
     /// One attempt: the request and the redirects it leads to. Each hop is
     /// a request of its own, so the token is decided for each: a redirect
     /// out of the token's prefix goes without it.
     // claim: NET-2
-    fn attempt(&self, url: &str, token: Option<usize>, deadline: Instant) -> Answer {
-        let mut url = url.to_owned();
+    fn attempt(&self, asked: Asked<'_>, token: Option<usize>, deadline: Instant) -> Answer {
+        let mut url = asked.url().to_owned();
         let mut hops = 0u8;
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -107,6 +151,9 @@ impl Client {
                 .request(&url)
                 .set("User-Agent", "gripsack")
                 .timeout(remaining);
+            if let Asked::Bytes(_) = asked {
+                request = request.set("Accept", "application/octet-stream");
+            }
             if let Some(token) = self.policy.sent(&url, token) {
                 request = request.set("Authorization", &token.header);
             }
@@ -146,13 +193,14 @@ impl Client {
 
     fn consume_at<T>(
         &self,
-        url: &str,
+        asked: Asked<'_>,
         token: Option<usize>,
         deadline: Instant,
         limit: u64,
         started: Instant,
         mut consume: impl FnMut(&mut dyn Read) -> io::Result<T>,
     ) -> Result<T, FetchError> {
+        let url = asked.url();
         let safe = safe_url(url);
         let host = super::host_port(url).map(|(host, _)| host);
         let mut budget = RequestBudget::until(started, deadline)?;
@@ -215,7 +263,7 @@ impl Client {
                 .map_or(budget.deadline(), |end| end.min(budget.deadline()));
             let mut detail = None;
             let (failure_kind, effective, server_delay) =
-                match self.attempt(url, token, attempt_deadline) {
+                match self.attempt(asked, token, attempt_deadline) {
                     Answer::Body(response) => {
                         let effective = safe_url(response.get_url());
                         let expected_remaining = content_length(&response);
@@ -436,15 +484,16 @@ mod tests {
             let end = Instant::now() + Duration::from_millis(500);
             let started = end - crate::net::http::retry::OPERATION_TIMEOUT;
             let consumed = Cell::new(false);
-            let result = client.consume_at(&url, None, end, 8, started, |reader| {
-                let mut body = String::new();
-                reader.read_to_string(&mut body)?;
-                consumed.set(true);
-                std::thread::sleep(
-                    end.saturating_duration_since(Instant::now()) + Duration::from_millis(20),
-                );
-                Ok(body)
-            });
+            let result =
+                client.consume_at(Asked::Anything(&url), None, end, 8, started, |reader| {
+                    let mut body = String::new();
+                    reader.read_to_string(&mut body)?;
+                    consumed.set(true);
+                    std::thread::sleep(
+                        end.saturating_duration_since(Instant::now()) + Duration::from_millis(20),
+                    );
+                    Ok(body)
+                });
             server.join().unwrap();
             assert!(
                 consumed.get(),
@@ -468,7 +517,7 @@ mod tests {
                 let end = Instant::now() + Duration::from_millis(30);
                 let started = end - crate::net::http::retry::OPERATION_TIMEOUT;
                 let result = shared.consume_at(
-                    "http://127.0.0.1:9/never-requested",
+                    Asked::Anything("http://127.0.0.1:9/never-requested"),
                     None,
                     end,
                     8,

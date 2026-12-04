@@ -80,6 +80,64 @@ const HOME: &[(&str, &str)] = &[("HOME", "/home/u")];
 /// gets with its kind; `None` when there is none.
 type Row = (&'static str, Scope, Option<(&'static str, Kind)>);
 
+// claim: CLI-8
+// #547: `/home` at `0711`, or a state directory of another user: every
+// directory above a workspace is passed through by name and none is listed.
+// To the one user of a `MemFs` a directory that others may only search is
+// `0311`.
+#[test]
+fn a_workspace_below_a_directory_that_cannot_be_listed_is_found() {
+    let fs = machine();
+    let closed = |path: &str| {
+        let (parent, leaf) = path.rsplit_once('/').unwrap();
+        let parent = if parent.is_empty() { "/" } else { parent };
+        let handle = fs.open_dir(&dir(&fs, parent), &name(leaf)).unwrap();
+        fs.set_dir_mode(&handle, Permissions::new(0o311)).unwrap();
+        assert_eq!(
+            fs.read_dir(&handle).unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+    };
+    // Above the project, above the home workspace, and the link's parent.
+    for path in ["/home", "/home/u/work", "/home/u/.config"] {
+        closed(path);
+    }
+    let found = |start: &str, scope| {
+        let found = discover(&fs, &host(HOME), Path::new(start), scope).unwrap();
+        (found.path, found.kind)
+    };
+    let app = PathBuf::from("/home/u/work/app");
+    let dotfiles = PathBuf::from("/home/u/dotfiles");
+    assert_eq!(
+        found("/home/u/work/app/src/deep/er", Scope::ProjectOrHome),
+        (app.clone(), Kind::Project)
+    );
+    assert_eq!(
+        found("/home/u/app/src", Scope::ProjectOrHome),
+        (app, Kind::Project)
+    );
+    assert_eq!(
+        found("/home/u/work/notes", Scope::ProjectOrHome),
+        (dotfiles.clone(), Kind::Home)
+    );
+    assert_eq!(
+        found("/home/u/work/app", Scope::Home),
+        (dotfiles, Kind::Home)
+    );
+    // The files of the workspace are read as before.
+    let workspace = discover(
+        &fs,
+        &host(HOME),
+        Path::new("/home/u/work/app/src"),
+        Scope::ProjectOrHome,
+    )
+    .unwrap();
+    assert_eq!(
+        fs.read(&workspace.dir, &name("gripsack.toml")).unwrap(),
+        b"# app\n"
+    );
+}
+
 // claim: CLI-5
 #[test]
 fn table() {

@@ -9,5 +9,7 @@ import Kernel.Select
 import Kernel.Tree
 import Kernel.Layer
 import Kernel.Mirror
+import Kernel.Version
+import Kernel.Lock
 import Kernel.Deploy
 import Kernel.Converge

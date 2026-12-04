@@ -60,6 +60,29 @@ impl EnvDigest {
     pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
+
+    /// The name of the environment's directory on a machine where its
+    /// working trees are at `trees`: each `path:` tool with the directory it
+    /// names, ascending by tool. A command of such a tool links into that
+    /// directory and not into the store, so two workspaces that declare the
+    /// same environment must not share one directory under `envs/`. Without
+    /// a working tree the digest is unchanged, and so the same on every
+    /// machine.
+    #[must_use]
+    pub fn with_trees<'a>(self, trees: impl IntoIterator<Item = (&'a ToolName, &'a [u8])>) -> Self {
+        let mut trees = trees.into_iter().peekable();
+        if trees.peek().is_none() {
+            return self;
+        }
+        let mut hash = sha2::Sha256::new();
+        hash.update(TREES_TAG);
+        frame(&mut hash, b'e', &self.0);
+        for (tool, directory) in trees {
+            frame(&mut hash, b'n', tool.as_str().as_bytes());
+            frame(&mut hash, b'd', directory);
+        }
+        Self(hash.finalize().into())
+    }
 }
 
 /// Sixty-four lower-case hexadecimal digits: the directory's name.
@@ -104,6 +127,9 @@ pub const DEFAULT: &str = "default";
 /// The first bytes of what an [`EnvDigest`] hashes: no other digest of
 /// Gripsack starts with them.
 const TAG: &[u8] = b"gripsack-env-v1\0";
+
+/// The first bytes of what [`EnvDigest::with_trees`] hashes.
+const TREES_TAG: &[u8] = b"gripsack-env-trees-v1\0";
 
 /// Whether a host with glibc `host` runs a program that needs `needs`:
 /// `needs` is not greater, the parts compared as numbers. It becomes the

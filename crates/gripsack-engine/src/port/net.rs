@@ -60,6 +60,18 @@ pub trait Net {
         limits: NetLimits,
     ) -> Result<Self::Body, NetError>;
 
+    /// Request `url` as [`Net::get`] does, and ask for the resource's bytes
+    /// (`Accept: application/octet-stream`). A GitHub API answers the route
+    /// of a release asset with the asset only when it is asked this way, and
+    /// with the asset's description otherwise (docs/spec/lock.md, "Another
+    /// GitHub"). The token rule is the one of `get`.
+    fn get_bytes(
+        &self,
+        url: &str,
+        token: Option<usize>,
+        limits: NetLimits,
+    ) -> Result<Self::Body, NetError>;
+
     /// The URL prefixes this adapter holds a token for. Never a token.
     fn tokens(&self) -> &[String];
 }
@@ -134,6 +146,8 @@ struct State {
     authorized: Vec<(String, usize)>,
     /// Fail the next request once with this error, whatever its URL.
     fail_next: Option<NetError>,
+    /// The requests that asked for bytes ([`Net::get_bytes`]).
+    bytes: Vec<String>,
 }
 
 /// An in-memory [`Net`]: canned answers by URL, a record of every request
@@ -187,10 +201,15 @@ impl MemNet {
         self.lock().fail_next = Some(error);
     }
 
-    /// The URL of every `get` so far, in order, refused and failed ones
-    /// included.
+    /// The URL of every `get` and `get_bytes` so far, in order, refused and
+    /// failed ones included.
     pub fn requests(&self) -> Vec<String> {
         self.lock().requests.clone()
+    }
+
+    /// The URL of every `get_bytes` so far, in order.
+    pub fn asked_for_bytes(&self) -> Vec<String> {
+        self.lock().bytes.clone()
     }
 }
 
@@ -227,6 +246,16 @@ impl Net for MemNet {
             Some(Canned::Status(status)) => Err(NetError::Status(*status)),
             None => Err(NetError::Status(404)),
         }
+    }
+
+    fn get_bytes(
+        &self,
+        url: &str,
+        token: Option<usize>,
+        limits: NetLimits,
+    ) -> Result<Self::Body, NetError> {
+        self.lock().bytes.push(url.to_owned());
+        self.get(url, token, limits)
     }
 
     fn tokens(&self) -> &[String] {

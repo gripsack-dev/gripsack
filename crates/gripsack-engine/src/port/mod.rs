@@ -37,7 +37,7 @@ mod spool;
 
 pub use clock::{Clock, MemClock};
 pub use errno::Errno;
-pub use host::Host;
+pub use host::{GlibcProbe, Host};
 pub use locks::{Locks, MemGuard, MemLocks};
 pub use mem::{
     Crash, CrashKinds, CrashPoint, Exploration, ExploreError, ExternalWrite, Lost, MemDir, MemFile,
@@ -187,6 +187,8 @@ pub trait FsRead {
 
     /// Open a child directory without following a symlink (`O_NOFOLLOW`):
     /// a symlink or non-directory at `name` is an error.
+    /// A directory that may be searched and not listed still opens: its
+    /// entries are reached by name, and [`FsRead::read_dir`] is `EACCES`.
     fn open_dir(&self, parent: &Self::Dir, name: &Name) -> io::Result<Self::Dir>;
 
     /// Open an existing regular file without following a symlink, for

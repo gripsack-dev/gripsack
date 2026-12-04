@@ -4,22 +4,11 @@
 # empty before 1.0.0 is released (docs/spec/README.md).
 
 # select.md
-TREE-5 #524
 
 # manifest.md
 MAN-7 #463
 
 # lock.md
-LOCK-1 #505
-LOCK-2 #505
-LOCK-3 #505
-LOCK-4 #505
-LOCK-7 #477
-LOCK-9 #477
-LOCK-10 #477
-LOCK-11 #523
-LOCK-12 #523
-LOCK-13 #522
 
 # store.md
 STORE-9 #495
@@ -54,7 +43,6 @@ ENV-9 #326
 # machines.md
 MACH-4 #514
 MACH-5 #514
-MACH-7 #477
 MACH-9 #478
 MACH-10 #478
 MACH-11 #478

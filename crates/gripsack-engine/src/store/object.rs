@@ -72,6 +72,62 @@ pub fn stage<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<Staged<F::Dir>> {
     Err(io::Error::other("staging/ has no free name"))
 }
 
+/// Make the one directory a staged tree consists of the staged tree: the
+/// `strip = 1` of an archive whose entries all lie under one top-level
+/// directory (docs/spec/select.md). The directory moves to a free name of
+/// `staging/` in one rename, and what staged it is removed. A tree that is
+/// not one directory is refused and removed.
+pub fn hoist<F: Fs>(
+    staged: Staged<F::Dir>,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> io::Result<Staged<F::Dir>> {
+    match hoisted(&staged, home, fs) {
+        Ok(inner) => {
+            abandon(staged, home, fs);
+            Ok(inner)
+        }
+        Err(error) => {
+            abandon(staged, home, fs);
+            Err(error)
+        }
+    }
+}
+
+fn hoisted<F: Fs>(
+    staged: &Staged<F::Dir>,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> io::Result<Staged<F::Dir>> {
+    let not_one = || {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the tree is not one top-level directory, so one cannot be stripped",
+        )
+    };
+    let names = fs.read_dir(&staged.root)?;
+    let [top] = names.as_slice() else {
+        return Err(not_one());
+    };
+    if fs.metadata(&staged.root, top)?.kind != ObjectKind::Dir {
+        return Err(not_one());
+    }
+    // A directory moves to another parent only while its owner may write it.
+    fs.set_dir_mode(&fs.open_dir(&staged.root, top)?, PRIVATE)?;
+    for number in 0..=u64::MAX {
+        let name = Name::new(number.to_string())?;
+        match fs.rename_noreplace(&staged.root, top, &home.staging, &name) {
+            Ok(()) => {
+                let root = fs.open_dir(&home.staging, &name)?;
+                return Ok(Staged { name, root });
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other("staging/ has no free name"))
+}
+
 /// Remove a staged tree. What cannot be removed stays in `staging/` like
 /// what a crash leaves, and gc removes it.
 pub fn abandon<F: Fs>(staged: Staged<F::Dir>, home: &Home<F::Dir>, fs: &F) {

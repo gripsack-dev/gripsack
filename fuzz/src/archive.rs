@@ -64,7 +64,7 @@ fn run<S: Fs>(fs: &S, name: &str, input: &[u8]) -> (S::Dir, Result<(), UnpackErr
         "payload.bin",
         limits(),
     );
-    (dir, result)
+    (dir, result.map(drop))
 }
 
 /// Every entry below `dir`, by relative path. The walk never follows symlinks.

@@ -5,13 +5,21 @@
 
 mod support;
 
-use gripsack_engine::env::{self, EnvError, STORE_LOCK, host_facts, open_state, prepare};
-use gripsack_engine::port::{Errno, Fs, FsRead, Host, Locks, MemFs, ObjectKind, Permissions};
+use gripsack_engine::env::{
+    self, EnvError, Prepared, STORE_LOCK, State, SyncCaps, host_facts, open_state, prepare,
+};
+use gripsack_engine::fetch::limits::FetchLimits;
+use gripsack_engine::port::{
+    Errno, Fs, FsRead, Host, Locks, MemDir, MemFs, MemLocks, MemNet, MemSpawn, MemSpool,
+    NetSettings, ObjectKind, Permissions, Status,
+};
 use gripsack_engine::store::Sha256;
 use gripsack_manifest::names::EnvName;
 use gripsack_manifest::resolve::{HostFacts, resolve};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
 use support::env::{
     MANIFEST, STATE, World, archive, block, manifest, read_lock, resolved, settled, tree_of, url,
 };
@@ -342,4 +350,277 @@ fn host_facts_are_the_glibc_and_the_libraries_the_lock_asks_for() {
             .libraries
             .is_empty()
     );
+}
+
+// ---- `git:` and `path:` tools ---------------------------------------------
+
+const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
+
+/// A repository with the command `hello`, and a directory of the workspace
+/// whose script `hello` is the command `hi`.
+const TREES: &str = "[tools]\nrepo = { git = \"https://example.org/o/repo.git\", bin = [\"hello\"] }\nscripts = { path = \"tools/scripts\", bin = [{ hi = \"hello\" }] }\n";
+
+/// A `git` that makes a checkout where it is started: its own directory and
+/// the script `bin/hello` with the text `body`. `failing` exits with 128.
+fn git(fs: &Arc<MemFs>, body: &'static [u8], failing: Option<&'static str>) -> MemSpawn {
+    let fs = Arc::clone(fs);
+    MemSpawn::new().program("git", move |launch| {
+        let at = launch.dir.to_str().unwrap();
+        let step = launch.args.first().and_then(|step| step.to_str());
+        if step == failing {
+            return Status {
+                code: Some(128),
+                stdout: Vec::new(),
+                stderr: b"fatal: repository not found\n".to_vec(),
+            };
+        }
+        match step {
+            Some("init") => {
+                support::world::file(&fs, &format!("{at}/.git/HEAD"), b"ref\n", 0o644);
+            }
+            Some("checkout") => support::world::file(&fs, &format!("{at}/bin/hello"), body, 0o755),
+            _ => {}
+        }
+        Status {
+            code: Some(0),
+            stdout: format!("{COMMIT}\tHEAD\n").into_bytes(),
+            stderr: Vec::new(),
+        }
+    })
+}
+
+const HELLO: &[u8] = b"#!/bin/sh\necho hello\n";
+
+/// The lock `grip lock` writes for [`TREES`] on a machine of its own, and
+/// that machine.
+fn locked_trees() -> (support::world::World, String) {
+    let mut machine = support::world::World::new(TREES);
+    support::world::file(
+        &machine.fs,
+        "/ws/tools/scripts/hello",
+        b"#!/bin/sh\n",
+        0o755,
+    );
+    machine.spawn = git(&machine.fs, HELLO, None);
+    machine.lock_with(&MemNet::new()).unwrap();
+    let lock = machine.lock().unwrap();
+    (machine, lock)
+}
+
+/// A machine that prepares: a filesystem a fake `git` can write to, and
+/// the state directory at `/state`.
+struct Machine {
+    fs: Arc<MemFs>,
+    spawn: MemSpawn,
+    state: State<MemDir>,
+    host: Host,
+}
+
+impl Machine {
+    fn new(fs: Arc<MemFs>, spawn: MemSpawn) -> Self {
+        let state = open_state(&*fs, Path::new("/state")).unwrap();
+        Machine {
+            fs,
+            spawn,
+            state,
+            host: support::world::host(Some((2, 39))),
+        }
+    }
+
+    /// Prepare the default environment of [`TREES`] from `lock`, for the
+    /// workspace at `workspace`.
+    fn prepare(&self, lock: &str, workspace: &str) -> Result<Prepared, EnvError> {
+        let m = manifest(TREES);
+        let lock = read_text(lock);
+        let env = resolve(&m, &lock, None, &HostFacts::default()).unwrap();
+        let caps = SyncCaps {
+            fs: &*self.fs,
+            net: &MemNet::new(),
+            spool: &MemSpool::new(),
+            locks: &MemLocks::new(),
+            spawn: &self.spawn,
+            host: &self.host,
+            network: &NetSettings::default(),
+            state: &self.state,
+            workspace: Path::new(workspace),
+            limits: FetchLimits::default(),
+            time: Duration::from_secs(60),
+        };
+        prepare(&env, &caps)
+    }
+
+    /// The names in the directory `path` below the state directory.
+    fn names(&self, path: &str) -> Vec<String> {
+        let dir = support::world::dir(&self.fs, &format!("/state/{path}"));
+        let names = self.fs.read_dir(&dir).unwrap();
+        let text =
+            |name: gripsack_engine::port::Name| name.as_os_str().to_str().unwrap().to_owned();
+        names.into_iter().map(text).collect()
+    }
+
+    /// What the link `command` of the prepared environment names.
+    fn link(&self, prepared: &Prepared, command: &str) -> PathBuf {
+        let bin = support::world::dir(&self.fs, prepared.bin.to_str().unwrap());
+        self.fs.read_link(&bin, &name(command)).unwrap()
+    }
+}
+
+fn read_text(lock: &str) -> gripsack_manifest::lock::Lock {
+    let mut sources = gripsack_manifest::diag::Sources::new();
+    gripsack_manifest::lock::read(sources.add("gripsack.lock", lock), lock).unwrap()
+}
+
+/// The tree the lock names for the tool `repo`.
+fn locked_tree(lock: &str) -> Sha256 {
+    let lock = read_text(lock);
+    Sha256::from_bytes(*lock.tools[0].platform.tree.unwrap().as_bytes())
+}
+
+// claim: ENV-11
+// What `grip lock` records for a `git:` tool is what `grip sync` makes
+// again on a machine that has only the lock (docs/spec/lock.md, `LOCK-9`).
+#[test]
+fn a_git_tool_is_checked_out_again_as_the_tree_the_lock_names() {
+    let (_, lock) = locked_trees();
+    let tree = locked_tree(&lock);
+
+    let fs = Arc::new(MemFs::new());
+    let second = Machine::new(Arc::clone(&fs), git(&fs, HELLO, None));
+    let prepared = second.prepare(&lock, "/ws").unwrap();
+    assert_eq!(prepared.objects, [tree], "a `path:` tool has no object");
+    assert_eq!(second.names("store"), [tree.to_string()]);
+    assert!(second.names("staging").is_empty());
+    // Sealed, and without git's own directory.
+    assert_eq!(
+        second.names(&format!("store/{tree}")),
+        ["bin"],
+        "git's directory is not part of the tree"
+    );
+    assert_eq!(
+        second.link(&prepared, "hello"),
+        PathBuf::from(format!("/state/store/{tree}/bin/hello"))
+    );
+    let store = support::world::dir(&fs, &format!("/state/store/{tree}/bin"));
+    assert_eq!(
+        fs.metadata(&store, &name("hello"))
+            .unwrap()
+            .permissions
+            .bits(),
+        0o555
+    );
+
+    // The locked commit was fetched, in `staging/`, and the remote's HEAD
+    // was not asked: the lock is the answer.
+    let launches = second.spawn.launches();
+    let steps: Vec<&str> = launches
+        .iter()
+        .map(|launch| launch.args[0].to_str().unwrap())
+        .collect();
+    assert_eq!(steps, ["init", "remote", "fetch", "checkout", "rev-parse"]);
+    assert_eq!(launches[2].args.last().unwrap(), COMMIT);
+    assert!(
+        launches
+            .iter()
+            .all(|launch| launch.dir.starts_with("/state/staging"))
+    );
+
+    // With the object in the store `git` is not started and nothing is
+    // written, also when the environment's directory has to be made again.
+    let effects = fs.effects();
+    assert_eq!(second.prepare(&lock, "/ws").unwrap(), prepared);
+    assert_eq!(fs.effects(), effects);
+    fs.remove_tree(
+        &support::world::dir(&fs, "/state/envs"),
+        &name(&prepared.digest.to_string()),
+    )
+    .unwrap();
+    assert_eq!(second.prepare(&lock, "/ws").unwrap(), prepared);
+    assert_eq!(second.spawn.launches().len(), launches.len());
+}
+
+#[test]
+fn the_machine_that_locked_a_git_tool_does_not_fetch_it_again() {
+    let (machine, lock) = locked_trees();
+    let asked = machine.spawn.launches().len();
+    let fs = Arc::clone(&machine.fs);
+    let first = Machine::new(fs, machine.spawn);
+    let prepared = first.prepare(&lock, "/ws").unwrap();
+    assert_eq!(prepared.objects, [locked_tree(&lock)]);
+    assert_eq!(first.spawn.launches().len(), asked);
+}
+
+#[test]
+fn a_checkout_that_is_not_the_locked_tree_is_refused_and_nothing_is_prepared() {
+    let (_, lock) = locked_trees();
+    let fs = Arc::new(MemFs::new());
+    // The commit's name is the same and its content is not.
+    let second = Machine::new(Arc::clone(&fs), git(&fs, b"#!/bin/sh\necho other\n", None));
+    let error = second.prepare(&lock, "/ws").unwrap_err();
+    assert_eq!(error.code(), Some("E0302"), "{error}");
+    assert!(
+        error.to_string().starts_with("`repo` was not fetched: "),
+        "{error}"
+    );
+    for directory in ["store", "staging", "envs"] {
+        assert!(second.names(directory).is_empty(), "{directory}");
+    }
+}
+
+#[test]
+fn a_git_that_fails_or_is_missing_is_reported_and_leaves_nothing_staged() {
+    let (_, lock) = locked_trees();
+    let fs = Arc::new(MemFs::new());
+    let second = Machine::new(Arc::clone(&fs), git(&fs, HELLO, Some("fetch")));
+    let error = second.prepare(&lock, "/ws").unwrap_err();
+    assert_eq!(error.code(), Some("E0305"), "{error}");
+    assert_eq!(
+        error.to_string(),
+        "`repo` was not fetched from `https://example.org/o/repo.git`: git fetch failed with status 128: fatal: repository not found"
+    );
+    for directory in ["store", "staging", "envs"] {
+        assert!(second.names(directory).is_empty(), "{directory}");
+    }
+
+    // No `git` on the machine.
+    let none = Machine::new(Arc::new(MemFs::new()), MemSpawn::new());
+    let error = none.prepare(&lock, "/ws").unwrap_err();
+    assert!(matches!(error, EnvError::Git { .. }), "{error}");
+    assert!(none.names("staging").is_empty());
+}
+
+// claim: ENV-12
+// A `path:` tool exposes the commands `bin` names, from the workspace: no
+// object, and a directory under `envs/` that is this workspace's alone.
+#[test]
+fn a_path_tool_links_its_commands_into_the_workspace() {
+    let (machine, lock) = locked_trees();
+    let fs = Arc::clone(&machine.fs);
+    let first = Machine::new(fs, machine.spawn);
+    let prepared = first.prepare(&lock, "/ws").unwrap();
+    assert_eq!(
+        first.names(&format!("envs/{}/bin", prepared.digest)),
+        ["hello", "hi"]
+    );
+    assert_eq!(
+        first.link(&prepared, "hi"),
+        PathBuf::from("/ws/tools/scripts/hello")
+    );
+    // Nothing of the workspace is copied into the store.
+    assert_eq!(first.names("store"), [locked_tree(&lock).to_string()]);
+
+    // The same file and lock in another workspace is another directory:
+    // the first one's links are not shared and not edited.
+    let other = first.prepare(&lock, "/elsewhere/ws").unwrap();
+    assert_ne!(other.digest, prepared.digest);
+    assert_eq!(
+        first.link(&other, "hi"),
+        PathBuf::from("/elsewhere/ws/tools/scripts/hello")
+    );
+    assert_eq!(
+        first.link(&prepared, "hi"),
+        PathBuf::from("/ws/tools/scripts/hello")
+    );
+    assert_eq!(first.names("envs").len(), 2);
+    // The store object is shared.
+    assert_eq!(other.objects, prepared.objects);
 }

@@ -5,8 +5,10 @@
 //! checkout, what an object ID looks like); this module launches those steps
 //! in order and stops at the first that fails.
 
+use crate::env::State;
 use crate::fetch::git::{self, FETCH_MACHINERY, GitError, Step};
 use crate::port::{Fs, Host, Launch, Name, NetSettings, Spawn};
+use crate::store::object::{self, Staged};
 use std::ffi::OsString;
 use std::io;
 use std::path::Path;
@@ -24,6 +26,18 @@ pub enum GitRunError {
         code: Option<i32>,
         stderr: String,
     },
+}
+
+/// Why a checkout did not become a tree in `staging/`.
+#[derive(Debug, thiserror::Error)]
+pub enum TreeError {
+    /// `git` did not run, or one of its steps failed.
+    #[error(transparent)]
+    Git(#[from] GitRunError),
+    /// The staging directory could not be made, or git's own directory
+    /// could not be removed from the checkout.
+    #[error("io: {0}")]
+    Io(#[from] io::Error),
 }
 
 /// `git` as found on the host's `PATH`, with the host's `HOME`, the run's
@@ -82,6 +96,39 @@ impl<'a, S: Spawn> Git<'a, S> {
             output = self.run(&step, dest)?;
         }
         Ok(git::parse_object_id(&output)?)
+    }
+
+    /// Exactly `rev` of `url` as a tree in `staging/`, without git's own
+    /// directory, and the commit it is. Locking a `git:` tool and fetching a
+    /// locked one again both seal this tree, so both name it by one digest
+    /// (docs/spec/lock.md). A checkout that fails leaves nothing staged.
+    ///
+    /// # Errors
+    ///
+    /// [`TreeError::Git`] when `git` cannot be run or a step fails;
+    /// [`TreeError::Io`] when the staging directory cannot be made or
+    /// cleared of git's directory.
+    pub fn tree<F: Fs>(
+        &self,
+        fs: &F,
+        state: &State<F::Dir>,
+        url: &str,
+        rev: &str,
+    ) -> Result<(Staged<F::Dir>, String), TreeError> {
+        let home = state.home();
+        let staged = object::stage(home, fs)?;
+        let dest = state.path().join("staging").join(staged.name().as_path());
+        let fetched = self
+            .checkout(url, rev, &dest)
+            .map_err(TreeError::from)
+            .and_then(|commit| Ok(strip(fs, staged.root()).map(|()| commit)?));
+        match fetched {
+            Ok(commit) => Ok((staged, commit)),
+            Err(error) => {
+                object::abandon(staged, home, fs);
+                Err(error)
+            }
+        }
     }
 }
 

@@ -57,11 +57,13 @@ fn main() -> ExitCode {
             FlockLocks::new(state.join("roots/processes")),
         )
     });
+    let network = NetEnv::capture();
     let caps = Caps {
         fs: &RealFs::new("/"),
         host: &host,
         cwd: &cwd,
-        net: &RealNet::from_env(&NetEnv::capture()),
+        net: &RealNet::from_env(&network),
+        network: &network.settings(),
         spool: &TempSpool,
         spawn: &RealSpawn::default(),
         state: state
