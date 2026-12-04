@@ -6,7 +6,7 @@ Bring bytes named by the lock into `$GRIPSACK_HOME/store` and prove on the way i
 
 ## Code
 
-`gripsack-kernel`: `mirror.rs`. `gripsack-engine`: `store/mod.rs`, `store/object.rs` (digests, publish), `store/tree.rs` (tree digest), `fetch/mod.rs`, `fetch/download.rs`, `fetch/limits.rs` (`FetchLimits`; `Limited`, the reader that caps decoder output), `fetch/unpack.rs` and `fetch/unpack/` (tar, zip, bare), `fetch/archive_root.rs` and `fetch/platform.rs` (carried; replaced by `tree::strip` and `select`, #320), `fetch/elf.rs` and `fetch/elf/`, `fetch/git.rs` (the pure part of a `git:` source), `fetch/conda.rs` and `fetch/conda/` (the pure side of the helper protocol). `gripsack-host`: `fs/` (cap-std, `RealFs`), `net/` (`http.rs` bounded HTTPS, `limits.rs` the gate on concurrent downloads, `spool.rs` the temporary file behind `Spool` and the hashing download), `proc/conda.rs` and `proc/conda/` (the helper process). Fuzzing: `fuzz/`.
+`gripsack-kernel`: `mirror.rs`. `gripsack-engine`: `store/mod.rs`, `store/object.rs` (digests, publish), `store/tree.rs` (tree digest), `fetch/mod.rs`, `fetch/download.rs`, `fetch/limits.rs` (`FetchLimits`; `Limited`, the reader that caps decoder output), `fetch/unpack.rs` and `fetch/unpack/` (tar, zip, bare), `fetch/archive_root.rs` and `fetch/platform.rs` (carried; replaced by `tree::strip` and `select`, #320), `fetch/elf.rs` and `fetch/elf/`, `fetch/git.rs` (the pure part of a `git:` source), `fetch/conda.rs` and `fetch/conda/` (the pure side of the helper protocol). `gripsack-host`: `fs/` (cap-std, `RealFs`), `net/mod.rs`, `net/http.rs` and `net/http/` (bounded HTTPS), `net/limits.rs` (the gate on concurrent downloads), `net/spool.rs` (the temporary file behind `Spool`, the hashing download), `proc/conda.rs` and `proc/conda/` (the helper process). Fuzzing: `fuzz/`.
 
 Where a line runs between the two crates:
 
@@ -116,13 +116,12 @@ A mirror's certificate is verified like any other; an internal authority is trus
 | `STORE-1` | An object is visible under `store/D` only after its bytes were hashed to `D` in this process, or for a prefix, built from packages that were | type | `publish` takes a `Sealed<K>`, which only `seal` builds |
 | `STORE-2` | No API opens a store object for writing or removes one, except `gc::sweep` | type | `ObjectRef` exposes `FsRead` only |
 | `STORE-3` | Unpacking cannot create or change anything outside its staging directory, for any archive | type | Every write goes through one directory capability; names are single components (`port::Name`) |
-| `STORE-4` | Unpacking any byte sequence returns, within the entry and size bounds, without panicking | test | `fuzz/fuzz_targets/archive.rs`, `crates/gripsack-engine/tests/unpack.rs::hostile_archives` |
+| `STORE-4` | Unpacking any byte sequence returns, within the entry and size bounds, without panicking | test | `fuzz/fuzz_targets/archive.rs`, `crates/gripsack-engine/src/fetch/unpack/tests.rs::garbage_returns_an_error_or_a_payload` |
 | `STORE-5` | Killed or powered off at any step, the store holds only complete objects whose digest matches | test | `crates/gripsack-engine/tests/store_crash.rs::every_cut` |
 | `STORE-6` | Two concurrent fetches of one digest leave one correct object and no error | test | `crates/gripsack-engine/tests/store_race.rs::same_digest` |
 | `STORE-7` | The tree digest ignores entry order, times, owners and non-executable mode bits, and changes with any path, content, executable bit or link target | test | `crates/gripsack-engine/tests/tree_digest.rs::properties` |
 | `STORE-8` | A download whose digest differs from the lock is never unpacked | test | `crates/gripsack-engine/tests/fetch.rs::mismatch_stops` |
 | `STORE-9` | Two Conda tools with a common package store that package's files once | test | `e2e/test_conda_dedup.py::shared_package` |
-
 | `MIR-1` | `choose` returns a rule whose `from` starts the URL, no other such rule has a longer `from`, and the choice does not depend on the order of the rules | lean | `Gripsack.Kernel.Mirror.choose_longest` |
 | `MIR-2` | `rewrite` returns the URL unchanged when no rule matches, and otherwise the chosen `to` followed by the rest of the URL, byte for byte | lean | `Gripsack.Kernel.Mirror.rewrite_identity`, `Gripsack.Kernel.Mirror.rewrite_keeps_rest` |
 | `MIR-3` | The digest a download is checked against is the one the lock gives for the upstream URL, whatever the rules are | lean | `Gripsack.Kernel.Mirror.route_keeps_digest` |

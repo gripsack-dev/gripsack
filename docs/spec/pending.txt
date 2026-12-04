@@ -1,0 +1,103 @@
+# Claims whose evidence, and Code paths whose file, do not exist yet, each with
+# the issue that delivers it: `ID-or-path #issue`. scripts/check_spec.py fails
+# on a line whose evidence or path exists, so this file only shrinks. It is
+# empty before 0.7.0 is released (docs/spec/README.md).
+
+# select.md
+SEL-1 #320
+SEL-2 #320
+SEL-3 #320
+SEL-4 #320
+SEL-5 #320
+SEL-6 #320
+SEL-7 #320
+SEL-8 #503
+SEL-9 #503
+SEL-10 #320
+TREE-1 #320
+TREE-2 #320
+TREE-3 #320
+TREE-4 #503
+
+# manifest.md
+MAN-3 #463
+MAN-4 #463
+MAN-5 #463
+MAN-6 #463
+MAN-7 #463
+MAN-8 #476
+
+# lock.md
+LOCK-1 #505
+LOCK-2 #505
+LOCK-3 #505
+LOCK-4 #505
+LOCK-6 #473
+LOCK-7 #477
+LOCK-8 #473
+LOCK-9 #477
+LOCK-10 #477
+
+# store.md
+STORE-5 #506
+STORE-6 #506
+STORE-7 #506
+STORE-8 #506
+STORE-9 #495
+MIR-1 #518
+MIR-2 #518
+MIR-3 #518
+MIR-5 #518
+crates/gripsack-kernel/src/mirror.rs #518
+
+# deploy.md
+DEP-1 #479
+DEP-2 #479
+DEP-3 #479
+DEP-4 #479
+DEP-5 #479
+DEP-7 #504
+DEP-8 #501
+T1 #502
+T2 #502
+T3 #502
+T4 #481
+T7 #481
+models/Lifecycle.tla #502
+proofs/Model/ #490
+
+# env.md
+ENV-2 #476
+ENV-3 #476
+ENV-4 #502
+ENV-5 #502
+ENV-6 #436
+models/Launch.tla #502
+
+# machines.md
+MACH-1 #514
+MACH-2 #514
+MACH-3 #514
+MACH-4 #514
+MACH-5 #514
+MACH-7 #477
+MACH-8 #514
+MACH-9 #478
+MACH-10 #478
+MACH-11 #478
+crates/gripsack-kernel/src/layer.rs #514
+crates/gripsack-manifest/src/layers.rs #514
+
+# gc.md
+T5 #507
+GC-1 #507
+GC-2 #507
+GC-3 #507
+GC-5 #507
+
+# cli.md
+CLI-1 #483
+CLI-2 #474
+CLI-4 #483
+CLI-5 #475
+CLI-6 #484

@@ -71,20 +71,24 @@ theorem select_one_is_least …
 
 `scripts/check_spec.py` runs in the `test` gate. It fails when:
 
-| # | Condition |
-|---|---|
-| 1 | Two claims share an ID, or a claim has no kind or no evidence |
-| 2 | A `lean` claim names a theorem that is not in the `claims` list of `proofs/Audit.lean`, or has no mutant that fails in it |
-| 3 | A theorem in that list, or a mutant, is cited by no claim |
-| 4 | A `tlc` claim names an invariant that its model's `.cfg` does not check |
-| 5 | A `test` claim names a test that does not exist or does not carry the claim's marker |
-| 6 | A `claim:` marker anywhere in the repository names an ID no spec defines |
-| 7 | A module file under `crates/` does not start with `//! Spec: docs/spec/NAME.md`, names a spec that does not list it under **Code**, or a spec lists a module that does not exist |
-| 8 | A diagnostic code exists in `gripsack-manifest::diag::Code` and not in the table of [cli.md](cli.md), or the reverse, or a code has no fixture |
+| # | Condition | Checked |
+|---|---|---|
+| 1 | Two claims share an ID, a claim has no kind, more than one kind or no evidence, or a claim row stands outside a claims table | yes |
+| 2 | A `lean` claim names a theorem that is not declared under `proofs/` or is not in the `claims` list of `proofs/Audit.lean`, or has no mutant that fails in it | yes, but for the mutant |
+| 3 | A theorem in that list, or a mutant, is cited by no claim | not yet |
+| 4 | A `tlc` claim names a model that does not exist or an invariant that its `.cfg` does not check | yes |
+| 5 | A `test` claim names a test that does not exist or whose file does not carry the claim's marker | yes |
+| 6 | A `claim:` marker anywhere in the repository names an ID no spec defines | yes |
+| 7 | A Rust file under `crates/` does not start with `//! Spec: docs/spec/NAME.md`, names a spec that does not exist or does not list it under **Code**, or a spec lists a path that does not exist | yes |
+| 8 | A diagnostic code exists in `gripsack-manifest::diag::Code` and not in the table of [cli.md](cli.md), or the reverse, or a code has no fixture | not yet (#474) |
 
-While the rewrite is in progress, a claim whose evidence does not exist yet is listed in `docs/spec/pending.txt` with the issue that delivers it. The script fails on an entry whose issue is closed and on an entry whose evidence exists. The file is empty before 0.7.0 is released.
+A row that is not checked yet is a review rule; so is the append-only corpus (`SEL-9`, #503).
 
-The script has a `--self-check` mode that plants one violation of each row in a scratch tree and requires each to be reported, as `scripts/check_architecture.py` does.
+**How the script reads a spec.** Claims are the rows of tables headed `| ID | Statement | Kind | Evidence |`. The evidence it checks is the code spans before the first semicolon: full theorem names starting with `Gripsack.`, `models/FILE.tla:Invariant`, and `PATH::NAME` from the repository root (`PATH` alone for a fuzz target). What follows a semicolon is weaker evidence and is not checked. The **Code** list is the first paragraph under `## Code`: a crate is named as `` `gripsack-engine`: `` and the spans after it that end in `.rs` or `/` are paths under that crate's `src/`; a span that starts with `crates/`, `models/`, `proofs/`, `fuzz/`, `e2e/`, `scripts/` or `tools/` is a path from the root.
+
+**Pending.** While the rewrite is in progress, a claim whose evidence does not exist yet, and a **Code** path whose file does not, is listed in [`pending.txt`](pending.txt) as `ID-or-path #issue`, with the issue that delivers it. The script fails on an entry whose evidence or path exists and on an entry that names nothing, so the file only shrinks. An entry whose issue is closed is a defect too; the gate runs offline, so that is checked in review. The file is empty before 0.7.0 is released.
+
+The script has a `--self-check` mode that plants one violation of each checked row in a scratch tree and requires each to be reported, as `scripts/check_architecture.py` does. `scripts/test_check_spec.py` runs the same cases as unit tests.
 
 ## Changing a component
 

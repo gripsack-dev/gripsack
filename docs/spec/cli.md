@@ -82,7 +82,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 |---|---|---|---|
 | `CLI-1` | `grip --help` and every `grip COMMAND --help` equal the checked-in snapshots, which equal the RFC's command table | test | `crates/gripsack/tests/help.rs::snapshots` |
 | `CLI-2` | Every `Code` has a fixture whose rendered text and JSON are checked exactly | test | `crates/gripsack/tests/diagnostics.rs::every_code` |
-| `CLI-3` | No command file touches the world except through `Caps` | test | `scripts/check_architecture.py::commands_do_not_import_host` |
+| `CLI-3` | No file of `gripsack-cli` names `gripsack-host`; a command touches the world only through `Caps` | test | `scripts/check_architecture.py::commands_do_not_import_host`, which `--self-check` calibrates |
 | `CLI-4` | The exit status is 1 only for a `--check` difference and 2 for every `Report` | test | `crates/gripsack/tests/exit.rs::mapping` |
 | `CLI-5` | Workspace discovery finds the nearest file from any depth and never leaves the home workspace for home commands | test | `crates/gripsack-engine/tests/discover.rs::table` |
 | `CLI-6` | Every example on the website and in the RFC runs as written | test | `e2e/test_documented_examples.py::all` |

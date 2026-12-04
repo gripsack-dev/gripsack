@@ -589,6 +589,7 @@ fn device_entries_are_unsupported() {
 }
 
 /// Hostile bytes of every kind return within bounds: an error, never a panic.
+/// claim: STORE-4
 #[test]
 fn garbage_returns_an_error_or_a_payload() {
     for bytes in [

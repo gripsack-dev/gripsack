@@ -28,6 +28,7 @@ docker compose run --build --rm proofs    # extraction drift, Lean, axiom audit 
 python3 scripts/release.py prepare        # release assets → ./dist/
 python3 scripts/release.py verify         # artifact checks: static binary, SBOM, versions, checksums, installer
 python3 scripts/check_architecture.py     # the six crates, their rings and allowlists
+python3 scripts/check_spec.py             # specs, claims, proofs, tests and module headers agree
 ```
 
 The local Buildbot runs the required gates declared in [`.ci/pilot.json`](.ci/pilot.json)
@@ -128,7 +129,7 @@ the host.
 | `fuzz/` | — | The archive fuzz target |
 | `proofs/` | — | Lean project: `Extracted/` (Charon + Aeneas translation, committed), `Kernel/` proofs, `Audit.lean` (required claims, axiom audit), `mutants.py`, `gate.sh` |
 | `e2e/` | — | pytest flow tests against the real binary (`test_cli`, `test_self_update`, `test_installer`) with a fake release host |
-| `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_pins.py`, fuzz and reproducibility drivers |
+| `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_spec.py` (specs against claims, proofs, tests and module headers; planned evidence is listed in `docs/spec/pending.txt`), `check_pins.py`, fuzz and reproducibility drivers |
 | `docs/rfcs/` | — | Dated design contracts and the [RFC registry](docs/rfcs/README.md). New work starts in [GitHub issues](https://github.com/gripsack-dev/gripsack/issues) |
 | `docs/spec/` | — | Living component specs (PR #496) |
 | `docs/operations/` | — | Workstation operator runbooks (storage) |

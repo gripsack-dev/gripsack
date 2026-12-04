@@ -1,3 +1,5 @@
+//! Spec: docs/spec/architecture.md
+//!
 //! The kernel's guarantees are Lean theorems over the Charon/Aeneas
 //! translation (proofs/Kernel/, drift-checked against this crate by the
 //! `proofs` gate). Behaviour that a theorem states for every input is not

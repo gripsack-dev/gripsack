@@ -6,7 +6,7 @@
 
 ## Code
 
-`gripsack-kernel`: `lock.rs` (the plan), `version.rs` (version choice). `gripsack-manifest`: `lock/model.rs`, `lock/read.rs`, `lock/write.rs`. `gripsack-engine`: `lock/driver.rs`, `lock/infer.rs`, `lock/github.rs`, `lock/conda.rs`, `lock/git.rs`.
+`gripsack-kernel`: `lock.rs` (the plan), `version.rs` (version choice). `gripsack-manifest`: `lock/mod.rs`, `lock/model.rs`, `lock/read.rs`, `lock/write.rs`. `gripsack-engine`: `lock/mod.rs`, `lock/driver.rs`, `lock/infer.rs`, `lock/github.rs`, `lock/conda.rs`, `lock/git.rs`.
 
 ## Interface
 

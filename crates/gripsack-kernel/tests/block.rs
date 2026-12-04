@@ -1,3 +1,5 @@
+//! Spec: docs/spec/deploy.md
+//!
 //! The managed-block explorer (plan/0056 K5, F2 step 6).
 //!
 //! Preservation, idempotence and the content round trip are Lean theorems

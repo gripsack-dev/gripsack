@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+//!
 //! The shipped `gripsack_host::fs` primitives, restated as `Storage` operations in
 //! the order the real code issues them, so `MemFs` can explore them. Each
 //! helper names the function it mirrors; the `*Order` enums add the

@@ -174,8 +174,8 @@ def member_manifests(root: Path) -> list[Path]:
     return sorted(set(manifests))
 
 
-def commands_import_host(root: Path) -> list[str]:
-    """CLI-3: nothing in gripsack-cli names `gripsack_host`; only `main` builds adapters."""
+def commands_do_not_import_host(root: Path) -> list[str]:
+    """claim: CLI-3. Nothing in gripsack-cli names `gripsack_host`; only `main` builds adapters."""
     directory = root / COMMANDS_DIR
     issues: list[str] = []
     if not directory.is_dir():
@@ -198,7 +198,7 @@ def check(root: Path) -> list[str]:
     for required in INWARD:
         if required not in members:
             issues.append(f"required crate missing from workspace members: {required}")
-    issues.extend(commands_import_host(root))
+    issues.extend(commands_do_not_import_host(root))
     return issues
 
 

@@ -1,3 +1,5 @@
+//! Spec: docs/spec/store.md
+//!
 //! `src/fs/persistence_model.rs`, ported onto `MemFs`.
 //!
 //! The original checks traces with a dirty-set rule ("no publish before the

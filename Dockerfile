@@ -86,6 +86,11 @@ RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/regist
 COPY scripts ./scripts
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     python3 scripts/check_architecture.py --self-check --resolved-manifest tools/conda-helper/Cargo.toml
+# Specs, claims, proofs, tests and module headers agree (docs/spec/README.md).
+COPY docs/spec ./docs/spec
+COPY proofs ./proofs
+COPY e2e ./e2e
+RUN python3 scripts/check_spec.py --self-check
 
 # The e2e binary: the builder's dev profile (assertions, overflow checks and
 # fault controls on, opt-level 1), built in the same target cache as the
