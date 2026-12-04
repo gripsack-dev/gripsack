@@ -43,14 +43,14 @@ bytes ──syntax──► Doc (spanned TOML tree) ──lower──► Manifes
 | Stage | Does | Fails with |
 |---|---|---|
 | `syntax` | The `toml` crate's spanned document parser (`toml::de::DeTable::parse`), without `serde`: spans on every key and value, duplicate keys refused | `E0101` |
-| `lower` | One hand-written function per table. Each takes the keys it knows out of the table; what is left is an unknown key. Strings become newtypes through their only constructor | `E0102` to `E0119` |
+| `lower` | One hand-written function per table. Each takes the keys it knows out of the table; what is left is an unknown key. Strings become newtypes through their only constructor | `E0102` to `E0109` |
 | cross-checks, inside `read` | Tool names unique across all environments; every `tool = "NAME"` and hook reference exists; `PATH` not in `[env]`; `schema`, if present, is `1` | `E0120` to `E0129` |
 
 There is no separate `validate`. A `Manifest` exists only as the result of `read`, so holding one is the proof that it was checked.
 
-**Short and table forms.** `"github:OWNER/REPO@VERSION"` and `{ github = "OWNER/REPO", version = "VERSION" }` lower to the same `Tool`. The grammar of the string is `KIND ":" LOCATION ["@" VERSION]` with `KIND` one of `github conda git url path`; any other value is `E0105`.
+**Short and table forms.** `"github:OWNER/REPO@VERSION"` and `{ github = "OWNER/REPO", version = "VERSION" }` lower to the same `Tool`. The grammar of the string is `KIND ":" LOCATION ["@" VERSION]` with `KIND` one of `github conda git url path`; any other value is `E0104`.
 
-**Removed keys.** A key of the earlier candidate schema (`schema_version`, `[packages]`, `[profiles]`, `layout`, `archive_root`, `target`, …) is reported as `E0103` with the replacement named, from a table in `lower/removed.rs`, instead of as a plain unknown key.
+**No tombstones.** A key of an earlier candidate schema (`schema_version`, `[packages]`, `[profiles]`, `layout`, …) is an unknown key like any other (`E0102`). Nothing was released with those keys, so no code knows about them.
 
 **Collecting.** `lower` keeps going after an error in one entry and reports all of them, sorted by position. It never guesses a value to continue.
 

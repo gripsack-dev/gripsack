@@ -44,7 +44,7 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `doctor` | — | `store::verify`; with `--repair`, `gc`-style removal of corrupt objects | `Fs` with `--repair` | lifecycle, store |
 | `self-update` | — | `update::replace_binary` | `Fs`, `Net`, `Clock` | — |
 
-Reserved in 0.7.0 and answered with `E0702`: `add`, `remove`, `adopt`, `env`, `hook`. Removed names (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) are answered with `E0701` and the replacement.
+Reserved in 0.7.0 and answered with `E0701`: `add`, `remove`, `adopt`, `env`, `hook`. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
 
 **Workspace discovery** is a pure function of the starting directory's ancestors and `Host`: the nearest `gripsack.toml` at or above `-C DIR` or the current directory; else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home` skips the search. `plan`, `apply`, `rollback`, `generations` and `status` always use the home workspace.
 
@@ -65,13 +65,13 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 
 | Range | Area | Codes |
 |---|---|---|
-| `E01xx` | `gripsack.toml` | `E0101` TOML syntax or duplicate key · `E0102` unknown key · `E0103` removed key, with its replacement · `E0104` wrong type · `E0105` unknown source or malformed tool string · `E0106` invalid name · `E0107` invalid path or destination · `E0108` invalid glob · `E0109` invalid version requirement · `E0110` key not valid for this source · `E0120` tool name used twice · `E0121` unknown tool · `E0122` unknown environment in the file · `E0123` `PATH` in `[env]` · `E0124` unsupported `schema` · `E0125` hook interpreter is not a tool · `E0126` a `[files]` source is missing or its glob does not match exactly one entry · `W0130` home-only table in a project |
+| `E01xx` | `gripsack.toml` | `E0101` TOML syntax or duplicate key · `E0102` unknown key · `E0103` wrong type · `E0104` unknown source or malformed tool string · `E0105` invalid name · `E0106` invalid path or destination · `E0107` invalid glob · `E0108` invalid version requirement · `E0109` key not valid for this source · `E0120` tool name used twice · `E0121` unknown tool · `E0122` unknown environment in the file · `E0123` `PATH` in `[env]` · `E0124` unsupported `schema` · `E0125` hook interpreter is not a tool · `E0126` a `[files]` source is missing or its glob does not match exactly one entry · `W0130` home-only table in a project |
 | `E02xx` | Lock and inference | `E0201` · `E0202` · `E0211` to `E0215` · `E0220` to `E0223` ([lock.md](lock.md), [select.md](select.md)) |
 | `E03xx` | Fetch and integrity | `E0301` to `E0307` ([store.md](store.md)) |
 | `E04xx` | Environments | `E0401` to `E0404` ([env.md](env.md)) |
 | `E05xx` | Deployment | `E0501` to `E0505`, `W0510`, `W0511` ([deploy.md](deploy.md)) |
 | `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
-| `E07xx` | Command line | `E0701` removed command · `E0702` reserved command, with the release that brings it |
+| `E07xx` | Command line | `E0701` reserved command, with the release that brings it |
 | `E09xx` | Internal | `E0901` an invariant failed; this is a bug in grip |
 
 ## Claims

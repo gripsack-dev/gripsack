@@ -102,7 +102,7 @@ A crash between writing `pending` and renaming `current` leaves Converging from 
 | Any action on a `Block` | `Splice(d)`: read, `block::upsert` or `block::remove`, write a temporary, `Exchange` | `Exchanged(out)`: if `out` is not the bytes that were read, exchange back and observe again |
 | End of list | `Sync`, `ClearPending`, `Halt(report)` | |
 
-`Keep(out)` stores `out` as a blob and records it as displaced; nothing that came out of `$HOME` is deleted unless its bytes are already in the store. The engine's interpreter is one `match` over `Command` with one port call per arm and no decision of its own. On a filesystem without atomic exchange (A1 does not hold: WSL `drvfs`), `Exchange` is performed as check then rename and the destination is marked best-effort in `plan` and `status`.
+`Keep(out)` stores `out` as a blob and records it as displaced; nothing that came out of `$HOME` is deleted unless its bytes are already in the store. The engine's interpreter is one `match` over `Command` with one port call per arm and no decision of its own. On a filesystem without atomic exchange (A1 does not hold: WSL `drvfs`), `Exchange` is performed as check then rename and the destination is marked best-effort in `plan` and `status`. Where the filesystem does not store an executable bit, `met` compares bytes only (#416).
 
 ## Claims
 
