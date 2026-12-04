@@ -14,6 +14,8 @@ blocked_on: []
 legacy_id: "0056"
 ---
 
+
+> **Removal note (2026-12-04).** TLAPS proofs, runners and the generated-guarantees ledger were deleted in 0.7.0 ([#313](https://github.com/gripsack-dev/gripsack/issues/313), [#380](https://github.com/gripsack-dev/gripsack/issues/380)); TLAPS references below are historical.
 # RFC: Build a Lean-proved transaction kernel and explicit storage protocols
 
 > **Backfill note (2026-11-20).** Owner-approved 2026-11-08. F0 and F1/GO landed in 0.52 ([#212](https://github.com/gripsack-dev/gripsack/pull/212)); §24.4, not the stale ‘F2 in progress’ header, records every F2 exit box checked. [#214](https://github.com/gripsack-dev/gripsack/pull/214)/#221/#222/#223/#229/#231/#233/#234/#236/#237/#238/#239 delivered all ten steps through dissolution; 0.54 ([#240](https://github.com/gripsack-dev/gripsack/pull/240)) shipped the result. K1–K6 and kernel ordering claims are not end-to-end storage P1–P4. A debug-only legacy recovery residue explicitly remains outside the F2 exit. The plan replaces 0047’s tooling decision, 0048 §§6/9/10 as gates and the formal/evidence portions of 0049–0055, not those whole RFCs or their runtime safety guarantees.

@@ -26,9 +26,8 @@ docker compose run --build --rm diagram   # render docs/diagrams/*.d2
 ```
 
 The local Buildbot runs the required gates declared in [`.ci/pilot.json`](.ci/pilot.json)
-via `scripts/local_ci.py` (see Workflow). Optional and only when asked: `model` (TLC), `tlaps`, `fuzz`,
-`scripts/check_reproducible.sh`. `tlaps` is being retired by RFC 0056 as
-the Lean proofs replace it; don't extend it. Never dispatch fuzz without an
+via `scripts/local_ci.py` (see Workflow). Optional and only when asked: `model` (TLC), `fuzz`,
+`scripts/check_reproducible.sh`. Never dispatch fuzz without an
 owner request.
 
 `--build` after every source change or the image runs stale code. Host
@@ -98,7 +97,7 @@ permissions or preserved engine identity: verify both and run a retained image.
 | `crates/gripsack` | the `grip` CLI |
 | `typescript/` | The typed workspace SDK (`@gripsack/core`); also embedded in the binary |
 | `e2e/` | pytest flow tests against the real binary + golden IR corpus |
-| `specs/` | TLA+ models: TLC cfgs are bug-finders; TLAPS proofs retire under RFC 0056 F3 |
+| `specs/` | TLA+ models: TLC cfgs are bug-finders (no TLAPS) |
 | `.agents/skills/` | maintainer skills: IR evolution, e2e, release, PR |
 | `skills/` | public skills: `gripsack-debug` (reading run logs), `gripsack-adopt` |
 | `crates/gripsack-trace` | run tracing: JSONL logs with causal spans |

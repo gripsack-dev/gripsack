@@ -5,7 +5,7 @@
 (* Record corresponds to journal::record/Entry::advance; Recover to the      *)
 (* production decide_from(before, intended, original) adapter. The Rust      *)
 (* filesystem cases exercise both crash windows with actual blob/record IO. *)
-(* This finite TLC check is not the generalized M-V6/TLAPS theorem.          *)
+(* This finite TLC check is not a generalized proof.                        *)
 (***************************************************************************)
 \* The unchanged v2 calibrations remain the repeated-write leaf seam.
 \* DirectoryHierarchy adds v3 durable prepared inode identity, predecessor

@@ -133,24 +133,6 @@ COPY specs ./specs
 COPY scripts/check_models.sh ./scripts/check_models.sh
 RUN sh scripts/check_models.sh /tla/tla2tools.jar
 
-# The rolling upstream asset is byte-pinned; replacement must fail closed.
-# GitHub asset 647831989 (2026-10-16, 46,758,585 bytes) and an independent
-# HTTPS download matched this digest; the relocated binary reports 901ae51.
-# Its Isabelle2025 bundle is self-contained. The full induction and mutant
-# gate below must qualify this exact revision; no checksum or proof waiver.
-FROM model AS tlaps
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
-    python3 libgmp10 \
-    && rm -rf /var/lib/apt/lists/*
-ARG TLAPS_SHA256=b3c2554d3dd2198772ea8c814639a024fe9c390eac0ec25f4f444ad446a7dd28
-ADD --checksum=sha256:${TLAPS_SHA256} https://github.com/tlaplus/tlapm/releases/download/1.6.0-pre/tlapm-1.6.0-pre-x86_64-linux-gnu.tar.gz /tmp/tlapm.tar.gz
-RUN mkdir -p /opt/tlapm \
-    && tar -xzf /tmp/tlapm.tar.gz -C /opt/tlapm --strip-components=1 \
-    && rm /tmp/tlapm.tar.gz
-ENV PATH="/opt/tlapm/bin:$PATH"
-COPY scripts/check_tlaps.py scripts/tlaps_evidence.py scripts/tlaps_source.py scripts/tlaps_catalog.py ./scripts/
-RUN python3 scripts/check_tlaps.py
-
 # TypeScript frontend tests and strict type checking of the public workspace
 # examples. The image tag matches DENO_RELEASE in gripsack-fetch/src/host.rs.
 FROM denoland/deno:2.9.6@sha256:2014dc167ece617ef7e7ba40631ac2234c59e75ce693e7cc2dc2602b3c87859d AS ts-test

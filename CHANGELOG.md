@@ -13,6 +13,10 @@ User-visible changes per release. Design decisions live in the
   issues. No `grip` command or workspace setting used them; validate a
   config file with a `check` that runs the tool's own linter instead.
   ([#451](https://github.com/gripsack-dev/gripsack/issues/451))
+- The TLAPS proofs and tooling: `specs/*Proofs.tla`, their step/frame support modules,
+  the `tlaps` image stage and compose service, the evidence catalog and
+  `verification/guarantees.md`. TLC models and the Lean proofs remain.
+  ([#313](https://github.com/gripsack-dev/gripsack/issues/313), [#380](https://github.com/gripsack-dev/gripsack/issues/380))
 
 ## [0.63.0] — Shell bodies you can trust before they run
 

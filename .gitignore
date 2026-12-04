@@ -15,7 +15,6 @@ typescript/dist/
 *.log
 /specs/**/states/
 /specs/**/*TTrace*
-/specs/**/*.tlaps/
 /specs/**/*.out
 *.hprof
 

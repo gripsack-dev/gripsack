@@ -162,8 +162,7 @@ check DirectoryEvolution.tla cfg/directory-evolve-repeat-recovery-witness.cfg Ne
 check DirectoryEvolution.tla cfg/directory-evolve-original-contents-witness.cfg NeverOriginalStageChildRestored
 check DirectoryEvolution.tla cfg/directory-evolve-target-nonempty.cfg TargetInstallationEmpty
 check DirectoryEvolution.tla cfg/directory-evolve-discard-foreign.cfg ForeignStageChildrenPreserved
-# The same generalized hierarchy actions used by TLAPS also get finite
-# discovery instances; these do not replace the operational durability seam.
+# The generalized hierarchy actions also get finite discovery instances; these do not replace the operational durability seam.
 check OwnedDirectoryMC.tla cfg/generalized/directory-empty.cfg
 check OwnedDirectoryMC.tla cfg/generalized/directory-nested.cfg
 check OwnedDirectoryMC.tla cfg/generalized/directory-missing-intent.cfg DirectorySafety
@@ -221,7 +220,6 @@ check CredentialRouting.tla cfg/credential-routing-redirect-forwarding.cfg NoRed
 check CredentialRouting.tla cfg/credential-routing-repo-audience.cfg TokensStayBound
 
 # M-V6: finite discovery instances of the shared, crash-unbounded protocol.
-# The separate TLAPS catalog checks every generalized theorem dependency.
 check UndoCellCheck.tla cfg/generalized/cell.cfg clean
 check DestinationProduct.tla cfg/generalized/product-empty.cfg clean
 check DestinationProduct.tla cfg/generalized/product-two.cfg clean

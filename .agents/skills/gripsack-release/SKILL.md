@@ -64,7 +64,7 @@ reproduces the package and smoke gates in any checkout (a dry run; nothing is pu
 ## Notes
 
 - Release notes lead with product changes. Installer and self-update verify the published SHA-256 sidecar; nothing is signed.
-- Existing tags and assets are immutable. `model` (TLC), `tlaps`, manual fuzz
+- Existing tags and assets are immutable. `model` (TLC), manual fuzz
   and the two-build reproducibility check are optional, not required gates.
   Never start fuzz or replay its corpus without an owner request.
 - The website lives in `gripsack-dev/gripsack-dev.github.io`; build it locally
