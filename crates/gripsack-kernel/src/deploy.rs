@@ -1,3 +1,524 @@
 //! Spec: docs/spec/deploy.md
 //!
-//! The per-destination decision, carry and work list. Lands with #479.
+//! The generation manifest and the decision for one destination: what a file
+//! is (`identical`, `exactly`), what may be written where (`decide`), what may
+//! be discarded (`known`), what a path keeps of what it displaced (`carry`,
+//! `dropped`), the bits a copy is written with (`landing`, `written`), the
+//! order of the work (`worklist`) and the root an object is stored under
+//! (`area`). Nothing here touches the filesystem: the engine observes a
+//! destination as a [`Live`] and performs what `converge` commands.
+//!
+//! Proved (proofs/Kernel/Deploy.lean): `decide` writes only into absence or
+//! over an object that is `own`, `same` or exactly what `to` displaced
+//! (`DEP-1`), and decides Nothing on its own result (`DEP-2`); `carry` keeps
+//! `displaced` exactly while the path is in both manifests (`DEP-4`); the work
+//! list is `from ∪ to`, each destination once (`DEP-5`), what only `from` has
+//! first (`DEP-11`); `landing` never adds a read or a write bit and `written`
+//! has the entry's two bits (`DEP-9`); the private bit is identity and the
+//! other bits are not (`DEP-10`); `area` is `Shared` exactly for a link
+//! (`PRIV-2`).
+//!
+//! Aeneas shape: permission bits are taken apart as octal digits, by division
+//! and remainder, so that the proofs are linear arithmetic; a loop body takes
+//! its one decision from a helper.
+use crate::ids::{DIGEST_BYTES, DestId, Digest};
+use alloc::vec::Vec;
+
+/// How an entry reaches its destination.
+pub enum Mode {
+    /// A link through `current/` into the store.
+    Link,
+    /// A real file with the object's bytes.
+    Copy,
+    /// The lines between Gripsack's markers in a file of the user's.
+    Block,
+}
+
+/// What stood at a destination, with all its permission bits.
+pub struct Kept {
+    pub object: Digest,
+    pub perm: u16,
+}
+
+/// What a destination must be. `exec` is part of `object`; `private` is the
+/// other bit of a file's identity (D-0037). `displaced` is what the path took
+/// over, and the only consent converge ever reads (D-0045).
+pub struct Entry {
+    pub mode: Mode,
+    pub object: Digest,
+    pub exec: bool,
+    pub private: bool,
+    pub displaced: Option<Kept>,
+}
+
+/// A destination as observed, without following a link at it.
+pub enum Live {
+    Absent,
+    /// The link whose target is this destination's path under `current/`.
+    Stable,
+    /// Any other link, or a regular file: its object and its twelve bits.
+    Node {
+        object: Digest,
+        perm: u16,
+    },
+    /// A regular file holding the marked block, with the content's digest.
+    Span {
+        digest: Digest,
+    },
+    /// A directory or a special file: never displaced.
+    Other,
+}
+
+pub enum Action {
+    Nothing,
+    Install,
+    Displace,
+    Remove,
+    /// Put back what `from` displaced.
+    Restore(Kept),
+    /// What `from` displaced cannot go back: record it.
+    Unrestored(Kept),
+    Drift,
+}
+
+/// The two roots of the store (store.md, "Shared and private").
+pub enum Area {
+    /// `store/`: what a link in `$HOME` resolves to.
+    Shared,
+    /// `private/`: every other object.
+    Private,
+}
+
+/// One destination of a manifest.
+pub struct Slot {
+    pub dest: DestId,
+    pub entry: Entry,
+}
+
+/// `generations/N/manifest` as the kernel reads it: destination → entry,
+/// strictly ascending, and everything else the generation records as one
+/// digest. Raw slots cannot enter a decision without admission.
+pub struct Manifest {
+    slots: Vec<Slot>,
+    rest: Digest,
+    vacant: bool,
+}
+
+/// claim: PRIV-2
+/// The root an entry's object is published under. What came out of a
+/// destination has no mode and is always `Private`.
+pub fn area(mode: Mode) -> Area {
+    match mode {
+        Mode::Link => Area::Shared,
+        Mode::Copy | Mode::Block => Area::Private,
+    }
+}
+
+// ---- permission bits ------------------------------------------------------
+
+/// No bit for group or others: the two low octal digits are zero.
+pub fn private(perm: u16) -> bool {
+    perm / 64 * 64 == perm
+}
+
+/// Any of the three execute bits.
+pub fn executable(perm: u16) -> bool {
+    perm % 2 == 1 || perm / 8 % 2 == 1 || perm / 64 % 2 == 1
+}
+
+/// The bits of an identity: `0644`, `0755`, `0600` or `0700`.
+pub fn bits(exec: bool, private: bool) -> u16 {
+    if private {
+        if exec { 0o700 } else { 0o600 }
+    } else if exec {
+        0o755
+    } else {
+        0o644
+    }
+}
+
+/// One class of a standing file, user, group or others, as its octal digit:
+/// read and write stay; a plain file runs nowhere, and an executable one also
+/// where it can be read.
+fn class(rwx: u16, exec: bool) -> u16 {
+    let rw = rwx - rwx % 2;
+    if !exec {
+        rw
+    } else if rwx >= 4 {
+        rw + 1
+    } else {
+        rwx
+    }
+}
+
+/// claim: DEP-9
+/// The bits of a copy that replaces `standing`: `0644` or `0755` into
+/// absence, else the standing bits with execution set by the object's kind.
+/// Never a read or a write bit more.
+pub fn landing(standing: Option<u16>, exec: bool) -> u16 {
+    match standing {
+        None => bits(exec, false),
+        Some(perm) => {
+            let user = class(perm / 64 % 8, exec);
+            let group = class(perm / 8 % 8, exec);
+            let others = class(perm % 8, exec);
+            perm / 512 * 512 + user * 64 + group * 8 + others
+        }
+    }
+}
+
+/// claim: DEP-9
+/// The bits converge writes a copy with: `landing` when that has the entry's
+/// two bits, else exactly `bits`.
+pub fn written(to: &Entry, standing: Option<u16>) -> u16 {
+    let landed = landing(standing, to.exec);
+    if executable(landed) == to.exec && private(landed) == to.private {
+        landed
+    } else {
+        bits(to.exec, to.private)
+    }
+}
+
+// ---- what a live object is ------------------------------------------------
+
+/// A `Node` *is* an entry: the entry's object, which includes the executable
+/// bit, and its private bit. No other bit is read.
+pub fn identical(entry: &Entry, live: &Live) -> bool {
+    match live {
+        Live::Node { object, perm } => entry.object.same(object) && private(*perm) == entry.private,
+        Live::Absent | Live::Stable | Live::Span { .. } | Live::Other => false,
+    }
+}
+
+/// A `Node` is *exactly* a `Kept`: its object and all twelve of its bits.
+pub fn exactly(kept: &Kept, live: &Live) -> bool {
+    match live {
+        Live::Node { object, perm } => kept.object.same(object) && kept.perm == *perm,
+        Live::Absent | Live::Stable | Live::Span { .. } | Live::Other => false,
+    }
+}
+
+/// Gripsack's: the stable link, a node that is `from`, or `from`'s block.
+pub fn own(from: Option<&Entry>, live: &Live) -> bool {
+    match live {
+        Live::Stable => true,
+        Live::Node { .. } => match from {
+            Some(from) => identical(from, live),
+            None => false,
+        },
+        Live::Span { digest } => match from {
+            Some(from) => from.object.same(digest),
+            None => false,
+        },
+        Live::Absent | Live::Other => false,
+    }
+}
+
+/// Already what `to` asks for.
+pub fn met(to: &Entry, live: &Live) -> bool {
+    match to.mode {
+        Mode::Link => match live {
+            Live::Stable => true,
+            Live::Absent | Live::Node { .. } | Live::Span { .. } | Live::Other => false,
+        },
+        Mode::Copy => identical(to, live),
+        Mode::Block => match live {
+            Live::Span { digest } => to.object.same(digest),
+            Live::Absent | Live::Stable | Live::Node { .. } | Live::Other => false,
+        },
+    }
+}
+
+fn absent(live: &Live) -> bool {
+    match live {
+        Live::Absent => true,
+        Live::Stable | Live::Node { .. } | Live::Span { .. } | Live::Other => false,
+    }
+}
+
+/// Exactly what the entry records as displaced there.
+fn taken(entry: &Entry, live: &Live) -> bool {
+    match &entry.displaced {
+        Some(kept) => exactly(kept, live),
+        None => false,
+    }
+}
+
+// ---- the decision ---------------------------------------------------------
+
+/// claim: DEP-1
+/// claim: DEP-2
+/// claim: DEP-10
+/// The table of deploy.md: the first row that applies decides. There is no
+/// consent argument: a foreign object is displaced only when it is exactly
+/// what `to` records as displaced.
+pub fn decide(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> Action {
+    match to {
+        Some(to) => {
+            if met(to, live) {
+                Action::Nothing
+            } else if absent(live) || own(from, live) || identical(to, live) {
+                Action::Install
+            } else if taken(to, live) {
+                Action::Displace
+            } else {
+                Action::Drift
+            }
+        }
+        None => match from {
+            None => Action::Nothing,
+            Some(old) => match &old.displaced {
+                None => {
+                    if own(from, live) {
+                        Action::Remove
+                    } else {
+                        Action::Nothing
+                    }
+                }
+                Some(kept) => {
+                    if exactly(kept, live) {
+                        Action::Nothing
+                    } else if absent(live) || own(from, live) {
+                        Action::Restore(Kept {
+                            object: kept.object,
+                            perm: kept.perm,
+                        })
+                    } else {
+                        Action::Unrestored(Kept {
+                            object: kept.object,
+                            perm: kept.perm,
+                        })
+                    }
+                }
+            },
+        },
+    }
+}
+
+fn block(entry: Option<&Entry>) -> bool {
+    match entry {
+        Some(entry) => match entry.mode {
+            Mode::Block => true,
+            Mode::Link | Mode::Copy => false,
+        },
+        None => false,
+    }
+}
+
+/// `out` is the entry, or exactly what the entry displaced.
+fn named(entry: Option<&Entry>, out: &Live) -> bool {
+    match entry {
+        Some(entry) => identical(entry, out) || taken(entry, out),
+        None => false,
+    }
+}
+
+/// claim: DEP-7
+/// What came out of a destination may be discarded: it is `own`, `same`, or
+/// exactly what `from` or `to` displaced there. At a `Block` destination the
+/// file is the user's and nothing is known.
+pub fn known(from: Option<&Entry>, to: Option<&Entry>, out: &Live) -> bool {
+    if block(from) || block(to) {
+        return false;
+    }
+    match out {
+        Live::Stable => true,
+        Live::Node { .. } => named(from, out) || named(to, out),
+        Live::Absent | Live::Span { .. } | Live::Other => false,
+    }
+}
+
+fn carries(entry: &Entry, kept: &Kept) -> bool {
+    match &entry.displaced {
+        Some(carried) => carried.object.same(&kept.object) && carried.perm == kept.perm,
+        None => false,
+    }
+}
+
+/// What `from` displaced and an entry of `to` does not carry: after a second
+/// take-over, or a rollback across one. It gets a record (D-0044).
+pub fn dropped(from: Option<&Entry>, to: Option<&Entry>) -> Option<Kept> {
+    match from {
+        Some(from) => match &from.displaced {
+            Some(kept) => match to {
+                Some(to) => {
+                    if carries(to, kept) {
+                        None
+                    } else {
+                        Some(Kept {
+                            object: kept.object,
+                            perm: kept.perm,
+                        })
+                    }
+                }
+                None => None,
+            },
+            None => None,
+        },
+        None => None,
+    }
+}
+
+/// claim: DEP-4
+/// A path that stays managed keeps what it displaced; a new path keeps what
+/// stage gave it.
+pub fn carry(from: Option<&Entry>, to: Entry) -> Entry {
+    match from {
+        Some(from) => Entry {
+            mode: to.mode,
+            object: to.object,
+            exec: to.exec,
+            private: to.private,
+            displaced: from.displaced,
+        },
+        None => to,
+    }
+}
+
+// ---- the manifest ---------------------------------------------------------
+
+/// Destinations strictly ascending, hence each once.
+pub fn ascending(slots: &[Slot]) -> bool {
+    let mut i = 1;
+    while i < slots.len() {
+        if slots[i - 1].dest.value() >= slots[i].dest.value() {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The slot of `dest`, if it has one.
+fn position(slots: &[Slot], dest: DestId) -> Option<usize> {
+    let mut i = 0;
+    while i < slots.len() {
+        if slots[i].dest.same(dest) {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+impl Manifest {
+    /// Admit slots whose destinations strictly ascend; `rest` is the digest of
+    /// the generation's tools, hooks, environment name and download mirrors.
+    pub fn new(slots: Vec<Slot>, rest: Digest) -> Option<Self> {
+        if ascending(&slots) {
+            Some(Self {
+                slots,
+                rest,
+                vacant: false,
+            })
+        } else {
+            None
+        }
+    }
+
+    /// The manifest of no generation: what `pending` names as `0`. It is not
+    /// the same as a generation without destinations.
+    pub fn vacant() -> Self {
+        Self {
+            slots: Vec::new(),
+            rest: Digest::from_bytes([0; DIGEST_BYTES]),
+            vacant: true,
+        }
+    }
+
+    pub fn is_vacant(&self) -> bool {
+        self.vacant
+    }
+
+    pub fn slots(&self) -> &[Slot] {
+        &self.slots
+    }
+
+    pub fn rest(&self) -> &Digest {
+        &self.rest
+    }
+
+    /// What the manifest asks of `dest`.
+    pub fn entry(&self, dest: DestId) -> Option<&Entry> {
+        match position(&self.slots, dest) {
+            Some(i) => Some(&self.slots[i].entry),
+            None => None,
+        }
+    }
+}
+
+fn lacks(slots: &[Slot], dest: DestId) -> bool {
+    position(slots, dest).is_none()
+}
+
+/// claim: DEP-5
+/// claim: DEP-11
+/// Every destination of `from` or `to`, a link in both included (D-0046).
+/// What only `from` has comes first, so a path whose spelling or kind changed
+/// is withdrawn before it is installed.
+pub fn worklist(from: &Manifest, to: &Manifest) -> Vec<DestId> {
+    let mut out: Vec<DestId> = Vec::new();
+    let mut i = 0;
+    while i < from.slots.len() {
+        let dest = from.slots[i].dest;
+        if lacks(&to.slots, dest) {
+            out.push(dest);
+        }
+        i += 1;
+    }
+    let mut j = 0;
+    while j < to.slots.len() {
+        out.push(to.slots[j].dest);
+        j += 1;
+    }
+    out
+}
+
+fn same_mode(a: &Mode, b: &Mode) -> bool {
+    match (a, b) {
+        (Mode::Link, Mode::Link) | (Mode::Copy, Mode::Copy) | (Mode::Block, Mode::Block) => true,
+        (Mode::Link, Mode::Copy | Mode::Block)
+        | (Mode::Copy, Mode::Link | Mode::Block)
+        | (Mode::Block, Mode::Link | Mode::Copy) => false,
+    }
+}
+
+fn same_displaced(a: &Option<Kept>, b: &Option<Kept>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => a.object.same(&b.object) && a.perm == b.perm,
+        (None, Some(_)) | (Some(_), None) => false,
+    }
+}
+
+impl Entry {
+    /// Field by field: the mode, the object, the two bits and what was
+    /// displaced with all its bits.
+    pub fn same(&self, other: &Entry) -> bool {
+        same_mode(&self.mode, &other.mode)
+            && self.object.same(&other.object)
+            && self.exec == other.exec
+            && self.private == other.private
+            && same_displaced(&self.displaced, &other.displaced)
+    }
+}
+
+fn same_slot(a: &Slot, b: &Slot) -> bool {
+    a.dest.same(b.dest) && a.entry.same(&b.entry)
+}
+
+/// Two manifests ask for the same generation: every destination and entry,
+/// and the rest. An equal manifest creates no generation (`T7`).
+pub fn same(a: &Manifest, b: &Manifest) -> bool {
+    if a.vacant != b.vacant || !a.rest.same(&b.rest) || a.slots.len() != b.slots.len() {
+        return false;
+    }
+    let mut i = 0;
+    while i < a.slots.len() {
+        if !same_slot(&a.slots[i], &b.slots[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
