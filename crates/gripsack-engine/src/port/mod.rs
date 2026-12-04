@@ -25,7 +25,7 @@
 //! implementations. `Fs` has no `hard_link` (D-0024).
 #![forbid(unsafe_code)]
 
-pub mod clock;
+mod clock;
 pub mod conformance;
 mod errno;
 pub mod host;
@@ -35,6 +35,7 @@ pub mod net;
 pub mod spawn;
 mod spool;
 
+pub use clock::{Clock, MemClock};
 pub use errno::Errno;
 pub use mem::{
     Crash, CrashKinds, CrashPoint, Exploration, ExploreError, ExternalWrite, Lost, MemDir, MemFile,

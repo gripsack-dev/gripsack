@@ -40,7 +40,7 @@ Each crate's list is closed and exact ([D-0023](decisions.md)). `scripts/check_a
 
 ## Code
 
-The modules whose contract is this document. `gripsack-kernel`: `lib.rs`, `convenience.rs` (`Debug`, `Display`, `FromStr`, `Ord`, `Hash` and iteration for kernel types; outside the Charon start set, so never translated and never under proof). `gripsack-engine`: `lib.rs`, `port/mod.rs` (`FsRead`, `Fs`, `Name`, `Boundary`), `port/errno.rs`, `port/mem/` (`MemFs`, the crash explorer), `port/conformance.rs`, `port/spool.rs` (`Spool`, `MemSpool`), `port/net.rs`, `port/spawn.rs`, `port/locks.rs`, `port/host.rs`, `port/clock.rs`. `gripsack-host`: `lib.rs`, `locks.rs`, `budget.rs` (`OperationBudget`: monotone elapsed-time admission, shared by `net` and `proc`).
+The modules whose contract is this document. `gripsack-kernel`: `lib.rs`, `convenience.rs` (`Debug`, `Display`, `FromStr`, `Ord`, `Hash` and iteration for kernel types; outside the Charon start set, so never translated and never under proof). `gripsack-engine`: `lib.rs`, `port/mod.rs` (`FsRead`, `Fs`, `Name`, `Boundary`), `port/errno.rs`, `port/mem/` (`MemFs`, the crash explorer), `port/conformance.rs`, `port/spool.rs` (`Spool`, `MemSpool`), `port/net.rs`, `port/spawn.rs`, `port/locks.rs`, `port/host.rs`, `port/clock.rs`. `gripsack-host`: `lib.rs`, `clock.rs` (`MonotonicClock`), `locks.rs`, `budget.rs` (`OperationBudget`: monotone elapsed-time admission, shared by `net` and `proc`).
 
 What each boundary buys, since a crate must earn its place:
 
@@ -94,7 +94,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | `Spawn` | `run(launch) -> Status`, `exec(launch) -> !` | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
 | `Locks` | `shared(name)`, `exclusive(name)`, `held(name)` | see Locks below |
 | `Host` | A snapshot taken once: `HOME`, `SHELL`, `PATH`, `XDG_*`, `GRIPSACK_*`, glibc version, system library directories | resolve, launch |
-| `Clock` | `now()` for deadlines only | fetch |
+| `Clock` | `now()` for deadlines only: time since an origin the adapter fixes, never a date | fetch |
 | `Spool` | `create() -> File`: scratch space that can be read, written and sought, and has no name | unpack, for decoder output whose size is not known beforehand |
 
 `Boundary` is not a port. It is the one vocabulary of filesystem effects (`Write`, `FileSync`, `DirSync`, `FilePublish`, …) in `port/mod.rs`: `MemFs` records a trace in it and cuts at each, and the real adapter's debug-build fault controls fail at the same names, so a fault test names one point on both.
@@ -103,7 +103,7 @@ What the code has today:
 
 - `FsRead` and `Fs` have `root`, `open_file`, `create_dir`, `remove_dir` and `remove_tree` besides the methods above. `exchange` needs both names to exist (`NotFound` otherwise) and removes nothing: the caller still holds what was displaced.
 - `Fs` has no `hard_link` and gets none ([D-0024](decisions.md)).
-- `Net`, `Spawn`, `Locks`, `Host` and `Clock` are module headers only. Until `Spawn` exists nothing in the engine runs `git` or the helper: `fetch/git.rs` is the pure part (which revisions are safe arguments, what to remove before sealing) and the host's `proc/conda.rs` is called by nothing.
+- `Net`, `Spawn`, `Locks` and `Host` are module headers only. Until `Spawn` exists nothing in the engine runs `git` or the helper: `fetch/git.rs` is the pure part (which revisions are safe arguments, what to remove before sealing) and the host's `proc/conda.rs` is called by nothing.
 - Filesystem errors are `io::Error` with the platform errno. `MemFs` produces them through `port/errno.rs`, a local table, because the engine may not depend on `rustix` or `libc`.
 - `MemFs` cuts a protocol after every effect (`explore`: kill, and every subset of the pending updates under power loss) and lands another process's write before a chosen operation (`inject`), which is how a test places an edit between a check and an exchange. A power-loss witness names each lost update, so the two sides of a rename or an exchange across directories are told apart.
 

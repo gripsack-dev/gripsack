@@ -6,6 +6,7 @@
 //! fakes are in `gripsack-engine`.
 
 use gripsack_engine::port::conformance;
+use gripsack_host::clock::MonotonicClock;
 use gripsack_host::fs::RealFs;
 use gripsack_host::net::spool::TempSpool;
 
@@ -13,6 +14,11 @@ use gripsack_host::net::spool::TempSpool;
 fn real_fs_meets_the_suite() {
     let home = tempfile::tempdir().unwrap();
     conformance::fs(&RealFs::new(home.path()));
+}
+
+#[test]
+fn monotonic_clock_meets_the_suite() {
+    conformance::clock(&MonotonicClock::start());
 }
 
 #[test]

@@ -195,6 +195,22 @@ pub fn spool<P: Spool>(spool: &P) {
     assert_eq!(file.seek(SeekFrom::End(0)).unwrap(), 11);
 }
 
+/// The clock suite, for any [`Clock`]: readings never go back.
+pub fn clock<C: Clock>(clock: &C) {
+    let mut last = clock.now();
+    for _ in 0..1000 {
+        let now = clock.now();
+        assert!(now >= last, "{now:?} after {last:?}");
+        last = now;
+    }
+}
+
+#[test]
+fn mem_clock_meets_the_suite() {
+    clock(&MemClock::new());
+    clock(&MemClock::ticking(std::time::Duration::from_millis(1)));
+}
+
 #[test]
 fn mem_spool_meets_the_suite() {
     spool(&MemSpool::new());
