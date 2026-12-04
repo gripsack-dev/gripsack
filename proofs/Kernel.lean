@@ -3,5 +3,9 @@ import Kernel.Ids
 import Kernel.Retention
 import Kernel.Block
 import Kernel.Publication
+import Kernel.Scan
+import Kernel.Glob
+import Kernel.Select
+import Kernel.Tree
 import Kernel.Layer
 import Kernel.Mirror
