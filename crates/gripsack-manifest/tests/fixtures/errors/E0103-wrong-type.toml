@@ -1,0 +1,28 @@
+schema = "1"
+tools = ["ripgrep"]
+
+[env]
+JOBS = 8
+
+[defaults]
+libc = "glibc"
+
+[home]
+keep_generations = "20"
+exclude = "*.bak"
+
+[files]
+"~/.bashrc" = "symlink"
+"~/.profile" = true
+"~/.vimrc" = {}
+"~/.zshrc" = { copy = "zsh/zshrc", block = "zsh/zshrc" }
+
+[hooks]
+fonts = 1
+cache = { env = { A = "b" } }
+shell = { run = "hooks/shell.sh", env = { A = 1, B = { path = "bin" } } }
+
+[environments.cpp.tools]
+gcc = { conda = "gcc", bin = "gcc" }
+gdb = { conda = "gdb", bin = [1, {}], channels = [] }
+make = 4

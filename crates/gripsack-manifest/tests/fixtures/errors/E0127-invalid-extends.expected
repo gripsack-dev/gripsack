@@ -1,0 +1,11 @@
+error[E0127]: `extends` of `laptop` lists `work` twice
+ --> 8:27..8:33 `"work"`
+  |  8:12..8:18 `"work"`: first listed here
+  = help: list it once; the order of layers is the list as written
+error[E0127]: `loop` extends itself
+ --> 11:12..11:18 `"loop"`
+  = help: remove "loop" from the list
+error[E0127]: `travel` extends `laptop`, which has an `extends` of its own
+ --> 14:12..14:20 `"laptop"`
+  |  7:15..7:21 `laptop`: this environment extends others
+  = help: list its layers here instead of "laptop": "work", "wsl", "laptop"

@@ -1,0 +1,3 @@
+[tools]
+python = "conda:python@3.13"
+uv     = "github:astral-sh/uv"

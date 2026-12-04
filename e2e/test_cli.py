@@ -26,7 +26,7 @@ def test_version_names_the_development_build(sandbox):
     assert result.stdout.split()[:2] == ["grip", "1.0.0-dev"]
 
 
-@pytest.mark.parametrize("command", [c for c in COMMANDS if c not in ("self-update", "run")])
+@pytest.mark.parametrize("command", [c for c in COMMANDS if c not in ("self-update", "run", "check")])
 def test_unbuilt_commands_fail_with_one_clear_error(sandbox, command):
     result = grip(command)
     assert result.returncode == 2

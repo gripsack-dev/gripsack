@@ -1,0 +1,58 @@
+[tools]
+ripgrep = "github:BurntSushi/ripgrep"                 # the newest release
+bat     = "github:sharkdp/bat@0.25"                   # the newest 0.25
+fish    = { github = "fish-shell/fish-shell", asset = "fish-static-amd64-*.tar.xz" }
+flyline = "github:HalFrgrd/flyline"                   # a library; no command
+tpm     = "git:https://github.com/tmux-plugins/tpm@v3.1.0"
+jq      = "url:https://github.com/jqlang/jq/releases/download/jq-1.8.1/jq-linux-amd64"
+scripts = "path:vendor/scripts"
+tmux    = "conda:tmux"
+bash    = { conda = "bash", bin = [] }                # runs a hook; not on PATH
+bwa     = { conda = "bwa", channels = ["conda-forge", "bioconda"], glibc = "2.28" }
+python  = { conda = "python", version = "3.13", with = ["ipython", "pytest"], bin = [
+  "python", "ipython", "pytest", { py = "bin/python" },
+] }
+
+[env]
+EDITOR = "nvim"
+PYTHONPYCACHEPREFIX = "~/.cache/python"               # a leading ~/ is expanded
+
+[environments.cpp.tools]                    # grip shell -e cpp
+gcc = { conda = "gcc", version = "15", with = ["gxx=15", "cmake", "ninja"], bin = [
+  "gcc", "g++", "cmake", "ninja", { cc = "bin/gcc" },
+] }
+
+[environments.cpp.env]
+CMAKE_GENERATOR = "Ninja"
+
+[environments.work.env]                     # a layer: grip apply work
+HTTPS_PROXY = "http://proxy.corp.example:3128"
+
+[environments.work.mirrors]                 # URL prefix = where to fetch it instead
+"https://github.com/"         = "https://artifactory.corp.example/github/"
+"https://conda.anaconda.org/" = "https://artifactory.corp.example/conda/"
+
+[environments.wsl.files]                    # a layer for machines with a Windows side
+"/mnt/c/Users/me/.wezterm.lua" = { copy = "windows/wezterm.lua" }
+
+[environments.laptop]                       # layers: the default, work, wsl, laptop
+extends = ["work", "wsl"]
+
+[files]                                     # home/ covers every other destination
+"~/.config/git/config"            = "copy"
+"~/.bashrc"                       = "block"
+"~/.profile"                      = { block = "shell/profile.sh" }
+"~/.config/fish"                  = { link = "configs/fish", exclude = ["*.bak"] }
+"~/.config/tmux/plugins/tpm"      = { tool = "tpm" }
+"~/.local/lib/bash/libflyline.so" = { tool = "flyline", path = "libflyline.so.*" }
+
+[hooks]
+fonts = "hooks/fonts.sh"
+cache = { run = "hooks/bat-cache.bash", env = { BAT = { tool = "bat", path = "bat" } } }
+
+[home]
+keep_generations = 20
+exclude = ["**/README.md"]
+
+[defaults]
+libc = "gnu"

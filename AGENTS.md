@@ -7,7 +7,8 @@ generations in a hash-addressed store, with rollback. It is a rewrite in place
 ([#497](https://github.com/gripsack-dev/gripsack/issues/497)): this branch,
 `release/1.0.0`, holds six crates and only what earns its place; `main` stays
 0.63 until 1.0 replaces it. The development build lists the 1.0.0 commands and
-implements `self-update`; the rest say "not yet implemented".
+implements `self-update` and `check` (the `gripsack.toml` reader); the rest say
+"not yet implemented".
 
 Every decision is a pure function over data and every effect is a small command
 that something else interprets. Decisions live in the kernel and are proved;
@@ -121,7 +122,7 @@ tiers and that `gripsack-cli` names neither the host nor ambient authority.
 | Path | Ring | Contents |
 |---|---|---|
 | `crates/gripsack-kernel` | 0 | Pure decisions in the Aeneas subset, `no_std`, no dependencies, proved in Lean under `proofs/`. Carried: `block` (K5), `generation`, `publication`, `selection` (the transaction identity), `ids` (K6) and `retention` (K4). Skeletons for what comes: `select`, `glob`, `tree`, `version`, `lock`, `deploy`, `converge` |
-| `crates/gripsack-manifest` | 1 | The `gripsack.toml` reader and typed model, the `gripsack.lock` codec, `resolve`, the home plan, diagnostics as data. No capability parameters. Skeletons only |
+| `crates/gripsack-manifest` | 1 | The `gripsack.toml` reader and typed model, the `gripsack.lock` codec, `resolve`, the home plan, diagnostics as data. No capability parameters. Built: the reader (`read`, `syntax`, `lower/`, `model`, `names`, `spec`, `layers`) and `diag`; the lock codec, `resolve` and the home plan are skeletons |
 | `crates/gripsack-engine` | 2 | `port/` (`FsRead`, `Fs`, `Net`, `Spawn`, `Locks`, `Host`, `Clock`, `Spool`, each with its in-memory fake; `MemFs` and the crash explorer; one conformance suite per port), `fetch/` (hardened unpacking through the port, verified download, which request carries a token, ELF facts, the Conda helper protocol), `lock/git.rs` (running `git` through `Spawn`), skeleton drivers for lock, store, deploy, env, gc. Never names an adapter |
 | `crates/gripsack-host` | 3 | The adapters: `fs/` (cap-std and `RealFs`), `net/` (bounded HTTPS over rustls with the proxy, the trust roots and the tokens, `RealNet`, `TempSpool`), `proc/` (bounded spawn, `RealSpawn`, the Conda helper process), `locks` (`FlockLocks`), `host` (`host_facts`), `clock`, `budget` (the elapsed-time budget `net` and `proc` share) |
 | `crates/gripsack-cli` | 4 | Core tier, never the host: `cli.rs` (clap types), `commands/` (one per command, effects through port traits), `render.rs`, `exit.rs` |
@@ -131,7 +132,7 @@ tiers and that `gripsack-cli` names neither the host nor ambient authority.
 | `models/` | — | TLA+ models for TLC (D-0014): `Launch.tla` (locks, process roots, gc) and `Lifecycle.tla` (stage, commit, converge under crashes and edits; until T1 to T3 are Lean theorems), each with the cfg that must pass and `mutants/*.cfg` that must be rejected |
 | `proofs/` | — | Lean project: `Extracted/` (Charon + Aeneas translation, committed), `Kernel/` proofs, `Audit.lean` (required claims, axiom audit), `mutants.py`, `gate.sh` |
 | `tests/corpus/` | — | Recorded inputs and results for inference: `assets/` (244 releases, the result for each) and `trees/` (27 archive listings, strip and commands). Append-only, each sealed by its `sealed.txt`, checked by `check_spec.py` (`SEL-9`) |
-| `e2e/` | — | pytest flow tests against the real binary (`test_cli`, `test_self_update`, `test_installer`) with a fake release host |
+| `e2e/` | — | pytest flow tests against the real binary (`test_cli`, `test_check`, `test_self_update`, `test_installer`) with a fake release host |
 | `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_spec.py` (specs against claims, proofs, models, tests and module headers, and the append-only corpus; planned evidence is listed in `docs/spec/pending.txt`), `check_pins.py`, `check_models.sh` (the `model` gate), fuzz and reproducibility drivers |
 | `docs/rfcs/` | — | Dated design contracts and the [RFC registry](docs/rfcs/README.md). New work starts in [GitHub issues](https://github.com/gripsack-dev/gripsack/issues) |
 | `docs/spec/` | — | Living component specs (PR #496) |

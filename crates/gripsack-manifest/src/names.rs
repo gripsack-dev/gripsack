@@ -1,3 +1,725 @@
 //! Spec: docs/spec/manifest.md
 //!
-//! Newtypes with one validating constructor. Lands with #473.
+//! The newtypes. Each has private fields and one constructor that enforces
+//! its invariant, so a function that takes a `RelPath` cannot receive `../x`.
+//! A constructor never changes what was written: it accepts or refuses.
+
+use std::fmt;
+
+/// Why a string is not a value of the type: a clause that completes
+/// "`TEXT` is not a valid THING: …".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Invalid(pub &'static str);
+
+type Checked<T> = Result<T, Invalid>;
+
+/// A newtype over the string as written.
+macro_rules! text_newtype {
+    ($(#[$doc:meta])* $name:ident) => {
+        $(#[$doc])*
+        #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(&self.0)
+            }
+        }
+    };
+}
+
+fn lower_or_digit(byte: u8) -> bool {
+    byte.is_ascii_lowercase() || byte.is_ascii_digit()
+}
+
+/// `[a-z0-9][a-z0-9._+-]*`, at most 64 bytes.
+fn name(text: &str) -> Checked<()> {
+    let bytes = text.as_bytes();
+    match bytes.first() {
+        None => return Err(Invalid("it is empty")),
+        Some(first) if !lower_or_digit(*first) => {
+            return Err(Invalid("it must start with a lower-case letter or a digit"));
+        }
+        Some(_) => {}
+    }
+    if bytes.len() > 64 {
+        return Err(Invalid("it is longer than 64 bytes"));
+    }
+    if !bytes
+        .iter()
+        .all(|byte| lower_or_digit(*byte) || matches!(byte, b'.' | b'_' | b'+' | b'-'))
+    {
+        return Err(Invalid(
+            "only lower-case letters, digits, `.`, `_`, `+` and `-` are allowed",
+        ));
+    }
+    Ok(())
+}
+
+text_newtype!(
+    /// The name of a tool: `[a-z0-9][a-z0-9._+-]*`, at most 64 bytes.
+    ToolName
+);
+text_newtype!(
+    /// The name of an environment: as a tool's, and not `default`.
+    EnvName
+);
+text_newtype!(
+    /// The name of a hook: as a tool's.
+    HookName
+);
+
+impl ToolName {
+    pub fn new(text: &str) -> Checked<Self> {
+        name(text).map(|()| ToolName(text.to_owned()))
+    }
+}
+
+impl EnvName {
+    /// The name that stands for the top-level tables and is never an
+    /// environment's own.
+    pub const DEFAULT: &'static str = "default";
+
+    pub fn new(text: &str) -> Checked<Self> {
+        if text == Self::DEFAULT {
+            return Err(Invalid("`default` names the top-level tables"));
+        }
+        name(text).map(|()| EnvName(text.to_owned()))
+    }
+}
+
+impl HookName {
+    pub fn new(text: &str) -> Checked<Self> {
+        name(text).map(|()| HookName(text.to_owned()))
+    }
+}
+
+text_newtype!(
+    /// The name of a command: one path component.
+    CommandName
+);
+
+impl CommandName {
+    pub fn new(text: &str) -> Checked<Self> {
+        component(text)?;
+        Ok(CommandName(text.to_owned()))
+    }
+}
+
+text_newtype!(
+    /// The name of a variable: `[A-Za-z_][A-Za-z0-9_]*`, not `PATH`.
+    VarName
+);
+
+impl VarName {
+    pub fn new(text: &str) -> Checked<Self> {
+        let bytes = text.as_bytes();
+        match bytes.first() {
+            None => return Err(Invalid("it is empty")),
+            Some(first) if !(first.is_ascii_alphabetic() || *first == b'_') => {
+                return Err(Invalid("it must start with a letter or `_`"));
+            }
+            Some(_) => {}
+        }
+        if !bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
+        {
+            return Err(Invalid("only letters, digits and `_` are allowed"));
+        }
+        if text == "PATH" {
+            return Err(Invalid("`PATH` is composed by grip"));
+        }
+        Ok(VarName(text.to_owned()))
+    }
+}
+
+/// One component of a path: not empty, `.` or `..`, no `/`, no NUL, at most
+/// 255 bytes.
+fn component(text: &str) -> Checked<()> {
+    match text {
+        "" => Err(Invalid("it has an empty component")),
+        "." | ".." => Err(Invalid("`.` and `..` are not allowed")),
+        _ if text.contains('/') => Err(Invalid("it contains `/`")),
+        _ if text.contains('\0') => Err(Invalid("it contains a NUL character")),
+        _ if text.len() > 255 => Err(Invalid("a component is longer than 255 bytes")),
+        _ => Ok(()),
+    }
+}
+
+/// A relative path, `/`-separated, every component valid.
+fn relative(text: &str) -> Checked<()> {
+    if text.is_empty() {
+        return Err(Invalid("it is empty"));
+    }
+    if text.starts_with('/') {
+        return Err(Invalid("it must be relative to the workspace"));
+    }
+    if text.starts_with("~/") || text == "~" {
+        return Err(Invalid("it must be relative to the workspace, not to `~`"));
+    }
+    text.split('/').try_for_each(component)
+}
+
+text_newtype!(
+    /// A path inside the workspace or inside a tree: relative,
+    /// `/`-separated, no empty, `.` or `..` component, no NUL.
+    RelPath
+);
+
+impl RelPath {
+    pub fn new(text: &str) -> Checked<Self> {
+        relative(text).map(|()| RelPath(text.to_owned()))
+    }
+}
+
+/// Where a file is deployed: `~/` and a relative path, or an absolute
+/// normalized path.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Destination(String);
+
+impl Destination {
+    pub fn new(text: &str) -> Checked<Self> {
+        let rest = if let Some(rest) = text.strip_prefix("~/") {
+            rest
+        } else if let Some(rest) = text.strip_prefix('/') {
+            rest
+        } else {
+            return Err(Invalid("a destination starts with `~/` or `/`"));
+        };
+        if rest.is_empty() {
+            return Err(Invalid(
+                "it names a directory, not a file or tree inside it",
+            ));
+        }
+        rest.split('/').try_for_each(component)?;
+        Ok(Destination(text.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// The path under `~`, when the destination is one.
+    pub fn under_home(&self) -> Option<&str> {
+        self.0.strip_prefix("~/")
+    }
+
+    /// The spelling that two destinations share when they differ only in
+    /// case: they are one destination on every machine.
+    pub fn folded(&self) -> String {
+        self.0.to_lowercase()
+    }
+}
+
+impl fmt::Display for Destination {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+text_newtype!(
+    /// A glob: `*` is any run, `?` is one byte, all else is literal. Over a
+    /// path `*` and `?` stop at `/`, and a component `**` matches any number
+    /// of components.
+    Glob
+);
+
+impl Glob {
+    /// A glob over one name, such as a release asset's.
+    pub fn name(text: &str) -> Checked<Self> {
+        if text.is_empty() {
+            return Err(Invalid("it is empty"));
+        }
+        if text.contains('/') {
+            return Err(Invalid("a name has no `/`"));
+        }
+        if text.contains('\0') {
+            return Err(Invalid("it contains a NUL character"));
+        }
+        Ok(Glob(text.to_owned()))
+    }
+
+    /// A glob over relative paths.
+    pub fn path(text: &str) -> Checked<Self> {
+        relative(text)?;
+        if text
+            .split('/')
+            .any(|part| part.contains("**") && part != "**")
+        {
+            return Err(Invalid("`**` must be a whole component, as in `**/NAME`"));
+        }
+        Ok(Glob(text.to_owned()))
+    }
+}
+
+text_newtype!(
+    /// A GitHub account: letters, digits, `-` and `_`, at most 39 bytes.
+    Owner
+);
+
+impl Owner {
+    pub fn new(text: &str) -> Checked<Self> {
+        let bytes = text.as_bytes();
+        match bytes.first() {
+            None => return Err(Invalid("the owner is empty")),
+            Some(first) if !first.is_ascii_alphanumeric() => {
+                return Err(Invalid("an owner starts with a letter or a digit"));
+            }
+            Some(_) => {}
+        }
+        if bytes.len() > 39 {
+            return Err(Invalid("an owner is at most 39 bytes"));
+        }
+        if !bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+        {
+            return Err(Invalid("an owner has only letters, digits, `-` and `_`"));
+        }
+        Ok(Owner(text.to_owned()))
+    }
+}
+
+text_newtype!(
+    /// A GitHub repository: letters, digits, `.`, `_` and `-`, at most 100 bytes.
+    Repo
+);
+
+impl Repo {
+    pub fn new(text: &str) -> Checked<Self> {
+        if text.is_empty() {
+            return Err(Invalid("the repository is empty"));
+        }
+        if text == "." || text == ".." {
+            return Err(Invalid("`.` and `..` are not repositories"));
+        }
+        if text.len() > 100 {
+            return Err(Invalid("a repository is at most 100 bytes"));
+        }
+        if !text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
+        {
+            return Err(Invalid(
+                "a repository has only letters, digits, `.`, `_` and `-`",
+            ));
+        }
+        Ok(Repo(text.to_owned()))
+    }
+}
+
+/// `[a-z0-9_][a-z0-9._-]*`: the names Conda channels carry.
+fn conda_name(text: &str) -> Checked<()> {
+    let bytes = text.as_bytes();
+    match bytes.first() {
+        None => return Err(Invalid("the package name is empty")),
+        Some(first) if !(lower_or_digit(*first) || *first == b'_') => {
+            return Err(Invalid(
+                "a package name starts with a lower-case letter, a digit or `_`",
+            ));
+        }
+        Some(_) => {}
+    }
+    if bytes.len() > 128 {
+        return Err(Invalid("a package name is at most 128 bytes"));
+    }
+    if !bytes
+        .iter()
+        .all(|byte| lower_or_digit(*byte) || matches!(byte, b'.' | b'_' | b'-'))
+    {
+        return Err(Invalid(
+            "a package name has only lower-case letters, digits, `.`, `_` and `-`",
+        ));
+    }
+    Ok(())
+}
+
+text_newtype!(
+    /// A Conda package name, in lower case.
+    PackageName
+);
+
+impl PackageName {
+    pub fn new(text: &str) -> Checked<Self> {
+        conda_name(text).map(|()| PackageName(text.to_owned()))
+    }
+}
+
+/// The characters of a version or of a constraint on one.
+fn version_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-' | b'!' | b'*')
+}
+
+/// A Conda version constraint: clauses joined by `,` or `|`, each an optional
+/// operator and a version.
+fn conda_constraint(text: &str) -> Checked<()> {
+    const OPERATORS: [&str; 8] = [">=", "<=", "==", "!=", "~=", ">", "<", "="];
+    for clause in text.split([',', '|']) {
+        let version = OPERATORS
+            .iter()
+            .find_map(|operator| clause.strip_prefix(operator))
+            .unwrap_or(clause);
+        if version.is_empty() {
+            return Err(Invalid("a constraint has no version"));
+        }
+        if !version.bytes().all(version_byte) {
+            return Err(Invalid(
+                "a constraint is an operator (`>=`, `<`, `==`, …) and a version, joined by `,` or `|`",
+            ));
+        }
+    }
+    Ok(())
+}
+
+text_newtype!(
+    /// A Conda match specification of `with`: a package name, then optionally
+    /// a version constraint (`gxx=15`, `numpy>=2,<3`).
+    MatchSpec
+);
+
+impl MatchSpec {
+    pub fn new(text: &str) -> Checked<Self> {
+        let end = text
+            .find(['=', '<', '>', '!', '~', ' '])
+            .unwrap_or(text.len());
+        let (package, constraint) = text.split_at(end);
+        conda_name(package)?;
+        if !constraint.is_empty() {
+            // `gxx=15` and `gxx 15` say the same; the text is kept as written.
+            conda_constraint(constraint.strip_prefix(' ').unwrap_or(constraint))?;
+        }
+        Ok(MatchSpec(text.to_owned()))
+    }
+}
+
+text_newtype!(
+    /// A Conda channel: a name (`conda-forge`, `nvidia/label/cuda-12`) or an
+    /// `https` URL without credentials.
+    Channel
+);
+
+impl Channel {
+    pub fn new(text: &str) -> Checked<Self> {
+        if text.contains("://") {
+            HttpsUrl::new(text)?;
+            return Ok(Channel(text.to_owned()));
+        }
+        if text.is_empty() {
+            return Err(Invalid("the channel is empty"));
+        }
+        let segment = |part: &str| {
+            part.bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_alphanumeric())
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        };
+        if !text.split('/').all(segment) {
+            return Err(Invalid(
+                "a channel is a name such as `conda-forge` or an `https://` URL",
+            ));
+        }
+        Ok(Channel(text.to_owned()))
+    }
+}
+
+/// A DNS name: labels of `[a-z0-9-]` (letters of either case when
+/// `any_case`), none empty or with `-` at an end, at most 253 bytes.
+fn dns_name(text: &str, any_case: bool) -> Checked<usize> {
+    if text.is_empty() {
+        return Err(Invalid("the host is empty"));
+    }
+    if text.len() > 253 {
+        return Err(Invalid("a host name is at most 253 bytes"));
+    }
+    let mut labels = 0usize;
+    for label in text.split('.') {
+        let letters = label.bytes().all(|byte| {
+            lower_or_digit(byte) || byte == b'-' || (any_case && byte.is_ascii_uppercase())
+        });
+        if label.is_empty() || !letters || label.starts_with('-') || label.ends_with('-') {
+            return Err(Invalid(
+                "a host is a DNS name: labels of letters, digits and `-`, separated by `.`",
+            ));
+        }
+        labels = labels.saturating_add(1);
+    }
+    Ok(labels)
+}
+
+text_newtype!(
+    /// The name of a GitHub Enterprise Server: a DNS name in lower case with
+    /// at least two labels, and not `github.com`.
+    GithubHost
+);
+
+impl GithubHost {
+    pub fn new(text: &str) -> Checked<Self> {
+        if text.contains("://") {
+            return Err(Invalid("a host is a name, without a scheme"));
+        }
+        if text.contains('@') {
+            return Err(Invalid("a host is a name, without a user"));
+        }
+        if text.contains('/') {
+            return Err(Invalid("a host is a name, without a path"));
+        }
+        if text.contains(':') {
+            return Err(Invalid("a host is a name, without a port"));
+        }
+        if text.bytes().any(|byte| byte.is_ascii_uppercase()) {
+            return Err(Invalid("a host is written in lower case"));
+        }
+        if dns_name(text, false)? < 2 {
+            return Err(Invalid(
+                "a host has at least two labels, as in `ghe.corp.example`",
+            ));
+        }
+        if text == "github.com" {
+            return Err(Invalid("`github.com` is what no `host` means"));
+        }
+        Ok(GithubHost(text.to_owned()))
+    }
+}
+
+/// A URL taken apart. Nothing is decoded or normalized.
+struct Url<'a> {
+    scheme: &'a str,
+    user: Option<&'a str>,
+    path: &'a str,
+    query: bool,
+    fragment: bool,
+}
+
+fn url(text: &str) -> Checked<Url<'_>> {
+    if !text.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return Err(Invalid(
+            "a URL has no space, control character or character outside ASCII (percent-encode it)",
+        ));
+    }
+    let Some((scheme, rest)) = text.split_once("://") else {
+        return Err(Invalid("a URL starts with a scheme, as in `https://`"));
+    };
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(authority_end);
+    let (user, host_port) = match authority.rsplit_once('@') {
+        Some((user, host_port)) => (Some(user), host_port),
+        None => (None, authority),
+    };
+    let (host, port) = match host_port.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (host_port, None),
+    };
+    dns_name(host, true)?;
+    let numeric = |port: &str| {
+        !port.is_empty() && port.len() <= 5 && port.bytes().all(|byte| byte.is_ascii_digit())
+    };
+    if !port.is_none_or(numeric) {
+        return Err(Invalid("the port is not a number"));
+    }
+    let (before_fragment, fragment) = match tail.split_once('#') {
+        Some((before, _)) => (before, true),
+        None => (tail, false),
+    };
+    let (path, query) = match before_fragment.split_once('?') {
+        Some((path, _)) => (path, true),
+        None => (before_fragment, false),
+    };
+    Ok(Url {
+        scheme,
+        user,
+        path,
+        query,
+        fragment,
+    })
+}
+
+const NO_CREDENTIALS: Invalid =
+    Invalid("a URL holds no user or password; a token comes from the environment");
+
+text_newtype!(
+    /// An `https` URL without credentials.
+    HttpsUrl
+);
+
+impl HttpsUrl {
+    pub fn new(text: &str) -> Checked<Self> {
+        let parts = url(text)?;
+        if parts.scheme != "https" {
+            return Err(Invalid("only `https://` is fetched"));
+        }
+        if parts.user.is_some() {
+            return Err(NO_CREDENTIALS);
+        }
+        Ok(HttpsUrl(text.to_owned()))
+    }
+}
+
+text_newtype!(
+    /// The URL of a Git repository: `https://` without a user, or `ssh://`
+    /// with at most a user name; no query and no fragment.
+    GitUrl
+);
+
+impl GitUrl {
+    pub fn new(text: &str) -> Checked<Self> {
+        let parts = url(text)?;
+        match (parts.scheme, parts.user) {
+            ("https", None) | ("ssh", None) => {}
+            ("https", Some(_)) => return Err(NO_CREDENTIALS),
+            ("ssh", Some(user)) => {
+                let plain = !user.is_empty()
+                    && user
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+                if !plain {
+                    return Err(Invalid("an `ssh://` URL holds a user name and no password"));
+                }
+            }
+            _ => return Err(Invalid("a Git URL is `https://` or `ssh://`")),
+        }
+        if parts.query || parts.fragment {
+            return Err(Invalid("a Git URL has no query and no fragment"));
+        }
+        if parts.path.len() < 2 {
+            return Err(Invalid("a Git URL names a repository after the host"));
+        }
+        Ok(GitUrl(text.to_owned()))
+    }
+}
+
+text_newtype!(
+    /// The start of a set of URLs: an [`HttpsUrl`] with no query or fragment
+    /// whose path ends in `/`.
+    UrlPrefix
+);
+
+impl UrlPrefix {
+    pub fn new(text: &str) -> Checked<Self> {
+        let parts = url(text)?;
+        if parts.scheme != "https" {
+            return Err(Invalid("a mirror rule is an `https://` prefix"));
+        }
+        if parts.user.is_some() {
+            return Err(Invalid(
+                "a mirror rule holds no user or password; credentials are never written in the file",
+            ));
+        }
+        if parts.query || parts.fragment {
+            return Err(Invalid("a prefix has no query and no fragment"));
+        }
+        if !parts.path.ends_with('/') {
+            return Err(Invalid("a prefix ends in `/`"));
+        }
+        Ok(UrlPrefix(text.to_owned()))
+    }
+}
+
+/// A glibc version: `MAJOR.MINOR`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Version {
+    major: u32,
+    minor: u32,
+}
+
+impl Version {
+    pub fn new(text: &str) -> Checked<Self> {
+        const SHAPE: Invalid = Invalid("a glibc version is two numbers, as in `2.28`");
+        let part = |digits: &str| -> Checked<u32> {
+            let plain = !digits.is_empty()
+                && digits.bytes().all(|byte| byte.is_ascii_digit())
+                && (digits == "0" || !digits.starts_with('0'));
+            if !plain {
+                return Err(SHAPE);
+            }
+            digits.parse().ok().ok_or(SHAPE)
+        };
+        let (major, minor) = text.split_once('.').ok_or(SHAPE)?;
+        Ok(Version {
+            major: part(major)?,
+            minor: part(minor)?,
+        })
+    }
+
+    pub fn major(self) -> u32 {
+        self.major
+    }
+
+    pub fn minor(self) -> u32 {
+        self.minor
+    }
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}.{}", self.major, self.minor)
+    }
+}
+
+/// Which grammar a `version` follows: it limits releases, a Conda solve or
+/// names a Git ref.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VersionKind {
+    Release,
+    Conda,
+    GitRef,
+}
+
+text_newtype!(
+    /// What `version` (or `@VERSION`) says: the leading parts of a release
+    /// version (`14`, `0.25`), a Conda constraint (`3.13`, `>=3.12,<3.14`),
+    /// or a Git branch, tag or commit.
+    VersionReq
+);
+
+impl VersionReq {
+    pub fn new(kind: VersionKind, text: &str) -> Checked<Self> {
+        if text.is_empty() {
+            return Err(Invalid("it is empty"));
+        }
+        if text.len() > 128 {
+            return Err(Invalid("it is longer than 128 bytes"));
+        }
+        match kind {
+            VersionKind::Release => {
+                let plain = text
+                    .bytes()
+                    .next()
+                    .is_some_and(|b| b.is_ascii_alphanumeric())
+                    && text.bytes().all(|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-')
+                    });
+                if !plain {
+                    return Err(Invalid(
+                        "a release version is the leading parts of a version, as in `14` or `0.25`",
+                    ));
+                }
+            }
+            VersionKind::Conda => conda_constraint(text)?,
+            VersionKind::GitRef => {
+                let plain = text
+                    .bytes()
+                    .next()
+                    .is_some_and(|b| b.is_ascii_alphanumeric())
+                    && text.bytes().all(|b| {
+                        b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'+' | b'-' | b'/')
+                    })
+                    && !text.contains("..")
+                    && !text.contains("//")
+                    && !text.ends_with('/');
+                if !plain {
+                    return Err(Invalid("a Git ref is a branch, a tag or a commit"));
+                }
+            }
+        }
+        Ok(VersionReq(text.to_owned()))
+    }
+}

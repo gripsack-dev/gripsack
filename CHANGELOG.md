@@ -16,12 +16,19 @@ User-visible changes per release. Design decisions live in the
   `gripsack.ts` frontend, the IR, the executor and the undo journal are not
   carried, and 1.0 does not read the configuration or state of earlier releases.
   The development build lists the 1.0.0 commands and answers all but
-  `self-update` with "not yet implemented". See the
+  `self-update` and `check` with "not yet implemented". See the
   [scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
   and the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
 
 ### Added
 
+- **`grip check` reads `gripsack.toml`.** The 1.0 schema is read in Rust, with
+  nothing evaluated: every table of the RFC, tools in the short and the table
+  form, environments with `extends`, `[files]`, `[hooks]`, `[home]`,
+  `[defaults]` and `[mirrors]`. Every mistake is reported at once, each with a
+  code (`E0101` to `E0129`), its line and column and, where there is one right
+  answer, the text to write. `--json` prints the same diagnostics as one
+  object. ([#463](https://github.com/gripsack-dev/gripsack/issues/463))
 - **Tokens, proxies and company certificates.** `GH_TOKEN` or `GITHUB_TOKEN`
   is sent to `https://api.github.com/` and nowhere else; `GH_ENTERPRISE_TOKEN`
   or `GITHUB_ENTERPRISE_TOKEN` to the API of the host `GH_HOST` names. A token

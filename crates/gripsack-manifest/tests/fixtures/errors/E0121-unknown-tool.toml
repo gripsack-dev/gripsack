@@ -1,0 +1,12 @@
+[tools]
+tpm = "git:https://github.com/tmux-plugins/tpm"
+
+[environments.cpp.tools]
+gcc = "conda:gcc"
+
+[files]
+"~/.config/tmux/plugins/tpm" = { tool = "tmp" }
+"~/.local/lib/gcc" = { tool = "gcc" }
+
+[hooks]
+clangd = { run = "hooks/clangd.bash", env = { CXX = { tool = "g++", path = "bin/g++" } } }

@@ -1,0 +1,14 @@
+error[E0107]: `linux/fish-*.tar.xz` is not a valid asset glob: a name has no `/`
+ --> 2:52..2:73 `"linux/fish-*.tar.xz"`
+error[E0107]: `` is not a valid asset glob: it is empty
+ --> 3:41..3:43 `""`
+error[E0107]: `/tmp/*` is not a valid glob: it must be relative to the workspace
+ --> 6:56..6:64 `"/tmp/*"`
+error[E0107]: `a**b` is not a valid glob: `**` must be a whole component, as in `**/NAME`
+ --> 6:66..6:72 `"a**b"`
+error[E0107]: `../lib*.so` is not a valid glob: `.` and `..` are not allowed
+ --> 7:47..7:59 `"../lib*.so"`
+error[E0107]: `bin//fish` is not a valid glob: it has an empty component
+ --> 10:74..10:85 `"bin//fish"`
+error[E0107]: `./*.bak` is not a valid glob: `.` and `..` are not allowed
+ --> 13:28..13:37 `"./*.bak"`

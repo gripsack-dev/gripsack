@@ -1,3 +1,213 @@
 //! Spec: docs/spec/manifest.md
 //!
-//! Spanned tree to model, one file per table. Lands with #473.
+//! Spanned tree to model: one hand-written function per table (D-0004). Each
+//! takes the keys it knows out of the table; what is left is an unknown key.
+//! Lowering keeps going after an error and never guesses a value to continue:
+//! an entry with an error is left out, and a `Manifest` is returned only when
+//! there was none.
+
+mod check;
+mod defaults;
+mod env;
+mod environments;
+mod files;
+mod home;
+mod hooks;
+mod mirrors;
+mod tools;
+
+use crate::diag::{Code, Diagnostic, Span, Spanned};
+use crate::model::{Manifest, Map};
+use crate::names::{Invalid, ToolName};
+use crate::syntax::{Node, Table, Value};
+use std::collections::BTreeMap;
+
+/// What lowering collects besides the model.
+pub(crate) struct Lower {
+    out: Vec<Diagnostic>,
+    /// Every tool name of the file with the place it was first declared.
+    declared: BTreeMap<String, Span>,
+    /// Every `tool = "NAME"` of the file.
+    references: Vec<Spanned<ToolName>>,
+    /// Where the destination of each `[files]` entry is written, by the span
+    /// of the entry's value.
+    destinations: BTreeMap<Span, Span>,
+}
+
+impl Lower {
+    fn report(&mut self, diagnostic: Diagnostic) {
+        self.out.push(diagnostic);
+    }
+
+    /// How many diagnostics there are: an entry is kept when lowering it
+    /// added none.
+    fn mark(&self) -> usize {
+        self.out.len()
+    }
+
+    fn clean_since(&self, mark: usize) -> bool {
+        self.out.len() == mark
+    }
+
+    /// `E0103`: `what` must be `expected`.
+    fn wrong_type(&mut self, node: &Node, what: &str, expected: &str) {
+        self.report(
+            Diagnostic::new(
+                Code::WrongType,
+                format!("{what} must be {expected}, found {}", node.value.kind()),
+            )
+            .at(node.span),
+        );
+    }
+
+    fn string(&mut self, node: Node, what: &str) -> Option<Spanned<String>> {
+        match node.value {
+            Value::String(text) => Some(Spanned::new(text, node.span)),
+            Value::Integer(_)
+            | Value::Boolean(_)
+            | Value::Float
+            | Value::Datetime
+            | Value::Array(_)
+            | Value::Table(_) => {
+                self.wrong_type(&node, what, "a string");
+                None
+            }
+        }
+    }
+
+    fn table(&mut self, node: Node, what: &str) -> Option<Table> {
+        match node.value {
+            Value::Table(table) => Some(table),
+            Value::String(_)
+            | Value::Integer(_)
+            | Value::Boolean(_)
+            | Value::Float
+            | Value::Datetime
+            | Value::Array(_) => {
+                self.wrong_type(&node, what, "a table");
+                None
+            }
+        }
+    }
+
+    /// An array of strings, or nothing when it is not one.
+    fn strings(&mut self, node: Node, what: &str) -> Option<Vec<Spanned<String>>> {
+        let Value::Array(items) = node.value else {
+            self.wrong_type(&node, what, "an array of strings");
+            return None;
+        };
+        let mark = self.mark();
+        let strings: Vec<_> = items
+            .into_iter()
+            .filter_map(|item| self.string(item, &format!("an entry of {what}")))
+            .collect();
+        self.clean_since(mark).then_some(strings)
+    }
+
+    /// `E0102` for every key still in `table`.
+    fn unknown(&mut self, table: Table, place: &str, takes: &str) {
+        for entry in table.into_entries() {
+            self.report(
+                Diagnostic::new(
+                    Code::UnknownKey,
+                    format!("unknown key `{}` in {place}", entry.key.value),
+                )
+                .at(entry.key.span)
+                .help(format!("{place} takes {takes}")),
+            );
+        }
+    }
+}
+
+/// "`TEXT` is not a valid WHAT: WHY", at the text.
+fn invalid(code: Code, what: &str, text: &Spanned<String>, why: Invalid) -> Diagnostic {
+    Diagnostic::new(
+        code,
+        format!("`{}` is not a valid {what}: {}", text.value, why.0),
+    )
+    .at(text.span)
+}
+
+const TOP_LEVEL: &str = "`schema`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`";
+
+/// Lowers the document and runs the cross-checks.
+pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
+    let mut lower = Lower {
+        out: Vec::new(),
+        declared: BTreeMap::new(),
+        references: Vec::new(),
+        destinations: BTreeMap::new(),
+    };
+    let l = &mut lower;
+
+    if let Some(entry) = root.take("schema") {
+        schema(l, entry.value);
+    }
+    let defaults = defaults::lower(l, root.take("defaults").map(|entry| entry.value));
+    let tools = match root.take("tools").and_then(|e| l.table(e.value, "`tools`")) {
+        Some(table) => tools::lower(l, table, "`[tools]`"),
+        None => Map::new(),
+    };
+    let env = match root.take("env").and_then(|e| l.table(e.value, "`env`")) {
+        Some(table) => env::lower(l, table, "`[env]`"),
+        None => Map::new(),
+    };
+    let files = match root.take("files").and_then(|e| l.table(e.value, "`files`")) {
+        Some(table) => files::lower(l, table, "`[files]`"),
+        None => Map::new(),
+    };
+    let hooks = match root.take("hooks").and_then(|e| l.table(e.value, "`hooks`")) {
+        Some(table) => hooks::lower(l, table, "`[hooks]`"),
+        None => Map::new(),
+    };
+    let mirrors = match root
+        .take("mirrors")
+        .and_then(|e| l.table(e.value, "`mirrors`"))
+    {
+        Some(table) => mirrors::lower(l, table, "`[mirrors]`"),
+        None => Map::new(),
+    };
+    let home = home::lower(l, root.take("home").map(|entry| entry.value));
+    let environments = environments::lower(l, root.take("environments").map(|entry| entry.value));
+    l.unknown(root, "the file", TOP_LEVEL);
+
+    let manifest = Manifest {
+        defaults,
+        tools,
+        env,
+        environments,
+        files,
+        mirrors,
+        hooks,
+        home,
+    };
+    check::references(l);
+    check::destinations(l, &manifest);
+
+    if lower.out.is_empty() {
+        Ok(manifest)
+    } else {
+        Err(lower.out)
+    }
+}
+
+/// `schema`, if present, is `1`.
+fn schema(l: &mut Lower, node: Node) {
+    match node.value {
+        Value::Integer(Some(1)) => {}
+        Value::Integer(_) => l.report(
+            Diagnostic::new(
+                Code::UnsupportedSchema,
+                "this file needs a newer grip: it states a `schema` other than 1",
+            )
+            .at(node.span)
+            .help("update with `grip self-update`"),
+        ),
+        Value::String(_)
+        | Value::Boolean(_)
+        | Value::Float
+        | Value::Datetime
+        | Value::Array(_)
+        | Value::Table(_) => l.wrong_type(&node, "`schema`", "the integer 1"),
+    }
+}
