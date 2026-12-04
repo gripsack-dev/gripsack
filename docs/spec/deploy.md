@@ -28,6 +28,8 @@ The lifecycle phase is a function of two names, so a process that starts after a
 | absent | **Settled** on `current` |
 | present | **Converging** from `pending` to `current` |
 
+A block in a user's file is contract too: the lines between `>>> gripsack module=M sha=H mode=O >>>` and `<<< gripsack module=M <<<`, in the file's comment style, exactly as `block.rs` writes them. `M` is `gripsack`, or `gripsack:NAME` for a named environment, so the file says which environment owns the block (#412). The format is the one the kept proofs are stated over.
+
 ## Interface
 
 ```rust
