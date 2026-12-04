@@ -20,15 +20,15 @@ fn package(name: &str, version: String) -> VirtualPackage {
     }
 }
 
-/// What a `linux-64` solve may assume of the machine: a Unix, Linux, the
-/// stated glibc, and the baseline `x86_64` processor. No kernel version, no
-/// processor level above the baseline and no GPU driver is promised, so a
-/// package that needs one is not chosen.
+/// What a `linux-64` solve may assume of the machine: a Unix, Linux 4.18 (the
+/// kernel of the glibc 2.28 generation, and Pixi's default), the stated glibc,
+/// and the baseline `x86_64` processor. No processor level above the baseline
+/// and no GPU driver is promised, so a package that needs one is not chosen.
 pub fn virtual_packages(glibc: (u32, u32)) -> Vec<VirtualPackage> {
     let (major, minor) = glibc;
     vec![
         package("__unix", "0".to_owned()),
-        package("__linux", "0".to_owned()),
+        package("__linux", "4.18".to_owned()),
         package("__glibc", format!("{major}.{minor}")),
         VirtualPackage {
             name: "__archspec".to_owned(),
@@ -53,7 +53,7 @@ mod tests {
             old.iter().map(text).collect::<Vec<_>>(),
             [
                 "__unix=0=0",
-                "__linux=0=0",
+                "__linux=4.18=0",
                 "__glibc=2.28=0",
                 "__archspec=1=x86_64"
             ]
