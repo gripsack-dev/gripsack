@@ -55,6 +55,9 @@ fn failure(error: &EnvError, palette: Palette) -> String {
         EnvError::CommandNotFound { .. } => {
             "\n  = help: add the tool that has it to `[tools]`, or install it on this machine"
         }
+        EnvError::Git { .. } => {
+            "\n  = help: check that `git` is installed and that the repository can be reached"
+        }
         EnvError::Fetch { .. }
         | EnvError::NotBuilt { .. }
         | EnvError::Exec { .. }
@@ -133,7 +136,11 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             net: caps.net,
             spool: caps.spool,
             locks: state_locks.locks,
+            spawn: caps.spawn,
+            host: caps.host,
+            network: caps.network,
             state: &state,
+            workspace: &found.path,
             limits: FetchLimits::default(),
             time: DOWNLOAD_TIME,
         };
@@ -155,7 +162,6 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         };
         let launch = LaunchCaps {
             sync,
-            spawn: caps.spawn,
             roots: state_locks.roots,
         };
         let started: Result<Infallible, EnvError> =

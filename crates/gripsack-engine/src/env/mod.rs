@@ -16,7 +16,10 @@ pub use prepare::{Prepared, prepare};
 pub use roots::ProcessRoot;
 
 use crate::fetch::limits::FetchLimits;
-use crate::port::{Fs, FsRead, Host, Locks, Name, Net, ObjectKind, Permissions, Spawn, Spool};
+use crate::lock::git::GitRunError;
+use crate::port::{
+    Fs, FsRead, Host, Locks, Name, Net, NetSettings, ObjectKind, Permissions, Spawn, Spool,
+};
 use crate::store::{self, Home, StoreError};
 use crate::workspace::reach;
 use gripsack_manifest::lock::Lock;
@@ -43,6 +46,18 @@ pub enum EnvError {
         /// Why the store refused it.
         #[source]
         source: StoreError,
+    },
+    /// The commit of a `git:` tool did not arrive: `git` could not be run,
+    /// or one of its steps failed (`E0305`).
+    #[error("`{tool}` was not fetched from `{url}`: {source}")]
+    Git {
+        /// The tool's name in the file.
+        tool: String,
+        /// The repository, as the file names it.
+        url: String,
+        /// What `git` answered.
+        #[source]
+        source: GitRunError,
     },
     /// A kind of tool the fetch driver does not bring in yet.
     #[error("`{tool}` is {what}, which this development build does not fetch yet")]
@@ -88,6 +103,7 @@ impl EnvError {
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::Fetch { source, .. } | Self::State(source) => source.code(),
+            Self::Git { .. } => Some("E0305"),
             Self::CommandNotFound { .. } => Some("E0403"),
             Self::NotBuilt { .. } | Self::Exec { .. } | Self::Io(_) => None,
         }
@@ -239,9 +255,9 @@ pub fn host_facts<F: FsRead>(fs: &F, host: &Host, lock: &Lock) -> HostFacts {
 }
 
 /// What `sync` may use: the ports, the opened state directory, the locks of
-/// `locks/` and the bounds of one download.
+/// `locks/`, the bounds of one download, and where the workspace is.
 #[derive(Debug)]
-pub struct SyncCaps<'a, F: Fs, N, P, L> {
+pub struct SyncCaps<'a, F: Fs, N, P, L, S> {
     /// The filesystem, from its root.
     pub fs: &'a F,
     /// Bounded HTTPS, for an object the store lacks.
@@ -250,22 +266,30 @@ pub struct SyncCaps<'a, F: Fs, N, P, L> {
     pub spool: &'a P,
     /// The locks of `$GRIPSACK_HOME/locks/`.
     pub locks: &'a L,
+    /// `git`, for a `git:` tool the store lacks; `exec`, for `run` and
+    /// `shell`.
+    pub spawn: &'a S,
+    /// The snapshot of the machine: `git` gets its `PATH` and `HOME`.
+    pub host: &'a Host,
+    /// The proxy and the certificates, for `git`.
+    pub network: &'a NetSettings,
     /// The state directory, opened.
     pub state: &'a State<F::Dir>,
+    /// The workspace's directory, without a link in it: a `path:` tool's
+    /// tree is below it.
+    pub workspace: &'a Path,
     /// The bounds of one download and of what it unpacks to.
     pub limits: FetchLimits,
     /// The time one download may take, retries included.
     pub time: Duration,
 }
 
-/// What `run` and `shell` may use beyond `sync`: `exec`, and the locks whose
-/// files are the process roots, `$GRIPSACK_HOME/roots/processes/`.
+/// What `run` and `shell` may use beyond `sync`: the locks whose files are
+/// the process roots, `$GRIPSACK_HOME/roots/processes/`.
 #[derive(Debug)]
 pub struct LaunchCaps<'a, F: Fs, N, P, L, S> {
-    /// What preparing the environment uses.
-    pub sync: SyncCaps<'a, F, N, P, L>,
-    /// `exec`.
-    pub spawn: &'a S,
+    /// What preparing the environment uses, and `exec`.
+    pub sync: SyncCaps<'a, F, N, P, L, S>,
     /// The locks on the files of `$GRIPSACK_HOME/roots/processes/`.
     pub roots: &'a L,
 }
@@ -281,9 +305,9 @@ fn store_lock() -> io::Result<Name> {
 ///
 /// What [`prepare`] refuses, and [`EnvError::Io`] when the store lock cannot
 /// be taken.
-pub fn sync<F: Fs, N: Net, P: Spool, L: Locks>(
+pub fn sync<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(
     env: &ResolvedEnv,
-    caps: &SyncCaps<'_, F, N, P, L>,
+    caps: &SyncCaps<'_, F, N, P, L, S>,
 ) -> Result<Prepared, EnvError> {
     let store = caps.locks.shared(&store_lock()?)?;
     let prepared = prepare(env, caps)?;
@@ -315,5 +339,5 @@ pub fn run<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(
     // Step 4: from here the root alone keeps the objects.
     drop(store);
     let plan = launch_plan(&prepared, command, place, host);
-    launch::launch(plan, &prepared, root, caps.spawn, caps.roots)
+    launch::launch(plan, &prepared, root, caps.sync.spawn, caps.roots)
 }

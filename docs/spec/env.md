@@ -17,6 +17,7 @@ pub struct ResolvedTool { pub name: ToolName, pub tree: Option<Sha256>, pub lock
 pub struct StorePath { pub tool: ToolName, pub tree: Option<Sha256>, pub path: RelPath }
 pub struct ResolvedEnv { pub name: Option<EnvName>, pub tools: Vec<ResolvedTool>, pub commands: Map<CommandName, StorePath>,
                          pub vars: Map<VarName, EnvValue>, pub digest: EnvDigest }
+impl EnvDigest { pub fn with_trees(self, trees: impl IntoIterator<Item = (&ToolName, &[u8])>) -> EnvDigest }   // each `path:` tool and its directory; unchanged when there is none
 pub fn resolve(m: &Manifest, lock: &Lock, env: Option<&EnvName>, host: &HostFacts) -> Result<ResolvedEnv, Report>;
 
 // gripsack-engine::env
@@ -46,6 +47,7 @@ An `EnvError` has the code of its diagnostic, as a `StoreError` has ([store.md](
 - **Conda commands are not activated.** `CONDA_PREFIX` is not set, and no script under `etc/conda/activate.d` and no post-link script of a package is run or read: not by a link, not by `grip run`, not by `grip shell`. Locking names the packages that carry one (`W0308`, [store.md](store.md)). A tool that needs a variable gets it from `[env]`. A script that needs the prefix reaches it through a `[files]` entry `{ tool = "NAME" }` at a destination of its choice, which follows the current generation.
 - **Where commands sit on `PATH`.** Home commands are linked into `~/.local/bin` and nowhere else; the directory is not a setting. Whether it comes before or after another directory is the shell's `PATH`, set in a profile the home deploys: `export PATH="$PATH:$HOME/.local/bin"` in a layer's drop-in lets a machine's own tools win. A command that must be found without any profile (a hook's clean environment, an editor's server, `sudo`) is a `[files]` line with an absolute destination, `"/usr/local/bin/NAME" = { tool = "TOOL", path = "bin/NAME" }`: a stable link like any other ([deploy.md](deploy.md)).
 - **Prepared environment.** `envs/DIGEST/bin/NAME` are symlinks to the commands in the store, and `envs/DIGEST/env.sh`, `env.fish` hold the variables. `DIGEST` is over the sorted (command, store path) pairs and variables, so a prepared directory is never edited: a different environment is a different directory. It is derived state; deleting it costs one `sync`.
+- **A `path:` tool has no object.** Its tree is the directory of the workspace it names, as it is now: nothing is copied into the store, a root pins nothing for it, and `bin/NAME` links to the program in the workspace, at the path the lock records for the command. Such a link leaves the store, so the directory of an environment with a `path:` tool is named by `DIGEST` hashed again with each such tool's name and directory (`EnvDigest::with_trees`): the same file in two workspaces is two directories, and an environment without a `path:` tool keeps the `DIGEST` every machine computes.
 
 ## Launch protocol
 
@@ -59,7 +61,7 @@ An `EnvError` has the code of its diagnostic, as a `StoreError` has ([store.md](
 
 `grip` does not stay behind as a supervisor: after step 4 the tool is the process, and its exit status is the command's.
 
-What is built today: a tool that is a download (`github:` on github.com or on another GitHub, and `url:`), fetched with the lock's `strip`. A `conda:`, `git:` or `path:` tool is refused before anything is requested. Step 1 completes the lock with `grip lock`'s driver unless `--locked` forbids it; what is locked is said as `grip lock` says it, and a lock that already answers costs one reading of the two files.
+What is built today: a tool that is a download (`github:` on github.com or on another GitHub, and `url:`), fetched with the lock's `strip`; a `git:` tool, whose locked commit is checked out by `git` through `Spawn` into `staging/`, without git's own directory, and published only when its tree digest is the lock's (`E0302` otherwise; `E0305` when `git` is missing or fails), by the code that locked it ([lock.md](lock.md)); and a `path:` tool. An object the store holds is not fetched again, so `git` is then not started. A `conda:` tool is refused before anything is requested. Step 1 completes the lock with `grip lock`'s driver unless `--locked` forbids it; what is locked is said as `grip lock` says it, and a lock that already answers costs one reading of the two files.
 
 ## A prompt
 
