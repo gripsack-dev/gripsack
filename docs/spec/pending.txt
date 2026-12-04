@@ -4,19 +4,6 @@
 # empty before 1.0.0 is released (docs/spec/README.md).
 
 # select.md
-SEL-1 #320
-SEL-2 #320
-SEL-3 #320
-SEL-4 #320
-SEL-5 #320
-SEL-6 #320
-SEL-7 #320
-SEL-8 #320
-SEL-10 #320
-TREE-1 #320
-TREE-2 #320
-TREE-3 #320
-TREE-4 #320
 TREE-5 #524
 
 # manifest.md

@@ -69,6 +69,8 @@ COPY fuzz ./fuzz
 FROM builder AS test
 COPY tools/conda-helper ./tools/conda-helper
 RUN apk add --no-cache python3 build-base cmake perl linux-headers xz-dev bzip2-dev zstd-dev
+# The recorded corpora the kernel's conformance tests read (SEL-8, TREE-4).
+COPY tests ./tests
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
     find crates -type f -exec touch {} + \
@@ -92,7 +94,6 @@ RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/regist
 COPY proofs ./proofs
 COPY e2e ./e2e
 COPY models ./models
-COPY tests ./tests
 RUN python3 scripts/check_spec.py --self-check
 
 # The e2e binary: the builder's dev profile (assertions, overflow checks and
