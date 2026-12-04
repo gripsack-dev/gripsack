@@ -736,11 +736,9 @@ pub(crate) fn hex<const N: usize>(text: &str) -> Option<[u8; N]> {
         u8::try_from(value).ok()
     };
     let mut bytes = [0u8; N];
-    for (byte, pair) in bytes.iter_mut().zip(digits.chunks_exact(2)) {
-        let &[high, low] = pair else {
-            return None;
-        };
-        *byte = digit(high)?.checked_mul(16)?.checked_add(digit(low)?)?;
+    let (pairs, _) = digits.as_chunks::<2>();
+    for (byte, [high, low]) in bytes.iter_mut().zip(pairs) {
+        *byte = digit(*high)?.checked_mul(16)?.checked_add(digit(*low)?)?;
     }
     Some(bytes)
 }
