@@ -8,7 +8,6 @@ TREE-5 #524
 
 # manifest.md
 MAN-7 #463
-MAN-8 #476
 
 # lock.md
 LOCK-1 #505
@@ -59,9 +58,6 @@ T7 #481
 proofs/Model/ #490
 
 # env.md
-ENV-2 #476
-ENV-3 #476
-ENV-6 #436
 ENV-8 #525
 ENV-9 #326
 

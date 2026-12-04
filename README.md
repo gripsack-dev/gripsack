@@ -74,6 +74,17 @@ Three things, and nothing else.
 
 `[tools]` and `[env]` describe the tools and variables of one project. `grip shell` starts a shell that has them, and `grip run -- CMD` runs one command. Nothing is deployed, no generation is made, and your login shell stays as it was. Named environments (`[environments.cpp.tools]`) are entered with `grip shell -e cpp`.
 
+Inside, `GRIPSACK_SHELL` names the shell (`api`, or `api:cpp` for `-e cpp`) and `GRIPSACK_ROOT` is the project's directory, as `VIRTUAL_ENV` is for a Python environment. Gripsack does not touch your prompt; the prompt reads the variable. With [Starship](https://starship.rs):
+
+```toml
+# ~/.config/starship.toml
+[env_var.GRIPSACK_SHELL]
+format = "[🎒 $env_value]($style) "
+style  = "bold green"
+```
+
+Without a prompt framework, one line in `~/.bashrc` or `~/.zshrc` does it: `PS1="${GRIPSACK_SHELL:+($GRIPSACK_SHELL) }$PS1"`.
+
 ### Your home directory
 
 Everything under `home/` in the home workspace is linked into `~` file by file. `[files]` holds the exceptions, and every destination has an owner:
