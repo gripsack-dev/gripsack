@@ -19,9 +19,11 @@ open Gripsack.Kernel.Deploy
 destination or moves to the next one, and moves only when `to` dropped nothing
 or its record is acknowledged; at the next one nothing counts as recorded. It
 reports Unrestored only after the record, and a lost race only after the
-record of what the turn forsakes. A `Record` is of what the turn forsakes, not
-yet recorded, and it is the only way into the phase that waits for its
-acknowledgement. -/
+record of what the turn forsakes. It cuts a block out only after that record
+too: where `from` is a block that displaced a file and the user has a file
+there again, what was displaced is not put back. A `Record` is of what the
+turn forsakes, not yet recorded, and it is the only way into the phase that
+waits for its acknowledgement. -/
 def Careful (s : converge.Converge) (turn : converge.Turn)
     (r : converge.Converge × converge.Command) : Prop :=
   (r.1.next ≠ s.next → r.1.next.val = s.next.val + 1 ∧
@@ -29,14 +31,15 @@ def Careful (s : converge.Converge) (turn : converge.Turn)
   (r.1.next ≠ s.next → r.1.phase = .Observing → r.1.recorded = false) ∧
   (∀ d, r.2 = .Report d .Unrestored → s.recorded = true) ∧
   (∀ d, r.2 = .Report d .Raced → s.recorded = true ∨ ∀ k, ¬ Forsaken turn k) ∧
+  (∀ d, r.2 = .Splice d .Remove → s.recorded = true ∨ ∀ k, ¬ Forsaken turn k) ∧
   (∀ d k, r.2 = .Record d k → r.1.phase = .Recording ∧ s.recorded = false ∧ d = turn.dest ∧
     Forsaken turn k) ∧
   (r.1.phase = .Recording → ∃ k, r.2 = .Record turn.dest k)
 
 set_option maxHeartbeats 4000000 in
 /-- `DEP-7`: the machine leaves no destination before the record of what `to`
-dropped there, and reports neither Unrestored nor a lost race before the
-record of what the turn forsakes. The record counts only once its `Record` is
+dropped there, and neither reports Unrestored or a lost race nor cuts a block
+out before the record of what the turn forsakes. The record counts only once its `Record` is
 acknowledged, and every `Record` is of what `from` displaced at the
 destination the machine is at (`forsaken_displaced`). -/
 theorem step_records_before_leaving (s : converge.Converge) (e : converge.Event) :
@@ -49,7 +52,8 @@ theorem step_records_before_leaving (s : converge.Converge) (e : converge.Event)
       converge.owed turn a live ⦃ r =>
       (∀ k, r = some k → Forsaken turn k) ∧
       (r = none → (∀ k, ¬ Dropped turn.from turn.to k) ∧
-        ((∃ k, a = .Unrestored k) → ∀ k, ¬ Forsaken turn k)) ⦄ := by
+        ((∃ k, a = .Unrestored k) → ∀ k, ¬ Forsaken turn k) ∧
+        ((∃ k, a = .Restore k) → Occupied turn live → ∀ k, ¬ Forsaken turn k)) ⦄ := by
     intro turn a live
     unfold converge.owed
     cases a <;> simp only <;> step* <;> simp_all [Forsaken]
@@ -78,7 +82,8 @@ theorem step_records_before_leaving (s : converge.Converge) (e : converge.Event)
   have install_ : ∀ (s : converge.Converge) (d : ids.DestId) (t : deploy.Entry) (live : deploy.Live),
       converge.install s d t live ⦃ r =>
       r.1.next = s.next ∧ r.1.recorded = s.recorded ∧ r.1.phase ≠ .Recording ∧
-      (∀ d n, r.2 ≠ .Report d n) ∧ ∀ d k, r.2 ≠ .Record d k ⦄ := by
+      (∀ d n, r.2 ≠ .Report d n) ∧ (∀ d k, r.2 ≠ .Record d k) ∧
+      ∀ d, r.2 ≠ .Splice d .Remove ⦄ := by
     intro s d t live
     converge_walk [converge.install, converge.put] using [Careful, Forsaken]
   have act_ : ∀ (s : converge.Converge) (turn : converge.Turn) (live : deploy.Live),
@@ -89,7 +94,10 @@ theorem step_records_before_leaving (s : converge.Converge) (e : converge.Event)
     step*
     all_goals
       (converge_forget
-       cases hrec : s.recorded <;> try (simp_all [Careful, Forsaken]; done))
+       cases hrec : s.recorded <;>
+         try first
+           | (simp_all [Careful, Forsaken]; done)
+           | (simp_all [Careful, Forsaken, Dropped]; done))
     -- What is left: Unrestored is to be reported and nothing is recorded. The
     -- turn then forsakes what `from` displaced, so a record was owed.
     have hnone : o3 = none := by assumption
@@ -101,7 +109,7 @@ theorem step_records_before_leaving (s : converge.Converge) (e : converge.Event)
       | inr h => exact h
     have hforsaken : Forsaken turn k :=
       Or.inr ⟨by rw [← o1_post]; exact hto, e, by rw [← o_post]; exact hfrom, hdis⟩
-    exact absurd hforsaken ((o2_post1 ho2).2 k hk k)
+    exact absurd hforsaken ((o2_post1 ho2).2.1 k hk k)
   have observed_ : ∀ (s : converge.Converge) (turn : converge.Turn) (ev : converge.Event),
       converge.observed s turn ev ⦃ r =>
       Careful s turn r ∧ (r.1.recorded = true → s.recorded = true) ⦄ := by
@@ -144,7 +152,8 @@ theorem step_records_before_leaving (s : converge.Converge) (e : converge.Event)
     converge_walk [converge.kept] using [Careful, Forsaken]
   have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.finish s ev ⦃ r =>
       r.1.next = s.next ∧ r.1.recorded = s.recorded ∧ r.1.phase ≠ .Recording ∧
-      (∀ d n, r.2 ≠ .Report d n) ∧ ∀ d k, r.2 ≠ .Record d k ⦄ := by
+      (∀ d n, r.2 ≠ .Report d n) ∧ (∀ d k, r.2 ≠ .Record d k) ∧
+      ∀ d, r.2 ≠ .Splice d .Remove ⦄ := by
     intro s ev
     converge_walk [converge.finish] using [Careful, Forsaken]
   have visit_ : ∀ (s : converge.Converge) (turn : converge.Turn) (ev : converge.Event),

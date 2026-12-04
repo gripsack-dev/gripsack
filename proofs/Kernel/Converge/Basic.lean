@@ -129,16 +129,20 @@ theorem written_spec (e : deploy.Entry) (standing : Option U16) :
   rw [hr]
   exact (WP.spec_ok _).mpr ⟨rfl, hp⟩
 
-/-- `decide` returns, and a Restore or an Unrestored names what `from`
-displaced, at a destination `to` does not have. -/
+/-- `decide` returns. A Restore or an Unrestored names what `from` displaced,
+at a destination `to` does not have; a Remove is of an entry that displaced
+nothing, at a destination `to` does not have. -/
 @[step]
 theorem decide_spec (f t : Option deploy.Entry) (l : deploy.Live) :
     deploy.decide f t l ⦃ a =>
       deploy.decide f t l = ok a ∧
-      ∀ k, a = .Restore k ∨ a = .Unrestored k →
-        t = none ∧ ∃ e, f = some e ∧ e.displaced = some k ⦄ := by
-  have h : deploy.decide f t l ⦃ a => ∀ k, a = .Restore k ∨ a = .Unrestored k →
-      t = none ∧ ∃ e, f = some e ∧ e.displaced = some k ⦄ := by
+      (∀ k, a = .Restore k ∨ a = .Unrestored k →
+        t = none ∧ ∃ e, f = some e ∧ e.displaced = some k) ∧
+      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.displaced ≠ some k) ⦄ := by
+  have h : deploy.decide f t l ⦃ a =>
+      (∀ k, a = .Restore k ∨ a = .Unrestored k →
+        t = none ∧ ∃ e, f = some e ∧ e.displaced = some k) ∧
+      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.displaced ≠ some k) ⦄ := by
     unfold deploy.decide
     cases t with
     | none =>
@@ -146,10 +150,13 @@ theorem decide_spec (f t : Option deploy.Entry) (l : deploy.Live) :
       | none => simp
       | some old =>
         simp only
-        cases hk : old.displaced <;> simp only <;> step*
+        cases hk : old.displaced <;> simp only <;> step* <;> simp_all
+        intro e k he
+        subst he
+        simp [hk]
     | some e =>
       simp only
-      step*
+      step* <;> simp_all
   obtain ⟨a, ha, hp⟩ := spec_exists_ok h
   rw [ha]
   exact (WP.spec_ok _).mpr ⟨rfl, hp⟩

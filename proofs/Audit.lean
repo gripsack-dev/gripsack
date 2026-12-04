@@ -52,7 +52,20 @@ New in 1.0:
   the order of the rules; the URL itself or the chosen `to` and the rest; the
   digest that was given.
 * `NET-1`, tokens: a token goes only to a URL its prefix starts, and a
-  redirect never gains one. -/
+  redirect never gains one.
+* `DEP-1`, `DEP-2`, `DEP-4`, `DEP-5`, `DEP-9` to `DEP-11` and `PRIV-2`, the
+  deployment decision (docs/spec/deploy.md): `decide` writes only over what is
+  absent, Gripsack's own, the same, or exactly what `to` records as displaced;
+  performing its action leaves nothing to do; the private bit is part of what
+  a file is and no other permission bit is read; a copy lands with the entry's
+  two bits and never a read or a write bit more; `carry` keeps what was
+  displaced; the work list has every destination once, what only `from` has
+  first; only a link's object is shared.
+* `DEP-7`, the converge machine, one call of `step` at a time: it discards
+  only what is known, records before it leaves, gives up or cuts a block out,
+  ends in the order `Sync`, `Announce`, `ClearPending`, and writes a
+  destination only as `decide` says, a restore in one command with the bits
+  that were displaced. -/
 def claims : List Name := [
   ``Gripsack.Kernel.TransactionId.same_spec,
   ``Gripsack.Kernel.fresh_spec,
@@ -98,7 +111,21 @@ def claims : List Name := [
   ``Gripsack.Kernel.Mirror.rewrite_keeps_rest,
   ``Gripsack.Kernel.Mirror.route_keeps_digest,
   ``Gripsack.Kernel.Mirror.bearer_only_under_prefix,
-  ``Gripsack.Kernel.Mirror.sent_never_gains
+  ``Gripsack.Kernel.Mirror.sent_never_gains,
+  ``Gripsack.Kernel.Deploy.decide_writes_only,
+  ``Gripsack.Kernel.Deploy.decide_idempotent,
+  ``Gripsack.Kernel.Deploy.decide_bits_are_identity,
+  ``Gripsack.Kernel.Deploy.decide_ignores_other_bits,
+  ``Gripsack.Kernel.Deploy.landing_never_widens,
+  ``Gripsack.Kernel.Deploy.written_is_the_entry,
+  ``Gripsack.Kernel.Deploy.carry_keeps_displaced,
+  ``Gripsack.Kernel.Deploy.worklist_complete,
+  ``Gripsack.Kernel.Deploy.worklist_removes_first,
+  ``Gripsack.Kernel.Deploy.area_shared_iff_link,
+  ``Gripsack.Kernel.Converge.step_discards_only_known,
+  ``Gripsack.Kernel.Converge.step_records_before_leaving,
+  ``Gripsack.Kernel.Converge.step_clears_after_sync,
+  ``Gripsack.Kernel.Converge.step_writes_as_decided
 ]
 
 /-- Every Gripsack theorem, including transitive use of the upstream library. -/
