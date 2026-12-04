@@ -4565,6 +4565,373 @@ def glob.matches
   (pattern : Slice Std.U8) («name» : Slice Std.U8) : Result Bool := do
   glob.matches_loop pattern «name» 0#usize 0#usize 0#usize 0#usize
 
+/-- [gripsack_kernel::layer::Claim]
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 17:0-20:1
+    Visibility: public -/
+structure layer.Claim where
+  key : Std.U32
+  layer : Std.U32
+
+/-- [gripsack_kernel::layer::later]:
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 60:0-62:1
+    Visibility: public -/
+def layer.later (a : layer.Claim) (b : layer.Claim) : Result layer.Claim := do
+  if a.layer < b.layer
+  then ok b
+  else ok a
+
+/-- [gripsack_kernel::layer::place]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 39:4-52:5
+    Visibility: public -/
+@[rust_loop_body]
+def layer.place_loop.body
+  (won : Slice layer.Claim) (claim : layer.Claim)
+  (out : alloc.vec.Vec layer.Claim) (placed : Bool) (i : Std.Usize) :
+  Result (ControlFlow (layer.Claim × (alloc.vec.Vec layer.Claim) × Bool ×
+    Std.Usize) (layer.Claim × (alloc.vec.Vec layer.Claim) × Bool))
+  := do
+  let i1 := Slice.len won
+  if i < i1
+  then
+    let held ← Slice.index_usize won i
+    let (claim1, out1, placed1) ←
+      if placed
+      then do
+           let out2 ← alloc.vec.Vec.push out held
+           ok (claim, out2, placed)
+      else
+        do
+        let (v, b) ←
+          if held.key < claim.key
+          then do
+               let out2 ← alloc.vec.Vec.push out held
+               ok (out2, placed)
+          else
+            do
+            let v1 ←
+              if held.key = claim.key
+              then do
+                   let c ← layer.later held claim
+                   alloc.vec.Vec.push out c
+              else
+                do
+                let out2 ← alloc.vec.Vec.push out claim
+                alloc.vec.Vec.push out2 held
+            ok (v1, true)
+        ok (claim, v, b)
+    let i2 ← i + 1#usize
+    ok (cont (claim1, out1, placed1, i2))
+  else ok (done (claim, out, placed))
+
+/-- [gripsack_kernel::layer::place]: loop 0:
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 39:4-52:5
+    Visibility: public -/
+@[rust_loop]
+def layer.place_loop
+  (won : Slice layer.Claim) (claim : layer.Claim)
+  (out : alloc.vec.Vec layer.Claim) (placed : Bool) (i : Std.Usize) :
+  Result (layer.Claim × (alloc.vec.Vec layer.Claim) × Bool)
+  := do
+  loop
+    (fun (claim1, out1, placed1, i1) => layer.place_loop.body won claim1 out1
+      placed1 i1)
+    (claim, out, placed, i)
+
+/-- [gripsack_kernel::layer::place]:
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 35:0-57:1
+    Visibility: public -/
+def layer.place
+  (won : Slice layer.Claim) (claim : layer.Claim) :
+  Result (alloc.vec.Vec layer.Claim)
+  := do
+  let (claim1, out, placed) ←
+    layer.place_loop won claim (alloc.vec.Vec.new layer.Claim) false 0#usize
+  if placed
+  then ok out
+  else alloc.vec.Vec.push out claim1
+
+/-- [gripsack_kernel::layer::winners]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 26:4-29:5
+    Visibility: public -/
+@[rust_loop_body]
+def layer.winners_loop.body
+  (claims : Slice layer.Claim) (won : alloc.vec.Vec layer.Claim)
+  (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec layer.Claim) × Std.Usize) (alloc.vec.Vec
+    layer.Claim))
+  := do
+  let i1 := Slice.len claims
+  if i < i1
+  then
+    let s := alloc.vec.Vec.deref won
+    let c ← Slice.index_usize claims i
+    let won1 ← layer.place s c
+    let i2 ← i + 1#usize
+    ok (cont (won1, i2))
+  else ok (done won)
+
+/-- [gripsack_kernel::layer::winners]: loop 0:
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 26:4-29:5
+    Visibility: public -/
+@[rust_loop]
+def layer.winners_loop
+  (claims : Slice layer.Claim) (won : alloc.vec.Vec layer.Claim)
+  (i : Std.Usize) :
+  Result (alloc.vec.Vec layer.Claim)
+  := do
+  loop
+    (fun (won1, i1) => layer.winners_loop.body claims won1 i1)
+    (won, i)
+
+/-- [gripsack_kernel::layer::winners]:
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 23:0-31:1
+    Visibility: public -/
+@[reducible]
+def layer.winners
+  (claims : Slice layer.Claim) : Result (alloc.vec.Vec layer.Claim) := do
+  layer.winners_loop claims (alloc.vec.Vec.new layer.Claim) 0#usize
+
+/-- [gripsack_kernel::mirror::Rule]
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 20:0-23:1
+    Visibility: public -/
+structure mirror.Rule where
+  «from» : alloc.vec.Vec Std.U8
+  «to» : alloc.vec.Vec Std.U8
+
+/-- [gripsack_kernel::mirror::Fetch]
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 26:0-29:1
+    Visibility: public -/
+structure mirror.Fetch where
+  url : alloc.vec.Vec Std.U8
+  sha256 : ids.Digest
+
+/-- [gripsack_kernel::mirror::starts]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 37:4-44:1
+    Visibility: public -/
+@[rust_loop_body]
+def mirror.starts_loop.body
+  (url : Slice Std.U8) («prefix» : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len «prefix»
+  if i < i1
+  then
+    let i2 ← Slice.index_usize url i
+    let i3 ← Slice.index_usize «prefix» i
+    if i2 != i3
+    then ok (done false)
+    else let i4 ← i + 1#usize
+         ok (cont i4)
+  else ok (done true)
+
+/-- [gripsack_kernel::mirror::starts]: loop 0:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 37:4-44:1
+    Visibility: public -/
+@[rust_loop]
+def mirror.starts_loop
+  (url : Slice Std.U8) («prefix» : Slice Std.U8) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => mirror.starts_loop.body url «prefix» i1)
+    i
+
+/-- [gripsack_kernel::mirror::starts]:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 32:0-44:1
+    Visibility: public -/
+def mirror.starts
+  (url : Slice Std.U8) («prefix» : Slice Std.U8) : Result Bool := do
+  let i := Slice.len url
+  let i1 := Slice.len «prefix»
+  if i < i1
+  then ok false
+  else mirror.starts_loop url «prefix» 0#usize
+
+/-- [gripsack_kernel::mirror::prefer]:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 59:0-78:1
+    Visibility: public -/
+def mirror.prefer
+  (rules : Slice mirror.Rule) (url : Slice Std.U8) (chosen : Option Std.Usize)
+  (candidate : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let r ← Slice.index_usize rules candidate
+  let s := alloc.vec.Vec.deref r.from
+  let b ← mirror.starts url s
+  if b
+  then
+    match chosen with
+    | none => ok (some candidate)
+    | some held =>
+      let r1 ← Slice.index_usize rules held
+      let i := alloc.vec.Vec.len r1.from
+      let i1 := alloc.vec.Vec.len r.from
+      if i < i1
+      then ok (some candidate)
+      else ok chosen
+  else ok chosen
+
+/-- [gripsack_kernel::mirror::choose]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 50:4-53:5
+    Visibility: public -/
+@[rust_loop_body]
+def mirror.choose_loop.body
+  (rules : Slice mirror.Rule) (url : Slice Std.U8) (chosen : Option Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Option Std.Usize) × Std.Usize) (Option Std.Usize))
+  := do
+  let i1 := Slice.len rules
+  if i < i1
+  then
+    let chosen1 ← mirror.prefer rules url chosen i
+    let i2 ← i + 1#usize
+    ok (cont (chosen1, i2))
+  else ok (done chosen)
+
+/-- [gripsack_kernel::mirror::choose]: loop 0:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 50:4-53:5
+    Visibility: public -/
+@[rust_loop]
+def mirror.choose_loop
+  (rules : Slice mirror.Rule) (url : Slice Std.U8) (chosen : Option Std.Usize)
+  (i : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun (chosen1, i1) => mirror.choose_loop.body rules url chosen1 i1)
+    (chosen, i)
+
+/-- [gripsack_kernel::mirror::choose]:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 47:0-55:1
+    Visibility: public -/
+@[reducible]
+def mirror.choose
+  (rules : Slice mirror.Rule) (url : Slice Std.U8) :
+  Result (Option Std.Usize)
+  := do
+  mirror.choose_loop rules url none 0#usize
+
+/-- [gripsack_kernel::mirror::rewrite]:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 82:0-92:1
+    Visibility: public -/
+def mirror.rewrite
+  (rules : Slice mirror.Rule) (url : Slice Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let o ← mirror.choose rules url
+  match o with
+  | none =>
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new
+      Std.U8) url
+  | some index =>
+    let r ← Slice.index_usize rules index
+    let s := alloc.vec.Vec.deref r.to
+    let out ←
+      alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new
+        Std.U8) s
+    let i := alloc.vec.Vec.len r.from
+    let s1 ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) url
+        { start := i }
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s1
+
+/-- [gripsack_kernel::mirror::route]:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 96:0-101:1
+    Visibility: public -/
+def mirror.route
+  (rules : Slice mirror.Rule) (url : Slice Std.U8) (sha256 : ids.Digest) :
+  Result mirror.Fetch
+  := do
+  let v ← mirror.rewrite rules url
+  ok { url := v, sha256 }
+
+/-- [gripsack_kernel::mirror::hold]:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 118:0-137:1
+    Visibility: public -/
+def mirror.hold
+  (holders : Slice (alloc.vec.Vec Std.U8)) (url : Slice Std.U8)
+  (chosen : Option Std.Usize) (candidate : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  let v ← Slice.index_usize holders candidate
+  let b ← alloc.vec.Vec.is_empty v
+  if b
+  then ok chosen
+  else
+    let s := alloc.vec.Vec.deref v
+    let b1 ← mirror.starts url s
+    if b1
+    then
+      match chosen with
+      | none => ok (some candidate)
+      | some held =>
+        let v1 ← Slice.index_usize holders held
+        let i := alloc.vec.Vec.len v1
+        let i1 := alloc.vec.Vec.len v
+        if i < i1
+        then ok (some candidate)
+        else ok chosen
+    else ok chosen
+
+/-- [gripsack_kernel::mirror::bearer]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 109:4-112:5
+    Visibility: public -/
+@[rust_loop_body]
+def mirror.bearer_loop.body
+  (holders : Slice (alloc.vec.Vec Std.U8)) (url : Slice Std.U8)
+  (chosen : Option Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow ((Option Std.Usize) × Std.Usize) (Option Std.Usize))
+  := do
+  let i1 := Slice.len holders
+  if i < i1
+  then
+    let chosen1 ← mirror.hold holders url chosen i
+    let i2 ← i + 1#usize
+    ok (cont (chosen1, i2))
+  else ok (done chosen)
+
+/-- [gripsack_kernel::mirror::bearer]: loop 0:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 109:4-112:5
+    Visibility: public -/
+@[rust_loop]
+def mirror.bearer_loop
+  (holders : Slice (alloc.vec.Vec Std.U8)) (url : Slice Std.U8)
+  (chosen : Option Std.Usize) (i : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun (chosen1, i1) => mirror.bearer_loop.body holders url chosen1 i1)
+    (chosen, i)
+
+/-- [gripsack_kernel::mirror::bearer]:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 106:0-114:1
+    Visibility: public -/
+@[reducible]
+def mirror.bearer
+  (holders : Slice (alloc.vec.Vec Std.U8)) (url : Slice Std.U8) :
+  Result (Option Std.Usize)
+  := do
+  mirror.bearer_loop holders url none 0#usize
+
+/-- [gripsack_kernel::mirror::sent]:
+    Source: 'crates/gripsack-kernel/src/mirror.rs', lines 143:0-157:1
+    Visibility: public -/
+def mirror.sent
+  (holders : Slice (alloc.vec.Vec Std.U8)) (url : Slice Std.U8)
+  (token : Option Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  match token with
+  | none => ok none
+  | some index =>
+    let o ← mirror.bearer holders url
+    match o with
+    | none => ok none
+    | some found => if found = index
+                    then ok token
+                    else ok none
+
 /-- [gripsack_kernel::publication::Allocation]
     Source: 'crates/gripsack-kernel/src/publication.rs', lines 29:0-36:1
     Visibility: public -/

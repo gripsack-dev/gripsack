@@ -1,7 +1,8 @@
 //! Spec: docs/spec/env.md
 //!
 //! The `Spawn` adapter. `run` is the bounded supervisor of this module with
-//! the launch's own environment and directory; `exec` is `execvp`.
+//! the launch's own environment and directory; `exec` is `execvp` with the
+//! launch's variables set over the environment of this process.
 
 use super::{Control, Limits, StopReason};
 use gripsack_engine::port::{Launch, Spawn, Status};
@@ -16,6 +17,8 @@ pub struct RealSpawn {
     pub limits: Limits,
 }
 
+/// The launch as a command that inherits the environment of this process,
+/// with the launch's variables set over it.
 fn command(launch: &Launch) -> io::Result<Command> {
     if !launch.dir.is_absolute() {
         return Err(io::Error::new(
@@ -26,7 +29,6 @@ fn command(launch: &Launch) -> io::Result<Command> {
     let mut command = Command::new(&launch.program);
     command
         .args(&launch.args)
-        .env_clear()
         .envs(launch.env.iter().map(|(name, value)| (name, value)))
         .current_dir(&launch.dir);
     Ok(command)
@@ -35,6 +37,10 @@ fn command(launch: &Launch) -> io::Result<Command> {
 impl Spawn for RealSpawn {
     fn run(&self, launch: &Launch) -> io::Result<Status> {
         let mut command = command(launch)?;
+        // Nothing is inherited: the launch is the whole environment.
+        command
+            .env_clear()
+            .envs(launch.env.iter().map(|(name, value)| (name, value)));
         let mut stdout = Vec::new();
         let outcome = super::run_raw(&mut command, &launch.input, self.limits, |bytes| {
             stdout.extend_from_slice(bytes);

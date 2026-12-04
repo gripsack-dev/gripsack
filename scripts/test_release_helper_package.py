@@ -23,7 +23,6 @@ class HelperReuseTests(unittest.TestCase):
         self.source.mkdir()
         self.here.mkdir(parents=True)
         for relative in ("Cargo.toml", "Cargo.lock", "package.py", "src/main.rs",
-                         "vendor/pixi_git/LICENSE", "vendor/pixi_git/LICENSE-UV-MIT",
                          "vendor/rattler_package_streaming/LICENSE"):
             path = self.here / relative
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -53,6 +52,7 @@ class HelperReuseTests(unittest.TestCase):
         pins = self.root / "crates/gripsack-engine/src/fetch/conda/pins.rs"
         pins.parent.mkdir(parents=True)
         pins.write_text("// independent pin\n")
+        (self.root / package.PROTOCOL).write_text("// the frames\n")
         self.version = "0.51.0"
         self.target = "x86_64-unknown-linux-musl"
         self.name = f"gripsack-conda-{self.version}-{self.target}"
@@ -61,9 +61,7 @@ class HelperReuseTests(unittest.TestCase):
         self.digest = package.sha(binary)
         (self.source / f"{self.name}.sha256").write_text(f"{self.digest}  {self.name}\n")
         licenses = {}
-        for suffix, relative in (("LICENSE-pixi", "pixi_git/LICENSE"),
-                                 ("LICENSE-UV-MIT", "pixi_git/LICENSE-UV-MIT"),
-                                 ("LICENSE-rattler", "rattler_package_streaming/LICENSE")):
+        for suffix, relative in package.NOTICES:
             path = self.source / f"{self.name}.{suffix}"
             path.write_bytes((self.here / "vendor" / relative).read_bytes())
             licenses[path.name] = package.sha(path)
@@ -111,7 +109,8 @@ class HelperReuseTests(unittest.TestCase):
             self.reuse()
 
     def test_changed_source_lock_packager_or_vendor_requires_remeasurement(self):
-        for relative in ("Cargo.lock", "package.py", "src/main.rs", "vendor/pixi_git/LICENSE"):
+        for relative in ("Cargo.lock", "package.py", "src/main.rs",
+                         "vendor/rattler_package_streaming/LICENSE"):
             with self.subTest(relative=relative):
                 path = self.here / relative
                 original = path.read_bytes()
@@ -123,7 +122,7 @@ class HelperReuseTests(unittest.TestCase):
 
     def test_changed_transitive_crate_inputs_require_remeasurement(self):
         for relative in ("crates/gripsack-engine/src/lib.rs", "crates/gripsack-host/src/lib.rs",
-                         "crates/gripsack-host/Cargo.toml", "Cargo.toml"):
+                         "crates/gripsack-host/Cargo.toml", "Cargo.toml", package.PROTOCOL):
             with self.subTest(relative=relative):
                 path = self.root / relative
                 original = path.read_bytes()

@@ -15,25 +15,24 @@ Six crates. Dependencies point down the table only, except that `gripsack-cli` n
 | `gripsack-cli` | 4 | `core`, `cli` | clap types, one function per command, rendering, exit codes, diagnostics. Effects arrive as ports; no I/O of its own | manifest, engine, kernel |
 | `gripsack` | – | `edge`, `main` | `grip`: `main`, building the adapters and handing them to the commands; `self-update` | all |
 
-`tools/conda-helper` stays a separately locked binary (Rattler). `fuzz/` (`gripsack-fuzz`) is `edge` and may depend on the manifest crate, the engine and the host (D-0041).
+`tools/conda-helper` stays a separately locked binary (Rattler). It depends on no crate of this table: it compiles the engine's `fetch/conda/protocol.rs` as a module, so the frames have one definition and its pinned bytes change only with the helper and that file. `fuzz/` (`gripsack-fuzz`) is `edge` and may depend on the manifest crate, the engine and the host (D-0041).
 
 ### Third-party dependencies
 
-Each crate's list is closed and exact ([D-0023](decisions.md)). `scripts/check_architecture.py` reads this table: a dependency a crate declares and its row does not name fails the gate, and so does a name under **In use** or **Carried** that the crate no longer declares. A name under **Planned** may be declared or not.
+Each crate's list is closed and exact ([D-0023](decisions.md)). A crate's row is its `allowed-deps` in `[package.metadata.tauten]`, name for name. `cargo tauten check` fails a normal or build dependency the list does not name (TAU-T003; `[target.*]` sections count, and a renamed dependency is matched by its package). `scripts/check_architecture.py` reads this table and fails when a crate's `allowed-deps` is not its row, and when a name under **In use** or **Carried** is one the crate no longer declares. A name under **Planned** may be declared or not.
 
 | Crate | In use | Planned | Carried: the issue that removes it, then the names |
 |---|---|---|---|
 | `gripsack-kernel` | — | — | — |
 | `gripsack-manifest` | `toml`, `sha2` | — | — |
-| `gripsack-engine` | `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd`, `crc32fast`, `hex`, `thiserror`, `serde`, `serde_json` | — | #519: `tempfile`, `url`, `rattler_conda_types`, `rattler_digest`, `jiff`, `archspec`, `csv`, `base64`, `mailparse`, `astral-ini`, `pep508_rs`, `uv-distribution-filename`, `uv-pypi-types`, `uv-pep440`, `uv-platform-tags`, `uv-shell` |
+| `gripsack-engine` | `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd`, `crc32fast`, `hex`, `url`, `thiserror`, `serde`, `serde_json` | — | — |
 | `gripsack-host` | `cap-std`, `rustix`, `libc`, `ureq`, `rustls`, `rustls-native-certs`, `webpki-roots`, `url`, `httpdate`, `parking_lot`, `sha2`, `tempfile`, `serde`, `serde_json`, `thiserror` | — | — |
 | `gripsack-cli` | `clap`, `owo-colors` | `annotate-snippets` (#474) | — |
 | `gripsack` | `clap` | — | #501: `owo-colors`, `sha2`, `flate2`, `tar`, `ureq`, `rustls`, `rustls-native-certs`, `url`, `libc`, `rustix`, `tempfile` |
 | `gripsack-fuzz` | `libfuzzer-sys`, `tempfile` | — | — |
 
-- **Dev-dependencies:** `tempfile` and `libc`, in any crate but the kernel, which has none.
-- **Engine, in use:** the decoders; `crc32fast` checks zip entries; `hex` prints digests; `thiserror` derives the one error enum per module; `serde` and `serde_json` are the frames of the helper protocol and nothing else (the manifest and the lock are lowered by hand, D-0004).
-- **Engine, carried:** everything the 0.63 Conda path needs beyond the frames. `tempfile` is the debt that matters: `fetch/conda/wheels` unpacks into private temporary directories, which breaks "the engine never names `std::fs`". It leaves with the wheel admission when the helper speaks the 1.0 protocol (#519, [store.md](store.md)). A carried name that turns out to be needed moves to **In use** with its reason in the pull request that closes #519.
+- **Dev-dependencies:** `tempfile` and `libc`, in any crate but the kernel, which has none. Tauten does not see dev-dependencies; the script checks them.
+- **Engine, in use:** the decoders, of which `bzip2` and `zstd` also open the two forms of a Conda archive; `crc32fast` checks zip entries; `hex` prints digests; `url` finds the last path segment of a download's URL (`fetch/download.rs`); `thiserror` derives the one error enum per module; `serde` and `serde_json` are the frames of the helper protocol and nothing else (the manifest and the lock are lowered by hand, D-0004).
 - **Host, in use:** `rustls-native-certs` and `webpki-roots` are the trust roots; `url` and `httpdate` parse what HTTP returns; `parking_lot` is the timed mutex of the per-host cooldown table; `sha2` hashes a body while it streams; `tempfile` is the unlinked file behind `Spool` (`net/spool.rs`, `TempSpool`); `serde` and `serde_json` read release lists and helper frames.
 - **Binary, carried:** `self-update` has its own HTTP and archive stack until its effects are behind `Net` and `Fs` (#501).
 - rustls only: no crate, and no resolved graph of the helper, may contain `openssl`, `openssl-sys` or `native-tls`.
@@ -94,8 +93,8 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | `FsRead` | `open_dir`, `read`, `read_link`, `metadata`, `read_dir`; one name relative to a held directory, never a path | everything |
 | `Fs: FsRead` | `create_file`, `write`, `set_mode`, `set_dir_mode`, `symlink`, `rename`, `rename_noreplace`, `exchange`, `unlink`, `sync_file`, `sync_dir` | lock (to write), sync, apply, rollback, gc |
 | `Net` | `get(url, token, limits) -> Body`; bounded in bytes and time, HTTPS only. The body is whole when `get` returns and can be read and sought. `tokens()`: the URL prefixes the adapter holds a token for, never a token; `token` is an index into them ([store.md](store.md), Credentials) | lock, update, sync |
-| `Spawn` | `run(launch) -> Status`: bounded, with the output captured. `exec(launch) -> !`. A `Launch` is the program, its arguments, its whole environment and its directory; nothing is inherited | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
-| `Locks` | `shared(name)`, `exclusive(name)`: wait, then a guard that releases when dropped. `held(name)`: whether anyone holds it; never waits | see Locks below |
+| `Spawn` | `run(launch) -> Status`: bounded, with the output captured. `exec(launch) -> !`. A `Launch` is the program, its arguments, its variables and its directory. For `run` they are the whole environment and nothing is inherited; `exec` is the user's own command, which keeps the environment of the process with the launch's variables set over it ([env.md](env.md)) | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
+| `Locks` | `shared(name)`, `exclusive(name)`: wait, then a guard that releases when dropped. `held(name)`: whether anyone holds it; never waits. `pass_on(guard)`: the lock stays with the program this process `exec`s and with its heirs, until the last of them exits | see Locks below |
 | `Host` | A snapshot taken once: `HOME`, `SHELL`, `PATH`, `XDG_*`, `GRIPSACK_*`, glibc version, system library directories | resolve, launch |
 | `Clock` | `now()` for deadlines only: time since an origin the adapter fixes, never a date | fetch |
 | `Spool` | `create() -> File`: scratch space that can be read, written and sought, and has no name | unpack, for decoder output whose size is not known beforehand |
@@ -107,9 +106,9 @@ What the code has today:
 - `FsRead` and `Fs` have `root`, `open_file`, `create_dir`, `remove_dir` and `remove_tree` besides the methods above. `exchange` needs both names to exist (`NotFound` otherwise) and removes nothing: the caller still holds what was displaced.
 - `Fs` has no `hard_link` and gets none ([D-0024](decisions.md)).
 - `Host` is a value, not a trait: `host_facts()` fills it once in `main` and a test writes one down. A variable the table does not name is not in it.
-- A lock's name is a `Name`, and `FlockLocks` is one directory of lock files. `MemLocks` stands for every process of a test, so a request that would wait fails there with `WouldBlock`.
+- A lock's name is a `Name`, and `FlockLocks` is one directory of lock files: `locks/` for the three locks below, and `roots/processes/` for the process roots, whose files are their own locks. `MemLocks` stands for every process of a test, so a request that would wait fails there with `WouldBlock`.
 - `Spawn::exec` returns `io::Result<Infallible>`: only the reason it could not. `MemSpawn` is a table of programs, each a function from the launch to its status; a program not in the table does not exist.
-- `git` runs through `Spawn` (`lock/git.rs`, over the pure `fetch/git.rs`), with `PATH` and `HOME` from `Host`, the proxy and certificate variables from `NetSettings`, and no other variable of the caller. The Conda helper does not yet: the host's `proc/conda.rs` speaks protocol 4 and is called by nothing (#519).
+- `git` runs through `Spawn` (`lock/git.rs`, over the pure `fetch/git.rs`), with `PATH` and `HOME` from `Host`, the proxy and certificate variables from `NetSettings`, and no other variable of the caller. The Conda helper runs through `Spawn` too (`fetch/conda/helper.rs`), with the proxy and certificate variables and nothing else, not even `PATH` and `HOME`. Its `Spawn` is the host's `proc/conda.rs` (`HelperSpawn`), which starts only the helper whose bytes hash to the release's pin.
 - `Net` fails with a closed `NetError`: not `https`, a status, too large, out of time, or anything else. `RealNet` spools the body to an unlinked temporary file, follows redirects itself and adds a token's header only while `bearer` gives the caller's index for the URL of that hop; `MemNet` answers canned URLs, holds prefixes and records every request and which ones carried a token. `bearer` is `fetch/bearer.rs` of the engine until `mirror.rs` is in the kernel (#518).
 - `NetSettings` is a value like `Host`, in `port/net.rs`: the proxy and certificate variables of [store.md](store.md) and no other, so no token. The host's `NetEnv` reads the environment once and gives `RealNet` the tokens and the engine the settings.
 - `self-update` still carries its own HTTP, archive and filesystem code in the binary; moving it behind `Net`, `Fs` and `Clock` (`update::replace_binary`, [cli.md](cli.md)) is what remains of #501.
@@ -218,9 +217,10 @@ All locks are `flock` on files under `$GRIPSACK_HOME/locks/`, always taken in th
 
 | Mechanism | Enforces | Where |
 |---|---|---|
-| `cargo tauten check` (Tauten 0.6.0, pinned by SHA-256 in the test image, Rust 1.98.0) | Tiers and layers (TAU-T001 to T004); no ambient authority in `kernel` and `core` (A000, A001); no `unwrap`, panics, indexing or unchecked arithmetic (P, N); no wildcard arm over a workspace enum (M001); typed errors (E002); no `unsafe` outside `edge` (U001); no stubs (S001); kernel purity and attributes (K001 to K003); every exception is an `#[expect]` with a reason and none in the kernel (X) | gate `test` |
-| No Tauten baseline for `manifest`, `engine`, `host`, `cli`, `gripsack` | New code starts clean and stays clean | `tauten-baseline.json` lists kernel entries only: arithmetic and indexing in the kept, proved modules |
-| `scripts/check_architecture.py` | What Tauten does not: the six crates and their inward edges, the closed and exact third-party list of every crate (read from "Third-party dependencies" above), rustls only, and that no file of `gripsack-cli` names `gripsack-host`, `std::fs`, `std::net`, `std::env` or `std::process` (but `ExitCode`). `--self-check` plants a violation of each rule | gate `test` |
+| `cargo tauten check` (Tauten 0.7.0; the release archive and its binary are pinned by SHA-256 in the test image, Rust 1.98.0) | Tiers and layers (TAU-T001, T002, T004); no dependency outside a crate's `allowed-deps` (T003); no ambient authority in `kernel` and `core` (A001), and the project's bans there (A000, below); no `unwrap`, panics, indexing or unchecked arithmetic (P, N); no wildcard arm over a workspace enum (M001); typed errors (E002); no `unsafe` outside `edge` (U001); no stubs (S001); kernel purity and attributes (K001 to K003); every exception is an `#[expect]` with a reason and none in the kernel (X) | gate `test` |
+| No Tauten baseline outside the kept kernel modules | New code starts clean and stays clean | `tauten-baseline.json` holds four entries, all TAU-X001 in `block.rs`: its file-level clippy allowance, which is the Aeneas spelling its proofs are stated over. It only shrinks (TAU-R001). The arithmetic and indexing of the kept, proved modules join it when the kernel comes under the whole profile (next row) |
+| Which crates the whole profile holds for | Code that is not clean yet gets no baseline | Today: `gripsack-manifest`, `gripsack-cli`, `gripsack`. `gripsack-kernel`, `gripsack-engine`, `gripsack-host` and `gripsack-fuzz` are held to the rules Tauten decides without clippy (closed dependency lists, layers, the attribute rules) until their findings are fixed or decided (#498 lists them by module, with the issue that owns each). So the authority rules and the project's bans do not yet run on the engine, nor the purity lints on the kernel. The kernel's findings are arithmetic and indexing in proved modules: the kept ones, which the baseline may hold, and `select`, `glob` and `tree`, which it may not; Tauten cannot yet credit a proof for them (tauten-dev/tauten#118). A crate moves when it is clean; the end state is one `cargo tauten check` over the workspace. While the gate names crates, Tauten does not run TAU-T001, T002 and H001: the declared tiers and the inward edges are `check_architecture.py`'s meanwhile |
+| `scripts/check_architecture.py` | What Tauten does not: the six crates and their inward edges crate by crate (dev- and build-dependencies too), that each crate declares the tier and layer of the table above and an `allowed-deps` equal to its row of "Third-party dependencies", that a name **In use** or **Carried** is still declared, the dev-dependencies, rustls only, and that no file of `gripsack-cli` names `gripsack-host`, `std::fs`, `std::net`, `std::env` or `std::process` (but `ExitCode`). `--self-check` plants a violation of each rule | gate `test` |
 | `scripts/check_spec.py` | Spec, claim, proof, model, test and code references agree ([README](README.md)) | gate `test` |
 | `proofs/gate.sh` | Translation drift, proofs, axioms, mutants | gate `proofs` |
 | Module header `//! Spec: docs/spec/NAME.md` | Whoever opens a file is one line from its contract | `check_spec.py` row 7 |
@@ -233,12 +233,31 @@ layers = ["kernel", "model", "engine", "host", "cli", "main"]
 [profile.release]
 overflow-checks = true
 
-# crates/gripsack-engine/Cargo.toml
+# The project's bans, for the kernel and core tiers (TAU-A000).
+[[workspace.metadata.tauten.ban]]
+path = "tar::Archive::unpack"
+tiers = ["kernel", "core"]
+reason = "…"
+
+# crates/gripsack-manifest/Cargo.toml
 [package.metadata.tauten]
 tier = "core"
-layer = "engine"
+layer = "model"
+allowed-deps = ["toml", "sha2"]
 ```
 
-Gaps filed upstream, each with the local rule that stands in until it lands: project-declared banned APIs and `ureq` (tauten-dev/tauten#114; review rule), closed dependency lists outside the kernel tier (tauten-dev/tauten#115; `check_architecture.py`), authority confined to declared modules of an edge crate (tauten-dev/tauten#116; `check_architecture.py`), runs and quiet progress for extracted machines (tauten-dev/tauten#117; needed in 1.4.0), proof credit from an existing gate (tauten-dev/tauten#118; the kernel baseline).
+**Project bans.** Tauten's own list (TAU-A001) bans the calls that reach the filesystem, the network, the environment, a process, the clock and randomness, `ureq`'s entry points among them. The workspace adds, for `kernel` and `core`:
+
+| Banned | Kind | Why |
+|---|---|---|
+| `std::fs::File`, `std::fs::OpenOptions`, `std::fs::ReadDir`, `std::fs::DirEntry` | type | The filesystem is `FsRead` and `Fs` |
+| `std::net::TcpStream`, `std::net::TcpListener`, `std::net::UdpSocket` | type | The network is `Net` |
+| `std::process::Command`, `std::process::Child` | type | A process is `Spawn` |
+| `std::time::Instant`, `std::time::SystemTime` | type | Time is `Clock`, and never a date |
+| `tar::Archive::unpack`, `tar::Entry::unpack`, `tar::Entry::unpack_in`, `zip::ZipArchive::extract`, `extract_with_options`, `extract_unwrapped_root_dir`, the stream reader's `extract` | method | They write below a path of their own; unpacking is `fetch/unpack`, confined to a held directory ([store.md](store.md), `STORE-3`) |
+
+A ban whose path no longer resolves is itself a finding, so an upgrade of `tar` or `zip` that renames one fails the gate instead of dropping the ban.
+
+Landed in Tauten 0.7.0 and adopted (#498): project bans (tauten-dev/tauten#114), closed dependency lists in every tier (tauten-dev/tauten#115) and `ureq` in the network list (tauten-dev/tauten#119). Rejected upstream: authority confined to declared modules of an edge crate (tauten-dev/tauten#116), which is why the commands are a core-tier crate ([D-0022](decisions.md)). Still open, each with the local rule that stands in: runs and quiet progress for extracted machines (tauten-dev/tauten#117; needed in 1.4.0), proof credit from an existing gate (tauten-dev/tauten#118; the kernel baseline).
 
 Tauten is used as a checker and for one Lean module (`Tauten.Machine`). Gripsack does not depend on Tauten's runtime crates. Its own benchmark found no reduction in defects from the profile; it is adopted here for what it does establish mechanically, which is that the pure crates are pure.

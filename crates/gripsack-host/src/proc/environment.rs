@@ -84,6 +84,19 @@ impl OperatorEnvironment {
         })
     }
 
+    /// The environment of a launch that inherits nothing: those of `values`
+    /// the boundary admits, and no default `PATH`. A program is then named
+    /// by an absolute path.
+    pub fn closed(values: impl IntoIterator<Item = (OsString, OsString)>) -> Self {
+        Self {
+            values: values
+                .into_iter()
+                .filter(|(key, _)| key.to_str().is_some_and(operator_key))
+                .collect(),
+            search_path: Vec::new(),
+        }
+    }
+
     /// An admitted operator value from this immutable snapshot. Missing values
     /// never fall back to the ambient environment .
     pub fn var_os(&self, name: &OsStr) -> Option<&OsStr> {
@@ -156,11 +169,9 @@ fn operator_key(name: &str) -> bool {
             | "XDG_STATE_HOME"
             | "XDG_RUNTIME_DIR"
             | "DBUS_SESSION_BUS_ADDRESS"
-            | "HTTP_PROXY"
             | "HTTPS_PROXY"
             | "ALL_PROXY"
             | "NO_PROXY"
-            | "http_proxy"
             | "https_proxy"
             | "all_proxy"
             | "no_proxy"

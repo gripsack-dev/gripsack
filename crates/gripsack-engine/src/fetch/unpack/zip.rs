@@ -21,7 +21,10 @@ fn number<const N: usize>(bytes: &[u8]) -> [u8; N] {
 }
 
 /// Bound central-directory allocations before ZipArchive builds its index.
-fn metadata_bounds<R: Read + Seek>(file: &mut R, limits: FetchLimits) -> Result<(), UnpackError> {
+pub(super) fn metadata_bounds<R: Read + Seek>(
+    file: &mut R,
+    limits: FetchLimits,
+) -> Result<(), UnpackError> {
     let length = length(file)?;
     let tail_len = length.min(65_557) as usize;
     file.seek(SeekFrom::End(-(tail_len as i64)))?;
@@ -142,7 +145,7 @@ fn metadata_bounds<R: Read + Seek>(file: &mut R, limits: FetchLimits) -> Result<
 
 /// Decode only admitted methods, with explicit decoder-memory limits.
 /// Raw ZIP readers would silently copy compressed bytes and bypass CRC.
-fn decoded<'a, R: Read + ?Sized + 'a>(
+pub(super) fn decoded<'a, R: Read + ?Sized + 'a>(
     raw: ::zip::read::ZipFile<'a, R>,
     limits: FetchLimits,
 ) -> Result<Box<dyn Read + 'a>, UnpackError> {

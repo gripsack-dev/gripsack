@@ -16,12 +16,43 @@ User-visible changes per release. Design decisions live in the
   `gripsack.ts` frontend, the IR, the executor and the undo journal are not
   carried, and 1.0 does not read the configuration or state of earlier releases.
   The development build lists the 1.0.0 commands and answers all but
-  `self-update` and `check` with "not yet implemented". See the
+  `self-update`, `init`, `check`, `sync`, `run` and `shell` with "not yet
+  implemented". See the
   [scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
   and the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
 
 ### Added
 
+- **`grip run`, `grip shell` and `grip sync`.** `grip run [-e ENV] -- CMD` runs
+  one command with the tools and `[env]` values of an environment, `grip shell`
+  starts your `$SHELL` in it, and `grip sync` only prepares it. What the store
+  lacks is downloaded and checked against `gripsack.lock`; commands are links
+  to the tools' own programs. `grip` becomes the command and does not stay
+  behind, and a running tool keeps its files through `grip gc` until it and
+  its children exit. A second run fetches and writes nothing. In this
+  development build a tool is a download (`github:`, `url:`) whose archive
+  needs no `strip`, and the lock is written by hand until `grip lock` lands.
+  [#476](https://github.com/gripsack-dev/gripsack/issues/476)
+- **`GRIPSACK_SHELL` and `GRIPSACK_ROOT`.** Inside `grip shell` and `grip run`
+  they name the environment (`api`, `api:cpp`, or `default` in the home
+  workspace) and the workspace's directory, for a prompt to show. The README
+  has the Starship snippet.
+  [#513](https://github.com/gripsack-dev/gripsack/issues/513)
+- **`grip` finds its workspace, and `grip init` starts one.** A command uses
+  the nearest `gripsack.toml` at or above the current directory or `-C DIR`,
+  else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home`
+  skips the search. `grip init [DIR]` writes a starter file and never writes
+  over one (`E0405`); `grip init --home [DIR]` makes a directory, such as a
+  fresh clone of your dotfiles, the home workspace. With no workspace, one
+  error (`E0404`) says how to create either. In a project, `grip check` notes
+  what is only deployed from the home workspace (`W0130`).
+  [#475](https://github.com/gripsack-dev/gripsack/issues/475)
+- **`gripsack.lock`, format version 1.** `grip check` reads the lock beside
+  the file: another `version` is `E0201`, a tool block that cannot be used is
+  `E0202`, and with `--locked` a lock that does not answer the file is
+  `E0220`, naming the tools. Keys and tables a newer `grip` wrote are kept
+  byte for byte. Nothing writes a lock yet.
+  [#473](https://github.com/gripsack-dev/gripsack/issues/473)
 - **`grip check` reads `gripsack.toml`.** The 1.0 schema is read in Rust, with
   nothing evaluated: every table of the RFC, tools in the short and the table
   form, environments with `extends`, `[files]`, `[hooks]`, `[home]`,
@@ -39,6 +70,17 @@ User-visible changes per release. Design decisions live in the
 
 ### Removed
 
+- **The Conda helper only solves and downloads.** It no longer builds a
+  prefix, writes receipts or runs anything of a package: Gripsack hashes every
+  archive the helper fetched, extracts it itself and owns the store. The
+  helper is given the proxy and certificate variables and nothing else of
+  your environment. ([#519](https://github.com/gripsack-dev/gripsack/issues/519))
+- Explicit wheels in Conda environments. A Python package that the channels
+  do not carry is installed by your own `pip` or `uv` inside a project.
+  ([#467](https://github.com/gripsack-dev/gripsack/issues/467))
+- Frozen Pixi lock import. Write the tool as `"conda:NAME"` with `with`, or
+  keep running Pixi for that project.
+  ([#472](https://github.com/gripsack-dev/gripsack/issues/472))
 - The unused `griplint` crate and its 20 config-linter data packs, together
   with the weekly pack-freshness watch that opened "tables lag upstream"
   issues. No `grip` command or workspace setting used them; validate a

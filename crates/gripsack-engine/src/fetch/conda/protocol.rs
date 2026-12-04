@@ -1,533 +1,397 @@
 //! Spec: docs/spec/store.md
 //!
-//! Conda helper wire protocol v4: one bounded transaction per process.
+//! The Conda helper protocol, version 5: `solve` and `download`, and nothing
+//! else (D-0025). One process serves one request: one frame on standard
+//! input, one frame on standard output.
 //!
-//! Length-prefixed JSON frames over stdio: an 8-byte little-endian `u64`
-//! length followed by that many bytes of UTF-8 JSON. Every message type uses
-//! `#[serde(deny_unknown_fields)]`; unknown fields are a hard error, never a
-//! default.
+//! A frame is an 8-byte little-endian length and then that many bytes of
+//! JSON, `{"protocol": 5, "payload": {...}}`. Both directions are bounded,
+//! and an unknown field, another version, a short frame and bytes after the
+//! frame are errors, never defaults.
 //!
-//! Each frame carries `{protocol, payload}`. The helper admits one complete
-//! request and stdin EOF before effects, then writes exactly one response.
-//! There is no persistent child or duplex handshake outside native supervision.
+//! This file names nothing but `std`, `serde`, `serde_json` and `thiserror`,
+//! because `tools/conda-helper` compiles it as its own module: the engine and
+//! the helper cannot disagree about a frame, and the helper's pinned build
+//! does not depend on the rest of the engine.
 
-use std::borrow::Cow;
-use std::collections::BTreeMap;
-use std::io::{self, Read, Write};
-
-use crate::fetch::conda::lock::{
-    LockedCondaEnvironment, LockedCondaSystemRequirements, LockedVirtualPackage,
-};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-/// The only protocol version this crate speaks.
-pub const PROTOCOL_VERSION: u64 = 4;
-pub const FRAME_HEADER_BYTES: usize = std::mem::size_of::<u64>();
-
-/// Hard cap on one request frame: 32 MiB, i.e. 2× the portable lock cap
-/// (`MAX_WORKSPACE_LOCK_BYTES` = 16 MiB in
-/// `crates/gripsack-exec/src/workspace/pins.rs`). Every request payload is
-/// lock-scale: package maps, archive path lists derived from the lock, and
-/// pixi manifest+lock captured-input bytes bounded by the same repository
-/// capture budget. An oversize frame is a hard error, never a default.
+/// The only protocol version spoken.
+pub const PROTOCOL_VERSION: u64 = 5;
+/// The length that precedes a frame's JSON.
+pub const FRAME_HEADER_BYTES: usize = 8;
+/// The most JSON one request may be: 32 MiB.
 pub const MAX_REQUEST_BYTES: u64 = 32 * 1024 * 1024;
-
-/// Hard cap on one response frame: 32 MiB, i.e. 2× the portable lock cap
-/// (`MAX_WORKSPACE_LOCK_BYTES` = 16 MiB in
-/// `crates/gripsack-exec/src/workspace/pins.rs`). A resolve response is
-/// exactly one lock-scale closure; imported/materialized responses are no
-/// larger. An oversize frame is a hard error, never a default.
+/// The most JSON one response may be: 32 MiB.
 pub const MAX_RESPONSE_BYTES: u64 = 32 * 1024 * 1024;
 
-/// A frame could not be read or written. Reading distinguishes a clean EOF at
-/// a frame boundary (`Ok(None)` from [`read_frame`]) from a truncated stream,
-/// which is always a hard error.
 #[derive(Debug, thiserror::Error)]
 pub enum FrameError {
-    #[error("frame I/O error: {0}")]
-    Io(#[from] io::Error),
-    #[error("frame of {actual} bytes exceeds the {limit}-byte cap")]
+    #[error("a frame of {actual} bytes exceeds the limit of {limit}")]
     Oversize { limit: u64, actual: u64 },
-    #[error("truncated frame: stream ended mid-frame")]
+    #[error("the frame is shorter than its length says")]
     Truncated,
-    #[error("malformed frame payload: {0}")]
-    Malformed(#[source] serde_json::Error),
-    #[error("unsupported helper protocol version {0}")]
-    Version(u64),
-    #[error("frame serialization exceeds the {limit}-byte cap")]
-    EncodingLimit { limit: u64 },
-    #[error("bytes follow the single response frame")]
+    #[error("bytes follow the frame")]
     TrailingBytes,
+    #[error("the frame is not a message of the protocol: {0}")]
+    Malformed(#[source] serde_json::Error),
+    #[error("helper protocol {0}, and this side speaks {PROTOCOL_VERSION}")]
+    Version(u64),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Message<T> {
     protocol: u64,
     payload: T,
 }
 
-impl<T> Message<T> {
-    fn admit(self) -> Result<T, FrameError> {
-        if self.protocol != PROTOCOL_VERSION {
-            return Err(FrameError::Version(self.protocol));
-        }
-        Ok(self.payload)
-    }
-}
-
-/// `resolve` request: solve from channels and baseline-adjusted virtual facts.
+/// A package the machine provides, such as `__glibc` `2.28` `0`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ResolveRequest {
+pub struct VirtualPackage {
+    pub name: String,
+    pub version: String,
+    pub build: String,
+}
+
+/// `solve`: choose the packages of one tool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SolveRequest {
     pub attempt: u64,
+    /// `https` URLs in priority order, already routed through the mirrors.
     pub channels: Vec<String>,
-    pub packages: BTreeMap<String, String>,
-    /// Conda subdir, e.g. "linux-64".
+    /// Match specifications: the package with its version, then `with`.
+    pub specs: Vec<String>,
+    /// The Conda subdirectory, `linux-64`.
     pub platform: String,
-    /// Core-measured facts, with explicitly declared floors substituted.
-    pub virtual_packages: Vec<LockedVirtualPackage>,
-    /// Exact declared floors; required even when empty.
-    pub system_requirements: LockedCondaSystemRequirements,
+    pub virtual_packages: Vec<VirtualPackage>,
 }
 
-/// `import_pixi` request: import a captured pixi manifest + lock pair.
+/// One archive to download: where to ask, and what the answer must hash to.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ImportPixiRequest {
-    pub attempt: u64,
-    /// UTF-8 pixi manifest bytes.
-    pub manifest_bytes: String,
-    /// UTF-8 pixi lock bytes.
-    pub lock_bytes: String,
-    pub environment: String,
-    pub platform: String,
-}
-
-/// One retained original archive plus its expected sha256 (64 lowercase hex).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ArchiveRef {
+pub struct Archive {
+    pub url: String,
+    /// 64 lowercase hexadecimal digits.
     pub sha256: String,
-    pub path: String,
 }
 
-/// `materialize` request: install a locked closure from retained archives.
-/// Frozen materialization never solves and does no network I/O.
+/// `download`: fetch archives into a directory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MaterializeRequest<'a> {
+pub struct DownloadRequest {
     pub attempt: u64,
-    /// 64-hex closure digest of the lock this materialization serves.
-    pub lock_digest: String,
-    /// Complete frozen records, including repodata patches and install policy.
-    pub closure: Cow<'a, LockedCondaEnvironment>,
-    /// Absolute path the installed bytes must be patched for.
-    pub final_prefix: String,
-    /// Absolute path, exists and empty; the tree is written here.
-    pub staging_dir: String,
-    pub archives: Vec<ArchiveRef>,
+    pub archives: Vec<Archive>,
+    /// An absolute path to an existing, empty directory. Each archive
+    /// becomes one file there, named by its `sha256`.
+    pub directory: String,
+    /// The most bytes one archive may have.
+    pub max_bytes: u64,
 }
 
-/// Every request the helper accepts, internally tagged by `kind`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum Request<'a> {
-    Resolve(ResolveRequest),
-    ImportPixi(ImportPixiRequest),
-    Materialize(MaterializeRequest<'a>),
+pub enum Request {
+    Solve(SolveRequest),
+    Download(DownloadRequest),
 }
 
-impl Request<'_> {
+impl Request {
     pub fn attempt(&self) -> u64 {
         match self {
-            Request::Resolve(r) => r.attempt,
-            Request::ImportPixi(r) => r.attempt,
-            Request::Materialize(r) => r.attempt,
+            Self::Solve(request) => request.attempt,
+            Self::Download(request) => request.attempt,
         }
     }
 }
 
-/// `resolved` response: the solved, normalized closure.
+/// One package of a solve.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ResolvedResponse {
-    pub attempt: u64,
-    pub environment: LockedCondaEnvironment,
-}
-
-/// `imported` response: the imported, normalized closure.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ImportedResponse {
-    pub attempt: u64,
-    pub environment: LockedCondaEnvironment,
-}
-
-/// One written receipt: `conda_meta` is the receipt path relative to the
-/// staging directory.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MaterializedPackage {
+pub struct SolvedPackage {
     pub name: String,
-    pub conda_meta: String,
+    pub version: String,
+    pub build: String,
+    /// `linux-64` or `noarch`.
+    pub subdir: String,
+    /// The archive's name in that subdirectory.
+    pub file_name: String,
+    /// 64 lowercase hexadecimal digits.
+    pub sha256: String,
+    pub size: u64,
+    /// Which of the request's `channels` it came from, counted from zero.
+    /// No URL is part of an answer: the engine composes it.
+    pub channel: u64,
 }
 
-/// Advisory installed-wheel receipt, independently reconstructed by the core.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct MaterializedWheel {
-    pub name: String,
-    pub wheel_meta: String,
-}
-
-/// `materialized` response. Advisory only: the core re-validates the tree.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MaterializedResponse {
+pub struct SolvedResponse {
     pub attempt: u64,
-    pub lock_digest: String,
-    pub platform: String,
-    pub final_prefix: String,
-    pub packages: Vec<MaterializedPackage>,
-    pub wheels: Vec<MaterializedWheel>,
+    pub packages: Vec<SolvedPackage>,
 }
 
-/// `error` response for a failed request (`attempt` echoes the request when
-/// the failure is attributable to one).
+/// One file the helper wrote, named by `sha256` in the request's directory.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadedFile {
+    pub sha256: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DownloadedResponse {
+    pub attempt: u64,
+    pub files: Vec<DownloadedFile>,
+}
+
+/// The request failed. `attempt` is absent when no request could be read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ErrorResponse {
     pub attempt: Option<u64>,
-    pub code: String,
     pub message: String,
 }
 
-/// Every response the helper can send, internally tagged by `kind`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Response {
-    Resolved(ResolvedResponse),
-    Imported(ImportedResponse),
-    Materialized(MaterializedResponse),
+    Solved(SolvedResponse),
+    Downloaded(DownloadedResponse),
     Error(ErrorResponse),
 }
 
-/// Reads exactly `buf.len()` bytes. Returns `Ok(false)` only when the stream
-/// ends cleanly *before the first byte*; EOF anywhere later is a hard
-/// truncation error.
-fn read_header(reader: &mut impl Read, buf: &mut [u8]) -> Result<bool, FrameError> {
-    let mut filled = 0;
-    while filled < buf.len() {
-        match reader.read(&mut buf[filled..]) {
-            Ok(0) if filled == 0 => return Ok(false),
-            Ok(0) => return Err(FrameError::Truncated),
-            Ok(n) => filled += n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(FrameError::Io(e)),
-        }
-    }
-    Ok(true)
-}
-
-/// Writes `value` as one length-prefixed JSON frame, enforcing `max` as a hard
-/// cap (oversize payloads are rejected, never silently split or truncated).
-pub fn write_frame<W: Write, T: Serialize>(
-    writer: &mut W,
-    value: &T,
-    max: u64,
-) -> Result<(), FrameError> {
-    let frame = encode_frame(value, max)?;
-    writer.write_all(&frame)?;
-    writer.flush()?;
-    Ok(())
-}
-
-/// A writer that refuses to grow past `limit` with `InvalidInput`.
-struct Bounded {
-    bytes: Vec<u8>,
-    limit: usize,
-}
-
-impl Write for Bounded {
-    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        if self.bytes.len().saturating_add(buf.len()) > self.limit {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "frame exceeds its byte limit",
-            ));
-        }
-        self.bytes.extend_from_slice(buf);
-        Ok(buf.len())
-    }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
-}
-
-fn encode_frame(value: &impl Serialize, max: u64) -> Result<Vec<u8>, FrameError> {
-    let limit = usize::try_from(max)
-        .ok()
-        .and_then(|limit| limit.checked_add(FRAME_HEADER_BYTES))
-        .ok_or(FrameError::EncodingLimit { limit: max })?;
-    let mut frame = Bounded {
-        bytes: Vec::new(),
-        limit,
+fn encode<T: Serialize>(payload: &T, limit: u64) -> Result<Vec<u8>, FrameError> {
+    let message = Message {
+        protocol: PROTOCOL_VERSION,
+        payload,
     };
-    frame.write_all(&[0; FRAME_HEADER_BYTES])?;
-    serde_json::to_writer(&mut frame, value).map_err(|error| {
-        if error.io_error_kind() == Some(io::ErrorKind::InvalidInput) {
-            FrameError::EncodingLimit { limit: max }
-        } else {
-            FrameError::Malformed(error)
-        }
-    })?;
-    let mut frame = frame.bytes;
-    let length = (frame.len() - FRAME_HEADER_BYTES) as u64;
-    frame[..FRAME_HEADER_BYTES].copy_from_slice(&length.to_le_bytes());
-    Ok(frame)
-}
-
-/// Encode directly into the supervised input buffer, without a second payload copy.
-pub fn encode_request(request: &Request<'_>) -> Result<Vec<u8>, FrameError> {
-    encode_frame(
-        &Message {
-            protocol: PROTOCOL_VERSION,
-            payload: request,
-        },
-        MAX_REQUEST_BYTES,
-    )
-}
-
-/// Reads one length-prefixed JSON frame, enforcing `max` as a hard cap.
-/// Returns `Ok(None)` on a clean EOF at a frame boundary; oversize, truncated,
-/// and garbage frames are hard errors.
-pub fn read_frame<R: Read, T: DeserializeOwned>(
-    reader: &mut R,
-    max: u64,
-) -> Result<Option<T>, FrameError> {
-    let mut len = [0u8; 8];
-    if !read_header(reader, &mut len)? {
-        return Ok(None);
-    }
-    let n = u64::from_le_bytes(len);
-    if n > max {
+    let json = serde_json::to_vec(&message).map_err(FrameError::Malformed)?;
+    let length = json.len() as u64;
+    if length > limit {
         return Err(FrameError::Oversize {
-            limit: max,
-            actual: n,
-        });
-    }
-    let mut body = vec![0u8; n as usize];
-    reader.read_exact(&mut body).map_err(|e| {
-        if e.kind() == io::ErrorKind::UnexpectedEof {
-            FrameError::Truncated
-        } else {
-            FrameError::Io(e)
-        }
-    })?;
-    serde_json::from_slice(&body)
-        .map(Some)
-        .map_err(FrameError::Malformed)
-}
-
-/// Client → helper: a [`Request`] under [`MAX_REQUEST_BYTES`].
-pub fn write_request_frame<W: Write>(
-    writer: &mut W,
-    request: &Request<'_>,
-) -> Result<(), FrameError> {
-    write_frame(
-        writer,
-        &Message {
-            protocol: PROTOCOL_VERSION,
-            payload: request,
-        },
-        MAX_REQUEST_BYTES,
-    )
-}
-
-/// Helper-side read of a [`Request`] under [`MAX_REQUEST_BYTES`].
-pub fn read_request_frame<R: Read>(reader: &mut R) -> Result<Option<Request<'static>>, FrameError> {
-    read_frame::<_, Message<Request<'static>>>(reader, MAX_REQUEST_BYTES)?
-        .map(Message::admit)
-        .transpose()
-}
-
-/// Helper → client: a [`Response`] under [`MAX_RESPONSE_BYTES`].
-pub fn write_response_frame<W: Write>(
-    writer: &mut W,
-    response: &Response,
-) -> Result<(), FrameError> {
-    write_frame(
-        writer,
-        &Message {
-            protocol: PROTOCOL_VERSION,
-            payload: response,
-        },
-        MAX_RESPONSE_BYTES,
-    )
-}
-
-/// Client-side read of a [`Response`] under [`MAX_RESPONSE_BYTES`].
-pub fn read_response_frame<R: Read>(reader: &mut R) -> Result<Option<Response>, FrameError> {
-    read_frame::<_, Message<Response>>(reader, MAX_RESPONSE_BYTES)?
-        .map(Message::admit)
-        .transpose()
-}
-
-/// Decode one completed native output stream without copying its frame body.
-pub fn decode_response_frame(frame: &[u8]) -> Result<Response, FrameError> {
-    let header = frame
-        .get(..FRAME_HEADER_BYTES)
-        .ok_or(FrameError::Truncated)?;
-    let length = u64::from_le_bytes(header.try_into().map_err(|_| FrameError::Truncated)?);
-    if length > MAX_RESPONSE_BYTES {
-        return Err(FrameError::Oversize {
-            limit: MAX_RESPONSE_BYTES,
+            limit,
             actual: length,
         });
     }
-    let end = FRAME_HEADER_BYTES + length as usize;
-    let body = frame
-        .get(FRAME_HEADER_BYTES..end)
+    let mut frame = Vec::with_capacity(FRAME_HEADER_BYTES.saturating_add(json.len()));
+    frame.extend_from_slice(&length.to_le_bytes());
+    frame.extend_from_slice(&json);
+    Ok(frame)
+}
+
+fn decode<T: DeserializeOwned>(frame: &[u8], limit: u64) -> Result<T, FrameError> {
+    let (header, rest) = frame
+        .split_first_chunk::<FRAME_HEADER_BYTES>()
         .ok_or(FrameError::Truncated)?;
-    if frame.len() != end {
+    let length = u64::from_le_bytes(*header);
+    if length > limit {
+        return Err(FrameError::Oversize {
+            limit,
+            actual: length,
+        });
+    }
+    let length = usize::try_from(length).map_err(|_| FrameError::Truncated)?;
+    let (json, trailing) = rest.split_at_checked(length).ok_or(FrameError::Truncated)?;
+    if !trailing.is_empty() {
         return Err(FrameError::TrailingBytes);
     }
-    serde_json::from_slice::<Message<Response>>(body)
-        .map_err(FrameError::Malformed)?
-        .admit()
+    // The version is read before the payload, so another version is said to
+    // be one and not a payload with unknown fields.
+    let message: Message<serde_json::Value> =
+        serde_json::from_slice(json).map_err(FrameError::Malformed)?;
+    if message.protocol != PROTOCOL_VERSION {
+        return Err(FrameError::Version(message.protocol));
+    }
+    serde_json::from_value(message.payload).map_err(FrameError::Malformed)
+}
+
+/// The one frame a helper process is given.
+pub fn encode_request(request: &Request) -> Result<Vec<u8>, FrameError> {
+    encode(request, MAX_REQUEST_BYTES)
+}
+
+/// Everything the helper read from standard input, as one request.
+pub fn decode_request(frame: &[u8]) -> Result<Request, FrameError> {
+    decode(frame, MAX_REQUEST_BYTES)
+}
+
+/// The one frame a helper process prints.
+pub fn encode_response(response: &Response) -> Result<Vec<u8>, FrameError> {
+    encode(response, MAX_RESPONSE_BYTES)
+}
+
+/// Everything the helper printed, as one response.
+pub fn decode_response(frame: &[u8]) -> Result<Response, FrameError> {
+    decode(frame, MAX_RESPONSE_BYTES)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    #[test]
-    fn resolve_protocol_requires_and_preserves_declared_system_policy() {
-        let declared: crate::fetch::conda::lock::CondaSystemRequirements =
-            serde_json::from_value(serde_json::json!({
-                "libc":{"family":"glibc","version":"2.28"}, "linux":"4.18"
-            }))
-            .unwrap();
-        let request = Request::Resolve(ResolveRequest {
+    fn solve() -> Request {
+        Request::Solve(SolveRequest {
             attempt: 7,
-            channels: vec!["conda-forge".into()],
-            packages: BTreeMap::from([("python".into(), "*".into())]),
+            channels: vec!["https://conda.anaconda.org/conda-forge".into()],
+            specs: vec!["python 3.13".into(), "pip".into()],
             platform: "linux-64".into(),
-            virtual_packages: vec![
-                LockedVirtualPackage {
-                    name: "__glibc".into(),
-                    version: "2.28".into(),
-                    build: "0".into(),
-                },
-                LockedVirtualPackage {
-                    name: "__linux".into(),
-                    version: "4.18".into(),
-                    build: "0".into(),
-                },
-            ],
-            system_requirements: declared.locked().unwrap(),
-        });
-        let mut frame = Vec::new();
-        write_request_frame(&mut frame, &request).unwrap();
-        assert_eq!(
-            read_request_frame(&mut frame.as_slice()).unwrap().unwrap(),
-            request
-        );
-        let mut wire = serde_json::to_value(Message {
-            protocol: PROTOCOL_VERSION,
-            payload: request,
+            virtual_packages: vec![VirtualPackage {
+                name: "__glibc".into(),
+                version: "2.28".into(),
+                build: "0".into(),
+            }],
         })
-        .unwrap();
-        wire["payload"]
-            .as_object_mut()
-            .unwrap()
-            .remove("system_requirements");
-        let raw = serde_json::to_vec(&wire).unwrap();
-        let mut frame = (raw.len() as u64).to_le_bytes().to_vec();
-        frame.extend_from_slice(&raw);
+    }
+
+    fn download() -> Request {
+        Request::Download(DownloadRequest {
+            attempt: 8,
+            archives: vec![Archive {
+                url: "https://conda.anaconda.org/conda-forge/noarch/pip-25.conda".into(),
+                sha256: "ab".repeat(32),
+            }],
+            directory: "/state/staging/3".into(),
+            max_bytes: 1024,
+        })
+    }
+
+    fn responses() -> [Response; 3] {
+        [
+            Response::Solved(SolvedResponse {
+                attempt: 7,
+                packages: vec![SolvedPackage {
+                    name: "pip".into(),
+                    version: "25".into(),
+                    build: "pyh_0".into(),
+                    subdir: "noarch".into(),
+                    file_name: "pip-25-pyh_0.conda".into(),
+                    sha256: "cd".repeat(32),
+                    size: 12,
+                    channel: 0,
+                }],
+            }),
+            Response::Downloaded(DownloadedResponse {
+                attempt: 8,
+                files: vec![DownloadedFile {
+                    sha256: "ab".repeat(32),
+                    size: 12,
+                }],
+            }),
+            Response::Error(ErrorResponse {
+                attempt: None,
+                message: "no".into(),
+            }),
+        ]
+    }
+
+    /// A frame around `json`, whatever it says.
+    fn framed(json: &str) -> Vec<u8> {
+        let mut frame = (json.len() as u64).to_le_bytes().to_vec();
+        frame.extend_from_slice(json.as_bytes());
+        frame
+    }
+
+    #[test]
+    fn every_message_survives_its_frame() {
+        for request in [solve(), download()] {
+            let frame = encode_request(&request).unwrap();
+            assert_eq!(decode_request(&frame).unwrap(), request);
+        }
+        for response in responses() {
+            let frame = encode_response(&response).unwrap();
+            assert_eq!(decode_response(&frame).unwrap(), response);
+        }
+    }
+
+    #[test]
+    fn the_wire_form_is_the_one_the_spec_gives() {
+        let frame = encode_request(&download()).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&frame[8..]).unwrap();
+        assert_eq!(json["protocol"], 5);
+        assert_eq!(json["payload"]["kind"], "download");
+        assert_eq!(json["payload"]["attempt"], 8);
+        assert_eq!(
+            u64::from_le_bytes(frame[..8].try_into().unwrap()),
+            frame.len() as u64 - 8
+        );
+    }
+
+    #[test]
+    fn only_solve_and_download_are_requests() {
+        for kind in ["resolve", "materialize", "import_pixi", "install_wheels"] {
+            let frame = framed(&format!(
+                r#"{{"protocol":5,"payload":{{"kind":"{kind}","attempt":1}}}}"#
+            ));
+            assert!(
+                matches!(decode_request(&frame), Err(FrameError::Malformed(_))),
+                "{kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn another_version_is_refused_as_a_version() {
+        let old = framed(r#"{"protocol":4,"payload":{"kind":"resolve","attempt":1}}"#);
+        assert!(matches!(decode_request(&old), Err(FrameError::Version(4))));
+        let response = framed(r#"{"protocol":6,"payload":{"kind":"solved"}}"#);
         assert!(matches!(
-            read_request_frame(&mut frame.as_slice()),
+            decode_response(&response),
+            Err(FrameError::Version(6))
+        ));
+    }
+
+    #[test]
+    fn an_unknown_or_a_missing_field_is_refused() {
+        let unknown = framed(
+            r#"{"protocol":5,"payload":{"kind":"solve","attempt":1,"channels":[],"specs":[],"platform":"linux-64","virtual_packages":[],"wheels":[]}}"#,
+        );
+        assert!(matches!(
+            decode_request(&unknown),
+            Err(FrameError::Malformed(_))
+        ));
+        let missing = framed(r#"{"protocol":5,"payload":{"kind":"solve","attempt":1}}"#);
+        assert!(matches!(
+            decode_request(&missing),
+            Err(FrameError::Malformed(_))
+        ));
+        let outside = framed(r#"{"protocol":5,"payload":{"kind":"error","message":"x"},"x":1}"#);
+        assert!(matches!(
+            decode_response(&outside),
             Err(FrameError::Malformed(_))
         ));
     }
 
     #[test]
-    fn unknown_fields_are_rejected() {
-        let raw = br#"{"protocol":4,"payload":{"kind":"resolve","attempt":1,"channels":[],"packages":{},"platform":"linux-64","virtual_packages":[],"system_requirements":{},"bogus":1}}"#;
-        let mut frame = Vec::new();
-        frame.extend_from_slice(&(raw.len() as u64).to_le_bytes());
-        frame.extend_from_slice(raw);
+    fn a_frame_is_exactly_its_length() {
+        let frame = encode_request(&solve()).unwrap();
+        for cut in [0, 3, 8, frame.len() - 1] {
+            assert!(
+                matches!(decode_request(&frame[..cut]), Err(FrameError::Truncated)),
+                "{cut}"
+            );
+        }
+        let mut longer = frame.clone();
+        longer.push(b'\n');
         assert!(matches!(
-            read_request_frame(&mut &frame[..]),
-            Err(FrameError::Malformed(_))
-        ));
-    }
-
-    #[test]
-    fn unsupported_versions_and_extra_response_frames_are_refused() {
-        let request = br#"{"protocol":2,"payload":{"kind":"resolve","attempt":1,"channels":[],"packages":{},"platform":"linux-64","virtual_packages":[],"system_requirements":{}}}"#;
-        let mut frame = (request.len() as u64).to_le_bytes().to_vec();
-        frame.extend_from_slice(request);
-        assert!(matches!(
-            read_request_frame(&mut frame.as_slice()),
-            Err(FrameError::Version(2))
-        ));
-        let response = Response::Error(ErrorResponse {
-            attempt: Some(1),
-            code: "fixture".into(),
-            message: "refused".into(),
-        });
-        let mut frame = Vec::new();
-        write_response_frame(&mut frame, &response).unwrap();
-        assert_eq!(decode_response_frame(&frame).unwrap(), response);
-        frame.push(0);
-        assert!(matches!(
-            decode_response_frame(&frame),
+            decode_request(&longer),
             Err(FrameError::TrailingBytes)
         ));
     }
 
     #[test]
-    fn serialization_limit_never_publishes_a_partial_frame() {
-        let mut wire = Vec::new();
-        assert!(write_frame(&mut wire, &"too-large", 4).is_err());
-        assert!(wire.is_empty());
-    }
-
-    #[test]
-    fn oversize_frame_is_rejected() {
-        let mut frame = Vec::new();
-        frame.extend_from_slice(&(MAX_REQUEST_BYTES + 1).to_le_bytes());
+    fn a_length_over_the_limit_is_refused_before_the_body_is_read() {
+        let frame = (MAX_RESPONSE_BYTES + 1).to_le_bytes();
         assert!(matches!(
-            read_request_frame(&mut &frame[..]),
+            decode_response(&frame),
             Err(FrameError::Oversize { .. })
         ));
-    }
-
-    #[test]
-    fn truncated_frame_is_rejected() {
-        let mut frame = Vec::new();
-        frame.extend_from_slice(&100u64.to_le_bytes());
-        frame.extend_from_slice(b"{}");
         assert!(matches!(
-            read_request_frame(&mut &frame[..]),
-            Err(FrameError::Truncated)
-        ));
-    }
-
-    #[test]
-    fn clean_eof_is_none() {
-        let empty: &[u8] = &[];
-        assert!(read_request_frame(&mut &empty[..]).unwrap().is_none());
-    }
-
-    #[test]
-    fn partial_header_is_truncated() {
-        let partial: &[u8] = &[1, 2, 3];
-        assert!(matches!(
-            read_request_frame(&mut &partial[..]),
-            Err(FrameError::Truncated)
+            encode(&"too long", 4),
+            Err(FrameError::Oversize { limit: 4, .. })
         ));
     }
 }

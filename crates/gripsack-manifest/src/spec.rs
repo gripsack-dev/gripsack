@@ -6,6 +6,7 @@
 //! computed from the `Tool`, which has none of them.
 
 use crate::model::{Bin, Defaults, Libc, Source, Tool};
+use crate::names::{Invalid, hex};
 use sha2::{Digest, Sha256};
 use std::fmt;
 
@@ -14,6 +15,18 @@ use std::fmt;
 pub struct SpecDigest([u8; 8]);
 
 impl SpecDigest {
+    /// The digest written as sixteen lower-case hexadecimal digits, as the
+    /// lock holds it.
+    ///
+    /// # Errors
+    ///
+    /// `text` is not exactly 16 digits, or one of them is not `0` to `9` or `a` to `f`.
+    pub fn new(text: &str) -> Result<Self, Invalid> {
+        hex(text)
+            .map(SpecDigest)
+            .ok_or(Invalid("a spec digest is 16 lower-case hexadecimal digits"))
+    }
+
     pub fn as_bytes(&self) -> &[u8; 8] {
         &self.0
     }

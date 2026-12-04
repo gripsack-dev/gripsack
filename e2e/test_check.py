@@ -1,7 +1,8 @@
-"""`grip check`: the real binary reads `gripsack.toml`, offline (docs/spec/cli.md, manifest.md).
+"""`grip check`: the real binary reads `gripsack.toml` and `gripsack.lock`, offline
+(docs/spec/cli.md, manifest.md, lock.md).
 
-Exit status 0 when the file is valid, 2 when it is not. Text goes to stderr in
-the fixed shape; `--json` writes one object to stdout.
+Exit status 0 when the file and the lock are valid, 2 when they are not. Text goes to
+stderr in the fixed shape; `--json` writes one object to stdout.
 """
 import json
 
@@ -83,9 +84,21 @@ def workspace(sandbox, text, name="work"):
     return directory
 
 
+def home_workspace(sandbox, text):
+    """The home workspace of the sandbox: `~/.config/gripsack`."""
+    directory = sandbox / ".config/gripsack"
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "gripsack.toml").write_text(text)
+    return directory
+
+
 def test_a_valid_file_passes_silently(sandbox):
-    for index, text in enumerate([PROJECT, HOME, MACHINES, ""]):
+    for index, text in enumerate([PROJECT, ""]):
         result = grip("check", cwd=workspace(sandbox, text, f"w{index}"))
+        assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), text
+    # The files that say what a home is are checked where they are deployed from.
+    for text in [HOME, MACHINES]:
+        result = grip("check", cwd=home_workspace(sandbox, text))
         assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), text
 
 
@@ -114,7 +127,7 @@ def test_json_is_one_object_on_stdout(sandbox):
     assert BROKEN.encode()[first["start"]:first["end"]] == b'"npm:fish"'
     assert first["notes"] == [] and first["help"].startswith('write "KIND:LOCATION"')
 
-    clean = grip("check", "--json", cwd=workspace(sandbox, HOME, "clean"))
+    clean = grip("check", "--json", cwd=workspace(sandbox, PROJECT, "clean"))
     assert (clean.returncode, clean.stderr) == (0, "")
     assert json.loads(clean.stdout) == {"diagnostics": []}
 
@@ -140,3 +153,164 @@ def test_check_reads_and_writes_nothing_else(sandbox):
     before = sorted(path.relative_to(sandbox) for path in sandbox.rglob("*"))
     assert grip("check", cwd=directory).returncode == 0
     assert sorted(path.relative_to(sandbox) for path in sandbox.rglob("*")) == before
+
+
+# The spec digests of these two declarations (docs/spec/manifest.md, "The spec digest").
+TOOLS = """\
+[tools]
+ripgrep = "github:BurntSushi/ripgrep"
+fd      = "github:sharkdp/fd@10"
+"""
+SHA = "4cf9" + "0" * 56 + "4d8e"
+LOCK = f"""\
+# gripsack.lock. Written by grip; do not edit.
+version = 1
+
+[[tool]]
+name = "fd"
+source = "github:sharkdp/fd@10"
+spec = "dc703b99f78ced32"
+version = "v10.2.0"
+inferred = ["asset", "strip", "bin", "abi"]
+
+[tool.linux-x86_64]
+url = "https://github.com/sharkdp/fd/releases/download/v10.2.0/fd-v10.2.0-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "{SHA}"
+tree = "{SHA}"
+strip = 1
+bin = {{ fd = "fd" }}
+
+[[tool]]
+name = "ripgrep"
+source = "github:BurntSushi/ripgrep"
+spec = "8a6000952a4fa675"
+version = "14.1.1"
+inferred = ["asset", "strip", "bin", "abi"]
+attested = true                      # a key of a later grip
+
+[tool.linux-x86_64]
+url = "https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "{SHA}"
+tree = "{SHA}"
+strip = 1
+bin = {{ rg = "rg" }}
+
+[provenance]
+policy = "a table of a later grip"
+"""
+
+
+def locked_workspace(sandbox, text=TOOLS, lock=LOCK, name="locked"):
+    directory = workspace(sandbox, text, name)
+    (directory / "gripsack.lock").write_text(lock)
+    return directory
+
+
+def test_a_lock_that_answers_the_file_passes_also_under_locked(sandbox):
+    directory = locked_workspace(sandbox)
+    for args in (["check"], ["check", "--locked"], ["--locked", "check", "--json"]):
+        result = grip(*args, cwd=directory)
+        assert (result.returncode, result.stderr) == (0, ""), args
+    assert (directory / "gripsack.lock").read_text() == LOCK, "check writes nothing"
+
+
+def test_a_stale_lock_is_refused_only_under_locked(sandbox):
+    # One line changed, one tool added, one removed.
+    changed = TOOLS.replace("fd@10", "fd@9").replace("ripgrep = ", "bat = \"github:sharkdp/bat\"\nrg = ")
+    directory = locked_workspace(sandbox, changed)
+    assert (grip("check", cwd=directory).returncode, grip("check", cwd=directory).stderr) == (0, "")
+    result = grip("check", "--locked", cwd=directory)
+    assert result.returncode == 2
+    assert result.stderr == """\
+error[E0220]: the lock is not settled and `--locked` forbids completing it: `bat`, `fd`, `rg`, `ripgrep`
+ --> gripsack.toml:2:7
+  |
+2 | bat = "github:sharkdp/bat"
+  |       ^^^^^^^^^^^^^^^^^^^^
+ --> gripsack.toml:4:11
+  |
+4 | fd      = "github:sharkdp/fd@9"
+  |           --------------------- changed since it was locked
+ --> gripsack.toml:3:6
+  |
+3 | rg = "github:BurntSushi/ripgrep"
+  |      --------------------------- not in the lock
+  = note: `bat` is not in the lock
+  = note: `ripgrep` is in the lock and no longer in the file
+  = help: run `grip lock` and commit `gripsack.lock`, or drop `--locked`
+"""
+    # No lock at all is a lock with nothing in it.
+    bare = workspace(sandbox, TOOLS, "bare")
+    assert grip("check", cwd=bare).returncode == 0
+    result = grip("check", "--locked", "--json", cwd=bare)
+    assert result.returncode == 2
+    (diagnostic,) = json.loads(result.stdout)["diagnostics"]
+    assert diagnostic["code"] == "E0220"
+    assert diagnostic["message"].endswith(": `fd`, `ripgrep`")
+    assert not (bare / "gripsack.lock").exists()
+
+
+def test_a_lock_of_another_version_is_one_error(sandbox):
+    directory = locked_workspace(sandbox, lock=LOCK.replace("version = 1", "version = 2"))
+    result = grip("check", cwd=directory)
+    assert result.returncode == 2
+    assert result.stderr == """\
+error[E0201]: this lock needs a newer grip: it states a `version` other than 1
+ --> gripsack.lock:2:11
+  |
+2 | version = 2
+  |           ^
+  = help: update with `grip self-update`
+"""
+
+
+def test_a_broken_lock_and_a_broken_file_are_both_reported(sandbox):
+    lock = LOCK.replace('strip = 1\nbin = { fd = "fd" }\n', "").replace(f'sha256 = "{SHA}"', 'sha256 = "4cf9"', 1)
+    directory = locked_workspace(sandbox, BROKEN, lock)
+    result = grip("check", "--json", cwd=directory)
+    assert result.returncode == 2
+    found = [(d["code"], d["file"]) for d in json.loads(result.stdout)["diagnostics"]]
+    assert found == [("E0104", "gripsack.toml"), ("E0111", "gripsack.toml"), ("E0102", "gripsack.toml"),
+                     ("E0202", "gripsack.lock"), ("E0202", "gripsack.lock"), ("E0202", "gripsack.lock")]
+    text = grip("check", cwd=directory).stderr
+    assert "error[E0202]: the lock entry of `fd` has no `strip`\n --> gripsack.lock:4:1\n" in text
+    assert "error[E0202]: `4cf9` is not a valid SHA-256: a SHA-256 is 64 lower-case hexadecimal digits\n" in text
+    assert "= help: remove the `[[tool]]` block of `fd`, then run `grip lock`\n" in text
+
+    not_toml = locked_workspace(sandbox, lock="version = 1\n[[tool]\n", name="not-toml")
+    result = grip("check", cwd=not_toml)
+    assert result.returncode == 2
+    assert result.stderr.startswith("error[E0101]: ")
+    assert " --> gripsack.lock:2:" in result.stderr
+
+
+def test_a_project_is_told_what_is_only_deployed_from_the_home_workspace(sandbox):
+    directory = workspace(sandbox, HOME + '\n[home]\nkeep_generations = 3\n', "dotfiles")
+    (directory / "home").mkdir()
+    result = grip("check", cwd=directory)
+    assert result.returncode == 0, "a note is not an error"
+    assert result.stdout == ""
+    assert result.stderr == """\
+warning[W0130]: `[files]` is not deployed from a project
+  --> gripsack.toml:10:26
+   |
+10 | "~/.config/git/config" = "copy"      # a real file; your edits are kept
+   |                          ^^^^^^
+   = help: it takes effect in the home workspace; `grip init --home` makes this directory the home workspace
+
+warning[W0130]: `[home]` is not deployed from a project
+  --> gripsack.toml:14:20
+   |
+14 | keep_generations = 3
+   |                    ^
+   = help: it takes effect in the home workspace; `grip init --home` makes this directory the home workspace
+
+warning[W0130]: `home/` is not deployed from a project
+  = help: it takes effect in the home workspace; `grip init --home` makes this directory the home workspace
+"""
+    codes = [d["code"] for d in json.loads(grip("check", "--json", cwd=directory).stdout)["diagnostics"]]
+    assert codes == ["W0130", "W0130", "W0130"]
+    # The same directory as the home workspace has nothing to be told.
+    assert grip("init", "--home", cwd=directory).returncode == 0
+    result = grip("check", cwd=directory)
+    assert (result.returncode, result.stderr) == (0, "")

@@ -9,7 +9,7 @@ import tempfile
 
 from seeds import build
 
-TARGETS = ("archive",)
+TARGETS = ("archive", "lock")
 ROOT = Path(__file__).resolve().parent
 
 

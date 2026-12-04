@@ -9,12 +9,15 @@ Dependencies point down the ring table only: `gripsack` (the binary, wiring) ->
 Every workspace member declares the workspace crates it may depend on
 (`INWARD`); an edge outside that set, an undeclared member, or a crate of an
 earlier layout (`RETIRED`) reappearing as a member or a dependency is a
-violation. Every crate has a closed and exact third-party list, read from the
-table "Third-party dependencies" of docs/spec/architecture.md (D-0023): a
-dependency the crate's row does not name is a violation, and so is a name under
-"In use" or "Carried" that the crate no longer declares. No member may pull an
-openssl/native-tls stack (rustls only, AGENTS.md), every crate declares its
-Tauten tier and layer, and no file of `gripsack-cli` names `gripsack-host` or
+violation. Every crate has a closed and exact third-party list in the table
+"Third-party dependencies" of docs/spec/architecture.md (D-0023). That a crate
+depends on nothing outside its list is `cargo tauten check`'s to decide
+(TAU-T003, over the crate's `allowed-deps`), not this script's. What is checked
+here is what Tauten does not see: that `allowed-deps` is the crate's row of the
+table and nothing else, that a name under "In use" or "Carried" is still
+declared, and the dev-dependencies. No member may pull an openssl/native-tls
+stack (rustls only, AGENTS.md), every crate declares the Tauten tier and layer
+the spec gives it, and no file of `gripsack-cli` names `gripsack-host` or
 ambient authority (docs/spec/cli.md, CLI-3). The checked universe
 comes from the root `[workspace]` membership globs, never a `crates/`
 directory listing, so members outside `crates/` (the fuzz crate) cannot escape
@@ -51,7 +54,8 @@ RETIRED = frozenset({
     "gripsack-ir", "gripsack-config", "gripsack-exec", "gripsack-fetch", "gripsack-conda",
     "gripsack-trace", "gripsack-fs", "gripsack-policy", "gripsack-process", "gripsack-store",
 })
-# Tauten tier and layer per crate (`[package.metadata.tauten]`).
+# Tauten tier and layer per crate (`[package.metadata.tauten]`). Tauten checks
+# the code against the tier a crate declares; this is the tier it must declare.
 TAUTEN: dict[str, tuple[str, str]] = {
     "gripsack-kernel": ("kernel", "kernel"),
     "gripsack-manifest": ("core", "model"),
@@ -169,6 +173,20 @@ def violations(
     wanted = TAUTEN.get(crate)
     if wanted and (declared.get("tier"), declared.get("layer")) != wanted:
         issues.append(f"{crate}: [package.metadata.tauten] must be tier={wanted[0]!r}, layer={wanted[1]!r}")
+    if allowed is not None:
+        listed = declared.get("allowed-deps")
+        if not isinstance(listed, list) or not all(isinstance(name, str) for name in listed):
+            issues.append(
+                f"{crate}: [package.metadata.tauten] has no allowed-deps list;"
+                f" it is the crate's row of {ARCHITECTURE}, which `cargo tauten check` then enforces"
+            )
+        else:
+            for name in sorted(set(listed) - allowed.admitted):
+                issues.append(f"{crate}: allowed-deps names {name}, which the crate's row of {ARCHITECTURE} does not")
+            for name in sorted(allowed.admitted - set(listed)):
+                issues.append(f"{crate}: allowed-deps lacks {name}, which the crate's row of {ARCHITECTURE} names")
+            for name in sorted({name for name in listed if listed.count(name) > 1}):
+                issues.append(f"{crate}: allowed-deps names {name} twice")
     declared_external: set[str] = set()
     for section, package in dependencies(manifest):
         if package in FORBIDDEN_TLS:
@@ -181,13 +199,9 @@ def violations(
         elif section.endswith("dev-dependencies"):
             if crate == "gripsack-kernel" or (package not in dev and (allowed is None or package not in allowed.admitted)):
                 issues.append(f"{crate} {section}: {package} crosses the protected domain boundary")
-        elif allowed is not None:
+        else:
+            # Whether the crate may have it is TAU-T003's decision.
             declared_external.add(package)
-            if package not in allowed.admitted:
-                issues.append(
-                    f"{crate} {section}: {package} crosses the protected domain boundary"
-                    f" (not in the crate's row of {ARCHITECTURE})"
-                )
     if allowed is not None:
         for package in sorted(allowed.required - declared_external):
             issues.append(
@@ -267,14 +281,17 @@ def resolved_tls(manifest: Path, target: str | None) -> list[str]:
             for package in sorted(packages & FORBIDDEN_TLS)]
 
 
-def write_crate(directory: Path, name: str, extra: str = "") -> None:
+def write_crate(directory: Path, name: str, extra: str = "", listed: list[str] | None = None) -> None:
     """One scratch crate manifest; `extra` is verbatim TOML appended
-    after the package header (dependency sections under test)."""
+    after the package header (dependency sections under test); `listed` is
+    its `allowed-deps`, or None for a crate that declares no list."""
     directory.mkdir(parents=True, exist_ok=True)
     tauten = ""
     if name in TAUTEN:
         tier, layer = TAUTEN[name]
         tauten = f'\n[package.metadata.tauten]\ntier = "{tier}"\nlayer = "{layer}"\n'
+        if listed is not None:
+            tauten += f"allowed-deps = {listed!r}\n".replace("'", '"')
     (directory / "Cargo.toml").write_text(
         f'[package]\nname = "{name}"\nversion = "0.0.0"\n{tauten}{extra}'
     )
@@ -312,20 +329,23 @@ def scratch_workspace(
     command: str = "use std::process::ExitCode;\n",
     rows: dict[str, tuple[str, str, str]] | None = None,
     heading: str = DEPENDENCY_HEADING,
+    lists: dict[str, list[str] | None] | None = None,
 ) -> None:
     """A minimal mirror of the real workspace shape: crates under `crates/`
     plus the fuzz member outside it, so calibration exercises member-glob
-    discovery rather than a directory listing."""
+    discovery rather than a directory listing. Each crate's `allowed-deps` is
+    its row of the table unless `lists` says otherwise."""
     extra = {**SCRATCH_EXTRA, **(extra or {})}
     root.mkdir(parents=True, exist_ok=True)
     table = {crate: ("—", "—", "—") for crate in INWARD} | SCRATCH_ROWS | (rows or {})
     write_architecture(root, {crate: cells for crate, cells in table.items() if cells is not None}, heading=heading)
     (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*", "fuzz"]\n')
+    lists = lists or {}
     for name in crates:
-        if name == "gripsack-fuzz":
-            write_crate(root / "fuzz", name, extra.get(name, ""))
-        else:
-            write_crate(root / "crates" / name, name, extra.get(name, ""))
+        cells = table.get(name) or ()
+        listed = lists[name] if name in lists else sorted(set(TICKED.findall(" ".join(cells))))
+        directory = root / "fuzz" if name == "gripsack-fuzz" else root / "crates" / name
+        write_crate(directory, name, extra.get(name, ""), listed)
     commands = root / COMMANDS_DIR
     commands.mkdir(parents=True, exist_ok=True)
     (commands / "check.rs").write_text(command)
@@ -343,7 +363,7 @@ def self_check() -> list[str]:
 
     def crate(name: str, **deps: dict) -> dict:
         tier, layer = TAUTEN[name]
-        return {"package": {"name": name, "metadata": {"tauten": {"tier": tier, "layer": layer}}},
+        return {"package": {"name": name, "metadata": {"tauten": {"tier": tier, "layer": layer, "allowed-deps": []}}},
                 "dependencies": deps}
 
     # Rule-level calibration against synthetic manifests.
@@ -366,12 +386,12 @@ def self_check() -> list[str]:
     expect("retired crate admitted as a dependency",
            violations(crate("gripsack-engine", **{"gripsack-fetch": {"path": "../f"}}), "gripsack-engine"),
            "retired crate")
-    expect("network client admitted in the engine",
-           violations(crate("gripsack-engine", ureq={"version": "2"}), "gripsack-engine"),
-           "crosses the protected domain boundary")
-    expect("third-party dependency admitted in the kernel",
-           violations(crate("gripsack-kernel", serde={"workspace": True}), "gripsack-kernel"),
-           "crosses the protected domain boundary")
+    no_list = crate("gripsack-engine")
+    del no_list["package"]["metadata"]["tauten"]["allowed-deps"]
+    expect("a crate without an allowed-deps list admitted", violations(no_list, "gripsack-engine"), "no allowed-deps list")
+    unreadable = crate("gripsack-engine")
+    unreadable["package"]["metadata"]["tauten"]["allowed-deps"] = "sha2"
+    expect("an allowed-deps that is not a list admitted", violations(unreadable, "gripsack-engine"), "no allowed-deps list")
     expect("dev-dependency admitted in the kernel",
            violations({**crate("gripsack-kernel"), "dev-dependencies": {"tempfile": "3"}}, "gripsack-kernel"),
            "crosses the protected domain boundary")
@@ -439,12 +459,16 @@ def self_check() -> list[str]:
             scratch_workspace(tree, **changes)
             expect(label, check(tree), needle)
 
-        table_case("serde_json admitted in gripsack-manifest", "serde_json crosses the protected domain boundary",
-                   extra={"gripsack-manifest": '[dependencies]\ntoml = "0.9"\nsha2 = "0.11"\nserde_json = "1"\n'})
-        table_case("a target-specific dependency outside the row admitted", "rand crosses the protected domain boundary",
-                   extra={"gripsack-host": "[target.'cfg(unix)'.dependencies]\nrand = \"0.9\"\n"})
-        table_case("a build-dependency outside the row admitted", "cc crosses the protected domain boundary",
-                   extra={"gripsack-engine": '[build-dependencies]\ncc = "1"\n'})
+        table_case("an allowed-deps wider than the row admitted", "allowed-deps names serde_json, which the crate's row",
+                   lists={"gripsack-manifest": ["toml", "sha2", "serde_json"]})
+        table_case("an allowed-deps narrower than the row admitted", "allowed-deps lacks annotate-snippets",
+                   lists={"gripsack-cli": ["clap"]})
+        table_case("a name twice in allowed-deps admitted", "allowed-deps names toml twice",
+                   lists={"gripsack-manifest": ["toml", "sha2", "toml"]})
+        table_case("a kernel with a dependency list of its own admitted", "allowed-deps names serde",
+                   lists={"gripsack-kernel": ["serde"]})
+        table_case("a crate that declares no allowed-deps admitted", "no allowed-deps list",
+                   lists={"gripsack-host": None})
         table_case("a dev-dependency outside the dev list admitted", "rand crosses the protected domain boundary",
                    extra={"gripsack-engine": '[dev-dependencies]\nrand = "0.9"\n'})
         table_case("a listed dependency the crate no longer declares admitted", "lists sha2, which the crate does not declare",
@@ -496,8 +520,8 @@ def main() -> int:
             for failure in failures:
                 print(failure, file=sys.stderr)
             return 1
-        print("ok: direction, boundary, exact-list, retired, undeclared, tier, rustls-only, member-discovery, missing-crate and command-authority negatives all rejected")
-    print("ok: six crates, dependencies flow inward (gripsack -> cli|host -> engine -> manifest -> kernel), third-party lists equal architecture.md")
+        print("ok: direction, allowed-deps, exact-list, dev-dependency, retired, undeclared, tier, rustls-only, member-discovery, missing-crate and command-authority negatives all rejected")
+    print("ok: six crates, dependencies flow inward (gripsack -> cli|host -> engine -> manifest -> kernel), every allowed-deps is its row of architecture.md")
     return 0
 
 

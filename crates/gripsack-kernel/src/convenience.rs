@@ -14,6 +14,8 @@ use crate::{
     converge::{Command, Cut, End, Fill, Note, Phase, Then, Turn},
     deploy::{Action, Area, Entry, Kept, Live, Mode},
     ids::{CmdId, DestId, Digest},
+    layer::Claim,
+    mirror::{Fetch, Rule},
     publication::{Allocation, Commit, CommitFacts, CommitRefusal, FloorAction},
     retention::{
         Candidate, Fate, GcAdmission, Manifest, ManifestFacts, Scope as GcScope, Stamp, Unclosed,
@@ -143,6 +145,7 @@ copy_impls!(
     Phase,
     Turn,
     Command,
+    Claim,
 );
 
 macro_rules! same_eq {
@@ -172,6 +175,9 @@ same_eq!(
         _ => core::mem::discriminant(a) == core::mem::discriminant(b),
     },
     CommitRefusal => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
+    Claim => |a, b| a.key == b.key && a.layer == b.layer,
+    Rule => |a, b| a.from == b.from && a.to == b.to,
+    Fetch => |a, b| a.url == b.url && a.sha256 == b.sha256,
     Commit => |a, b| match (a, b) {
         (Commit::Refuse(a), Commit::Refuse(b)) => a == b,
         _ => core::mem::discriminant(a) == core::mem::discriminant(b),
@@ -454,6 +460,42 @@ impl fmt::Debug for Commit {
             Commit::Publish => f.write_str("Publish"),
             Commit::Refuse(why) => write!(f, "Refuse({why:?})"),
         }
+    }
+}
+
+impl fmt::Debug for Claim {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Claim")
+            .field("key", &self.key)
+            .field("layer", &self.layer)
+            .finish()
+    }
+}
+
+impl Clone for Rule {
+    fn clone(&self) -> Self {
+        Self {
+            from: self.from.clone(),
+            to: self.to.clone(),
+        }
+    }
+}
+
+impl fmt::Debug for Rule {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Rule")
+            .field("from", &alloc::string::String::from_utf8_lossy(&self.from))
+            .field("to", &alloc::string::String::from_utf8_lossy(&self.to))
+            .finish()
+    }
+}
+
+impl fmt::Debug for Fetch {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Fetch")
+            .field("url", &alloc::string::String::from_utf8_lossy(&self.url))
+            .field("sha256", &self.sha256)
+            .finish()
     }
 }
 

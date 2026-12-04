@@ -8,16 +8,13 @@ TREE-5 #524
 
 # manifest.md
 MAN-7 #463
-MAN-8 #476
 
 # lock.md
 LOCK-1 #505
 LOCK-2 #505
 LOCK-3 #505
 LOCK-4 #505
-LOCK-6 #473
 LOCK-7 #477
-LOCK-8 #473
 LOCK-9 #477
 LOCK-10 #477
 LOCK-11 #523
@@ -29,16 +26,11 @@ STORE-9 #495
 STORE-11 #537
 PRIV-1 #537
 PRIV-2 #537
-MIR-1 #518
-MIR-2 #518
-MIR-3 #518
 MIR-5 #518
-NET-1 #520
 NET-2 #520
 NET-4 #520
 NET-5 #520
 NET-6 #522
-crates/gripsack-kernel/src/mirror.rs #518
 
 # deploy.md
 DEP-1 #479
@@ -66,23 +58,16 @@ T7 #481
 proofs/Model/ #490
 
 # env.md
-ENV-2 #476
-ENV-3 #476
-ENV-6 #436
 ENV-8 #525
 ENV-9 #326
 
 # machines.md
-MACH-1 #514
-MACH-2 #514
-MACH-3 #514
 MACH-4 #514
 MACH-5 #514
 MACH-7 #477
 MACH-9 #478
 MACH-10 #478
 MACH-11 #478
-crates/gripsack-kernel/src/layer.rs #514
 
 # gc.md
 T5 #507
@@ -96,6 +81,5 @@ GC-6 #507
 CLI-1 #483
 CLI-2 #474
 CLI-4 #483
-CLI-5 #475
 CLI-6 #484
 CLI-7 #527

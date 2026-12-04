@@ -7,3 +7,7 @@ import Kernel.Scan
 import Kernel.Glob
 import Kernel.Select
 import Kernel.Tree
+import Kernel.Layer
+import Kernel.Mirror
+import Kernel.Deploy
+import Kernel.Converge

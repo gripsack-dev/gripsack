@@ -60,8 +60,6 @@ class PureLogic(unittest.TestCase):
             "gripsack-conda-0.51.0-x86_64-unknown-linux-musl",
             "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.sha256",
             "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.manifest.json",
-            "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.LICENSE-pixi",
-            "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.LICENSE-UV-MIT",
             "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.LICENSE-rattler",
             "install.sh"])
         self.assertEqual(release.tag_for("0.51.0"), "core-v0.51.0")
@@ -116,7 +114,7 @@ class PureLogic(unittest.TestCase):
 
     def test_qualification_must_cover_gates_and_assets(self):
         record, candidate, candidate_id = self.qualified()
-        self.assertEqual(len(release.qualification_artifacts(record, candidate, candidate_id)), 9)
+        self.assertEqual(len(release.qualification_artifacts(record, candidate, candidate_id)), 7)
         with self.assertRaises(release.ReleaseError):
             release.qualification_artifacts(record, candidate, "d" * 64)
         record["gates"] = record["gates"][:-1]
