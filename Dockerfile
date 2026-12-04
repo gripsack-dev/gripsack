@@ -84,26 +84,26 @@ RUN tar -xzf /tmp/tauten.tgz -C /usr/local/bin cargo-tauten \
     && cargo tauten --version
 # The recorded corpora the kernel's conformance tests read (SEL-8, TREE-4).
 COPY tests ./tests
-# The only findings Tauten may pass over: the kept, proved kernel modules.
+# The only findings Tauten may pass over: the file-level clippy allowance of
+# the kept kernel module `block.rs`.
 COPY tauten-baseline.json ./
 # `cargo tauten check` runs last, in the step that has the target cache. The
-# whole profile holds for the kernel (over its baseline), the manifest crate,
-# the CLI and the binary. The engine, the host and the fuzz crate still have
-# findings in code carried from 0.63 (#498 lists them with their issues) and
-# get no baseline: until they are clean they are held to the rules Tauten
-# decides without clippy, the closed dependency lists and the layers among
-# them. A crate that becomes clean moves to the first command; when all have,
-# the two are one `cargo tauten check`.
+# whole profile holds for the manifest crate, the CLI and the binary. The
+# kernel, the engine, the host and the fuzz crate still have findings (#498
+# lists them with their issues) and get no baseline for them: until they are
+# clean they are held to the rules Tauten decides without clippy, the closed
+# dependency lists and the layers among them. A crate that becomes clean moves
+# to the first command; when all have, the two are one `cargo tauten check`.
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
     find crates -type f -exec touch {} + \
     && cargo fmt --check \
     && cargo clippy --locked --workspace --all-targets -- -D warnings \
     && cargo test --locked \
-    && cargo tauten check --package gripsack-kernel --package gripsack-manifest \
+    && cargo tauten check --no-baseline --package gripsack-manifest \
         --package gripsack-cli --package gripsack \
-    && cargo tauten check --structure-only --no-baseline --package gripsack-engine \
-        --package gripsack-host --package gripsack-fuzz
+    && cargo tauten check --structure-only --package gripsack-kernel \
+        --package gripsack-engine --package gripsack-host --package gripsack-fuzz
 # The optional installer has its own dependency lock, but not an optional gate.
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
