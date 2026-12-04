@@ -1,0 +1,233 @@
+"""`grip sync`, `grip run` and `grip shell` with the real binary (docs/spec/env.md, cli.md).
+
+The workspace's lock is written by hand; its tools come from a loopback HTTPS
+host, are verified against the lock and are linked by digest.
+"""
+import os
+
+import pytest
+from conftest import GRIP
+from envs import ReleaseHost, Tool, run
+
+HELLO = Tool("hello")
+EXTRA = Tool("extra", "9.0")
+
+
+@pytest.fixture
+def host(tmp_path):
+    host = ReleaseHost(tmp_path / "release-host")
+    yield host
+    host.stop()
+
+
+def project(sandbox, host, *, lock=None, name="api"):
+    """A project with `hello` in every environment and `extra` in `cpp`; both are locked."""
+    directory = sandbox / name
+    directory.mkdir()
+    hello, extra = host.serve(HELLO), host.serve(EXTRA)
+    (directory / "gripsack.toml").write_text(f"""\
+[tools]
+hello = "url:{hello}"
+
+[env]
+GREETING = "good day"
+CACHE = "~/.cache/hello"
+
+[environments.cpp.tools]
+extra = "url:{extra}"
+
+[environments.cpp.env]
+GREETING = "bonjour"
+""")
+    blocks = lock if lock is not None else [EXTRA.block(extra), HELLO.block(hello)]
+    (directory / "gripsack.lock").write_text("version = 1\n" + "".join(blocks))
+    return directory
+
+
+def state(sandbox):
+    return sandbox / ".local/share/gripsack"
+
+
+def test_run_prints_the_locked_version(sandbox, host):
+    api = project(sandbox, host)
+    result = run("run", "--", "hello", "--version", cwd=api, host=host)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "hello 1.2.3 --version\n", "")
+    # Only the tool of the default environment was fetched, once, and it is
+    # in the store under the tree digest the lock names.
+    assert host.requests == ["/hello.tar"]
+    assert os.listdir(state(sandbox) / "store") == [HELLO.tree]
+    program = state(sandbox) / "store" / HELLO.tree / "bin/hello"
+    assert program.stat().st_mode & 0o777 == 0o555
+
+    # The command is a link to the tool's own program, by digest.
+    [prepared] = (state(sandbox) / "envs").iterdir()
+    assert os.readlink(prepared / "bin/hello") == str(program)
+
+    # A second run asks for nothing, and the status is the command's own.
+    result = run("run", "--", "sh", "-c", 'hello; echo "$GREETING"; exit 7', cwd=api, host=host)
+    assert (result.returncode, result.stdout, result.stderr) == (7, "hello 1.2.3\ngood day\n", "")
+    assert host.requests == ["/hello.tar"]
+
+    # From a directory below, with `-C`, and with the server gone.
+    host.stop()
+    (api / "src").mkdir()
+    assert run("run", "--", "hello", cwd=api / "src").stdout == "hello 1.2.3\n"
+    assert run("-C", str(api), "run", "hello", cwd=sandbox).stdout == "hello 1.2.3\n"
+
+
+def test_a_named_environment_has_the_default_and_its_own(sandbox, host):
+    api = project(sandbox, host)
+    script = 'hello; extra; echo "$GREETING|$GRIP_ENV|$CACHE"'
+    result = run("run", "-e", "cpp", "--", "sh", "-c", script, cwd=api, host=host)
+    assert result.stdout == f"hello 1.2.3\nextra 9.0\nbonjour|cpp|{sandbox}/.cache/hello\n", result.stderr
+    # `-e default` is the default, which has no `extra`.
+    result = run("run", "-e", "default", "--", "extra", cwd=api, host=host)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr == (
+        "error[E0403]: `extra` is not a command of the environment `default` and is not on `PATH`\n"
+        "  = help: add the tool that has it to `[tools]`, or install it on this machine\n"
+    )
+    result = run("run", "-e", "rust", "--", "hello", cwd=api, host=host)
+    assert result.returncode == 2
+    assert result.stderr == "error[E0402]: unknown environment `rust`\n  = help: the file has `default`, `cpp`\n"
+
+
+def test_the_caller_keeps_its_environment_and_its_path(sandbox, host):
+    api = project(sandbox, host)
+    script = 'echo "$MARKER"; echo "$PATH"'
+    result = run("run", "--", "sh", "-c", script, cwd=api, host=host,
+                 env={"MARKER": "kept", "PATH": "/usr/local/bin:/usr/bin:/bin"})
+    marker, path = result.stdout.splitlines()
+    assert marker == "kept"
+    [prepared] = (state(sandbox) / "envs").iterdir()
+    # The environment's commands first, then the caller's `PATH` as it was.
+    assert path == f"{prepared}/bin:/usr/local/bin:/usr/bin:/bin"
+
+
+# claim: ENV-10
+def test_the_shell_names_itself(sandbox, host):
+    api = project(sandbox, host)
+    names = 'echo "$GRIPSACK_SHELL|$GRIPSACK_ROOT|$GRIP_ENV"\n'
+    sh = {"SHELL": "/bin/sh"}
+
+    def shell(*args, cwd=api, stdin=names, env=sh):
+        result = run("shell", *args, cwd=cwd, host=host, env=env, stdin=stdin)
+        assert result.returncode == 0, result.stderr
+        return result.stdout.splitlines()
+
+    assert shell() == [f"api|{api}|default"]
+    assert shell("-e", "cpp") == [f"api:cpp|{api}|cpp"]
+    # `run` exports the same names.
+    result = run("run", "-e", "cpp", "--", "sh", "-c", names, cwd=api, host=host)
+    assert result.stdout.splitlines() == [f"api:cpp|{api}|cpp"]
+
+    # Inside a shell, another shell replaces the names; leaving it gives the outer ones back.
+    other = project(sandbox, host, name="web")
+    nested = f"{names}(cd {other} && echo '{names.strip()}' | grip shell -e cpp)\n{names}"
+    path = {"PATH": f"{GRIP.parent}:{os.environ['PATH']}", **sh}
+    assert shell(stdin=nested, env=path) == [f"api|{api}|default", f"web:cpp|{other}|cpp", f"api|{api}|default"]
+
+    # The home workspace has no project name to show.
+    home = sandbox / ".config/gripsack"
+    home.mkdir(parents=True)
+    (home / "gripsack.toml").write_text("[environments.work.env]\nX = \"1\"\n")
+    assert shell(cwd=sandbox) == [f"default|{home}|default"]
+    assert shell("-e", "work", cwd=sandbox) == [f"work|{home}|work"]
+    # `--home` from inside a project is the home workspace too.
+    assert shell("--home", cwd=api) == [f"default|{home}|default"]
+
+    # The shell is the user's, and it is the process: its status is `grip`'s.
+    result = run("shell", cwd=api, host=host, env=sh, stdin="exit 3\n")
+    assert result.returncode == 3
+
+
+def test_sync_prepares_and_starts_nothing(sandbox, host):
+    api = project(sandbox, host)
+    result = run("sync", "-e", "cpp", cwd=api, host=host)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "", "")
+    assert sorted(host.requests) == ["/extra.tar", "/hello.tar"]
+    assert sorted(os.listdir(state(sandbox) / "store")) == sorted([HELLO.tree, EXTRA.tree])
+    [prepared] = (state(sandbox) / "envs").iterdir()
+    assert sorted(os.listdir(prepared)) == ["bin", "env.fish", "env.sh"]
+    assert sorted(os.listdir(prepared / "bin")) == ["extra", "hello"]
+    assert (prepared / "env.sh").read_text() == "export CACHE=\"$HOME\"/'.cache/hello'\nexport GREETING='bonjour'\n"
+    # No process was started, so no root was written; nothing is left in staging.
+    assert os.listdir(state(sandbox) / "roots/processes") == []
+    assert os.listdir(state(sandbox) / "staging") == []
+    # Private to the owner: the directory holds the values of `[env]`.
+    assert (state(sandbox) / "envs").stat().st_mode & 0o777 == 0o700
+
+    # Offline from here: the environment runs without the host.
+    host.stop()
+    assert run("run", "-e", "cpp", "--", "extra", cwd=api).stdout == "extra 9.0\n"
+    assert run("sync", "-e", "cpp", cwd=api).returncode == 0
+
+
+def test_locked_refuses_before_anything_is_fetched(sandbox, host):
+    # The lock has lost the block of `hello`.
+    api = project(sandbox, host, lock=[EXTRA.block(host.url(EXTRA))])
+    result = run("--locked", "run", "--", "hello", "--version", cwd=api, host=host)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr.startswith(
+        "error[E0220]: the lock is not settled and `--locked` forbids completing it: `hello`\n"
+    ), result.stderr
+    assert "help: run `grip lock` and commit `gripsack.lock`, or drop `--locked`" in result.stderr
+    # Without `--locked` nothing is guessed either: the lock does not answer for the tool.
+    result = run("run", "--", "hello", cwd=api, host=host)
+    assert result.returncode == 2
+    assert result.stderr.startswith(
+        "error[E0220]: the lock does not answer for `hello`: it is not in the lock\n --> gripsack.toml:2:9\n"
+    ), result.stderr
+    for command in (["sync"], ["--locked", "sync"], ["shell"]):
+        assert run(*command, cwd=api, host=host).returncode == 2
+    assert host.requests == []
+    assert not (state(sandbox) / "store").exists() or os.listdir(state(sandbox) / "store") == []
+
+    # A settled lock passes `--locked`, also for an environment that needs only part of it.
+    api.joinpath("gripsack.lock").write_text(
+        "version = 1\n" + EXTRA.block(host.url(EXTRA)) + HELLO.block(host.url(HELLO)))
+    assert run("--locked", "run", "--", "hello", cwd=api, host=host).stdout == "hello 1.2.3\n"
+
+
+def test_bytes_the_lock_does_not_name_are_not_used(sandbox, host):
+    # The host serves an archive with another digest than the lock's.
+    api = project(sandbox, host)
+    host.served["/hello.tar"] = Tool("hello", "6.6.6").archive
+    result = run("run", "--", "hello", cwd=api, host=host)
+    assert result.returncode == 2
+    assert result.stdout == ""
+    assert result.stderr.startswith("error[E0301]: `hello` was not fetched: "), result.stderr
+    assert HELLO.sha256 in result.stderr
+    assert os.listdir(state(sandbox) / "store") == []
+    assert os.listdir(state(sandbox) / "envs") == []
+    assert os.listdir(state(sandbox) / "staging") == []
+
+    # A host that is gone: E0305, and still nothing.
+    host.stop()
+    result = run("sync", cwd=api, host=host)
+    assert result.returncode == 2
+    assert result.stderr.startswith("error[E0305]: `hello` was not fetched: "), result.stderr
+
+
+def test_a_command_two_tools_expose_is_refused_with_both_names(sandbox, host):
+    clash = EXTRA.block(host.url(EXTRA), bin='{ extra = "bin/extra", hello = "bin/extra" }')
+    api = project(sandbox, host, lock=[clash, HELLO.block(host.url(HELLO))])
+    result = run("run", "-e", "cpp", "--", "hello", cwd=api, host=host)
+    assert result.returncode == 2
+    assert result.stderr.startswith("error[E0215]: `extra` and `hello` both expose the command `hello`\n"), result.stderr
+    assert 'help: give one of them another name: `bin = [{ NAME = "bin/hello" }]` in `hello`' in result.stderr
+    assert host.requests == []
+    # `check` finds it offline, whichever environment is in use.
+    result = run("check", cwd=api)
+    assert result.returncode == 2
+    assert result.stderr.count("error[E0215]") == 1
+    # The default environment has only one of the two.
+    assert run("run", "--", "hello", cwd=api, host=host).stdout == "hello 1.2.3\n"
+
+
+def test_without_a_workspace_there_is_nothing_to_run(sandbox):
+    result = run("run", "--", "true", cwd=sandbox)
+    assert result.returncode == 2
+    assert result.stderr.startswith("error[E0404]: no workspace found"), result.stderr
