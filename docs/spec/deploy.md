@@ -33,6 +33,8 @@ The lifecycle phase is a function of two names, so a process that starts after a
 
 A block in a user's file is contract too: the lines between `>>> gripsack module=M sha=H mode=O >>>` and `<<< gripsack module=M <<<`, in the file's comment style, exactly as `block.rs` writes them. `M` is always `gripsack`, whatever environment is applied: a file holds at most one Gripsack block, and switching environments rewrites it in place instead of leaving the old one behind (D-0019, #412). The format is the one the kept proofs are stated over.
 
+**Who can read it.** Every link in `$HOME` resolves through `current`, so part of the state directory is passed through by others: `current`, `generations/N/` with `home/`, `root/` and `bin/`, and `store/`. The rest is its owner's alone: the manifest, `session/`, `pending`, `hooks/`, `roots/` with its records, and `private/`, the root that holds the objects of copies and blocks and everything displaced. The modes and `E0509` are in [store.md](store.md) (Shared and private); `area` says which root holds an entry's object. See D-0060.
+
 ## Interface
 
 ```rust
@@ -53,6 +55,8 @@ pub fn written(to: &Entry, standing: Option<u16>) -> u16;                  // `l
 pub fn carry(from: Option<&Entry>, to: Entry) -> Entry;                    // a still-managed path keeps what it displaced
 pub fn worklist(from: &Manifest, to: &Manifest) -> Vec<DestId>;            // from ∪ to; what only `from` has comes first
 pub fn same(a: &Manifest, b: &Manifest) -> bool;
+pub enum Area { Shared, Private }                                          // the roots store/ and private/ (store.md)
+pub fn area(mode: Mode) -> Area;                                           // Shared for Link, Private for Copy and Block; what came out of a destination is always Private
 
 // gripsack-kernel::converge
 pub fn start(from: Manifest, to: Manifest) -> (Converge, Command);          // no consent: it is `displaced` in `to`
@@ -140,11 +144,11 @@ A crash between writing `pending` and renaming `current` leaves Converging from 
 
 ## What converge keeps
 
-**`Keep(out)`** does four things in this order, each synced before the next: it publishes `out` in the store as a tree of one entry, copied through `staging/`; syncs `store/`; writes the record `roots/displaced/NAME` and syncs it and its directory; and removes the temporary. `Record(d)` is the third step alone, for an object a manifest already names. Killed or powered off between any two, the object is still in its temporary or already under a record, and doing it again changes nothing. So nothing that came out of `$HOME` is deleted unless it is known, and nothing that came out of `$HOME` is ever under `staging/`, which gc empties.
+**`Keep(out)`** does four things in this order, each synced before the next: it publishes `out` under `private/` as a tree of one entry, copied through `staging/`; syncs `private/`; writes the record `roots/displaced/NAME` and syncs it and its directory; and removes the temporary. `Record(d)` is the third step alone, for an object a manifest already names. Killed or powered off between any two, the object is still in its temporary or already under a record, and doing it again changes nothing. So nothing that came out of `$HOME` is deleted unless it is known, and nothing that came out of `$HOME` is ever under `staging/`, which gc empties.
 
 **A record is a root.** gc counts every record and removes none ([gc.md](gc.md)). A displaced file therefore outlives the generations: it does not depend on `keep_generations`, and only deleting the state directory loses it. 1.0.0 has no command that drops a record; one is additive.
 
-**`Announce`** reads `roots/displaced/` and writes one warning for each record of the generation being entered: `W0510` for an object that came out of a destination unexpectedly, `W0512` for one that could not be put back. Each names the destination and the path `store/DIGEST/NAME` to copy the file from. It runs before `ClearPending` and from the records, never from memory, so a convergence that was killed after a `Keep` still says so when it finishes. `grip status` lists every record ([cli.md](cli.md)). See D-0043.
+**`Announce`** reads `roots/displaced/` and writes one warning for each record of the generation being entered: `W0510` for an object that came out of a destination unexpectedly, `W0512` for one that could not be put back. Each names the destination and the path `private/DIGEST/NAME` to copy the file from. It runs before `ClearPending` and from the records, never from memory, so a convergence that was killed after a `Keep` still says so when it finishes. `grip status` lists every record ([cli.md](cli.md)). See D-0043.
 
 ## Durability
 
@@ -152,7 +156,7 @@ Every write under `$GRIPSACK_HOME` is synced, the file and then its directory, b
 
 | Write | Is synced before | A power loss before the sync leaves |
 |---|---|---|
-| A store object (`publish`) | A manifest or a record names it: stage syncs `store/` before it writes `generations/N`, `Keep` before it writes the record | No object, and no name for it |
+| A store object (`publish`) | A manifest or a record names it: stage syncs `store/` and `private/` before it writes `generations/N`, `Keep` syncs `private/` before it writes the record | No object, and no name for it |
 | `generations/N` | `pending` is written. The directory is built under `staging/` and renamed into place, so one that exists is complete | No generation, and nothing that names its number |
 | `pending` | `current` is renamed. It is written under another name and renamed, so it is whole or absent | Settled on the old generation |
 | `current` | The first command of converge | Converging from N to N: every decision is Nothing |
@@ -173,6 +177,17 @@ A hook is **due** when `hooks/NAME` is absent or is not the digest of the hook: 
 | A converge that starts from no generation (`pending` is `0`) removes every `hooks/NAME` after its `Sync` and before `ClearPending`: the first apply, and the repair of an equal manifest | A home that had to be repaired may have lost what its hooks did, and no destination shows that: a machine was rebuilt and its state directory outlived its `$HOME` ([machines.md](machines.md)). A crash before `ClearPending` leaves `pending` at `0` and recovery removes them again; after it they are gone |
 
 So a hook runs at least once for the home it is applied to, and again whenever it changes. The cost is stated: removing one deployed copy and applying runs every hook, which is why a hook must be harmless to repeat. With every destination `met` and every hook recorded, an apply of an equal manifest writes nothing (`T7`), and `grip plan --check` exits 0 only then ([cli.md](cli.md)). See D-0038.
+
+**The interpreter** is read from the script's first line by `home_plan`, so `grip check` answers for every environment on any machine. The line says where the interpreter comes from: `env` is the environment, a path is the machine. The script is passed as an argument and need not be executable.
+
+| First line | Runs | Refused |
+|---|---|---|
+| No `#!` | `/bin/sh SCRIPT` | As the path `/bin/sh` below |
+| `#!/usr/bin/env NAME` or `#!/bin/env NAME`: one name and nothing after it | The command `NAME` of the environment, else `bin/NAME` of the tool called `NAME`. It is a store object, and that tool is one the hook names | `E0125` when the environment has neither. The machine's `PATH` is never searched for it |
+| `#!/ABSOLUTE/PATH`, then optionally the rest of the line as one argument, as Linux passes it | That program of the machine: `PATH [ARGUMENT] SCRIPT`. It is identified by its path and never by its bytes: a distribution's update of `/bin/sh` or `/bin/bash` makes no hook due and refuses no rollback (#448) | `E0513` by `plan` and by `apply` at stage, when the machine has no executable file there: no generation is written and no hook runs |
+| Anything else: a relative path, `env` with an option or a second word, a control character, more than 255 bytes | — | `E0125` |
+
+A rollback and a recovery do not ask again whether the machine has the program: there a hook that cannot start has failed like any other (`E0505`). See D-0061.
 
 ## Claims
 
@@ -195,11 +210,13 @@ So a hook runs at least once for the home it is applied to, and again whenever i
 | `DEP-15` | A `[files]` entry with an absolute destination outside `~` that names a tool is a stable link through `current/root/` and resolves to the tool's file | test | `e2e/test_links.py::absolute_destination_into_a_tool` |
 | `DEP-16` | A converge that starts from no generation runs every hook of the generation: from a settled home, removing one deployed copy and applying runs each hook once | test | `e2e/test_hooks.py::repair_runs_every_hook` |
 | `DEP-17` | A hook that exited with a failure, or was killed, runs at the next `apply` that has nothing else to do, and not at the one after it exited 0 | test | `e2e/test_hooks.py::failed_hook_runs_again` |
-| `DEP-18` | `Keep` publishes the object, syncs `store/`, writes and syncs the record and only then removes the temporary: killed or powered off at any step, the object is in its temporary or under a record, and no file that came out of `$HOME` is under `staging/` | test | `crates/gripsack-engine/tests/deploy_crash.rs::keep_every_cut` |
+| `DEP-18` | `Keep` publishes the object under `private/`, syncs `private/`, writes and syncs the record and only then removes the temporary: killed or powered off at any step, the object is in its temporary or under a record, and no file that came out of `$HOME` is under `staging/` | test | `crates/gripsack-engine/tests/deploy_crash.rs::keep_every_cut` |
 | `DEP-19` | Every write to the state directory is synced before the step that relies on it. `recover` and `converge` return `Settled` only after the removal of `pending` is synced, so gc never removes a generation that `current` or `pending` names, across a power loss as well | tlc | `models/Lifecycle.tla:Retained`; `crates/gripsack-engine/tests/deploy_crash.rs::state_directory_power_loss` |
 | `DEP-20` | Converge reads no consent: an `apply --take-over` killed after the switch is finished by the next command, a `rollback` to a generation that displaced a file displaces exactly that file again, and a destination that holds anything else is Drift | test | `crates/gripsack-engine/tests/deploy_crash.rs::take_over_survives_a_kill` |
 | `DEP-21` | A splice changes a file only between its markers, also when the file is written, given other bits or removed while it runs: the file as the user last wrote it stands at the destination, is in the temporary or is under a record, and the turn ends | tlc | `models/Splice.tla:UserBytesStand`, `models/Splice.tla:Settles`, `models/Splice.tla:Finishes`; `crates/gripsack-engine/tests/deploy_crash.rs::write_during_splice` |
 | `DEP-22` | A converge writes `W0510` or `W0512` for every record of its generation before it removes `pending`, and `grip status` lists every record with its destination and the path to copy it from | test | `e2e/test_displaced.py::warned_and_listed` |
+| `HOOK-1` | A hook's interpreter is a function of its first line and the environment, as the table says: `/bin/sh` without `#!`; for `env NAME` the environment's command, else the tool's `bin/NAME`, else `E0125`; for an absolute path that path and at most one argument; `E0125` for any other line. `grip check` reports it for every environment, whatever the machine has | test | `crates/gripsack-manifest/tests/home.rs::hook_interpreters` |
+| `HOOK-2` | A hook with `#!/bin/bash` runs the machine's bash, and replacing that file makes no hook due. A hook whose path names no executable file on the machine refuses `plan` and `apply` with `E0513` before a generation is written, and no hook of that apply has run | test | `e2e/test_hooks.py::interpreters` |
 | `T1` | Old or new: every destination holds what `from` put there, what `to` puts there, what `from` displaced and converge put back, or what an edit put there, the executable and the private bit included | tlc | `models/Lifecycle.tla:OldOrNew`; `crates/gripsack-engine/tests/deploy_crash.rs::every_cut` |
 | `T2` | Recovery: converge then finish reaches Settled with every destination `met` or Drift, a link in both generations included, and no temporary left; repeating it changes nothing, in `$HOME` or under `roots/displaced/` | tlc | `models/Lifecycle.tla:RecoveryConverges`, `models/Lifecycle.tla:RepeatChangesNothing`; `deploy_crash.rs::recovery_is_idempotent` |
 | `T3` | Nothing silently lost: an object converge replaced or removed was `own` or `same`, so the store has its bytes and its two bits, or it still has a name with all its permission bits until it is put back: its temporary, the `displaced` of an entry in `current` or `pending`, or a record under `roots/displaced/`. Every record is reported before `pending` is removed, after a crash as well | tlc | `models/Lifecycle.tla:NothingLost`, `models/Lifecycle.tla:Reported`; `deploy_crash.rs::edit_between_check_and_exchange` |
@@ -211,7 +228,7 @@ So a hook runs at least once for the home it is applied to, and again whenever i
 
 ## Errors
 
-`E0501` destination holds a foreign object (Drift at stage; shows `adopt` and `--take-over`) · `E0502` state directory predates 1.0 · `E0503` generation does not exist · `E0504` managed block is malformed · `E0505` a hook failed (reported; the generation stands) · `E0506` a directory or a special file stands at a destination (never displaced; says to move it) · `E0507` a destination's directory resolves into the workspace or the state directory · `E0508` a generation names an object the store does not hold (the rollback is refused before the switch) · `E0509` `$GRIPSACK_HOME` is readable or writable by group or others (refused; says `chmod 700`) · `W0510` an object converge did not expect came out of a destination and is kept (names the path to copy it from) · `W0511` destination is on a filesystem without atomic exchange · `W0512` what a generation displaced could not be put back, or is no longer carried, and is kept.
+`E0501` destination holds a foreign object (Drift at stage; shows `adopt` and `--take-over`) · `E0502` state directory predates 1.0 · `E0503` generation does not exist · `E0504` managed block is malformed · `E0505` a hook failed (reported; the generation stands) · `E0506` a directory or a special file stands at a destination (never displaced; says to move it) · `E0507` a destination's directory resolves into the workspace or the state directory · `E0508` a generation names an object the store does not hold (the rollback is refused before the switch) · `E0509` `$GRIPSACK_HOME`, `store/` or `generations/` is writable by group or others, or a private directory of the state directory is open to them (refused; says the `chmod`) · `W0510` an object converge did not expect came out of a destination and is kept (names the path to copy it from) · `W0511` destination is on a filesystem without atomic exchange · `W0512` what a generation displaced could not be put back, or is no longer carried, and is kept · `E0513` a hook's interpreter is a path at which this machine has no executable file (refused at stage).
 
 ## Design
 
@@ -225,4 +242,5 @@ So a hook runs at least once for the home it is applied to, and again whenever i
 - **Sync before the step that relies on it**, the removal of `pending` included. See D-0047.
 - **A file is its name, kind, bytes and two permission bits, executable and private, in one comparison**; what is displaced keeps all twelve. See D-0030 and D-0037.
 - **A hook runs at least once for the home it is applied to**: after a repair every hook, after a failure that hook. See D-0038.
+- **A hook's first line says where its interpreter comes from**: `env NAME` is the environment's and is checked offline, a path is the machine's and is checked before the generation is written. See D-0061.
 - **Temporaries beside the destination**, so that the atomic step exists wherever the destination is. See D-0031.

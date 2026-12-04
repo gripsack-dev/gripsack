@@ -44,7 +44,9 @@ STORE-7 #506
 STORE-8 #506
 STORE-9 #495
 STORE-10 #529
-STORE-11 #529
+STORE-11 #537
+PRIV-1 #537
+PRIV-2 #537
 MIR-1 #518
 MIR-2 #518
 MIR-3 #518
@@ -53,6 +55,7 @@ NET-1 #520
 NET-2 #520
 NET-4 #520
 NET-5 #520
+NET-6 #522
 crates/gripsack-kernel/src/mirror.rs #518
 
 # deploy.md
@@ -74,6 +77,8 @@ DEP-17 #478
 DEP-18 #481
 DEP-20 #481
 DEP-22 #481
+HOOK-1 #538
+HOOK-2 #538
 T4 #481
 T7 #481
 proofs/Model/ #490

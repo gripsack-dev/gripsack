@@ -55,6 +55,8 @@ A crash in step 4 leaves either the object in the store or debris in `staging/`;
 
 **`staging/` never holds the only copy of a user's file.** What comes out of a destination stays beside it under the destination's temporary name until it is published and recorded (`Keep`, [deploy.md](deploy.md)); `staging/` sees a copy on its way into the store. So step 4 may remove everything there, after any crash. A temporary beside a destination is not gc's: the next converge that visits the destination examines it.
 
+`store/` and `private/` are one store to `gc` ([store.md](store.md), Shared and private): `objects` is what either root holds, and a digest that a retained manifest or a root names is kept under both. So `plan` stays a function of digests, and the rare object held twice costs its size until neither is named.
+
 ## Claims
 
 | ID | Statement | Kind | Evidence |
