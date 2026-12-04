@@ -101,13 +101,13 @@ pub struct Workspace<D> {
 
 /// A directory reached from the root: the handle of every directory on the
 /// way, the root's first, and the name of each below the root.
-struct Reached<D> {
-    dirs: Vec<D>,
-    names: Vec<Name>,
+pub(crate) struct Reached<D> {
+    pub(crate) dirs: Vec<D>,
+    pub(crate) names: Vec<Name>,
 }
 
 impl<D> Reached<D> {
-    fn path(&self) -> PathBuf {
+    pub(crate) fn path(&self) -> PathBuf {
         let mut path = PathBuf::from("/");
         self.names.iter().for_each(|name| path.push(name.as_path()));
         path
@@ -131,7 +131,7 @@ fn parts(path: &Path) -> Vec<OsString> {
 /// Opens the directory `path` names, entry by entry from the root. A link
 /// is read and followed here, so the names that come back spell the
 /// directory itself.
-fn reach<F: FsRead>(fs: &F, path: &Path) -> io::Result<Reached<F::Dir>> {
+pub(crate) fn reach<F: FsRead>(fs: &F, path: &Path) -> io::Result<Reached<F::Dir>> {
     if !path.is_absolute() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,

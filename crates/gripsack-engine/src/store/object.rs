@@ -32,6 +32,12 @@ impl<D> Staged<D> {
     pub fn root(&self) -> &D {
         &self.root
     }
+
+    /// Its name under `staging/`, for what is renamed to a place that is not
+    /// `store/`: a prepared environment.
+    pub(crate) fn name(&self) -> &Name {
+        &self.name
+    }
 }
 
 /// A [`Staged`] whose digest was computed and whose content is read-only and

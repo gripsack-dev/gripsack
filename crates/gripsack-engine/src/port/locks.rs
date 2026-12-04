@@ -9,6 +9,10 @@
 //! models every process at once and cannot wait for another one: a request
 //! that would wait fails with `WouldBlock`, which in a driver test is the
 //! finding "this would have blocked here".
+//!
+//! [`Locks::pass_on`] is how a process root outlives `grip` (D-0010): the
+//! lock goes to the program this process becomes through `Spawn::exec`, and
+//! to that program's heirs, so the root is live exactly while one of them is.
 
 use super::Name;
 use super::errno::Errno;
@@ -30,6 +34,12 @@ pub trait Locks {
     /// would have to wait. Never waits itself; a name nobody ever locked is
     /// not held.
     fn held(&self, name: &Name) -> io::Result<bool>;
+
+    /// Give the lock to whatever this process becomes: it stays held when
+    /// the guard's owner calls `Spawn::exec`, by the new program and by every
+    /// process that inherits the descriptor from it, and is released when
+    /// the last of them exits (A6). It is no longer released by a drop.
+    fn pass_on(&self, guard: Self::Guard) -> io::Result<()>;
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -43,6 +53,8 @@ struct State {
     holders: BTreeMap<Name, Holders>,
     /// Fail the next request once.
     fail_next: Option<Errno>,
+    /// The locks that were passed on: held until [`MemLocks::exit`].
+    passed_on: Vec<(Name, bool)>,
 }
 
 /// In-memory [`Locks`]. One value stands for every process of a test: a
@@ -57,6 +69,8 @@ pub struct MemGuard {
     state: Arc<Mutex<State>>,
     name: Name,
     exclusive: bool,
+    /// The lock is no longer this guard's to release.
+    passed_on: bool,
 }
 
 fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
@@ -71,6 +85,15 @@ impl MemLocks {
     /// Fail the next `shared`, `exclusive` or `held` once with `errno`.
     pub fn fail_next(&self, errno: Errno) {
         lock(&self.state).fail_next = Some(errno);
+    }
+
+    /// The process that the locks were passed on to, and its heirs, exit:
+    /// every lock given to [`Locks::pass_on`] so far is released.
+    pub fn exit(&self) {
+        let mut state = lock(&self.state);
+        for (name, exclusive) in std::mem::take(&mut state.passed_on) {
+            release(&mut state, &name, exclusive);
+        }
     }
 
     fn acquire(&self, name: &Name, exclusive: bool) -> io::Result<MemGuard> {
@@ -91,19 +114,25 @@ impl MemLocks {
             state: Arc::clone(&self.state),
             name: name.clone(),
             exclusive,
+            passed_on: false,
         })
+    }
+}
+
+fn release(state: &mut State, name: &Name, exclusive: bool) {
+    if let Some(holders) = state.holders.get_mut(name) {
+        if exclusive {
+            holders.exclusive = false;
+        } else {
+            holders.shared = holders.shared.saturating_sub(1);
+        }
     }
 }
 
 impl Drop for MemGuard {
     fn drop(&mut self) {
-        let mut state = lock(&self.state);
-        if let Some(holders) = state.holders.get_mut(&self.name) {
-            if self.exclusive {
-                holders.exclusive = false;
-            } else {
-                holders.shared = holders.shared.saturating_sub(1);
-            }
+        if !self.passed_on {
+            release(&mut lock(&self.state), &self.name, self.exclusive);
         }
     }
 }
@@ -128,6 +157,19 @@ impl Locks for MemLocks {
             .holders
             .get(name)
             .is_some_and(|holders| *holders != Holders::default()))
+    }
+
+    fn pass_on(&self, mut guard: MemGuard) -> io::Result<()> {
+        let mut state = lock(&self.state);
+        if let Some(errno) = state.fail_next.take() {
+            // The guard is dropped here, as a process that cannot go on
+            // lets go of what it holds.
+            drop(state);
+            return Err(errno.into());
+        }
+        guard.passed_on = true;
+        state.passed_on.push((guard.name.clone(), guard.exclusive));
+        Ok(())
     }
 }
 
@@ -158,6 +200,22 @@ mod tests {
         }
         drop(writer);
         locks.shared(&name("store")).unwrap();
+    }
+
+    #[test]
+    fn a_lock_that_was_passed_on_is_held_until_the_heirs_exit() {
+        let locks = MemLocks::new();
+        let root = locks.exclusive(&name("7")).unwrap();
+        locks.pass_on(root).unwrap();
+        assert!(locks.held(&name("7")).unwrap());
+        locks.exit();
+        assert!(!locks.held(&name("7")).unwrap());
+
+        // One that could not be passed on is released, like any drop.
+        let root = locks.exclusive(&name("8")).unwrap();
+        locks.fail_next(Errno::IO);
+        locks.pass_on(root).unwrap_err();
+        assert!(!locks.held(&name("8")).unwrap());
     }
 
     #[test]

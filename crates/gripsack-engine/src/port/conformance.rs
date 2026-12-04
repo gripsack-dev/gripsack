@@ -263,6 +263,12 @@ pub fn locks<L: Locks>(locks: &L) {
     drop(locks.exclusive(&store).unwrap());
     drop(other);
     assert!(!locks.held(&lifecycle).unwrap());
+
+    // a lock that was passed on is not released when its guard is gone: it
+    // is this process's until it exits (the heirs are the adapter's own test)
+    let root = locks.exclusive(&name("root")).unwrap();
+    locks.pass_on(root).unwrap();
+    assert!(locks.held(&name("root")).unwrap());
 }
 
 /// The programs the spawn suite launches, as `/bin/sh -c SCRIPT`. A fake
