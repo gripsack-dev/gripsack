@@ -11,7 +11,7 @@ Bring bytes named by the lock into `$GRIPSACK_HOME/store` and prove on the way i
 Where a line runs between the two crates:
 
 - **Limits.** The unpacker enforces the entry, size and decoder bounds, so `FetchLimits` and `Limited` are the engine's; the host re-exports `FetchLimits` and caps a transfer with the same `Limited`.
-- **Git.** `fetch/git.rs` says which revisions are safe arguments, reads an object ID and names what is removed before sealing (`.git`). Running `git` is an effect: `lock/git.rs` does it through `Spawn` (#501), and until then nothing runs it.
+- **Git.** `fetch/git.rs` says which revisions are safe arguments, reads an object ID and names what is removed before sealing (`.git`). Running `git` is an effect: `lock/git.rs` does it through `Spawn`, for the head of a remote, for a checkout, and to remove `.git` from one.
 - **Conda.** The frames and their types are the engine's (`fetch/conda/`). The process is the host's (`proc/conda.rs`), because only the host spawns; once `Spawn` exists the exchange is an engine driver over it.
 
 ## Interface

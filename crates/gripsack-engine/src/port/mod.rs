@@ -32,7 +32,7 @@ mod host;
 mod locks;
 mod mem;
 pub mod net;
-pub mod spawn;
+mod spawn;
 mod spool;
 
 pub use clock::{Clock, MemClock};
@@ -44,6 +44,7 @@ pub use mem::{
     MemFs, Operation, PendingBound, TraceEvent, Violation, explore,
 };
 
+pub use spawn::{Launch, MemSpawn, Spawn, Status};
 pub use spool::{MemSpool, MemSpoolFile, Spool};
 
 use std::ffi::{OsStr, OsString};

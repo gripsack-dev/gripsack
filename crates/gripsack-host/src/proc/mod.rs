@@ -51,6 +51,8 @@ pub use crate::proc::budget::{
 };
 pub use input::InputBuffer;
 mod lifecycle;
+mod spawn;
+pub use spawn::RealSpawn;
 mod sys;
 #[cfg(test)]
 mod tests;

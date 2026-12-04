@@ -91,7 +91,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | `FsRead` | `open_dir`, `read`, `read_link`, `metadata`, `read_dir`; one name relative to a held directory, never a path | everything |
 | `Fs: FsRead` | `create_file`, `write`, `set_mode`, `symlink`, `rename`, `rename_noreplace`, `exchange`, `unlink`, `sync_file`, `sync_dir` | lock (to write), sync, apply, rollback, gc |
 | `Net` | `get(url, limits) -> Body`; bounded, HTTPS only | lock, update, sync |
-| `Spawn` | `run(launch) -> Status`, `exec(launch) -> !` | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
+| `Spawn` | `run(launch) -> Status`: bounded, with the output captured. `exec(launch) -> !`. A `Launch` is the program, its arguments, its whole environment and its directory; nothing is inherited | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
 | `Locks` | `shared(name)`, `exclusive(name)`: wait, then a guard that releases when dropped. `held(name)`: whether anyone holds it; never waits | see Locks below |
 | `Host` | A snapshot taken once: `HOME`, `SHELL`, `PATH`, `XDG_*`, `GRIPSACK_*`, glibc version, system library directories | resolve, launch |
 | `Clock` | `now()` for deadlines only: time since an origin the adapter fixes, never a date | fetch |
@@ -105,7 +105,9 @@ What the code has today:
 - `Fs` has no `hard_link` and gets none ([D-0024](decisions.md)).
 - `Host` is a value, not a trait: `host_facts()` fills it once in `main` and a test writes one down. A variable the table does not name is not in it.
 - A lock's name is a `Name`, and `FlockLocks` is one directory of lock files. `MemLocks` stands for every process of a test, so a request that would wait fails there with `WouldBlock`.
-- `Net` and `Spawn` are module headers only. Until `Spawn` exists nothing in the engine runs `git` or the helper: `fetch/git.rs` is the pure part (which revisions are safe arguments, what to remove before sealing) and the host's `proc/conda.rs` is called by nothing.
+- `Spawn::exec` returns `io::Result<Infallible>`: only the reason it could not. `MemSpawn` is a table of programs, each a function from the launch to its status; a program not in the table does not exist.
+- `git` runs through `Spawn` (`lock/git.rs`, over the pure `fetch/git.rs`), with `PATH` and `HOME` from `Host` and no other variable of the caller. The Conda helper does not yet: the host's `proc/conda.rs` speaks protocol 4 and is called by nothing (#519).
+- `Net` is a module header only.
 - Filesystem errors are `io::Error` with the platform errno. `MemFs` produces them through `port/errno.rs`, a local table, because the engine may not depend on `rustix` or `libc`.
 - `MemFs` cuts a protocol after every effect (`explore`: kill, and every subset of the pending updates under power loss) and lands another process's write before a chosen operation (`inject`), which is how a test places an edit between a check and an exchange. A power-loss witness names each lost update, so the two sides of a rename or an exchange across directories are told apart.
 

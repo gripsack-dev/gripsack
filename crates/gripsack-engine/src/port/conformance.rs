@@ -254,6 +254,104 @@ pub fn locks<L: Locks>(locks: &L) {
     assert!(!locks.held(&lifecycle).unwrap());
 }
 
+/// The programs the spawn suite launches, as `/bin/sh -c SCRIPT`. A fake
+/// installs `/bin/sh` with the behaviour of exactly these scripts.
+pub mod scripts {
+    pub const EXIT_3: &str = "exit 3";
+    pub const BOTH_STREAMS: &str = "printf out; printf err >&2";
+    pub const ECHO_INPUT: &str = "cat";
+    pub const PRINT_A_AND_HOME: &str = "printf '%s|%s' \"$A\" \"$HOME\"";
+    pub const PRINT_DIRECTORY: &str = "pwd -P";
+}
+
+/// The spawn suite, for any [`Spawn`] that has `/bin/sh`. `dir` is an
+/// existing absolute directory without a symlink in its path.
+pub fn spawn<S: Spawn>(spawn: &S, dir: &Path) {
+    let sh = |script: &str| Launch {
+        program: "/bin/sh".into(),
+        args: vec!["-c".into(), script.into()],
+        env: Vec::new(),
+        dir: dir.to_owned(),
+        input: Vec::new(),
+    };
+
+    // the exit code is the program's, and a failure is a status, not an error
+    let status = spawn.run(&sh(scripts::EXIT_3)).unwrap();
+    assert_eq!(status.code, Some(3));
+    assert!(!status.success());
+
+    // the two streams are captured apart
+    let status = spawn.run(&sh(scripts::BOTH_STREAMS)).unwrap();
+    assert!(status.success());
+    assert_eq!(status.stdout, b"out");
+    assert_eq!(status.stderr, b"err");
+
+    // input reaches the program and is then closed
+    let mut launch = sh(scripts::ECHO_INPUT);
+    launch.input = b"fed".to_vec();
+    assert_eq!(spawn.run(&launch).unwrap().stdout, b"fed");
+
+    // the environment is the launch's and nothing else
+    let mut launch = sh(scripts::PRINT_A_AND_HOME);
+    launch.env = vec![("A".into(), "1".into())];
+    assert_eq!(spawn.run(&launch).unwrap().stdout, b"1|");
+
+    // the program starts in the launch's directory
+    let status = spawn.run(&sh(scripts::PRINT_DIRECTORY)).unwrap();
+    let printed = String::from_utf8(status.stdout).unwrap();
+    assert_eq!(Path::new(printed.trim_end()), dir);
+
+    // a program that does not exist, and a relative directory, are errors
+    // of the launch, for `run` and for `exec` alike
+    let mut absent = sh("");
+    absent.program = "/nonexistent/gripsack-conformance".into();
+    assert_eq!(spawn.run(&absent).unwrap_err().kind(), ErrorKind::NotFound);
+    assert_eq!(spawn.exec(&absent).unwrap_err().kind(), ErrorKind::NotFound);
+    let mut relative = sh(scripts::EXIT_3);
+    relative.dir = "relative".into();
+    assert_eq!(
+        spawn.run(&relative).unwrap_err().kind(),
+        ErrorKind::InvalidInput
+    );
+    assert_eq!(
+        spawn.exec(&relative).unwrap_err().kind(),
+        ErrorKind::InvalidInput
+    );
+}
+
+#[test]
+fn mem_spawn_meets_the_suite() {
+    let sh = |launch: &Launch| {
+        let var = |name: &str| {
+            launch
+                .env
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_encoded_bytes().to_vec())
+                .unwrap_or_default()
+        };
+        let script = launch.args.get(1).and_then(|script| script.to_str());
+        let (code, stdout, stderr) = match script.unwrap() {
+            scripts::EXIT_3 => (3, Vec::new(), Vec::new()),
+            scripts::BOTH_STREAMS => (0, b"out".to_vec(), b"err".to_vec()),
+            scripts::ECHO_INPUT => (0, launch.input.clone(), Vec::new()),
+            scripts::PRINT_A_AND_HOME => (0, [var("A"), var("HOME")].join(&b'|'), Vec::new()),
+            scripts::PRINT_DIRECTORY => (
+                0,
+                format!("{}\n", launch.dir.display()).into_bytes(),
+                Vec::new(),
+            ),
+            other => panic!("not a script of the suite: {other}"),
+        };
+        Status {
+            code: Some(code),
+            stdout,
+            stderr,
+        }
+    };
+    spawn(&MemSpawn::new().program("/bin/sh", sh), Path::new("/work"));
+}
+
 #[test]
 fn mem_locks_meet_the_suite() {
     locks(&MemLocks::new());

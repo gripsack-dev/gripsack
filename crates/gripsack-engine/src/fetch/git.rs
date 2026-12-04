@@ -8,8 +8,8 @@
 //! option (`--upload-pack=<cmd>` is injection, not a rev), URLs and revs follow
 //! `--`, object ids are hex of the right length, and `.git` is fetch machinery
 //! that must be removed before sealing (pack layout differs per fetch, so it
-//! would make the tree digest non-deterministic). Running git needs the
-//! `Spawn` port (#501) and is the driver's work (`lock/git.rs`).
+//! would make the tree digest non-deterministic). Running git is an effect:
+//! `lock/git.rs` does it through the `Spawn` port.
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GitError {

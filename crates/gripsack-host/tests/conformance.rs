@@ -41,6 +41,14 @@ fn flock_locks_meet_the_suite() {
 }
 
 #[test]
+fn real_spawn_meets_the_suite() {
+    let _alone = SPAWNING.lock().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let dir = home.path().canonicalize().unwrap();
+    conformance::spawn(&gripsack_host::proc::RealSpawn::default(), &dir);
+}
+
+#[test]
 fn temp_spool_meets_the_suite() {
     conformance::spool(&TempSpool);
 }
