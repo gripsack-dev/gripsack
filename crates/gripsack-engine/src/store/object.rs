@@ -1,3 +1,231 @@
 //! Spec: docs/spec/store.md
 //!
-//! Digests, staging, sealing and publishing objects. Lands with #506. (object).
+//! Staging, sealing and publishing a tree. The three steps are three types,
+//! so nothing reaches `store/` that was not hashed here (`STORE-1`):
+//! [`stage`] gives a private directory under `staging/`, [`seal`] names it by
+//! its digest, fixes its modes and syncs it, and [`publish`] renames it to
+//! `store/DIGEST`. A crash leaves debris in `staging/`, never a partial
+//! object.
+//!
+//! The root of an object is the one directory that gets its `0555` after it
+//! has its name: a directory moves to another parent only while its owner
+//! may write it. [`present`] finishes a root a crash left in between.
+
+use super::tree;
+use super::{Home, PRIVATE, Sha256, StoreError};
+use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
+use std::io;
+
+const FILE: Permissions = Permissions::new(0o444);
+const EXECUTABLE: Permissions = Permissions::new(0o555);
+const DIRECTORY: Permissions = Permissions::new(0o555);
+
+/// A private directory under `staging/`, not yet visible as an object.
+#[derive(Debug)]
+pub struct Staged<D> {
+    name: Name,
+    root: D,
+}
+
+impl<D> Staged<D> {
+    /// The directory to fill.
+    pub fn root(&self) -> &D {
+        &self.root
+    }
+}
+
+/// A [`Staged`] whose digest was computed and whose content is read-only and
+/// durable. Only [`seal`] builds one.
+#[derive(Debug)]
+pub struct Sealed<D> {
+    staged: Staged<D>,
+    digest: Sha256,
+}
+
+impl<D> Sealed<D> {
+    pub fn digest(&self) -> Sha256 {
+        self.digest
+    }
+}
+
+/// A fresh, empty directory under `staging/`: the first free number, taken
+/// by an exclusive `mkdir`, so two fetches never share one.
+pub fn stage<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<Staged<F::Dir>> {
+    for number in 0..=u64::MAX {
+        let name = Name::new(number.to_string())?;
+        match fs.create_dir(&home.staging, &name, PRIVATE) {
+            Ok(()) => {
+                let root = fs.open_dir(&home.staging, &name)?;
+                fs.set_dir_mode(&root, PRIVATE)?;
+                return Ok(Staged { name, root });
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other("staging/ has no free name"))
+}
+
+/// Remove a staged tree. What cannot be removed stays in `staging/` like
+/// what a crash leaves, and gc removes it.
+pub fn abandon<F: Fs>(staged: Staged<F::Dir>, home: &Home<F::Dir>, fs: &F) {
+    unseal(fs, &staged.root)
+        .and_then(|()| fs.remove_tree(&home.staging, &staged.name))
+        .ok();
+}
+
+/// Give the owner back the write bit of every directory below `dir`: an
+/// entry is removed only from a directory its owner may write.
+fn unseal<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<()> {
+    for name in fs.read_dir(dir)? {
+        if fs.metadata(dir, &name)?.kind == ObjectKind::Dir {
+            let child = fs.open_dir(dir, &name)?;
+            fs.set_dir_mode(&child, PRIVATE)?;
+            unseal(fs, &child)?;
+        }
+    }
+    Ok(())
+}
+
+/// Compute the tree digest, which must be `expected` when the lock has one
+/// (`E0302`), then make the tree what the store keeps: every file `0444` or
+/// `0555` by its kind, every directory below the root `0555`, all of it
+/// synced. A tree that is refused is removed.
+pub fn seal<F: Fs>(
+    staged: Staged<F::Dir>,
+    expected: Option<&Sha256>,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<Sealed<F::Dir>, StoreError> {
+    match sealed(&staged.root, expected, fs) {
+        Ok(digest) => Ok(Sealed { staged, digest }),
+        Err(error) => {
+            abandon(staged, home, fs);
+            Err(error)
+        }
+    }
+}
+
+fn sealed<F: Fs>(root: &F::Dir, expected: Option<&Sha256>, fs: &F) -> Result<Sha256, StoreError> {
+    let actual = tree::digest(fs, root)?;
+    if let Some(&expected) = expected
+        && expected != actual
+    {
+        return Err(StoreError::TreeDigest { expected, actual });
+    }
+    harden(fs, root)?;
+    fs.sync_dir(root)?;
+    Ok(actual)
+}
+
+/// Exact modes, then the barrier, children first: a mode is on disk before
+/// the object has its name.
+fn harden<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<()> {
+    for name in fs.read_dir(dir)? {
+        match fs.metadata(dir, &name)?.kind {
+            ObjectKind::File => {
+                let (file, meta) = fs.open_file_with_metadata(dir, &name)?;
+                let executable = meta.permissions.bits() & 0o111 != 0;
+                fs.set_mode(&file, if executable { EXECUTABLE } else { FILE })?;
+                fs.sync_file(&file)?;
+            }
+            ObjectKind::Dir => {
+                let child = fs.open_dir(dir, &name)?;
+                harden(fs, &child)?;
+                close(fs, &child)?;
+            }
+            // A link has no mode of its own; `tree::digest` refused the rest.
+            ObjectKind::Symlink | ObjectKind::Other => {}
+        }
+    }
+    Ok(())
+}
+
+fn close<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<()> {
+    fs.set_dir_mode(dir, DIRECTORY)?;
+    fs.sync_dir(dir)
+}
+
+/// Give the sealed tree its name, `store/DIGEST`, in one rename. When the
+/// name is taken, someone published the same object: theirs is kept as it
+/// is and the staged copy is removed.
+pub fn publish<F: Fs>(
+    sealed: Sealed<F::Dir>,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<Sha256, StoreError> {
+    let Sealed { staged, digest } = sealed;
+    match fs.rename_noreplace(&home.staging, &staged.name, &home.store, &digest.name()?) {
+        Ok(()) => {
+            fs.sync_dir(&home.store)?;
+            close(fs, &staged.root)?;
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            abandon(staged, home, fs);
+            present(&digest, home, fs)?;
+        }
+        Err(error) => return Err(error.into()),
+    }
+    Ok(digest)
+}
+
+/// Whether the store holds `digest`. An object whose root a crash left
+/// writable, between its rename and its `0555`, gets it here.
+pub fn present<F: Fs>(digest: &Sha256, home: &Home<F::Dir>, fs: &F) -> io::Result<bool> {
+    let name = digest.name()?;
+    match fs.metadata(&home.store, &name) {
+        Ok(found) => {
+            if found.permissions != DIRECTORY {
+                close(fs, &fs.open_dir(&home.store, &name)?)?;
+            }
+            Ok(true)
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// Whether the object `digest` still hashes to its name (`doctor --store`).
+pub fn verify<F: FsRead>(digest: &Sha256, home: &Home<F::Dir>, fs: &F) -> io::Result<bool> {
+    let root = fs.open_dir(&home.store, &digest.name()?)?;
+    Ok(tree::digest(fs, &root)? == *digest)
+}
+
+/// Store one file as the tree of one entry, `store/DIGEST/NAME`: `name` is
+/// the final component of where it is deployed, and its kind is executable
+/// exactly when `source` has an execute bit.
+pub fn put_file<F: Fs>(
+    name: &Name,
+    bytes: &[u8],
+    source: Permissions,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<Sha256, StoreError> {
+    let staged = stage(home, fs)?;
+    if let Err(error) = write_one(fs, &staged.root, name, bytes, source) {
+        abandon(staged, home, fs);
+        return Err(error.into());
+    }
+    publish(seal(staged, None, home, fs)?, home, fs)
+}
+
+fn write_one<F: Fs>(
+    fs: &F,
+    dir: &F::Dir,
+    name: &Name,
+    bytes: &[u8],
+    source: Permissions,
+) -> io::Result<()> {
+    let mut file = fs.create_file(dir, name, Permissions::new(0o600))?;
+    fs.write(&mut file, bytes)?;
+    // What `seal` reads the kind from; the umask has no say.
+    let executable = source.bits() & 0o111 != 0;
+    fs.set_mode(
+        &file,
+        if executable {
+            PRIVATE
+        } else {
+            Permissions::new(0o600)
+        },
+    )
+}

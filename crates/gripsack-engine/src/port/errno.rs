@@ -14,6 +14,7 @@ impl Errno {
     pub const IO: Errno = Errno(5);
     pub const BADF: Errno = Errno(9);
     pub const AGAIN: Errno = Errno(11);
+    pub const ACCES: Errno = Errno(13);
     pub const EXIST: Errno = Errno(17);
     pub const NOTDIR: Errno = Errno(20);
     pub const ISDIR: Errno = Errno(21);
