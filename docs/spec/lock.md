@@ -35,6 +35,8 @@ pub enum Mode { Write, Check, Locked }
 
 ## The plan
 
+`declared` is every tool of the file, in every environment: one lock serves every environment and every machine ([machines.md](machines.md)).
+
 | Tool is | `Complete` | `UpdateAll` | `Update(names)` |
 |---|---|---|---|
 | Declared, not in the lock | Resolve | Resolve | Resolve |
@@ -66,6 +68,7 @@ tags, assets (Net) ─► version::choose ─► select::select ─► download,
 
 The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by name, facts per platform under `[tool.linux-x86_64]`.
 
+- **Upstream only.** Every URL in the lock is upstream's, composed from the declaration. A download mirror is never written, so the lock is the same behind a mirror and without one ([store.md](store.md)).
 - **Writer.** One fixed layout: key order, quoting and line breaks are a function of the data. A `Keep` tool is written from its `raw` block, byte for byte, so fields a newer `grip` added survive.
 - **Reader.** Refuses any `version` but `1` (`E0201`). Ignores unknown keys in a known table and unknown top-level tables, and carries them in `raw` and `foreign`. A tool whose `inferred` list names a fact that is missing is `E0202`.
 - **Atomicity.** The driver writes `gripsack.lock.tmp`, syncs, renames, under the workspace lock.

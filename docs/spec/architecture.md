@@ -8,7 +8,7 @@ Five crates. Dependencies point down the table only.
 
 | Crate | Ring | Tauten tier, layer | Holds | May depend on |
 |---|---|---|---|---|
-| `gripsack-kernel` | 0 | `kernel`, `kernel` | Decisions and plans in the Aeneas subset: asset selection, archive root, commands, version choice, lock plan, per-destination decision, converge machine, block splice, retention, numbering | Nothing. `no_std` + `alloc` |
+| `gripsack-kernel` | 0 | `kernel`, `kernel` | Decisions and plans in the Aeneas subset: asset selection, archive root, commands, version choice, lock plan, the layer fold, the mirror rewrite, per-destination decision, converge machine, block splice, retention, numbering | Nothing. `no_std` + `alloc` |
 | `gripsack-manifest` | 1 | `core`, `model` | `gripsack.toml` reader and typed model, `gripsack.lock` codec, `resolve`, the home plan, diagnostics as data. No capability parameters at all | kernel; `toml`, `sha2` |
 | `gripsack-engine` | 2 | `core`, `engine` | Ports (traits for effects) with in-memory fakes; the drivers for lock, fetch, store, deploy, environments, gc, doctor; archive and ELF readers | manifest, kernel; `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd` |
 | `gripsack-host` | 3 | `edge`, `host` | The real adapters for the ports: cap-std filesystem with `renameat2`, HTTP over rustls, process spawn and `exec`, `flock`, the Conda helper process | engine, kernel; `cap-std`, `rustix`, `libc`, `ureq`, `rustls` |
@@ -54,6 +54,8 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | Complete or update a lock | Names and spec digests from manifest and lock | `lock::plan` | Keep, resolve, move or drop per tool |
 | Stage | Live object per destination | `deploy::decide` | Admit or refuse the apply |
 | Converge | Live object, result of each step | `converge::step` | Observe, create, exchange, withdraw, keep, restore, splice, sync, finish |
+| Compose an environment | The keys each layer claims: variables, hooks, home files, `[files]` entries, download mirrors | `layer::winners` | The one layer that supplies each key |
+| Fetch | A locked URL with its digest, and the machine's mirror rules | `mirror::route` | The URL to ask and the digest to check, which is the lock's |
 | Collect | Generations, manifests, roots, store inventory | `retain::plan` | Generations to prune, digests to delete |
 
 **Ports** live in `gripsack_engine::port`. They are the only way the engine reaches the world, and each driver's signature lists the ports it may use:
@@ -81,6 +83,8 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 | `deploy`, `converge` | What may be written at a destination; the converge sequence | new; replaces `ownership`, `apply`, `rollback`, `recover`, `journal*`, `activation`, `directory`, `selection`, `update_survey` | [deploy.md](deploy.md) |
 | `block` | Managed-block splice | kept with its proofs (K5) | [deploy.md](deploy.md) |
 | `retain` | Generations to prune, digests to delete | `retention` and `gc` restated over one inventory (K4) | [gc.md](gc.md) |
+| `layer` | Which layer of an environment supplies each variable, hook and file | new | [machines.md](machines.md) |
+| `mirror` | Which URL a download is requested from; the expected digest passes through unchanged | new | [store.md](store.md) |
 | `generation` | Numbering | `generation` and `publication` kept (K6) | [deploy.md](deploy.md) |
 
 **Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Lifecycle.tla`: stage, commit, converge, crash and user edits over two destinations and two generations, as a counterexample finder for T1 to T3 until their Lean proofs land. The old `specs/` directory is not carried.
@@ -116,6 +120,8 @@ One row per thing a user relies on. "0.63" is what the proofs covered before the
 | gc deletes nothing live, for one process (T5) | proved relative to a root inventory | **proved** including displaced files and all root kinds | |
 | gc against concurrent `run`, `shell`, `sync` | tested | checked by TLC (`Launch.tla`) | |
 | No command clash in an environment; the host can run a tool; which workspace a command uses | — | tested | proved as kernel functions |
+| A later layer adds or replaces and never removes; no destination is given twice ([MACH](machines.md)) | — | **proved** | |
+| A download mirror changes where bytes come from and never which digest they must have ([MIR](store.md)) | — | **proved** (rewrite and digest); tested end to end | |
 | Generation numbers are never reused | proved (K6) | **proved** (kept) | |
 | Store objects match their digest; unpacking stays inside its directory ([STORE](store.md)) | tested | tested, fuzzed; escape impossible by capability | |
 | The filesystem does what the model says | assumed, conformance-tested | assumed (A1 to A6), conformance-tested | |

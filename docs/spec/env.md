@@ -2,7 +2,7 @@
 
 ## Purpose
 
-An environment is the default tools and variables plus, optionally, one named addition. `grip run` and `grip shell` start a process inside it; `grip apply` deploys it to the home. Starting a process must not race with `gc`, and entering a directory must never fetch or run anything the user did not prepare.
+An environment is the default tools and variables plus, optionally, one named environment and the environments it extends. `grip run` and `grip shell` start a process inside it; `grip apply` deploys it to the home. Starting a process must not race with `gc`, and entering a directory must never fetch or run anything the user did not prepare.
 
 ## Code
 
@@ -25,7 +25,7 @@ pub fn activation(lock: &Lock, prepared: &[EnvDigest], dir: &Path) -> Activation
 
 ## Rules
 
-- **Membership.** A named environment is the default's tools and variables plus its own; its own win on a clash of variable names. Tool names are unique in the file, so tools never clash.
+- **Membership.** A named environment is the default's tools and variables, then those of each environment it `extends` in the order written, then its own; the later wins on a clash of variable names ([machines.md](machines.md)). Tool names are unique in the file, so tools never clash. `-e default` is the default.
 - **Commands.** Each tool exposes its `bin` from the lock. Two tools exposing one name is `E0215`, found by `resolve`, before anything is fetched.
 - **Host check.** `resolve` compares each tool's `glibc` and `host_libraries` from the lock with `HostFacts`; a tool the host cannot run is `E0401`.
 - **Variables.** `[env]` values are literal; a leading `~/` becomes the home directory. `GRIP_ENV` is the environment's name (`default` when unnamed). `PATH` is the environment's command directory, then the caller's `PATH`.
