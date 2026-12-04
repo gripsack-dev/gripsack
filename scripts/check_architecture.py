@@ -26,7 +26,7 @@ from pathlib import Path
 
 # The workspace crates each member may depend on. Ring 0 (kernel) has none;
 # ring 2 (host) only the kernel; the IR only the kernel; ring-3 crates
-# (fetch, conda, exec, config, trace, griplint) the host, the IR and the
+# (fetch, conda, exec, config, trace) the host, the IR and the
 # sources below them; the CLI (ring 4) anything. New edges require a
 # deliberate reviewed update of this map.
 INWARD: dict[str, frozenset[str]] = {
@@ -37,13 +37,12 @@ INWARD: dict[str, frozenset[str]] = {
     "gripsack-conda": frozenset({"gripsack-fetch", "gripsack-host", "gripsack-ir", "gripsack-kernel"}),
     "gripsack-config": frozenset({"gripsack-ir"}),
     "gripsack-trace": frozenset({"gripsack-host"}),
-    "griplint": frozenset({"gripsack-ir"}),
     "gripsack-exec": frozenset({
         "gripsack-conda", "gripsack-config", "gripsack-fetch", "gripsack-host", "gripsack-ir",
         "gripsack-kernel",
     }),
     "gripsack": frozenset({
-        "griplint", "gripsack-conda", "gripsack-config", "gripsack-exec", "gripsack-fetch",
+        "gripsack-conda", "gripsack-config", "gripsack-exec", "gripsack-fetch",
         "gripsack-host", "gripsack-ir", "gripsack-kernel", "gripsack-trace",
     }),
     # The fuzz harness drives the host's codecs, the fetchers and the IR.

@@ -6,6 +6,14 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Removed
+
+- The unused `griplint` crate and its 20 config-linter data packs, together
+  with the weekly pack-freshness watch that opened "tables lag upstream"
+  issues. No `grip` command or workspace setting used them; validate a
+  config file with a `check` that runs the tool's own linter instead.
+  ([#451](https://github.com/gripsack-dev/gripsack/issues/451))
+
 ## [0.63.0] — Shell bodies you can trust before they run
 
 ### Added

@@ -1,5 +1,0 @@
-[project]
-name = "myproject"
-
-[tool.ruff]
-line-length = "100"

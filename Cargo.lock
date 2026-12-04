@@ -1087,19 +1087,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
-name = "griplint"
-version = "0.63.0"
-dependencies = [
- "gripsack-ir",
- "serde",
- "serde_json",
- "serde_yaml",
- "thiserror 2.0.20",
- "toml 0.9.12+spec-1.1.0",
- "toml_edit",
-]
-
-[[package]]
 name = "gripsack"
 version = "0.63.0"
 dependencies = [
@@ -3003,7 +2990,6 @@ version = "1.0.151"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
 dependencies = [
- "indexmap 2.14.0",
  "itoa",
  "memchr",
  "serde",
