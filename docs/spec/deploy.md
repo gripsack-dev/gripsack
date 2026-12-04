@@ -6,7 +6,7 @@ Make `$HOME` match a generation, switch generations in one rename, and never los
 
 ## Code
 
-`gripsack-kernel`: `deploy.rs` (entries, `decide`, `carry`, `worklist`), `converge.rs` (the machine), `block.rs` (splice), `generation.rs` and `publication.rs` (numbering), `selection.rs` (transaction identity: `TransactionId`, `SelectionIdentity`, byte-exact `same`, `fresh`), `ids.rs` (the interned `DestId`, `Digest` and `CmdId`; `GenId` and `TxId` name the two above). `gripsack-engine`: `deploy/mod.rs`, `deploy/stage.rs`, `deploy/commit.rs`, `deploy/interpret.rs`, `deploy/observe.rs`, `deploy/hooks.rs`, `state.rs` (layout). Models: `models/Lifecycle.tla`; from 1.4.0 `proofs/Model/`.
+`gripsack-kernel`: `deploy.rs` (entries, `decide`, `carry`, `worklist`), `converge.rs` (the machine), `block.rs` (splice), `generation.rs` and `publication.rs` (numbering), `selection.rs` (transaction identity: `TransactionId`, `SelectionIdentity`, byte-exact `same`, `fresh`), `ids.rs` (the interned `DestId`, `Digest` and `CmdId`; `GenId` and `TxId` name the two above). `gripsack-engine`: `deploy/mod.rs`, `deploy/stage.rs`, `deploy/commit.rs`, `deploy/interpret.rs`, `deploy/observe.rs`, `deploy/hooks.rs`, `state.rs` (layout). Models: `models/Lifecycle.tla`, `models/Splice.tla`; from 1.4.0 `proofs/Model/`.
 
 `selection.rs` is carried from 0.63 with its proofs (K6) and nothing in 1.0 calls it yet: the design below has `current` and `pending` and no transaction. #479 either names a generation's identity with it in the manifest or deletes it with its theorems and mutant; it does not stay unused.
 
@@ -21,6 +21,7 @@ On disk, under `$GRIPSACK_HOME` (the RFC's table is the contract):
 | `generations/N/{home,root,bin,session}/` | Links into the store, derived from the manifest. `home/P` serves the destination `~/P`, `root/P` the absolute destination `/P` |
 | `current` | Symlink to `generations/N`, replaced by rename |
 | `pending` | Present while converge is unfinished: the number of the generation being left, `0` for none |
+| `roots/displaced/NAME` | One record for each object that converge took out of `$HOME`, or could not put back, and that no entry of the generation names: the destination, the object, its twelve permission bits, the generation that was being entered, and which of the two it was. `NAME` is the SHA-256 of the destination, the object and the bits, so writing a record again changes nothing. A gc root that nothing removes ([What converge keeps](#what-converge-keeps), [gc.md](gc.md)) |
 | `hooks/NAME` | Digest of the hook run that last succeeded: over its script, its variables and the tools it names. Removed before the hook starts and written when it exits 0. A hook is due when this differs or is absent, so an empty state directory runs every hook again ([Hooks](#hooks)) |
 
 The lifecycle phase is a function of two names, so a process that starts after a crash knows where it is without any memory:
@@ -32,7 +33,7 @@ The lifecycle phase is a function of two names, so a process that starts after a
 
 A block in a user's file is contract too: the lines between `>>> gripsack module=M sha=H mode=O >>>` and `<<< gripsack module=M <<<`, in the file's comment style, exactly as `block.rs` writes them. `M` is always `gripsack`, whatever environment is applied: a file holds at most one Gripsack block, and switching environments rewrites it in place instead of leaving the old one behind (D-0019, #412). The format is the one the kept proofs are stated over.
 
-**Who can read it.** Every link in `$HOME` resolves through `current`, so part of the state directory is passed through by others: `current`, `generations/N/` with `home/`, `root/` and `bin/`, and `store/`. The rest is its owner's alone: the manifest, `session/`, `pending`, `hooks/` and `private/`, the root that holds the objects of copies and blocks and everything displaced. The modes and `E0509` are in [store.md](store.md) (Shared and private); `area` says which root holds an entry's object. See D-0060.
+**Who can read it.** Every link in `$HOME` resolves through `current`, so part of the state directory is passed through by others: `current`, `generations/N/` with `home/`, `root/` and `bin/`, and `store/`. The rest is its owner's alone: the manifest, `session/`, `pending`, `hooks/`, `roots/` with its records, and `private/`, the root that holds the objects of copies and blocks and everything displaced. The modes and `E0509` are in [store.md](store.md) (Shared and private); `area` says which root holds an entry's object. See D-0060.
 
 ## Interface
 
@@ -42,21 +43,23 @@ pub enum Mode { Link, Copy, Block }
 pub struct Kept { pub object: Digest, pub perm: u16 }                      // what stood at a destination, with all its permission bits
 pub struct Entry { pub mode: Mode, pub object: Digest, pub exec: bool, pub private: bool, pub displaced: Option<Kept> }
 pub enum Live { Absent, Stable, Node { object: Digest, perm: u16 }, Span { digest: Digest }, Other }
-pub enum Action { Nothing, Install, Displace, Remove { restore: Option<Kept> }, Drift }
+pub enum Action { Nothing, Install, Displace, Remove, Restore(Kept), Unrestored(Kept), Drift }
 
-pub fn decide(from: Option<&Entry>, to: Option<&Entry>, live: &Live, consent: bool) -> Action;
+pub fn decide(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> Action;
+pub fn known(from: Option<&Entry>, to: Option<&Entry>, out: &Live) -> bool;  // may be discarded: own, same, or exactly what either displaced
+pub fn dropped(from: Option<&Entry>, to: Option<&Entry>) -> Option<Kept>;   // what `from` displaced and an entry of `to` does not carry
 pub fn private(perm: u16) -> bool;                                         // no bit for group or others
 pub fn bits(exec: bool, private: bool) -> u16;                             // 0644, 0755, 0600 or 0700
 pub fn landing(standing: Option<u16>, exec: bool) -> u16;                  // the bits of a copy that replaces `standing`: never wider
 pub fn written(to: &Entry, standing: Option<u16>) -> u16;                  // `landing` when it has the entry's two bits, else `bits`
 pub fn carry(from: Option<&Entry>, to: Entry) -> Entry;                    // a still-managed path keeps what it displaced
-pub fn worklist(from: &Manifest, to: &Manifest) -> Vec<DestId>;            // from ∪ to, minus Link in both; what only `from` has comes first
+pub fn worklist(from: &Manifest, to: &Manifest) -> Vec<DestId>;            // from ∪ to; what only `from` has comes first
 pub fn same(a: &Manifest, b: &Manifest) -> bool;
 pub enum Area { Shared, Private }                                          // the roots store/ and private/ (store.md)
-pub fn area(mode: Mode) -> Area;                                           // Shared for Link, Private for Copy and Block; what is displaced is always Private
+pub fn area(mode: Mode) -> Area;                                           // Shared for Link, Private for Copy and Block; what came out of $HOME is always Private
 
 // gripsack-kernel::converge
-pub fn start(from: Manifest, to: Manifest, consent: Vec<DestId>) -> (Converge, Command);
+pub fn start(from: Manifest, to: Manifest) -> (Converge, Command);          // no consent: it is `displaced` in `to`
 pub fn step(state: Converge, event: Event) -> (Converge, Command);
 
 // gripsack-engine::deploy — `Lifecycle` is the exclusive lifecycle lock; `Staged` and `Converging` cannot be built elsewhere
@@ -77,29 +80,37 @@ pub fn preview(plan: Vec<DestinationPlan>, fs: &impl FsRead) -> Result<Vec<(Dest
 
 ## The decision
 
-A `Node` *is* an entry when it has the entry's object, which includes the executable bit, and `private(perm)` is the entry's `private`. `own` means: `Stable`; or a `Node` that is `from`; or a `Span` with `from`'s digest. `met` means the live object is already what `to` asks for (`Link` and `Stable`; `Copy` and a `Node` that is `to`; `Block` and a `Span` with `to`'s digest). `same` means a `Node` that is `to`, whatever the mode. Equal bytes with another executable or private bit are neither; any other bit makes no difference, so the umask a foreign file was created under does not decide whether it is the same.
+A `Node` *is* an entry when it has the entry's object, which includes the executable bit, and `private(perm)` is the entry's `private`. It is *exactly* a `Kept` when it has its object and all twelve of its bits. `own` means: `Stable`; or a `Node` that is `from`; or a `Span` with `from`'s digest. `met` means the live object is already what `to` asks for (`Link` and `Stable`; `Copy` and a `Node` that is `to`; `Block` and a `Span` with `to`'s digest). `same` means a `Node` that is `to`, whatever the mode. Equal bytes with another executable or private bit are neither; any other bit makes no difference, so the umask a foreign file was created under does not decide whether it is the same.
 
-| Live | `to` present | `to` absent, `from` present |
-|---|---|---|
-| `met` | Nothing | — |
-| `Absent` | Install | Nothing |
-| `own`, not `met` | Install | Remove, restoring what `from` displaced |
-| `same`, not `own` | Install | — |
-| anything else | Drift; with consent, Displace | Nothing |
+The first row that applies decides. `K` is what `from` displaced at the destination.
 
-With neither `from` nor `to`, the action is Nothing. This is the RFC's table with its implicit "already done" row written out.
+| Live | `to` present | `to` absent, `from` displaced nothing | `to` absent, `from` displaced `K` |
+|---|---|---|---|
+| `met` | Nothing | — | — |
+| exactly `K` | (the rows below) | — | Nothing: it is back |
+| `Absent` | Install | Nothing | Restore `K` |
+| `own`, not `met` | Install | Remove | Restore `K` |
+| `same`, not `own` | Install | — | — |
+| exactly what `to` displaced | Displace | — | — |
+| anything else | Drift | Nothing | Unrestored `K` |
+
+With neither `from` nor `to`, the action is Nothing. The column for `to` present is the RFC's table with its implicit "already done" row written out; the other two say when a displaced file returns.
+
+**Consent is in the manifest.** `--take-over` is consent given to stage, and stage spends it at once: it stores what stands at the destination and records it as the entry's `displaced`. Converge reads no flag. It displaces a destination only when what stands there is exactly what the generation records as displaced there, so a recovery, a rollback and a repair finish a take-over as the apply would have, and an object nobody consented to is never displaced. Stage asks for consent for every foreign object but one: what the path already displaced once (`carry`) is displaced again without asking, since it is stored with its bits and returns when the path is no longer managed. See D-0045.
+
+**A displaced file is carried, put back or recorded.** When converge leaves a destination, what `from` displaced there is in one of three places. `to` carries it. Or it stands at the destination again, exactly. Or a record under `roots/displaced/` names it and the user is told (`W0512`): that is `Unrestored`, when the path is no longer managed and holds something that is neither Gripsack's nor the displaced file; and it is `dropped`, when `to` has an entry that displaced something else or nothing, after a second take-over or a rollback across one. No generation has to be retained for a displaced file to survive. See D-0044.
 
 ## Lifecycle transitions
 
 | Phase | Event | Next | Durable effect |
 |---|---|---|---|
 | Settled | `stage`, manifest `same` as current, every destination `met` | Settled | None (T7), then the hooks that are due |
-| Settled | `stage`, manifest `same` as current, some destination not `met` | Converging | No generation. Write `pending` as `0`, sync: converge runs as from the empty manifest, so its work list is every destination, links included. It repairs what is absent or `own` and reports the rest as Drift. Every hook runs after it ([Hooks](#hooks)) |
+| Settled | `stage`, manifest `same` as current, some destination not `met` | Converging | No generation. Write `pending` as `0`, sync: converge runs as from the empty manifest. It repairs what is absent or `own`, displaces what stands exactly as the generation recorded it displaced, and reports the rest as Drift. Every hook runs after it ([Hooks](#hooks)) |
 | Settled | `stage`, another manifest, some destination is Drift without consent | Settled | None outside the state directory; refused |
-| Settled | `stage`, otherwise | Staged(N) | Store filled, displaced objects stored, `generations/N` written and synced. Consent for a drifted destination of an equal manifest is this row: the displaced digest makes the manifest differ |
-| Staged(N) | `commit` | Converging | Write `pending`, sync; rename `current`, sync |
+| Settled | `stage`, otherwise | Staged(N) | Store filled, displaced objects stored, `generations/N` written and synced. Consent ends here, as the `displaced` of an entry. Consent for a drifted destination of an equal manifest is this row: the displaced digest makes the manifest differ |
+| Staged(N) | `commit` | Converging | Write `pending`, sync; rename `current`, sync ([Durability](#durability)) |
 | Settled | `rollback(K)` | Converging | The same commit, to an existing generation. Refused before the switch when an object that generation names is not in the store (`E0508`): a rollback restores exactly or does not start |
-| Converging | `converge` | Settled | One command per destination of the work list; sync; when `pending` is `0`, remove every `hooks/NAME`; remove `pending`; then the hooks that are due |
+| Converging | `converge` | Settled | One command per destination of the work list; sync; when `pending` is `0`, remove every `hooks/NAME`; say what was kept; remove `pending` and sync the state directory; then the hooks that are due |
 | Staged(N) | crash | Settled | `generations/N` is unreferenced; gc removes it; its number is not reused |
 | Converging | crash | Converging | The next command that takes the lifecycle lock calls `recover` first |
 | Converging | `stage`, `rollback`, `gc` | — | Not reachable: these take `&Settled`, which only `recover` and `converge` return |
@@ -108,23 +119,53 @@ A crash between writing `pending` and renaming `current` leaves Converging from 
 
 ## The converge machine
 
-`converge::step` walks the work list. For each destination it emits `Observe`, takes `Observed(live)`, calls `decide`, and then:
+`converge::step` walks the work list: every destination of `from` or `to`, a link in both included, so a link the user replaced is repaired by the apply that finds it (D-0046). For each destination it emits `Observe`, which returns the live object and whether the temporary's name is taken. A temporary found there was left by a crash and is examined first. Then comes `Record(d)` when `dropped` names something, then `decide`, and then:
 
 | Action | Command | Result event and what follows |
 |---|---|---|
 | Nothing | — | Next destination |
 | Drift | `Report(d, Drift)` | Next |
-| Install into `Absent` | `Create(d)`: `rename_noreplace` of the temporary, a symlink or a copy | `Created`: next. `Exists`: observe again, at most three times, then `Report(d, Raced)` |
-| Install over an object, Displace | `Exchange(d)`: temporary ↔ destination | `Exchanged(out)`: if `out` is what was observed, `Discard`; otherwise `Keep(out)` and `Report(d, Displaced)` |
-| Remove | `Withdraw(d)`: rename the destination to the temporary | `Withdrawn(out)`: the same examination; then `Create(d)` of what was displaced, with its kind and all twelve of its bits, if there is one |
-| Any action on a `Block` | `Splice(d)`: read, `block::upsert` or `block::remove`, write a temporary, `Exchange` | `Exchanged(out)`: if `out` is not the bytes that were read, exchange back and observe again |
-| End of list | `Sync`, `ForgetHooks` when the converge started from no generation, `ClearPending`, `Halt(report)` | |
+| Unrestored | `Record(d)`, `Report(d, Unrestored)` | Next |
+| Install or Restore into `Absent` | `Create(d)`: `rename_noreplace` of the temporary: a symlink, a copy, or what was displaced with its kind and all twelve of its bits | `Created`: next. `Exists`: observe again, at most three times, then `Report(d, Raced)` |
+| Install or Restore over an object, Displace | `Exchange(d)`: temporary ↔ destination | `Exchanged(out)`: examine `out`. `Missing`: observe again, counted like `Exists` |
+| Remove | `Withdraw(d)`: rename the destination to the temporary | `Withdrawn(out)`: examine `out` |
+| Any action on a `Block` | `Splice(d)`: read, `block::upsert` or `block::remove`, write a temporary with the bits that were read, `Exchange` | `Exchanged(out)`: if `out` is what was read, its bytes and all twelve bits, `Discard`. Otherwise exchange back and examine what that returns: `Discard` only the very file the splice wrote, unchanged, and `Keep` anything else. Then observe again |
+| End of list | `Sync`, `ForgetHooks` when the converge started from no generation, `Announce`, `ClearPending`, `Halt(report)` | |
 
-`Keep(out)` stores `out` as a tree of one entry, records it as displaced with all its permission bits and only then removes it; nothing that came out of `$HOME` is deleted unless it is already in the store. What is discarded is `own` or `same`: its bytes and its two bits are an entry's, and its other bits are not kept.
+**Examining.** What an exchange or a withdraw returns, and what a temporary left by a crash holds, is *known* when it is `own`, `same`, or exactly what `from` or `to` records as displaced at that destination. What is known is `Discard`ed: either its bytes and its two bits are an entry's, and its other bits are not kept, or a manifest of this convergence names it with all its bits and the rule above carries that name, puts the file back or records it. Anything else is `Keep(out)` and `Report(d, Displaced)`. Nothing is compared with what was observed: the rule needs no memory, so it is the same after a crash. At a `Block` destination the file is the user's and never known, so a temporary a crash left there is kept.
 
-**Temporaries.** Whatever is on its way into or out of a destination has a name in the destination's own directory: `.gripsack.` and sixteen hexadecimal digits of the SHA-256 of the destination's final component. The name is bounded however long the destination's is, and is the same after a crash. `staging/` is for the store only. So no rename or exchange crosses a filesystem (A1), and a destination on another volume or on a Windows drive is not a special case. A temporary is created exclusively, given its content, its kind and the bits `written` gives for what was observed at the destination, and synced, and only then renamed or exchanged; a splice gives it the bits of the file it replaces, and `0644` when it creates the file. A temporary that is already there was left by a crash: converge examines it exactly like an object that came out, and discards it only when it is `own`, `same` or in the store. Recovery walks the same work list, so it visits every directory that can hold one.
+**Restore is one step.** What was displaced comes back by `Exchange` with Gripsack's own object, or by `Create` into absence. There is no moment at which the destination holds neither, and no crash after which a restore is owed and forgotten: a destination that is absent gets the file, and one that holds exactly the displaced file is done. The cost is stated: recovery cannot tell a restore that never happened from a file that was put back and then removed by the user before recovery ran, and it errs towards the file, which comes back once more. See D-0044.
+
+**A splice.** The file is the user's and is written by editors and shells while converge runs. What the exchange returns is compared with what was read by its bytes and all twelve of its bits, so a `chmod` in between is not undone. When it differs, the user's file goes back where it was, and what comes out the second time is discarded only if it is the very file the splice wrote, by identity and not by content alone: a file written in between that merely equals it is the user's and is kept. See D-0048.
+
+**Temporaries.** Whatever is on its way into or out of a destination has a name in the destination's own directory: `.gripsack.` and sixteen hexadecimal digits of the SHA-256 of the destination's final component. The name is bounded however long the destination's is, and is the same after a crash. `staging/` is for the store only. So no rename or exchange crosses a filesystem (A1), and a destination on another volume or on a Windows drive is not a special case. A temporary is created exclusively, given its content, its kind and the bits `written` gives for what was observed at the destination, and synced, and only then renamed or exchanged; a splice gives it the bits of the file it replaces, and `0644` when it creates the file. A temporary that is already there was left by a crash: it is examined on its destination's turn, before the decision, exactly like an object that came out. One that was cut short while it was written is kept like any other: recovery does not guess that a file is Gripsack's. Recovery walks the same work list, so it visits every directory that can hold one.
 
 **Order.** The work list has the destinations only `from` has before those of `to`. A path whose spelling, case or kind changed (a file where a directory was) is therefore withdrawn before it is installed, and a filesystem that folds case cannot have the removal delete what was just written. On such a filesystem the new spelling reads as occupied when the apply is staged, and the apply is refused before any write. Directories are created as needed and never removed. A destination whose directory resolves into the workspace or into `$GRIPSACK_HOME` is refused at stage (`E0507`): a deployment never writes into its own source. The engine's interpreter is one `match` over `Command` with one port call per arm and no decision of its own. On a filesystem without atomic exchange (A1 does not hold: WSL `drvfs`), `Exchange` is performed as check then rename and the destination is marked best-effort in `plan` and `status`. Where the filesystem does not keep permission bits, a destination is observed with the kind and the two bits of its entry, so that bytes alone are compared, and it is marked best-effort too (#416).
+
+## What converge keeps
+
+**`Keep(out)`** does four things in this order, each synced before the next: it publishes `out` under `private/` as a tree of one entry, copied through `staging/`; syncs `private/`; writes the record `roots/displaced/NAME` and syncs it and its directory; and removes the temporary. `Record(d)` is the third step alone, for an object a manifest already names. Killed or powered off between any two, the object is still in its temporary or already under a record, and doing it again changes nothing. So nothing that came out of `$HOME` is deleted unless it is known, and nothing that came out of `$HOME` is ever under `staging/`, which gc empties.
+
+**A record is a root.** gc counts every record and removes none ([gc.md](gc.md)). A displaced file therefore outlives the generations: it does not depend on `keep_generations`, and only deleting the state directory loses it. 1.0.0 has no command that drops a record; one is additive.
+
+**`Announce`** reads `roots/displaced/` and writes one warning for each record of the generation being entered: `W0510` for an object that came out of a destination unexpectedly, `W0512` for one that could not be put back. Each names the destination and the path `private/DIGEST/NAME` to copy the file from. It runs before `ClearPending` and from the records, never from memory, so a convergence that was killed after a `Keep` still says so when it finishes. `grip status` lists every record ([cli.md](cli.md)). See D-0043.
+
+## Durability
+
+Every write under `$GRIPSACK_HOME` is synced, the file and then its directory, before the step that relies on it (A2). A power loss therefore finds the names in the order the protocol wrote them.
+
+| Write | Is synced before | A power loss before the sync leaves |
+|---|---|---|
+| A store object (`publish`) | A manifest or a record names it: stage syncs `store/` and `private/` before it writes `generations/N`, `Keep` syncs `private/` before it writes the record | No object, and no name for it |
+| `generations/N` | `pending` is written. The directory is built under `staging/` and renamed into place, so one that exists is complete | No generation, and nothing that names its number |
+| `pending` | `current` is renamed. It is written under another name and renamed, so it is whole or absent | Settled on the old generation |
+| `current` | The first command of converge | Converging from N to N: every decision is Nothing |
+| A destination and its temporary | `ClearPending`: `Sync` is every directory converge wrote in | Converging: recovery decides again |
+| `roots/displaced/NAME` | The temporary it names is removed | The temporary, which recovery examines |
+| The removal of `hooks/NAME` | The hook starts | Not after the sync: a hook that started has no record |
+| The removal of `pending` (`ClearPending`) | `recover` and `converge` return `Settled`: before a hook runs, before `stage`, `rollback` and `gc` | Converging again, to the same end (`T2`) |
+
+The last row is why `ClearPending` syncs. gc, and the pruning an `apply` ends with, keep the generation `pending` names. Were the removal not durable, a power loss after a prune would bring back a `pending` that names a generation which no longer exists. See D-0047.
 
 ## Hooks
 
@@ -143,7 +184,7 @@ So a hook runs at least once for the home it is applied to, and again whenever i
 |---|---|---|
 | No `#!` | `/bin/sh SCRIPT` | As the path `/bin/sh` below |
 | `#!/usr/bin/env NAME` or `#!/bin/env NAME`: one name and nothing after it | The command `NAME` of the environment, else `bin/NAME` of the tool called `NAME`. It is a store object, and that tool is one the hook names | `E0125` when the environment has neither. The machine's `PATH` is never searched for it |
-| `#!/ABSOLUTE/PATH`, then optionally the rest of the line as one argument, as Linux passes it | That program of the machine: `PATH [ARGUMENT] SCRIPT`. It is identified by its path and never by its bytes: a distribution's update of `/bin/sh` or `/bin/bash` makes no hook due and refuses no rollback (#448) | `E0512` by `plan` and by `apply` at stage, when the machine has no executable file there: no generation is written and no hook runs |
+| `#!/ABSOLUTE/PATH`, then optionally the rest of the line as one argument, as Linux passes it | That program of the machine: `PATH [ARGUMENT] SCRIPT`. It is identified by its path and never by its bytes: a distribution's update of `/bin/sh` or `/bin/bash` makes no hook due and refuses no rollback (#448) | `E0513` by `plan` and by `apply` at stage, when the machine has no executable file there: no generation is written and no hook runs |
 | Anything else: a relative path, `env` with an option or a second word, a control character, more than 255 bytes | — | `E0125` |
 
 A rollback and a recovery do not ask again whether the machine has the program: there a hook that cannot start has failed like any other (`E0505`). See D-0061.
@@ -152,28 +193,33 @@ A rollback and a recovery do not ask again whether the machine has the program: 
 
 | ID | Statement | Kind | Evidence |
 |---|---|---|---|
-| `DEP-1` | `decide` returns Install, Displace or Remove only when the live object is absent, `own`, `same`, or consent was given; Displace only with consent | lean | `Gripsack.Kernel.Deploy.decide_writes_only` |
-| `DEP-2` | After its own action is performed, `decide` on the result returns Nothing | lean | `Gripsack.Kernel.Deploy.decide_idempotent` |
+| `DEP-1` | `decide` returns Install, Remove or Restore only when the live object is absent, `own` or `same`, and Displace only when it is exactly what `to` records as displaced there, by its object and all twelve bits: no input displaces an object the generation does not name | lean | `Gripsack.Kernel.Deploy.decide_writes_only` |
+| `DEP-2` | After an Install, a Displace, a Remove or a Restore is performed, `decide` on the result returns Nothing; Drift and Unrestored change nothing at the destination | lean | `Gripsack.Kernel.Deploy.decide_idempotent` |
 | `DEP-3` | `decide` equals the table above on every input | test | `crates/gripsack-kernel/tests/decide.rs::rfc_table` |
 | `DEP-4` | `carry` keeps `displaced` exactly while the destination is in both manifests | lean | `Gripsack.Kernel.Deploy.carry_keeps_displaced` |
-| `DEP-5` | `worklist` contains every destination of `from ∪ to` that is not `Link` in both, once | lean | `Gripsack.Kernel.Deploy.worklist_complete` |
+| `DEP-5` | `worklist` contains every destination of `from ∪ to`, once, a link in both included | lean | `Gripsack.Kernel.Deploy.worklist_complete` |
 | `DEP-6` | A new generation's number exceeds every number ever allocated | lean | `Gripsack.Kernel.Publication.allocate_exceeds_floor` |
-| `DEP-7` | The machine never emits `Discard` for an object that is not `own` or `same`, and emits `ClearPending` only after `Sync` | lean | `Gripsack.Kernel.Converge.step_discards_only_known` |
+| `DEP-7` | The machine emits `Discard` only for an object that is `known`: `own`, `same`, or exactly what `from` or `to` displaced there. It leaves no destination before the `Record` of what `dropped` or Unrestored names. It emits `ClearPending` only after `Sync` and `Announce` | lean | `Gripsack.Kernel.Converge.step_discards_only_known`, `Gripsack.Kernel.Converge.step_records_before_leaving` |
 | `DEP-8` | The interpreter performs exactly the port call each command names, on `MemFs` and on the real adapter | test | `crates/gripsack-host/tests/conformance.rs::commands` |
 | `DEP-9` | `landing` gives `0644` or `0755` when nothing stands at the destination. Otherwise it keeps the standing bits, clears every executable bit for a plain file, and for an executable file adds execution only to a class that can read. It never adds a read or a write bit, so a private file stays private. `written` has the entry's executable and private bit on every input: it is `landing` when that has them, and one of `0644`, `0755`, `0600` and `0700` otherwise | lean | `Gripsack.Kernel.Deploy.landing_never_widens`, `Gripsack.Kernel.Deploy.written_is_the_entry` |
-| `DEP-10` | A live file whose private bit is not the entry's is not `own`, `met` or `same`, whatever its bytes: `decide` writes there only with consent. Two live files with one object whose permission bits agree on `private` get the same action, whatever their other bits | lean | `Gripsack.Kernel.Deploy.decide_bits_are_identity`, `Gripsack.Kernel.Deploy.decide_ignores_other_bits` |
+| `DEP-10` | A live file whose private bit is not the entry's is not `own`, `met` or `same`, whatever its bytes: `decide` writes there only when it is exactly what `to` records as displaced. Two live files with one object whose permission bits agree on `private` get the same action, whatever their other bits | lean | `Gripsack.Kernel.Deploy.decide_bits_are_identity`, `Gripsack.Kernel.Deploy.decide_ignores_other_bits` |
 | `DEP-11` | `worklist` puts every destination that only `from` has before every destination of `to` | lean | `Gripsack.Kernel.Deploy.worklist_removes_first` |
 | `DEP-12` | After an install the destination has exactly the entry's kind and the bits `written` gives, under any umask, and observing it gives `met`: `0644`, `0755`, `0600` or `0700` into absence, and over a `0664` file that is `own` or `same`, `0664`; a link resolves to `store/DIGEST/NAME` with the destination's final component; the bits are set and the file synced before the rename; a splice leaves the file's bits as they were | test | `crates/gripsack-host/tests/conformance.rs::installed_is_met` |
 | `DEP-13` | Every temporary is in its destination's directory under a bounded name and is created exclusively: a destination on another filesystem than the state directory installs, updates, displaces and restores, and no rename crosses a filesystem | test | `crates/gripsack-engine/tests/deploy.rs::temporaries_are_siblings` |
-| `DEP-14` | What was displaced comes back as it was: a file or a link, its bytes or its target, and all twelve of its permission bits, not only the two that identify it | tlc | `models/Lifecycle.tla:RestoredExact`; `crates/gripsack-engine/tests/deploy.rs::restore_is_exact` |
+| `DEP-14` | What was displaced comes back as it was: a file or a link, its bytes or its target, and all twelve of its permission bits, not only the two that identify it. It comes back in one step, by `Exchange` or by `Create`, so no crash leaves a restore owed | tlc | `models/Lifecycle.tla:RestoredExact`; `crates/gripsack-engine/tests/deploy.rs::restore_is_exact` |
 | `DEP-15` | A `[files]` entry with an absolute destination outside `~` that names a tool is a stable link through `current/root/` and resolves to the tool's file | test | `e2e/test_links.py::absolute_destination_into_a_tool` |
 | `DEP-16` | A converge that starts from no generation runs every hook of the generation: from a settled home, removing one deployed copy and applying runs each hook once | test | `e2e/test_hooks.py::repair_runs_every_hook` |
 | `DEP-17` | A hook that exited with a failure, or was killed, runs at the next `apply` that has nothing else to do, and not at the one after it exited 0 | test | `e2e/test_hooks.py::failed_hook_runs_again` |
+| `DEP-18` | `Keep` publishes the object under `private/`, syncs `private/`, writes and syncs the record and only then removes the temporary: killed or powered off at any step, the object is in its temporary or under a record, and no file that came out of `$HOME` is under `staging/` | test | `crates/gripsack-engine/tests/deploy_crash.rs::keep_every_cut` |
+| `DEP-19` | Every write to the state directory is synced before the step that relies on it. `recover` and `converge` return `Settled` only after the removal of `pending` is synced, so gc never removes a generation that `current` or `pending` names, across a power loss as well | tlc | `models/Lifecycle.tla:Retained`; `crates/gripsack-engine/tests/deploy_crash.rs::state_directory_power_loss` |
+| `DEP-20` | Converge reads no consent: an `apply --take-over` killed after the switch is finished by the next command, a `rollback` to a generation that displaced a file displaces exactly that file again, and a destination that holds anything else is Drift | test | `crates/gripsack-engine/tests/deploy_crash.rs::take_over_survives_a_kill` |
+| `DEP-21` | A splice changes a file only between its markers, also when the file is written, given other bits or removed while it runs: the file as the user last wrote it stands at the destination, is in the temporary or is under a record, and the turn ends | tlc | `models/Splice.tla:UserBytesStand`, `models/Splice.tla:Settles`, `models/Splice.tla:Finishes`; `crates/gripsack-engine/tests/deploy_crash.rs::write_during_splice` |
+| `DEP-22` | A converge writes `W0510` or `W0512` for every record of its generation before it removes `pending`, and `grip status` lists every record with its destination and the path to copy it from | test | `e2e/test_displaced.py::warned_and_listed` |
 | `HOOK-1` | A hook's interpreter is a function of its first line and the environment, as the table says: `/bin/sh` without `#!`; for `env NAME` the environment's command, else the tool's `bin/NAME`, else `E0125`; for an absolute path that path and at most one argument; `E0125` for any other line. `grip check` reports it for every environment, whatever the machine has | test | `crates/gripsack-manifest/tests/home.rs::hook_interpreters` |
-| `HOOK-2` | A hook with `#!/bin/bash` runs the machine's bash, and replacing that file makes no hook due. A hook whose path names no executable file on the machine refuses `plan` and `apply` with `E0512` before a generation is written, and no hook of that apply has run | test | `e2e/test_hooks.py::interpreters` |
-| `T1` | Old or new: every destination holds what `from` put there, what `to` puts there, or what an edit put there, the executable and the private bit included | tlc | `models/Lifecycle.tla:OldOrNew`; `crates/gripsack-engine/tests/deploy_crash.rs::every_cut` |
-| `T2` | Recovery: converge then finish reaches Settled with every destination `met` or Drift, and repeating it changes nothing | tlc | `models/Lifecycle.tla:RecoveryConverges`; `deploy_crash.rs::recovery_is_idempotent` |
-| `T3` | Nothing silently lost: an object replaced or removed is in the store by its bytes and its two bits, a displaced one is kept with all its permission bits, and it is reported | tlc | `models/Lifecycle.tla:NothingLost`; `deploy_crash.rs::edit_between_check_and_exchange` |
+| `HOOK-2` | A hook with `#!/bin/bash` runs the machine's bash, and replacing that file makes no hook due. A hook whose path names no executable file on the machine refuses `plan` and `apply` with `E0513` before a generation is written, and no hook of that apply has run | test | `e2e/test_hooks.py::interpreters` |
+| `T1` | Old or new: every destination holds what `from` put there, what `to` puts there, what `from` displaced and converge put back, or what an edit put there, the executable and the private bit included | tlc | `models/Lifecycle.tla:OldOrNew`; `crates/gripsack-engine/tests/deploy_crash.rs::every_cut` |
+| `T2` | Recovery: converge then finish reaches Settled with every destination `met` or Drift, a link in both generations included, and no temporary left; repeating it changes nothing, in `$HOME` or under `roots/displaced/` | tlc | `models/Lifecycle.tla:RecoveryConverges`, `models/Lifecycle.tla:RepeatChangesNothing`; `deploy_crash.rs::recovery_is_idempotent` |
+| `T3` | Nothing silently lost: an object converge replaced or removed was `own` or `same`, so the store has its bytes and its two bits, or it still has a name with all its permission bits until it is put back: its temporary, the `displaced` of an entry in `current` or `pending`, or a record under `roots/displaced/`. Every record is reported before `pending` is removed, after a crash as well | tlc | `models/Lifecycle.tla:NothingLost`, `models/Lifecycle.tla:Reported`; `deploy_crash.rs::edit_between_check_and_exchange` |
 | `T4` | Atomic switch: a destination linked in both generations changes content exactly at commit, and no inode in `$HOME` changes | test | `e2e/test_generations.py::update_changes_no_inode` |
 | `T6` | A block install or removal leaves every byte outside the span unchanged | lean | `Gripsack.Kernel.Block.upsert_preserves_outside`, `Gripsack.Kernel.Block.remove_preserves_outside` |
 | `T7` | Applying a manifest equal to the current one creates no generation. When every destination is `met` and no hook is due it performs no write; otherwise it writes only what converge decides for the destinations that are not, and the records of the hooks it runs | test | `crates/gripsack-engine/tests/deploy.rs::equal_manifest_is_a_no_op`, `crates/gripsack-engine/tests/deploy.rs::equal_manifest_repairs` |
@@ -182,14 +228,18 @@ A rollback and a recovery do not ask again whether the machine has the program: 
 
 ## Errors
 
-`E0501` destination holds a foreign object (Drift at stage; shows `adopt` and `--take-over`) · `E0502` state directory predates 1.0 · `E0503` generation does not exist · `E0504` managed block is malformed · `E0505` a hook failed (reported; the generation stands) · `E0506` a directory or a special file stands at a destination (never displaced; says to move it) · `E0507` a destination's directory resolves into the workspace or the state directory · `E0508` a generation names an object the store does not hold (the rollback is refused before the switch) · `E0509` `$GRIPSACK_HOME`, `store/` or `generations/` is writable by group or others, or a private directory of the state directory is open to them (refused; says the `chmod`) · `W0510` a destination was displaced during converge · `W0511` destination is on a filesystem without atomic exchange · `E0512` a hook's interpreter is a path at which this machine has no executable file (refused at stage).
+`E0501` destination holds a foreign object (Drift at stage; shows `adopt` and `--take-over`) · `E0502` state directory predates 1.0 · `E0503` generation does not exist · `E0504` managed block is malformed · `E0505` a hook failed (reported; the generation stands) · `E0506` a directory or a special file stands at a destination (never displaced; says to move it) · `E0507` a destination's directory resolves into the workspace or the state directory · `E0508` a generation names an object the store does not hold (the rollback is refused before the switch) · `E0509` `$GRIPSACK_HOME`, `store/` or `generations/` is writable by group or others, or a private directory of the state directory is open to them (refused; says the `chmod`) · `W0510` an object converge did not expect came out of a destination and is kept (names the path to copy it from) · `W0511` destination is on a filesystem without atomic exchange · `W0512` what a generation displaced could not be put back, or is no longer carried, and is kept · `E0513` a hook's interpreter is a path at which this machine has no executable file (refused at stage).
 
 ## Design
 
 - **An explicit state machine in the kernel, typestate only at the engine's edge.** A crash erases every in-memory type, so the phase must be data read from disk; but within one process, `Settled`, `Staged` and `Converging` tokens make an out-of-order call a compile error. See D-0008.
 - **The driver is an interpreter of a proved plan**: the converge sequence is kernel code, so the gap between model and driver is one `match`. See D-0009.
 - **Idempotent reconcile, snapshot not log**: no journal exists; the manifest that `current` names is the only truth, and recovery is converge again.
-- **Displace, never destroy**: every removal from `$HOME` is a rename whose result is examined.
+- **Displace, never destroy**: every removal from `$HOME` is a rename whose result is examined, and what is not known gets a record before its temporary goes. The record is the gc root and the report. See D-0043.
+- **A restore is an install of what was displaced**: one exchange or one create, so recovery finds it done or does it. What cannot go back is recorded, never left to a generation that will be pruned. See D-0044.
+- **Consent is data in the manifest**, like the phase: converge is a function of two manifests and the home, with nothing in memory to lose. See D-0045.
+- **Every destination is observed**: a stable link costs one `readlink` and no write. See D-0046.
+- **Sync before the step that relies on it**, the removal of `pending` included. See D-0047.
 - **A file is its name, kind, bytes and two permission bits, executable and private, in one comparison**; what is displaced keeps all twelve. See D-0030 and D-0037.
 - **A hook runs at least once for the home it is applied to**: after a repair every hook, after a failure that hook. See D-0038.
 - **A hook's first line says where its interpreter comes from**: `env NAME` is the environment's and is checked offline, a path is the machine's and is checked before the generation is written. See D-0061.
