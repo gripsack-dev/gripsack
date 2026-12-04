@@ -8,7 +8,6 @@
 
 use gripsack_manifest::diag::{Diagnostic, Severity, Sources, Span};
 use owo_colors::OwoColorize;
-use std::fmt::Write as _;
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Palette {
@@ -89,10 +88,12 @@ pub fn text(diagnostic: &Diagnostic, sources: &Sources, palette: Palette) -> Str
         snippet(&mut out, sources, *span, '-', label, &pad, palette);
     }
     for note in &diagnostic.notes {
-        let _ = writeln!(out, "{pad} {} note: {note}", palette.cyan("="));
+        out.push_str(&format!("{pad} {} note: {note}", palette.cyan("=")));
+        out.push('\n');
     }
     if let Some(help) = &diagnostic.help {
-        let _ = writeln!(out, "{pad} {} help: {help}", palette.cyan("="));
+        out.push_str(&format!("{pad} {} help: {help}", palette.cyan("=")));
+        out.push('\n');
     }
     out
 }
@@ -132,29 +133,30 @@ fn snippet(
     } else {
         format!("{marks} {label}")
     };
-    let _ = writeln!(
-        out,
+    out.push_str(&format!(
         "{pad}{} {name}:{}:{}",
         palette.cyan("-->"),
         start.line,
         start.column
-    );
-    let _ = writeln!(out, "{pad} {bar}");
-    let _ = writeln!(
-        out,
+    ));
+    out.push('\n');
+    out.push_str(&format!("{pad} {bar}"));
+    out.push('\n');
+    out.push_str(&format!(
         "{}{} {bar} {line}",
         " ".repeat(gutter),
         palette.cyan(&number)
-    );
-    let _ = writeln!(
-        out,
+    ));
+    out.push('\n');
+    out.push_str(&format!(
         "{pad} {bar} {}{}",
         " ".repeat(from),
         match mark {
             '^' => palette.error(&underline),
             _ => palette.cyan(&underline),
         }
-    );
+    ));
+    out.push('\n');
 }
 
 /// The diagnostics as the one JSON object of `--json`.
@@ -168,12 +170,11 @@ pub fn json(diagnostics: &[Diagnostic], sources: &Sources) -> String {
             Severity::Error => "error",
             Severity::Warning => "warning",
         };
-        let _ = write!(
-            out,
+        out.push_str(&format!(
             "{{\"code\":\"{}\",\"severity\":\"{severity}\",\"message\":{}",
             diagnostic.code,
             quoted(&diagnostic.message)
-        );
+        ));
         let place = diagnostic.primary.and_then(|span| {
             Some((
                 span,
@@ -183,15 +184,14 @@ pub fn json(diagnostics: &[Diagnostic], sources: &Sources) -> String {
         });
         match place {
             Some((span, name, position)) => {
-                let _ = write!(
-                    out,
+                out.push_str(&format!(
                     ",\"file\":{},\"start\":{},\"end\":{},\"line\":{},\"column\":{}",
                     quoted(name),
                     span.start,
                     span.end,
                     position.line,
                     position.column
-                );
+                ));
             }
             None => out.push_str(
                 ",\"file\":null,\"start\":null,\"end\":null,\"line\":null,\"column\":null",
@@ -199,7 +199,10 @@ pub fn json(diagnostics: &[Diagnostic], sources: &Sources) -> String {
         }
         let notes: Vec<String> = diagnostic.notes.iter().map(|note| quoted(note)).collect();
         let help = diagnostic.help.as_deref().map_or("null".to_owned(), quoted);
-        let _ = write!(out, ",\"notes\":[{}],\"help\":{help}}}", notes.join(","));
+        out.push_str(&format!(
+            ",\"notes\":[{}],\"help\":{help}}}",
+            notes.join(",")
+        ));
     }
     out.push_str("]}");
     out
@@ -216,7 +219,7 @@ fn quoted(text: &str) -> String {
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
             control if u32::from(control) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", u32::from(control));
+                out.push_str(&format!("\\u{:04x}", u32::from(control)));
             }
             other => out.push(other),
         }

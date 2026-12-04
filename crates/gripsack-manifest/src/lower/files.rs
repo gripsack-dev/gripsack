@@ -187,7 +187,9 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
         match mode {
             "link" => FileRule::Link(origin),
             "copy" => FileRule::Copy(origin),
-            _ => FileRule::Block(origin),
+            "block" => FileRule::Block(origin),
+            // `mode` is one of the four keys taken above.
+            _ => return None,
         }
     };
     Some(rule)

@@ -386,7 +386,7 @@ fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> {
                     }
                 }
             }
-            _ => {
+            "glibc" => {
                 glibc = l.string(entry.value, &what).and_then(|text| {
                     Version::new(&text.value)
                         .map_err(|why| {
@@ -395,6 +395,8 @@ fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> {
                         .ok()
                 });
             }
+            // The loop names every key matched above.
+            _ => {}
         }
     }
     l.unknown(
@@ -402,9 +404,12 @@ fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> {
         &format!("the tool `{tool}`"),
         "a source (`github`, `conda`, `git`, `url` or `path`) and `version`, `asset`, `host`, `bin`, `with`, `channels`, `glibc`",
     );
-    let source = match (source?, host) {
-        (Source::Github { owner, repo, .. }, host) => Source::Github { host, owner, repo },
-        (other, _) => other,
+    // `host` is only taken for a `github` tool, so it is `None` for the others.
+    let source = match source? {
+        Source::Github { owner, repo, .. } => Source::Github { host, owner, repo },
+        other @ (Source::Conda { .. } | Source::Git { .. } | Source::Url(_) | Source::Path(_)) => {
+            other
+        }
     };
     Some(Tool {
         source,

@@ -640,7 +640,7 @@ impl Version {
             if !plain {
                 return Err(SHAPE);
             }
-            digits.parse().map_err(|_| SHAPE)
+            digits.parse().ok().ok_or(SHAPE)
         };
         let (major, minor) = text.split_once('.').ok_or(SHAPE)?;
         Ok(Version {

@@ -74,7 +74,11 @@ pub fn dispatch(cli: Cli, palette: Palette, carried: &impl Carried) -> ExitCode 
         return carried.self_update(palette, args);
     }
     if let Command::Check { json } = command {
-        let status = check(carried.manifest_text(cli.dir.as_deref()), json, palette);
+        let (status, said) = check(carried.manifest_text(cli.dir.as_deref()), json, palette);
+        match said {
+            Checked::Text(text) => eprint!("{text}"),
+            Checked::Json(object) => println!("{object}"),
+        }
         return exit::code(status);
     }
     if let Some((reserved_name, release)) = reserved(&command) {
@@ -92,10 +96,15 @@ pub fn dispatch(cli: Cli, palette: Palette, carried: &impl Carried) -> ExitCode 
     exit::code(exit::FAILURE)
 }
 
-/// `grip check`: validates the file, offline. Text goes to stderr; with
-/// `--json` one object goes to stdout. The lock and `resolve` join it with
+/// What `check` has to say: text for stderr, or one JSON object for stdout.
+enum Checked {
+    Text(String),
+    Json(String),
+}
+
+/// `grip check`: validates the file, offline, and prints nothing itself. The lock and `resolve` join it with
 /// #473 and #476.
-fn check(text: io::Result<String>, json: bool, palette: Palette) -> u8 {
+fn check(text: io::Result<String>, json: bool, palette: Palette) -> (u8, Checked) {
     let mut sources = Sources::new();
     let diagnostics = match text {
         Ok(text) => {
@@ -107,37 +116,38 @@ fn check(text: io::Result<String>, json: bool, palette: Palette) -> u8 {
         }
         Err(error) => vec![unreadable(&error)],
     };
-    if json {
-        println!("{}", render::json(&diagnostics, &sources));
-    } else {
-        let rendered: Vec<String> = diagnostics
-            .iter()
-            .map(|diagnostic| render::text(diagnostic, &sources, palette))
-            .collect();
-        eprint!("{}", rendered.join("\n"));
-    }
     let failed = diagnostics
         .iter()
         .any(|diagnostic| diagnostic.severity() == Severity::Error);
-    if failed { exit::FAILURE } else { exit::SUCCESS }
+    let rendered = if json {
+        Checked::Json(render::json(&diagnostics, &sources))
+    } else {
+        let texts: Vec<String> = diagnostics
+            .iter()
+            .map(|diagnostic| render::text(diagnostic, &sources, palette))
+            .collect();
+        Checked::Text(texts.join("\n"))
+    };
+    (if failed { exit::FAILURE } else { exit::SUCCESS }, rendered)
 }
 
 /// Why there is no text to check.
 fn unreadable(error: &io::Error) -> Diagnostic {
-    match error.kind() {
-        io::ErrorKind::NotFound => Diagnostic::new(
+    let kind = error.kind();
+    if kind == io::ErrorKind::NotFound {
+        Diagnostic::new(
             Code::NoWorkspace,
             format!("no workspace found: there is no `{MANIFEST}` here"),
         )
         .help(format!(
             "run `grip check` in the directory of a `{MANIFEST}`, or name it with `-C DIR`"
-        )),
-        io::ErrorKind::InvalidData => {
-            Diagnostic::new(Code::TomlSyntax, format!("`{MANIFEST}` is not UTF-8 text"))
-        }
-        _ => Diagnostic::new(
+        ))
+    } else if kind == io::ErrorKind::InvalidData {
+        Diagnostic::new(Code::TomlSyntax, format!("`{MANIFEST}` is not UTF-8 text"))
+    } else {
+        Diagnostic::new(
             Code::NoWorkspace,
             format!("no workspace found: `{MANIFEST}` cannot be read: {error}"),
-        ),
+        )
     }
 }

@@ -98,20 +98,28 @@ pub fn digest(tool: &Tool, defaults: &Defaults) -> SpecDigest {
 
     // What the file's defaults decide for this tool is part of what was
     // declared for it.
-    match (&tool.source, &tool.asset) {
-        (Source::Github { .. }, None) => frame.field(
-            1,
-            match defaults.effective_libc() {
-                Libc::Musl => "musl",
-                Libc::Gnu => "gnu",
-            },
-        ),
-        _ => frame.absent(),
-    }
+    let libc = match defaults.effective_libc() {
+        Libc::Musl => "musl",
+        Libc::Gnu => "gnu",
+    };
     let stated = defaults.glibc.as_ref().map(|glibc| glibc.value.to_string());
-    match (&tool.source, tool.glibc) {
-        (Source::Conda { .. }, None) => frame.optional(stated.as_deref()),
-        _ => frame.absent(),
+    match &tool.source {
+        Source::Github { .. } if tool.asset.is_none() => {
+            frame.field(1, libc);
+            frame.absent();
+        }
+        Source::Conda { .. } if tool.glibc.is_none() => {
+            frame.absent();
+            frame.optional(stated.as_deref());
+        }
+        Source::Github { .. }
+        | Source::Conda { .. }
+        | Source::Git { .. }
+        | Source::Url(_)
+        | Source::Path(_) => {
+            frame.absent();
+            frame.absent();
+        }
     }
 
     let hash = Sha256::digest(&frame.0);
