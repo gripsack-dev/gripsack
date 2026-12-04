@@ -15,7 +15,7 @@ open Lean Elab Command
 /-- Lean's standard axioms. -/
 def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
-/-- The headline claims carried from 0.63:
+/-- The headline claims. Carried from 0.63:
 
 * K6, generation numbering and flips: an allocated number exceeds the floor,
   the floor never lowers, a publication is the allocated number above the
@@ -30,7 +30,19 @@ def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
   by upsert and removal, an upsert's output upserts to itself and reads back
   as the rendered block, a block is removed only if intact, a non-file host and
   conflicting mode evidence are never written, and a block is restored only
-  from a payload that is its record. -/
+  from a payload that is its record.
+
+And the inference rules of 1.0 (docs/spec/select.md):
+
+* `SEL-1` to `SEL-7`, the asset choice: the preference is asymmetric, so at
+  most one candidate beats all others; `One` is returned exactly for that
+  candidate; a pick is linux, x64 and not junk; it does not depend on the
+  order of the names; an `asset` line picks exactly the only name it matches
+  and consults nothing else; the preferred libc is honoured; a name that is
+  not a candidate changes nothing. Classification and the glob are total.
+* `TREE-1` to `TREE-3`, the tree: `strip` is 1 exactly under one shared
+  top-level directory; a command is a program or a script; the commands are
+  the executables of the first tier that has any, whatever the entry order. -/
 def claims : List Name := [
   ``Gripsack.Kernel.TransactionId.same_spec,
   ``Gripsack.Kernel.fresh_spec,
@@ -52,7 +64,21 @@ def claims : List Name := [
   ``Gripsack.Kernel.Publication.allocate_exceeds_floor,
   ``Gripsack.Kernel.Publication.floor_never_lowers,
   ``Gripsack.Kernel.Publication.publish_admitted,
-  ``Gripsack.Kernel.Publication.vacuous_iff
+  ``Gripsack.Kernel.Publication.vacuous_iff,
+  ``Gripsack.Kernel.Glob.matches_total,
+  ``Gripsack.Kernel.Select.classify_total,
+  ``Gripsack.Kernel.Select.beats_asymm,
+  ``Gripsack.Kernel.Select.winner_unique,
+  ``Gripsack.Kernel.Select.select_one_iff,
+  ``Gripsack.Kernel.Select.select_sound,
+  ``Gripsack.Kernel.Select.select_perm,
+  ``Gripsack.Kernel.Select.select_named_iff,
+  ``Gripsack.Kernel.Select.select_prefers_libc,
+  ``Gripsack.Kernel.Select.select_ignores_noncandidate,
+  ``Gripsack.Kernel.Tree.strip_iff,
+  ``Gripsack.Kernel.Tree.commands_executable,
+  ``Gripsack.Kernel.Tree.commands_one_tier,
+  ``Gripsack.Kernel.Tree.commands_perm
 ]
 
 /-- Every Gripsack theorem, including transitive use of the upstream library. -/

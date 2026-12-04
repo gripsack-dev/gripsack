@@ -30,4 +30,7 @@ start_from = [
     "gripsack_kernel::retention",
     "gripsack_kernel::block",
     "gripsack_kernel::publication",
+    "gripsack_kernel::glob",
+    "gripsack_kernel::select",
+    "gripsack_kernel::tree",
 ]

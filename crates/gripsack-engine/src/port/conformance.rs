@@ -50,6 +50,17 @@ pub fn fs<S: Fs>(fs: &S) {
     assert_eq!(meta.len, 4);
     assert_eq!(meta.permissions, Permissions::new(0o640));
 
+    // a directory's mode is exact after fchmod on its handle
+    fs.create_dir(&root, &name("m"), Permissions::new(0o700))
+        .unwrap();
+    let m = fs.open_dir(&root, &name("m")).unwrap();
+    fs.set_dir_mode(&m, Permissions::new(0o750)).unwrap();
+    fs.sync_dir(&m).unwrap();
+    let made = fs.metadata(&root, &name("m")).unwrap();
+    assert_eq!(made.kind, ObjectKind::Dir);
+    assert_eq!(made.permissions, Permissions::new(0o750));
+    fs.remove_dir(&root, &name("m")).unwrap();
+
     // replacing rename keeps the source inode under the target name (S1)
     let b_object = meta.object;
     let (old_file, old_meta) = fs.open_file_with_metadata(&d, &name("a")).unwrap();

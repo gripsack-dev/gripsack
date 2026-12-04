@@ -92,7 +92,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | Port | Methods (abridged) | Given to |
 |---|---|---|
 | `FsRead` | `open_dir`, `read`, `read_link`, `metadata`, `read_dir`; one name relative to a held directory, never a path | everything |
-| `Fs: FsRead` | `create_file`, `write`, `set_mode`, `symlink`, `rename`, `rename_noreplace`, `exchange`, `unlink`, `sync_file`, `sync_dir` | lock (to write), sync, apply, rollback, gc |
+| `Fs: FsRead` | `create_file`, `write`, `set_mode`, `set_dir_mode`, `symlink`, `rename`, `rename_noreplace`, `exchange`, `unlink`, `sync_file`, `sync_dir` | lock (to write), sync, apply, rollback, gc |
 | `Net` | `get(url, token, limits) -> Body`; bounded in bytes and time, HTTPS only. The body is whole when `get` returns and can be read and sought. `tokens()`: the URL prefixes the adapter holds a token for, never a token; `token` is an index into them ([store.md](store.md), Credentials) | lock, update, sync |
 | `Spawn` | `run(launch) -> Status`: bounded, with the output captured. `exec(launch) -> !`. A `Launch` is the program, its arguments, its whole environment and its directory; nothing is inherited | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
 | `Locks` | `shared(name)`, `exclusive(name)`: wait, then a guard that releases when dropped. `held(name)`: whether anyone holds it; never waits | see Locks below |
@@ -115,6 +115,7 @@ What the code has today:
 - `self-update` still carries its own HTTP, archive and filesystem code in the binary; moving it behind `Net`, `Fs` and `Clock` (`update::replace_binary`, [cli.md](cli.md)) is what remains of #501.
 - Filesystem errors are `io::Error` with the platform errno. `MemFs` produces them through `port/errno.rs`, a local table, because the engine may not depend on `rustix` or `libc`.
 - `MemFs` cuts a protocol after every effect (`explore`: kill, and every subset of the pending updates under power loss) and lands another process's write before a chosen operation (`inject`), which is how a test places an edit between a check and an exchange. A power-loss witness names each lost update, so the two sides of a rename or an exchange across directories are told apart.
+- `MemFs` refuses what Linux refuses a user who is not root: adding or removing an entry in a directory whose owner may not write it, and moving such a directory to another parent. A protocol that only root could run fails in the crash explorer and not first on a host. `Fs::set_dir_mode` is `fchmod` on a pinned directory, durable after `sync_dir` of it (D-0051).
 
 What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and the `--locked` path take `FsRead` and cannot write; apply takes no `Net` after sync; nothing that writes a lock or a generation manifest takes `Clock`, so no timestamp can reach them.
 
@@ -134,7 +135,7 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 | `generation`, `publication` | Numbering: the next number is above the floor and the floor never lowers | kept (K6) | [deploy.md](deploy.md) |
 | `selection`, `ids` | Transaction identity: `TransactionId` and `SelectionIdentity` with byte-exact `same`, and `fresh` (a flip binds a transaction that differs from the one it replaces); the interned `DestId`, `Digest`, `CmdId` | kept (K6); the 0.63 commit classifier is not | [deploy.md](deploy.md) |
 
-**Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Lifecycle.tla`: stage, commit, converge, crash and user edits over two destinations and two generations, as a counterexample finder for T1 to T3 until their Lean proofs land. The old `specs/` directory is not carried.
+**Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Lifecycle.tla`: stage, commit, converge, gc's pruning, crash, power loss and user edits over copies and links, as a counterexample finder for T1 to T3 until their Lean proofs land. `Splice.tla`: one block destination against a writer and a kill (D-0048). The old `specs/` directory is not carried.
 
 **Host assumptions, all of them.** A1 to A5 are the RFC's; A6 is added for the concurrent-launch protocol.
 

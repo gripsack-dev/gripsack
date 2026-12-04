@@ -82,6 +82,8 @@ RUN tar -xzf /tmp/tauten.tgz -C /usr/local/bin cargo-tauten \
     && echo "${TAUTEN_BIN_SHA256}  /usr/local/bin/cargo-tauten" | sha256sum -c - \
     && rm /tmp/tauten.tgz \
     && cargo tauten --version
+# The recorded corpora the kernel's conformance tests read (SEL-8, TREE-4).
+COPY tests ./tests
 # The only findings Tauten may pass over: the kept, proved kernel modules.
 COPY tauten-baseline.json ./
 # `cargo tauten check` runs last, in the step that has the target cache. The
@@ -119,7 +121,6 @@ RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/regist
 COPY proofs ./proofs
 COPY e2e ./e2e
 COPY models ./models
-COPY tests ./tests
 RUN python3 scripts/check_spec.py --self-check
 
 # The e2e binary: the builder's dev profile (assertions, overflow checks and
