@@ -536,6 +536,47 @@ fn a_block_is_spliced() {
 }
 
 #[test]
+fn a_block_that_displaced_a_file_records_it() {
+    let kept = Kept {
+        object: object(3),
+        perm: 0o600,
+    };
+    let from = || manifest(&[(D, took(Mode::Block, 1, kept))]);
+    let own = Live::Span { digest: object(1) };
+    // The file that holds the block is the user's: the block is cut out, and
+    // what was displaced is recorded before, never exchanged in over the file.
+    replay(
+        from(),
+        manifest(&[]),
+        Command::Observe(d()),
+        vec![
+            (seen(own), Command::Record(d(), kept)),
+            (Event::Stored, Command::Observe(d())),
+            (seen(own), Command::Splice(d(), Cut::Remove)),
+        ],
+    );
+    // Nothing stands there: what was displaced comes back.
+    replay(
+        from(),
+        manifest(&[]),
+        Command::Observe(d()),
+        vec![
+            (
+                seen(Live::Absent),
+                Command::Create(
+                    d(),
+                    Fill::Node {
+                        object: object(3),
+                        perm: 0o600,
+                    },
+                ),
+            ),
+            (Event::Created, Command::Sync),
+        ],
+    );
+}
+
+#[test]
 fn the_end_of_the_list() {
     // From no generation every hook record is removed, after the sync.
     replay(

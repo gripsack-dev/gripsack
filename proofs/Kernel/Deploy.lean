@@ -346,7 +346,7 @@ theorem decide_idempotent (f t : Option deploy.Entry) (l l' : deploy.Live) :
     have hs : deploy.decide f (some e) l' ⦃ a => a = .Nothing ⦄ := by
       unfold deploy.decide
       simp only
-      step* <;> simp_all
+      step*
     obtain ⟨a, ha, rfl⟩ := spec_exists_ok hs
     exact ha
   have hgone : ∀ old, t = none → f = some old → old.displaced = none → l' = .Absent →
@@ -356,7 +356,8 @@ theorem decide_idempotent (f t : Option deploy.Entry) (l l' : deploy.Live) :
     have hs : deploy.decide (some old) none .Absent ⦃ a => a = .Nothing ⦄ := by
       unfold deploy.decide
       simp only [hk]
-      step* <;> simp_all [Own, Is]
+      step*
+      simp_all [Own, Is]
     obtain ⟨a, ha, rfl⟩ := spec_exists_ok hs
     exact ha
   have hback : ∀ old k, t = none → f = some old → old.displaced = some k →
@@ -412,12 +413,12 @@ theorem decide_bits_are_identity (f t : Option deploy.Entry) (o : ids.Digest) (p
     | none => simp
     | some old =>
       simp only
-      cases hk : old.displaced <;> simp only <;> step* <;> simp_all
+      cases hk : old.displaced <;> simp only <;> step*
   | some e =>
     simp only
     have h1 := hsame e (ht e rfl)
     have h2 := hmet e (ht e rfl)
-    step* <;> simp_all
+    step*
 
 /-- Two computations that decide equivalent propositions return the same. -/
 theorem same_decision {x y : Result Bool} {P Q : Prop} (hx : x ⦃ b => b = true ↔ P ⦄)
@@ -496,7 +497,7 @@ theorem named_spec (e : Option deploy.Entry) (l : deploy.Live) :
   | none => simp
   | some x =>
     simp only [Option.some.injEq, exists_eq_left']
-    step* <;> simp_all
+    step*
 
 @[step]
 theorem block_spec (e : Option deploy.Entry) :
@@ -526,7 +527,7 @@ theorem known_spec (f t : Option deploy.Entry) (out : deploy.Live) :
       | Span d => simp_all [Named, Is, Taken, Exactly]
       | Node o p =>
         simp only
-        step* <;> simp_all
+        step*
 
 /-- `to` is present and does not carry what `from` displaced. -/
 def Dropped (f t : Option deploy.Entry) (k : deploy.Kept) : Prop :=
@@ -569,7 +570,7 @@ theorem dropped_spec (f t : Option deploy.Entry) :
           rw [hd] at hk
           cases hk
           exact hne (hb.mp h)
-        · simp only [WP.spec_ok, hd, Option.some.injEq]
+        · simp only [WP.spec_ok, Option.some.injEq]
           intro k
           constructor
           · rintro rfl

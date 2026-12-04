@@ -401,30 +401,54 @@ fn install(state: Converge, dest: DestId, to: &Entry, live: &Live) -> (Converge,
     }
 }
 
-/// What the action owes a record: what Unrestored names, or what `to`
-/// dropped.
-fn owed(turn: &Turn, action: &Action) -> Option<Kept> {
+/// A file stands at a destination where `from` is a block. The file is the
+/// user's: what `from` displaced cannot be exchanged in over it.
+fn occupied(turn: &Turn, live: &Live) -> bool {
+    match &turn.from {
+        None => false,
+        Some(from) => match from.mode {
+            Mode::Link | Mode::Copy => false,
+            Mode::Block => match live {
+                Live::Absent => false,
+                Live::Stable | Live::Node { .. } | Live::Span { .. } | Live::Other => true,
+            },
+        },
+    }
+}
+
+/// What the action owes a record: what Unrestored names, what a restore
+/// cannot put back over the user's file, or what `to` dropped.
+fn owed(turn: &Turn, action: &Action, live: &Live) -> Option<Kept> {
     match action {
         Action::Unrestored(kept) => Some(Kept {
             object: kept.object,
             perm: kept.perm,
         }),
-        Action::Nothing
-        | Action::Install
-        | Action::Displace
-        | Action::Remove
-        | Action::Restore(_)
-        | Action::Drift => dropped(asked(&turn.from), asked(&turn.to)),
+        Action::Restore(kept) => {
+            if occupied(turn, live) {
+                Some(Kept {
+                    object: kept.object,
+                    perm: kept.perm,
+                })
+            } else {
+                dropped(asked(&turn.from), asked(&turn.to))
+            }
+        }
+        Action::Nothing | Action::Install | Action::Displace | Action::Remove | Action::Drift => {
+            dropped(asked(&turn.from), asked(&turn.to))
+        }
     }
 }
 
 /// claim: DEP-7
 /// The destination was observed and no temporary stands beside it: record
-/// what is owed, then do what `decide` says.
+/// what is owed, then do what `decide` says. A restore is one `Create` or one
+/// `Exchange` with all twelve bits; where a block stood in a file of the
+/// user's, the block is cut out and what was displaced stays under its record.
 fn act(state: Converge, turn: &Turn, live: &Live) -> (Converge, Command) {
     let action = decide(asked(&turn.from), asked(&turn.to), live);
     if !state.recorded
-        && let Some(kept) = owed(turn, &action)
+        && let Some(kept) = owed(turn, &action, live)
     {
         return record(state, turn.dest, kept);
     }
@@ -445,10 +469,11 @@ fn act(state: Converge, turn: &Turn, live: &Live) -> (Converge, Command) {
             },
             None => halt(state, End::Refused),
         },
-        Action::Restore(kept) => match &turn.from {
-            Some(from) => match from.mode {
-                Mode::Block => splice(state, turn.dest, Cut::Remove),
-                Mode::Link | Mode::Copy => put(
+        Action::Restore(kept) => {
+            if occupied(turn, live) {
+                splice(state, turn.dest, Cut::Remove)
+            } else {
+                put(
                     state,
                     turn.dest,
                     live,
@@ -456,10 +481,9 @@ fn act(state: Converge, turn: &Turn, live: &Live) -> (Converge, Command) {
                         object: kept.object,
                         perm: kept.perm,
                     },
-                ),
-            },
-            None => halt(state, End::Refused),
-        },
+                )
+            }
+        }
     }
 }
 
