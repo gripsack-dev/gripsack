@@ -1,0 +1,36 @@
+{
+ "repo": "modem-dev/hunk",
+ "tag": "v0.25.0",
+ "assets": [
+  {
+   "name": "hunkdiff-darwin-arm64.tar.gz",
+   "size": 47845180,
+   "digest": "sha256:2a577909b478242bc75982be30bc2c5ebf9a0044fc38aad94b111ab7e9a992e0"
+  },
+  {
+   "name": "hunkdiff-darwin-x64.tar.gz",
+   "size": 50248777,
+   "digest": "sha256:d17f9811242e536fcbc3e7180c58f306e27ef43aad40e2e8bc730088b176c960"
+  },
+  {
+   "name": "hunkdiff-linux-arm64.tar.gz",
+   "size": 70735386,
+   "digest": "sha256:12cf4a38ae1df282dee29fffe539134dd6943d667253a11c23b1d9ec249f1d88"
+  },
+  {
+   "name": "hunkdiff-linux-x64.tar.gz",
+   "size": 71426535,
+   "digest": "sha256:fc3301151a9b35400b0223d73041cea85fb18972d6dc5c97a2bbdc427fad2afe"
+  },
+  {
+   "name": "hunkdiff-windows-x64.tar.gz",
+   "size": 61551562,
+   "digest": "sha256:d4237d3ac99bb6a5d26866bfe74a390bebd7d4df5b78bc6c9d60e6614ee7cf67"
+  },
+  {
+   "name": "SHA256SUMS",
+   "size": 468,
+   "digest": "sha256:a7023c1d771ece977091e3f4634f0cb09f3dbc75d9cee29fb30d852670d20a13"
+  }
+ ]
+}

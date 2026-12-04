@@ -1,0 +1,137 @@
+{
+  "atuin": {
+    "glibc_host": "atuin-server-x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "atuin-server-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "atuin-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "bat": {
+    "glibc_host": "bat-v0.27.0-x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "bottom": {
+    "glibc_host": "bottom_x86_64-unknown-linux-gnu-2-17.tar.gz",
+    "musl_host": "bottom_x86_64-unknown-linux-musl.tar.gz",
+    "truth": "bottom_x86_64-unknown-linux-musl.tar.gz"
+  },
+  "delta": {
+    "glibc_host": "delta-0.23.0-x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "delta-0.23.0-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "delta-0.23.0-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "dust": {
+    "glibc_host": "dust-v1.2.8-x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "eza": {
+    "glibc_host": "eza_x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "eza_x86_64-unknown-linux-musl.tar.gz",
+    "truth": "eza_x86_64-unknown-linux-musl.tar.gz"
+  },
+  "fastfetch": {
+    "glibc_host": "fastfetch-linux-amd64-polyfilled.tar.gz",
+    "musl_host": "fastfetch-linux-amd64-polyfilled.tar.gz",
+    "truth": "fastfetch-linux-amd64.tar.gz"
+  },
+  "fd": {
+    "glibc_host": "fd-v10.5.2-x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "fish": {
+    "glibc_host": "fish-4.9.3-linux-x86_64.tar.xz",
+    "musl_host": "fish-4.9.3-linux-x86_64.tar.xz",
+    "truth": "fish-4.9.3-linux-x86_64.tar.xz"
+  },
+  "flyline": {
+    "glibc_host": "libflyline-v1.11.0-x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "libflyline-v1.11.0-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "libflyline-v1.11.0-x86_64-unknown-linux-gnu.tar.gz"
+  },
+  "gh-dash": {
+    "glibc_host": "gh-dash_v4.27.0_linux-amd64",
+    "musl_host": "gh-dash_v4.27.0_linux-amd64",
+    "truth": "gh-dash_v4.27.0_linux-amd64"
+  },
+  "gitui": {
+    "glibc_host": "gitui-linux-x86_64.tar.gz",
+    "musl_host": "gitui-linux-x86_64.tar.gz",
+    "truth": "gitui-linux-x86_64.tar.gz"
+  },
+  "herdr": {
+    "glibc_host": "herdr-linux-x86_64",
+    "musl_host": "herdr-linux-x86_64",
+    "truth": "herdr-linux-x86_64"
+  },
+  "hunk": {
+    "glibc_host": "hunkdiff-linux-x64.tar.gz",
+    "musl_host": "hunkdiff-linux-x64.tar.gz",
+    "truth": "hunkdiff-linux-x64.tar.gz"
+  },
+  "hyperfine": {
+    "glibc_host": "hyperfine-v2.0.0-x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "lazygit": {
+    "glibc_host": "lazygit_0.67.0_linux_x86_64.tar.gz",
+    "musl_host": "lazygit_0.67.0_linux_x86_64.tar.gz",
+    "truth": "lazygit_0.67.0_linux_x86_64.tar.gz"
+  },
+  "nvim": {
+    "glibc_host": "nvim-linux-x86_64.tar.gz",
+    "musl_host": "nvim-linux-x86_64.tar.gz",
+    "truth": "nvim-linux-x86_64.tar.gz"
+  },
+  "procs": {
+    "glibc_host": "procs-v0.14.12-x86_64-linux.zip",
+    "musl_host": "procs-v0.14.12-x86_64-linux.zip",
+    "truth": "procs-v0.14.12-x86_64-linux.zip"
+  },
+  "ripgrep": {
+    "glibc_host": "ripgrep-16.0.0-x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "sd": {
+    "glibc_host": "sd-v1.1.0-x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "sd-v1.1.0-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "sd-v1.1.0-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "starship": {
+    "glibc_host": "starship-x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "starship-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "starship-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "strop": {
+    "glibc_host": "strop-0.80.0-x86_64-unknown-linux-musl.tar.gz",
+    "musl_host": "strop-0.80.0-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "strop-0.80.0-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "tuicr": {
+    "glibc_host": "tuicr-0.30.0-x86_64-unknown-linux-gnu.tar.gz",
+    "musl_host": "tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "worktrunk": {
+    "glibc_host": "worktrunk-x86_64-unknown-linux-musl.tar.xz",
+    "musl_host": "worktrunk-x86_64-unknown-linux-musl.tar.xz",
+    "truth": "worktrunk-x86_64-unknown-linux-musl.tar.xz"
+  },
+  "xh": {
+    "glibc_host": "xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz",
+    "musl_host": "xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz"
+  },
+  "yazi": {
+    "glibc_host": "yazi-x86_64-unknown-linux-gnu.zip",
+    "musl_host": "yazi-x86_64-unknown-linux-musl.zip",
+    "truth": "yazi-x86_64-unknown-linux-musl.zip"
+  },
+  "zoxide": {
+    "glibc_host": "zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz",
+    "musl_host": "zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz",
+    "truth": "zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz"
+  }
+}

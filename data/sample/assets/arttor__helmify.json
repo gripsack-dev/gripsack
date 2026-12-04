@@ -1,0 +1,1 @@
+{"repo": "arttor/helmify", "tag": "v0.4.20", "assets": [{"name": "checksums.txt"}, {"name": "helmify_Darwin_arm64.tar.gz"}, {"name": "helmify_Darwin_x86_64.tar.gz"}, {"name": "helmify_Linux_arm64.tar.gz"}, {"name": "helmify_Linux_i386.tar.gz"}, {"name": "helmify_Linux_x86_64.tar.gz"}, {"name": "helmify_Windows_i386.zip"}, {"name": "helmify_Windows_x86_64.zip"}]}

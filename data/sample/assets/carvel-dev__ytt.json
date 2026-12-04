@@ -1,0 +1,1 @@
+{"repo": "carvel-dev/ytt", "tag": "v0.56.0", "assets": [{"name": "checksums.txt"}, {"name": "checksums.txt.pem"}, {"name": "checksums.txt.sig"}, {"name": "ytt-darwin-amd64"}, {"name": "ytt-darwin-arm64"}, {"name": "ytt-linux-amd64"}, {"name": "ytt-linux-arm64"}, {"name": "ytt-linux-riscv64"}, {"name": "ytt-windows-amd64.exe"}, {"name": "ytt-windows-arm64.exe"}]}

@@ -1,0 +1,1 @@
+{"repo": "docker/hub-tool", "tag": "v0.4.6", "assets": [{"name": "hub-tool-darwin-amd64.tar.gz"}, {"name": "hub-tool-darwin-arm64.tar.gz"}, {"name": "hub-tool-linux-amd64.tar.gz"}, {"name": "hub-tool-linux-arm.tar.gz"}, {"name": "hub-tool-linux-arm64.tar.gz"}, {"name": "hub-tool-windows-amd64.zip"}, {"name": "hub-tool-windows-arm64.zip"}]}

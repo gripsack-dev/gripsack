@@ -1,0 +1,171 @@
+{
+ "repo": "HalFrgrd/flyline",
+ "tag": "v1.11.0",
+ "assets": [
+  {
+   "name": "install.sh",
+   "size": 17190,
+   "digest": "sha256:49af61e592c7e184346b646ee7cce834834f9e09474f8c16b4a9df56b8ca39ed"
+  },
+  {
+   "name": "libflyline-v1.11.0-aarch64-apple-darwin.tar.gz",
+   "size": 2350443,
+   "digest": "sha256:ea52deb54a568c510f1f0faf0978b2d6df28ebd16805b9d5184d58986b99e105"
+  },
+  {
+   "name": "libflyline-v1.11.0-aarch64-apple-darwin.tar.gz.sha256",
+   "size": 113,
+   "digest": "sha256:cfee5ab3857be995f1db653fe8dac8e9b48eb74935c31e7f55e93ed866ff8f48"
+  },
+  {
+   "name": "libflyline-v1.11.0-aarch64-linux-android.tar.gz",
+   "size": 2506059,
+   "digest": "sha256:40784abf235fe2b055dc2f4d1c99bd41e9158c8dab629e8b881ac513c75ead2f"
+  },
+  {
+   "name": "libflyline-v1.11.0-aarch64-linux-android.tar.gz.sha256",
+   "size": 114,
+   "digest": "sha256:7cc1ec34bbff3ac4fdd45f1e7ab5a9273a9476dc7bccc1de49a0bda319e3b684"
+  },
+  {
+   "name": "libflyline-v1.11.0-aarch64-unknown-linux-gnu.tar.gz",
+   "size": 2506459,
+   "digest": "sha256:4bd49880574d7ab5700fee579b7131fc7caae468d36d391e2986cb370d1a7816"
+  },
+  {
+   "name": "libflyline-v1.11.0-aarch64-unknown-linux-gnu.tar.gz.sha256",
+   "size": 118,
+   "digest": "sha256:1165b3331342508a3a10ba26e1f9324bbd02efc8b50dee42b124b33352edede4"
+  },
+  {
+   "name": "libflyline-v1.11.0-aarch64-unknown-linux-musl.tar.gz",
+   "size": 2502866,
+   "digest": "sha256:e30fb3d842121707330b6c197f9a2bfce08db879b957470d5ea20a9f892b94aa"
+  },
+  {
+   "name": "libflyline-v1.11.0-aarch64-unknown-linux-musl.tar.gz.sha256",
+   "size": 119,
+   "digest": "sha256:7aea49272e3582b06faf90c2424a1c729db8ab23db26e39b1eea6ae461319ec7"
+  },
+  {
+   "name": "libflyline-v1.11.0-armv7-linux-androideabi.tar.gz",
+   "size": 2322062,
+   "digest": "sha256:ec9017682ba92b9e9d9d51e40cb9568b293a6a96260826afe0e4f1985d0ff225"
+  },
+  {
+   "name": "libflyline-v1.11.0-armv7-linux-androideabi.tar.gz.sha256",
+   "size": 116,
+   "digest": "sha256:52f2a4f1774fc67c1a4e6dcd4b514f25772e9c6a2112e461c4fd38ac43a247f3"
+  },
+  {
+   "name": "libflyline-v1.11.0-armv7-unknown-linux-gnueabihf.tar.gz",
+   "size": 2605845,
+   "digest": "sha256:61eb1a10a1c623e6e5dad23999372bc4fef4ecdd6ae7b9de4ad329b841d8bcb1"
+  },
+  {
+   "name": "libflyline-v1.11.0-armv7-unknown-linux-gnueabihf.tar.gz.sha256",
+   "size": 122,
+   "digest": "sha256:73bde821f885caca4a79d784ad44e93fe0f8cc66826c180247f21d41f4c7402a"
+  },
+  {
+   "name": "libflyline-v1.11.0-i686-linux-android.tar.gz",
+   "size": 2681986,
+   "digest": "sha256:6d89620540e82176f203434dfb1c7a05b115b4920a7c7457c52f595524349503"
+  },
+  {
+   "name": "libflyline-v1.11.0-i686-linux-android.tar.gz.sha256",
+   "size": 111,
+   "digest": "sha256:bcf570f8e7755ce1bf635566e95f587bf90e97d3336db062e9bd34223185638c"
+  },
+  {
+   "name": "libflyline-v1.11.0-i686-unknown-linux-gnu.tar.gz",
+   "size": 2678995,
+   "digest": "sha256:a6feea045d31e1fdec29d353803610061f6683e681884359e6c67a9e3fcae4ea"
+  },
+  {
+   "name": "libflyline-v1.11.0-i686-unknown-linux-gnu.tar.gz.sha256",
+   "size": 115,
+   "digest": "sha256:9be9fd329d73159ecf6c8e3c6212838ed73b55301e9a2b73693882eb84a840cf"
+  },
+  {
+   "name": "libflyline-v1.11.0-powerpc64le-unknown-linux-gnu.tar.gz",
+   "size": 2766684,
+   "digest": "sha256:d85c3e48615541e15f26b6cfe46de95cd710134bba6f2e4ffc88fb2b0fbcb1de"
+  },
+  {
+   "name": "libflyline-v1.11.0-powerpc64le-unknown-linux-gnu.tar.gz.sha256",
+   "size": 122,
+   "digest": "sha256:61772dd647baec81e12702c4b5ab123d398ee1bd088b92c86afbad7b93af5339"
+  },
+  {
+   "name": "libflyline-v1.11.0-riscv64gc-unknown-linux-gnu.tar.gz",
+   "size": 2579189,
+   "digest": "sha256:0f575262a38e5e1a232e9b0b98ad49b75a26d69b22e85a91d9643e8ffcf8c25f"
+  },
+  {
+   "name": "libflyline-v1.11.0-riscv64gc-unknown-linux-gnu.tar.gz.sha256",
+   "size": 120,
+   "digest": "sha256:d5769b52d85a7fc8f8492dc2ec931b04f42f6201db133e4d8ac5d482057d511f"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-apple-darwin.tar.gz",
+   "size": 2514000,
+   "digest": "sha256:080bde68806b1482504c7eaac8cba6ba017bd5fa8a127a7134e6655593fea450"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-apple-darwin.tar.gz.sha256",
+   "size": 112,
+   "digest": "sha256:a72c6a9066ea6d9656ee7f925db7a1ca1ba19425f4e62cf27f660f0aade1c3ad"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-linux-android.tar.gz",
+   "size": 2661819,
+   "digest": "sha256:59d6172af2e65caf0789bc69af8b303d4891283e1c3b8d282cb5e6e105d35b5b"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-linux-android.tar.gz.sha256",
+   "size": 113,
+   "digest": "sha256:63d4c20b4f1225987bfcb5d9ed489ff9aec5df8edf857fc27e60d1c1a65f2894"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-unknown-freebsd.tar.gz",
+   "size": 2636282,
+   "digest": "sha256:f4d44e568e94430feda4724b98707dc144bfc988770cb8746b7778ab14f12885"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-unknown-freebsd.tar.gz.sha256",
+   "size": 115,
+   "digest": "sha256:a869b7f41451ad2226a17b0225844b8ff48087e29d956c05345a53061b7615fd"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-unknown-linux-gnu.tar.gz",
+   "size": 2660147,
+   "digest": "sha256:40b30c88aabc8baf23e547af9ffd3388cbfa4b044df1ab53f2ba997a66bf436a"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-unknown-linux-gnu.tar.gz.sha256",
+   "size": 117,
+   "digest": "sha256:82129b4b8031d5e57d24a46748b903b75f312f38a9a4df4d51e77d61b90552f4"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-unknown-linux-gnu_pre_bash_4_4.tar.gz",
+   "size": 2658523,
+   "digest": "sha256:4c4169925c08c9ec21bbe207fe29dabd1dce2e013c2c2399fd0123050160b00c"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-unknown-linux-gnu_pre_bash_4_4.tar.gz.sha256",
+   "size": 130,
+   "digest": "sha256:25007cb6865d68aa20d8cd7755564129bc78a50b497186d1a08971dd3b26d5fe"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-unknown-linux-musl.tar.gz",
+   "size": 2657933,
+   "digest": "sha256:30851f0118b16b833a6558999c746818e68b97eb9be8078eb03edc4a95a883f2"
+  },
+  {
+   "name": "libflyline-v1.11.0-x86_64-unknown-linux-musl.tar.gz.sha256",
+   "size": 118,
+   "digest": "sha256:28f62e75c7f81ad106189ab4f69c8415437dd56dadf5cafc0969be00a77cbe94"
+  }
+ ]
+}

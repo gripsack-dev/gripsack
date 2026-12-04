@@ -1,0 +1,1 @@
+{"repo": "acorn-io/runtime", "tag": "v0.10.1", "assets": [{"name": "acorn-v0.10.1-linux-amd64.tar.gz"}, {"name": "acorn-v0.10.1-linux-arm64.tar.gz"}, {"name": "acorn-v0.10.1-macOS-universal.tar.gz"}, {"name": "acorn-v0.10.1-macOS-universal.zip"}, {"name": "acorn-v0.10.1-windows-amd64.zip"}, {"name": "checksums.txt"}, {"name": "checksums.txt.sig"}, {"name": "cosign.pub"}]}

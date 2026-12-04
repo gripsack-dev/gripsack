@@ -1,0 +1,76 @@
+{
+ "repo": "jesseduffield/lazygit",
+ "tag": "v0.67.0",
+ "assets": [
+  {
+   "name": "checksums.txt",
+   "size": 1314,
+   "digest": "sha256:40291c60986829f67cb9db794bd4d4c239cdf88e622c2a0b589bae0d7f3c658a"
+  },
+  {
+   "name": "lazygit_0.67.0_darwin_arm64.tar.gz",
+   "size": 7117936,
+   "digest": "sha256:aa022063125f758ba32acde9f983d86cf61ed29251bc591e15c663ff9db97f08"
+  },
+  {
+   "name": "lazygit_0.67.0_darwin_x86_64.tar.gz",
+   "size": 7665888,
+   "digest": "sha256:3038d8745ae35bba758351995967db76e7c5e8b88da80d0f86fb4f55211754eb"
+  },
+  {
+   "name": "lazygit_0.67.0_freebsd_32-bit.tar.gz",
+   "size": 7127964,
+   "digest": "sha256:d27f268c1e34e3a27af361354a3f218215c4647a82425cb5cdeb27efd4158cc8"
+  },
+  {
+   "name": "lazygit_0.67.0_freebsd_arm64.tar.gz",
+   "size": 6804163,
+   "digest": "sha256:6309be9a2b1d2e05f1ebe6371338c3ff70d16d95be48c6b52ed5fd6fd5eb5216"
+  },
+  {
+   "name": "lazygit_0.67.0_freebsd_armv6.tar.gz",
+   "size": 7104145,
+   "digest": "sha256:c68149b4a075ba1f657a9ea17484f0651e7a275b2eb0cb199c2c622d12f0c82b"
+  },
+  {
+   "name": "lazygit_0.67.0_freebsd_x86_64.tar.gz",
+   "size": 7508731,
+   "digest": "sha256:cdcc65a7ddee40a1e59487608aa54cef3106122ecb98e53d6f300c4fe4878849"
+  },
+  {
+   "name": "lazygit_0.67.0_linux_32-bit.tar.gz",
+   "size": 7181325,
+   "digest": "sha256:798dffe65724819a3b2afa3828939d0cf01e18ab9e05d48439d3832651f6a057"
+  },
+  {
+   "name": "lazygit_0.67.0_linux_arm64.tar.gz",
+   "size": 6841043,
+   "digest": "sha256:9d526b51c288110f5bf5d799075ba877705d350ca19537d2b8d8a7c8e5c2b1db"
+  },
+  {
+   "name": "lazygit_0.67.0_linux_armv6.tar.gz",
+   "size": 7142454,
+   "digest": "sha256:e11e3d0c21dfa7e91afbf68eaa989d5cb3f3fbd5cbce52930206f562ffd5642d"
+  },
+  {
+   "name": "lazygit_0.67.0_linux_x86_64.tar.gz",
+   "size": 7545602,
+   "digest": "sha256:0347b058ceccd067f412e6db1a40217a4161fca53663183ffe34d0ac429a3f87"
+  },
+  {
+   "name": "lazygit_0.67.0_windows_32-bit.zip",
+   "size": 7481959,
+   "digest": "sha256:18af391b11ff1c3a6696f8e74cd212042f8e495d04ef777703ca5e9730518e61"
+  },
+  {
+   "name": "lazygit_0.67.0_windows_arm64.zip",
+   "size": 6942464,
+   "digest": "sha256:c0508ad1c2dfc4cb20e87d2ece1c326d3ccdc66e18a985ebfea7655da06f025d"
+  },
+  {
+   "name": "lazygit_0.67.0_windows_x86_64.zip",
+   "size": 7787606,
+   "digest": "sha256:beda3b6aa59d78224264d2b98748c231bb34b66525e5553b66af7c854a64a24e"
+  }
+ ]
+}

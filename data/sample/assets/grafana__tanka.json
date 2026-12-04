@@ -1,0 +1,1 @@
+{"repo": "grafana/tanka", "tag": "v0.40.2", "assets": [{"name": "tk-darwin-amd64"}, {"name": "tk-darwin-arm64"}, {"name": "tk-linux-amd64"}, {"name": "tk-linux-arm"}, {"name": "tk-linux-arm64"}, {"name": "tk-windows-amd64.exe"}]}

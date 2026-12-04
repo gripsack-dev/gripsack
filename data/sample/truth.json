@@ -1,0 +1,870 @@
+{
+ "BurntSushi__xsv": {
+  "repo": "BurntSushi/xsv",
+  "tag": "0.13.0"
+ },
+ "DataDog__pup": {
+  "repo": "DataDog/pup",
+  "tag": "v3.0.0"
+ },
+ "EdenEast__repo": {
+  "repo": "EdenEast/repo",
+  "tag": "v0.1.3"
+ },
+ "FiloSottile__age": {
+  "repo": "FiloSottile/age",
+  "tag": "v1.4.0"
+ },
+ "FiloSottile__mkcert": {
+  "repo": "FiloSottile/mkcert",
+  "tag": "v1.4.4"
+ },
+ "Future-Element__pinset": {
+  "repo": "Future-Element/pinset",
+  "tag": "v3.1.1"
+ },
+ "Gaurav-Gosain__tuios": {
+  "repo": "Gaurav-Gosain/tuios",
+  "tag": "v0.13.3"
+ },
+ "GoogleCloudPlatform__kubectl-ai": {
+  "repo": "GoogleCloudPlatform/kubectl-ai",
+  "tag": "v0.0.31"
+ },
+ "GoogleCloudPlatform__terraformer": {
+  "repo": "GoogleCloudPlatform/terraformer",
+  "tag": "0.8.30"
+ },
+ "Ladicle__kubectl-rolesum": {
+  "repo": "Ladicle/kubectl-rolesum",
+  "tag": "v1.5.6"
+ },
+ "Latias94__merman": {
+  "repo": "Latias94/merman",
+  "tag": "v0.11.0"
+ },
+ "LucasPickering__slumber": {
+  "repo": "LucasPickering/slumber",
+  "tag": "v5.4.4"
+ },
+ "Mattbusel__Every-Other-Token": {
+  "repo": "Mattbusel/Every-Other-Token",
+  "tag": "v5.0.2"
+ },
+ "Mattbusel__crypto-orderbook": {
+  "repo": "Mattbusel/crypto-orderbook",
+  "tag": "v0.5.2"
+ },
+ "MiSawa__xq": {
+  "repo": "MiSawa/xq",
+  "tag": "v0.5.0"
+ },
+ "NikitaCOEUR__dirvana": {
+  "repo": "NikitaCOEUR/dirvana",
+  "tag": "v0.11.0"
+ },
+ "Qovery__Replibyte": {
+  "repo": "Qovery/Replibyte",
+  "tag": "v0.10.0"
+ },
+ "SimonTheLeg__konf-go": {
+  "repo": "SimonTheLeg/konf-go",
+  "tag": "v0.7.0"
+ },
+ "Songmu__gh2changelog": {
+  "repo": "Songmu/gh2changelog",
+  "tag": "v0.7.1"
+ },
+ "Songmu__maltmill": {
+  "repo": "Songmu/maltmill",
+  "tag": "v1.5.0"
+ },
+ "SuperCuber__dotter": {
+  "repo": "SuperCuber/dotter",
+  "tag": "v0.13.5"
+ },
+ "TimothyYe__skm": {
+  "repo": "TimothyYe/skm",
+  "tag": "v0.9.3"
+ },
+ "Traackr__binnacle": {
+  "repo": "Traackr/binnacle",
+  "tag": "1.1.1"
+ },
+ "WebAssembly__binaryen": {
+  "repo": "WebAssembly/binaryen",
+  "tag": "version_134.a"
+ },
+ "a-h__templ": {
+  "repo": "a-h/templ",
+  "tag": "v0.3.1118"
+ },
+ "a8m__envsubst": {
+  "repo": "a8m/envsubst",
+  "tag": "v1.4.3"
+ },
+ "abice__go-enum": {
+  "repo": "abice/go-enum",
+  "tag": "v0.9.5"
+ },
+ "acorn-io__runtime": {
+  "repo": "acorn-io/runtime",
+  "tag": "v0.10.1"
+ },
+ "aereal__jsondiff": {
+  "repo": "aereal/jsondiff",
+  "tag": "v0.4.1"
+ },
+ "altsem__gitu": {
+  "repo": "altsem/gitu",
+  "tag": "v0.44.0"
+ },
+ "anchore__quill": {
+  "repo": "anchore/quill",
+  "tag": "v0.7.1"
+ },
+ "antham__gommit": {
+  "repo": "antham/gommit",
+  "tag": "v2.13.0"
+ },
+ "antonmedv__walk": {
+  "repo": "antonmedv/walk",
+  "tag": "v1.14.0"
+ },
+ "aquaproj__ar2": {
+  "repo": "aquaproj/ar2",
+  "tag": "v0.15.56"
+ },
+ "aristocratos__btop": {
+  "repo": "aristocratos/btop",
+  "tag": "v1.4.8"
+ },
+ "arttor__helmify": {
+  "repo": "arttor/helmify",
+  "tag": "v0.4.20"
+ },
+ "asciinema__agg": {
+  "repo": "asciinema/agg",
+  "tag": "v1.9.0"
+ },
+ "ast-grep__ast-grep": {
+  "repo": "ast-grep/ast-grep",
+  "tag": "0.51.3"
+ },
+ "atuinsh__atuin": {
+  "repo": "atuinsh/atuin",
+  "tag": "v18.26.0"
+ },
+ "aurc__loggo": {
+  "repo": "aurc/loggo",
+  "tag": "v0.3.26"
+ },
+ "autobrr__mkbrr": {
+  "repo": "autobrr/mkbrr",
+  "tag": "v1.30.0"
+ },
+ "aws-cloudformation__rain": {
+  "repo": "aws-cloudformation/rain",
+  "tag": "v1.24.4"
+ },
+ "aws__copilot-cli": {
+  "repo": "aws/copilot-cli",
+  "tag": "v1.34.1"
+ },
+ "awslabs__eks-node-viewer": {
+  "repo": "awslabs/eks-node-viewer",
+  "tag": "v0.7.4"
+ },
+ "babarot__iap_curl": {
+  "repo": "babarot/iap_curl",
+  "tag": "v0.2.0"
+ },
+ "babarot__vtest": {
+  "repo": "babarot/vtest",
+  "tag": "v0.1.0"
+ },
+ "bazelbuild__bazel-watcher": {
+  "repo": "bazelbuild/bazel-watcher",
+  "tag": "v0.33.0"
+ },
+ "bcicen__slackcat": {
+  "repo": "bcicen/slackcat",
+  "tag": "1.7.3"
+ },
+ "bengadbois__pewpew": {
+  "repo": "bengadbois/pewpew",
+  "tag": "v1.1.0"
+ },
+ "berbicanes__apiark": {
+  "repo": "berbicanes/apiark",
+  "tag": "v0.4.6"
+ },
+ "blacknon__hwatch": {
+  "repo": "blacknon/hwatch",
+  "tag": "0.4.2"
+ },
+ "bonnefoa__kubectl-fzf": {
+  "repo": "bonnefoa/kubectl-fzf",
+  "tag": "v3.0.3"
+ },
+ "boostsecurityio__bagel": {
+  "repo": "boostsecurityio/bagel",
+  "tag": "v0.7.2"
+ },
+ "bootandy__dust": {
+  "repo": "bootandy/dust",
+  "tag": "v1.2.8"
+ },
+ "brigadecore__brigade": {
+  "repo": "brigadecore/brigade",
+  "tag": "v2.6.0"
+ },
+ "btwld__fvm": {
+  "repo": "btwld/fvm",
+  "tag": "4.3.2"
+ },
+ "buildpacks__pack": {
+  "repo": "buildpacks/pack",
+  "tag": "v0.40.11"
+ },
+ "busser__tftree": {
+  "repo": "busser/tftree",
+  "tag": "v0.2.0"
+ },
+ "cameron-martin__bazel-lsp": {
+  "repo": "cameron-martin/bazel-lsp",
+  "tag": "v0.6.4"
+ },
+ "carvel-dev__kwt": {
+  "repo": "carvel-dev/kwt",
+  "tag": "v0.0.8"
+ },
+ "carvel-dev__ytt": {
+  "repo": "carvel-dev/ytt",
+  "tag": "v0.56.0"
+ },
+ "casey__just": {
+  "repo": "casey/just",
+  "tag": "1.59.0"
+ },
+ "chainloop-dev__chainloop": {
+  "repo": "chainloop-dev/chainloop",
+  "tag": "v1.141.0"
+ },
+ "chatwork__kibertas": {
+  "repo": "chatwork/kibertas",
+  "tag": "v0.0.9"
+ },
+ "cloud66-oss__copper": {
+  "repo": "cloud66-oss/copper",
+  "tag": "2.0.1"
+ },
+ "cloudflare__gokey": {
+  "repo": "cloudflare/gokey",
+  "tag": "v0.2.1"
+ },
+ "containers__crun": {
+  "repo": "containers/crun",
+  "tag": "1.31"
+ },
+ "datreeio__datree": {
+  "repo": "datreeio/datree",
+  "tag": "1.9.19"
+ },
+ "defenseunicorns__uds-cli": {
+  "repo": "defenseunicorns/uds-cli",
+  "tag": "v0.42.0"
+ },
+ "devops-works__egress-auditor": {
+  "repo": "devops-works/egress-auditor",
+  "tag": "v0.3.2"
+ },
+ "docker__hub-tool": {
+  "repo": "docker/hub-tool",
+  "tag": "v0.4.6"
+ },
+ "doitintl__kube-no-trouble": {
+  "repo": "doitintl/kube-no-trouble",
+  "tag": "0.7.3"
+ },
+ "editorconfig__editorconfig-core-go": {
+  "repo": "editorconfig/editorconfig-core-go",
+  "tag": "v2.6.5"
+ },
+ "emacs-eask__cli": {
+  "repo": "emacs-eask/cli",
+  "tag": "0.12.9"
+ },
+ "fiatjaf__jiq": {
+  "repo": "fiatjaf/jiq",
+  "tag": "v0.7.2"
+ },
+ "fillmore-labs__scopeguard": {
+  "repo": "fillmore-labs/scopeguard",
+  "tag": "v0.0.7"
+ },
+ "fission__fission": {
+  "repo": "fission/fission",
+  "tag": "v1.27.0"
+ },
+ "fluxcd__flux2": {
+  "repo": "fluxcd/flux2",
+  "tag": "v2.10.1"
+ },
+ "folbricht__desync": {
+  "repo": "folbricht/desync",
+  "tag": "v1.1.5"
+ },
+ "foresterre__cargo-msrv": {
+  "repo": "foresterre/cargo-msrv",
+  "tag": "v0.19.6"
+ },
+ "foundry-rs__foundry": {
+  "repo": "foundry-rs/foundry",
+  "tag": "v1.10.1"
+ },
+ "fujiwara__awslim": {
+  "repo": "fujiwara/awslim",
+  "tag": "v0.9.0"
+ },
+ "fujiwara__ecsta": {
+  "repo": "fujiwara/ecsta",
+  "tag": "v0.8.2"
+ },
+ "fujiwara__tfstate-lookup": {
+  "repo": "fujiwara/tfstate-lookup",
+  "tag": "v1.12.3"
+ },
+ "gcla__termshark": {
+  "repo": "gcla/termshark",
+  "tag": "v2.4.0"
+ },
+ "genuinetools__amicontained": {
+  "repo": "genuinetools/amicontained",
+  "tag": "v0.4.9"
+ },
+ "go-semantic-release__semantic-release": {
+  "repo": "go-semantic-release/semantic-release",
+  "tag": "v2.31.0"
+ },
+ "go-to-k__delstack": {
+  "repo": "go-to-k/delstack",
+  "tag": "v2.17.0"
+ },
+ "goccy__tobari": {
+  "repo": "goccy/tobari",
+  "tag": "v0.14.0"
+ },
+ "googleapis__api-linter": {
+  "repo": "googleapis/api-linter",
+  "tag": "v2.4.1"
+ },
+ "gptscript-ai__gptscript": {
+  "repo": "gptscript-ai/gptscript",
+  "tag": "v0.9.9"
+ },
+ "grafana-cold-storage__grizzly": {
+  "repo": "grafana-cold-storage/grizzly",
+  "tag": "v0.7.1"
+ },
+ "grafana__jsonnet-language-server": {
+  "repo": "grafana/jsonnet-language-server",
+  "tag": "v0.17.0"
+ },
+ "grafana__tanka": {
+  "repo": "grafana/tanka",
+  "tag": "v0.40.2"
+ },
+ "hairyhenderson__gomplate": {
+  "repo": "hairyhenderson/gomplate",
+  "tag": "v5.3.1"
+ },
+ "helmfile__helmfile": {
+  "repo": "helmfile/helmfile",
+  "tag": "v1.8.6"
+ },
+ "herdrdev__herdr": {
+  "repo": "herdrdev/herdr",
+  "tag": "v0.9.5"
+ },
+ "hetznercloud__cli": {
+  "repo": "hetznercloud/cli",
+  "tag": "v1.72.1"
+ },
+ "high-moctane__mocword": {
+  "repo": "high-moctane/mocword",
+  "tag": "v0.2.0"
+ },
+ "hirose31__s3surfer": {
+  "repo": "hirose31/s3surfer",
+  "tag": "v1.0.6"
+ },
+ "hokaccha__spannerdef": {
+  "repo": "hokaccha/spannerdef",
+  "tag": "v1.9.2"
+ },
+ "hougesen__mdsf": {
+  "repo": "hougesen/mdsf",
+  "tag": "v0.12.1"
+ },
+ "hylo-lang__hylo-new": {
+  "repo": "hylo-lang/hylo-new",
+  "tag": "v0.0.9"
+ },
+ "ikawaha__kagome": {
+  "repo": "ikawaha/kagome",
+  "tag": "v2.11.1"
+ },
+ "inlets__mixctl": {
+  "repo": "inlets/mixctl",
+  "tag": "0.1.5"
+ },
+ "int128__kauthproxy": {
+  "repo": "int128/kauthproxy",
+  "tag": "v1.2.6"
+ },
+ "ipld__go-car": {
+  "repo": "ipld/go-car",
+  "tag": "v2.17.0"
+ },
+ "jolars__panache": {
+  "repo": "jolars/panache",
+  "tag": "v3.20.0"
+ },
+ "k1LoW__awsdo": {
+  "repo": "k1LoW/awsdo",
+  "tag": "v1.4.5"
+ },
+ "k1LoW__gh-do": {
+  "repo": "k1LoW/gh-do",
+  "tag": "v0.6.0"
+ },
+ "k1LoW__roots": {
+  "repo": "k1LoW/roots",
+  "tag": "v0.4.2"
+ },
+ "k1LoW__runn": {
+  "repo": "k1LoW/runn",
+  "tag": "v1.11.2"
+ },
+ "k1LoW__tailor-log": {
+  "repo": "k1LoW/tailor-log",
+  "tag": "v0.6.1"
+ },
+ "kattouf__ProgressLine": {
+  "repo": "kattouf/ProgressLine",
+  "tag": "0.2.4"
+ },
+ "kawaz__authsock-filter": {
+  "repo": "kawaz/authsock-filter",
+  "tag": "v0.1.40"
+ },
+ "keisku__kubectl-explore": {
+  "repo": "keisku/kubectl-explore",
+  "tag": "v0.14.1"
+ },
+ "koki-develop__clive": {
+  "repo": "koki-develop/clive",
+  "tag": "v0.12.18"
+ },
+ "koki-develop__moview": {
+  "repo": "koki-develop/moview",
+  "tag": "v0.1.2"
+ },
+ "kubemq-io__kubemqctl": {
+  "repo": "kubemq-io/kubemqctl",
+  "tag": "latest"
+ },
+ "kubernetes-retired__kubefed": {
+  "repo": "kubernetes-retired/kubefed",
+  "tag": "v0.9.2"
+ },
+ "kubernetes__node-problem-detector": {
+  "repo": "kubernetes/node-problem-detector",
+  "tag": "v1.37.0"
+ },
+ "kurehajime__pong-command": {
+  "repo": "kurehajime/pong-command",
+  "tag": "v2.0.9"
+ },
+ "kyverno__kyverno": {
+  "repo": "kyverno/kyverno",
+  "tag": "v1.20.0"
+ },
+ "lc__gau": {
+  "repo": "lc/gau",
+  "tag": "v2.2.4"
+ },
+ "levibostian__decaf": {
+  "repo": "levibostian/decaf",
+  "tag": "0.17.3"
+ },
+ "liamg__dismember": {
+  "repo": "liamg/dismember",
+  "tag": "v0.0.1"
+ },
+ "libbpf__bpftool": {
+  "repo": "libbpf/bpftool",
+  "tag": "v7.8.1"
+ },
+ "lima-vm__lima": {
+  "repo": "lima-vm/lima",
+  "tag": "v2.3.0"
+ },
+ "linnea-bakshi__gha-doctor": {
+  "repo": "linnea-bakshi/gha-doctor",
+  "tag": "v0.66.0"
+ },
+ "linuxkit__linuxkit": {
+  "repo": "linuxkit/linuxkit",
+  "tag": "v1.8.2"
+ },
+ "lsd-rs__lsd": {
+  "repo": "lsd-rs/lsd",
+  "tag": "v1.2.0"
+ },
+ "lusingander__serie": {
+  "repo": "lusingander/serie",
+  "tag": "v0.11.1"
+ },
+ "lusingander__stu": {
+  "repo": "lusingander/stu",
+  "tag": "v0.8.0"
+ },
+ "majorcontext__moat": {
+  "repo": "majorcontext/moat",
+  "tag": "v0.10.0"
+ },
+ "matteo-sung__lockvet": {
+  "repo": "matteo-sung/lockvet",
+  "tag": "v0.6.20"
+ },
+ "mattermost__mmctl": {
+  "repo": "mattermost/mmctl",
+  "tag": "v7.8.15"
+ },
+ "mazrean__kessoku": {
+  "repo": "mazrean/kessoku",
+  "tag": "v1.2.0"
+ },
+ "mercari__tfnotify": {
+  "repo": "mercari/tfnotify",
+  "tag": "v1.1.14"
+ },
+ "mfontanini__presenterm": {
+  "repo": "mfontanini/presenterm",
+  "tag": "v0.16.1"
+ },
+ "mgunyho__tere": {
+  "repo": "mgunyho/tere",
+  "tag": "v1.6.0"
+ },
+ "mongodb__kingfisher": {
+  "repo": "mongodb/kingfisher",
+  "tag": "v2.20.0"
+ },
+ "mozilla__sccache": {
+  "repo": "mozilla/sccache",
+  "tag": "v0.20.1"
+ },
+ "mpostument__awstaghelper": {
+  "repo": "mpostument/awstaghelper",
+  "tag": "0.22.0"
+ },
+ "mrjackwills__oxker": {
+  "repo": "mrjackwills/oxker",
+  "tag": "v0.13.4"
+ },
+ "muesli__gitty": {
+  "repo": "muesli/gitty",
+  "tag": "v0.7.0"
+ },
+ "mumoshu__config-registry": {
+  "repo": "mumoshu/config-registry",
+  "tag": "v0.2.2"
+ },
+ "naggie__dstask": {
+  "repo": "naggie/dstask",
+  "tag": "v1.0.1"
+ },
+ "neondatabase__neonctl": {
+  "repo": "neondatabase/neonctl",
+  "tag": "v9.3.2"
+ },
+ "nicarl__somafm": {
+  "repo": "nicarl/somafm",
+  "tag": "v1.0.4"
+ },
+ "nikochiko__autosaved": {
+  "repo": "nikochiko/autosaved",
+  "tag": "v0.2"
+ },
+ "ninxsoft__mist-cli": {
+  "repo": "ninxsoft/mist-cli",
+  "tag": "v2.3"
+ },
+ "noahgorstein__jqp": {
+  "repo": "noahgorstein/jqp",
+  "tag": "v0.8.0"
+ },
+ "noborus__trdsql": {
+  "repo": "noborus/trdsql",
+  "tag": "v1.2.3"
+ },
+ "notaryproject__notation": {
+  "repo": "notaryproject/notation",
+  "tag": "v1.3.2"
+ },
+ "octohelm__cuemod": {
+  "repo": "octohelm/cuemod",
+  "tag": "v0.5.2"
+ },
+ "ogham__dog": {
+  "repo": "ogham/dog",
+  "tag": "v0.1.0"
+ },
+ "okta__okta-aws-cli": {
+  "repo": "okta/okta-aws-cli",
+  "tag": "v2.6.0"
+ },
+ "okteto__okteto": {
+  "repo": "okteto/okteto",
+  "tag": "3.25.0"
+ },
+ "openclaw__wacli": {
+  "repo": "openclaw/wacli",
+  "tag": "v0.26.1"
+ },
+ "opengrep__opengrep": {
+  "repo": "opengrep/opengrep",
+  "tag": "v2.1.0"
+ },
+ "orhun__git-cliff": {
+  "repo": "orhun/git-cliff",
+  "tag": "v2.14.2"
+ },
+ "orlangure__gocovsh": {
+  "repo": "orlangure/gocovsh",
+  "tag": "v0.6.1"
+ },
+ "ory__hydra": {
+  "repo": "ory/hydra",
+  "tag": "v26.2.0"
+ },
+ "pgplex__pgschema": {
+  "repo": "pgplex/pgschema",
+  "tag": "v1.15.0"
+ },
+ "pivotal-cf__om": {
+  "repo": "pivotal-cf/om",
+  "tag": "7.22.5"
+ },
+ "pkgxdev__pkgx": {
+  "repo": "pkgxdev/pkgx",
+  "tag": "v2.11.1"
+ },
+ "pvolok__dekit": {
+  "repo": "pvolok/dekit",
+  "tag": "v0.11.0"
+ },
+ "quarkslab__kdigger": {
+  "repo": "quarkslab/kdigger",
+  "tag": "v1.5.1"
+ },
+ "raaymax__lazytail": {
+  "repo": "raaymax/lazytail",
+  "tag": "v0.10.0"
+ },
+ "rafaelespinoza__godfish": {
+  "repo": "rafaelespinoza/godfish",
+  "tag": "v0.18.1"
+ },
+ "redhat-et__ripwire": {
+  "repo": "redhat-et/ripwire",
+  "tag": "v0.7.0"
+ },
+ "replicatedhq__outdated": {
+  "repo": "replicatedhq/outdated",
+  "tag": "v0.4.1"
+ },
+ "rmitchellscott__reManager": {
+  "repo": "rmitchellscott/reManager",
+  "tag": "v2.0.1"
+ },
+ "rmitchellscott__rm-version-switcher": {
+  "repo": "rmitchellscott/rm-version-switcher",
+  "tag": "v1.1.0"
+ },
+ "ropnop__kerbrute": {
+  "repo": "ropnop/kerbrute",
+  "tag": "v1.0.3"
+ },
+ "runs-on__cli": {
+  "repo": "runs-on/cli",
+  "tag": "v3.7.0"
+ },
+ "rust-cross__cargo-zigbuild": {
+  "repo": "rust-cross/cargo-zigbuild",
+  "tag": "v0.24.1"
+ },
+ "ryodocx__kube-credential-cache": {
+  "repo": "ryodocx/kube-credential-cache",
+  "tag": "v0.5.1"
+ },
+ "sachaos__tcpterm": {
+  "repo": "sachaos/tcpterm",
+  "tag": "v0.0.2"
+ },
+ "samuel-lucas6__Kryptor": {
+  "repo": "samuel-lucas6/Kryptor",
+  "tag": "v4.1.1"
+ },
+ "santosr2__TerraTidy": {
+  "repo": "santosr2/TerraTidy",
+  "tag": "v0.4.1"
+ },
+ "sheepla__fzwiki": {
+  "repo": "sheepla/fzwiki",
+  "tag": "v0.1.0-alpha"
+ },
+ "shenwei356__csvtk": {
+  "repo": "shenwei356/csvtk",
+  "tag": "v0.39.0"
+ },
+ "smallstep__certificates": {
+  "repo": "smallstep/certificates",
+  "tag": "v0.30.2"
+ },
+ "smtg-ai__claude-squad": {
+  "repo": "smtg-ai/claude-squad",
+  "tag": "v1.0.20"
+ },
+ "snyk__parlay": {
+  "repo": "snyk/parlay",
+  "tag": "v0.11.0"
+ },
+ "solidiquis__erdtree": {
+  "repo": "solidiquis/erdtree",
+  "tag": "v3.1.2"
+ },
+ "squat__kilo": {
+  "repo": "squat/kilo",
+  "tag": "0.7.0"
+ },
+ "srl-labs__containerlab": {
+  "repo": "srl-labs/containerlab",
+  "tag": "v0.83.0"
+ },
+ "streamdal__plumber": {
+  "repo": "streamdal/plumber",
+  "tag": "v2.9.0"
+ },
+ "stunnel__static-curl": {
+  "repo": "stunnel/static-curl",
+  "tag": "8.23.0-1"
+ },
+ "supabase__cli": {
+  "repo": "supabase/cli",
+  "tag": "v3.5.0"
+ },
+ "suzuki-shunsuke__disable-checkout-persist-credentials": {
+  "repo": "suzuki-shunsuke/disable-checkout-persist-credentials",
+  "tag": "v1.0.2"
+ },
+ "suzuki-shunsuke__git-rm-branch": {
+  "repo": "suzuki-shunsuke/git-rm-branch",
+  "tag": "1.0.5"
+ },
+ "suzuki-shunsuke__sort-issue-template": {
+  "repo": "suzuki-shunsuke/sort-issue-template",
+  "tag": "v0.1.5"
+ },
+ "svenstaro__miniserve": {
+  "repo": "svenstaro/miniserve",
+  "tag": "v0.35.0"
+ },
+ "tassiovirginio__try-rs": {
+  "repo": "tassiovirginio/try-rs",
+  "tag": "v1.7.17"
+ },
+ "tektoncd__pipelines-as-code": {
+  "repo": "tektoncd/pipelines-as-code",
+  "tag": "v0.54.1"
+ },
+ "tellerops__teller": {
+  "repo": "tellerops/teller",
+  "tag": "v2.0.7"
+ },
+ "textfuel__lazyjira": {
+  "repo": "textfuel/lazyjira",
+  "tag": "v2.19.2"
+ },
+ "thomasschafer__scooter": {
+  "repo": "thomasschafer/scooter",
+  "tag": "v0.10.0"
+ },
+ "thought-machine__please": {
+  "repo": "thought-machine/please",
+  "tag": "v17.36.1"
+ },
+ "tidewave-ai__tidewave_app": {
+  "repo": "tidewave-ai/tidewave_app",
+  "tag": "v1.2.0"
+ },
+ "timvisee__ffsend": {
+  "repo": "timvisee/ffsend",
+  "tag": "v0.2.77"
+ },
+ "turbot__flowpipe": {
+  "repo": "turbot/flowpipe",
+  "tag": "v1.2.4"
+ },
+ "turbot__powerpipe": {
+  "repo": "turbot/powerpipe",
+  "tag": "v1.9.0"
+ },
+ "tursodatabase__turso-cli": {
+  "repo": "tursodatabase/turso-cli",
+  "tag": "v1.0.34"
+ },
+ "typst__typst": {
+  "repo": "typst/typst",
+  "tag": "v0.15.1"
+ },
+ "unfrl__dug": {
+  "repo": "unfrl/dug",
+  "tag": "0.0.94"
+ },
+ "vercel-labs__agent-desktop": {
+  "repo": "vercel-labs/agent-desktop",
+  "tag": "v1.4.0"
+ },
+ "viaduct-ai__kustomize-sops": {
+  "repo": "viaduct-ai/kustomize-sops",
+  "tag": "v4.5.1"
+ },
+ "vjeantet__alerter": {
+  "repo": "vjeantet/alerter",
+  "tag": "v26.5"
+ },
+ "weaviate__weaviate": {
+  "repo": "weaviate/weaviate",
+  "tag": "v1.41.0"
+ },
+ "x-motemen__blogsync": {
+  "repo": "x-motemen/blogsync",
+  "tag": "v0.21.1"
+ },
+ "xo__usql": {
+  "repo": "xo/usql",
+  "tag": "v0.21.6"
+ },
+ "yujqiao__catproc": {
+  "repo": "yujqiao/catproc",
+  "tag": "v0.2.0"
+ },
+ "yukiarrr__ecsk": {
+  "repo": "yukiarrr/ecsk",
+  "tag": "v0.9.5"
+ }
+}

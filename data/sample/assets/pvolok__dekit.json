@@ -1,0 +1,1 @@
+{"repo": "pvolok/dekit", "tag": "v0.11.0", "assets": [{"name": "dekit-aarch64-apple-darwin.tar.gz"}, {"name": "dekit-aarch64-unknown-linux-musl.tar.gz"}, {"name": "dekit-x86_64-apple-darwin.tar.gz"}, {"name": "dekit-x86_64-pc-windows-msvc.zip"}, {"name": "dekit-x86_64-unknown-linux-musl.tar.gz"}, {"name": "install.ps1"}, {"name": "install.sh"}, {"name": "SHA256SUMS"}]}

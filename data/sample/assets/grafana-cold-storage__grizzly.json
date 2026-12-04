@@ -1,0 +1,1 @@
+{"repo": "grafana-cold-storage/grizzly", "tag": "v0.7.1", "assets": [{"name": "grr-darwin-amd64"}, {"name": "grr-darwin-arm64"}, {"name": "grr-linux-amd64"}, {"name": "grr-linux-arm"}, {"name": "grr-linux-arm64"}]}

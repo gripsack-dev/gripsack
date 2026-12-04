@@ -1,0 +1,1 @@
+{"repo": "turbot/powerpipe", "tag": "v1.9.0", "assets": [{"name": "checksums.txt"}, {"name": "powerpipe.darwin.amd64.tar.gz"}, {"name": "powerpipe.darwin.arm64.tar.gz"}, {"name": "powerpipe.linux.amd64.tar.gz"}, {"name": "powerpipe.linux.arm64.tar.gz"}]}

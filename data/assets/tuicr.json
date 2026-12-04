@@ -1,0 +1,41 @@
+{
+ "repo": "agavra/tuicr",
+ "tag": "v0.30.0",
+ "assets": [
+  {
+   "name": "tuicr-0.30.0-aarch64-apple-darwin.tar.gz",
+   "size": 5913566,
+   "digest": "sha256:082eb71cb9d6513f47d9571975f31a84318bc08893a306d110112ee6edabd276"
+  },
+  {
+   "name": "tuicr-0.30.0-aarch64-unknown-linux-gnu.tar.gz",
+   "size": 6400654,
+   "digest": "sha256:b63019815063c757e9f9f3dd5762c58ae8b4c1f2ba63dd34db0432cbaf1593f5"
+  },
+  {
+   "name": "tuicr-0.30.0-aarch64-unknown-linux-musl.tar.gz",
+   "size": 6446049,
+   "digest": "sha256:01ad73bfbfe957709c4e8d834d988f903159b94e0597cd14758110a0e3e89127"
+  },
+  {
+   "name": "tuicr-0.30.0-x86_64-apple-darwin.tar.gz",
+   "size": 6278279,
+   "digest": "sha256:4d2dfd4d7d1a8ea4311c1c4232f8a329f3875797a0ce582639a3ba8559800cda"
+  },
+  {
+   "name": "tuicr-0.30.0-x86_64-pc-windows-msvc.zip",
+   "size": 6630379,
+   "digest": "sha256:9fdaf31c92fe680f4fcd1fac58b42ccad98cc4b529981e55a1e9f5a51aa3f21a"
+  },
+  {
+   "name": "tuicr-0.30.0-x86_64-unknown-linux-gnu.tar.gz",
+   "size": 6776347,
+   "digest": "sha256:d2a7299bb1d31e9f5cffeb071316c2e453f62dabb081e18e266ac31da696acbf"
+  },
+  {
+   "name": "tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz",
+   "size": 6935252,
+   "digest": "sha256:bbd7a358c8450613177359bfbcc4bdbba68c98835311c5e424053a005610c9d2"
+  }
+ ]
+}

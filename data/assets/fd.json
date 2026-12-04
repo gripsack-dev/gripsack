@@ -1,0 +1,121 @@
+{
+ "repo": "sharkdp/fd",
+ "tag": "v10.5.2",
+ "assets": [
+  {
+   "name": "fd-musl_10.5.2_amd64.deb",
+   "size": 1482492,
+   "digest": "sha256:992f161ef66e2125e9a172bd0f7fdc9604e22c05850d31b70ac527228449f362"
+  },
+  {
+   "name": "fd-musl_10.5.2_arm64.deb",
+   "size": 1353394,
+   "digest": "sha256:63d6b2c017f5c8abab6a4bc2d7e4913ca3ed7e8ac4762119d46a37b4a7824f2a"
+  },
+  {
+   "name": "fd-musl_10.5.2_armhf.deb",
+   "size": 1233836,
+   "digest": "sha256:adfeb66c42e483787224d5ae8de930de924790f0a92b6a68253fadeca015b4a1"
+  },
+  {
+   "name": "fd-musl_10.5.2_i686.deb",
+   "size": 1281980,
+   "digest": "sha256:3460f012a9c143ff8fe3ee94b7c142f9539761df3b88e7ce152422271d4720b5"
+  },
+  {
+   "name": "fd-v10.5.2-aarch64-apple-darwin.tar.gz",
+   "size": 1349389,
+   "digest": "sha256:81bf98a16d3d7230e4a9123fcede243d71ea31a577113476ed43f1cdf4773162"
+  },
+  {
+   "name": "fd-v10.5.2-aarch64-pc-windows-gnullvm.zip",
+   "size": 1399049,
+   "digest": "sha256:ceb3eda79463d4e65aa9b5c8079be42e65bf59a9d603a7e5909bb6f32b01ac28"
+  },
+  {
+   "name": "fd-v10.5.2-aarch64-pc-windows-msvc.zip",
+   "size": 1388549,
+   "digest": "sha256:0ee570ad513e6e1909642dbd79bf7177cf3457652e912c27726582c0f49df86e"
+  },
+  {
+   "name": "fd-v10.5.2-aarch64-unknown-linux-gnu.tar.gz",
+   "size": 1599113,
+   "digest": "sha256:4b144f38bd7352cd4c95020b58e8e575476e60edcdf1dc5e0733e3d01efba6dd"
+  },
+  {
+   "name": "fd-v10.5.2-aarch64-unknown-linux-musl.tar.gz",
+   "size": 1643779,
+   "digest": "sha256:63ea52cb31586e6d98efa2f06d73d542f16c7d0c4af0f07b579aaf9714cf907a"
+  },
+  {
+   "name": "fd-v10.5.2-arm-unknown-linux-gnueabihf.tar.gz",
+   "size": 1638731,
+   "digest": "sha256:b60102951513f53ed36383a6afea0d09b14789d819fee8f37b4d32e44caf720c"
+  },
+  {
+   "name": "fd-v10.5.2-arm-unknown-linux-musleabihf.tar.gz",
+   "size": 1479925,
+   "digest": "sha256:fb409ddd899e983a1141200ce94a93f3c10a809328ab7e5cb07162c675822f93"
+  },
+  {
+   "name": "fd-v10.5.2-i686-pc-windows-msvc.zip",
+   "size": 1408275,
+   "digest": "sha256:71f6a859426fa23807d3c962114ceef3e57a20db0b85669c3c5c1a514cd67651"
+  },
+  {
+   "name": "fd-v10.5.2-i686-unknown-linux-gnu.tar.gz",
+   "size": 1808124,
+   "digest": "sha256:619abdaac60402e2ec03a9edefd9e82846822e62f9023fa133d9bff34c5b9941"
+  },
+  {
+   "name": "fd-v10.5.2-i686-unknown-linux-musl.tar.gz",
+   "size": 1534195,
+   "digest": "sha256:98e61a903fd3e58f92bc268e37b2cd0668195b9383d696693a1fca0b39d5a1f0"
+  },
+  {
+   "name": "fd-v10.5.2-x86_64-apple-darwin.tar.gz",
+   "size": 1453160,
+   "digest": "sha256:0f02e6000a8c896cd254cf4dccc7da1e604e77a32c6783609eed5e4cb07785e3"
+  },
+  {
+   "name": "fd-v10.5.2-x86_64-pc-windows-gnu.zip",
+   "size": 1503016,
+   "digest": "sha256:8ff1add2e89edc277293e0e57fe240690afa3aa29ece613d32beb8ccf34d0b64"
+  },
+  {
+   "name": "fd-v10.5.2-x86_64-pc-windows-msvc.zip",
+   "size": 1564536,
+   "digest": "sha256:7edac75ef96b7e9a01ebb251a21ee86ea365a09adcfb865f1ec3346a906153b6"
+  },
+  {
+   "name": "fd-v10.5.2-x86_64-unknown-linux-gnu.tar.gz",
+   "size": 1747445,
+   "digest": "sha256:985e24041e9ef6e9a38e9e088743405dde23d7220aa96740f091862167d9ff28"
+  },
+  {
+   "name": "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz",
+   "size": 1798931,
+   "digest": "sha256:7e2d07fa2b8807642aaec67b7e2972a9fbe4db26fcb340a7372392db42b26694"
+  },
+  {
+   "name": "fd_10.5.2_amd64.deb",
+   "size": 1437022,
+   "digest": "sha256:342a9d1618c4340668cb7ad96d353064bf226ac403add80e587103975d5fa49c"
+  },
+  {
+   "name": "fd_10.5.2_arm64.deb",
+   "size": 1306046,
+   "digest": "sha256:5e42e06db345fe3b0b337c7efb2ec6b29eb2cf955e3826a152160940770c6db6"
+  },
+  {
+   "name": "fd_10.5.2_armhf.deb",
+   "size": 1362100,
+   "digest": "sha256:c81045beb0f0d44bbc5b019f726339a0077a35fefece69bbd14236d98ceb6618"
+  },
+  {
+   "name": "fd_10.5.2_i686.deb",
+   "size": 1512242,
+   "digest": "sha256:7d39d09dd84760b24bc5b1965cdf5fa1e0f5b2d2aa81aa24d062eb3d23cae0a9"
+  }
+ ]
+}

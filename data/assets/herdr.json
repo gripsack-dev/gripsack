@@ -1,0 +1,31 @@
+{
+ "repo": "herdrdev/herdr",
+ "tag": "v0.9.5",
+ "assets": [
+  {
+   "name": "herdr-linux-aarch64",
+   "size": 27900752,
+   "digest": "sha256:17d7536f2da50859523680ef279dffcac8e4a235f4e46fe8da6c2ec44141897c"
+  },
+  {
+   "name": "herdr-linux-x86_64",
+   "size": 30285672,
+   "digest": "sha256:14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d"
+  },
+  {
+   "name": "herdr-macos-aarch64",
+   "size": 22536176,
+   "digest": "sha256:fb77c2232a05a8035421382c894392f4174e4e38a18e48af3dd0290157c3a7e2"
+  },
+  {
+   "name": "herdr-macos-x86_64",
+   "size": 24367600,
+   "digest": "sha256:5fb0a908ec7f6745e3e245738b06bfad56c46391c391ab3c0955fbead01f1369"
+  },
+  {
+   "name": "herdr-windows-x86_64.zip",
+   "size": 10037141,
+   "digest": "sha256:d2c6c9c971c43a0bfdde8c692a9a1a7a45c3e4807cd01ae45662b4734fac1cbf"
+  }
+ ]
+}

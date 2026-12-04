@@ -1,0 +1,36 @@
+{
+ "repo": "dalance/procs",
+ "tag": "v0.14.12",
+ "assets": [
+  {
+   "name": "procs-0.14.12-1.x86_64.rpm",
+   "size": 2555456,
+   "digest": "sha256:27a79f0b921e93a61f651f36d3e6e99ac865d881b4c0936244f739de41becb37"
+  },
+  {
+   "name": "procs-v0.14.12-aarch64-linux.zip",
+   "size": 2400955,
+   "digest": "sha256:74b4f82acc6fe553cbd5af20ba0baac420b42bef9bb0cbb38fef14b8317d9f91"
+  },
+  {
+   "name": "procs-v0.14.12-aarch64-mac.zip",
+   "size": 2095351,
+   "digest": "sha256:20c7a33426ed7a43c3e13a48f2d1866ecc979a8ad46733f86ddc78ab7f12d49c"
+  },
+  {
+   "name": "procs-v0.14.12-x86_64-linux.zip",
+   "size": 2565746,
+   "digest": "sha256:81964faf9d5cd0e9f399d5d0954fb6fe4d4d9f7d3cbec4507633df5a45b11713"
+  },
+  {
+   "name": "procs-v0.14.12-x86_64-mac.zip",
+   "size": 2233395,
+   "digest": "sha256:2c276f40c99051984942a5b135b74ce4bc9184984a1543dddfcf275bde71d8d4"
+  },
+  {
+   "name": "procs-v0.14.12-x86_64-windows.zip",
+   "size": 1571894,
+   "digest": "sha256:4928c399ae78ee82f99139a5629077b8d90a58599d834584dd4e613cb60c83d0"
+  }
+ ]
+}

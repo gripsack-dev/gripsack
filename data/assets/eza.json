@@ -1,0 +1,86 @@
+{
+ "repo": "eza-community/eza",
+ "tag": "v0.23.5",
+ "assets": [
+  {
+   "name": "completions-0.23.5.tar.gz",
+   "size": 7566,
+   "digest": "sha256:8ca5a250d28c3c7ebd0077aca203701a17d1ea7c92621d9e274b93965e3c9291"
+  },
+  {
+   "name": "eza.exe_x86_64-pc-windows-gnu.tar.gz",
+   "size": 1491722,
+   "digest": "sha256:bbef561f5cfc8e778649b65e69c9c6e4c836c0fbe83ee3d0a5128091d797ed8a"
+  },
+  {
+   "name": "eza.exe_x86_64-pc-windows-gnu.zip",
+   "size": 1491797,
+   "digest": "sha256:c830638c844a5b89d39ba662b5549903a71fa539018e813880f5b8afa77bac2e"
+  },
+  {
+   "name": "eza_aarch64-unknown-linux-gnu.tar.gz",
+   "size": 1137855,
+   "digest": "sha256:40b87ae8628aa2ff0f0d2dc24ab52f689631366385c3da630bae745671fd71ec"
+  },
+  {
+   "name": "eza_aarch64-unknown-linux-gnu.zip",
+   "size": 1137910,
+   "digest": "sha256:0f00cb699085984bb6af43f9e14c8e003255aeb1a996d071a347c02c80a90b6f"
+  },
+  {
+   "name": "eza_aarch64-unknown-linux-gnu_no_libgit.tar.gz",
+   "size": 782129,
+   "digest": "sha256:1c01b578b5bd3f23b7de5a4b41936cde20fb16ff16a03e63266317ac1eb821e0"
+  },
+  {
+   "name": "eza_aarch64-unknown-linux-gnu_no_libgit.zip",
+   "size": 782146,
+   "digest": "sha256:24533a2d324dcf8ec890ad15f2afccc45e60ef475cd42e48862ae2af6c84ec1d"
+  },
+  {
+   "name": "eza_arm-unknown-linux-gnueabihf.tar.gz",
+   "size": 1218179,
+   "digest": "sha256:f98be1760955d5246d50507a6e3f53b65a1bd660aea9bb32fdfbd35a84e30cd2"
+  },
+  {
+   "name": "eza_arm-unknown-linux-gnueabihf.zip",
+   "size": 1218191,
+   "digest": "sha256:115b3a3d3f0c7c8921a69e221d2256e5cf96393a18dde328ab5c1d97d2458326"
+  },
+  {
+   "name": "eza_arm-unknown-linux-gnueabihf_no_libgit.tar.gz",
+   "size": 872318,
+   "digest": "sha256:098a57da720fa674894468605df91cf8429ed73a66e7caa7c320ba02b20d475e"
+  },
+  {
+   "name": "eza_arm-unknown-linux-gnueabihf_no_libgit.zip",
+   "size": 872306,
+   "digest": "sha256:34fc5fbacad70b76292fc08a2b1ad0d4d642336f954e886287d3e3669e24f7de"
+  },
+  {
+   "name": "eza_x86_64-unknown-linux-gnu.tar.gz",
+   "size": 1243074,
+   "digest": "sha256:35c70c5c43c29108075e58b893234c67ef585f0b53a7eaf8e9e7d4eec9f339b4"
+  },
+  {
+   "name": "eza_x86_64-unknown-linux-gnu.zip",
+   "size": 1242682,
+   "digest": "sha256:f3bfd758743699e6c8ac38c6c65cf4aadc8f02d046a0af5a4c4b28e59e305a5a"
+  },
+  {
+   "name": "eza_x86_64-unknown-linux-musl.tar.gz",
+   "size": 1412332,
+   "digest": "sha256:e06eebab74b73d6b7d51a796a353824b001bea82df077706382e100815d28904"
+  },
+  {
+   "name": "eza_x86_64-unknown-linux-musl.zip",
+   "size": 1412319,
+   "digest": "sha256:9482656bceefda4c029fba34515752ec91de622f3c4fa2d0cf6a3a317daa81c6"
+  },
+  {
+   "name": "man-0.23.5.tar.gz",
+   "size": 10548,
+   "digest": "sha256:cbdae2ad79ae0ef1fd6a06f4644c90cef79a56353bc3bb7cf4663bb2831420f9"
+  }
+ ]
+}

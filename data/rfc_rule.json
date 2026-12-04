@@ -1,0 +1,355 @@
+{
+ "atuin": {
+  "candidates": [
+   "atuin-server-x86_64-unknown-linux-gnu.tar.gz",
+   "atuin-server-x86_64-unknown-linux-musl.tar.gz",
+   "atuin-x86_64-unknown-linux-gnu.tar.gz",
+   "atuin-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "atuin-server-x86_64-unknown-linux-musl.tar.gz",
+   "atuin-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "atuin-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "atuin-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "bat": {
+  "candidates": [
+   "bat-v0.27.0-x86_64-unknown-linux-gnu.tar.gz",
+   "bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "bottom": {
+  "candidates": [
+   "bottom_x86_64-unknown-linux-gnu-2-17.tar.gz",
+   "bottom_x86_64-unknown-linux-gnu.tar.gz",
+   "bottom_x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "bottom_x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "bottom_x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "bottom_x86_64-unknown-linux-musl.tar.gz"
+ },
+ "delta": {
+  "candidates": [
+   "delta-0.23.0-x86_64-unknown-linux-gnu.tar.gz",
+   "delta-0.23.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "delta-0.23.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "delta-0.23.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "delta-0.23.0-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "dust": {
+  "candidates": [
+   "dust-v1.2.8-x86_64-unknown-linux-gnu.tar.gz",
+   "dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "eza": {
+  "candidates": [
+   "eza_x86_64-unknown-linux-gnu.tar.gz",
+   "eza_x86_64-unknown-linux-gnu.zip",
+   "eza_x86_64-unknown-linux-musl.tar.gz",
+   "eza_x86_64-unknown-linux-musl.zip"
+  ],
+  "literal": [
+   "eza_x86_64-unknown-linux-musl.tar.gz",
+   "eza_x86_64-unknown-linux-musl.zip"
+  ],
+  "tiebreak": [
+   "eza_x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "eza_x86_64-unknown-linux-musl.tar.gz"
+ },
+ "fastfetch": {
+  "candidates": [
+   "fastfetch-linux-amd64-polyfilled.tar.gz",
+   "fastfetch-linux-amd64-polyfilled.zip",
+   "fastfetch-linux-amd64.tar.gz",
+   "fastfetch-linux-amd64.zip"
+  ],
+  "literal": [
+   "fastfetch-linux-amd64-polyfilled.tar.gz",
+   "fastfetch-linux-amd64-polyfilled.zip",
+   "fastfetch-linux-amd64.tar.gz",
+   "fastfetch-linux-amd64.zip"
+  ],
+  "tiebreak": [
+   "fastfetch-linux-amd64.tar.gz"
+  ],
+  "truth": "fastfetch-linux-amd64.tar.gz"
+ },
+ "fd": {
+  "candidates": [
+   "fd-v10.5.2-x86_64-unknown-linux-gnu.tar.gz",
+   "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "fish": {
+  "candidates": [
+   "fish-4.9.3-linux-x86_64.tar.xz"
+  ],
+  "literal": [
+   "fish-4.9.3-linux-x86_64.tar.xz"
+  ],
+  "tiebreak": [
+   "fish-4.9.3-linux-x86_64.tar.xz"
+  ],
+  "truth": "fish-4.9.3-linux-x86_64.tar.xz"
+ },
+ "flyline": {
+  "candidates": [
+   "libflyline-v1.11.0-x86_64-linux-android.tar.gz",
+   "libflyline-v1.11.0-x86_64-unknown-linux-gnu.tar.gz",
+   "libflyline-v1.11.0-x86_64-unknown-linux-gnu_pre_bash_4_4.tar.gz",
+   "libflyline-v1.11.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "libflyline-v1.11.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "libflyline-v1.11.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "libflyline-v1.11.0-x86_64-unknown-linux-gnu.tar.gz"
+ },
+ "gh-dash": {
+  "candidates": [
+   "gh-dash_v4.27.0_linux-amd64"
+  ],
+  "literal": [
+   "gh-dash_v4.27.0_linux-amd64"
+  ],
+  "tiebreak": [
+   "gh-dash_v4.27.0_linux-amd64"
+  ],
+  "truth": "gh-dash_v4.27.0_linux-amd64"
+ },
+ "gitui": {
+  "candidates": [
+   "gitui-linux-x86_64.tar.gz"
+  ],
+  "literal": [
+   "gitui-linux-x86_64.tar.gz"
+  ],
+  "tiebreak": [
+   "gitui-linux-x86_64.tar.gz"
+  ],
+  "truth": "gitui-linux-x86_64.tar.gz"
+ },
+ "herdr": {
+  "candidates": [
+   "herdr-linux-x86_64"
+  ],
+  "literal": [
+   "herdr-linux-x86_64"
+  ],
+  "tiebreak": [
+   "herdr-linux-x86_64"
+  ],
+  "truth": "herdr-linux-x86_64"
+ },
+ "hunk": {
+  "candidates": [
+   "hunkdiff-linux-x64.tar.gz"
+  ],
+  "literal": [
+   "hunkdiff-linux-x64.tar.gz"
+  ],
+  "tiebreak": [
+   "hunkdiff-linux-x64.tar.gz"
+  ],
+  "truth": "hunkdiff-linux-x64.tar.gz"
+ },
+ "hyperfine": {
+  "candidates": [
+   "hyperfine-v2.0.0-x86_64-unknown-linux-gnu.tar.gz",
+   "hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "lazygit": {
+  "candidates": [
+   "lazygit_0.67.0_linux_x86_64.tar.gz"
+  ],
+  "literal": [
+   "lazygit_0.67.0_linux_x86_64.tar.gz"
+  ],
+  "tiebreak": [
+   "lazygit_0.67.0_linux_x86_64.tar.gz"
+  ],
+  "truth": "lazygit_0.67.0_linux_x86_64.tar.gz"
+ },
+ "nvim": {
+  "candidates": [
+   "nvim-linux-x86_64.tar.gz"
+  ],
+  "literal": [
+   "nvim-linux-x86_64.tar.gz"
+  ],
+  "tiebreak": [
+   "nvim-linux-x86_64.tar.gz"
+  ],
+  "truth": "nvim-linux-x86_64.tar.gz"
+ },
+ "procs": {
+  "candidates": [
+   "procs-v0.14.12-x86_64-linux.zip"
+  ],
+  "literal": [
+   "procs-v0.14.12-x86_64-linux.zip"
+  ],
+  "tiebreak": [
+   "procs-v0.14.12-x86_64-linux.zip"
+  ],
+  "truth": "procs-v0.14.12-x86_64-linux.zip"
+ },
+ "ripgrep": {
+  "candidates": [
+   "ripgrep-16.0.0-x86_64-unknown-linux-gnu.tar.gz",
+   "ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "sd": {
+  "candidates": [
+   "sd-v1.1.0-x86_64-unknown-linux-gnu.tar.gz",
+   "sd-v1.1.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "sd-v1.1.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "sd-v1.1.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "sd-v1.1.0-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "starship": {
+  "candidates": [
+   "starship-x86_64-unknown-linux-gnu.tar.gz",
+   "starship-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "starship-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "starship-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "starship-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "strop": {
+  "candidates": [
+   "strop-0.80.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "strop-0.80.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "strop-0.80.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "strop-0.80.0-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "tuicr": {
+  "candidates": [
+   "tuicr-0.30.0-x86_64-unknown-linux-gnu.tar.gz",
+   "tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "worktrunk": {
+  "candidates": [
+   "worktrunk-x86_64-unknown-linux-musl.tar.xz"
+  ],
+  "literal": [
+   "worktrunk-x86_64-unknown-linux-musl.tar.xz"
+  ],
+  "tiebreak": [
+   "worktrunk-x86_64-unknown-linux-musl.tar.xz"
+  ],
+  "truth": "worktrunk-x86_64-unknown-linux-musl.tar.xz"
+ },
+ "xh": {
+  "candidates": [
+   "xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz"
+ },
+ "yazi": {
+  "candidates": [
+   "yazi-x86_64-unknown-linux-gnu.zip",
+   "yazi-x86_64-unknown-linux-musl.zip"
+  ],
+  "literal": [
+   "yazi-x86_64-unknown-linux-musl.zip"
+  ],
+  "tiebreak": [
+   "yazi-x86_64-unknown-linux-musl.zip"
+  ],
+  "truth": "yazi-x86_64-unknown-linux-musl.zip"
+ },
+ "zoxide": {
+  "candidates": [
+   "zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "literal": [
+   "zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "tiebreak": [
+   "zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz"
+  ],
+  "truth": "zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz"
+ }
+}

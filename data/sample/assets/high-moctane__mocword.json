@@ -1,0 +1,1 @@
+{"repo": "high-moctane/mocword", "tag": "v0.2.0", "assets": [{"name": "mocword-aarch64-apple-darwin"}, {"name": "mocword-aarch64-unknown-linux-musl"}, {"name": "mocword-x86_64-apple-darwin"}, {"name": "mocword-x86_64-pc-windows-gnu.exe"}, {"name": "mocword-x86_64-unknown-linux-musl"}]}

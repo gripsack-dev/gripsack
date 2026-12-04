@@ -1,0 +1,21 @@
+[package]
+name = "ubi-picker"
+version = "0.0.0"
+edition = "2021"
+
+# Harness around ubi 0.13.0's unmodified picker.rs/arch.rs/os.rs/extension.rs (MIT OR Apache-2.0),
+# because the `ubi` crate keeps AssetPicker pub(crate).
+[dependencies]
+anyhow = "1"
+itertools = "0.15"
+lazy-regex = "3.6"
+log = "0.4"
+platforms = "4.2"
+regex = "1"
+strum = { version = "0.28", features = ["derive"] }
+thiserror = "2"
+url = "2"
+serde_json = "1"
+
+[dev-dependencies]
+rstest = "0.27"

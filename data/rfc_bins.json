@@ -1,0 +1,571 @@
+{
+ "atuin": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "atuin": "atuin"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "atuin": "atuin"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "atuin": "atuin"
+   }
+  }
+ },
+ "bat": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "bat": "bat"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "bat": "bat"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "bat": "bat"
+   }
+  }
+ },
+ "bottom": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "btm": "btm"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 0,
+   "bin": {
+    "btm": "btm"
+   }
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {
+    "btm": "btm"
+   }
+  }
+ },
+ "delta": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "delta": "delta"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "delta": "delta"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "delta": "delta"
+   }
+  }
+ },
+ "dust": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "dust": "dust"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "dust": "dust"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "dust": "dust"
+   }
+  }
+ },
+ "eza": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "eza": "eza"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 0,
+   "bin": {
+    "eza": "eza"
+   }
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {
+    "eza": "eza"
+   }
+  }
+ },
+ "fastfetch": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "flashfetch": "usr/bin/flashfetch",
+    "fastfetch": "usr/bin/fastfetch"
+   },
+   "from": "usr/bin"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "fastfetch": "usr/bin/fastfetch"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "fastfetch": "usr/bin/fastfetch"
+   }
+  }
+ },
+ "fd": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "fd": "fd"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "fd": "fd"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "fd": "fd"
+   }
+  }
+ },
+ "fish": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "fish": "fish"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 0,
+   "bin": {
+    "fish": "fish"
+   }
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {
+    "fish": "fish"
+   }
+  }
+ },
+ "flyline": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "libflyline.so.1.11.0": "libflyline.so.1.11.0"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": null,
+   "bin": null
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {}
+  }
+ },
+ "gh-dash": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "gh-dash": "gh-dash_v4.27.0_linux-amd64"
+   },
+   "from": "bare"
+  },
+  "aqua": {
+   "strip": 0,
+   "bin": {
+    "gh-dash": "gh-dash_v4.27.0_linux-amd64"
+   }
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {
+    "gh-dash": "gh-dash_v4.27.0_linux-amd64"
+   }
+  }
+ },
+ "gitui": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "gitui": "gitui"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 0,
+   "bin": {
+    "gitui": "gitui"
+   }
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {
+    "gitui": "gitui"
+   }
+  }
+ },
+ "herdr": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "herdr": "herdr-linux-x86_64"
+   },
+   "from": "bare"
+  },
+  "aqua": {
+   "strip": 0,
+   "bin": {
+    "herdr": "herdr-linux-x86_64"
+   }
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {
+    "herdr": "herdr-linux-x86_64"
+   }
+  }
+ },
+ "hunk": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "hunk": "hunk"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "hunk": "hunk"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "hunk": "hunk"
+   }
+  }
+ },
+ "hyperfine": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "hyperfine": "hyperfine"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "hyperfine": "hyperfine"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "hyperfine": "hyperfine"
+   }
+  }
+ },
+ "lazygit": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "lazygit": "lazygit"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 0,
+   "bin": {
+    "lazygit": "lazygit"
+   }
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {
+    "lazygit": "lazygit"
+   }
+  }
+ },
+ "nvim": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "nvim": "bin/nvim"
+   },
+   "from": "bin"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "nvim": "bin/nvim"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "nvim": "bin/nvim"
+   }
+  }
+ },
+ "procs": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "procs": "procs"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 0,
+   "bin": {
+    "procs": "procs"
+   }
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {
+    "procs": "procs"
+   }
+  }
+ },
+ "ripgrep": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "rg": "rg"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "rg": "rg"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "rg": "rg"
+   }
+  }
+ },
+ "sd": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "sd": "sd"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "sd": "sd"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "sd": "sd"
+   }
+  }
+ },
+ "starship": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "starship": "starship"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 0,
+   "bin": {
+    "starship": "starship"
+   }
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {
+    "starship": "starship"
+   }
+  }
+ },
+ "strop": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "strop": "strop"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": null,
+   "bin": null
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "strop": "strop"
+   }
+  }
+ },
+ "tuicr": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "tuicr": "tuicr"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 0,
+   "bin": {
+    "tuicr": "tuicr"
+   }
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {
+    "tuicr": "tuicr"
+   }
+  }
+ },
+ "worktrunk": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "wt": "wt",
+    "git-wt": "git-wt"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "wt": "wt",
+    "git-wt": "git-wt"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "git-wt": "git-wt",
+    "wt": "wt"
+   }
+  }
+ },
+ "xh": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "xh": "xh"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "xh": "xh",
+    "xhs": "xh"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "xh": "xh"
+   }
+  }
+ },
+ "yazi": {
+  "rfc": {
+   "strip": 1,
+   "bin": {
+    "yazi": "yazi",
+    "ya": "ya"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 1,
+   "bin": {
+    "yazi": "yazi",
+    "ya": "ya"
+   }
+  },
+  "truth": {
+   "strip": 1,
+   "bin": {
+    "ya": "ya",
+    "yazi": "yazi"
+   }
+  }
+ },
+ "zoxide": {
+  "rfc": {
+   "strip": 0,
+   "bin": {
+    "zoxide": "zoxide"
+   },
+   "from": "root"
+  },
+  "aqua": {
+   "strip": 0,
+   "bin": {
+    "zoxide": "zoxide"
+   }
+  },
+  "truth": {
+   "strip": 0,
+   "bin": {
+    "zoxide": "zoxide"
+   }
+  }
+ }
+}

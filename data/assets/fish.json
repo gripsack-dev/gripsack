@@ -1,0 +1,36 @@
+{
+ "repo": "fish-shell/fish-shell",
+ "tag": "4.9.3",
+ "assets": [
+  {
+   "name": "fish-4.9.3-linux-aarch64.tar.xz",
+   "size": 2916008,
+   "digest": "sha256:57349f0111728c64b703a84e611aa97ff4d1fa8466385d64e67bd5bc3ffa49fc"
+  },
+  {
+   "name": "fish-4.9.3-linux-x86_64.tar.xz",
+   "size": 3217572,
+   "digest": "sha256:8f643d10ad1abb0ef7072764c01ceb5cf61b2d373fda400cf60f0bad69b7e095"
+  },
+  {
+   "name": "fish-4.9.3.app.zip",
+   "size": 17049060,
+   "digest": "sha256:3619fa92d540ed0dff4816594429290550d21b92226e0523457e5f0242c5e9a8"
+  },
+  {
+   "name": "fish-4.9.3.pkg",
+   "size": 23868345,
+   "digest": "sha256:fb489929e25e66b8c026a1da8935f68f828134e115a1706f360ed73149b843a9"
+  },
+  {
+   "name": "fish-4.9.3.tar.xz",
+   "size": 2628460,
+   "digest": "sha256:20998a25f73217ddcc19f499055fd587e9912d1ad6e7109120fbcf2871f0b98c"
+  },
+  {
+   "name": "fish-4.9.3.tar.xz.asc",
+   "size": 687,
+   "digest": "sha256:8f34aedea1f394dbb17c1dc2cb27c85047c5896fdb197a16572b51f879e3c277"
+  }
+ ]
+}

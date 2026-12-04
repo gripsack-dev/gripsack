@@ -1,0 +1,1 @@
+{"repo": "libbpf/bpftool", "tag": "v7.8.1", "assets": [{"name": "bpftool-libbpf-v7.8.1-sources.tar.gz"}, {"name": "bpftool-v7.8.1-amd64.tar.gz"}, {"name": "bpftool-v7.8.1-amd64.tar.gz.sha256sum"}, {"name": "bpftool-v7.8.1-arm64.tar.gz"}, {"name": "bpftool-v7.8.1-arm64.tar.gz.sha256sum"}]}

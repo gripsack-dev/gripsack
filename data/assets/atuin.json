@@ -1,0 +1,196 @@
+{
+ "repo": "atuinsh/atuin",
+ "tag": "v18.25.1",
+ "assets": [
+  {
+   "name": "atuin-aarch64-apple-darwin.tar.gz",
+   "size": 19625251,
+   "digest": "sha256:c2d94ae74da55c644de08ce3eedb0abd5f4a32340f3e9b8e2dade29764ac524c"
+  },
+  {
+   "name": "atuin-aarch64-apple-darwin.tar.gz.sha256",
+   "size": 101,
+   "digest": "sha256:edc0e9069466362cc8421bf775ccad69241e05eea0f55a173188d03556d37f46"
+  },
+  {
+   "name": "atuin-aarch64-unknown-linux-gnu.tar.gz",
+   "size": 23210930,
+   "digest": "sha256:19713ba9447f6429412c349379a62b98f519bc311b38c31c95c06bdbfceb4ed8"
+  },
+  {
+   "name": "atuin-aarch64-unknown-linux-gnu.tar.gz.sha256",
+   "size": 106,
+   "digest": "sha256:b18584e87da376236b32c90f5b78c54ee2543b1781f30d82a49c78daa41cee9f"
+  },
+  {
+   "name": "atuin-aarch64-unknown-linux-musl.tar.gz",
+   "size": 23201582,
+   "digest": "sha256:a76aff915be408f15eca033dfbd555bb8d1237e83b09562f7481636f7894555f"
+  },
+  {
+   "name": "atuin-aarch64-unknown-linux-musl.tar.gz.sha256",
+   "size": 107,
+   "digest": "sha256:e857abfdc009baefc71d5340135b1923423feae8683272984c644be451ab1f72"
+  },
+  {
+   "name": "atuin-installer.ps1",
+   "size": 21206,
+   "digest": "sha256:a28eab75233b3d40f5b7328af6580b6804f4b732eb8e9d94fe591e3e7e81011d"
+  },
+  {
+   "name": "atuin-installer.sh",
+   "size": 55965,
+   "digest": "sha256:6dd0e64254caf4e6d841a13a1e7c2b2dd9b61315fcf8f6e96777fcd376824d1f"
+  },
+  {
+   "name": "atuin-server-aarch64-apple-darwin.tar.gz",
+   "size": 5110393,
+   "digest": "sha256:b074de57f1f193e6a564bc6c1c0665372a610433c370b081d6c8620dba18a094"
+  },
+  {
+   "name": "atuin-server-aarch64-apple-darwin.tar.gz.sha256",
+   "size": 108,
+   "digest": "sha256:3add08fc9dcfa4b48bf90f4b66f131eb590d60441cd19cbf53b7762564d21198"
+  },
+  {
+   "name": "atuin-server-aarch64-unknown-linux-gnu.tar.gz",
+   "size": 7893945,
+   "digest": "sha256:18b2c4dbfe697bd641108368e799c606e87a75022e85c056d02e022a1fbf270b"
+  },
+  {
+   "name": "atuin-server-aarch64-unknown-linux-gnu.tar.gz.sha256",
+   "size": 113,
+   "digest": "sha256:7e94c145aa990ff226151117c495771f9bdefe7403d5e9b0ecab4cb64eda0a58"
+  },
+  {
+   "name": "atuin-server-aarch64-unknown-linux-musl.tar.gz",
+   "size": 7854132,
+   "digest": "sha256:4a7f957fc64523f3ee28bac7d16a96daf2fba917bec86f85a31ed580c0a51dc6"
+  },
+  {
+   "name": "atuin-server-aarch64-unknown-linux-musl.tar.gz.sha256",
+   "size": 114,
+   "digest": "sha256:b0a9255997bdb1b03282b8bbd9b2d9fbbde88e9a4c25f1f3d2bff9e6fb45b557"
+  },
+  {
+   "name": "atuin-server-installer.ps1",
+   "size": 21388,
+   "digest": "sha256:dcad15b52bacf455b539712930f6e5fee2f8b08608a1e4b824a63ff58fc1a232"
+  },
+  {
+   "name": "atuin-server-installer.sh",
+   "size": 56385,
+   "digest": "sha256:d8d3fd74b30521f5a9b01b0f7892b0fd77f782c31797ee4f9e5aa128506d78e2"
+  },
+  {
+   "name": "atuin-server-x86_64-apple-darwin.tar.gz",
+   "size": 5434443,
+   "digest": "sha256:7f9729cadbff35a628eb792437f770d4d5aea57dc5714030dfca745c3255ee8c"
+  },
+  {
+   "name": "atuin-server-x86_64-apple-darwin.tar.gz.sha256",
+   "size": 107,
+   "digest": "sha256:43c0b2b13e27df27730b941a24f1c2ffae102940fbf10c2fc16a561c80bd74e1"
+  },
+  {
+   "name": "atuin-server-x86_64-pc-windows-msvc.zip",
+   "size": 5862023,
+   "digest": "sha256:facad055e98679649646b63c896a558011dd62e4f9ecb1ea1f99b3eb3401e2d0"
+  },
+  {
+   "name": "atuin-server-x86_64-pc-windows-msvc.zip.sha256",
+   "size": 107,
+   "digest": "sha256:ab82fd1aa3a937b3cffec8e5d07642869b7ab5a8ad831081c0c2fdbd882ad8a8"
+  },
+  {
+   "name": "atuin-server-x86_64-unknown-linux-gnu.tar.gz",
+   "size": 7784586,
+   "digest": "sha256:b57b4ba721cbdfa1b281697e2147eb80f59903bf6a639189cc2a6d44d29ba86e"
+  },
+  {
+   "name": "atuin-server-x86_64-unknown-linux-gnu.tar.gz.sha256",
+   "size": 112,
+   "digest": "sha256:5b73c5043e63df14819775be91e92cb8d7df53feaac72fda7339aff685e71e7d"
+  },
+  {
+   "name": "atuin-server-x86_64-unknown-linux-musl.tar.gz",
+   "size": 8104920,
+   "digest": "sha256:1a0b9dfb1947853b67d026135d78e6554b27551809e701512502966ff5e94f8e"
+  },
+  {
+   "name": "atuin-server-x86_64-unknown-linux-musl.tar.gz.sha256",
+   "size": 113,
+   "digest": "sha256:f135e5d43a405c830f57ec5e9d798eeb92933dfa23711fbf655d0250290431a1"
+  },
+  {
+   "name": "atuin-x86_64-apple-darwin.tar.gz",
+   "size": 21276203,
+   "digest": "sha256:ef02c01ba521475be872dc7e725dfa6ad3b3459162a7d642633239f9dfc570eb"
+  },
+  {
+   "name": "atuin-x86_64-apple-darwin.tar.gz.sha256",
+   "size": 100,
+   "digest": "sha256:a1d869d1f7ddf5a894ec8665f330b4849f7deed91fa05fbb0c5a61c2d162e6af"
+  },
+  {
+   "name": "atuin-x86_64-pc-windows-msvc.msi",
+   "size": 23019520,
+   "digest": "sha256:3d4fa98d4942ad19af7d7b11d5d228a979559a5d41b454a68b4deacc450ed4a4"
+  },
+  {
+   "name": "atuin-x86_64-pc-windows-msvc.msi.sha256",
+   "size": 100,
+   "digest": "sha256:5adcecd95336df8474fc8b18cf0c1a16c26d4b62f2be3c4b1309c9fd90650441"
+  },
+  {
+   "name": "atuin-x86_64-pc-windows-msvc.zip",
+   "size": 23265502,
+   "digest": "sha256:8c1a4c51251fd79f93551dcb66d23e8e34b3d49df56e47dbf853418cfadc167a"
+  },
+  {
+   "name": "atuin-x86_64-pc-windows-msvc.zip.sha256",
+   "size": 100,
+   "digest": "sha256:e45d614a8f34bfd407875c0fbee26b9aeb517be08b374a612db2e74ef0cacafa"
+  },
+  {
+   "name": "atuin-x86_64-unknown-linux-gnu.tar.gz",
+   "size": 24333329,
+   "digest": "sha256:bd586c8c5ba631c3e545b1665fdd0bfc1d8aa4954e6b6a488dc712c8d8a89f10"
+  },
+  {
+   "name": "atuin-x86_64-unknown-linux-gnu.tar.gz.sha256",
+   "size": 105,
+   "digest": "sha256:15bef04dba6872f981f957006ae400ca49b65d30924b7bcf1d778401077342ee"
+  },
+  {
+   "name": "atuin-x86_64-unknown-linux-musl.tar.gz",
+   "size": 24757481,
+   "digest": "sha256:f2bc97588d5aa91f49b992298544e13776df044cb4baf606875c7cc8444e9e00"
+  },
+  {
+   "name": "atuin-x86_64-unknown-linux-musl.tar.gz.sha256",
+   "size": 106,
+   "digest": "sha256:3c7b2513135b4d2b9183d244da13b345f46d0d09107b1a0857cea97923f58b33"
+  },
+  {
+   "name": "dist-manifest.json",
+   "size": 57612,
+   "digest": "sha256:0bf3b5beab41bb9a76cb1ce615b7db66cc50bea2ae36ffedf818b3de6ccc58c8"
+  },
+  {
+   "name": "sha256.sum",
+   "size": 1665,
+   "digest": "sha256:cc70280f1989653c1bb9016e668d2e84a012c6487c9a9ddaf51ccc0a78ffcc70"
+  },
+  {
+   "name": "source.tar.gz",
+   "size": 4025936,
+   "digest": "sha256:ee4114ceada5d0acf000b306a1a1479ba6dd1f9fec69612f511a013ffa6fcd12"
+  },
+  {
+   "name": "source.tar.gz.sha256",
+   "size": 81,
+   "digest": "sha256:d660fd0ad898f2c2b8059e4fd633cd0aaefbd534c688c74ebaeeb708ca1d4202"
+  }
+ ]
+}

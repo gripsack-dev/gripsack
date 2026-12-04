@@ -1,0 +1,21 @@
+{
+ "repo": "stropdev/strop",
+ "tag": "v0.80.0",
+ "assets": [
+  {
+   "name": "catalog.json",
+   "size": 497,
+   "digest": "sha256:92b43174be1d6671de9cc336b2d14220ff2cd3345e2eadc03d545b078fe70a2f"
+  },
+  {
+   "name": "strop-0.80.0-x86_64-unknown-linux-musl.tar.gz",
+   "size": 13474208,
+   "digest": "sha256:5e7e7792a93b2f8cd90dacfdb548365cbc0fa52291479f231437237b756276d2"
+  },
+  {
+   "name": "strop-0.80.0-x86_64-unknown-linux-musl.tar.gz.sha256",
+   "size": 112,
+   "digest": "sha256:093eec13a56387dea5114e882316250d0d440f87efd258e7f951c77e45d33344"
+  }
+ ]
+}

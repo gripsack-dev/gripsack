@@ -1,0 +1,81 @@
+{
+ "repo": "dlvhdr/gh-dash",
+ "tag": "v4.27.0",
+ "assets": [
+  {
+   "name": "checksums.txt",
+   "size": 1340,
+   "digest": "sha256:5d5a766a0c3e4e46eb0b67353313431da25bb1da1faab38692ab77e68b906d51"
+  },
+  {
+   "name": "gh-dash_v4.27.0_android-arm64",
+   "size": 25231654,
+   "digest": "sha256:dc6b160c7698583d4db360804d9663ce3546797f68411eafff307642964c87c5"
+  },
+  {
+   "name": "gh-dash_v4.27.0_darwin-amd64",
+   "size": 25184928,
+   "digest": "sha256:6e83ced6b4dc3f6f61a7c6ec4681d14b97e561c541901dacea89b7c0699d7591"
+  },
+  {
+   "name": "gh-dash_v4.27.0_darwin-arm64",
+   "size": 23709410,
+   "digest": "sha256:ed00ad658134bbdd1bbc30ab695a83c0e679c3c5576b834c43477921ed8a1e21"
+  },
+  {
+   "name": "gh-dash_v4.27.0_freebsd-386",
+   "size": 22974634,
+   "digest": "sha256:f741db1599d87e708ec480eda13ac653113aa18220377360de0da8e8f03761b9"
+  },
+  {
+   "name": "gh-dash_v4.27.0_freebsd-amd64",
+   "size": 24498346,
+   "digest": "sha256:5199193463e257d17161eb5acaff3ad7dee94bfe6f198adc9e254d0358e4c3d7"
+  },
+  {
+   "name": "gh-dash_v4.27.0_freebsd-arm64",
+   "size": 22872234,
+   "digest": "sha256:8350d205313962e1d5a36e28e8a9a22ec378aa4e51132d7a65fee8e364509655"
+  },
+  {
+   "name": "gh-dash_v4.27.0_freebsd-arm_7",
+   "size": 24445098,
+   "digest": "sha256:0eb8ff1976812f889aa816dbd0b343968bdaa4b39e5059c29c8f9085b94a160c"
+  },
+  {
+   "name": "gh-dash_v4.27.0_linux-386",
+   "size": 23179424,
+   "digest": "sha256:721069d4bc38edcf1caa976ded95ddf24d3dfbc95375d27d2f60cb6838af7a9a"
+  },
+  {
+   "name": "gh-dash_v4.27.0_linux-amd64",
+   "size": 24555680,
+   "digest": "sha256:45f9765e1870e4b81c05b4ee7e87449a8222bf589b69f354484709377275ee5f"
+  },
+  {
+   "name": "gh-dash_v4.27.0_linux-arm64",
+   "size": 23003296,
+   "digest": "sha256:06628ac22ef30e9e94237b86fad59c4b04ca9154183e54bfc7b9eea105f2eb05"
+  },
+  {
+   "name": "gh-dash_v4.27.0_linux-arm_7",
+   "size": 24576160,
+   "digest": "sha256:1a2e1cbb2aac60e036f432022c58f142c13dba09ee58c9083164926c600a0315"
+  },
+  {
+   "name": "gh-dash_v4.27.0_windows-386.exe",
+   "size": 24092160,
+   "digest": "sha256:bf7611353a72622a53c4040a0c5b5479ea715a3078493e7d20f7c6edc2958349"
+  },
+  {
+   "name": "gh-dash_v4.27.0_windows-amd64.exe",
+   "size": 25477120,
+   "digest": "sha256:7345f286b903ab3562c799735d2e0cae268728049971f01520d7aedddc2e0247"
+  },
+  {
+   "name": "gh-dash_v4.27.0_windows-arm64.exe",
+   "size": 23571456,
+   "digest": "sha256:c018b9c2df046844c94141f1c423529196b7e3f7412dcf5363c878b4e507ef81"
+  }
+ ]
+}

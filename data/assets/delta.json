@@ -1,0 +1,66 @@
+{
+ "repo": "dandavison/delta",
+ "tag": "0.23.0",
+ "assets": [
+  {
+   "name": "delta-0.23.0-aarch64-apple-darwin.tar.gz",
+   "size": 4988298,
+   "digest": "sha256:59d7c09bf77d0e7c16de6a763401192a0fb21d72f76d037caa75493fbbfa751e"
+  },
+  {
+   "name": "delta-0.23.0-aarch64-unknown-linux-gnu.tar.gz",
+   "size": 5455802,
+   "digest": "sha256:372f3247b8a53201f254a914afebf168e56428d2bb4a2066c6cdf917c6a2ba21"
+  },
+  {
+   "name": "delta-0.23.0-arm-unknown-linux-gnueabihf.tar.gz",
+   "size": 5450462,
+   "digest": "sha256:a2ac598633e99a72873857bbac70e0eb1d96687cf51ec024ff42a1d43fa1f54d"
+  },
+  {
+   "name": "delta-0.23.0-i686-unknown-linux-gnu.tar.gz",
+   "size": 6294939,
+   "digest": "sha256:358ff39cc7de9ce3ec3717f909a89bf32fa500b036bca51607c8ad230ac1a391"
+  },
+  {
+   "name": "delta-0.23.0-x86_64-pc-windows-msvc.zip",
+   "size": 5399406,
+   "digest": "sha256:8dafc839dec532f0c6aab7cbbdb346d61f86774f27a910e0d3ecc1e36a5c2423"
+  },
+  {
+   "name": "delta-0.23.0-x86_64-unknown-linux-gnu.tar.gz",
+   "size": 5848811,
+   "digest": "sha256:eca9c305f0164bc51413f68aa0722c5bf9d879881fe006a65464ff4325519f26"
+  },
+  {
+   "name": "delta-0.23.0-x86_64-unknown-linux-musl.tar.gz",
+   "size": 5898873,
+   "digest": "sha256:1472cad04c27ef25e986a04bdec77f8eb0c2ba3b1a8c9c0a5ac5440e2a10c17a"
+  },
+  {
+   "name": "git-delta-musl_0.23.0_amd64.deb",
+   "size": 4419888,
+   "digest": "sha256:37ddac032883daec3a359f41965fa975e5a371fa00e4a0a5bea234a0940e9ddc"
+  },
+  {
+   "name": "git-delta_0.23.0_amd64.deb",
+   "size": 4363428,
+   "digest": "sha256:ad34d2e79d11c4f4e89e2546d206b47c8eaac99c23ce0904ad528c84ae2b40cc"
+  },
+  {
+   "name": "git-delta_0.23.0_arm64.deb",
+   "size": 3871244,
+   "digest": "sha256:6db982b99bbd726260944dc7b1905213eb3ceb8909e6d05447d5f4220297b82b"
+  },
+  {
+   "name": "git-delta_0.23.0_armhf.deb",
+   "size": 3855204,
+   "digest": "sha256:0f5b290ba66c8a18e1ed5c2445946fdeed95db62a2c7b71226b43e3fb9223129"
+  },
+  {
+   "name": "git-delta_0.23.0_i386.deb",
+   "size": 4745560,
+   "digest": "sha256:6e591aadaaf6f5e45a0019868d5aef26a3a15a2200741a97bea7137b5ad02c43"
+  }
+ ]
+}

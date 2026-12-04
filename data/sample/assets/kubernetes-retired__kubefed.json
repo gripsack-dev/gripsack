@@ -1,0 +1,1 @@
+{"repo": "kubernetes-retired/kubefed", "tag": "v0.9.2", "assets": [{"name": "kubefed-0.9.2.tgz"}, {"name": "kubefed-0.9.2.tgz.sha"}, {"name": "kubefedctl-0.9.2-darwin-amd64.tgz"}, {"name": "kubefedctl-0.9.2-darwin-amd64.tgz.sha"}, {"name": "kubefedctl-0.9.2-linux-amd64.tgz"}, {"name": "kubefedctl-0.9.2-linux-amd64.tgz.sha"}]}

@@ -1,0 +1,272 @@
+{
+ "atuin": {
+  "asset": "atuin-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "atuin": "atuin"
+  },
+  "repo": "atuinsh/atuin",
+  "sha256": "f2bc97588d5aa91f49b992298544e13776df044cb4baf606875c7cc8444e9e00",
+  "strip": 1,
+  "tag": "v18.25.1"
+ },
+ "bat": {
+  "asset": "bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "bat": "bat"
+  },
+  "repo": "sharkdp/bat",
+  "sha256": "350b244087c555d316f82c3c2ee45e3273b4dac2530890be892452eb8aa3d22c",
+  "strip": 1,
+  "tag": "v0.27.0"
+ },
+ "bottom": {
+  "asset": "bottom_x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "btm": "btm"
+  },
+  "repo": "ClementTsang/bottom",
+  "sha256": "c66d6a0148102f107800919cd0ff6cce8767ae998f3c954b72e37a7f769e3ae2",
+  "strip": 0,
+  "tag": "0.15.0"
+ },
+ "delta": {
+  "asset": "delta-0.23.0-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "delta": "delta"
+  },
+  "repo": "dandavison/delta",
+  "sha256": "1472cad04c27ef25e986a04bdec77f8eb0c2ba3b1a8c9c0a5ac5440e2a10c17a",
+  "strip": 1,
+  "tag": "0.23.0"
+ },
+ "dust": {
+  "asset": "dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "dust": "dust"
+  },
+  "repo": "bootandy/dust",
+  "sha256": "4480bb9a3936f23cd9a1d5681618821f7f431ae47af0794be99f2baa5a88a60f",
+  "strip": 1,
+  "tag": "v1.2.8"
+ },
+ "eza": {
+  "asset": "eza_x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "eza": "eza"
+  },
+  "repo": "eza-community/eza",
+  "sha256": "e06eebab74b73d6b7d51a796a353824b001bea82df077706382e100815d28904",
+  "strip": 0,
+  "tag": "v0.23.5"
+ },
+ "fastfetch": {
+  "asset": "fastfetch-linux-amd64.tar.gz",
+  "bin": {
+   "fastfetch": "usr/bin/fastfetch"
+  },
+  "repo": "fastfetch-cli/fastfetch",
+  "sha256": "abf5c99a3702cce8d3c7fa2cccd3ac205076ae0f2e45bced24a42a68821702d6",
+  "strip": 1,
+  "tag": "2.71.0"
+ },
+ "fd": {
+  "asset": "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "fd": "fd"
+  },
+  "repo": "sharkdp/fd",
+  "sha256": "7e2d07fa2b8807642aaec67b7e2972a9fbe4db26fcb340a7372392db42b26694",
+  "strip": 1,
+  "tag": "v10.5.2"
+ },
+ "fish": {
+  "asset": "fish-4.9.3-linux-x86_64.tar.xz",
+  "bin": {
+   "fish": "fish"
+  },
+  "repo": "fish-shell/fish-shell",
+  "sha256": "8f643d10ad1abb0ef7072764c01ceb5cf61b2d373fda400cf60f0bad69b7e095",
+  "strip": 0,
+  "tag": "4.9.3"
+ },
+ "flyline": {
+  "asset": "libflyline-v1.11.0-x86_64-unknown-linux-gnu.tar.gz",
+  "bin": {},
+  "repo": "HalFrgrd/flyline",
+  "sha256": "40b30c88aabc8baf23e547af9ffd3388cbfa4b044df1ab53f2ba997a66bf436a",
+  "strip": 0,
+  "tag": "v1.11.0"
+ },
+ "gh-dash": {
+  "asset": "gh-dash_v4.27.0_linux-amd64",
+  "bin": {
+   "gh-dash": "gh-dash_v4.27.0_linux-amd64"
+  },
+  "repo": "dlvhdr/gh-dash",
+  "sha256": "45f9765e1870e4b81c05b4ee7e87449a8222bf589b69f354484709377275ee5f",
+  "strip": 0,
+  "tag": "v4.27.0"
+ },
+ "gitui": {
+  "asset": "gitui-linux-x86_64.tar.gz",
+  "bin": {
+   "gitui": "gitui"
+  },
+  "repo": "gitui-org/gitui",
+  "sha256": "f6149b9ae203397158b0c89c13cfde718e7121d3d3cd2ebc597f93d6628d9b5b",
+  "strip": 0,
+  "tag": "v0.28.1"
+ },
+ "herdr": {
+  "asset": "herdr-linux-x86_64",
+  "bin": {
+   "herdr": "herdr-linux-x86_64"
+  },
+  "repo": "herdrdev/herdr",
+  "sha256": "14d9e8bc8b4a9e0118d77c32266f76d461f09b40342eb23752960bd89f59929d",
+  "strip": 0,
+  "tag": "v0.9.5"
+ },
+ "hunk": {
+  "asset": "hunkdiff-linux-x64.tar.gz",
+  "bin": {
+   "hunk": "hunk"
+  },
+  "repo": "modem-dev/hunk",
+  "sha256": "fc3301151a9b35400b0223d73041cea85fb18972d6dc5c97a2bbdc427fad2afe",
+  "strip": 1,
+  "tag": "v0.25.0"
+ },
+ "hyperfine": {
+  "asset": "hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "hyperfine": "hyperfine"
+  },
+  "repo": "sharkdp/hyperfine",
+  "sha256": "38e59087bd65520930a13cf513d8a493b7043741e8ad62349a8a9929eb61bc5c",
+  "strip": 1,
+  "tag": "v2.0.0"
+ },
+ "lazygit": {
+  "asset": "lazygit_0.67.0_linux_x86_64.tar.gz",
+  "bin": {
+   "lazygit": "lazygit"
+  },
+  "repo": "jesseduffield/lazygit",
+  "sha256": "0347b058ceccd067f412e6db1a40217a4161fca53663183ffe34d0ac429a3f87",
+  "strip": 0,
+  "tag": "v0.67.0"
+ },
+ "nvim": {
+  "asset": "nvim-linux-x86_64.tar.gz",
+  "bin": {
+   "nvim": "bin/nvim"
+  },
+  "repo": "neovim/neovim",
+  "sha256": "474430d53e6264f6d6dd18db42d6dc9df3a1b56ca9e88a325bbf860e1a811d87",
+  "strip": 1,
+  "tag": "v0.12.6"
+ },
+ "procs": {
+  "asset": "procs-v0.14.12-x86_64-linux.zip",
+  "bin": {
+   "procs": "procs"
+  },
+  "repo": "dalance/procs",
+  "sha256": "81964faf9d5cd0e9f399d5d0954fb6fe4d4d9f7d3cbec4507633df5a45b11713",
+  "strip": 0,
+  "tag": "v0.14.12"
+ },
+ "ripgrep": {
+  "asset": "ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "rg": "rg"
+  },
+  "repo": "BurntSushi/ripgrep",
+  "sha256": "54268ab4643c00a290a29b0086066d64b3f56236dd805ec64629a86f9bd29fd0",
+  "strip": 1,
+  "tag": "16.0.0"
+ },
+ "sd": {
+  "asset": "sd-v1.1.0-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "sd": "sd"
+  },
+  "repo": "chmln/sd",
+  "sha256": "02f00f4777d43e8e95b7b8d49e1a0d6e502fed4b8e79c1c8b8063857a30caa2e",
+  "strip": 1,
+  "tag": "v1.1.0"
+ },
+ "starship": {
+  "asset": "starship-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "starship": "starship"
+  },
+  "repo": "starship/starship",
+  "sha256": "10c8eb4cb3b761d9bf59ea828444c2dab36c900b7d69a69e08814b286969df89",
+  "strip": 0,
+  "tag": "v1.27.0"
+ },
+ "strop": {
+  "asset": "strop-0.80.0-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "strop": "strop"
+  },
+  "repo": "stropdev/strop",
+  "sha256": "5e7e7792a93b2f8cd90dacfdb548365cbc0fa52291479f231437237b756276d2",
+  "strip": 1,
+  "tag": "v0.80.0"
+ },
+ "tuicr": {
+  "asset": "tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "tuicr": "tuicr"
+  },
+  "repo": "agavra/tuicr",
+  "sha256": "bbd7a358c8450613177359bfbcc4bdbba68c98835311c5e424053a005610c9d2",
+  "strip": 0,
+  "tag": "v0.30.0"
+ },
+ "worktrunk": {
+  "asset": "worktrunk-x86_64-unknown-linux-musl.tar.xz",
+  "bin": {
+   "git-wt": "git-wt",
+   "wt": "wt"
+  },
+  "repo": "max-sixty/worktrunk",
+  "sha256": "e0dd5e5eb365890ddc7b255183c227e441fbb7da04cab5b72e54fa80fd21818b",
+  "strip": 1,
+  "tag": "v0.83.0"
+ },
+ "xh": {
+  "asset": "xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "xh": "xh"
+  },
+  "repo": "ducaale/xh",
+  "sha256": "cbbf53bd76007d57d95e4bed8ba7fb3b7fcec22af4bdfc1ff119cd5de351e74f",
+  "strip": 1,
+  "tag": "v0.26.3"
+ },
+ "yazi": {
+  "asset": "yazi-x86_64-unknown-linux-musl.zip",
+  "bin": {
+   "ya": "ya",
+   "yazi": "yazi"
+  },
+  "repo": "sxyazi/yazi",
+  "sha256": "9b9c39decccf8cb0ff53a7d637d38f8a79d93bbd0099f4ea9c619ef6bb392f5d",
+  "strip": 1,
+  "tag": "v26.9.1"
+ },
+ "zoxide": {
+  "asset": "zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz",
+  "bin": {
+   "zoxide": "zoxide"
+  },
+  "repo": "ajeetdsouza/zoxide",
+  "sha256": "2d93385b99f3e82cf2701609a1bffcad863fbeb75aa3fe7eb6be4d29be68b1ae",
+  "strip": 0,
+  "tag": "v0.10.0"
+ }
+}

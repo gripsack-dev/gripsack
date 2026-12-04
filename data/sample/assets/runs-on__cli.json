@@ -1,0 +1,1 @@
+{"repo": "runs-on/cli", "tag": "v3.7.0", "assets": [{"name": "checksums.txt"}, {"name": "roc_v3.7.0_darwin_amd64"}, {"name": "roc_v3.7.0_darwin_arm64"}, {"name": "roc_v3.7.0_linux_amd64"}, {"name": "roc_v3.7.0_linux_arm64"}, {"name": "roc_v3.7.0_windows_amd64.exe"}, {"name": "roc_v3.7.0_windows_arm64.exe"}]}

@@ -1,0 +1,1660 @@
+{
+  "atuin": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "atuin-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "atuin",
+          "src": "atuin-x86_64-unknown-linux-musl/atuin"
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin/arm64",
+        "windows/amd64"
+      ],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "atuin-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "atuin",
+          "src": "atuin-x86_64-unknown-linux-musl/atuin"
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin/arm64",
+        "windows/amd64"
+      ],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "atuin-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "atuin",
+          "src": "atuin-x86_64-unknown-linux-musl/atuin"
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin/arm64",
+        "windows/amd64"
+      ],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "bat": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "bat",
+          "src": "bat-v0.27.0-x86_64-unknown-linux-musl/bat"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "bat",
+          "src": "bat-v0.27.0-x86_64-unknown-linux-musl/bat"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "bat-v0.27.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "bat",
+          "src": "bat-v0.27.0-x86_64-unknown-linux-musl/bat"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "bottom": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "bottom_x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "btm",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "bottom_x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "btm",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "bottom_x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "btm",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "delta": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "delta-0.23.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "delta",
+          "src": "delta-0.23.0-x86_64-unknown-linux-musl/delta"
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin/arm64",
+        "windows/amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "delta-0.23.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "delta",
+          "src": "delta-0.23.0-x86_64-unknown-linux-musl/delta"
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin/arm64",
+        "windows/amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "delta-0.23.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "delta",
+          "src": "delta-0.23.0-x86_64-unknown-linux-musl/delta"
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin/arm64",
+        "windows/amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "dust": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "dust",
+          "src": "dust-v1.2.8-x86_64-unknown-linux-musl/dust"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "dust",
+          "src": "dust-v1.2.8-x86_64-unknown-linux-musl/dust"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "dust-v1.2.8-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "dust",
+          "src": "dust-v1.2.8-x86_64-unknown-linux-musl/dust"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "eza": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "eza_x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "eza",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "eza_x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "eza",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "eza_x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "eza",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "fastfetch": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "fastfetch-linux-amd64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "fastfetch",
+          "src": "fastfetch-linux-amd64/usr/bin/fastfetch"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "fastfetch-musl-amd64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "fastfetch",
+          "src": "fastfetch-musl-amd64/usr/bin/fastfetch"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "fastfetch-linux-amd64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "fastfetch",
+          "src": "fastfetch-linux-amd64/usr/bin/fastfetch"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "fd": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "fd",
+          "src": "fd-v10.5.2-x86_64-unknown-linux-musl/fd"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "fd",
+          "src": "fd-v10.5.2-x86_64-unknown-linux-musl/fd"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "fd-v10.5.2-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "fd",
+          "src": "fd-v10.5.2-x86_64-unknown-linux-musl/fd"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "fish": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "fish-4.9.3-linux-x86_64.tar.xz",
+      "asset_error": null,
+      "format": "tar.xz",
+      "files": [
+        {
+          "name": "fish",
+          "src": null
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "fish-4.9.3-linux-x86_64.tar.xz",
+      "asset_error": null,
+      "format": "tar.xz",
+      "files": [
+        {
+          "name": "fish",
+          "src": null
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "fish-4.9.3-linux-x86_64.tar.xz",
+      "asset_error": null,
+      "format": "tar.xz",
+      "files": [
+        {
+          "name": "fish",
+          "src": null
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "flyline": {
+    "error": "package not found: HalFrgrd/flyline"
+  },
+  "gh-dash": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "gh-dash_v4.27.0_linux-amd64",
+      "asset_error": null,
+      "format": "raw",
+      "files": [
+        {
+          "name": "gh-dash",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "gh-dash_v4.27.0_linux-amd64",
+      "asset_error": null,
+      "format": "raw",
+      "files": [
+        {
+          "name": "gh-dash",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "gh-dash_v4.27.0_linux-amd64",
+      "asset_error": null,
+      "format": "raw",
+      "files": [
+        {
+          "name": "gh-dash",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "gitui": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "gitui-linux-x86_64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "gitui",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "gitui-linux-x86_64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "gitui",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "gitui-linux-x86_64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "gitui",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "herdr": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "herdr-linux-x86_64",
+      "asset_error": null,
+      "format": "raw",
+      "files": [
+        {
+          "name": "herdr",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "herdr-linux-x86_64",
+      "asset_error": null,
+      "format": "raw",
+      "files": [
+        {
+          "name": "herdr",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "herdr-linux-x86_64",
+      "asset_error": null,
+      "format": "raw",
+      "files": [
+        {
+          "name": "herdr",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "hunk": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "hunkdiff-linux-x64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "hunk",
+          "src": "hunkdiff-linux-x64/hunk"
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin",
+        "windows/amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "hunkdiff-linux-x64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "hunk",
+          "src": "hunkdiff-linux-x64/hunk"
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin",
+        "windows/amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "hunkdiff-linux-x64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "hunk",
+          "src": "hunkdiff-linux-x64/hunk"
+        }
+      ],
+      "supported_envs": [
+        "linux",
+        "darwin",
+        "windows/amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "hyperfine": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "hyperfine",
+          "src": "hyperfine-v2.0.0-x86_64-unknown-linux-musl/hyperfine"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "hyperfine",
+          "src": "hyperfine-v2.0.0-x86_64-unknown-linux-musl/hyperfine"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "hyperfine-v2.0.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "hyperfine",
+          "src": "hyperfine-v2.0.0-x86_64-unknown-linux-musl/hyperfine"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "lazygit": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "lazygit_0.67.0_linux_x86_64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "lazygit",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "lazygit_0.67.0_linux_x86_64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "lazygit",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "lazygit_0.67.0_linux_x86_64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "lazygit",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "nvim": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "nvim-linux-x86_64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "nvim",
+          "src": "nvim-linux-x86_64/bin/nvim"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "nvim-linux-x86_64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "nvim",
+          "src": "nvim-linux-x86_64/bin/nvim"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "nvim-linux-x86_64.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "nvim",
+          "src": "nvim-linux-x86_64/bin/nvim"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "procs": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "procs-v0.14.12-x86_64-linux.zip",
+      "asset_error": null,
+      "format": "zip",
+      "files": [
+        {
+          "name": "procs",
+          "src": null
+        }
+      ],
+      "supported_envs": [
+        "darwin",
+        "amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "procs-v0.14.12-x86_64-linux.zip",
+      "asset_error": null,
+      "format": "zip",
+      "files": [
+        {
+          "name": "procs",
+          "src": null
+        }
+      ],
+      "supported_envs": [
+        "darwin",
+        "amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "procs-v0.14.12-x86_64-linux.zip",
+      "asset_error": null,
+      "format": "zip",
+      "files": [
+        {
+          "name": "procs",
+          "src": null
+        }
+      ],
+      "supported_envs": [
+        "darwin",
+        "amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "ripgrep": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "rg",
+          "src": "ripgrep-16.0.0-x86_64-unknown-linux-musl/rg"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "rg",
+          "src": "ripgrep-16.0.0-x86_64-unknown-linux-musl/rg"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "ripgrep-16.0.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "rg",
+          "src": "ripgrep-16.0.0-x86_64-unknown-linux-musl/rg"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "sd": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "sd-v1.1.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "sd",
+          "src": "sd-v1.1.0-x86_64-unknown-linux-musl/sd"
+        }
+      ],
+      "supported_envs": [
+        "darwin",
+        "linux",
+        "amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "sd-v1.1.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "sd",
+          "src": "sd-v1.1.0-x86_64-unknown-linux-musl/sd"
+        }
+      ],
+      "supported_envs": [
+        "darwin",
+        "linux",
+        "amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "sd-v1.1.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "sd",
+          "src": "sd-v1.1.0-x86_64-unknown-linux-musl/sd"
+        }
+      ],
+      "supported_envs": [
+        "darwin",
+        "linux",
+        "amd64"
+      ],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "starship": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "starship-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "starship",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "starship-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "starship",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "starship-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "starship",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "strop": {
+    "error": "package not found: stropdev/strop"
+  },
+  "tuicr": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "tuicr",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "tuicr",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "tuicr-0.30.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "tuicr",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "worktrunk": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "worktrunk-x86_64-unknown-linux-musl.tar.xz",
+      "asset_error": null,
+      "format": "tar.xz",
+      "files": [
+        {
+          "name": "wt",
+          "src": "worktrunk-x86_64-unknown-linux-musl/wt"
+        },
+        {
+          "name": "git-wt",
+          "src": "worktrunk-x86_64-unknown-linux-musl/git-wt"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": true,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "worktrunk-x86_64-unknown-linux-musl.tar.xz",
+      "asset_error": null,
+      "format": "tar.xz",
+      "files": [
+        {
+          "name": "wt",
+          "src": "worktrunk-x86_64-unknown-linux-musl/wt"
+        },
+        {
+          "name": "git-wt",
+          "src": "worktrunk-x86_64-unknown-linux-musl/git-wt"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": true,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "worktrunk-x86_64-unknown-linux-musl.tar.xz",
+      "asset_error": null,
+      "format": "tar.xz",
+      "files": [
+        {
+          "name": "wt",
+          "src": "worktrunk-x86_64-unknown-linux-musl/wt"
+        },
+        {
+          "name": "git-wt",
+          "src": "worktrunk-x86_64-unknown-linux-musl/git-wt"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": true,
+      "cosign": true,
+      "slsa": false,
+      "attestations": true,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "xh": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "xh",
+          "src": "xh-v0.26.3-x86_64-unknown-linux-musl/xh"
+        },
+        {
+          "name": "xhs",
+          "src": "xh-v0.26.3-x86_64-unknown-linux-musl/xh"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "xh",
+          "src": "xh-v0.26.3-x86_64-unknown-linux-musl/xh"
+        },
+        {
+          "name": "xhs",
+          "src": "xh-v0.26.3-x86_64-unknown-linux-musl/xh"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "xh-v0.26.3-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "xh",
+          "src": "xh-v0.26.3-x86_64-unknown-linux-musl/xh"
+        },
+        {
+          "name": "xhs",
+          "src": "xh-v0.26.3-x86_64-unknown-linux-musl/xh"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "yazi": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "yazi-x86_64-unknown-linux-musl.zip",
+      "asset_error": null,
+      "format": "zip",
+      "files": [
+        {
+          "name": "yazi",
+          "src": "yazi-x86_64-unknown-linux-musl/yazi"
+        },
+        {
+          "name": "ya",
+          "src": "yazi-x86_64-unknown-linux-musl/ya"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "yazi-x86_64-unknown-linux-musl.zip",
+      "asset_error": null,
+      "format": "zip",
+      "files": [
+        {
+          "name": "yazi",
+          "src": "yazi-x86_64-unknown-linux-musl/yazi"
+        },
+        {
+          "name": "ya",
+          "src": "yazi-x86_64-unknown-linux-musl/ya"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "yazi-x86_64-unknown-linux-musl.zip",
+      "asset_error": null,
+      "format": "zip",
+      "files": [
+        {
+          "name": "yazi",
+          "src": "yazi-x86_64-unknown-linux-musl/yazi"
+        },
+        {
+          "name": "ya",
+          "src": "yazi-x86_64-unknown-linux-musl/ya"
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  },
+  "zoxide": {
+    "default": {
+      "type": "GithubRelease",
+      "asset": "zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "zoxide",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "musl": {
+      "type": "GithubRelease",
+      "asset": "zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "zoxide",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    },
+    "gnu": {
+      "type": "GithubRelease",
+      "asset": "zoxide-0.10.0-x86_64-unknown-linux-musl.tar.gz",
+      "asset_error": null,
+      "format": "tar.gz",
+      "files": [
+        {
+          "name": "zoxide",
+          "src": null
+        }
+      ],
+      "supported_envs": [],
+      "checksum": null,
+      "cosign": false,
+      "slsa": false,
+      "attestations": false,
+      "minisign": false,
+      "no_asset": null,
+      "error_message": null
+    }
+  }
+}

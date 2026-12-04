@@ -1,0 +1,96 @@
+{
+ "repo": "max-sixty/worktrunk",
+ "tag": "v0.83.0",
+ "assets": [
+  {
+   "name": "dist-manifest.json",
+   "size": 47190,
+   "digest": "sha256:b2b2b413f6b49d061667ec442f170c25094a6ac49467c4e79f6d16cc47c0d361"
+  },
+  {
+   "name": "packslip.sigstore.json",
+   "size": 17583,
+   "digest": "sha256:ddc23f052c0fe25d9fa483ae71be651a8d84437100022cc69bc3e80b9953ee9c"
+  },
+  {
+   "name": "sha256.sum",
+   "size": 610,
+   "digest": "sha256:08768c9e454676857b59f4417b16d44d4cc9baca573e2bcbe703cd9b0472d6dd"
+  },
+  {
+   "name": "source.tar.gz",
+   "size": 4227938,
+   "digest": "sha256:9985599210797e2aa1590a20dde54363c2a1489a3b1fac06bcdb6cb3044321bf"
+  },
+  {
+   "name": "source.tar.gz.sha256",
+   "size": 81,
+   "digest": "sha256:c655f27bbe5c5d88faa4d6dc8a32644e2906d1c492092853330bca0a3d79430b"
+  },
+  {
+   "name": "worktrunk-aarch64-apple-darwin.tar.xz",
+   "size": 6759880,
+   "digest": "sha256:5e489089672b553b6277595875ef3479df011755153021c84def90eddaeef7b8"
+  },
+  {
+   "name": "worktrunk-aarch64-apple-darwin.tar.xz.sha256",
+   "size": 105,
+   "digest": "sha256:16e5289c36f92a53c2877769efa7e7c6398e199fd477760d54243a5790ec6b8e"
+  },
+  {
+   "name": "worktrunk-aarch64-unknown-linux-musl.tar.xz",
+   "size": 7515420,
+   "digest": "sha256:92c68827a18b037c608b7728bcf7ce1d594771ac814bec7412a35129f276d4ae"
+  },
+  {
+   "name": "worktrunk-aarch64-unknown-linux-musl.tar.xz.sha256",
+   "size": 111,
+   "digest": "sha256:34644b71f2ab5726b20ab51d8331f1b0b7c4185ed6193dd58425f8017b37decc"
+  },
+  {
+   "name": "worktrunk-installer.ps1",
+   "size": 21360,
+   "digest": "sha256:0997324715ce516ab0641a90a921a2f7d436eaa820ac12704bc4fd4ca8b6332e"
+  },
+  {
+   "name": "worktrunk-installer.sh",
+   "size": 53500,
+   "digest": "sha256:956e145581065767ee1f4fc8396b8c5cea128bd3b9b1a87d8adba78c6051eac7"
+  },
+  {
+   "name": "worktrunk-x86_64-apple-darwin.tar.xz",
+   "size": 7390252,
+   "digest": "sha256:9e7f92a037b7dc8cb216a0f323ece11d7ee813572a7762d62fb36c88f33ba917"
+  },
+  {
+   "name": "worktrunk-x86_64-apple-darwin.tar.xz.sha256",
+   "size": 104,
+   "digest": "sha256:c29c2e774d4adae8b040963abd5ee33a6af23a8f1a9de949b85fc78825ff2924"
+  },
+  {
+   "name": "worktrunk-x86_64-pc-windows-msvc.zip",
+   "size": 17869155,
+   "digest": "sha256:db4f76d81db05ac076566511948a5c8fa792910a7dcb15a1ac23a5409298fae8"
+  },
+  {
+   "name": "worktrunk-x86_64-pc-windows-msvc.zip.sha256",
+   "size": 103,
+   "digest": "sha256:63edb6a3ab93b63ab83c1fbe878083da721de514f79bb611a68ae283e400c670"
+  },
+  {
+   "name": "worktrunk-x86_64-unknown-linux-musl.tar.xz",
+   "size": 8459472,
+   "digest": "sha256:e0dd5e5eb365890ddc7b255183c227e441fbb7da04cab5b72e54fa80fd21818b"
+  },
+  {
+   "name": "worktrunk-x86_64-unknown-linux-musl.tar.xz.sha256",
+   "size": 110,
+   "digest": "sha256:4710e81da3b513fd55721e23d21170032479703a5f3f8620eb9483223ceadbd2"
+  },
+  {
+   "name": "wt.rb",
+   "size": 2645,
+   "digest": "sha256:1425345c070bfa6ca219d069207e92287d992cf47c475a3daa726b6bf176b949"
+  }
+ ]
+}

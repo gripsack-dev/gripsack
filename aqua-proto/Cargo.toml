@@ -1,0 +1,8 @@
+[package]
+name = "aqua-proto"
+version = "0.0.0"
+edition = "2021"
+
+[dependencies]
+aqua-registry = "=2026.11.3"
+serde_json = "1"

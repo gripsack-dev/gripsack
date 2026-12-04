@@ -1,0 +1,351 @@
+{
+ "repo": "fastfetch-cli/fastfetch",
+ "tag": "2.71.0",
+ "assets": [
+  {
+   "name": "fastfetch-android-aarch64.tar.gz",
+   "size": 1164453,
+   "digest": "sha256:f8030d0b9de493352b879d8d5f5811d8f8d507e14f6bb7c69ce52c708cdbab04"
+  },
+  {
+   "name": "fastfetch-android-aarch64.zip",
+   "size": 1192217,
+   "digest": "sha256:f56949c159cb8808cf9a9cf3bd8f0b56a61dbceb615aff44c67e92e0b50a9687"
+  },
+  {
+   "name": "fastfetch-android-amd64.tar.gz",
+   "size": 1257836,
+   "digest": "sha256:fe9f4306eca31d8a0efa7939b5f55797604e82b10901541b90a0e360f6c41db6"
+  },
+  {
+   "name": "fastfetch-android-amd64.zip",
+   "size": 1284160,
+   "digest": "sha256:8f28f8b29ff198b9ff94b6d8a5ab25bcbeb54fc19fed4c20219e62261e66b175"
+  },
+  {
+   "name": "fastfetch-android-armv7-a.tar.gz",
+   "size": 1146280,
+   "digest": "sha256:69124b55e463a70898e945644b3061bc37ab1e8615e055657b3331e9ef481b2f"
+  },
+  {
+   "name": "fastfetch-android-armv7-a.zip",
+   "size": 1171442,
+   "digest": "sha256:7a903102bf052b5216a50005b3871d6bccaae36ed3b7b3c2892e81188c306bf8"
+  },
+  {
+   "name": "fastfetch-dragonfly-amd64.tar.gz",
+   "size": 1383065,
+   "digest": "sha256:36aea22993337037ab806e41cdc40e85457d8a27d1c62930fa8c5490d8c9071e"
+  },
+  {
+   "name": "fastfetch-dragonfly-amd64.zip",
+   "size": 1406946,
+   "digest": "sha256:8a70f0023c7050c89b6f2ff176ed3d4f00045ce98e8da4bd63fc6b02d9c7a55e"
+  },
+  {
+   "name": "fastfetch-freebsd-amd64.pkg",
+   "size": 800120,
+   "digest": "sha256:f02294ec1b7616d4cbdfb0f5c4b578fb8aec9c7ccf924cebf6416c08d8182b90"
+  },
+  {
+   "name": "fastfetch-freebsd-amd64.tar.gz",
+   "size": 1447789,
+   "digest": "sha256:b8140e74149681ff1e8e99f41ebbe7369e0e90f78fa16138c198cb66b73334e2"
+  },
+  {
+   "name": "fastfetch-freebsd-amd64.zip",
+   "size": 1471735,
+   "digest": "sha256:43a01f277af26c3129b20d1b3d45610fac72b4156ec40a3eec5d663240f225b7"
+  },
+  {
+   "name": "fastfetch-haiku-amd64.tar.gz",
+   "size": 1803582,
+   "digest": "sha256:2baed337a50ed4e7c8a2e03898ef1149aaa98f0fc4d7b1b569f4153f5994a489"
+  },
+  {
+   "name": "fastfetch-haiku-amd64.zip",
+   "size": 1825942,
+   "digest": "sha256:ceed1079920b1621751ce9ec4f766cd2d11a7252e51dd38d9a7063596b72fb48"
+  },
+  {
+   "name": "fastfetch-linux-aarch64-polyfilled.deb",
+   "size": 1548614,
+   "digest": "sha256:cf0dbf23d36ecefc1132424651022ecfc041eda94132f4910ba981f1f19250fb"
+  },
+  {
+   "name": "fastfetch-linux-aarch64-polyfilled.rpm",
+   "size": 1556957,
+   "digest": "sha256:3a917db6f345371fb63bd2be553128e17683c3365e18efc099491cfc4691ce16"
+  },
+  {
+   "name": "fastfetch-linux-aarch64-polyfilled.tar.gz",
+   "size": 1547571,
+   "digest": "sha256:2a21dce565f15246eed554dfe1c0ee852e08ab0376a1043cbed9bd4544a2d23e"
+  },
+  {
+   "name": "fastfetch-linux-aarch64-polyfilled.zip",
+   "size": 1573501,
+   "digest": "sha256:1c4790e53095c3d3b8f368e1bceaa221b0cdf2a28eb331b56919a4606a8d7fea"
+  },
+  {
+   "name": "fastfetch-linux-aarch64.deb",
+   "size": 1539938,
+   "digest": "sha256:ee894a030fb6fecc5151ebe83ce55c9c72966fd1c708ee6be23af448c0a5f149"
+  },
+  {
+   "name": "fastfetch-linux-aarch64.rpm",
+   "size": 1550979,
+   "digest": "sha256:50c7a698c8f7afbda762059814193536dd6a449b1072d14644519aad44a5434c"
+  },
+  {
+   "name": "fastfetch-linux-aarch64.tar.gz",
+   "size": 1538561,
+   "digest": "sha256:458248f2b3abab9c5e0a5b9df12cdcd1a966b355ddd5f3244a5eb47d17d33412"
+  },
+  {
+   "name": "fastfetch-linux-aarch64.zip",
+   "size": 1563212,
+   "digest": "sha256:bbf12e0985851febe1a915b1b3c0d3a92d5c00f57086cce1044b6cdf219b25ef"
+  },
+  {
+   "name": "fastfetch-linux-amd64-polyfilled.deb",
+   "size": 1519680,
+   "digest": "sha256:c484f2326c5470ff0adc58e387c8e3b6853c9e172f9ec001bccff8d40546beec"
+  },
+  {
+   "name": "fastfetch-linux-amd64-polyfilled.rpm",
+   "size": 1526614,
+   "digest": "sha256:194d662422b91171c2ae761ae7884fcd1a8439c17f5c1415f0cf7b9beb79eded"
+  },
+  {
+   "name": "fastfetch-linux-amd64-polyfilled.tar.gz",
+   "size": 1515554,
+   "digest": "sha256:e9f5f79a8019ca6470d814eec11ab36eca6dc4e81da732c079f8f1efe33e5738"
+  },
+  {
+   "name": "fastfetch-linux-amd64-polyfilled.zip",
+   "size": 1543934,
+   "digest": "sha256:87ada0b3176482ca14c29d405c39be68ae66225db3f65f7c03e1cd4d891fd57f"
+  },
+  {
+   "name": "fastfetch-linux-amd64.deb",
+   "size": 1512482,
+   "digest": "sha256:6dc0b71c03e58f9f981a6b3c62b4fa3fb30b9d5ee9fa783302c91ea4c2a3600e"
+  },
+  {
+   "name": "fastfetch-linux-amd64.rpm",
+   "size": 1520101,
+   "digest": "sha256:489e77dbb5c57581d06b5e3d0ec9b19da2a3391ecf5da5be10225fab00f0a589"
+  },
+  {
+   "name": "fastfetch-linux-amd64.tar.gz",
+   "size": 1509493,
+   "digest": "sha256:abf5c99a3702cce8d3c7fa2cccd3ac205076ae0f2e45bced24a42a68821702d6"
+  },
+  {
+   "name": "fastfetch-linux-amd64.zip",
+   "size": 1534831,
+   "digest": "sha256:02b797afe52f0ecb70c7d13c93e9734b15e5d3f0c2f2f2f1da844c5da4327920"
+  },
+  {
+   "name": "fastfetch-linux-armv7l.deb",
+   "size": 6677204,
+   "digest": "sha256:126aaf5f2e607881ec18949b5825c0d2fa353565517e01d4cbb5d77274e95f72"
+  },
+  {
+   "name": "fastfetch-linux-armv7l.rpm",
+   "size": 1154461,
+   "digest": "sha256:3e6b565590fe0051e3c77dc0ad38fdcbf096a36c8792419aa5a9702692ff36b2"
+  },
+  {
+   "name": "fastfetch-linux-armv7l.tar.gz",
+   "size": 6675399,
+   "digest": "sha256:211d3ba8d8c67f5089d339fd1ced57f4da13b6701c361f87abf5965b980a2d38"
+  },
+  {
+   "name": "fastfetch-linux-armv7l.zip",
+   "size": 6697893,
+   "digest": "sha256:237aede1eaeade5de4635131709ce2920eaa9b3986633fb4c610343dd55795c5"
+  },
+  {
+   "name": "fastfetch-linux-i686.deb",
+   "size": 1611620,
+   "digest": "sha256:ec7ea4f5d820ef0a3bc855b0b5e94c42d8e5f06575915942acebd0c40fb51637"
+  },
+  {
+   "name": "fastfetch-linux-i686.rpm",
+   "size": 1616676,
+   "digest": "sha256:c12b862b122c2806f89141f23f8852621c6176b54ecf2720af96575f88ed19eb"
+  },
+  {
+   "name": "fastfetch-linux-i686.tar.gz",
+   "size": 1609651,
+   "digest": "sha256:4b81642c690a4800e32295ca980d18563fea11524399b7469052b2508413c6b1"
+  },
+  {
+   "name": "fastfetch-linux-i686.zip",
+   "size": 1632404,
+   "digest": "sha256:bb1772b7637e077861a677f8def86401a5c079a1dcb2051ed57b870bb61222af"
+  },
+  {
+   "name": "fastfetch-linux-loongarch64.deb",
+   "size": 6791542,
+   "digest": "sha256:4eabeaaa1d8faa9483596011e2de56872e439a3cae44c1eaca48b5aa305b8912"
+  },
+  {
+   "name": "fastfetch-linux-loongarch64.rpm",
+   "size": 5150217,
+   "digest": "sha256:f76cac2914fe1ca540596cea3d1899def9550b19a9cfd5ce12ecc1e404ca03ef"
+  },
+  {
+   "name": "fastfetch-linux-loongarch64.tar.gz",
+   "size": 6789740,
+   "digest": "sha256:b3d26304c9d1509070cda7fa6f563045425a3ab8a894d6201f4dbfac31ef2e6b"
+  },
+  {
+   "name": "fastfetch-linux-loongarch64.zip",
+   "size": 6814454,
+   "digest": "sha256:50cdcee7e51d2c9d68489b29784ad10b99016f39c0009b0d1e7eac701b22add7"
+  },
+  {
+   "name": "fastfetch-linux-ppc64le.deb",
+   "size": 7002478,
+   "digest": "sha256:4b01a7616543460cb969546f1d59f10f8c3f43cd79d3f16a6b9bc3f4bf0df43d"
+  },
+  {
+   "name": "fastfetch-linux-ppc64le.rpm",
+   "size": 1384752,
+   "digest": "sha256:db0344ecadf853c45382ca59aa8a0829177e89fb43c855d3d03324ffa78843fa"
+  },
+  {
+   "name": "fastfetch-linux-ppc64le.tar.gz",
+   "size": 7001872,
+   "digest": "sha256:bfff1dc50491fc965fd159662af060a05337b1ec7dd411e1ec6ef8ad5e472b9f"
+  },
+  {
+   "name": "fastfetch-linux-ppc64le.zip",
+   "size": 7024258,
+   "digest": "sha256:d58169056c41fc0c6b14d9f052e80b2b70f401503381bbecc32ebd812207b113"
+  },
+  {
+   "name": "fastfetch-linux-riscv64.deb",
+   "size": 6415826,
+   "digest": "sha256:25cad9f0142d5022b0933cd8c9df1909fd4749dacd4566bdecc98609aad05544"
+  },
+  {
+   "name": "fastfetch-linux-riscv64.rpm",
+   "size": 1286717,
+   "digest": "sha256:187669f6da156ab4731fadfd61fbbb501eb5b10fb473d32e7f4519e2033657d9"
+  },
+  {
+   "name": "fastfetch-linux-riscv64.tar.gz",
+   "size": 6415962,
+   "digest": "sha256:2e017154957228df368ff1d8acce33aa734d3b69bddb17efce1cfe30d40538c4"
+  },
+  {
+   "name": "fastfetch-linux-riscv64.zip",
+   "size": 6439118,
+   "digest": "sha256:a4ddb1080ad0093384ebcc22e358eda15fc57b83366e2491ca4d7265f58e7fd7"
+  },
+  {
+   "name": "fastfetch-linux-s390x.deb",
+   "size": 7044452,
+   "digest": "sha256:46212754809e61ca1e2c6e26a8e6ed56032286856857e642fe50c167d2eab90c"
+  },
+  {
+   "name": "fastfetch-linux-s390x.rpm",
+   "size": 1370201,
+   "digest": "sha256:f257008cd285bf33deba85eb52b9b1f99bf744aee87ce8a3c757d39aa176000b"
+  },
+  {
+   "name": "fastfetch-linux-s390x.tar.gz",
+   "size": 7043643,
+   "digest": "sha256:7212340ae4fb5d7db6af59a0933534ea4e299a6f0dbb9dc1762c2a6b466128b7"
+  },
+  {
+   "name": "fastfetch-linux-s390x.zip",
+   "size": 7066730,
+   "digest": "sha256:7b4d403c80a90942e23344fada795ad4c6fbdc38e2358937a3cec0e758b95809"
+  },
+  {
+   "name": "fastfetch-macos-universal.tar.gz",
+   "size": 2091317,
+   "digest": "sha256:6e503980ac268b072259f00e5c439eb90a420535f3593704c096b5b3bea64199"
+  },
+  {
+   "name": "fastfetch-macos-universal.zip",
+   "size": 2115277,
+   "digest": "sha256:e14ba8ad3b2403e55e9c75e513c1b517c85458d483cf58362998ed11a60ad7be"
+  },
+  {
+   "name": "fastfetch-musl-amd64.tar.gz",
+   "size": 1581765,
+   "digest": "sha256:8182deaeb2d3c42ecf043a5b6ad9da274d26edba051f1a5d59c217db39a13639"
+  },
+  {
+   "name": "fastfetch-musl-amd64.zip",
+   "size": 1603825,
+   "digest": "sha256:87f2dfeb577de2303f47f8fef391833d8793696e8cd56fdcfbc0b359d5cc417c"
+  },
+  {
+   "name": "fastfetch-netbsd-amd64.tar.gz",
+   "size": 1510997,
+   "digest": "sha256:57d2b17c191972ae30193e4b10eb7777a4bcb4d07a0f9ed38f5e8dab96ff52af"
+  },
+  {
+   "name": "fastfetch-netbsd-amd64.zip",
+   "size": 1534714,
+   "digest": "sha256:537a08d3c0e1c7a0712e0e911101474e5f55c52bc0463453405067c2660b6fba"
+  },
+  {
+   "name": "fastfetch-omnios-amd64.tar.gz",
+   "size": 1758210,
+   "digest": "sha256:53c1450c382267b692396e4af698d9d71055d1aec253a44e468c82d9a1e0e01a"
+  },
+  {
+   "name": "fastfetch-omnios-amd64.zip",
+   "size": 1780773,
+   "digest": "sha256:1bdffbfac4475e412d8956ecc0549137139157b6128249f4bb09a5eec1c1d7a8"
+  },
+  {
+   "name": "fastfetch-openbsd-amd64.tar.gz",
+   "size": 1488982,
+   "digest": "sha256:b55bce1849b3d765f8c87d7c0a1f8c4a15acf85211b27dfb5f5151c62f2d493c"
+  },
+  {
+   "name": "fastfetch-openbsd-amd64.zip",
+   "size": 1512439,
+   "digest": "sha256:97cfab671d560a666fdd5c924a8840882181ed41e614b572d4b5475572022ab3"
+  },
+  {
+   "name": "fastfetch-solaris-amd64.tar.gz",
+   "size": 1593876,
+   "digest": "sha256:6edfdcada066ed629f5a74c2b40f8edf3844f70ce44b790a0f29cdb268f0c6fb"
+  },
+  {
+   "name": "fastfetch-solaris-amd64.zip",
+   "size": 1615535,
+   "digest": "sha256:f55075dbec4332354d115432cfbf157a9fc8ba2eb2b621363bdbb8e8cec0c569"
+  },
+  {
+   "name": "fastfetch-windows-aarch64.7z",
+   "size": 743509,
+   "digest": "sha256:e412cb3a646c51333744256acb6c07c81f04966d61bf6401aff5c63d7efc4ae3"
+  },
+  {
+   "name": "fastfetch-windows-aarch64.zip",
+   "size": 1412570,
+   "digest": "sha256:2ee2dfab88d4fc054d9d57aa0458e52fbc5af56b78ab8f2bb379e3403fb8d99b"
+  },
+  {
+   "name": "fastfetch-windows-amd64.7z",
+   "size": 811598,
+   "digest": "sha256:9d39487241282a33c3eab506eed54dfb03f284834e043cc2423c40acb4415e26"
+  },
+  {
+   "name": "fastfetch-windows-amd64.zip",
+   "size": 1506088,
+   "digest": "sha256:58eeee82c52120e981891826be1c5810788bc0083b13d870684bbc85b03628e9"
+  }
+ ]
+}
