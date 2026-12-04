@@ -9,6 +9,25 @@ repository.workspace = true
 [package.metadata.tauten]
 tier = "edge"
 layer = "host"
+# Closed (TAU-T003). The row of this crate in docs/spec/architecture.md,
+# "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
+allowed-deps = [
+    "cap-std",
+    "rustix",
+    "libc",
+    "ureq",
+    "rustls",
+    "rustls-native-certs",
+    "webpki-roots",
+    "url",
+    "httpdate",
+    "parking_lot",
+    "sha2",
+    "tempfile",
+    "serde",
+    "serde_json",
+    "thiserror",
+]
 
 # Spec: docs/spec/architecture.md. rustls only, never openssl.
 [dependencies]

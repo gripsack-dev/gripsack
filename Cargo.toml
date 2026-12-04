@@ -14,6 +14,113 @@ homepage = "https://gripsack.dev"
 [workspace.metadata.tauten]
 layers = ["kernel", "model", "engine", "host", "cli", "main"]
 
+# Project bans (TAU-A000), kernel and core tiers. Tauten's own list (TAU-A001)
+# already bans the calls that reach the filesystem, the network, the
+# environment, processes and the clock; these add the types that hold such
+# authority, and the archive calls that write below a path of their own
+# choosing instead of through `Fs` (docs/spec/store.md, `fetch/unpack`).
+
+[[workspace.metadata.tauten.ban]]
+path = "std::fs::File"
+kind = "type"
+tiers = ["kernel", "core"]
+reason = "the filesystem is reached through the `FsRead` and `Fs` ports (docs/spec/architecture.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "std::fs::OpenOptions"
+kind = "type"
+tiers = ["kernel", "core"]
+reason = "the filesystem is reached through the `FsRead` and `Fs` ports (docs/spec/architecture.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "std::fs::ReadDir"
+kind = "type"
+tiers = ["kernel", "core"]
+reason = "the filesystem is reached through the `FsRead` and `Fs` ports (docs/spec/architecture.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "std::fs::DirEntry"
+kind = "type"
+tiers = ["kernel", "core"]
+reason = "the filesystem is reached through the `FsRead` and `Fs` ports (docs/spec/architecture.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "std::net::TcpStream"
+kind = "type"
+tiers = ["kernel", "core"]
+reason = "the network is reached through the `Net` port (docs/spec/architecture.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "std::net::TcpListener"
+kind = "type"
+tiers = ["kernel", "core"]
+reason = "the network is reached through the `Net` port (docs/spec/architecture.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "std::net::UdpSocket"
+kind = "type"
+tiers = ["kernel", "core"]
+reason = "the network is reached through the `Net` port (docs/spec/architecture.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "std::process::Command"
+kind = "type"
+tiers = ["kernel", "core"]
+reason = "a process is started through the `Spawn` port (docs/spec/architecture.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "std::process::Child"
+kind = "type"
+tiers = ["kernel", "core"]
+reason = "a process is started through the `Spawn` port (docs/spec/architecture.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "std::time::Instant"
+kind = "type"
+tiers = ["kernel", "core"]
+reason = "time is read through the `Clock` port, and never as a date (docs/spec/architecture.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "std::time::SystemTime"
+kind = "type"
+tiers = ["kernel", "core"]
+reason = "time is read through the `Clock` port, and never as a date (docs/spec/architecture.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "tar::Archive::unpack"
+tiers = ["kernel", "core"]
+reason = "unpacks to a path outside the `Fs` port; use `fetch::unpack`, which is confined to a held directory (docs/spec/store.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "tar::Entry::unpack"
+tiers = ["kernel", "core"]
+reason = "unpacks to a path outside the `Fs` port; use `fetch::unpack`, which is confined to a held directory (docs/spec/store.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "tar::Entry::unpack_in"
+tiers = ["kernel", "core"]
+reason = "unpacks to a path outside the `Fs` port; use `fetch::unpack`, which is confined to a held directory (docs/spec/store.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "zip::ZipArchive::extract"
+tiers = ["kernel", "core"]
+reason = "unpacks to a path outside the `Fs` port; use `fetch::unpack`, which is confined to a held directory (docs/spec/store.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "zip::ZipArchive::extract_with_options"
+tiers = ["kernel", "core"]
+reason = "unpacks to a path outside the `Fs` port; use `fetch::unpack`, which is confined to a held directory (docs/spec/store.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "zip::ZipArchive::extract_unwrapped_root_dir"
+tiers = ["kernel", "core"]
+reason = "unpacks to a path outside the `Fs` port; use `fetch::unpack`, which is confined to a held directory (docs/spec/store.md)"
+
+[[workspace.metadata.tauten.ban]]
+path = "zip::unstable::stream::ZipStreamReader::extract"
+tiers = ["kernel", "core"]
+reason = "unpacks to a path outside the `Fs` port; use `fetch::unpack`, which is confined to a held directory (docs/spec/store.md)"
+
 # An overflow stops the program instead of wrapping (TAU-H001).
 [profile.release]
 overflow-checks = true

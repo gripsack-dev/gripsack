@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "TAU-X001",
+      "crate": "gripsack-kernel",
+      "file": "crates/gripsack-kernel/src/block.rs",
+      "source": "tauten",
+      "message": "file-level `#![allow(clippy::len_zero)]`: use `expect(clippy::len_zero, reason = \"...\")` on the item that needs it; for a module compiled into several targets (shared test helpers), put it on the `mod` declaration in each target where the lint fires",
+      "count": 1
+    },
+    {
+      "id": "TAU-X001",
+      "crate": "gripsack-kernel",
+      "file": "crates/gripsack-kernel/src/block.rs",
+      "source": "tauten",
+      "message": "file-level `#![allow(clippy::manual_map)]`: use `expect(clippy::manual_map, reason = \"...\")` on the item that needs it; for a module compiled into several targets (shared test helpers), put it on the `mod` declaration in each target where the lint fires",
+      "count": 1
+    },
+    {
+      "id": "TAU-X001",
+      "crate": "gripsack-kernel",
+      "file": "crates/gripsack-kernel/src/block.rs",
+      "source": "tauten",
+      "message": "file-level `#![allow(clippy::manual_range_contains)]`: use `expect(clippy::manual_range_contains, reason = \"...\")` on the item that needs it; for a module compiled into several targets (shared test helpers), put it on the `mod` declaration in each target where the lint fires",
+      "count": 1
+    },
+    {
+      "id": "TAU-X001",
+      "crate": "gripsack-kernel",
+      "file": "crates/gripsack-kernel/src/block.rs",
+      "source": "tauten",
+      "message": "file-level `#![allow(clippy::redundant_pattern_matching)]`: use `expect(clippy::redundant_pattern_matching, reason = \"...\")` on the item that needs it; for a module compiled into several targets (shared test helpers), put it on the `mod` declaration in each target where the lint fires",
+      "count": 1
+    }
+  ]
+}
