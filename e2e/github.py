@@ -1,0 +1,239 @@
+"""A fake GitHub for `grip lock` and `grip update` (docs/spec/lock.md, store.md).
+
+`grip` composes the URLs of github.com, of api.github.com and of another
+GitHub's `/api/v3/` itself, so the fake cannot be a loopback URL in the file.
+It is one HTTPS server whose certificate names those hosts, behind a CONNECT
+proxy that `HTTPS_PROXY` names and that sends every tunnel to it. The proxy
+records the hosts that were asked; the server records each request with its
+host, its path, whether it carried a token and what it accepted.
+
+A release's asset is a real program: a static x86_64 ELF executable, built
+here byte by byte, that prints one line and exits.
+"""
+from __future__ import annotations
+
+import gzip
+import hashlib
+import http.server
+import io
+import json
+import os
+import select
+import socket
+import ssl
+import subprocess
+import tarfile
+import threading
+from pathlib import Path
+
+from conftest import GRIP
+from envs import tree_digest
+
+API = "api.github.com"
+WEB = "github.com"
+ENTERPRISE = "ghe.corp.example"
+HOSTS = (API, WEB, ENTERPRISE)
+
+
+def static_program(line: str) -> bytes:
+    """A static ELF executable for Linux x86_64 that writes `line` and exits 0."""
+    message = line.encode() + b"\n"
+    base, headers = 0x400000, 64 + 56
+    code = (
+        b"\xb8\x01\x00\x00\x00"  # mov eax, 1 (write)
+        b"\xbf\x01\x00\x00\x00"  # mov edi, 1 (stdout)
+        b"\x48\x8d\x35\x10\x00\x00\x00"  # lea rsi, [rip + 16]: the message
+        + b"\xba" + len(message).to_bytes(4, "little")  # mov edx, len
+        + b"\x0f\x05"  # syscall
+        b"\xb8\x3c\x00\x00\x00"  # mov eax, 60 (exit)
+        b"\x31\xff"  # xor edi, edi
+        b"\x0f\x05"  # syscall
+    )
+    assert len(code) == 17 + 16
+    size = headers + len(code) + len(message)
+    header = b"\x7fELF" + bytes([2, 1, 1, 0]) + bytes(8)
+    header += (2).to_bytes(2, "little") + (62).to_bytes(2, "little") + (1).to_bytes(4, "little")
+    header += (base + headers).to_bytes(8, "little") + (64).to_bytes(8, "little") + bytes(8)
+    header += bytes(4) + (64).to_bytes(2, "little") + (56).to_bytes(2, "little") + (1).to_bytes(2, "little")
+    header += bytes(6)
+    load = (1).to_bytes(4, "little") + (5).to_bytes(4, "little") + bytes(8)
+    load += base.to_bytes(8, "little") * 2 + size.to_bytes(8, "little") * 2 + (0x1000).to_bytes(8, "little")
+    return header + load + code + message
+
+
+class Release:
+    """One release of `OWNER/REPO`: the tag and one asset for Linux x86_64 musl,
+    an archive with one top-level directory that holds the program `name`."""
+
+    def __init__(self, repo: str, name: str, version: str, *, prerelease: bool = False):
+        self.repo, self.name, self.version, self.prerelease = repo, name, version, prerelease
+        self.tag = f"v{version}"
+        self.asset = f"{name}-{version}-x86_64-unknown-linux-musl.tar.gz"
+        self.program = static_program(f"{name} {version}")
+        self.files = {name: (self.program, True), "README.md": (f"{name}\n".encode(), False)}
+        buffer = io.BytesIO()
+        with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as packed, tarfile.open(fileobj=packed, mode="w") as tar:
+            for path, (content, executable) in self.files.items():
+                info = tarfile.TarInfo(f"{name}-{version}/{path}")
+                info.size, info.mode = len(content), 0o755 if executable else 0o644
+                tar.addfile(info, io.BytesIO(content))
+        self.archive = buffer.getvalue()
+        self.sha256 = hashlib.sha256(self.archive).hexdigest()
+        # The tree the lock names is the archive's without its top directory.
+        self.tree = tree_digest(self.files)
+        self.id = int(self.sha256[:6], 16)
+
+    def download(self, host: str = WEB) -> str:
+        return f"https://{host}/{self.repo}/releases/download/{self.tag}/{self.asset}"
+
+
+class Github:
+    """The server and the proxy. `publish` adds a release, newest first."""
+
+    def __init__(self, directory: Path):
+        self.directory = directory
+        self.releases: dict[tuple[str, str], list[Release]] = {}
+        # (host, path, carried a token, the Accept header)
+        self.requests: list[tuple[str, str, bool, str]] = []
+        self.tunnels: list[str] = []
+        self.refuse = False
+        owner = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                host = self.headers.get("Host", "").split(":")[0]
+                # A request line may carry the whole URL (RFC 9112, absolute-form).
+                path = self.path
+                if path.startswith("https://"):
+                    path = "/" + path.removeprefix("https://").partition("/")[2]
+                token = self.headers.get("Authorization") is not None
+                owner.requests.append((host, path, token, self.headers.get("Accept", "")))
+                body = owner.answer(host, path, self.headers.get("Accept", ""))
+                self.send_response(200 if body is not None else 404)
+                self.send_header("Content-Length", str(len(body or b"")))
+                self.end_headers()
+                self.wfile.write(body or b"")
+
+            def log_message(self, *_args):
+                pass
+
+        self._make_certificates()
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(directory / "leaf.pem", directory / "leaf.key")
+        self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.proxy = socket.create_server(("127.0.0.1", 0))
+        self.proxy_port = self.proxy.getsockname()[1]
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _make_certificates(self):
+        """An authority of this test alone and a certificate for the three hosts under it."""
+        d = self.directory
+        d.mkdir(parents=True, exist_ok=True)
+        names = ",".join(f"DNS:{host}" for host in HOSTS)
+        (d / "leaf.cnf").write_text(
+            f"basicConstraints=CA:FALSE\nsubjectAltName={names}\nextendedKeyUsage=serverAuth\n")
+        (d / "ca.cnf").write_text(
+            "[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=gripsack-e2e-authority\n"
+            "[v3]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n")
+        commands = [
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-config", "ca.cnf",
+             "-keyout", "ca.key", "-out", "ca.pem"],
+            ["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-subj", f"/CN={API}",
+             "-keyout", "leaf.key", "-out", "leaf.csr"],
+            ["openssl", "x509", "-req", "-in", "leaf.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-CAcreateserial",
+             "-days", "2", "-extfile", "leaf.cnf", "-out", "leaf.pem"],
+        ]
+        for command in commands:
+            subprocess.run(command, cwd=d, check=True, capture_output=True)
+
+    def _accept(self):
+        while True:
+            try:
+                client, _ = self.proxy.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._tunnel, args=(client,), daemon=True).start()
+
+    def _tunnel(self, client: socket.socket):
+        """`CONNECT HOST:443`: whatever the host, the tunnel ends at the server."""
+        try:
+            head = b""
+            while b"\r\n\r\n" not in head:
+                chunk = client.recv(4096)
+                if not chunk:
+                    return
+                head += chunk
+            words = head.split(b"\r\n")[0].decode().split()
+            if len(words) < 2 or words[0] != "CONNECT":
+                client.sendall(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n")
+                return
+            self.tunnels.append(words[1].rsplit(":", 1)[0])
+            if self.refuse:
+                client.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+                return
+            with socket.create_connection(("127.0.0.1", self.port)) as upstream:
+                client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                pair = [client, upstream]
+                while True:
+                    readable, _, _ = select.select(pair, [], [], 30)
+                    if not readable:
+                        return
+                    for source in readable:
+                        data = source.recv(65536)
+                        if not data:
+                            return
+                        (upstream if source is client else client).sendall(data)
+        except OSError:
+            pass
+        finally:
+            client.close()
+
+    def publish(self, release: Release, host: str = WEB) -> Release:
+        self.releases.setdefault((host, release.repo), []).insert(0, release)
+        return release
+
+    def answer(self, host: str, path: str, accept: str) -> bytes | None:
+        """The release list of an API, an asset's bytes from the web host of
+        github.com, or from another GitHub's API when bytes were asked for."""
+        for (web, repo), releases in self.releases.items():
+            enterprise = web != WEB
+            api, prefix = (web, f"/api/v3/repos/{repo}") if enterprise else (API, f"/repos/{repo}")
+            if host == api and path.startswith(f"{prefix}/releases?"):
+                if "page=1" not in path.split("?", 1)[1].split("&"):
+                    return b"[]"
+                return json.dumps([
+                    {"tag_name": release.tag, "draft": False, "prerelease": release.prerelease,
+                     "assets": [{"name": release.asset, "id": release.id, "digest": f"sha256:{release.sha256}"}]}
+                    for release in releases
+                ]).encode()
+            for release in releases:
+                if enterprise:
+                    route = f"{prefix}/releases/assets/{release.id}"
+                    if host == api and path == route and accept == "application/octet-stream":
+                        return release.archive
+                elif host == WEB and path == f"/{repo}/releases/download/{release.tag}/{release.asset}":
+                    return release.archive
+        return None
+
+    def environment(self, env: dict[str, str] | None = None) -> dict[str, str]:
+        """This process's environment with the proxy and the authority of the fake."""
+        environment = {name: value for name, value in os.environ.items()
+                       if "proxy" not in name.lower() and not name.startswith(("GH_", "GITHUB_"))}
+        environment["HTTPS_PROXY"] = f"http://127.0.0.1:{self.proxy_port}"
+        environment["SSL_CERT_FILE"] = str(self.directory / "ca.pem")
+        environment.update(env or {})
+        return environment
+
+    def run(self, *args: str, cwd: Path, env: dict[str, str] | None = None,
+            timeout: int = 60) -> subprocess.CompletedProcess:
+        """`grip` in `cwd`, reaching every host through the proxy."""
+        return subprocess.run([str(GRIP), *args], cwd=cwd, env=self.environment(env),
+                              capture_output=True, text=True, timeout=timeout, check=False)
+
+    def stop(self):
+        self.proxy.close()
+        self.server.shutdown()
+        self.server.server_close()

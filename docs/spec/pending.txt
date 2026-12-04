@@ -9,9 +9,6 @@
 MAN-7 #463
 
 # lock.md
-LOCK-9 #477
-LOCK-10 #477
-LOCK-13 #522
 
 # store.md
 STORE-9 #495

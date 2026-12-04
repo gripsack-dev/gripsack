@@ -1,0 +1,227 @@
+"""`grip lock` and `grip update` with the real binary (docs/spec/lock.md, cli.md).
+
+GitHub is a fake behind a proxy (`github.py`): the release list comes from its
+API, the asset is an archive with one top-level directory around a real static
+program, and what `grip` infers from it is checked against the archive.
+"""
+import tomllib
+
+import pytest
+from github import ENTERPRISE, Github, Release
+
+HELLO = "acme/hello"
+EXTRA = "acme/extra"
+
+
+@pytest.fixture
+def github(tmp_path):
+    github = Github(tmp_path / "github")
+    yield github
+    github.stop()
+
+
+def project(sandbox, text: str, name: str = "api"):
+    directory = sandbox / name
+    directory.mkdir()
+    (directory / "gripsack.toml").write_text(text)
+    return directory
+
+
+def lock_of(directory) -> dict:
+    return tomllib.loads((directory / "gripsack.lock").read_text())
+
+
+def block(directory, name: str) -> str:
+    """The text of the block of `name` in the lock, as it is on disk."""
+    text = (directory / "gripsack.lock").read_text()
+    start = text.index(f'[[tool]]\nname = "{name}"')
+    end = text.find("[[tool]]", start + 1)
+    return text[start:] if end < 0 else text[start:end]
+
+
+def test_a_github_tool_is_locked_and_the_lock_round_trips(sandbox, github):
+    release = github.publish(Release(HELLO, "hello", "1.2.0"))
+    github.publish(Release(HELLO, "hello", "2.0.0-rc1", prerelease=True))
+    api = project(sandbox, '[tools]\nhello = "github:acme/hello"\n')
+
+    result = github.run("lock", cwd=api)
+    assert (result.returncode, result.stdout) == (0, ""), result.stderr
+    assert result.stderr == (
+        "     Locking 1 tool\n"
+        f"      Locked hello v1.2.0 ({release.asset})   hello\n"
+    )
+    # The list from the API, the asset from the web host, and nothing else.
+    assert [(host, path.split("?")[0]) for host, path, _, _ in github.requests] == [
+        ("api.github.com", "/repos/acme/hello/releases"),
+        ("github.com", f"/acme/hello/releases/download/v1.2.0/{release.asset}"),
+    ]
+
+    # Everything needed to fetch and use the same bytes again: the release,
+    # the digests of the download and of the tree without its top directory,
+    # and the command that was found in it.
+    lock = lock_of(api)
+    assert lock["version"] == 1
+    [tool] = lock["tool"]
+    assert (tool["name"], tool["source"], tool["version"]) == ("hello", "github:acme/hello", "v1.2.0")
+    assert tool["inferred"] == ["asset", "strip", "bin", "abi"]
+    assert tool["linux-x86_64"] == {
+        "url": release.download(),
+        "sha256": release.sha256,
+        "tree": release.tree,
+        "strip": 1,
+        "bin": {"hello": "hello"},
+    }
+
+    # It round-trips: the reader accepts it, it answers the file, and a
+    # second `grip lock` asks nothing and leaves every byte.
+    text = (api / "gripsack.lock").read_text()
+    asked = len(github.requests)
+    for command in (["check", "--locked"], ["lock", "--check"], ["--locked", "lock"], ["lock"]):
+        result = github.run(*command, cwd=api)
+        assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), command
+    assert (api / "gripsack.lock").read_text() == text
+    assert len(github.requests) == asked
+    assert not (api / "gripsack.lock.tmp").exists()
+
+    # And it is what an environment is prepared from: the program runs.
+    result = github.run("--locked", "run", "--", "hello", cwd=api)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "hello 1.2.0\n", "")
+    store = sandbox / ".local/share/gripsack/store"
+    assert [entry.name for entry in store.iterdir()] == [release.tree]
+    assert (store / release.tree / "hello").read_bytes() == release.program
+
+
+def test_lock_check_exits_1_while_the_lock_is_stale(sandbox, github):
+    github.publish(Release(HELLO, "hello", "1.2.0"))
+    api = project(sandbox, '[tools]\nhello = "github:acme/hello"\n')
+
+    # No lock yet: a difference, said without a request and without a file.
+    result = github.run("lock", "--check", cwd=api)
+    assert (result.returncode, result.stdout, result.stderr) == (1, "", "  Would lock hello\n")
+    assert github.requests == [] and github.tunnels == []
+    assert not (api / "gripsack.lock").exists()
+    result = github.run("--locked", "lock", cwd=api)
+    assert result.returncode == 2
+    assert result.stderr.startswith(
+        "error[E0220]: the lock is not settled and `--locked` forbids completing it: `hello`\n")
+
+    assert github.run("lock", cwd=api).returncode == 0
+    assert github.run("lock", "--check", cwd=api).returncode == 0
+
+    # The declaration changes, a tool joins, a tool leaves: stale each time.
+    text = (api / "gripsack.lock").read_text()
+    asked = len(github.requests)
+    (api / "gripsack.toml").write_text('[tools]\nhello = "github:acme/hello@1"\nextra = "github:acme/extra"\n')
+    result = github.run("lock", "--check", cwd=api)
+    assert (result.returncode, result.stderr) == (1, "  Would lock extra\n  Would lock hello\n")
+    (api / "gripsack.toml").write_text("[tools]\n")
+    result = github.run("lock", "--check", cwd=api)
+    assert (result.returncode, result.stderr) == (1, "  Would drop hello\n")
+    assert (api / "gripsack.lock").read_text() == text
+    assert len(github.requests) == asked
+
+    result = github.run("lock", cwd=api)
+    assert (result.returncode, result.stderr) == (0, "     Dropped hello\n")
+    assert lock_of(api) == {"version": 1}
+    assert len(github.requests) == asked
+
+
+def test_update_moves_only_the_tool_it_names(sandbox, github):
+    github.publish(Release(HELLO, "hello", "1.2.0"))
+    github.publish(Release(EXTRA, "extra", "9.0.0"))
+    api = project(sandbox, '[tools]\nhello = "github:acme/hello"\nextra = "github:acme/extra"\n')
+    result = github.run("lock", cwd=api)
+    assert result.returncode == 0, result.stderr
+    assert result.stderr.startswith("     Locking 2 tools\n")
+    before = {name: block(api, name) for name in ("hello", "extra")}
+
+    # Nothing newer: an update finds every pin where it is.
+    result = github.run("update", "--check", cwd=api)
+    assert (result.returncode, result.stdout) == (0, ""), result.stderr
+    text = (api / "gripsack.lock").read_text()
+    assert github.run("update", cwd=api).returncode == 0
+    assert (api / "gripsack.lock").read_text() == text
+
+    newer = github.publish(Release(HELLO, "hello", "1.3.0"))
+    github.publish(Release(EXTRA, "extra", "9.1.0"))
+    # Completing the lock moves no pin.
+    assert github.run("lock", cwd=api).returncode == 0
+    assert (api / "gripsack.lock").read_text() == text
+
+    # `--check` reports and writes nothing.
+    result = github.run("update", "--check", "hello", cwd=api)
+    assert (result.returncode, result.stdout) == (1, "")
+    assert result.stderr == "     Locking 1 tool\nWould update hello v1.2.0 → v1.3.0\n"
+    assert (api / "gripsack.lock").read_text() == text
+
+    result = github.run("update", "hello", cwd=api)
+    assert (result.returncode, result.stdout) == (0, "")
+    assert result.stderr == "     Locking 1 tool\n     Updated hello v1.2.0 → v1.3.0\n"
+    assert 'version = "v1.3.0"' in block(api, "hello")
+    assert newer.sha256 in block(api, "hello")
+    # The other tool's block is the bytes it was.
+    assert block(api, "extra") == before["extra"]
+
+    # A name the file does not declare moves nothing.
+    text = (api / "gripsack.lock").read_text()
+    result = github.run("update", "hullo", cwd=api)
+    assert result.returncode == 2
+    assert result.stderr.startswith(
+        "error[E0221]: `grip update` names `hullo`, which `gripsack.toml` does not declare\n")
+    assert "help: name a tool the file declares: `extra`, `hello`" in result.stderr
+    assert (api / "gripsack.lock").read_text() == text
+    # `--locked` forbids moving a pin.
+    result = github.run("--locked", "update", cwd=api)
+    assert result.returncode == 2 and result.stderr.startswith("error[E0220]")
+
+    # Without a name every pin moves.
+    result = github.run("update", cwd=api)
+    assert result.returncode == 0
+    assert result.stderr == "     Locking 2 tools\n     Updated extra v9.0.0 → v9.1.0\n"
+    assert 'version = "v9.1.0"' in block(api, "extra")
+    result = github.run("--locked", "run", "--", "extra", cwd=api)
+    assert (result.returncode, result.stdout) == (0, "extra 9.1.0\n")
+
+
+def test_a_command_completes_the_lock_unless_locked(sandbox, github):
+    release = github.publish(Release(HELLO, "hello", "1.2.0"))
+    api = project(sandbox, '[tools]\nhello = "github:acme/hello"\n')
+    # `--locked` forbids it, before anything is asked.
+    result = github.run("--locked", "run", "--", "hello", cwd=api)
+    assert result.returncode == 2 and result.stderr.startswith("error[E0220]")
+    assert github.requests == [] and not (api / "gripsack.lock").exists()
+    # Without it the command locks what is missing, as the RFC's first
+    # example shows, and then runs.
+    result = github.run("run", "--", "hello", cwd=api)
+    assert (result.returncode, result.stdout) == (0, "hello 1.2.0\n")
+    assert result.stderr == (
+        "     Locking 1 tool\n"
+        f"      Locked hello v1.2.0 ({release.asset})   hello\n"
+    )
+    assert lock_of(api)["tool"][0]["version"] == "v1.2.0"
+    # The second run has nothing to say.
+    result = github.run("run", "--", "hello", cwd=api)
+    assert (result.returncode, result.stdout, result.stderr) == (0, "hello 1.2.0\n", "")
+
+
+def test_what_cannot_be_locked_is_a_diagnostic_and_writes_nothing(sandbox, github):
+    github.publish(Release(HELLO, "hello", "1.2.0"))
+    cases = [
+        ('hello = "github:acme/hello@3"', "E0222"),
+        ('hello = { github = "acme/hello", asset = "*.zip" }', "E0213"),
+        ('hello = { github = "acme/hello", bin = ["hullo"] }', "E0214"),
+        ('hello = "github:acme/absent"', "E0305"),
+        ('hello = "conda:python"', "E0307"),
+        (f'hello = {{ github = "acme/hello", host = "{ENTERPRISE}" }}', "E0305"),
+    ]
+    for number, (declaration, code) in enumerate(cases):
+        api = project(sandbox, f"[tools]\n{declaration}\n", name=f"api{number}")
+        result = github.run("lock", cwd=api)
+        assert result.returncode == 2, declaration
+        assert result.stdout == ""
+        assert f"error[{code}]" in result.stderr, result.stderr
+        assert "= help: " in result.stderr, result.stderr
+        assert not (api / "gripsack.lock").exists()
+    store = sandbox / ".local/share/gripsack/store"
+    assert not store.exists() or list(store.iterdir()) == []
+    assert list((sandbox / ".local/share/gripsack/staging").iterdir()) == []
