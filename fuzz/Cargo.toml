@@ -10,6 +10,9 @@ cargo-fuzz = true
 [package.metadata.tauten]
 tier = "edge"
 layer = "host"
+# Closed (TAU-T003). The row of this crate in docs/spec/architecture.md,
+# "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
+allowed-deps = ["libfuzzer-sys", "tempfile"]
 
 [features]
 fuzzing = ["dep:libfuzzer-sys"]

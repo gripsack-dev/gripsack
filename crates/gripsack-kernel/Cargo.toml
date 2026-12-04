@@ -7,13 +7,16 @@ license.workspace = true
 repository.workspace = true
 
 # The kernel has no dependencies, by construction (plan/0056 §6): no IO,
-# no floats, no `dyn`, `no_std` + `alloc`. scripts/check_architecture.py
-# enforces the empty set.
+# no floats, no `dyn`, `no_std` + `alloc`. `cargo tauten check` enforces the
+# empty set (TAU-T003).
 [dependencies]
 
 [package.metadata.tauten]
 tier = "kernel"
 layer = "kernel"
+# Closed (TAU-T003). The row of this crate in docs/spec/architecture.md,
+# "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
+allowed-deps = []
 
 # Read by Charon when the `proofs` gate translates this crate
 # (proofs/extract.sh). Translation starts from the decision modules under

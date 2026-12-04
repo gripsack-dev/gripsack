@@ -10,6 +10,9 @@ homepage.workspace = true
 [package.metadata.tauten]
 tier = "core"
 layer = "cli"
+# Closed (TAU-T003). The row of this crate in docs/spec/architecture.md,
+# "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
+allowed-deps = ["clap", "owo-colors", "annotate-snippets"]
 
 # Spec: docs/spec/architecture.md. Never the host: every effect is a port.
 [dependencies]
