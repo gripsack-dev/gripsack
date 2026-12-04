@@ -2755,6 +2755,125 @@ def generation.GenerationList.into_vec
   := do
   ok self.ids
 
+/-- [gripsack_kernel::glob::Glob]
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 10:0-12:1
+    Visibility: public -/
+structure glob.Glob where
+  pattern : alloc.vec.Vec Std.U8
+
+/-- [gripsack_kernel::glob::Step]
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 15:0-22:1 -/
+@[discriminant isize]
+inductive glob.Step where
+| Star : glob.Step
+| Byte : glob.Step
+| Stuck : glob.Step
+
+/-- [gripsack_kernel::glob::step]:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 24:0-37:1 -/
+def glob.step
+  (pattern : Slice Std.U8) (p : Std.Usize) (byte : Std.U8) :
+  Result glob.Step
+  := do
+  let i := Slice.len pattern
+  if p < i
+  then
+    let wanted ← Slice.index_usize pattern p
+    if wanted = 42#u8
+    then ok glob.Step.Star
+    else
+      if wanted = 63#u8
+      then ok glob.Step.Byte
+      else if wanted = byte
+           then ok glob.Step.Byte
+           else ok glob.Step.Stuck
+  else ok glob.Step.Stuck
+
+/-- [gripsack_kernel::glob::only_stars]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 75:4-82:1 -/
+@[rust_loop_body]
+def glob.only_stars_loop.body
+  (pattern : Slice Std.U8) (p : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len pattern
+  if p < i
+  then
+    let i1 ← Slice.index_usize pattern p
+    if i1 != 42#u8
+    then ok (done false)
+    else let p1 ← p + 1#usize
+         ok (cont p1)
+  else ok (done true)
+
+/-- [gripsack_kernel::glob::only_stars]: loop 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 75:4-82:1 -/
+@[rust_loop]
+def glob.only_stars_loop
+  (pattern : Slice Std.U8) (p : Std.Usize) : Result Bool := do
+  loop
+    (fun p1 => glob.only_stars_loop.body pattern p1)
+    p
+
+/-- [gripsack_kernel::glob::only_stars]:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 73:0-82:1 -/
+@[reducible]
+def glob.only_stars
+  (pattern : Slice Std.U8) (p : Std.Usize) : Result Bool := do
+  glob.only_stars_loop pattern p
+
+/-- [gripsack_kernel::glob::matches]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 48:4-70:1
+    Visibility: public -/
+@[rust_loop_body]
+def glob.matches_loop.body
+  (pattern : Slice Std.U8) («name» : Slice Std.U8) (p : Std.Usize)
+  (n : Std.Usize) (resume : Std.Usize) (mark : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize × Std.Usize × Std.Usize) Bool)
+  := do
+  let i := Slice.len «name»
+  if n < i
+  then
+    let i1 ← Slice.index_usize «name» n
+    let s ← glob.step pattern p i1
+    match s with
+    | glob.Step.Star => let p1 ← p + 1#usize
+                        ok (cont (p1, n, p1, n))
+    | glob.Step.Byte =>
+      let p1 ← p + 1#usize
+      let n1 ← n + 1#usize
+      ok (cont (p1, n1, resume, mark))
+    | glob.Step.Stuck =>
+      if resume = 0#usize
+      then ok (done false)
+      else
+        let mark1 ← mark + 1#usize
+        ok (cont (resume, mark1, resume, mark1))
+  else let b ← glob.only_stars pattern p
+       ok (done b)
+
+/-- [gripsack_kernel::glob::matches]: loop 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 48:4-70:1
+    Visibility: public -/
+@[rust_loop]
+def glob.matches_loop
+  (pattern : Slice Std.U8) («name» : Slice Std.U8) (p : Std.Usize)
+  (n : Std.Usize) (resume : Std.Usize) (mark : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (p1, n1, resume1, mark1) => glob.matches_loop.body pattern «name» p1
+      n1 resume1 mark1)
+    (p, n, resume, mark)
+
+/-- [gripsack_kernel::glob::matches]:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 40:0-70:1
+    Visibility: public -/
+@[reducible]
+def glob.matches
+  (pattern : Slice Std.U8) («name» : Slice Std.U8) : Result Bool := do
+  glob.matches_loop pattern «name» 0#usize 0#usize 0#usize 0#usize
+
 /-- [gripsack_kernel::publication::Allocation]
     Source: 'crates/gripsack-kernel/src/publication.rs', lines 29:0-36:1
     Visibility: public -/
@@ -3584,6 +3703,1113 @@ def retention.plan_delete
   retention.plan_delete_loop manifests external candidates (alloc.vec.Vec.new
     Std.Usize) 0#usize
 
+/-- [gripsack_kernel::select::Libc]
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 18:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive select.Libc where
+| Musl : select.Libc
+| Gnu : select.Libc
+
+/-- [gripsack_kernel::select::Request]
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 25:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive select.Request where
+| Infer : select.Libc → select.Request
+| Named : glob.Glob → select.Request
+
+/-- [gripsack_kernel::select::Pick]
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 31:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive select.Pick where
+| One : Std.Usize → select.Pick
+| None : select.Pick
+| Many : alloc.vec.Vec Std.Usize → select.Pick
+
+/-- [gripsack_kernel::select::Linkage]
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 38:0-42:1
+    Visibility: public -/
+@[discriminant isize]
+inductive select.Linkage where
+| Musl : select.Linkage
+| Gnu : select.Linkage
+| Unknown : select.Linkage
+
+/-- [gripsack_kernel::select::BARE]
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 45:0-45:23
+    Visibility: public -/
+@[global_simps, irreducible] def select.BARE : Std.U8 := 5#u8
+
+/-- [gripsack_kernel::select::Facts]
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 48:0-58:1
+    Visibility: public -/
+structure select.Facts where
+  format : Std.U8
+  body : alloc.vec.Vec (alloc.vec.Vec Std.U8)
+  linux : Bool
+  x64 : Bool
+  junk : Bool
+  libc : select.Linkage
+
+/-- [gripsack_kernel::select::between]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 71:0-73:1 -/
+def select.between
+  (byte : Std.U8) (low : Std.U8) (high : Std.U8) : Result Bool := do
+  if byte >= low
+  then ok (byte <= high)
+  else ok false
+
+/-- [gripsack_kernel::select::lower]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 61:0-69:1 -/
+def select.lower (byte : Std.U8) : Result Std.U8 := do
+  let b ← select.between byte 65#u8 90#u8
+  if b
+  then byte + 32#u8
+  else
+    let b1 ← select.between byte 97#u8 122#u8
+    if b1
+    then ok byte
+    else
+      let b2 ← select.between byte 48#u8 57#u8
+      if b2
+      then ok byte
+      else ok 0#u8
+
+/-- [gripsack_kernel::select::tokens]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 80:4-89:5
+    Visibility: public -/
+@[rust_loop_body]
+def select.tokens_loop.body
+  («name» : Slice Std.U8) (out : alloc.vec.Vec (alloc.vec.Vec Std.U8))
+  (run : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (alloc.vec.Vec Std.U8)) × (alloc.vec.Vec
+    Std.U8) × Std.Usize) ((alloc.vec.Vec (alloc.vec.Vec Std.U8)) ×
+    (alloc.vec.Vec Std.U8)))
+  := do
+  let i1 := Slice.len «name»
+  if i < i1
+  then
+    let i2 ← Slice.index_usize «name» i
+    let byte ← select.lower i2
+    let (out1, run1) ←
+      if byte != 0#u8
+      then do
+           let run2 ← alloc.vec.Vec.push run byte
+           ok (out, run2)
+      else
+        do
+        let b ← alloc.vec.Vec.is_empty run
+        if b
+        then ok (out, run)
+        else
+          let out2 ← alloc.vec.Vec.push out run
+          ok (out2, alloc.vec.Vec.new Std.U8)
+    let i3 ← i + 1#usize
+    ok (cont (out1, run1, i3))
+  else ok (done (out, run))
+
+/-- [gripsack_kernel::select::tokens]: loop 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 80:4-89:5
+    Visibility: public -/
+@[rust_loop]
+def select.tokens_loop
+  («name» : Slice Std.U8) (out : alloc.vec.Vec (alloc.vec.Vec Std.U8))
+  (run : alloc.vec.Vec Std.U8) (i : Std.Usize) :
+  Result ((alloc.vec.Vec (alloc.vec.Vec Std.U8)) × (alloc.vec.Vec Std.U8))
+  := do
+  loop
+    (fun (out1, run1, i1) => select.tokens_loop.body «name» out1 run1 i1)
+    (out, run, i)
+
+/-- [gripsack_kernel::select::tokens]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 76:0-94:1
+    Visibility: public -/
+def select.tokens
+  («name» : Slice Std.U8) :
+  Result (alloc.vec.Vec (alloc.vec.Vec Std.U8))
+  := do
+  let (out, run) ←
+    select.tokens_loop «name» (alloc.vec.Vec.new (alloc.vec.Vec Std.U8))
+      (alloc.vec.Vec.new Std.U8) 0#usize
+  let b ← alloc.vec.Vec.is_empty run
+  if b
+  then ok out
+  else alloc.vec.Vec.push out run
+
+/-- [gripsack_kernel::select::listed]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 100:4-110:1
+    Visibility: public -/
+@[rust_loop_body]
+def select.listed_loop.body
+  (list : Slice Std.U8) (token : Slice Std.U8) (start : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Bool)
+  := do
+  let i1 := Slice.len list
+  if i < i1
+  then
+    let i2 ← Slice.index_usize list i
+    if i2 = 32#u8
+    then
+      let s ←
+        core.slice.index.Slice.index
+          (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) list
+          { start, «end» := i }
+      let b ← retention.same_bytes s token
+      if b
+      then ok (done true)
+      else let start1 ← i + 1#usize
+           ok (cont (start1, start1))
+    else let i3 ← i + 1#usize
+         ok (cont (start, i3))
+  else
+    let s ←
+      core.slice.index.Slice.index
+        (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) list 
+        { start }
+    let b ← retention.same_bytes s token
+    ok (done b)
+
+/-- [gripsack_kernel::select::listed]: loop 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 100:4-110:1
+    Visibility: public -/
+@[rust_loop]
+def select.listed_loop
+  (list : Slice Std.U8) (token : Slice Std.U8) (start : Std.Usize)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (start1, i1) => select.listed_loop.body list token start1 i1)
+    (start, i)
+
+/-- [gripsack_kernel::select::listed]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 97:0-110:1
+    Visibility: public -/
+@[reducible]
+def select.listed
+  (list : Slice Std.U8) (token : Slice Std.U8) : Result Bool := do
+  select.listed_loop list token 0#usize 0#usize
+
+/-- [gripsack_kernel::select::pair]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 113:0-115:1 -/
+def select.pair
+  (body : Slice (alloc.vec.Vec Std.U8)) (i : Std.Usize) (first : Slice Std.U8)
+  (second : Slice Std.U8) :
+  Result Bool
+  := do
+  let i1 ← i - 1#usize
+  let v ← Slice.index_usize body i1
+  let s := alloc.vec.Vec.deref v
+  let b ← retention.same_bytes s first
+  if b
+  then
+    let v1 ← Slice.index_usize body i
+    let s1 := alloc.vec.Vec.deref v1
+    retention.same_bytes s1 second
+  else ok false
+
+/-- [gripsack_kernel::select::adjacent]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 120:4-127:1 -/
+@[rust_loop_body]
+def select.adjacent_loop.body
+  (body : Slice (alloc.vec.Vec Std.U8)) (first : Slice Std.U8)
+  (second : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len body
+  if i < i1
+  then
+    let b ← select.pair body i first second
+    if b
+    then ok (done true)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [gripsack_kernel::select::adjacent]: loop 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 120:4-127:1 -/
+@[rust_loop]
+def select.adjacent_loop
+  (body : Slice (alloc.vec.Vec Std.U8)) (first : Slice Std.U8)
+  (second : Slice Std.U8) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => select.adjacent_loop.body body first second i1)
+    i
+
+/-- [gripsack_kernel::select::adjacent]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 118:0-127:1 -/
+@[reducible]
+def select.adjacent
+  (body : Slice (alloc.vec.Vec Std.U8)) (first : Slice Std.U8)
+  (second : Slice Std.U8) :
+  Result Bool
+  := do
+  select.adjacent_loop body first second 1#usize
+
+/-- [gripsack_kernel::select::tarball]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 130:0-142:1 -/
+def select.tarball (last : Slice Std.U8) : Result Std.U8 := do
+  let s ← lift (Array.to_slice (Array.make 2#usize [ 103#u8, 122#u8 ]))
+  let b ← retention.same_bytes last s
+  if b
+  then ok 0#u8
+  else
+    let s1 ← lift (Array.to_slice (Array.make 2#usize [ 120#u8, 122#u8 ]))
+    let b1 ← retention.same_bytes last s1
+    if b1
+    then ok 1#u8
+    else
+      let s2 ←
+        lift (Array.to_slice (Array.make 3#usize [ 122#u8, 115#u8, 116#u8 ]))
+      let b2 ← retention.same_bytes last s2
+      if b2
+      then ok 2#u8
+      else
+        let s3 ←
+          lift (Array.to_slice (Array.make 3#usize [ 98#u8, 122#u8, 50#u8 ]))
+        let b3 ← retention.same_bytes last s3
+        if b3
+        then ok 3#u8
+        else ok select.BARE
+
+/-- [gripsack_kernel::select::packed]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 145:0-157:1 -/
+def select.packed (last : Slice Std.U8) : Result Std.U8 := do
+  let s ←
+    lift (Array.to_slice (Array.make 3#usize [ 116#u8, 103#u8, 122#u8 ]))
+  let b ← retention.same_bytes last s
+  if b
+  then ok 0#u8
+  else
+    let s1 ←
+      lift (Array.to_slice (Array.make 3#usize [ 116#u8, 120#u8, 122#u8 ]))
+    let b1 ← retention.same_bytes last s1
+    if b1
+    then ok 1#u8
+    else
+      let s2 ←
+        lift (Array.to_slice
+          (Array.make 8#usize [
+            116#u8, 98#u8, 122#u8, 32#u8, 116#u8, 98#u8, 122#u8, 50#u8
+            ]))
+      let b2 ← select.listed s2 last
+      if b2
+      then ok 3#u8
+      else
+        let s3 ←
+          lift (Array.to_slice (Array.make 3#usize [ 122#u8, 105#u8, 112#u8 ]))
+        let b3 ← retention.same_bytes last s3
+        if b3
+        then ok 4#u8
+        else ok select.BARE
+
+/-- [gripsack_kernel::select::format]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 161:0-176:1 -/
+def select.format
+  (tokens : Slice (alloc.vec.Vec Std.U8)) : Result (Std.U8 × Std.Usize) := do
+  let n := Slice.len tokens
+  if n >= 3#usize
+  then
+    let i ← n - 2#usize
+    let v ← Slice.index_usize tokens i
+    let s := alloc.vec.Vec.deref v
+    let s1 ←
+      lift (Array.to_slice (Array.make 3#usize [ 116#u8, 97#u8, 114#u8 ]))
+    let b ← retention.same_bytes s s1
+    if b
+    then
+      let i1 ← n - 1#usize
+      let v1 ← Slice.index_usize tokens i1
+      let s2 := alloc.vec.Vec.deref v1
+      let format ← select.tarball s2
+      if format != select.BARE
+      then ok (format, i)
+      else
+        if n >= 2#usize
+        then
+          let v2 ← Slice.index_usize tokens i1
+          let s3 := alloc.vec.Vec.deref v2
+          let format1 ← select.packed s3
+          if format1 != select.BARE
+          then ok (format1, i1)
+          else ok (select.BARE, n)
+        else ok (select.BARE, n)
+    else
+      if n >= 2#usize
+      then
+        let i1 ← n - 1#usize
+        let v1 ← Slice.index_usize tokens i1
+        let s2 := alloc.vec.Vec.deref v1
+        let format ← select.packed s2
+        if format != select.BARE
+        then ok (format, i1)
+        else ok (select.BARE, n)
+      else ok (select.BARE, n)
+  else
+    if n >= 2#usize
+    then
+      let i ← n - 1#usize
+      let v ← Slice.index_usize tokens i
+      let s := alloc.vec.Vec.deref v
+      let format ← select.packed s
+      if format != select.BARE
+      then ok (format, i)
+      else ok (select.BARE, n)
+    else ok (select.BARE, n)
+
+/-- [gripsack_kernel::select::prefix]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 182:4-189:5 -/
+@[rust_loop_body]
+def select.prefix_loop.body
+  (tokens : Slice (alloc.vec.Vec Std.U8)) (keep : Std.Usize)
+  (out : alloc.vec.Vec (alloc.vec.Vec Std.U8)) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (alloc.vec.Vec Std.U8)) × Std.Usize)
+    (alloc.vec.Vec (alloc.vec.Vec Std.U8)))
+  := do
+  let i1 := Slice.len tokens
+  if i < i1
+  then
+    let out1 ←
+      if i < keep
+      then
+        do
+        let v ← Slice.index_usize tokens i
+        let s := alloc.vec.Vec.deref v
+        let token ←
+          alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new
+            Std.U8) s
+        alloc.vec.Vec.push out token
+      else ok out
+    let i2 ← i + 1#usize
+    ok (cont (out1, i2))
+  else ok (done out)
+
+/-- [gripsack_kernel::select::prefix]: loop 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 182:4-189:5 -/
+@[rust_loop]
+def select.prefix_loop
+  (tokens : Slice (alloc.vec.Vec Std.U8)) (keep : Std.Usize)
+  (out : alloc.vec.Vec (alloc.vec.Vec Std.U8)) (i : Std.Usize) :
+  Result (alloc.vec.Vec (alloc.vec.Vec Std.U8))
+  := do
+  loop
+    (fun (out1, i1) => select.prefix_loop.body tokens keep out1 i1)
+    (out, i)
+
+/-- [gripsack_kernel::select::prefix]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 179:0-191:1 -/
+@[reducible]
+def select.prefix
+  (tokens : Slice (alloc.vec.Vec Std.U8)) (keep : Std.Usize) :
+  Result (alloc.vec.Vec (alloc.vec.Vec Std.U8))
+  := do
+  select.prefix_loop tokens keep (alloc.vec.Vec.new (alloc.vec.Vec Std.U8))
+    0#usize
+
+/-- [gripsack_kernel::select::junk]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 195:0-216:1 -/
+def select.junk
+  (tokens : Slice (alloc.vec.Vec Std.U8)) (body : Slice (alloc.vec.Vec Std.U8))
+  (format : Std.U8) :
+  Result Bool
+  := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 4#usize [ 115#u8, 98#u8, 111#u8, 109#u8 ]))
+  let b ← retention.contains_bytes body s
+  if b
+  then ok true
+  else
+    let s1 ←
+      lift (Array.to_slice
+        (Array.make 5#usize [ 100#u8, 101#u8, 98#u8, 117#u8, 103#u8 ]))
+    let b1 ← retention.contains_bytes body s1
+    if b1
+    then ok true
+    else
+      let s2 ←
+        lift (Array.to_slice
+          (Array.make 9#usize [
+            100#u8, 101#u8, 98#u8, 117#u8, 103#u8, 105#u8, 110#u8, 102#u8,
+            111#u8
+            ]))
+      let b2 ← retention.contains_bytes body s2
+      if b2
+      then ok true
+      else
+        let s3 ←
+          lift (Array.to_slice (Array.make 3#usize [ 100#u8, 98#u8, 103#u8 ]))
+        let b3 ← retention.contains_bytes body s3
+        if b3
+        then ok true
+        else
+          let s4 ←
+            lift (Array.to_slice
+              (Array.make 4#usize [ 100#u8, 115#u8, 121#u8, 109#u8 ]))
+          let b4 ← retention.contains_bytes body s4
+          if b4
+          then ok true
+          else
+            if format = select.BARE
+            then
+              let n := Slice.len tokens
+              if n > 0#usize
+              then
+                let s5 ←
+                  lift (Array.to_slice
+                    (Array.make 150#usize [
+                      115#u8, 104#u8, 97#u8, 50#u8, 53#u8, 54#u8, 32#u8,
+                      115#u8, 104#u8, 97#u8, 50#u8, 53#u8, 54#u8, 115#u8,
+                      117#u8, 109#u8, 32#u8, 115#u8, 104#u8, 97#u8, 53#u8,
+                      49#u8, 50#u8, 32#u8, 115#u8, 104#u8, 97#u8, 53#u8, 49#u8,
+                      50#u8, 115#u8, 117#u8, 109#u8, 32#u8, 115#u8, 104#u8,
+                      97#u8, 49#u8, 32#u8, 109#u8, 100#u8, 53#u8, 32#u8,
+                      115#u8, 105#u8, 103#u8, 32#u8, 97#u8, 115#u8, 99#u8,
+                      32#u8, 112#u8, 101#u8, 109#u8, 32#u8, 99#u8, 114#u8,
+                      116#u8, 32#u8, 99#u8, 101#u8, 114#u8, 116#u8, 32#u8,
+                      109#u8, 105#u8, 110#u8, 105#u8, 115#u8, 105#u8, 103#u8,
+                      32#u8, 115#u8, 98#u8, 111#u8, 109#u8, 32#u8, 115#u8,
+                      112#u8, 100#u8, 120#u8, 32#u8, 99#u8, 100#u8, 120#u8,
+                      32#u8, 105#u8, 110#u8, 116#u8, 111#u8, 116#u8, 111#u8,
+                      32#u8, 106#u8, 115#u8, 111#u8, 110#u8, 108#u8, 32#u8,
+                      106#u8, 115#u8, 111#u8, 110#u8, 32#u8, 116#u8, 120#u8,
+                      116#u8, 32#u8, 100#u8, 101#u8, 98#u8, 32#u8, 114#u8,
+                      112#u8, 109#u8, 32#u8, 97#u8, 112#u8, 107#u8, 32#u8,
+                      97#u8, 112#u8, 112#u8, 105#u8, 109#u8, 97#u8, 103#u8,
+                      101#u8, 32#u8, 122#u8, 115#u8, 121#u8, 110#u8, 99#u8,
+                      32#u8, 109#u8, 115#u8, 105#u8, 32#u8, 101#u8, 120#u8,
+                      101#u8, 32#u8, 100#u8, 109#u8, 103#u8, 32#u8, 112#u8,
+                      107#u8, 103#u8
+                      ]))
+                let i ← n - 1#usize
+                let v ← Slice.index_usize tokens i
+                let s6 := alloc.vec.Vec.deref v
+                select.listed s5 s6
+              else ok false
+            else
+              let n := Slice.len body
+              if n > 0#usize
+              then
+                let i ← n - 1#usize
+                let v ← Slice.index_usize body i
+                let s5 := alloc.vec.Vec.deref v
+                let s6 ←
+                  lift (Array.to_slice
+                    (Array.make 3#usize [ 112#u8, 107#u8, 103#u8 ]))
+                retention.same_bytes s5 s6
+              else ok false
+
+/-- [gripsack_kernel::select::classify]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 219:0-243:1
+    Visibility: public -/
+def select.classify («name» : Slice Std.U8) : Result select.Facts := do
+  let tokens ← select.tokens «name»
+  let s := alloc.vec.Vec.deref tokens
+  let (format, keep) ← select.format s
+  let s1 := alloc.vec.Vec.deref tokens
+  let body ← select.prefix s1 keep
+  let s2 := alloc.vec.Vec.deref body
+  let s3 ←
+    lift (Array.to_slice
+      (Array.make 5#usize [ 108#u8, 105#u8, 110#u8, 117#u8, 120#u8 ]))
+  let b ← retention.contains_bytes s2 s3
+  let linux ←
+    if b
+    then
+      do
+      let s4 := alloc.vec.Vec.deref body
+      let s5 ←
+        lift (Array.to_slice
+          (Array.make 7#usize [
+            97#u8, 110#u8, 100#u8, 114#u8, 111#u8, 105#u8, 100#u8
+            ]))
+      let b1 ← retention.contains_bytes s4 s5
+      ok (¬ b1)
+    else ok false
+  let s4 := alloc.vec.Vec.deref body
+  let s5 ←
+    lift (Array.to_slice
+      (Array.make 5#usize [ 97#u8, 109#u8, 100#u8, 54#u8, 52#u8 ]))
+  let b1 ← retention.contains_bytes s4 s5
+  let x64 ←
+    if b1
+    then ok true
+    else
+      do
+      let s6 := alloc.vec.Vec.deref body
+      let s7 ←
+        lift (Array.to_slice (Array.make 3#usize [ 120#u8, 54#u8, 52#u8 ]))
+      let b2 ← retention.contains_bytes s6 s7
+      if b2
+      then ok true
+      else
+        let s8 := alloc.vec.Vec.deref body
+        let s9 ←
+          lift (Array.to_slice (Array.make 3#usize [ 120#u8, 56#u8, 54#u8 ]))
+        let s10 ← lift (Array.to_slice (Array.make 2#usize [ 54#u8, 52#u8 ]))
+        select.adjacent s8 s9 s10
+  let s6 := alloc.vec.Vec.deref tokens
+  let s7 := alloc.vec.Vec.deref body
+  let junk ← select.junk s6 s7 format
+  let s8 := alloc.vec.Vec.deref body
+  let s9 ←
+    lift (Array.to_slice
+      (Array.make 4#usize [ 109#u8, 117#u8, 115#u8, 108#u8 ]))
+  let b2 ← retention.contains_bytes s8 s9
+  if b2
+  then ok { format, body, linux, x64, junk, libc := select.Linkage.Musl }
+  else
+    let s10 := alloc.vec.Vec.deref body
+    let s11 ←
+      lift (Array.to_slice
+        (Array.make 6#usize [ 115#u8, 116#u8, 97#u8, 116#u8, 105#u8, 99#u8 ]))
+    let b3 ← retention.contains_bytes s10 s11
+    if b3
+    then ok { format, body, linux, x64, junk, libc := select.Linkage.Musl }
+    else
+      let s12 := alloc.vec.Vec.deref body
+      let s13 ←
+        lift (Array.to_slice (Array.make 3#usize [ 103#u8, 110#u8, 117#u8 ]))
+      let b4 ← retention.contains_bytes s12 s13
+      if b4
+      then ok { format, body, linux, x64, junk, libc := select.Linkage.Gnu }
+      else
+        let s14 := alloc.vec.Vec.deref body
+        let s15 ←
+          lift (Array.to_slice
+            (Array.make 5#usize [ 103#u8, 108#u8, 105#u8, 98#u8, 99#u8 ]))
+        let b5 ← retention.contains_bytes s14 s15
+        if b5
+        then ok { format, body, linux, x64, junk, libc := select.Linkage.Gnu }
+        else
+          ok { format, body, linux, x64, junk, libc := select.Linkage.Unknown }
+
+/-- [gripsack_kernel::select::candidate]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 246:0-248:1
+    Visibility: public -/
+def select.candidate (facts : select.Facts) : Result Bool := do
+  if facts.linux
+  then if facts.x64
+       then ok (¬ facts.junk)
+       else ok false
+  else ok false
+
+/-- [gripsack_kernel::select::preferred]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 251:0-259:1
+    Visibility: public -/
+def select.preferred
+  (libc : select.Linkage) (preference : select.Libc) : Result Bool := do
+  match libc with
+  | select.Linkage.Musl =>
+    match preference with
+    | select.Libc.Musl => ok true
+    | select.Libc.Gnu => ok false
+  | select.Linkage.Gnu =>
+    match preference with
+    | select.Libc.Musl => ok false
+    | select.Libc.Gnu => ok true
+  | select.Linkage.Unknown =>
+    match preference with
+    | select.Libc.Musl => ok false
+    | select.Libc.Gnu => ok false
+
+/-- [gripsack_kernel::select::rank]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 263:0-271:1
+    Visibility: public -/
+def select.rank
+  (facts : select.Facts) (preference : select.Libc) : Result Std.U8 := do
+  let b ← select.preferred facts.libc preference
+  let libc ← if b
+               then ok 0#u8
+               else ok 2#u8
+  let bare ← if facts.format = select.BARE
+               then ok 1#u8
+               else ok 0#u8
+  libc + bare
+
+/-- [gripsack_kernel::select::version]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 282:0-290:1 -/
+def select.version (token : Slice Std.U8) : Result Bool := do
+  let b ← core.slice.Slice.is_empty token
+  if b
+  then ok false
+  else
+    let i ← Slice.index_usize token 0#usize
+    let b1 ← select.between i 48#u8 57#u8
+    if b1
+    then ok true
+    else
+      let i1 := Slice.len token
+      if i1 > 1#usize
+      then
+        if i = 118#u8
+        then
+          let i2 ← Slice.index_usize token 1#usize
+          select.between i2 48#u8 57#u8
+        else ok false
+      else ok false
+
+/-- [gripsack_kernel::select::word]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 274:0-279:1 -/
+def select.word (token : Slice Std.U8) : Result Bool := do
+  let s ←
+    lift (Array.to_slice
+      (Array.make 55#usize [
+        108#u8, 105#u8, 110#u8, 117#u8, 120#u8, 32#u8, 117#u8, 110#u8, 107#u8,
+        110#u8, 111#u8, 119#u8, 110#u8, 32#u8, 120#u8, 56#u8, 54#u8, 32#u8,
+        54#u8, 52#u8, 32#u8, 97#u8, 109#u8, 100#u8, 54#u8, 52#u8, 32#u8,
+        120#u8, 54#u8, 52#u8, 32#u8, 109#u8, 117#u8, 115#u8, 108#u8, 32#u8,
+        103#u8, 110#u8, 117#u8, 32#u8, 103#u8, 108#u8, 105#u8, 98#u8, 99#u8,
+        32#u8, 115#u8, 116#u8, 97#u8, 116#u8, 105#u8, 99#u8, 32#u8, 112#u8,
+        99#u8
+        ]))
+  let b ← select.listed s token
+  if b
+  then ok false
+  else let b1 ← select.version token
+       ok (¬ b1)
+
+/-- [gripsack_kernel::select::stray]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 293:0-295:1 -/
+def select.stray
+  (token : Slice Std.U8) (b : Slice (alloc.vec.Vec Std.U8)) : Result Bool := do
+  let b1 ← select.word token
+  if b1
+  then let b2 ← retention.contains_bytes b token
+       ok (¬ b2)
+  else ok false
+
+/-- [gripsack_kernel::select::within]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 300:4-307:1 -/
+@[rust_loop_body]
+def select.within_loop.body
+  (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len a
+  if i < i1
+  then
+    let v ← Slice.index_usize a i
+    let s := alloc.vec.Vec.deref v
+    let b1 ← select.stray s b
+    if b1
+    then ok (done false)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done true)
+
+/-- [gripsack_kernel::select::within]: loop 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 300:4-307:1 -/
+@[rust_loop]
+def select.within_loop
+  (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => select.within_loop.body a b i1)
+    i
+
+/-- [gripsack_kernel::select::within]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 298:0-307:1 -/
+@[reducible]
+def select.within
+  (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8)) :
+  Result Bool
+  := do
+  select.within_loop a b 0#usize
+
+/-- [gripsack_kernel::select::same_tokens]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 315:4-322:1 -/
+@[rust_loop_body]
+def select.same_tokens_loop.body
+  (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len a
+  if i < i1
+  then
+    let v ← Slice.index_usize a i
+    let s := alloc.vec.Vec.deref v
+    let v1 ← Slice.index_usize b i
+    let s1 := alloc.vec.Vec.deref v1
+    let b1 ← retention.same_bytes s s1
+    if b1
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else ok (done false)
+  else ok (done true)
+
+/-- [gripsack_kernel::select::same_tokens]: loop 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 315:4-322:1 -/
+@[rust_loop]
+def select.same_tokens_loop
+  (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => select.same_tokens_loop.body a b i1)
+    i
+
+/-- [gripsack_kernel::select::same_tokens]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 310:0-322:1 -/
+def select.same_tokens
+  (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8)) :
+  Result Bool
+  := do
+  let i := Slice.len a
+  let i1 := Slice.len b
+  if i != i1
+  then ok false
+  else select.same_tokens_loop a b 0#usize
+
+/-- [gripsack_kernel::select::beats]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 325:0-335:1
+    Visibility: public -/
+def select.beats
+  (a : select.Facts) (b : select.Facts) (preference : select.Libc) :
+  Result Bool
+  := do
+  let left ← select.rank a preference
+  let right ← select.rank b preference
+  if left != right
+  then ok (left < right)
+  else
+    if a.format < b.format
+    then
+      let s := alloc.vec.Vec.deref a.body
+      let s1 := alloc.vec.Vec.deref b.body
+      let b1 ← select.same_tokens s s1
+      if b1
+      then ok true
+      else
+        let s2 := alloc.vec.Vec.deref a.body
+        let s3 := alloc.vec.Vec.deref b.body
+        let b2 ← select.within s2 s3
+        if b2
+        then
+          let s4 := alloc.vec.Vec.deref b.body
+          let s5 := alloc.vec.Vec.deref a.body
+          let b3 ← select.within s4 s5
+          ok (¬ b3)
+        else ok false
+    else
+      let s := alloc.vec.Vec.deref a.body
+      let s1 := alloc.vec.Vec.deref b.body
+      let b1 ← select.within s s1
+      if b1
+      then
+        let s2 := alloc.vec.Vec.deref b.body
+        let s3 := alloc.vec.Vec.deref a.body
+        let b2 ← select.within s2 s3
+        ok (¬ b2)
+      else ok false
+
+/-- [gripsack_kernel::select::classify_all]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 340:4-343:5 -/
+@[rust_loop_body]
+def select.classify_all_loop.body
+  (names : Slice (alloc.vec.Vec Std.U8)) (out : alloc.vec.Vec select.Facts)
+  (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec select.Facts) × Std.Usize)
+    (alloc.vec.Vec select.Facts))
+  := do
+  let i1 := Slice.len names
+  if i < i1
+  then
+    let v ← Slice.index_usize names i
+    let s := alloc.vec.Vec.deref v
+    let f ← select.classify s
+    let out1 ← alloc.vec.Vec.push out f
+    let i2 ← i + 1#usize
+    ok (cont (out1, i2))
+  else ok (done out)
+
+/-- [gripsack_kernel::select::classify_all]: loop 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 340:4-343:5 -/
+@[rust_loop]
+def select.classify_all_loop
+  (names : Slice (alloc.vec.Vec Std.U8)) (out : alloc.vec.Vec select.Facts)
+  (i : Std.Usize) :
+  Result (alloc.vec.Vec select.Facts)
+  := do
+  loop
+    (fun (out1, i1) => select.classify_all_loop.body names out1 i1)
+    (out, i)
+
+/-- [gripsack_kernel::select::classify_all]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 337:0-345:1 -/
+@[reducible]
+def select.classify_all
+  (names : Slice (alloc.vec.Vec Std.U8)) :
+  Result (alloc.vec.Vec select.Facts)
+  := do
+  select.classify_all_loop names (alloc.vec.Vec.new select.Facts) 0#usize
+
+/-- [gripsack_kernel::select::outranks]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 348:0-350:1 -/
+def select.outranks
+  (facts : Slice select.Facts) (preference : select.Libc) (j : Std.Usize)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  if j != i
+  then
+    let f ← Slice.index_usize facts j
+    let b ← select.candidate f
+    if b
+    then let f1 ← Slice.index_usize facts i
+         select.beats f f1 preference
+    else ok false
+  else ok false
+
+/-- [gripsack_kernel::select::unanswered]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 353:0-355:1 -/
+def select.unanswered
+  (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize)
+  (j : Std.Usize) :
+  Result Bool
+  := do
+  if j != i
+  then
+    let f ← Slice.index_usize facts j
+    let b ← select.candidate f
+    if b
+    then
+      let f1 ← Slice.index_usize facts i
+      let b1 ← select.beats f1 f preference
+      ok (¬ b1)
+    else ok false
+  else ok false
+
+/-- [gripsack_kernel::select::beats_every]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 360:4-367:1 -/
+@[rust_loop_body]
+def select.beats_every_loop.body
+  (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize)
+  (j : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len facts
+  if j < i1
+  then
+    let b ← select.unanswered facts preference i j
+    if b
+    then ok (done false)
+    else let j1 ← j + 1#usize
+         ok (cont j1)
+  else ok (done true)
+
+/-- [gripsack_kernel::select::beats_every]: loop 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 360:4-367:1 -/
+@[rust_loop]
+def select.beats_every_loop
+  (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize)
+  (j : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun j1 => select.beats_every_loop.body facts preference i j1)
+    j
+
+/-- [gripsack_kernel::select::beats_every]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 358:0-367:1 -/
+@[reducible]
+def select.beats_every
+  (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize) :
+  Result Bool
+  := do
+  select.beats_every_loop facts preference i 0#usize
+
+/-- [gripsack_kernel::select::beaten]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 372:4-379:1 -/
+@[rust_loop_body]
+def select.beaten_loop.body
+  (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize)
+  (j : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len facts
+  if j < i1
+  then
+    let b ← select.outranks facts preference j i
+    if b
+    then ok (done true)
+    else let j1 ← j + 1#usize
+         ok (cont j1)
+  else ok (done false)
+
+/-- [gripsack_kernel::select::beaten]: loop 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 372:4-379:1 -/
+@[rust_loop]
+def select.beaten_loop
+  (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize)
+  (j : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun j1 => select.beaten_loop.body facts preference i j1)
+    j
+
+/-- [gripsack_kernel::select::beaten]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 370:0-379:1 -/
+@[reducible]
+def select.beaten
+  (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize) :
+  Result Bool
+  := do
+  select.beaten_loop facts preference i 0#usize
+
+/-- [gripsack_kernel::select::open]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 382:0-384:1 -/
+def select.open
+  (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize) :
+  Result Bool
+  := do
+  let f ← Slice.index_usize facts i
+  let b ← select.candidate f
+  if b
+  then let b1 ← select.beaten facts preference i
+       ok (¬ b1)
+  else ok false
+
+/-- [gripsack_kernel::select::unbeaten]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 390:4-395:5 -/
+@[rust_loop_body]
+def select.unbeaten_loop.body
+  (facts : Slice select.Facts) (preference : select.Libc)
+  (out : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
+    Std.Usize))
+  := do
+  let i1 := Slice.len facts
+  if i < i1
+  then
+    let b ← select.open facts preference i
+    let out1 ← if b
+                 then alloc.vec.Vec.push out i
+                 else ok out
+    let i2 ← i + 1#usize
+    ok (cont (out1, i2))
+  else ok (done out)
+
+/-- [gripsack_kernel::select::unbeaten]: loop 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 390:4-395:5 -/
+@[rust_loop]
+def select.unbeaten_loop
+  (facts : Slice select.Facts) (preference : select.Libc)
+  (out : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  loop
+    (fun (out1, i1) => select.unbeaten_loop.body facts preference out1 i1)
+    (out, i)
+
+/-- [gripsack_kernel::select::unbeaten]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 387:0-397:1 -/
+@[reducible]
+def select.unbeaten
+  (facts : Slice select.Facts) (preference : select.Libc) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  select.unbeaten_loop facts preference (alloc.vec.Vec.new Std.Usize) 0#usize
+
+/-- [gripsack_kernel::select::matching]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 403:4-408:5 -/
+@[rust_loop_body]
+def select.matching_loop.body
+  (names : Slice (alloc.vec.Vec Std.U8)) (asset : glob.Glob)
+  (out : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
+    Std.Usize))
+  := do
+  let i1 := Slice.len names
+  if i < i1
+  then
+    let s := alloc.vec.Vec.deref asset.pattern
+    let v ← Slice.index_usize names i
+    let s1 := alloc.vec.Vec.deref v
+    let b ← glob.matches s s1
+    let out1 ← if b
+                 then alloc.vec.Vec.push out i
+                 else ok out
+    let i2 ← i + 1#usize
+    ok (cont (out1, i2))
+  else ok (done out)
+
+/-- [gripsack_kernel::select::matching]: loop 0:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 403:4-408:5 -/
+@[rust_loop]
+def select.matching_loop
+  (names : Slice (alloc.vec.Vec Std.U8)) (asset : glob.Glob)
+  (out : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  loop
+    (fun (out1, i1) => select.matching_loop.body names asset out1 i1)
+    (out, i)
+
+/-- [gripsack_kernel::select::matching]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 400:0-410:1 -/
+@[reducible]
+def select.matching
+  (names : Slice (alloc.vec.Vec Std.U8)) (asset : glob.Glob) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  select.matching_loop names asset (alloc.vec.Vec.new Std.Usize) 0#usize
+
+/-- [gripsack_kernel::select::settle]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 413:0-421:1 -/
+def select.settle (found : alloc.vec.Vec Std.Usize) : Result select.Pick := do
+  let i := alloc.vec.Vec.len found
+  if i = 1#usize
+  then
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+        found 0#usize
+    ok (select.Pick.One i1)
+  else
+    let b ← alloc.vec.Vec.is_empty found
+    if b
+    then ok select.Pick.None
+    else ok (select.Pick.Many found)
+
+/-- [gripsack_kernel::select::select]:
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 424:0-437:1
+    Visibility: public -/
+def select.select
+  (names : Slice (alloc.vec.Vec Std.U8)) (request : select.Request) :
+  Result select.Pick
+  := do
+  match request with
+  | select.Request.Infer preference =>
+    let facts ← select.classify_all names
+    let s := alloc.vec.Vec.deref facts
+    let «open» ← select.unbeaten s preference
+    let i := alloc.vec.Vec.len «open»
+    if i = 1#usize
+    then
+      let s1 := alloc.vec.Vec.deref facts
+      let i1 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize)
+          «open» 0#usize
+      let b ← select.beats_every s1 preference i1
+      if b
+      then select.settle «open»
+      else ok (select.Pick.Many «open»)
+    else select.settle «open»
+  | select.Request.Named asset =>
+    let v ← select.matching names asset
+    select.settle v
+
 /-- [gripsack_kernel::selection::{gripsack_kernel::selection::TransactionId}::from_bytes]:
     Source: 'crates/gripsack-kernel/src/selection.rs', lines 16:4-18:5
     Visibility: public -/
@@ -3649,5 +4875,241 @@ def selection.SelectionIdentity.same
       if b1
       then selection.TransactionId.same ta tb
       else ok false
+
+/-- [gripsack_kernel::tree::Kind]
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 15:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree.Kind where
+| Dir : tree.Kind
+| Program : tree.Kind
+| Script : tree.Kind
+| Library : tree.Kind
+| Other : tree.Kind
+
+/-- [gripsack_kernel::tree::Entry]
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 24:0-27:1
+    Visibility: public -/
+structure tree.Entry where
+  path : alloc.vec.Vec (alloc.vec.Vec Std.U8)
+  kind : tree.Kind
+
+/-- [gripsack_kernel::tree::Tier]
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 30:0-34:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree.Tier where
+| Bin : tree.Tier
+| Root : tree.Tier
+| UsrBin : tree.Tier
+
+/-- [gripsack_kernel::tree::rooted]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 40:4-54:1 -/
+@[rust_loop_body]
+def tree.rooted_loop.body
+  (entries : Slice tree.Entry) (top : Slice Std.U8) (below : Bool)
+  (i : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  let i1 := Slice.len entries
+  if i < i1
+  then
+    let e ← Slice.index_usize entries i
+    let b ← alloc.vec.Vec.is_empty e.path
+    if b
+    then ok (done false)
+    else
+      let v ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          (alloc.vec.Vec Std.U8)) e.path 0#usize
+      let s := alloc.vec.Vec.deref v
+      let b1 ← retention.same_bytes s top
+      if b1
+      then
+        let i2 := alloc.vec.Vec.len e.path
+        let below1 ← if i2 > 1#usize
+                       then ok true
+                       else ok below
+        let i3 ← i + 1#usize
+        ok (cont (below1, i3))
+      else ok (done false)
+  else ok (done below)
+
+/-- [gripsack_kernel::tree::rooted]: loop 0:
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 40:4-54:1 -/
+@[rust_loop]
+def tree.rooted_loop
+  (entries : Slice tree.Entry) (top : Slice Std.U8) (below : Bool)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (below1, i1) => tree.rooted_loop.body entries top below1 i1)
+    (below, i)
+
+/-- [gripsack_kernel::tree::rooted]:
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 37:0-54:1 -/
+@[reducible]
+def tree.rooted
+  (entries : Slice tree.Entry) (top : Slice Std.U8) : Result Bool := do
+  tree.rooted_loop entries top false 0#usize
+
+/-- [gripsack_kernel::tree::strip]:
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 58:0-67:1
+    Visibility: public -/
+def tree.strip (entries : Slice tree.Entry) : Result Std.Usize := do
+  let b ← core.slice.Slice.is_empty entries
+  if b
+  then ok 0#usize
+  else
+    let e ← Slice.index_usize entries 0#usize
+    let b1 ← alloc.vec.Vec.is_empty e.path
+    if b1
+    then ok 0#usize
+    else
+      let v ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          (alloc.vec.Vec Std.U8)) e.path 0#usize
+      let s := alloc.vec.Vec.deref v
+      let b2 ← tree.rooted entries s
+      if b2
+      then ok 1#usize
+      else ok 0#usize
+
+/-- [gripsack_kernel::tree::executable]:
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 70:0-75:1
+    Visibility: public -/
+def tree.executable (kind : tree.Kind) : Result Bool := do
+  match kind with
+  | tree.Kind.Dir => ok false
+  | tree.Kind.Program => ok true
+  | tree.Kind.Script => ok true
+  | tree.Kind.Library => ok false
+  | tree.Kind.Other => ok false
+
+/-- [gripsack_kernel::tree::placed]:
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 78:0-90:1
+    Visibility: public -/
+def tree.placed
+  (path : Slice (alloc.vec.Vec Std.U8)) (strip : Std.Usize) (tier : tree.Tier)
+  :
+  Result Bool
+  := do
+  let n := Slice.len path
+  match tier with
+  | tree.Tier.Bin =>
+    if n >= 2#usize
+    then
+      let i ← n - 2#usize
+      if i = strip
+      then
+        let v ← Slice.index_usize path strip
+        let s := alloc.vec.Vec.deref v
+        let s1 ←
+          lift (Array.to_slice (Array.make 3#usize [ 98#u8, 105#u8, 110#u8 ]))
+        retention.same_bytes s s1
+      else ok false
+    else ok false
+  | tree.Tier.Root =>
+    if n >= 1#usize
+    then let i ← n - 1#usize
+         ok (i = strip)
+    else ok false
+  | tree.Tier.UsrBin =>
+    if n >= 3#usize
+    then
+      let i ← n - 3#usize
+      if i = strip
+      then
+        let v ← Slice.index_usize path strip
+        let s := alloc.vec.Vec.deref v
+        let s1 ←
+          lift (Array.to_slice (Array.make 3#usize [ 117#u8, 115#u8, 114#u8 ]))
+        let b ← retention.same_bytes s s1
+        if b
+        then
+          let i1 ← strip + 1#usize
+          let v1 ← Slice.index_usize path i1
+          let s2 := alloc.vec.Vec.deref v1
+          let s3 ←
+            lift (Array.to_slice
+              (Array.make 3#usize [ 98#u8, 105#u8, 110#u8 ]))
+          retention.same_bytes s2 s3
+        else ok false
+      else ok false
+    else ok false
+
+/-- [gripsack_kernel::tree::member]:
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 93:0-95:1
+    Visibility: public -/
+def tree.member
+  (entry : tree.Entry) (strip : Std.Usize) (tier : tree.Tier) :
+  Result Bool
+  := do
+  let b ← tree.executable entry.kind
+  if b
+  then let s := alloc.vec.Vec.deref entry.path
+       tree.placed s strip tier
+  else ok false
+
+/-- [gripsack_kernel::tree::tier]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 101:4-106:5 -/
+@[rust_loop_body]
+def tree.tier_loop.body
+  (entries : Slice tree.Entry) (strip : Std.Usize) (tier : tree.Tier)
+  (out : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
+    Std.Usize))
+  := do
+  let i1 := Slice.len entries
+  if i < i1
+  then
+    let e ← Slice.index_usize entries i
+    let b ← tree.member e strip tier
+    let out1 ← if b
+                 then alloc.vec.Vec.push out i
+                 else ok out
+    let i2 ← i + 1#usize
+    ok (cont (out1, i2))
+  else ok (done out)
+
+/-- [gripsack_kernel::tree::tier]: loop 0:
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 101:4-106:5 -/
+@[rust_loop]
+def tree.tier_loop
+  (entries : Slice tree.Entry) (strip : Std.Usize) (tier : tree.Tier)
+  (out : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  loop
+    (fun (out1, i1) => tree.tier_loop.body entries strip tier out1 i1)
+    (out, i)
+
+/-- [gripsack_kernel::tree::tier]:
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 98:0-108:1 -/
+@[reducible]
+def tree.tier
+  (entries : Slice tree.Entry) (strip : Std.Usize) (tier : tree.Tier) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  tree.tier_loop entries strip tier (alloc.vec.Vec.new Std.Usize) 0#usize
+
+/-- [gripsack_kernel::tree::commands]:
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 111:0-121:1
+    Visibility: public -/
+def tree.commands
+  (entries : Slice tree.Entry) (strip : Std.Usize) :
+  Result (alloc.vec.Vec Std.Usize)
+  := do
+  let bin ← tree.tier entries strip tree.Tier.Bin
+  let b ← alloc.vec.Vec.is_empty bin
+  if b
+  then
+    let root ← tree.tier entries strip tree.Tier.Root
+    let b1 ← alloc.vec.Vec.is_empty root
+    if b1
+    then tree.tier entries strip tree.Tier.UsrBin
+    else ok root
+  else ok bin
 
 end gripsack_kernel
