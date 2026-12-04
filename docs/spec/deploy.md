@@ -56,7 +56,7 @@ pub fn carry(from: Option<&Entry>, to: Entry) -> Entry;                    // a 
 pub fn worklist(from: &Manifest, to: &Manifest) -> Vec<DestId>;            // from ∪ to; what only `from` has comes first
 pub fn same(a: &Manifest, b: &Manifest) -> bool;
 pub enum Area { Shared, Private }                                          // the roots store/ and private/ (store.md)
-pub fn area(mode: Mode) -> Area;                                           // Shared for Link, Private for Copy and Block; what came out of $HOME is always Private
+pub fn area(mode: Mode) -> Area;                                           // Shared for Link, Private for Copy and Block; what came out of a destination is always Private
 
 // gripsack-kernel::converge
 pub fn start(from: Manifest, to: Manifest) -> (Converge, Command);          // no consent: it is `displaced` in `to`
