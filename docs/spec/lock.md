@@ -16,6 +16,7 @@ pub enum Request { Complete, UpdateAll, Update(Vec<NameId>) }
 pub enum Action { Keep, Resolve, Move, Drop }
 pub fn plan(declared: &[(NameId, SpecDigest)], locked: &[(NameId, SpecDigest)], request: &Request) -> Vec<(NameId, Action)>;
 pub fn settled(plan: &[(NameId, Action)]) -> bool;       // every action is Keep
+pub fn unknown(declared: &[(NameId, SpecDigest)], request: &Request) -> Vec<NameId>;   // the names of an Update that are not declared
 
 // gripsack-kernel::version
 pub struct Tag { pub parts: Vec<u64>, pub prerelease: bool }   // parts is empty when the tag is not a version
@@ -50,7 +51,7 @@ pub enum Mode { Write, Check, Locked }
 | Declared, in the lock, spec equal | Keep | Move | Move if named, else Keep |
 | In the lock, not declared | Drop | Drop | Drop |
 
-A name in `Update(names)` that is not declared is `E0221`. `Resolve` and `Move` do the same work (resolve against the remote); they differ in what is printed (`Locked` or `old → new`).
+A name in `Update(names)` that is not declared is `E0221`: `unknown` lists them. A name occurs once in `declared` and once in `locked`, and the plan lists the declared tools in their order and then the dropped ones. `Resolve` and `Move` do the same work (resolve against the remote); they differ in what is printed (`Locked` or `old → new`).
 
 | Mode | Then |
 |---|---|
@@ -65,7 +66,7 @@ tags, assets (Net) ─► version::choose ─► select::select ─► download,
                   ─► tree::strip, tree::commands, ELF facts ─► LockedTool
 ```
 
-- **Version choice.** `wanted` is the numeric prefix the manifest gave (`"14"` is `[14]`; none is `[]`). A tag's `parts` are its leading numeric components after an optional `v`. `choose` returns the tag with the greatest `parts` among those that are not pre-releases and whose `parts` start with `wanted`; equal `parts` resolve to the earlier position in `tags`. A requirement that is not numeric (`@nightly`) selects the tag with exactly that name, pre-release or not, in the driver. No tag: `E0222`.
+- **Version choice.** `wanted` is the numeric prefix the manifest gave (`"14"` is `[14]`; none is `[]`). A tag's `parts` are its leading numeric components after an optional `v`. `choose` returns the tag with the greatest `parts` among those that are versions, are not pre-releases and whose `parts` start with `wanted`; equal `parts` resolve to the earlier position in `tags`. Parts are compared as numbers from the left, and a version that continues another is the greater: `1.2` is less than `1.2.0`. A requirement that is not numeric (`@nightly`) selects the tag with exactly that name, pre-release or not, in the driver. No tag: `E0222`.
 - **Integrity when locking.** The download's SHA-256 is compared with the digest the release API reports for the asset, when it reports one; a mismatch is `E0301`.
 - **Conda** is one solve by the helper; the lock records every package of the solve. **Git** records the commit and tree digest; a full commit in the manifest never moves.
 - **Which sources infer.** A download (`github:`, `url:`) gets its `strip`, its commands and its ELF facts from the rules of [select.md](select.md). A working tree (`git:`, `path:`) is taken as it is: nothing is stripped, it exposes only the commands `bin` names, and the ELF facts are read for those.
@@ -90,9 +91,9 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 | ID | Statement | Kind | Evidence |
 |---|---|---|---|
 | `LOCK-1` | The plan has exactly one action per name in `declared ∪ locked`; the names that are not `Drop` are exactly the declared ones | lean | `Gripsack.Kernel.Lock.plan_covers` |
-| `LOCK-2` | Minimal change: a locked tool with an equal spec is `Keep` unless the request names it. `Complete` moves no pin and `Update(names)` moves only `names` | lean | `Gripsack.Kernel.Lock.plan_minimal` |
+| `LOCK-2` | Minimal change: a locked tool with an equal spec is `Keep` unless the request names it. `Complete` moves no pin and `Update(names)` moves only `names` | lean | `Gripsack.Kernel.Lock.plan_minimal`, `Gripsack.Kernel.Lock.plan_complete_moves_nothing`, `Gripsack.Kernel.Lock.plan_update_moves_named` |
 | `LOCK-3` | `settled` is true exactly when the lock already answers the manifest: same names, equal specs | lean | `Gripsack.Kernel.Lock.settled_iff` |
-| `LOCK-4` | `choose` returns a non-pre-release tag whose parts start with `wanted`, and no such tag has greater parts | lean | `Gripsack.Kernel.Version.choose_greatest` |
+| `LOCK-4` | `choose` returns a tag that is a version, is not a pre-release and whose parts start with `wanted`; no such tag has greater parts, and of equal ones it is the first | lean | `Gripsack.Kernel.Version.choose_greatest` |
 | `LOCK-5` | Under `Locked` and under `lock --check` nothing is written and no connection is opened | type | `ensure_locked(&impl FsRead, …)`; no `Fs`, `Net` or `Spawn` parameter |
 | `LOCK-6` | `write` is a function of the lock's data: `write(read(write(l))) = write(l)`, and no clock, host name or absolute path can enter (the driver has no `Clock` and `LockedTool` has no path field) | test | `crates/gripsack-manifest/tests/lock.rs::write_is_canonical` |
 | `LOCK-7` | A `Keep` tool's block is byte-identical after any command | test | `crates/gripsack-engine/tests/lock.rs::kept_blocks_are_untouched` |
