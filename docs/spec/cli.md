@@ -36,7 +36,7 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `lock`, `update` | project or home | `lock::ensure` | `Fs`, `Net`, `Spawn`, `Clock`; none with `--check` on `lock` | workspace |
 | `sync` | project or home | `env::prepare` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
 | `run`, `shell` | project or home | `env::prepare`, `env::launch` | the same | the same |
-| `plan` | home | `home_plan`, `deploy::preview` (observes and decides; performs nothing) | — | lifecycle shared |
+| `plan` | home | `home_plan`, `deploy::preview` (observes and decides; performs nothing). With `--check`, exits 1 unless `apply` would do nothing | — | lifecycle shared |
 | `apply` | home | `recover`, `stage`, `commit`, `converge` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, lifecycle, store shared |
 | `rollback` | home | `recover`, `rollback`, `converge` | `Fs`, `Spawn` | lifecycle |
 | `generations`, `status` | home | `state::read` | — | lifecycle shared |
@@ -50,7 +50,11 @@ Reserved in 1.0.0 and answered with `E0701`: `add`, `remove`, `adopt`, `env`, `h
 
 **Environment of `plan` and `apply`:** the name given; `default` for the default; with no name, the environment of the current generation ([machines.md](machines.md)). A bare `--take-over` consents for every drifted destination of the plan, so it is written after the name.
 
-**Global options:** `-C DIR`, `--home`, `--locked`, `--yes`; `--json` on `check` and `plan`.
+**Who owns a path.** `grip status PATH` says whether a path is a destination of the current generation, and then its mode, the layer that supplies it and what it displaced. It is what `why-owns` was. Its `--json` comes with 1.3.0 (#327); until then a script reads the managed destinations from `grip plan --json`, which lists every destination of the plan with its action, also those with nothing to do.
+
+**`plan --check`** is the read-only question "is this home what the workspace says": it exits 0 when the manifest equals the current generation's, every destination is `met` and no convergence is pending ([deploy.md](deploy.md), T7), and 1 otherwise. Per-destination drift in `status` is 1.3.0 (#325).
+
+**Global options:** `-C DIR`, `--home`, `--locked`, `--yes`; `--json` on `check` and `plan`; `--check` on `lock`, `update`, `plan` and `self-update`.
 
 **Exit status:** 0 success; 1 a `--check` found a difference; 2 anything else. `run` returns the command's own status.
 
@@ -67,11 +71,11 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 
 | Range | Area | Codes |
 |---|---|---|
-| `E01xx` | `gripsack.toml` | `E0101` TOML syntax or duplicate key · `E0102` unknown key · `E0103` wrong type · `E0104` unknown source or malformed tool string · `E0105` invalid name · `E0106` invalid path or destination · `E0107` invalid glob · `E0108` invalid version requirement · `E0109` key not valid for this source · `E0110` invalid download mirror (not an `https` prefix ending in `/`, or with credentials) · `E0120` tool name used twice · `E0121` unknown tool · `E0122` unknown environment in the file · `E0123` `PATH` in `[env]` · `E0124` unsupported `schema` · `E0125` hook interpreter is not a tool · `E0126` a `[files]` source is missing or its glob does not match exactly one entry · `E0127` invalid `extends` · `E0128` a file under `home/` or `home.NAME/` is hidden by a `[files]` entry · `E0129` one destination lies inside another or is given twice · `W0130` home-only table in a project · `W0131` a `home.NAME/` directory matches no environment |
-| `E02xx` | Lock and inference | `E0201` · `E0202` · `E0211` to `E0215` · `E0220` to `E0223` ([lock.md](lock.md), [select.md](select.md)) |
-| `E03xx` | Fetch and integrity | `E0301` to `E0307` ([store.md](store.md)) |
+| `E01xx` | `gripsack.toml` | `E0101` TOML syntax or duplicate key · `E0102` unknown key · `E0103` wrong type · `E0104` unknown source or malformed tool string · `E0105` invalid name · `E0106` invalid path or destination · `E0107` invalid glob · `E0108` invalid version requirement · `E0109` key not valid for this source · `E0110` invalid download mirror (not an `https` prefix ending in `/`, or with credentials) · `E0111` invalid `host` (not a bare DNS name, or `github.com`) · `E0120` tool name used twice · `E0121` unknown tool · `E0122` unknown environment in the file · `E0123` `PATH` in `[env]` · `E0124` unsupported `schema` · `E0125` hook interpreter is not a tool · `E0126` a `[files]` source is missing or its glob does not match exactly one entry · `E0127` invalid `extends` · `E0128` a file under `home/` or `home.NAME/` is hidden by a `[files]` entry · `E0129` one destination lies inside another or is given twice, also when the two spellings differ only in case · `W0130` home-only table in a project · `W0131` a `home.NAME/` directory matches no environment |
+| `E02xx` | Lock and inference | `E0201` · `E0202` · `E0211` to `E0215` · `E0220` to `E0224` ([lock.md](lock.md), [select.md](select.md)) |
+| `E03xx` | Fetch and integrity | `E0301` to `E0307`, `W0308` ([store.md](store.md)) |
 | `E04xx` | Environments | `E0401` to `E0404` ([env.md](env.md)) |
-| `E05xx` | Deployment | `E0501` to `E0505`, `W0510`, `W0511` ([deploy.md](deploy.md)) |
+| `E05xx` | Deployment | `E0501` to `E0508`, `W0510`, `W0511` ([deploy.md](deploy.md)) |
 | `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
 | `E07xx` | Command line | `E0701` reserved command, with the release that brings it |
 | `E09xx` | Internal | `E0901` an invariant failed; this is a bug in grip |
@@ -86,6 +90,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `CLI-4` | The exit status is 1 only for a `--check` difference and 2 for every `Report` | test | `crates/gripsack/tests/exit.rs::mapping` |
 | `CLI-5` | Workspace discovery finds the nearest file from any depth and never leaves the home workspace for home commands | test | `crates/gripsack-engine/tests/discover.rs::table` |
 | `CLI-6` | Every example on the website and in the RFC runs as written | test | `e2e/test_documented_examples.py::all` |
+| `CLI-7` | `grip plan --check` exits 0 exactly when an `apply` at that moment would create no generation and write nothing, and it writes nothing itself | test | `e2e/test_plan_check.py::agrees_with_apply` |
 
 ## Errors
 

@@ -94,8 +94,10 @@ One `gripsack.lock` per workspace, for all machines. `lock::plan` takes as `decl
 |---|---|
 | A value that differs and may be committed (an address, a proxy) | A layer: `[environments.work.env]`, or a file under `home.work/` that the application includes |
 | The package index of `uv`, `pip`, `npm` or `cargo` | That tool's own configuration, an ordinary file of the layer: `home.work/.config/uv/uv.toml`. `[mirrors]` is only for what Gripsack downloads |
+| Whether Gripsack's commands come before or after the machine's own | The shell's `PATH`, in a profile drop-in of the layer: `export PATH="$PATH:$HOME/.local/bin"`. The link directory is not a setting ([env.md](env.md)) |
 | A value that must not be public | The same file, with `home.work/` as a private Git submodule. A directory that is absent contributes nothing |
 | A value of one machine only | A file made by hand in a drop-in directory. Gripsack does not own it |
+| A token for release lists or for an internal GitHub | The environment of the command, never a file: `GH_TOKEN`, `GH_ENTERPRISE_TOKEN` with `GH_HOST` ([store.md](store.md)) |
 | A secret (a token, a key) | Outside. A hook of the layer calls `age`, `sops`, `pass` or the company's vault and writes the file itself. No secret enters the workspace, the store or a generation |
 
 ## Claims

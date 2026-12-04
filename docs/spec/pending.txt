@@ -80,6 +80,8 @@ proofs/Model/ #490
 ENV-2 #476
 ENV-3 #476
 ENV-6 #436
+ENV-8 #525
+ENV-9 #326
 
 # machines.md
 MACH-1 #514
@@ -108,3 +110,4 @@ CLI-2 #474
 CLI-4 #483
 CLI-5 #475
 CLI-6 #484
+CLI-7 #527

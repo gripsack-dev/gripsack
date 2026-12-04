@@ -29,6 +29,9 @@ pub fn activation(lock: &Lock, prepared: &[EnvDigest], dir: &Path) -> Activation
 - **Commands.** Each tool exposes its `bin` from the lock. Two tools exposing one name is `E0215`, found by `resolve`, before anything is fetched.
 - **Host check.** `resolve` compares each tool's `glibc` and `host_libraries` from the lock with `HostFacts`; a tool the host cannot run is `E0401`.
 - **Variables.** `[env]` values are literal; a leading `~/` becomes the home directory. `GRIP_ENV` is the environment's name (`default` when unnamed). `PATH` is the environment's command directory, then the caller's `PATH`.
+- **What a command gets.** A command in `~/.local/bin` or in `envs/DIGEST/bin` is a symlink that resolves to the tool's own executable. Nothing stands between: no launcher, no wrapper, no added variable. Started through the link, the process has the caller's environment unchanged, and it finds its own files from its own path (`/proc/self/exe`, `$ORIGIN`), which lies in its tree or prefix in the store.
+- **Conda commands are not activated.** `CONDA_PREFIX` is not set, and no script under `etc/conda/activate.d` and no post-link script of a package is run or read: not by a link, not by `grip run`, not by `grip shell`. Locking names the packages that carry one (`W0308`, [store.md](store.md)). A tool that needs a variable gets it from `[env]`. A script that needs the prefix reaches it through a `[files]` entry `{ tool = "NAME" }` at a destination of its choice, which follows the current generation.
+- **Where commands sit on `PATH`.** Home commands are linked into `~/.local/bin` and nowhere else; the directory is not a setting. Whether it comes before or after another directory is the shell's `PATH`, set in a profile the home deploys: `export PATH="$PATH:$HOME/.local/bin"` in a layer's drop-in lets a machine's own tools win. A command that must be found without any profile (a hook's clean environment, an editor's server, `sudo`) is a `[files]` line with an absolute destination, `"/usr/local/bin/NAME" = { tool = "TOOL", path = "bin/NAME" }`: a stable link like any other ([deploy.md](deploy.md)).
 - **Prepared environment.** `envs/DIGEST/bin/NAME` are symlinks to the commands in the store, and `envs/DIGEST/env.sh`, `env.fish` hold the variables. `DIGEST` is over the sorted (command, store path) pairs and variables, so a prepared directory is never edited: a different environment is a different directory. It is derived state; deleting it costs one `sync`.
 
 ## Launch protocol
@@ -45,7 +48,7 @@ pub fn activation(lock: &Lock, prepared: &[EnvDigest], dir: &Path) -> Activation
 
 ## Activation (1.2.0, reserved now)
 
-`grip env` and `grip hook` print the variables of an environment only when `envs/DIGEST` for the current lock already exists. They take `FsRead` and `Host` only: they cannot fetch, write or run. A directory whose environment is not prepared prints a one-line note to stderr and nothing to stdout.
+`grip env` and `grip hook` print the variables of an environment only when `envs/DIGEST` for the current lock already exists. `grip hook` appends `~/.local/bin` to `PATH` only when no entry of `PATH` is that directory; it never moves, removes or prepends an entry, so the order a profile chose stands. They take `FsRead` and `Host` only: they cannot fetch, write or run. A directory whose environment is not prepared prints a one-line note to stderr and nothing to stdout.
 
 ## Claims
 
@@ -58,6 +61,8 @@ pub fn activation(lock: &Lock, prepared: &[EnvDigest], dir: &Path) -> Activation
 | `ENV-5` | The lock protocol cannot deadlock | tlc | `models/Launch.tla:NoWaitCycle` (no process waits for itself through others), with TLC's deadlock check on |
 | `ENV-6` | A root whose process and heirs have exited is collectable; one that has a live heir is not | test | `e2e/test_roots.py::dead_supervisor_live_child` |
 | `ENV-7` | Activation performs no write and opens no connection | type | `activation` is pure; `grip env` receives `FsRead` and `Host` |
+| `ENV-8` | A command started through its link runs the tool's own executable with the caller's environment unchanged, and for a Conda tool no file under `etc/conda/activate.d` is opened | test | `e2e/test_commands.py::links_are_direct` |
+| `ENV-9` | The line `grip hook` prints leaves `PATH` unchanged when it already has `~/.local/bin`, at whatever position, and otherwise adds it as the last entry | test | `e2e/test_activation.py::path_is_appended_never_moved` |
 
 Relies on A6.
 
