@@ -6,7 +6,7 @@ An environment is the default tools and variables plus, optionally, one named en
 
 ## Code
 
-`gripsack-manifest`: `resolve.rs`. `gripsack-engine`: `env/mod.rs`, `env/prepare.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs` (0.7.2). `gripsack-host`: `proc/` (bounded spawn and `exec`, the adapter behind `Spawn`; `proc/conda.rs` belongs to [store.md](store.md)). Model: `models/Launch.tla`.
+`gripsack-manifest`: `resolve.rs`. `gripsack-engine`: `env/mod.rs`, `env/prepare.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs` (1.2.0). `gripsack-host`: `proc/` (bounded spawn and `exec`, the adapter behind `Spawn`; `proc/conda.rs` belongs to [store.md](store.md)). Model: `models/Launch.tla`.
 
 ## Interface
 
@@ -20,7 +20,7 @@ pub fn resolve(m: &Manifest, lock: &Lock, env: Option<&EnvName>, host: &HostFact
 pub fn prepare(env: &ResolvedEnv, caps: &SyncCaps) -> Result<Prepared, Report>;           // sync + envs/DIGEST/
 pub fn launch_plan(p: &Prepared, command: Command, host: &HostFacts) -> Launch;           // pure: program, argv, envp
 pub fn launch(plan: Launch, root: ProcessRoot, spawn: &impl Spawn) -> Result<Never, Report>;
-pub fn activation(lock: &Lock, prepared: &[EnvDigest], dir: &Path) -> Activation;         // 0.7.2; pure
+pub fn activation(lock: &Lock, prepared: &[EnvDigest], dir: &Path) -> Activation;         // 1.2.0; pure
 ```
 
 ## Rules
@@ -43,7 +43,7 @@ pub fn activation(lock: &Lock, prepared: &[EnvDigest], dir: &Path) -> Activation
 
 `grip` does not stay behind as a supervisor: after step 4 the tool is the process, and its exit status is the command's.
 
-## Activation (0.7.2, reserved now)
+## Activation (1.2.0, reserved now)
 
 `grip env` and `grip hook` print the variables of an environment only when `envs/DIGEST` for the current lock already exists. They take `FsRead` and `Host` only: they cannot fetch, write or run. A directory whose environment is not prepared prints a one-line note to stderr and nothing to stdout.
 

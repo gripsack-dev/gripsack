@@ -1,6 +1,6 @@
-# Architecture of Gripsack 0.7
+# Architecture of Gripsack 1.0
 
-The product is fixed by the [0.7 RFC](../rfcs/2026-12-04-gripsack-0-7.md). This document fixes how it is built. One rule drives it: **every decision is a pure function over data, and every effect is a small command that something else interprets.** Decisions can then be proved; effects can be faked, cut and replayed.
+The product is fixed by the [1.0 RFC](../rfcs/2026-12-04-gripsack-0-7.md). This document fixes how it is built. One rule drives it: **every decision is a pure function over data, and every effect is a small command that something else interprets.** Decisions can then be proved; effects can be faked, cut and replayed.
 
 ## Crates
 
@@ -33,7 +33,7 @@ Each crate's list is closed and exact ([D-0023](decisions.md)). `scripts/check_a
 
 - **Dev-dependencies:** `tempfile` and `libc`, in any crate but the kernel, which has none.
 - **Engine, in use:** the decoders; `crc32fast` checks zip entries; `hex` prints digests; `thiserror` derives the one error enum per module; `serde` and `serde_json` are the frames of the helper protocol and nothing else (the manifest and the lock are lowered by hand, D-0004).
-- **Engine, carried:** everything the 0.63 Conda path needs beyond the frames. `tempfile` is the debt that matters: `fetch/conda/wheels` unpacks into private temporary directories, which breaks "the engine never names `std::fs`". It leaves with the wheel admission when the helper speaks the 0.7 protocol (#519, [store.md](store.md)). A carried name that turns out to be needed moves to **In use** with its reason in the pull request that closes #519.
+- **Engine, carried:** everything the 0.63 Conda path needs beyond the frames. `tempfile` is the debt that matters: `fetch/conda/wheels` unpacks into private temporary directories, which breaks "the engine never names `std::fs`". It leaves with the wheel admission when the helper speaks the 1.0 protocol (#519, [store.md](store.md)). A carried name that turns out to be needed moves to **In use** with its reason in the pull request that closes #519.
 - **Host, in use:** `rustls-native-certs` and `webpki-roots` are the trust roots; `url` and `httpdate` parse what HTTP returns; `parking_lot` is the timed mutex of the per-host cooldown table; `sha2` hashes a body while it streams; `tempfile` is the unlinked file behind `Spool` (`net/spool.rs`, `TempSpool`); `serde` and `serde_json` read release lists and helper frames.
 - **Binary, carried:** `self-update` has its own HTTP and archive stack until its effects are behind `Net` and `Fs` (#501).
 - rustls only: no crate, and no resolved graph of the helper, may contain `openssl`, `openssl-sys` or `native-tls`.
@@ -56,7 +56,7 @@ Gone: `gripsack-ir` (now `gripsack-manifest`), `gripsack-config` (folded into th
 | Ring | Code | How it is checked | Colour |
 |---|---|---|---|
 | 0 | Kernel decisions | Lean theorems over the shipped Rust, for all inputs; mutants calibrate each theorem | proved |
-| 0 × world | Kernel machines run against a model of the host with crashes, user edits and other processes | TLC over small instances in 0.7.0; Lean (`Tauten.Machine`) from 0.7.4 | checked, then proved |
+| 0 × world | Kernel machines run against a model of the host with crashes, user edits and other processes | TLC over small instances in 1.0.0; Lean (`Tauten.Machine`) from 1.4.0 | checked, then proved |
 | 1 | Pure model code | Property tests, corpora, fuzzing of the readers. No effects exist to test | tested, effect-free by type |
 | 2 | Drivers over ports | Each driver is an interpreter of kernel commands. Run against the in-memory filesystem, cut at every step under kill and power loss | tested with faults |
 | 3 | Adapters | One conformance suite runs against the fake and the real adapter. What it cannot show is a named assumption | assumed |
@@ -147,7 +147,7 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 
 One row per thing a user relies on. "0.63" is what the proofs covered before the rewrite.
 
-| Property | 0.63 | 0.7.0 | Later |
+| Property | 0.63 | 1.0.0 | Later |
 |---|---|---|---|
 | The asset choice is deterministic, sound, and refuses when ambiguous ([SEL](select.md)) | hand-written per package | **proved** + 244-release corpus | |
 | Archive root and commands ([TREE](select.md)) | hand-written | **proved** | |
@@ -157,8 +157,8 @@ One row per thing a user relies on. "0.63" is what the proofs covered before the
 | Globs (`asset`, `path`, `exclude`) | — | tested against a reference | proved equal to the spec |
 | Reading `gripsack.toml` | — (TypeScript) | tested, fuzzed, effect-free by type | |
 | What may be written at a destination ([DEP](deploy.md)) | proved (K1) | **proved** (decision table, carry, work list) | |
-| Nothing of the user's is lost; old or new; recovery (T1, T2, T3) | proved for the undo journal's machines, storage level open | checked by TLC; crash cuts at every step | **proved** over the converge machine and a world with edits and crashes (0.7.4) |
-| Atomic switch, idempotent apply (T4, T7) | — | tested | **proved** (0.7.4) |
+| Nothing of the user's is lost; old or new; recovery (T1, T2, T3) | proved for the undo journal's machines, storage level open | checked by TLC; crash cuts at every step | **proved** over the converge machine and a world with edits and crashes (1.4.0) |
+| Atomic switch, idempotent apply (T4, T7) | — | tested | **proved** (1.4.0) |
 | Bytes outside a managed block (T6) | proved (K5) | **proved** (kept) | |
 | gc deletes nothing live, for one process (T5) | proved relative to a root inventory | **proved** including displaced files and all root kinds | |
 | gc against concurrent `run`, `shell`, `sync` | tested | checked by TLC (`Launch.tla`) | |
@@ -231,6 +231,6 @@ tier = "core"
 layer = "engine"
 ```
 
-Gaps filed upstream, each with the local rule that stands in until it lands: project-declared banned APIs and `ureq` (tauten-dev/tauten#114; review rule), closed dependency lists outside the kernel tier (tauten-dev/tauten#115; `check_architecture.py`), authority confined to declared modules of an edge crate (tauten-dev/tauten#116; `check_architecture.py`), runs and quiet progress for extracted machines (tauten-dev/tauten#117; needed in 0.7.4), proof credit from an existing gate (tauten-dev/tauten#118; the kernel baseline).
+Gaps filed upstream, each with the local rule that stands in until it lands: project-declared banned APIs and `ureq` (tauten-dev/tauten#114; review rule), closed dependency lists outside the kernel tier (tauten-dev/tauten#115; `check_architecture.py`), authority confined to declared modules of an edge crate (tauten-dev/tauten#116; `check_architecture.py`), runs and quiet progress for extracted machines (tauten-dev/tauten#117; needed in 1.4.0), proof credit from an existing gate (tauten-dev/tauten#118; the kernel baseline).
 
 Tauten is used as a checker and for one Lean module (`Tauten.Machine`). Gripsack does not depend on Tauten's runtime crates. Its own benchmark found no reduction in defects from the profile; it is adopted here for what it does establish mechanically, which is that the pure crates are pure.

@@ -8,7 +8,7 @@ description: Write gripsack flow tests — the real binary, sandboxed HOME, offl
 E2E defends the observable contract of `grip`: the commands, their output and
 exit statuses, and the files they leave behind. It runs the **real binary**
 (`GRIPSACK_BIN`) with no mocks. The 0.63 flow tests are not carried (#497); a
-0.7 test is written with the command it covers, and every example in the
+1.0 test is written with the command it covers, and every example in the
 README, the RFC and the website must run as written (`CLI-6`).
 
 ## Harness conventions

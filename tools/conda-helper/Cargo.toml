@@ -8,7 +8,7 @@ exclude = [
 
 [package]
 name = "gripsack-conda-helper"
-version = "0.7.0-dev"
+version = "1.0.0-dev"
 edition = "2024"
 license = "MIT"
 publish = false
@@ -18,7 +18,7 @@ name = "gripsack-conda"
 path = "src/main.rs"
 
 [dependencies]
-gripsack-engine = { version = "0.7.0-dev", path = "../../crates/gripsack-engine" }
+gripsack-engine = { version = "1.0.0-dev", path = "../../crates/gripsack-engine" }
 serde_json = "1"
 sha2 = "0.11"
 pixi_manifest = { git = "https://github.com/prefix-dev/pixi", rev = "6f71156de33ac6420522a77f21437ff0a331cb09" }

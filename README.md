@@ -18,7 +18,7 @@ Gripsack pins tools from GitHub releases, Git and Conda, runs commands in named 
 One static Rust binary. No daemon, no root. **Alpha · Linux x86_64 and WSL2.**
 
 > [!NOTE]
-> **Gripsack 0.7 is in development**, and this README describes it. The current release, 0.63.0, is configured with `gripsack.ts` and does not read `gripsack.toml`. 0.7 does not read the configuration or state of earlier releases: it is a fresh start. [Scope and progress of 0.7](https://github.com/gripsack-dev/gripsack/issues/455) · [Coming from 0.6x](https://github.com/gripsack-dev/gripsack/wiki/Migrating-to-0.7)
+> **Gripsack 1.0 is in development**, and this README describes it. The current release, 0.63.0, is configured with `gripsack.ts` and does not read `gripsack.toml`. 1.0 does not read the configuration or state of earlier releases: it is a fresh start. [Scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455) · [Coming from 0.6x](https://github.com/gripsack-dev/gripsack/wiki/Migrating-to-1.0)
 
 ## One file
 
@@ -108,7 +108,7 @@ Generations protect managed files and command links. They do not undo what a hoo
 
 ## Outside Gripsack
 
-Earlier releases also ran containers, scheduled jobs, executed task graphs and evaluated TypeScript. Gripsack 0.7 removes all of that. Each need already has a tool that does it properly, and Gripsack manages that tool's files like any others.
+Earlier releases also ran containers, scheduled jobs, executed task graphs and evaluated TypeScript. Gripsack 1.0 removes all of that. Each need already has a tool that does it properly, and Gripsack manages that tool's files like any others.
 
 | Need | Now |
 |---|---|
@@ -133,7 +133,7 @@ The script downloads the latest release, checks it against the published SHA-256
 - [Get started](https://gripsack.dev/start.html): from an empty directory to a deployed home you can roll back
 - [Reference](https://gripsack.dev/reference.html): every table of `gripsack.toml` and every `grip` command
 - [Outside Gripsack](https://gripsack.dev/outside.html): services, scheduled jobs, tasks and generated configuration
-- On the wiki: [Changelog](https://github.com/gripsack-dev/gripsack/wiki/Changelog) · [FAQ](https://github.com/gripsack-dev/gripsack/wiki/FAQ) · [Coming from 0.6x](https://github.com/gripsack-dev/gripsack/wiki/Migrating-to-0.7) · [Operations](https://github.com/gripsack-dev/gripsack/wiki/Operations) · [Guarantees](https://github.com/gripsack-dev/gripsack/wiki/Guarantees) · [Design history](https://github.com/gripsack-dev/gripsack/wiki/Design-history)
+- On the wiki: [Changelog](https://github.com/gripsack-dev/gripsack/wiki/Changelog) · [FAQ](https://github.com/gripsack-dev/gripsack/wiki/FAQ) · [Coming from 0.6x](https://github.com/gripsack-dev/gripsack/wiki/Migrating-to-1.0) · [Operations](https://github.com/gripsack-dev/gripsack/wiki/Operations) · [Guarantees](https://github.com/gripsack-dev/gripsack/wiki/Guarantees) · [Design history](https://github.com/gripsack-dev/gripsack/wiki/Design-history)
 
 ## Development
 

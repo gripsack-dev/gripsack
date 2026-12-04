@@ -12,16 +12,16 @@ use std::process::ExitCode;
 
 /// Commands that exist in the grammar and in the RFC but have no implementation
 /// in this development build.
-pub const NOT_YET_IMPLEMENTED: &str = "not yet implemented in this 0.7 development build";
+pub const NOT_YET_IMPLEMENTED: &str = "not yet implemented in this 1.0 development build";
 
 /// The release that first ships a reserved command (docs/spec/cli.md, E0701).
 fn reserved(command: &Command) -> Option<(&'static str, &'static str)> {
     match command {
-        Command::Add { .. } => Some(("add", "0.7.1")),
-        Command::Remove { .. } => Some(("remove", "0.7.1")),
-        Command::Adopt { .. } => Some(("adopt", "0.7.1")),
-        Command::Env => Some(("env", "0.7.2")),
-        Command::Hook { .. } => Some(("hook", "0.7.2")),
+        Command::Add { .. } => Some(("add", "1.1.0")),
+        Command::Remove { .. } => Some(("remove", "1.1.0")),
+        Command::Adopt { .. } => Some(("adopt", "1.1.0")),
+        Command::Env => Some(("env", "1.2.0")),
+        Command::Hook { .. } => Some(("hook", "1.2.0")),
         _ => None,
     }
 }

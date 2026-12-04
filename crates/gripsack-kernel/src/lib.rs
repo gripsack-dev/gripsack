@@ -29,7 +29,7 @@ pub mod publication;
 pub mod retention;
 pub mod selection;
 
-// New in 0.7; each lands with its theorems (docs/spec).
+// New in 1.0; each lands with its theorems (docs/spec).
 pub mod converge;
 pub mod deploy;
 pub mod glob;

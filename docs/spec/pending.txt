@@ -1,7 +1,7 @@
 # Claims whose evidence, and Code paths whose file, do not exist yet, each with
 # the issue that delivers it: `ID-or-path #issue`. scripts/check_spec.py fails
 # on a line whose evidence or path exists, so this file only shrinks. It is
-# empty before 0.7.0 is released (docs/spec/README.md).
+# empty before 1.0.0 is released (docs/spec/README.md).
 
 # select.md
 SEL-1 #320

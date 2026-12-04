@@ -96,5 +96,5 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 
 - **Lock as data, commands as one decision.** Four commands and two flags reduce to `plan` plus a mode. See D-0005.
 - **Capability-passing** makes `--locked` a property of a signature instead of a flag checked in many places.
-- **Raw-block preservation** gives forward compatibility without a version bump: 0.7.0 can rewrite a lock written by 0.7.3.
+- **Raw-block preservation** gives forward compatibility without a version bump: 1.0.0 can rewrite a lock written by 1.3.0.
 - **Greatest version, not latest date**, so the answer does not depend on when a patch for an old series was published. See D-0006.

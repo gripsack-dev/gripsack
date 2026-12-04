@@ -35,7 +35,7 @@ pub fn preview(keep: usize, fs: &impl FsRead, locks: &impl Locks) -> Result<GcRe
 | Their objects | Every digest in a retained manifest: entries, displaced files, tools, hooks | The generation is retained |
 | Projects | `roots/projects/HASH`: the workspace path and the digests its lock names | A `gripsack.toml` still exists at the recorded path |
 | Processes | `roots/processes/ID` | Its `flock` is held ([env.md](env.md)) |
-| Environments | `roots/environments/NAME` (written from 0.7.2) | The file exists |
+| Environments | `roots/environments/NAME` (written from 1.2.0) | The file exists |
 | Dependencies | A prefix keeps its packages; an `envs/DIGEST` directory keeps the trees its links point to | The referrer is live |
 
 `keep` is `[home] keep_generations` (default 5) or `--keep N`. `apply` prunes generations beyond it with the same `plan`, deleting no store object.

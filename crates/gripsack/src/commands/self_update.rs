@@ -53,7 +53,7 @@ fn channel(exe: &Path) -> Channel {
 
 /// A release version: `X.Y.Z` or a pre-release `X.Y.Z-PRE` (PRE is ASCII
 /// alphanumerics and dots). Ordered as semver for these forms: a pre-release
-/// sorts before its release, so `0.7.0-dev < 0.7.0`.
+/// sorts before its release, so `1.0.0-dev < 1.0.0`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Version {
     core: (u64, u64, u64),
@@ -222,12 +222,12 @@ mod version_tests {
 
     #[test]
     fn pre_releases_parse_and_sort_before_their_release() {
-        let dev = parse_version("0.7.0-dev").unwrap();
-        let rel = parse_version("0.7.0").unwrap();
+        let dev = parse_version("1.0.0-dev").unwrap();
+        let rel = parse_version("1.0.0").unwrap();
         assert!(dev < rel);
         assert!(parse_version("0.6.9").unwrap() < dev);
-        assert!(rel < parse_version("0.7.1-rc.1").unwrap());
-        for bad in ["0.7.0-", "0.7.0-de v", "0.7.0-dev/x", "0.7", "0.7.0.1"] {
+        assert!(rel < parse_version("1.1.0-rc.1").unwrap());
+        for bad in ["1.0.0-", "1.0.0-de v", "1.0.0-dev/x", "1.0", "1.0.0.1"] {
             assert!(parse_version(bad).is_none(), "{bad:?}");
         }
     }

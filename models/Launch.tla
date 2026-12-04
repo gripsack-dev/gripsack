@@ -1,5 +1,5 @@
 ------------------------------- MODULE Launch -------------------------------
-(* The lock and launch protocol of Gripsack 0.7, checked by TLC under every
+(* The lock and launch protocol of Gripsack 1.0, checked by TLC under every
    interleaving. Spec: docs/spec/env.md ("Launch protocol"), docs/spec/gc.md
    ("Protocol"), docs/spec/architecture.md ("Locks and concurrency"), D-0010.
 

@@ -10,7 +10,7 @@ A **spec** is the current contract of one component: what it takes, what it retu
 
 An RFC is not edited to follow the code, and a spec has no history section. Git has the history; the decision log has the reasons.
 
-Status: adopted on 2026-12-04 with the 0.7 rewrite (#470). The specs describe the 0.7.0 target; the code is being written against them. A check named here that does not exist yet is a review rule until its issue lands.
+Status: adopted on 2026-12-04 with the 1.0 rewrite (#470). The specs describe the 1.0.0 target; the code is being written against them. A check named here that does not exist yet is a review rule until its issue lands.
 
 ## Documents
 
@@ -88,7 +88,7 @@ The script also keeps the corpora of `tests/corpus/assets/` and `tests/corpus/tr
 
 **How the script reads a spec.** Claims are the rows of tables headed `| ID | Statement | Kind | Evidence |`. The evidence it checks is the code spans before the first semicolon: full theorem names starting with `Gripsack.`, `models/FILE.tla:Invariant`, and `PATH::NAME` from the repository root (`PATH` alone for a fuzz target). What follows a semicolon is weaker evidence and is not checked. The **Code** list is the first paragraph under `## Code`: a crate is named as `` `gripsack-engine`: `` and the spans after it that end in `.rs` or `/` are paths under that crate's `src/`; a span that starts with `crates/`, `models/`, `proofs/`, `fuzz/`, `e2e/`, `scripts/` or `tools/` is a path from the root.
 
-**Pending.** While the rewrite is in progress, a claim whose evidence does not exist yet, and a **Code** path whose file does not, is listed in [`pending.txt`](pending.txt) as `ID-or-path #issue`, with the issue that delivers it. The script fails on an entry whose evidence or path exists and on an entry that names nothing, so the file only shrinks. An entry whose issue is closed is a defect too; the gate runs offline, so that is checked in review. The file is empty before 0.7.0 is released.
+**Pending.** While the rewrite is in progress, a claim whose evidence does not exist yet, and a **Code** path whose file does not, is listed in [`pending.txt`](pending.txt) as `ID-or-path #issue`, with the issue that delivers it. The script fails on an entry whose evidence or path exists and on an entry that names nothing, so the file only shrinks. An entry whose issue is closed is a defect too; the gate runs offline, so that is checked in review. The file is empty before 1.0.0 is released.
 
 The script has a `--self-check` mode that plants one violation of each checked row in a scratch tree and requires each to be reported, as `scripts/check_architecture.py` does. `scripts/test_check_spec.py` runs the same cases as unit tests.
 

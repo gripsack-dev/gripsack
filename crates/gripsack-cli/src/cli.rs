@@ -1,6 +1,6 @@
 //! Spec: docs/spec/cli.md
 //!
-//! The command line as clap types, and nothing else. The 0.7.0 command set is
+//! The command line as clap types, and nothing else. The 1.0.0 command set is
 //! the RFC's command table; a command that is not built yet fails with one
 //! clear error (see `commands::not_yet_implemented`).
 
@@ -104,7 +104,7 @@ pub enum Command {
     /// Replace grip with the latest release
     SelfUpdate(SelfUpdateArgs),
 
-    // Reserved in 0.7.0 (docs/spec/cli.md, E0701): named so that the error says
+    // Reserved in 1.0.0 (docs/spec/cli.md, E0701): named so that the error says
     // which release brings them. They are not listed in `--help`.
     #[command(hide = true)]
     Add { specs: Vec<String> },

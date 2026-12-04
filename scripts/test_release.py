@@ -49,7 +49,7 @@ SBOM = zlib.compress(json.dumps({"packages": [
 class PureLogic(unittest.TestCase):
     def test_versions_must_be_coordinated(self):
         self.assertEqual(release.coordinated_version("1.2.3", "1.2.3"), "1.2.3")
-        self.assertEqual(release.coordinated_version("0.7.0-dev", "0.7.0-dev"), "0.7.0-dev")
+        self.assertEqual(release.coordinated_version("1.0.0-dev", "1.0.0-dev"), "1.0.0-dev")
         with self.assertRaises(release.ReleaseError):
             release.coordinated_version("1.2.3", "1.2.4")
 

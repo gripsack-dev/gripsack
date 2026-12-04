@@ -906,7 +906,7 @@ checksum = "e4eba85ea1d0a966a983acd07deee566e67395d2d96b6fb39e62b5a833f1eb0b"
 
 [[package]]
 name = "gripsack"
-version = "0.7.0-dev"
+version = "1.0.0-dev"
 dependencies = [
  "clap",
  "flate2",
@@ -929,7 +929,7 @@ dependencies = [
 
 [[package]]
 name = "gripsack-cli"
-version = "0.7.0-dev"
+version = "1.0.0-dev"
 dependencies = [
  "clap",
  "gripsack-engine",
@@ -940,7 +940,7 @@ dependencies = [
 
 [[package]]
 name = "gripsack-engine"
-version = "0.7.0-dev"
+version = "1.0.0-dev"
 dependencies = [
  "archspec",
  "astral-ini",
@@ -987,7 +987,7 @@ dependencies = [
 
 [[package]]
 name = "gripsack-host"
-version = "0.7.0-dev"
+version = "1.0.0-dev"
 dependencies = [
  "cap-std",
  "gripsack-engine",
@@ -1010,11 +1010,11 @@ dependencies = [
 
 [[package]]
 name = "gripsack-kernel"
-version = "0.7.0-dev"
+version = "1.0.0-dev"
 
 [[package]]
 name = "gripsack-manifest"
-version = "0.7.0-dev"
+version = "1.0.0-dev"
 dependencies = [
  "gripsack-kernel",
  "sha2",

@@ -1,5 +1,5 @@
 ----------------------------- MODULE Lifecycle -----------------------------
-(* Stage, commit, converge of Gripsack 0.7 against a world that crashes, loses
+(* Stage, commit, converge of Gripsack 1.0 against a world that crashes, loses
    power and has a user editing the home. Spec: docs/spec/deploy.md
    ("Lifecycle transitions", "The converge machine"). A counterexample finder
    for T1 to T3 until they are Lean theorems (D-0014); it is deleted then.

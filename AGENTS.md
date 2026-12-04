@@ -1,12 +1,12 @@
 # AGENTS.md — working agreements for gripsack
 
-Your tools, environments and dotfiles in one TOML file. Gripsack 0.7 reads
+Your tools, environments and dotfiles in one TOML file. Gripsack 1.0 reads
 `gripsack.toml`, pins every input in `gripsack.lock`, runs commands in named
 environments (`grip run`, `grip shell`) and deploys a home workspace as
 generations in a hash-addressed store, with rollback. It is a rewrite in place
 ([#497](https://github.com/gripsack-dev/gripsack/issues/497)): this branch,
-`release/0.7.0`, holds six crates and only what earns its place; `main` stays
-0.63 until 0.7 replaces it. The development build lists the 0.7.0 commands and
+`release/1.0.0`, holds six crates and only what earns its place; `main` stays
+0.63 until 1.0 replaces it. The development build lists the 1.0.0 commands and
 implements `self-update`; the rest say "not yet implemented".
 
 Every decision is a pure function over data and every effect is a small command
@@ -86,9 +86,9 @@ elevated shell afterward. A successful compaction is not proof of usable WSL
 permissions or preserved engine identity: verify both and run a retained image.
 
 
-## Gripsack 0.7: spec, then proof, then code
+## Gripsack 1.0: spec, then proof, then code
 
-0.7 is a rewrite ([RFC](docs/rfcs/2026-12-04-gripsack-0-7.md), #470). Its design lives in [`docs/spec/`](docs/spec/README.md): one current contract per component, [the architecture](docs/spec/architecture.md) and a [decision log](docs/spec/decisions.md). Where an older section of this file disagrees with a spec, the spec wins.
+1.0 is a rewrite ([RFC](docs/rfcs/2026-12-04-gripsack-0-7.md), #470). Its design lives in [`docs/spec/`](docs/spec/README.md): one current contract per component, [the architecture](docs/spec/architecture.md) and a [decision log](docs/spec/decisions.md). Where an older section of this file disagrees with a spec, the spec wins.
 
 **Before you change a file,** read the spec named on its first line (`//! Spec: docs/spec/NAME.md`).
 
@@ -139,7 +139,7 @@ tiers and that `gripsack-cli` names neither the host nor ambient authority.
 
 ## Contracts to read before changing behavior
 
-- The 0.7 RFC (PR #491) fixes the product: schema, lock, commands, state and
+- The 1.0 RFC (PR #491) fixes the product: schema, lock, commands, state and
   the deployment model. `docs/spec/` (PR #496) fixes how it is built; a change
   to a contract the RFC fixes needs the owner and an RFC amendment.
 - [RFC registry](docs/rfcs/README.md) — earlier contracts and their status.
@@ -183,7 +183,7 @@ tiers and that `gripsack-cli` names neither the host nor ambient authority.
   maintenance and never gate anything.
 - Releases: `python3 scripts/release.py publish <candidate_id> --notes N.md
   [--yes]` uploads the qualified bytes (never rebuilt) as immutable
-  `core-vX.Y.Z` matching the `gripsack` crate version (a pre-release such as `0.7.0-dev` is an ordinary version string to `scripts/release.py`). Unsigned,
+  `core-vX.Y.Z` matching the `gripsack` crate version (a pre-release such as `1.0.0-dev` is an ordinary version string to `scripts/release.py`). Unsigned,
   GitHub-asset-only; no npm/crates.io. See `.agents/skills/gripsack-release`.
 - The website lives in `gripsack-dev/gripsack-dev.github.io` — edit there,
   not here. Build static pages locally from a selected core commit and

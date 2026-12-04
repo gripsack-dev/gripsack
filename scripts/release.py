@@ -15,7 +15,7 @@ green qualification has already run them on the exact source. `publish` never
 rebuilds: it copies the qualified artifacts out of the ci-infra archive, checks
 their recorded digests, re-runs the artifact checks and uploads them unchanged.
 Core and Conda helper share one version; the tag is `core-vX.Y.Z`. A pre-release such as
-`0.7.0-dev` is an ordinary version string here: assets and the tag carry it unchanged.
+`1.0.0-dev` is an ordinary version string here: assets and the tag carry it unchanged.
 """
 from __future__ import annotations
 

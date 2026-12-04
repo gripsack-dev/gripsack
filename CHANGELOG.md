@@ -8,16 +8,16 @@ User-visible changes per release. Design decisions live in the
 
 ### Changed
 
-- **Gripsack 0.7 is a rewrite, in place.** `release/0.7.0` holds five new crates
+- **Gripsack 1.0 is a rewrite, in place.** `release/1.0.0` holds five new crates
   (`gripsack-kernel`, `-manifest`, `-engine`, `-host`, `gripsack`) and carries
   only what earns its place: the proved kernel modules and their Lean, the
   storage port, the cap-std adapter, bounded HTTPS, archive unpacking, ELF facts,
   the Conda helper path, `grip self-update` and the CI and release tooling. The
   `gripsack.ts` frontend, the IR, the executor and the undo journal are not
-  carried, and 0.7 does not read the configuration or state of earlier releases.
-  The development build lists the 0.7.0 commands and answers all but
+  carried, and 1.0 does not read the configuration or state of earlier releases.
+  The development build lists the 1.0.0 commands and answers all but
   `self-update` with "not yet implemented". See the
-  [scope and progress of 0.7](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
+  [scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
   and the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
 
 ### Removed

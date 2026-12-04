@@ -7,7 +7,7 @@ description: Qualify exact-source Gripsack artifacts locally and publish an immu
 
 A release is the local Buildbot qualification green on the exact source,
 then one script that uploads those same bytes ([RFC 0056](../../../docs/rfcs/2026-11-08-verified-foundation.md) §2 rule 6). Core
-and the Conda helper share one version (a pre-release such as `0.7.0-dev` is an
+and the Conda helper share one version (a pre-release such as `1.0.0-dev` is an
 ordinary version string). Publication is manual, unsigned and GitHub-asset-only;
 no npm/crates.io publication.
 

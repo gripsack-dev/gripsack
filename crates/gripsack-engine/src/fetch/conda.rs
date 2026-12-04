@@ -5,7 +5,7 @@
 //! adapter that runs it is `gripsack-host::proc::conda`.
 //!
 //! This is the 0.63 helper protocol (v4), carried until the helper moves to the
-//! 0.7 solve-and-download protocol (store.md, "Conda"). `protocol`, `records` and
+//! 1.0 solve-and-download protocol (store.md, "Conda"). `protocol`, `records` and
 //! `virtuals` are on #497's carry list. `channels`, `receipt`, `wheels`, `lock`
 //! and `pins` are carried only because `tools/conda-helper` imports them: they
 //! disappear with its materialize, wheel and Pixi-import paths.

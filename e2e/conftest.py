@@ -8,7 +8,7 @@ Rules:
 - the binary comes from GRIPSACK_BIN (set in docker; the `test` stage has
   already compiled it, so never rebuild from e2e).
 
-The 0.63 flow tests are not carried. Tests for 0.7 are written with the
+The 0.63 flow tests are not carried. Tests for 1.0 are written with the
 commands they cover (docs/spec/cli.md claim CLI-6: every documented example runs).
 """
 

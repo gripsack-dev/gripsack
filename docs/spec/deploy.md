@@ -6,9 +6,9 @@ Make `$HOME` match a generation, switch generations in one rename, and never los
 
 ## Code
 
-`gripsack-kernel`: `deploy.rs` (entries, `decide`, `carry`, `worklist`), `converge.rs` (the machine), `block.rs` (splice), `generation.rs` and `publication.rs` (numbering), `selection.rs` (transaction identity: `TransactionId`, `SelectionIdentity`, byte-exact `same`, `fresh`), `ids.rs` (the interned `DestId`, `Digest` and `CmdId`; `GenId` and `TxId` name the two above). `gripsack-engine`: `deploy/mod.rs`, `deploy/stage.rs`, `deploy/commit.rs`, `deploy/interpret.rs`, `deploy/observe.rs`, `deploy/hooks.rs`, `state.rs` (layout). Models: `models/Lifecycle.tla`; from 0.7.4 `proofs/Model/`.
+`gripsack-kernel`: `deploy.rs` (entries, `decide`, `carry`, `worklist`), `converge.rs` (the machine), `block.rs` (splice), `generation.rs` and `publication.rs` (numbering), `selection.rs` (transaction identity: `TransactionId`, `SelectionIdentity`, byte-exact `same`, `fresh`), `ids.rs` (the interned `DestId`, `Digest` and `CmdId`; `GenId` and `TxId` name the two above). `gripsack-engine`: `deploy/mod.rs`, `deploy/stage.rs`, `deploy/commit.rs`, `deploy/interpret.rs`, `deploy/observe.rs`, `deploy/hooks.rs`, `state.rs` (layout). Models: `models/Lifecycle.tla`; from 1.4.0 `proofs/Model/`.
 
-`selection.rs` is carried from 0.63 with its proofs (K6) and nothing in 0.7 calls it yet: the design below has `current` and `pending` and no transaction. #479 either names a generation's identity with it in the manifest or deletes it with its theorems and mutant; it does not stay unused.
+`selection.rs` is carried from 0.63 with its proofs (K6) and nothing in 1.0 calls it yet: the design below has `current` and `pending` and no transaction. #479 either names a generation's identity with it in the manifest or deletes it with its theorems and mutant; it does not stay unused.
 
 ## State
 
@@ -128,11 +128,11 @@ A crash between writing `pending` and renaming `current` leaves Converging from 
 | `T6` | A block install or removal leaves every byte outside the span unchanged | lean | `Gripsack.Kernel.Block.upsert_preserves_outside`, `Gripsack.Kernel.Block.remove_preserves_outside` |
 | `T7` | Applying a manifest equal to the current one creates no generation. When every destination is `met` it performs no write; otherwise it writes only what converge decides for the destinations that are not | test | `crates/gripsack-engine/tests/deploy.rs::equal_manifest_is_a_no_op`, `crates/gripsack-engine/tests/deploy.rs::equal_manifest_repairs` |
 
-`T5` is in [gc.md](gc.md). From 0.7.4, `T1` to `T4` and `T7` become `lean`: the machine is `Tauten.Machine.RMachine` over the extracted `converge::step`, the world interprets its commands on the storage model and adds `edit` and `crash` as adversary steps, and each theorem is an invariant proved with `rsys_inv_of_step`. Relies on A1, A2, A3, A5.
+`T5` is in [gc.md](gc.md). From 1.4.0, `T1` to `T4` and `T7` become `lean`: the machine is `Tauten.Machine.RMachine` over the extracted `converge::step`, the world interprets its commands on the storage model and adds `edit` and `crash` as adversary steps, and each theorem is an invariant proved with `rsys_inv_of_step`. Relies on A1, A2, A3, A5.
 
 ## Errors
 
-`E0501` destination holds a foreign object (Drift at stage; shows `adopt` and `--take-over`) · `E0502` state directory predates 0.7 · `E0503` generation does not exist · `E0504` managed block is malformed · `E0505` a hook failed (reported; the generation stands) · `W0510` a destination was displaced during converge · `W0511` destination is on a filesystem without atomic exchange.
+`E0501` destination holds a foreign object (Drift at stage; shows `adopt` and `--take-over`) · `E0502` state directory predates 1.0 · `E0503` generation does not exist · `E0504` managed block is malformed · `E0505` a hook failed (reported; the generation stands) · `W0510` a destination was displaced during converge · `W0511` destination is on a filesystem without atomic exchange.
 
 ## Design
 

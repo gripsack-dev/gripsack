@@ -1,12 +1,12 @@
-"""The 0.7.0 command set: what `grip --help` lists, and what an unbuilt command says."""
+"""The 1.0.0 command set: what `grip --help` lists, and what an unbuilt command says."""
 import pytest
 from conftest import grip
 
 # docs/spec/cli.md and the RFC's command table, in order.
 COMMANDS = ["init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply",
             "rollback", "generations", "status", "gc", "doctor", "self-update"]
-RESERVED = {"add": "0.7.1", "remove": "0.7.1", "adopt": "0.7.1", "env": "0.7.2", "hook": "0.7.2"}
-UNBUILT = "not yet implemented in this 0.7 development build"
+RESERVED = {"add": "1.1.0", "remove": "1.1.0", "adopt": "1.1.0", "env": "1.2.0", "hook": "1.2.0"}
+UNBUILT = "not yet implemented in this 1.0 development build"
 
 
 def listed(help_text: str) -> list[str]:
@@ -23,7 +23,7 @@ def test_help_lists_the_0_7_0_command_set(sandbox):
 def test_version_names_the_development_build(sandbox):
     result = grip("--version")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split()[:2] == ["grip", "0.7.0-dev"]
+    assert result.stdout.split()[:2] == ["grip", "1.0.0-dev"]
 
 
 @pytest.mark.parametrize("command", [c for c in COMMANDS if c not in ("self-update", "run")])

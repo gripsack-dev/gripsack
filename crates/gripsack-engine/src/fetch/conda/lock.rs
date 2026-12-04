@@ -5,7 +5,7 @@
 //! `wheel`, the Conda part of `source` and `identity`) because the protocol, the
 //! wheel admission and `tools/conda-helper` need exactly these plain data types;
 //! the rest of the IR is gone. They move into `gripsack-manifest::lock` when the
-//! 0.7 lock model lands (#474) and the helper speaks the solve-and-download
+//! 1.0 lock model lands (#474) and the helper speaks the solve-and-download
 //! protocol.
 
 use serde::{Deserialize, Serialize};
