@@ -16,6 +16,8 @@ mod hooks;
 mod mirrors;
 mod tools;
 
+pub(crate) use tools::git_ref;
+
 use crate::diag::{Code, Diagnostic, Span, Spanned};
 use crate::model::{Manifest, Map};
 use crate::names::{Invalid, ToolName};

@@ -52,9 +52,9 @@ pub enum Severity {
     Warning,
 }
 
-/// The codes of `gripsack.toml` (docs/spec/cli.md, `E01xx`). A code keeps its
-/// meaning forever. The codes of the other areas are added by the components
-/// that report them.
+/// The codes (docs/spec/cli.md): `E01xx` for `gripsack.toml`, `E02xx` for the
+/// lock, `E04xx` for the workspace. A code keeps its meaning forever. The
+/// codes of the other areas are added by the components that report them.
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Code {
@@ -81,7 +81,15 @@ pub enum Code {
     DestinationClash = 129,
     HomeOnlyTable = 130,
     UnmatchedHomeDirectory = 131,
+    /// `E0201`: the lock's `version` is missing or is not the one this `grip` reads.
+    UnsupportedLockVersion = 201,
+    /// `E0202`: a `[[tool]]` block cannot be used, or lacks a fact it says was inferred.
+    IncompleteLockEntry = 202,
+    /// `E0220`: under `--locked`, the lock does not answer the file tool for tool.
+    LockNotSettled = 220,
     NoWorkspace = 404,
+    /// `E0405`: `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write.
+    InitRefused = 405,
 }
 
 impl Code {
@@ -110,8 +118,17 @@ impl Code {
         Code::DestinationClash,
         Code::HomeOnlyTable,
         Code::UnmatchedHomeDirectory,
+        Code::UnsupportedLockVersion,
+        Code::IncompleteLockEntry,
+        Code::LockNotSettled,
         Code::NoWorkspace,
+        Code::InitRefused,
     ];
+
+    /// The codes [`lock::read`](crate::lock::read) can report, besides
+    /// `E0101` for text that is not TOML.
+    pub const LOCK_READER: &'static [Code] =
+        &[Code::UnsupportedLockVersion, Code::IncompleteLockEntry];
 
     /// The codes [`read`](crate::read) can report: what the text of the file
     /// decides alone. The others of `E01xx` need the lock, the listing of
@@ -170,7 +187,11 @@ impl Code {
             | Code::InvalidExtends
             | Code::HiddenHomeFile
             | Code::DestinationClash
-            | Code::NoWorkspace => Severity::Error,
+            | Code::UnsupportedLockVersion
+            | Code::IncompleteLockEntry
+            | Code::LockNotSettled
+            | Code::NoWorkspace
+            | Code::InitRefused => Severity::Error,
         }
     }
 }

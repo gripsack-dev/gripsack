@@ -18,6 +18,7 @@ allowed-deps = ["libfuzzer-sys", "tempfile"]
 fuzzing = ["dep:libfuzzer-sys"]
 
 [dependencies]
+gripsack-manifest.workspace = true
 gripsack-engine.workspace = true
 gripsack-host.workspace = true
 tempfile = "3"
@@ -30,4 +31,9 @@ path = "src/bin/replay.rs"
 [[bin]]
 name = "archive"
 path = "fuzz_targets/archive.rs"
+required-features = ["fuzzing"]
+
+[[bin]]
+name = "lock"
+path = "fuzz_targets/lock.rs"
 required-features = ["fuzzing"]

@@ -177,7 +177,7 @@ fn short(l: &mut Lower, text: &Spanned<String>) -> Option<Tool> {
 
 /// Splits `URL[@REF]`: the ref follows the last `@` of the URL's path, so the
 /// user of `ssh://git@host/…` is not taken for one.
-fn git_ref(rest: &str) -> (&str, Option<&str>) {
+pub(crate) fn git_ref(rest: &str) -> (&str, Option<&str>) {
     let path_start = rest
         .find("://")
         .and_then(|scheme| {

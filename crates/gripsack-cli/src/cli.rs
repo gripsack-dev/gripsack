@@ -35,7 +35,11 @@ pub struct Cli {
 pub enum Command {
     /// Write a starter file; with --home, make this directory the home workspace
     Init {
-        dir: Option<PathBuf>,
+        /// The directory to initialise, instead of the current one
+        // Its own id: `dir` is the global `-C DIR`.
+        #[arg(value_name = "DIR")]
+        directory: Option<PathBuf>,
+        /// Make the directory the home workspace: keep its file, create home/ and link it
         #[arg(long)]
         home: bool,
     },

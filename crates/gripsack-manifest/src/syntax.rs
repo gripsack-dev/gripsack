@@ -64,6 +64,11 @@ impl Table {
         Some(self.entries.remove(index))
     }
 
+    /// Whether the table still has an entry for `key`, without taking it.
+    pub fn contains(&self, key: &str) -> bool {
+        self.entries.iter().any(|entry| entry.key.value == key)
+    }
+
     /// What no one took, in the order written.
     pub fn into_entries(self) -> Vec<Entry> {
         self.entries

@@ -16,12 +16,27 @@ User-visible changes per release. Design decisions live in the
   `gripsack.ts` frontend, the IR, the executor and the undo journal are not
   carried, and 1.0 does not read the configuration or state of earlier releases.
   The development build lists the 1.0.0 commands and answers all but
-  `self-update` and `check` with "not yet implemented". See the
+  `self-update`, `init` and `check` with "not yet implemented". See the
   [scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
   and the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
 
 ### Added
 
+- **`grip` finds its workspace, and `grip init` starts one.** A command uses
+  the nearest `gripsack.toml` at or above the current directory or `-C DIR`,
+  else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home`
+  skips the search. `grip init [DIR]` writes a starter file and never writes
+  over one (`E0405`); `grip init --home [DIR]` makes a directory, such as a
+  fresh clone of your dotfiles, the home workspace. With no workspace, one
+  error (`E0404`) says how to create either. In a project, `grip check` notes
+  what is only deployed from the home workspace (`W0130`).
+  [#475](https://github.com/gripsack-dev/gripsack/issues/475)
+- **`gripsack.lock`, format version 1.** `grip check` reads the lock beside
+  the file: another `version` is `E0201`, a tool block that cannot be used is
+  `E0202`, and with `--locked` a lock that does not answer the file is
+  `E0220`, naming the tools. Keys and tables a newer `grip` wrote are kept
+  byte for byte. Nothing writes a lock yet.
+  [#473](https://github.com/gripsack-dev/gripsack/issues/473)
 - **`grip check` reads `gripsack.toml`.** The 1.0 schema is read in Rust, with
   nothing evaluated: every table of the RFC, tools in the short and the table
   form, environments with `extends`, `[files]`, `[hooks]`, `[home]`,
