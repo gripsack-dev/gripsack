@@ -16,13 +16,43 @@ User-visible changes per release. Design decisions live in the
   `gripsack.ts` frontend, the IR, the executor and the undo journal are not
   carried, and 1.0 does not read the configuration or state of earlier releases.
   The development build lists the 1.0.0 commands and answers all but
-  `self-update`, `init`, `check`, `sync`, `run` and `shell` with "not yet
-  implemented". See the
+  `self-update`, `init`, `check`, `lock`, `update`, `sync`, `run` and `shell`
+  with "not yet implemented". See the
   [scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
   and the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
 
 ### Added
 
+- **`grip lock` and `grip update`.** `grip lock` resolves every tool the lock
+  does not answer for and moves no other pin: it lists the releases of a
+  `github:` tool, takes the greatest version that starts with the one you
+  wrote, picks the asset for Linux x86_64 (musl unless `[defaults] libc =
+  "gnu"`, or the one `asset` names), downloads it, and records its digests,
+  the directory to strip and the commands it found. A `url:` tool is
+  downloaded and read the same way, a `git:` tool is pinned to its commit, a
+  `path:` tool to the commands `bin` names. `grip update [NAME…]` moves every
+  pin, or the named ones, and prints `NAME OLD → NEW`. `--check` writes
+  nothing and exits 1 when the lock would change; `lock --check` needs no
+  network. `--locked` refuses instead of completing (`E0220`). `sync`, `run`
+  and `shell` complete the lock first. A tool the lock keeps keeps its block
+  byte for byte. `conda:` tools cannot be locked yet (`E0307`).
+  [#477](https://github.com/gripsack-dev/gripsack/issues/477),
+  [#505](https://github.com/gripsack-dev/gripsack/issues/505),
+  [#320](https://github.com/gripsack-dev/gripsack/issues/320)
+- **`[defaults] glibc`.** With `glibc = "2.28"` a download that needs a newer
+  glibc is refused when it is locked (`E0224`), on any machine, and no glibc
+  of the machine that locks enters the lock. Without it the locking machine's
+  glibc decides (`E0223`).
+  [#523](https://github.com/gripsack-dev/gripsack/issues/523)
+- **Tools on another GitHub.** `{ github = "owner/repo", host =
+  "ghe.corp.example" }` is listed and downloaded from that host's API, with
+  the token of `GH_ENTERPRISE_TOKEN` when `GH_HOST` names the host.
+  [#522](https://github.com/gripsack-dev/gripsack/issues/522)
+- **A bare download is a command only when it is a program.** A `url:` or
+  release file that is not an archive is stored executable and exposed as a
+  command when it is an ELF executable or starts with `#!`; a font or a data
+  file is stored as a plain file with no command.
+  [#524](https://github.com/gripsack-dev/gripsack/issues/524)
 - **`grip run`, `grip shell` and `grip sync`.** `grip run [-e ENV] -- CMD` runs
   one command with the tools and `[env]` values of an environment, `grip shell`
   starts your `$SHELL` in it, and `grip sync` only prepares it. What the store
@@ -30,8 +60,8 @@ User-visible changes per release. Design decisions live in the
   to the tools' own programs. `grip` becomes the command and does not stay
   behind, and a running tool keeps its files through `grip gc` until it and
   its children exit. A second run fetches and writes nothing. In this
-  development build a tool is a download (`github:`, `url:`) whose archive
-  needs no `strip`, and the lock is written by hand until `grip lock` lands.
+  development build a tool is a download (`github:`, `url:`). A command
+  completes the lock first unless `--locked` forbids it.
   [#476](https://github.com/gripsack-dev/gripsack/issues/476)
 - **`GRIPSACK_SHELL` and `GRIPSACK_ROOT`.** Inside `grip shell` and `grip run`
   they name the environment (`api`, `api:cpp`, or `default` in the home

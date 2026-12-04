@@ -174,16 +174,20 @@ def test_locked_refuses_before_anything_is_fetched(sandbox, host):
         "error[E0220]: the lock is not settled and `--locked` forbids completing it: `hello`\n"
     ), result.stderr
     assert "help: run `grip lock` and commit `gripsack.lock`, or drop `--locked`" in result.stderr
-    # Without `--locked` nothing is guessed either: the lock does not answer for the tool.
-    result = run("run", "--", "hello", cwd=api, host=host)
-    assert result.returncode == 2
-    assert result.stderr.startswith(
-        "error[E0220]: the lock does not answer for `hello`: it is not in the lock\n --> gripsack.toml:2:9\n"
-    ), result.stderr
-    for command in (["sync"], ["--locked", "sync"], ["shell"]):
+    for command in (["--locked", "sync"], ["--locked", "shell"], ["check", "--locked"]):
         assert run(*command, cwd=api, host=host).returncode == 2
     assert host.requests == []
     assert not (state(sandbox) / "store").exists() or os.listdir(state(sandbox) / "store") == []
+
+    # Without `--locked` the command completes the lock (docs/spec/env.md,
+    # step 1) and runs. The block it writes is the one written by hand here.
+    result = run("run", "--", "hello", cwd=api, host=host)
+    assert (result.returncode, result.stdout) == (0, "hello 1.2.3\n")
+    assert result.stderr == "     Locking 1 tool\n      Locked hello (hello.tar)   hello\n"
+    assert api.joinpath("gripsack.lock").read_text() == (
+        "# gripsack.lock. Written by grip; do not edit.\nversion = 1\n"
+        + EXTRA.block(host.url(EXTRA)) + HELLO.block(host.url(HELLO)))
+    assert host.requests == ["/hello.tar"]
 
     # A settled lock passes `--locked`, also for an environment that needs only part of it.
     api.joinpath("gripsack.lock").write_text(

@@ -315,8 +315,24 @@ pub fn ensure_locked<F: FsRead>(
     }
 }
 
-/// `lock --check`: whether the lock already answers the file. It stops
-/// after the plan, so it needs no network and writes nothing.
+/// What `request` would do to the lock: every tool the plan does not keep,
+/// with its action, in the plan's order. Empty when the lock already
+/// answers. It stops after the plan, so it needs no network and writes
+/// nothing: the signature has no port but `FsRead`.
+pub fn pending<F: FsRead>(
+    fs: &F,
+    ws: &Workspace<F::Dir>,
+    start: &Path,
+    request: &Request,
+    sources: &mut Sources,
+) -> Result<Vec<(String, Action)>, Report> {
+    let loaded = load(fs, ws, start, sources)?;
+    let mut plan = plan_of(&loaded, request)?;
+    plan.retain(|(_, action)| !matches!(action, Action::Keep));
+    Ok(plan)
+}
+
+/// `lock --check`: whether the lock already answers the file.
 pub fn check<F: FsRead>(
     fs: &F,
     ws: &Workspace<F::Dir>,

@@ -3,22 +3,26 @@
 //! One function per command. `self-update` is carried from 0.63 and runs in
 //! the binary, which owns its I/O until it moves behind the engine's ports
 //! (#501). `init` and `check` find their workspace and read it through the
-//! filesystem port; `sync`, `run` and `shell` are in [`env`]. Every other
-//! command answers `not yet implemented` until its issue lands.
+//! filesystem port; `lock` and `update` are in [`lock`]; `sync`, `run` and
+//! `shell` are in [`env`]. Every other command answers `not yet
+//! implemented` until its issue lands.
 
 mod env;
+mod lock;
 
 use crate::cli::{Cli, Command, SelfUpdateArgs};
 use crate::exit;
 use crate::render::{self, Palette};
-use gripsack_engine::port::{Fs, FsRead, Host, Locks, Name, Net, ObjectKind, Spawn, Spool};
+use gripsack_engine::lock::driver;
+use gripsack_engine::port::{
+    Fs, FsRead, Host, Locks, Name, Net, NetSettings, ObjectKind, Spawn, Spool,
+};
 use gripsack_engine::workspace::{self, Kind, Scope, Workspace};
-use gripsack_manifest::diag::{Code, Diagnostic, FileId, Severity, Sources, Span};
-use gripsack_manifest::lock::{self, Lock, Stale};
+use gripsack_manifest::diag::{Code, Diagnostic, Severity, Sources, Span};
+use gripsack_manifest::lock::Lock;
 use gripsack_manifest::model::Manifest;
 use gripsack_manifest::names::EnvName;
 use gripsack_manifest::resolve::{self, HostFacts};
-use std::io;
 use std::path::Path;
 use std::process::ExitCode;
 
@@ -105,6 +109,8 @@ pub struct Caps<'a, F, N, P, S, L> {
     pub cwd: &'a Path,
     /// Bounded HTTPS, for what the store lacks.
     pub net: &'a N,
+    /// The proxy and the certificates `net` uses, for `git`.
+    pub network: &'a NetSettings,
     /// Temporary files for a download that is unpacked.
     pub spool: &'a P,
     /// `exec`, for `run` and `shell`.
@@ -158,6 +164,39 @@ pub fn dispatch<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         }
         return exit::code(status);
     }
+    let asked = match &command {
+        Command::Lock { check } => Some((lock::Asked::Lock, *check)),
+        Command::Update { names, check } => Some((lock::Asked::Update(names.clone()), *check)),
+        Command::Init { .. }
+        | Command::Check { .. }
+        | Command::Sync(_)
+        | Command::Run { .. }
+        | Command::Shell(_)
+        | Command::Plan { .. }
+        | Command::Apply { .. }
+        | Command::Rollback { .. }
+        | Command::Generations
+        | Command::Status { .. }
+        | Command::Gc { .. }
+        | Command::Doctor { .. }
+        | Command::SelfUpdate(_)
+        | Command::Add { .. }
+        | Command::Remove { .. }
+        | Command::Adopt { .. }
+        | Command::Env
+        | Command::Hook { .. } => None,
+    };
+    if let Some((asked, check)) = asked {
+        let request = lock::Request {
+            start: &start,
+            scope,
+            locked: cli.locked,
+            check,
+            asked,
+        };
+        let status = lock::lock(caps, &request, palette, &mut |line| eprint!("{line}"));
+        return exit::code(status);
+    }
     let (selected, action) = match command {
         Command::Sync(selected) => (selected.env, env::Action::Sync),
         Command::Shell(selected) => (selected.env, env::Action::Shell),
@@ -190,7 +229,7 @@ pub fn dispatch<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         selected: selected.as_deref(),
         action,
     };
-    let (status, said) = env::environment(caps, request, palette);
+    let (status, said) = env::environment(caps, request, palette, &mut |line| eprint!("{line}"));
     eprint!("{said}");
     exit::code(status)
 }
@@ -268,50 +307,6 @@ enum Checked {
     Json(String),
 }
 
-/// The name a diagnostic shows for a file of the workspace: the bare name
-/// when the command was started in the workspace, else the whole path.
-fn shown(found: &Path, start: &Path, file: &str) -> String {
-    if found == start {
-        file.to_owned()
-    } else {
-        found.join(file).display().to_string()
-    }
-}
-
-/// The text of `file` in the workspace, `None` when there is no such file.
-fn text_of<F: FsRead>(
-    fs: &F,
-    workspace: &Workspace<F::Dir>,
-    file: &str,
-) -> Result<Option<String>, Diagnostic> {
-    let path = workspace.path.join(file);
-    let unreadable = |error: &dyn std::fmt::Display| {
-        Diagnostic::new(
-            Code::NoWorkspace,
-            format!(
-                "the workspace cannot be read: `{}`: {error}",
-                path.display()
-            ),
-        )
-        .help(format!("make `{}` a file you may read", path.display()))
-    };
-    let name = Name::new(file).map_err(|error| unreadable(&error))?;
-    match fs.read(&workspace.dir, &name) {
-        Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|error| {
-            Diagnostic::new(
-                Code::TomlSyntax,
-                format!(
-                    "`{}` is not UTF-8 text: the byte at offset {} is not part of a character",
-                    path.display(),
-                    error.utf8_error().valid_up_to()
-                ),
-            )
-        }),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(unreadable(&error)),
-    }
-}
-
 /// `grip check`: validates the file and the lock, offline, and prints
 /// nothing itself. `resolve` joins it with #476.
 fn check<F: FsRead>(
@@ -349,46 +344,9 @@ fn load<F: FsRead>(
     sources: &mut Sources,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> (Option<Manifest>, Option<Lock>) {
-    let mut read = |file: &str, diagnostics: &mut Vec<Diagnostic>| -> Option<(FileId, String)> {
-        match text_of(fs, found, file) {
-            Ok(Some(text)) => {
-                let id = sources.add(shown(&found.path, start, file), text.as_str());
-                Some((id, text))
-            }
-            Ok(None) => None,
-            Err(diagnostic) => {
-                diagnostics.push(diagnostic);
-                None
-            }
-        }
-    };
-    let mark = diagnostics.len();
-    let manifest = read(workspace::MANIFEST, diagnostics);
-    if manifest.is_none() && diagnostics.len() == mark {
-        // It was there when the workspace was found.
-        diagnostics.push(
-            Diagnostic::new(
-                Code::NoWorkspace,
-                format!(
-                    "no workspace found: `{}` is gone",
-                    found.path.join(workspace::MANIFEST).display()
-                ),
-            )
-            .help("run the command again"),
-        );
-    }
-    let manifest = manifest.and_then(|(file, text)| {
-        gripsack_manifest::read(file, &text)
-            .map_err(|report| diagnostics.extend(report.diagnostics().iter().cloned()))
-            .ok()
-    });
-    let lock = match read(workspace::LOCK, diagnostics) {
-        Some((file, text)) => lock::read(file, &text)
-            .map_err(|report| diagnostics.extend(report.diagnostics().iter().cloned()))
-            .ok(),
-        None => Some(Lock::default()),
-    };
-    (manifest, lock)
+    let files = workspace::read(fs, found, start, sources);
+    diagnostics.extend(files.diagnostics);
+    (files.manifest, files.lock)
 }
 
 /// Everything `check` finds in one workspace: what the file's reader and
@@ -461,39 +419,11 @@ fn selected(text: Option<&str>) -> Result<Option<EnvName>, Diagnostic> {
     }
 }
 
-/// `E0220`: under `--locked` the lock must already answer the file.
+/// `E0220`: under `--locked` the lock must already answer the file. The
+/// plan is the kernel's, as it is for `grip lock` (docs/spec/lock.md).
 fn not_settled(manifest: &Manifest, lock: &Lock) -> Option<Diagnostic> {
-    let stale = lock::stale(manifest, lock);
-    let names: Vec<String> = stale.iter().map(|(name, _)| format!("`{name}`")).collect();
-    if names.is_empty() {
-        return None;
-    }
-    let mut diagnostic = Diagnostic::new(
-        Code::LockNotSettled,
-        format!(
-            "the lock is not settled and `--locked` forbids completing it: {}",
-            names.join(", ")
-        ),
-    )
-    .help("run `grip lock` and commit `gripsack.lock`, or drop `--locked`");
-    for (name, why) in stale {
-        let declared = manifest.tool(name).map(|tool| tool.span);
-        let label = match why {
-            Stale::Missing => "not in the lock",
-            Stale::Changed => "changed since it was locked",
-            Stale::Extra => {
-                diagnostic =
-                    diagnostic.note(format!("`{name}` is in the lock and no longer in the file"));
-                continue;
-            }
-        };
-        diagnostic = match (declared, diagnostic.primary) {
-            (Some(span), None) => diagnostic.note(format!("`{name}` is {label}")).at(span),
-            (Some(span), Some(_)) => diagnostic.label(span, label),
-            (None, _) => diagnostic.note(format!("`{name}` is {label}")),
-        };
-    }
-    Some(diagnostic)
+    let plan = driver::planned(manifest, lock, &driver::Request::Complete).ok()?;
+    driver::not_settled(manifest, lock, &plan)
 }
 
 /// `W0130`: what a project's file says for a home, which is deployed only

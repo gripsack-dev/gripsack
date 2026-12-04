@@ -59,7 +59,7 @@ An `EnvError` has the code of its diagnostic, as a `StoreError` has ([store.md](
 
 `grip` does not stay behind as a supervisor: after step 4 the tool is the process, and its exit status is the command's.
 
-What is built today: a tool that is a download (`github:` on github.com and `url:`, with `strip = 0`). A `conda:`, `git:` or `path:` tool, a release of another GitHub and an archive with `strip` are refused before anything is requested, and completing the lock in step 1 is `grip lock`'s driver (#477): until then a lock that does not answer for a tool of the environment is `E0220`.
+What is built today: a tool that is a download (`github:` on github.com or on another GitHub, and `url:`), fetched with the lock's `strip`. A `conda:`, `git:` or `path:` tool is refused before anything is requested. Step 1 completes the lock with `grip lock`'s driver unless `--locked` forbids it; what is locked is said as `grip lock` says it, and a lock that already answers costs one reading of the two files.
 
 ## A prompt
 
