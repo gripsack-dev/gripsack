@@ -58,12 +58,8 @@ DEP-4 #479
 DEP-5 #479
 DEP-7 #504
 DEP-8 #501
-T1 #502
-T2 #502
-T3 #502
 T4 #481
 T7 #481
-models/Lifecycle.tla #502
 proofs/Model/ #490
 
 # env.md

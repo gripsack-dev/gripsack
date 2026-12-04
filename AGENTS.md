@@ -128,7 +128,7 @@ tiers and that `gripsack-cli` names neither the host nor ambient authority.
 | `crates/gripsack` | wiring | `grip`: `main.rs` builds the adapters and wires the ports into `gripsack-cli`; carries `self_update` until it moves behind the ports |
 | `tools/conda-helper` | — | The separately locked, pinned Rattler/Pixi/UV helper and its release packaging |
 | `fuzz/` | — | The archive fuzz target |
-| `models/` | — | TLA+ models for TLC (D-0014): `Launch.tla` (locks, process roots, gc), each with the cfg that must pass and `mutants/*.cfg` that must be rejected |
+| `models/` | — | TLA+ models for TLC (D-0014): `Launch.tla` (locks, process roots, gc) and `Lifecycle.tla` (stage, commit, converge under crashes and edits; until T1 to T3 are Lean theorems), each with the cfg that must pass and `mutants/*.cfg` that must be rejected |
 | `proofs/` | — | Lean project: `Extracted/` (Charon + Aeneas translation, committed), `Kernel/` proofs, `Audit.lean` (required claims, axiom audit), `mutants.py`, `gate.sh` |
 | `e2e/` | — | pytest flow tests against the real binary (`test_cli`, `test_self_update`, `test_installer`) with a fake release host |
 | `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_spec.py` (specs against claims, proofs, tests and module headers; planned evidence is listed in `docs/spec/pending.txt`), `check_pins.py`, `check_models.sh` (the `model` gate), fuzz and reproducibility drivers |
