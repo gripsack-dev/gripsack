@@ -10,6 +10,12 @@
 //! that must be removed before sealing (pack layout differs per fetch, so it
 //! would make the tree digest non-deterministic). Running git is an effect:
 //! `lock/git.rs` does it through the `Spawn` port.
+//!
+//! `git` reaches the network itself, so it is given the run's proxy and
+//! certificates ([`network_env`]) and never a token.
+
+use crate::port::NetSettings;
+use std::ffi::OsString;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum GitError {
@@ -45,6 +51,27 @@ pub fn parse_object_id(output: &[u8]) -> Result<String, GitError> {
     } else {
         Err(GitError::NoObjectId)
     }
+}
+
+/// The variables that make `git` use the proxy and the certificates `Net`
+/// uses (docs/spec/store.md): the settings as they are, and the certificate
+/// locations again under the names git reads, because its HTTP library does
+/// not look at `SSL_CERT_FILE` and `SSL_CERT_DIR` by itself.
+// claim: NET-5
+pub fn network_env(settings: &NetSettings) -> Vec<(OsString, OsString)> {
+    let mut env: Vec<(OsString, OsString)> = settings
+        .variables()
+        .map(|(name, value)| (name.into(), value.to_owned()))
+        .collect();
+    for (ours, gits) in [
+        ("SSL_CERT_FILE", "GIT_SSL_CAINFO"),
+        ("SSL_CERT_DIR", "GIT_SSL_CAPATH"),
+    ] {
+        if let Some(value) = settings.var(ours) {
+            env.push((gits.into(), value.to_owned()));
+        }
+    }
+    env
 }
 
 /// `git` arguments; `in_dest` says whether the command runs in the checkout.
@@ -137,6 +164,42 @@ mod tests {
             ["ls-remote", "--", "--evil", "HEAD"]
         );
         assert!(checkout("u", "--upload-pack=x").is_err());
+    }
+
+    // claim: NET-5
+    #[test]
+    fn git_is_given_the_proxy_and_the_certificates_under_its_own_names() {
+        let settings = NetSettings::new(
+            [
+                ("HTTPS_PROXY", "http://proxy.corp.example:3128"),
+                ("NO_PROXY", "localhost"),
+                ("SSL_CERT_FILE", "/etc/corp/ca.pem"),
+                ("SSL_CERT_DIR", "/etc/corp/certs"),
+                ("GH_TOKEN", "canary"),
+                ("GIT_SSL_CAINFO", "/elsewhere.pem"),
+            ]
+            .map(|(name, value)| (name.into(), value.into())),
+        );
+        let env: Vec<(String, String)> = network_env(&settings)
+            .into_iter()
+            .map(|(name, value)| (name.into_string().unwrap(), value.into_string().unwrap()))
+            .collect();
+        let pairs: Vec<(&str, &str)> = env
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        assert_eq!(
+            pairs,
+            [
+                ("HTTPS_PROXY", "http://proxy.corp.example:3128"),
+                ("NO_PROXY", "localhost"),
+                ("SSL_CERT_DIR", "/etc/corp/certs"),
+                ("SSL_CERT_FILE", "/etc/corp/ca.pem"),
+                ("GIT_SSL_CAINFO", "/etc/corp/ca.pem"),
+                ("GIT_SSL_CAPATH", "/etc/corp/certs"),
+            ]
+        );
+        assert!(network_env(&NetSettings::default()).is_empty());
     }
 
     #[test]
