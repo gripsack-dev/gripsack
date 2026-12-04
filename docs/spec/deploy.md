@@ -165,7 +165,7 @@ So a hook runs at least once for the home it is applied to, and again whenever i
 
 ## Errors
 
-`E0501` destination holds a foreign object (Drift at stage; shows `adopt` and `--take-over`) · `E0502` state directory predates 1.0 · `E0503` generation does not exist · `E0504` managed block is malformed · `E0505` a hook failed (reported; the generation stands) · `E0506` a directory or a special file stands at a destination (never displaced; says to move it) · `E0507` a destination's directory resolves into the workspace or the state directory · `E0508` a generation names an object the store does not hold (the rollback is refused before the switch) · `W0510` a destination was displaced during converge · `W0511` destination is on a filesystem without atomic exchange.
+`E0501` destination holds a foreign object (Drift at stage; shows `adopt` and `--take-over`) · `E0502` state directory predates 1.0 · `E0503` generation does not exist · `E0504` managed block is malformed · `E0505` a hook failed (reported; the generation stands) · `E0506` a directory or a special file stands at a destination (never displaced; says to move it) · `E0507` a destination's directory resolves into the workspace or the state directory · `E0508` a generation names an object the store does not hold (the rollback is refused before the switch) · `E0509` `$GRIPSACK_HOME` is readable or writable by group or others (refused; says `chmod 700`) · `W0510` a destination was displaced during converge · `W0511` destination is on a filesystem without atomic exchange.
 
 ## Design
 
