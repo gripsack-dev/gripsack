@@ -7,10 +7,31 @@
 
 pub mod diag;
 pub mod home;
+pub mod layers;
 pub mod lock;
-pub mod lower;
+mod lower;
 pub mod model;
 pub mod names;
 pub mod resolve;
 pub mod spec;
 pub mod syntax;
+
+use diag::{FileId, Report};
+use model::Manifest;
+
+/// Reads the text of a `gripsack.toml`: the manifest with every check done,
+/// or every diagnostic found, sorted by position. It takes the text and
+/// nothing else, so it cannot read another file, the environment or the
+/// network. `file` is only what the spans say they point into.
+pub fn read(file: FileId, text: &str) -> Result<Manifest, Report> {
+    let failed = |diagnostics| match Report::new(diagnostics) {
+        Some(report) => report,
+        // Unreachable: a failure carries at least one diagnostic.
+        None => Report::one(diag::Diagnostic::new(
+            diag::Code::TomlSyntax,
+            "the file could not be read",
+        )),
+    };
+    let tree = syntax::parse(file, text).map_err(failed)?;
+    lower::manifest(tree).map_err(failed)
+}

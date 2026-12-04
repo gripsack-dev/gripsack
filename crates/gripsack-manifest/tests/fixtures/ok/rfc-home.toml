@@ -1,0 +1,11 @@
+[tools]
+ripgrep = "github:BurntSushi/ripgrep"
+nvim    = "github:neovim/neovim"
+python  = "conda:python@3.13"
+
+[env]
+EDITOR = "nvim"
+
+[files]                              # home/ is linked into ~ file by file; these are the exceptions
+"~/.config/git/config" = "copy"      # a real file; your edits are kept
+"~/.bashrc"            = "block"     # only the lines between two markers

@@ -1,0 +1,62 @@
+//! Spec: docs/spec/manifest.md
+//!
+//! `[home]`: `keep_generations` and `exclude`.
+
+use super::{Lower, invalid};
+use crate::diag::{Code, Diagnostic, Spanned};
+use crate::model::HomeSettings;
+use crate::names::Glob;
+use crate::syntax::{Node, Value};
+
+pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> HomeSettings {
+    let mut home = HomeSettings {
+        keep_generations: None,
+        exclude: Vec::new(),
+    };
+    let Some(mut table) = node.and_then(|node| l.table(node, "`home`")) else {
+        return home;
+    };
+    if let Some(entry) = table.take("keep_generations") {
+        let kept = match entry.value.value {
+            Value::Integer(Some(number)) => u32::try_from(number).ok(),
+            Value::Integer(None)
+            | Value::String(_)
+            | Value::Boolean(_)
+            | Value::Float
+            | Value::Datetime
+            | Value::Array(_)
+            | Value::Table(_) => None,
+        };
+        match kept {
+            Some(kept) => home.keep_generations = Some(Spanned::new(kept, entry.value.span)),
+            None => l.report(
+                Diagnostic::new(
+                    Code::WrongType,
+                    format!(
+                        "`keep_generations` must be a whole number from 0 to {}",
+                        u32::MAX
+                    ),
+                )
+                .at(entry.value.span)
+                .help("write how many generations to keep, as in `keep_generations = 5`"),
+            ),
+        }
+    }
+    if let Some(entry) = table.take("exclude") {
+        home.exclude = globs(l, entry.value, "`exclude`");
+    }
+    l.unknown(table, "`[home]`", "`keep_generations` and `exclude`");
+    home
+}
+
+/// An array of globs over relative paths.
+pub(super) fn globs(l: &mut Lower, node: Node, what: &str) -> Vec<Spanned<Glob>> {
+    let mut globs = Vec::new();
+    for text in l.strings(node, what).unwrap_or_default() {
+        match Glob::path(&text.value) {
+            Ok(glob) => globs.push(Spanned::new(glob, text.span)),
+            Err(why) => l.report(invalid(Code::InvalidGlob, "glob", &text, why)),
+        }
+    }
+    globs
+}

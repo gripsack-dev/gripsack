@@ -95,7 +95,6 @@ MACH-9 #478
 MACH-10 #478
 MACH-11 #478
 crates/gripsack-kernel/src/layer.rs #514
-crates/gripsack-manifest/src/layers.rs #514
 
 # gc.md
 T5 #507

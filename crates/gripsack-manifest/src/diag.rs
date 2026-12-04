@@ -1,3 +1,327 @@
 //! Spec: docs/spec/cli.md
 //!
-//! `Code`, `Span`, `Diagnostic`, `Report`, `Sources`. Lands with the reader.
+//! Diagnostics as data: `Code`, `Span`, `Diagnostic`, `Report`, `Sources`.
+//! Nothing here prints. `gripsack-cli` renders a `Report` as text or JSON.
+
+use std::fmt;
+
+/// Which source text a span points into. Handed out by [`Sources::add`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FileId(pub u32);
+
+/// A byte range of one source text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Span {
+    pub file: FileId,
+    pub start: u32,
+    pub end: u32,
+}
+
+fn clamp(position: usize) -> u32 {
+    u32::try_from(position).unwrap_or(u32::MAX)
+}
+
+impl Span {
+    /// The span of `range` in `file`. A position past 4 GiB is clamped: no
+    /// text that long is ever read.
+    pub fn new(file: FileId, range: std::ops::Range<usize>) -> Self {
+        Span {
+            file,
+            start: clamp(range.start),
+            end: clamp(range.end),
+        }
+    }
+}
+
+/// A value with the place it was written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Spanned<T> {
+    pub value: T,
+    pub span: Span,
+}
+
+impl<T> Spanned<T> {
+    pub fn new(value: T, span: Span) -> Self {
+        Spanned { value, span }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+/// The codes of `gripsack.toml` (docs/spec/cli.md, `E01xx`). A code keeps its
+/// meaning forever. The codes of the other areas are added by the components
+/// that report them.
+#[repr(u16)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Code {
+    TomlSyntax = 101,
+    UnknownKey = 102,
+    WrongType = 103,
+    UnknownSource = 104,
+    InvalidName = 105,
+    InvalidPath = 106,
+    InvalidGlob = 107,
+    InvalidVersion = 108,
+    KeyNotForSource = 109,
+    InvalidMirror = 110,
+    InvalidHost = 111,
+    DuplicateTool = 120,
+    UnknownTool = 121,
+    UnknownEnvironment = 122,
+    PathInEnv = 123,
+    UnsupportedSchema = 124,
+    HookInterpreter = 125,
+    FilesSource = 126,
+    InvalidExtends = 127,
+    HiddenHomeFile = 128,
+    DestinationClash = 129,
+    HomeOnlyTable = 130,
+    UnmatchedHomeDirectory = 131,
+    NoWorkspace = 404,
+}
+
+impl Code {
+    /// Every code, in number order.
+    pub const ALL: &'static [Code] = &[
+        Code::TomlSyntax,
+        Code::UnknownKey,
+        Code::WrongType,
+        Code::UnknownSource,
+        Code::InvalidName,
+        Code::InvalidPath,
+        Code::InvalidGlob,
+        Code::InvalidVersion,
+        Code::KeyNotForSource,
+        Code::InvalidMirror,
+        Code::InvalidHost,
+        Code::DuplicateTool,
+        Code::UnknownTool,
+        Code::UnknownEnvironment,
+        Code::PathInEnv,
+        Code::UnsupportedSchema,
+        Code::HookInterpreter,
+        Code::FilesSource,
+        Code::InvalidExtends,
+        Code::HiddenHomeFile,
+        Code::DestinationClash,
+        Code::HomeOnlyTable,
+        Code::UnmatchedHomeDirectory,
+        Code::NoWorkspace,
+    ];
+
+    /// The codes [`read`](crate::read) can report: what the text of the file
+    /// decides alone. The others of `E01xx` need the lock, the listing of
+    /// `home/` or the kind of workspace, and belong to `resolve`, `home_plan`
+    /// and `grip check`.
+    pub const READER: &'static [Code] = &[
+        Code::TomlSyntax,
+        Code::UnknownKey,
+        Code::WrongType,
+        Code::UnknownSource,
+        Code::InvalidName,
+        Code::InvalidPath,
+        Code::InvalidGlob,
+        Code::InvalidVersion,
+        Code::KeyNotForSource,
+        Code::InvalidMirror,
+        Code::InvalidHost,
+        Code::DuplicateTool,
+        Code::UnknownTool,
+        Code::UnknownEnvironment,
+        Code::PathInEnv,
+        Code::UnsupportedSchema,
+        Code::InvalidExtends,
+        Code::DestinationClash,
+    ];
+
+    pub fn number(self) -> u16 {
+        self as u16
+    }
+
+    pub fn severity(self) -> Severity {
+        match self {
+            Code::HomeOnlyTable | Code::UnmatchedHomeDirectory => Severity::Warning,
+            Code::TomlSyntax
+            | Code::UnknownKey
+            | Code::WrongType
+            | Code::UnknownSource
+            | Code::InvalidName
+            | Code::InvalidPath
+            | Code::InvalidGlob
+            | Code::InvalidVersion
+            | Code::KeyNotForSource
+            | Code::InvalidMirror
+            | Code::InvalidHost
+            | Code::DuplicateTool
+            | Code::UnknownTool
+            | Code::UnknownEnvironment
+            | Code::PathInEnv
+            | Code::UnsupportedSchema
+            | Code::HookInterpreter
+            | Code::FilesSource
+            | Code::InvalidExtends
+            | Code::HiddenHomeFile
+            | Code::DestinationClash
+            | Code::NoWorkspace => Severity::Error,
+        }
+    }
+}
+
+/// `E0102`, `W0130`.
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let letter = match self.severity() {
+            Severity::Error => 'E',
+            Severity::Warning => 'W',
+        };
+        write!(f, "{letter}{:04}", self.number())
+    }
+}
+
+/// One finding: what is wrong, where, and what to write instead.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub code: Code,
+    pub message: String,
+    pub primary: Option<Span>,
+    pub labels: Vec<(Span, String)>,
+    pub notes: Vec<String>,
+    pub help: Option<String>,
+}
+
+impl Diagnostic {
+    pub fn new(code: Code, message: impl Into<String>) -> Self {
+        Diagnostic {
+            code,
+            message: message.into(),
+            primary: None,
+            labels: Vec::new(),
+            notes: Vec::new(),
+            help: None,
+        }
+    }
+
+    pub fn at(mut self, span: Span) -> Self {
+        self.primary = Some(span);
+        self
+    }
+
+    pub fn label(mut self, span: Span, text: impl Into<String>) -> Self {
+        self.labels.push((span, text.into()));
+        self
+    }
+
+    pub fn note(mut self, text: impl Into<String>) -> Self {
+        self.notes.push(text.into());
+        self
+    }
+
+    pub fn help(mut self, text: impl Into<String>) -> Self {
+        self.help = Some(text.into());
+        self
+    }
+
+    pub fn severity(&self) -> Severity {
+        self.code.severity()
+    }
+}
+
+/// One or more diagnostics, sorted by position. Never empty.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report(Vec<Diagnostic>);
+
+impl Report {
+    /// The report of `diagnostics`, or `None` when there is nothing to report.
+    pub fn new(mut diagnostics: Vec<Diagnostic>) -> Option<Self> {
+        if diagnostics.is_empty() {
+            return None;
+        }
+        diagnostics.sort_by_key(|diagnostic| (diagnostic.primary, diagnostic.code));
+        Some(Report(diagnostics))
+    }
+
+    pub fn one(diagnostic: Diagnostic) -> Self {
+        Report(vec![diagnostic])
+    }
+
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.0
+    }
+}
+
+/// A line and a column, both from 1. The column counts characters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Position {
+    pub line: u32,
+    pub column: u32,
+}
+
+/// The texts spans point into, each with the name shown for it.
+#[derive(Debug, Clone, Default)]
+pub struct Sources {
+    files: Vec<(String, String)>,
+}
+
+impl Sources {
+    pub fn new() -> Self {
+        Sources::default()
+    }
+
+    pub fn add(&mut self, name: impl Into<String>, text: impl Into<String>) -> FileId {
+        let id = FileId(clamp(self.files.len()));
+        self.files.push((name.into(), text.into()));
+        id
+    }
+
+    fn file(&self, id: FileId) -> Option<&(String, String)> {
+        self.files.get(usize::try_from(id.0).ok()?)
+    }
+
+    pub fn name(&self, id: FileId) -> Option<&str> {
+        self.file(id).map(|(name, _)| name.as_str())
+    }
+
+    pub fn text(&self, id: FileId) -> Option<&str> {
+        self.file(id).map(|(_, text)| text.as_str())
+    }
+
+    /// The text of `file` before byte `offset`. An offset inside a character
+    /// or past the end is moved back to the nearest boundary.
+    fn before(&self, file: FileId, offset: u32) -> Option<&str> {
+        let text = self.text(file)?;
+        let mut offset = usize::try_from(offset).ok()?.min(text.len());
+        while !text.is_char_boundary(offset) {
+            offset = offset.saturating_sub(1);
+        }
+        text.get(..offset)
+    }
+
+    /// Where byte `offset` of `file` is.
+    pub fn position(&self, file: FileId, offset: u32) -> Option<Position> {
+        let before = self.before(file, offset)?;
+        let line = before.matches('\n').count().saturating_add(1);
+        let column = before
+            .rsplit('\n')
+            .next()
+            .map_or(0, |tail| tail.chars().count())
+            .saturating_add(1);
+        Some(Position {
+            line: clamp(line),
+            column: clamp(column),
+        })
+    }
+
+    /// The line that holds byte `offset`, without its line ending.
+    pub fn line(&self, file: FileId, offset: u32) -> Option<&str> {
+        let before = self.before(file, offset)?;
+        let start = before
+            .rfind('\n')
+            .map_or(0, |newline| newline.saturating_add(1));
+        let line = self.text(file)?.get(start..)?.split('\n').next()?;
+        Some(line.strip_suffix('\r').unwrap_or(line))
+    }
+}
