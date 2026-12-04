@@ -29,7 +29,8 @@
 //! displaced; and every step that does not halt lowers a bound, so a run
 //! ends.
 use crate::deploy::{
-    Action, Entry, Kept, Live, Manifest, Mode, decide, dropped, exactly, known, worklist, written,
+    Action, Entry, Kept, Live, Manifest, Mode, absent, decide, dropped, exactly, known, worklist,
+    written,
 };
 use crate::ids::{DestId, Digest};
 use alloc::vec::Vec;
@@ -298,19 +299,27 @@ pub fn forsaken(turn: &Turn) -> Option<Kept> {
     }
 }
 
-/// claim: DEP-7
-/// The next destination. What `to` dropped has its record first.
-fn leave(state: Converge, turn: &Turn) -> (Converge, Command) {
-    if !state.recorded
-        && let Some(kept) = dropped(asked(&turn.from), asked(&turn.to))
-    {
-        return record(state, turn.dest, kept);
-    }
+/// What is still owed a record: nothing once the turn has its record.
+fn outstanding(state: &Converge, owed: Option<Kept>) -> Option<Kept> {
+    if state.recorded { None } else { owed }
+}
+
+/// The destination after this one, or the end of the list.
+fn advance(state: Converge) -> (Converge, Command) {
     if state.next < state.work.len() {
         let next = state.next + 1;
         enter(Converge { next, ..state })
     } else {
         halt(state, End::Refused)
+    }
+}
+
+/// claim: DEP-7
+/// The next destination. What `to` dropped has its record first.
+fn leave(state: Converge, turn: &Turn) -> (Converge, Command) {
+    match outstanding(&state, dropped(asked(&turn.from), asked(&turn.to))) {
+        Some(kept) => record(state, turn.dest, kept),
+        None => advance(state),
     }
 }
 
@@ -329,12 +338,10 @@ fn again(state: Converge, turn: &Turn) -> (Converge, Command) {
             Command::Observe(turn.dest),
         );
     }
-    if !state.recorded
-        && let Some(kept) = forsaken(turn)
-    {
-        return record(state, turn.dest, kept);
+    match outstanding(&state, forsaken(turn)) {
+        Some(kept) => record(state, turn.dest, kept),
+        None => report(state, turn.dest, Note::Raced, Then::Next),
     }
-    report(state, turn.dest, Note::Raced, Then::Next)
 }
 
 fn follow(state: Converge, turn: &Turn, then: Then) -> (Converge, Command) {
@@ -369,11 +376,10 @@ fn standing(live: &Live) -> Option<u16> {
 /// Into absence by `Create`, over an object by `Exchange`: one step either
 /// way, so a restore is never owed (D-0044).
 fn put(state: Converge, dest: DestId, live: &Live, fill: Fill) -> (Converge, Command) {
-    match live {
-        Live::Absent => (set(state, Phase::Creating), Command::Create(dest, fill)),
-        Live::Stable | Live::Node { .. } | Live::Span { .. } | Live::Other => {
-            (set(state, Phase::Taking), Command::Exchange(dest, fill))
-        }
+    if absent(live) {
+        (set(state, Phase::Creating), Command::Create(dest, fill))
+    } else {
+        (set(state, Phase::Taking), Command::Exchange(dest, fill))
     }
 }
 
@@ -408,10 +414,7 @@ fn occupied(turn: &Turn, live: &Live) -> bool {
         None => false,
         Some(from) => match from.mode {
             Mode::Link | Mode::Copy => false,
-            Mode::Block => match live {
-                Live::Absent => false,
-                Live::Stable | Live::Node { .. } | Live::Span { .. } | Live::Other => true,
-            },
+            Mode::Block => !absent(live),
         },
     }
 }
@@ -442,11 +445,14 @@ fn owed(turn: &Turn, action: &Action, live: &Live) -> Option<Kept> {
 /// user's, the block is cut out and what was displaced stays under its record.
 fn act(state: Converge, turn: &Turn, live: &Live) -> (Converge, Command) {
     let action = decide(asked(&turn.from), asked(&turn.to), live);
-    if !state.recorded
-        && let Some(kept) = owed(turn, &action, live)
-    {
-        return record(state, turn.dest, kept);
+    match outstanding(&state, owed(turn, &action, live)) {
+        Some(kept) => record(state, turn.dest, kept),
+        None => perform(state, turn, &action, live),
     }
+}
+
+/// What `decide` says, as one command.
+fn perform(state: Converge, turn: &Turn, action: &Action, live: &Live) -> (Converge, Command) {
     match action {
         Action::Nothing => leave(state, turn),
         Action::Drift => report(state, turn.dest, Note::Drift, Then::Next),

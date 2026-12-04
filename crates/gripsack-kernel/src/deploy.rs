@@ -229,7 +229,8 @@ pub fn met(to: &Entry, live: &Live) -> bool {
     }
 }
 
-fn absent(live: &Live) -> bool {
+/// Nothing stands at the destination.
+pub fn absent(live: &Live) -> bool {
     match live {
         Live::Absent => true,
         Live::Stable | Live::Node { .. } | Live::Span { .. } | Live::Other => false,

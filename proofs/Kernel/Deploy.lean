@@ -546,8 +546,7 @@ theorem carries_spec (e : deploy.Entry) (k : deploy.Kept) :
     simp only [deploy.Kept.mk.injEq] at hb ⊢
     split_ifs with h <;> simp_all
 
-@[step]
-theorem dropped_spec (f t : Option deploy.Entry) :
+theorem dropped_iff (f t : Option deploy.Entry) :
     deploy.dropped f t ⦃ r => ∀ k, r = some k ↔ Dropped f t k ⦄ := by
   unfold deploy.dropped Dropped
   cases f with
@@ -579,6 +578,16 @@ theorem dropped_spec (f t : Option deploy.Entry) :
             cases hx
             rw [hd] at hk
             exact Option.some.inj hk
+
+/-- `dropped` returns what `to` dropped, and nothing exactly when it dropped
+nothing. -/
+@[step]
+theorem dropped_spec (f t : Option deploy.Entry) :
+    deploy.dropped f t ⦃ r =>
+      (∀ k, r = some k → Dropped f t k) ∧ (r = none → ∀ k, ¬ Dropped f t k) ⦄ := by
+  refine WP.spec_mono (dropped_iff f t) ?_
+  intro r h
+  exact ⟨fun k hk => (h k).mp hk, fun hn k hd => by simpa [hn] using (h k).mpr hd⟩
 
 /-- `DEP-4`: `carry` changes nothing but `displaced`, and keeps the
 `displaced` of `from` exactly when the destination is in both manifests. A

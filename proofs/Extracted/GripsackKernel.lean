@@ -2611,12 +2611,12 @@ def block.decide_block
     | block.Host.Foreign => ok block.BlockDecision.Keep
 
 /-- [gripsack_kernel::converge::RETRIES]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 38:0-38:26
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 39:0-39:26
     Visibility: public -/
 @[global_simps, irreducible] def converge.RETRIES : Std.U8 := 3#u8
 
 /-- [gripsack_kernel::converge::Fill]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 41:0-47:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 42:0-48:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.Fill where
@@ -2624,7 +2624,7 @@ inductive converge.Fill where
 | Node : ids.Digest → Std.U16 → converge.Fill
 
 /-- [gripsack_kernel::converge::Cut]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 50:0-55:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 51:0-56:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.Cut where
@@ -2632,7 +2632,7 @@ inductive converge.Cut where
 | Remove : converge.Cut
 
 /-- [gripsack_kernel::converge::Note]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 58:0-67:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 59:0-68:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.Note where
@@ -2642,7 +2642,7 @@ inductive converge.Note where
 | Displaced : converge.Note
 
 /-- [gripsack_kernel::converge::End]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 70:0-77:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 71:0-78:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.End where
@@ -2664,7 +2664,7 @@ structure deploy.Kept where
   perm : Std.U16
 
 /-- [gripsack_kernel::converge::Command]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 79:0-108:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 80:0-109:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.Command where
@@ -2696,7 +2696,7 @@ inductive deploy.Live where
 | Other : deploy.Live
 
 /-- [gripsack_kernel::converge::Event]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 110:0-143:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 111:0-144:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.Event where
@@ -2733,7 +2733,7 @@ structure deploy.Entry where
   displaced : Option deploy.Kept
 
 /-- [gripsack_kernel::converge::Turn]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 146:0-150:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 147:0-151:1
     Visibility: public -/
 structure converge.Turn where
   dest : ids.DestId
@@ -2741,7 +2741,7 @@ structure converge.Turn where
   «to» : Option deploy.Entry
 
 /-- [gripsack_kernel::converge::Then]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 153:0-158:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 154:0-159:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.Then where
@@ -2749,7 +2749,7 @@ inductive converge.Then where
 | Again : converge.Then
 
 /-- [gripsack_kernel::converge::Phase]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 161:0-179:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 162:0-180:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.Phase where
@@ -2769,7 +2769,7 @@ inductive converge.Phase where
 | Halted : converge.End → converge.Phase
 
 /-- [gripsack_kernel::converge::Converge]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 181:0-192:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 182:0-193:1
     Visibility: public -/
 structure converge.Converge where
   work : alloc.vec.Vec converge.Turn
@@ -2780,14 +2780,14 @@ structure converge.Converge where
   phase : converge.Phase
 
 /-- [gripsack_kernel::converge::{gripsack_kernel::converge::Converge}::phase]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 195:4-197:5
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 196:4-198:5
     Visibility: public -/
 def converge.Converge.impl.phase
   (self : converge.Converge) : Result converge.Phase := do
   ok self.phase
 
 /-- [gripsack_kernel::converge::{gripsack_kernel::converge::Converge}::turn]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 200:4-206:5
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 201:4-207:5
     Visibility: public -/
 def converge.Converge.turn
   (self : converge.Converge) : Result (Option converge.Turn) := do
@@ -2801,7 +2801,7 @@ def converge.Converge.turn
   else ok none
 
 /-- [gripsack_kernel::converge::held]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 209:0-215:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 210:0-216:1 -/
 def converge.held
   (entry : Option deploy.Entry) : Result (Option deploy.Entry) := do
   match entry with
@@ -2809,7 +2809,7 @@ def converge.held
   | some _ => ok entry
 
 /-- [gripsack_kernel::converge::asked]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 217:0-222:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 218:0-223:1 -/
 def converge.asked
   (entry : Option deploy.Entry) : Result (Option deploy.Entry) := do
   match entry with
@@ -2831,7 +2831,7 @@ structure deploy.Slot where
   entry : deploy.Entry
 
 /-- [gripsack_kernel::deploy::position]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 395:4-402:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 396:4-403:1 -/
 @[rust_loop_body]
 def deploy.position_loop.body
   (slots : Slice deploy.Slot) (dest : ids.DestId) (i : Std.Usize) :
@@ -2849,7 +2849,7 @@ def deploy.position_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::deploy::position]: loop 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 395:4-402:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 396:4-403:1 -/
 @[rust_loop]
 def deploy.position_loop
   (slots : Slice deploy.Slot) (dest : ids.DestId) (i : Std.Usize) :
@@ -2860,7 +2860,7 @@ def deploy.position_loop
     i
 
 /-- [gripsack_kernel::deploy::position]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 393:0-402:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 394:0-403:1 -/
 @[reducible]
 def deploy.position
   (slots : Slice deploy.Slot) (dest : ids.DestId) :
@@ -2869,7 +2869,7 @@ def deploy.position
   deploy.position_loop slots dest 0#usize
 
 /-- [gripsack_kernel::deploy::lacks]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 450:0-452:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 451:0-453:1 -/
 def deploy.lacks
   (slots : Slice deploy.Slot) (dest : ids.DestId) : Result Bool := do
   let o ← deploy.position slots dest
@@ -2884,7 +2884,7 @@ structure deploy.Manifest where
   vacant : Bool
 
 /-- [gripsack_kernel::deploy::worklist]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 462:4-468:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 463:4-469:5
     Visibility: public -/
 @[rust_loop_body]
 def deploy.worklist_loop0.body
@@ -2909,7 +2909,7 @@ def deploy.worklist_loop0.body
   else ok (done («to», out))
 
 /-- [gripsack_kernel::deploy::worklist]: loop 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 462:4-468:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 463:4-469:5
     Visibility: public -/
 @[rust_loop]
 def deploy.worklist_loop0
@@ -2922,7 +2922,7 @@ def deploy.worklist_loop0
     (out, i)
 
 /-- [gripsack_kernel::deploy::worklist]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 470:4-473:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 471:4-474:5
     Visibility: public -/
 @[rust_loop_body]
 def deploy.worklist_loop1.body
@@ -2942,7 +2942,7 @@ def deploy.worklist_loop1.body
   else ok (done out)
 
 /-- [gripsack_kernel::deploy::worklist]: loop 1:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 470:4-473:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 471:4-474:5
     Visibility: public -/
 @[rust_loop]
 def deploy.worklist_loop1
@@ -2954,7 +2954,7 @@ def deploy.worklist_loop1
     (out, j)
 
 /-- [gripsack_kernel::deploy::worklist]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 459:0-475:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 460:0-476:1
     Visibility: public -/
 def deploy.worklist
   («from» : deploy.Manifest) («to» : deploy.Manifest) :
@@ -2966,7 +2966,7 @@ def deploy.worklist
   deploy.worklist_loop1 to1 out 0#usize
 
 /-- [gripsack_kernel::deploy::{gripsack_kernel::deploy::Manifest}::entry]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 442:4-447:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 443:4-448:5
     Visibility: public -/
 def deploy.Manifest.entry
   (self : deploy.Manifest) (dest : ids.DestId) :
@@ -2983,7 +2983,7 @@ def deploy.Manifest.entry
     ok (some s1.entry)
 
 /-- [gripsack_kernel::converge::turns]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 229:4-237:5
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 230:4-238:5
     Visibility: public -/
 @[rust_loop_body]
 def converge.turns_loop.body
@@ -3011,7 +3011,7 @@ def converge.turns_loop.body
   else ok (done out)
 
 /-- [gripsack_kernel::converge::turns]: loop 0:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 229:4-237:5
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 230:4-238:5
     Visibility: public -/
 @[rust_loop]
 def converge.turns_loop
@@ -3025,7 +3025,7 @@ def converge.turns_loop
     (out, i)
 
 /-- [gripsack_kernel::converge::turns]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 225:0-239:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 226:0-240:1
     Visibility: public -/
 def converge.turns
   («from» : deploy.Manifest) («to» : deploy.Manifest) :
@@ -3036,13 +3036,13 @@ def converge.turns
     0#usize
 
 /-- [gripsack_kernel::deploy::{gripsack_kernel::deploy::Manifest}::is_vacant]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 429:4-431:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 430:4-432:5
     Visibility: public -/
 def deploy.Manifest.is_vacant (self : deploy.Manifest) : Result Bool := do
   ok self.vacant
 
 /-- [gripsack_kernel::converge::set]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 271:0-273:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 272:0-274:1 -/
 def converge.set
   (state : converge.Converge) (phase : converge.Phase) :
   Result converge.Converge
@@ -3050,7 +3050,7 @@ def converge.set
   ok { state with phase }
 
 /-- [gripsack_kernel::converge::enter]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 254:0-269:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 255:0-270:1 -/
 def converge.enter
   (state : converge.Converge) :
   Result (converge.Converge × converge.Command)
@@ -3074,7 +3074,7 @@ def converge.enter
     ok (c, converge.Command.Sync)
 
 /-- [gripsack_kernel::converge::start]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 242:0-251:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 243:0-252:1
     Visibility: public -/
 def converge.start
   («from» : deploy.Manifest) («to» : deploy.Manifest) :
@@ -3093,7 +3093,7 @@ def converge.start
     }
 
 /-- [gripsack_kernel::converge::halt]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 275:0-277:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 276:0-278:1 -/
 def converge.halt
   (state : converge.Converge) («end» : converge.End) :
   Result (converge.Converge × converge.Command)
@@ -3102,7 +3102,7 @@ def converge.halt
   ok (c, converge.Command.Halt «end»)
 
 /-- [gripsack_kernel::converge::record]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 279:0-281:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 280:0-282:1 -/
 def converge.record
   (state : converge.Converge) (dest : ids.DestId) (kept : deploy.Kept) :
   Result (converge.Converge × converge.Command)
@@ -3111,7 +3111,7 @@ def converge.record
   ok (c, converge.Command.Record dest kept)
 
 /-- [gripsack_kernel::converge::report]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 283:0-288:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 284:0-289:1 -/
 def converge.report
   (state : converge.Converge) (dest : ids.DestId) (note : converge.Note)
   («then» : converge.Then) :
@@ -3121,7 +3121,7 @@ def converge.report
   ok (c, converge.Command.Report dest note)
 
 /-- [gripsack_kernel::deploy::carries]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 331:0-336:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 332:0-337:1 -/
 def deploy.carries
   (entry : deploy.Entry) (kept : deploy.Kept) : Result Bool := do
   match entry.displaced with
@@ -3133,7 +3133,7 @@ def deploy.carries
     else ok false
 
 /-- [gripsack_kernel::deploy::dropped]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 340:0-360:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 341:0-361:1
     Visibility: public -/
 def deploy.dropped
   («from» : Option deploy.Entry) («to» : Option deploy.Entry) :
@@ -3154,7 +3154,7 @@ def deploy.dropped
         else ok from1.displaced
 
 /-- [gripsack_kernel::converge::forsaken]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 291:0-299:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 292:0-300:1
     Visibility: public -/
 def converge.forsaken
   (turn : converge.Turn) : Result (Option deploy.Kept) := do
@@ -3168,34 +3168,44 @@ def converge.forsaken
     let o1 ← converge.asked turn.to
     deploy.dropped o o1
 
+/-- [gripsack_kernel::converge::outstanding]:
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 303:0-305:1 -/
+def converge.outstanding
+  (state : converge.Converge) (owed : Option deploy.Kept) :
+  Result (Option deploy.Kept)
+  := do
+  if state.recorded
+  then ok none
+  else ok owed
+
+/-- [gripsack_kernel::converge::advance]:
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 308:0-315:1 -/
+def converge.advance
+  (state : converge.Converge) :
+  Result (converge.Converge × converge.Command)
+  := do
+  let i := alloc.vec.Vec.len state.work
+  if state.next < i
+  then let next ← state.next + 1#usize
+       converge.enter { state with next }
+  else converge.halt state converge.End.Refused
+
 /-- [gripsack_kernel::converge::leave]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 303:0-315:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 319:0-324:1 -/
 def converge.leave
   (state : converge.Converge) (turn : converge.Turn) :
   Result (converge.Converge × converge.Command)
   := do
-  if state.recorded
-  then
-    let i := alloc.vec.Vec.len state.work
-    if state.next < i
-    then let next ← state.next + 1#usize
-         converge.enter { state with next }
-    else converge.halt state converge.End.Refused
-  else
-    let o ← converge.asked turn.from
-    let o1 ← converge.asked turn.to
-    let o2 ← deploy.dropped o o1
-    match o2 with
-    | none =>
-      let i := alloc.vec.Vec.len state.work
-      if state.next < i
-      then let next ← state.next + 1#usize
-           converge.enter { state with next }
-      else converge.halt state converge.End.Refused
-    | some kept => converge.record state turn.dest kept
+  let o ← converge.asked turn.from
+  let o1 ← converge.asked turn.to
+  let o2 ← deploy.dropped o o1
+  let o3 ← converge.outstanding state o2
+  match o3 with
+  | none => converge.advance state
+  | some kept => converge.record state turn.dest kept
 
 /-- [gripsack_kernel::converge::again]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 320:0-338:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 329:0-345:1 -/
 def converge.again
   (state : converge.Converge) (turn : converge.Turn) :
   Result (converge.Converge × converge.Command)
@@ -3206,17 +3216,15 @@ def converge.again
     ok ({ state with retries, phase := converge.Phase.Observing },
       converge.Command.Observe turn.dest)
   else
-    if state.recorded
-    then converge.report state turn.dest converge.Note.Raced converge.Then.Next
-    else
-      let o ← converge.forsaken turn
-      match o with
-      | none =>
-        converge.report state turn.dest converge.Note.Raced converge.Then.Next
-      | some kept => converge.record state turn.dest kept
+    let o ← converge.forsaken turn
+    let o1 ← converge.outstanding state o
+    match o1 with
+    | none =>
+      converge.report state turn.dest converge.Note.Raced converge.Then.Next
+    | some kept => converge.record state turn.dest kept
 
 /-- [gripsack_kernel::converge::follow]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 340:0-345:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 347:0-352:1 -/
 def converge.follow
   (state : converge.Converge) (turn : converge.Turn) («then» : converge.Then)
   :
@@ -3243,7 +3251,7 @@ def deploy.exactly
   | deploy.Live.Other => ok false
 
 /-- [gripsack_kernel::deploy::taken]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 240:0-245:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 241:0-246:1 -/
 def deploy.taken
   (entry : deploy.Entry) (live : deploy.Live) : Result Bool := do
   match entry.displaced with
@@ -3276,7 +3284,7 @@ def deploy.identical
   | deploy.Live.Other => ok false
 
 /-- [gripsack_kernel::deploy::named]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 309:0-314:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 310:0-315:1 -/
 def deploy.named
   (entry : Option deploy.Entry) (out : deploy.Live) : Result Bool := do
   match entry with
@@ -3288,7 +3296,7 @@ def deploy.named
     else deploy.taken entry1 out
 
 /-- [gripsack_kernel::deploy::block]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 298:0-306:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 299:0-307:1 -/
 def deploy.block (entry : Option deploy.Entry) : Result Bool := do
   match entry with
   | none => ok false
@@ -3299,7 +3307,7 @@ def deploy.block (entry : Option deploy.Entry) : Result Bool := do
     | deploy.Mode.Block => ok true
 
 /-- [gripsack_kernel::deploy::known]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 320:0-329:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 321:0-330:1
     Visibility: public -/
 def deploy.known
   («from» : Option deploy.Entry) («to» : Option deploy.Entry)
@@ -3326,7 +3334,7 @@ def deploy.known
       | deploy.Live.Other => ok false
 
 /-- [gripsack_kernel::converge::examine]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 350:0-359:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 357:0-366:1 -/
 def converge.examine
   (state : converge.Converge) (turn : converge.Turn) (out : deploy.Live)
   («then» : converge.Then) :
@@ -3344,7 +3352,7 @@ def converge.examine
     ok (c, converge.Command.Keep turn.dest)
 
 /-- [gripsack_kernel::converge::standing]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 362:0-367:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 369:0-374:1 -/
 def converge.standing (live : deploy.Live) : Result (Option Std.U16) := do
   match live with
   | deploy.Live.Absent => ok none
@@ -3353,32 +3361,35 @@ def converge.standing (live : deploy.Live) : Result (Option Std.U16) := do
   | deploy.Live.Span _ => ok none
   | deploy.Live.Other => ok none
 
+/-- [gripsack_kernel::deploy::absent]:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 233:0-238:1
+    Visibility: public -/
+def deploy.absent (live : deploy.Live) : Result Bool := do
+  match live with
+  | deploy.Live.Absent => ok true
+  | deploy.Live.Stable => ok false
+  | deploy.Live.Node _ _ => ok false
+  | deploy.Live.Span _ => ok false
+  | deploy.Live.Other => ok false
+
 /-- [gripsack_kernel::converge::put]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 371:0-378:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 378:0-384:1 -/
 def converge.put
   (state : converge.Converge) (dest : ids.DestId) (live : deploy.Live)
   (fill : converge.Fill) :
   Result (converge.Converge × converge.Command)
   := do
-  match live with
-  | deploy.Live.Absent =>
+  let b ← deploy.absent live
+  if b
+  then
     let c ← converge.set state converge.Phase.Creating
     ok (c, converge.Command.Create dest fill)
-  | deploy.Live.Stable =>
-    let c ← converge.set state converge.Phase.Taking
-    ok (c, converge.Command.Exchange dest fill)
-  | deploy.Live.Node _ _ =>
-    let c ← converge.set state converge.Phase.Taking
-    ok (c, converge.Command.Exchange dest fill)
-  | deploy.Live.Span _ =>
-    let c ← converge.set state converge.Phase.Taking
-    ok (c, converge.Command.Exchange dest fill)
-  | deploy.Live.Other =>
+  else
     let c ← converge.set state converge.Phase.Taking
     ok (c, converge.Command.Exchange dest fill)
 
 /-- [gripsack_kernel::converge::splice]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 380:0-382:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 386:0-388:1 -/
 def converge.splice
   (state : converge.Converge) (dest : ids.DestId) (cut : converge.Cut) :
   Result (converge.Converge × converge.Command)
@@ -3465,7 +3476,7 @@ def deploy.written
   else deploy.bits «to».exec «to».private
 
 /-- [gripsack_kernel::converge::install]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 385:0-402:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 391:0-408:1 -/
 def converge.install
   (state : converge.Converge) (dest : ids.DestId) («to» : deploy.Entry)
   (live : deploy.Live) :
@@ -3480,7 +3491,7 @@ def converge.install
   | deploy.Mode.Block => converge.splice state dest converge.Cut.Upsert
 
 /-- [gripsack_kernel::converge::occupied]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 406:0-417:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 412:0-420:1 -/
 def converge.occupied
   (turn : converge.Turn) (live : deploy.Live) : Result Bool := do
   match turn.from with
@@ -3489,13 +3500,8 @@ def converge.occupied
     match «from».mode with
     | deploy.Mode.Link => ok false
     | deploy.Mode.Copy => ok false
-    | deploy.Mode.Block =>
-      match live with
-      | deploy.Live.Absent => ok false
-      | deploy.Live.Stable => ok true
-      | deploy.Live.Node _ _ => ok true
-      | deploy.Live.Span _ => ok true
-      | deploy.Live.Other => ok true
+    | deploy.Mode.Block => let b ← deploy.absent live
+                           ok (¬ b)
 
 /-- [gripsack_kernel::deploy::Action]
     Source: 'crates/gripsack-kernel/src/deploy.rs', lines 72:0-82:1
@@ -3511,7 +3517,7 @@ inductive deploy.Action where
 | Drift : deploy.Action
 
 /-- [gripsack_kernel::converge::owed]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 422:0-436:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 425:0-439:1 -/
 def converge.owed
   (turn : converge.Turn) (action : deploy.Action) (live : deploy.Live) :
   Result (Option deploy.Kept)
@@ -3546,16 +3552,6 @@ def converge.owed
     let o ← converge.asked turn.from
     let o1 ← converge.asked turn.to
     deploy.dropped o o1
-
-/-- [gripsack_kernel::deploy::absent]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 232:0-237:1 -/
-def deploy.absent (live : deploy.Live) : Result Bool := do
-  match live with
-  | deploy.Live.Absent => ok true
-  | deploy.Live.Stable => ok false
-  | deploy.Live.Node _ _ => ok false
-  | deploy.Live.Span _ => ok false
-  | deploy.Live.Other => ok false
 
 /-- [gripsack_kernel::deploy::met]:
     Source: 'crates/gripsack-kernel/src/deploy.rs', lines 218:0-230:1
@@ -3597,7 +3593,7 @@ def deploy.own
   | deploy.Live.Other => ok false
 
 /-- [gripsack_kernel::deploy::decide]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 255:0-296:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 256:0-297:1
     Visibility: public -/
 def deploy.decide
   («from» : Option deploy.Entry) («to» : Option deploy.Entry)
@@ -3650,8 +3646,50 @@ def deploy.decide
             then ok deploy.Action.Displace
             else ok deploy.Action.Drift
 
+/-- [gripsack_kernel::converge::perform]:
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 455:0-489:1 -/
+def converge.perform
+  (state : converge.Converge) (turn : converge.Turn) (action : deploy.Action)
+  (live : deploy.Live) :
+  Result (converge.Converge × converge.Command)
+  := do
+  match action with
+  | deploy.Action.Nothing => converge.leave state turn
+  | deploy.Action.Install =>
+    match turn.to with
+    | none => converge.halt state converge.End.Refused
+    | some «to» => converge.install state turn.dest «to» live
+  | deploy.Action.Displace =>
+    match turn.to with
+    | none => converge.halt state converge.End.Refused
+    | some «to» => converge.install state turn.dest «to» live
+  | deploy.Action.Remove =>
+    match turn.from with
+    | none => converge.halt state converge.End.Refused
+    | some «from» =>
+      match «from».mode with
+      | deploy.Mode.Link =>
+        let c ← converge.set state converge.Phase.Taking
+        ok (c, converge.Command.Withdraw turn.dest)
+      | deploy.Mode.Copy =>
+        let c ← converge.set state converge.Phase.Taking
+        ok (c, converge.Command.Withdraw turn.dest)
+      | deploy.Mode.Block =>
+        converge.splice state turn.dest converge.Cut.Remove
+  | deploy.Action.Restore kept =>
+    let b ← converge.occupied turn live
+    if b
+    then converge.splice state turn.dest converge.Cut.Remove
+    else
+      converge.put state turn.dest live (converge.Fill.Node kept.object
+        kept.perm)
+  | deploy.Action.Unrestored _ =>
+    converge.report state turn.dest converge.Note.Unrestored converge.Then.Next
+  | deploy.Action.Drift =>
+    converge.report state turn.dest converge.Note.Drift converge.Then.Next
+
 /-- [gripsack_kernel::converge::act]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 443:0-483:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 446:0-452:1 -/
 def converge.act
   (state : converge.Converge) (turn : converge.Turn) (live : deploy.Live) :
   Result (converge.Converge × converge.Command)
@@ -3659,86 +3697,14 @@ def converge.act
   let o ← converge.asked turn.from
   let o1 ← converge.asked turn.to
   let action ← deploy.decide o o1 live
-  if state.recorded
-  then
-    match action with
-    | deploy.Action.Nothing => converge.leave state turn
-    | deploy.Action.Install =>
-      match turn.to with
-      | none => converge.halt state converge.End.Refused
-      | some «to» => converge.install state turn.dest «to» live
-    | deploy.Action.Displace =>
-      match turn.to with
-      | none => converge.halt state converge.End.Refused
-      | some «to» => converge.install state turn.dest «to» live
-    | deploy.Action.Remove =>
-      match turn.from with
-      | none => converge.halt state converge.End.Refused
-      | some «from» =>
-        match «from».mode with
-        | deploy.Mode.Link =>
-          let c ← converge.set state converge.Phase.Taking
-          ok (c, converge.Command.Withdraw turn.dest)
-        | deploy.Mode.Copy =>
-          let c ← converge.set state converge.Phase.Taking
-          ok (c, converge.Command.Withdraw turn.dest)
-        | deploy.Mode.Block =>
-          converge.splice state turn.dest converge.Cut.Remove
-    | deploy.Action.Restore kept =>
-      let b ← converge.occupied turn live
-      if b
-      then converge.splice state turn.dest converge.Cut.Remove
-      else
-        converge.put state turn.dest live (converge.Fill.Node kept.object
-          kept.perm)
-    | deploy.Action.Unrestored _ =>
-      converge.report state turn.dest converge.Note.Unrestored
-        converge.Then.Next
-    | deploy.Action.Drift =>
-      converge.report state turn.dest converge.Note.Drift converge.Then.Next
-  else
-    let o2 ← converge.owed turn action live
-    match o2 with
-    | none =>
-      match action with
-      | deploy.Action.Nothing => converge.leave state turn
-      | deploy.Action.Install =>
-        match turn.to with
-        | none => converge.halt state converge.End.Refused
-        | some «to» => converge.install state turn.dest «to» live
-      | deploy.Action.Displace =>
-        match turn.to with
-        | none => converge.halt state converge.End.Refused
-        | some «to» => converge.install state turn.dest «to» live
-      | deploy.Action.Remove =>
-        match turn.from with
-        | none => converge.halt state converge.End.Refused
-        | some «from» =>
-          match «from».mode with
-          | deploy.Mode.Link =>
-            let c ← converge.set state converge.Phase.Taking
-            ok (c, converge.Command.Withdraw turn.dest)
-          | deploy.Mode.Copy =>
-            let c ← converge.set state converge.Phase.Taking
-            ok (c, converge.Command.Withdraw turn.dest)
-          | deploy.Mode.Block =>
-            converge.splice state turn.dest converge.Cut.Remove
-      | deploy.Action.Restore kept =>
-        let b ← converge.occupied turn live
-        if b
-        then converge.splice state turn.dest converge.Cut.Remove
-        else
-          converge.put state turn.dest live (converge.Fill.Node kept.object
-            kept.perm)
-      | deploy.Action.Unrestored _ =>
-        converge.report state turn.dest converge.Note.Unrestored
-          converge.Then.Next
-      | deploy.Action.Drift =>
-        converge.report state turn.dest converge.Note.Drift converge.Then.Next
-    | some kept => converge.record state turn.dest kept
+  let o2 ← converge.owed turn action live
+  let o3 ← converge.outstanding state o2
+  match o3 with
+  | none => converge.perform state turn action live
+  | some kept => converge.record state turn.dest kept
 
 /-- [gripsack_kernel::converge::observed]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 485:0-503:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 491:0-509:1 -/
 def converge.observed
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -3761,7 +3727,7 @@ def converge.observed
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::recorded]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 505:0-527:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 511:0-533:1 -/
 def converge.recorded
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -3783,7 +3749,7 @@ def converge.recorded
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::created]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 529:0-544:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 535:0-550:1 -/
 def converge.created
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -3803,7 +3769,7 @@ def converge.created
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::took]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 546:0-560:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 552:0-566:1 -/
 def converge.took
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -3825,7 +3791,7 @@ def converge.took
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::spliced]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 566:0-592:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 572:0-598:1 -/
 def converge.spliced
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -3854,7 +3820,7 @@ def converge.spliced
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::reverted]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 597:0-627:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 603:0-633:1 -/
 def converge.reverted
   (state : converge.Converge) (turn : converge.Turn) (wrote : deploy.Kept)
   (event : converge.Event) :
@@ -3892,7 +3858,7 @@ def converge.reverted
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::acknowledged]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 630:0-645:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 636:0-651:1 -/
 def converge.acknowledged
   (state : converge.Converge) (turn : converge.Turn) («then» : converge.Then)
   (event : converge.Event) :
@@ -3913,7 +3879,7 @@ def converge.acknowledged
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::kept]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 647:0-662:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 653:0-668:1 -/
 def converge.kept
   (state : converge.Converge) (turn : converge.Turn) («then» : converge.Then)
   (event : converge.Event) :
@@ -3935,7 +3901,7 @@ def converge.kept
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::done]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 665:0-680:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 671:0-686:1 -/
 def converge.done (event : converge.Event) : Result Bool := do
   match event with
   | converge.Event.Observed _ _ => ok false
@@ -3952,7 +3918,7 @@ def converge.done (event : converge.Event) : Result Bool := do
   | converge.Event.Failed => ok false
 
 /-- [gripsack_kernel::converge::synced]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 683:0-698:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 689:0-704:1 -/
 def converge.synced (event : converge.Event) : Result Bool := do
   match event with
   | converge.Event.Observed _ _ => ok false
@@ -3969,7 +3935,7 @@ def converge.synced (event : converge.Event) : Result Bool := do
   | converge.Event.Failed => ok false
 
 /-- [gripsack_kernel::converge::finish]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 704:0-749:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 710:0-755:1 -/
 def converge.finish
   (state : converge.Converge) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -4016,7 +3982,7 @@ def converge.finish
   | converge.Phase.Halted _ => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::visit]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 752:0-781:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 758:0-787:1 -/
 def converge.visit
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -4040,7 +4006,7 @@ def converge.visit
   | converge.Phase.Halted _ => converge.finish state event
 
 /-- [gripsack_kernel::converge::ended]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 784:0-801:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 790:0-807:1 -/
 def converge.ended
   (state : converge.Converge) : Result (Option converge.End) := do
   match state.phase with
@@ -4060,7 +4026,7 @@ def converge.ended
   | converge.Phase.Halted «end» => ok (some «end»)
 
 /-- [gripsack_kernel::converge::failed]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 804:0-819:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 810:0-825:1 -/
 def converge.failed (event : converge.Event) : Result Bool := do
   match event with
   | converge.Event.Observed _ _ => ok false
@@ -4077,7 +4043,7 @@ def converge.failed (event : converge.Event) : Result Bool := do
   | converge.Event.Failed => ok true
 
 /-- [gripsack_kernel::converge::step]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 824:0-837:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 830:0-843:1
     Visibility: public -/
 def converge.step
   (state : converge.Converge) (event : converge.Event) :
@@ -4118,7 +4084,7 @@ def deploy.area (mode : deploy.Mode) : Result deploy.Area := do
   | deploy.Mode.Block => ok deploy.Area.Private
 
 /-- [gripsack_kernel::deploy::carry]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 365:0-376:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 366:0-377:1
     Visibility: public -/
 def deploy.carry
   («from» : Option deploy.Entry) («to» : deploy.Entry) :
@@ -4135,7 +4101,7 @@ def ids.DestId.value (self : ids.DestId) : Result Std.U32 := do
   ok self.index
 
 /-- [gripsack_kernel::deploy::ascending]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 383:4-390:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 384:4-391:1
     Visibility: public -/
 @[rust_loop_body]
 def deploy.ascending_loop.body
@@ -4157,7 +4123,7 @@ def deploy.ascending_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::deploy::ascending]: loop 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 383:4-390:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 384:4-391:1
     Visibility: public -/
 @[rust_loop]
 def deploy.ascending_loop
@@ -4167,14 +4133,14 @@ def deploy.ascending_loop
     i
 
 /-- [gripsack_kernel::deploy::ascending]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 381:0-390:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 382:0-391:1
     Visibility: public -/
 @[reducible]
 def deploy.ascending (slots : Slice deploy.Slot) : Result Bool := do
   deploy.ascending_loop slots 1#usize
 
 /-- [gripsack_kernel::deploy::{gripsack_kernel::deploy::Manifest}::new]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 407:4-417:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 408:4-418:5
     Visibility: public -/
 def deploy.Manifest.new
   (slots : alloc.vec.Vec deploy.Slot) (rest : ids.Digest) :
@@ -4194,7 +4160,7 @@ def ids.Digest.from_bytes
   ok { bytes }
 
 /-- [gripsack_kernel::deploy::{gripsack_kernel::deploy::Manifest}::vacant]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 421:4-427:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 422:4-428:5
     Visibility: public -/
 def deploy.Manifest.impl.vacant : Result deploy.Manifest := do
   let a := Array.repeat 32#usize 0#u8
@@ -4202,21 +4168,21 @@ def deploy.Manifest.impl.vacant : Result deploy.Manifest := do
   ok { slots := (alloc.vec.Vec.new deploy.Slot), rest := d, vacant := true }
 
 /-- [gripsack_kernel::deploy::{gripsack_kernel::deploy::Manifest}::slots]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 433:4-435:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 434:4-436:5
     Visibility: public -/
 def deploy.Manifest.impl.slots
   (self : deploy.Manifest) : Result (Slice deploy.Slot) := do
   ok (alloc.vec.Vec.deref self.slots)
 
 /-- [gripsack_kernel::deploy::{gripsack_kernel::deploy::Manifest}::rest]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 437:4-439:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 438:4-440:5
     Visibility: public -/
 def deploy.Manifest.impl.rest
   (self : deploy.Manifest) : Result ids.Digest := do
   ok self.rest
 
 /-- [gripsack_kernel::deploy::same_mode]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 477:0-484:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 478:0-485:1 -/
 def deploy.same_mode (a : deploy.Mode) (b : deploy.Mode) : Result Bool := do
   match a with
   | deploy.Mode.Link =>
@@ -4236,7 +4202,7 @@ def deploy.same_mode (a : deploy.Mode) (b : deploy.Mode) : Result Bool := do
     | deploy.Mode.Block => ok true
 
 /-- [gripsack_kernel::deploy::same_displaced]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 486:0-492:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 487:0-493:1 -/
 def deploy.same_displaced
   (a : Option deploy.Kept) (b : Option deploy.Kept) : Result Bool := do
   match a with
@@ -4253,7 +4219,7 @@ def deploy.same_displaced
       else ok false
 
 /-- [gripsack_kernel::deploy::{gripsack_kernel::deploy::Entry}::same]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 497:4-503:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 498:4-504:5
     Visibility: public -/
 def deploy.Entry.same
   (self : deploy.Entry) (other : deploy.Entry) : Result Bool := do
@@ -4273,7 +4239,7 @@ def deploy.Entry.same
   else ok false
 
 /-- [gripsack_kernel::deploy::same_slot]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 506:0-508:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 507:0-509:1 -/
 def deploy.same_slot (a : deploy.Slot) (b : deploy.Slot) : Result Bool := do
   let b1 ← ids.DestId.same a.dest b.dest
   if b1
@@ -4281,7 +4247,7 @@ def deploy.same_slot (a : deploy.Slot) (b : deploy.Slot) : Result Bool := do
   else ok false
 
 /-- [gripsack_kernel::deploy::same]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 517:4-524:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 518:4-525:1
     Visibility: public -/
 @[rust_loop_body]
 def deploy.same_loop.body
@@ -4306,7 +4272,7 @@ def deploy.same_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::deploy::same]: loop 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 517:4-524:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 518:4-525:1
     Visibility: public -/
 @[rust_loop]
 def deploy.same_loop
@@ -4319,7 +4285,7 @@ def deploy.same_loop
     i
 
 /-- [gripsack_kernel::deploy::same]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 512:0-524:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 513:0-525:1
     Visibility: public -/
 def deploy.same (a : deploy.Manifest) (b : deploy.Manifest) : Result Bool := do
   if a.vacant != b.vacant
