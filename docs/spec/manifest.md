@@ -1,0 +1,99 @@
+# The manifest: reading `gripsack.toml`
+
+## Purpose
+
+Turn the bytes of a `gripsack.toml` into a `Manifest` value in which every name, path and reference is already valid, with a source span on every node. Later stages take a `Manifest` and never re-check it. Reading runs nothing and touches nothing.
+
+## Code
+
+`gripsack-manifest`: `syntax.rs` (TOML to a spanned tree), `lower/` (tree to model, one file per table), `model.rs` (the types), `names.rs` (the newtypes), `spec.rs` (the spec digest), `resolve.rs`, `home.rs`.
+
+## Interface
+
+```rust
+pub fn read(file: FileId, text: &str) -> Result<Manifest, Report>;          // all checks, or every diagnostic found
+
+pub struct Manifest {
+    pub defaults: Defaults,                         // [defaults] libc
+    pub tools: Map<ToolName, Spanned<Tool>>,        // the default environment
+    pub env: Map<VarName, Spanned<EnvValue>>,
+    pub environments: Map<EnvName, Environment>,    // tools, env, and for home: files, hooks
+    pub files: Map<Destination, Spanned<FileRule>>,
+    pub hooks: Map<HookName, Spanned<Hook>>,
+    pub home: HomeSettings,                         // keep_generations (5), exclude
+}
+pub struct Tool { pub source: Source, pub version: Option<VersionReq>, pub asset: Option<Glob>,
+                  pub bin: Option<Vec<Bin>>, pub with: Vec<MatchSpec>, pub channels: Vec<Channel>, pub glibc: Option<Version> }
+pub enum Source { Github { owner: Owner, repo: Repo }, Conda { package: PackageName }, Git { url: GitUrl }, Url(HttpsUrl), Path(RelPath) }
+pub enum FileRule { Link(Origin), Copy(Origin), Block(Origin), Tool { tool: ToolName, path: Option<Glob> } }
+pub enum Origin { Mirror, Workspace { path: RelPath, exclude: Vec<Glob> } }   // "link" is Link(Mirror)
+
+pub fn resolve(m: &Manifest, lock: &Lock, env: Option<&EnvName>, host: &HostFacts) -> Result<ResolvedEnv, Report>;
+pub fn home_plan(m: &Manifest, lock: &Lock, env: Option<&EnvName>, tree: &WorkspaceListing) -> Result<Vec<DestinationPlan>, Report>;
+```
+
+`Map` is an ordered map keyed by a newtype. `Spanned<T>` is a value with its byte range. `resolve` and `home_plan` are pure joins: the engine supplies the listing of `home/` and the host facts as data.
+
+## Stages
+
+```text
+bytes ──syntax──► Doc (spanned TOML tree) ──lower──► Manifest ──resolve(+Lock)──► ResolvedEnv / DestinationPlan
+```
+
+| Stage | Does | Fails with |
+|---|---|---|
+| `syntax` | The `toml` crate's spanned document parser (`toml::de::DeTable::parse`), without `serde`: spans on every key and value, duplicate keys refused | `E0101` |
+| `lower` | One hand-written function per table. Each takes the keys it knows out of the table; what is left is an unknown key. Strings become newtypes through their only constructor | `E0102` to `E0119` |
+| cross-checks, inside `read` | Tool names unique across all environments; every `tool = "NAME"` and hook reference exists; `PATH` not in `[env]`; `schema`, if present, is `1` | `E0120` to `E0129` |
+
+There is no separate `validate`. A `Manifest` exists only as the result of `read`, so holding one is the proof that it was checked.
+
+**Short and table forms.** `"github:OWNER/REPO@VERSION"` and `{ github = "OWNER/REPO", version = "VERSION" }` lower to the same `Tool`. The grammar of the string is `KIND ":" LOCATION ["@" VERSION]` with `KIND` one of `github conda git url path`; any other value is `E0105`.
+
+**Removed keys.** A key of the earlier candidate schema (`schema_version`, `[packages]`, `[profiles]`, `layout`, `archive_root`, `target`, …) is reported as `E0103` with the replacement named, from a table in `lower/removed.rs`, instead of as a plain unknown key.
+
+**Collecting.** `lower` keeps going after an error in one entry and reports all of them, sorted by position. It never guesses a value to continue.
+
+## Newtypes
+
+| Type | Invariant, enforced by its only constructor |
+|---|---|
+| `ToolName`, `EnvName`, `HookName` | `[a-z0-9][a-z0-9._+-]*`, at most 64 bytes |
+| `CommandName` | One path component, not `.` or `..`, no `/` or NUL |
+| `VarName` | `[A-Za-z_][A-Za-z0-9_]*`, not `PATH` |
+| `RelPath` | Relative, `/`-separated, no empty, `.` or `..` component, no NUL |
+| `Destination` | `~/` followed by a `RelPath`, or an absolute normalized path. Never inside `$GRIPSACK_HOME` |
+| `Glob` | Bytes with `*` and `?`; for paths `*` stops at `/` and `**` does not |
+| `Owner`, `Repo`, `PackageName`, `Channel` | The host's own grammar for each |
+| `HttpsUrl`, `GitUrl` | Parsed; no credentials; `https` (Git also `ssh`) |
+| `Sha256`, `SpecDigest` | 32 bytes; 8 bytes |
+
+Fields are private. Nothing outside `names.rs` can build one from a string, so a function that takes `RelPath` cannot receive `../x`.
+
+## The spec digest
+
+`spec` in the lock is the first 8 bytes of SHA-256 over a framed encoding of what the user declared for one tool: the source, then `version`, `asset`, `bin`, `with`, `channels`, `glibc`, each as a tag byte, a length and the bytes, absent fields as a zero tag; for a `github:` tool without `asset`, the effective `[defaults] libc` as well. Whitespace, key order, comments and the choice of short or table form do not enter it.
+
+## Claims
+
+| ID | Statement | Kind | Evidence |
+|---|---|---|---|
+| `MAN-1` | Reading takes no port: it cannot read another file, the environment or the network | type | `read(FileId, &str)`; the crate has no port in scope (TAU-A001) |
+| `MAN-2` | A `Manifest` is only produced by `read`; its newtypes only by their constructors | type | Private fields; no `Default`, no `Deserialize` |
+| `MAN-3` | Every key not in the RFC's tables is refused with its span; no table is open | test | `crates/gripsack-manifest/tests/unknown_keys.rs::every_table_is_closed` |
+| `MAN-4` | The short and table forms of one tool give equal `Tool` values and equal spec digests | test | `crates/gripsack-manifest/tests/forms.rs::short_equals_table` |
+| `MAN-5` | The spec digest changes when any declared field changes, and only then | test | `crates/gripsack-manifest/tests/spec.rs::digest_tracks_declaration` |
+| `MAN-6` | The RFC's three example files read, and every diagnostic code of this component has a fixture with its exact rendering | test | `crates/gripsack-manifest/tests/fixtures.rs::rfc_examples` |
+| `MAN-7` | `read` returns on every input without panicking | test | `fuzz/fuzz_targets/manifest.rs` and `crates/gripsack-manifest/tests/total.rs::arbitrary_bytes` |
+| `MAN-8` | `resolve` takes every fact about a tool from the lock; a tool missing from the lock is an error, never a default | test | `crates/gripsack-manifest/tests/resolve.rs::no_guessing` |
+
+## Errors
+
+`E01xx`. One code per cause; the table is in [cli.md](cli.md). Each diagnostic has the span of the offending key or value and, where there is one right answer, a help line with the text to write.
+
+## Design
+
+- **Parse, don't validate**, with **hand-written lowering instead of `serde` derives**. Derived untagged enums (string or table) lose the span and report "data did not match any variant"; a lowering function knows which key it was reading. See D-0004.
+- **Newtypes with one constructor** make illegal values unrepresentable past the reader.
+- **Spans throughout**: later stages (inference, resolve, the home plan) attach their diagnostics to the line that caused them.
+- **Sans-IO**: `home_plan` takes a listing of `home/` as data, so the plan is a pure function and `grip plan` can be tested without a filesystem.

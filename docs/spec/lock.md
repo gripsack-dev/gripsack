@@ -1,0 +1,97 @@
+# The lock and the resolver
+
+## Purpose
+
+`gripsack.lock` is data: for each tool, everything needed to fetch and use the same bytes again. `grip lock`, `grip update`, `--locked` and "a command completes the lock" are one pure plan over (manifest, lock, request), followed by a driver that resolves only the tools the plan names.
+
+## Code
+
+`gripsack-kernel`: `lock.rs` (the plan), `version.rs` (version choice). `gripsack-manifest`: `lock/model.rs`, `lock/read.rs`, `lock/write.rs`. `gripsack-engine`: `lock/driver.rs`, `lock/infer.rs`, `lock/github.rs`, `lock/conda.rs`, `lock/git.rs`.
+
+## Interface
+
+```rust
+// gripsack-kernel::lock — names are interned by the caller
+pub enum Request { Complete, UpdateAll, Update(Vec<NameId>) }
+pub enum Action { Keep, Resolve, Move, Drop }
+pub fn plan(declared: &[(NameId, SpecDigest)], locked: &[(NameId, SpecDigest)], request: &Request) -> Vec<(NameId, Action)>;
+pub fn settled(plan: &[(NameId, Action)]) -> bool;       // every action is Keep
+
+// gripsack-kernel::version
+pub struct Tag { pub parts: Vec<u64>, pub prerelease: bool }   // parts is empty when the tag is not a version
+pub fn choose(tags: &[Tag], wanted: &[u64]) -> Option<usize>;
+
+// gripsack-manifest::lock
+pub fn read(file: FileId, text: &str) -> Result<Lock, Report>;
+pub fn write(lock: &Lock) -> String;
+pub struct Lock { pub tools: Vec<LockedTool>, /* sorted by name */ pub foreign: Vec<RawBlock> }
+pub struct LockedTool { pub name: ToolName, pub source: Source, pub spec: SpecDigest, pub version: String,
+                        pub inferred: Vec<Fact>, pub platform: Platform, pub raw: Option<RawBlock> }
+
+// gripsack-engine::lock
+pub fn ensure(ws: &Workspace, request: Request, mode: Mode, caps: &LockCaps) -> Result<Outcome, Report>;
+pub enum Mode { Write, Check, Locked }
+```
+
+## The plan
+
+| Tool is | `Complete` | `UpdateAll` | `Update(names)` |
+|---|---|---|---|
+| Declared, not in the lock | Resolve | Resolve | Resolve |
+| Declared, in the lock, spec differs | Resolve | Resolve | Resolve |
+| Declared, in the lock, spec equal | Keep | Move | Move if named, else Keep |
+| In the lock, not declared | Drop | Drop | Drop |
+
+A name in `Update(names)` that is not declared is `E0221`. `Resolve` and `Move` do the same work (resolve against the remote); they differ in what is printed (`Locked` or `old → new`).
+
+| Mode | Then |
+|---|---|
+| `Write` | Resolve what the plan names, write the lock if it changed |
+| `Check` (`lock --check`, `update --check`) | Compute the same result, write nothing, exit 1 if it differs. `lock --check` stops after the plan and needs no network |
+| `Locked` (`--locked`) | If the plan is not settled, refuse with `E0220` naming the tools. No port but `FsRead` is in scope |
+
+## Resolving one tool
+
+```text
+tags, assets (Net) ─► version::choose ─► select::select ─► download, verify, unpack (store.md)
+                  ─► tree::strip, tree::commands, ELF facts ─► LockedTool
+```
+
+- **Version choice.** `wanted` is the numeric prefix the manifest gave (`"14"` is `[14]`; none is `[]`). A tag's `parts` are its leading numeric components after an optional `v`. `choose` returns the tag with the greatest `parts` among those that are not pre-releases and whose `parts` start with `wanted`; equal `parts` resolve to the earlier position in `tags`. A requirement that is not numeric (`@nightly`) selects the tag with exactly that name, pre-release or not, in the driver. No tag: `E0222`.
+- **Integrity when locking.** The download's SHA-256 is compared with the digest the release API reports for the asset, when it reports one; a mismatch is `E0301`.
+- **Conda** is one solve by the helper; the lock records every package of the solve. **Git** records the commit and tree digest; a full commit in the manifest never moves.
+- **Host check when locking.** After the ELF facts are read, the candidate is checked against the locking host (glibc version, host libraries, and that a dynamically linked musl program is not chosen on a glibc host); a failure is `E0223` and shows the other candidates.
+
+## The file
+
+The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by name, facts per platform under `[tool.linux-x86_64]`.
+
+- **Writer.** One fixed layout: key order, quoting and line breaks are a function of the data. A `Keep` tool is written from its `raw` block, byte for byte, so fields a newer `grip` added survive.
+- **Reader.** Refuses any `version` but `1` (`E0201`). Ignores unknown keys in a known table and unknown top-level tables, and carries them in `raw` and `foreign`. A tool whose `inferred` list names a fact that is missing is `E0202`.
+- **Atomicity.** The driver writes `gripsack.lock.tmp`, syncs, renames, under the workspace lock.
+
+## Claims
+
+| ID | Statement | Kind | Evidence |
+|---|---|---|---|
+| `LOCK-1` | The plan has exactly one action per name in `declared ∪ locked`; the names that are not `Drop` are exactly the declared ones | lean | `Gripsack.Kernel.Lock.plan_covers` |
+| `LOCK-2` | Minimal change: a locked tool with an equal spec is `Keep` unless the request names it. `Complete` moves no pin and `Update(names)` moves only `names` | lean | `Gripsack.Kernel.Lock.plan_minimal` |
+| `LOCK-3` | `settled` is true exactly when the lock already answers the manifest: same names, equal specs | lean | `Gripsack.Kernel.Lock.settled_iff` |
+| `LOCK-4` | `choose` returns a non-pre-release tag whose parts start with `wanted`, and no such tag has greater parts | lean | `Gripsack.Kernel.Version.choose_greatest` |
+| `LOCK-5` | Under `Locked` and under `lock --check` nothing is written and no connection is opened | type | `ensure_locked(&impl FsRead, …)`; no `Fs`, `Net` or `Spawn` parameter |
+| `LOCK-6` | `write` is a function of the lock's data: `write(read(write(l))) = write(l)`, and no clock, host name or absolute path can enter (the driver has no `Clock` and `LockedTool` has no path field) | test | `crates/gripsack-manifest/tests/lock.rs::write_is_canonical` |
+| `LOCK-7` | A `Keep` tool's block is byte-identical after any command | test | `crates/gripsack-engine/tests/lock.rs::kept_blocks_are_untouched` |
+| `LOCK-8` | A lock with unknown keys or an unknown top-level table reads, and writing it back keeps them | test | `crates/gripsack-manifest/tests/lock.rs::unknown_survives` |
+| `LOCK-9` | From the lock alone a second machine produces the same tree digests | test | `e2e/test_reproduce.py::second_machine` |
+| `LOCK-10` | With a settled lock and a filled store no command opens a connection | test | `e2e/test_offline.py::refusing_server` |
+
+## Errors
+
+`E0201` unsupported lock version · `E0202` incomplete tool block · `E0220` lock is not settled under `--locked` · `E0221` update of an undeclared tool · `E0222` no release satisfies the version · `E0223` the chosen asset cannot run on this host · `E0211` to `E0215` from [select.md](select.md).
+
+## Design
+
+- **Lock as data, commands as one decision.** Four commands and two flags reduce to `plan` plus a mode. See D-0005.
+- **Capability-passing** makes `--locked` a property of a signature instead of a flag checked in many places.
+- **Raw-block preservation** gives forward compatibility without a version bump: 0.7.0 can rewrite a lock written by 0.7.3.
+- **Greatest version, not latest date**, so the answer does not depend on when a patch for an old series was published. See D-0006.

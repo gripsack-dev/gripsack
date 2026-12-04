@@ -1,0 +1,93 @@
+# Gripsack specifications
+
+A **spec** is the current contract of one component: what it takes, what it returns, which states it can be in, what always holds, and how each of those is checked. It describes `HEAD`. It is edited in the same pull request as the code it describes.
+
+| Document | Says | Changes when |
+|---|---|---|
+| [RFC](../rfcs/README.md) | A product decision and why: schema, lock, commands, state, deployment model. Dated; the owner accepts it | A new decision replaces it |
+| **Spec** (this directory) | How a component is built so the decision holds: interface, states, claims, errors | The component changes |
+| [Decision log](decisions.md) | One short record per design choice inside a component, with the alternatives rejected | Append only |
+
+An RFC is not edited to follow the code, and a spec has no history section. Git has the history; the decision log has the reasons.
+
+Status: adopted on 2026-12-04 with the 0.7 rewrite (#470). The specs describe the 0.7.0 target; the code is being written against them. A check named here that does not exist yet is a review rule until its issue lands.
+
+## Documents
+
+| Spec | Component |
+|---|---|
+| [architecture.md](architecture.md) | Crates, rings, effects, errors, locks, tests, the coverage map and the checks that enforce them |
+| [select.md](select.md) | Choosing a release asset, the archive root and the commands (inference) |
+| [manifest.md](manifest.md) | Reading `gripsack.toml` into the typed model |
+| [lock.md](lock.md) | `gripsack.lock`, and `lock`, `update`, `--locked` as decisions |
+| [store.md](store.md) | Fetching, verifying and storing objects; Conda prefixes |
+| [deploy.md](deploy.md) | Generations, the per-destination decision and stage, commit, converge |
+| [env.md](env.md) | Environments, `run`, `shell`, activation |
+| [gc.md](gc.md) | Retention and collection |
+| [cli.md](cli.md) | Commands, diagnostics and exit statuses |
+
+## Shape of a spec
+
+Every component spec has these sections, in this order. A section that does not apply says "None" in one line.
+
+1. **Purpose.** Two or three sentences.
+2. **Code.** The modules that implement it. Every module belongs to exactly one spec.
+3. **Interface.** The types and functions other components may use, as Rust signatures.
+4. **State and transitions.** For a stateful component: the states, a transition table with every (state, event) pair, and where the state lives.
+5. **Claims.** A table of what always holds. Each row has an ID, a statement, a kind and the evidence.
+6. **Errors.** The refusals, with their diagnostic codes ([cli.md](cli.md)).
+7. **Design.** The patterns used and the decision records that chose them.
+
+Budget: a spec is under 200 lines. A longer one describes a component that should be split or simplified.
+
+## Claims
+
+A claim is one sentence that is either true of the code or a bug. Its ID is stable: `SEL-3`, `LOCK-1`. The deployment theorems keep the names the RFC gave them, `T1` to `T7`, and host assumptions are `A1` to `A6`.
+
+| Kind | Meaning | Evidence column holds |
+|---|---|---|
+| `lean` | Proved in Lean over the Aeneas translation of the shipped function | The theorem's full name. It is in `proofs/Audit.lean` and at least one mutant in `proofs/mutants.py` must break it |
+| `tlc` | An invariant checked by TLC over every interleaving of a small model | `models/FILE.tla:Invariant`, listed in that model's `.cfg` |
+| `type` | A violation does not compile | The type or signature that makes it so |
+| `test` | Checked on examples: unit, property, corpus, fault injection or end to end | The test's path and name |
+| `assume` | Not checked. A named assumption about the host | Where the host relies on it |
+
+A claim has one kind: its strongest evidence, named first. Weaker evidence may follow it after a semicolon. To strengthen a claim, change its kind and its evidence in the same pull request; [architecture.md](architecture.md) keeps the map of which properties are which colour.
+
+**Markers.** Code, tests, Lean and TLA+ cite a claim with the word `claim:` and the ID, in a comment on the item that implements or checks it:
+
+```rust
+/// claim: SEL-2
+pub fn select(names: &[Vec<u8>], request: &Request) -> Pick { … }
+```
+
+```lean
+/-- claim: SEL-2 -/
+theorem select_one_is_least …
+```
+
+## Drift is a failed check
+
+`scripts/check_spec.py` runs in the `test` gate. It fails when:
+
+| # | Condition |
+|---|---|
+| 1 | Two claims share an ID, or a claim has no kind or no evidence |
+| 2 | A `lean` claim names a theorem that is not in the `claims` list of `proofs/Audit.lean`, or has no mutant that fails in it |
+| 3 | A theorem in that list, or a mutant, is cited by no claim |
+| 4 | A `tlc` claim names an invariant that its model's `.cfg` does not check |
+| 5 | A `test` claim names a test that does not exist or does not carry the claim's marker |
+| 6 | A `claim:` marker anywhere in the repository names an ID no spec defines |
+| 7 | A module file under `crates/` does not start with `//! Spec: docs/spec/NAME.md`, names a spec that does not list it under **Code**, or a spec lists a module that does not exist |
+| 8 | A diagnostic code exists in `gripsack-manifest::diag::Code` and not in the table of [cli.md](cli.md), or the reverse, or a code has no fixture |
+
+The script has a `--self-check` mode that plants one violation of each row in a scratch tree and requires each to be reported, as `scripts/check_architecture.py` does.
+
+## Changing a component
+
+1. **Spec.** Change the interface, the transition table or the claims here first. A new decision gets a record in [decisions.md](decisions.md). A change to a contract the RFC fixes (schema, lock, state, commands, the decision table, T1 to T7) needs the owner and an RFC amendment, not a spec edit.
+2. **Proof.** For decision logic: write the pure function in `gripsack-kernel`, translate it (`sh proofs/refresh.sh`), prove the claims, add the theorem to `Audit.lean` and a mutant that breaks it. Nothing calls the function yet.
+3. **Code.** Wire it in. Effects go through a port ([architecture.md](architecture.md)). Tests carry the claim markers.
+4. **Gates.** `test` (includes `cargo tauten check`, `check_architecture.py`, `check_spec.py`), `proofs`, `model`, `e2e`.
+
+A pull request that changes behaviour and no spec is incomplete. A pull request that changes only a spec is a proposal and says so.
