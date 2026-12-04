@@ -4,9 +4,10 @@
 //! the binary, which owns its I/O until it moves behind the engine's ports
 //! (#501). `init` and `check` find their workspace and read it through the
 //! filesystem port; `lock` and `update` are in [`lock`]; `sync`, `run` and
-//! `shell` are in [`env`]. Every other command answers `not yet
+//! `shell` are in [`env`]; `plan`, `apply` and `rollback` are in [`deploy`]. Every other command answers `not yet
 //! implemented` until its issue lands.
 
+mod deploy;
 mod env;
 mod lock;
 
@@ -250,12 +251,16 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         Command::Adopt(_) => reserved("adopt", "1.1.0", ADOPT),
         Command::Env(_) => reserved("env", "1.2.0", LAUNCH),
         Command::Hook(_) => reserved("hook", "1.2.0", LAUNCH),
-        Command::Plan { json, .. } => {
+        Command::Plan { env, check, json } => {
             out.set_json(json);
-            unbuilt("plan")
+            return deploy::deploy(caps, told, deploy::Asked::Plan { env, check }, out);
         }
-        Command::Apply { .. } => unbuilt("apply"),
-        Command::Rollback { .. } => unbuilt("rollback"),
+        Command::Apply { env, take_over } => {
+            return deploy::deploy(caps, told, deploy::Asked::Apply { env, take_over }, out);
+        }
+        Command::Rollback { generation } => {
+            return deploy::deploy(caps, told, deploy::Asked::Rollback { generation }, out);
+        }
         Command::Generations => unbuilt("generations"),
         Command::Status { .. } => unbuilt("status"),
         Command::Gc { .. } => unbuilt("gc"),

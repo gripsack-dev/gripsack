@@ -85,10 +85,9 @@ pub fn found(fs: &MemFs, path: &str) -> Found {
         return Found::Nothing;
     };
     match meta.kind {
-        ObjectKind::File => Found::File(
-            fs.read(&dir, &name(leaf)).unwrap(),
-            meta.permissions.bits(),
-        ),
+        ObjectKind::File => {
+            Found::File(fs.read(&dir, &name(leaf)).unwrap(), meta.permissions.bits())
+        }
         ObjectKind::Symlink => Found::Link(fs.read_link(&dir, &name(leaf)).unwrap()),
         ObjectKind::Dir | ObjectKind::Other => Found::Dir,
     }
@@ -260,7 +259,13 @@ impl Plan {
 
 /// The state directory of `fs`, opened.
 pub fn state(fs: &MemFs) -> io::Result<State<MemDir>> {
-    open_state(fs, Path::new(STATE)).map_err(|error| io::Error::other(error.to_string()))
+    open_state(fs, Path::new(STATE)).map_err(|error| match error {
+        gripsack_engine::env::EnvError::Io(error)
+        | gripsack_engine::env::EnvError::State(gripsack_engine::store::StoreError::Io(error)) => {
+            error
+        }
+        other => io::Error::other(other.to_string()),
+    })
 }
 
 pub fn caps<'a>(
@@ -281,7 +286,18 @@ pub fn caps<'a>(
 
 /// An effect's failure as the explorer wants it: the injected crash stays
 /// the injected crash.
-pub fn io(error: DeployError) -> io::Error {
+pub fn io(fs: &MemFs, error: DeployError) -> io::Error {
+    if fs.crashed() {
+        // Whatever the error was wrapped in, the process is gone: every call
+        // now says so.
+        return match fs.root() {
+            Err(crashed) => crashed,
+            Ok(root) => fs
+                .read_dir(&root)
+                .err()
+                .unwrap_or_else(|| io::Error::other("crashed, yet the port answers")),
+        };
+    }
     match error {
         DeployError::Io(error) => error,
         other => io::Error::other(other.to_string()),
@@ -363,7 +379,10 @@ pub fn temporary_of(destination: &str) -> String {
     let (parent, leaf) = split(destination);
     format!(
         "{parent}/{}",
-        temporary(&name(leaf)).unwrap().as_os_str().to_string_lossy()
+        temporary(&name(leaf))
+            .unwrap()
+            .as_os_str()
+            .to_string_lossy()
     )
 }
 

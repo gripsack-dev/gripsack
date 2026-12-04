@@ -1,0 +1,3 @@
+warning[W0510]: `~/.bashrc` held something gripsack did not expect; it is kept at `/state/private/5f2b/.bashrc`
+ |
+ = help: copy it back from there if you want it; `grip status` lists what is kept

@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"W0511","severity":"warning","message":"`/mnt/c/app.ini` is on a filesystem without atomic exchange: it was checked, then replaced","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"an edit made between the two steps is kept and reported"}]}

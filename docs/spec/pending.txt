@@ -17,16 +17,12 @@ MIR-5 #518
 # deploy.md
 DEP-8 #501
 DEP-12 #529
-DEP-13 #526
 DEP-15 #478
 DEP-16 #478
 DEP-17 #478
-DEP-18 #481
-DEP-20 #481
 DEP-22 #481
 HOOK-2 #538
 T4 #481
-T7 #481
 proofs/Model/ #490
 
 # env.md

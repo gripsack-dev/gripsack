@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0506","severity":"error","message":"a directory or a special file stands at `~/.config/app.toml`, which is never displaced","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"move what stands there away, or remove the entry from the workspace"}]}

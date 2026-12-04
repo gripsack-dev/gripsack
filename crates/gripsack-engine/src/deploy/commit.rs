@@ -19,9 +19,14 @@ const FILE: Permissions = Permissions::new(0o600);
 /// The lifecycle phase, a function of `current` and `pending`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
-    Settled { current: Option<u64> },
+    Settled {
+        current: Option<u64>,
+    },
     /// From `pending` (`0` for no generation) to `current`.
-    Converging { from: u64, to: u64 },
+    Converging {
+        from: u64,
+        to: u64,
+    },
 }
 
 fn name(text: &str) -> io::Result<Name> {
@@ -168,7 +173,11 @@ pub fn switch<F: Fs>(
 /// # Errors
 ///
 /// What the port refuses.
-pub fn commit<F: Fs>(staged: Staged, fs: &F, layout: &Layout<F::Dir>) -> Result<Converging, DeployError> {
+pub fn commit<F: Fs>(
+    staged: Staged,
+    fs: &F,
+    layout: &Layout<F::Dir>,
+) -> Result<Converging, DeployError> {
     switch(fs, layout, staged.from, staged.to)
 }
 
@@ -178,7 +187,11 @@ pub fn commit<F: Fs>(staged: Staged, fs: &F, layout: &Layout<F::Dir>) -> Result<
 /// # Errors
 ///
 /// What the port refuses.
-pub fn repair<F: Fs>(fs: &F, layout: &Layout<F::Dir>, current: u64) -> Result<Converging, DeployError> {
+pub fn repair<F: Fs>(
+    fs: &F,
+    layout: &Layout<F::Dir>,
+    current: u64,
+) -> Result<Converging, DeployError> {
     write_pending(fs, &layout.dir, 0)?;
     Ok(Converging {
         from: 0,

@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"W0510","severity":"warning","message":"`~/.bashrc` held something gripsack did not expect; it is kept at `/state/private/5f2b/.bashrc`","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"copy it back from there if you want it; `grip status` lists what is kept"}]}

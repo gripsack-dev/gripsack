@@ -1,0 +1,3 @@
+error[E0504]: the Gripsack block of `~/.profile` is malformed: its markers cannot be placed
+ |
+ = help: repair or remove the markers of the managed block, then apply again

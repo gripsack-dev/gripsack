@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0513","severity":"error","message":"hook `fonts` runs `/usr/bin/python3`, and this machine has no executable file there","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"install the interpreter, or change the first line of the hook"}]}

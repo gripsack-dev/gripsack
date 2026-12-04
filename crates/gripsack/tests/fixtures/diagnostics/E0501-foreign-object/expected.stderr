@@ -1,0 +1,3 @@
+error[E0501]: `~/.bashrc` holds something gripsack did not put there
+ |
+ = help: `grip apply --take-over /home/u/.bashrc` replaces it, keeping your version; nothing was changed

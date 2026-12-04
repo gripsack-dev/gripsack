@@ -1,0 +1,3 @@
+error[E0513]: hook `fonts` runs `/usr/bin/python3`, and this machine has no executable file there
+ |
+ = help: install the interpreter, or change the first line of the hook

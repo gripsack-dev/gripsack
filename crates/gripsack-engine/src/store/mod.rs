@@ -239,7 +239,14 @@ fn state_dir<F: Fs>(
     dir: StateDir,
     made: Permissions,
 ) -> Result<F::Dir, StoreError> {
-    match fs.create_dir(parent, name, made) {
+    // Looked at first: an attempt to make a directory that is there is an
+    // effect, and a command with nothing to do makes none.
+    let there = match fs.metadata(parent, name) {
+        Ok(_) => Err(io::Error::from(io::ErrorKind::AlreadyExists)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => fs.create_dir(parent, name, made),
+        Err(error) => Err(error),
+    };
+    match there {
         Ok(()) => {
             let created = fs.open_dir(parent, name)?;
             // The umask has no say.

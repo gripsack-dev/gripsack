@@ -17,10 +17,10 @@ use super::{ConvergeReport, DeployCaps, DeployError, Layout, Left, Warning};
 use crate::port::{Fs, Name, ObjectId, ObjectKind, Permissions, Spawn};
 use crate::store::tree::Node;
 use crate::store::{Area, Home, Sha256, object};
+use gripsack_kernel::DestId;
 use gripsack_kernel::block::{self, Style};
 use gripsack_kernel::converge::{self, Command, Cut, End, Event, Fill, Note};
 use gripsack_kernel::deploy::{Kept, Live, Mode};
-use gripsack_kernel::DestId;
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -398,7 +398,13 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
     }
 
     /// Write `bytes` into the temporary with exactly `perm`, and sync it.
-    fn write_temporary(&self, dir: &F::Dir, place: &Place, bytes: &[u8], perm: u16) -> io::Result<ObjectId> {
+    fn write_temporary(
+        &self,
+        dir: &F::Dir,
+        place: &Place,
+        bytes: &[u8],
+        perm: u16,
+    ) -> io::Result<ObjectId> {
         let mut file = self.fs.create_file(dir, &place.temporary, PRIVATE_FILE)?;
         self.fs.write(&mut file, bytes)?;
         self.fs.set_mode(&file, Permissions::new(u32::from(perm)))?;
@@ -462,10 +468,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         };
         self.fill(&dir, &place, fill)?;
         self.wrote(&place.parent, &dir);
-        match self
-            .fs
-            .exchange(&dir, &place.temporary, &dir, &place.name)
-        {
+        match self.fs.exchange(&dir, &place.temporary, &dir, &place.name) {
             Ok(()) => Ok(Event::Exchanged(self.out(&dir, &place, bits)?)),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Event::Missing),
             Err(error)
@@ -622,7 +625,9 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         let written = match cut {
             Cut::Upsert => upsert(&text, perm)?,
             Cut::Remove => block::remove(&text, observe::OWNER)
-                .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "the block cannot be placed"))?
+                .map_err(|_| {
+                    io::Error::new(io::ErrorKind::InvalidData, "the block cannot be placed")
+                })?
                 .unwrap_or_else(|| text.clone()),
         };
         let kept = |bytes: &[u8]| Kept {
@@ -638,10 +643,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         let (read, wrote) = (kept(&text), kept(&written));
         self.spliced
             .set(Some(self.write_temporary(&dir, &place, &written, perm)?));
-        match self
-            .fs
-            .exchange(&dir, &place.temporary, &dir, &place.name)
-        {
+        match self.fs.exchange(&dir, &place.temporary, &dir, &place.name) {
             Ok(()) => Ok(Event::Spliced {
                 read,
                 wrote,
@@ -658,10 +660,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         let Some((dir, bits)) = self.directory(turn)? else {
             return Ok(Event::Missing);
         };
-        match self
-            .fs
-            .exchange(&dir, &place.temporary, &dir, &place.name)
-        {
+        match self.fs.exchange(&dir, &place.temporary, &dir, &place.name) {
             Ok(()) => {
                 let ours = observe::identity(self.fs, &dir, &place.temporary)
                     .ok()
@@ -706,7 +705,9 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             ObjectKind::File => {
                 let bytes = self.fs.read(&dir, &place.temporary)?;
                 let executable = meta.permissions.bits() & 0o111 != 0;
-                let mut file = self.fs.create_file(staged.root(), &place.name, PRIVATE_FILE)?;
+                let mut file = self
+                    .fs
+                    .create_file(staged.root(), &place.name, PRIVATE_FILE)?;
                 self.fs.write(&mut file, &bytes)?;
                 self.fs.set_mode(
                     &file,

@@ -29,11 +29,12 @@ use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
 use crate::store::tree::Node;
 use crate::store::{self, Area, Home, Sha256, object};
 use crate::workspace;
+use gripsack_kernel::GenerationId;
 use gripsack_kernel::deploy::{self as kernel, Action, Entry, Kept, Live};
 use gripsack_kernel::publication::{self, Allocation};
-use gripsack_kernel::GenerationId;
 use gripsack_manifest::home::{
-    self, Content, DestinationPlan, HomePlan, HookVar, Interpreter, Leaf, ToolPath, WorkspaceListing,
+    self, Content, DestinationPlan, HomePlan, HookVar, Interpreter, Leaf, ToolPath,
+    WorkspaceListing,
 };
 use gripsack_manifest::model::{EnvValue, Manifest, Source};
 use gripsack_manifest::resolve::ResolvedTool;
@@ -138,7 +139,10 @@ pub fn listing<F: FsRead>(
         let path = workspace.join(script.as_str());
         if let Some((dir, name, ObjectKind::File)) = located(fs, &path)? {
             let bytes = fs.read(&dir, &name)?;
-            let line = bytes.split(|byte| *byte == b'\n').next().unwrap_or_default();
+            let line = bytes
+                .split(|byte| *byte == b'\n')
+                .next()
+                .unwrap_or_default();
             listing.script(script, line.to_vec());
         }
     }
@@ -322,7 +326,10 @@ fn tool_path<F: FsRead>(
                 .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
             let mut all = Vec::new();
             files(fs, &dir, "", &mut all)?;
-            let matched: Vec<&String> = all.iter().filter(|path| home::matches(glob, path)).collect();
+            let matched: Vec<&String> = all
+                .iter()
+                .filter(|path| home::matches(glob, path))
+                .collect();
             match matched.as_slice() {
                 [one] => Ok(root.join(one)),
                 _ => Err(io::Error::new(
@@ -400,7 +407,13 @@ fn destination<F: FsRead>(
                 body,
             };
             slot.object = publish.digest();
-            slot.exec = matches!(publish.body, Body::File { executable: true, .. });
+            slot.exec = matches!(
+                publish.body,
+                Body::File {
+                    executable: true,
+                    ..
+                }
+            );
             if mode == Mode::Link {
                 slot.source = Some(state.join(publish.path()).to_string_lossy().into_owned());
             }
@@ -444,7 +457,9 @@ fn executable<F: FsRead>(fs: &F, path: &Path) -> io::Result<bool> {
         match kind {
             ObjectKind::Symlink => {
                 let target = fs.read_link(&dir, &name)?;
-                path = path.parent().map_or(target.clone(), |parent| parent.join(&target));
+                path = path
+                    .parent()
+                    .map_or(target.clone(), |parent| parent.join(&target));
             }
             ObjectKind::File => {
                 return Ok(fs.metadata(&dir, &name)?.permissions.bits() & 0o111 != 0);
@@ -508,9 +523,16 @@ pub fn planned<F: FsRead>(
         };
         let (program, argument, machine) = match &hook.interpreter {
             Interpreter::Environment { tool, path } => (
-                tool_path(fs, plan, tool, &ToolPath::Path(path.clone()), state, workspace)?
-                    .to_string_lossy()
-                    .into_owned(),
+                tool_path(
+                    fs,
+                    plan,
+                    tool,
+                    &ToolPath::Path(path.clone()),
+                    state,
+                    workspace,
+                )?
+                .to_string_lossy()
+                .into_owned(),
                 None,
                 false,
             ),
@@ -528,11 +550,9 @@ pub fn planned<F: FsRead>(
         for (name, var) in &hook.env {
             let text = match var {
                 HookVar::Literal(literal) => value(literal, home),
-                HookVar::Tool { tool, path } => {
-                    tool_path(fs, plan, tool, path, state, workspace)?
-                        .to_string_lossy()
-                        .into_owned()
-                }
+                HookVar::Tool { tool, path } => tool_path(fs, plan, tool, path, state, workspace)?
+                    .to_string_lossy()
+                    .into_owned(),
             };
             env.push((name.to_string(), text));
         }
@@ -561,7 +581,12 @@ pub fn planned<F: FsRead>(
         tools: plan
             .tools
             .iter()
-            .map(|tool| (tool.name.to_string(), tool.tree.map(|tree| Sha256::from_bytes(*tree.as_bytes()))))
+            .map(|tool| {
+                (
+                    tool.name.to_string(),
+                    tool.tree.map(|tree| Sha256::from_bytes(*tree.as_bytes())),
+                )
+            })
             .collect(),
         vars: plan
             .vars
@@ -673,8 +698,12 @@ fn seen<F: Fs>(
 }
 
 /// The same, through `FsRead` alone.
-fn seen_read<F: FsRead>(fs: &F, dirs: &Directories<F::Dir>, place: &Place, slot: &Slot) -> io::Result<Live>
-{
+fn seen_read<F: FsRead>(
+    fs: &F,
+    dirs: &Directories<F::Dir>,
+    place: &Place,
+    slot: &Slot,
+) -> io::Result<Live> {
     let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
         return Ok(Live::Absent);
     };
@@ -704,8 +733,7 @@ fn inside<F: FsRead>(
     place: &Place,
     workspace: &Path,
     state: &Path,
-) -> io::Result<bool>
-{
+) -> io::Result<bool> {
     let mut path = place.parent.clone();
     let mut rest = Vec::new();
     let resolved = loop {
@@ -738,8 +766,7 @@ pub fn preview<F: FsRead>(
     state: &Path,
     home: &Path,
     planned: &Planned,
-) -> Result<Preview, DeployError>
-{
+) -> Result<Preview, DeployError> {
     let dirs = Directories::new(false);
     let (current, pending, generations, hooks_dir) = match workspace::reach(fs, state) {
         Ok(mut reached) => match reached.dirs.pop() {
@@ -771,7 +798,9 @@ pub fn preview<F: FsRead>(
     let mut decided = Vec::new();
     let mut slots: Vec<Slot> = Vec::new();
     for slot in &to.slots {
-        let from = current.as_ref().and_then(|generation| generation.slot(&slot.destination));
+        let from = current
+            .as_ref()
+            .and_then(|generation| generation.slot(&slot.destination));
         let from_entry = from.map(Slot::entry);
         let place = place(slot, home, state)?;
         let live = seen_read(fs, &dirs, &place, slot)?;
@@ -839,7 +868,12 @@ pub enum StageOutcome {
 
 /// Store what stands at a destination, under `private/`, as the tree of one
 /// entry named by the destination.
-fn take<F: Fs>(fs: &F, home: &Home<F::Dir>, dir: &F::Dir, place: &Place) -> Result<Sha256, DeployError> {
+fn take<F: Fs>(
+    fs: &F,
+    home: &Home<F::Dir>,
+    dir: &F::Dir,
+    place: &Place,
+) -> Result<Sha256, DeployError> {
     let meta = fs.metadata(dir, &place.name)?;
     let body = match meta.kind {
         ObjectKind::Symlink => Body::Link {
@@ -850,7 +884,9 @@ fn take<F: Fs>(fs: &F, home: &Home<F::Dir>, dir: &F::Dir, place: &Place) -> Resu
             executable: meta.permissions.bits() & 0o111 != 0,
         },
         ObjectKind::Dir | ObjectKind::Other => {
-            return Err(DeployError::NotAFile(place.path.to_string_lossy().into_owned()));
+            return Err(DeployError::NotAFile(
+                place.path.to_string_lossy().into_owned(),
+            ));
         }
     };
     put(
@@ -869,13 +905,12 @@ fn put<F: Fs>(fs: &F, home: &Home<F::Dir>, publish: &Publish) -> Result<Sha256, 
     let staged = object::stage(home, fs)?;
     let written = match &publish.body {
         Body::Link { target } => fs.symlink(staged.root(), &publish.name, target),
-        Body::File { bytes, executable } => {
-            fs.create_file(staged.root(), &publish.name, FILE)
-                .and_then(|mut file| {
-                    fs.write(&mut file, bytes)?;
-                    fs.set_mode(&file, if *executable { PRIVATE } else { FILE })
-                })
-        }
+        Body::File { bytes, executable } => fs
+            .create_file(staged.root(), &publish.name, FILE)
+            .and_then(|mut file| {
+                fs.write(&mut file, bytes)?;
+                fs.set_mode(&file, if *executable { PRIVATE } else { FILE })
+            }),
     };
     if let Err(error) = written {
         object::abandon(staged, home, fs);
@@ -914,9 +949,7 @@ pub fn present<F: Fs>(
                 }
             }
             (Mode::Link | Mode::Block, Some(source)) => {
-                if located(fs, Path::new(source))?.is_none()
-                    && located(fs, &state.path().join(source))?.is_none()
-                {
+                if located(fs, &state.path().join(source))?.is_none() {
                     return Err(missing(slot.object));
                 }
             }
@@ -964,7 +997,11 @@ fn write_generation<F: Fs>(
             };
             let mut dir: Option<F::Dir> = None;
             for part in parts {
-                dir = Some(store::shared_dir(fs, dir.as_ref().unwrap_or(root), &name(part)?)?);
+                dir = Some(store::shared_dir(
+                    fs,
+                    dir.as_ref().unwrap_or(root),
+                    &name(part)?,
+                )?);
             }
             let dir = dir.as_ref().unwrap_or(root);
             fs.symlink(dir, &name(leaf)?, Path::new(source))?;
@@ -1004,7 +1041,12 @@ fn write_generation<F: Fs>(
         return Err(error);
     }
     let number_name = Name::new(number.to_string()).map_err(io::Error::from)?;
-    fs.rename_noreplace(home.staging(), staged.name(), &layout.generations, &number_name)?;
+    fs.rename_noreplace(
+        home.staging(),
+        staged.name(),
+        &layout.generations,
+        &number_name,
+    )?;
     fs.sync_dir(&layout.generations)?;
     fs.sync_dir(home.staging())?;
     Ok(())
@@ -1040,7 +1082,9 @@ pub fn stage<F: Fs, S>(
         if inside(fs, &dirs, &place, caps.workspace, &state)? {
             return Err(DeployError::Inside(slot.destination.clone()));
         }
-        let from = current.as_ref().and_then(|generation| generation.slot(&slot.destination));
+        let from = current
+            .as_ref()
+            .and_then(|generation| generation.slot(&slot.destination));
         let from_entry = from.map(Slot::entry);
         let live = seen(fs, &dirs, &place, slot, true)?;
         let consented = consent.covers(&place, &slot.destination);
@@ -1094,7 +1138,10 @@ pub fn stage<F: Fs, S>(
     {
         // Every destination of an equal manifest is on the list: none is
         // only `from`'s. What drifted there converge reports.
-        if actions.iter().all(|action| matches!(action, Action::Nothing)) {
+        if actions
+            .iter()
+            .all(|action| matches!(action, Action::Nothing))
+        {
             return Ok(StageOutcome::Unchanged(*settled));
         }
         return Ok(StageOutcome::Repair(commit::repair(fs, &layout, number)?));

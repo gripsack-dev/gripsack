@@ -274,7 +274,10 @@ pub fn read_generation<F: FsRead>(
     generations: &F::Dir,
     number: u64,
 ) -> Result<Generation, DeployError> {
-    let dir = match fs.open_dir(generations, &Name::new(number.to_string()).map_err(io::Error::from)?) {
+    let dir = match fs.open_dir(
+        generations,
+        &Name::new(number.to_string()).map_err(io::Error::from)?,
+    ) {
         Ok(dir) => dir,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Err(DeployError::NoSuchGeneration(number));
@@ -414,4 +417,32 @@ pub fn apply<F: Fs, S: Spawn>(
             })
         }
     }
+}
+
+/// The generation `current` names, or the one a pending convergence goes
+/// to, read without writing anything: what `plan` compares with, and the
+/// environment `plan` and `apply` deploy when none is named. `None` when
+/// there is no state directory or no generation.
+///
+/// # Errors
+///
+/// `E0509` when the state directory or the manifest cannot be read.
+pub fn current<F: FsRead>(fs: &F, state: &Path) -> Result<Option<(u64, Generation)>, DeployError> {
+    let dir = match workspace::reach(fs, state) {
+        Ok(mut reached) => match reached.dirs.pop() {
+            Some(dir) => dir,
+            None => return Ok(None),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let number = match phase(fs, &dir)? {
+        Phase::Settled { current: None } => return Ok(None),
+        Phase::Settled {
+            current: Some(number),
+        }
+        | Phase::Converging { to: number, .. } => number,
+    };
+    let generations = fs.open_dir(&dir, &Name::new("generations").map_err(io::Error::from)?)?;
+    Ok(Some((number, read_generation(fs, &generations, number)?)))
 }

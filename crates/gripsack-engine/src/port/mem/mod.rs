@@ -302,11 +302,9 @@ impl State {
     fn metadata(&self, ino: Ino) -> Metadata {
         let modes = self.mount_of(ino).modes;
         let (kind, len, permissions) = match self.node(ino) {
-            Node::File { data, .. } if !modes => (
-                ObjectKind::File,
-                data.len() as u64,
-                Permissions::new(0o777),
-            ),
+            Node::File { data, .. } if !modes => {
+                (ObjectKind::File, data.len() as u64, Permissions::new(0o777))
+            }
             Node::File { data, permissions } => (ObjectKind::File, data.len() as u64, *permissions),
             Node::Dir { permissions, .. } => (ObjectKind::Dir, 0, *permissions),
             Node::Symlink { target } => (

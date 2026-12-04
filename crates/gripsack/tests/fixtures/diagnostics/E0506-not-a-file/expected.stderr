@@ -1,0 +1,3 @@
+error[E0506]: a directory or a special file stands at `~/.config/app.toml`, which is never displaced
+ |
+ = help: move what stands there away, or remove the entry from the workspace

@@ -20,9 +20,9 @@ use gripsack_kernel::block;
 use gripsack_kernel::deploy::{self, Live, Mode};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::rc::Rc;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 /// The owner word of every block (D-0019).
 pub const OWNER: &[u8] = b"gripsack";
@@ -115,7 +115,10 @@ pub fn span(text: &[u8]) -> io::Result<Option<Vec<u8>>> {
 pub enum Bits {
     Kept,
     /// The filesystem keeps none: the entry's executable and private bit.
-    Entry { exec: bool, private: bool },
+    Entry {
+        exec: bool,
+        private: bool,
+    },
 }
 
 fn twelve(meta: &Metadata) -> u16 {
@@ -338,7 +341,12 @@ impl<D> Directories<D> {
         let Some((exec, private)) = entry else {
             return Ok(Bits::Kept);
         };
-        let mut suspect = self.modeless.borrow().get(resolved).copied().unwrap_or(false);
+        let mut suspect = self
+            .modeless
+            .borrow()
+            .get(resolved)
+            .copied()
+            .unwrap_or(false);
         if !suspect {
             for name in names {
                 match fs.metadata(dir, name) {

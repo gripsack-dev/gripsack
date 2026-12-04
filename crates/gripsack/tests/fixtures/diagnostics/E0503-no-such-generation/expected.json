@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0503","severity":"error","message":"generation 9 does not exist","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"name a generation that exists: they are numbered under `generations/` of the state directory"}]}

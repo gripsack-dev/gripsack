@@ -155,7 +155,13 @@ pub struct Generation {
 impl Generation {
     /// Everything but the destinations, as one digest.
     pub fn rest(&self) -> Sha256 {
-        let rest = (&self.env, &self.mirrors, &self.tools, &self.vars, &self.hooks);
+        let rest = (
+            &self.env,
+            &self.mirrors,
+            &self.tools,
+            &self.vars,
+            &self.hooks,
+        );
         Sha256::of(&serde_json::to_vec(&rest).unwrap_or_default())
     }
 

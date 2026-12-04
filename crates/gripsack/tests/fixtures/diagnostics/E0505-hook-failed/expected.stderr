@@ -1,0 +1,3 @@
+error[E0505]: the hook `fonts` failed: it exited with 1
+ |
+ = help: the generation stands; the hook runs again at the next `grip apply`
