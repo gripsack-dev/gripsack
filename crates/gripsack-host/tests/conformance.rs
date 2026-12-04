@@ -22,6 +22,11 @@ fn monotonic_clock_meets_the_suite() {
 }
 
 #[test]
+fn host_facts_meet_the_suite() {
+    conformance::host(&gripsack_host::host::host_facts());
+}
+
+#[test]
 fn temp_spool_meets_the_suite() {
     conformance::spool(&TempSpool);
 }

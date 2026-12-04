@@ -205,6 +205,25 @@ pub fn clock<C: Clock>(clock: &C) {
     }
 }
 
+/// The suite for a [`Host`] snapshot, whoever took it: it holds only the
+/// variables the port names, and absolute library directories.
+pub fn host(host: &Host) {
+    super::host::check(host).unwrap();
+}
+
+#[test]
+fn a_written_host_meets_the_suite() {
+    host(&Host::default());
+    host(&Host::new(
+        [
+            ("HOME".into(), "/home/u".into()),
+            ("USER".into(), "u".into()),
+        ],
+        Some((2, 39)),
+        ["/lib64".into()],
+    ));
+}
+
 #[test]
 fn mem_clock_meets_the_suite() {
     clock(&MemClock::new());
