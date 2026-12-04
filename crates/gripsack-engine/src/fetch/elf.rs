@@ -3,7 +3,8 @@
 //! ELF facts: what the bytes of a command say about how it may run.
 //!
 //! [`metadata`] reads a bounded stream (class, byte order, machine, object
-//! kind, `PT_INTERP`, `DT_NEEDED`, `RPATH`/`RUNPATH`); this module judges those
+//! kind, `PT_INTERP`, `DT_NEEDED`, `RPATH`/`RUNPATH`, `DF_1_PIE`, the symbol
+//! versions needed); this module judges those
 //! facts as pure functions: the platform loader names an ABI, a header must
 //! match the Linux x86_64 target, search paths are expanded only for `$ORIGIN`.
 //! Nothing here touches a filesystem. The 0.63 admission of a whole library
@@ -21,8 +22,74 @@ pub use metadata::{
     Interpreter, LayoutError, ObjectKind, WordClass, classify,
 };
 
+use gripsack_kernel::tree::Kind;
+use gripsack_kernel::version;
 use std::ffi::{OsStr, OsString};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+
+/// What a file is to the tree rule, from its bytes alone
+/// (docs/spec/select.md, "Kinds"): a `Script` when it starts with `#!`, a
+/// `Program` when it is an ELF `ET_EXEC` or an `ET_DYN` with `PT_INTERP` or
+/// `DF_1_PIE`, a `Library` when it is any other `ET_DYN`, and `Other`
+/// otherwise, which includes what cannot be read. The caller adds what the
+/// mode says: in an archive only a file with an executable bit is asked.
+pub fn kind(source: &mut (impl Read + Seek)) -> Kind {
+    let mut start = [0u8; 2];
+    let script = source.seek(SeekFrom::Start(0)).is_ok()
+        && source.read_exact(&mut start).is_ok()
+        && start == *b"#!";
+    if script {
+        return Kind::Script;
+    }
+    if source.seek(SeekFrom::Start(0)).is_err() {
+        return Kind::Other;
+    }
+    let Ok(metadata) = classify(source) else {
+        return Kind::Other;
+    };
+    match (metadata.format, metadata.object) {
+        (Some(ExecutableFormat::Elf), Some(ObjectKind::Executable)) => Kind::Program,
+        (Some(ExecutableFormat::Elf), Some(ObjectKind::SharedObject)) => {
+            if metadata.interpreter.is_some() || metadata.pie {
+                Kind::Program
+            } else {
+                Kind::Library
+            }
+        }
+        _ => Kind::Other,
+    }
+}
+
+/// The parts of the greatest `GLIBC_x.y` among the symbol versions an
+/// object needs, `[2, 34]` for `GLIBC_2.34`; empty when it needs none. A
+/// name that is not `GLIBC_` and numbers, such as `GLIBC_PRIVATE`, is not a
+/// version of glibc's interface.
+pub fn glibc_need(metadata: &ExecutableMetadata) -> Vec<u64> {
+    let mut most: Vec<u64> = Vec::new();
+    for name in &metadata.version_needs {
+        let parts = name
+            .to_str()
+            .and_then(|name| name.strip_prefix("GLIBC_"))
+            .and_then(|numbers| {
+                numbers
+                    .split('.')
+                    .map(|part| {
+                        part.bytes()
+                            .all(|byte| byte.is_ascii_digit())
+                            .then(|| part.parse::<u64>().ok())
+                            .flatten()
+                    })
+                    .collect::<Option<Vec<u64>>>()
+            });
+        if let Some(parts) = parts
+            && version::greater(&parts, &most)
+        {
+            most = parts;
+        }
+    }
+    most
+}
 
 /// The C library an executable was linked for. Read from the bytes, never declared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

@@ -34,19 +34,24 @@ fn fetch(
     url: &str,
     token: Option<usize>,
     limits: NetLimits,
+    bytes: bool,
 ) -> Result<File, NetError> {
     let deadline = Instant::now()
         .checked_add(limits.time)
         .ok_or_else(|| NetError::Other(io::ErrorKind::InvalidInput.into()))?;
     let mut file = tempfile::tempfile().map_err(NetError::Other)?;
-    client
-        .consume(url, token, deadline, limits.bytes, |reader| {
-            // An attempt that is retried starts the body again.
-            file.set_len(0)?;
-            file.rewind()?;
-            io::copy(reader, &mut file).map(drop)
-        })
-        .map_err(|error| refusal(error, limits))?;
+    let spool = |reader: &mut dyn io::Read| {
+        // An attempt that is retried starts the body again.
+        file.set_len(0)?;
+        file.rewind()?;
+        io::copy(reader, &mut file).map(drop)
+    };
+    let done = if bytes {
+        client.consume_bytes(url, token, deadline, limits.bytes, spool)
+    } else {
+        client.consume(url, token, deadline, limits.bytes, spool)
+    };
+    done.map_err(|error| refusal(error, limits))?;
     file.rewind().map_err(NetError::Other)?;
     Ok(file)
 }
@@ -74,7 +79,19 @@ impl Net for RealNet {
         if !url::Url::parse(url).is_ok_and(|url| url.scheme() == "https") {
             return Err(NetError::NotHttps);
         }
-        fetch(&self.client, url, token, limits)
+        fetch(&self.client, url, token, limits, false)
+    }
+
+    fn get_bytes(
+        &self,
+        url: &str,
+        token: Option<usize>,
+        limits: NetLimits,
+    ) -> Result<File, NetError> {
+        if !url::Url::parse(url).is_ok_and(|url| url.scheme() == "https") {
+            return Err(NetError::NotHttps);
+        }
+        fetch(&self.client, url, token, limits, true)
     }
 
     fn tokens(&self) -> &[String] {
@@ -109,7 +126,16 @@ mod tests {
             token: Option<usize>,
             limits: NetLimits,
         ) -> Result<File, NetError> {
-            fetch(&self.0, url, token, limits)
+            fetch(&self.0, url, token, limits, false)
+        }
+
+        fn get_bytes(
+            &self,
+            url: &str,
+            token: Option<usize>,
+            limits: NetLimits,
+        ) -> Result<File, NetError> {
+            fetch(&self.0, url, token, limits, true)
         }
 
         fn tokens(&self) -> &[String] {

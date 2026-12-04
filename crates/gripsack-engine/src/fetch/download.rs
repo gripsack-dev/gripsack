@@ -21,6 +21,8 @@ use std::io::{self, Read, Seek, SeekFrom};
 pub struct Fetch {
     url: String,
     sha256: Sha256,
+    /// Ask for the resource's bytes: the asset route of a GitHub API.
+    bytes: bool,
 }
 
 impl Fetch {
@@ -29,6 +31,19 @@ impl Fetch {
         Self {
             url: url.into(),
             sha256,
+            bytes: false,
+        }
+    }
+
+    /// The asset of a tool with `host`: the API route composed from the
+    /// lock's `asset_id` (docs/spec/lock.md, "Another GitHub"), asked for
+    /// bytes, with the lock's `sha256`. The number is a route: it cannot
+    /// change what the digest admits.
+    pub fn asset(route: impl Into<String>, sha256: Sha256) -> Self {
+        Self {
+            url: route.into(),
+            sha256,
+            bytes: true,
         }
     }
 
@@ -66,12 +81,15 @@ pub fn sha256_of<R: Read + Seek>(source: &mut R) -> io::Result<Sha256> {
 /// an asset host or a mirror.
 pub fn download<N: Net>(net: &N, fetch: &Fetch, limits: NetLimits) -> Result<N::Body, StoreError> {
     let token = bearer(fetch.url.as_bytes(), net.tokens());
-    let mut body = net
-        .get(&fetch.url, token, limits)
-        .map_err(|source| StoreError::Download {
-            url: fetch.url.clone(),
-            source,
-        })?;
+    let answer = if fetch.bytes {
+        net.get_bytes(&fetch.url, token, limits)
+    } else {
+        net.get(&fetch.url, token, limits)
+    };
+    let mut body = answer.map_err(|source| StoreError::Download {
+        url: fetch.url.clone(),
+        source,
+    })?;
     let actual = sha256_of(&mut body)?;
     if actual != fetch.sha256 {
         return Err(StoreError::DownloadDigest {

@@ -11,6 +11,9 @@ pub(super) const HEADER_BYTES: u64 = 4096;
 pub(super) const MAX_PROGRAM_HEADERS: u64 = 1024;
 pub(super) const MAX_DYNAMIC_BYTES: u64 = 64 * 1024;
 pub(super) const MAX_STRING_BYTES: u64 = 4096;
+/// The most symbol versions read from one object; glibc itself defines
+/// fewer than a hundred.
+pub(super) const MAX_VERSION_NEEDS: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WordClass {
@@ -93,6 +96,11 @@ pub struct ExecutableMetadata {
     pub rpaths: Vec<OsString>,
     pub runpaths: Vec<OsString>,
     pub elf_loader_extensions: Vec<ElfLoaderExtension>,
+    /// `DF_1_PIE` of `DT_FLAGS_1`: a shared object that is a program.
+    pub pie: bool,
+    /// The names of the symbol versions the object needs of its libraries
+    /// (`DT_VERNEED`), such as `GLIBC_2.34`, in file order.
+    pub version_needs: Vec<OsString>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
