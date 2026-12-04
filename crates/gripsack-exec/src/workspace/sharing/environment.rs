@@ -203,7 +203,6 @@ pub(super) fn import(
                                 .into(),
                         },
                         &destination,
-                        None,
                     )?;
                     std::fs::rename(&archive, &original)?;
                     runtime::restore_directory_modes(&destination, component)?;

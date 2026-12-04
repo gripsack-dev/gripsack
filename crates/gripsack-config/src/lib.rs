@@ -11,8 +11,7 @@
 //!     < CLI flags
 //! ```
 //!
-//! `env.toml` declares build-time env, fetcher plugin wiring,
-//! throttle domains, and settings. The user layer only fills gaps —
+//! `env.toml` declares build-time env, throttle domains, and settings. The user layer only fills gaps —
 //! a cloned repo behaves identically everywhere.
 
 use serde::{Deserialize, Serialize};
@@ -28,7 +27,6 @@ pub struct EnvConfig {
     pub env: EnvSection,
     pub eval: EvalSection,
     pub capture: CaptureSection,
-    pub fetchers: BTreeMap<String, FetcherSection>,
     /// Rate limits per throttle domain, e.g. `"api.github.com" = "2/s"`
     /// (0007 §throttling). The core attaches primitives to domains.
     #[serde(default)]
@@ -41,7 +39,6 @@ pub struct EnvConfig {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UserConfig {
-    pub fetchers: BTreeMap<String, FetcherSection>,
     pub settings: Settings,
 }
 
@@ -73,23 +70,6 @@ pub struct CaptureSection {
     pub exclude: Vec<String>,
 }
 
-/// A named fetcher.s tool-level wiring (0002 §4).
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct FetcherSection {
-    /// Fetcher plugin override; default discovery is
-    /// `gripfetch-<name>` on PATH.
-    pub plugin: Option<String>,
-    /// Provision the fetcher from a GitHub release:
-    /// `owner/repo@tag` — downloaded, sha256-verified, receipted into
-    /// the plugin store (0012 §move-2). Mutually exclusive with plugin.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub package: Option<String>,
-    /// Explicit executable path for offline or air-gapped acquisition.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub path: Option<String>,
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
@@ -106,14 +86,6 @@ pub struct Settings {
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Config {
     pub settings: Settings,
-    pub fetchers: BTreeMap<String, FetcherSectionView>,
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-pub struct FetcherSectionView {
-    pub plugin: Option<String>,
-    pub package: Option<String>,
-    pub path: Option<String>,
 }
 
 /// Parse a repo `env.toml`. Errors are span-labeled diagnostics
@@ -280,33 +252,7 @@ pub fn merge(user: Option<&UserConfig>, repo: &EnvConfig) -> Config {
             .decoder_memory_bytes
             .or_else(|| user.and_then(|u| u.settings.decoder_memory_bytes)),
     };
-    let mut sources: BTreeMap<String, FetcherSectionView> = BTreeMap::new();
-    if let Some(user) = user {
-        for (name, section) in &user.fetchers {
-            sources.insert(
-                name.clone(),
-                FetcherSectionView {
-                    plugin: section.plugin.clone(),
-                    package: section.package.clone(),
-                    path: section.path.clone(),
-                },
-            );
-        }
-    }
-    for (name, section) in &repo.fetchers {
-        sources.insert(
-            name.clone(),
-            FetcherSectionView {
-                plugin: section.plugin.clone(),
-                package: section.package.clone(),
-                path: section.path.clone(),
-            },
-        );
-    }
-    Config {
-        settings,
-        fetchers: sources,
-    }
+    Config { settings }
 }
 
 #[cfg(test)]
@@ -320,9 +266,6 @@ name = "tarek"
 [eval]
 env = { SSL_CERT_FILE = "/etc/corp/ca.pem" }
 
-[fetchers.artifactory]
-plugin = "gripfetch-artifactory"
-
 [settings]
 keep_generations = 20
 "#;
@@ -334,10 +277,6 @@ keep_generations = 20
         assert_eq!(
             env.eval.env["SSL_CERT_FILE"], "/etc/corp/ca.pem",
             "build-time env survives"
-        );
-        assert_eq!(
-            env.fetchers["artifactory"].plugin.as_deref(),
-            Some("gripfetch-artifactory")
         );
         assert_eq!(env.settings.keep_generations, Some(20));
     }
@@ -439,16 +378,12 @@ keep_generations = 20
         let env = parse_env("").unwrap();
         assert_eq!(env.env.default_host, None);
         assert!(env.eval.env.is_empty());
-        assert!(env.fetchers.is_empty());
     }
 
     #[test]
     fn repo_wins_user_fills_gaps() {
         let user = parse_user(
             r#"
-[fetchers.corp]
-plugin = "gripfetch-corp"
-
 [settings]
 keep_generations = 10
 "#,
@@ -458,11 +393,6 @@ keep_generations = 10
         let config = merge(Some(&user), &repo);
         // repo wins on conflict
         assert_eq!(config.settings.keep_generations, Some(20));
-        // user-only source survives
-        assert_eq!(
-            config.fetchers["corp"].plugin.as_deref(),
-            Some("gripfetch-corp")
-        );
     }
 
     #[test]

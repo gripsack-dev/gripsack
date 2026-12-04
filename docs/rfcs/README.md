@@ -53,7 +53,7 @@ Creation order; new proposals use `—` in the Legacy column.
 | <a id="legacy-0009"></a>0009 | [Structured diagnostics across process boundaries](2026-08-23-diagnostics-across-boundaries.md) | accepted | complete | [#259](https://github.com/gripsack-dev/gripsack/issues/259) |
 | <a id="legacy-0010"></a>0010 | [Provision Python plugins in the frontend environment](2026-08-24-plugin-provisioning.md) | superseded | removed | [#260](https://github.com/gripsack-dev/gripsack/issues/260) |
 | <a id="legacy-0011"></a>0011 | [Frontend-driven validation plugins](2026-08-24-validation-plugins.md) | superseded | removed | [#261](https://github.com/gripsack-dev/gripsack/issues/261) |
-| <a id="legacy-0012"></a>0012 | [Core-driven linting and managed plugin executables](2026-08-26-linters-in-core.md) | accepted | partial | [#262](https://github.com/gripsack-dev/gripsack/issues/262) |
+| <a id="legacy-0012"></a>0012 | [Core-driven linting and managed plugin executables](2026-08-26-linters-in-core.md) | accepted | removed | [#262](https://github.com/gripsack-dev/gripsack/issues/262) |
 | <a id="legacy-0013"></a>0013 | [Constrained TypeScript evaluation and explicit trust](2026-08-28-constrained-evaluation.md) | accepted | partial | [#263](https://github.com/gripsack-dev/gripsack/issues/263) |
 | <a id="legacy-0014"></a>0014 | [Content-addressed fetches and input-addressed builds](2026-08-28-content-addressed-fetches.md) | accepted | complete | [#264](https://github.com/gripsack-dev/gripsack/issues/264) |
 | <a id="legacy-0015"></a>0015 | [Reversible adoption of existing dotfiles](2026-08-29-grip-adopt.md) | accepted | complete | [#265](https://github.com/gripsack-dev/gripsack/issues/265) |

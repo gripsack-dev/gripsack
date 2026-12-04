@@ -2,7 +2,7 @@
 rfc: "2026-08-26-linters-in-core"
 title: "Core-driven linting and managed plugin executables"
 status: "accepted"
-implementation: "partial"
+implementation: "removed"
 authors: ["tknawara"]
 created: "2026-08-26"
 updated: "2026-12-04"
@@ -15,6 +15,8 @@ legacy_id: "0012"
 ---
 
 # RFC: Core-driven linting and managed plugin executables
+
+> **Removal note (2026-12-04).** The linter crate (#451) and the managed plugin executables and `[fetchers.*]` (#452) are deleted in 0.7.0.
 
 > **Backfill note (2026-11-20).** The out-of-tree griplint-py archival/index freeze (move 4) is not established by the core merges. Workspace-only authoring retired module lint integration; crates/griplint remains without a dependent while the fetcher host still ships. RFC 0059 step 5 calls for deleting both, not reviving the linter ecosystem. Pinned inputs were never a guarantee of hermetic shell builds.
 > **Removal note (2026-12-04).** `crates/griplint`, its data packs, the weekly pack-freshness watch and the `griplint-author` skill are deleted ([#451](https://github.com/gripsack-dev/gripsack/issues/451)). The managed plugin-executable half of this RFC remains until the `gripfetch-*` host is removed ([#452](https://github.com/gripsack-dev/gripsack/issues/452)).

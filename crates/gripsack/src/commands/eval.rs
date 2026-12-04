@@ -99,7 +99,6 @@ pub(super) fn eval_prepared(
             &prepared.env.throttle,
             Some(prepared.home().join("throttle.json")),
         );
-        provision_plugins(&prepared.config.fetchers, &prepared.provisioning)?;
         let fetch = std::sync::Arc::new(gripsack_fetch::FetchContext::artifacts(
             acquisition_limits(&prepared.config.settings),
             std::sync::Arc::clone(&prepared.provisioning),
@@ -249,59 +248,4 @@ pub(super) fn acquisition_limits(
             .decoder_memory_bytes
             .unwrap_or(defaults.decoder_bytes),
     }
-}
-
-/// Provision declared fetcher plugins into the verified plugin store.
-pub(super) fn provision_plugins(
-    fetchers: &BTreeMap<String, gripsack_config::FetcherSectionView>,
-    fetch: &gripsack_fetch::FetchContext,
-) -> Result<(), ExitCode> {
-    let store = gripsack_fetch::plugins::PluginStore::new(&gripsack_host::store::gripsack_home());
-    for (name, section) in fetchers {
-        // an explicit executable path (path = the registry-symmetric
-        // name; plugin = its original alias) registers directly —
-        // no provisioning, no network (the offline route)
-        let explicit = section.path.as_ref().or(section.plugin.as_ref());
-        if let Some(exe) = explicit {
-            if section.package.is_some() {
-                eprintln!(
-                    "grip: [fetchers.{name}] declares an executable path and a package — pick one"
-                );
-                return Err(ExitCode::FAILURE);
-            }
-            if exe.contains('/') {
-                gripsack_fetch::register_fetcher_path(name, exe.into());
-            }
-            continue;
-        }
-        if let Some(package) = &section.package {
-            if section.plugin.is_some() {
-                eprintln!("grip: [fetchers.{name}] declares both plugin and package — pick one");
-                return Err(ExitCode::FAILURE);
-            }
-            provision(&store, fetch, name, package, "gripfetch")?;
-        }
-    }
-    Ok(())
-}
-
-/// Provision one plugin; the fresh-install line is the trust notice
-/// (a new binary runs with your user rights — name its source).
-fn provision(
-    store: &gripsack_fetch::plugins::PluginStore,
-    fetch: &gripsack_fetch::FetchContext,
-    name: &str,
-    package: &str,
-    kind: &str,
-) -> Result<(), ExitCode> {
-    let before = store.receipt(&format!("{kind}-{name}"));
-    let bin = store.ensure(fetch, name, package, kind).map_err(|e| {
-        eprintln!("grip: cannot provision {kind}-{name} from {package}: {e}");
-        ExitCode::FAILURE
-    })?;
-    let after = store.receipt(&format!("{kind}-{name}"));
-    if before != after {
-        eprintln!("installed {kind}-{name} from {package} → {}", bin.display());
-    }
-    Ok(())
 }

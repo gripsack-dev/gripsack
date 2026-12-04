@@ -303,12 +303,10 @@ impl SavedPlan {
         policy: &str,
         facts: &serde_json::Value,
         probes: &BTreeMap<String, bool>,
-        prepare: impl FnOnce() -> Result<(), ExecError>,
     ) -> Result<crate::report::ApplyResult, ExecError> {
         let session = LifecycleSession::acquire(&ctx.home)?;
         self.preflight(ctx.repository.identity(), &ctx.home)?;
         self.revalidate(ctx, policy, facts, probes)?;
-        prepare()?;
         let ir = admit_ir(&self.binding.ir)?;
         crate::apply::apply_in_session(&ir, ctx, session)
     }

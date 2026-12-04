@@ -4,8 +4,7 @@ export type Fetch =
   | { kind: "github_release"; repo: string; asset: string; version?: string; sha256?: string; base_url?: string }
   | { kind: "tarball"; url: string; sha256?: string }
   | { kind: "git"; url: string; rev?: string }
-  | { kind: "file"; path: string }
-  | { kind: "plugin"; name: string; args?: Record<string, unknown> };
+  | { kind: "file"; path: string };
 
 /**
  * GitHub release fetcher. `{version.bare}` strips exactly one leading lowercase
@@ -44,12 +43,5 @@ export function git(url: string, rev?: string): Fetch {
 
 export function fileFetch(path: string): Fetch {
   return { kind: "file", path };
-}
-
-/** A fetcher plugin transport (0002 §4) — `gripfetch-<name>`. */
-export function pluginFetch(name: string, args?: Record<string, unknown>): Fetch {
-  return args === undefined
-    ? { kind: "plugin", name }
-    : { kind: "plugin", name, args };
 }
 

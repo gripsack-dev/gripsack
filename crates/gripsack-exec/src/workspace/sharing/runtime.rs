@@ -341,7 +341,6 @@ pub(super) fn materialize_tree(
                     .into(),
             },
             &component_root,
-            None,
         )?;
         std::fs::rename(&archive, &original)?;
         restore_directory_modes(&component_root, component)?;

@@ -178,41 +178,22 @@ pub(super) fn acquire(
         locked.map(|pin| &pin.resolved),
         &ctx.fetch,
     )?;
-    let locked_json = locked
-        .map(|pin| serde_json::to_value(&pin.resolved))
-        .transpose()?;
     let temporary = tempfile::Builder::new()
         .prefix("grip-workspace-source-")
         .tempdir()?;
     let payload = temporary.path().join("payload");
-    let outcome = ctx
-        .fetch
-        .fetch(&concrete, &payload, locked_json.as_ref())
-        .map_err(|error| {
-            let error = match &source.fetch {
-                FetchSpec::GithubRelease { base_url, .. } => {
-                    error.with_github_context(base_url.as_deref())
-                }
-                _ => error,
-            };
-            match error {
-                gripsack_fetch::FetchError::Diagnostics(mut diagnostics) => {
-                    for diagnostic in &mut diagnostics {
-                        if !diagnostic.labels.iter().any(|label| label.span.is_some()) {
-                            diagnostic.labels.push(gripsack_ir::Label {
-                                span: Some(source.span.clone()),
-                                note: "source declared here".into(),
-                            });
-                        }
-                    }
-                    ExecError::Fetch(gripsack_fetch::FetchError::Diagnostics(diagnostics))
-                }
-                error => ExecError::Gate(
-                    Diagnostic::error(codes::EXEC_FETCH, format!("fetch failed: {error}"))
-                        .with_label(Some(source.span.clone()), "source declared here"),
-                ),
+    let outcome = ctx.fetch.fetch(&concrete, &payload).map_err(|error| {
+        let error = match &source.fetch {
+            FetchSpec::GithubRelease { base_url, .. } => {
+                error.with_github_context(base_url.as_deref())
             }
-        })?;
+            _ => error,
+        };
+        ExecError::Gate(
+            Diagnostic::error(codes::EXEC_FETCH, format!("fetch failed: {error}"))
+                .with_label(Some(source.span.clone()), "source declared here"),
+        )
+    })?;
     tracing::info!(output = name, "fetched");
     // FetchContext already applied the shared payload validator. Preserve its
     // distinct raw-download/tree domains rather than the legacy lock's union.

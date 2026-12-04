@@ -1,6 +1,6 @@
 [package]
 name = "gripsack-fetch"
-description = "gripsack bounded acquisition, built-in fetchers and transport plugin host"
+description = "gripsack bounded acquisition, built-in transports"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

@@ -1,6 +1,6 @@
 /** Workspace authoring API. Evaluated from the repository's gripsack.ts. */
 export type { HostFacts } from "./facts.ts";
-export { fileFetch, git, githubRelease, pluginFetch, tarball } from "./fetch.ts";
+export { fileFetch, git, githubRelease, tarball } from "./fetch.ts";
 export type { Fetch } from "./fetch.ts";
 export { hasTag, when } from "./conditions.ts";
 export type { Condition, FactView } from "./conditions.ts";

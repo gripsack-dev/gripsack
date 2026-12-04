@@ -1,14 +1,13 @@
 //! Token-bucket rate budgets per domain (0002 §throttle).
 //!
-//! Budgets come from three sources, in increasing precedence:
-//! built-in defaults (the internal fetchers' registries) < plugin-
-//! declared (the `capabilities` op — rate budgets live in fetchers)
-//! < env.toml `[throttle]`. Buckets persist across runs in
+//! Budgets come from two sources, in increasing precedence:
+//! built-in defaults (the internal fetchers' registries) < env.toml
+//! `[throttle]`. Buckets persist across runs in
 //! $GRIPSACK_HOME/throttle.json, so back-to-back applies share one
 //! budget — that is the GitHub-403 failure mode this exists for.
 
 use parking_lot::{Mutex, MutexGuard};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant, SystemTime};
@@ -120,9 +119,6 @@ pub(crate) enum ThrottleAdmission {
 
 pub struct Throttle {
     buckets: Mutex<BTreeMap<String, Bucket>>,
-    /// Domains the user declared in env.toml — a plugin's capabilities
-    /// must never lower these.
-    user_declared: BTreeSet<String>,
     persist: Option<PathBuf>,
 }
 
@@ -144,11 +140,9 @@ impl Throttle {
                 buckets.insert(domain.to_string(), Bucket::with_burst(budget, burst));
             }
         }
-        let mut user_declared = BTreeSet::new();
         for (domain, budget) in overrides {
             match parse_budget(budget) {
                 Some(budget) => {
-                    user_declared.insert(domain.clone());
                     buckets.insert(domain.clone(), Bucket::new(budget));
                 }
                 None => {
@@ -158,47 +152,19 @@ impl Throttle {
         }
         let throttle = Throttle {
             buckets: Mutex::new(buckets),
-            user_declared,
             persist,
         };
         throttle.load();
         throttle
     }
 
-    /// A budget declared by a fetcher (capabilities op). Replaces a
-    /// built-in default — the fetcher knows its registry best — but
-    /// never a user declaration.
-    pub fn register(&self, domain: &str, budget: &str) {
-        self.register_before(domain, budget, None)
-            .expect("unbounded rate registration");
-    }
-
-    fn register_before(
-        &self,
-        domain: &str,
-        budget: &str,
-        deadline: Option<Instant>,
-    ) -> Result<(), DeadlineExpired> {
-        let mut deadline = deadline.map(gripsack_host::process::OperationDeadline::at);
-        if deadline
-            .as_mut()
-            .is_some_and(|deadline| deadline.remaining().is_none())
-        {
-            return Err(DeadlineExpired);
-        }
-        if self.user_declared.contains(domain) {
-            return Ok(());
-        }
+    #[cfg(test)]
+    fn register(&self, domain: &str, budget: &str) {
         if let Some(budget) = parse_budget(budget) {
-            let mut buckets = self.lock_before(&mut deadline)?;
-            match buckets.get_mut(domain) {
-                Some(bucket) => bucket.tokens.reconfigure(budget),
-                None => {
-                    buckets.insert(domain.to_owned(), Bucket::new(budget));
-                }
-            }
+            self.buckets
+                .lock()
+                .insert(domain.to_owned(), Bucket::new(budget));
         }
-        Ok(())
     }
 
     fn lock_before(
@@ -377,33 +343,6 @@ pub fn save_global() {
     }
 }
 
-/// Register a fetcher-declared budget, then admit one invocation within the
-/// caller's existing operation deadline, including when no throttle is installed.
-pub(crate) fn acquire_declared_until(
-    domain: &str,
-    budget: &str,
-    deadline: Instant,
-) -> ThrottleAdmission {
-    if gripsack_host::process::OperationDeadline::at(deadline)
-        .remaining()
-        .is_none()
-    {
-        return ThrottleAdmission::DeadlineExpired;
-    }
-    match global() {
-        Some(throttle) => {
-            if throttle
-                .register_before(domain, budget, Some(deadline))
-                .is_err()
-            {
-                return ThrottleAdmission::DeadlineExpired;
-            }
-            throttle.acquire_before(domain, Some(deadline))
-        }
-        None => ThrottleAdmission::Granted,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -467,30 +406,6 @@ mod tests {
                 );
             });
         }
-    }
-
-    #[test]
-    fn capability_registration_consumes_the_same_contended_deadline() {
-        let throttle = Throttle::new(&BTreeMap::new(), None);
-        std::thread::scope(|scope| {
-            let held = throttle.buckets.lock();
-            let (send, receive) = std::sync::mpsc::channel();
-            let shared = &throttle;
-            let worker = scope.spawn(move || {
-                let deadline = Instant::now() + Duration::from_millis(30);
-                send.send(
-                    shared
-                        .register_before("plugin.example", "2/s", Some(deadline))
-                        .is_err(),
-                )
-                .unwrap();
-            });
-            let result = receive.recv_timeout(Duration::from_secs(2));
-            drop(held);
-            worker.join().unwrap();
-            assert!(result.unwrap());
-        });
-        assert!(!throttle.buckets.lock().contains_key("plugin.example"));
     }
 
     #[test]
@@ -567,42 +482,6 @@ mod tests {
                 ThrottleAdmission::DeadlineExpired
             );
         }
-    }
-
-    #[test]
-    fn user_override_beats_plugin_declaration() {
-        let mut overrides = BTreeMap::new();
-        overrides.insert("api.github.com".to_string(), "2/s".to_string());
-        let t = Throttle::new(&overrides, None);
-        t.register("api.github.com", "5000/hr");
-        let mut buckets = t.buckets.lock();
-        let bucket = buckets.get_mut("api.github.com").unwrap();
-        for _ in 0..2 {
-            assert_eq!(bucket.tokens.take(), rate_limit::TokenAdmission::Granted);
-        }
-        assert_eq!(
-            bucket.tokens.take(),
-            rate_limit::TokenAdmission::Wait {
-                nanoseconds: 500_000_000
-            }
-        );
-    }
-
-    #[test]
-    fn plugin_declaration_replaces_builtin_default() {
-        let t = Throttle::new(&BTreeMap::new(), None);
-        t.register("api.github.com", "10/s");
-        let mut buckets = t.buckets.lock();
-        let bucket = buckets.get_mut("api.github.com").unwrap();
-        for _ in 0..10 {
-            assert_eq!(bucket.tokens.take(), rate_limit::TokenAdmission::Granted);
-        }
-        assert_eq!(
-            bucket.tokens.take(),
-            rate_limit::TokenAdmission::Wait {
-                nanoseconds: 100_000_000
-            }
-        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! Verified transport bytes are spooled before any archive is interpreted.
 
 use crate::{DownloadHash, FetchContext, FetchError, FetchIdentity, FetchOutcome};
-use std::io::{self, Read};
+use std::io;
 use std::path::Path;
 
 pub(crate) fn fetch(
@@ -89,24 +89,6 @@ pub(crate) fn regular_file(path: &Path) -> Result<std::fs::File, FetchError> {
     Ok(file)
 }
 
-pub(crate) fn text(
-    context: &FetchContext,
-    url: &str,
-    api_url: Option<&str>,
-) -> Result<String, FetchError> {
-    if let Some(path) = url.strip_prefix("file://") {
-        let mut result = String::new();
-        crate::spool::Limited::new(
-            regular_file(Path::new(path))?,
-            8 * 1024 * 1024,
-            "registry metadata",
-        )
-        .read_to_string(&mut result)?;
-        return Ok(result);
-    }
-    context.text(url, crate::http::RequestKind::Artifact { api_url })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,7 +107,7 @@ mod tests {
             api_url: None,
         };
         assert!(matches!(
-            context.fetch(&spec, &dest, None),
+            context.fetch(&spec, &dest),
             Err(FetchError::HashMismatch { .. })
         ));
         assert!(!dest.join("bin/hello").exists());

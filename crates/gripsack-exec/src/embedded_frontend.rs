@@ -354,8 +354,7 @@ export type Fetch =
   | { kind: "github_release"; repo: string; asset: string; version?: string; sha256?: string; base_url?: string }
   | { kind: "tarball"; url: string; sha256?: string }
   | { kind: "git"; url: string; rev?: string }
-  | { kind: "file"; path: string }
-  | { kind: "plugin"; name: string; args?: Record<string, unknown> };
+  | { kind: "file"; path: string };
 
 /**
  * GitHub release fetcher. `{version.bare}` strips exactly one leading lowercase
@@ -394,13 +393,6 @@ export function git(url: string, rev?: string): Fetch {
 
 export function fileFetch(path: string): Fetch {
   return { kind: "file", path };
-}
-
-/** A fetcher plugin transport (0002 §4) — `gripfetch-<name>`. */
-export function pluginFetch(name: string, args?: Record<string, unknown>): Fetch {
-  return args === undefined
-    ? { kind: "plugin", name }
-    : { kind: "plugin", name, args };
 }
 
 "#),
@@ -453,7 +445,7 @@ export function rejectUnknownFields(
 "#),
     ("src/index.ts", r#"/** Workspace authoring API. Evaluated from the repository's gripsack.ts. */
 export type { HostFacts } from "./facts.ts";
-export { fileFetch, git, githubRelease, pluginFetch, tarball } from "./fetch.ts";
+export { fileFetch, git, githubRelease, tarball } from "./fetch.ts";
 export type { Fetch } from "./fetch.ts";
 export { hasTag, when } from "./conditions.ts";
 export type { Condition, FactView } from "./conditions.ts";
@@ -746,7 +738,6 @@ export const fileFetch = api.fileFetch;
 export const git = api.git;
 export const githubRelease = api.githubRelease;
 export const pixi = api.pixi;
-export const pluginFetch = api.pluginFetch;
 export const tarball = api.tarball;
 export const hasTag = api.hasTag;
 export const when = api.when;
@@ -2191,7 +2182,7 @@ export interface CondaSystemRequirements {
 // Current acquisition sources (schema/ir/v10.json)
 // ---------------------------------------------------------------------------
 
-/** Archive/git/github/file/plugin acquisition with declaration provenance. */
+/** Archive/git/github/file acquisition with declaration provenance. */
 export interface FetchSource { kind: "fetch"; fetch: Fetch; span: Span }
 /** An exact binary wheel request; no dependency solve or source build is implied. */
 export interface WheelSource { name: string; version: string; url: string; sha256: string }
@@ -3840,8 +3831,8 @@ export function asProducer(v: unknown, where: string): WorkspaceProducer {
 
 export function asFetch(v: unknown, where: string): Fetch {
   const rec = asRecord(v, where);
-  if (!["github_release", "tarball", "git", "file", "plugin"].includes(rec.kind as string)) {
-    throw new Error(`${where} must be a supported fetch spec (githubRelease()/tarball()/git()/fileFetch()/pluginFetch())`);
+  if (!["github_release", "tarball", "git", "file"].includes(rec.kind as string)) {
+    throw new Error(`${where} must be a supported fetch spec (githubRelease()/tarball()/git()/fileFetch())`);
   }
   return v as Fetch;
 }

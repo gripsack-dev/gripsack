@@ -132,13 +132,6 @@ fn apply_evaluated(
             }
             ExitCode::SUCCESS
         }
-        Err(gripsack_exec::ExecError::Fetch(gripsack_fetch::FetchError::Diagnostics(
-            diagnostics,
-        ))) => {
-            // plugin diagnostics render through the one renderer (0009 §2)
-            sink.report(&diagnostics);
-            ExitCode::FAILURE
-        }
         Err(gripsack_exec::ExecError::Gate(d)) => {
             // pre-mutation validity gates carry their own spans —
             // render them as-is, same as sema (0030 §P0-1)

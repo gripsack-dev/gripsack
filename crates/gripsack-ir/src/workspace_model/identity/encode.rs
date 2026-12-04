@@ -114,48 +114,6 @@ impl Encoder {
                 self.field(b"file");
                 self.text(path);
             }
-            FetchSpec::Plugin { name, args } => {
-                self.field(b"plugin");
-                self.text(name);
-                self.json(args);
-            }
-        }
-    }
-    fn json(&mut self, value: &serde_json::Value) {
-        use serde_json::Value;
-        match value {
-            Value::Null => self.field(b"null"),
-            Value::Bool(value) => {
-                self.field(b"bool");
-                self.field(&[u8::from(*value)]);
-            }
-            Value::Number(value) => {
-                self.field(b"number");
-                self.text(&value.to_string());
-            }
-            Value::String(value) => {
-                self.field(b"string");
-                self.text(value);
-            }
-            Value::Array(values) => {
-                self.field(b"array");
-                self.number(values.len() as u64);
-                for value in values {
-                    self.json(value);
-                }
-            }
-            Value::Object(values) => {
-                self.field(b"object");
-                self.number(values.len() as u64);
-                // Explicit sorting also preserves identity if another workspace
-                // dependency enables serde_json's preserve_order feature.
-                let mut entries: Vec<_> = values.iter().collect();
-                entries.sort_unstable_by_key(|(key, _)| *key);
-                for (key, value) in entries {
-                    self.text(key);
-                    self.json(value);
-                }
-            }
         }
     }
     fn platform(&mut self, target: &WorkspacePlatform) {

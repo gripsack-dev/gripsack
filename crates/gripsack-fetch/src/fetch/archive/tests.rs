@@ -442,7 +442,7 @@ fn a_symlink_destination_cannot_redirect_acquisition() {
     };
     assert!(
         crate::FetchContext::default()
-            .fetch(&spec, &destination, None)
+            .fetch(&spec, &destination)
             .is_err()
     );
     assert!(!outside.path().join("payload").exists());

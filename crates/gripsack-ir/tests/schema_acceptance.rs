@@ -70,7 +70,6 @@ fn source_and_command_unions_preserve_schema_parser_parity() {
         json!({"kind":"git","url":"https://example.test/repo","rev":"main"}),
         json!({"kind":"tarball","url":"https://example.test/src.tgz","sha256":"a".repeat(64)}),
         json!({"kind":"github_release","repo":"owner/repo","asset":"tool-{version}.tgz"}),
-        json!({"kind":"plugin","name":"custom","args":{"channel":"stable"}}),
     ] {
         let mut doc = document();
         doc["workspace"]["outputs"][1]["producer"]["provider"]["fetch"] = fetch;

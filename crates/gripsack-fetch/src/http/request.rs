@@ -114,14 +114,6 @@ impl Client {
         })
     }
 
-    pub(crate) fn text(&self, url: &str, kind: RequestKind<'_>) -> Result<String, FetchError> {
-        self.consume(url, kind, 8 * 1024 * 1024, |reader| {
-            let mut output = String::new();
-            reader.read_to_string(&mut output)?;
-            Ok(output)
-        })
-    }
-
     pub(crate) fn download(
         &self,
         url: &str,

@@ -89,11 +89,8 @@ pub fn pack(
         let path = input
             .to_str()
             .ok_or_else(|| format::failure("package source is not UTF-8"))?;
-        ctx.fetch.fetch(
-            &gripsack_ir::FetchSpec::File { path: path.into() },
-            &tree,
-            None,
-        )?;
+        ctx.fetch
+            .fetch(&gripsack_ir::FetchSpec::File { path: path.into() }, &tree)?;
         let mut inventory = Vec::new();
         inventory_tree(&tree, &tree, &mut inventory)?;
         // Generic local acquisition creates directories with its safe defaults.

@@ -6,7 +6,6 @@ pub(crate) mod archive;
 pub mod conda_helper;
 pub(crate) mod file;
 pub(crate) mod git;
-pub(crate) mod plugin;
 pub(crate) mod tarball;
 
 pub use archive::{clone_immutable_tree, validate_tree};
@@ -39,8 +38,6 @@ pub enum FetchError {
     },
     #[error("zip extract: {0}")]
     Zip(#[from] zip::result::ZipError),
-    #[error("plugin reported {} error diagnostic(s)", .0.len())]
-    Diagnostics(Vec<gripsack_ir::Diagnostic>),
     #[error("unsupported fetch: {0}")]
     Unsupported(String),
 }

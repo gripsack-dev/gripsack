@@ -80,9 +80,6 @@ fn build_inner(repo: &Path, args: BuildArgs, sink: &mut DiagnosticSink) -> Resul
     let result = gripsack_exec::build_workspace(&ir, &ctx, &options).map_err(|error| {
         match error {
             ExecError::Gate(diagnostic) => sink.report(&[diagnostic]),
-            ExecError::Fetch(gripsack_fetch::FetchError::Diagnostics(diagnostics)) => {
-                sink.report(&diagnostics)
-            }
             ExecError::Fetch(error) => sink.report(&[gripsack_ir::Diagnostic::error(
                 gripsack_ir::codes::EXEC_FETCH,
                 error.to_string(),

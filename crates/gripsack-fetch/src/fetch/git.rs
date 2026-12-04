@@ -153,7 +153,6 @@ mod tests {
                     rev: Some(rev.clone()),
                 },
                 &dest,
-                None,
             )
             .unwrap();
         assert_eq!(
@@ -173,7 +172,6 @@ mod tests {
                     rev: Some(rev),
                 },
                 &dest2,
-                None,
             )
             .unwrap();
         assert_eq!(

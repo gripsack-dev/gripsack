@@ -1,7 +1,7 @@
 //! One acquisition context per command/environment phase.
 
 use crate::build_env::BuildProcessEnv;
-use crate::fetch::{archive, file, git, plugin, tarball};
+use crate::fetch::{archive, file, git, tarball};
 use crate::limits::AcquisitionGate;
 use crate::{DownloadHash, FetchError, FetchIdentity, FetchLimits, FetchOutcome};
 use gripsack_ir::FetchSpec;
@@ -79,10 +79,6 @@ impl FetchContext {
         self.build_env.apply(command);
     }
 
-    pub(crate) fn find_fetcher(&self, name: &str) -> Option<std::path::PathBuf> {
-        crate::find_fetcher_on_path(name, self.build_env.var_os("PATH"))
-    }
-
     pub fn limits(&self) -> FetchLimits {
         self.limits
     }
@@ -93,14 +89,6 @@ impl FetchContext {
         kind: crate::http::RequestKind<'_>,
     ) -> Result<T, FetchError> {
         self.network.json(url, kind)
-    }
-
-    pub(crate) fn text(
-        &self,
-        url: &str,
-        kind: crate::http::RequestKind<'_>,
-    ) -> Result<String, FetchError> {
-        self.network.text(url, kind)
     }
 
     pub(crate) fn download(
@@ -131,21 +119,7 @@ impl FetchContext {
         crate::resolve::resolve_latest(self, repo, pattern, base, version)
     }
 
-    pub fn resolve_plugin_release(
-        &self,
-        repo: &str,
-        executable: &str,
-        tag: Option<&str>,
-    ) -> Result<crate::resolve::PluginRelease, crate::resolve::ResolveError> {
-        crate::resolve::resolve_plugin_release(self, repo, executable, tag)
-    }
-
-    pub fn fetch(
-        &self,
-        spec: &FetchSpec,
-        dest: &Path,
-        locked: Option<&serde_json::Value>,
-    ) -> Result<FetchOutcome, FetchError> {
+    pub fn fetch(&self, spec: &FetchSpec, dest: &Path) -> Result<FetchOutcome, FetchError> {
         let _permit = self.acquisitions.acquire();
         std::fs::create_dir_all(dest)?;
         if !std::fs::symlink_metadata(dest)?.is_dir() {
@@ -175,14 +149,6 @@ impl FetchContext {
                 return Err(FetchError::Unsupported(
                     "source needs core resolution before acquisition".into(),
                 ));
-            }
-            FetchSpec::Plugin { name, args } => {
-                let metadata = plugin::fetch(self, name, args, dest, locked, self.limits)?;
-                FetchOutcome {
-                    identity: FetchIdentity::Tree(metadata.tree),
-                    url: metadata.url,
-                    version: metadata.version,
-                }
             }
         };
         if matches!(&outcome.identity, FetchIdentity::Download(_)) {

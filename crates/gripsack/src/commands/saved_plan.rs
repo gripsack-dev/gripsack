@@ -100,10 +100,7 @@ pub fn apply(repo: &Path, path: &Path, palette: Palette) -> ExitCode {
             fetch,
             on_progress: None,
         };
-        plan.apply(&ctx, &policy, &facts, &probes, || {
-            super::eval::provision_plugins(&prepared.config.fetchers, &prepared.provisioning)
-                .map_err(|_| std::io::Error::other("saved-plan fetcher preparation failed").into())
-        })
+        plan.apply(&ctx, &policy, &facts, &probes)
     })();
     match result {
         Ok(result) => {

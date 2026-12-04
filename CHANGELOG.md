@@ -17,6 +17,11 @@ User-visible changes per release. Design decisions live in the
   the `tlaps` image stage and compose service, the evidence catalog and
   `verification/guarantees.md`. TLC models and the Lean proofs remain.
   ([#313](https://github.com/gripsack-dev/gripsack/issues/313), [#380](https://github.com/gripsack-dev/gripsack/issues/380))
+- `pluginFetch`, the `gripfetch-*` fetcher-plugin host, the `plugin` fetch kind in IR
+  and schema, and `[fetchers.*]` in `env.toml`/user config. Use `githubRelease`, `tarball`,
+  `git` or `fileFetch`; bespoke transports belong in a `check`/build step or an external tool.
+  The unused IR v9 schema files went with it.
+  ([#452](https://github.com/gripsack-dev/gripsack/issues/452))
 
 ## [0.63.0] — Shell bodies you can trust before they run
 

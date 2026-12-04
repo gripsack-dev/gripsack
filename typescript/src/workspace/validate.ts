@@ -452,8 +452,8 @@ export function asProducer(v: unknown, where: string): WorkspaceProducer {
 
 export function asFetch(v: unknown, where: string): Fetch {
   const rec = asRecord(v, where);
-  if (!["github_release", "tarball", "git", "file", "plugin"].includes(rec.kind as string)) {
-    throw new Error(`${where} must be a supported fetch spec (githubRelease()/tarball()/git()/fileFetch()/pluginFetch())`);
+  if (!["github_release", "tarball", "git", "file"].includes(rec.kind as string)) {
+    throw new Error(`${where} must be a supported fetch spec (githubRelease()/tarball()/git()/fileFetch())`);
   }
   return v as Fetch;
 }

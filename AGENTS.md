@@ -6,8 +6,7 @@ hash-addressed store with generations and rollback. The frontend
 evaluates a workspace to IR (JSON) inside a sandboxed, provisioned Deno —
 facts are core-injected, effects are explicit probes — and the core
 only ever consumes IR ([RFC 0001](docs/rfcs/2026-08-22-architecture.md), [RFC 0013](docs/rfcs/2026-08-28-constrained-evaluation.md)). Sourcing splits into
-core-side resolution and exec-time transports, with `gripfetch-*`
-plugins for bespoke transports ([RFC 0002](docs/rfcs/2026-08-22-sourcing.md)).
+core-side resolution and exec-time transports ([RFC 0002](docs/rfcs/2026-08-22-sourcing.md)).
 
 ## Build & test — docker first
 
@@ -91,7 +90,7 @@ permissions or preserved engine identity: verify both and run a retained image.
 | `crates/gripsack-kernel` | ring 0: pure decisions and protocol machines, no dependencies, proved in Lean under `proofs/` |
 | `crates/gripsack-host` | ring 2: storage trait + MemFs, protocol drivers, cap-std `fs`, process supervisor (`process`), store layout and wire codecs (`store`: paths, hashes, journal, manifests, selections, generations, activation storage) |
 | `crates/gripsack-exec` | Native package/task/profile lifecycle, services, scheduled jobs, semantic review and portable sharing |
-| `crates/gripsack-fetch` | built-in fetchers + `gripfetch-*` plugin host + tool provisioning (deno) |
+| `crates/gripsack-fetch` | built-in fetchers + tool provisioning (deno) |
 | `crates/gripsack-conda` | Coherent Conda/wheel lock, archive, protocol and installed-tree admission |
 | `tools/conda-helper` | Separately locked, pinned Rattler/Pixi/UV materializer and release packaging |
 | `crates/gripsack` | the `grip` CLI |

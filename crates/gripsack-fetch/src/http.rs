@@ -300,14 +300,15 @@ mod tests {
         ));
 
         let client = Client::from_env(&Default::default());
-        let error = client
-            .text(
-                "http://127.0.0.1:9/tool",
-                RequestKind::Tool {
-                    deadline: std::time::Instant::now() + std::time::Duration::from_secs(1),
-                },
-            )
-            .unwrap_err();
+        let Err(error) = client.download(
+            "http://127.0.0.1:9/tool",
+            RequestKind::Tool {
+                deadline: std::time::Instant::now() + std::time::Duration::from_secs(1),
+            },
+            1024,
+        ) else {
+            panic!("an insecure credential route must be refused");
+        };
         match error {
             crate::FetchError::Http(failure) => {
                 assert_eq!(failure.kind(), HttpFailureKind::InsecureCredential);

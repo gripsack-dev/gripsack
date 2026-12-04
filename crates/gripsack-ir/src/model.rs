@@ -36,7 +36,7 @@ pub struct HostFacts {
     pub libc: Option<String>,
 }
 
-/// Native acquisition sources. Plugin fetches carry transport-specific data.
+/// Native acquisition sources.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FetchSpec {
@@ -70,10 +70,5 @@ pub enum FetchSpec {
     },
     File {
         path: String,
-    },
-    Plugin {
-        name: String,
-        #[serde(default)]
-        args: serde_json::Value,
     },
 }

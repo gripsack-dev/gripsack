@@ -494,7 +494,6 @@ fn fixed_placement_requires_signed_exact_recipient_prefix() {
                 path: fixture.producer.join("component").to_str().unwrap().into(),
             },
             &destination,
-            None,
         )
         .unwrap();
     let tree = gripsack_host::store::canonical_tree_hash(&aggregate).unwrap();

@@ -303,8 +303,7 @@
             "github_release",
             "tarball",
             "git",
-            "file",
-            "plugin"
+            "file"
           ]
         }
       },
@@ -419,33 +418,6 @@
           "required": [
             "kind",
             "path"
-          ],
-          "additionalProperties": false
-        },
-        {
-          "properties": {
-            "kind": {
-              "const": "plugin"
-            },
-            "name": {
-              "type": "string",
-              "minLength": 1
-            },
-            "args": {
-              "anyOf": [
-                {
-                  "type": "object"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "plugin-defined; the parser admits any JSON value here, the authored contract is an object (or absent/null)"
-            }
-          },
-          "required": [
-            "kind",
-            "name"
           ],
           "additionalProperties": false
         }

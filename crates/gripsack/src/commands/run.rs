@@ -254,9 +254,6 @@ fn inner(
 fn report_execution_error(error: ExecError, mut sink: DiagnosticSink) -> ExitCode {
     match error {
         ExecError::Gate(diagnostic) => sink.report(&[diagnostic]),
-        ExecError::Fetch(gripsack_fetch::FetchError::Diagnostics(diagnostics)) => {
-            sink.report(&diagnostics)
-        }
         other => sink.report(&[gripsack_ir::Diagnostic::error(
             gripsack_ir::codes::EXEC_STEP,
             other.to_string(),

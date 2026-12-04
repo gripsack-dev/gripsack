@@ -11,7 +11,6 @@ pub(crate) fn allowed_fetch_fields(kind: &str) -> Option<&'static [&'static str]
         "tarball" => &["kind", "url", "sha256", "api_url"],
         "git" => &["kind", "url", "rev"],
         "file" => &["kind", "path"],
-        "plugin" => &["kind", "name", "args"],
         _ => return None,
     })
 }

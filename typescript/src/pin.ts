@@ -6,7 +6,6 @@ export const fileFetch = api.fileFetch;
 export const git = api.git;
 export const githubRelease = api.githubRelease;
 export const pixi = api.pixi;
-export const pluginFetch = api.pluginFetch;
 export const tarball = api.tarball;
 export const hasTag = api.hasTag;
 export const when = api.when;

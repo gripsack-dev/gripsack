@@ -153,12 +153,11 @@ impl PreparedEvaluation {
                 sink.report(&diagnostics);
                 ExitCode::FAILURE
             })?;
-        let mut config = gripsack_config::merge(user.as_ref(), &env);
+        let config = gripsack_config::merge(user.as_ref(), &env);
         let provisioning = Arc::new(gripsack_fetch::FetchContext::new(
             super::eval::acquisition_limits(&config.settings),
         ));
-        // Only the core-selected runtime is provisioned before approval. Repo
-        // fetcher provisioning belongs to the later authorized path.
+        // Only the core-selected runtime is provisioned before approval.
         let deno = if existing_only {
             gripsack_exec::saved_plan::SavedPlan::existing_runtime(&home)
         } else {
@@ -206,20 +205,6 @@ impl PreparedEvaluation {
             super::probe::INPUT_DOCUMENT_BYTES,
         )
         .map_err(operational)?;
-        // The policy hashes logical declarations. Execution binds their local
-        // paths to the approved snapshot rather than rereading the worktree.
-        for fetcher in config.fetchers.values_mut() {
-            for path in [&mut fetcher.plugin, &mut fetcher.path]
-                .into_iter()
-                .flatten()
-            {
-                if let std::borrow::Cow::Owned(mapped) =
-                    sources.native_path(path).map_err(operational)?
-                {
-                    *path = mapped;
-                }
-            }
-        }
         let provenance = provenance::capture(sources.repository_identity(), &environment);
         Ok(Self {
             sources,

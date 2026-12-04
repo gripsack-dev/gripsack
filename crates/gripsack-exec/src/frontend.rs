@@ -117,10 +117,7 @@ fn pinned_deno(home: &Path, context: &gripsack_fetch::FetchContext) -> io::Resul
         .prefix(".deno-")
         .tempdir_in(&parent)?;
     let staging = temporary.path();
-    match context
-        .fetch(&spec, staging, None)
-        .map_err(io::Error::other)
-    {
+    match context.fetch(&spec, staging).map_err(io::Error::other) {
         Ok(_) => {
             // the zip holds `deno` at the root (verified against the
             // v2.9.6 asset layout at pin time)

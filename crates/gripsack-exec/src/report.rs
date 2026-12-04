@@ -39,7 +39,6 @@ pub fn describe_fetch(spec: &gripsack_ir::FetchSpec) -> String {
         F::Tarball { url, .. } => format!("tarball {url}"),
         F::Git { url, rev } => format!("git {url} @ {}", rev.as_deref().unwrap_or("HEAD (float)")),
         F::File { path } => format!("file {path}"),
-        F::Plugin { name, .. } => format!("plugin gripfetch-{name}"),
     }
 }
 

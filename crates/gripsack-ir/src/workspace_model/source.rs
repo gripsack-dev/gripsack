@@ -22,7 +22,7 @@ where
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum AcquisitionSource {
-    /// Existing archive/git/github/file/plugin acquisition grammar
+    /// Existing archive/git/github/file acquisition grammar
     /// (carries the shared fetch spec and its provenance span).
     Fetch(WorkspaceFetch),
     /// Coherent binary Conda environment solved through Rattler.

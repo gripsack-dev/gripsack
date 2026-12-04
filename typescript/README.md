@@ -91,8 +91,7 @@ helper checks wheel metadata against the declared name/version. Wheel entries
 inherit acquisition source provenance. Pixi retains its lockfile-selected wheel
 contract.
 
-Other acquisition constructors are `githubRelease`, `tarball`, `git`, `fileFetch`
-and `pluginFetch`. A `provider(source)` acquires directly; a `pkg` names its
+Other acquisition constructors are `githubRelease`, `tarball`, `git` and `fileFetch`. A `provider(source)` acquires directly; a `pkg` names its
 producer, commands, Linux x86_64 target and installation layout. Select archive
 roots explicitly when an upstream archive has a wrapper directory. Leave `abi`
 out of the target: gripsack reads it from each executable's loader, runs static

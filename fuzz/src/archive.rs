@@ -47,8 +47,8 @@ pub(crate) fn exercise(s: &Sandbox, input: &[u8]) {
     };
     let context = FetchContext::new(limits());
 
-    let first = context.fetch(&spec, &s.fixed("archive/out-a"), None);
-    let second = context.fetch(&spec, &s.fixed("archive/out-b"), None);
+    let first = context.fetch(&spec, &s.fixed("archive/out-a"));
+    let second = context.fetch(&spec, &s.fixed("archive/out-b"));
     // The same bytes through the real decoder are deterministic.
     assert_eq!(shape(&first), shape(&second));
 

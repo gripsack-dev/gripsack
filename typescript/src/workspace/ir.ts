@@ -87,7 +87,7 @@ export interface CondaSystemRequirements {
 // Current acquisition sources (schema/ir/v10.json)
 // ---------------------------------------------------------------------------
 
-/** Archive/git/github/file/plugin acquisition with declaration provenance. */
+/** Archive/git/github/file acquisition with declaration provenance. */
 export interface FetchSource { kind: "fetch"; fetch: Fetch; span: Span }
 /** An exact binary wheel request; no dependency solve or source build is implied. */
 export interface WheelSource { name: string; version: string; url: string; sha256: string }
