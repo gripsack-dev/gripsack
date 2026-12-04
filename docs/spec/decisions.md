@@ -224,3 +224,15 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - `step_writes_as_decided` is the Lean half of DEP-14; `Command` and `Event` belong in deploy.md's interface block.
 
 **Rejected.** Restoring the displaced file over the user's new one: destroys the newer edit.
+
+### D-0072 The adapter owns the proxy tunnel; what a failed fetch says about tokens (2026-12-04)
+**Context.** #520, #522; round 2 asked for a failed fetch on an Enterprise host to say why no token was sent. **Decision.**
+- The host adapter makes the CONNECT tunnel itself and writes origin-form requests inside it. One agent per proxied origin. Only `http://` proxies, with optional Basic credentials, are accepted; `socks*://` is refused up front.
+- `Net::credentials()` gives the token variable names and `GH_HOST` as unset, not a host name, or a named host. A value that is not a bare host name is never repeated, since it may be a URL with a password.
+- The NET-6 help line is shown only when the server answered with an error status; timeouts, certificate and proxy failures keep their own help.
+- `git` gets the proxy and CA variables and never a token (NET-2).
+- Release lists send no `Accept: application/vnd.github+json`: GitHub answers JSON without it. Assets send `application/octet-stream` (#522).
+
+**Rejected.**
+- Keeping the absolute form inside a tunnel: legal, but unusual enough to break some servers.
+- A token for `git`: a 1.x feature if a private-host `git:` tool needs one.

@@ -53,16 +53,21 @@ fn failure(error: &EnvError, palette: Palette) -> String {
     };
     let help = match error {
         EnvError::CommandNotFound { .. } => {
-            "\n  = help: add the tool that has it to `[tools]`, or install it on this machine"
+            "add the tool that has it to `[tools]`, or install it on this machine"
         }
         EnvError::Git { .. } => {
-            "\n  = help: check that `git` is installed and that the repository can be reached"
+            "check that `git` is installed and that the repository can be reached"
         }
-        EnvError::Fetch { .. }
-        | EnvError::NotBuilt { .. }
+        // What a refused request says about its token (`NET-6`).
+        EnvError::Fetch { help, .. } => help.as_deref().unwrap_or_default(),
+        EnvError::NotBuilt { .. }
         | EnvError::Exec { .. }
         | EnvError::State(_)
         | EnvError::Io(_) => "",
+    };
+    let help = match help {
+        "" => String::new(),
+        help => format!("\n  = help: {help}"),
     };
     format!("{}: {error}{help}\n", palette.error(&headline))
 }

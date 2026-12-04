@@ -12,6 +12,7 @@
 //! has no object, and its commands link into the workspace.
 
 use super::{EnvError, SyncCaps};
+use crate::fetch::bearer::token_help;
 use crate::fetch::download::Fetch;
 use crate::fetch::{FetchCaps, fetch_stripped};
 use crate::lock::git::{Git, TreeError};
@@ -19,7 +20,7 @@ use crate::lock::github::Repository;
 use crate::port::{Fs, Name, Net, Permissions, Spawn, Spool};
 use crate::store::{Sha256, StoreError, object};
 use gripsack_manifest::model::{EnvValue, Source};
-use gripsack_manifest::names::ToolName;
+use gripsack_manifest::names::{GithubHost, ToolName};
 use gripsack_manifest::resolve::{EnvDigest, ResolvedEnv, ResolvedTool, StorePath};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -61,8 +62,9 @@ fn not_built(tool: &ResolvedTool, what: &'static str) -> EnvError {
 /// How a tool's object comes into the store.
 enum Bring<'a> {
     /// A download, the leading directories the lock says to strip from it,
-    /// and the tree that is left.
-    Download(Fetch, u32, Sha256),
+    /// the tree that is left, and the tool's `host` when it is on another
+    /// GitHub.
+    Download(Fetch, u32, Sha256, Option<&'a GithubHost>),
     /// A commit of a repository and the tree it checks out to.
     Git {
         url: &'a str,
@@ -115,7 +117,13 @@ fn bring(tool: &ResolvedTool) -> Result<Bring<'_>, EnvError> {
         (Some(_), None) => return Err(not_built(tool, "locked without an asset id")),
         (None, _) => Fetch::direct(url.as_str(), sha256),
     };
-    Ok(Bring::Download(fetch, platform.strip.unwrap_or(0), tree))
+    let host = another.and_then(|repository| repository.host);
+    Ok(Bring::Download(
+        fetch,
+        platform.strip.unwrap_or(0),
+        tree,
+        host,
+    ))
 }
 
 /// The locked commit of a `git:` tool as the object `tree`: checked out,
@@ -132,7 +140,8 @@ fn checkout<F: Fs, N, P, L, S: Spawn>(
     let home = caps.state.home();
     let refused = |source: StoreError| EnvError::Fetch {
         tool: tool.name.to_string(),
-        source,
+        source: Box::new(source),
+        help: None,
     };
     if object::present(tree, home, caps.fs).map_err(|error| refused(error.into()))? {
         return Ok(*tree);
@@ -317,11 +326,19 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
     let mut objects = Vec::new();
     for (tool, bring) in plan {
         match bring {
-            Bring::Download(request, strip, tree) => {
+            Bring::Download(request, strip, tree, host) => {
                 let digest = fetch_stripped(&request, strip, Some(&tree), &fetch_caps).map_err(
                     |source| EnvError::Fetch {
                         tool: tool.name.to_string(),
-                        source,
+                        // A request the server refused says which token it
+                        // carried, or that it carried none (`NET-6`).
+                        help: match &source {
+                            StoreError::Download { url, source } => {
+                                token_help(caps.net, url, host.map(GithubHost::as_str), source)
+                            }
+                            _ => None,
+                        },
+                        source: Box::new(source),
                     },
                 )?;
                 objects.push(digest);

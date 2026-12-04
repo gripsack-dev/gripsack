@@ -11,7 +11,7 @@
 
 use super::{Client, HttpFailureKind};
 use crate::net::{Error, NetEnv};
-use gripsack_engine::port::{Net, NetError, NetLimits};
+use gripsack_engine::port::{Credentials, Net, NetError, NetLimits};
 use std::fs::File;
 use std::io::{self, Seek};
 use std::time::Instant;
@@ -97,6 +97,10 @@ impl Net for RealNet {
     fn tokens(&self) -> &[String] {
         self.client.prefixes()
     }
+
+    fn credentials(&self) -> &Credentials {
+        self.client.credentials()
+    }
 }
 
 #[cfg(test)]
@@ -140,6 +144,10 @@ mod tests {
 
         fn tokens(&self) -> &[String] {
             self.0.prefixes()
+        }
+
+        fn credentials(&self) -> &Credentials {
+            self.0.credentials()
         }
     }
 
