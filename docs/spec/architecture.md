@@ -15,7 +15,7 @@ Six crates. Dependencies point down the table only, except that `gripsack-cli` n
 | `gripsack-cli` | 4 | `core`, `cli` | clap types, one function per command, rendering, exit codes, diagnostics. Effects arrive as ports; no I/O of its own | manifest, engine, kernel |
 | `gripsack` | – | `edge`, `main` | `grip`: `main`, building the adapters and handing them to the commands; `self-update` | all |
 
-`tools/conda-helper` stays a separately locked binary (Rattler). `fuzz/` (`gripsack-fuzz`) is `edge` and may depend on the manifest crate, the engine and the host (D-0041).
+`tools/conda-helper` stays a separately locked binary (Rattler). It depends on no crate of this table: it compiles the engine's `fetch/conda/protocol.rs` as a module, so the frames have one definition and its pinned bytes change only with the helper and that file. `fuzz/` (`gripsack-fuzz`) is `edge` and may depend on the manifest crate, the engine and the host (D-0041).
 
 ### Third-party dependencies
 
@@ -25,15 +25,14 @@ Each crate's list is closed and exact ([D-0023](decisions.md)). `scripts/check_a
 |---|---|---|---|
 | `gripsack-kernel` | — | — | — |
 | `gripsack-manifest` | `toml`, `sha2` | — | — |
-| `gripsack-engine` | `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd`, `crc32fast`, `hex`, `thiserror`, `serde`, `serde_json` | — | #519: `tempfile`, `url`, `rattler_conda_types`, `rattler_digest`, `jiff`, `archspec`, `csv`, `base64`, `mailparse`, `astral-ini`, `pep508_rs`, `uv-distribution-filename`, `uv-pypi-types`, `uv-pep440`, `uv-platform-tags`, `uv-shell` |
+| `gripsack-engine` | `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd`, `crc32fast`, `hex`, `url`, `thiserror`, `serde`, `serde_json` | — | — |
 | `gripsack-host` | `cap-std`, `rustix`, `libc`, `ureq`, `rustls`, `rustls-native-certs`, `webpki-roots`, `url`, `httpdate`, `parking_lot`, `sha2`, `tempfile`, `serde`, `serde_json`, `thiserror` | — | — |
 | `gripsack-cli` | `clap`, `owo-colors` | `annotate-snippets` (#474) | — |
 | `gripsack` | `clap` | — | #501: `owo-colors`, `sha2`, `flate2`, `tar`, `ureq`, `rustls`, `rustls-native-certs`, `url`, `libc`, `rustix`, `tempfile` |
 | `gripsack-fuzz` | `libfuzzer-sys`, `tempfile` | — | — |
 
 - **Dev-dependencies:** `tempfile` and `libc`, in any crate but the kernel, which has none.
-- **Engine, in use:** the decoders; `crc32fast` checks zip entries; `hex` prints digests; `thiserror` derives the one error enum per module; `serde` and `serde_json` are the frames of the helper protocol and nothing else (the manifest and the lock are lowered by hand, D-0004).
-- **Engine, carried:** everything the 0.63 Conda path needs beyond the frames. `tempfile` is the debt that matters: `fetch/conda/wheels` unpacks into private temporary directories, which breaks "the engine never names `std::fs`". It leaves with the wheel admission when the helper speaks the 1.0 protocol (#519, [store.md](store.md)). A carried name that turns out to be needed moves to **In use** with its reason in the pull request that closes #519.
+- **Engine, in use:** the decoders, of which `bzip2` and `zstd` also open the two forms of a Conda archive; `crc32fast` checks zip entries; `hex` prints digests; `url` finds the last path segment of a download's URL (`fetch/download.rs`); `thiserror` derives the one error enum per module; `serde` and `serde_json` are the frames of the helper protocol and nothing else (the manifest and the lock are lowered by hand, D-0004).
 - **Host, in use:** `rustls-native-certs` and `webpki-roots` are the trust roots; `url` and `httpdate` parse what HTTP returns; `parking_lot` is the timed mutex of the per-host cooldown table; `sha2` hashes a body while it streams; `tempfile` is the unlinked file behind `Spool` (`net/spool.rs`, `TempSpool`); `serde` and `serde_json` read release lists and helper frames.
 - **Binary, carried:** `self-update` has its own HTTP and archive stack until its effects are behind `Net` and `Fs` (#501).
 - rustls only: no crate, and no resolved graph of the helper, may contain `openssl`, `openssl-sys` or `native-tls`.
@@ -109,7 +108,7 @@ What the code has today:
 - `Host` is a value, not a trait: `host_facts()` fills it once in `main` and a test writes one down. A variable the table does not name is not in it.
 - A lock's name is a `Name`, and `FlockLocks` is one directory of lock files. `MemLocks` stands for every process of a test, so a request that would wait fails there with `WouldBlock`.
 - `Spawn::exec` returns `io::Result<Infallible>`: only the reason it could not. `MemSpawn` is a table of programs, each a function from the launch to its status; a program not in the table does not exist.
-- `git` runs through `Spawn` (`lock/git.rs`, over the pure `fetch/git.rs`), with `PATH` and `HOME` from `Host`, the proxy and certificate variables from `NetSettings`, and no other variable of the caller. The Conda helper does not yet: the host's `proc/conda.rs` speaks protocol 4 and is called by nothing (#519).
+- `git` runs through `Spawn` (`lock/git.rs`, over the pure `fetch/git.rs`), with `PATH` and `HOME` from `Host`, the proxy and certificate variables from `NetSettings`, and no other variable of the caller. The Conda helper runs through `Spawn` too (`fetch/conda/helper.rs`), with the proxy and certificate variables and nothing else, not even `PATH` and `HOME`. Its `Spawn` is the host's `proc/conda.rs` (`HelperSpawn`), which starts only the helper whose bytes hash to the release's pin.
 - `Net` fails with a closed `NetError`: not `https`, a status, too large, out of time, or anything else. `RealNet` spools the body to an unlinked temporary file, follows redirects itself and adds a token's header only while `bearer` gives the caller's index for the URL of that hop; `MemNet` answers canned URLs, holds prefixes and records every request and which ones carried a token. `bearer` is `fetch/bearer.rs` of the engine until `mirror.rs` is in the kernel (#518).
 - `NetSettings` is a value like `Host`, in `port/net.rs`: the proxy and certificate variables of [store.md](store.md) and no other, so no token. The host's `NetEnv` reads the environment once and gives `RealNet` the tokens and the engine the settings.
 - `self-update` still carries its own HTTP, archive and filesystem code in the binary; moving it behind `Net`, `Fs` and `Clock` (`update::replace_binary`, [cli.md](cli.md)) is what remains of #501.

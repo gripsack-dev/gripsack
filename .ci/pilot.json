@@ -76,8 +76,6 @@
         "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl",
         "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.sha256",
         "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.manifest.json",
-        "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.LICENSE-pixi",
-        "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.LICENSE-UV-MIT",
         "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.LICENSE-rattler",
         "dist/install.sh"
       ]
@@ -96,8 +94,6 @@
         "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl",
         "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.sha256",
         "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.manifest.json",
-        "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.LICENSE-pixi",
-        "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.LICENSE-UV-MIT",
         "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.LICENSE-rattler",
         "dist/install.sh"
       ],
@@ -110,8 +106,6 @@
     "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl",
     "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.sha256",
     "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.manifest.json",
-    "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.LICENSE-pixi",
-    "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.LICENSE-UV-MIT",
     "dist/gripsack-conda-1.0.0-dev-x86_64-unknown-linux-musl.LICENSE-rattler",
     "dist/install.sh"
   ],
