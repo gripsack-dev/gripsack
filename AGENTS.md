@@ -12,8 +12,7 @@ implements `self-update`; the rest say "not yet implemented".
 Every decision is a pure function over data and every effect is a small command
 that something else interprets. Decisions live in the kernel and are proved;
 drivers interpret commands over ports; adapters implement the ports. Read
-`docs/spec/architecture.md` first (it arrives with PR #496; until then
-`git show origin/docs/0.7-architecture:docs/spec/architecture.md`).
+`docs/spec/architecture.md` first, then the spec of the component you touch.
 
 ## Build & test — docker first
 
