@@ -44,7 +44,7 @@ INWARD: dict[str, frozenset[str]] = {
         "gripsack-kernel", "gripsack-manifest", "gripsack-engine", "gripsack-host", "gripsack-cli",
     }),
     # The fuzz harness drives the engine's readers through the host's adapters.
-    "gripsack-fuzz": frozenset({"gripsack-engine", "gripsack-host"}),
+    "gripsack-fuzz": frozenset({"gripsack-manifest", "gripsack-engine", "gripsack-host"}),
 }
 # Crates of earlier layouts (0.63 and before); none may come back.
 RETIRED = frozenset({

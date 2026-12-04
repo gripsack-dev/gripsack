@@ -15,7 +15,7 @@ Six crates. Dependencies point down the table only, except that `gripsack-cli` n
 | `gripsack-cli` | 4 | `core`, `cli` | clap types, one function per command, rendering, exit codes, diagnostics. Effects arrive as ports; no I/O of its own | manifest, engine, kernel |
 | `gripsack` | – | `edge`, `main` | `grip`: `main`, building the adapters and handing them to the commands; `self-update` | all |
 
-`tools/conda-helper` stays a separately locked binary (Rattler). `fuzz/` (`gripsack-fuzz`) is `edge` and may depend on the engine and the host.
+`tools/conda-helper` stays a separately locked binary (Rattler). `fuzz/` (`gripsack-fuzz`) is `edge` and may depend on the manifest crate, the engine and the host (D-0041).
 
 ### Third-party dependencies
 
