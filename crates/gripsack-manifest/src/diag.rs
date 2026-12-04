@@ -138,6 +138,10 @@ impl Code {
         Code::DestinationClash,
     ];
 
+    #[expect(
+        clippy::as_conversions,
+        reason = "the discriminant of a `#[repr(u16)]` enum: the cast cannot lose a bit"
+    )]
     pub fn number(self) -> u16 {
         self as u16
     }
