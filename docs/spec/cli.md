@@ -32,7 +32,7 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | Command | Workspace | Engine entry | Ports beyond `FsRead`, `Host` | Locks |
 |---|---|---|---|---|
 | `init` | — | `workspace::init` | `Fs` | — |
-| `check` | project or home | `manifest::read`, `lock::read`, `resolve` | — | — |
+| `check` | project or home | `workspace::discover`, `manifest::read`, `lock::read`, `resolve`. With `--locked`, a lock that does not answer the file is `E0220` ([lock.md](lock.md)). In a project, each home-only table and `home/` is a note, `W0130` | — | — |
 | `lock`, `update` | project or home | `lock::ensure` | `Fs`, `Net`, `Spawn`, `Clock`; none with `--check` on `lock` | workspace |
 | `sync` | project or home | `env::prepare` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
 | `run`, `shell` | project or home | `env::prepare`, `env::launch` | the same | the same |
@@ -47,6 +47,13 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 Reserved in 1.0.0 and answered with `E0701`: `add`, `remove`, `adopt`, `env`, `hook`. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
 
 **Workspace discovery** is a pure function of the starting directory's ancestors and `Host`: the nearest `gripsack.toml` at or above `-C DIR` or the current directory; else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home` skips the search. `plan`, `apply`, `rollback`, `generations` and `status` always use the home workspace.
+
+- `workspace::discover` observes through `FsRead` from the root of the filesystem and then calls `workspace::choose`, which sees only a list of booleans (does this ancestor hold the file), whether the home workspace holds one and where it is among the ancestors. Links are followed while a directory is reached, so a workspace is known by a path with no link in it: started in `~/.config/gripsack` or in the repository it links to, a command is in the home workspace, and not in a project. `XDG_CONFIG_HOME` counts when it is an absolute path.
+- With neither a project nor a home workspace the answer is one `E0404` that says how to create either. A start that is not a directory is `E0404` too, also when a home workspace exists.
+- A diagnostic names a file of the workspace by its bare name when the command was started in the workspace, and by its whole path otherwise.
+- Every directory from the root to the start has to be readable, not only searchable: the port opens each one.
+
+**`grip init [DIR]`** writes a starter `gripsack.toml` (a `[tools]` table with one commented tool) into DIR, the starting directory by default, which must exist. The file is written under another name and renamed without replacing, so a `gripsack.toml` that exists is never changed: that is `E0405`. **`grip init --home [DIR]`** makes the directory the home workspace: it keeps a `gripsack.toml` that is there (a fresh clone of a dotfiles repository needs nothing else), writes the starter otherwise, creates `home/`, and links `${XDG_CONFIG_HOME:-~/.config}/gripsack` to the directory unless it is that directory. Run again it does nothing. When another home workspace exists it refuses with `E0405` before it writes anything. It writes no environment.
 
 **Environment of `plan` and `apply`:** the name given; `default` for the default; with no name, the environment of the current generation ([machines.md](machines.md)). A bare `--take-over` consents for every drifted destination of the plan, so it is written after the name.
 
@@ -74,7 +81,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `E01xx` | `gripsack.toml` | `E0101` TOML syntax or duplicate key · `E0102` unknown key · `E0103` wrong type · `E0104` unknown source or malformed tool string · `E0105` invalid name · `E0106` invalid path or destination · `E0107` invalid glob · `E0108` invalid version requirement · `E0109` key not valid for this source · `E0110` invalid download mirror (not an `https` prefix ending in `/`, or with credentials) · `E0111` invalid `host` (not a bare DNS name, or `github.com`) · `E0120` tool name used twice · `E0121` unknown tool · `E0122` unknown environment in the file · `E0123` `PATH` in `[env]` · `E0124` unsupported `schema` · `E0125` hook interpreter is not a tool · `E0126` a `[files]` source is missing or its glob does not match exactly one entry · `E0127` invalid `extends` · `E0128` a file under `home/` or `home.NAME/` is hidden by a `[files]` entry · `E0129` one destination lies inside another or is given twice, also when the two spellings differ only in case · `W0130` home-only table in a project · `W0131` a `home.NAME/` directory matches no environment |
 | `E02xx` | Lock and inference | `E0201` · `E0202` · `E0211` to `E0215` · `E0220` to `E0224` ([lock.md](lock.md), [select.md](select.md)) |
 | `E03xx` | Fetch and integrity | `E0301` to `E0307`, `W0308` ([store.md](store.md)) |
-| `E04xx` | Environments | `E0401` to `E0404` ([env.md](env.md)) |
+| `E04xx` | Environments and workspaces | `E0401` to `E0404` ([env.md](env.md)) · `E0405` `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write |
 | `E05xx` | Deployment | `E0501` to `E0509`, `W0510`, `W0511` ([deploy.md](deploy.md)) |
 | `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
 | `E07xx` | Command line | `E0701` reserved command, with the release that brings it |
@@ -88,7 +95,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `CLI-2` | Every `Code` has a fixture whose rendered text and JSON are checked exactly | test | `crates/gripsack/tests/diagnostics.rs::every_code` |
 | `CLI-3` | No file of `gripsack-cli` names `gripsack-host`, `std::fs`, `std::net`, `std::env` or `std::process` (but `ExitCode`); a command touches the world only through `Caps` | test | `scripts/check_architecture.py::commands_do_not_import_host`, which `--self-check` calibrates |
 | `CLI-4` | The exit status is 1 only for a `--check` difference and 2 for every `Report` | test | `crates/gripsack/tests/exit.rs::mapping` |
-| `CLI-5` | Workspace discovery finds the nearest file from any depth and never leaves the home workspace for home commands | test | `crates/gripsack-engine/tests/discover.rs::table` |
+| `CLI-5` | Workspace discovery finds the nearest file from any depth and never leaves the home workspace for home commands | test | `crates/gripsack-engine/tests/discover.rs::table`; `e2e/test_discovery.py` with the real binary |
 | `CLI-6` | Every example on the website and in the RFC runs as written | test | `e2e/test_documented_examples.py::all` |
 | `CLI-7` | `grip plan --check` exits 0 exactly when an `apply` at that moment would create no generation, write nothing and run no hook, and it writes nothing itself | test | `e2e/test_plan_check.py::agrees_with_apply` |
 

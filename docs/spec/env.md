@@ -68,7 +68,7 @@ Relies on A6.
 
 ## Errors
 
-`E0401` the host cannot run a tool (glibc too old, a host library missing) · `E0402` unknown environment · `E0403` command not found in the environment · `E0404` no workspace found (says how to create a project or a home) · `E0215` command clash.
+`E0401` the host cannot run a tool (glibc too old, a host library missing) · `E0402` unknown environment · `E0403` command not found in the environment · `E0404` no workspace found (says how to create a project or a home) · `E0405` `init` refused ([cli.md](cli.md)) · `E0215` command clash.
 
 ## Design
 
