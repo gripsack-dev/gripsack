@@ -31,6 +31,19 @@ pub struct Cli {
     pub command: Command,
 }
 
+/// What `grip shell --help` says about the prompt (docs/spec/env.md, "A prompt").
+const SHELL_PROMPT: &str = "\
+Inside the shell, GRIPSACK_SHELL names it (`api`, or `api:cpp` with `-e cpp`;
+`default` or the environment's name in the home workspace) and GRIPSACK_ROOT
+is the workspace's directory. Your prompt is not changed. To show the name
+with Starship, add to ~/.config/starship.toml:
+
+  [env_var.GRIPSACK_SHELL]
+  format = \"[🎒 $env_value]($style) \"
+  style  = \"bold green\"
+
+In plain bash or zsh: PS1=\"${GRIPSACK_SHELL:+($GRIPSACK_SHELL) }$PS1\"";
+
 #[derive(Subcommand)]
 pub enum Command {
     /// Write a starter file; with --home, make this directory the home workspace
@@ -71,6 +84,7 @@ pub enum Command {
         command: Vec<String>,
     },
     /// Start $SHELL in the environment
+    #[command(after_long_help = SHELL_PROMPT)]
     Shell(EnvArg),
     /// List the change in $HOME
     Plan {

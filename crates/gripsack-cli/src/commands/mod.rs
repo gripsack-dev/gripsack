@@ -3,17 +3,21 @@
 //! One function per command. `self-update` is carried from 0.63 and runs in
 //! the binary, which owns its I/O until it moves behind the engine's ports
 //! (#501). `init` and `check` find their workspace and read it through the
-//! filesystem port. Every other command answers `not yet implemented` until
-//! its issue lands.
+//! filesystem port; `sync`, `run` and `shell` are in [`env`]. Every other
+//! command answers `not yet implemented` until its issue lands.
+
+mod env;
 
 use crate::cli::{Cli, Command, SelfUpdateArgs};
 use crate::exit;
 use crate::render::{self, Palette};
-use gripsack_engine::port::{Fs, FsRead, Host, Name, ObjectKind};
+use gripsack_engine::port::{Fs, FsRead, Host, Locks, Name, Net, ObjectKind, Spawn, Spool};
 use gripsack_engine::workspace::{self, Kind, Scope, Workspace};
 use gripsack_manifest::diag::{Code, Diagnostic, FileId, Severity, Sources, Span};
 use gripsack_manifest::lock::{self, Lock, Stale};
 use gripsack_manifest::model::Manifest;
+use gripsack_manifest::names::EnvName;
+use gripsack_manifest::resolve::{self, HostFacts};
 use std::io;
 use std::path::Path;
 use std::process::ExitCode;
@@ -79,35 +83,59 @@ pub trait Carried {
     fn self_update(&self, palette: Palette, args: SelfUpdateArgs) -> ExitCode;
 }
 
+/// The locks of the state directory, which is known once the machine names
+/// one: those of `locks/`, and those whose files are the process roots.
+pub struct StateLocks<'a, L> {
+    /// The locks of `$GRIPSACK_HOME/locks/`.
+    pub locks: &'a L,
+    /// The locks on the files of `$GRIPSACK_HOME/roots/processes/`.
+    pub roots: &'a L,
+}
+
 /// How a command touches the world: the filesystem from its root, the
-/// snapshot of the machine, and the directory `grip` was started in. The
-/// binary builds them; nothing here can reach past them (`CLI-3`).
-pub struct Caps<'a, F> {
+/// snapshot of the machine, the directory `grip` was started in, the
+/// network, processes and locks. The binary builds them; nothing here can
+/// reach past them (`CLI-3`).
+pub struct Caps<'a, F, N, P, S, L> {
     /// The filesystem, held from its root.
     pub fs: &'a F,
     /// The machine as it was when `grip` started: its platform and the user's directories.
     pub host: &'a Host,
     /// Absolute.
     pub cwd: &'a Path,
+    /// Bounded HTTPS, for what the store lacks.
+    pub net: &'a N,
+    /// Temporary files for a download that is unpacked.
+    pub spool: &'a P,
+    /// `exec`, for `run` and `shell`.
+    pub spawn: &'a S,
+    /// None when the machine names no state directory (`state::location`).
+    pub state: Option<StateLocks<'a, L>>,
 }
 
 /// Runs the command `cli` names through `caps`, writes what it says to the
-/// terminal, and returns the exit status of `grip`.
+/// terminal, and returns the exit status of `grip`. `run` and `shell` do not
+/// return when the command starts: it is then this process.
 #[expect(
     clippy::print_stdout,
     clippy::print_stderr,
     reason = "until a command writes to the `Output` it is given (docs/spec/cli.md, #483)"
 )]
-pub fn dispatch<F: Fs>(
+pub fn dispatch<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     cli: Cli,
     palette: Palette,
     carried: &impl Carried,
-    caps: &Caps<'_, F>,
+    caps: &Caps<'_, F, N, P, S, L>,
 ) -> ExitCode {
     // `-C DIR`: act as if started in DIR.
     let start = match &cli.dir {
         Some(dir) => caps.cwd.join(dir),
         None => caps.cwd.to_path_buf(),
+    };
+    let scope = if cli.home {
+        Scope::Home
+    } else {
+        Scope::ProjectOrHome
     };
     let command = cli.command;
     if let Command::SelfUpdate(args) = command {
@@ -118,16 +146,11 @@ pub fn dispatch<F: Fs>(
             Some(dir) => start.join(dir),
             None => start,
         };
-        let (status, said) = init(caps, &directory, *home || cli.home, palette);
+        let (status, said) = init(caps.fs, caps.host, &directory, *home || cli.home, palette);
         eprint!("{said}");
         return exit::code(status);
     }
     if let Command::Check { json } = command {
-        let scope = if cli.home {
-            Scope::Home
-        } else {
-            Scope::ProjectOrHome
-        };
         let (status, said) = check(caps.fs, caps.host, &start, scope, cli.locked, json, palette);
         match said {
             Checked::Text(text) => eprint!("{text}"),
@@ -135,18 +158,62 @@ pub fn dispatch<F: Fs>(
         }
         return exit::code(status);
     }
-    if let Some((reserved_name, release)) = reserved(&command) {
+    let (selected, action) = match command {
+        Command::Sync(selected) => (selected.env, env::Action::Sync),
+        Command::Shell(selected) => (selected.env, env::Action::Shell),
+        Command::Run {
+            env: selected,
+            command,
+        } => (selected.env, env::Action::Run(command)),
+        other @ (Command::Init { .. }
+        | Command::Check { .. }
+        | Command::Lock { .. }
+        | Command::Update { .. }
+        | Command::Plan { .. }
+        | Command::Apply { .. }
+        | Command::Rollback { .. }
+        | Command::Generations
+        | Command::Status { .. }
+        | Command::Gc { .. }
+        | Command::Doctor { .. }
+        | Command::SelfUpdate(_)
+        | Command::Add { .. }
+        | Command::Remove { .. }
+        | Command::Adopt { .. }
+        | Command::Env
+        | Command::Hook { .. }) => return unbuilt(&other, palette),
+    };
+    let request = env::Request {
+        start: &start,
+        scope,
+        locked: cli.locked,
+        selected: selected.as_deref(),
+        action,
+    };
+    let (status, said) = env::environment(caps, request, palette);
+    eprint!("{said}");
+    exit::code(status)
+}
+
+/// What a command without an implementation says: the release that brings a
+/// reserved one (`E0701`), else that this build does not have it yet.
+#[expect(
+    clippy::print_stderr,
+    reason = "until a command writes to the `Output` it is given (docs/spec/cli.md, #483)"
+)]
+fn unbuilt(command: &Command, palette: Palette) -> ExitCode {
+    if let Some((reserved_name, release)) = reserved(command) {
         eprintln!(
             "{}: `grip {reserved_name}` is reserved and arrives in {release}",
             palette.error("error[E0701]")
         );
-        return exit::code(exit::FAILURE);
+    } else {
+        eprintln!(
+            "{}: `grip {}` is {NOT_YET_IMPLEMENTED}",
+            palette.error("error"),
+            name(command)
+        );
     }
-    eprintln!(
-        "{}: `grip {}` is {NOT_YET_IMPLEMENTED}",
-        palette.error("error"),
-        name(&command)
-    );
     exit::code(exit::FAILURE)
 }
 
@@ -161,8 +228,14 @@ fn rendered(diagnostics: &[Diagnostic], sources: &Sources, palette: Palette) -> 
 
 /// `grip init [DIR] [--home]`: the text for stderr that says what it made, or
 /// why it made nothing. Prints nothing itself.
-fn init<F: Fs>(caps: &Caps<'_, F>, directory: &Path, home: bool, palette: Palette) -> (u8, String) {
-    match workspace::init(caps.fs, caps.host, directory, home) {
+fn init<F: Fs>(
+    fs: &F,
+    host: &Host,
+    directory: &Path,
+    home: bool,
+    palette: Palette,
+) -> (u8, String) {
+    match workspace::init(fs, host, directory, home) {
         Ok(done) => {
             let created = palette.good("Created");
             let mut said = Vec::new();
@@ -266,18 +339,16 @@ fn check<F: FsRead>(
     (if failed { exit::FAILURE } else { exit::SUCCESS }, said)
 }
 
-/// Everything `check` finds in one workspace: what the file's reader and
-/// the lock's reader refuse; under `--locked`, a lock that does not answer
-/// the file (`E0220`); in a project, what is only deployed from the home
-/// workspace (`W0130`).
-fn checked<F: FsRead>(
+/// The file and the lock of a workspace, read: each is `None` when it could
+/// not be, and `diagnostics` then says why. No lock is an empty lock:
+/// nothing is pinned yet.
+fn load<F: FsRead>(
     fs: &F,
     found: &Workspace<F::Dir>,
     start: &Path,
-    locked: bool,
     sources: &mut Sources,
-) -> Vec<Diagnostic> {
-    let mut diagnostics = Vec::new();
+    diagnostics: &mut Vec<Diagnostic>,
+) -> (Option<Manifest>, Option<Lock>) {
     let mut read = |file: &str, diagnostics: &mut Vec<Diagnostic>| -> Option<(FileId, String)> {
         match text_of(fs, found, file) {
             Ok(Some(text)) => {
@@ -292,7 +363,7 @@ fn checked<F: FsRead>(
         }
     };
     let mark = diagnostics.len();
-    let manifest = read(workspace::MANIFEST, &mut diagnostics);
+    let manifest = read(workspace::MANIFEST, diagnostics);
     if manifest.is_none() && diagnostics.len() == mark {
         // It was there when the workspace was found.
         diagnostics.push(
@@ -311,24 +382,83 @@ fn checked<F: FsRead>(
             .map_err(|report| diagnostics.extend(report.diagnostics().iter().cloned()))
             .ok()
     });
-    // No lock is an empty lock: nothing is pinned yet.
-    let lock = match read(workspace::LOCK, &mut diagnostics) {
+    let lock = match read(workspace::LOCK, diagnostics) {
         Some((file, text)) => lock::read(file, &text)
             .map_err(|report| diagnostics.extend(report.diagnostics().iter().cloned()))
             .ok(),
         None => Some(Lock::default()),
     };
+    (manifest, lock)
+}
+
+/// Everything `check` finds in one workspace: what the file's reader and
+/// the lock's reader refuse; under `--locked`, a lock that does not answer
+/// the file (`E0220`); a command two tools of one environment expose
+/// (`E0215`); in a project, what is only deployed from the home workspace
+/// (`W0130`).
+fn checked<F: FsRead>(
+    fs: &F,
+    found: &Workspace<F::Dir>,
+    start: &Path,
+    locked: bool,
+    sources: &mut Sources,
+) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    let (manifest, lock) = load(fs, found, start, sources, &mut diagnostics);
     let Some(manifest) = manifest else {
         return diagnostics;
     };
-    if let (true, Some(lock)) = (locked, &lock) {
-        diagnostics.extend(not_settled(&manifest, lock));
+    if let Some(lock) = &lock {
+        if locked {
+            diagnostics.extend(not_settled(&manifest, lock));
+        }
+        diagnostics.extend(clashes(&manifest, lock));
     }
     if found.kind == Kind::Project {
         diagnostics.extend(home_only(fs, found, &manifest));
     }
     // A reader's report is sorted; the notes follow in a fixed order.
     diagnostics
+}
+
+/// `E0215` in any environment of the file, each clash once. What `resolve`
+/// says about the lock and about this machine is not `check`'s to report:
+/// a stale lock is `E0220` under `--locked` alone, and a tool of another
+/// machine's environment need not run here.
+fn clashes(manifest: &Manifest, lock: &Lock) -> Vec<Diagnostic> {
+    let environments = std::iter::once(None).chain(manifest.environments().keys().map(Some));
+    let mut found: Vec<Diagnostic> = Vec::new();
+    for environment in environments {
+        let Err(report) = resolve::resolve(manifest, lock, environment, &HostFacts::default())
+        else {
+            continue;
+        };
+        for diagnostic in report.diagnostics() {
+            if diagnostic.code == Code::CommandClash && !found.contains(diagnostic) {
+                found.push(diagnostic.clone());
+            }
+        }
+    }
+    found
+}
+
+/// The environment `-e` names: `None` is the default, which `default` also
+/// names.
+///
+/// # Errors
+///
+/// `E0402` when the text cannot be the name of an environment.
+fn selected(text: Option<&str>) -> Result<Option<EnvName>, Diagnostic> {
+    match text {
+        None | Some(resolve::DEFAULT) => Ok(None),
+        Some(text) => EnvName::new(text).map(Some).map_err(|invalid| {
+            Diagnostic::new(
+                Code::NoSuchEnvironment,
+                format!("unknown environment `{text}`: {}", invalid.0),
+            )
+            .help("name an environment of the file with `-e`, or `default`")
+        }),
+    }
 }
 
 /// `E0220`: under `--locked` the lock must already answer the file.

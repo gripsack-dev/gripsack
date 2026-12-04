@@ -29,7 +29,9 @@ pub const FALLBACK_SHELL: &str = "/bin/sh";
 pub enum Command {
     /// `grip run -- PROGRAM ARGS…`.
     Run {
+        /// A path, or a name looked up in the launch's `PATH`.
         program: OsString,
+        /// What follows the program's name.
         args: Vec<OsString>,
     },
     /// `grip shell`: the user's `$SHELL`.
@@ -118,6 +120,12 @@ pub fn launch_plan(
 /// Step 4 of the launch protocol, after the store lock is released: pass the
 /// root's lock on and `exec`. It returns only when the command was not
 /// started; the root file it leaves is one whose lock `gc` can take.
+///
+/// # Errors
+///
+/// [`EnvError::Io`] when the lock cannot be passed on;
+/// [`EnvError::CommandNotFound`] when no such program exists; [`EnvError::Exec`]
+/// for any other failure of `exec`.
 pub fn launch<S: Spawn, L: Locks>(
     plan: Launch,
     prepared: &Prepared,

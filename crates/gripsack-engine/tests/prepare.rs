@@ -44,7 +44,7 @@ fn an_environment_is_fetched_and_linked_by_digest() {
         prepared.bin,
         PathBuf::from(format!("{STATE}/envs/{digest}/bin"))
     );
-    assert_eq!(world.names("envs"), [digest.clone()]);
+    assert_eq!(world.names("envs"), std::slice::from_ref(&digest));
     assert_eq!(
         world.names(&format!("envs/{digest}")),
         ["bin", "env.fish", "env.sh"]
@@ -266,7 +266,7 @@ fn the_state_directory_is_made_with_its_parents_and_found_through_a_link() {
     let state = open_state(&fs, Path::new("/home/u/.local/share/gripsack")).unwrap();
     assert_eq!(state.path(), Path::new("/home/u/.local/share/gripsack"));
     let root = fs.root().unwrap();
-    let mut dir = root.clone();
+    let mut dir = root;
     for part in ["home", "u", ".local", "share", "gripsack"] {
         dir = fs.open_dir(&dir, &name(part)).unwrap();
     }

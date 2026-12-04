@@ -39,6 +39,10 @@ pub trait Locks {
     /// the guard's owner calls `Spawn::exec`, by the new program and by every
     /// process that inherits the descriptor from it, and is released when
     /// the last of them exits (A6). It is no longer released by a drop.
+    ///
+    /// # Errors
+    ///
+    /// The lock cannot be made to survive `exec`; it is then released.
     fn pass_on(&self, guard: Self::Guard) -> io::Result<()>;
 }
 

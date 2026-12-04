@@ -174,6 +174,13 @@ fn build<F: Fs, N, P, L>(
 /// and make its `envs/DIGEST`. With a filled store and a directory that is
 /// there, nothing is requested and nothing is written. The caller holds the
 /// store lock, shared.
+///
+/// # Errors
+///
+/// [`EnvError::NotBuilt`] for a tool this build cannot fetch, before anything
+/// is requested; [`EnvError::Fetch`] when a download or its tree is not what
+/// the lock names, or did not arrive; [`EnvError::Io`] when the directory
+/// cannot be built.
 pub fn prepare<F: Fs, N: Net, P: Spool, L>(
     env: &ResolvedEnv,
     caps: &SyncCaps<'_, F, N, P, L>,

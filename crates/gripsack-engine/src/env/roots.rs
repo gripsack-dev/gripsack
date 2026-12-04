@@ -78,6 +78,10 @@ fn write<F: Fs>(fs: &F, roots: &F::Dir, text: &str) -> io::Result<Name> {
 /// lock. The caller holds the store lock, shared, so `gc` is not reading the
 /// roots between the two. `locks` are the locks whose files are the entries
 /// of `roots/processes/`.
+///
+/// # Errors
+///
+/// The file cannot be created or written, or its lock cannot be taken.
 pub fn pin<F: Fs, L: Locks>(
     prepared: &Prepared,
     state: &State<F::Dir>,

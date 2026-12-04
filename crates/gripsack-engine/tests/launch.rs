@@ -374,7 +374,7 @@ fn a_root_is_live_exactly_while_its_process_is() {
     assert!(!world.roots.held(&name("1")).unwrap());
     drop(world.roots.exclusive(&name("0")).unwrap());
 
-    // A root that is not ours to number does not stop a launch.
+    // The next number is the one after the greatest in use.
     assert!(replaced(&run(&world, tool(&[]))));
     assert_eq!(world.names("roots/processes"), ["0", "1", "2"]);
 }

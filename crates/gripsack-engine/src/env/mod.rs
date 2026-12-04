@@ -34,24 +34,45 @@ pub const STORE_LOCK: &str = "store";
 /// [`EnvError::code`] is the diagnostic's code in docs/spec/cli.md.
 #[derive(Debug, thiserror::Error)]
 pub enum EnvError {
+    /// A tool's download or tree is not what the lock names, or did not
+    /// arrive: the code is the store's (`E0301` to `E0306`).
     #[error("`{tool}` was not fetched: {source}")]
     Fetch {
+        /// The tool's name in the file.
         tool: String,
+        /// Why the store refused it.
         #[source]
         source: StoreError,
     },
+    /// A kind of tool the fetch driver does not bring in yet.
     #[error("`{tool}` is {what}, which this development build does not fetch yet")]
-    NotBuilt { tool: String, what: &'static str },
+    NotBuilt {
+        /// The tool's name in the file.
+        tool: String,
+        /// What it is, with the issue that brings it.
+        what: &'static str,
+    },
+    /// `E0403`: nothing of that name in the environment or on the caller's `PATH`.
     #[error("`{program}` is not a command of the environment `{env}` and is not on `PATH`")]
-    CommandNotFound { program: String, env: String },
+    CommandNotFound {
+        /// The first word of the command.
+        program: String,
+        /// The environment's name; `default` for the default.
+        env: String,
+    },
+    /// `exec` failed for another reason than a missing program.
     #[error("`{program}` cannot be started: {source}")]
     Exec {
+        /// The first word of the command.
         program: String,
+        /// What `exec` answered.
         #[source]
         source: io::Error,
     },
+    /// The state directory cannot be used as it is (`E0509`).
     #[error(transparent)]
     State(StoreError),
+    /// An effect on the state directory or a lock failed.
     #[error("io: {0}")]
     Io(#[from] io::Error),
 }
@@ -169,6 +190,11 @@ fn state_place<F: Fs>(fs: &F, location: &Path) -> io::Result<(F::Dir, PathBuf, N
 
 /// Open the state directory at `location` (`state::location`), making it and
 /// what environments keep in it when they are missing.
+///
+/// # Errors
+///
+/// [`EnvError::State`] when the directory is open to group or others;
+/// [`EnvError::Io`] when it cannot be reached or made.
 pub fn open_state<F: Fs>(fs: &F, location: &Path) -> Result<State<F::Dir>, EnvError> {
     let (parent, resolved, name) = state_place(fs, location)?;
     let home = store::open_home(fs, &parent, &name).map_err(EnvError::State)?;
@@ -216,12 +242,17 @@ pub fn host_facts<F: FsRead>(fs: &F, host: &Host, lock: &Lock) -> HostFacts {
 /// `locks/` and the bounds of one download.
 #[derive(Debug)]
 pub struct SyncCaps<'a, F: Fs, N, P, L> {
+    /// The filesystem, from its root.
     pub fs: &'a F,
+    /// Bounded HTTPS, for an object the store lacks.
     pub net: &'a N,
+    /// Scratch files for decoder output.
     pub spool: &'a P,
     /// The locks of `$GRIPSACK_HOME/locks/`.
     pub locks: &'a L,
+    /// The state directory, opened.
     pub state: &'a State<F::Dir>,
+    /// The bounds of one download and of what it unpacks to.
     pub limits: FetchLimits,
     /// The time one download may take, retries included.
     pub time: Duration,
@@ -231,8 +262,11 @@ pub struct SyncCaps<'a, F: Fs, N, P, L> {
 /// files are the process roots, `$GRIPSACK_HOME/roots/processes/`.
 #[derive(Debug)]
 pub struct LaunchCaps<'a, F: Fs, N, P, L, S> {
+    /// What preparing the environment uses.
     pub sync: SyncCaps<'a, F, N, P, L>,
+    /// `exec`.
     pub spawn: &'a S,
+    /// The locks on the files of `$GRIPSACK_HOME/roots/processes/`.
     pub roots: &'a L,
 }
 
@@ -242,6 +276,11 @@ fn store_lock() -> io::Result<Name> {
 
 /// `grip sync`: prepare the environment under the shared store lock, and
 /// launch nothing.
+///
+/// # Errors
+///
+/// What [`prepare`] refuses, and [`EnvError::Io`] when the store lock cannot
+/// be taken.
 pub fn sync<F: Fs, N: Net, P: Spool, L: Locks>(
     env: &ResolvedEnv,
     caps: &SyncCaps<'_, F, N, P, L>,
@@ -255,6 +294,12 @@ pub fn sync<F: Fs, N: Net, P: Spool, L: Locks>(
 /// `grip run` and `grip shell`: steps 2 to 4 of the launch protocol. It
 /// returns only the reason the command was not started; started, the command
 /// is this process and holds the root's lock until it and its heirs exit.
+///
+/// # Errors
+///
+/// What [`prepare`] refuses; [`EnvError::Io`] when a lock cannot be taken or
+/// the root cannot be written; [`EnvError::CommandNotFound`] and
+/// [`EnvError::Exec`] when `exec` fails.
 pub fn run<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(
     env: &ResolvedEnv,
     command: Command,
