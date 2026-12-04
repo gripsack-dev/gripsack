@@ -30,7 +30,17 @@ def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
   by upsert and removal, an upsert's output upserts to itself and reads back
   as the rendered block, a block is removed only if intact, a non-file host and
   conflicting mode evidence are never written, and a block is restored only
-  from a payload that is its record. -/
+  from a payload that is its record.
+
+New in 1.0:
+
+* `MACH-1` to `MACH-3`, the layer fold: every claimed key once and no other,
+  each with its latest layer, whatever the order of the claims.
+* `MIR-1` to `MIR-3`, download mirrors: the longest matching rule, whatever
+  the order of the rules; the URL itself or the chosen `to` and the rest; the
+  digest that was given.
+* `NET-1`, tokens: a token goes only to a URL its prefix starts, and a
+  redirect never gains one. -/
 def claims : List Name := [
   ``Gripsack.Kernel.TransactionId.same_spec,
   ``Gripsack.Kernel.fresh_spec,
@@ -52,7 +62,17 @@ def claims : List Name := [
   ``Gripsack.Kernel.Publication.allocate_exceeds_floor,
   ``Gripsack.Kernel.Publication.floor_never_lowers,
   ``Gripsack.Kernel.Publication.publish_admitted,
-  ``Gripsack.Kernel.Publication.vacuous_iff
+  ``Gripsack.Kernel.Publication.vacuous_iff,
+  ``Gripsack.Kernel.Layer.winners_once,
+  ``Gripsack.Kernel.Layer.winners_latest,
+  ``Gripsack.Kernel.Layer.winners_order_free,
+  ``Gripsack.Kernel.Mirror.choose_longest,
+  ``Gripsack.Kernel.Mirror.choose_order_free,
+  ``Gripsack.Kernel.Mirror.rewrite_identity,
+  ``Gripsack.Kernel.Mirror.rewrite_keeps_rest,
+  ``Gripsack.Kernel.Mirror.route_keeps_digest,
+  ``Gripsack.Kernel.Mirror.bearer_only_under_prefix,
+  ``Gripsack.Kernel.Mirror.sent_never_gains
 ]
 
 /-- Every Gripsack theorem, including transitive use of the upstream library. -/
