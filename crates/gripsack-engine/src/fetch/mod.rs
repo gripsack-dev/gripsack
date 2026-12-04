@@ -5,7 +5,6 @@
 //! port ([`unpack`]) and the store's seal and publish. Beside it: ELF facts,
 //! the pure part of a `git:` source and the Conda helper protocol.
 
-pub mod archive_root;
 pub mod bearer;
 pub mod conda;
 pub mod download;
