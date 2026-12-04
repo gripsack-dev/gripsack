@@ -1,78 +1,42 @@
 //! Spec: docs/spec/store.md
 //!
-//! Channel canonicalization for resolve requests.
-//!
-//! Contract C1 declares channels as names or URLs. A bare channel name (one
-//! path segment, no scheme, no slashes) canonicalizes to
-//! `https://conda.anaconda.org/<name>`; absolute `https://` URLs pass through
-//! unchanged. Userinfo credentials are a strict error, and everything else —
-//! other schemes, relative paths, stray whitespace — is an `invalid_channel`
-//! error, never a default.
+//! Where a channel is, and where one of its packages is. The lock holds the
+//! upstream URL of every package, composed here from the declared channel,
+//! the `subdir` and the file name, and never copied from an answer of the
+//! helper or of a mirror.
 
-use std::fmt;
-
-/// A channel string could not be canonicalized.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct InvalidChannel {
-    pub channel: String,
-    pub reason: &'static str,
-}
-
-impl fmt::Display for InvalidChannel {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "channel '{}': {}", self.channel, self.reason)
-    }
-}
-
-impl std::error::Error for InvalidChannel {}
-
-/// The canonical host bare channel names resolve against.
+/// The host a channel written as a name is on.
 pub const DEFAULT_CHANNEL_BASE: &str = "https://conda.anaconda.org";
+/// The channel of a tool that declares none.
+pub const DEFAULT_CHANNEL: &str = "conda-forge";
 
-/// Canonicalizes one channel string to its canonical URL.
-///
-/// * `"conda-forge"` → `"https://conda.anaconda.org/conda-forge"`
-/// * `"https://custom.example/chan"` → unchanged
-/// * credentials, non-https schemes, relative paths, whitespace → `Err`
-pub fn canonicalize_channel(raw: &str) -> Result<String, InvalidChannel> {
-    let fail = |reason: &'static str| InvalidChannel {
-        channel: raw.to_string(),
-        reason,
-    };
-    if raw.is_empty() {
-        return Err(fail("empty channel"));
+/// The URL of a channel as `gripsack.toml` writes it: a name such as
+/// `conda-forge` or `nvidia/label/cuda-12` is under [`DEFAULT_CHANNEL_BASE`],
+/// an `https://` URL is itself. No trailing `/`. The manifest reader has
+/// checked the text (`names::Channel`).
+pub fn channel_url(channel: &str) -> String {
+    let channel = channel.trim_end_matches('/');
+    if channel.contains("://") {
+        channel.to_owned()
+    } else {
+        format!("{DEFAULT_CHANNEL_BASE}/{channel}")
     }
-    if !raw.bytes().all(|b| !b.is_ascii_whitespace()) {
-        return Err(fail("channel must not contain whitespace"));
+}
+
+/// The URLs of a tool's channels in priority order: the declared ones, or
+/// `conda-forge` when it declares none.
+pub fn channel_urls<'a>(declared: impl IntoIterator<Item = &'a str>) -> Vec<String> {
+    let urls: Vec<String> = declared.into_iter().map(channel_url).collect();
+    if urls.is_empty() {
+        vec![channel_url(DEFAULT_CHANNEL)]
+    } else {
+        urls
     }
-    if raw.contains("://") {
-        // Absolute URL: anonymous HTTPS only.
-        let Some(rest) = raw.strip_prefix("https://") else {
-            return Err(fail("anonymous HTTPS only; scheme must be https"));
-        };
-        let authority = rest.split('/').next().unwrap_or("");
-        if authority.is_empty() {
-            return Err(fail("missing host"));
-        }
-        if authority.contains('@') {
-            return Err(fail("userinfo credentials are a strict error"));
-        }
-        return Ok(raw.to_string());
-    }
-    if raw.contains('/') {
-        return Err(fail(
-            "neither a bare channel name nor an absolute https:// URL",
-        ));
-    }
-    // Bare channel name: one path segment of conda's name alphabet.
-    if raw.starts_with('.')
-        || !raw
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
-    {
-        return Err(fail("not a valid bare channel name"));
-    }
-    Ok(format!("{DEFAULT_CHANNEL_BASE}/{raw}"))
+}
+
+/// The upstream URL of one archive.
+pub fn package_url(channel: &str, subdir: &str, file_name: &str) -> String {
+    format!("{channel}/{subdir}/{file_name}")
 }
 
 #[cfg(test)]
@@ -80,49 +44,44 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bare_name_canonicalizes() {
-        assert_eq!(
-            canonicalize_channel("conda-forge").unwrap(),
-            "https://conda.anaconda.org/conda-forge"
-        );
-        assert_eq!(
-            canonicalize_channel("bioconda").unwrap(),
-            "https://conda.anaconda.org/bioconda"
-        );
-    }
-
-    #[test]
-    fn absolute_https_passes_through() {
-        assert_eq!(
-            canonicalize_channel("https://custom.example/chan").unwrap(),
-            "https://custom.example/chan"
-        );
-    }
-
-    #[test]
-    fn credentials_are_refused() {
-        assert!(canonicalize_channel("https://user:pw@host/chan").is_err());
-        assert!(canonicalize_channel("https://user@host/chan").is_err());
-    }
-
-    #[test]
-    fn garbage_is_refused() {
-        for raw in [
-            "./local",
-            "../up",
-            "http://host/chan",
-            "file:///chan",
-            "conda-forge ",
-            " conda-forge",
-            "",
-            "https:///no-host",
-            ".hidden",
-            "..",
+    fn a_name_is_under_the_default_host_and_a_url_is_itself() {
+        for (written, url) in [
+            ("conda-forge", "https://conda.anaconda.org/conda-forge"),
+            (
+                "nvidia/label/cuda-12",
+                "https://conda.anaconda.org/nvidia/label/cuda-12",
+            ),
+            ("https://repo.corp.example/c", "https://repo.corp.example/c"),
+            (
+                "https://repo.corp.example/c/",
+                "https://repo.corp.example/c",
+            ),
         ] {
-            assert!(
-                canonicalize_channel(raw).is_err(),
-                "channel {raw:?} must refuse"
-            );
+            assert_eq!(channel_url(written), url);
         }
+    }
+
+    #[test]
+    fn no_channel_means_conda_forge() {
+        assert_eq!(channel_urls([]), ["https://conda.anaconda.org/conda-forge"]);
+        assert_eq!(
+            channel_urls(["bioconda", "conda-forge"]),
+            [
+                "https://conda.anaconda.org/bioconda",
+                "https://conda.anaconda.org/conda-forge"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_package_url_is_channel_subdir_and_file_name() {
+        assert_eq!(
+            package_url(
+                "https://conda.anaconda.org/conda-forge",
+                "noarch",
+                "pip-25.0-pyh_0.conda"
+            ),
+            "https://conda.anaconda.org/conda-forge/noarch/pip-25.0-pyh_0.conda"
+        );
     }
 }

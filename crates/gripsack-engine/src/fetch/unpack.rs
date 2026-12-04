@@ -10,6 +10,7 @@
 //! becomes RAM.
 
 mod budget;
+mod conda;
 mod links;
 mod paths;
 mod tar;
@@ -69,6 +70,21 @@ pub fn unpack<S: Fs, P: Spool, R: Read + Seek>(
 ) -> Result<(), UnpackError> {
     let root = paths::Root::new(storage, dest);
     extract(&root, spool, source, bare_name, limits)
+}
+
+/// Unpack `source`, a verified Conda archive, into `dest`. `file_name` says
+/// which of the two forms it is: `.conda` or `.tar.bz2`.
+pub fn unpack_conda<S: Fs, P: Spool, R: Read + Seek>(
+    storage: &S,
+    dest: &S::Dir,
+    spool: &P,
+    source: &mut R,
+    file_name: &str,
+    limits: FetchLimits,
+) -> Result<(), UnpackError> {
+    source.seek(SeekFrom::Start(0))?;
+    let root = paths::Root::new(storage, dest);
+    conda::extract(&root, spool, source, file_name, limits)
 }
 
 fn expanded<P: Spool>(spool: &P, reader: impl Read, limit: u64) -> Result<P::File, UnpackError> {
