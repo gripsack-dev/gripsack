@@ -103,4 +103,4 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 - **Parse, don't validate**, with **hand-written lowering instead of `serde` derives**. Derived untagged enums (string or table) lose the span and report "data did not match any variant"; a lowering function knows which key it was reading. See D-0004.
 - **Newtypes with one constructor** make illegal values unrepresentable past the reader.
 - **Spans throughout**: later stages (inference, resolve, the home plan) attach their diagnostics to the line that caused them.
-- **Sans-IO**: `home_plan` takes a listing of `home/` and of each `home.NAME/` as data, so the plan is a pure function and `grip plan` can be tested without a filesystem. How the layers of an environment are combined is in [machines.md](machines.md).
+- **Sans-IO**: `home_plan` takes a listing of `home/` and of each `home.NAME/`, and the first line of each hook's script (`E0125`; [deploy.md](deploy.md), Hooks), as data, so the plan is a pure function and `grip plan` can be tested without a filesystem. How the layers of an environment are combined is in [machines.md](machines.md).

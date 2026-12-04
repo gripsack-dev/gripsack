@@ -52,6 +52,8 @@ pub fn preview(keep: usize, fs: &impl FsRead, locks: &impl Locks) -> Result<GcRe
 
 A crash in step 4 leaves either the object in the store or debris in `staging/`; neither is a half-deleted object under a valid name.
 
+`store/` and `private/` are one store to `gc` ([store.md](store.md), Shared and private): `objects` is what either root holds, and a digest that a retained manifest or a root names is kept under both. So `plan` stays a function of digests, and the rare object held twice costs its size until neither is named.
+
 ## Claims
 
 | ID | Statement | Kind | Evidence |

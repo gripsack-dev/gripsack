@@ -32,6 +32,8 @@ The lifecycle phase is a function of two names, so a process that starts after a
 
 A block in a user's file is contract too: the lines between `>>> gripsack module=M sha=H mode=O >>>` and `<<< gripsack module=M <<<`, in the file's comment style, exactly as `block.rs` writes them. `M` is always `gripsack`, whatever environment is applied: a file holds at most one Gripsack block, and switching environments rewrites it in place instead of leaving the old one behind (D-0019, #412). The format is the one the kept proofs are stated over.
 
+**Who can read it.** Every link in `$HOME` resolves through `current`, so part of the state directory is passed through by others: `current`, `generations/N/` with `home/`, `root/` and `bin/`, and `store/`. The rest is its owner's alone: the manifest, `session/`, `pending`, `hooks/` and `private/`, the root that holds the objects of copies and blocks and everything displaced. The modes and `E0509` are in [store.md](store.md) (Shared and private); `area` says which root holds an entry's object. See D-0060.
+
 ## Interface
 
 ```rust
@@ -50,6 +52,8 @@ pub fn written(to: &Entry, standing: Option<u16>) -> u16;                  // `l
 pub fn carry(from: Option<&Entry>, to: Entry) -> Entry;                    // a still-managed path keeps what it displaced
 pub fn worklist(from: &Manifest, to: &Manifest) -> Vec<DestId>;            // from ∪ to, minus Link in both; what only `from` has comes first
 pub fn same(a: &Manifest, b: &Manifest) -> bool;
+pub enum Area { Shared, Private }                                          // the roots store/ and private/ (store.md)
+pub fn area(mode: Mode) -> Area;                                           // Shared for Link, Private for Copy and Block; what is displaced is always Private
 
 // gripsack-kernel::converge
 pub fn start(from: Manifest, to: Manifest, consent: Vec<DestId>) -> (Converge, Command);
@@ -133,6 +137,17 @@ A hook is **due** when `hooks/NAME` is absent or is not the digest of the hook: 
 
 So a hook runs at least once for the home it is applied to, and again whenever it changes. The cost is stated: removing one deployed copy and applying runs every hook, which is why a hook must be harmless to repeat. With every destination `met` and every hook recorded, an apply of an equal manifest writes nothing (`T7`), and `grip plan --check` exits 0 only then ([cli.md](cli.md)). See D-0038.
 
+**The interpreter** is read from the script's first line by `home_plan`, so `grip check` answers for every environment on any machine. The line says where the interpreter comes from: `env` is the environment, a path is the machine. The script is passed as an argument and need not be executable.
+
+| First line | Runs | Refused |
+|---|---|---|
+| No `#!` | `/bin/sh SCRIPT` | As the path `/bin/sh` below |
+| `#!/usr/bin/env NAME` or `#!/bin/env NAME`: one name and nothing after it | The command `NAME` of the environment, else `bin/NAME` of the tool called `NAME`. It is a store object, and that tool is one the hook names | `E0125` when the environment has neither. The machine's `PATH` is never searched for it |
+| `#!/ABSOLUTE/PATH`, then optionally the rest of the line as one argument, as Linux passes it | That program of the machine: `PATH [ARGUMENT] SCRIPT`. It is identified by its path and never by its bytes: a distribution's update of `/bin/sh` or `/bin/bash` makes no hook due and refuses no rollback (#448) | `E0512` by `plan` and by `apply` at stage, when the machine has no executable file there: no generation is written and no hook runs |
+| Anything else: a relative path, `env` with an option or a second word, a control character, more than 255 bytes | — | `E0125` |
+
+A rollback and a recovery do not ask again whether the machine has the program: there a hook that cannot start has failed like any other (`E0505`). See D-0061.
+
 ## Claims
 
 | ID | Statement | Kind | Evidence |
@@ -154,6 +169,8 @@ So a hook runs at least once for the home it is applied to, and again whenever i
 | `DEP-15` | A `[files]` entry with an absolute destination outside `~` that names a tool is a stable link through `current/root/` and resolves to the tool's file | test | `e2e/test_links.py::absolute_destination_into_a_tool` |
 | `DEP-16` | A converge that starts from no generation runs every hook of the generation: from a settled home, removing one deployed copy and applying runs each hook once | test | `e2e/test_hooks.py::repair_runs_every_hook` |
 | `DEP-17` | A hook that exited with a failure, or was killed, runs at the next `apply` that has nothing else to do, and not at the one after it exited 0 | test | `e2e/test_hooks.py::failed_hook_runs_again` |
+| `HOOK-1` | A hook's interpreter is a function of its first line and the environment, as the table says: `/bin/sh` without `#!`; for `env NAME` the environment's command, else the tool's `bin/NAME`, else `E0125`; for an absolute path that path and at most one argument; `E0125` for any other line. `grip check` reports it for every environment, whatever the machine has | test | `crates/gripsack-manifest/tests/home.rs::hook_interpreters` |
+| `HOOK-2` | A hook with `#!/bin/bash` runs the machine's bash, and replacing that file makes no hook due. A hook whose path names no executable file on the machine refuses `plan` and `apply` with `E0512` before a generation is written, and no hook of that apply has run | test | `e2e/test_hooks.py::interpreters` |
 | `T1` | Old or new: every destination holds what `from` put there, what `to` puts there, or what an edit put there, the executable and the private bit included | tlc | `models/Lifecycle.tla:OldOrNew`; `crates/gripsack-engine/tests/deploy_crash.rs::every_cut` |
 | `T2` | Recovery: converge then finish reaches Settled with every destination `met` or Drift, and repeating it changes nothing | tlc | `models/Lifecycle.tla:RecoveryConverges`; `deploy_crash.rs::recovery_is_idempotent` |
 | `T3` | Nothing silently lost: an object replaced or removed is in the store by its bytes and its two bits, a displaced one is kept with all its permission bits, and it is reported | tlc | `models/Lifecycle.tla:NothingLost`; `deploy_crash.rs::edit_between_check_and_exchange` |
@@ -165,7 +182,7 @@ So a hook runs at least once for the home it is applied to, and again whenever i
 
 ## Errors
 
-`E0501` destination holds a foreign object (Drift at stage; shows `adopt` and `--take-over`) · `E0502` state directory predates 1.0 · `E0503` generation does not exist · `E0504` managed block is malformed · `E0505` a hook failed (reported; the generation stands) · `E0506` a directory or a special file stands at a destination (never displaced; says to move it) · `E0507` a destination's directory resolves into the workspace or the state directory · `E0508` a generation names an object the store does not hold (the rollback is refused before the switch) · `E0509` `$GRIPSACK_HOME` is readable or writable by group or others (refused; says `chmod 700`) · `W0510` a destination was displaced during converge · `W0511` destination is on a filesystem without atomic exchange.
+`E0501` destination holds a foreign object (Drift at stage; shows `adopt` and `--take-over`) · `E0502` state directory predates 1.0 · `E0503` generation does not exist · `E0504` managed block is malformed · `E0505` a hook failed (reported; the generation stands) · `E0506` a directory or a special file stands at a destination (never displaced; says to move it) · `E0507` a destination's directory resolves into the workspace or the state directory · `E0508` a generation names an object the store does not hold (the rollback is refused before the switch) · `E0509` `$GRIPSACK_HOME`, `store/` or `generations/` is writable by group or others, or a private directory of the state directory is open to them (refused; says the `chmod`) · `W0510` a destination was displaced during converge · `W0511` destination is on a filesystem without atomic exchange · `E0512` a hook's interpreter is a path at which this machine has no executable file (refused at stage).
 
 ## Design
 
@@ -175,4 +192,5 @@ So a hook runs at least once for the home it is applied to, and again whenever i
 - **Displace, never destroy**: every removal from `$HOME` is a rename whose result is examined.
 - **A file is its name, kind, bytes and two permission bits, executable and private, in one comparison**; what is displaced keeps all twelve. See D-0030 and D-0037.
 - **A hook runs at least once for the home it is applied to**: after a repair every hook, after a failure that hook. See D-0038.
+- **A hook's first line says where its interpreter comes from**: `env NAME` is the environment's and is checked offline, a path is the machine's and is checked before the generation is written. See D-0061.
 - **Temporaries beside the destination**, so that the atomic step exists wherever the destination is. See D-0031.

@@ -27,6 +27,7 @@ pub fn seal<K>(staged: Staged<K>, fs: &impl Fs) -> Result<Sealed<K>, Report>;   
 pub fn publish<K>(sealed: Sealed<K>, fs: &impl Fs) -> Result<Sha256, Report>;
 pub fn open(digest: &Sha256, fs: &impl FsRead) -> Result<ObjectRef, Report>;            // read-only handle
 pub fn verify(digest: &Sha256, fs: &impl FsRead) -> Result<Verdict, Report>;            // doctor --store
+// `put_blob`, `publish`, `open` and `verify` also take the object's root, a `gripsack-kernel::deploy::Area` (Shared and private; #537).
 
 // gripsack-kernel::mirror — URLs are bytes; `from` is unique among the rules
 pub struct Rule { pub from: Vec<u8>, pub to: Vec<u8> }
@@ -50,11 +51,27 @@ pub fn bearer(holders: &[Vec<u8>], url: &[u8]) -> Option<usize>;     // the toke
 
 **Identity.** A tree digest covers everything that makes two trees deploy differently and nothing else, as a Nix archive does: every name; whether an entry is a file, an executable file (any of its three execute bits is set), a link or an empty directory; the bytes of a file; the target of a link. It is SHA-256 over the domain tag `gripsack-tree-v1\0` and then the entries in byte order of their paths. An entry is a kind byte (`f`, `x`, `l`, `d`), the path's length and bytes, and then the SHA-256 of the contents (`f`, `x`), the target's length and bytes (`l`), or nothing (`d`: a directory with nothing below it; other directories are implied). Paths and targets are bytes and are never converted. The tag keeps a tree digest from ever equalling a blob digest.
 
-**The state directory is private.** `$GRIPSACK_HOME` is created `0700`; the store's `0444` and `0555` modes protect against writes, the directory against reads, since displaced files can hold secrets (`STORE-11`).
-
 **Modes.** Under `store/` a file is `0444` or `0555` by its kind and a directory is `0555`, whatever the archive, the workspace file or the umask said. Owners, times and the other permission bits are not in the digest because the store does not keep them. Of a file in `$HOME` two bits are identity: the executable bit, which is the object's kind, and the private bit (no bit for group or others), which the generation manifest holds beside the object. A displaced file's twelve permission bits are in the manifest too, so that it returns exactly as it stood ([deploy.md](deploy.md), D-0037).
 
 **One file is a tree of one entry.** A file the home deploys from the workspace, and a file or link Gripsack displaced, is the tree whose one entry is named by the final component of its destination: `store/DIGEST/NAME`. So a link resolves to a path with the destination's own name and extension; a plain file and an executable file with equal bytes are two objects; and one function names what is in the store and what is observed in `$HOME`. A bare download is the tree of one file named by the last segment of its URL. A file that must find its siblings through its resolved path belongs to a tree that is linked whole: a `path:` tool and a `{ tool = "NAME" }` entry.
+
+## Shared and private
+
+Objects are kept under two roots with one layout, one protocol and one `staging/`. Which root holds an object is known from what refers to it, like its kind; "the store" in every spec means both. An object's `0444` or `0555` protects it against writes, and the directory it is in against reads. A deployed link then behaves like the file it replaces: an account, a service or a container that could read `~/.config/X` as a file can read it as a link. A copy is a real file with the bits and the directory its owner gave it, and its bytes are nowhere else that another user can read; so a file that must stay private is a `copy`, and a link is as readable as the state directory. Which root an entry's object goes to is `deploy::area`; what `Keep(out)` stores is always private ([deploy.md](deploy.md)).
+
+| Root | Holds | Who reaches it |
+|---|---|---|
+| `store/` | What a link in `$HOME` resolves to: tools (trees, packages, prefixes) and the object of a `link` entry | Whoever can reach `$GRIPSACK_HOME`, since every deployed link and command resolves through it |
+| `private/` | Every other object: the source of a `copy`, the content of a `block`, a hook's script, the session files, and whatever was displaced | The owner |
+
+| Path | Mode, under any umask |
+|---|---|
+| `$GRIPSACK_HOME` | Created `0711`. An existing one is never changed: its mode is its owner's, so `chmod 700` closes all of it and `chmod 711` opens it again. The directories above it are the user's, and decide whether anyone gets this far |
+| `store/`, `generations/`, `generations/N/`, and `home/`, `root/` and `bin/` under it with their directories | `0711`: passed through by name, never listed |
+| Every other directory outside an object: `private/`, `staging/`, `generations/N/session/`, `hooks/`, `roots/`, `locks/`, `envs/` | `0700`. Inside an object, under either root, `STORE-10` holds |
+| Every file outside an object: `format`, a manifest, `pending`, `hooks/NAME`, a root, a lock | `0600` |
+
+`E0509` refuses a state directory that has lost this shape, before anything is read from it: `$GRIPSACK_HOME`, `store/` or `generations/` that group or others can write, because whoever writes there replaces `current` and with it every command; or a `0700` directory that gives them any bit. `locks/` is one because a lock another user can open can be held against `apply` and `gc` for ever. See D-0060.
 
 ## Protocol
 
@@ -131,6 +148,7 @@ Gripsack reads these from its own environment when a command starts, and from no
 - **Where a token goes** is `mirror::bearer` over the URL about to be requested, after the mirror rewrite and again for every redirect: the token whose prefix starts the URL, else none. A redirect is asked with the index the first request had, so it can lose the token and never gain one. A token therefore travels over `https`, to its own API and nowhere else: not to an asset host, a redirect target, a mirror, a Conda channel, a `url:` or `git:` source, `git`, the helper or a hook.
 - **What uses it.** Release lists, and the asset of a tool with `host`, which is requested from that host's API ([lock.md](lock.md)). An asset on github.com is fetched from its `url` without a token, so a private repository on github.com is not a source in 1.0.0.
 - **Where a token is not.** The engine never holds one. `Host` does not admit the variables; `Net` says which prefixes it has a token for and takes the index `bearer` returned; the adapter adds the header. A failed request names the variable that supplied a token, never its value.
+- **When no token was sent.** A tool with `host` whose request fails without a token (the usual answer of a private host is 401 or 404) is `E0305` with a help line that says so and what to set: `no token was sent: GH_HOST is unset; set GH_HOST=ghe.corp.example and GH_ENTERPRISE_TOKEN`. It names the value of `GH_HOST` when that is another host, and `GH_ENTERPRISE_TOKEN` alone when only the token is missing. `Net` reports which host `GH_HOST` names and whether a token is set for it, never a value (`NET-6`).
 - **A proxy that re-signs TLS** works when its authority is in the system's trust store or in `SSL_CERT_FILE`: the release list, the download, the Conda solve and the `git` checkout verify against the same roots. Variables of other tools, such as `NODE_EXTRA_CA_CERTS`, are not read.
 
 ## Claims
@@ -147,7 +165,9 @@ Gripsack reads these from its own environment when a command starts, and from no
 | `STORE-8` | A download whose digest differs from the lock is never unpacked | test | `crates/gripsack-engine/tests/fetch.rs::mismatch_stops` |
 | `STORE-9` | Two Conda tools with a common package store that package's files once | test | `e2e/test_conda_dedup.py::shared_package` |
 | `STORE-10` | Every file of a published object is `0444` or `0555` by its kind and every directory `0555`, under any umask and whatever the archive or the workspace file had; its kind is executable exactly when the source had any execute bit, so sources at `0644`, `0664` and `0600` with equal bytes are one object; a file deployed from the workspace is `store/DIGEST/NAME` with the final component of its destination | test | `crates/gripsack-host/tests/conformance.rs::store_modes_and_names` |
-| `STORE-11` | `$GRIPSACK_HOME` and every directory Gripsack creates under it are `0700`, and an existing `$GRIPSACK_HOME` readable or writable by group or others is refused (`E0509`), so a displaced private file, kept `0444` in the store, is never readable by another user | test | `crates/gripsack-host/tests/conformance.rs::home_is_private` |
+| `STORE-11` | Under any umask, `$GRIPSACK_HOME`, `store/`, `generations/`, each `generations/N/` and its `home/`, `root/` and `bin/` trees are created `0711`, every other directory of the state directory `0700` and every file outside an object `0600`. The mode of an existing `$GRIPSACK_HOME` is never changed. `$GRIPSACK_HOME`, `store/` or `generations/` writable by group or others, or a `0700` directory that gives them any bit, is refused (`E0509`) and nothing is read | test | `crates/gripsack-host/tests/conformance.rs::state_modes` |
+| `PRIV-1` | Through a `$GRIPSACK_HOME` of mode `0711` another user reads every deployed link and runs every linked command, and can open nothing else: no source of a copy, content of a block, displaced file, hook script, session file, manifest, root or lock. Through one of mode `0700` they open nothing | test | `e2e/test_modes.py::another_user_reads_links_only` |
+| `PRIV-2` | `area` is `Shared` exactly for `Link`. The driver publishes an entry's object under the root `area` gives, and what it displaced under `private/`: after applies and take-overs in every mode, `store/` holds only tools and the objects of link entries | lean | `Gripsack.Kernel.Deploy.area_shared_iff_link`; the driver in `crates/gripsack-engine/tests/deploy.rs::private_objects_stay_private` |
 | `MIR-1` | `choose` returns a rule whose `from` starts the URL, no other such rule has a longer `from`, and the choice does not depend on the order of the rules | lean | `Gripsack.Kernel.Mirror.choose_longest` |
 | `MIR-2` | `rewrite` returns the URL unchanged when no rule matches, and otherwise the chosen `to` followed by the rest of the URL, byte for byte | lean | `Gripsack.Kernel.Mirror.rewrite_identity`, `Gripsack.Kernel.Mirror.rewrite_keeps_rest` |
 | `MIR-3` | The digest a download is checked against is the one the lock gives for the upstream URL, whatever the rules are | lean | `Gripsack.Kernel.Mirror.route_keeps_digest` |
@@ -158,6 +178,7 @@ Gripsack reads these from its own environment when a command starts, and from no
 | `NET-3` | The engine, the manifest crate and the CLI cannot hold a token | type | `Host` admits `HOME`, `SHELL`, `PATH`, `XDG_*` and `GRIPSACK_*` only; `NetSettings` admits the proxy and certificate variables only; `Net` takes the index of a token, never a header |
 | `NET-4` | A token's value is in no file Gripsack writes and in no output, also when the request fails | test | `e2e/test_credentials.py::canary_is_never_written`; the adapter's output in `crates/gripsack-host/tests/net.rs::a_failed_request_and_the_adapter_itself_print_no_token` |
 | `NET-5` | Behind a proxy that re-signs TLS with an authority found only in the system's trust store or in `SSL_CERT_FILE`, the release list, the download, the Conda solve and download and the `git` checkout succeed; without the authority each fails and names the certificate | test | `e2e/test_proxy.py::intercepting_proxy`; `Net` alone in `crates/gripsack-host/tests/net.rs`, against a loopback proxy and an authority of its own |
+| `NET-6` | A request for a tool with `host` that failed and carried no token is `E0305` with a help line that says no token was sent, gives the value of `GH_HOST` or says it is unset, and names the variables to set; one that carried a token names the variable that supplied it. Neither prints a token | test | `e2e/test_credentials.py::no_token_is_said` |
 
 Relies on A1 (publish), A2 (seal), A4 (names), A5 (nobody else writes the store).
 
