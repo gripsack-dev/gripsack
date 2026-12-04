@@ -1,0 +1,445 @@
+//! Spec: docs/spec/manifest.md
+//!
+//! `home_plan`: the destinations and hooks of an environment from the file,
+//! the lock and a listing, with no filesystem. The interpreter of a hook
+//! (`HOOK-1`), the single-layer rule, a tree expanded to its files, and the
+//! refusals `E0125`, `E0126`, `E0128` and `E0129`.
+
+mod support;
+
+use gripsack_manifest::diag::{Code, Sources};
+use gripsack_manifest::home::{
+    Content, HomePlan, Interpreter, Leaf, Mode, ToolPath, WorkspaceListing, home_plan, matches,
+    wanted,
+};
+use gripsack_manifest::lock::{self, Lock};
+use gripsack_manifest::model::Manifest;
+use gripsack_manifest::names::{EnvName, Glob, RelPath, ToolName};
+use gripsack_manifest::spec;
+use support::must_read;
+
+const FILE: Leaf = Leaf::File { executable: false };
+
+fn block(m: &Manifest, name: &str, digit: char, bin: &str) -> String {
+    let tool = m.tool(&ToolName::new(name).unwrap()).unwrap();
+    let spec = spec::digest(&tool.value, m.defaults());
+    let tree: String = std::iter::repeat_n(digit, 64).collect();
+    format!(
+        r#"
+[[tool]]
+name = "{name}"
+source = "url:https://example.org/dist/{name}"
+spec = "{spec}"
+inferred = ["strip", "bin", "abi"]
+
+[tool.linux-x86_64]
+url = "https://example.org/dist/{name}"
+sha256 = "c84d384f2a25cca2a8fde5eb61b0f81f728e5f778a232211b176ea80143877bc"
+tree = "{tree}"
+strip = 0
+bin = {bin}
+"#
+    )
+}
+
+fn lock_of(blocks: &[String]) -> Lock {
+    let text = format!("version = 1\n{}", blocks.concat());
+    let mut sources = Sources::new();
+    lock::read(sources.add("gripsack.lock", text.as_str()), &text)
+        .unwrap_or_else(|report| panic!("{text}\n{}", support::render(&text, &report)))
+}
+
+fn listing(leaves: &[&str]) -> WorkspaceListing {
+    let mut listing = WorkspaceListing::new();
+    for path in leaves {
+        listing.leaf(*path, FILE);
+    }
+    listing
+}
+
+fn planned(text: &str, lock: &Lock, env: Option<&str>, listing: &WorkspaceListing) -> HomePlan {
+    let m = must_read(text);
+    let env = env.map(|name| EnvName::new(name).unwrap());
+    home_plan(&m, lock, env.as_ref(), listing).unwrap_or_else(|report| {
+        panic!("{text}\ndoes not plan:\n{}", support::render(text, &report))
+    })
+}
+
+fn refused(text: &str, lock: &Lock, listing: &WorkspaceListing) -> Vec<Code> {
+    let m = must_read(text);
+    match home_plan(&m, lock, None, listing) {
+        Ok(plan) => panic!("{text}\nplans: {plan:#?}"),
+        Err(report) => report.diagnostics().iter().map(|d| d.code).collect(),
+    }
+}
+
+fn rows(plan: &HomePlan) -> Vec<(String, Mode, String)> {
+    plan.destinations
+        .iter()
+        .map(|d| {
+            let from = match &d.content {
+                Content::File { path, .. } => path.to_string(),
+                Content::Tool { tool, path } => match path {
+                    ToolPath::Root => format!("tool:{tool}"),
+                    ToolPath::Path(path) => format!("tool:{tool}/{path}"),
+                    ToolPath::Glob(glob) => format!("tool:{tool}/{glob}"),
+                },
+            };
+            (d.destination.to_string(), d.mode, from)
+        })
+        .collect()
+}
+
+const HOOKS: &str = r#"
+[tools]
+python = { url = "https://example.org/dist/python", bin = ["python3"] }
+jq = "url:https://example.org/dist/jq"
+
+[hooks]
+fonts = "hooks/fonts.sh"
+"#;
+
+fn hook_lock() -> Lock {
+    let m = must_read(HOOKS);
+    lock_of(&[
+        block(&m, "jq", 'b', r#"{ jq = "jq" }"#),
+        block(&m, "python", 'a', r#"{ python3 = "bin/python3" }"#),
+    ])
+}
+
+/// The plan's interpreter for a script whose first line is `line`, or the
+/// code that refuses it.
+fn interpreter(line: &[u8]) -> Result<Interpreter, Code> {
+    let m = must_read(HOOKS);
+    let mut listing = WorkspaceListing::new();
+    listing.script(&RelPath::new("hooks/fonts.sh").unwrap(), line);
+    match home_plan(&m, &hook_lock(), None, &listing) {
+        Ok(plan) => Ok(plan.hooks[0].interpreter.clone()),
+        Err(report) => {
+            let codes: Vec<Code> = report.diagnostics().iter().map(|d| d.code).collect();
+            assert_eq!(codes.len(), 1, "{report:#?}");
+            Err(codes[0])
+        }
+    }
+}
+
+fn machine(program: &str, argument: Option<&str>) -> Result<Interpreter, Code> {
+    Ok(Interpreter::Machine {
+        program: program.to_owned(),
+        argument: argument.map(str::to_owned),
+    })
+}
+
+fn environment(tool: &str, path: &str) -> Result<Interpreter, Code> {
+    Ok(Interpreter::Environment {
+        tool: ToolName::new(tool).unwrap(),
+        path: RelPath::new(path).unwrap(),
+    })
+}
+
+// claim: HOOK-1
+#[test]
+fn hook_interpreters() {
+    let refused = Err(Code::HookInterpreter);
+    let long = [b"#!/bin/sh ".as_slice(), &[b'x'; 246]].concat();
+    assert_eq!(long.len(), 256);
+    let longest = [b"#!/bin/sh ".as_slice(), &[b'x'; 245]].concat();
+    let table: Vec<(&[u8], Result<Interpreter, Code>)> = vec![
+        // No `#!`: the machine's shell.
+        (b"echo fonts", machine("/bin/sh", None)),
+        (b"", machine("/bin/sh", None)),
+        (b"# a comment", machine("/bin/sh", None)),
+        // `env NAME`: the environment's command, else the tool's `bin/NAME`.
+        (
+            b"#!/usr/bin/env python3",
+            environment("python", "bin/python3"),
+        ),
+        (b"#!/bin/env python3", environment("python", "bin/python3")),
+        (b"#! /usr/bin/env  jq ", environment("jq", "jq")),
+        (
+            b"#!/usr/bin/env python",
+            environment("python", "bin/python"),
+        ),
+        // Neither: the machine's `PATH` is never searched.
+        (b"#!/usr/bin/env bash", refused.clone()),
+        (b"#!/usr/bin/env sh", refused.clone()),
+        // An absolute path is the machine's, with the rest as one argument.
+        (b"#!/bin/sh", machine("/bin/sh", None)),
+        (b"#!/bin/bash", machine("/bin/bash", None)),
+        (b"#! /bin/bash -eu", machine("/bin/bash", Some("-eu"))),
+        (b"#!/bin/bash -e -u", machine("/bin/bash", Some("-e -u"))),
+        (b"#!/usr/bin/python3", machine("/usr/bin/python3", None)),
+        (b"#!/usr/bin/envy x", machine("/usr/bin/envy", Some("x"))),
+        (&longest, machine("/bin/sh", Some(&"x".repeat(245)))),
+        // Anything else.
+        (b"#!bash", refused.clone()),
+        (b"#!bin/sh", refused.clone()),
+        (b"#!", refused.clone()),
+        (b"#!   ", refused.clone()),
+        (b"#!/usr/bin/env", refused.clone()),
+        (b"#!/usr/bin/env -S python3 -u", refused.clone()),
+        (b"#!/usr/bin/env python3 -u", refused.clone()),
+        (b"#!/bin/sh\r", refused.clone()),
+        (b"#!/bin/sh\t-e", refused.clone()),
+        (b"#!/bin/\x1bsh", refused.clone()),
+        (b"#!/bin/\xffsh", refused.clone()),
+        (&long, refused.clone()),
+    ];
+    for (line, expected) in table {
+        assert_eq!(
+            interpreter(line),
+            expected,
+            "{:?}",
+            String::from_utf8_lossy(line)
+        );
+    }
+}
+
+#[test]
+fn a_hook_without_its_script_is_refused() {
+    assert_eq!(
+        refused(HOOKS, &hook_lock(), &WorkspaceListing::new()),
+        [Code::HookInterpreter]
+    );
+}
+
+#[test]
+fn a_hook_names_the_tools_of_its_variables_and_its_interpreter() {
+    let text = r#"
+[tools]
+jq = "url:https://example.org/dist/jq"
+
+[environments.fonts.tools]
+python = { url = "https://example.org/dist/python", bin = ["python3"] }
+
+[hooks.fonts]
+run = "hooks/fonts.py"
+env = { FONTS = "~/.fonts", JQ = { tool = "jq", path = "share/*.json" }, PY = { tool = "python" } }
+"#;
+    let m = must_read(text);
+    let lock = lock_of(&[
+        block(&m, "jq", 'b', r#"{ jq = "jq" }"#),
+        block(&m, "python", 'a', r#"{ python3 = "bin/python3" }"#),
+    ]);
+    let mut listing = WorkspaceListing::new();
+    listing.script(&RelPath::new("hooks/fonts.py").unwrap(), "#!/bin/sh");
+    let plan = home_plan(&m, &lock, None, &listing).unwrap();
+    // `python` is of another environment: the hook names it, so the plan
+    // has it, and the default's commands do not.
+    let tools: Vec<&str> = plan.tools.iter().map(|tool| tool.name.as_str()).collect();
+    assert_eq!(tools, ["jq", "python"]);
+    assert_eq!(
+        rows(&plan),
+        [(
+            "~/.local/bin/jq".to_owned(),
+            Mode::Link,
+            "tool:jq/jq".to_owned()
+        )]
+    );
+    assert!(plan.destinations[0].command);
+    let names: Vec<&str> = plan.hooks[0]
+        .env
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(names, ["FONTS", "JQ", "PY"]);
+    assert_eq!(
+        wanted(&m).scripts,
+        [RelPath::new("hooks/fonts.py").unwrap()]
+    );
+}
+
+const RULES: &str = r#"
+[home]
+exclude = ["README.md", "**/*.bak", ".cache"]
+
+[files]
+"~/.bashrc" = "block"
+"~/.config/git/config" = "copy"
+"~/.config/nvim" = { link = "nvim", exclude = ["**/*.swp"] }
+"/etc/motd" = { copy = "etc/motd" }
+"#;
+
+#[test]
+fn the_single_layer_rule() {
+    let mut listing = listing(&[
+        "home/.bashrc",
+        "home/.config/git/config",
+        "home/.profile",
+        "home/README.md",
+        "home/.config/x.bak",
+        "home/.cache/deep/file",
+        "nvim/init.lua",
+        "nvim/lua/a.lua",
+        "nvim/lua/.a.lua.swp",
+        "etc/motd",
+        "elsewhere/ignored",
+    ]);
+    listing.leaf("home/bin/tool", Leaf::File { executable: true });
+    listing.leaf("home/.link", Leaf::Link);
+    let plan = planned(RULES, &lock_of(&[]), None, &listing);
+    let row = |d: &str, mode, from: &str| (d.to_owned(), mode, from.to_owned());
+    assert_eq!(
+        rows(&plan),
+        [
+            row("/etc/motd", Mode::Copy, "etc/motd"),
+            row("~/.bashrc", Mode::Block, "home/.bashrc"),
+            row(
+                "~/.config/git/config",
+                Mode::Copy,
+                "home/.config/git/config"
+            ),
+            row("~/.config/nvim/init.lua", Mode::Link, "nvim/init.lua"),
+            row("~/.config/nvim/lua/a.lua", Mode::Link, "nvim/lua/a.lua"),
+            row("~/.link", Mode::Link, "home/.link"),
+            row("~/.profile", Mode::Link, "home/.profile"),
+            row("~/bin/tool", Mode::Link, "home/bin/tool"),
+        ]
+    );
+    let leaf = |d: &str| {
+        plan.destinations
+            .iter()
+            .find(|p| p.destination.as_str() == d)
+            .map(|p| match &p.content {
+                Content::File { leaf, .. } => *leaf,
+                Content::Tool { .. } => panic!("{d} is a tool's"),
+            })
+            .unwrap()
+    };
+    assert_eq!(leaf("~/bin/tool"), Leaf::File { executable: true });
+    assert_eq!(leaf("~/.link"), Leaf::Link);
+    assert!(plan.warnings.is_empty());
+    let m = must_read(RULES);
+    assert_eq!(
+        wanted(&m).trees,
+        [
+            RelPath::new("etc/motd").unwrap(),
+            RelPath::new("nvim").unwrap()
+        ]
+    );
+}
+
+#[test]
+fn an_entry_without_a_source_is_refused() {
+    let lock = lock_of(&[]);
+    // No file under `home/` for a bare mode.
+    assert_eq!(
+        refused("[files]\n\"~/.bashrc\" = \"block\"\n", &lock, &listing(&[])),
+        [Code::FilesSource]
+    );
+    // A source the workspace does not have.
+    assert_eq!(
+        refused(
+            "[files]\n\"~/.x\" = { copy = \"missing\" }\n",
+            &lock,
+            &listing(&["home/.y"])
+        ),
+        [Code::FilesSource]
+    );
+    // A block comes from one file.
+    assert_eq!(
+        refused(
+            "[files]\n\"~/.x\" = { block = \"tree\" }\n",
+            &lock,
+            &listing(&["tree/a"])
+        ),
+        [Code::FilesSource]
+    );
+}
+
+#[test]
+fn a_hidden_home_file_is_refused() {
+    assert_eq!(
+        refused(
+            "[files]\n\"~/.x\" = { copy = \"other/x\" }\n",
+            &lock_of(&[]),
+            &listing(&["home/.x", "other/x"])
+        ),
+        [Code::HiddenHomeFile]
+    );
+}
+
+#[test]
+fn clashing_destinations_are_refused() {
+    let lock = lock_of(&[]);
+    // A tree and an entry of the same table give one destination.
+    assert_eq!(
+        refused(
+            "[files]\n\"~/.d\" = { link = \"tree\" }\n\"~/.d/a\" = { copy = \"other\" }\n",
+            &lock,
+            &listing(&["tree/a", "other"])
+        ),
+        [Code::DestinationClash]
+    );
+    // A destination inside another.
+    assert_eq!(
+        refused(
+            "[files]\n\"~/.d\" = { link = \"file\" }\n",
+            &lock,
+            &listing(&["file", "home/.d/inner"])
+        ),
+        [Code::DestinationClash]
+    );
+    // Two that differ only in case.
+    assert_eq!(
+        refused("", &lock, &listing(&["home/.Config", "home/.config"])),
+        [Code::DestinationClash]
+    );
+    // A name that is not UTF-8 is never converted.
+    let mut odd = WorkspaceListing::new();
+    odd.leaf(b"home/\xff".to_vec(), FILE);
+    assert_eq!(refused("", &lock, &odd), [Code::InvalidPath]);
+}
+
+#[test]
+fn a_command_and_an_entry_at_one_destination_clash() {
+    let text = r#"
+[tools]
+jq = "url:https://example.org/dist/jq"
+"#;
+    let m = must_read(text);
+    let lock = lock_of(&[block(&m, "jq", 'b', r#"{ jq = "jq" }"#)]);
+    assert_eq!(
+        refused(text, &lock, &listing(&["home/.local/bin/jq"])),
+        [Code::DestinationClash]
+    );
+}
+
+#[test]
+fn an_unmatched_home_directory_is_a_warning() {
+    let mut listing = listing(&["home/.a", "home.work/.b", "home.typo/.c"]);
+    listing.home_dir("home.work");
+    listing.home_dir("home.typo");
+    let plan = planned("[environments.work]\n", &lock_of(&[]), None, &listing);
+    let codes: Vec<Code> = plan.warnings.iter().map(|w| w.code).collect();
+    assert_eq!(codes, [Code::UnmatchedHomeDirectory]);
+    assert!(plan.warnings[0].message.contains("home.typo/"));
+    // A layer that is not applied contributes nothing.
+    assert_eq!(rows(&plan).len(), 1);
+}
+
+#[test]
+fn path_globs() {
+    let glob = |text: &str| Glob::path(text).unwrap();
+    for (pattern, path, expected) in [
+        ("*.md", "README.md", true),
+        ("*.md", "docs/README.md", false),
+        ("**/*.md", "docs/README.md", true),
+        ("**/*.md", "README.md", true),
+        ("**/*.md", "a/b/c.md", true),
+        ("docs/**", "docs/a/b", true),
+        ("docs/**", "docs", true),
+        ("docs/*", "docs/a/b", false),
+        ("a/**/z", "a/z", true),
+        ("a/**/z", "a/b/c/z", true),
+        ("a/**/z", "a/b/c", false),
+        ("?.txt", "a.txt", true),
+        ("?.txt", "ab.txt", false),
+    ] {
+        assert_eq!(
+            matches(&glob(pattern), path),
+            expected,
+            "{pattern} on {path}"
+        );
+    }
+}

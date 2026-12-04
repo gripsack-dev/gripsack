@@ -53,7 +53,7 @@ pub enum Severity {
 }
 
 /// The codes (docs/spec/cli.md): `E01xx` for `gripsack.toml`, `E02xx` for the
-/// lock and inference, `E03xx` for fetching, `E04xx` for the workspace. A code keeps its meaning forever. The
+/// lock and inference, `E03xx` for fetching, `E04xx` for the workspace, `E05xx` for deployment. A code keeps its meaning forever. The
 /// codes of the other areas are added by the components that report them.
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -128,8 +128,32 @@ pub enum Code {
     NoWorkspace = 404,
     /// `E0405`: `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write.
     InitRefused = 405,
+    /// `E0501`: a destination holds an object Gripsack did not put there.
+    ForeignObject = 501,
+    /// `E0502`: the state directory was written by a `grip` before 1.0.
+    StatePredates = 502,
+    /// `E0503`: the generation that was asked for does not exist.
+    NoSuchGeneration = 503,
+    /// `E0504`: the managed block of a file is malformed.
+    MalformedBlock = 504,
+    /// `E0505`: a hook failed; the generation stands.
+    HookFailed = 505,
+    /// `E0506`: a directory or a special file stands at a destination.
+    NotAFile = 506,
+    /// `E0507`: a destination's directory resolves into the workspace or the state directory.
+    DestinationInside = 507,
+    /// `E0508`: a generation names an object the store does not hold.
+    MissingObject = 508,
     /// `E0509`: the state directory has lost its shape or cannot be used.
     StateDirectory = 509,
+    /// `W0510`: an object converge did not expect came out of a destination and is kept.
+    KeptUnexpected = 510,
+    /// `W0511`: a destination is on a filesystem without atomic exchange.
+    NoAtomicExchange = 511,
+    /// `W0512`: what a generation displaced could not be put back, or is no longer carried, and is kept.
+    KeptDisplaced = 512,
+    /// `E0513`: a hook's interpreter is a path at which this machine has no executable file.
+    NoInterpreter = 513,
 }
 
 impl Code {
@@ -182,7 +206,19 @@ impl Code {
         Code::CommandNotFound,
         Code::NoWorkspace,
         Code::InitRefused,
+        Code::ForeignObject,
+        Code::StatePredates,
+        Code::NoSuchGeneration,
+        Code::MalformedBlock,
+        Code::HookFailed,
+        Code::NotAFile,
+        Code::DestinationInside,
+        Code::MissingObject,
         Code::StateDirectory,
+        Code::KeptUnexpected,
+        Code::NoAtomicExchange,
+        Code::KeptDisplaced,
+        Code::NoInterpreter,
     ];
 
     /// The codes [`lock::read`](crate::lock::read) can report, besides
@@ -225,7 +261,11 @@ impl Code {
 
     pub fn severity(self) -> Severity {
         match self {
-            Code::HomeOnlyTable | Code::UnmatchedHomeDirectory => Severity::Warning,
+            Code::HomeOnlyTable
+            | Code::UnmatchedHomeDirectory
+            | Code::KeptUnexpected
+            | Code::NoAtomicExchange
+            | Code::KeptDisplaced => Severity::Warning,
             Code::TomlSyntax
             | Code::UnknownKey
             | Code::WrongType
@@ -269,6 +309,15 @@ impl Code {
             | Code::HostCannotRun
             | Code::NoSuchEnvironment
             | Code::CommandNotFound
+            | Code::ForeignObject
+            | Code::StatePredates
+            | Code::NoSuchGeneration
+            | Code::MalformedBlock
+            | Code::HookFailed
+            | Code::NotAFile
+            | Code::DestinationInside
+            | Code::MissingObject
+            | Code::NoInterpreter
             | Code::StateDirectory
             | Code::NoWorkspace
             | Code::InitRefused => Severity::Error,

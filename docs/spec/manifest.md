@@ -30,10 +30,22 @@ pub enum FileRule { Link(Origin), Copy(Origin), Block(Origin), Tool { tool: Tool
 pub enum Origin { Mirror, Workspace { path: RelPath, exclude: Vec<Glob> } }   // "link" is Link(Mirror)
 
 pub fn resolve(m: &Manifest, lock: &Lock, env: Option<&EnvName>, host: &HostFacts) -> Result<ResolvedEnv, Report>;
-pub fn home_plan(m: &Manifest, lock: &Lock, env: Option<&EnvName>, tree: &WorkspaceListing) -> Result<Vec<DestinationPlan>, Report>;
+pub fn declared(m: &Manifest, lock: &Lock, env: Option<&EnvName>) -> Result<ResolvedEnv, Report>;   // resolve without the host check
+pub fn wanted(m: &Manifest) -> Wanted;                                       // the trees and scripts the engine lists besides home/ and home.NAME/
+pub fn home_plan(m: &Manifest, lock: &Lock, env: Option<&EnvName>, tree: &WorkspaceListing) -> Result<HomePlan, Report>;
+
+pub struct HomePlan { pub env: Option<EnvName>, pub destinations: Vec<DestinationPlan>, pub hooks: Vec<HookPlan>,
+                      pub tools: Vec<ResolvedTool>, pub commands: Map<CommandName, StorePath>, pub vars: Map<VarName, EnvValue>,
+                      pub mirrors: Vec<(UrlPrefix, UrlPrefix)>, pub warnings: Vec<Diagnostic> }
+pub struct DestinationPlan { pub destination: Destination, pub mode: Mode, pub content: Content, pub command: bool,
+                             pub layer: Option<EnvName>, pub span: Option<Span> }
+pub enum Content { File { path: RelPath, leaf: Leaf }, Tool { tool: ToolName, path: ToolPath } }   // a file of the workspace, or a tool's tree or an entry of it
+pub enum ToolPath { Root, Path(RelPath), Glob(Glob) }                        // the engine finds a glob's one match in the tree (E0126)
+pub struct HookPlan { pub name: HookName, pub script: RelPath, pub interpreter: Interpreter, pub env: Vec<(VarName, HookVar)>, pub layer: Option<EnvName> }
+pub enum Interpreter { Environment { tool: ToolName, path: RelPath }, Machine { program: String, argument: Option<String> } }
 ```
 
-`Map` is an ordered map keyed by a newtype. `Spanned<T>` is a value with its byte range. `resolve` and `home_plan` are pure joins: the engine supplies the listing of `home/` and the host facts as data.
+`Map` is an ordered map keyed by a newtype. `Spanned<T>` is a value with its byte range. `resolve` and `home_plan` are pure joins: the engine supplies the listing of `home/` and the host facts as data. The plan is everything a generation is made from: the destinations (a command of a tool, a file of the merged home tree, an entry of the merged `[files]` table), the hooks with their interpreters, the tools all of these name, the session's variables and the download mirrors. `home_plan` takes no host facts, so it plans any environment on any machine; whether this machine can run a tool is `resolve`'s question, asked by `apply`.
 
 ## Stages
 
