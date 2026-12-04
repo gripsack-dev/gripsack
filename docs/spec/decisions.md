@@ -213,3 +213,14 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 
 ### D-0070 Trees outside the store, unlistable ancestors and a deferred host probe (2026-12-04)
 **Context.** #553, #547, #548. **Decision.** A `git:` tool is checked out again at launch as the tree the lock names (`E0302` on a mismatch, `E0305` when `git` fails), and `git` is not started when the store holds the tree. A `path:` tool is not copied into the store: its commands link to the workspace, and the environment directory of an environment with `path:` tools is named by `EnvDigest::with_trees` (the D-0065 digest with each such tool's name and absolute directory), so two workspaces never share one. Opening a directory needs search permission, not read: the adapter holds an unreadable directory with `O_PATH`, and listing it is `EACCES`. `Host` may defer its glibc probe to first use, so only commands that need it run `ldd`; activation never asks it (ENV-7). **Rejected.** A traversal method on `FsRead`; copying a `path:` tree into the store (a `path:` tool is the working tree as it is now).
+
+### D-0073 How commands write (2026-12-04)
+**Context.** #483, #474. **Decision.**
+- Every command returns an outcome or a `Report`, and `dispatch` renders it through the `Output` it is given; nothing prints directly. Colour follows stderr, where diagnostics go.
+- Progress (`Locking N tools`, what `sync`/`run`/`shell` lock on the way) goes to stderr only on a terminal or under the global `--verbose`; statements of what changed (`Locked`, `Updated`, `Would …`, `Created`) are always written.
+- One spelling per option, except `-e`/`--env`: `--dir` and `-y` are gone.
+- `E0701` answers a reserved command and a 1.0.0 command a development build lacks. `self-update --check` exits 1 when a newer release exists.
+- Engine failures without a code of their own are `E0509`. A command that is found but cannot be started is `E0403` until it earns its own code (#527).
+- Diagnostics render with `annotate-snippets`; one fixture per code holds the exact output (CLI-2).
+
+**Rejected.** Progress always on stderr: `grip run -- CMD | …` would talk about locking in every script.
