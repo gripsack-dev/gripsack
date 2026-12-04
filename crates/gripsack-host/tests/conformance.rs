@@ -8,6 +8,7 @@
 use gripsack_engine::port::conformance;
 use gripsack_host::clock::MonotonicClock;
 use gripsack_host::fs::RealFs;
+use gripsack_host::locks::FlockLocks;
 use gripsack_host::net::spool::TempSpool;
 
 #[test]
@@ -23,7 +24,20 @@ fn monotonic_clock_meets_the_suite() {
 
 #[test]
 fn host_facts_meet_the_suite() {
+    let _alone = SPAWNING.lock().unwrap();
     conformance::host(&gripsack_host::host::host_facts());
+}
+
+/// A child between `fork` and `exec` holds a copy of every descriptor of
+/// this process, a lock's included, so the lock suite does not run while
+/// another test of this binary spawns.
+static SPAWNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn flock_locks_meet_the_suite() {
+    let _alone = SPAWNING.lock().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    conformance::locks(&FlockLocks::new(home.path().join("locks")));
 }
 
 #[test]

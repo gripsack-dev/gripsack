@@ -29,7 +29,7 @@ mod clock;
 pub mod conformance;
 mod errno;
 mod host;
-pub mod locks;
+mod locks;
 mod mem;
 pub mod net;
 pub mod spawn;
@@ -38,6 +38,7 @@ mod spool;
 pub use clock::{Clock, MemClock};
 pub use errno::Errno;
 pub use host::Host;
+pub use locks::{Locks, MemGuard, MemLocks};
 pub use mem::{
     Crash, CrashKinds, CrashPoint, Exploration, ExploreError, ExternalWrite, Lost, MemDir, MemFile,
     MemFs, Operation, PendingBound, TraceEvent, Violation, explore,

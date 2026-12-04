@@ -224,6 +224,41 @@ fn a_written_host_meets_the_suite() {
     ));
 }
 
+/// The lock suite, for any [`Locks`] nobody else is using. It asks only
+/// what never waits: a request that would have to wait is the adapter's own
+/// test, because the fake reports it and the real one sleeps.
+pub fn locks<L: Locks>(locks: &L) {
+    let (store, lifecycle) = (name("store"), name("lifecycle"));
+    assert!(!locks.held(&store).unwrap(), "never locked, so not held");
+
+    // shared holders coexist, and the lock is held until the last lets go
+    let first = locks.shared(&store).unwrap();
+    assert!(locks.held(&store).unwrap());
+    let second = locks.shared(&store).unwrap();
+    drop(first);
+    assert!(locks.held(&store).unwrap());
+    drop(second);
+    assert!(!locks.held(&store).unwrap());
+
+    // an exclusive holder is seen, names are independent, and a released
+    // lock can be taken again
+    let writer = locks.exclusive(&store).unwrap();
+    assert!(locks.held(&store).unwrap());
+    assert!(!locks.held(&lifecycle).unwrap());
+    let other = locks.exclusive(&lifecycle).unwrap();
+    drop(writer);
+    assert!(!locks.held(&store).unwrap());
+    assert!(locks.held(&lifecycle).unwrap());
+    drop(locks.exclusive(&store).unwrap());
+    drop(other);
+    assert!(!locks.held(&lifecycle).unwrap());
+}
+
+#[test]
+fn mem_locks_meet_the_suite() {
+    locks(&MemLocks::new());
+}
+
 #[test]
 fn mem_clock_meets_the_suite() {
     clock(&MemClock::new());
