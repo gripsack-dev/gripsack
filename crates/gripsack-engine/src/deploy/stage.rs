@@ -1,3 +1,1131 @@
 //! Spec: docs/spec/deploy.md
 //!
-//! Stage, commit and converge (stage).
+//! Stage: the generation a home plan asks for, written under
+//! `generations/N` before anything in `$HOME` changes.
+//!
+//! - [`listing`] reads the workspace for `home_plan`: `home/`, every
+//!   `home.NAME/`, the trees `[files]` names and the first line of each
+//!   hook's script.
+//! - [`planned`] turns the plan into a generation: each destination's
+//!   object (a one-entry tree named by the destination, the digest of a
+//!   block's content, or a tool's path), each hook's script, program and
+//!   digest. It reads and never writes, so `plan` uses it; a hook whose
+//!   program is the machine's and is missing is `E0513` here.
+//! - [`preview`] observes and decides, and performs nothing (`grip plan`).
+//! - [`stage`] observes every destination, spends the consent of
+//!   `--take-over` by storing what stands and recording it as the entry's
+//!   `displaced` (D-0045), refuses the whole apply when any destination is
+//!   Drift without it, and otherwise publishes every object (links under
+//!   `store/`, everything else under `private/`: `deploy::area`), syncs both
+//!   roots, and writes `generations/N` under `staging/` and renames it into
+//!   place.
+use super::generation::{self, Displaced, Generation, Hook, Mode, Slot};
+use super::observe::{self, Bits, Directories, Place, block_digest, one};
+use super::{
+    DeployCaps, DeployError, Layout, Settled, Staged, commit, hooks, layout, read_generation,
+};
+use crate::env::State;
+use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
+use crate::store::tree::Node;
+use crate::store::{self, Area, Home, Sha256, object};
+use crate::workspace;
+use gripsack_kernel::deploy::{self as kernel, Action, Entry, Kept, Live};
+use gripsack_kernel::publication::{self, Allocation};
+use gripsack_kernel::GenerationId;
+use gripsack_manifest::home::{
+    self, Content, DestinationPlan, HomePlan, HookVar, Interpreter, Leaf, ToolPath, WorkspaceListing,
+};
+use gripsack_manifest::model::{EnvValue, Manifest, Source};
+use gripsack_manifest::resolve::ResolvedTool;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// The manifest's name in a generation.
+pub const MANIFEST: &str = "manifest";
+
+const SHARED: Permissions = Permissions::new(0o711);
+const PRIVATE: Permissions = Permissions::new(0o700);
+const FILE: Permissions = Permissions::new(0o600);
+
+// ---- the listing -----------------------------------------------------------
+
+fn path_bytes(path: &str) -> Vec<u8> {
+    path.as_bytes().to_vec()
+}
+
+/// Every file and link below `dir`, whose path from the workspace is
+/// `prefix`.
+fn walk<F: FsRead>(
+    fs: &F,
+    dir: &F::Dir,
+    prefix: &str,
+    listing: &mut WorkspaceListing,
+) -> io::Result<()> {
+    for name in fs.read_dir(dir)? {
+        let Some(text) = name.as_os_str().to_str() else {
+            continue;
+        };
+        let path = format!("{prefix}/{text}");
+        let meta = fs.metadata(dir, &name)?;
+        match meta.kind {
+            ObjectKind::Dir => walk(fs, &fs.open_dir(dir, &name)?, &path, listing)?,
+            ObjectKind::File => listing.leaf(
+                path_bytes(&path),
+                Leaf::File {
+                    executable: meta.permissions.bits() & 0o111 != 0,
+                },
+            ),
+            ObjectKind::Symlink => listing.leaf(path_bytes(&path), Leaf::Link),
+            ObjectKind::Other => {}
+        }
+    }
+    Ok(())
+}
+
+/// What `home_plan` reads of the workspace at `workspace`.
+///
+/// # Errors
+///
+/// What the port refuses; a path that is not there is not listed.
+pub fn listing<F: FsRead>(
+    fs: &F,
+    workspace: &Path,
+    manifest: &Manifest,
+) -> io::Result<WorkspaceListing> {
+    let mut listing = WorkspaceListing::new();
+    let mut reached = workspace::reach(fs, workspace)?;
+    let root = reached
+        .dirs
+        .pop()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    for name in fs.read_dir(&root)? {
+        let Some(text) = name.as_os_str().to_str() else {
+            continue;
+        };
+        let home = text == home::HOME_TREE;
+        let layer = text.starts_with("home.");
+        if !(home || layer) || fs.metadata(&root, &name)?.kind != ObjectKind::Dir {
+            continue;
+        }
+        if layer {
+            listing.home_dir(path_bytes(text));
+        }
+        walk(fs, &fs.open_dir(&root, &name)?, text, &mut listing)?;
+    }
+    let wanted = home::wanted(manifest);
+    for tree in &wanted.trees {
+        let path = workspace.join(tree.as_str());
+        if let Some((dir, name, kind)) = located(fs, &path)? {
+            match kind {
+                ObjectKind::Dir => {
+                    walk(fs, &fs.open_dir(&dir, &name)?, tree.as_str(), &mut listing)?;
+                }
+                ObjectKind::File => {
+                    let meta = fs.metadata(&dir, &name)?;
+                    listing.leaf(
+                        path_bytes(tree.as_str()),
+                        Leaf::File {
+                            executable: meta.permissions.bits() & 0o111 != 0,
+                        },
+                    );
+                }
+                ObjectKind::Symlink => listing.leaf(path_bytes(tree.as_str()), Leaf::Link),
+                ObjectKind::Other => {}
+            }
+        }
+    }
+    for script in &wanted.scripts {
+        let path = workspace.join(script.as_str());
+        if let Some((dir, name, ObjectKind::File)) = located(fs, &path)? {
+            let bytes = fs.read(&dir, &name)?;
+            let line = bytes.split(|byte| *byte == b'\n').next().unwrap_or_default();
+            listing.script(script, line.to_vec());
+        }
+    }
+    Ok(listing)
+}
+
+/// The directory holding `path`, its name and its kind, following links
+/// above it; `None` when it is not there.
+fn located<F: FsRead>(fs: &F, path: &Path) -> io::Result<Option<(F::Dir, Name, ObjectKind)>> {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Ok(None);
+    };
+    let dir = match workspace::reach(fs, parent) {
+        Ok(mut reached) => match reached.dirs.pop() {
+            Some(dir) => dir,
+            None => return Ok(None),
+        },
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => return Err(error),
+    };
+    let name = Name::new(name)?;
+    match fs.metadata(&dir, &name) {
+        Ok(meta) => Ok(Some((dir, name, meta.kind))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+// ---- the generation a plan asks for ----------------------------------------
+
+/// The content of an object of one entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Body {
+    File { bytes: Vec<u8>, executable: bool },
+    Link { target: PathBuf },
+}
+
+impl Body {
+    fn node(&self) -> Node {
+        match self {
+            Body::File { bytes, executable } => Node::File {
+                executable: *executable,
+                content: Sha256::of(bytes),
+            },
+            Body::Link { target } => Node::Link {
+                target: target.as_os_str().as_encoded_bytes().to_vec(),
+            },
+        }
+    }
+}
+
+/// An object stage publishes: the tree of one entry `name`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Publish {
+    pub area: Area,
+    pub name: Name,
+    pub body: Body,
+}
+
+impl Publish {
+    pub fn digest(&self) -> Sha256 {
+        one(&self.name, self.body.node())
+    }
+
+    /// Where it is, below the state directory.
+    pub fn path(&self) -> String {
+        let root = match self.area {
+            Area::Shared => "store",
+            Area::Private => "private",
+        };
+        format!(
+            "{root}/{}/{}",
+            self.digest(),
+            self.name.as_os_str().to_string_lossy()
+        )
+    }
+}
+
+/// The generation a plan asks for, before anything is observed: a copy's
+/// private bit and what a destination displaced are stage's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Planned {
+    pub generation: Generation,
+    pub publish: Vec<Publish>,
+}
+
+/// The content of the file or link at `path`.
+fn body<F: FsRead>(fs: &F, path: &Path) -> io::Result<Body> {
+    let Some((dir, name, kind)) = located(fs, path)? else {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("{} is not there", path.display()),
+        ));
+    };
+    match kind {
+        ObjectKind::Symlink => Ok(Body::Link {
+            target: fs.read_link(&dir, &name)?,
+        }),
+        ObjectKind::File => {
+            let (file, meta) = fs.open_file_with_metadata(&dir, &name)?;
+            Ok(Body::File {
+                bytes: fs.read_file(&file)?,
+                executable: meta.permissions.bits() & 0o111 != 0,
+            })
+        }
+        ObjectKind::Dir | ObjectKind::Other => Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("{} is not a file", path.display()),
+        )),
+    }
+}
+
+/// Where a tool's tree is: its object in the store, or a `path:` tool's
+/// working tree.
+fn tool_root(tool: &ResolvedTool, state: &Path, workspace: &Path) -> io::Result<PathBuf> {
+    if let Some(tree) = tool.tree {
+        return Ok(state.join("store").join(tree.to_string()));
+    }
+    match &tool.locked.source {
+        Source::Path(path) => Ok(workspace.join(path.as_str())),
+        Source::Github { .. } | Source::Conda { .. } | Source::Git { .. } | Source::Url(_) => {
+            Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("tool `{}` has no tree", tool.name),
+            ))
+        }
+    }
+}
+
+/// Every file and link below `dir`, by its path from it.
+fn files<F: FsRead>(fs: &F, dir: &F::Dir, prefix: &str, out: &mut Vec<String>) -> io::Result<()> {
+    for name in fs.read_dir(dir)? {
+        let Some(text) = name.as_os_str().to_str() else {
+            continue;
+        };
+        let path = if prefix.is_empty() {
+            text.to_owned()
+        } else {
+            format!("{prefix}/{text}")
+        };
+        match fs.metadata(dir, &name)?.kind {
+            ObjectKind::Dir => files(fs, &fs.open_dir(dir, &name)?, &path, out)?,
+            ObjectKind::File | ObjectKind::Symlink => out.push(path),
+            ObjectKind::Other => {}
+        }
+    }
+    Ok(())
+}
+
+/// The path an entry of a tool names: its root, an entry of it, or the one
+/// entry its glob matches.
+fn tool_path<F: FsRead>(
+    fs: &F,
+    plan: &HomePlan,
+    tool: &gripsack_manifest::names::ToolName,
+    path: &ToolPath,
+    state: &Path,
+    workspace: &Path,
+) -> io::Result<PathBuf> {
+    let found = plan
+        .tools
+        .iter()
+        .find(|resolved| resolved.name == *tool)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no tool `{tool}`")))?;
+    let root = tool_root(found, state, workspace)?;
+    match path {
+        ToolPath::Root => Ok(root),
+        ToolPath::Path(path) => Ok(root.join(path.as_str())),
+        ToolPath::Glob(glob) => {
+            let mut reached = workspace::reach(fs, &root)?;
+            let dir = reached
+                .dirs
+                .pop()
+                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+            let mut all = Vec::new();
+            files(fs, &dir, "", &mut all)?;
+            let matched: Vec<&String> = all.iter().filter(|path| home::matches(glob, path)).collect();
+            match matched.as_slice() {
+                [one] => Ok(root.join(one)),
+                _ => Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!(
+                        "`{glob}` matches {} entries of tool `{tool}`, not one",
+                        matched.len()
+                    ),
+                )),
+            }
+        }
+    }
+}
+
+/// The object a `{ tool }` link names: no live file equals it.
+fn tool_object(target: &Path) -> Sha256 {
+    let mut bytes = b"gripsack-tool\0".to_vec();
+    bytes.extend_from_slice(target.as_os_str().as_encoded_bytes());
+    Sha256::of(&bytes)
+}
+
+fn mode(mode: home::Mode) -> Mode {
+    match mode {
+        home::Mode::Link => Mode::Link,
+        home::Mode::Copy => Mode::Copy,
+        home::Mode::Block => Mode::Block,
+    }
+}
+
+/// One destination of the plan, and what it publishes.
+fn destination<F: FsRead>(
+    fs: &F,
+    plan: &HomePlan,
+    at: &DestinationPlan,
+    state: &Path,
+    workspace: &Path,
+) -> Result<(Slot, Option<Publish>), DeployError> {
+    let text = at.destination.as_str();
+    let final_name = text
+        .rsplit('/')
+        .next()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, text.to_owned()))?;
+    let name = Name::new(final_name).map_err(io::Error::from)?;
+    let mode = mode(at.mode);
+    let source_path = match &at.content {
+        Content::File { path, .. } => workspace.join(path.as_str()),
+        Content::Tool { tool, path } => tool_path(fs, plan, tool, path, state, workspace)?,
+    };
+    let mut slot = Slot {
+        destination: text.to_owned(),
+        mode,
+        object: Sha256::of(b""),
+        exec: false,
+        private: false,
+        displaced: None,
+        command: at.command,
+        source: None,
+    };
+    let tool_link = matches!(at.content, Content::Tool { .. }) && mode == Mode::Link;
+    if tool_link {
+        slot.object = tool_object(&source_path);
+        slot.source = Some(source_path.to_string_lossy().into_owned());
+        return Ok((slot, None));
+    }
+    let body = body(fs, &source_path)?;
+    let publish = match mode {
+        Mode::Link | Mode::Copy => {
+            let publish = Publish {
+                area: if mode == Mode::Link {
+                    Area::Shared
+                } else {
+                    Area::Private
+                },
+                name,
+                body,
+            };
+            slot.object = publish.digest();
+            slot.exec = matches!(publish.body, Body::File { executable: true, .. });
+            if mode == Mode::Link {
+                slot.source = Some(state.join(publish.path()).to_string_lossy().into_owned());
+            }
+            publish
+        }
+        Mode::Block => {
+            let Body::File { bytes, .. } = body else {
+                return Err(DeployError::Io(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("the block of `{text}` comes from a link"),
+                )));
+            };
+            slot.object = block_digest(&bytes);
+            let publish = Publish {
+                area: Area::Private,
+                name,
+                body: Body::File {
+                    bytes,
+                    executable: false,
+                },
+            };
+            slot.source = Some(publish.path());
+            publish
+        }
+    };
+    // `deploy::area` is canonical (PRIV-2): only a link is shared.
+    debug_assert!(
+        (publish.area == Area::Shared)
+            == matches!(kernel::area(mode.kernel()), kernel::Area::Shared)
+    );
+    Ok((slot, Some(publish)))
+}
+
+/// Whether `path` is an executable file of this machine, following links.
+fn executable<F: FsRead>(fs: &F, path: &Path) -> io::Result<bool> {
+    let mut path = path.to_path_buf();
+    for _ in 0..40 {
+        let Some((dir, name, kind)) = located(fs, &path)? else {
+            return Ok(false);
+        };
+        match kind {
+            ObjectKind::Symlink => {
+                let target = fs.read_link(&dir, &name)?;
+                path = path.parent().map_or(target.clone(), |parent| parent.join(&target));
+            }
+            ObjectKind::File => {
+                return Ok(fs.metadata(&dir, &name)?.permissions.bits() & 0o111 != 0);
+            }
+            ObjectKind::Dir | ObjectKind::Other => return Ok(false),
+        }
+    }
+    Ok(false)
+}
+
+fn value(value: &EnvValue, home: &Path) -> String {
+    match value {
+        EnvValue::Literal(text) => text.clone(),
+        EnvValue::UnderHome(rest) => home.join(rest).to_string_lossy().into_owned(),
+    }
+}
+
+/// The generation `plan` asks for, read from the workspace and the store.
+///
+/// # Errors
+///
+/// `E0513` for a hook whose program is the machine's and is not an
+/// executable file here; `E0509` when a source cannot be read.
+pub fn planned<F: FsRead>(
+    fs: &F,
+    plan: &HomePlan,
+    state: &Path,
+    home: &Path,
+    workspace: &Path,
+) -> Result<Planned, DeployError> {
+    let mut slots = Vec::new();
+    let mut publish = Vec::new();
+    for at in &plan.destinations {
+        let (slot, object) = destination(fs, plan, at, state, workspace)?;
+        slots.push(slot);
+        publish.extend(object);
+    }
+    slots.sort_by(|a, b| a.destination.cmp(&b.destination));
+    let mut hooks = Vec::new();
+    for hook in &plan.hooks {
+        let script_path = workspace.join(hook.script.as_str());
+        let Body::File { bytes, .. } = body(fs, &script_path)? else {
+            return Err(DeployError::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("the script of hook `{}` is a link", hook.name),
+            )));
+        };
+        let script_name = Name::new(
+            script_path
+                .file_name()
+                .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?,
+        )
+        .map_err(io::Error::from)?;
+        let script = Publish {
+            area: Area::Private,
+            name: script_name,
+            body: Body::File {
+                bytes,
+                executable: false,
+            },
+        };
+        let (program, argument, machine) = match &hook.interpreter {
+            Interpreter::Environment { tool, path } => (
+                tool_path(fs, plan, tool, &ToolPath::Path(path.clone()), state, workspace)?
+                    .to_string_lossy()
+                    .into_owned(),
+                None,
+                false,
+            ),
+            Interpreter::Machine { program, argument } => {
+                if !executable(fs, Path::new(program))? {
+                    return Err(DeployError::NoInterpreter {
+                        hook: hook.name.to_string(),
+                        program: program.clone(),
+                    });
+                }
+                (program.clone(), argument.clone(), true)
+            }
+        };
+        let mut env = Vec::new();
+        for (name, var) in &hook.env {
+            let text = match var {
+                HookVar::Literal(literal) => value(literal, home),
+                HookVar::Tool { tool, path } => {
+                    tool_path(fs, plan, tool, path, state, workspace)?
+                        .to_string_lossy()
+                        .into_owned()
+                }
+            };
+            env.push((name.to_string(), text));
+        }
+        let identity = (script.digest(), &program, &argument, &env);
+        let digest = Sha256::of(&serde_json::to_vec(&identity).unwrap_or_default());
+        hooks.push(Hook {
+            name: hook.name.to_string(),
+            digest,
+            script: script.path(),
+            program,
+            argument,
+            machine,
+            env,
+        });
+        publish.push(script);
+    }
+    hooks.sort_by(|a, b| a.name.cmp(&b.name));
+    let generation = Generation {
+        format: generation::FORMAT,
+        env: plan.env.as_ref().map(ToString::to_string),
+        mirrors: plan
+            .mirrors
+            .iter()
+            .map(|(from, to)| (from.to_string(), to.to_string()))
+            .collect(),
+        tools: plan
+            .tools
+            .iter()
+            .map(|tool| (tool.name.to_string(), tool.tree.map(|tree| Sha256::from_bytes(*tree.as_bytes()))))
+            .collect(),
+        vars: plan
+            .vars
+            .iter()
+            .map(|(name, value)| match value {
+                EnvValue::Literal(text) => (name.to_string(), text.clone(), false),
+                EnvValue::UnderHome(rest) => (name.to_string(), rest.clone(), true),
+            })
+            .collect(),
+        hooks,
+        slots,
+    };
+    Ok(Planned {
+        generation,
+        publish,
+    })
+}
+
+// ---- observing and deciding ------------------------------------------------
+
+/// What `--take-over` consents to: every drifted destination, or these.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Consent {
+    pub all: bool,
+    /// Destinations as the manifest writes them, or absolute paths.
+    pub paths: Vec<String>,
+}
+
+impl Consent {
+    fn covers(&self, place: &Place, destination: &str) -> bool {
+        self.all
+            || self
+                .paths
+                .iter()
+                .any(|path| path == destination || Path::new(path) == place.path)
+    }
+}
+
+/// A destination where a foreign object stands and nothing consented.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Drifted {
+    pub destination: String,
+    pub path: PathBuf,
+}
+
+/// What a destination is decided to need, as `plan` shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decided {
+    pub destination: String,
+    pub mode: Mode,
+    pub action: Action,
+}
+
+/// What `grip plan` shows: every destination with its action, whether the
+/// manifest equals the current one, and the hooks that are due.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Preview {
+    pub env: Option<String>,
+    pub decided: Vec<Decided>,
+    pub same: bool,
+    pub pending: bool,
+    pub due: Vec<String>,
+}
+
+impl Preview {
+    /// An `apply` would do nothing (`plan --check`, D-0035).
+    pub fn nothing(&self) -> bool {
+        self.same
+            && !self.pending
+            && self.due.is_empty()
+            && self
+                .decided
+                .iter()
+                .all(|decided| matches!(decided.action, Action::Nothing))
+    }
+}
+
+/// The place of a slot.
+fn place(slot: &Slot, home: &Path, state: &Path) -> io::Result<Place> {
+    let served = slot
+        .served()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, slot.destination.clone()))?;
+    Place::new(home, state, &slot.destination, &served)
+}
+
+/// The destination observed as `slot` sees it.
+fn seen<F: Fs>(
+    fs: &F,
+    dirs: &Directories<F::Dir>,
+    place: &Place,
+    slot: &Slot,
+    probe: bool,
+) -> io::Result<Live> {
+    let Some((dir, resolved)) = dirs.reach(fs, &place.parent)? else {
+        return Ok(Live::Absent);
+    };
+    let bits = if probe {
+        dirs.bits(
+            fs,
+            &dir,
+            &resolved,
+            &[&place.name],
+            Some((slot.exec, slot.private)),
+        )?
+    } else {
+        Bits::Kept
+    };
+    observe::live(fs, &dir, place, slot.mode.kernel(), bits)
+}
+
+/// The same, through `FsRead` alone.
+fn seen_read<F: FsRead>(fs: &F, dirs: &Directories<F::Dir>, place: &Place, slot: &Slot) -> io::Result<Live>
+{
+    let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
+        return Ok(Live::Absent);
+    };
+    observe::live(fs, &dir, place, slot.mode.kernel(), Bits::Kept)
+}
+
+/// A copy is private exactly when `landing(standing, exec)` is, where
+/// `standing` is the bits of the file stage found when it is `own`, has the
+/// entry's object, or consent was given.
+fn private_bit(slot: &Slot, from: Option<&Entry>, live: &Live, consented: bool) -> bool {
+    if slot.mode != Mode::Copy {
+        return false;
+    }
+    let Live::Node { object, perm } = live else {
+        return false;
+    };
+    let ours = generation::digest(&slot.object);
+    let standing = kernel::own(from, live) || object.same(&ours) || consented;
+    standing && kernel::private(kernel::landing(Some(*perm), slot.exec))
+}
+
+/// `E0507`: a destination whose directory resolves into the workspace or
+/// the state directory.
+fn inside<F: FsRead>(
+    fs: &F,
+    dirs: &Directories<F::Dir>,
+    place: &Place,
+    workspace: &Path,
+    state: &Path,
+) -> io::Result<bool>
+{
+    let mut path = place.parent.clone();
+    let mut rest = Vec::new();
+    let resolved = loop {
+        if let Some((_, resolved)) = dirs.reach(fs, &path)? {
+            break resolved;
+        }
+        match (path.file_name(), path.parent()) {
+            (Some(name), Some(parent)) => {
+                rest.push(name.to_owned());
+                path = parent.to_path_buf();
+            }
+            _ => break path,
+        }
+    };
+    let mut full = resolved;
+    while let Some(name) = rest.pop() {
+        full.push(name);
+    }
+    Ok(full.starts_with(workspace) || full.starts_with(state))
+}
+
+/// `grip plan`: observe every destination of the current generation and of
+/// the plan, and decide; nothing is written, nothing is probed.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn preview<F: FsRead>(
+    fs: &F,
+    state: &Path,
+    home: &Path,
+    planned: &Planned,
+) -> Result<Preview, DeployError>
+{
+    let dirs = Directories::new(false);
+    let (current, pending, generations, hooks_dir) = match workspace::reach(fs, state) {
+        Ok(mut reached) => match reached.dirs.pop() {
+            Some(dir) => {
+                let phase = super::phase(fs, &dir)?;
+                let (current, pending) = match phase {
+                    super::Phase::Settled { current } => (current, false),
+                    super::Phase::Converging { to, .. } => (Some(to), true),
+                };
+                let open = |name: &str| -> io::Result<Option<F::Dir>> {
+                    match fs.open_dir(&dir, &Name::new(name)?) {
+                        Ok(found) => Ok(Some(found)),
+                        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+                        Err(error) => Err(error),
+                    }
+                };
+                (current, pending, open("generations")?, open("hooks")?)
+            }
+            None => (None, false, None, None),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => (None, false, None, None),
+        Err(error) => return Err(error.into()),
+    };
+    let current = match (current, &generations) {
+        (Some(number), Some(generations)) => Some(read_generation(fs, generations, number)?),
+        _ => None,
+    };
+    let to = &planned.generation;
+    let mut decided = Vec::new();
+    let mut slots: Vec<Slot> = Vec::new();
+    for slot in &to.slots {
+        let from = current.as_ref().and_then(|generation| generation.slot(&slot.destination));
+        let from_entry = from.map(Slot::entry);
+        let place = place(slot, home, state)?;
+        let live = seen_read(fs, &dirs, &place, slot)?;
+        let mut slot = slot.clone();
+        slot.private = private_bit(&slot, from_entry.as_ref(), &live, false);
+        let entry = kernel::carry(from_entry.as_ref(), slot.entry());
+        slot.displaced = entry.displaced.map(|kept| Displaced {
+            object: generation::sha(&kept.object),
+            perm: kept.perm,
+        });
+        let action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
+        decided.push(Decided {
+            destination: slot.destination.clone(),
+            mode: slot.mode,
+            action,
+        });
+        slots.push(slot);
+    }
+    if let Some(current) = &current {
+        for slot in &current.slots {
+            if to.slot(&slot.destination).is_some() {
+                continue;
+            }
+            let place = place(slot, home, state)?;
+            let live = seen_read(fs, &dirs, &place, slot)?;
+            decided.push(Decided {
+                destination: slot.destination.clone(),
+                mode: slot.mode,
+                action: kernel::decide(Some(&slot.entry()), None, &live),
+            });
+        }
+    }
+    decided.sort_by(|a, b| a.destination.cmp(&b.destination));
+    let staged = Generation {
+        slots,
+        ..to.clone()
+    };
+    let same = current.as_ref().is_some_and(|current| *current == staged);
+    let due = match &hooks_dir {
+        Some(dir) => hooks::due(fs, dir, &staged)?,
+        None => staged.hooks.iter().map(|hook| hook.name.clone()).collect(),
+    };
+    Ok(Preview {
+        env: to.env.clone(),
+        decided,
+        same,
+        pending,
+        due,
+    })
+}
+
+/// What stage did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum StageOutcome {
+    /// The manifest equals the current one and every destination is `met`.
+    Unchanged(Settled),
+    /// The manifest equals the current one and some destination is not
+    /// `met`: `pending` is `0`, and converge runs as from no generation.
+    Repair(super::Converging),
+    Staged(Staged),
+    /// Foreign objects stand where nothing consented; nothing was written
+    /// outside the state directory.
+    Refused(Vec<Drifted>),
+}
+
+/// Store what stands at a destination, under `private/`, as the tree of one
+/// entry named by the destination.
+fn take<F: Fs>(fs: &F, home: &Home<F::Dir>, dir: &F::Dir, place: &Place) -> Result<Sha256, DeployError> {
+    let meta = fs.metadata(dir, &place.name)?;
+    let body = match meta.kind {
+        ObjectKind::Symlink => Body::Link {
+            target: fs.read_link(dir, &place.name)?,
+        },
+        ObjectKind::File => Body::File {
+            bytes: fs.read(dir, &place.name)?,
+            executable: meta.permissions.bits() & 0o111 != 0,
+        },
+        ObjectKind::Dir | ObjectKind::Other => {
+            return Err(DeployError::NotAFile(place.path.to_string_lossy().into_owned()));
+        }
+    };
+    put(
+        fs,
+        home,
+        &Publish {
+            area: Area::Private,
+            name: place.name.clone(),
+            body,
+        },
+    )
+}
+
+/// Publish an object of one entry.
+fn put<F: Fs>(fs: &F, home: &Home<F::Dir>, publish: &Publish) -> Result<Sha256, DeployError> {
+    let staged = object::stage(home, fs)?;
+    let written = match &publish.body {
+        Body::Link { target } => fs.symlink(staged.root(), &publish.name, target),
+        Body::File { bytes, executable } => {
+            fs.create_file(staged.root(), &publish.name, FILE)
+                .and_then(|mut file| {
+                    fs.write(&mut file, bytes)?;
+                    fs.set_mode(&file, if *executable { PRIVATE } else { FILE })
+                })
+        }
+    };
+    if let Err(error) = written {
+        object::abandon(staged, home, fs);
+        return Err(error.into());
+    }
+    let sealed = object::seal(staged, None, home, fs)?;
+    Ok(object::publish(sealed, publish.area, home, fs)?)
+}
+
+/// Every object `generation` names is in the store: a rollback restores
+/// exactly or does not start.
+///
+/// # Errors
+///
+/// `E0508` for the first object the store does not hold.
+pub fn present<F: Fs>(
+    fs: &F,
+    state: &State<F::Dir>,
+    generation: &Generation,
+    number: u64,
+) -> Result<(), DeployError> {
+    let home = state.home();
+    let missing = |object: Sha256| DeployError::MissingObject {
+        generation: number,
+        object,
+    };
+    let held = |object: &Sha256| -> Result<bool, DeployError> {
+        Ok(object::present(object, Area::Private, home, fs)?
+            || object::present(object, Area::Shared, home, fs)?)
+    };
+    for slot in &generation.slots {
+        match (slot.mode, &slot.source) {
+            (Mode::Copy, _) => {
+                if !held(&slot.object)? {
+                    return Err(missing(slot.object));
+                }
+            }
+            (Mode::Link | Mode::Block, Some(source)) => {
+                if located(fs, Path::new(source))?.is_none()
+                    && located(fs, &state.path().join(source))?.is_none()
+                {
+                    return Err(missing(slot.object));
+                }
+            }
+            (Mode::Link | Mode::Block, None) => return Err(missing(slot.object)),
+        }
+        if let Some(kept) = slot.displaced
+            && !held(&kept.object)?
+        {
+            return Err(missing(kept.object));
+        }
+    }
+    Ok(())
+}
+
+/// Write `generations/N`: built under `staging/`, given its modes, synced,
+/// and renamed into place, so one that exists is complete.
+fn write_generation<F: Fs>(
+    fs: &F,
+    state: &State<F::Dir>,
+    layout: &Layout<F::Dir>,
+    generation: &Generation,
+    number: u64,
+) -> Result<(), DeployError> {
+    let home = state.home();
+    let staged = object::stage(home, fs)?;
+    let root = staged.root();
+    let built = (|| -> Result<(), DeployError> {
+        let name = |text: &str| -> io::Result<Name> { Ok(Name::new(text)?) };
+        let mut file = fs.create_file(root, &name(MANIFEST)?, FILE)?;
+        fs.write(&mut file, &generation.encode())?;
+        fs.set_mode(&file, FILE)?;
+        fs.sync_file(&file)?;
+        let mut made: Vec<F::Dir> = Vec::new();
+        for top in ["home", "root", "bin"] {
+            made.push(store::shared_dir(fs, root, &name(top)?)?);
+        }
+        for slot in &generation.slots {
+            let (Mode::Link, Some(source), Some(served)) = (slot.mode, &slot.source, slot.served())
+            else {
+                continue;
+            };
+            let mut parts: Vec<&str> = served.split('/').collect();
+            let Some(leaf) = parts.pop() else {
+                continue;
+            };
+            let mut dir: Option<F::Dir> = None;
+            for part in parts {
+                dir = Some(store::shared_dir(fs, dir.as_ref().unwrap_or(root), &name(part)?)?);
+            }
+            let dir = dir.as_ref().unwrap_or(root);
+            fs.symlink(dir, &name(leaf)?, Path::new(source))?;
+            fs.sync_dir(dir)?;
+        }
+        let session = store::private_dir(fs, root, &name("session")?)?;
+        let vars: Vec<(String, EnvValue)> = generation
+            .vars
+            .iter()
+            .map(|(name, value, under)| {
+                (
+                    name.clone(),
+                    if *under {
+                        EnvValue::UnderHome(value.clone())
+                    } else {
+                        EnvValue::Literal(value.clone())
+                    },
+                )
+            })
+            .collect();
+        for (file_name, text) in crate::env::prepare::session(&vars) {
+            let mut file = fs.create_file(&session, &name(file_name)?, FILE)?;
+            fs.write(&mut file, text.as_bytes())?;
+            fs.set_mode(&file, FILE)?;
+            fs.sync_file(&file)?;
+        }
+        fs.sync_dir(&session)?;
+        for dir in &made {
+            fs.sync_dir(dir)?;
+        }
+        fs.set_dir_mode(root, SHARED)?;
+        fs.sync_dir(root)?;
+        Ok(())
+    })();
+    if let Err(error) = built {
+        object::abandon(staged, home, fs);
+        return Err(error);
+    }
+    let number_name = Name::new(number.to_string()).map_err(io::Error::from)?;
+    fs.rename_noreplace(home.staging(), staged.name(), &layout.generations, &number_name)?;
+    fs.sync_dir(&layout.generations)?;
+    fs.sync_dir(home.staging())?;
+    Ok(())
+}
+
+/// Stage the generation `planned` asks for.
+///
+/// # Errors
+///
+/// `E0504` for a block whose markers cannot be placed; `E0506` for a
+/// directory or a special file at a destination; `E0507` for a destination
+/// inside the workspace or the state directory; `E0509` when an effect
+/// failed. Nothing outside the state directory has changed.
+pub fn stage<F: Fs, S>(
+    settled: &Settled,
+    planned: Planned,
+    consent: &Consent,
+    caps: &DeployCaps<'_, F, S>,
+) -> Result<StageOutcome, DeployError> {
+    let fs = caps.fs;
+    let layout = layout(fs, caps.state)?;
+    let state = layout.path.clone();
+    let current = match settled.current {
+        Some(number) => Some(read_generation(fs, &layout.generations, number)?),
+        None => None,
+    };
+    let dirs = Directories::new(true);
+    let mut slots = Vec::new();
+    let mut drifted = Vec::new();
+    let mut actions = Vec::new();
+    for slot in &planned.generation.slots {
+        let place = place(slot, caps.home, &state)?;
+        if inside(fs, &dirs, &place, caps.workspace, &state)? {
+            return Err(DeployError::Inside(slot.destination.clone()));
+        }
+        let from = current.as_ref().and_then(|generation| generation.slot(&slot.destination));
+        let from_entry = from.map(Slot::entry);
+        let live = seen(fs, &dirs, &place, slot, true)?;
+        let consented = consent.covers(&place, &slot.destination);
+        let mut slot = slot.clone();
+        slot.private = private_bit(&slot, from_entry.as_ref(), &live, consented);
+        let mut entry = kernel::carry(from_entry.as_ref(), slot.entry());
+        let mut action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
+        if matches!(action, Action::Drift) {
+            match live {
+                Live::Other => {
+                    if slot.mode == Mode::Block
+                        && let Some((dir, _)) = dirs.reach(fs, &place.parent)?
+                        && fs.metadata(&dir, &place.name)?.kind == ObjectKind::File
+                    {
+                        return Err(DeployError::MalformedBlock(slot.destination.clone()));
+                    }
+                    return Err(DeployError::NotAFile(slot.destination.clone()));
+                }
+                Live::Node { perm, .. } if consented => {
+                    let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
+                        return Err(DeployError::Io(io::ErrorKind::NotFound.into()));
+                    };
+                    let object = take(fs, caps.state.home(), &dir, &place)?;
+                    entry.displaced = Some(Kept {
+                        object: generation::digest(&object),
+                        perm,
+                    });
+                    action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
+                }
+                Live::Absent | Live::Stable | Live::Node { .. } | Live::Span { .. } => {
+                    drifted.push(Drifted {
+                        destination: slot.destination.clone(),
+                        path: place.path.clone(),
+                    });
+                }
+            }
+        }
+        slot.displaced = entry.displaced.map(|kept| Displaced {
+            object: generation::sha(&kept.object),
+            perm: kept.perm,
+        });
+        actions.push(action);
+        slots.push(slot);
+    }
+    let generation = Generation {
+        slots,
+        ..planned.generation
+    };
+    if let (Some(number), Some(current)) = (settled.current, &current)
+        && *current == generation
+    {
+        // Every destination of an equal manifest is on the list: none is
+        // only `from`'s. What drifted there converge reports.
+        if actions.iter().all(|action| matches!(action, Action::Nothing)) {
+            return Ok(StageOutcome::Unchanged(*settled));
+        }
+        return Ok(StageOutcome::Repair(commit::repair(fs, &layout, number)?));
+    }
+    if !drifted.is_empty() {
+        return Ok(StageOutcome::Refused(drifted));
+    }
+    let home = caps.state.home();
+    for object in &planned.publish {
+        let digest = put(fs, home, object)?;
+        if digest != object.digest() {
+            return Err(DeployError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "an object changed while it was staged",
+            )));
+        }
+    }
+    // An object that was already there need not be durable yet.
+    fs.sync_dir(home.store())?;
+    fs.sync_dir(home.private())?;
+    let numbers = commit::numbers(fs, &layout.generations)?;
+    let number = publication::allocate(&Allocation {
+        current: settled.current.map(GenerationId::new),
+        newest: numbers.last().copied().map(GenerationId::new),
+        floor: None,
+    })
+    .ok_or_else(|| io::Error::other("generation numbers are exhausted"))?
+    .value();
+    write_generation(fs, caps.state, &layout, &generation, number)?;
+    Ok(StageOutcome::Staged(Staged {
+        from: settled.current,
+        to: number,
+    }))
+}

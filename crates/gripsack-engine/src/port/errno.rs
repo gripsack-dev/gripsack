@@ -16,6 +16,7 @@ impl Errno {
     pub const AGAIN: Errno = Errno(11);
     pub const ACCES: Errno = Errno(13);
     pub const EXIST: Errno = Errno(17);
+    pub const XDEV: Errno = Errno(18);
     pub const NOTDIR: Errno = Errno(20);
     pub const ISDIR: Errno = Errno(21);
     pub const INVAL: Errno = Errno(22);

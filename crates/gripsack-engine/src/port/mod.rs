@@ -41,7 +41,7 @@ pub use host::{GlibcProbe, Host};
 pub use locks::{Locks, MemGuard, MemLocks};
 pub use mem::{
     Crash, CrashKinds, CrashPoint, Exploration, ExploreError, ExternalWrite, Lost, MemDir, MemFile,
-    MemFs, Operation, PendingBound, TraceEvent, Violation, explore,
+    MemFs, Mount, Operation, PendingBound, TraceEvent, Violation, explore,
 };
 
 pub use net::{Credentials, MemNet, Net, NetError, NetLimits, NetSettings, TokenHost};

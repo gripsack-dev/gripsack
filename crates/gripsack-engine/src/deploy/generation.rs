@@ -1,0 +1,270 @@
+//! Spec: docs/spec/deploy.md
+//!
+//! `generations/N/manifest`: what a generation asks of every destination,
+//! and everything else it records (the environment's name, its download
+//! mirrors, its tools, its variables and its hooks). It is written once, by
+//! stage, and never changes. The kernel reads it as a `deploy::Manifest`:
+//! destinations are interned into [`Interned`], and everything but the
+//! destinations is one digest, `rest`, so that `deploy::same` compares it.
+//!
+//! The file is JSON, `0600`, beside the generation's `home/`, `root/`,
+//! `bin/` and `session/`. A destination is written as the manifest has it
+//! (`~/P` or `/P`); an object as its 64 hexadecimal digits.
+use crate::store::Sha256;
+use gripsack_kernel::deploy::{self, Entry, Kept, Manifest, Slot as KernelSlot};
+use gripsack_kernel::{DestId, Digest};
+use serde::{Deserialize, Serialize};
+use std::io;
+
+/// The only format a generation is written in.
+pub const FORMAT: u32 = 1;
+
+/// How an entry reaches its destination, as the manifest spells it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Link,
+    Copy,
+    Block,
+}
+
+impl Mode {
+    pub fn kernel(self) -> deploy::Mode {
+        match self {
+            Mode::Link => deploy::Mode::Link,
+            Mode::Copy => deploy::Mode::Copy,
+            Mode::Block => deploy::Mode::Block,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            Mode::Link => "link",
+            Mode::Copy => "copy",
+            Mode::Block => "block",
+        }
+    }
+}
+
+/// What stood at a destination, with all its permission bits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Displaced {
+    pub object: Sha256,
+    pub perm: u16,
+}
+
+/// One destination of a generation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Slot {
+    /// `~/P` or `/P`, as the plan has it.
+    pub destination: String,
+    pub mode: Mode,
+    /// What a link resolves to, a copy is written from, or the digest of a
+    /// block's normalized content.
+    pub object: Sha256,
+    pub exec: bool,
+    pub private: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub displaced: Option<Displaced>,
+    /// A command of a tool: its link is `bin/NAME` of the generation.
+    #[serde(default)]
+    pub command: bool,
+    /// For a link, the path the generation's link names; for a block, the
+    /// path of the file that holds its content. A copy is always
+    /// `private/OBJECT/NAME`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+impl Slot {
+    pub fn entry(&self) -> Entry {
+        Entry {
+            mode: self.mode.kernel(),
+            object: digest(&self.object),
+            exec: self.exec,
+            private: self.private,
+            displaced: self.displaced.map(|kept| Kept {
+                object: digest(&kept.object),
+                perm: kept.perm,
+            }),
+        }
+    }
+
+    /// Where the generation's link for this destination is, below the
+    /// generation: `bin/NAME`, `home/P` or `root/P`.
+    pub fn served(&self) -> Option<String> {
+        served(&self.destination, self.command)
+    }
+}
+
+/// `bin/NAME` for a command, `home/P` for `~/P`, `root/P` for `/P`.
+pub fn served(destination: &str, command: bool) -> Option<String> {
+    if command {
+        let name = destination.rsplit('/').next()?;
+        return Some(format!("bin/{name}"));
+    }
+    if let Some(rest) = destination.strip_prefix("~/") {
+        return Some(format!("home/{rest}"));
+    }
+    destination
+        .strip_prefix('/')
+        .map(|rest| format!("root/{rest}"))
+}
+
+/// A hook as the generation records it: everything that makes it due.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hook {
+    pub name: String,
+    /// Over its script, its program, its variables and the tools it names.
+    pub digest: Sha256,
+    /// The script's object, `private/DIGEST/NAME` below the state directory.
+    pub script: String,
+    /// The program, an absolute path.
+    pub program: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub argument: Option<String>,
+    /// The program is the machine's: whether it exists is asked at stage.
+    pub machine: bool,
+    /// Its own variables, resolved, ascending by name.
+    #[serde(default)]
+    pub env: Vec<(String, String)>,
+}
+
+/// A generation's manifest.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Generation {
+    pub format: u32,
+    /// The environment; `None` is the default.
+    pub env: Option<String>,
+    /// The download mirrors, ascending.
+    #[serde(default)]
+    pub mirrors: Vec<(String, String)>,
+    /// Every tool the plan names, with its tree.
+    #[serde(default)]
+    pub tools: Vec<(String, Option<Sha256>)>,
+    /// The session's variables, as the shells write them: the value and
+    /// whether it is below `$HOME`.
+    #[serde(default)]
+    pub vars: Vec<(String, String, bool)>,
+    #[serde(default)]
+    pub hooks: Vec<Hook>,
+    /// Ascending by destination.
+    pub slots: Vec<Slot>,
+}
+
+impl Generation {
+    /// Everything but the destinations, as one digest.
+    pub fn rest(&self) -> Sha256 {
+        let rest = (&self.env, &self.mirrors, &self.tools, &self.vars, &self.hooks);
+        Sha256::of(&serde_json::to_vec(&rest).unwrap_or_default())
+    }
+
+    pub fn encode(&self) -> Vec<u8> {
+        let mut bytes = serde_json::to_vec_pretty(self).unwrap_or_default();
+        bytes.push(b'\n');
+        bytes
+    }
+
+    /// # Errors
+    ///
+    /// `InvalidData` for a manifest that is not one of this format.
+    pub fn decode(bytes: &[u8]) -> io::Result<Self> {
+        let generation: Generation = serde_json::from_slice(bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        if generation.format != FORMAT {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("a generation of format {}", generation.format),
+            ));
+        }
+        Ok(generation)
+    }
+
+    pub fn slot(&self, destination: &str) -> Option<&Slot> {
+        self.slots
+            .binary_search_by(|slot| slot.destination.as_str().cmp(destination))
+            .ok()
+            .and_then(|index| self.slots.get(index))
+    }
+
+    /// Every object the generation names, displaced ones included.
+    pub fn objects(&self) -> Vec<Sha256> {
+        let mut out = Vec::new();
+        for slot in &self.slots {
+            out.push(slot.object);
+            if let Some(kept) = slot.displaced {
+                out.push(kept.object);
+            }
+        }
+        out
+    }
+}
+
+pub fn digest(sha: &Sha256) -> Digest {
+    Digest::from_bytes(*sha.as_bytes())
+}
+
+pub fn sha(digest: &Digest) -> Sha256 {
+    Sha256::from_bytes(*digest.as_bytes())
+}
+
+/// Every destination of the manifests of one convergence, ascending: a
+/// `DestId` is an index into it, so the slots of each manifest ascend.
+#[derive(Debug, Clone, Default)]
+pub struct Interned {
+    paths: Vec<String>,
+}
+
+impl Interned {
+    pub fn new<'a>(generations: impl IntoIterator<Item = &'a Generation>) -> Self {
+        let mut paths: Vec<String> = generations
+            .into_iter()
+            .flat_map(|generation| generation.slots.iter().map(|slot| slot.destination.clone()))
+            .collect();
+        paths.sort();
+        paths.dedup();
+        Self { paths }
+    }
+
+    pub fn id(&self, destination: &str) -> Option<DestId> {
+        let index = self
+            .paths
+            .binary_search_by(|path| path.as_str().cmp(destination))
+            .ok()?;
+        u32::try_from(index).ok().map(DestId::new)
+    }
+
+    pub fn path(&self, dest: DestId) -> Option<&str> {
+        usize::try_from(dest.value())
+            .ok()
+            .and_then(|index| self.paths.get(index))
+            .map(String::as_str)
+    }
+
+    /// The generation as the kernel reads it; `None` is the vacant manifest
+    /// of no generation.
+    ///
+    /// # Errors
+    ///
+    /// `InvalidData` when a destination is not interned or the slots do not
+    /// ascend.
+    pub fn manifest(&self, generation: Option<&Generation>) -> io::Result<Manifest> {
+        let Some(generation) = generation else {
+            return Ok(Manifest::vacant());
+        };
+        let slots = generation
+            .slots
+            .iter()
+            .map(|slot| {
+                self.id(&slot.destination)
+                    .map(|dest| KernelSlot {
+                        dest,
+                        entry: slot.entry(),
+                    })
+                    .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        Manifest::new(slots, digest(&generation.rest()))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "unsorted manifest"))
+    }
+}
