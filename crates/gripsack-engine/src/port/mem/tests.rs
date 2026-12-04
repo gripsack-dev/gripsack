@@ -481,3 +481,61 @@ fn explore_finds_pending_cleared_before_sync() {
     assert!(matches!(violation.point.crash, Crash::PowerLoss { .. }));
     assert!(violation.to_string().contains("lost: 7 byte(s) at 0"));
 }
+
+#[test]
+fn a_directory_mode_is_durable_after_its_own_barrier() {
+    let fs = MemFs::new();
+    let root = fs.root().unwrap();
+    fs.create_dir(&root, &name("d"), Permissions::new(0o700))
+        .unwrap();
+    fs.sync_dir(&root).unwrap();
+    let d = fs.open_dir(&root, &name("d")).unwrap();
+    fs.set_dir_mode(&d, Permissions::new(0o555)).unwrap();
+    let mode = |fs: &MemFs| {
+        let root = fs.root().unwrap();
+        fs.metadata(&root, &name("d")).unwrap().permissions.bits()
+    };
+    assert_eq!(mode(&fs), 0o555);
+    assert_eq!(mode(&all_lost(&fs)), 0o700);
+    fs.sync_dir(&d).unwrap();
+    assert_eq!(mode(&all_lost(&fs)), 0o555);
+}
+
+/// As for a user who is not root: a read-only directory keeps its entries
+/// and stays under its parent.
+#[test]
+fn a_read_only_directory_keeps_its_entries_and_its_parent() {
+    let fs = MemFs::new();
+    let root = fs.root().unwrap();
+    for at in ["d", "other"] {
+        fs.create_dir(&root, &name(at), Permissions::new(0o700))
+            .unwrap();
+    }
+    let d = fs.open_dir(&root, &name("d")).unwrap();
+    let other = fs.open_dir(&root, &name("other")).unwrap();
+    fs.create_file(&d, &name("f"), Permissions::new(0o600))
+        .unwrap();
+    fs.set_dir_mode(&d, Permissions::new(0o555)).unwrap();
+    let refused = |result: io::Result<()>| {
+        assert_eq!(
+            result.unwrap_err().raw_os_error(),
+            Some(Errno::ACCES.raw_os_error())
+        );
+    };
+    refused(
+        fs.create_file(&d, &name("g"), Permissions::new(0o600))
+            .map(drop),
+    );
+    refused(fs.create_dir(&d, &name("g"), Permissions::new(0o700)));
+    refused(fs.symlink(&d, &name("g"), Path::new("f")));
+    refused(fs.unlink(&d, &name("f")));
+    refused(fs.rename(&d, &name("f"), &d, &name("g")));
+    refused(fs.rename_noreplace(&root, &name("d"), &other, &name("d")));
+    // Within its parent it only changes its name.
+    fs.rename_noreplace(&root, &name("d"), &root, &name("e"))
+        .unwrap();
+    fs.set_dir_mode(&d, Permissions::new(0o700)).unwrap();
+    fs.rename_noreplace(&root, &name("e"), &other, &name("d"))
+        .unwrap();
+    fs.unlink(&d, &name("f")).unwrap();
+}

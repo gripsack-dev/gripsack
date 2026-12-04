@@ -1,45 +1,53 @@
 //! Spec: docs/spec/store.md
 //!
-//! Verified-before-unpack (STORE-8). Transport bytes arrive in a seekable
-//! source the caller spooled; they are hashed against the digest the lock
-//! names, and only then does anything interpret them as an archive. A
-//! mismatch leaves the destination untouched.
-//!
-//! Fetching the bytes (HTTP, `file://`) is an adapter's work: `gripsack-host::net`.
+//! Verified before unpacked (`STORE-8`). A body arrives whole through
+//! [`Net::get`], bounded in bytes and time; it is hashed and compared with
+//! the digest the lock names, and only a body that matches is handed on to
+//! be read as an archive.
 
-use super::limits::{FetchLimits, Limited};
-use super::unpack::{UnpackError, unpack};
-use crate::port::{Fs, Spool};
-use sha2::{Digest, Sha256};
+use super::bearer::bearer;
+use crate::port::{Net, NetLimits};
+use crate::store::{Sha256, StoreError};
+use sha2::Digest as _;
 use std::io::{self, Read, Seek, SeekFrom};
 
-#[derive(Debug, thiserror::Error)]
-pub enum DownloadError {
-    #[error("sha256 mismatch: expected {expected}, got {actual}")]
-    HashMismatch { expected: String, actual: String },
-    #[error(transparent)]
-    Unpack(#[from] UnpackError),
-    #[error("io: {0}")]
-    Io(io::Error),
+/// What to ask for, and what the answer must hash to.
+///
+/// The spec's `mirror::Fetch`, which only `mirror::route` builds from a
+/// locked tool (`MIR-4`). Until the kernel has it (#518), [`Fetch::direct`]
+/// stands where `route` goes: the one place a URL of the lock becomes a
+/// request, and the digest never passes through a rule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Fetch {
+    url: String,
+    sha256: Sha256,
 }
 
-impl From<io::Error> for DownloadError {
-    fn from(error: io::Error) -> Self {
-        match UnpackError::from(error) {
-            UnpackError::Io(error) => Self::Io(error),
-            other => Self::Unpack(other),
+impl Fetch {
+    /// The lock's `url` as it is, with the lock's `sha256`.
+    pub fn direct(url: impl Into<String>, sha256: Sha256) -> Self {
+        Self {
+            url: url.into(),
+            sha256,
         }
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub fn sha256(&self) -> Sha256 {
+        self.sha256
     }
 }
 
-/// SHA-256 of `source` from its start, as lowercase hex, bounded by `limit` bytes.
-pub fn sha256_hex<R: Read + Seek>(source: &mut R, limit: u64) -> io::Result<String> {
+/// SHA-256 of `source` from its start; `source` is left at its start.
+pub fn sha256_of<R: Read + Seek>(source: &mut R) -> io::Result<Sha256> {
     source.seek(SeekFrom::Start(0))?;
-    let mut reader = Limited::new(&mut *source, limit, "download");
-    let mut digest = Sha256::new();
+    let mut digest = sha2::Sha256::new();
     let mut buffer = [0; 64 * 1024];
     loop {
-        let read = match reader.read(&mut buffer) {
+        let read = match source.read(&mut buffer) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             result => result?,
         };
@@ -49,120 +57,93 @@ pub fn sha256_hex<R: Read + Seek>(source: &mut R, limit: u64) -> io::Result<Stri
         digest.update(buffer.get(..read).unwrap_or_default());
     }
     source.seek(SeekFrom::Start(0))?;
-    Ok(hex::encode(digest.finalize()))
+    Ok(Sha256::from_bytes(digest.finalize().into()))
 }
 
-/// The file name a URL ends in, or `bin` when it ends in `/`.
-pub fn bare_name(url: &str) -> &str {
-    url.rsplit('/')
-        .next()
-        .filter(|name| !name.is_empty())
-        .unwrap_or("bin")
-}
-
-/// Hash `source`; when `expected` is given it must match (else nothing is
-/// unpacked); then unpack into `dest`. Returns the digest of the bytes.
-pub fn verify_and_unpack<S: Fs, P: Spool, R: Read + Seek>(
-    storage: &S,
-    dest: &S::Dir,
-    spool: &P,
-    source: &mut R,
-    url: &str,
-    expected: Option<&str>,
-    limits: FetchLimits,
-) -> Result<String, DownloadError> {
-    let actual = sha256_hex(source, limits.download_bytes.get())?;
-    if let Some(expected) = expected
-        && expected != actual
-    {
-        return Err(DownloadError::HashMismatch {
-            expected: expected.into(),
+/// Request `fetch` and return its body only when it hashes to the digest
+/// `fetch` carries (`E0301`). A token goes with the request only when
+/// `bearer` gives one for this URL, which it does for an API and never for
+/// an asset host or a mirror.
+pub fn download<N: Net>(net: &N, fetch: &Fetch, limits: NetLimits) -> Result<N::Body, StoreError> {
+    let token = bearer(fetch.url.as_bytes(), net.tokens());
+    let mut body = net
+        .get(&fetch.url, token, limits)
+        .map_err(|source| StoreError::Download {
+            url: fetch.url.clone(),
+            source,
+        })?;
+    let actual = sha256_of(&mut body)?;
+    if actual != fetch.sha256 {
+        return Err(StoreError::DownloadDigest {
+            url: fetch.url.clone(),
+            expected: fetch.sha256,
             actual,
         });
     }
-    unpack(storage, dest, spool, source, bare_name(url), limits)?;
-    Ok(actual)
+    Ok(body)
+}
+
+/// The name of a download that is not an archive: the last segment of the
+/// URL's path, unescaped, so a query or a fragment is not part of it (#378).
+/// `bin` when the path ends in `/`.
+pub fn bare_name(url: &str) -> String {
+    let parsed = url::Url::parse(url).ok();
+    parsed
+        .as_ref()
+        .and_then(url::Url::path_segments)
+        .and_then(|mut segments| segments.next_back())
+        .filter(|segment| !segment.is_empty())
+        .map_or_else(|| "bin".to_owned(), unescaped)
+}
+
+/// `%XX` as the byte it stands for. A segment that is not UTF-8 afterwards
+/// is kept as it was written.
+fn unescaped(segment: &str) -> String {
+    let mut bytes = Vec::with_capacity(segment.len());
+    let mut rest = segment.as_bytes();
+    while let Some((&first, tail)) = rest.split_first() {
+        let escaped = tail
+            .get(..2)
+            .filter(|_| first == b'%')
+            .and_then(|digits| hex::decode(digits).ok())
+            .and_then(|byte| byte.first().copied());
+        bytes.push(escaped.unwrap_or(first));
+        rest = if escaped.is_some() {
+            tail.get(2..).unwrap_or_default()
+        } else {
+            tail
+        };
+    }
+    String::from_utf8(bytes).unwrap_or_else(|_| segment.to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::port::{FsRead, MemFs, MemSpool, Name, Permissions};
     use std::io::Cursor;
 
-    fn tarball() -> Vec<u8> {
-        let mut builder = tar::Builder::new(Vec::new());
-        let mut header = tar::Header::new_gnu();
-        header.set_size(5);
-        header.set_mode(0o755);
-        header.set_cksum();
-        builder
-            .append_data(&mut header, "bin/hello", &b"hello"[..])
-            .unwrap();
-        builder.into_inner().unwrap()
+    #[test]
+    fn hashing_leaves_the_source_at_its_start() {
+        let mut source = Cursor::new(b"hello".to_vec());
+        source.set_position(3);
+        assert_eq!(sha256_of(&mut source).unwrap(), Sha256::of(b"hello"));
+        assert_eq!(source.position(), 0);
     }
 
     #[test]
-    fn transport_mismatch_never_extracts_payload() {
-        let fs = MemFs::new();
-        let root = fs.root().unwrap();
-        fs.create_dir(&root, &Name::new("out").unwrap(), Permissions::new(0o755))
-            .unwrap();
-        let out = fs.open_dir(&root, &Name::new("out").unwrap()).unwrap();
-        let result = verify_and_unpack(
-            &fs,
-            &out,
-            &MemSpool::new(),
-            &mut Cursor::new(tarball()),
-            "https://example.test/hello.tar",
-            Some(&"0".repeat(64)),
-            FetchLimits::default(),
-        );
-        assert!(matches!(result, Err(DownloadError::HashMismatch { .. })));
-        assert!(fs.read_dir(&out).unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_matching_digest_unpacks_and_is_returned() {
-        let fs = MemFs::new();
-        let root = fs.root().unwrap();
-        fs.create_dir(&root, &Name::new("out").unwrap(), Permissions::new(0o755))
-            .unwrap();
-        let out = fs.open_dir(&root, &Name::new("out").unwrap()).unwrap();
-        let bytes = tarball();
-        let expected = hex::encode(Sha256::digest(&bytes));
-        let digest = verify_and_unpack(
-            &fs,
-            &out,
-            &MemSpool::new(),
-            &mut Cursor::new(bytes),
-            "https://example.test/hello.tar",
-            Some(&expected),
-            FetchLimits::default(),
-        )
-        .unwrap();
-        assert_eq!(digest, expected);
-        let bin = fs.open_dir(&out, &Name::new("bin").unwrap()).unwrap();
-        assert_eq!(
-            fs.read(&bin, &Name::new("hello").unwrap()).unwrap(),
-            b"hello"
-        );
-    }
-
-    #[test]
-    fn the_download_cap_stops_hashing() {
-        let limits = FetchLimits {
-            download_bytes: std::num::NonZeroU64::new(8).unwrap(),
-            ..FetchLimits::default()
-        };
-        let error =
-            sha256_hex(&mut Cursor::new(vec![0; 64]), limits.download_bytes.get()).unwrap_err();
-        assert!(DownloadError::from(error).to_string().contains("cap"));
-    }
-
-    #[test]
-    fn bare_names_come_from_the_last_segment() {
-        assert_eq!(bare_name("https://x.test/a/tool.tar.gz"), "tool.tar.gz");
-        assert_eq!(bare_name("https://x.test/a/"), "bin");
+    fn a_bare_name_is_the_last_path_segment_of_the_url() {
+        for (url, name) in [
+            ("https://x.test/a/tool.tar.gz", "tool.tar.gz"),
+            ("https://x.test/a/tool?download=1", "tool"),
+            ("https://x.test/a/tool#v1", "tool"),
+            ("https://x.test/a/my%20tool", "my tool"),
+            ("https://x.test/a/100%25", "100%"),
+            ("https://x.test/a/odd%zz", "odd%zz"),
+            ("https://x.test/a/latin%ff", "latin%ff"),
+            ("https://x.test/a/", "bin"),
+            ("https://x.test", "bin"),
+        ] {
+            assert_eq!(bare_name(url), name, "{url}");
+        }
     }
 }

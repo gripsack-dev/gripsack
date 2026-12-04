@@ -4,19 +4,6 @@
 # empty before 1.0.0 is released (docs/spec/README.md).
 
 # select.md
-SEL-1 #320
-SEL-2 #320
-SEL-3 #320
-SEL-4 #320
-SEL-5 #320
-SEL-6 #320
-SEL-7 #320
-SEL-8 #320
-SEL-10 #320
-TREE-1 #320
-TREE-2 #320
-TREE-3 #320
-TREE-4 #320
 TREE-5 #524
 
 # manifest.md
@@ -36,13 +23,10 @@ LOCK-12 #523
 LOCK-13 #522
 
 # store.md
-STORE-5 #506
-STORE-6 #506
-STORE-7 #506
-STORE-8 #506
 STORE-9 #495
-STORE-10 #529
-STORE-11 #529
+STORE-11 #537
+PRIV-1 #537
+PRIV-2 #537
 MIR-1 #518
 MIR-2 #518
 MIR-3 #518
@@ -51,6 +35,7 @@ NET-1 #520
 NET-2 #520
 NET-4 #520
 NET-5 #520
+NET-6 #522
 crates/gripsack-kernel/src/mirror.rs #518
 
 # deploy.md
@@ -69,6 +54,11 @@ DEP-13 #526
 DEP-15 #478
 DEP-16 #478
 DEP-17 #478
+DEP-18 #481
+DEP-20 #481
+DEP-22 #481
+HOOK-1 #538
+HOOK-2 #538
 T4 #481
 T7 #481
 proofs/Model/ #490
@@ -98,6 +88,7 @@ GC-1 #507
 GC-2 #507
 GC-3 #507
 GC-5 #507
+GC-6 #507
 
 # cli.md
 CLI-1 #483
