@@ -226,6 +226,22 @@ pub(super) fn tls_detail(error: &ureq::Transport) -> Option<String> {
     None
 }
 
+/// What the proxy answered when it did not open the tunnel: its status.
+pub(super) fn tunnel_detail(error: &ureq::Transport) -> Option<String> {
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let refused = cause
+            .downcast_ref::<std::io::Error>()
+            .and_then(|error| error.get_ref())
+            .and_then(|inner| inner.downcast_ref::<super::tunnel::Refused>());
+        if let Some(refused) = refused {
+            return Some(refused.to_string());
+        }
+        source = cause.source();
+    }
+    None
+}
+
 pub(super) fn transport_kind(error: &ureq::Transport) -> HttpFailureKind {
     let mut source = error.source();
     let mut io = None;

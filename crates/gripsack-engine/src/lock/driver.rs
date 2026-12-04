@@ -8,11 +8,11 @@
 //! each against its source, and writes the lock when it changed: a tool the
 //! plan keeps is not looked at, so its block stays byte for byte (`LOCK-7`).
 
-use super::github::{self, Asset, Release, Repository, Wanted};
+use super::github::{self, Asset, ListError, Release, Repository, Wanted};
 use super::infer::{self, Commands, Needs};
 use super::{conda, git};
 use crate::env::State;
-use crate::fetch::bearer::bearer;
+use crate::fetch::bearer::{bearer, token_help};
 use crate::fetch::download::{bare_name, sha256_of};
 use crate::fetch::limits::FetchLimits;
 use crate::fetch::unpack::{self, Payload};
@@ -31,7 +31,9 @@ use gripsack_kernel::version;
 use gripsack_manifest::diag::{Code, Diagnostic, Report, Severity, Sources, Span, Spanned};
 use gripsack_manifest::lock::{self as lockfile, Fact, Lock, LockedTool, Platform};
 use gripsack_manifest::model::{self, Manifest, Source, Tool};
-use gripsack_manifest::names::{self, CommandName, HttpsUrl, RelPath, ToolName, Version};
+use gripsack_manifest::names::{
+    self, CommandName, GithubHost, HttpsUrl, RelPath, ToolName, Version,
+};
 use gripsack_manifest::spec::{self, SpecDigest};
 use std::collections::BTreeSet;
 use std::io;
@@ -532,6 +534,8 @@ struct Asked<'a> {
     url: String,
     /// Ask for the resource's bytes (an API's asset route).
     bytes: bool,
+    /// The tool's `host`, when it is on another GitHub.
+    host: Option<&'a str>,
     /// The digest the release API reports for the asset.
     expected: Option<store::Sha256>,
 }
@@ -682,18 +686,29 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         let releases = repository
             .list(caps.net, caps.mirrors, self.bounds())
             .map_err(|error| {
+                // A request the server refused says which token it carried,
+                // or that it carried none and what to set (`NET-6`).
+                let said = match &error {
+                    ListError::Request { url, source } => token_help(
+                        caps.net,
+                        url,
+                        repository.host.map(GithubHost::as_str),
+                        source,
+                    ),
+                    ListError::Answer { .. } => None,
+                };
                 self.refuse(
                     Code::DownloadFailed,
                     format!("the releases of `{place}` cannot be listed: {error}"),
                 )
-                .help(match repository.host {
+                .help(said.unwrap_or_else(|| match repository.host {
                     Some(host) => format!(
                         "check that `{host}` is reachable, and that `GH_HOST` names it and `GH_ENTERPRISE_TOKEN` holds a token for it"
                     ),
                     None => String::from(
                         "check the network and the repository's name; `GH_TOKEN` raises the API's rate limit",
                     ),
-                })
+                }))
             })?;
         let release = self.release(&place, &releases)?;
         let names: Vec<Vec<u8>> = release
@@ -722,6 +737,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 Some(_) => github::routed(caps.mirrors, &repository.asset_route(asset.id)),
             },
             bytes: repository.host.is_some(),
+            host: repository.host.map(GithubHost::as_str),
             expected: asset.sha256,
         };
         let done = self.download(&asked).map_err(|diagnostic| {
@@ -896,6 +912,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             upstream: url.as_str(),
             url: github::routed(self.caps.mirrors, url.as_str()),
             bytes: false,
+            host: None,
             expected: None,
         };
         let done = self.download(&asked)?;
@@ -1274,7 +1291,9 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                     Code::DownloadFailed,
                     format!("`{url}` cannot be downloaded: {source}"),
                 );
-                if asked.url != upstream && !asked.bytes {
+                if let Some(said) = token_help(self.caps.net, url, asked.host, source) {
+                    diagnostic.help(said)
+                } else if asked.url != upstream && !asked.bytes {
                     diagnostic
                         .note(format!(
                             "a mirror of this machine serves `{upstream}` from there"
