@@ -10,8 +10,8 @@
 //! answer: it is asked when [`Host::glibc`] is first called, once, and the
 //! answer is then part of the snapshot like any other (#548).
 //!
-//! It holds no host name, user name or machine identifier, so none can select
-//! anything (`MACH-6`).
+//! Hook launch variables are kept separately. They are not inputs to workspace
+//! discovery, environment selection or generation identity (`MACH-6`).
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -25,6 +25,7 @@ pub type GlibcProbe = fn() -> Option<(u32, u32)>;
 #[derive(Debug, Clone, Default)]
 pub struct Host {
     variables: BTreeMap<String, OsString>,
+    hooks: HookVariables,
     /// Empty until the version is known.
     glibc: OnceLock<Option<(u32, u32)>>,
     /// What fills `glibc` when it is first asked for; none says "no glibc".
@@ -32,11 +33,34 @@ pub struct Host {
     library_directories: Vec<PathBuf>,
 }
 
+/// Runtime inputs for a hook, deliberately unavailable through `Host::var`.
+#[derive(Clone, Default, PartialEq, Eq)]
+struct HookVariables(BTreeMap<String, OsString>);
+
+impl std::fmt::Debug for HookVariables {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // A proxy URL can contain a password.
+        f.debug_set().entries(self.0.keys()).finish()
+    }
+}
+
+fn hook_variable(name: &str) -> bool {
+    matches!(name, "USER" | "LOGNAME" | "LANG" | "TERM" | "SSH_AUTH_SOCK")
+        || super::net::carries(name)
+        || name.strip_prefix("LC_").is_some_and(|suffix| {
+            !suffix.is_empty()
+                && suffix
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        })
+}
+
 /// Two snapshots are equal when they say the same of the machine; whether
 /// the glibc version was already asked for is not part of what they say.
 impl PartialEq for Host {
     fn eq(&self, other: &Self) -> bool {
         self.variables == other.variables
+            && self.hooks == other.hooks
             && self.library_directories == other.library_directories
             && self.glibc() == other.glibc()
     }
@@ -53,9 +77,9 @@ pub fn admits(name: &str) -> bool {
 }
 
 impl Host {
-    /// A snapshot of `variables` (those [`admits`] keeps; a name that is not
-    /// UTF-8 is not one of them), the glibc version as `(major, minor)` when
-    /// the host has one, and the absolute directories its loader searches.
+    /// A snapshot of `variables` (the machine settings and the separate hook
+    /// allowlist), the glibc version as `(major, minor)` when the host has
+    /// one, and the absolute directories its loader searches.
     pub fn new(
         variables: impl IntoIterator<Item = (OsString, OsString)>,
         glibc: Option<(u32, u32)>,
@@ -75,12 +99,20 @@ impl Host {
         probe: GlibcProbe,
         library_directories: impl IntoIterator<Item = PathBuf>,
     ) -> Self {
+        let mut machine = BTreeMap::new();
+        let mut hooks = HookVariables::default();
+        for (name, value) in variables {
+            if let Ok(name) = name.into_string() {
+                if admits(&name) {
+                    machine.insert(name, value);
+                } else if hook_variable(&name) {
+                    hooks.0.insert(name, value);
+                }
+            }
+        }
         Self {
-            variables: variables
-                .into_iter()
-                .filter_map(|(name, value)| Some((name.into_string().ok()?, value)))
-                .filter(|(name, _)| admits(name))
-                .collect(),
+            variables: machine,
+            hooks,
             glibc: OnceLock::new(),
             probe: Some(probe),
             library_directories: library_directories
@@ -95,9 +127,17 @@ impl Host {
         self.variables.get(name).map(OsString::as_os_str)
     }
 
-    /// Every variable of the snapshot, in name order.
+    /// Every machine setting (not the hook's variables), in name order.
     pub fn variables(&self) -> impl Iterator<Item = (&str, &OsStr)> {
         self.variables
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_os_str()))
+    }
+
+    /// The caller's allowlisted inputs for a due hook, not its saved settings.
+    pub fn hook_variables(&self) -> impl Iterator<Item = (&str, &OsStr)> {
+        self.hooks
+            .0
             .iter()
             .map(|(name, value)| (name.as_str(), value.as_os_str()))
     }

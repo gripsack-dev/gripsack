@@ -115,3 +115,56 @@ def test_interpreters(sandbox):
         assert "E0513" in result.stderr
     assert dots.generations() == [1]
     assert ran(sandbox) == ["setup"]
+
+
+def test_hook_launch_environment(sandbox, monkeypatch):
+    dots = Dots(sandbox, '[env]\nTERM = "workspace-term"\nUSER = "workspace-user"\n'
+                '[hooks]\nprobe = { run = "probe.sh", env = { USER = "hook-user" } }\n')
+    dots.write("probe.sh", '#!/bin/sh\n/usr/bin/env -0 > "$HOME/hook.env"\necho ran >> "$HOME/ran.log"\n')
+    inherited = {
+        "USER": "caller-user", "LOGNAME": "caller-login", "TERM": "caller-term",
+        "LANG": "C", "LC_MESSAGES": "C", "LC_TIME": "POSIX",
+        "SSH_AUTH_SOCK": str(sandbox / "first-agent.sock"),
+        "HTTPS_PROXY": "http://user:proxy-canary@corp.example:8080",
+        "https_proxy": "http://corp.example:8081", "ALL_PROXY": "http://corp.example:8082",
+        "all_proxy": "http://corp.example:8083", "NO_PROXY": "upper.example", "no_proxy": "lower.example",
+        "SSL_CERT_FILE": str(sandbox / "ca.pem"), "SSL_CERT_DIR": str(sandbox / "roots"),
+    }
+    excluded = ("GH_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "LD_LIBRARY_PATH", "WORKSPACE_PASSWORD",
+                "HTTP_PROXY", "GIT_SSH_COMMAND")
+    # The recording hook must never see real credentials, even under a regression.
+    for name in list(os.environ):
+        if name not in ("HOME", "GRIPSACK_HOME"):
+            monkeypatch.delenv(name)
+    for name, value in inherited.items():
+        monkeypatch.setenv(name, value)
+    for name in excluded:
+        monkeypatch.setenv(name, "excluded-canary")
+    monkeypatch.setenv("PATH", "/opt/corp/bin")
+
+    result = apply()
+    assert result.returncode == 0, result.stderr
+    entries = (sandbox / "hook.env").read_bytes().decode().split("\0")
+    observed = dict(entry.split("=", 1) for entry in entries if entry)
+    expected = inherited | {
+        "USER": "hook-user", "TERM": "workspace-term", "HOME": str(sandbox),
+        "PWD": str(sandbox), "GRIP_ENV": "default",
+        "PATH": f"{sandbox}/.local/bin:/usr/local/bin:/usr/bin:/bin",
+    }
+    assert expected.items() <= observed.items()
+    assert not observed.keys() & {*excluded, "GRIPSACK_HOME"}
+    markers = (b"proxy-canary", b"excluded-canary", b"first-agent.sock")
+    output = (result.stdout + result.stderr).encode()
+    assert not any(marker in output for marker in markers)
+    for root in (dots.root, dots.state):
+        for path in root.rglob("*"):
+            if path.is_file() and not path.is_symlink():
+                content = path.read_bytes()
+                assert not any(marker in content for marker in markers), path
+
+    monkeypatch.setenv("SSH_AUTH_SOCK", str(sandbox / "another-agent.sock"))
+    monkeypatch.delenv("HTTPS_PROXY")
+    assert plan_check().returncode == 0
+    assert apply().returncode == 0
+    assert ran(sandbox) == ["ran"]
+    assert dots.generations() == [1]

@@ -6,6 +6,11 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+Home hooks now receive the caller's proxy and CA settings, SSH agent socket,
+user, terminal and locale. `[env]` and the hook's own `env` still take
+precedence. Changing these caller settings does not rerun a successful hook.
+See [the exact allowlist and `PATH`](docs/spec/deploy.md#hooks) ([#607](https://github.com/gripsack-dev/gripsack/issues/607)).
+
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
 A clean break from 0.x: it reads `gripsack.toml` and nothing written by
