@@ -7,7 +7,9 @@ proxy refuses a tunnel to any upstream host. Its home workspace routes every
 upstream through the mirror, and `apply` makes that the machine's rule; a
 project there locks and fetches through it and ends with the same lock and
 the same store. A third machine's mirror serves other bytes: nothing is
-unpacked or published, and the diagnostic names the rule.
+unpacked or published, and the diagnostic names the rule. A redirect is
+routed by the rules too: upstream's answer may send a download to another
+upstream host, which the machine asks from the mirror (#566).
 """
 import io
 import os
@@ -17,7 +19,7 @@ from pathlib import Path
 
 import pytest
 from conda import HELPER, Channel, Package
-from github import API, CONDA, FILES, GIT, MIRROR, WEB, Github, Release, Site
+from github import API, CONDA, FILES, GIT, MIRROR, STORAGE, WEB, Github, Release, Site
 
 UPSTREAM = {API, WEB, FILES, GIT, CONDA}
 
@@ -27,6 +29,7 @@ MIRRORS = """[mirrors]
 "https://downloads.example.org/" = "https://mirror.corp.example/files/"
 "https://git.example.org/" = "https://mirror.corp.example/git/"
 "https://conda.example.org/" = "https://mirror.corp.example/conda/"
+"https://storage.corp.example/" = "https://mirror.corp.example/storage/"
 """
 
 
@@ -167,3 +170,38 @@ def test_same_bytes_or_refused(sandbox, github):
     assert store(third) == set() and staged(third) == []
     assert set(github.tunnels[tunnels:]) == {MIRROR}
     shutil.rmtree(clone)
+
+
+# claim: MIR-5
+def test_a_redirect_goes_through_the_mirror(sandbox, github):
+    """A file host that redirects to a storage host. Behind the mirror, the
+    mirror passes the redirect on as upstream gave it, and the machine asks
+    the target from the mirror as well: the proxy refuses the storage host."""
+    moved = github.serve(STORAGE, "/moved.tar", script_archive("moved"))
+    url = f"https://{FILES}/tools/moved.tar"
+    github.redirect(FILES, "/tools/moved.tar", moved)
+    for prefix, host in [("/files/", FILES), ("/storage/", STORAGE)]:
+        github.mirror(prefix, host)
+
+    first = machine(sandbox / "first")
+    direct = project(sandbox / "first/moved", f'[tools]\nmoved = "url:{url}"\n')
+    for args in (("lock",), ("sync",)):
+        result = github.run(*args, cwd=direct, env=first)
+        assert result.returncode == 0, (args, result.stderr)
+    assert STORAGE in github.tunnels
+    objects = store(first)
+
+    github.unreachable = set(UPSTREAM) | {STORAGE}
+    inside = machine(sandbox / "inside")
+    behind_the_mirror(github, inside)
+    tunnels, requests = len(github.tunnels), len(github.requests)
+    clone = project(sandbox / "inside/moved", f'[tools]\nmoved = "url:{url}"\n',
+                    (direct / "gripsack.lock").read_text())
+    result = github.run("--locked", "sync", cwd=clone, env=inside)
+    assert result.returncode == 0, result.stderr
+    assert store(inside) == objects
+    assert set(github.tunnels[tunnels:]) == {MIRROR}
+    asked = [(host, path) for host, path, _, _ in github.requests[requests:]]
+    assert asked == [(MIRROR, "/files/tools/moved.tar"), (MIRROR, "/storage/moved.tar")], asked
+    result = github.run("--locked", "run", "--", "moved", cwd=clone, env=inside)
+    assert (result.returncode, result.stdout) == (0, "moved\n"), result.stderr

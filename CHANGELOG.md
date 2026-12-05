@@ -27,6 +27,11 @@ User-visible changes per release. Design decisions live in the
   are ordered as semver orders them, so `rc.10` is after `rc.2`
   ([#501](https://github.com/gripsack-dev/gripsack/issues/501),
   [#520](https://github.com/gripsack-dev/gripsack/issues/520)).
+- **A redirect follows the mirror rules.** When upstream redirects a download
+  to another host, `grip` asks that host's URL through the machine's
+  `[mirrors]` too, so a network that reaches only its mirror no longer fails
+  on a redirect. A redirect never gains a token
+  ([#566](https://github.com/gripsack-dev/gripsack/issues/566)).
 
 
 ## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze

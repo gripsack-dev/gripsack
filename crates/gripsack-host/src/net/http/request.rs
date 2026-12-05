@@ -7,6 +7,8 @@ use super::failure::{
     HttpFailure, HttpFailureKind, safe_url, tls_detail, transport_kind, tunnel_detail,
 };
 use super::retry::{RequestBudget, RetryDecision, RetryStopReason};
+use gripsack_engine::fetch::mirrors::routed;
+use gripsack_kernel::mirror::Rule;
 use std::io::{self, Read};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -98,11 +100,13 @@ impl Client {
     /// Request `url` and hand the body to `consume`, within `limit` bytes
     /// and until `deadline`, retries included. `token` is the caller's index
     /// into [`Client::prefixes`]; whether a request carries it is asked
-    /// again for every URL that is requested.
+    /// again for every URL that is requested. A redirect target is
+    /// requested as `mirrors` route it (#566).
     pub fn consume<T>(
         &self,
         url: &str,
         token: Option<usize>,
+        mirrors: &[Rule],
         deadline: Instant,
         limit: u64,
         consume: impl FnMut(&mut dyn Read) -> io::Result<T>,
@@ -110,6 +114,7 @@ impl Client {
         self.consume_at(
             Asked::Anything(url),
             token,
+            mirrors,
             deadline,
             limit,
             Instant::now(),
@@ -123,6 +128,7 @@ impl Client {
         &self,
         url: &str,
         token: Option<usize>,
+        mirrors: &[Rule],
         deadline: Instant,
         limit: u64,
         consume: impl FnMut(&mut dyn Read) -> io::Result<T>,
@@ -130,6 +136,7 @@ impl Client {
         self.consume_at(
             Asked::Bytes(url),
             token,
+            mirrors,
             deadline,
             limit,
             Instant::now(),
@@ -138,10 +145,18 @@ impl Client {
     }
 
     /// One attempt: the request and the redirects it leads to. Each hop is
-    /// a request of its own, so the token is decided for each: a redirect
-    /// out of the token's prefix goes without it.
+    /// a request of its own: its target is first routed by `mirrors`, the
+    /// rules the first URL went through (`mirror::route`, D-0081), and the
+    /// token is then decided for the URL requested, so a redirect out of the
+    /// token's prefix, or into a mirror, goes without it.
     // claim: NET-2
-    fn attempt(&self, asked: Asked<'_>, token: Option<usize>, deadline: Instant) -> Answer {
+    fn attempt(
+        &self,
+        asked: Asked<'_>,
+        token: Option<usize>,
+        mirrors: &[Rule],
+        deadline: Instant,
+    ) -> Answer {
         let mut url = asked.url().to_owned();
         let mut hops = 0u8;
         loop {
@@ -182,14 +197,19 @@ impl Client {
             let Some(target) = target else {
                 return refused(HttpFailureKind::InvalidResponse);
             };
-            if self.https_only && target.scheme() != "https" {
+            // Where the machine's rules send the target, as for the first
+            // URL; the scheme is checked on what is requested.
+            let target = routed(mirrors, target.as_str());
+            if self.https_only
+                && !url::Url::parse(&target).is_ok_and(|target| target.scheme() == "https")
+            {
                 return refused(HttpFailureKind::NotHttps);
             }
             hops = hops.saturating_add(1);
             if hops > REDIRECT_LIMIT {
                 return refused(HttpFailureKind::InvalidResponse);
             }
-            url = target.into();
+            url = target;
         }
     }
 
@@ -197,6 +217,7 @@ impl Client {
         &self,
         asked: Asked<'_>,
         token: Option<usize>,
+        mirrors: &[Rule],
         deadline: Instant,
         limit: u64,
         started: Instant,
@@ -267,6 +288,7 @@ impl Client {
             let (failure_kind, effective, server_delay) = match self.attempt(
                 asked,
                 token,
+                mirrors,
                 attempt_deadline,
             ) {
                 Answer::Body(response) => {
@@ -492,8 +514,14 @@ mod tests {
             let end = Instant::now() + Duration::from_millis(500);
             let started = end - crate::net::http::retry::OPERATION_TIMEOUT;
             let consumed = Cell::new(false);
-            let result =
-                client.consume_at(Asked::Anything(&url), None, end, 8, started, |reader| {
+            let result = client.consume_at(
+                Asked::Anything(&url),
+                None,
+                &[],
+                end,
+                8,
+                started,
+                |reader| {
                     let mut body = String::new();
                     reader.read_to_string(&mut body)?;
                     consumed.set(true);
@@ -501,7 +529,8 @@ mod tests {
                         end.saturating_duration_since(Instant::now()) + Duration::from_millis(20),
                     );
                     Ok(body)
-                });
+                },
+            );
             server.join().unwrap();
             assert!(
                 consumed.get(),
@@ -527,6 +556,7 @@ mod tests {
                 let result = shared.consume_at(
                     Asked::Anything("http://127.0.0.1:9/never-requested"),
                     None,
+                    &[],
                     end,
                     8,
                     started,

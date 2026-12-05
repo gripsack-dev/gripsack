@@ -4,7 +4,8 @@
 //! body is spooled to an unlinked temporary file while it is counted against
 //! the byte limit, so what `get` returns is whole and can be sought.
 //!
-//! Redirects stay on `https`, the deadline is the caller's, and a token
+//! Redirects stay on `https` and go where the caller's mirror rules route
+//! them, the deadline is the caller's, and a token
 //! goes out only with a URL its prefix starts (docs/spec/store.md,
 //! Credentials): the caller names the token by its index in `tokens()` and
 //! never holds it.
@@ -12,6 +13,7 @@
 use super::{Client, HttpFailureKind};
 use crate::net::{Error, NetEnv};
 use gripsack_engine::port::{Credentials, Net, NetError, NetLimits};
+use gripsack_kernel::mirror::Rule;
 use std::fs::File;
 use std::io::{self, Seek};
 use std::time::Instant;
@@ -33,6 +35,7 @@ fn fetch(
     client: &Client,
     url: &str,
     token: Option<usize>,
+    mirrors: &[Rule],
     limits: NetLimits,
     bytes: bool,
 ) -> Result<File, NetError> {
@@ -47,9 +50,9 @@ fn fetch(
         io::copy(reader, &mut file).map(drop)
     };
     let done = if bytes {
-        client.consume_bytes(url, token, deadline, limits.bytes, spool)
+        client.consume_bytes(url, token, mirrors, deadline, limits.bytes, spool)
     } else {
-        client.consume(url, token, deadline, limits.bytes, spool)
+        client.consume(url, token, mirrors, deadline, limits.bytes, spool)
     };
     done.map_err(|error| refusal(error, limits))?;
     file.rewind().map_err(NetError::Other)?;
@@ -75,23 +78,30 @@ fn refusal(error: Error, limits: NetLimits) -> NetError {
 impl Net for RealNet {
     type Body = File;
 
-    fn get(&self, url: &str, token: Option<usize>, limits: NetLimits) -> Result<File, NetError> {
+    fn get(
+        &self,
+        url: &str,
+        token: Option<usize>,
+        mirrors: &[Rule],
+        limits: NetLimits,
+    ) -> Result<File, NetError> {
         if !url::Url::parse(url).is_ok_and(|url| url.scheme() == "https") {
             return Err(NetError::NotHttps);
         }
-        fetch(&self.client, url, token, limits, false)
+        fetch(&self.client, url, token, mirrors, limits, false)
     }
 
     fn get_bytes(
         &self,
         url: &str,
         token: Option<usize>,
+        mirrors: &[Rule],
         limits: NetLimits,
     ) -> Result<File, NetError> {
         if !url::Url::parse(url).is_ok_and(|url| url.scheme() == "https") {
             return Err(NetError::NotHttps);
         }
-        fetch(&self.client, url, token, limits, true)
+        fetch(&self.client, url, token, mirrors, limits, true)
     }
 
     fn tokens(&self) -> &[String] {
@@ -128,18 +138,20 @@ mod tests {
             &self,
             url: &str,
             token: Option<usize>,
+            mirrors: &[Rule],
             limits: NetLimits,
         ) -> Result<File, NetError> {
-            fetch(&self.0, url, token, limits, false)
+            fetch(&self.0, url, token, mirrors, limits, false)
         }
 
         fn get_bytes(
             &self,
             url: &str,
             token: Option<usize>,
+            mirrors: &[Rule],
             limits: NetLimits,
         ) -> Result<File, NetError> {
-            fetch(&self.0, url, token, limits, true)
+            fetch(&self.0, url, token, mirrors, limits, true)
         }
 
         fn tokens(&self) -> &[String] {
