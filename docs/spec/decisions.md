@@ -310,3 +310,18 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 **Rejected.**
 - Publishing candidates from `main`: `main` stays 0.63 until 1.0.0.
 - Reusing the `1.0.0-dev` helper pin: no tag publishes it.
+
+### D-0080 `check` reports a lock that exceeds the stated glibc (2026-12-05)
+**Context.** #523: lowering `[defaults] glibc` under a settled lock went unnoticed until the next `grip lock`. **Decision.** Amends D-0066. `resolve` reports `E0224` when a tool's locked glibc is greater than the glibc stated for it (the tool's `glibc`, else `[defaults] glibc`), and `grip check` takes `E0224` from `resolve` as well as `E0215`. The comparison reads only the manifest and the lock, so it needs no network and gives the same answer on every machine. The check against the host's own glibc stays out of `check`. **Rejected.** Reporting it only at `grip lock`: a file and its lock that disagree would pass `check`.
+
+### D-0081 How mirror rules reach every fetch (2026-12-05)
+**Context.** #506: the kernel's `mirror` functions were proved (MIR-1..3), but nothing passed the machine's rules to a fetch. **Decision.**
+- **Source of the rules:** every fetch takes the mirror rules from the current generation's manifest, read without the lifecycle lock. `grip apply` uses the rules of the environment it applies, both to complete the lock and to prepare.
+- **One rewrite:** `Fetch::through`, through the kernel's `mirror::route`. The digest checked is upstream's, whichever route delivered the bytes (MIR-3, MIR-4).
+- **What is routed:** downloads, `git:` checkouts, the Conda helper's channels and packages, and the GitHub API route of a `host` asset.
+- **Diagnostics:** `E0301`, `E0302` and `E0305` name the rule that routed the request.
+- **Failing closed:** a `current` generation whose manifest cannot be read is `E0509`, not "no mirrors". On a network that requires the mirror, a silent fallback would send requests upstream.
+
+**Rejected.** Reading the rules from the workspace file being locked: a project's file does not choose the machine's routes.
+
+**Open.** Redirect targets are not yet rewritten through the rules.
