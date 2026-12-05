@@ -408,3 +408,15 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - **State-directory errors** name the absolute path and give the exact command to run (`chmod go-w PATH`, `chmod 700 PATH`).
 
 **Rejected.** Probing for writes in `plan`: plan writes nothing.
+
+### D-0088 A name never authorizes a delete; a taken-over directory stays visible (2026-12-05)
+
+**Context.** #586: in rc.1 and rc.2, a first `apply` removed an unrelated directory that sat at the hidden gone name D-0087 used. Existence at a name was treated as proof that Gripsack had made the tree.
+
+**Decision** (amends D-0087's "Keeping a directory"; #602):
+- Gripsack deletes nothing outside its state directory that it can't prove it wrote. A name proves nothing: not the gone name, not a `.gripsack.*` temporary, not a colliding sibling. These names are reported by `status` and `doctor` and are never cleared.
+- `apply --take-over` of a directory archives it whole under `private/` with a displaced record, then moves it with one no-replace rename to a visible sibling, `NAME.gripsack-kept-*`. Gripsack never removes that backup; removing it is the owner's call. `status` and `doctor` show its path apart from the archive, because the two may differ if the directory changed during takeover.
+- A collision, or a restart that can't show the move was its own, takes no further action.
+- The kernel's `capture` (Lean, `proofs/Kernel/Capture.lean`) says when a capture may be requested and when that authority is spent.
+
+**Rejected.** Verifying and deleting a quarantined tree (#586's first proposal). Nothing a process sees at a public path can prove the tree is still Gripsack's, so the delete itself was the hazard. home-manager's backup-aside is the precedent.

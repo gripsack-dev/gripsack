@@ -6,23 +6,17 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
-An explicit directory takeover keeps the original at a visible sibling path.
-`grip status` and `grip doctor` show where to inspect it. Gripsack never
-removes that backup; if another process replaced the directory during
-takeover, the visible backup can differ from the earlier private archive.
+## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
-## [1.0.0-rc.2] — The second candidate for 1.0.0
-
-A GitHub pre-release from `release/1.0.0`; the installer and `grip self-update`
-do not offer it. Run it with a scratch `GRIPSACK_HOME` and `HOME`, and do not
-commit its lock. **Known issue, blocks 1.0.0:** a first `grip apply` can remove
-an unrelated directory that sits at the hidden name Gripsack uses when it keeps
-a directory ([#586](https://github.com/gripsack-dev/gripsack/issues/586)).
-
-The rewrite: one static gripsack.toml, a lock, proved deployment. A clean break
-from 0.x: it reads `gripsack.toml` and nothing written by
+A clean break from 0.x: it reads `gripsack.toml` and nothing written by
 earlier releases, and refuses a 0.x state directory (`E0502`). From here on,
 the file, lock and state formats only gain additions.
+
+**Files are never destroyed.** Fixed since rc.2 ([#586](https://github.com/gripsack-dev/gripsack/issues/586)): apply no longer removes a directory
+because it sits at a name Gripsack uses. An explicit directory takeover keeps the original at a visible sibling path.
+`grip status` and `grip doctor` show where to inspect it. Gripsack never
+removes that backup; if another process replaced the directory during
+takeover, the visible backup can differ from the earlier private archive. (D-0088)
 
 ### Added
 
