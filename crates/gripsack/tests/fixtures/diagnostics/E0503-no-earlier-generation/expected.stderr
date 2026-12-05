@@ -1,0 +1,3 @@
+error[E0503]: there is no earlier generation to roll back to
+ |
+ = help: `grip apply` makes a generation; a rollback needs two

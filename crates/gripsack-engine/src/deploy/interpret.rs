@@ -696,7 +696,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             return Err(io::Error::from(io::ErrorKind::NotFound));
         };
         let meta = self.fs.metadata(&dir, &place.temporary)?;
-        let staged = object::stage(self.home, self.fs)?;
+        let staged = object::stage_beside(self.home, Area::Private, self.fs)?;
         let copied = match meta.kind {
             ObjectKind::Symlink => {
                 let target = self.fs.read_link(&dir, &place.temporary)?;

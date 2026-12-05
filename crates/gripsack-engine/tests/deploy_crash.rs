@@ -387,18 +387,17 @@ fn keep_every_cut() {
                     found(&image, &temporary)
                 )
             })?;
-            // A copy being staged for `private/` is never the only one: the
-            // file keeps its temporary's name until the record is synced.
-            ensure(!staged(&image) || held, || {
-                "only a copy under staging/ holds the edit".into()
-            })?;
+            // What came out of $HOME is staged beside the objects of
+            // `private/`, never under `staging/`.
+            ensure(!staged(&image), || "the edit is under staging/".into())?;
             recovered(&image).map_err(|error| format!("recovery: {error}"))?;
             ensure(temporaries(&image).is_empty(), || "temporaries left".into())?;
             let held = file(&image, ".b").as_deref() == Some(b"edited\n")
                 || kept(&image, b"edited\n");
-            // A copy a kill left under staging/ is garbage until gc (#507):
-            // the file itself never was there.
-            ensure(!injected || held, || "the edit is lost after recovery".into())
+            ensure(!injected || held, || "the edit is lost after recovery".into())?;
+            // Recovery sweeps staging/: no copy of the user's file outlives
+            // the Keep that was killed.
+            ensure(!staged(&image), || "the edit is under staging/ after recovery".into())
         },
     )
     .unwrap_or_else(|error| panic!("{error}"));

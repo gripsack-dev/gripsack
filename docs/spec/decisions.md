@@ -259,3 +259,17 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 **Rejected.**
 - `envs/` at 0711: an environment is one user's.
 - Opening a pre-existing 0700 `store/` to 0711: Gripsack never widens a mode it did not set.
+
+### D-0076 The deploy driver (2026-12-05)
+**Context.** #481, #526, #416. The kernel decides and the converge machine orders the commands; the driver that stages, commits and performs them had choices of its own that deploy.md does not fix. **Decision.**
+- `generations/N/manifest` is JSON with `format: 1`, its slots sorted by destination. A slot keeps a `source`: the store path a link resolves to, or the `private/` path of a block's content. Everything but the slots enters the kernel's `rest` digest.
+- The object of a link into a tool is the SHA-256 of `gripsack-tool\0` followed by the path in the tool: no live file equals it, as deploy.md asks.
+- A filesystem without permission bits (#416) is found by a probe: a file `.gripsack.` plus the first 16 hex digits of SHA-256 of nothing, beside the destination, given `0600` and then `0755` and read back, then removed. Only `apply` probes, and only in a directory where a regular file reads `0777`; `plan` does not probe. On such a filesystem the entry's two bits stand in for what was observed, and files compare by their bytes.
+- Where `exchange` is refused with `EINVAL` or is unsupported, the destination is checked and then renamed over, and `W0511` says so.
+- A manifest equal to the current one with a destination that is not `met` is a repair: converge from no generation (D-0038), not a refusal.
+- A block's comment prefix follows the file's extension.
+- `allocate` gets no floor until gc exists (#507).
+- What comes out of `$HOME` (a `Keep`, a take-over at stage) is staged beside the objects of `private/`, under a `.staged-N` name no object has, and published by a rename within that one directory: it never passes through `staging/`, and a power loss cannot leave it under two names.
+- Recovery sweeps: when `staging/` or a root holds anything a killed process left (a `staging/` entry, a `.staged-N` name), the next command that takes the lifecycle lock removes it under the store lock held exclusively, so no process is staging and no copy of a user's file outlives a killed `Keep` (`DEP-18`). A `staging/` name that is also an object's, which a power loss can keep after a rename between two directories, is the object and is left alone.
+
+**Consequences.** `deploy.rs` and `deploy_crash.rs` hold the driver to `T1`–`T3`, `T7`, `DEP-13`, `DEP-14`, `DEP-18`–`DEP-21` and `PRIV-2`; `keep_every_cut` checks that nothing from `$HOME` is under `staging/` after recovery. A recovery waits for a `grip sync` that holds the store lock. **Rejected.** Leaving staging leftovers to gc: a copy of a displaced file would sit outside `private/`'s records until then. Probing in `plan`: `plan` writes nothing.

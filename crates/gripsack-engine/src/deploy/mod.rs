@@ -53,6 +53,8 @@ pub struct DeployCaps<'a, F: Fs, S> {
 pub enum DeployError {
     /// `E0503`.
     NoSuchGeneration(u64),
+    /// `E0503`: a plain `rollback` with no generation before the current one.
+    NoEarlierGeneration,
     /// `E0504`: a destination's block cannot be placed.
     MalformedBlock(String),
     /// `E0506`: a directory or a special file stands at a destination.
@@ -75,7 +77,7 @@ pub enum DeployError {
 impl DeployError {
     pub fn code(&self) -> &'static str {
         match self {
-            Self::NoSuchGeneration(_) => "E0503",
+            Self::NoSuchGeneration(_) | Self::NoEarlierGeneration => "E0503",
             Self::MalformedBlock(_) => "E0504",
             Self::NotAFile(_) => "E0506",
             Self::Inside(_) => "E0507",
@@ -101,6 +103,9 @@ impl fmt::Display for DeployError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NoSuchGeneration(number) => write!(f, "generation {number} does not exist"),
+            Self::NoEarlierGeneration => {
+                write!(f, "there is no earlier generation to roll back to")
+            }
             Self::MalformedBlock(destination) => write!(
                 f,
                 "the Gripsack block of `{destination}` is malformed: its markers cannot be placed"
@@ -294,15 +299,27 @@ pub fn read_generation<F: FsRead>(
 /// # Errors
 ///
 /// What [`converge`] refuses.
-pub fn recover<F: Fs, S: Spawn, G>(
+pub fn recover<F: Fs, S: Spawn, G, L: Locks>(
     _lifecycle: &Lifecycle<G>,
+    locks: &L,
     caps: &DeployCaps<'_, F, S>,
 ) -> Result<(Settled, ConvergeReport), DeployError> {
     let layout = layout(caps.fs, caps.state)?;
-    match phase(caps.fs, &layout.dir)? {
-        Phase::Settled { current } => Ok((Settled { current }, ConvergeReport::default())),
-        Phase::Converging { from, to } => converge(Converging { from, to }, caps),
+    let recovered = match phase(caps.fs, &layout.dir)? {
+        Phase::Settled { current } => (Settled { current }, ConvergeReport::default()),
+        Phase::Converging { from, to } => converge(Converging { from, to }, caps)?,
+    };
+    // What a killed stage or `Keep` left under `staging/`, a copy of a
+    // user's file included, goes now: under the store lock held
+    // exclusively, no process is staging (`DEP-18`, D-0076).
+    let home = caps.state.home();
+    if store::object::leftovers(home, caps.fs)? {
+        let store =
+            locks.exclusive(&Name::new(crate::env::STORE_LOCK).map_err(io::Error::from)?)?;
+        store::object::sweep(home, caps.fs)?;
+        drop(store);
     }
+    Ok(recovered)
 }
 
 /// Make `$HOME` match `current`, one command of the kernel's machine at a
@@ -335,7 +352,7 @@ pub fn converge<F: Fs, S: Spawn>(
 ///
 /// # Errors
 ///
-/// `E0503` when there is no such generation; `E0508` when it names an
+/// `E0503` when there is no such generation, or none before `current`; `E0508` when it names an
 /// object the store does not hold, before anything is switched.
 pub fn rollback<F: Fs, S>(
     settled: &Settled,
@@ -353,7 +370,7 @@ pub fn rollback<F: Fs, S>(
                 .copied()
                 .filter(|number| *number < current)
                 .max()
-                .ok_or(DeployError::NoSuchGeneration(current.saturating_sub(1)))?
+                .ok_or(DeployError::NoEarlierGeneration)?
         }
     };
     if !numbers.contains(&target) {

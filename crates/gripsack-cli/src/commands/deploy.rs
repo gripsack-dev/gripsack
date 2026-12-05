@@ -58,6 +58,7 @@ fn code(error: &DeployError) -> Code {
 /// Why the deployment stopped.
 fn failure(error: &DeployError) -> Report {
     let help = match error {
+        DeployError::NoEarlierGeneration => "`grip apply` makes a generation; a rollback needs two",
         DeployError::NoSuchGeneration(_) => {
             "name a generation that exists: they are numbered under `generations/` of the state directory"
         }
@@ -408,7 +409,8 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             };
             let held = deploy::lifecycle(state_locks.locks)
                 .map_err(|error| failure(&DeployError::Io(error)))?;
-            let (settled, recovered) = engine(deploy::recover(&held, &deploy_caps))?;
+            let (settled, recovered) =
+                engine(deploy::recover(&held, state_locks.locks, &deploy_caps))?;
             said(&recovered, out);
             let planned: Planned = engine(stage::planned(
                 caps.fs,
@@ -457,7 +459,8 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             };
             let held = deploy::lifecycle(state_locks.locks)
                 .map_err(|error| failure(&DeployError::Io(error)))?;
-            let (settled, recovered) = engine(deploy::recover(&held, &deploy_caps))?;
+            let (settled, recovered) =
+                engine(deploy::recover(&held, state_locks.locks, &deploy_caps))?;
             said(&recovered, out);
             let converging = engine(deploy::rollback(&settled, generation, &deploy_caps))?;
             let (settled, report) = engine(deploy::converge(converging, &deploy_caps))?;

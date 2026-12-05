@@ -317,7 +317,7 @@ pub fn apply_with(
     let caps = caps(fs, spawn, &state, &host);
     let locks = MemLocks::new();
     let held = lifecycle(&locks)?;
-    let (settled, _) = recover(&held, &caps)?;
+    let (settled, _) = recover(&held, &locks, &caps)?;
     let applied = deploy::apply(&settled, plan.planned(), consent, &caps)?;
     let settled = match &applied {
         Applied::Unchanged(settled) | Applied::Converged { settled, .. } => *settled,
@@ -347,7 +347,7 @@ pub fn recovered(fs: &MemFs) -> Result<(Settled, ConvergeReport), DeployError> {
     let caps = caps(fs, &spawn, &state, &host);
     let locks = MemLocks::new();
     let held = lifecycle(&locks)?;
-    recover(&held, &caps)
+    recover(&held, &locks, &caps)
 }
 
 /// `grip rollback [N]`.
@@ -358,7 +358,7 @@ pub fn rollback(fs: &MemFs, to: Option<u64>) -> Result<(Settled, ConvergeReport)
     let caps = caps(fs, &spawn, &state, &host);
     let locks = MemLocks::new();
     let held = lifecycle(&locks)?;
-    let (settled, _) = recover(&held, &caps)?;
+    let (settled, _) = recover(&held, &locks, &caps)?;
     let converging = deploy::rollback(&settled, to, &caps)?;
     deploy::converge(converging, &caps)
 }

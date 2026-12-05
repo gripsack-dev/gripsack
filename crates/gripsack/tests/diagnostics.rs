@@ -146,6 +146,7 @@ const SCENES: &[(&str, Set)] = &[
         home_workspace(scene);
         world::file(&scene.fs, "/home/u/.bashrc", b"# mine\n", 0o644);
     }),
+    ("E0503-no-earlier-generation", home_workspace),
     ("E0503-no-such-generation", home_workspace),
     // A directory where the workspace has `home/.config/app.toml`.
     ("E0506-not-a-file", |scene| {

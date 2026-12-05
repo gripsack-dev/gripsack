@@ -911,7 +911,7 @@ fn take<F: Fs>(
 
 /// Publish an object of one entry.
 fn put<F: Fs>(fs: &F, home: &Home<F::Dir>, publish: &Publish) -> Result<Sha256, DeployError> {
-    let staged = object::stage(home, fs)?;
+    let staged = object::stage_beside(home, Area::Private, fs)?;
     let written = match &publish.body {
         Body::Link { target } => fs.symlink(staged.root(), &publish.name, target),
         Body::File { bytes, executable } => fs

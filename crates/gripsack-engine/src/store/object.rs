@@ -20,12 +20,26 @@ const FILE: Permissions = Permissions::new(0o444);
 const EXECUTABLE: Permissions = Permissions::new(0o555);
 const DIRECTORY: Permissions = Permissions::new(0o555);
 
-/// A private directory under `staging/`, not yet visible as an object.
+/// A private directory under `staging/`, or beside the objects of one
+/// root ([`stage_beside`]), not yet visible as an object.
 #[derive(Debug)]
 pub struct Staged<D> {
     name: Name,
     root: D,
+    /// The root it was made in, when not `staging/`.
+    beside: Option<Area>,
 }
+
+/// The directory a staged tree's name is in.
+fn parent<'a, D>(staged: &Staged<D>, home: &'a Home<D>) -> &'a D {
+    match staged.beside {
+        Some(area) => home.root(area),
+        None => &home.staging,
+    }
+}
+
+/// The names [`stage_beside`] gives start with this, which no object's does.
+const BESIDE: &str = ".staged-";
 
 impl<D> Staged<D> {
     /// The directory to fill.
@@ -63,13 +77,47 @@ pub fn stage<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<Staged<F::Dir>> {
             Ok(()) => {
                 let root = fs.open_dir(&home.staging, &name)?;
                 fs.set_dir_mode(&root, PRIVATE)?;
-                return Ok(Staged { name, root });
+                return Ok(Staged {
+                    name,
+                    root,
+                    beside: None,
+                });
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
     }
     Err(io::Error::other("staging/ has no free name"))
+}
+
+/// [`stage`], but in the root of `area` itself, under a name no object has:
+/// what came out of `$HOME` is published by a rename within one directory,
+/// which a power loss cannot leave under two names, and never passes
+/// through `staging/` (`DEP-18`). What a crash leaves is swept like
+/// `staging/` ([`sweep`]).
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn stage_beside<F: Fs>(home: &Home<F::Dir>, area: Area, fs: &F) -> io::Result<Staged<F::Dir>> {
+    let dir = home.root(area);
+    for number in 0..=u64::MAX {
+        let name = Name::new(format!("{BESIDE}{number}"))?;
+        match fs.create_dir(dir, &name, PRIVATE) {
+            Ok(()) => {
+                let root = fs.open_dir(dir, &name)?;
+                fs.set_dir_mode(&root, PRIVATE)?;
+                return Ok(Staged {
+                    name,
+                    root,
+                    beside: Some(area),
+                });
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other("the root has no free name to stage in"))
 }
 
 /// Make the one directory a staged tree consists of the staged tree: the
@@ -119,7 +167,11 @@ fn hoisted<F: Fs>(
         match fs.rename_noreplace(&staged.root, top, &home.staging, &name) {
             Ok(()) => {
                 let root = fs.open_dir(&home.staging, &name)?;
-                return Ok(Staged { name, root });
+                return Ok(Staged {
+                    name,
+                    root,
+                    beside: None,
+                });
             }
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
@@ -132,8 +184,74 @@ fn hoisted<F: Fs>(
 /// what a crash leaves, and gc removes it.
 pub fn abandon<F: Fs>(staged: Staged<F::Dir>, home: &Home<F::Dir>, fs: &F) {
     unseal(fs, &staged.root)
-        .and_then(|()| fs.remove_tree(&home.staging, &staged.name))
+        .and_then(|()| fs.remove_tree(parent(&staged, home), &staged.name))
         .ok();
+}
+
+/// What a killed process may have left: the names of `staging/`, and the
+/// [`stage_beside`] names of the two roots.
+fn left<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<Vec<(Option<Area>, Name)>> {
+    let mut out: Vec<(Option<Area>, Name)> = fs
+        .read_dir(&home.staging)?
+        .into_iter()
+        .map(|name| (None, name))
+        .collect();
+    for area in [Area::Shared, Area::Private] {
+        for name in fs.read_dir(home.root(area))? {
+            if name.as_os_str().to_string_lossy().starts_with(BESIDE) {
+                out.push((Some(area), name));
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Whether a killed process left anything for [`sweep`].
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn leftovers<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<bool> {
+    Ok(!left(home, fs)?.is_empty())
+}
+
+/// Remove what killed processes left under `staging/` and beside the
+/// objects, synced. The caller holds the store lock exclusively, so no
+/// process is staging. A name of `staging/` that is also an object's (a
+/// power loss can keep both names of a rename between two directories) is
+/// the object and is left alone.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn sweep<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<()> {
+    let mut objects = std::collections::BTreeSet::new();
+    for area in [Area::Shared, Area::Private] {
+        let root = home.root(area);
+        for name in fs.read_dir(root)? {
+            objects.insert(fs.metadata(root, &name)?.object);
+        }
+    }
+    for (area, name) in left(home, fs)? {
+        let dir = match area {
+            Some(area) => home.root(area),
+            None => &home.staging,
+        };
+        let meta = fs.metadata(dir, &name)?;
+        if area.is_none() && objects.contains(&meta.object) {
+            continue;
+        }
+        if meta.kind == ObjectKind::Dir {
+            let child = fs.open_dir(dir, &name)?;
+            fs.set_dir_mode(&child, PRIVATE)?;
+            unseal(fs, &child)?;
+            fs.remove_tree(dir, &name)?;
+        } else {
+            fs.unlink(dir, &name)?;
+        }
+        fs.sync_dir(dir)?;
+    }
+    Ok(())
 }
 
 /// Give the owner back the write bit of every directory below `dir`: an
@@ -276,7 +394,8 @@ fn place<F: Fs>(
 ) -> Result<(), StoreError> {
     let digest = name;
     let root = home.root(area);
-    match fs.rename_noreplace(&home.staging, &staged.name, root, &digest.name()?) {
+    let from = parent(&staged, home);
+    match fs.rename_noreplace(from, &staged.name, root, &digest.name()?) {
         Ok(()) => {
             fs.sync_dir(root)?;
             close(fs, &staged.root)?;
