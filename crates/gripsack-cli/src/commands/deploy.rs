@@ -314,10 +314,19 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             )?;
             let lifecycle = Name::new(deploy::LIFECYCLE)
                 .map_err(|error| failure(&DeployError::Io(error.into())))?;
-            let held = state_locks
-                .locks
-                .shared(&lifecycle)
-                .map_err(|error| failure(&DeployError::Io(error)))?;
+            // Without a state directory there is nothing to hold, and
+            // taking a lock would make one: `plan` writes nothing.
+            let made = engine(stage::there(caps.fs, &location).map_err(DeployError::Io))?;
+            let held = if made {
+                Some(
+                    state_locks
+                        .locks
+                        .shared(&lifecycle)
+                        .map_err(|error| failure(&DeployError::Io(error)))?,
+                )
+            } else {
+                None
+            };
             let planned = engine(stage::planned(
                 caps.fs,
                 &plan,

@@ -57,11 +57,11 @@ def test_apply_edit_apply_rollback(sandbox):
     assert kept, "the edit is kept under private/"
     assert (sandbox / ".bashrc").read_text() == "one\n"
 
-    # Back: the edit returns exactly, and forward displaces it again.
+    # Back: generation 1's copy, and the edit stays kept; forward again.
     result = grip("rollback")
     assert result.returncode == 0, result.stderr
     assert "Rolled back to generation 1" in result.stderr
-    assert app.read_text() == "mine\n"
+    assert app.read_text() == "a = 1\n"
     assert plan_check().returncode == 1
     result = grip("rollback", "2")
     assert result.returncode == 0, result.stderr

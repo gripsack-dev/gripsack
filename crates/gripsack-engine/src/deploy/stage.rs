@@ -149,6 +149,15 @@ pub fn listing<F: FsRead>(
     Ok(listing)
 }
 
+/// Whether something stands at `path`, links above it followed.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn there<F: FsRead>(fs: &F, path: &Path) -> io::Result<bool> {
+    Ok(located(fs, path)?.is_some())
+}
+
 /// The directory holding `path`, its name and its kind, following links
 /// above it; `None` when it is not there.
 fn located<F: FsRead>(fs: &F, path: &Path) -> io::Result<Option<(F::Dir, Name, ObjectKind)>> {
