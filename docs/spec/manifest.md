@@ -59,7 +59,13 @@ bytes ──syntax──► Doc (spanned TOML tree) ──lower──► Manifes
 | `lower` | One hand-written function per table. Each takes the keys it knows out of the table; what is left is an unknown key. Strings become newtypes through their only constructor | `E0102` to `E0111` |
 | cross-checks, inside `read` | Tool names unique across all environments; every `tool = "NAME"` and hook reference exists; every name in `extends` is another environment that has no `extends`, listed once ([machines.md](machines.md)); `PATH` not in `[env]`; `schema`, if present, is `1` | `E0120` to `E0129` |
 
-There is no separate `validate`. A `Manifest` exists only as the result of `read`, so holding one is the proof that it was checked.
+There is no separate `validate`. A `Manifest` exists only as the result of `read`, so holding one is the proof that it was checked. A file that sets `PATH` is refused, because `grip` puts an environment's commands on it ([env.md](env.md)):
+
+<!-- example: fails E0123 -->
+```toml
+[env]
+PATH = "~/bin"
+```
 
 **Short and table forms.** `"github:OWNER/REPO@VERSION"` and `{ github = "OWNER/REPO", version = "VERSION" }` lower to the same `Tool`. The grammar of the string is `KIND ":" LOCATION ["@" VERSION]` with `KIND` one of `github conda git url path`; any other value is `E0104`. `asset`, `bin`, `with`, `channels`, `glibc` and `host` have no place in the string: a tool that needs one is written as a table.
 
