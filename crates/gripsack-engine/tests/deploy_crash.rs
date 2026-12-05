@@ -361,9 +361,11 @@ fn operation(initial: &MemFs, boundary: Boundary, leaf: &str, protocol: impl Fn(
 /// Whether the external write armed at operation `at` landed before the
 /// crash. A kill image keeps an armed write: it is disarmed, so that it does
 /// not land while the image is checked.
-fn landed(image: &MemFs, at: usize) -> bool {
+fn landed(image: &MemFs, at: usize, injection: &ExternalWrite) -> bool {
     if image.injection_pending() {
-        image.inject(usize::MAX, edit(image, ".unused", b""));
+        // Opening the home would advance the operation counter and could
+        // deliver the pending edit while inspecting this image.
+        image.inject(usize::MAX, injection.clone());
         return false;
     }
     image.operations().len() > at
@@ -394,11 +396,12 @@ fn edit_between_check_and_exchange() {
         .link("~/.a", b"a1\n")
         .copy("~/.b", b"b2\n", false)
         .block("~/.profile", b"x1\n");
+    let edited = edit(&initial, ".b", b"edited\n");
     let at = operation(&initial, Boundary::Exchange, ".b", |fs| {
         apply(fs, &update).unwrap();
     });
     let fs = initial.snapshot();
-    fs.inject(at, edit(&fs, ".b", b"edited\n"));
+    fs.inject(at, edited);
     let applied = apply(&fs, &update).unwrap();
     // The edit came out, is kept under a record and is named.
     assert!(kept(&fs, b"edited\n"));
@@ -425,6 +428,7 @@ fn keep_every_cut() {
         .link("~/.a", b"a1\n")
         .copy("~/.b", b"b2\n", false)
         .block("~/.profile", b"x1\n");
+    let edited = edit(&initial, ".b", b"edited\n");
     let at = operation(&initial, Boundary::Exchange, ".b", |fs| {
         apply(fs, &update).unwrap();
     });
@@ -433,7 +437,7 @@ fn keep_every_cut() {
         CrashKinds::Both,
         PendingBound(14),
         |fs| {
-            fs.inject(at, edit(fs, ".b", b"edited\n"));
+            fs.inject(at, edited.clone());
             apply(fs, &update)
                 .map(|_| ())
                 .map_err(|error| io(fs, error))
@@ -441,7 +445,7 @@ fn keep_every_cut() {
         |image, _| {
             // Before the next command: the edit is at the destination, in its
             // temporary, or kept under a record. Nothing is under staging/.
-            let injected = landed(&image, at);
+            let injected = landed(&image, at, &edited);
             let public_edit = |fs: &MemFs| {
                 temporaries(fs)
                     .iter()
@@ -540,11 +544,12 @@ fn keep_a_directory() {
         .link("~/.a", b"a1\n")
         .copy("~/.b", b"b2\n", false)
         .block("~/.profile", b"x1\n");
+    let replacement = directory(&initial);
     let at = operation(&initial, Boundary::Exchange, ".b", |fs| {
         apply(fs, &update).unwrap();
     });
     let fs = initial.snapshot();
-    fs.inject(at, directory(&fs));
+    fs.inject(at, replacement);
     let applied = apply(&fs, &update).unwrap();
     assert_eq!(file(&fs, ".b").unwrap(), b"b2\n");
     let aside = sole_aside(&fs);
@@ -654,15 +659,13 @@ fn move_in_home(fs: &MemFs, from: &str, to: &str) {
 #[test]
 fn capture_archives_a_but_moves_the_replacement_b() {
     let (fs, plan) = directory_takeover();
+    let replacement = ExternalWrite {
+        inside: Some(name("replacement")),
+        permissions: Permissions::new(0o610),
+        ..edit(&fs, "entry", b"B, not the archive\n")
+    };
     let (aside, at, _) = capture_boundary(&fs, &plan);
-    fs.inject(
-        at,
-        ExternalWrite {
-            inside: Some(name("replacement")),
-            permissions: Permissions::new(0o610),
-            ..edit(&fs, "entry", b"B, not the archive\n")
-        },
-    );
+    fs.inject(at, replacement);
     let applied = take_over(&fs, &plan).unwrap();
     assert!(matches!(applied, Applied::Converged { .. }), "{applied:?}");
     assert!(!fs.injection_pending());
@@ -680,6 +683,7 @@ fn capture_archives_a_but_moves_the_replacement_b() {
 #[test]
 fn occupied_aside_never_rearms_capture() {
     let (fs, plan) = directory_takeover();
+    let parent = dir(&fs, HOME).unwrap();
     let (aside, at, _) = capture_boundary(&fs, &plan);
     let leaf = aside.rsplit('/').next().unwrap();
     // The collision is installed AT rename, after the allocation check.
@@ -688,7 +692,9 @@ fn occupied_aside_never_rearms_capture() {
         ExternalWrite {
             inside: Some(name("foreign")),
             permissions: Permissions::new(0o640),
-            ..edit(&fs, leaf, b"never move or clear this\n")
+            dir: parent,
+            name: name(leaf),
+            bytes: b"never move or clear this\n".to_vec(),
         },
     );
     take_over(&fs, &plan).unwrap_err();
@@ -855,22 +861,23 @@ fn keep_a_directory_every_cut() {
         .link("~/.a", b"a1\n")
         .copy("~/.b", b"b2\n", false)
         .block("~/.profile", b"x1\n");
+    let references = references(&initial, &update);
+    let replacement = directory(&initial);
     let at = operation(&initial, Boundary::Exchange, ".b", |fs| {
         apply(fs, &update).unwrap();
     });
-    let references = references(&initial, &update);
     let explored = explore(
         &initial,
         CrashKinds::Both,
         PendingBound(14),
         |fs| {
-            fs.inject(at, directory(fs));
+            fs.inject(at, replacement.clone());
             apply(fs, &update)
                 .map(|_| ())
                 .map_err(|error| io(fs, error))
         },
         |image, _| {
-            let injected = landed(&image, at);
+            let injected = landed(&image, at, &replacement);
             let at_live = home(".b");
             let stands = |fs: &MemFs| {
                 notes_at(fs, &at_live) || temporaries(fs).iter().any(|p| notes_at(fs, p))
@@ -968,22 +975,23 @@ fn write_during_splice() {
         .link("~/.a", b"a1\n")
         .copy("~/.b", b"b1\n", false)
         .block("~/.profile", b"x2\n");
+    let written = format!("{USER}# written meanwhile\n");
+    let edited = edit(&initial, ".profile", written.as_bytes());
     let at = operation(&initial, Boundary::Exchange, ".profile", |fs| {
         apply(fs, &update).unwrap();
     });
-    let written = format!("{USER}# written meanwhile\n");
     explore(
         &initial,
         CrashKinds::Kill,
         PendingBound::default(),
         |fs| {
-            fs.inject(at, edit(fs, ".profile", written.as_bytes()));
+            fs.inject(at, edited.clone());
             apply(fs, &update)
                 .map(|_| ())
                 .map_err(|error| io(fs, error))
         },
         |image, _| {
-            let injected = landed(&image, at);
+            let injected = landed(&image, at, &edited);
             recover_keeping_slots(&image)?;
             let after_recovery = slots(&image);
             // Finish the apply, as the next `grip apply` would.
