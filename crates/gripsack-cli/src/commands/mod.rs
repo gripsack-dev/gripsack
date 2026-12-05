@@ -62,13 +62,14 @@ fn reserved(name: &'static str, release: &'static str, until: &'static str) -> L
     }
 }
 
-/// A command of 1.0.0 that this build lacks.
+/// A command of 1.0.0 that this build lacks, and what to use until then.
 fn unbuilt(name: &'static str) -> Later {
-    unbuilt_until(name, UNRELEASED)
-}
-
-/// A command of 1.0.0 that this build lacks, and what does instead.
-fn unbuilt_until(name: &'static str, until: &'static str) -> Later {
+    let until = match name {
+        "generations" => GENERATIONS,
+        "status" => STATUS,
+        "doctor" => DOCTOR,
+        _ => UNRELEASED,
+    };
     Later {
         name,
         release: THIS_RELEASE,
@@ -274,10 +275,10 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         Command::Rollback { generation } => {
             return deploy::deploy(caps, told, deploy::Asked::Rollback { generation }, out);
         }
-        Command::Generations => unbuilt_until("generations", GENERATIONS),
-        Command::Status { .. } => unbuilt_until("status", STATUS),
+        Command::Generations => unbuilt("generations"),
+        Command::Status { .. } => unbuilt("status"),
         Command::Gc { .. } => unbuilt("gc"),
-        Command::Doctor { .. } => unbuilt_until("doctor", DOCTOR),
+        Command::Doctor { .. } => unbuilt("doctor"),
         // The binary's own until #501: `status` hands it over and never
         // passes it here.
         Command::SelfUpdate(_) => unbuilt("self-update"),
