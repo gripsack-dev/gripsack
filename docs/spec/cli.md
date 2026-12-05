@@ -46,7 +46,7 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | Command | Workspace | Engine entry | Ports beyond `FsRead`, `Host` | Locks |
 |---|---|---|---|---|
 | `init` | — | `workspace::init` | `Fs` | — |
-| `check` | project or home | `workspace::discover`, `manifest::read`, `lock::read`, `resolve`. Of what `resolve` finds in every environment, what is the same on every machine: `E0215` and `E0224`, offline (D-0066). With `--locked`, a lock that does not answer the file is `E0220` ([lock.md](lock.md)). In a project, each home-only table and `home/` is a note, `W0130` | — | — |
+| `check` | project or home | `workspace::discover`, `manifest::read`, `lock::read`, `resolve`. Of what `resolve` finds in every environment, what is the same on every machine: `E0215` and `E0224`, offline (D-0066). In the home workspace, `home::home_plan` over the listing of `home/` and each `home.NAME/` for every environment: `E0125`, `E0126`, `E0128` and `E0129`, with no state directory; a lock that does not answer the file leaves the plans unchecked. With `--locked`, a lock that does not answer the file is `E0220` ([lock.md](lock.md)). In a project, each home-only table and `home/` is a note, `W0130` | — | — |
 | `lock`, `update` | project or home | `lock::driver::ensure`; `pending` first, so a lock that answers ends there. `lock --check` is `pending` alone and `--locked` is `ensure_locked` | `Fs`, `Net`, `Spawn`; none with `--locked` and with `--check` on `lock` | workspace |
 | `sync` | project or home | `lock::driver::ensure` unless `--locked`, `resolve`, `env::sync` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
 | `run`, `shell` | project or home | `resolve`, `env::run` (`prepare`, `roots::pin`, `launch`) | the same | the same, then the process root |
@@ -134,7 +134,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `E04xx` | Environments and workspaces | `E0401` to `E0404` ([env.md](env.md)) · `E0405` `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write |
 | `E05xx` | Deployment | `E0501` to `E0509`, `W0510` to `W0512`, `E0513` ([deploy.md](deploy.md)) |
 | `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
-| `E07xx` | Command line | `E0701` reserved command, with the release that brings it; in a development build also a command of this release that is not built yet |
+| `E07xx` | Command line | `E0701` reserved command, with the release that brings it; in a release candidate or a build from source also a command of its release that it does not have yet, with what to do until then |
 | `E09xx` | Internal | `E0901` an invariant failed; this is a bug in grip |
 
 ## Claims

@@ -73,7 +73,7 @@ The environment's name and its download mirrors are part of the generation manif
 
 ## The lock
 
-One `gripsack.lock` per workspace, for all machines. `lock::plan` takes as `declared` every tool of the file, in every environment. The lock names no environment and the spec digest does not include one, so moving a tool between layers changes no byte of the lock. `sync` and `apply` fetch only the tools of the environment in use. `grip check` resolves and plans every environment, so an error only the VM would hit is reported on the laptop.
+One `gripsack.lock` per workspace, for all machines. `lock::plan` takes as `declared` every tool of the file, in every environment. The lock names no environment and the spec digest does not include one, so moving a tool between layers changes no byte of the lock. `sync` and `apply` fetch only the tools of the environment in use. `grip check` resolves and plans every environment, so an error only the VM would hit is reported on the laptop. Its plans read the workspace and no state directory; with a lock that does not answer the file, `grip lock` comes first.
 
 ## A new machine
 

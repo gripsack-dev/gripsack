@@ -172,8 +172,10 @@ COPY --from=bin /app/e2e-bin/gripsack-conda /usr/local/libexec/gripsack-conda
 COPY e2e/pyproject.toml e2e/uv.lock ./e2e/
 RUN cd e2e && uv sync --locked
 COPY e2e ./e2e
-# test_documented_examples.py will bind the README code blocks to the binary.
+# test_documented_examples.py runs the gripsack.toml examples of these (CLI-6).
 COPY README.md ./README.md
+COPY docs/spec ./docs/spec
+COPY docs/rfcs/2026-12-04-gripsack-0-7.md ./docs/rfcs/
 COPY install.sh ./install.sh
 COPY scripts ./scripts
 ENV GRIPSACK_E2E_IN_DOCKER=1

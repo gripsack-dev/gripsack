@@ -100,8 +100,12 @@ def test_a_valid_file_passes_silently(sandbox):
         result = grip("check", cwd=workspace(sandbox, text, f"w{index}"))
         assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), text
     # The files that say what a home is are checked where they are deployed from.
+    # Their sources are there: check plans the home of every environment.
     for text in [HOME, MACHINES]:
-        result = grip("check", cwd=home_workspace(sandbox, text))
+        directory = home_workspace(sandbox, text)
+        (directory / "windows").mkdir(exist_ok=True)
+        (directory / "windows/amber.omp.json").write_text("{}\n")
+        result = grip("check", cwd=directory)
         assert (result.returncode, result.stdout, result.stderr) == (0, "", ""), text
 
 

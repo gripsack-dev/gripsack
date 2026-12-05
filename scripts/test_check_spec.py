@@ -48,12 +48,52 @@ class Parsers(unittest.TestCase):
             self.assertEqual(check_spec.lean_theorems(root),
                              {"Gripsack.Kernel.Id.same_spec", "Gripsack.Kernel.top", "outside"})
 
+    def test_a_theorem_reaches_what_it_names_and_the_step_lemmas_it_may_use(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "proofs" / "Kernel").mkdir(parents=True)
+            (root / "proofs" / "Kernel" / "Base.lean").write_text(
+                "namespace Gripsack.Kernel\n@[step]\ntheorem f_spec : True := trivial\n"
+                "theorem unrelated : True := trivial\nend Gripsack.Kernel\n"
+            )
+            (root / "proofs" / "Kernel" / "Top.lean").write_text(
+                "import Kernel.Base\nnamespace Gripsack.Kernel.Top\ntheorem g_loop : True := trivial\n"
+                "theorem g_spec : True := by\n  step\n  exact g_loop\n"
+                "theorem headline : True := g_spec\ntheorem alone : True := trivial\nend Gripsack.Kernel.Top\n"
+            )
+            reach = check_spec.reach_map(root)
+            self.assertEqual(reach["Gripsack.Kernel.Top.headline"], {
+                "Gripsack.Kernel.Top.headline", "Gripsack.Kernel.Top.g_spec",
+                "Gripsack.Kernel.Top.g_loop", "Gripsack.Kernel.f_spec",
+            })
+            self.assertEqual(reach["Gripsack.Kernel.Top.alone"], {"Gripsack.Kernel.Top.alone"})
+
+    def test_mutants_are_read_without_running_them(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "proofs").mkdir()
+            (root / "proofs" / "mutants.py").write_text(
+                "import sys\nMUTANTS = (\n    Mutant('a', 'x.rs', 'b' 'c', 'd', ('T.one', 'T.two')),\n"
+                "    Mutant(name='e', file='x.rs', before='', after='', fails=('T.three',)),\n)\n"
+            )
+            self.assertEqual(check_spec.read_mutants(root), ({"a": ("T.one", "T.two"), "e": ("T.three",)}, []))
+
+    def test_the_code_table_expands_ranges(self):
+        text = "## Codes\n\n| `E05xx` | `E0501` to `E0503`, `W0510` · `E0513` |\n\n## Claims\n`E0999`\n"
+        self.assertEqual(check_spec.code_table(text), {"E0501", "E0502", "E0503", "W0510", "E0513"})
+
+    def test_closed_issues_are_read_as_gh_prints_them(self):
+        with tempfile.NamedTemporaryFile("w", suffix=".txt") as listed:
+            listed.write("12\n#13\n\nnot a number\n")
+            listed.flush()
+            self.assertEqual(check_spec.read_closed(Path(listed.name)), {"#12", "#13"})
+
 
 class Rules(unittest.TestCase):
     def test_the_clean_scratch_tree_passes(self):
         with tempfile.TemporaryDirectory() as scratch:
             check_spec.scratch_tree(Path(scratch))
-            self.assertEqual(check_spec.check(Path(scratch)), [])
+            self.assertEqual(check_spec.check(Path(scratch), check_spec.SCRATCH_CLOSED), [])
 
     def test_every_planted_violation_is_reported(self):
         for label, mutate, needle in check_spec.CASES:
@@ -61,7 +101,7 @@ class Rules(unittest.TestCase):
                 root = Path(scratch)
                 check_spec.scratch_tree(root)
                 mutate(root)
-                issues = check_spec.check(root)
+                issues = check_spec.check(root, check_spec.SCRATCH_CLOSED)
                 self.assertTrue(any(needle in issue for issue in issues), issues)
 
     def test_a_report_names_the_file_and_the_claim(self):

@@ -30,8 +30,8 @@ use gripsack_manifest::resolve::{self, HostFacts};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// The release that brings the commands this development build lists and
-/// does not have yet.
+/// The release that brings the commands this build lists and does not have
+/// yet: a release candidate or a build from source of it.
 const THIS_RELEASE: &str = "1.0.0";
 
 /// A command whose name is taken and that this build cannot run: its name,
@@ -47,7 +47,12 @@ struct Later {
 const EDIT: &str = "until then, edit `[tools]` in `gripsack.toml` and run `grip lock`";
 const ADOPT: &str = "until then, copy the file into `home/` and run `grip apply --take-over PATH`";
 const LAUNCH: &str = "until then, `grip run -- COMMAND` and `grip shell` use the environment";
-const DEVELOPMENT: &str = "this is a development build: the release has the command";
+const UNRELEASED: &str =
+    "a release candidate or a build from source can lack a command of its release";
+const GENERATIONS: &str = "until then, they are the numbered directories of `generations/` in the state directory, and `grip rollback N` returns to one";
+const STATUS: &str = "until then, `grip plan` lists every destination of the home and `grip plan --check` says whether it is applied";
+const DOCTOR: &str =
+    "until then, `grip check` checks the file and the lock; nothing checks the store again";
 
 /// A name reserved in 1.0.0 (docs/spec/cli.md).
 fn reserved(name: &'static str, release: &'static str, until: &'static str) -> Later {
@@ -59,13 +64,19 @@ fn reserved(name: &'static str, release: &'static str, until: &'static str) -> L
     }
 }
 
-/// A command of 1.0.0 that this development build lacks.
+/// A command of 1.0.0 that this build lacks, and what to use until then.
 fn unbuilt(name: &'static str) -> Later {
+    let until = match name {
+        "generations" => GENERATIONS,
+        "status" => STATUS,
+        "doctor" => DOCTOR,
+        _ => UNRELEASED,
+    };
     Later {
         name,
         release: THIS_RELEASE,
         reserved: false,
-        until: DEVELOPMENT,
+        until,
     }
 }
 
@@ -78,7 +89,7 @@ fn not_here(later: &Later) -> Report {
         )
     } else {
         format!(
-            "`grip {}` is not built yet and arrives in {}",
+            "`grip {}` is not in this build and arrives in {}",
             later.name, later.release
         )
     };
@@ -353,8 +364,9 @@ fn load<F: FsRead>(
 /// the lock's reader refuse; under `--locked`, a lock that does not answer
 /// the file (`E0220`); a command two tools of one environment expose
 /// (`E0215`); a tool locked for a newer glibc than the file states for it
-/// (`E0224`); in a project, what is only deployed from the home workspace
-/// (`W0130`).
+/// (`E0224`); in the home workspace, what the home plan of any environment
+/// refuses (`E0125`, `E0126`, `E0128`, `E0129`); in a project, what is only
+/// deployed from the home workspace (`W0130`).
 fn checked<F: FsRead>(
     fs: &F,
     found: &Workspace<F::Dir>,
@@ -372,6 +384,9 @@ fn checked<F: FsRead>(
             diagnostics.extend(not_settled(&manifest, lock));
         }
         diagnostics.extend(environments(&manifest, lock));
+        if found.kind == Kind::Home {
+            diagnostics.extend(home_plans(fs, found, &manifest, lock));
+        }
     }
     if found.kind == Kind::Project {
         diagnostics.extend(home_only(fs, found, &manifest));
@@ -400,6 +415,44 @@ fn environments(manifest: &Manifest, lock: &Lock) -> Vec<Diagnostic> {
         }
     }
     found
+}
+
+/// What the home plan of each environment refuses that concerns the
+/// workspace and not the lock, each finding once (docs/spec/machines.md,
+/// `MACH-10`). It reads the workspace's tree and no state directory, so it is
+/// the same on every machine. A lock that does not answer the file stops a
+/// plan before these checks; that lock is `E0220`'s, under `--locked`.
+fn home_plans<F: FsRead>(
+    fs: &F,
+    found: &Workspace<F::Dir>,
+    manifest: &Manifest,
+    lock: &Lock,
+) -> Vec<Diagnostic> {
+    use gripsack_engine::deploy::stage;
+    let Ok(listing) = stage::listing(fs, &found.path, manifest) else {
+        return Vec::new();
+    };
+    let environments = std::iter::once(None).chain(manifest.environments().keys().map(Some));
+    let mut findings: Vec<Diagnostic> = Vec::new();
+    for environment in environments {
+        let Err(report) = gripsack_manifest::home::home_plan(manifest, lock, environment, &listing)
+        else {
+            continue;
+        };
+        for diagnostic in report.diagnostics() {
+            let home = matches!(
+                diagnostic.code,
+                Code::HookInterpreter
+                    | Code::FilesSource
+                    | Code::HiddenHomeFile
+                    | Code::DestinationClash
+            );
+            if home && !findings.contains(diagnostic) {
+                findings.push(diagnostic.clone());
+            }
+        }
+    }
+    findings
 }
 
 /// The environment `-e` names: `None` is the default, which `default` also

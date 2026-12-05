@@ -8,7 +8,7 @@ Use an RFC for a user-visible CLI or SDK contract; an IR, lockfile, store or ret
 
 ## RFC or spec
 
-An RFC decides **what** the product does and is a dated record. How a component is built so that the decision holds is a [spec](../spec/README.md): a living contract with checked claims, edited with the code. Design choices inside a component go in the [decision log](../spec/decisions.md), not in a new RFC. From 0.7 on, "new kernel decision logic" needs a spec change and its proof; it needs an RFC only when it changes a contract users see.
+An RFC decides **what** the product does and is a dated record. How a component is built so that the decision holds is a [spec](../spec/README.md): a living contract with checked claims, edited with the code. Design choices inside a component go in the [decision log](../spec/decisions.md), not in a new RFC. From 1.0 on, "new kernel decision logic" needs a spec change and its proof; it needs an RFC only when it changes a contract users see.
 
 ## Propose and decide
 
@@ -101,10 +101,10 @@ Creation order; new proposals use `—` in the Legacy column.
 | <a id="legacy-0053"></a>0053 | [Move release qualification to exact-source local builds](2026-10-04-release-ci-research-handoff.md) | accepted | complete | [#303](https://github.com/gripsack-dev/gripsack/issues/303) |
 | <a id="legacy-0054"></a>0054 | [Simplify workspace authoring and the reviewer migration path](2026-10-24-workspace-ergonomics-and-handover-completion.md) | accepted | complete | [#304](https://github.com/gripsack-dev/gripsack/issues/304) |
 | <a id="legacy-0055"></a>0055 | [Make native workspaces the only product surface](2026-10-27-workspace-only-product.md) | accepted | complete | [#305](https://github.com/gripsack-dev/gripsack/issues/305) |
-| <a id="legacy-0056"></a>0056 | [Build a Lean-proved transaction kernel and explicit storage protocols](2026-11-08-verified-foundation.md) | accepted | in-progress | [#306](https://github.com/gripsack-dev/gripsack/issues/306), [leaf P1](https://github.com/gripsack-dev/gripsack/issues/365), [leaf cleanup P3](https://github.com/gripsack-dev/gripsack/issues/367) |
+| <a id="legacy-0056"></a>0056 | [Build a Lean-proved transaction kernel and explicit storage protocols](2026-11-08-verified-foundation.md) | accepted | partial | [#306](https://github.com/gripsack-dev/gripsack/issues/306), [leaf P1](https://github.com/gripsack-dev/gripsack/issues/365), [leaf cleanup P3](https://github.com/gripsack-dev/gripsack/issues/367) |
 | <a id="legacy-0056a"></a>0056a | [Reconcile the original handover against the 0.51 tree](2026-11-08-handover-reconciliation.md) | superseded | complete | [#307](https://github.com/gripsack-dev/gripsack/issues/307) |
 | <a id="legacy-0057"></a>0057 | [Shorten qualification without dropping gates](2026-11-08-fast-qualification.md) | accepted | complete | [#308](https://github.com/gripsack-dev/gripsack/issues/308) |
 | <a id="legacy-0058"></a>0058 | [Close the historical handover and identify surviving work](2026-11-09-handover-final.md) | accepted | complete | [#309](https://github.com/gripsack-dev/gripsack/issues/309) |
-| <a id="legacy-0059"></a>0059 | [Simplify approval, workspace syntax and everyday commands](2026-11-09-front-door.md) | accepted | in-progress | [#310](https://github.com/gripsack-dev/gripsack/issues/310) |
+| <a id="legacy-0059"></a>0059 | [Simplify approval, workspace syntax and everyday commands](2026-11-09-front-door.md) | superseded | partial | [#310](https://github.com/gripsack-dev/gripsack/issues/310) |
 | — | [Syntax-check bash hook and check bodies before the generation flips](2026-12-02-shell-body-syntax-check.md) | accepted | complete | [#445](https://github.com/gripsack-dev/gripsack/issues/445) |
-| — | [Gripsack 0.7: one small file for project shells and the home directory](2026-12-04-gripsack-0-7.md) | accepted | in-progress | [#470](https://github.com/gripsack-dev/gripsack/issues/470) |
+| — | [Gripsack 1.0: one small file for project shells and the home directory](2026-12-04-gripsack-0-7.md) | accepted | in-progress | [#470](https://github.com/gripsack-dev/gripsack/issues/470) |

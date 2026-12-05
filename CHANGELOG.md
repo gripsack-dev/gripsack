@@ -40,6 +40,15 @@ User-visible changes per release. Design decisions live in the
   `envs/` that no project, running process or environment root names goes
   with the objects, and `--dry-run` lists it. The next `sync` makes it again
   ([#568](https://github.com/gripsack-dev/gripsack/issues/568)).
+- **`grip check` in the home workspace plans the home of every environment**,
+  offline and without the state directory: a hook without an interpreter
+  (`E0125`), a missing `[files]` source (`E0126`), a hidden home file (`E0128`)
+  or a clashing destination (`E0129`) of any machine's environment is reported
+  on every machine ([#484](https://github.com/gripsack-dev/gripsack/issues/484)).
+- `grip generations`, `grip status` and `grip doctor`, which this candidate
+  lists and does not have, answer `E0701` with the release that brings them
+  (1.0.0) and what to use until then, instead of calling the build a
+  development build ([#484](https://github.com/gripsack-dev/gripsack/issues/484)).
 
 
 ## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze

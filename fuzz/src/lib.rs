@@ -2,10 +2,11 @@
 
 pub mod archive;
 pub mod lock;
+pub mod manifest;
 mod sandbox;
 
 pub const MAX_INPUT: usize = 65_536;
-pub const TARGETS: &[&str] = &["archive", "lock"];
+pub const TARGETS: &[&str] = &["archive", "lock", "manifest"];
 
 /// Replay and libFuzzer enter the identical implementation.
 pub fn dispatch(target: &str, input: &[u8]) {
@@ -24,6 +25,7 @@ pub fn dispatch(target: &str, input: &[u8]) {
         "archive" => archive::exercise(&sandbox::Sandbox::new(), input),
         // A reader of text takes no port: there is nothing to contain.
         "lock" => lock::exercise(input),
+        "manifest" => manifest::exercise(input),
         _ => unreachable!(),
     }
 }

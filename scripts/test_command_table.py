@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 RFC = ROOT / "docs/rfcs/2026-12-04-gripsack-0-7.md"
 SPEC = ROOT / "docs/spec/cli.md"
 SNAPSHOTS = ROOT / "crates/gripsack/tests/snapshots/help"
+COMMANDS = ROOT / "crates/gripsack-cli/src/commands/mod.rs"
 OPTION = re.compile(r"(?<![\w-])(--?[A-Za-z][\w-]*)")
 # What clap adds to every command, and to `grip` itself.
 BUILT_IN = {"-h", "--help", "-V", "--version"}
@@ -98,6 +99,22 @@ class CommandTable(unittest.TestCase):
             self.assertNotIn(name, listed(), "a reserved name is not listed")
         reserved = re.search(r"Reserved in 1\.0\.0[^:]*: ([^.]+)\.", SPEC.read_text()).group(1)
         self.assertEqual(re.findall(r"`([a-z-]+)`", reserved), later)
+
+    def test_e0701_names_the_release_of_the_rfc(self):
+        """A reserved or unbuilt command's `E0701` names the release the RFC's table gives it."""
+        table = rows(RFC.read_text(), "\n## Commands\n")
+        release = {}
+        for synopses, _, first in table:
+            for synopsis in re.findall(r"`grip ([^`]+)`", synopses):
+                release[synopsis.split()[0]] = first
+        code = COMMANDS.read_text()
+        this = re.search(r'const THIS_RELEASE: &str = "([^"]+)";', code).group(1)
+        said = dict(re.findall(r'reserved\("([a-z-]+)", "([^"]+)"', code))
+        said.update((name, this) for name in re.findall(r'unbuilt\("([a-z-]+)"\)', code))
+        self.assertTrue(said)
+        for name, version in said.items():
+            with self.subTest(command=name):
+                self.assertEqual(version, release[name])
 
     def test_the_global_options_are_the_specs(self):
         stated = stated_globals()
