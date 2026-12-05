@@ -152,7 +152,7 @@ pub fn prefix_digest<'a>(packages: impl IntoIterator<Item = &'a Sha256>) -> Sha2
 
 /// What names the object of `locked`: its tree, or the prefix of a Conda
 /// tool.
-fn object_of(locked: &LockedTool) -> Option<Sha256> {
+pub(crate) fn object_of(locked: &LockedTool) -> Option<Sha256> {
     match locked.source {
         Source::Conda { .. } => Some(prefix_digest(
             locked
