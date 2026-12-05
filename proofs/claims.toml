@@ -337,12 +337,32 @@ mutants = ["select-libc-ignored"]
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/select.rs"
+function = "within"
+lean = "gripsack_kernel.select.within"
+theorems = ["Gripsack.Kernel.Select.within_total", "Gripsack.Kernel.Select.within_spec"]
+total = "Gripsack.Kernel.Select.within_total"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["select-within-skips-last"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/select.rs"
 function = "beats"
 lean = "gripsack_kernel.select.beats"
 theorems = ["Gripsack.Kernel.Select.beats_spec", "Gripsack.Kernel.Select.beats_eq"]
 total = "Gripsack.Kernel.Select.beats_spec"
 subsumes = ["TAU-N001", "TAU-P003"]
 mutants = ["select-subset-not-strict"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/select.rs"
+function = "unbeaten"
+lean = "gripsack_kernel.select.unbeaten"
+theorems = ["Gripsack.Kernel.Select.unbeaten_spec"]
+total = "Gripsack.Kernel.Select.unbeaten_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["select-unbeaten-skips-last"]
 
 [[claim]]
 crate = "gripsack-kernel"
@@ -362,7 +382,17 @@ lean = "gripsack_kernel.select.settle"
 theorems = ["Gripsack.Kernel.Select.settle_spec"]
 total = "Gripsack.Kernel.Select.settle_spec"
 subsumes = ["TAU-N001", "TAU-P003"]
-mutants = ["select-first-of-several"]
+mutants = ["select-first-of-several", "select-many-empty"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/select.rs"
+function = "select"
+lean = "gripsack_kernel.select.select"
+theorems = ["Gripsack.Kernel.Select.select_many_nonempty", "Gripsack.Kernel.Select.select_infer_spec", "Gripsack.Kernel.Select.select_named_iff", "Gripsack.Kernel.Select.select_none_iff_no_candidate", "Gripsack.Kernel.Select.select_one_iff", "Gripsack.Kernel.Select.select_prefers_libc", "Gripsack.Kernel.Select.select_sound"]
+total = "Gripsack.Kernel.Select.select_many_nonempty"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["select-lone-unbeaten-wins"]
 
 [[claim]]
 crate = "gripsack-kernel"

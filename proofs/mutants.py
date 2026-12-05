@@ -169,6 +169,24 @@ MUTANTS = (
            "    j != i && candidate(&facts[j]) && beats(&facts[j], &facts[i], preference)",
            "    j != i && beats(&facts[j], &facts[i], preference)",
            ("Gripsack.Kernel.Select.outranks_spec",)),
+    # SEL-12, SEL-13: `within` leaves out the last token, so `beats` has a
+    # cycle (a 3-cycle of names with one shared token each) and `Infer`
+    # returns None with three candidates
+    Mutant("select-within-skips-last", "select.rs",
+           "    while i < a.len() {\n        if stray(&a[i], b) {",
+           "    while i + 1 < a.len() {\n        if stray(&a[i], b) {",
+           ("Gripsack.Kernel.Select.within_total", "Gripsack.Kernel.Select.within_spec")),
+    # SEL-13: the last unbeaten candidate is not collected, so a release whose
+    # only candidate is its last name gives None
+    Mutant("select-unbeaten-skips-last", "select.rs",
+           "    while i < facts.len() {\n        if open(facts, preference, i) {",
+           "    while i + 1 < facts.len() {\n        if open(facts, preference, i) {",
+           ("Gripsack.Kernel.Select.unbeaten_spec",)),
+    # SEL-13: several give an empty Many
+    Mutant("select-many-empty", "select.rs",
+           "    } else {\n        Pick::Many(found)\n    }",
+           "    } else {\n        Pick::Many(Vec::new())\n    }",
+           ("Gripsack.Kernel.Select.settle_spec",)),
     Mutant("select-lowercase-overflows", "select.rs",
            "        byte + 32\n",
            "        byte + 200\n",
