@@ -983,6 +983,30 @@ impl Fs for MemFs {
             Ok(())
         })
     }
+
+    fn hard_link(
+        &self,
+        from_dir: &MemDir,
+        from: &Name,
+        to_dir: &MemDir,
+        to: &Name,
+    ) -> io::Result<()> {
+        self.effect(Boundary::Link, to_dir.ino, Some(to), |state| {
+            let ino = state.lookup(from_dir.ino, from)?;
+            match state.node(ino) {
+                Node::File { .. } => {}
+                Node::Dir { .. } => return Err(Errno::PERM.into()),
+                Node::Symlink { .. } => return Err(Errno::INVAL.into()),
+            }
+            state.vacant(to_dir.ino, to)?;
+            state.stage(Update::Entry {
+                dir: to_dir.ino,
+                name: to.clone(),
+                target: Some(ino),
+            });
+            Ok(())
+        })
+    }
 }
 
 #[cfg(test)]

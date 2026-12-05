@@ -57,6 +57,9 @@ fn failure(error: &EnvError) -> Report {
         EnvError::Fetch { help, .. } => help.as_deref().unwrap_or(
             "run the command again; if it fails the same way, `grip update` moves the pin",
         ),
+        EnvError::Conda { .. } => {
+            "check the network, or set `GRIPSACK_CONDA_HELPER` to the `gripsack-conda` of this release; run the command again"
+        }
         EnvError::NotBuilt { .. } => "this is a development build: the release fetches it",
         EnvError::Exec { .. } => "check that the file is a program this machine can run",
         EnvError::State(_) | EnvError::Io(_) => {
@@ -68,6 +71,7 @@ fn failure(error: &EnvError) -> Report {
         // the machine refused to start it.
         EnvError::Exec { .. } => Code::CommandNotFound,
         EnvError::Fetch { .. }
+        | EnvError::Conda { .. }
         | EnvError::Git { .. }
         | EnvError::NotBuilt { .. }
         | EnvError::CommandNotFound { .. }
@@ -165,6 +169,7 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             spool: caps.spool,
             locks: state_locks.locks,
             spawn: caps.spawn,
+            helper: caps.helper,
             host: caps.host,
             network: caps.network,
             state: &state,

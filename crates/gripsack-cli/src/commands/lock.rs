@@ -106,6 +106,15 @@ fn outcome_lines(outcome: &Outcome, palette: Palette, would: bool) -> String {
     text
 }
 
+/// What locking noted and did not refuse, after the lines: `W0308`.
+fn warnings(outcome: &Outcome) -> Vec<Diagnostic> {
+    outcome
+        .resolved
+        .iter()
+        .flat_map(|resolved| resolved.warnings.iter().cloned())
+        .collect()
+}
+
 /// What a plan that is not settled names, one line per tool: the answer of
 /// `lock --check`.
 fn pending_lines(pending: &[(String, Action)], palette: Palette) -> String {
@@ -158,6 +167,7 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         fs: caps.fs,
         net: caps.net,
         spawn: caps.spawn,
+        helper: caps.helper,
         spool: caps.spool,
         locks: state_locks.locks,
         host: caps.host,
@@ -197,6 +207,7 @@ pub(super) fn complete<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     // registered once more, and the report speaks of the second reading.
     let outcome = ensure(caps, found, start, &request, Mode::Write, out.sources())?;
     out.progress(&outcome_lines(&outcome, palette, false));
+    out.diagnostics(&warnings(&outcome));
     Ok(())
 }
 
@@ -254,6 +265,7 @@ pub(super) fn lock<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     let mode = if check { Mode::Check } else { Mode::Write };
     let outcome = ensure(caps, &found, start, &request, mode, out.sources())?;
     out.say(&outcome_lines(&outcome, palette, check));
+    out.diagnostics(&warnings(&outcome));
     Ok(if check && outcome.changed {
         exit::Outcome::Difference
     } else {

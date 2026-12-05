@@ -153,6 +153,8 @@ pub enum Code {
     UnsupportedArchive = 306,
     /// `E0307`: the Conda helper failed, or a `conda:` tool cannot be locked.
     CondaHelper = 307,
+    /// `W0308`: a Conda package carries an activation or post-link script, which is not run.
+    CondaScripts = 308,
     /// `E0401`: the host cannot run a tool: its glibc is too old, or a host library is missing.
     HostCannotRun = 401,
     /// `E0402`: the environment that was asked for is not in the file.
@@ -238,6 +240,7 @@ impl Code {
         Code::DownloadFailed,
         Code::UnsupportedArchive,
         Code::CondaHelper,
+        Code::CondaScripts,
         Code::HostCannotRun,
         Code::NoSuchEnvironment,
         Code::CommandNotFound,
@@ -303,6 +306,7 @@ impl Code {
         match self {
             Code::HomeOnlyTable
             | Code::UnmatchedHomeDirectory
+            | Code::CondaScripts
             | Code::KeptUnexpected
             | Code::NoAtomicExchange
             | Code::KeptDisplaced => Severity::Warning,

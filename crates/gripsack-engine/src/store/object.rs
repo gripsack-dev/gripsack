@@ -372,6 +372,20 @@ pub fn publish_package<F: Fs>(
     Ok(digest)
 }
 
+/// Publish a sealed tree as the Conda prefix `name`, the digest of its
+/// packages (`fetch::conda::prefix::prefix_digest`): a prefix embeds its own
+/// path, so it is named by its inputs and not by its tree (D-0007). Every
+/// file in it was hashed in this process or is a package's, which was.
+pub fn publish_prefix<F: Fs>(
+    sealed: Sealed<F::Dir>,
+    name: &Sha256,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<(), StoreError> {
+    let Sealed { staged, .. } = sealed;
+    place(staged, name, Area::Shared, home, fs)
+}
+
 /// Whether the object `name` holds the tree `tree`: [`verify`] for an
 /// object that is not named by its tree.
 pub fn verify_package<F: FsRead>(

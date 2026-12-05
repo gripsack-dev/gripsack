@@ -46,7 +46,7 @@ impl From<io::Error> for PackageError {
 
 /// What extracting Conda archives may use.
 #[derive(Debug)]
-pub struct PackageCaps<'a, F: Fs, S, P> {
+pub struct PackageCaps<'a, F: Fs, S: ?Sized, P> {
     pub fs: &'a F,
     pub spool: &'a P,
     pub helper: &'a Helper<'a, S>,
@@ -99,7 +99,7 @@ fn verified<F: Fs>(fs: &F, dir: &F::Dir, fetch: &Fetch) -> Result<Verified, Pack
 }
 
 /// Extract one verified archive into its Package object.
-fn extract<F: Fs, S, P: Spool>(
+fn extract<F: Fs, S: ?Sized, P: Spool>(
     archive: Verified,
     fetch: &Fetch,
     caps: &PackageCaps<'_, F, S, P>,
@@ -127,7 +127,7 @@ fn extract<F: Fs, S, P: Spool>(
 
 /// Hash what the helper wrote into `downloads`, all of it before anything
 /// is extracted, then extract each archive.
-fn admit<F: Fs, S, P: Spool>(
+fn admit<F: Fs, S: ?Sized, P: Spool>(
     wanted: &[Fetch],
     downloads: &Staged<F::Dir>,
     caps: &PackageCaps<'_, F, S, P>,
@@ -149,7 +149,7 @@ fn admit<F: Fs, S, P: Spool>(
 ///
 /// A file whose bytes do not hash to the digest the lock names is never
 /// extracted (`E0301`), whatever the helper said about it.
-pub fn fetch_packages<F: Fs, S: Spawn, P: Spool>(
+pub fn fetch_packages<F: Fs, S: Spawn + ?Sized, P: Spool>(
     packages: &[LockedPackage],
     attempt: u64,
     route: impl Fn(&LockedPackage) -> Fetch,

@@ -5,11 +5,16 @@
 //! byte so a test can say what a program needs of its host.
 
 use gripsack_engine::env;
+use gripsack_engine::fetch::conda::helper::HelperProcess;
+use gripsack_engine::fetch::conda::protocol::{
+    self, DownloadedFile, DownloadedResponse, Request as CondaRequest, Response, SolvedPackage,
+    SolvedResponse,
+};
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::lock::driver::{self, LockCaps, Mode, Outcome, Request};
 use gripsack_engine::port::{
     Fs, FsRead, Host, MemDir, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings,
-    Permissions,
+    Permissions, Status,
 };
 use gripsack_engine::store::Sha256;
 use gripsack_engine::workspace::{Kind, Workspace};
@@ -22,6 +27,10 @@ use std::time::Duration;
 
 pub const WORKSPACE: &str = "/ws";
 pub const STATE: &str = "/state";
+/// Where the machine's Conda helper is: `GRIPSACK_CONDA_HELPER`.
+pub const HELPER: &str = "/opt/gripsack/gripsack-conda";
+/// The channel a Conda tool declares none of.
+pub const FORGE: &str = "https://conda.anaconda.org/conda-forge";
 
 fn name(text: &str) -> Name {
     Name::new(text).unwrap()
@@ -62,6 +71,7 @@ pub fn host(glibc: Option<(u32, u32)>) -> Host {
             ("HOME", "/home/u"),
             ("PATH", "/usr/bin"),
             ("GRIPSACK_HOME", STATE),
+            ("GRIPSACK_CONDA_HELPER", HELPER),
         ]
         .map(|(name, value)| (name.into(), value.into())),
         glibc,
@@ -74,6 +84,8 @@ pub struct World {
     /// Shared, so a fake program can write where it was started.
     pub fs: Arc<MemFs>,
     pub spawn: MemSpawn,
+    /// What starts the Conda helper.
+    pub helper: MemSpawn,
     pub mirrors: Vec<Rule>,
 }
 
@@ -82,6 +94,7 @@ impl World {
         let world = Self {
             fs: Arc::new(MemFs::new()),
             spawn: MemSpawn::new(),
+            helper: MemSpawn::new(),
             mirrors: Vec::new(),
         };
         world.manifest(manifest);
@@ -139,6 +152,7 @@ impl World {
             fs,
             net,
             spawn: &self.spawn,
+            helper: HelperProcess(&self.helper),
             spool: &MemSpool::new(),
             locks: &MemLocks::new(),
             host,
@@ -389,4 +403,75 @@ pub fn elf(what: Elf<'_>) -> Vec<u8> {
     bytes.extend_from_slice(&verneed);
     bytes.extend_from_slice(&section);
     bytes
+}
+
+/// One package a fake Conda helper knows: its record in a solve and the
+/// bytes of its archive.
+#[derive(Clone)]
+pub struct Served {
+    pub record: SolvedPackage,
+    pub body: Vec<u8>,
+}
+
+impl Served {
+    /// A package of the first channel asked, in `linux-64`, whose archive
+    /// is `body`.
+    pub fn new(name: &str, version: &str, file_name: &str, body: Vec<u8>) -> Self {
+        Self {
+            record: SolvedPackage {
+                name: name.into(),
+                version: version.into(),
+                build: "h0_0".into(),
+                subdir: "linux-64".into(),
+                file_name: file_name.into(),
+                sha256: Sha256::of(&body).to_string(),
+                size: body.len() as u64,
+                channel: 0,
+            },
+            body,
+        }
+    }
+}
+
+/// A Conda helper at [`HELPER`] that solves every request to `solve` and
+/// downloads what it knows into the directory it is given on `fs`.
+pub fn conda_helper(fs: &Arc<MemFs>, solve: Vec<Served>) -> MemSpawn {
+    let fs = Arc::clone(fs);
+    MemSpawn::new().program(HELPER, move |launch| {
+        let response = match protocol::decode_request(&launch.input).unwrap() {
+            CondaRequest::Solve(request) => Response::Solved(SolvedResponse {
+                attempt: request.attempt,
+                packages: solve.iter().map(|served| served.record.clone()).collect(),
+            }),
+            CondaRequest::Download(request) => {
+                let into = dir(&fs, &request.directory);
+                let mut files = Vec::new();
+                for archive in &request.archives {
+                    let Some(served) = solve.iter().find(|served| {
+                        archive
+                            .url
+                            .ends_with(&format!("/{}", served.record.file_name))
+                    }) else {
+                        continue;
+                    };
+                    let mut file = fs
+                        .create_file(&into, &name(&archive.sha256), Permissions::new(0o600))
+                        .unwrap();
+                    fs.write(&mut file, &served.body).unwrap();
+                    files.push(DownloadedFile {
+                        sha256: archive.sha256.clone(),
+                        size: served.body.len() as u64,
+                    });
+                }
+                Response::Downloaded(DownloadedResponse {
+                    attempt: request.attempt,
+                    files,
+                })
+            }
+        };
+        Status {
+            stdout: protocol::encode_response(&response).unwrap(),
+            ..Status::exited(0)
+        }
+    })
 }

@@ -10,6 +10,7 @@ use std::io;
 pub struct Errno(i32);
 
 impl Errno {
+    pub const PERM: Errno = Errno(1);
     pub const NOENT: Errno = Errno(2);
     pub const IO: Errno = Errno(5);
     pub const BADF: Errno = Errno(9);

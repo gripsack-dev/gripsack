@@ -260,6 +260,21 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - `envs/` at 0711: an environment is one user's.
 - Opening a pre-existing 0700 `store/` to 0711: Gripsack never widens a mode it did not set.
 
+### D-0075 How a Conda tool reaches the machine (2026-12-04)
+**Context.** #495, #525, #437: nothing called the helper, and package objects had no prefix. **Decision.**
+- **The helper:** fetched on first use as the pinned release asset, through the mirrors, into the store as a one-file tree; release builds always check the pin. `GRIPSACK_CONDA_HELPER` names another helper; only a debug build runs it unpinned.
+- **The prefix:** built from the package objects. Files are hard-linked through `Fs::hard_link` (amending D-0024, for Conda prefixes only; archive hard-link entries are still unpacked as copies), falling back to a copy. Store objects are read-only, so a link cannot be edited through the prefix.
+  - Files that embed the build prefix are copied and rewritten (binary files keep their length).
+  - `noarch: python` packages get the python layout.
+  - The prefix records `ARCHIVE TREE` per package in `conda-meta/gripsack-packages`, which is where package tree digests live for gc (#507).
+  - The prefix digest is SHA-256 of `gripsack-conda-prefix-v1\0` and the sorted, distinct archive digests.
+- **Commands:** the non-hidden executables of the package's own `bin/`. A stated `bin` missing from the prefix is E0214.
+- **Glibc:** the lock's glibc for a Conda tool is the one it was solved for (tool, then `[defaults]`, then host).
+
+**Rejected.**
+- Shipping the helper inside every release archive: 15 MB for users with no Conda tool.
+- Copying every file into each prefix: two tools would store a package twice (STORE-9).
+
 ### D-0076 The deploy driver (2026-12-05)
 **Context.** #481, #526, #416. The kernel decides and the converge machine orders the commands; the driver that stages, commits and performs them had choices of its own that deploy.md does not fix. **Decision.**
 - `generations/N/manifest` is JSON with `format: 1`, its slots sorted by destination. A slot keeps a `source`: the store path a link resolves to, or the `private/` path of a block's content. Everything but the slots enters the kernel's `rest` digest.

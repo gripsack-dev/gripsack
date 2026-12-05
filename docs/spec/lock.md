@@ -6,7 +6,7 @@
 
 ## Code
 
-`gripsack-kernel`: `lock.rs` (the plan), `version.rs` (version choice). `gripsack-manifest`: `lock/mod.rs` (the inputs of the plan), `lock/model.rs`, `lock/read.rs`, `lock/raw.rs` (the file as pieces of text), `lock/write.rs`. `gripsack-engine`: `lock/mod.rs`, `lock/driver.rs`, `lock/infer.rs`, `lock/github.rs`, `lock/conda.rs`, `lock/git.rs`. `gripsack-cli`: `commands/lock.rs` (`lock`, `update`, and the step of a launch that completes the lock).
+`gripsack-kernel`: `lock.rs` (the plan), `version.rs` (version choice). `gripsack-manifest`: `lock/mod.rs` (the inputs of the plan), `lock/model.rs`, `lock/read.rs`, `lock/raw.rs` (the file as pieces of text), `lock/write.rs`. `gripsack-engine`: `lock/mod.rs`, `lock/driver.rs`, `lock/infer.rs`, `lock/github.rs`, `lock/git.rs`; a `conda:` tool's solve is `fetch/conda/tool.rs` ([store.md](store.md)). `gripsack-cli`: `commands/lock.rs` (`lock`, `update`, and the step of a launch that completes the lock).
 
 ## Interface
 
@@ -91,7 +91,8 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 - **Reader.** Refuses any `version` but `1` (`E0201`), and then looks at nothing else. Ignores unknown keys in a known table and unknown top-level tables, and carries them in `raw`, `keys` and `foreign`. A tool whose `inferred` list names a fact that is missing is `E0202`. So is a block that cannot be used: a name twice; a key of the wrong type or a value its type refuses; no `[tool.linux-x86_64]`; a `github:` or `url:` tool without `url`, `sha256`, `tree`, `strip` or `bin`, or with `host` and no `asset_id`; a `conda:` tool without `bin` or `packages`; a `git:` tool without `rev`, `tree` or `bin`; a `path:` tool without `bin`; and tools that are not written as `[[tool]]` blocks, each followed by its own tables. Text that is not TOML is `E0101`.
 - **Staleness.** `stale` joins `declared` and `locked` by name: a declared tool that is not locked is `Missing`, one locked for another spec digest is `Changed`, a locked tool that is not declared is `Extra`. It is what `plan` under `Complete` resolves and drops; `grip check --locked` reports it as `E0220`.
 - **Atomicity.** The driver writes `gripsack.lock.tmp`, syncs, renames, under the workspace lock: `locks/workspace-HASH` of the state directory, the hash being of the workspace's path. The two files are read after the lock is taken. Every tool that cannot be resolved is in one report, and then nothing is written.
-- **What is not built.** A `conda:` tool is refused with `E0307`: the solve is `fetch/conda` (#495), and nothing finds the helper on a machine yet. The mirrors a request is routed through are the current generation's, which `apply` writes (#479); until then the driver is given none.
+- **A `conda:` tool** is solved through the helper for the glibc it is locked for, its channels routed through the mirrors, and recorded with upstream's URLs. Its packages are downloaded and its prefix built while it is locked, because its commands are what its own package installs in `bin/` (a hidden file and one that is not executable are not commands), and a stated `bin` must name a file of the prefix (`E0214`). `W0308` follows the `Locked` line when a package of the solve carries scripts ([store.md](store.md)). A tool already locked asks nothing.
+- **What is not built.** The mirrors a request is routed through are the current generation's, which `apply` writes (#479); until then the driver is given none.
 
 ## Claims
 

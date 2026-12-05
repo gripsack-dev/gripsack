@@ -38,6 +38,21 @@ User-visible changes per release. Design decisions live in the
   bytes (#416). [#481](https://github.com/gripsack-dev/gripsack/issues/481),
   [#526](https://github.com/gripsack-dev/gripsack/issues/526)
 
+- **`conda:` tools work.** `grip lock` solves a `conda:` tool through the
+  Conda helper for the glibc it is locked for, its channels routed through the
+  mirrors, and records the packages; a package with activation or post-link
+  scripts is named by `W0308`, and the scripts are not run. The packages are
+  verified and kept once in the store, and each tool's prefix is built from
+  them by hard link (a file that names the build prefix is copied and
+  rewritten), so two tools that share a package share its files. `grip run`
+  starts a Conda command from its prefix, so a program that finds its data
+  next to `/proc/self/exe` works. The helper is not installed with `grip`: the
+  first solve fetches the pinned helper of the release into the store, and
+  `GRIPSACK_CONDA_HELPER` names one placed by hand
+  ([#495](https://github.com/gripsack-dev/gripsack/issues/495),
+  [#525](https://github.com/gripsack-dev/gripsack/issues/525),
+  [#437](https://github.com/gripsack-dev/gripsack/issues/437)).
+
 - **The command surface of 1.0.0, and one shape for every failure.** `grip
   --help` and each `grip COMMAND --help` are fixed by snapshots that are held
   against the RFC's command table. Every option has one spelling: `-C DIR`,

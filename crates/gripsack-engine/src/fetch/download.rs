@@ -54,6 +54,18 @@ impl Fetch {
         }
     }
 
+    /// `upstream` requested at `route`, its form after the mirror rewrite,
+    /// with the digest the lock or the release pins. `upstream` names the
+    /// download, so the tree is the same whichever way the bytes came.
+    pub fn mirrored(route: impl Into<String>, upstream: &str, sha256: Sha256) -> Self {
+        Self {
+            url: route.into(),
+            sha256,
+            bytes: false,
+            name: bare_name(upstream),
+        }
+    }
+
     /// The name of the download when it is not an archive.
     pub fn name(&self) -> &str {
         &self.name

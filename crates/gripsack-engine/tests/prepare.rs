@@ -165,7 +165,7 @@ fn a_download_that_is_not_the_locks_is_refused_and_nothing_is_prepared() {
 }
 
 #[test]
-fn a_tool_this_build_cannot_fetch_is_refused_before_any_request() {
+fn a_conda_tool_whose_helper_cannot_be_had_is_e0307_and_publishes_nothing() {
     let world = World::new();
     let text = format!("{MANIFEST}\n[environments.py.tools]\npython = \"conda:python\"\n");
     let m = manifest(&text);
@@ -201,14 +201,17 @@ packages = [
         &HostFacts::default(),
     )
     .unwrap();
+    // No `GRIPSACK_CONDA_HELPER`, and the release's helper cannot be
+    // downloaded.
     let error = prepare(&env, &world.sync_caps()).unwrap_err();
     assert!(
-        matches!(&error, EnvError::NotBuilt { tool, .. } if tool == "python"),
+        matches!(&error, EnvError::Conda { tool, .. } if tool == "python"),
         "{error}"
     );
-    assert_eq!(error.code(), None);
-    assert!(world.net.requests().is_empty());
+    assert_eq!(error.code(), Some("E0307"));
+    assert!(error.to_string().contains("gripsack-conda-"), "{error}");
     assert!(world.names("store").is_empty());
+    assert!(world.names("staging").is_empty());
 }
 
 #[test]
@@ -456,6 +459,7 @@ impl Machine {
             spool: &MemSpool::new(),
             locks: &MemLocks::new(),
             spawn: &self.spawn,
+            helper: gripsack_engine::fetch::conda::helper::HelperProcess(&MemSpawn::new()),
             host: &self.host,
             network: &NetSettings::default(),
             state: &self.state,

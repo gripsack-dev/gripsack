@@ -29,22 +29,29 @@ use gripsack_cli::cli::{Cli, SelfUpdateArgs};
 use gripsack_cli::commands::{self, Caps, StateLocks};
 use gripsack_cli::output::{Output, Terminal};
 use gripsack_cli::render;
+use gripsack_engine::fetch::conda::helper::HelperProcess;
+use gripsack_engine::fetch::conda::protocol::{self, ErrorResponse, Response};
 use gripsack_engine::port::{
     Fs, FsRead, Host, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings, Permissions,
+    Status,
 };
 use gripsack_manifest::diag::{Code, Diagnostic, Span};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use world::{STATE, WORKSPACE};
 
 /// What a fixture's files cannot say.
 struct Scene {
-    fs: MemFs,
+    /// Shared with a fake Conda helper, which writes what it downloads.
+    fs: Arc<MemFs>,
     net: MemNet,
     /// The glibc of the machine.
     glibc: Option<(u32, u32)>,
     /// The fixture's directory, for the bodies the network serves.
     fixture: PathBuf,
+    /// What starts the Conda helper.
+    helper: MemSpawn,
 }
 
 impl Scene {
@@ -71,6 +78,8 @@ fn tar_of(path: &str, bytes: &[u8]) -> tar::Builder<Vec<u8>> {
 }
 
 const TOOL_URL: &str = "https://example.org/dl/tool";
+/// The Conda archive of the `W0308` fixture.
+const GDB: &str = "gdb-15.1-h0_0.tar.bz2";
 const ARCHIVE_URL: &str = "https://example.org/dl/tool.tar";
 
 /// Sets a scene.
@@ -139,6 +148,29 @@ const SCENES: &[(&str, Set)] = &[
     // A zip whose one entry is compressed with LZMA.
     ("E0306-unsupported-archive", |scene| {
         scene.serve_file("https://example.org/dl/tool.zip", "tool.zip");
+    }),
+    // The helper refuses the solve.
+    ("E0307-conda-helper", |scene| {
+        scene.helper = MemSpawn::new().program(world::HELPER, |launch| {
+            let request = protocol::decode_request(&launch.input).unwrap();
+            let refusal = Response::Error(ErrorResponse {
+                attempt: Some(request.attempt()),
+                message:
+                    "cannot solve the request: nothing provides python 3.13 needed by the request"
+                        .into(),
+            });
+            Status {
+                stdout: protocol::encode_response(&refusal).unwrap(),
+                ..Status::exited(1)
+            }
+        });
+    }),
+    // A package of the solve has an activation script and a post-link
+    // script: the archive is the fixture's.
+    ("W0308-conda-scripts", |scene| {
+        let body = std::fs::read(scene.fixture.join(GDB)).unwrap();
+        let gdb = world::Served::new("gdb", "15.1", GDB, body);
+        scene.helper = world::conda_helper(&scene.fs, vec![gdb]);
     }),
     ("E0401-host-cannot-run", |scene| scene.glibc = Some((2, 17))),
     // A file of the user's where the workspace has `home/.bashrc`.
@@ -400,6 +432,7 @@ const NOT_OF_THE_WORKSPACE: &[&str] = &[
     "expected.json",
     "releases.json",
     "tool.zip",
+    GDB,
 ];
 
 /// The text of the terminal and the object of `--json` for one fixture, and
@@ -407,10 +440,11 @@ const NOT_OF_THE_WORKSPACE: &[&str] = &[
 fn run(fixture: &Path) -> (String, String, Vec<Code>) {
     let name = fixture.file_name().unwrap().to_str().unwrap();
     let mut scene = Scene {
-        fs: MemFs::new(),
+        fs: Arc::new(MemFs::new()),
         net: MemNet::new(),
         glibc: Some((2, 39)),
         fixture: fixture.to_path_buf(),
+        helper: MemSpawn::new(),
     };
     world::dir(&scene.fs, WORKSPACE);
     let mut found = Vec::new();
@@ -450,13 +484,14 @@ fn run(fixture: &Path) -> (String, String, Vec<Code>) {
         let host: Host = world::host(scene.glibc);
         let (locks, roots) = (MemLocks::new(), MemLocks::new());
         let caps = Caps {
-            fs: &scene.fs,
+            fs: &*scene.fs,
             host: &host,
             cwd: Path::new(WORKSPACE),
             net: &scene.net,
             network: &NetSettings::default(),
             spool: &MemSpool::new(),
             spawn: &MemSpawn::new(),
+            helper: HelperProcess(&scene.helper),
             state: Some(StateLocks {
                 locks: &locks,
                 roots: &roots,

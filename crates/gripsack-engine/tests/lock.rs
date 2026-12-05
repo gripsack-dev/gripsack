@@ -1133,6 +1133,7 @@ fn prepare_in(
         spool: &MemSpool::new(),
         locks: &MemLocks::new(),
         spawn: &MemSpawn::new(),
+        helper: gripsack_engine::fetch::conda::helper::HelperProcess(&MemSpawn::new()),
         host: &gripsack_engine::port::Host::default(),
         network: &gripsack_engine::port::NetSettings::default(),
         state: &state,

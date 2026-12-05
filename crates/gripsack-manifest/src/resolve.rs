@@ -8,7 +8,7 @@
 use crate::diag::{Code, Diagnostic, Report, Spanned};
 use crate::layers;
 use crate::lock::{Lock, LockedTool};
-use crate::model::{EnvValue, Manifest, Map, Tool};
+use crate::model::{EnvValue, Manifest, Map, Source, Tool};
 use crate::names::{CommandName, EnvName, RelPath, Sha256, ToolName, VarName, Version};
 use crate::spec;
 use sha2::Digest as _;
@@ -31,8 +31,9 @@ pub struct HostFacts {
 pub struct ResolvedTool {
     /// The name the tool is declared under.
     pub name: ToolName,
-    /// The digest of the tool's tree in the store; none for a tool whose
-    /// object is not a tree of the lock (a `conda:` prefix, a `path:` tool).
+    /// The name of the tool's object in the store: the tree the lock names,
+    /// or for a `conda:` tool its prefix, [`prefix_digest`] of its packages.
+    /// None for a `path:` tool, which has no object.
     pub tree: Option<Sha256>,
     /// Everything else: the tool's block of the lock, as it was read.
     pub locked: LockedTool,
@@ -43,9 +44,9 @@ pub struct ResolvedTool {
 pub struct StorePath {
     /// The tool that exposes the command.
     pub tool: ToolName,
-    /// The digest of that tool's tree, as [`ResolvedTool::tree`] has it.
+    /// The name of that tool's object, as [`ResolvedTool::tree`] has it.
     pub tree: Option<Sha256>,
-    /// The program's path inside the tree.
+    /// The program's path inside the object.
     pub path: RelPath,
 }
 
@@ -130,6 +131,40 @@ const TAG: &[u8] = b"gripsack-env-v1\0";
 
 /// The first bytes of what [`EnvDigest::with_trees`] hashes.
 const TREES_TAG: &[u8] = b"gripsack-env-trees-v1\0";
+
+/// The first bytes of what [`prefix_digest`] hashes: no tree digest and no
+/// digest of a file's bytes starts with them.
+const PREFIX_TAG: &[u8] = b"gripsack-conda-prefix-v1\0";
+
+/// The name of a Conda tool's prefix in the store: SHA-256 over the tag and
+/// the sorted, distinct digests of the archives of its solve (D-0007). A
+/// prefix is named by its inputs because its files embed its own path.
+pub fn prefix_digest<'a>(packages: impl IntoIterator<Item = &'a Sha256>) -> Sha256 {
+    let sorted: BTreeSet<&[u8; 32]> = packages.into_iter().map(Sha256::as_bytes).collect();
+    let mut hash = sha2::Sha256::new();
+    hash.update(PREFIX_TAG);
+    for digest in sorted {
+        hash.update(digest);
+    }
+    Sha256::from_bytes(hash.finalize().into())
+}
+
+/// What names the object of `locked`: its tree, or the prefix of a Conda
+/// tool.
+fn object_of(locked: &LockedTool) -> Option<Sha256> {
+    match locked.source {
+        Source::Conda { .. } => Some(prefix_digest(
+            locked
+                .platform
+                .packages
+                .iter()
+                .map(|package| &package.sha256),
+        )),
+        Source::Github { .. } | Source::Git { .. } | Source::Url(_) | Source::Path(_) => {
+            locked.platform.tree
+        }
+    }
+}
 
 /// Whether a host with glibc `host` runs a program that needs `needs`:
 /// `needs` is not greater, the parts compared as numbers. It becomes the
@@ -345,14 +380,14 @@ fn joined(
                 command.clone(),
                 StorePath {
                     tool: name.clone(),
-                    tree: locked.platform.tree,
+                    tree: object_of(locked),
                     path: path.clone(),
                 },
             );
         }
         tools.push(ResolvedTool {
             name: name.clone(),
-            tree: locked.platform.tree,
+            tree: object_of(locked),
             locked: locked.clone(),
         });
     }

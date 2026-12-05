@@ -306,6 +306,7 @@ fn the_protocol_is_the_models() {
             spool: &world.spool,
             locks: &locks,
             spawn: &world.spawn,
+            helper: gripsack_engine::fetch::conda::helper::HelperProcess(&world.helper),
             host: &world.host,
             network: &world.network,
             state: &world.state,

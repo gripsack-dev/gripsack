@@ -377,6 +377,7 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                 workspace: &found.path,
                 limits: FetchLimits::default(),
                 time: DOWNLOAD_TIME,
+                helper: caps.helper,
             };
             if !resolved.tools.is_empty() {
                 env::sync(&resolved, &sync).map_err(|error| {

@@ -127,14 +127,21 @@ RUN python3 scripts/check_spec.py --self-check
 # fault controls on, opt-level 1), built in the same target cache as the
 # `test` stage so the dependency tree is shared. The copy outside the cache
 # mount omits only debugger metadata.
+# The Conda helper is built beside it, in the same profile, from this
+# checkout: a debug `grip` runs the helper `GRIPSACK_CONDA_HELPER` names
+# without its pin, so the e2e Conda tests need neither the network nor a
+# helper whose pin matches these sources.
 FROM builder AS bin
+RUN apk add --no-cache binutils build-base cmake perl linux-headers xz-dev bzip2-dev zstd-dev
+COPY tools/conda-helper ./tools/conda-helper
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
-    find crates -type f -exec touch {} + \
+    find crates tools/conda-helper -type f -exec touch {} + \
     && cargo build --locked -p gripsack \
-    && apk add --no-cache binutils \
+    && CARGO_TARGET_DIR=/app/target cargo build --locked --manifest-path tools/conda-helper/Cargo.toml \
     && mkdir -p /app/e2e-bin \
-    && objcopy --strip-debug /app/target/debug/grip /app/e2e-bin/grip
+    && objcopy --strip-debug /app/target/debug/grip /app/e2e-bin/grip \
+    && objcopy --strip-debug /app/target/debug/gripsack-conda /app/e2e-bin/gripsack-conda
 
 # E2E flow tests: the real (musl-static) binary against a fake release host,
 # offline, in a sandboxed HOME. Base is glibc so the harness can build native
@@ -154,6 +161,7 @@ RUN printf 'uv==%s --hash=sha256:f7d6248ad9f2d282fea795f248da8fa666ab382df50d838
     && uv --version \
     && rm -f /tmp/uv.req
 COPY --from=bin /app/e2e-bin/grip /usr/local/bin/grip
+COPY --from=bin /app/e2e-bin/gripsack-conda /usr/local/libexec/gripsack-conda
 COPY e2e/pyproject.toml e2e/uv.lock ./e2e/
 RUN cd e2e && uv sync --locked
 COPY e2e ./e2e
