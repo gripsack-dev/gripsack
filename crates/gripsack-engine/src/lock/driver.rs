@@ -1533,6 +1533,9 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             CondaError::Helper(_) | CondaError::Records(_) => String::from(
                 "check the tool's package, `version`, `with` and `channels`, and the network",
             ),
+            CondaError::Package(_) | CondaError::Prefix(_) if code == Code::UnsafeArchive => {
+                String::from(crate::fetch::conda::tool::UNSAFE_PACKAGE_HELP)
+            }
             CondaError::Package(_) | CondaError::Prefix(_) => {
                 String::from("run the command again; if it fails again, report it")
             }

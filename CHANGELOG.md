@@ -18,6 +18,8 @@ because it sits at a name Gripsack uses. An explicit directory takeover keeps th
 removes that backup; if another process replaced the directory during
 takeover, the visible backup can differ from the earlier private archive. (D-0088)
 
+**Conda packages can link to one another.** `grip lock` and `grip sync` now check a package's relative symbolic links against the assembled prefix, so a library link and its target can come from different packages. A dangling or escaping link still stops publication with `E0303` ([#604](https://github.com/gripsack-dev/gripsack/issues/604)).
+
 ### Added
 
 - **`grip generations`, `grip status` and `grip doctor`.** `generations` lists

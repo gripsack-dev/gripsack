@@ -519,6 +519,86 @@ fn a_hard_link_to_a_missing_or_non_regular_target_is_rejected() {
 }
 
 #[test]
+fn both_conda_formats_preserve_a_link_to_another_packages_file() {
+    let mut files = ::tar::Builder::new(Vec::new());
+    tar_symlink(&mut files, "lib/libgomp.so.1", "libgomp.so.1.0.0");
+    let files = files.into_inner().unwrap();
+    let mut legacy = bzip2::write::BzEncoder::new(Vec::new(), bzip2::Compression::fast());
+    legacy.write_all(&files).unwrap();
+
+    let mut modern = ::zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let info = tar_entries(&["info/index.json"]);
+    let stored = ::zip::write::SimpleFileOptions::default()
+        .compression_method(::zip::CompressionMethod::Stored);
+    for (name, tar) in [("info-p.tar.zst", &info), ("pkg-p.tar.zst", &files)] {
+        modern.start_file(name, stored).unwrap();
+        zstd::stream::copy_encode(tar.as_slice(), &mut modern, 1).unwrap();
+    }
+
+    for (name, bytes) in [
+        ("p.tar.bz2", legacy.finish().unwrap()),
+        ("p.conda", modern.finish().unwrap().into_inner()),
+    ] {
+        let sandbox = Sandbox::new();
+        unpack_conda(
+            &sandbox.fs,
+            &sandbox.out,
+            &MemSpool::new(),
+            &mut Cursor::new(bytes),
+            name,
+            FetchLimits::default(),
+        )
+        .unwrap();
+        let (dir, link) = sandbox.at("lib/libgomp.so.1").unwrap();
+        assert_eq!(
+            sandbox.fs.read_link(&dir, &link).unwrap(),
+            Path::new("libgomp.so.1.0.0"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn conda_still_requires_a_hard_link_to_name_a_local_regular_file() {
+    let mut tar = ::tar::Builder::new(Vec::new());
+    let mut header = ::tar::Header::new_gnu();
+    header.set_entry_type(::tar::EntryType::Link);
+    header.set_size(0);
+    header.set_mode(0o644);
+    tar.append_link(&mut header, "early", "absent").unwrap();
+    let sandbox = Sandbox::new();
+    let result = tar::extract(
+        &paths::Root::new(&sandbox.fs, &sandbox.out),
+        &mut [Cursor::new(tar.into_inner().unwrap())],
+        FetchLimits::default(),
+        links::Scope::CondaPackage,
+    );
+    assert!(matches!(result, Err(UnpackError::UnsafeArchive { .. })));
+    assert!(sandbox.payload_is_empty());
+}
+
+#[test]
+fn conda_admission_continues_past_an_unknown_target_component() {
+    for target in ["missing/../../outside", "missing/../file/child"] {
+        let mut tar = ::tar::Builder::new(Vec::new());
+        tar_symlink(&mut tar, "link", target);
+        let info = tar_entries(&["file"]);
+        let sandbox = Sandbox::new();
+        let result = tar::extract(
+            &paths::Root::new(&sandbox.fs, &sandbox.out),
+            &mut [Cursor::new(tar.into_inner().unwrap()), Cursor::new(info)],
+            FetchLimits::default(),
+            links::Scope::CondaPackage,
+        );
+        assert!(
+            matches!(result, Err(UnpackError::UnsafeArchive { .. })),
+            "{target}: {result:?}"
+        );
+        assert!(sandbox.payload_is_empty());
+    }
+}
+
+#[test]
 fn an_archive_cannot_write_through_a_link_it_created_earlier() {
     // A symlink named `d` followed by `d/file`: the graph rejects nesting
     // beneath a non-directory before anything is written.

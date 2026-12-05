@@ -65,6 +65,9 @@ fn failure(error: &EnvError) -> Report {
                 "run the command again; if it fails the same way, `grip update` moves the pin"
             }
         },
+        EnvError::Conda { source, .. } if source.code() == Some("E0303") => {
+            gripsack_engine::fetch::conda::tool::UNSAFE_PACKAGE_HELP
+        }
         EnvError::Conda { .. } => {
             "check the network, or set `GRIPSACK_CONDA_HELPER` to the `gripsack-conda` of this release; run the command again"
         }
