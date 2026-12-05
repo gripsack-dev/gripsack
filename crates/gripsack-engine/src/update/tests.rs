@@ -348,3 +348,35 @@ fn a_link_is_followed_and_its_target_replaced() {
     let found = Installed::find(&fs, Path::new("/opt/bin/grip (deleted)")).unwrap();
     assert_eq!(found.path(), Path::new("/opt/bin/grip"));
 }
+
+#[test]
+fn a_moved_directory_is_not_written_through() {
+    let fs = MemFs::new();
+    installation(&fs, b"old");
+    let found = Installed::find(&fs, Path::new("/opt/bin/grip")).unwrap();
+    assert!(found.snapshot(&fs).is_ok());
+    let root = fs.root().unwrap();
+    let opt = fs.open_dir(&root, &Name::new("opt").unwrap()).unwrap();
+    fs.rename(
+        &opt,
+        &Name::new("bin").unwrap(),
+        &opt,
+        &Name::new("moved").unwrap(),
+    )
+    .unwrap();
+    installation_at(&fs, &opt);
+    let refused = found.snapshot(&fs).unwrap_err();
+    assert!(refused.to_string().contains("parent changed"), "{refused}");
+}
+
+/// Another `bin/grip` in `opt`.
+fn installation_at(fs: &MemFs, opt: &crate::port::MemDir) {
+    let mode = Permissions::new(0o755);
+    fs.create_dir(opt, &Name::new("bin").unwrap(), mode)
+        .unwrap();
+    let bin = fs.open_dir(opt, &Name::new("bin").unwrap()).unwrap();
+    let mut file = fs
+        .create_file(&bin, &Name::new("grip").unwrap(), mode)
+        .unwrap();
+    fs.write(&mut file, b"unrelated").unwrap();
+}
