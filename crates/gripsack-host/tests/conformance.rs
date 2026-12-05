@@ -391,7 +391,7 @@ mod commands {
     use gripsack_engine::deploy::generation::{self, Generation, Mode, Slot};
     use gripsack_engine::deploy::stage::{Body, Publish};
     use gripsack_engine::deploy::{
-        self, Applied, Consent, DeployCaps, Planned, lifecycle, recover,
+        self, Applied, Consent, DeployCaps, Planned, lifecycle, observe, recover,
     };
     use gripsack_engine::env::open_state;
     use gripsack_engine::port::{
