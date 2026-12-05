@@ -13,6 +13,10 @@ use std::path::PathBuf;
 
 pub const PENDING: &str = "pending";
 pub const CURRENT: &str = "current";
+/// The file under `generations/` that holds the greatest generation number
+/// ever allocated. `gc` raises it before it prunes a generation, so a number
+/// that was given is never given again (K6).
+pub const HIGH_WATER: &str = "high-water";
 
 const FILE: Permissions = Permissions::new(0o600);
 
@@ -103,6 +107,23 @@ pub fn numbers<F: FsRead>(fs: &F, generations: &F::Dir) -> io::Result<Vec<u64>> 
         .collect();
     numbers.sort_unstable();
     Ok(numbers)
+}
+
+/// The floor `generations/high-water` holds, if it is there.
+///
+/// # Errors
+///
+/// `InvalidData` when it is not a number; what the port refuses.
+pub fn floor<F: FsRead>(fs: &F, generations: &F::Dir) -> io::Result<Option<u64>> {
+    match fs.read(generations, &name(HIGH_WATER)?) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes)
+            .trim()
+            .parse()
+            .map(Some)
+            .map_err(|_| invalid("`high-water` is not a generation number")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Replace `dir/target` by a file holding `bytes`, `0600`: written under

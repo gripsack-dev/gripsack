@@ -285,6 +285,7 @@ fn the_state_directory_is_made_with_its_parents_and_found_through_a_link() {
         fs.read_dir(&dir).unwrap(),
         [
             "envs",
+            "format",
             "generations",
             "locks",
             "private",

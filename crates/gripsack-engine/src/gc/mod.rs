@@ -1,5 +1,323 @@
 //! Spec: docs/spec/gc.md
 //!
-//! Collection: inventory and sweep over `kernel::retention`. Lands with #507.
+//! Collection: the driver of `kernel::retention`. [`collect`] follows the
+//! protocol of docs/spec/gc.md in the order `models/Launch.tla` checks: the
+//! caller holds the lifecycle lock and has recovered (it has a `Settled`),
+//! then the store lock is taken exclusively, the inventory read
+//! ([`inventory`]), the plan asked of the kernel, and exactly what it lists
+//! moved into `staging/` and removed ([`sweep`]). [`preview`] reads and
+//! plans through `FsRead` alone (`GC-4`). [`prune`] is what `apply` does
+//! with the same plan: generations beyond `keep` go, and no object.
+//!
+//! Nothing under `$HOME` is ever named here: the plan holds digests and
+//! generation numbers, and both are names below the state directory.
 pub mod inventory;
 pub mod sweep;
+
+use crate::deploy::{self, DeployError, Settled};
+use crate::env::{STORE_LOCK, State};
+use crate::port::{Fs, FsRead, Locks, Name, ObjectKind};
+use crate::store::{Area, Sha256, StoreError};
+use crate::workspace;
+use gripsack_kernel::GenerationId;
+use gripsack_kernel::retention::{self, Inventory, Plan};
+use inventory::{Dirs, Found};
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// Why a collection stopped. Nothing was deleted when the inventory could
+/// not be read. [`GcError::code`] is the diagnostic's code.
+#[derive(Debug)]
+pub enum GcError {
+    /// `E0602`: a generation's manifest is missing or cannot be read.
+    Manifest { generation: u64, why: String },
+    /// `E0603`: a root file cannot be read.
+    Root { path: PathBuf, why: String },
+    /// Recovery or the layout refused.
+    Deploy(DeployError),
+    /// The state directory cannot be used as it is.
+    State(StoreError),
+    /// `E0509`: an effect failed.
+    Io(io::Error),
+}
+
+impl GcError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::Manifest { .. } => "E0602",
+            Self::Root { .. } => "E0603",
+            Self::Deploy(error) => error.code(),
+            Self::State(error) => error.code().unwrap_or("E0509"),
+            Self::Io(_) => "E0509",
+        }
+    }
+}
+
+impl fmt::Display for GcError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Manifest { generation, why } => write!(
+                f,
+                "the manifest of generation {generation} cannot be read: {why}"
+            ),
+            Self::Root { path, why } => {
+                write!(f, "the root `{}` cannot be read: {why}", path.display())
+            }
+            Self::Deploy(error) => error.fmt(f),
+            Self::State(error) => error.fmt(f),
+            Self::Io(error) => write!(f, "io: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for GcError {}
+
+impl From<io::Error> for GcError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<crate::port::InvalidName> for GcError {
+    fn from(error: crate::port::InvalidName) -> Self {
+        Self::Io(error.into())
+    }
+}
+
+impl From<DeployError> for GcError {
+    fn from(error: DeployError) -> Self {
+        match error {
+            DeployError::Io(error) => Self::Io(error),
+            DeployError::State(error) => Self::State(error),
+            other => Self::Deploy(other),
+        }
+    }
+}
+
+impl From<StoreError> for GcError {
+    fn from(error: StoreError) -> Self {
+        match error {
+            StoreError::Io(error) => Self::Io(error),
+            other => Self::State(other),
+        }
+    }
+}
+
+/// One object of the plan, where it is and its size.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Deleted {
+    pub object: Sha256,
+    pub area: Area,
+    pub bytes: u64,
+}
+
+/// What a collection removed, or a preview would remove.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GcReport {
+    /// The generations pruned, ascending.
+    pub pruned: Vec<u64>,
+    /// The objects deleted, under each root that held them.
+    pub deleted: Vec<Deleted>,
+    /// The process roots of processes that ended.
+    pub ended: usize,
+}
+
+impl GcReport {
+    /// What the objects took.
+    pub fn bytes(&self) -> u64 {
+        self.deleted.iter().map(|deleted| deleted.bytes).sum()
+    }
+}
+
+/// What `collect` reaches the world through: the filesystem, the opened
+/// state directory, the locks of `locks/` and those whose files are the
+/// process roots.
+#[derive(Debug)]
+pub struct GcCaps<'a, F: Fs, L> {
+    pub fs: &'a F,
+    pub state: &'a State<F::Dir>,
+    /// The locks of `$GRIPSACK_HOME/locks/`.
+    pub locks: &'a L,
+    /// The locks on the files of `$GRIPSACK_HOME/roots/processes/`.
+    pub roots: &'a L,
+}
+
+/// What every file below `dir` holds, in bytes.
+fn size<F: FsRead>(fs: &F, dir: &F::Dir) -> io::Result<u64> {
+    let mut total = 0u64;
+    for entry in fs.read_dir(dir)? {
+        let meta = fs.metadata(dir, &entry)?;
+        total = total.saturating_add(match meta.kind {
+            ObjectKind::Dir => size(fs, &fs.open_dir(dir, &entry)?)?,
+            ObjectKind::File | ObjectKind::Symlink | ObjectKind::Other => meta.len,
+        });
+    }
+    Ok(total)
+}
+
+/// The report of `plan` over what was `found`, before anything is removed.
+fn report<F: FsRead>(
+    fs: &F,
+    dirs: &Dirs<F::Dir>,
+    found: &Found,
+    plan: &Plan,
+) -> io::Result<GcReport> {
+    let mut deleted = Vec::new();
+    for digest in &plan.delete {
+        let object = inventory::sha(digest);
+        for area in found.areas.get(&object).into_iter().flatten() {
+            let Some(root) = dirs.root(*area) else {
+                continue;
+            };
+            let bytes = match fs.metadata(root, &object.name()?)?.kind {
+                ObjectKind::Dir => size(fs, &fs.open_dir(root, &object.name()?)?)?,
+                ObjectKind::File | ObjectKind::Symlink | ObjectKind::Other => 0,
+            };
+            deleted.push(Deleted {
+                object,
+                area: *area,
+                bytes,
+            });
+        }
+    }
+    Ok(GcReport {
+        pruned: plan.prune.iter().map(|id| id.value()).collect(),
+        deleted,
+        ended: found.ended.len(),
+    })
+}
+
+fn store_lock() -> io::Result<Name> {
+    Ok(Name::new(STORE_LOCK)?)
+}
+
+/// Steps 2 to 5 of docs/spec/gc.md: under the store lock, held alone, read
+/// the inventory, ask `retention::plan` with `keep`, and remove exactly what
+/// it lists. `settled` says the caller holds the lifecycle lock and that no
+/// convergence is pending. The process roots of processes that ended go
+/// too; nothing under `$HOME`, no record of `roots/displaced/` and no other
+/// root file is touched.
+///
+/// # Errors
+///
+/// `E0602` or `E0603` when the inventory cannot be read, before anything
+/// is removed; `E0509` when an effect failed (what was moved into
+/// `staging/` is swept by the next recovery).
+pub fn collect<F: Fs, L: Locks>(
+    settled: &Settled,
+    keep: usize,
+    caps: &GcCaps<'_, F, L>,
+) -> Result<GcReport, GcError> {
+    let (fs, state) = (caps.fs, caps.state);
+    let layout = deploy::layout(fs, state)?;
+    let held = caps.locks.exclusive(&store_lock()?)?;
+    let dirs = Dirs::open(fs, &layout.dir, &layout.path)?;
+    let found = inventory::read(fs, &dirs, settled.current(), None, caps.roots)?;
+    let plan = retention::plan(&found.inventory, keep);
+    let report = report(fs, &dirs, &found, &plan)?;
+    let home = state.home();
+    if !plan.prune.is_empty() {
+        let numbers = inventory::numbers(fs, Some(&layout.generations))?;
+        sweep::keep_floor(fs, &layout.generations, numbers.last().copied())?;
+    }
+    for generation in &plan.prune {
+        let name = Name::new(generation.value().to_string())?;
+        sweep::retire(fs, home, &layout.generations, &name)?;
+    }
+    for deleted in &report.deleted {
+        sweep::retire(fs, home, home.root(deleted.area), &deleted.object.name()?)?;
+    }
+    for ended in &found.ended {
+        match fs.unlink(state.roots(), ended) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    fs.sync_dir(state.roots())?;
+    crate::store::object::sweep(home, fs, &layout.generations)?;
+    drop(held);
+    Ok(report)
+}
+
+/// `grip gc --dry-run`: what [`collect`] would remove now, read under the
+/// lifecycle and store locks held shared, through `FsRead` alone (`GC-4`).
+/// A convergence that is pending keeps both of its generations. No state
+/// directory is nothing to remove.
+///
+/// # Errors
+///
+/// What [`collect`] refuses before it removes anything; `E0502` for state
+/// another release wrote.
+pub fn preview<F: FsRead, L: Locks>(
+    keep: usize,
+    fs: &F,
+    state: &Path,
+    locks: &L,
+    roots: &L,
+) -> Result<GcReport, GcError> {
+    let dir = match workspace::reach(fs, state) {
+        Ok(mut reached) => match reached.dirs.pop() {
+            Some(dir) => dir,
+            None => return Ok(GcReport::default()),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(GcReport::default());
+        }
+        Err(error) => return Err(error.into()),
+    };
+    crate::state::check(fs, &dir)?;
+    let _lifecycle = locks.shared(&Name::new(deploy::LIFECYCLE)?)?;
+    let _store = locks.shared(&store_lock()?)?;
+    let (current, pending) = match deploy::phase(fs, &dir)? {
+        deploy::Phase::Settled { current } => (current, None),
+        deploy::Phase::Converging { from, to } => (Some(to), Some(from)),
+    };
+    let dirs = Dirs::open(fs, &dir, state)?;
+    let found = inventory::read(fs, &dirs, current, pending, roots)?;
+    let plan = retention::plan(&found.inventory, keep);
+    Ok(report(fs, &dirs, &found, &plan)?)
+}
+
+/// What `apply` prunes once it has settled: the generations beyond `keep`
+/// by the same plan, with no object in the inventory, so it deletes none.
+/// The caller holds the lifecycle lock, and the store lock is not taken:
+/// only the names this moves into `staging/` are removed.
+///
+/// # Errors
+///
+/// `E0509` when an effect failed; what was moved is swept by the next
+/// recovery.
+pub fn prune<F: Fs>(
+    settled: &Settled,
+    keep: usize,
+    fs: &F,
+    state: &State<F::Dir>,
+) -> Result<Vec<u64>, GcError> {
+    let layout = deploy::layout(fs, state)?;
+    let numbers = inventory::numbers(fs, Some(&layout.generations))?;
+    let plan = retention::plan(
+        &Inventory {
+            generations: inventory::generation_list(&numbers)?,
+            current: settled.current().map(GenerationId::new),
+            pending: None,
+            manifests: Vec::new(),
+            roots: Vec::new(),
+            objects: Vec::new(),
+        },
+        keep,
+    );
+    let home = state.home();
+    if !plan.prune.is_empty() {
+        sweep::keep_floor(fs, &layout.generations, numbers.last().copied())?;
+    }
+    let mut pruned = Vec::new();
+    for generation in &plan.prune {
+        let name = Name::new(generation.value().to_string())?;
+        let moved = sweep::retire(fs, home, &layout.generations, &name)?;
+        sweep::discard(fs, home, &moved)?;
+        pruned.push(generation.value());
+    }
+    Ok(pruned)
+}

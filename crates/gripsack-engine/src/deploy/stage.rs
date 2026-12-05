@@ -1175,7 +1175,7 @@ pub fn stage<F: Fs, S>(
     let number = publication::allocate(&Allocation {
         current: settled.current.map(GenerationId::new),
         newest: numbers.last().copied().map(GenerationId::new),
-        floor: None,
+        floor: commit::floor(fs, &layout.generations)?.map(GenerationId::new),
     })
     .ok_or_else(|| io::Error::other("generation numbers are exhausted"))?
     .value();

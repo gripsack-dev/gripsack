@@ -316,7 +316,7 @@ pub fn recover<F: Fs, S: Spawn, G, L: Locks>(
     if store::object::leftovers(home, caps.fs)? {
         let store =
             locks.exclusive(&Name::new(crate::env::STORE_LOCK).map_err(io::Error::from)?)?;
-        store::object::sweep(home, caps.fs)?;
+        store::object::sweep(home, caps.fs, &layout.generations)?;
         drop(store);
     }
     Ok(recovered)
@@ -443,7 +443,8 @@ pub fn apply<F: Fs, S: Spawn>(
 ///
 /// # Errors
 ///
-/// `E0509` when the state directory or the manifest cannot be read.
+/// `E0502` when another release wrote the state directory; `E0509` when it
+/// or the manifest cannot be read.
 pub fn current<F: FsRead>(fs: &F, state: &Path) -> Result<Option<(u64, Generation)>, DeployError> {
     let dir = match workspace::reach(fs, state) {
         Ok(mut reached) => match reached.dirs.pop() {
@@ -453,6 +454,7 @@ pub fn current<F: FsRead>(fs: &F, state: &Path) -> Result<Option<(u64, Generatio
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
+    crate::state::check(fs, &dir)?;
     let number = match phase(fs, &dir)? {
         Phase::Settled { current: None } => return Ok(None),
         Phase::Settled {

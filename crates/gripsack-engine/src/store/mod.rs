@@ -97,8 +97,25 @@ pub enum StoreError {
     StateWritable { dir: StateDir, mode: Permissions },
     #[error("{dir} has mode {mode}, open to group or others: `chmod 700` it")]
     StateNotPrivate { dir: StateDir, mode: Permissions },
+    /// `E0502`: the state directory has no `format`, or another one, and
+    /// is not empty: an earlier `grip`, or another program, wrote it.
+    #[error("{}", predates(.format.as_deref()))]
+    Predates { format: Option<String> },
     #[error("io: {0}")]
     Io(#[from] io::Error),
+}
+
+/// What `E0502` says to do.
+pub const PREDATES_HELP: &str =
+    "move the state directory aside and run the command again: 1.0 starts a new one";
+
+fn predates(format: Option<&str>) -> String {
+    match format {
+        None => "the state directory was written by a grip before 1.0: it has no `format`".into(),
+        Some(found) => {
+            format!("the state directory has the format `{found}`, which this grip does not read")
+        }
+    }
 }
 
 impl StoreError {
@@ -113,6 +130,7 @@ impl StoreError {
             Self::Download { .. } => Some("E0305"),
             Self::Unpack(UnpackError::Zip(_) | UnpackError::Unsupported(_)) => Some("E0306"),
             Self::StateWritable { .. } | Self::StateNotPrivate { .. } => Some("E0509"),
+            Self::Predates { .. } => Some("E0502"),
             Self::Unpack(UnpackError::Io(_)) | Self::Io(_) => None,
         }
     }
@@ -196,7 +214,9 @@ impl<D> Home<D> {
 
 /// Open the state directory `name` of `parent`, making it when it is
 /// missing: `0711` with its `store/` and `generations/`, and `0700` for
-/// `private/` and `staging/`, under any umask. The mode of one that exists
+/// `private/` and `staging/`, under any umask, and its `format` first
+/// (`crate::state::mark`): state another release wrote is refused before
+/// anything else is read from it or made in it. The mode of one that exists
 /// is its owner's and is never changed. One whose shared directories group
 /// or others can write, or whose private directories give them any bit, is
 /// refused before anything is read from it: whoever writes beside `current`
@@ -204,6 +224,7 @@ impl<D> Home<D> {
 // claim: STORE-11
 pub fn open_home<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> Result<Home<F::Dir>, StoreError> {
     let home = state_dir(fs, parent, name, StateDir(None), SHARED)?;
+    crate::state::mark(fs, &home)?;
     let sub = |text: &str, mode| {
         let name = Name::new(text).map_err(io::Error::from)?;
         state_dir(fs, &home, &name, StateDir(Some(name.clone())), mode)

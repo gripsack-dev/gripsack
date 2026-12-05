@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0603","severity":"error","message":"the root `/state/roots/environments/work` cannot be read: a line is none of `HEX`, `env HEX` and `workspace PATH`","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"nothing was deleted: make the file readable, or move it out of `roots/` if nothing needs what it keeps"}]}

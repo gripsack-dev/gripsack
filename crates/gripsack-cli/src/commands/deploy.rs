@@ -7,7 +7,7 @@
 //! commits and converges under the lifecycle lock and then runs the hooks
 //! that are due; `rollback` converges to an existing generation.
 
-use super::{Caps, Told, load, lock, not_settled, selected};
+use super::{Caps, Told, load, lock, not_settled, opened, selected};
 use crate::exit::Outcome;
 use crate::output::Output;
 use gripsack_engine::deploy::generation::Mode;
@@ -19,8 +19,10 @@ use gripsack_engine::deploy::{
 };
 use gripsack_engine::env::{self, SyncCaps};
 use gripsack_engine::fetch::limits::FetchLimits;
+use gripsack_engine::gc;
 use gripsack_engine::port::{Fs, Host, Locks, Name, Net, Spawn, Spool};
 use gripsack_engine::state;
+use gripsack_engine::store::{PREDATES_HELP, StoreError};
 use gripsack_engine::workspace::{self, Scope, Workspace};
 use gripsack_kernel::deploy::Action;
 use gripsack_manifest::diag::{Code, Diagnostic, Report};
@@ -56,7 +58,7 @@ fn code(error: &DeployError) -> Code {
 }
 
 /// Why the deployment stopped.
-fn failure(error: &DeployError) -> Report {
+pub(super) fn failure(error: &DeployError) -> Report {
     let help = match error {
         DeployError::NoEarlierGeneration => "`grip apply` makes a generation; a rollback needs two",
         DeployError::NoSuchGeneration(_) => {
@@ -77,6 +79,7 @@ fn failure(error: &DeployError) -> Report {
         DeployError::NoInterpreter { .. } => {
             "install the interpreter, or change the first line of the hook"
         }
+        DeployError::State(StoreError::Predates { .. }) => PREDATES_HELP,
         DeployError::State(_) | DeployError::Halted(_) | DeployError::Io(_) => {
             "check the state directory's mode and the space left, and run the command again: it finishes what was started"
         }
@@ -85,7 +88,7 @@ fn failure(error: &DeployError) -> Report {
 }
 
 /// `E0509`: the machine names no state directory or no home.
-fn no_state() -> Report {
+pub(super) fn no_state() -> Report {
     Report::one(
         Diagnostic::new(
             Code::StateDirectory,
@@ -96,7 +99,7 @@ fn no_state() -> Report {
 }
 
 /// `$HOME`, which every destination is under.
-fn home_of(host: &Host) -> Result<PathBuf, Report> {
+pub(super) fn home_of(host: &Host) -> Result<PathBuf, Report> {
     host.var("HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -126,7 +129,7 @@ fn home_plan<F: Fs>(
     named: Option<&str>,
     state: &Path,
     out: &mut Output<'_>,
-) -> Result<(HomePlan, ResolvedEnv), Report> {
+) -> Result<(HomePlan, ResolvedEnv, usize), Report> {
     let mut diagnostics = Vec::new();
     let (manifest, lock) = load(fs, found, &told.start, out.sources(), &mut diagnostics);
     let (Some(manifest), Some(lock)) = (manifest, lock) else {
@@ -151,7 +154,8 @@ fn home_plan<F: Fs>(
     // The tools a `[files]` entry or a hook names are fetched too.
     resolved.tools.clone_from(&plan.tools);
     out.diagnostics(&plan.warnings);
-    Ok((plan, resolved))
+    let keep = usize::try_from(manifest.home().effective_keep_generations()).unwrap_or(usize::MAX);
+    Ok((plan, resolved, keep))
 }
 
 /// What one destination needs, as `plan` says it.
@@ -236,7 +240,7 @@ fn notes(report: &ConvergeReport, out: &mut Output<'_>) {
 }
 
 /// Everything a convergence has to say.
-fn said(report: &ConvergeReport, out: &mut Output<'_>) {
+pub(super) fn said(report: &ConvergeReport, out: &mut Output<'_>) {
     notes(report, out);
     out.diagnostics(&reported(report));
 }
@@ -304,7 +308,7 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     match asked {
         Asked::Plan { ref env, check } => {
             let found = workspace::discover(caps.fs, caps.host, &told.start, Scope::Home)?;
-            let (plan, _) = home_plan(
+            let (plan, _, _) = home_plan(
                 caps.fs,
                 caps.host,
                 &found,
@@ -348,7 +352,7 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             ref take_over,
         } => {
             let found = found(out)?;
-            let (plan, resolved) = home_plan(
+            let (plan, resolved, keep) = home_plan(
                 caps.fs,
                 caps.host,
                 &found,
@@ -357,13 +361,7 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                 &location,
                 out,
             )?;
-            let state = env::open_state(caps.fs, &location).map_err(|error| {
-                Report::one(
-                    Diagnostic::new(Code::StateDirectory, error.to_string()).help(
-                        "check the state directory's mode and the space left, and run the command again",
-                    ),
-                )
-            })?;
+            let state = env::open_state(caps.fs, &location).map_err(|error| opened(&error))?;
             // The tools the plan links to or runs.
             let sync = SyncCaps {
                 fs: caps.fs,
@@ -438,15 +436,18 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                         }
                         (None, None) => {}
                     }
+                    // Generations beyond `keep_generations` go with the same
+                    // plan as `gc`'s, and no object (#438).
+                    let pruned = gc::prune(&settled, keep, caps.fs, &state)
+                        .map_err(|error| super::gc::failure(&error))?;
+                    super::gc::said_pruned(&pruned, false, out);
                     settled
                 }
             };
             finish(&settled, &deploy_caps, out)
         }
         Asked::Rollback { generation } => {
-            let state = env::open_state(caps.fs, &location).map_err(|error| {
-                Report::one(Diagnostic::new(Code::StateDirectory, error.to_string()))
-            })?;
+            let state = env::open_state(caps.fs, &location).map_err(|error| opened(&error))?;
             let found = workspace::discover(caps.fs, caps.host, &told.start, Scope::Home)
                 .map(|found| found.path)
                 .unwrap_or_else(|_| home.clone());

@@ -61,6 +61,8 @@ fn mapping() {
     assert_eq!(status(&empty, &["--help"]), 0);
     assert_eq!(status(&empty, &["--version"]), 0);
     assert_eq!(status(&empty, &["init"]), 0);
+    assert_eq!(status(&project, &["gc", "--dry-run"]), 0);
+    assert_eq!(status(&project, &["gc"]), 0);
 
     // 1: a `--check` found a difference, and nothing else is 1.
     let stale = sandbox.path().join("stale");
@@ -94,7 +96,6 @@ fn mapping() {
         "rollback",
         "generations",
         "status",
-        "gc",
         "doctor",
     ] {
         assert_eq!(status(&project, &[unbuilt]), 2, "{unbuilt}");
