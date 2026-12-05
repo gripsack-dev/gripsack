@@ -398,3 +398,13 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - **`doctor --repair`:** under both locks held exclusively, it removes corrupt objects the gc way (rename into `staging/`, then sweep). It keeps, and reports, the only copy of a user's file (GC-6's principle) and any non-tool object of the current or pending generation, until `apply` can restore one ([#575](https://github.com/gripsack-dev/gripsack/issues/575)). A tool's tree is removed, because `sync` fetches it again.
 
 **Rejected.** Refusing `--repair` in 1.0.0: the RFC gives it to 1.0.0, and one corrupt object must not block repairing another (#489).
+
+### D-0087 The plan as data, a kept directory, and errors that say what to run (2026-12-05)
+**Context.** #561, #529 and #537 left the deploy driver's edges open. **Decision.**
+- **`plan --json`, format 1:** the plan itself, a contract after 1.0.0. The top level holds `environment`, `new_generation`, `pending`, `nothing`, `hooks`, `unprobed`, `destinations` and `diagnostics`. Each destination holds `action`, `mode`, `kind`, `source`, `tool`, `takes_over` and `unprobed`. `kind` and `source` are null for a removal. Members are only ever added.
+- **Plan and filesystems without mode bits** (amends D-0076): `plan` runs the read-only half of apply's probe. A directory holding a regular file that reads 0777 is decided both ways. Where the two decisions differ, the destination is `unprobed` and `plan --check` counts it as a change.
+- **Keeping a directory:** a directory found at a destination that is exchanged or withdrawn is copied whole under `private/` (links, files, directories). Every inner entry's 12 permission bits are recorded in the displaced record's `inside`, which enters the record's name. The original is removed in two phases: rename to a hidden gone name, sync, then remove. A socket, device or FIFO inside is refused, and converge halts with nothing lost (DEP-18).
+- **Bits-only drift:** a file that differs from what was deployed only in its executable or private bit is drift. `E0501` says that only the bits differ, and the bits survive `--take-over`.
+- **State-directory errors** name the absolute path and give the exact command to run (`chmod go-w PATH`, `chmod 700 PATH`).
+
+**Rejected.** Probing for writes in `plan`: plan writes nothing.
