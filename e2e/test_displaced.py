@@ -6,6 +6,8 @@ generation and whether a rollback reaches it, and `grip doctor` finds an
 object that was changed, removes it with `--repair`, and changes nothing
 without it.
 """
+import hashlib
+import json
 import os
 import re
 
@@ -26,7 +28,9 @@ def snapshot(root):
             path = os.path.join(directory, name)
             stat = os.lstat(path)
             body = None
-            if os.path.isfile(path) and not os.path.islink(path) and stat.st_mode & 0o444:
+            if os.path.islink(path):
+                body = os.readlink(path)
+            elif os.path.isfile(path) and stat.st_mode & 0o444:
                 try:
                     with open(path, "rb") as file:
                         body = file.read()
@@ -159,3 +163,112 @@ def test_doctor_finds_a_changed_object_and_repair_removes_it(sandbox):
     after = grip("doctor", "--store")
     assert after.returncode == 2 and "error[E0508]: generation 1 names the object" in after.stderr
     assert (sandbox / ".bashrc").read_text() == "two\n", "the current generation is untouched"
+
+
+def user_tree(path):
+    path.mkdir()
+    path.chmod(0o751)
+    nested = path / "notes"
+    nested.mkdir()
+    nested.chmod(0o750)
+    marker = nested / "mine"
+    marker.write_bytes(b"\0user bytes\n")
+    marker.chmod(0o640)
+    (path / "relative").symlink_to("notes/mine")
+
+
+def exact_path(text, path):
+    # A diagnostic for PATH.suffix does not report PATH.
+    assert re.search(re.escape(str(path)) + r"(?=$|[\s`',:;.)])", text), text
+
+
+def test_unjournaled_siblings_stay_in_place_and_are_reported(sandbox):
+    dots = Dots(sandbox)
+    dots.write("home/entry", "active\n")
+    siblings = [
+        sandbox / (".gripsack." + hashlib.sha256(key).hexdigest()[:16])
+        for key in (b"entry", b"gone\0entry")
+    ]
+    for sibling in siblings:
+        user_tree(sibling)
+    before = [(p.stat(), snapshot(p)) for p in siblings]
+    result = apply()
+    assert result.returncode == 0, result.stderr
+    assert (sandbox / "entry").read_text() == "active\n"
+    for command in ("status", "doctor"):
+        result = grip(command)
+        assert result.returncode == 0, result.stderr
+        for path, (stat, contents) in zip(siblings, before, strict=True):
+            exact_path(result.stdout + result.stderr, path)
+            assert (path.stat().st_ino, path.stat().st_mode) == (stat.st_ino, stat.st_mode)
+            assert snapshot(path) == contents
+
+
+def directory_takeover_flow(sandbox, mount):
+    """The archive is durable; the visible original is the owner's to edit."""
+    dots = Dots(sandbox)
+    dots.write("home/static", "generation one\n")
+    assert apply().returncode == 0
+    target = mount / "entry"
+    user_tree(target)
+    original = target.stat()
+    dots.manifest(f'[tools]\n\n[files]\n"{target}" = {{ copy = "app.conf" }}\n')
+    dots.write("app.conf", "deployed\n")
+    assert apply().returncode == 2, "a directory takeover needs consent"
+    assert dots.current() == 1 and target.stat().st_ino == original.st_ino
+
+    result = apply("--take-over", str(target))
+    assert result.returncode == 0, result.stderr
+    assert dots.current() == 2 and target.read_text() == "deployed\n"
+    assert not (dots.state / "pending").exists()
+    [aside] = mount.glob("*gripsack-kept-*")
+    assert not aside.name.startswith(".")
+    assert (aside.stat().st_dev, aside.stat().st_ino, aside.stat().st_mode) == (
+        original.st_dev, original.st_ino, original.st_mode
+    )
+    assert (aside / "notes").stat().st_mode & 0o7777 == 0o750
+    assert (aside / "notes/mine").stat().st_mode & 0o7777 == 0o640
+    assert (aside / "notes/mine").read_bytes() == b"\0user bytes\n"
+    assert os.readlink(aside / "relative") == "notes/mine"
+    [record] = [json.loads(p.read_text()) for p in (dots.state / "roots/displaced").iterdir()]
+    archive = dots.state / "private" / record["object"] / target.name
+    assert record["perm"] == 0o751
+    assert dict(record["inside"]) == {"notes": 0o750, "notes/mine": 0o640}
+    assert (archive / "notes/mine").read_bytes() == b"\0user bytes\n"
+    assert os.readlink(archive / "relative") == "notes/mine"
+
+    def reported():
+        for command in ("status", "doctor"):
+            result = grip(command)
+            assert result.returncode == 0, result.stderr
+            report = result.stdout + result.stderr
+            for path in (target, archive, aside):
+                exact_path(report, path)
+            assert "may differ" in report.lower(), report
+            assert "inspect" in report.lower(), report
+
+    reported()
+    (aside / "notes/mine").write_text("changed at the retained path\n")
+    (aside / "notes/mine").chmod(0o600)
+    (aside / "relative").unlink()
+    (aside / "relative").symlink_to("later-target")
+    edited = snapshot(aside)
+    dots.write("app.conf", "next\n")
+    assert apply().returncode == 0 and target.read_text() == "next\n"
+    assert grip("rollback", "2").returncode == 0 and target.read_text() == "deployed\n"
+    result = grip("gc", "--keep", "1")
+    assert result.returncode == 0, result.stderr
+    assert snapshot(aside) == edited
+    assert (aside.stat().st_ino, aside.stat().st_mode) == (original.st_ino, original.st_mode)
+    assert list(mount.glob("*gripsack-kept-*")) == [aside], "no repeated capture"
+    assert (archive / "notes/mine").read_bytes() == b"\0user bytes\n"
+    reported()
+
+
+def test_directory_takeover_keeps_visible_original(sandbox):
+    directory_takeover_flow(sandbox, sandbox)
+
+
+def test_directory_takeover_on_another_filesystem(sandbox, second_mount):
+    assert second_mount.stat().st_dev != sandbox.stat().st_dev
+    directory_takeover_flow(sandbox, second_mount)

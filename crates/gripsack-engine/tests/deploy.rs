@@ -449,7 +449,7 @@ fn temporaries_are_siblings() {
     assert!(
         tree(&fs, "/mnt/vol")
             .iter()
-            .all(|path| !path.contains(".gripsack."))
+            .all(|path| !path.contains(".gripsack.") && !path.contains("gripsack-kept-"))
     );
 }
 
@@ -735,7 +735,7 @@ fn a_failed_hook_runs_again_and_the_generation_stands() {
 fn what_cannot_be_a_destination_is_refused_at_stage() {
     let fs = world();
     write(&fs, &home(".config/dir/.keep"), b"", 0o644);
-    let refused = take_over(&fs, &Plan::new().copy("~/.config/dir", b"x\n", false));
+    let refused = take_over(&fs, &Plan::new().block("~/.config/dir", b"x\n"));
     assert!(
         matches!(refused, Err(DeployError::NotAFile(_))),
         "{refused:?}"
@@ -802,6 +802,7 @@ fn a_fresh_apply_has_the_state_table_layout() {
     )
     .unwrap();
     let wanted = [
+        "captures",
         "current",
         "envs",
         "format",

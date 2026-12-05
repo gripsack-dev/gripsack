@@ -391,7 +391,7 @@ mod commands {
     use gripsack_engine::deploy::generation::{self, Generation, Mode, Slot};
     use gripsack_engine::deploy::stage::{Body, Publish};
     use gripsack_engine::deploy::{
-        self, Applied, Consent, DeployCaps, Planned, lifecycle, observe, recover,
+        self, Applied, Consent, DeployCaps, Planned, lifecycle, recover,
     };
     use gripsack_engine::env::open_state;
     use gripsack_engine::port::{
@@ -410,13 +410,19 @@ mod commands {
     pub struct Recorder<'a, F> {
         fs: &'a F,
         calls: RefCell<Vec<Call>>,
+        // The second run gets the first run's entropy, not different input
+        // hidden by normalizing names out of the call trace.
+        replay: Option<&'a [u64]>,
+        nonces: RefCell<Vec<u64>>,
     }
 
     impl<'a, F> Recorder<'a, F> {
-        pub fn new(fs: &'a F) -> Self {
+        fn new(fs: &'a F, replay: Option<&'a [u64]>) -> Self {
             Self {
                 fs,
                 calls: RefCell::new(Vec::new()),
+                replay,
+                nonces: RefCell::default(),
             }
         }
 
@@ -472,6 +478,16 @@ mod commands {
     }
 
     impl<F: Fs> Fs for Recorder<'_, F> {
+        fn scratch_nonce(&self) -> io::Result<u64> {
+            self.note("scratch_nonce", &[]);
+            let mut nonces = self.nonces.borrow_mut();
+            let value = match self.replay {
+                Some(replay) => *replay.get(nonces.len()).expect("extra nonce requested"),
+                None => self.fs.scratch_nonce()?,
+            };
+            nonces.push(value);
+            Ok(value)
+        }
         fn create_dir(&self, parent: &F::Dir, name: &Name, mode: Permissions) -> io::Result<()> {
             self.note("create_dir", &[name]);
             self.fs.create_dir(parent, name, mode)
@@ -623,13 +639,13 @@ mod commands {
     /// a link, a copy and a block into a file of the user's, and takes over
     /// another file of the user's; the second withdraws the link, replaces
     /// the copy and drops the block; the third deploys nothing.
-    pub fn deployments<F: Fs>(fs: &F) -> Vec<Vec<Call>> {
+    fn deployments<F: Fs>(fs: &F, replay: Option<&[u64]>) -> (Vec<Vec<Call>>, Vec<u64>) {
         write(fs, &format!("{HOME}/.profile"), b"export A=1\n");
         write(fs, &format!("{HOME}/.taken"), b"theirs\n");
         let state = open_state(fs, Path::new(STATE)).unwrap();
         let host = Host::new([("HOME".into(), HOME.into())], None, []);
         let spawn = MemSpawn::new();
-        let recorder = Recorder::new(fs);
+        let recorder = Recorder::new(fs, replay);
         let caps = DeployCaps {
             fs: &recorder,
             spawn: &spawn,
@@ -653,7 +669,7 @@ mod commands {
             all: true,
             paths: Vec::new(),
         };
-        plans
+        let calls = plans
             .into_iter()
             .map(|plan| {
                 let held = lifecycle(&locks).unwrap();
@@ -663,7 +679,8 @@ mod commands {
                 assert!(matches!(applied, Applied::Converged { .. }), "{applied:?}");
                 recorder.take()
             })
-            .collect()
+            .collect();
+        (calls, recorder.nonces.into_inner())
     }
 
     /// The calls that change a temporary below `$HOME` or rename one, in
@@ -681,40 +698,56 @@ mod commands {
         calls
             .iter()
             .filter(|Call(method, names)| {
-                CHANGES.contains(method) && names.iter().any(|name| name.starts_with(".gripsack."))
+                CHANGES.contains(method)
+                    && names.iter().any(|name| {
+                        name.starts_with(".gripsack.") || name.starts_with("gripsack-kept-")
+                    })
             })
             .cloned()
             .collect()
     }
 
-    pub fn mem() -> Vec<Vec<Call>> {
-        deployments(&MemFs::new())
+    pub fn mem(nonces: &[u64]) -> Vec<Vec<Call>> {
+        let (calls, used) = deployments(&MemFs::new(), Some(nonces));
+        assert_eq!(used, nonces);
+        calls
     }
 
-    pub fn real(root: &Path) -> Vec<Vec<Call>> {
-        deployments(&RealFs::new(root))
+    pub fn real(root: &Path) -> (Vec<Vec<Call>>, Vec<u64>) {
+        deployments(&RealFs::new(root), None)
     }
 
-    /// The temporary of a destination, as the interpreter names it.
-    pub fn temporary(leaf: &str) -> String {
-        observe::temporary(&name(leaf))
-            .unwrap()
-            .as_os_str()
-            .to_string_lossy()
-            .into_owned()
+    /// Which visible slot participated in this destination's namespace
+    /// operation. Its nonce is fresh; its role, order and operands are not.
+    pub fn slot<'a>(effects: &'a [Call], dest: &str) -> &'a str {
+        effects
+            .iter()
+            .find_map(|Call(method, names)| match names.as_slice() {
+                [a, b] if matches!(*method, "rename_noreplace" | "exchange") => {
+                    if a == dest && b.starts_with("gripsack-kept-") {
+                        Some(b.as_str())
+                    } else if b == dest && a.starts_with("gripsack-kept-") {
+                        Some(a.as_str())
+                    } else {
+                        None
+                    }
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no visible slot for {dest} in {effects:?}"))
     }
 }
 
 // claim: DEP-8
 #[test]
 fn commands() {
-    use commands::{Call, effects, temporary};
+    use commands::{Call, effects, slot};
     let root = tempfile::tempdir().unwrap();
-    let real = {
+    let (real, nonces) = {
         let _alone = SPAWNING.lock().unwrap();
         commands::real(root.path())
     };
-    let mem = commands::mem();
+    let mem = commands::mem(&nonces);
     // The interpreter asks the two filesystems the same questions and makes
     // the same changes, call for call.
     assert_eq!(mem, real);
@@ -725,13 +758,15 @@ fn commands() {
             names.iter().map(|name| (*name).to_owned()).collect(),
         )
     };
-    let [a, b, profile, taken] = [".config/a", ".b", ".profile", ".taken"]
-        .map(|destination| temporary(destination.rsplit('/').next().unwrap()));
-    let (a, b, profile, taken) = (a.as_str(), b.as_str(), profile.as_str(), taken.as_str());
+    let first = effects(&mem[0]);
+    let second = effects(&mem[1]);
+    let third = effects(&mem[2]);
+    let destinations = ["a", ".b", ".profile", ".taken"];
+    let [a, b, profile, taken] = destinations.map(|dest| slot(&first, dest));
     // Each command is the port calls its row of the command table names,
     // destination by destination in the order of the work list.
     assert_eq!(
-        effects(&mem[0]),
+        first,
         [
             // Install into absence: `Create`, the temporary renamed without
             // replacing.
@@ -751,8 +786,9 @@ fn commands() {
             call("unlink", &[taken]),
         ]
     );
+    let [a, b, profile, taken] = destinations.map(|dest| slot(&second, dest));
     assert_eq!(
-        effects(&mem[1]),
+        second,
         [
             // Remove: `Withdraw` renames the destination to the temporary,
             // then `Discard`.
@@ -772,8 +808,9 @@ fn commands() {
             call("unlink", &[b]),
         ]
     );
+    let b = slot(&third, ".b");
     assert_eq!(
-        effects(&mem[2]),
+        third,
         [call("rename_noreplace", &[".b", b]), call("unlink", &[b]),]
     );
     // `ClearPending` is the last effect of every convergence: `pending`
