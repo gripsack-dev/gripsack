@@ -478,7 +478,11 @@ fn stated_glibc_is_host_independent() {
                 releases(&[Listed {
                     tag: "v1.2.0",
                     prerelease: false,
-                    assets: &[(GNU, 1, None), ("tool-x86_64-pc-windows-msvc.zip", 2, None)],
+                    assets: &[
+                        (GNU, 1, None),
+                        (MUSL, 3, None),
+                        ("tool-x86_64-pc-windows-msvc.zip", 2, None),
+                    ],
                 }]),
             )
             .serve(&asset_url("v1.2.0", GNU), body)
@@ -514,6 +518,15 @@ fn stated_glibc_is_host_independent() {
         let diagnostic = &report.diagnostics()[0];
         assert!(diagnostic.message.contains("glibc 2.34"), "{diagnostic:?}");
         assert!(diagnostic.message.contains("2.28"), "{diagnostic:?}");
+        // The other candidates are listed, so the file can name one; the
+        // asset for another system is not one.
+        assert_eq!(
+            diagnostic.notes,
+            [format!(
+                "`{GNU}` was chosen; the other candidates of release `v1.2.0`: `{MUSL}`"
+            )],
+            "{diagnostic:?}"
+        );
         assert_eq!(world.lock(), None);
         assert!(support::objects(&world.fs).is_empty());
         assert!(support::staged(&world.fs).is_empty());
@@ -522,6 +535,20 @@ fn stated_glibc_is_host_independent() {
     // A tool's own `glibc` is the one stated for it.
     let own = "[defaults]\nlibc = \"gnu\"\nglibc = \"2.28\"\n[tools]\ntool = { github = \"o/r\", glibc = \"2.34\" }\n";
     let world = World::new(own);
+    world
+        .ensure(
+            &serve(new),
+            &host(Some((2, 17))),
+            &Request::Complete,
+            Mode::Write,
+        )
+        .unwrap();
+    assert!(world.lock().unwrap().contains("glibc = \"2.34\""));
+
+    // The same from a layer: an environment's tool states its own glibc
+    // above `[defaults] glibc`, and locks on a machine that has less.
+    let layer = "[defaults]\nlibc = \"gnu\"\nglibc = \"2.28\"\n[environments.work.tools]\ntool = { github = \"o/r\", glibc = \"2.39\" }\n";
+    let world = World::new(layer);
     world
         .ensure(
             &serve(new),
