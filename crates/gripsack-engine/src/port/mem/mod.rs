@@ -321,6 +321,7 @@ impl State {
                 filesystem: MEM_FILESYSTEM + self.device(ino),
                 inode: ino,
             },
+            modified: None,
         }
     }
 

@@ -206,6 +206,31 @@ const SCENES: &[(&str, Set)] = &[
     ("E0502-state-predates", |scene| {
         world::file(&scene.fs, &format!("{STATE}/version"), b"0.63.0\n", 0o600);
     }),
+    // An object of the store whose file was changed after it was sealed.
+    ("E0601-corrupt-object", |scene| {
+        let state = gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();
+        let object = gripsack_engine::store::object::put_file(
+            &Name::new("tool").unwrap(),
+            b"#!/bin/sh\necho tool\n",
+            Permissions::new(0o755),
+            gripsack_engine::store::Area::Shared,
+            state.home(),
+            &*scene.fs,
+        )
+        .unwrap();
+        let path = format!("{STATE}/store/{object}");
+        let dir = world::dir(&scene.fs, &path);
+        scene
+            .fs
+            .set_dir_mode(&dir, Permissions::new(0o755))
+            .unwrap();
+        world::file(
+            &scene.fs,
+            &format!("{path}/tool"),
+            b"#!/bin/sh\necho changed\n",
+            0o555,
+        );
+    }),
     // The current generation's directory has no manifest.
     ("E0602-unreadable-manifest", |scene| {
         gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();

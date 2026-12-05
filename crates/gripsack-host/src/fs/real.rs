@@ -73,6 +73,7 @@ fn metadata(stat: rustix::fs::Stat) -> Metadata {
             filesystem: stat.st_dev,
             inode: stat.st_ino,
         },
+        modified: Some(stat.st_mtime),
     }
 }
 

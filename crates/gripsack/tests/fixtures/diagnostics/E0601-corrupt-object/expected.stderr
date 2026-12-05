@@ -1,0 +1,4 @@
+Checked /state: 0 generations, 0 records, 1 object hashed
+error[E0601]: the object `store/f3c687d7f977d0f36775aa420b3e3d891b74f72162ee03f3b8452e2c522f08ec` does not match its digest: its tree is now c4276b4b63cb0713598573638c7d6378a0a6d582ace857440022971c3b43871d
+ |
+ = help: `grip doctor --repair` removes it unless it is the only copy of a file of yours or the current generation deploys it; `grip sync` fetches a tool again

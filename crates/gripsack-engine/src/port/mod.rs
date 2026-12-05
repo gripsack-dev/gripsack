@@ -170,6 +170,10 @@ pub struct Metadata {
     pub len: u64,
     pub permissions: Permissions,
     pub object: ObjectId,
+    /// When its content last changed, in seconds since the epoch; `None`
+    /// where the filesystem keeps no time (`MemFs`). Only what is shown is
+    /// read from it, never a decision.
+    pub modified: Option<i64>,
 }
 
 /// The read half of the filesystem port, inode-based: handles pin inodes,
