@@ -567,3 +567,64 @@ fn a_read_only_directory_keeps_its_entries_and_its_parent() {
         .unwrap();
     fs.unlink(&d, &name("f")).unwrap();
 }
+
+/// The order every staged write follows (stage, write, mode, file barrier,
+/// rename, directory barrier) and the two orders a release once shipped or
+/// a review feared: the mode set after the file barrier, and the rename
+/// before it. The explorer accepts the first and finds a torn publication
+/// in each of the others. Moved from the host's `tests/persistence.rs`
+/// (#571), whose other protocols were the deleted 0.63 primitives'.
+#[test]
+fn explore_rejects_a_publication_before_its_file_barrier() {
+    #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+    enum Order {
+        Kept,
+        ModeAfterSync,
+        RenameBeforeSync,
+    }
+    const BYTES: &[u8] = b"#!/bin/sh\nexit 0\n";
+    const MODE: Permissions = Permissions::new(0o755);
+    let publish = |fs: &MemFs, order: Order| -> io::Result<()> {
+        let root = fs.root()?;
+        let mut file = fs.create_file(&root, &name(".tmp"), Permissions::new(0o644))?;
+        fs.write(&mut file, BYTES)?;
+        if order != Order::ModeAfterSync {
+            fs.set_mode(&file, MODE)?;
+        }
+        if order == Order::RenameBeforeSync {
+            fs.rename(&root, &name(".tmp"), &root, &name("tool"))?;
+        }
+        fs.sync_file(&file)?;
+        if order == Order::ModeAfterSync {
+            fs.set_mode(&file, MODE)?;
+        }
+        if order != Order::RenameBeforeSync {
+            fs.rename(&root, &name(".tmp"), &root, &name("tool"))?;
+        }
+        fs.sync_dir(&root)
+    };
+    let run = |order: Order| {
+        explore(
+            &MemFs::new(),
+            CrashKinds::Both,
+            PendingBound::default(),
+            |fs| publish(fs, order),
+            |fs, point| {
+                let root = fs.root().unwrap();
+                match (
+                    fs.read(&root, &name("tool")),
+                    fs.metadata(&root, &name("tool")),
+                ) {
+                    (Err(_), _) if !point.completed => Ok(()),
+                    (Ok(bytes), Ok(meta)) if bytes == BYTES && meta.permissions == MODE => Ok(()),
+                    (bytes, meta) => Err(format!("published torn: {bytes:?} {meta:?}")),
+                }
+            },
+        )
+    };
+    run(Order::Kept).unwrap_or_else(|error| panic!("{error}"));
+    for mutant in [Order::ModeAfterSync, Order::RenameBeforeSync] {
+        let error = run(mutant).expect_err("a calibration mutant escaped the model");
+        assert!(error.violation().is_some(), "{mutant:?}: {error}");
+    }
+}

@@ -1,9 +1,8 @@
 //! Spec: docs/spec/cli.md
 //!
-//! One function per command. `self-update` is carried from 0.63 and runs in
-//! the binary, which owns its I/O until it moves behind the engine's ports
-//! (#501). `init` and `check` find their workspace and read it through the
-//! filesystem port; `lock` and `update` are in [`lock`]; `sync`, `run` and
+//! One function per command. `self-update` is in [`self_update`], the
+//! engine's `update` over the ports (#571). `init` and `check` find their
+//! workspace and read it through the filesystem port; `lock` and `update` are in [`lock`]; `sync`, `run` and
 //! `shell` are in [`env`]; `plan`, `apply` and `rollback` are in [`deploy`];
 //! `gc` is in [`gc`]. Every other command answers `not yet implemented`
 //! until its issue lands.
@@ -12,14 +11,15 @@ mod deploy;
 mod env;
 mod gc;
 mod lock;
+mod self_update;
 
-use crate::cli::{Cli, Command, SelfUpdateArgs};
+use crate::cli::{Cli, Command};
 use crate::exit::{self, Outcome};
 use crate::output::Output;
 use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::lock::driver;
 use gripsack_engine::port::{
-    Fs, FsRead, Host, Locks, Name, Net, NetSettings, ObjectKind, Spawn, Spool,
+    Clock, Fs, FsRead, Host, Locks, Name, Net, NetSettings, ObjectKind, Spawn, Spool,
 };
 use gripsack_engine::workspace::{self, Kind, Scope, Workspace};
 use gripsack_manifest::diag::{Code, Diagnostic, Report, Severity, Sources, Span};
@@ -96,15 +96,6 @@ fn not_here(later: &Later) -> Report {
     Report::one(Diagnostic::new(Code::ReservedCommand, message).help(later.until))
 }
 
-/// What is not behind a port yet. The binary implements it and passes itself
-/// in.
-pub trait Carried {
-    /// `grip self-update`: writes what it has to say to `out` and returns the
-    /// exit status. Until its effects are behind ports (#501) a failure is
-    /// one line and no diagnostic.
-    fn self_update(&self, args: SelfUpdateArgs, out: &mut Output<'_>) -> u8;
-}
-
 /// The locks of the state directory, which is known once the machine names
 /// one: those of `locks/`, and those whose files are the process roots.
 pub struct StateLocks<'a, L> {
@@ -137,6 +128,16 @@ pub struct Caps<'a, F, N, P, S, L> {
     pub helper: HelperProcess<'a>,
     /// None when the machine names no state directory (`state::location`).
     pub state: Option<StateLocks<'a, L>>,
+    /// Monotonic time, for a command's own deadline: `self-update`'s.
+    pub clock: &'a dyn Clock,
+    /// The locks of a directory outside the state directory: the
+    /// installation's, where a lock file serializes two `self-update`s.
+    pub locks_at: &'a dyn Fn(&Path) -> L,
+    /// The running binary, as the system names it; none when it cannot be
+    /// told.
+    pub exe: Option<&'a Path>,
+    /// `exec` bounded for asking a binary its `--version`.
+    pub probe: &'a S,
 }
 
 /// What every command is told besides its own arguments: where it was
@@ -155,17 +156,15 @@ struct Told {
 /// return when the command starts: it is then this process.
 pub fn dispatch<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     cli: Cli,
-    carried: &impl Carried,
     caps: &Caps<'_, F, N, P, S, L>,
     out: &mut Output<'_>,
 ) -> ExitCode {
-    exit::code(status(cli, carried, caps, out))
+    exit::code(status(cli, caps, out))
 }
 
 /// [`dispatch`], with the exit status as a number: 0, 1 or 2.
 pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     cli: Cli,
-    carried: &impl Carried,
     caps: &Caps<'_, F, N, P, S, L>,
     out: &mut Output<'_>,
 ) -> u8 {
@@ -185,7 +184,8 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     };
     let command = match cli.command {
         Command::SelfUpdate(args) => {
-            let status = carried.self_update(args, out);
+            // Its failure is one line and no diagnostic (docs/spec/cli.md).
+            let status = self_update::self_update(args, caps, out);
             out.finish();
             return status;
         }
@@ -283,8 +283,8 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             return gc::gc(caps, told, dry_run, keep, out);
         }
         Command::Doctor { .. } => unbuilt("doctor"),
-        // The binary's own until #501: `status` hands it over and never
-        // passes it here.
+        // `status` runs it, with its own way of failing, and never passes
+        // it here.
         Command::SelfUpdate(_) => unbuilt("self-update"),
     };
     Err(not_here(&later))

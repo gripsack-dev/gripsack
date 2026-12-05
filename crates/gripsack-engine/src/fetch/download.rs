@@ -126,12 +126,20 @@ pub fn sha256_of<R: Read + Seek>(source: &mut R) -> io::Result<Sha256> {
 /// `fetch` carries (`E0301`). A token goes with the request only when
 /// `bearer` gives one for this URL, which it does for an API and never for
 /// an asset host or a mirror.
-pub fn download<N: Net>(net: &N, fetch: &Fetch, limits: NetLimits) -> Result<N::Body, StoreError> {
+///
+/// `mirrors` are the rules `fetch` went [`Fetch::through`]: a redirect is
+/// routed by them too.
+pub fn download<N: Net>(
+    net: &N,
+    fetch: &Fetch,
+    mirrors: &[Rule],
+    limits: NetLimits,
+) -> Result<N::Body, StoreError> {
     let token = bearer(fetch.url.as_bytes(), net.tokens());
     let answer = if fetch.bytes {
-        net.get_bytes(&fetch.url, token, limits)
+        net.get_bytes(&fetch.url, token, mirrors, limits)
     } else {
-        net.get(&fetch.url, token, limits)
+        net.get(&fetch.url, token, mirrors, limits)
     };
     let mut body = answer.map_err(|source| StoreError::Download {
         url: fetch.url.clone(),

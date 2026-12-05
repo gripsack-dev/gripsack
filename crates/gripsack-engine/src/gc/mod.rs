@@ -5,7 +5,9 @@
 //! caller holds the lifecycle lock and has recovered (it has a `Settled`),
 //! then the store lock is taken exclusively, the inventory read
 //! ([`inventory`]), the plan asked of the kernel, and exactly what it lists
-//! moved into `staging/` and removed ([`sweep`]). [`preview`] reads and
+//! moved into `staging/` and removed ([`sweep`]). The directories of
+//! `envs/` that no live root names go by the same plan over a second
+//! inventory ([`inventory::Found::environments`], #568). [`preview`] reads and
 //! plans through `FsRead` alone (`GC-4`). [`prune`] is what `apply` does
 //! with the same plan: generations beyond `keep` go, and no object.
 //!
@@ -123,6 +125,8 @@ pub struct GcReport {
     pub ended: usize,
     /// The project roots of workspaces that are gone.
     pub forgotten: usize,
+    /// The prepared environments under `envs/` that no live root names.
+    pub environments: Vec<Sha256>,
 }
 
 impl GcReport {
@@ -158,6 +162,16 @@ fn size<F: FsRead>(fs: &F, dir: &F::Dir) -> io::Result<u64> {
     Ok(total)
 }
 
+/// What `retention::plan` says of `envs/`: the directories no live root
+/// names. The inventory has no generation, so `keep` decides nothing.
+fn environments(found: &Found) -> Vec<Sha256> {
+    retention::plan(&found.environments, 0)
+        .delete
+        .iter()
+        .map(inventory::sha)
+        .collect()
+}
+
 /// The report of `plan` over what was `found`, before anything is removed.
 fn report<F: FsRead>(
     fs: &F,
@@ -188,6 +202,7 @@ fn report<F: FsRead>(
         deleted,
         ended: found.ended.len(),
         forgotten: found.forgotten.len(),
+        environments: environments(found),
     })
 }
 
@@ -199,8 +214,9 @@ fn store_lock() -> io::Result<Name> {
 /// the inventory, ask `retention::plan` with `keep`, and remove exactly what
 /// it lists. `settled` says the caller holds the lifecycle lock and that no
 /// convergence is pending. The process roots of processes that ended go
-/// too, and the project roots of workspaces whose `gripsack.toml` is gone; nothing under `$HOME`, no record of `roots/displaced/` and no other
-/// root file is touched.
+/// too, the project roots of workspaces whose `gripsack.toml` is gone, and
+/// the directories of `envs/` no live root names; nothing under `$HOME`, no
+/// record of `roots/displaced/` and no other root file is touched.
 ///
 /// # Errors
 ///
@@ -231,6 +247,9 @@ pub fn collect<F: Fs, L: Locks>(
     for deleted in &report.deleted {
         sweep::retire(fs, home, home.root(deleted.area), &deleted.object.name()?)?;
     }
+    for env in &report.environments {
+        sweep::retire(fs, home, state.envs(), &env.name()?)?;
+    }
     for ended in &found.ended {
         match fs.unlink(state.roots(), ended) {
             Ok(()) => {}
@@ -247,7 +266,7 @@ pub fn collect<F: Fs, L: Locks>(
         }
     }
     fs.sync_dir(state.projects())?;
-    crate::store::object::sweep(home, fs, &layout.generations)?;
+    crate::store::object::sweep(home, fs, &[&layout.generations, state.envs()])?;
     drop(held);
     Ok(report)
 }

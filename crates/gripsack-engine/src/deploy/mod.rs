@@ -319,7 +319,7 @@ pub fn recover<F: Fs, S: Spawn, G, L: Locks>(
     if store::object::leftovers(home, caps.fs)? {
         let store =
             locks.exclusive(&Name::new(crate::env::STORE_LOCK).map_err(io::Error::from)?)?;
-        store::object::sweep(home, caps.fs, &layout.generations)?;
+        store::object::sweep(home, caps.fs, &[&layout.generations, caps.state.envs()])?;
         drop(store);
     }
     Ok(recovered)

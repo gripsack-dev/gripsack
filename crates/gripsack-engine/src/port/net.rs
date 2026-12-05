@@ -16,6 +16,7 @@
 //! given: the proxy and the certificates, and by construction no token.
 
 use crate::fetch::bearer::sent;
+use gripsack_kernel::mirror::Rule;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -80,10 +81,17 @@ pub trait Net {
     /// returned it for this URL, or none. The adapter sends that token only
     /// while its prefix starts the URL being requested: not with a URL the
     /// index does not belong to, and not to a redirect target outside it.
+    ///
+    /// `mirrors` are the rules `url` was routed through: the adapter asks
+    /// each redirect target as the kernel's `mirror::route` routes it
+    /// ([`crate::fetch::mirrors::routed`]), and decides the token for the
+    /// URL it then requests, so a redirect can lose the token and never
+    /// gain it (docs/spec/store.md, "Download mirrors", #566).
     fn get(
         &self,
         url: &str,
         token: Option<usize>,
+        mirrors: &[Rule],
         limits: NetLimits,
     ) -> Result<Self::Body, NetError>;
 
@@ -91,11 +99,12 @@ pub trait Net {
     /// (`Accept: application/octet-stream`). A GitHub API answers the route
     /// of a release asset with the asset only when it is asked this way, and
     /// with the asset's description otherwise (docs/spec/lock.md, "Another
-    /// GitHub"). The token rule is the one of `get`.
+    /// GitHub"). The token and redirect rules are those of `get`.
     fn get_bytes(
         &self,
         url: &str,
         token: Option<usize>,
+        mirrors: &[Rule],
         limits: NetLimits,
     ) -> Result<Self::Body, NetError>;
 
@@ -184,6 +193,7 @@ struct State {
 /// An in-memory [`Net`]: canned answers by URL, a record of every request
 /// and one injected failure. A URL nobody canned is a 404. It holds token
 /// prefixes and no token, and records which requests would have carried one.
+/// It answers no redirect, so the mirror rules a request carries go unused.
 #[derive(Debug, Default)]
 pub struct MemNet {
     answers: BTreeMap<String, Canned>,
@@ -267,6 +277,7 @@ impl Net for MemNet {
         &self,
         url: &str,
         token: Option<usize>,
+        _mirrors: &[Rule],
         limits: NetLimits,
     ) -> Result<Self::Body, NetError> {
         let mut state = self.lock();
@@ -299,10 +310,11 @@ impl Net for MemNet {
         &self,
         url: &str,
         token: Option<usize>,
+        mirrors: &[Rule],
         limits: NetLimits,
     ) -> Result<Self::Body, NetError> {
         self.lock().bytes.push(url.to_owned());
-        self.get(url, token, limits)
+        self.get(url, token, mirrors, limits)
     }
 
     fn tokens(&self) -> &[String] {
@@ -328,12 +340,12 @@ mod tests {
         let net = MemNet::new().serve("https://h.test/a", "a");
         net.fail_next(NetError::Status(503));
         assert!(matches!(
-            net.get("https://h.test/a", None, LIMITS),
+            net.get("https://h.test/a", None, &[], LIMITS),
             Err(NetError::Status(503))
         ));
-        net.get("https://h.test/a", None, LIMITS).unwrap();
+        net.get("https://h.test/a", None, &[], LIMITS).unwrap();
         assert!(matches!(
-            net.get("https://h.test/b", None, LIMITS),
+            net.get("https://h.test/b", None, &[], LIMITS),
             Err(NetError::Status(404))
         ));
         assert_eq!(
@@ -368,7 +380,7 @@ mod tests {
             ("https://mirror.corp.example/a", Some(0)),
             ("https://api.github.com/repos", Some(7)),
         ] {
-            let _ = net.get(url, token, LIMITS);
+            let _ = net.get(url, token, &[], LIMITS);
         }
         assert_eq!(
             net.authorized(),

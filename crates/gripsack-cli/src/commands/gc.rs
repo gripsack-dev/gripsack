@@ -5,7 +5,8 @@
 //! what would go and take no write capability (`gc::preview`, `GC-4`).
 //! `keep` is `--keep N`, else `[home] keep_generations` of the home
 //! workspace, else 5. What it did is said on stderr (D-0073):
-//! `Pruned generation N` for each generation, then one line for the objects.
+//! `Pruned generation N` for each generation, then one line for the objects
+//! and the environments of `envs/` (#568).
 
 use super::deploy::{failure as deploy_failure, home_of, no_state, said};
 use super::{Caps, Told, load, opened};
@@ -85,8 +86,8 @@ pub(super) fn said_pruned(pruned: &[u64], dry_run: bool, out: &mut Output<'_>) {
     }
 }
 
-/// What a collection says: the generations, each object under `--dry-run`,
-/// and the space.
+/// What a collection says: the generations, each object and environment
+/// under `--dry-run`, and the space.
 fn said_report(report: &GcReport, dry_run: bool, out: &mut Output<'_>) {
     said_pruned(&report.pruned, dry_run, out);
     if dry_run {
@@ -102,19 +103,30 @@ fn said_report(report: &GcReport, dry_run: bool, out: &mut Output<'_>) {
                 size(deleted.bytes)
             ));
         }
+        for env in &report.environments {
+            out.say(&format!(
+                "{} envs/{env}\n",
+                out.palette().bold("Would delete")
+            ));
+        }
     }
     let objects = report.deleted.len();
-    if report.pruned.is_empty() && objects == 0 {
+    let environments = match report.environments.len() {
+        0 => String::new(),
+        1 => " and 1 environment".to_owned(),
+        many => format!(" and {many} environments"),
+    };
+    if report.pruned.is_empty() && objects == 0 && report.environments.is_empty() {
         out.say("Nothing to delete\n");
     } else if dry_run {
         out.say(&format!(
-            "{} {objects} objects, {}\n",
+            "{} {objects} objects{environments}, {}\n",
             out.palette().bold("Would free"),
             size(report.bytes())
         ));
     } else {
         out.say(&format!(
-            "{} {objects} objects, {}\n",
+            "{} {objects} objects{environments}, {}\n",
             out.palette().good("Deleted"),
             size(report.bytes())
         ));

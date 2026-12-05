@@ -18,6 +18,7 @@ pub mod unpack;
 use crate::port::{Fs, Net, NetLimits, Spool};
 use crate::store::{Area, Home, Sha256, StoreError, object};
 use download::Fetch;
+use gripsack_kernel::mirror::Rule;
 use limits::FetchLimits;
 use std::io;
 use std::time::Duration;
@@ -33,6 +34,9 @@ pub struct FetchCaps<'a, F: Fs, N, P> {
     pub limits: FetchLimits,
     /// The time one download may take, retries included.
     pub time: Duration,
+    /// The download mirrors of this machine: a request and each redirect
+    /// it leads to are routed by them (docs/spec/store.md, D-0081).
+    pub mirrors: &'a [Rule],
 }
 
 /// Bring the tree `request` names into the store and return its digest.
@@ -71,7 +75,7 @@ pub fn fetch_stripped<F: Fs, N: Net, P: Spool>(
         bytes: caps.limits.download_bytes.get(),
         time: caps.time,
     };
-    let mut body = download::download(caps.net, request, bounds)?;
+    let mut body = download::download(caps.net, request, caps.mirrors, bounds)?;
     let staged = object::stage(caps.home, caps.fs)?;
     let name = request.name();
     let limits = caps.limits;

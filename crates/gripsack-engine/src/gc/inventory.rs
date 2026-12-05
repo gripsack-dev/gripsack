@@ -18,6 +18,13 @@
 //! it. A process root is read only while its lock is held; one whose lock
 //! nobody holds belongs to a process that ended and is [`Found::ended`]. A
 //! project root whose `gripsack.toml` is gone is [`Found::forgotten`].
+//!
+//! `envs/` is a second inventory for the same `retention::plan`
+//! ([`Found::environments`], #568): its objects are the directories
+//! `envs/` holds, its roots the `env HEX` lines of the live roots, and it
+//! has no generation. So `T5` and `GC-2` say of it what they say of the
+//! store: a directory a live root names is never in the plan, and only
+//! what `envs/` holds is.
 use super::GcError;
 use crate::deploy;
 use crate::deploy::generation::Generation;
@@ -94,6 +101,10 @@ pub struct Found {
     /// The project roots whose `gripsack.toml` is gone, and the writes of
     /// one that a crash cut short.
     pub forgotten: Vec<Name>,
+    /// `envs/` as `retention::plan` reads it: the directories there as
+    /// objects, the environments the live roots name as roots, and no
+    /// generation.
+    pub environments: Inventory,
 }
 
 pub fn digest(sha: &Sha256) -> Digest {
@@ -430,14 +441,15 @@ fn declared<F: FsRead>(fs: &F, workspace: &Path) -> Result<Option<BTreeSet<Strin
     Ok(Some(names))
 }
 
-/// The roots of every kind but the generations, expanded to digests.
+/// The roots of every kind but the generations, expanded to digests, and
+/// the environments they name.
 fn roots<F: FsRead, L: Locks>(
     fs: &F,
     dirs: &Dirs<F::Dir>,
     processes: &L,
     ended: &mut Vec<Name>,
     forgotten: &mut Vec<Name>,
-) -> Result<Vec<Digest>, GcError> {
+) -> Result<(Vec<Digest>, BTreeSet<Sha256>), GcError> {
     let mut named: BTreeSet<Sha256> = displaced(fs, dirs)?.into_iter().collect();
     let mut envs: BTreeSet<Sha256> = BTreeSet::new();
     if let Some((dir, names)) = root_dir(fs, dirs, "processes")? {
@@ -502,7 +514,23 @@ fn roots<F: FsRead, L: Locks>(
     for env in &envs {
         environment(fs, dirs, env, &mut named)?;
     }
-    closed(fs, dirs, named)
+    Ok((closed(fs, dirs, named)?, envs))
+}
+
+/// The directories `envs/` holds, by the digest that names each. A name
+/// that is no digest is not a prepared environment and is left alone.
+fn prepared<F: FsRead>(fs: &F, dirs: &Dirs<F::Dir>) -> io::Result<Vec<Digest>> {
+    let Some(envs) = &dirs.envs else {
+        return Ok(Vec::new());
+    };
+    let mut found: Vec<Sha256> = fs
+        .read_dir(envs)?
+        .iter()
+        .filter_map(|entry| entry.as_os_str().to_str().and_then(Sha256::from_hex))
+        .collect();
+    found.sort();
+    found.dedup();
+    Ok(found.iter().map(digest).collect())
 }
 
 /// Read everything `retention::plan` needs, with `current` and `pending` as
@@ -558,7 +586,7 @@ pub fn read<F: FsRead, L: Locks>(
     }
     let mut ended = Vec::new();
     let mut forgotten = Vec::new();
-    let roots = roots(fs, dirs, processes, &mut ended, &mut forgotten)?;
+    let (roots, envs) = roots(fs, dirs, processes, &mut ended, &mut forgotten)?;
     let mut areas: BTreeMap<Sha256, Vec<Area>> = BTreeMap::new();
     for area in [Area::Shared, Area::Private] {
         let Some(root) = dirs.root(area) else {
@@ -583,6 +611,14 @@ pub fn read<F: FsRead, L: Locks>(
         areas,
         ended,
         forgotten,
+        environments: Inventory {
+            generations: generation_list(&[])?,
+            current: None,
+            pending: None,
+            manifests: Vec::new(),
+            roots: envs.iter().map(digest).collect(),
+            objects: prepared(fs, dirs)?,
+        },
     })
 }
 

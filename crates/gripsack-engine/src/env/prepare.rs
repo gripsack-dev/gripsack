@@ -352,6 +352,7 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
         home: caps.state.home(),
         limits: caps.limits,
         time: caps.time,
+        mirrors: caps.mirrors,
     };
     // Every refusal that needs no network comes before the first request.
     let plan = env
@@ -401,12 +402,12 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                         home: caps.state.home(),
                         limits: caps.limits,
                         time: caps.time,
+                        mirrors: caps.mirrors,
                     },
                     helper: caps.helper,
                     host: caps.host,
                     network: caps.network,
                     state: caps.state.path(),
-                    mirrors: caps.mirrors,
                 };
                 let prefix = ensure_prefix(&locked, None, &conda_caps).map_err(|source| {
                     EnvError::Conda {
