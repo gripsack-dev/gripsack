@@ -6,6 +6,16 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+
+## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze
+
+A GitHub pre-release published from `release/1.0.0`; the installer and
+`grip self-update` do not offer it. A candidate promises nothing: 1.0.0 may
+refuse or misread its lock and its state directory, so run it with a scratch
+`GRIPSACK_HOME` and do not commit the `gripsack.lock` it writes. The formats
+freeze at the 1.0.0 tag, not here (D-0063,
+[#485](https://github.com/gripsack-dev/gripsack/issues/485)).
+
 ### Changed
 
 - **Gripsack 1.0 is a rewrite, in place.** `release/1.0.0` holds five new crates
