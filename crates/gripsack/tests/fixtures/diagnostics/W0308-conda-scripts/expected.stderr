@@ -1,0 +1,9 @@
+      Locked gdb 15.1 (conda-forge, 1 package)   gdb
+warning[W0308]: `gdb`: the solve has a package with scripts that are not run: `gdb`
+ --> gripsack.toml:5:7
+  |
+5 | gdb = "conda:gdb@15"
+  |       ^^^^^^^^^^^^^^
+  |
+  = note: `gdb`: `bin/.gdb-post-link.sh`, `etc/conda/activate.d/gdb_activate.sh`
+  = help: a command is started without activation: give a variable it needs in `[env]`, and the prefix to a script through a `[files]` entry `{ tool = "NAME" }`

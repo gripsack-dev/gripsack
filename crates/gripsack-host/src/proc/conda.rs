@@ -86,6 +86,42 @@ impl HelperSpawn {
     }
 }
 
+/// The `Spawn` `grip` gives the engine for the Conda helper. It starts the
+/// program a launch names only when its bytes are the release's pin, so the
+/// engine decides where the helper is (`fetch/conda/locate.rs`) and this
+/// decides what may run. `unpinned` is a helper that runs whatever its
+/// bytes: the one `GRIPSACK_CONDA_HELPER` names in a development build,
+/// whose own helper was never measured. A release passes none.
+#[derive(Debug, Clone)]
+pub struct PinnedHelper {
+    unpinned: Option<PathBuf>,
+    limits: Limits,
+}
+
+impl PinnedHelper {
+    pub fn new(unpinned: Option<PathBuf>, limits: Limits) -> Self {
+        Self { unpinned, limits }
+    }
+}
+
+impl Spawn for PinnedHelper {
+    fn run(&self, launch: &Launch) -> io::Result<Status> {
+        let path = Path::new(&launch.program);
+        let expected = if self.unpinned.as_deref() == Some(path) {
+            None
+        } else {
+            Some(pinned()?)
+        };
+        let deadline = Instant::now() + self.limits.timeout;
+        HelperSpawn::select(path, expected, self.limits, deadline)?.run(launch)
+    }
+
+    /// `grip` never becomes the helper.
+    fn exec(&self, _launch: &Launch) -> io::Result<Infallible> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+}
+
 impl Spawn for HelperSpawn {
     fn run(&self, launch: &Launch) -> io::Result<Status> {
         if launch.program != self.path.as_os_str() {

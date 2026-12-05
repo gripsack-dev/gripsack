@@ -6,6 +6,7 @@
 
 use super::{Item, fetch_in, home, tarball};
 use gripsack_engine::env::{LaunchCaps, State, SyncCaps, open_state};
+use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::port::{
     FsRead, Host, MemDir, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings, Status,
@@ -128,6 +129,8 @@ pub struct World {
     /// `roots/processes/`.
     pub roots: MemLocks,
     pub spawn: MemSpawn,
+    /// What starts the Conda helper.
+    pub helper: MemSpawn,
     /// The machine `git` is started on.
     pub host: Host,
     pub network: NetSettings,
@@ -149,6 +152,7 @@ impl World {
             spawn: MemSpawn::new()
                 .program("/bin/zsh", |_| Status::exited(0))
                 .program("tool", |_| Status::exited(0)),
+            helper: MemSpawn::new(),
             host: Host::default(),
             network: NetSettings::default(),
             state,
@@ -162,6 +166,7 @@ impl World {
             spool: &self.spool,
             locks: &self.locks,
             spawn: &self.spawn,
+            helper: HelperProcess(&self.helper),
             host: &self.host,
             network: &self.network,
             state: &self.state,

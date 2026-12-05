@@ -46,7 +46,13 @@ fn check(trace: &[Event], complete: bool) -> Result<(), String> {
             B::DirSync => {
                 dirty_dirs.remove(&event.path);
             }
-            B::Mkdir | B::Symlink | B::Unlink | B::FilePublish | B::TreePublish | B::Exchange => {
+            B::Mkdir
+            | B::Symlink
+            | B::Link
+            | B::Unlink
+            | B::FilePublish
+            | B::TreePublish
+            | B::Exchange => {
                 dirty_dirs.insert(parent(&event.path));
             }
         }

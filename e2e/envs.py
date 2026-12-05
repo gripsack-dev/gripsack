@@ -102,6 +102,13 @@ class ReleaseHost:
                 self.end_headers()
                 self.wfile.write(body or b"")
 
+            def do_HEAD(self):
+                host.requests.append(f"HEAD {self.path}")
+                body = host.served.get(self.path)
+                self.send_response(200 if body is not None else 404)
+                self.send_header("Content-Length", str(len(body or b"")))
+                self.end_headers()
+
             def log_message(self, *_args):
                 pass
 

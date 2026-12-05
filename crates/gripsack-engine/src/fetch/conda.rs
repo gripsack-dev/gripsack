@@ -9,11 +9,15 @@
 
 pub mod channels;
 pub mod helper;
+pub mod locate;
 pub mod package;
 pub mod pins;
+pub mod prefix;
 pub mod protocol;
 pub mod records;
+pub mod relocate;
 pub mod scripts;
+pub mod tool;
 pub mod virtuals;
 
 /// The platform a helper release is pinned for.

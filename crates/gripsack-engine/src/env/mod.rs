@@ -15,6 +15,8 @@ pub use launch::{Command, Place, launch_plan};
 pub use prepare::{Prepared, prepare};
 pub use roots::ProcessRoot;
 
+use crate::fetch::conda::helper::HelperProcess;
+use crate::fetch::conda::tool::CondaError;
 use crate::fetch::limits::FetchLimits;
 use crate::lock::git::GitRunError;
 use crate::port::{
@@ -62,6 +64,15 @@ pub enum EnvError {
         #[source]
         source: GitRunError,
     },
+    /// A Conda tool's packages or prefix did not arrive: the code is the
+    /// cause's (`E0301` to `E0307`).
+    #[error("`{tool}` was not prepared: {source}")]
+    Conda {
+        /// The tool's name in the file.
+        tool: String,
+        #[source]
+        source: Box<CondaError>,
+    },
     /// A kind of tool the fetch driver does not bring in yet.
     #[error("`{tool}` is {what}, which this development build does not fetch yet")]
     NotBuilt {
@@ -106,6 +117,7 @@ impl EnvError {
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::Fetch { source, .. } => source.code(),
+            Self::Conda { source, .. } => source.code(),
             Self::State(source) => source.code(),
             Self::Git { .. } => Some("E0305"),
             Self::CommandNotFound { .. } => Some("E0403"),
@@ -281,6 +293,8 @@ pub struct SyncCaps<'a, F: Fs, N, P, L, S> {
     /// `git`, for a `git:` tool the store lacks; `exec`, for `run` and
     /// `shell`.
     pub spawn: &'a S,
+    /// The Conda helper, for a package the store lacks.
+    pub helper: HelperProcess<'a>,
     /// The snapshot of the machine: `git` gets its `PATH` and `HOME`.
     pub host: &'a Host,
     /// The proxy and the certificates, for `git`.

@@ -73,15 +73,26 @@ pub fn specs<'a>(
         .collect()
 }
 
+/// The `Spawn` the Conda helper is started through: the adapter's, which
+/// starts only a helper it admits (`gripsack-host::proc::conda`).
+#[derive(Clone, Copy)]
+pub struct HelperProcess<'a>(pub &'a dyn Spawn);
+
+impl std::fmt::Debug for HelperProcess<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HelperProcess")
+    }
+}
+
 /// The helper at `program`, an absolute path, started through `spawn`.
 #[derive(Debug)]
-pub struct Helper<'a, S> {
+pub struct Helper<'a, S: ?Sized> {
     spawn: &'a S,
     program: OsString,
     env: Vec<(OsString, OsString)>,
 }
 
-impl<'a, S: Spawn> Helper<'a, S> {
+impl<'a, S: Spawn + ?Sized> Helper<'a, S> {
     pub fn new(spawn: &'a S, program: &Path, network: &NetSettings) -> Self {
         Self {
             spawn,
