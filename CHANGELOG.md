@@ -6,6 +6,10 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Fixed
+
+- Conda tools can be locked with a bare version prefix, such as `version = "3.13"` or `with = ["yaml 0.2"]` ([#585](https://github.com/gripsack-dev/gripsack/issues/585)).
+
 ### Added
 
 - **`grip generations`, `grip status` and `grip doctor`.** `generations` lists

@@ -201,7 +201,7 @@ fn a_conda_tool_is_solved_through_the_helper_and_locked_with_its_packages() {
         solve.channels,
         ["https://mirror.corp.example/conda/conda-forge"]
     );
-    assert_eq!(solve.specs, ["hello 1.2"]);
+    assert_eq!(solve.specs, ["hello =1.2"]);
     assert!(
         solve
             .virtual_packages
