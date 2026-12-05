@@ -166,6 +166,13 @@ impl FsRead for RealFs {
 }
 
 impl Fs for RealFs {
+    fn scratch_nonce(&self) -> io::Result<u64> {
+        use std::io::Read;
+        let mut bytes = [0; 8];
+        std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+        Ok(u64::from_ne_bytes(bytes))
+    }
+
     fn create_dir(
         &self,
         parent: &RealDir,

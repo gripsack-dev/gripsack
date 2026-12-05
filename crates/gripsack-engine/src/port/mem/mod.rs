@@ -809,6 +809,12 @@ impl FsRead for MemFs {
 }
 
 impl Fs for MemFs {
+    fn scratch_nonce(&self) -> io::Result<u64> {
+        self.observe(None, |state| {
+            u64::try_from(state.operations.len()).map_err(io::Error::other)
+        })
+    }
+
     fn create_dir(&self, parent: &MemDir, name: &Name, permissions: Permissions) -> io::Result<()> {
         self.effect(Boundary::Mkdir, parent.ino, Some(name), |state| {
             state.vacant(parent.ino, name)?;

@@ -1,3 +1,3 @@
-error[E0506]: a directory or a special file stands at `~/.config/app.toml`, which is never displaced
+error[E0506]: a directory or a special file stands at `~/.config/app.toml`; it cannot be installed over as requested
  |
- = help: move what stands there away, or remove the entry from the workspace
+ = help: for a non-block directory use --take-over PATH to keep a visible backup; otherwise move the object aside or remove the workspace entry

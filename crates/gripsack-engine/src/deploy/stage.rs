@@ -1188,6 +1188,7 @@ pub fn stage<F: Fs, S>(
     let mut slots = Vec::new();
     let mut drifted = Vec::new();
     let mut actions = Vec::new();
+    let mut captures = Vec::new();
     for slot in &planned.generation.slots {
         let place = place(slot, caps.home, &state)?;
         if inside(fs, &dirs, &place, caps.workspace, &state)? {
@@ -1206,13 +1207,35 @@ pub fn stage<F: Fs, S>(
         if matches!(action, Action::Drift) {
             match live {
                 Live::Other => {
-                    if slot.mode == Mode::Block
-                        && let Some((dir, _)) = dirs.reach(fs, &place.parent)?
-                        && fs.metadata(&dir, &place.name)?.kind == ObjectKind::File
-                    {
+                    let (dir, parent) = dirs
+                        .reach(fs, &place.parent)?
+                        .ok_or(io::ErrorKind::NotFound)
+                        .map_err(io::Error::from)?;
+                    let meta = fs.metadata(&dir, &place.name)?;
+                    if slot.mode == Mode::Block && meta.kind == ObjectKind::File {
                         return Err(DeployError::MalformedBlock(slot.destination.clone()));
                     }
-                    return Err(DeployError::NotAFile(slot.destination.clone()));
+                    if !consented || meta.kind != ObjectKind::Dir || slot.mode == Mode::Block {
+                        return Err(DeployError::NotAFile(slot.destination.clone()));
+                    }
+                    let source = parent.join(place.name.as_path());
+                    if state.starts_with(&source) || caps.workspace.starts_with(&source) {
+                        return Err(io::Error::other(format!(
+                            "cannot take over {}: it contains the state directory or the workspace",
+                            source.display()
+                        ))
+                        .into());
+                    }
+                    let archive = super::interpret::archive(
+                        fs,
+                        caps.state.home(),
+                        &dir,
+                        &place.name,
+                        &place.name,
+                        &slot.destination,
+                        0,
+                    )?;
+                    captures.push(super::retained::Request { source, archive });
                 }
                 Live::Node { perm, .. } if consented => {
                     let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
@@ -1268,6 +1291,7 @@ pub fn stage<F: Fs, S>(
         ..planned.generation
     };
     if let (Some(number), Some(current)) = (settled.current, &current)
+        && captures.is_empty()
         && *current == generation
     {
         // Every destination of an equal manifest is on the list: none is
@@ -1304,9 +1328,13 @@ pub fn stage<F: Fs, S>(
     })
     .ok_or_else(|| io::Error::other("generation numbers are exhausted"))?
     .value();
+    for request in &mut captures {
+        request.archive.generation = number;
+    }
     write_generation(fs, caps.state, &layout, &generation, number)?;
     Ok(StageOutcome::Staged(Staged {
         from: settled.current,
         to: number,
+        captures,
     }))
 }

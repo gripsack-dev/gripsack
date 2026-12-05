@@ -28,7 +28,6 @@
 use super::{Area, Sha256, object, tree};
 use crate::deploy::generation::Generation;
 use crate::deploy::interpret::Record;
-use crate::deploy::observe::Place;
 use crate::deploy::{self, DeployError, Phase, stage};
 use crate::env::{STORE_LOCK, State};
 use crate::fetch::conda::prefix::RECORD;
@@ -75,9 +74,10 @@ pub enum Left {
     /// A write cut short (`NAME.new`, `NAME.newN`): the next write of the
     /// same file replaces it, or `gc` removes it.
     Unfinished(PathBuf),
-    /// A destination's temporary: the next converge that visits the
-    /// destination examines it.
+    /// An unverified public sibling, never cleaned by repair.
     Beside { destination: String, path: PathBuf },
+    /// A journaled working, planned or retained path.
+    Retained { path: PathBuf, detail: String },
 }
 
 /// A root file that names objects the store does not hold.
@@ -240,7 +240,9 @@ fn modes<F: FsRead>(fs: &F, opened: &Opened<F::Dir>, out: &mut Vec<Finding>) -> 
     for shared in ["store", "generations"] {
         check(dir, shared, PathBuf::from(shared), true)?;
     }
-    for private in ["private", "staging", "envs", "roots", "locks", "hooks"] {
+    for private in [
+        "private", "staging", "envs", "roots", "locks", "hooks", "captures",
+    ] {
         check(dir, private, PathBuf::from(private), false)?;
     }
     if let Some(roots) = optional(fs, dir, "roots")? {
@@ -348,42 +350,14 @@ fn beside<F: FsRead>(
     generation: &Generation,
     left: &mut Vec<Left>,
 ) -> io::Result<()> {
-    for slot in &generation.slots {
-        let Some(served) = slot.served() else {
-            continue;
-        };
-        let place = Place::new(home, state, &slot.destination, &served)?;
-        let path = place.parent.join(place.temporary.as_path());
-        let there = match workspace::reach(fs, &place.parent) {
-            Ok(mut reached) => match reached.dirs.pop() {
-                Some(dir) => match fs.metadata(&dir, &place.temporary) {
-                    Ok(_) => true,
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-                    Err(error) => return Err(error),
-                },
-                None => false,
-            },
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::NotFound
-                        | io::ErrorKind::NotADirectory
-                        | io::ErrorKind::PermissionDenied
-                ) =>
-            {
-                false
-            }
-            Err(error) => return Err(error),
-        };
-        let known = left.iter().any(|left| match left {
-            Left::Beside { path: seen, .. } => *seen == path,
-            Left::Staging(_) | Left::Unfinished(_) => false,
-        });
-        if there && !known {
-            left.push(Left::Beside {
-                destination: slot.destination.clone(),
-                path,
-            });
+    let mut seen = BTreeMap::new();
+    deploy::retained::beside(fs, home, state, generation, &mut seen)?;
+    for (path, destination) in seen {
+        if !left
+            .iter()
+            .any(|entry| matches!(entry, Left::Beside {path: p, ..} if *p == path))
+        {
+            left.push(Left::Beside { destination, path });
         }
     }
     Ok(())
@@ -623,6 +597,15 @@ fn examine<F: FsRead>(
     let objects = objects(fs, opened, &mut checkup.left)?;
     let held: BTreeSet<Sha256> = objects.iter().map(|(object, _)| *object).collect();
     let generations = generations(fs, opened, home, &mut checkup)?;
+    let receipts = deploy::retained::paths(fs, home, &opened.path, &[])?;
+    checkup
+        .left
+        .retain(|entry| !matches!(entry, Left::Beside {path, ..} if receipts.contains_key(path)));
+    checkup.left.extend(
+        receipts
+            .into_iter()
+            .map(|(path, detail)| Left::Retained { path, detail }),
+    );
     let records = roots(fs, opened, &held, &mut checkup)?;
     if store {
         hash(fs, opened, &objects, &mut checkup)?;
@@ -734,7 +717,7 @@ pub fn repair<F: Fs, L: Locks>(
                 repaired.swept.push(path.clone());
                 false
             }
-            Left::Unfinished(_) | Left::Beside { .. } => true,
+            Left::Unfinished(_) | Left::Beside { .. } | Left::Retained { .. } => true,
         });
     }
     Ok(repaired)
