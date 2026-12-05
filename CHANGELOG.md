@@ -6,6 +6,10 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Fixed
+
+- A home file can link into a Conda tool declared in another environment; `grip plan` no longer refuses the locked tool for lacking a tree ([#591](https://github.com/gripsack-dev/gripsack/issues/591)).
+
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
 A clean break from 0.x: 1.0.0 reads `gripsack.toml` and nothing written by

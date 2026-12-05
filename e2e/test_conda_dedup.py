@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from conda import HELPER, PLACEHOLDER, Channel, Package, prefix_digest, probe
 from envs import ReleaseHost, run
+from homes import Dots
 
 pytestmark = pytest.mark.skipif(not os.path.exists(HELPER), reason="no Conda helper in this image")
 
@@ -53,6 +54,21 @@ def env(host: ReleaseHost) -> dict[str, str]:
 
 def store(sandbox: Path) -> Path:
     return sandbox / ".local/share/gripsack/store"
+
+
+def test_home_can_deploy_a_file_from_another_environments_conda_prefix(sandbox, host):
+    channel = Channel(host, [libgreet(), hello()])
+    dots = Dots(sandbox, f'''[environments.toolshed.tools]
+hello = {{ conda = "hello", channels = ["{channel.url}"] }}
+[files]
+"~/message" = {{ tool = "hello", path = "share/greet/msg.txt" }}
+''')
+    for args in [("lock",), ("plan",), ("apply", "--locked"), ("plan", "--check")]:
+        result = run(*args, cwd=dots.root, host=host, env=env(host))
+        assert result.returncode == 0, (args, result.stderr)
+    prefix = prefix_digest([channel.sha256("hello"), channel.sha256("libgreet")])
+    assert (sandbox / "message").resolve() == store(sandbox) / prefix / "share/greet/msg.txt"
+    assert (sandbox / "message").read_bytes() == b"greetings\n"
 
 
 def test_a_conda_tool_is_locked_and_runs_from_its_prefix(sandbox, host, tmp_path):
