@@ -251,6 +251,71 @@ fn a_tool_the_host_cannot_run_is_refused() {
     );
 }
 
+// A lock made for a newer glibc than the file states is refused by
+// `resolve` itself, offline and whatever the machine: for exactly the tools
+// that need more, each against its own `glibc` before `[defaults] glibc`
+// (docs/spec/lock.md, "A stated glibc is checked again by `resolve`").
+#[test]
+fn a_tool_locked_for_more_than_the_stated_glibc_is_refused() {
+    let text = r#"
+[defaults]
+glibc = "2.28"
+
+[tools]
+ripgrep = "github:BurntSushi/ripgrep"
+jq = "url:https://example.org/dist/jq"
+
+[environments.cpp.tools]
+gcc = { github = "example/gcc", bin = ["gcc"], glibc = "2.39" }
+"#;
+    let m = must_read(text);
+    let lock = lock_of(&[
+        block(
+            &m,
+            "gcc",
+            'a',
+            r#"{ gcc = "bin/gcc" }"#,
+            "glibc = \"2.34\"\n",
+        ),
+        block(&m, "jq", 'b', r#"{ jq = "jq" }"#, "glibc = \"2.17\"\n"),
+        block(&m, "ripgrep", 'c', r#"{ rg = "rg" }"#, "glibc = \"2.31\"\n"),
+    ]);
+    // Every machine says the same, also one with a newer glibc or none.
+    for glibc in [Some((2, 39)), Some((2, 17)), None] {
+        let facts = HostFacts {
+            glibc,
+            ..HostFacts::default()
+        };
+        for name in [None, Some(env("cpp"))] {
+            let found: Vec<Diagnostic> = refused(&m, &lock, name.as_ref(), &facts)
+                .into_iter()
+                .filter(|diagnostic| diagnostic.code == Code::GlibcTooNew)
+                .collect();
+            assert_eq!(found.len(), 1, "{glibc:?} {name:?}: {found:#?}");
+            assert_eq!(
+                found[0].message,
+                "`ripgrep` is locked for glibc 2.31, and the file states glibc 2.28 for it"
+            );
+        }
+    }
+    // As numbers: 2.9 is older than 2.28.
+    let lock = lock_of(&[
+        block(&m, "jq", 'b', r#"{ jq = "jq" }"#, "glibc = \"2.9\"\n"),
+        block(&m, "ripgrep", 'c', r#"{ rg = "rg" }"#, ""),
+    ]);
+    resolve(&m, &lock, None, &host()).unwrap();
+    // Without a stated glibc nothing is checked but the machine's.
+    let m = must_read("[tools]\njq = \"url:https://example.org/dist/jq\"\n");
+    let lock = lock_of(&[block(
+        &m,
+        "jq",
+        'b',
+        r#"{ jq = "jq" }"#,
+        "glibc = \"2.38\"\n",
+    )]);
+    resolve(&m, &lock, None, &host()).unwrap();
+}
+
 #[test]
 fn an_environment_the_file_does_not_have_is_named_with_those_it_has() {
     let (m, lock) = dotfiles();

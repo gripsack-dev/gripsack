@@ -359,6 +359,7 @@ fn sync_caps<'a>(
         network: Box::leak(Box::new(NetSettings::default())),
         state,
         workspace: Path::new(world::WORKSPACE),
+        mirrors: &[],
         limits: FetchLimits::default(),
         time: Duration::from_secs(60),
     }

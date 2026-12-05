@@ -144,7 +144,24 @@ const SCENES: &[(&str, Set)] = &[
         }
         scene.serve(ARCHIVE_URL, builder.into_inner().unwrap());
     }),
+    // The machine's mirror serves other bytes than the lock names.
+    ("E0301-through-a-mirror", |scene| {
+        machine_mirror(scene);
+        scene.serve(MIRRORED_TOOL_URL, "#!/bin/sh\necho changed\n");
+    }),
+    // The machine's mirror serves the bytes the lock names, which are not
+    // the tree it names.
+    ("E0302-through-a-mirror", |scene| {
+        machine_mirror(scene);
+        scene.serve(MIRRORED_TOOL_URL, "#!/bin/sh\necho tool 1.0\n");
+    }),
     // E0305: the host has nothing at the URL, which needs no scene.
+    // Locking behind a mirror that has nothing at the URL: upstream is not
+    // asked.
+    ("E0305-through-a-mirror", |scene| {
+        machine_mirror(scene);
+        scene.serve(TOOL_URL, "#!/bin/sh\necho tool\n");
+    }),
     // A zip whose one entry is compressed with LZMA.
     ("E0306-unsupported-archive", |scene| {
         scene.serve_file("https://example.org/dl/tool.zip", "tool.zip");
@@ -195,6 +212,30 @@ const SCENES: &[(&str, Set)] = &[
             .unwrap();
     }),
 ];
+
+/// Where the machine's mirror serves [`TOOL_URL`].
+const MIRRORED_TOOL_URL: &str = "https://mirror.corp.example/org/dl/tool";
+
+/// A machine whose current generation routes `https://example.org/`
+/// through a mirror (docs/spec/store.md, "Download mirrors"): the
+/// generation's manifest, as `apply` writes it, and `current`.
+fn machine_mirror(scene: &mut Scene) {
+    let manifest = r#"{"format": 1, "env": null, "mirrors": [["https://example.org/", "https://mirror.corp.example/org/"]], "slots": []}"#;
+    world::file(
+        &scene.fs,
+        &format!("{STATE}/generations/1/manifest"),
+        manifest.as_bytes(),
+        0o600,
+    );
+    scene
+        .fs
+        .symlink(
+            &world::dir(&scene.fs, STATE),
+            &Name::new("current").unwrap(),
+            Path::new("generations/1"),
+        )
+        .unwrap();
+}
 
 /// The fixture's workspace as the home workspace: `~/.config/gripsack` links
 /// to it, as `grip init --home` makes it.

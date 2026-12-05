@@ -98,6 +98,8 @@ def test_another_user_reads_links_only():
         (generation / "bin/hello").symlink_to(tree / "bin/hello")
         (generation / "session/env.sh").write_text("export TOKEN=secret\n")
         owned(generation / "session/env.sh", 0o600)
+        (generation / "manifest").write_text('{"format": 1, "env": null, "mirrors": [], "slots": []}')
+        owned(generation / "manifest", 0o600)
         (state / "current").symlink_to("generations/1")
         deployed = home / ".config/hello/README"
         command = home / ".local/bin/hello"
@@ -134,8 +136,8 @@ def test_another_user_reads_links_only():
         # file, session file, prepared environment, root or lock.
         roots = list((state / "roots/processes").iterdir())
         assert roots
-        secrets = [kept / "id_ed25519", generation / "session/env.sh", prepared / "env.sh",
-                   prepared / "bin/hello", state / "locks/store", *roots]
+        secrets = [kept / "id_ed25519", generation / "manifest", generation / "session/env.sh",
+                   prepared / "env.sh", prepared / "bin/hello", state / "locks/store", *roots]
         for secret in secrets:
             assert secret.exists() or secret.is_symlink(), secret
             assert other("cat", str(secret)).returncode != 0, secret

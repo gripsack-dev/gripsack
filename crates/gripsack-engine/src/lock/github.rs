@@ -6,9 +6,10 @@
 //! the API's prefix and the route of an asset's bytes.
 
 use crate::fetch::bearer::bearer;
+use crate::fetch::mirrors::{Through, Via, routed, via};
 use crate::port::{Net, NetError, NetLimits};
 use crate::store::Sha256;
-use gripsack_kernel::mirror::{self, Rule};
+use gripsack_kernel::mirror::Rule;
 use gripsack_kernel::version::Tag;
 use gripsack_manifest::names::{GithubHost, Owner, Repo};
 use serde::Deserialize;
@@ -50,12 +51,14 @@ pub struct Asset {
 /// Why the releases could not be listed.
 #[derive(Debug, thiserror::Error)]
 pub enum ListError {
-    #[error("{url}: {source}")]
+    #[error("{url}{}: {source}", Through(via.as_ref()))]
     Request {
         /// The URL as it was requested, behind a mirror when one applies.
         url: String,
         #[source]
         source: NetError,
+        /// The mirror rule that routed it, when one did.
+        via: Option<Via>,
     },
     #[error("{url}: the answer is not a list of releases: {reason}")]
     Answer { url: String, reason: String },
@@ -176,11 +179,13 @@ impl Repository<'_> {
         };
         let mut releases = Vec::new();
         for page in 1..=PAGES {
-            let url = routed(mirrors, &self.releases(page));
+            let upstream = self.releases(page);
+            let url = routed(mirrors, &upstream);
             let token = bearer(url.as_bytes(), net.tokens());
             let request = |source| ListError::Request {
                 url: url.clone(),
                 source,
+                via: via(mirrors, &upstream),
             };
             let mut body = net.get(&url, token, bounds).map_err(request)?;
             let mut bytes = Vec::new();
@@ -197,12 +202,6 @@ impl Repository<'_> {
         }
         Ok(releases)
     }
-}
-
-/// `url` as the machine's mirrors route it (docs/spec/store.md): rewritten
-/// once by the rule with the longest prefix, or as it is.
-pub fn routed(mirrors: &[Rule], url: &str) -> String {
-    String::from_utf8(mirror::rewrite(mirrors, url.as_bytes())).unwrap_or_else(|_| url.to_owned())
 }
 
 /// The numbers of a dotted version: digits, then `.` and digits as long as

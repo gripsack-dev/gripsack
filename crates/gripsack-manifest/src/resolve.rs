@@ -11,6 +11,7 @@ use crate::lock::{Lock, LockedTool};
 use crate::model::{EnvValue, Manifest, Map, Source, Tool};
 use crate::names::{CommandName, EnvName, RelPath, Sha256, ToolName, VarName, Version};
 use crate::spec;
+use gripsack_kernel::version;
 use sha2::Digest as _;
 use std::collections::BTreeSet;
 use std::fmt;
@@ -294,6 +295,42 @@ fn host_check(
     )
 }
 
+/// `E0224` when the lock records for `name` a glibc greater than the one
+/// the file states for it: its own `glibc`, else `[defaults] glibc`
+/// (docs/spec/lock.md, "A stated glibc is checked again by `resolve`").
+/// The same on every machine, and offline: no glibc of the host enters it.
+fn stated_glibc(
+    m: &Manifest,
+    name: &ToolName,
+    tool: &Spanned<Tool>,
+    locked: &LockedTool,
+) -> Option<Diagnostic> {
+    let needs = locked.platform.glibc?;
+    let (stated, defaults) = match tool.value.glibc {
+        Some(own) => (own, None),
+        None => {
+            let stated = m.defaults().glibc.as_ref()?;
+            (stated.value, Some(stated.span))
+        }
+    };
+    let parts = |version: Version| [u64::from(version.major()), u64::from(version.minor())];
+    if version::admits(&parts(stated), &parts(needs)) {
+        return None;
+    }
+    let diagnostic = Diagnostic::new(
+        Code::GlibcTooNew,
+        format!("`{name}` is locked for glibc {needs}, and the file states glibc {stated} for it"),
+    )
+    .at(tool.span)
+    .help(format!(
+        "`grip update {name}` locks a build for glibc {stated} or older; or raise the stated `glibc`"
+    ));
+    Some(match defaults {
+        Some(span) => diagnostic.label(span, "the glibc stated for every tool"),
+        None => diagnostic,
+    })
+}
+
 /// `E0215`: the command `command` of `second` is already `first`'s.
 fn clash(
     command: &CommandName,
@@ -321,8 +358,9 @@ fn clash(
 ///
 /// Every finding, sorted by position: `E0402` when the file has no such
 /// environment; `E0220` for a tool the lock does not hold or holds for another
-/// declaration; `E0401` for a tool `host` cannot run; `E0215` when two tools
-/// expose one command.
+/// declaration; `E0224` for a tool locked for a newer glibc than the file
+/// states for it; `E0401` for a tool `host` cannot run; `E0215` when two
+/// tools expose one command.
 pub fn resolve(
     m: &Manifest,
     lock: &Lock,
@@ -338,7 +376,7 @@ pub fn resolve(
 ///
 /// # Errors
 ///
-/// `E0402`, `E0220` and `E0215`, as [`resolve`] reports them.
+/// `E0402`, `E0220`, `E0224` and `E0215`, as [`resolve`] reports them.
 pub fn declared(m: &Manifest, lock: &Lock, env: Option<&EnvName>) -> Result<ResolvedEnv, Report> {
     joined(m, lock, env, None)
 }
@@ -368,6 +406,7 @@ fn joined(
                 continue;
             }
         };
+        diagnostics.extend(stated_glibc(m, name, tool, locked));
         diagnostics.extend(host.and_then(|host| host_check(name, tool, locked, host)));
         for (command, path) in &locked.platform.bin {
             let owner = owners.iter().find(|(owned, _, _)| *owned == command);

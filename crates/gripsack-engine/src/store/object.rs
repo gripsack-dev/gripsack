@@ -291,7 +291,11 @@ fn sealed<F: Fs>(root: &F::Dir, expected: Option<&Sha256>, fs: &F) -> Result<Sha
     if let Some(&expected) = expected
         && expected != actual
     {
-        return Err(StoreError::TreeDigest { expected, actual });
+        return Err(StoreError::TreeDigest {
+            expected,
+            actual,
+            via: None,
+        });
     }
     harden(fs, root)?;
     fs.sync_dir(root)?;

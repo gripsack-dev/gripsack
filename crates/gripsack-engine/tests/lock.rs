@@ -478,7 +478,11 @@ fn stated_glibc_is_host_independent() {
                 releases(&[Listed {
                     tag: "v1.2.0",
                     prerelease: false,
-                    assets: &[(GNU, 1, None), ("tool-x86_64-pc-windows-msvc.zip", 2, None)],
+                    assets: &[
+                        (GNU, 1, None),
+                        (MUSL, 3, None),
+                        ("tool-x86_64-pc-windows-msvc.zip", 2, None),
+                    ],
                 }]),
             )
             .serve(&asset_url("v1.2.0", GNU), body)
@@ -514,6 +518,15 @@ fn stated_glibc_is_host_independent() {
         let diagnostic = &report.diagnostics()[0];
         assert!(diagnostic.message.contains("glibc 2.34"), "{diagnostic:?}");
         assert!(diagnostic.message.contains("2.28"), "{diagnostic:?}");
+        // The other candidates are listed, so the file can name one; the
+        // asset for another system is not one.
+        assert_eq!(
+            diagnostic.notes,
+            [format!(
+                "`{GNU}` was chosen; the other candidates of release `v1.2.0`: `{MUSL}`"
+            )],
+            "{diagnostic:?}"
+        );
         assert_eq!(world.lock(), None);
         assert!(support::objects(&world.fs).is_empty());
         assert!(support::staged(&world.fs).is_empty());
@@ -522,6 +535,20 @@ fn stated_glibc_is_host_independent() {
     // A tool's own `glibc` is the one stated for it.
     let own = "[defaults]\nlibc = \"gnu\"\nglibc = \"2.28\"\n[tools]\ntool = { github = \"o/r\", glibc = \"2.34\" }\n";
     let world = World::new(own);
+    world
+        .ensure(
+            &serve(new),
+            &host(Some((2, 17))),
+            &Request::Complete,
+            Mode::Write,
+        )
+        .unwrap();
+    assert!(world.lock().unwrap().contains("glibc = \"2.34\""));
+
+    // The same from a layer: an environment's tool states its own glibc
+    // above `[defaults] glibc`, and locks on a machine that has less.
+    let layer = "[defaults]\nlibc = \"gnu\"\nglibc = \"2.28\"\n[environments.work.tools]\ntool = { github = \"o/r\", glibc = \"2.39\" }\n";
+    let world = World::new(layer);
     world
         .ensure(
             &serve(new),
@@ -669,17 +696,20 @@ fn a_mirror_routes_the_requests_and_never_enters_the_lock() {
     let direct = World::new(ONE);
     direct.lock_with(&github("v1.2.0", &body)).unwrap();
 
+    let rules = || {
+        vec![
+            Rule {
+                from: b"https://github.com/".to_vec(),
+                to: b"https://mirror.corp.example/github/".to_vec(),
+            },
+            Rule {
+                from: b"https://api.github.com/".to_vec(),
+                to: b"https://mirror.corp.example/api/".to_vec(),
+            },
+        ]
+    };
     let mut world = World::new(ONE);
-    world.mirrors = vec![
-        Rule {
-            from: b"https://github.com/".to_vec(),
-            to: b"https://mirror.corp.example/github/".to_vec(),
-        },
-        Rule {
-            from: b"https://api.github.com/".to_vec(),
-            to: b"https://mirror.corp.example/api/".to_vec(),
-        },
-    ];
+    world.mirrors = rules();
     let list = "https://mirror.corp.example/api/repos/o/r/releases?per_page=100&page=1";
     let asset = format!("https://mirror.corp.example/github/o/r/releases/download/v1.2.0/{MUSL}");
     let net = MemNet::new()
@@ -694,10 +724,76 @@ fn a_mirror_routes_the_requests_and_never_enters_the_lock() {
         )
         .serve(&asset, body.clone());
     world.lock_with(&net).unwrap();
-    assert_eq!(net.requests(), [list.to_owned(), asset]);
+    assert_eq!(net.requests(), [list.to_owned(), asset.clone()]);
     // A mirror never receives a token.
     assert!(net.authorized().is_empty());
     assert_eq!(world.lock(), direct.lock());
+
+    // A mirror that does not serve what locking reads: `E0305` names the
+    // rule, and says to lock where upstream answers. Nothing falls back
+    // to upstream.
+    let help = "lock where upstream is reachable, and use `--locked` here";
+    let silent = MemNet::new().serve(RELEASES, releases(&[]));
+    let fresh = World {
+        mirrors: rules(),
+        ..World::new(ONE)
+    };
+    let report = fresh.lock_with(&silent).unwrap_err();
+    assert_eq!(codes(&report), [Code::DownloadFailed]);
+    let diagnostic = &report.diagnostics()[0];
+    assert!(
+        diagnostic.message.contains(
+            "asked through the mirror rule `\"https://api.github.com/\" = \"https://mirror.corp.example/api/\"`"
+        ),
+        "{diagnostic:?}"
+    );
+    assert_eq!(diagnostic.help.as_deref(), Some(help));
+    assert_eq!(silent.requests(), [list]);
+
+    // The list answers and the asset does not.
+    let half = MemNet::new().serve(
+        list,
+        releases(&[Listed {
+            tag: "v1.2.0",
+            prerelease: false,
+            assets: &[(MUSL, 1, Some(&body))],
+        }]),
+    );
+    let report = fresh.lock_with(&half).unwrap_err();
+    assert_eq!(codes(&report), [Code::DownloadFailed]);
+    let diagnostic = &report.diagnostics()[0];
+    assert!(
+        diagnostic.message.contains(&asset)
+            && diagnostic.message.contains(
+                "asked through the mirror rule `\"https://github.com/\" = \"https://mirror.corp.example/github/\"`"
+            ),
+        "{diagnostic:?}"
+    );
+    assert_eq!(diagnostic.help.as_deref(), Some(help));
+
+    // The mirror serves other bytes than the release lists: `E0301`, with
+    // the rule, and nothing reaches the store.
+    let other = MemNet::new()
+        .serve(
+            list,
+            releases(&[Listed {
+                tag: "v1.2.0",
+                prerelease: false,
+                assets: &[(MUSL, 1, Some(&body))],
+            }]),
+        )
+        .serve(&asset, archive(b"#!/bin/sh\necho other\n"));
+    let report = fresh.lock_with(&other).unwrap_err();
+    assert_eq!(codes(&report), [Code::DownloadDigest]);
+    assert!(
+        report.diagnostics()[0]
+            .message
+            .ends_with("`\"https://github.com/\" = \"https://mirror.corp.example/github/\"`"),
+        "{:?}",
+        report.diagnostics()[0]
+    );
+    assert!(support::objects(&fresh.fs).is_empty());
+    assert_eq!(fresh.lock(), None);
 }
 
 #[test]
@@ -1138,6 +1234,7 @@ fn prepare_in(
         network: &gripsack_engine::port::NetSettings::default(),
         state: &state,
         workspace: std::path::Path::new("/ws"),
+        mirrors: &[],
         limits: gripsack_engine::fetch::limits::FetchLimits::default(),
         time: std::time::Duration::from_secs(60),
     };
