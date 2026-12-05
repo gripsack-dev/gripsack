@@ -108,6 +108,7 @@ pub fn record(fs: &MemFs, destination: &str, object: Sha256) -> String {
         perm: 0o644,
         generation: 1,
         kind: Kind::Unrestored,
+        inside: Vec::new(),
     };
     let file = record.name().unwrap();
     let path = format!(

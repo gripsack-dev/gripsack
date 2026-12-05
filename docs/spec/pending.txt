@@ -14,9 +14,7 @@
 # store.md
 
 # deploy.md
-DEP-12 #529
-DEP-15 #485
-DEP-22 #485
+DEP-22 #572
 proofs/Model/ #490
 
 # env.md

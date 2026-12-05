@@ -17,6 +17,13 @@ User-visible changes per release. Design decisions live in the
   from 0.63 that only it still used
   ([#501](https://github.com/gripsack-dev/gripsack/issues/501)).
 
+### Added
+
+- **`grip plan --json` gives the plan itself**, as `plan` beside
+  `diagnostics`, format 1: per destination its action, mode, kind, source,
+  tool, and whether it takes over; the hooks that are due; and whether an
+  apply would do anything ([#561](https://github.com/gripsack-dev/gripsack/issues/561)).
+
 ### Changed
 
 - **`grip self-update` reaches GitHub like every other request.** It finds the
@@ -36,6 +43,21 @@ User-visible changes per release. Design decisions live in the
   lists and does not have, answer `E0701` with the release that brings them
   (1.0.0) and what to use until then, instead of calling the build a
   development build ([#484](https://github.com/gripsack-dev/gripsack/issues/484)).
+- **`grip plan` says when it cannot tell whether a filesystem keeps permission
+  bits.** Where a file reads `0777`, `plan`, which writes nothing, cannot probe
+  as `apply` does: it says so, shows what `apply` does there (files compared by
+  their bytes), and `plan --check` counts such a destination as a difference
+  ([#561](https://github.com/gripsack-dev/gripsack/issues/561)).
+- **A directory that appears where a deployed file was is kept whole.** When
+  one comes out of a destination while `apply` replaces or removes the file,
+  it is kept under `private/` with its name, its files and every permission
+  bit recorded, and `W0510` says where, as for a file; it no longer stops the
+  convergence ([#561](https://github.com/gripsack-dev/gripsack/issues/561)).
+- `E0501` says when the file at a destination has the workspace's bytes and
+  differs only by its executable or private bit
+  ([#529](https://github.com/gripsack-dev/gripsack/issues/529)).
+- `E0509`'s help line is the `chmod` to run, with the directory's path
+  ([#537](https://github.com/gripsack-dev/gripsack/issues/537)).
 
 ## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze
 
