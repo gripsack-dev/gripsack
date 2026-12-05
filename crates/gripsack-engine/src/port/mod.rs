@@ -232,6 +232,9 @@ pub trait FsRead {
 
 /// The write half of the filesystem port.
 pub trait Fs: FsRead {
+    /// Nonce for a bounded scratch name. Never evidence of ownership.
+    fn scratch_nonce(&self) -> io::Result<u64>;
+
     /// Exclusive mkdir (S1): `AlreadyExists` if anything is at `name`.
     fn create_dir(&self, parent: &Self::Dir, name: &Name, mode: Permissions) -> io::Result<()>;
 

@@ -367,11 +367,14 @@ pub fn home(rest: &str) -> String {
     format!("{HOME}/{rest}")
 }
 
-/// Every `.gripsack.*` name left below `$HOME`.
+/// Every legacy temporary or visible working slot left below `$HOME`.
 pub fn temporaries(fs: &MemFs) -> Vec<String> {
     tree(fs, HOME)
         .into_iter()
-        .filter(|path| path.rsplit('/').next().unwrap().starts_with(".gripsack."))
+        .filter(|path| {
+            let name = path.rsplit('/').next().unwrap();
+            name.starts_with(".gripsack.") || name.starts_with("gripsack-kept-")
+        })
         .collect()
 }
 

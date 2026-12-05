@@ -2,9 +2,6 @@
 rollback, and a switch that moves the content of every link at once.
 """
 import os
-import subprocess
-
-import pytest
 from conftest import grip
 from homes import Dots, apply, plan_check, replace
 
@@ -76,30 +73,22 @@ def test_apply_edit_apply_rollback(sandbox):
     result = apply()
     assert result.returncode == 0, result.stderr
     assert app.read_text() == "mine\n"
-    leftovers = [path for path in sandbox.rglob(".gripsack.*")]
+    leftovers = [*sandbox.rglob(".gripsack.*"), *sandbox.rglob("gripsack-kept-*")]
     assert leftovers == []
 
 
-def test_a_copy_on_another_filesystem(sandbox):
-    mount = sandbox / "mnt"
-    mount.mkdir()
-    done = subprocess.run(["mount", "-t", "tmpfs", "tmpfs", str(mount)], capture_output=True, check=False)
-    if done.returncode != 0:
-        pytest.skip("cannot mount a tmpfs here")
-    try:
-        target = mount / "app.ini"
-        target.write_text("theirs\n")
-        dots = Dots(sandbox, f'[tools]\n\n[files]\n"{target}" = {{ copy = "app.ini" }}\n')
-        dots.write("app.ini", "ours\n")
-        result = apply("--take-over")
-        assert result.returncode == 0, result.stderr
-        assert target.read_text() == "ours\n"
-        dots.write("app.ini", "ours 2\n")
-        assert apply().returncode == 0
-        assert target.read_text() == "ours 2\n"
-        dots.manifest("[tools]\n")
-        assert apply().returncode == 0
-        assert target.read_text() == "theirs\n"
-        assert [path.name for path in mount.iterdir()] == ["app.ini"]
-    finally:
-        subprocess.run(["umount", str(mount)], check=False)
+def test_a_copy_on_another_filesystem(sandbox, second_mount):
+    target = second_mount / "app.ini"
+    target.write_text("theirs\n")
+    dots = Dots(sandbox, f'[tools]\n\n[files]\n"{target}" = {{ copy = "app.ini" }}\n')
+    dots.write("app.ini", "ours\n")
+    result = apply("--take-over")
+    assert result.returncode == 0, result.stderr
+    assert target.read_text() == "ours\n"
+    dots.write("app.ini", "ours 2\n")
+    assert apply().returncode == 0
+    assert target.read_text() == "ours 2\n"
+    dots.manifest("[tools]\n")
+    assert apply().returncode == 0
+    assert target.read_text() == "theirs\n"
+    assert [path.name for path in second_mount.iterdir()] == ["app.ini"]

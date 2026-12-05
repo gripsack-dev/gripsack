@@ -80,6 +80,9 @@ New in 1.0:
   that were displaced. The predicates these are stated with are the kernel's
   own: `private`, `identical`, `exactly` and `known` compute `Private`, `Is`,
   `Exactly` and `Known`, and `record` sets nothing but the phase.
+* `DEP-27`, visible directory capture: the only public write is one
+  no-replace move after consent and a freshly synced intent; spent and
+  ambiguous observations can only stop or hand back to convergence.
 * `T5`, `GC-1` and `GC-2`, retention (docs/spec/gc.md): `plan` deletes
   nothing a retained manifest names, as an entry or as displaced, and nothing
   a root names; it prunes none of `current`, `pending` and the newest `keep`;
@@ -148,6 +151,8 @@ def claims : List Name := [
   ``Gripsack.Kernel.Converge.step_records_before_leaving,
   ``Gripsack.Kernel.Converge.step_clears_after_sync,
   ``Gripsack.Kernel.Converge.step_writes_as_decided,
+  ``Gripsack.Kernel.Capture.step_authority,
+  ``Gripsack.Kernel.Capture.step_spent,
   ``Gripsack.Kernel.Deploy.private_spec,
   ``Gripsack.Kernel.Deploy.identical_spec,
   ``Gripsack.Kernel.Deploy.exactly_spec,

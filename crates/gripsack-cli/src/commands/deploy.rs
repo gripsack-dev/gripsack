@@ -73,7 +73,7 @@ pub(super) fn failure(error: &DeployError) -> Report {
             "repair or remove the markers of the managed block, then apply again"
         }
         DeployError::NotAFile(_) => {
-            "move what stands there away, or remove the entry from the workspace"
+            "for a non-block directory use --take-over PATH to keep a visible backup; otherwise move the object aside or remove the workspace entry"
         }
         DeployError::Inside(_) => {
             "a destination cannot be in the workspace or the state directory: change the entry"
@@ -88,6 +88,13 @@ pub(super) fn failure(error: &DeployError) -> Report {
         DeployError::State(state) if state.chmod().is_some() => {
             owned = super::state_help(state);
             &owned
+        }
+        DeployError::Io(error)
+            if error
+                .get_ref()
+                .is_some_and(|cause| cause.is::<deploy::retained::Inspect>()) =>
+        {
+            "use `grip status` or `grip doctor` to inspect the paths; move the live occupant aside by hand before retrying"
         }
         DeployError::State(_) | DeployError::Halted(_) | DeployError::Io(_) => {
             "check the state directory's mode and the space left, and run the command again: it finishes what was started"
@@ -257,7 +264,7 @@ fn reported(report: &ConvergeReport) -> Vec<Diagnostic> {
             )
             .help("an edit made between the two steps is kept and reported"),
             // Said by [`notes`]: it is how the filesystem is, not a warning.
-            Warning::NoBits { .. } => continue,
+            Warning::NoBits { .. } | Warning::Visible { .. } => continue,
         });
     }
     for left in &report.left {
@@ -285,6 +292,11 @@ fn notes(report: &ConvergeReport, out: &mut Output<'_>) {
             out.say(&format!(
                 "note: `{}` is on a filesystem that keeps no permission bits: its files are compared by their bytes\n",
                 directory.display()
+            ));
+        } else if let Warning::Visible { path, archive } = warning {
+            out.say(&format!(
+                "Visible backup path: {} (private archive: {}; the archived and captured occupants may differ). Inspect by hand.\n",
+                path.display(), archive.display()
             ));
         }
     }

@@ -36,11 +36,8 @@ pub struct Place {
     pub parent: PathBuf,
     /// Its final component.
     pub name: Name,
-    /// `.gripsack.` and sixteen hexadecimal digits of the SHA-256 of `name`.
+    /// Legacy scratch name at stage; the exclusively allocated slot in converge.
     pub temporary: Name,
-    /// Where a kept directory's temporary goes once its record is written
-    /// ([`gone`]).
-    pub gone: Name,
     /// The target of the stable link: the destination's path under
     /// `current/`.
     pub stable: PathBuf,
@@ -60,9 +57,7 @@ pub fn temporary(name: &Name) -> io::Result<Name> {
     hidden(name.as_os_str().as_encoded_bytes())
 }
 
-/// The name a kept directory's temporary takes before it is removed: a
-/// directory goes in many steps, and under this name a crash between them
-/// leaves nothing a recovery would take for something that came out.
+/// The obsolete cleanup spelling, for read-only reporting of legacy paths.
 ///
 /// # Errors
 ///
@@ -90,7 +85,6 @@ impl Place {
         let name = Name::new(path.file_name().ok_or_else(invalid)?)?;
         Ok(Self {
             temporary: temporary(&name)?,
-            gone: gone(&name)?,
             stable: state.join("current").join(served),
             path,
             parent,
@@ -411,32 +405,49 @@ pub fn suspect<F: FsRead>(fs: &F, dir: &F::Dir, names: &[&Name]) -> io::Result<b
 
 /// The probe's own name: the hidden name of no bytes, which no
 /// destination's temporary has.
-fn probe_name() -> io::Result<Name> {
+pub(super) fn probe_name() -> io::Result<Name> {
     hidden(b"")
 }
 
 fn probe<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<bool> {
     let name = probe_name()?;
-    // One a crash left is the probe's own: its name is no destination's.
-    match fs.unlink(dir, &name) {
-        Ok(()) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error),
-    }
     let file = match fs.create_file(dir, &name, Permissions::new(0o600)) {
         Ok(file) => file,
+        // An existing name is not our probe; use another exclusive slot.
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            return probe_fresh(fs, dir);
+        }
         // Converge cannot write there either, and says so when it tries.
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(false),
         Err(error) => return Err(error),
     };
+    probe_bits(fs, dir, &name, file)
+}
+
+fn probe_fresh<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<bool> {
+    for _ in 0..64 {
+        let name = Name::new(format!(".gripsack.{:016x}", fs.scratch_nonce()?))?;
+        match fs.create_file(dir, &name, Permissions::new(0o600)) {
+            Ok(file) => return probe_bits(fs, dir, &name, file),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "no vacant mode probe name",
+    ))
+}
+
+fn probe_bits<F: Fs>(fs: &F, dir: &F::Dir, name: &Name, file: F::File) -> io::Result<bool> {
     let mut modeless = false;
     for bits in [0o600, 0o755] {
         fs.set_mode(&file, Permissions::new(bits))?;
-        if fs.metadata(dir, &name)?.permissions.bits() & 0o7777 != bits {
+        if fs.metadata(dir, name)?.permissions.bits() & 0o7777 != bits {
             modeless = true;
         }
     }
     drop(file);
-    fs.unlink(dir, &name)?;
+    fs.unlink(dir, name)?;
     Ok(modeless)
 }

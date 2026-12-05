@@ -5,20 +5,19 @@
 //! returns. It decides nothing: which destination, which action, whether an
 //! object that came out is kept, and when `pending` goes are the machine's.
 //!
-//! Every temporary is in its destination's own directory under the name
-//! `observe::temporary` gives (D-0031), created exclusively, given its
-//! content, kind and bits, and synced before it is renamed or exchanged.
-//! `Keep` publishes what came out under `private/`, syncs `private/`, writes
-//! and syncs its record under `roots/displaced/`, and only then removes the
-//! temporary (D-0043).
+//! Working slots are created exclusively beside the destination. A returned
+//! directory stays in that visible slot; a restarted observation never acts
+//! on an old slot. Directory takeover drives the kernel's capture protocol.
 use super::generation::{Generation, Interned, Slot, sha};
 use super::observe::{self, Bits, Directories, Place, block_digest};
+use super::retained::{self, Receipt, Request};
 use super::{ConvergeReport, DeployCaps, DeployError, Layout, Left, Warning};
 use crate::port::{Fs, Name, ObjectId, ObjectKind, Permissions, Spawn};
 use crate::store::tree::Node;
 use crate::store::{Area, Home, Sha256, object};
 use gripsack_kernel::DestId;
 use gripsack_kernel::block::{self, Style};
+use gripsack_kernel::capture;
 use gripsack_kernel::converge::{self, Command, Cut, End, Event, Fill, Note};
 use gripsack_kernel::deploy::{Kept, Live, Mode};
 use serde::{Deserialize, Serialize};
@@ -147,6 +146,7 @@ struct Turn<'g> {
     place: Place,
     from: Option<&'g Slot>,
     to: Option<&'g Slot>,
+    capture: Option<Request>,
 }
 
 impl Turn<'_> {
@@ -177,6 +177,9 @@ struct Interpreter<'a, 'g, F: Fs> {
     entering: u64,
     /// The inode the last splice wrote.
     spliced: Cell<Option<ObjectId>>,
+    /// A directory return must never be moved or removed by Keep.
+    directory_return: Cell<bool>,
+    work: Vec<(String, Name, Rc<F::Dir>)>,
     report: RefCell<ConvergeReport>,
 }
 
@@ -194,6 +197,13 @@ pub fn run<F: Fs, S: Spawn>(
     to: &Generation,
     entering: u64,
 ) -> Result<ConvergeReport, DeployError> {
+    let mut requests: BTreeMap<_, _> = match super::commit::operation(caps.fs, &layout.dir)? {
+        Some(super::commit::Pending::Capture { to, captures, .. }) if to == entering => captures
+            .into_iter()
+            .map(|r| (r.archive.destination.clone(), r))
+            .collect(),
+        _ => BTreeMap::new(),
+    };
     let interned = Interned::new(from.into_iter().chain(Some(to)));
     let mut turns = Vec::new();
     let mut index = 0u32;
@@ -207,12 +217,13 @@ pub fn run<F: Fs, S: Spawn>(
             place: Place::new(caps.home, &layout.path, destination, &served)?,
             from: from_slot,
             to: to_slot,
+            capture: requests.remove(destination),
         });
         index = index.saturating_add(1);
     }
     let from_manifest = interned.manifest(from)?;
     let to_manifest = interned.manifest(Some(to))?;
-    let interpreter = Interpreter {
+    let mut interpreter = Interpreter {
         fs: caps.fs,
         layout,
         home: caps.state.home(),
@@ -221,6 +232,8 @@ pub fn run<F: Fs, S: Spawn>(
         written: RefCell::new(BTreeMap::new()),
         entering,
         spliced: Cell::new(None),
+        directory_return: Cell::new(false),
+        work: Vec::new(),
         report: RefCell::new(ConvergeReport::default()),
     };
     let (mut machine, mut command) = converge::start(from_manifest, to_manifest);
@@ -269,7 +282,14 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
     }
 
     /// One command, one row of the command table.
-    fn perform(&self, command: &Command) -> io::Result<Event> {
+    fn perform(&mut self, command: &Command) -> io::Result<Event> {
+        match *command {
+            Command::Create(d, _) | Command::Splice(d, Cut::Upsert) => self.working(d, true)?,
+            Command::Exchange(d, _) | Command::Withdraw(d) | Command::Splice(d, Cut::Remove) => {
+                self.working(d, false)?;
+            }
+            _ => (),
+        }
         match *command {
             Command::Observe(dest) => self.observe(dest),
             Command::Record(dest, kept) => self.record(dest, kept),
@@ -290,6 +310,35 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         }
     }
 
+    fn working(&mut self, dest: DestId, make_parent: bool) -> io::Result<()> {
+        let turn = self.turn(dest)?;
+        if make_parent {
+            self.ensure(turn)?;
+        }
+        let Some((dir, parent)) = self.dirs.reach(self.fs, &turn.place.parent)? else {
+            return Ok(());
+        };
+        let name = retained::fresh(self.fs, &dir, self.entering, &turn.place.name)?;
+        let aside = parent.join(name.as_path());
+        let key = format!("work-{}", Sha256::of(aside.as_os_str().as_encoded_bytes()));
+        retained::save(
+            self.fs,
+            &self.layout.captures,
+            &key,
+            &Receipt::Work {
+                destination: turn.destination().to_owned(),
+                aside,
+            },
+        )?;
+        self.turns
+            .get_mut(usize::try_from(dest.value()).map_err(io::Error::other)?)
+            .ok_or(io::ErrorKind::InvalidData)?
+            .place
+            .temporary = name.clone();
+        self.work.push((key, name, dir));
+        Ok(())
+    }
+
     /// The destination's directory, if it exists, and the bits a file there
     /// is observed with.
     fn directory(&self, turn: &Turn<'_>) -> io::Result<Option<(Rc<F::Dir>, Bits)>> {
@@ -300,7 +349,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             self.fs,
             &dir,
             &resolved,
-            &[&turn.place.name, &turn.place.temporary],
+            &[&turn.place.name],
             turn.slot().map(|slot| (slot.exec, slot.private)),
         )?;
         Ok(Some((dir, bits)))
@@ -350,23 +399,163 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
     fn observe(&self, dest: DestId) -> io::Result<Event> {
         let turn = self.turn(dest)?;
         let Some((dir, bits)) = self.directory(turn)? else {
+            if let Some(request) = &turn.capture {
+                return Err(io::Error::other(format!(
+                    "cannot reach the parent of the consented capture path {}",
+                    request.source.display()
+                )));
+            }
             return Ok(Event::Observed {
                 live: Live::Absent,
                 temporary: None,
             });
         };
         let place = &turn.place;
-        // A kept directory a crash cut short while it was removed: its
-        // record was written before it took this name.
-        if exists(self.fs.metadata(&dir, &place.gone).map(|_| ()))? {
-            self.remove_kept(&dir, &place.gone);
-        }
         let live = observe::live(self.fs, &dir, place, turn.mode(), bits)?;
-        let temporary = match observe::came_out(self.fs, &dir, place, bits)? {
-            Live::Absent => None,
-            found => Some(found),
+        let live = self.capture(turn, &dir, bits, live)?;
+        Ok(Event::Observed {
+            live,
+            temporary: None,
+        })
+    }
+
+    /// Interpret the one-shot kernel machine; IntentSynced exists only on
+    /// this stack, never as the result of reading a journal after a crash.
+    fn capture(
+        &self,
+        turn: &Turn<'_>,
+        dir: &F::Dir,
+        bits: Bits,
+        mut live: Live,
+    ) -> io::Result<Live> {
+        use capture::{Command as C, Phase as P};
+        let place = &turn.place;
+        let plan = match &turn.capture {
+            Some(request) => {
+                // The same cached, pinned parent from which `live` was read.
+                let (_, parent) = self
+                    .dirs
+                    .reach(self.fs, &place.parent)?
+                    .ok_or(io::ErrorKind::NotFound)?;
+                let source = parent.join(place.name.as_path());
+                if source != request.source {
+                    return Err(io::Error::other(format!(
+                        "directory takeover was consented at {}, not {}",
+                        request.source.display(),
+                        source.display()
+                    )));
+                }
+                Some((request, retained::key(self.entering, turn.destination())))
+            }
+            None => None,
         };
-        Ok(Event::Observed { live, temporary })
+        let receipt = match &plan {
+            Some((_, key)) => retained::read(self.fs, &self.layout.captures, &Name::new(key)?)?,
+            None => None,
+        };
+        let met_or_absent = |live: &Live| {
+            matches!(live, Live::Absent)
+                || turn
+                    .to
+                    .is_some_and(|slot| gripsack_kernel::deploy::met(&slot.entry(), live))
+        };
+        let (mut phase, mut aside) = match receipt {
+            None => (P::Candidate, None),
+            Some(Receipt::Planned { aside, .. }) => (
+                if matches!(live, Live::Absent) {
+                    // A kill may preserve the rename without its parent
+                    // barrier. Make that namespace durable before Create.
+                    self.fs.sync_dir(dir)?;
+                    P::RecoveredVacant
+                } else {
+                    P::RecoveredIntent
+                },
+                Some(aside),
+            ),
+            Some(Receipt::Retained { aside, .. }) => (
+                P::Retained {
+                    settled_or_absent: met_or_absent(&live),
+                },
+                Some(aside),
+            ),
+            Some(Receipt::Work { .. }) => return Err(io::Error::other("invalid capture receipt")),
+        };
+        loop {
+            match capture::step(plan.is_some(), phase) {
+                C::ArchiveAndPlan => {
+                    let (request, key) = plan.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+                    write_record(self.fs, &self.layout.displaced, &request.archive)?;
+                    let path = request.source.with_file_name(
+                        retained::fresh(self.fs, dir, self.entering, &place.name)?.as_os_str(),
+                    );
+                    retained::save(
+                        self.fs,
+                        &self.layout.captures,
+                        key,
+                        &Receipt::Planned {
+                            source: request.source.clone(),
+                            aside: path.clone(),
+                            archive: request.archive.copy(&self.layout.path),
+                        },
+                    )?;
+                    aside = Some(path);
+                    phase = P::IntentSynced;
+                }
+                C::RenameNoReplace => {
+                    let leaf = aside
+                        .as_deref()
+                        .and_then(Path::file_name)
+                        .ok_or(io::ErrorKind::InvalidData)?;
+                    match self
+                        .fs
+                        .rename_noreplace(dir, &place.name, dir, &Name::new(leaf)?)
+                    {
+                        Ok(()) => {
+                            self.fs.sync_dir(dir)?;
+                            phase = P::MovedAndSynced;
+                        }
+                        Err(error)
+                            if matches!(
+                                error.kind(),
+                                io::ErrorKind::AlreadyExists | io::ErrorKind::NotFound
+                            ) =>
+                        {
+                            phase = P::Collision
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+                C::RecordRetained => {
+                    let (request, key) = plan.as_ref().ok_or(io::ErrorKind::InvalidData)?;
+                    retained::save(
+                        self.fs,
+                        &self.layout.captures,
+                        key,
+                        &Receipt::Retained {
+                            source: request.source.clone(),
+                            aside: aside.clone().ok_or(io::ErrorKind::InvalidData)?,
+                            archive: request.archive.copy(&self.layout.path),
+                        },
+                    )?;
+                    live = observe::live(self.fs, dir, place, turn.mode(), bits)?;
+                    phase = P::Retained {
+                        settled_or_absent: met_or_absent(&live),
+                    };
+                }
+                C::StopAndReport => {
+                    return Err(io::Error::other(retained::Inspect {
+                        source_path: turn
+                            .capture
+                            .as_ref()
+                            .ok_or(io::ErrorKind::InvalidData)?
+                            .source
+                            .clone(),
+                        aside: aside.ok_or(io::ErrorKind::InvalidData)?,
+                    }));
+                }
+                C::Done => return Ok(live),
+            }
+        }
     }
 
     fn record(&self, dest: DestId, kept: Kept) -> io::Result<Event> {
@@ -473,7 +662,9 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
 
     /// What came out, now in the temporary.
     fn out(&self, dir: &F::Dir, place: &Place, bits: Bits) -> io::Result<Live> {
-        observe::came_out(self.fs, dir, place, bits)
+        let live = observe::came_out(self.fs, dir, place, bits)?;
+        self.directory_return.set(matches!(live, Live::Other));
+        Ok(live)
     }
 
     fn exchange(&self, dest: DestId, fill: Fill) -> io::Result<Event> {
@@ -533,6 +724,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             }
             Err(target) => self.fs.symlink(dir, &place.temporary, &target)?,
         }
+        self.directory_return.set(false); // The emulated exchange returned a file or link.
         Ok(Event::Exchanged(out))
     }
 
@@ -702,9 +894,8 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         Ok(Event::Done)
     }
 
-    /// Publish the temporary under `private/` as a tree of one entry named
-    /// by the destination, sync `private/`, write the record and sync it,
-    /// and only then remove the temporary.
+    /// Publish and record the returned object before releasing a file slot.
+    /// A directory's visible slot is permanent and never recursively cleared.
     fn keep(&self, dest: DestId) -> io::Result<Event> {
         let turn = self.turn(dest)?;
         let place = turn.place.clone();
@@ -712,49 +903,41 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         let Some((dir, _)) = self.directory(turn)? else {
             return Err(io::Error::from(io::ErrorKind::NotFound));
         };
-        let meta = self.fs.metadata(&dir, &place.temporary)?;
-        let staged = object::stage_beside(self.home, Area::Private, self.fs)?;
-        let mut inside = Vec::new();
-        let copied = copy(
+        let record = archive(
             self.fs,
-            (&dir, &place.temporary),
-            (staged.root(), &place.name),
-            "",
-            &mut inside,
-        );
-        if let Err(error) = copied {
-            object::abandon(staged, self.home, self.fs);
-            return Err(error);
-        }
-        let sealed = object::seal(staged, None, self.home, self.fs).map_err(io_of)?;
-        let object = object::publish(sealed, Area::Private, self.home, self.fs).map_err(io_of)?;
-        self.fs.sync_dir(self.home.private())?;
-        let record = Record {
-            destination,
-            object,
-            perm: u16::try_from(meta.permissions.bits() & 0o7777).unwrap_or(0),
-            generation: self.entering,
-            kind: Kind::Displaced,
-            inside,
-        };
+            self.home,
+            &dir,
+            &place.temporary,
+            &place.name,
+            &destination,
+            self.entering,
+        )?;
         write_record(self.fs, &self.layout.displaced, &record)?;
-        if meta.kind == ObjectKind::Dir {
-            // Out of the temporary's name in one rename, so a crash while it
-            // is removed leaves no part of it to be taken for what came out.
-            match self
-                .fs
-                .rename_noreplace(&dir, &place.temporary, &dir, &place.gone)
-            {
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                    self.remove_kept(&dir, &place.gone);
-                    self.fs
-                        .rename_noreplace(&dir, &place.temporary, &dir, &place.gone)?;
-                }
-                Err(error) => return Err(error),
-            }
+        if self.directory_return.replace(false)
+            || self.fs.metadata(&dir, &place.temporary)?.kind == ObjectKind::Dir
+        {
             self.fs.sync_dir(&dir)?;
-            self.remove_kept(&dir, &place.gone);
+            let (_, parent) = self
+                .dirs
+                .reach(self.fs, &place.parent)?
+                .ok_or(io::ErrorKind::NotFound)?;
+            let aside = parent.join(place.temporary.as_path());
+            let key = format!("work-{}", Sha256::of(aside.as_os_str().as_encoded_bytes()));
+            let archived = record.copy(&self.layout.path);
+            retained::save(
+                self.fs,
+                &self.layout.captures,
+                &key,
+                &Receipt::Retained {
+                    source: parent.join(place.name.as_path()),
+                    aside: aside.clone(),
+                    archive: archived.clone(),
+                },
+            )?;
+            self.report.borrow_mut().warnings.push(Warning::Visible {
+                path: aside,
+                archive: archived,
+            });
         } else {
             exists(self.fs.unlink(&dir, &place.temporary))?;
         }
@@ -762,26 +945,21 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         Ok(Event::Stored)
     }
 
-    /// Remove a kept directory under its `gone` name: everything in it is
-    /// under `private/` with a record. Best effort: what cannot be removed
-    /// (a directory its owner cannot write, say) stays under that name,
-    /// which no step reads, and the next observation tries again.
-    fn remove_kept(&self, dir: &F::Dir, gone: &Name) {
-        let removed = self
-            .fs
-            .open_dir(dir, gone)
-            .and_then(|kept| {
-                self.fs.set_dir_mode(&kept, Permissions::new(0o700))?;
-                object::unseal(self.fs, &kept)
-            })
-            .and_then(|()| self.fs.remove_tree(dir, gone))
-            .and_then(|()| self.fs.sync_dir(dir));
-        drop(removed);
-    }
-
     fn sync(&self) -> io::Result<Event> {
         for dir in self.written.borrow().values() {
             self.fs.sync_dir(dir)?;
+        }
+        // Unoccupied work slots from this invocation need no further report.
+        // The public parent barrier above precedes dropping its private receipt.
+        let mut removed = false;
+        for (key, name, dir) in &self.work {
+            if !retained::present(self.fs, dir, name)? {
+                self.fs.unlink(&self.layout.captures, &Name::new(key)?)?;
+                removed = true;
+            }
+        }
+        if removed {
+            self.fs.sync_dir(&self.layout.captures)?;
         }
         Ok(Event::Synced)
     }
@@ -806,6 +984,19 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
                 Kind::Unrestored => Warning::Unrestored { destination, copy },
             });
         }
+        for turn in &self.turns {
+            if turn.capture.is_some() {
+                let key = Name::new(retained::key(self.entering, turn.destination()))?;
+                if let Some(Receipt::Retained { aside, archive, .. }) =
+                    retained::read(self.fs, &self.layout.captures, &key)?
+                {
+                    self.report.borrow_mut().warnings.push(Warning::Visible {
+                        path: aside,
+                        archive,
+                    });
+                }
+            }
+        }
         Ok(Event::Done)
     }
 
@@ -819,6 +1010,43 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
     }
 }
 
+/// Publish the private copy without modifying the public source. The record
+/// carries the original modes because sealing assigns the store's modes.
+pub(super) fn archive<F: Fs>(
+    fs: &F,
+    home: &Home<F::Dir>,
+    dir: &F::Dir,
+    source: &Name,
+    named: &Name,
+    destination: &str,
+    generation: u64,
+) -> io::Result<Record> {
+    let meta = fs.metadata(dir, source)?;
+    let staged = object::stage_beside(home, Area::Private, fs)?;
+    let mut inside = Vec::new();
+    if let Err(error) = copy(
+        fs,
+        (dir, source),
+        (staged.root(), named),
+        Path::new(""),
+        &mut inside,
+    ) {
+        object::abandon(staged, home, fs);
+        return Err(error);
+    }
+    let sealed = object::seal(staged, None, home, fs).map_err(io_of)?;
+    let object = object::publish(sealed, Area::Private, home, fs).map_err(io_of)?;
+    fs.sync_dir(home.private())?;
+    Ok(Record {
+        destination: destination.to_owned(),
+        object,
+        perm: u16::try_from(meta.permissions.bits() & 0o7777).unwrap_or(0),
+        generation,
+        kind: Kind::Displaced,
+        inside,
+    })
+}
+
 /// Copy what stands at `from` to `to`, a new name: a link as the link it
 /// is, a file's bytes with its kind (the store gives it its mode), and a
 /// directory whole. `inside` gets every entry below a directory with all
@@ -828,13 +1056,17 @@ fn copy<F: Fs>(
     fs: &F,
     (from_dir, from): (&F::Dir, &Name),
     (to_dir, to): (&F::Dir, &Name),
-    at: &str,
+    at: &Path,
     inside: &mut Vec<(String, u16)>,
 ) -> io::Result<()> {
     let meta = fs.metadata(from_dir, from)?;
-    if !at.is_empty() && meta.kind != ObjectKind::Symlink {
+    if !at.as_os_str().is_empty() && meta.kind != ObjectKind::Symlink {
         let perm = u16::try_from(meta.permissions.bits() & 0o7777).unwrap_or(0);
-        inside.push((at.to_owned(), perm));
+        let path = at.to_str().map_or_else(
+            || format!("//bytes/{}", hex::encode(at.as_os_str().as_encoded_bytes())),
+            str::to_owned,
+        );
+        inside.push((path, perm));
     }
     match meta.kind {
         ObjectKind::Symlink => {
@@ -856,12 +1088,13 @@ fn copy<F: Fs>(
             let source = fs.open_dir(from_dir, from)?;
             let target = fs.open_dir(to_dir, to)?;
             for name in fs.read_dir(&source)? {
-                let path = if at.is_empty() {
-                    name.as_os_str().to_string_lossy().into_owned()
-                } else {
-                    format!("{at}/{}", name.as_os_str().to_string_lossy())
-                };
-                copy(fs, (&source, &name), (&target, &name), &path, inside)?;
+                copy(
+                    fs,
+                    (&source, &name),
+                    (&target, &name),
+                    &at.join(name.as_path()),
+                    inside,
+                )?;
             }
             Ok(())
         }

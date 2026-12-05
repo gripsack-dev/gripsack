@@ -13,3 +13,4 @@ import Kernel.Version
 import Kernel.Lock
 import Kernel.Deploy
 import Kernel.Converge
+import Kernel.Capture

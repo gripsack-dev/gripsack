@@ -2,18 +2,22 @@
 //!
 //! The deployment driver cut at every effect, under a kill and under every
 //! power loss the pending updates allow, and the next command's recovery
-//! checked on each image: old or new (`T1`), settled with no temporary left
-//! and nothing more to do (`T2`), nothing of the user's lost (`T3`), the
+//! checked on each image: old or new (`T1`), settled with every interrupted
+//! public slot intact and reported (`T2`), nothing of the user's lost (`T3`), the
 //! state directory's writes in the order the protocol relies on (`DEP-19`),
 //! `Keep` at every cut (`DEP-18`), a take-over that a kill interrupts
 //! (`DEP-20`) and a write that races a splice (`DEP-21`).
 
 mod support;
 
-use gripsack_engine::deploy::{Consent, Phase};
+use gripsack_engine::deploy::{self, Applied, Consent, Phase};
 use gripsack_engine::port::{
-    Boundary, CrashKinds, ExternalWrite, MemFs, MemSpawn, PendingBound, Permissions, explore,
+    Boundary, CrashKinds, ExternalWrite, Fs, FsRead, MemFs, MemLocks, MemSpawn, PendingBound,
+    Permissions, explore,
 };
+use gripsack_engine::store::verify::{self, Left};
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use support::deploy::*;
 
 const THEIRS: &[u8] = b"theirs\n";
@@ -127,6 +131,70 @@ fn view(fs: &MemFs) -> View {
         .collect()
 }
 
+/// Every entry of the public slots, including directory modes and link
+/// targets. It is the *pre-recovery* image that defines what must remain.
+type Slots = BTreeMap<String, (Found, u32)>;
+
+fn slots(fs: &MemFs) -> Slots {
+    let mut out = Slots::new();
+    for slot in temporaries(fs) {
+        let entries = tree(fs, &slot);
+        for path in std::iter::once(slot).chain(entries) {
+            let (parent, leaf) = path.rsplit_once('/').unwrap();
+            let meta = fs.metadata(&dir(fs, parent).unwrap(), &name(leaf)).unwrap();
+            out.insert(path.clone(), (found(fs, &path), meta.permissions.bits()));
+        }
+    }
+    out
+}
+
+/// The two read-only inventories that the real status and doctor display.
+/// Key equality (not a prefix of another path) identifies a public slot.
+fn reports(fs: &MemFs) -> (BTreeMap<PathBuf, String>, BTreeMap<PathBuf, String>) {
+    let home = Path::new(HOME);
+    let state = Path::new(STATE);
+    let current = deploy::current(fs, state).unwrap();
+    let generations: Vec<_> = current.iter().map(|(_, generation)| generation).collect();
+    let status = deploy::retained::paths(fs, home, state, &generations).unwrap();
+    let doctor = verify::verify(fs, state, home, false, &MemLocks::new())
+        .unwrap()
+        .unwrap()
+        .left
+        .into_iter()
+        .filter_map(|entry| match entry {
+            Left::Retained { path, detail } => Some((path, detail)),
+            Left::Beside { path, destination } => Some((path, destination)),
+            Left::Staging(_) | Left::Unfinished(_) => None,
+        })
+        .collect();
+    (status, doctor)
+}
+
+fn check_slots(fs: &MemFs, before: &Slots) -> Result<(), String> {
+    let after = slots(fs);
+    ensure(&after == before, || {
+        format!("recovery changed a public slot: {before:?} -> {after:?}")
+    })?;
+    if !before.is_empty() {
+        let (status, doctor) = reports(fs);
+        for path in temporaries(fs) {
+            for report in [&status, &doctor] {
+                ensure(report.contains_key(Path::new(&path)), || {
+                    format!("{path} was not reported: {report:?}")
+                })?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn recover_keeping_slots(fs: &MemFs) -> Result<(deploy::Settled, deploy::ConvergeReport), String> {
+    let before = slots(fs);
+    let result = recovered(fs).map_err(|error| format!("recovery: {error}"))?;
+    check_slots(fs, &before)?;
+    Ok(result)
+}
+
 /// The home before `plan` and after it, applied without a crash.
 fn references(initial: &MemFs, plan: &Plan) -> [View; 2] {
     let new = initial.snapshot();
@@ -137,6 +205,7 @@ fn references(initial: &MemFs, plan: &Plan) -> [View; 2] {
 /// Old or new: after recovery the home is exactly one of the references,
 /// the one `current` names; nothing of the user's is lost.
 fn old_or_new(image: &MemFs, references: &[View; 2]) -> Result<u64, String> {
+    let before = slots(image);
     let (settled, _) = recovered(image).map_err(|error| format!("recovery: {error}"))?;
     let Phase::Settled {
         current: Some(current),
@@ -147,14 +216,13 @@ fn old_or_new(image: &MemFs, references: &[View; 2]) -> Result<u64, String> {
     ensure(settled.current() == Some(current), || {
         "settled elsewhere".into()
     })?;
-    ensure(temporaries(image).is_empty(), || {
-        format!("temporaries left: {:?}", temporaries(image))
-    })?;
+    check_slots(image, &before)?;
     let index = usize::try_from(current - 1).unwrap();
     let wanted = references
         .get(index)
         .ok_or(format!("current is {current}"))?;
-    let got = view(image);
+    let mut got = view(image);
+    got.retain(|(path, _, _)| !before.contains_key(path));
     ensure(&got == wanted, || {
         format!("generation {current}: {got:?}\nwanted {wanted:?}")
     })?;
@@ -293,9 +361,11 @@ fn operation(initial: &MemFs, boundary: Boundary, leaf: &str, protocol: impl Fn(
 /// Whether the external write armed at operation `at` landed before the
 /// crash. A kill image keeps an armed write: it is disarmed, so that it does
 /// not land while the image is checked.
-fn landed(image: &MemFs, at: usize) -> bool {
+fn landed(image: &MemFs, at: usize, injection: &ExternalWrite) -> bool {
     if image.injection_pending() {
-        image.inject(usize::MAX, edit(image, ".unused", b""));
+        // Opening the home would advance the operation counter and could
+        // deliver the pending edit while inspecting this image.
+        image.inject(usize::MAX, injection.clone());
         return false;
     }
     image.operations().len() > at
@@ -326,11 +396,12 @@ fn edit_between_check_and_exchange() {
         .link("~/.a", b"a1\n")
         .copy("~/.b", b"b2\n", false)
         .block("~/.profile", b"x1\n");
+    let edited = edit(&initial, ".b", b"edited\n");
     let at = operation(&initial, Boundary::Exchange, ".b", |fs| {
         apply(fs, &update).unwrap();
     });
     let fs = initial.snapshot();
-    fs.inject(at, edit(&fs, ".b", b"edited\n"));
+    fs.inject(at, edited);
     let applied = apply(&fs, &update).unwrap();
     // The edit came out, is kept under a record and is named.
     assert!(kept(&fs, b"edited\n"));
@@ -357,6 +428,7 @@ fn keep_every_cut() {
         .link("~/.a", b"a1\n")
         .copy("~/.b", b"b2\n", false)
         .block("~/.profile", b"x1\n");
+    let edited = edit(&initial, ".b", b"edited\n");
     let at = operation(&initial, Boundary::Exchange, ".b", |fs| {
         apply(fs, &update).unwrap();
     });
@@ -365,16 +437,22 @@ fn keep_every_cut() {
         CrashKinds::Both,
         PendingBound(14),
         |fs| {
-            fs.inject(at, edit(fs, ".b", b"edited\n"));
-            apply(fs, &update).map(|_| ()).map_err(|error| io(fs, error))
+            fs.inject(at, edited.clone());
+            apply(fs, &update)
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
         },
         |image, _| {
             // Before the next command: the edit is at the destination, in its
             // temporary, or kept under a record. Nothing is under staging/.
-            let injected = landed(&image, at);
-            let temporary = temporary_of(&home(".b"));
+            let injected = landed(&image, at, &edited);
+            let public_edit = |fs: &MemFs| {
+                temporaries(fs)
+                    .iter()
+                    .any(|path| found(fs, path) == Found::File(b"edited\n".to_vec(), 0o644))
+            };
             let held = file(&image, ".b").as_deref() == Some(b"edited\n")
-                || matches!(found(&image, &temporary), Found::File(bytes, _) if bytes == b"edited\n")
+                || public_edit(&image)
                 || (kept(&image, b"edited\n")
                     && support::deploy::records(&image)
                         .iter()
@@ -385,20 +463,24 @@ fn keep_every_cut() {
                     view(&image),
                     tree(&image, STATE),
                     support::deploy::records(&image),
-                    found(&image, &temporary)
+                    temporaries(&image)
                 )
             })?;
             // What came out of $HOME is staged beside the objects of
             // `private/`, never under `staging/`.
             ensure(!staged(&image), || "the edit is under staging/".into())?;
-            recovered(&image).map_err(|error| format!("recovery: {error}"))?;
-            ensure(temporaries(&image).is_empty(), || "temporaries left".into())?;
+            recover_keeping_slots(&image)?;
             let held = file(&image, ".b").as_deref() == Some(b"edited\n")
+                || public_edit(&image)
                 || kept(&image, b"edited\n");
-            ensure(!injected || held, || "the edit is lost after recovery".into())?;
+            ensure(!injected || held, || {
+                "the edit is lost after recovery".into()
+            })?;
             // Recovery sweeps staging/: no copy of the user's file outlives
             // the Keep that was killed.
-            ensure(!staged(&image), || "the edit is under staging/ after recovery".into())
+            ensure(!staged(&image), || {
+                "the edit is under staging/ after recovery".into()
+            })
         },
     )
     .unwrap_or_else(|error| panic!("{error}"));
@@ -424,12 +506,32 @@ fn holding(fs: &MemFs, path: &str, bytes: &[u8]) -> Vec<String> {
 /// Whether the directory is kept whole under `private/`, as `.b`, with a
 /// record that names it.
 fn kept_directory(fs: &MemFs) -> bool {
-    holding(fs, &format!("{STATE}/private"), b"notes\n")
-        .iter()
-        .any(|path| path.ends_with("/.b/notes.txt"))
-        && support::deploy::records(fs)
-            .iter()
-            .any(|record| record.destination == "~/.b")
+    records(fs).iter().any(|record| {
+        record.destination == "~/.b"
+            && record.perm == 0o755
+            && record.inside == [("notes.txt".into(), 0o640)]
+            && found(
+                fs,
+                record
+                    .copy(Path::new(STATE))
+                    .join("notes.txt")
+                    .to_str()
+                    .unwrap(),
+            ) == Found::File(b"notes\n".to_vec(), 0o444)
+    })
+}
+
+fn notes_at(fs: &MemFs, path: &str) -> bool {
+    found(fs, &format!("{path}/notes.txt")) == Found::File(b"notes\n".to_vec(), 0o640)
+}
+
+fn sole_aside(fs: &MemFs) -> String {
+    let asides = temporaries(fs);
+    let [aside] = asides.as_slice() else {
+        panic!("expected one visible retained path, found {asides:?}");
+    };
+    assert!(aside.starts_with(&home("gripsack-kept-")), "{aside}");
+    aside.clone()
 }
 
 /// A directory the user puts where a copy is being replaced comes out of
@@ -442,14 +544,20 @@ fn keep_a_directory() {
         .link("~/.a", b"a1\n")
         .copy("~/.b", b"b2\n", false)
         .block("~/.profile", b"x1\n");
+    let replacement = directory(&initial);
     let at = operation(&initial, Boundary::Exchange, ".b", |fs| {
         apply(fs, &update).unwrap();
     });
     let fs = initial.snapshot();
-    fs.inject(at, directory(&fs));
+    fs.inject(at, replacement);
     let applied = apply(&fs, &update).unwrap();
     assert_eq!(file(&fs, ".b").unwrap(), b"b2\n");
-    assert!(temporaries(&fs).is_empty(), "{:?}", temporaries(&fs));
+    let aside = sole_aside(&fs);
+    assert!(notes_at(&fs, &aside));
+    let (status, doctor) = reports(&fs);
+    for report in [status, doctor] {
+        assert!(report.contains_key(Path::new(&aside)), "{report:?}");
+    }
     assert!(kept_directory(&fs), "{:?}", tree(&fs, STATE));
     let record = records(&fs)
         .into_iter()
@@ -475,9 +583,281 @@ fn keep_a_directory() {
     );
 }
 
+fn directory_takeover() -> (MemFs, Plan) {
+    let fs = world();
+    write(&fs, &home("entry/notes.txt"), b"notes\n", 0o640);
+    (
+        fs.settled(),
+        Plan::new().copy("~/entry", b"deployed\n", false),
+    )
+}
+
+/// Actual planned destination and syscall indexes, from an uncut replay.
+/// MemFs allocates the same nonce from the same initial image.
+fn capture_boundary(initial: &MemFs, plan: &Plan) -> (String, usize, usize) {
+    let dry = initial.snapshot();
+    let result = take_over(&dry, plan).unwrap();
+    assert!(matches!(result, Applied::Converged { .. }), "{result:?}");
+    let aside = sole_aside(&dry);
+    assert!(notes_at(&dry, &aside));
+    assert_eq!(file(&dry, "entry").as_deref(), Some(&b"deployed\n"[..]));
+    let leaf = name(aside.rsplit('/').next().unwrap());
+    let op = dry
+        .operations()
+        .iter()
+        .position(|op| {
+            op.boundary == Some(Boundary::TreePublish) && op.name.as_ref() == Some(&leaf)
+        })
+        .unwrap();
+    let effect = dry
+        .trace()
+        .iter()
+        .position(|op| op.boundary == Boundary::TreePublish && op.name.as_ref() == Some(&leaf))
+        .unwrap();
+    (aside, op, effect)
+}
+
+/// The record identifies the *archived* directory, even when something
+/// entirely different stood at its public path at the capture syscall.
+fn directory_archive(fs: &MemFs) -> PathBuf {
+    let records = records(fs);
+    let [record] = records.as_slice() else {
+        panic!("expected one directory archive record: {records:?}");
+    };
+    assert_eq!(record.destination, "~/entry");
+    assert_eq!(record.perm, 0o755);
+    assert_eq!(record.inside, [("notes.txt".to_owned(), 0o640)]);
+    let copy = record.copy(Path::new(STATE));
+    assert_eq!(names(fs, copy.to_str().unwrap()), ["notes.txt"]);
+    assert_eq!(
+        found(fs, copy.join("notes.txt").to_str().unwrap()),
+        Found::File(b"notes\n".to_vec(), 0o444)
+    );
+    copy
+}
+
+fn capture_report(fs: &MemFs, aside: &str, confirmed: bool) {
+    let archive = directory_archive(fs);
+    let (status, doctor) = reports(fs);
+    for report in [status, doctor] {
+        let detail = report
+            .get(Path::new(aside))
+            .unwrap_or_else(|| panic!("did not individually report {aside}: {report:?}"));
+        for expected in [home("entry").as_str(), archive.to_str().unwrap()] {
+            assert!(detail.contains(expected), "{aside}: {detail}");
+        }
+        assert!(detail.contains("may differ"), "{aside}: {detail}");
+        assert_eq!(
+            detail.contains("move not confirmed"),
+            !confirmed,
+            "{detail}"
+        );
+    }
+}
+
+fn move_in_home(fs: &MemFs, from: &str, to: &str) {
+    let parent = dir(fs, HOME).unwrap();
+    fs.rename_noreplace(&parent, &name(from), &parent, &name(to))
+        .unwrap();
+}
+
+#[test]
+fn capture_archives_a_but_moves_the_replacement_b() {
+    let (fs, plan) = directory_takeover();
+    let replacement = ExternalWrite {
+        inside: Some(name("replacement")),
+        permissions: Permissions::new(0o610),
+        ..edit(&fs, "entry", b"B, not the archive\n")
+    };
+    let (aside, at, _) = capture_boundary(&fs, &plan);
+    fs.inject(at, replacement);
+    let applied = take_over(&fs, &plan).unwrap();
+    assert!(matches!(applied, Applied::Converged { .. }), "{applied:?}");
+    assert!(!fs.injection_pending());
+    assert_eq!(phase(&fs), Phase::Settled { current: Some(1) });
+    assert_eq!(file(&fs, "entry").unwrap(), b"deployed\n");
+    assert_eq!(sole_aside(&fs), aside);
+    assert_eq!(names(&fs, &aside), ["replacement"]);
+    assert_eq!(
+        found(&fs, &format!("{aside}/replacement")),
+        Found::File(b"B, not the archive\n".to_vec(), 0o610)
+    );
+    capture_report(&fs, &aside, true);
+}
+
+#[test]
+fn occupied_aside_never_rearms_capture() {
+    let (fs, plan) = directory_takeover();
+    let parent = dir(&fs, HOME).unwrap();
+    let (aside, at, _) = capture_boundary(&fs, &plan);
+    let leaf = aside.rsplit('/').next().unwrap();
+    // The collision is installed AT rename, after the allocation check.
+    fs.inject(
+        at,
+        ExternalWrite {
+            inside: Some(name("foreign")),
+            permissions: Permissions::new(0o640),
+            dir: parent,
+            name: name(leaf),
+            bytes: b"never move or clear this\n".to_vec(),
+        },
+    );
+    take_over(&fs, &plan).unwrap_err();
+    assert!(!fs.injection_pending());
+    assert_eq!(phase(&fs), Phase::Converging { from: 0, to: 1 });
+    let collision = Found::File(b"never move or clear this\n".to_vec(), 0o640);
+    assert_eq!(found(&fs, &format!("{aside}/foreign")), collision);
+    assert!(notes_at(&fs, &home("entry")));
+    capture_report(&fs, &aside, false);
+    // Even when that name becomes vacant, the authority was spent.
+    move_in_home(&fs, leaf, "owner-saved-collision");
+    recovered(&fs).unwrap_err();
+    assert_eq!(found(&fs, &aside), Found::Nothing);
+    assert!(notes_at(&fs, &home("entry")));
+    capture_report(&fs, &aside, false);
+    move_in_home(&fs, "entry", "owner-saved-source");
+    let (settled, _) = recovered(&fs).unwrap();
+    assert_eq!(settled.current(), Some(1));
+    assert_eq!(file(&fs, "entry").unwrap(), b"deployed\n");
+    assert!(notes_at(&fs, &home("owner-saved-source")));
+    assert_eq!(
+        found(&fs, &home("owner-saved-collision/foreign")),
+        collision
+    );
+    assert!(temporaries(&fs).is_empty());
+}
+
+/// An intent without a receipt of completion looks the same before the
+/// syscall and after someone moves the aside and reoccupies the live path.
+/// Neither history can grant another move, on kill or on durable restart.
+#[test]
+fn ambiguous_restart_never_moves_a_reoccupied_destination() {
+    let (initial, plan) = directory_takeover();
+    let (aside, _, at) = capture_boundary(&initial, &plan);
+    for moved in [false, true] {
+        let fs = initial.snapshot();
+        fs.crash_at(at + usize::from(moved));
+        let crash = take_over(&fs, &plan).unwrap_err();
+        assert!(MemFs::is_crash(&io(&fs, crash)));
+        for image in [fs.kill(), fs.power_loss(|_| true).0] {
+            if moved {
+                assert!(notes_at(&image, &aside));
+                move_in_home(&image, aside.rsplit('/').next().unwrap(), "owner-saved-a");
+            } else {
+                assert!(notes_at(&image, &home("entry")));
+                move_in_home(&image, "entry", "owner-saved-a");
+            }
+            write(&image, &home("entry/new"), b"later occupant\n", 0o600);
+            for _ in 0..2 {
+                recovered(&image).unwrap_err();
+                assert_eq!(phase(&image), Phase::Converging { from: 0, to: 1 });
+                assert_eq!(found(&image, &aside), Found::Nothing);
+                assert_eq!(names(&image, &home("entry")), ["new"]);
+                assert_eq!(
+                    found(&image, &home("entry/new")),
+                    Found::File(b"later occupant\n".to_vec(), 0o600)
+                );
+                capture_report(&image, &aside, false);
+            }
+            move_in_home(&image, "entry", "owner-saved-b");
+            assert_eq!(recovered(&image).unwrap().0.current(), Some(1));
+            assert_eq!(file(&image, "entry").unwrap(), b"deployed\n");
+            assert!(notes_at(&image, &home("owner-saved-a")));
+            assert_eq!(
+                found(&image, &home("owner-saved-b/new")),
+                Found::File(b"later occupant\n".to_vec(), 0o600)
+            );
+            assert!(temporaries(&image).is_empty());
+        }
+    }
+}
+
+#[test]
+fn consented_capture_every_cut() {
+    let (initial, plan) = directory_takeover();
+    let (aside, _, _) = capture_boundary(&initial, &plan);
+    let explored = explore(
+        &initial,
+        CrashKinds::Both,
+        PendingBound(14),
+        |fs| {
+            take_over(fs, &plan)
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
+        },
+        |image, _| {
+            let source = home("entry");
+            let saved = home("owner-saved");
+            let at_live = notes_at(&image, &source);
+            let at_aside = notes_at(&image, &aside);
+            ensure(at_live ^ at_aside, || {
+                format!("not one original directory: {:?}", view(&image))
+            })?;
+            if at_aside {
+                directory_archive(&image);
+            }
+            let before = slots(&image);
+            let current = match recovered(&image) {
+                Ok((settled, _)) => settled.current(),
+                Err(error) => {
+                    // Only a durable one-shot intent + an occupied live path
+                    // permits this refusal. Resolve it as the owner would.
+                    ensure(
+                        at_live && matches!(phase(&image), Phase::Converging { from: 0, to: 1 }),
+                        || format!("unexpected refusal: {error}"),
+                    )?;
+                    capture_report(&image, &aside, false);
+                    check_slots(&image, &before)?;
+                    ensure(notes_at(&image, &source), || {
+                        "source moved on restart".to_owned()
+                    })?;
+                    move_in_home(&image, "entry", "owner-saved");
+                    recovered(&image).map_err(|e| e.to_string())?.0.current()
+                }
+            };
+            if current.is_none() {
+                // The original apply never switched: no authority to capture
+                // until consent is given again.
+                ensure(notes_at(&image, &source), || {
+                    "source moved before commit".to_owned()
+                })?;
+                take_over(&image, &plan).map_err(|e| e.to_string())?;
+            }
+            ensure(
+                matches!(phase(&image), Phase::Settled { current: Some(_) }),
+                || "not settled after the next apply".to_owned(),
+            )?;
+            ensure(
+                file(&image, "entry").as_deref() == Some(b"deployed\n"),
+                || format!("destination did not converge: {:?}", view(&image)),
+            )?;
+            directory_archive(&image);
+            let after = slots(&image);
+            for (path, occupant) in &before {
+                ensure(after.get(path) == Some(occupant), || {
+                    format!("changed {path}")
+                })?;
+            }
+            let original = temporaries(&image)
+                .into_iter()
+                .filter(|p| notes_at(&image, p))
+                .count()
+                + usize::from(notes_at(&image, &saved));
+            ensure(original == 1, || {
+                format!("lost or duplicated original: {:?}", view(&image))
+            })?;
+            check_slots(&image, &after)?;
+            recovered(&image).map_err(|e| e.to_string())?;
+            check_slots(&image, &after)
+        },
+    )
+    .unwrap_or_else(|e| panic!("{e}"));
+    assert!(explored.images > explored.cuts);
+}
+
 /// The same at every cut, under a kill and a power loss: the directory is
-/// at the destination, in its temporary, or kept under a record, and after
-/// recovery no part of it is left below `$HOME` or under `staging/`.
+/// at the destination or in its visible slot. No public occupant is removed
+/// to settle the managed destinations; no part of the directory is in staging.
 // claim: DEP-18
 #[test]
 fn keep_a_directory_every_cut() {
@@ -486,6 +866,8 @@ fn keep_a_directory_every_cut() {
         .link("~/.a", b"a1\n")
         .copy("~/.b", b"b2\n", false)
         .block("~/.profile", b"x1\n");
+    let references = references(&initial, &update);
+    let replacement = directory(&initial);
     let at = operation(&initial, Boundary::Exchange, ".b", |fs| {
         apply(fs, &update).unwrap();
     });
@@ -494,19 +876,34 @@ fn keep_a_directory_every_cut() {
         CrashKinds::Both,
         PendingBound(14),
         |fs| {
-            fs.inject(at, directory(fs));
+            fs.inject(at, replacement.clone());
             apply(fs, &update)
                 .map(|_| ())
                 .map_err(|error| io(fs, error))
         },
         |image, _| {
-            let injected = landed(&image, at);
-            let temporary = temporary_of(&home(".b"));
-            let whole = |path: &str| {
-                found(&image, &format!("{path}/notes.txt"))
-                    == Found::File(b"notes\n".to_vec(), 0o640)
+            let injected = landed(&image, at, &replacement);
+            // Exactly on return from exchange no archive receipt has yet
+            // been written. Do not let an imagined private copy discharge
+            // the preservation requirement on this cut.
+            if injected
+                && image.trace().last().is_some_and(|event| {
+                    event.boundary == Boundary::Exchange && event.name.as_ref() == Some(&name(".b"))
+                })
+            {
+                ensure(records(&image).is_empty(), || {
+                    "premature displaced record".into()
+                })?;
+                ensure(
+                    holding(&image, &format!("{STATE}/private"), b"notes\n").is_empty(),
+                    || "an archive was claimed at the exchange cut".into(),
+                )?;
+            }
+            let at_live = home(".b");
+            let stands = |fs: &MemFs| {
+                notes_at(fs, &at_live) || temporaries(fs).iter().any(|p| notes_at(fs, p))
             };
-            let held = whole(&home(".b")) || whole(&temporary) || kept_directory(&image);
+            let held = stands(&image);
             ensure(!injected || held, || {
                 format!(
                     "the directory is lost: {:?} {:?} {:?}",
@@ -519,13 +916,33 @@ fn keep_a_directory_every_cut() {
                 holding(&image, &format!("{STATE}/staging"), b"notes\n").is_empty(),
                 || "the directory is under staging/".into(),
             )?;
-            recovered(&image).map_err(|error| format!("recovery: {error}"))?;
-            ensure(temporaries(&image).is_empty(), || {
-                format!("temporaries left: {:?}", temporaries(&image))
-            })?;
-            let held = whole(&home(".b")) || kept_directory(&image);
-            ensure(!injected || held, || {
-                "the directory is lost after recovery".into()
+            let before = slots(&image);
+            let (settled, report) = recover_keeping_slots(&image)?;
+            let Some(generation @ (1 | 2)) = settled.current() else {
+                return Err(format!("wrong generation: {settled:?}"));
+            };
+            let live_directory = notes_at(&image, &at_live);
+            if live_directory && generation == 2 {
+                ensure(
+                    report.left.contains(&deploy::Left::Drift("~/.b".into())),
+                    || format!("unreported drift at {at_live}: {report:?}"),
+                )?;
+            }
+            let expected = &references[usize::try_from(generation - 1).unwrap()];
+            let managed = |path: &str| {
+                !before.contains_key(path)
+                    && !(live_directory && Path::new(path).starts_with(&at_live))
+            };
+            let current = view(&image);
+            ensure(
+                current
+                    .iter()
+                    .filter(|(p, ..)| managed(p))
+                    .eq(expected.iter().filter(|(p, ..)| managed(p))),
+                || format!("did not converge to generation {generation}: {current:?}"),
+            )?;
+            ensure(!injected || stands(&image), || {
+                "the original directory is lost after recovery".into()
             })?;
             ensure(
                 holding(&image, &format!("{STATE}/staging"), b"notes\n").is_empty(),
@@ -579,27 +996,29 @@ fn write_during_splice() {
         .link("~/.a", b"a1\n")
         .copy("~/.b", b"b1\n", false)
         .block("~/.profile", b"x2\n");
+    let written = format!("{USER}# written meanwhile\n");
+    let edited = edit(&initial, ".profile", written.as_bytes());
     let at = operation(&initial, Boundary::Exchange, ".profile", |fs| {
         apply(fs, &update).unwrap();
     });
-    let written = format!("{USER}# written meanwhile\n");
     explore(
         &initial,
         CrashKinds::Kill,
         PendingBound::default(),
         |fs| {
-            fs.inject(at, edit(fs, ".profile", written.as_bytes()));
+            fs.inject(at, edited.clone());
             apply(fs, &update)
                 .map(|_| ())
                 .map_err(|error| io(fs, error))
         },
         |image, _| {
-            let injected = landed(&image, at);
-            recovered(&image).map_err(|error| format!("recovery: {error}"))?;
+            let injected = landed(&image, at, &edited);
+            recover_keeping_slots(&image)?;
+            let after_recovery = slots(&image);
             // Finish the apply, as the next `grip apply` would.
             apply(&image, &update).map_err(|error| error.to_string())?;
             let profile = String::from_utf8(file(&image, ".profile").unwrap_or_default()).unwrap();
-            ensure(temporaries(&image).is_empty(), || "temporaries left".into())?;
+            check_slots(&image, &after_recovery)?;
             ensure(profile.matches(">>> gripsack").count() == 1, || {
                 profile.clone()
             })?;
@@ -607,7 +1026,11 @@ fn write_during_splice() {
             if injected {
                 // The write stands in the file, or the file as it was is kept.
                 ensure(
-                    profile.contains("# written meanwhile") || kept(&image, written.as_bytes()),
+                    profile.contains("# written meanwhile")
+                        || kept(&image, written.as_bytes())
+                        || after_recovery.values().any(|(node, _)| {
+                            matches!(node, Found::File(bytes, _) if bytes == written.as_bytes())
+                        }),
                     || format!("the write is lost: {profile:?}"),
                 )?;
             }

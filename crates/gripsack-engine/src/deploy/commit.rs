@@ -60,18 +60,24 @@ pub fn current<F: FsRead>(fs: &F, dir: &F::Dir) -> io::Result<Option<u64>> {
     }
 }
 
-/// What `pending` holds, if it is there.
-///
-/// # Errors
-///
-/// `InvalidData` when it is not a number.
-pub fn pending<F: FsRead>(fs: &F, dir: &F::Dir) -> io::Result<Option<u64>> {
+/// The old, numeric pending file remains the common case. Directory consent
+/// belongs to this particular switch, not to the reusable generation.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub(super) enum Pending {
+    Number(u64),
+    Capture {
+        from: u64,
+        to: u64,
+        captures: Vec<super::retained::Request>,
+    },
+}
+
+pub(super) fn operation<F: FsRead>(fs: &F, dir: &F::Dir) -> io::Result<Option<Pending>> {
     match fs.read(dir, &name(PENDING)?) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes)
-            .trim()
-            .parse()
+        Ok(bytes) => serde_json::from_slice(&bytes)
             .map(Some)
-            .map_err(|_| invalid("`pending` is not a generation number")),
+            .map_err(io::Error::other),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
@@ -85,9 +91,14 @@ pub fn pending<F: FsRead>(fs: &F, dir: &F::Dir) -> io::Result<Option<u64>> {
 /// be read.
 pub fn phase<F: FsRead>(fs: &F, dir: &F::Dir) -> Result<Phase, DeployError> {
     let current = current(fs, dir)?;
-    match (pending(fs, dir)?, current) {
+    match (operation(fs, dir)?, current) {
         (None, current) => Ok(Phase::Settled { current }),
-        (Some(from), Some(to)) => Ok(Phase::Converging { from, to }),
+        (Some(Pending::Number(from) | Pending::Capture { from, .. }), Some(to)) => {
+            Ok(Phase::Converging { from, to })
+        }
+        // First directory takeover cut between syncing pending and pointing
+        // current: its commit explicitly identifies the complete target.
+        (Some(Pending::Capture { from: 0, to, .. }), None) => Ok(Phase::Converging { from: 0, to }),
         (Some(_), None) => Err(DeployError::Io(invalid(
             "`pending` is there and `current` is not",
         ))),
@@ -157,7 +168,7 @@ pub fn write_pending<F: Fs>(fs: &F, dir: &F::Dir, number: u64) -> io::Result<()>
 }
 
 /// Point `current` at `generations/N` by rename, and sync the directory.
-fn point<F: Fs>(fs: &F, dir: &F::Dir, number: u64) -> io::Result<()> {
+pub(super) fn point<F: Fs>(fs: &F, dir: &F::Dir, number: u64) -> io::Result<()> {
     let fresh = name("current.new")?;
     match fs.metadata(dir, &fresh) {
         Ok(meta) if meta.kind != ObjectKind::Dir => fs.unlink(dir, &fresh)?,
@@ -199,7 +210,24 @@ pub fn commit<F: Fs>(
     fs: &F,
     layout: &Layout<F::Dir>,
 ) -> Result<Converging, DeployError> {
-    switch(fs, layout, staged.from, staged.to)
+    if staged.captures.is_empty() {
+        return switch(fs, layout, staged.from, staged.to);
+    }
+    let from = staged.from.unwrap_or(0);
+    let to = staged.to;
+    let pending = Pending::Capture {
+        from,
+        to,
+        captures: staged.captures,
+    };
+    replace(
+        fs,
+        &layout.dir,
+        PENDING,
+        &serde_json::to_vec(&pending).map_err(io::Error::other)?,
+    )?;
+    point(fs, &layout.dir, to)?;
+    Ok(Converging { from, to })
 }
 
 /// The repair of an equal manifest: `pending` as `0`, so converge runs as

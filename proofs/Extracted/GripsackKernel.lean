@@ -2610,6 +2610,56 @@ def block.decide_block
           else ok block.BlockDecision.Keep
     | block.Host.Foreign => ok block.BlockDecision.Keep
 
+/-- [gripsack_kernel::capture::Phase]
+    Source: 'crates/gripsack-kernel/src/capture.rs', lines 7:0-24:1
+    Visibility: public -/
+@[discriminant isize]
+inductive capture.Phase where
+| Candidate : capture.Phase
+| IntentSynced : capture.Phase
+| MovedAndSynced : capture.Phase
+| Collision : capture.Phase
+| RecoveredIntent : capture.Phase
+| RecoveredVacant : capture.Phase
+| Retained : Bool → capture.Phase
+
+/-- [gripsack_kernel::capture::Command]
+    Source: 'crates/gripsack-kernel/src/capture.rs', lines 26:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive capture.Command where
+| ArchiveAndPlan : capture.Command
+| RenameNoReplace : capture.Command
+| RecordRetained : capture.Command
+| StopAndReport : capture.Command
+| Done : capture.Command
+
+/-- [gripsack_kernel::capture::step]:
+    Source: 'crates/gripsack-kernel/src/capture.rs', lines 41:0-59:1
+    Visibility: public -/
+def capture.step
+  (consented : Bool) (phase : capture.Phase) : Result capture.Command := do
+  match phase with
+  | capture.Phase.Candidate =>
+    if consented
+    then ok capture.Command.ArchiveAndPlan
+    else ok capture.Command.Done
+  | capture.Phase.IntentSynced =>
+    if consented
+    then ok capture.Command.RenameNoReplace
+    else ok capture.Command.StopAndReport
+  | capture.Phase.MovedAndSynced =>
+    if consented
+    then ok capture.Command.RecordRetained
+    else ok capture.Command.StopAndReport
+  | capture.Phase.Collision => ok capture.Command.StopAndReport
+  | capture.Phase.RecoveredIntent => ok capture.Command.StopAndReport
+  | capture.Phase.RecoveredVacant => ok capture.Command.Done
+  | capture.Phase.Retained b =>
+    if b
+    then ok capture.Command.Done
+    else ok capture.Command.StopAndReport
+
 /-- [gripsack_kernel::converge::RETRIES]
     Source: 'crates/gripsack-kernel/src/converge.rs', lines 40:0-40:26
     Visibility: public -/

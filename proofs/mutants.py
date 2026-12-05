@@ -59,6 +59,22 @@ class Mutant:
 
 
 MUTANTS = (
+    Mutant("capture-before-intent-sync", "capture.rs",
+           "Phase::Candidate if consented => Command::ArchiveAndPlan,",
+           "Phase::Candidate if consented => Command::RenameNoReplace,",
+           ("Gripsack.Kernel.Capture.step_authority",)),
+    Mutant("capture-without-consent", "capture.rs",
+           "Phase::IntentSynced if consented => Command::RenameNoReplace,",
+           "Phase::IntentSynced if !consented => Command::RenameNoReplace,",
+           ("Gripsack.Kernel.Capture.step_authority",)),
+    Mutant("capture-replan-after-collision", "capture.rs",
+           "Phase::IntentSynced\n        | Phase::MovedAndSynced\n        | Phase::Collision",
+           "Phase::Collision => Command::ArchiveAndPlan,\n        Phase::IntentSynced\n        | Phase::MovedAndSynced",
+           ("Gripsack.Kernel.Capture.step_spent",)),
+    Mutant("capture-resume-occupied", "capture.rs",
+           "Phase::RecoveredVacant\n        | Phase::Retained",
+           "Phase::RecoveredIntent | Phase::RecoveredVacant\n        | Phase::Retained",
+           ("Gripsack.Kernel.Capture.step_spent",)),
     Mutant("transaction-identity-prefix", "selection.rs",
            "        while i < TRANSACTION_ID_BYTES {\n            if self.bytes[i] != other.bytes[i] {",
            "        while i + 1 < TRANSACTION_ID_BYTES {\n            if self.bytes[i] != other.bytes[i] {",

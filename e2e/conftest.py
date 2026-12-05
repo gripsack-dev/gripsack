@@ -62,6 +62,19 @@ def sandbox(tmp_path, monkeypatch):
     yield tmp_path
 
 
+@pytest.fixture
+def second_mount(sandbox):
+    mount = sandbox / "mnt"
+    mount.mkdir()
+    done = subprocess.run(["mount", "-t", "tmpfs", "tmpfs", str(mount)], capture_output=True, check=False)
+    if done.returncode != 0:
+        pytest.skip("cannot mount a tmpfs here")
+    try:
+        yield mount
+    finally:
+        subprocess.run(["umount", str(mount)], check=True)
+
+
 def grip(*args: str, cwd: Path | None = None, timeout: int = 60) -> subprocess.CompletedProcess:
     """Run `grip` with the sandbox environment and capture its output."""
     return subprocess.run(

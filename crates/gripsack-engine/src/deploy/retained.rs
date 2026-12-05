@@ -1,0 +1,242 @@
+//! Spec: docs/spec/deploy.md
+//!
+//! Owner-private receipts and read-only inspection of public names. A receipt
+//! describes an operation, not a right to remove the current occupant.
+use super::commit;
+use super::generation::Generation;
+use super::interpret::Record;
+use super::observe::{self, Directories, Place};
+use crate::port::{Fs, FsRead, Name};
+use crate::store::Sha256;
+use crate::workspace;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+
+pub(super) const DIRECTORY: &str = "captures";
+
+/// Consent belongs to this commit, not to an entry that rollback may reenter.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Request {
+    pub source: PathBuf,
+    pub archive: Record,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "phase", rename_all = "lowercase")]
+pub(super) enum Receipt {
+    Work {
+        destination: String,
+        aside: PathBuf,
+    },
+    Planned {
+        source: PathBuf,
+        aside: PathBuf,
+        archive: PathBuf,
+    },
+    Retained {
+        source: PathBuf,
+        aside: PathBuf,
+        archive: PathBuf,
+    },
+}
+
+pub(super) fn key(generation: u64, destination: &str) -> String {
+    format!("{generation}-{}", Sha256::of(destination.as_bytes()))
+}
+
+pub(super) fn read<F: FsRead>(fs: &F, dir: &F::Dir, key: &Name) -> io::Result<Option<Receipt>> {
+    match fs.read(dir, key) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map(Some)
+            .map_err(io::Error::other),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub(super) fn save<F: Fs>(fs: &F, dir: &F::Dir, key: &str, receipt: &Receipt) -> io::Result<()> {
+    commit::replace(
+        fs,
+        dir,
+        key,
+        &serde_json::to_vec(receipt).map_err(io::Error::other)?,
+    )
+}
+
+pub(super) fn present<F: FsRead>(fs: &F, dir: &F::Dir, name: &Name) -> io::Result<bool> {
+    match fs.metadata(dir, name) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// For a working slot this check avoids ordinary collisions; exclusive create
+/// or NOREPLACE is the authoritative check. Never clear even a broken link.
+pub(super) fn fresh<F: Fs>(
+    fs: &F,
+    dir: &F::Dir,
+    generation: u64,
+    destination: &Name,
+) -> io::Result<Name> {
+    for _ in 0..64 {
+        let name = Name::new(format!(
+            "gripsack-kept-{generation}-{:016x}",
+            fs.scratch_nonce()?
+        ))?;
+        if name != *destination && !present(fs, dir, &name)? {
+            return Ok(name);
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "no vacant visible backup name",
+    ))
+}
+
+/// Reported to the user when an operation must not be repeated.
+#[derive(Debug, thiserror::Error)]
+#[error("capture at `{}` was not retried; inspect the source and the planned path `{}` before moving anything by hand", source_path.display(), aside.display())]
+pub struct Inspect {
+    pub(super) source_path: PathBuf,
+    pub(super) aside: PathBuf,
+}
+
+/// Names observed beside destinations are inspection hints, not ownership.
+pub(crate) fn beside<F: FsRead>(
+    fs: &F,
+    home: &Path,
+    state: &Path,
+    generation: &Generation,
+    out: &mut BTreeMap<PathBuf, String>,
+) -> io::Result<()> {
+    let dirs = Directories::new(false);
+    let mut scanned = std::collections::BTreeSet::new();
+    for slot in &generation.slots {
+        let Some(served) = slot.served() else {
+            continue;
+        };
+        let place = Place::new(home, state, &slot.destination, &served)?;
+        let (dir, parent) = match dirs.reach(fs, &place.parent) {
+            Ok(Some(found)) => found,
+            Ok(None) => continue,
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
+            Err(error) => return Err(error),
+        };
+        for name in [
+            &place.temporary,
+            &observe::gone(&place.name)?,
+            &observe::probe_name()?,
+        ] {
+            if present(fs, &dir, name)? {
+                out.insert(parent.join(name.as_path()), slot.destination.clone());
+            }
+        }
+        // Unjournaled probe slots and a collision at any visible allocation.
+        // Do not open, follow, or enumerate any object found at such a name.
+        if scanned.insert(parent.clone()) {
+            let names = match fs.read_dir(&dir) {
+                Ok(names) => names,
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
+                Err(error) => return Err(error),
+            };
+            for name in names {
+                let Some(text) = name.as_os_str().to_str() else {
+                    continue;
+                };
+                let hex = |s: &str| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit());
+                let visible = text
+                    .strip_prefix("gripsack-kept-")
+                    .and_then(|s| s.split_once('-'))
+                    .is_some_and(|(n, suffix)| n.parse::<u64>().is_ok() && hex(suffix));
+                if visible || text.strip_prefix(".gripsack.").is_some_and(hex) {
+                    out.entry(parent.join(name.as_path()))
+                        .or_insert_with(|| parent.display().to_string());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Exact public paths that status and doctor name for manual inspection.
+/// No traversal of the retained object, mode change, move, or cleanup.
+///
+/// # Errors
+///
+/// An unreadable state directory, receipt or public parent.
+pub fn paths<F: FsRead>(
+    fs: &F,
+    home: &Path,
+    state: &Path,
+    generations: &[&Generation],
+) -> io::Result<BTreeMap<PathBuf, String>> {
+    let mut out = BTreeMap::new();
+    let dirs = Directories::new(false);
+    for generation in generations {
+        beside(fs, home, state, generation, &mut out)?;
+    }
+    let (root, _) = workspace::directory(fs, state)?;
+    if !generations.is_empty()
+        && let Some(from) = commit::operation(fs, &root)?.map(|p| match p {
+            commit::Pending::Number(n) | commit::Pending::Capture { from: n, .. } => n,
+        })
+        && from != 0
+    {
+        let dir = fs.open_dir(&root, &Name::new("generations")?)?;
+        let previous = super::read_generation(fs, &dir, from).map_err(io::Error::other)?;
+        beside(fs, home, state, &previous, &mut out)?;
+    }
+    for destination in out.values_mut() {
+        *destination = format!("Unverified sibling beside {destination}; inspect by hand");
+    }
+    let receipts = match fs.open_dir(&root, &Name::new(DIRECTORY)?) {
+        Ok(dir) => dir,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(out),
+        Err(error) => return Err(error),
+    };
+    for name in fs.read_dir(&receipts)? {
+        if name.as_os_str().to_string_lossy().ends_with(".new") {
+            continue;
+        }
+        match read(fs, &receipts, &name)? {
+            Some(Receipt::Work { destination, aside }) => {
+                let parent = aside.parent().ok_or(io::ErrorKind::InvalidData)?;
+                let leaf = Name::new(aside.file_name().ok_or(io::ErrorKind::InvalidData)?)?;
+                match dirs.reach(fs, parent) {
+                    Ok(Some((dir, _))) if present(fs, &dir, &leaf)? => {
+                        out.insert(aside, format!("Working path beside {destination}; inspect by hand. A private archive, if recorded, may differ"));
+                    }
+                    Ok(_) => (),
+                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                        out.insert(
+                            aside,
+                            format!(
+                                "Cannot inspect working path beside {destination}; inspect by hand"
+                            ),
+                        );
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            Some(Receipt::Planned {
+                source,
+                aside,
+                archive,
+            }) => {
+                out.insert(aside, format!("Planned capture from {} (move not confirmed); archive {}; the occupants may differ. Inspect both paths by hand", source.display(), archive.display()));
+            }
+            Some(Receipt::Retained {
+                source,
+                aside,
+                archive,
+            }) => {
+                out.insert(aside, format!("Visible backup path from {}; private archive {}; the archived and captured occupants may differ. Inspect by hand", source.display(), archive.display()));
+            }
+            None => (),
+        }
+    }
+    Ok(out)
+}

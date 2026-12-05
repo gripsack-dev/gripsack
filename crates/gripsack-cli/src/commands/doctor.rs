@@ -110,9 +110,10 @@ fn left(left: &Left) -> String {
             path.display()
         ),
         Left::Beside { destination, path } => format!(
-            "A temporary beside {destination}: {} (the next `grip apply` examines it)\n",
+            "Unverified sibling beside {destination}: {} (inspect by hand; Gripsack does not remove it)\n",
             path.display()
         ),
+        Left::Retained { path, detail } => format!("{detail}: {}\n", path.display()),
     }
 }
 

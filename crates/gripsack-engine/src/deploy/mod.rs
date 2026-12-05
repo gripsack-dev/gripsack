@@ -14,6 +14,7 @@ pub mod generation;
 pub mod hooks;
 pub mod interpret;
 pub mod observe;
+pub mod retained;
 pub mod stage;
 
 use crate::env::State;
@@ -112,7 +113,7 @@ impl fmt::Display for DeployError {
             ),
             Self::NotAFile(destination) => write!(
                 f,
-                "a directory or a special file stands at `{destination}`, which is never displaced"
+                "a directory or a special file stands at `{destination}`; it cannot be installed over as requested"
             ),
             Self::Inside(destination) => write!(
                 f,
@@ -181,6 +182,7 @@ impl Settled {
 pub struct Staged {
     from: Option<u64>,
     to: u64,
+    captures: Vec<retained::Request>,
 }
 
 impl Staged {
@@ -210,6 +212,8 @@ pub enum Warning {
     /// The destination's filesystem keeps no permission bits: its bytes
     /// alone are compared (#416).
     NoBits { directory: PathBuf },
+    /// Exact visible path and private archive for a completed directory Keep.
+    Visible { path: PathBuf, archive: PathBuf },
 }
 
 /// A destination converge left as it found it, and why.
@@ -237,6 +241,8 @@ pub struct Layout<D> {
     pub generations: D,
     /// `roots/displaced/`.
     pub displaced: D,
+    /// Owner-private public-path receipts.
+    pub captures: D,
     /// `hooks/`.
     pub hooks: D,
 }
@@ -261,12 +267,14 @@ pub fn layout<F: Fs>(fs: &F, state: &State<F::Dir>) -> Result<Layout<F::Dir>, De
     };
     let roots = private(&dir, &path, "roots")?;
     let displaced = private(&roots, &path.join("roots"), "displaced")?;
+    let captures = private(&dir, &path, retained::DIRECTORY)?;
     let hooks = private(&dir, &path, "hooks")?;
     Ok(Layout {
         path,
         dir,
         generations,
         displaced,
+        captures,
         hooks,
     })
 }
@@ -310,7 +318,12 @@ pub fn recover<F: Fs, S: Spawn, G, L: Locks>(
     let layout = layout(caps.fs, caps.state)?;
     let recovered = match phase(caps.fs, &layout.dir)? {
         Phase::Settled { current } => (Settled { current }, ConvergeReport::default()),
-        Phase::Converging { from, to } => converge(Converging { from, to }, caps)?,
+        Phase::Converging { from, to } => {
+            if from == 0 && commit::current(caps.fs, &layout.dir)?.is_none() {
+                commit::point(caps.fs, &layout.dir, to)?;
+            }
+            converge(Converging { from, to }, caps)?
+        }
     };
     // What a killed stage or `Keep` left under `staging/`, a copy of a
     // user's file included, goes now: under the store lock held

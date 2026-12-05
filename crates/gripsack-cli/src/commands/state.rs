@@ -449,19 +449,43 @@ pub(super) fn status<F: FsRead, L: Locks>(
         }
         None => out.line("No generation yet: `grip apply` makes the first\n"),
     }
+    let retained = match &overview {
+        Some(overview) => {
+            let generations = overview
+                .current
+                .iter()
+                .map(|(_, generation)| generation)
+                .collect::<Vec<_>>();
+            deploy::retained::paths(fs, &home_of(host)?, &overview.path, &generations)
+                .map_err(|error| failure(&DeployError::Io(error)))?
+        }
+        None => Default::default(),
+    };
     if let Some(Phase::Converging { from, to }) = overview.as_ref().map(|overview| overview.phase) {
         let left = match from {
             0 => String::from("no generation"),
             number => format!("generation {number}"),
         };
+        let next = if retained.is_empty() {
+            "the next `grip apply`, `grip rollback` or `grip gc` finishes it"
+        } else {
+            "inspect the paths below before retrying"
+        };
         out.line(&format!(
-            "Converging from {left} to generation {to}: the next `grip apply`, `grip rollback` or `grip gc` finishes it\n"
+            "Converging from {left} to generation {to}: {next}\n"
         ));
+    }
+    for (path, detail) in &retained {
+        out.line(&format!("{detail}: {}\n", path.display()));
     }
     let found = workspace::discover(fs, host, &told.start, Scope::Home).ok();
     out.line(&format!("{}\n", lock_line(fs, found.as_ref(), &told.start)));
     if let (Some(found), Some(location), Some(locks)) =
         (found.as_ref(), state::location(host), locks)
+        && !(overview
+            .as_ref()
+            .is_some_and(|o| matches!(o.phase, Phase::Converging { .. }))
+            && !retained.is_empty())
     {
         let line = home_line(fs, host, found, told, &location, locks)?;
         out.line(&format!("{line}\n"));
