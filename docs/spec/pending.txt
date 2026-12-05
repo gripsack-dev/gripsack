@@ -11,7 +11,6 @@ MAN-7 #463
 # lock.md
 
 # store.md
-MIR-5 #506
 
 # deploy.md
 DEP-8 #501

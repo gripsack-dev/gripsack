@@ -10,9 +10,15 @@ records each request with its host, its target as it was written, whether it
 carried a token and what it accepted, and all of its headers.
 
 Beside the releases it serves what the other sources of a tool ask for: a
-redirect, a plain file for a `url:` tool, and a repository for a `git:` tool
-through git's own `http-backend`. A host can be private: without its token it
-answers 404, as GitHub does, and with another 401.
+redirect, a plain file for a `url:` tool, a Conda channel, and a repository
+for a `git:` tool through git's own `http-backend`. A host can be private:
+without its token it answers 404, as GitHub does, and with another 401.
+
+A download mirror (store.md, "Download mirrors") is one more host: `mirror`
+makes a path prefix of MIRROR serve what an upstream host serves, and a file
+`serve`d on MIRROR itself stands in for other bytes. The proxy refuses a
+tunnel to any host in `unreachable`, as a network that only reaches its
+mirror does.
 
 A release's asset is a real program: a static x86_64 ELF executable, built
 here byte by byte, that prints one line and exits.
@@ -45,7 +51,9 @@ OBJECTS = "objects.githubusercontent.com"
 STORAGE = "storage.corp.example"
 FILES = "downloads.example.org"
 GIT = "git.example.org"
-HOSTS = (API, WEB, ENTERPRISE, OBJECTS, STORAGE, FILES, GIT)
+CONDA = "conda.example.org"
+MIRROR = "mirror.corp.example"
+HOSTS = (API, WEB, ENTERPRISE, OBJECTS, STORAGE, FILES, GIT, CONDA, MIRROR)
 
 
 def static_program(line: str) -> bytes:
@@ -100,6 +108,21 @@ class Release:
         return f"https://{host}/{self.repo}/releases/download/{self.tag}/{self.asset}"
 
 
+class Site:
+    """`https://HOST` of the fake as the place a Conda channel is served from
+    (`conda.Channel`): what the channel puts in `served` is a file of HOST."""
+
+    def __init__(self, github: Github, host: str):
+        self.base = f"https://{host}"
+        files = github.files
+
+        class Served(dict):
+            def __setitem__(self, path: str, body: bytes):
+                files[(host, path)] = body
+
+        self.served = Served()
+
+
 class Github:
     """The server and the proxy. `publish` adds a release, newest first."""
 
@@ -114,6 +137,10 @@ class Github:
         # The whole head of every CONNECT the proxy received.
         self.connects: list[str] = []
         self.refuse = False
+        # Hosts the proxy opens no tunnel to.
+        self.unreachable: set[str] = set()
+        # A path prefix of MIRROR -> (the upstream host, its path prefix).
+        self.mirrored: dict[str, tuple[str, str]] = {}
         # (host, path) -> the URL it redirects to; (host, path) -> a file.
         self.redirects: dict[tuple[str, str], str] = {}
         self.files: dict[tuple[str, str], bytes] = {}
@@ -132,7 +159,7 @@ class Github:
                 token = self.headers.get("Authorization") is not None
                 owner.requests.append((host, self.path, token, self.headers.get("Accept", "")))
                 owner.headers.append(dict(self.headers.items()))
-                return host, self.path
+                return owner.upstream(host, self.path)
 
             def _send(self, status: int, body: bytes = b"", headers: dict[str, str] | None = None):
                 self.send_response(status)
@@ -255,6 +282,9 @@ class Github:
                 client.sendall(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n")
                 return
             self.tunnels.append(words[1].rsplit(":", 1)[0])
+            if self.tunnels[-1] in self.unreachable:
+                client.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
+                return
             if self.refuse:
                 client.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
                 return
@@ -274,6 +304,21 @@ class Github:
             pass
         finally:
             client.close()
+
+    def mirror(self, prefix: str, host: str, path: str = "/") -> str:
+        """`https://MIRROR/PREFIX/…` serves what `https://HOST/PATH…` does; the mirror's URL."""
+        self.mirrored[prefix] = (host, path)
+        return f"https://{MIRROR}{prefix}"
+
+    def upstream(self, host: str, path: str) -> tuple[str, str]:
+        """Where a request is answered from: a mirrored path of MIRROR is its
+        upstream's, unless MIRROR has a file of its own there."""
+        if host != MIRROR or (host, path.split("?")[0]) in self.files:
+            return host, path
+        for prefix, (origin, below) in self.mirrored.items():
+            if path.startswith(prefix):
+                return origin, below + path[len(prefix):]
+        return host, path
 
     def publish(self, release: Release, host: str = WEB) -> Release:
         self.releases.setdefault((host, release.repo), []).insert(0, release)
