@@ -53,8 +53,8 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The shared fault-boundary vocabulary: one name per kind of effect, used by
-/// `MemFs` traces and by the real adapter's debug-build fault controls.
+/// The fault-boundary vocabulary: one name per kind of effect, in which
+/// `MemFs` records its trace and the explorer names a cut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Boundary {
     /// Opt-in read failures; excluded from the durability-only trace by default.

@@ -2,34 +2,45 @@
 //!
 //! `grip`: parses arguments, builds the host adapters (`RealFs` from the root,
 //! the `Host` snapshot, the current directory, the network, `exec` and the
-//! locks of the state directory) and wires them into `gripsack-cli`. Nothing
-//! else lives here, except the adapters of `self-update`
-//! (`commands/self_update.rs`), whose work is the engine's `update`.
-
-mod commands;
+//! locks of the state directory, and for `self-update` the clock, the locks
+//! of a directory, the running binary's path and a `Spawn` bounded for a
+//! `--version` probe) and wires them into `gripsack-cli`. Nothing else lives
+//! here.
 
 use clap::Parser;
-use gripsack_cli::cli::{Cli, SelfUpdateArgs};
+use gripsack_cli::cli::Cli;
 use gripsack_cli::commands::{Caps, StateLocks};
 use gripsack_cli::exit;
 use gripsack_cli::output::{Output, Terminal};
 use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::fetch::conda::locate;
+use gripsack_host::clock::MonotonicClock;
 use gripsack_host::fs::RealFs;
 use gripsack_host::locks::FlockLocks;
 use gripsack_host::net::spool::TempSpool;
 use gripsack_host::net::{NetEnv, RealNet};
 use gripsack_host::proc::conda::PinnedHelper;
-use gripsack_host::proc::{Limits, RealSpawn};
+use gripsack_host::proc::{
+    FrameByteLimit, InputByteLimit, Limits, RealSpawn, RetainedStderrLimit, StderrByteLimit,
+    StdoutByteLimit,
+};
 use gripsack_manifest::diag::{Code, Diagnostic};
 use std::io::IsTerminal;
+use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
-struct Carried;
-
-impl gripsack_cli::commands::Carried for Carried {
-    fn self_update(&self, args: SelfUpdateArgs, out: &mut Output<'_>) -> u8 {
-        commands::self_update::self_update(args, out)
+/// What a binary's `--version` may take and print: `self-update` asks the
+/// installed binary and the one it downloaded.
+fn probe() -> Limits {
+    Limits {
+        timeout: Duration::from_secs(10),
+        operation_deadline: None,
+        input_bytes: InputByteLimit::new(0),
+        line_bytes: FrameByteLimit::new(1024),
+        stdout_bytes: StdoutByteLimit::new(4096),
+        stderr_bytes: StderrByteLimit::new(4096),
+        retained_stderr_bytes: RetainedStderrLimit::new(1024),
     }
 }
 
@@ -79,6 +90,8 @@ fn main() -> ExitCode {
         .then(|| host.var(locate::VARIABLE).map(std::path::PathBuf::from))
         .flatten();
     let helper = PinnedHelper::new(unpinned, Limits::default());
+    // Taken before any request: Linux names the file this process runs.
+    let exe = std::env::current_exe().ok();
     let caps = Caps {
         fs: &RealFs::new("/"),
         host: &host,
@@ -91,6 +104,10 @@ fn main() -> ExitCode {
         state: state
             .as_ref()
             .map(|(locks, roots)| StateLocks { locks, roots }),
+        clock: &MonotonicClock::start(),
+        locks_at: &|dir: &Path| FlockLocks::new(dir),
+        exe: exe.as_deref(),
+        probe: &RealSpawn { limits: probe() },
     };
-    gripsack_cli::commands::dispatch(cli, &Carried, &caps, &mut out)
+    gripsack_cli::commands::dispatch(cli, &caps, &mut out)
 }

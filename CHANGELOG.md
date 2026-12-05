@@ -16,6 +16,10 @@ User-visible changes per release. Design decisions live in the
 - `self-update`'s own HTTP stack, and the cap-std filesystem primitives carried
   from 0.63 that only it still used
   ([#501](https://github.com/gripsack-dev/gripsack/issues/501)).
+- The debug-build filesystem fault controls `GRIPSACK_FS_TRACE`,
+  `GRIPSACK_FS_CUT` and `GRIPSACK_FS_FAULT`, which no test used, and the host
+  tests that restated the deleted 0.63 filesystem primitives over the
+  in-memory filesystem ([#571](https://github.com/gripsack-dev/gripsack/issues/571)).
 
 ### Changed
 

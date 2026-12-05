@@ -1,11 +1,7 @@
 //! Spec: docs/spec/store.md
 //!
 //! [`Fs`] over the `*at` syscalls (rustix), one directory descriptor
-//! per pinned directory. Every effect passes the shared fault boundary
-//! (`crate::fs::fault`), so the debug-build trace/cut controls
-//! (`GRIPSACK_FS_TRACE`, `GRIPSACK_FS_CUT`) see these calls exactly like
-//! the legacy primitives.
-use super::fault::{Boundary, operation};
+//! per pinned directory.
 use gripsack_engine::port::{Fs, FsRead, Metadata, Name, ObjectId, ObjectKind, Permissions};
 use rustix::fd::OwnedFd;
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
@@ -54,10 +50,6 @@ fn mode(permissions: Permissions) -> Mode {
     Mode::from_raw_mode(permissions.bits())
 }
 
-fn label(name: &Name) -> &Path {
-    name.as_path()
-}
-
 fn metadata(stat: rustix::fs::Stat) -> Metadata {
     let kind = match FileType::from_raw_mode(stat.st_mode) {
         FileType::RegularFile => ObjectKind::File,
@@ -89,23 +81,21 @@ impl FsRead for RealFs {
     }
 
     fn open_dir(&self, parent: &RealDir, name: &Name) -> io::Result<RealDir> {
-        operation(Boundary::Read, label(name), || {
-            let open = |flags: OFlags| {
-                rustix::fs::openat(
-                    &parent.0,
-                    name.as_os_str(),
-                    flags | OFlags::NOFOLLOW,
-                    Mode::empty(),
-                )
-            };
-            match open(DIR_FLAGS) {
-                // Not readable. It may still be searchable, which is all a
-                // walk through it needs (#547): `/home` at `0711`, another
-                // user's state directory.
-                Err(Errno::ACCESS) => Ok(RealDir(open(SEARCH_FLAGS)?)),
-                opened => Ok(RealDir(opened?)),
-            }
-        })
+        let open = |flags: OFlags| {
+            rustix::fs::openat(
+                &parent.0,
+                name.as_os_str(),
+                flags | OFlags::NOFOLLOW,
+                Mode::empty(),
+            )
+        };
+        match open(DIR_FLAGS) {
+            // Not readable. It may still be searchable, which is all a
+            // walk through it needs (#547): `/home` at `0711`, another
+            // user's state directory.
+            Err(Errno::ACCESS) => Ok(RealDir(open(SEARCH_FLAGS)?)),
+            opened => Ok(RealDir(opened?)),
+        }
     }
 
     fn open_file_with_metadata(
@@ -113,74 +103,64 @@ impl FsRead for RealFs {
         parent: &RealDir,
         name: &Name,
     ) -> io::Result<(RealFile, Metadata)> {
-        operation(Boundary::Read, label(name), || {
-            // O_NONBLOCK: a FIFO at `name` is refused below instead of
-            // blocking the open until a writer appears (as `crate::fs`
-            // does for special-file admission). It is inert on regular files.
-            let fd = rustix::fs::openat(
-                &parent.0,
-                name.as_os_str(),
-                OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-                Mode::empty(),
-            )?;
-            let meta = metadata(rustix::fs::fstat(&fd)?);
-            match meta.kind {
-                ObjectKind::File => Ok((RealFile(fd), meta)),
-                ObjectKind::Dir => Err(Errno::ISDIR.into()),
-                _ => Err(Errno::INVAL.into()),
-            }
-        })
+        // O_NONBLOCK: a FIFO at `name` is refused below instead of
+        // blocking the open until a writer appears (as `crate::fs`
+        // does for special-file admission). It is inert on regular files.
+        let fd = rustix::fs::openat(
+            &parent.0,
+            name.as_os_str(),
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::empty(),
+        )?;
+        let meta = metadata(rustix::fs::fstat(&fd)?);
+        match meta.kind {
+            ObjectKind::File => Ok((RealFile(fd), meta)),
+            ObjectKind::Dir => Err(Errno::ISDIR.into()),
+            _ => Err(Errno::INVAL.into()),
+        }
     }
 
     fn read_file(&self, file: &RealFile) -> io::Result<Vec<u8>> {
-        operation(Boundary::Read, Path::new("<file>"), || {
-            let mut out = Vec::new();
-            let mut chunk = [0u8; 8192];
-            loop {
-                match rustix::io::pread(&file.0, &mut chunk, out.len() as u64) {
-                    Ok(0) => return Ok(out),
-                    Ok(n) => out.extend_from_slice(&chunk[..n]),
-                    Err(Errno::INTR) => {}
-                    Err(error) => return Err(error.into()),
-                }
+        let mut out = Vec::new();
+        let mut chunk = [0u8; 8192];
+        loop {
+            match rustix::io::pread(&file.0, &mut chunk, out.len() as u64) {
+                Ok(0) => return Ok(out),
+                Ok(n) => out.extend_from_slice(&chunk[..n]),
+                Err(Errno::INTR) => {}
+                Err(error) => return Err(error.into()),
             }
-        })
+        }
     }
 
     fn read_link(&self, parent: &RealDir, name: &Name) -> io::Result<PathBuf> {
-        operation(Boundary::Read, label(name), || {
-            let target = rustix::fs::readlinkat(&parent.0, name.as_os_str(), Vec::new())?;
-            Ok(PathBuf::from(bytes_to_os(target.into_bytes())))
-        })
+        let target = rustix::fs::readlinkat(&parent.0, name.as_os_str(), Vec::new())?;
+        Ok(PathBuf::from(bytes_to_os(target.into_bytes())))
     }
 
     fn metadata(&self, parent: &RealDir, name: &Name) -> io::Result<Metadata> {
-        operation(Boundary::Read, label(name), || {
-            let stat = rustix::fs::statat(&parent.0, name.as_os_str(), AtFlags::SYMLINK_NOFOLLOW)?;
-            Ok(metadata(stat))
-        })
+        let stat = rustix::fs::statat(&parent.0, name.as_os_str(), AtFlags::SYMLINK_NOFOLLOW)?;
+        Ok(metadata(stat))
     }
 
     fn read_dir(&self, dir: &RealDir) -> io::Result<Vec<Name>> {
-        operation(Boundary::Read, Path::new("<dir>"), || {
-            let mut names = Vec::new();
-            // A handle that only searches (`open_dir`) is not open for
-            // reading: the directory refuses to be listed.
-            let listable = |error: Errno| match error {
-                Errno::BADF => Errno::ACCESS,
-                other => other,
-            };
-            for entry in rustix::fs::Dir::read_from(&dir.0).map_err(listable)? {
-                let entry = entry.map_err(listable)?;
-                let bytes = entry.file_name().to_bytes();
-                if bytes == b"." || bytes == b".." {
-                    continue;
-                }
-                names.push(Name::new(bytes_to_os(bytes.to_vec()))?);
+        let mut names = Vec::new();
+        // A handle that only searches (`open_dir`) is not open for
+        // reading: the directory refuses to be listed.
+        let listable = |error: Errno| match error {
+            Errno::BADF => Errno::ACCESS,
+            other => other,
+        };
+        for entry in rustix::fs::Dir::read_from(&dir.0).map_err(listable)? {
+            let entry = entry.map_err(listable)?;
+            let bytes = entry.file_name().to_bytes();
+            if bytes == b"." || bytes == b".." {
+                continue;
             }
-            names.sort();
-            Ok(names)
-        })
+            names.push(Name::new(bytes_to_os(bytes.to_vec()))?);
+        }
+        names.sort();
+        Ok(names)
     }
 }
 
@@ -191,23 +171,19 @@ impl Fs for RealFs {
         name: &Name,
         permissions: Permissions,
     ) -> io::Result<()> {
-        operation(Boundary::Mkdir, label(name), || {
-            Ok(rustix::fs::mkdirat(
-                &parent.0,
-                name.as_os_str(),
-                mode(permissions),
-            )?)
-        })
+        Ok(rustix::fs::mkdirat(
+            &parent.0,
+            name.as_os_str(),
+            mode(permissions),
+        )?)
     }
 
     fn remove_dir(&self, parent: &RealDir, name: &Name) -> io::Result<()> {
-        operation(Boundary::Unlink, label(name), || {
-            Ok(rustix::fs::unlinkat(
-                &parent.0,
-                name.as_os_str(),
-                AtFlags::REMOVEDIR,
-            )?)
-        })
+        Ok(rustix::fs::unlinkat(
+            &parent.0,
+            name.as_os_str(),
+            AtFlags::REMOVEDIR,
+        )?)
     }
 
     fn create_file(
@@ -216,56 +192,42 @@ impl Fs for RealFs {
         name: &Name,
         permissions: Permissions,
     ) -> io::Result<RealFile> {
-        // Creation is where the new name begins; the fault vocabulary has no
-        // separate create boundary, so it is attributed to the write.
-        operation(Boundary::Write, label(name), || {
-            Ok(RealFile(rustix::fs::openat(
-                &parent.0,
-                name.as_os_str(),
-                OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
-                mode(permissions),
-            )?))
-        })
+        Ok(RealFile(rustix::fs::openat(
+            &parent.0,
+            name.as_os_str(),
+            OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            mode(permissions),
+        )?))
     }
 
     fn write(&self, file: &mut RealFile, mut bytes: &[u8]) -> io::Result<()> {
-        operation(Boundary::Write, Path::new("<file>"), || {
-            while !bytes.is_empty() {
-                match rustix::io::write(&file.0, bytes) {
-                    Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
-                    Ok(n) => bytes = &bytes[n..],
-                    Err(Errno::INTR) => {}
-                    Err(error) => return Err(error.into()),
-                }
+        while !bytes.is_empty() {
+            match rustix::io::write(&file.0, bytes) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => bytes = &bytes[n..],
+                Err(Errno::INTR) => {}
+                Err(error) => return Err(error.into()),
             }
-            Ok(())
-        })
+        }
+        Ok(())
     }
 
     fn set_mode(&self, file: &RealFile, permissions: Permissions) -> io::Result<()> {
-        operation(Boundary::Mode, Path::new("<file>"), || {
-            Ok(rustix::fs::fchmod(&file.0, mode(permissions))?)
-        })
+        Ok(rustix::fs::fchmod(&file.0, mode(permissions))?)
     }
 
     fn set_dir_mode(&self, dir: &RealDir, permissions: Permissions) -> io::Result<()> {
-        operation(Boundary::Mode, Path::new("<dir>"), || {
-            Ok(rustix::fs::fchmod(&dir.0, mode(permissions))?)
-        })
+        Ok(rustix::fs::fchmod(&dir.0, mode(permissions))?)
     }
 
     fn sync_file(&self, file: &RealFile) -> io::Result<()> {
         // assume: A2
-        operation(Boundary::FileSync, Path::new("<file>"), || {
-            Ok(rustix::fs::fsync(&file.0)?)
-        })
+        Ok(rustix::fs::fsync(&file.0)?)
     }
 
     fn sync_dir(&self, dir: &RealDir) -> io::Result<()> {
         // assume: A2
-        operation(Boundary::DirSync, Path::new("<dir>"), || {
-            Ok(rustix::fs::fsync(&dir.0)?)
-        })
+        Ok(rustix::fs::fsync(&dir.0)?)
     }
 
     fn rename(
@@ -276,14 +238,12 @@ impl Fs for RealFs {
         to: &Name,
     ) -> io::Result<()> {
         // assume: A1
-        operation(Boundary::FilePublish, label(to), || {
-            Ok(rustix::fs::renameat(
-                &from_dir.0,
-                from.as_os_str(),
-                &to_dir.0,
-                to.as_os_str(),
-            )?)
-        })
+        Ok(rustix::fs::renameat(
+            &from_dir.0,
+            from.as_os_str(),
+            &to_dir.0,
+            to.as_os_str(),
+        )?)
     }
 
     fn rename_noreplace(
@@ -294,15 +254,13 @@ impl Fs for RealFs {
         to: &Name,
     ) -> io::Result<()> {
         // assume: A1
-        operation(Boundary::TreePublish, label(to), || {
-            Ok(rustix::fs::renameat_with(
-                &from_dir.0,
-                from.as_os_str(),
-                &to_dir.0,
-                to.as_os_str(),
-                RenameFlags::NOREPLACE,
-            )?)
-        })
+        Ok(rustix::fs::renameat_with(
+            &from_dir.0,
+            from.as_os_str(),
+            &to_dir.0,
+            to.as_os_str(),
+            RenameFlags::NOREPLACE,
+        )?)
     }
 
     fn exchange(
@@ -313,31 +271,25 @@ impl Fs for RealFs {
         second: &Name,
     ) -> io::Result<()> {
         // assume: A1
-        operation(Boundary::Exchange, label(second), || {
-            Ok(rustix::fs::renameat_with(
-                &first_dir.0,
-                first.as_os_str(),
-                &second_dir.0,
-                second.as_os_str(),
-                RenameFlags::EXCHANGE,
-            )?)
-        })
+        Ok(rustix::fs::renameat_with(
+            &first_dir.0,
+            first.as_os_str(),
+            &second_dir.0,
+            second.as_os_str(),
+            RenameFlags::EXCHANGE,
+        )?)
     }
 
     fn unlink(&self, parent: &RealDir, name: &Name) -> io::Result<()> {
-        operation(Boundary::Unlink, label(name), || {
-            Ok(rustix::fs::unlinkat(
-                &parent.0,
-                name.as_os_str(),
-                AtFlags::empty(),
-            )?)
-        })
+        Ok(rustix::fs::unlinkat(
+            &parent.0,
+            name.as_os_str(),
+            AtFlags::empty(),
+        )?)
     }
 
     fn symlink(&self, parent: &RealDir, name: &Name, target: &Path) -> io::Result<()> {
-        operation(Boundary::Symlink, label(name), || {
-            Ok(rustix::fs::symlinkat(target, &parent.0, name.as_os_str())?)
-        })
+        Ok(rustix::fs::symlinkat(target, &parent.0, name.as_os_str())?)
     }
 
     fn hard_link(
@@ -347,15 +299,13 @@ impl Fs for RealFs {
         to_dir: &RealDir,
         to: &Name,
     ) -> io::Result<()> {
-        operation(Boundary::Link, label(to), || {
-            Ok(rustix::fs::linkat(
-                &from_dir.0,
-                from.as_os_str(),
-                &to_dir.0,
-                to.as_os_str(),
-                AtFlags::empty(),
-            )?)
-        })
+        Ok(rustix::fs::linkat(
+            &from_dir.0,
+            from.as_os_str(),
+            &to_dir.0,
+            to.as_os_str(),
+            AtFlags::empty(),
+        )?)
     }
 }
 
