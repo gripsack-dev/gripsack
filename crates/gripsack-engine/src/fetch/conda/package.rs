@@ -92,6 +92,7 @@ fn verified<F: Fs>(fs: &F, dir: &F::Dir, fetch: &Fetch) -> Result<Verified, Pack
             url: fetch.url().to_owned(),
             expected: fetch.sha256(),
             actual: hashed.digest(),
+            via: fetch.via().cloned().map(Box::new),
         }
         .into());
     }

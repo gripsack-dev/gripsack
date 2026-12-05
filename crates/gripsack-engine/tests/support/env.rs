@@ -12,6 +12,7 @@ use gripsack_engine::port::{
     FsRead, Host, MemDir, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings, Status,
 };
 use gripsack_engine::store::Sha256;
+use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::diag::Sources;
 use gripsack_manifest::lock::{self, Lock};
 use gripsack_manifest::model::Manifest;
@@ -135,6 +136,8 @@ pub struct World {
     pub host: Host,
     pub network: NetSettings,
     pub state: State<MemDir>,
+    /// The machine's download mirrors.
+    pub mirrors: Vec<Rule>,
 }
 
 impl World {
@@ -156,6 +159,7 @@ impl World {
             host: Host::default(),
             network: NetSettings::default(),
             state,
+            mirrors: Vec::new(),
         }
     }
 
@@ -171,6 +175,7 @@ impl World {
             network: &self.network,
             state: &self.state,
             workspace: Path::new(WORKSPACE),
+            mirrors: &self.mirrors,
             limits: FetchLimits::default(),
             time: Duration::from_secs(60),
         }

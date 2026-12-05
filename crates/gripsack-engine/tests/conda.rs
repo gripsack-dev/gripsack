@@ -244,6 +244,7 @@ fn a_download_with_other_bytes_is_never_extracted() {
         url,
         expected,
         actual,
+        ..
     }) = &error
     else {
         panic!("{error}");

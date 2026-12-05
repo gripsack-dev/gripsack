@@ -53,10 +53,17 @@ fn failure(error: &EnvError) -> Report {
         EnvError::Git { .. } => {
             "check that `git` is installed and that the repository can be reached"
         }
-        // What a refused request says about its token (`NET-6`), else a retry.
-        EnvError::Fetch { help, .. } => help.as_deref().unwrap_or(
-            "run the command again; if it fails the same way, `grip update` moves the pin",
-        ),
+        // What a refused request says about its token (`NET-6`); bytes a
+        // mirror served that are not the lock's; else a retry.
+        EnvError::Fetch { help, source, .. } => match (help, source.via(), source.code()) {
+            (Some(help), _, _) => help.as_str(),
+            (None, Some(_), Some("E0301" | "E0302")) => {
+                "the mirror does not serve upstream's bytes: have it serve them, or remove the rule; upstream is never asked instead"
+            }
+            (None, _, _) => {
+                "run the command again; if it fails the same way, `grip update` moves the pin"
+            }
+        },
         EnvError::Conda { .. } => {
             "check the network, or set `GRIPSACK_CONDA_HELPER` to the `gripsack-conda` of this release; run the command again"
         }
@@ -148,7 +155,7 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     let found = workspace::discover(caps.fs, caps.host, start, told.scope)?;
     // Step 1 of the launch protocol: complete the lock if allowed.
     if !told.locked {
-        lock::complete(caps, &found, start, out)?;
+        lock::complete(caps, &found, start, None, out)?;
     }
     let environment = resolved(
         caps.fs,
@@ -162,6 +169,7 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     let (Some(location), Some(state_locks)) = (state::location(caps.host), &caps.state) else {
         return Err(no_state());
     };
+    let mirrors = lock::machine_mirrors(caps.fs, caps.host)?;
     let outcome = env::open_state(caps.fs, &location).and_then(|state| {
         let sync = SyncCaps {
             fs: caps.fs,
@@ -174,6 +182,7 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             network: caps.network,
             state: &state,
             workspace: &found.path,
+            mirrors: &mirrors,
             limits: FetchLimits::default(),
             time: DOWNLOAD_TIME,
         };

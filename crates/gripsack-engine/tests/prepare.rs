@@ -14,6 +14,7 @@ use gripsack_engine::port::{
     NetSettings, ObjectKind, Permissions, Status,
 };
 use gripsack_engine::store::Sha256;
+use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::names::EnvName;
 use gripsack_manifest::resolve::{HostFacts, resolve};
 use std::io::ErrorKind;
@@ -434,6 +435,7 @@ struct Machine {
     spawn: MemSpawn,
     state: State<MemDir>,
     host: Host,
+    mirrors: Vec<Rule>,
 }
 
 impl Machine {
@@ -444,18 +446,30 @@ impl Machine {
             spawn,
             state,
             host: support::world::host(Some((2, 39))),
+            mirrors: Vec::new(),
         }
     }
 
     /// Prepare the default environment of [`TREES`] from `lock`, for the
     /// workspace at `workspace`.
     fn prepare(&self, lock: &str, workspace: &str) -> Result<Prepared, EnvError> {
-        let m = manifest(TREES);
+        self.prepare_from(TREES, lock, workspace, &MemNet::new())
+    }
+
+    /// Prepare the default environment of `text` from `lock`, over `net`.
+    fn prepare_from(
+        &self,
+        text: &str,
+        lock: &str,
+        workspace: &str,
+        net: &MemNet,
+    ) -> Result<Prepared, EnvError> {
+        let m = manifest(text);
         let lock = read_text(lock);
         let env = resolve(&m, &lock, None, &HostFacts::default()).unwrap();
         let caps = SyncCaps {
             fs: &*self.fs,
-            net: &MemNet::new(),
+            net,
             spool: &MemSpool::new(),
             locks: &MemLocks::new(),
             spawn: &self.spawn,
@@ -464,6 +478,7 @@ impl Machine {
             network: &NetSettings::default(),
             state: &self.state,
             workspace: Path::new(workspace),
+            mirrors: &self.mirrors,
             limits: FetchLimits::default(),
             time: Duration::from_secs(60),
         };
@@ -645,3 +660,122 @@ fn a_path_tool_links_its_commands_into_the_workspace() {
     // The store object is shared.
     assert_eq!(other.objects, prepared.objects);
 }
+
+/// The machine's mirror for the hosts of the tests: `example.org` from
+/// inside the network.
+fn mirror() -> Vec<Rule> {
+    vec![Rule {
+        from: b"https://example.org/".to_vec(),
+        to: b"https://mirror.corp.example/org/".to_vec(),
+    }]
+}
+
+const VIA: &str = "asked through the mirror rule `\"https://example.org/\" = \"https://mirror.corp.example/org/\"`";
+
+// A locked download is asked from the mirror the machine's rule names, and
+// from nowhere else; the lock's digests decide as without a mirror.
+#[test]
+fn a_download_is_fetched_through_the_machines_mirror() {
+    let mut world = World::new();
+    world.mirrors = mirror();
+    world.net = MemNet::new()
+        .serve(
+            "https://mirror.corp.example/org/dist/tool.tar",
+            archive("tool"),
+        )
+        .serve(
+            "https://mirror.corp.example/org/dist/gcc.tar",
+            archive("gcc"),
+        );
+    let direct = World::new();
+    let cpp = resolved(Some("cpp"));
+    let through = prepare(&cpp, &world.sync_caps()).unwrap();
+    assert_eq!(through, prepare(&cpp, &direct.sync_caps()).unwrap());
+    assert_eq!(
+        world.net.requests(),
+        [
+            "https://mirror.corp.example/org/dist/gcc.tar",
+            "https://mirror.corp.example/org/dist/tool.tar"
+        ]
+    );
+    assert_eq!(world.names("store"), direct.names("store"));
+
+    // The mirror serves other bytes: refused with the rule named, and
+    // nothing is unpacked or published.
+    let mut other = World::new();
+    other.mirrors = mirror();
+    other.net = MemNet::new().serve(
+        "https://mirror.corp.example/org/dist/tool.tar",
+        archive("gcc"),
+    );
+    let error = prepare(&resolved(None), &other.sync_caps()).unwrap_err();
+    assert_eq!(error.code(), Some("E0301"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("https://mirror.corp.example/org/dist/tool.tar"),
+        "{error}"
+    );
+    assert!(error.to_string().ends_with(VIA), "{error}");
+    for directory in ["store", "staging", "envs"] {
+        assert!(other.names(directory).is_empty(), "{directory}");
+    }
+
+    // The mirror does not answer: `E0305` with the rule, and no fallback
+    // to upstream.
+    let mut silent = World::new();
+    silent.mirrors = mirror();
+    silent.net = MemNet::new().serve(&url("tool"), archive("tool"));
+    let error = prepare(&resolved(None), &silent.sync_caps()).unwrap_err();
+    assert_eq!(error.code(), Some("E0305"), "{error}");
+    assert!(error.to_string().contains(VIA), "{error}");
+    assert_eq!(
+        silent.net.requests(),
+        ["https://mirror.corp.example/org/dist/tool.tar"]
+    );
+}
+
+#[test]
+fn a_git_tool_is_checked_out_through_the_machines_mirror() {
+    let (_, lock) = locked_trees();
+    let tree = locked_tree(&lock);
+    let fs = Arc::new(MemFs::new());
+    let mut second = Machine::new(Arc::clone(&fs), git(&fs, HELLO, None));
+    second.mirrors = mirror();
+    let prepared = second.prepare(&lock, "/ws").unwrap();
+    assert_eq!(prepared.objects, [tree]);
+    // The remote `git` fetches from is the mirror's.
+    let urls: Vec<String> = second
+        .spawn
+        .launches()
+        .iter()
+        .flat_map(|launch| launch.args.iter())
+        .filter_map(|arg| arg.to_str())
+        .filter(|arg| arg.starts_with("https://"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(urls, ["https://mirror.corp.example/org/o/repo.git"]);
+
+    // Another tree behind the mirror: `E0302`, with the rule.
+    let fs = Arc::new(MemFs::new());
+    let mut other = Machine::new(Arc::clone(&fs), git(&fs, b"#!/bin/sh\necho other\n", None));
+    other.mirrors = mirror();
+    let error = other.prepare(&lock, "/ws").unwrap_err();
+    assert_eq!(error.code(), Some("E0302"), "{error}");
+    assert!(error.to_string().ends_with(VIA), "{error}");
+    assert!(other.names("store").is_empty());
+
+    // `git` fails behind the mirror: `E0305`, with the rule.
+    let fs = Arc::new(MemFs::new());
+    let mut failing = Machine::new(Arc::clone(&fs), git(&fs, HELLO, Some("fetch")));
+    failing.mirrors = mirror();
+    let error = failing.prepare(&lock, "/ws").unwrap_err();
+    assert_eq!(error.code(), Some("E0305"), "{error}");
+    assert!(
+        error.to_string().starts_with(&format!(
+            "`repo` was not fetched from `https://example.org/o/repo.git`, {VIA}: "
+        )),
+        "{error}"
+    );
+}
+
