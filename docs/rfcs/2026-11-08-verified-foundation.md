@@ -2,10 +2,10 @@
 rfc: "2026-11-08-verified-foundation"
 title: "Build a Lean-proved transaction kernel and explicit storage protocols"
 status: "accepted"
-implementation: "in-progress"
+implementation: "partial"
 authors: ["tknawara"]
 created: "2026-11-08"
-updated: "2026-11-22"
+updated: "2026-12-05"
 issue: "https://github.com/gripsack-dev/gripsack/issues/306"
 milestone: "Later"
 supersedes: ["2026-09-10-verified-policy-kernels", "2026-09-24-handover-bundle-import"]
@@ -14,6 +14,8 @@ blocked_on: []
 legacy_id: "0056"
 ---
 
+
+> **1.0 note (2026-12-05).** The [1.0 RFC](2026-12-04-gripsack-0-7.md) amends this record and does not supersede it. Its deployment model replaced the undo journal and the apply, rollback and recover machines, with their Lean and their claims. Kept: the rings, the toolchain and the proof gate, and the proved modules K4 (retention), K5 (the block splice) and K6 (numbering and transaction identity), now claims of [deploy.md](../spec/deploy.md) and [gc.md](../spec/gc.md). [#306](https://github.com/gripsack-dev/gripsack/issues/306) is closed.
 
 > **Removal note (2026-12-04).** TLAPS proofs, runners and the generated-guarantees ledger were deleted in 0.7.0 ([#313](https://github.com/gripsack-dev/gripsack/issues/313), [#380](https://github.com/gripsack-dev/gripsack/issues/380)); TLAPS references below are historical.
 # RFC: Build a Lean-proved transaction kernel and explicit storage protocols
