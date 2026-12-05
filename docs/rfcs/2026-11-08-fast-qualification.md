@@ -161,9 +161,10 @@ such failure is a harness bug to fix, not a reason to serialize.
 ### D5. Mutant calibration in parallel
 
 `proofs/mutants.py` runs the 14 calibrations through a thread pool
-(`PROOF_MUTANT_JOBS`, default 4 — each is one Charon/Aeneas run plus a
-scratch `lake build` whose Lean processes load mathlib, ~1–2 GiB each;
-4 bounds the gate at ≈8 GiB). Each mutant's output is captured and
+(`PROOF_MUTANT_JOBS`, default a third of the cores, between 4 and 12 — each
+is one Charon/Aeneas run plus a scratch `lake build` of only the theorem
+files the mutation reaches (D-0077), whose Lean processes load mathlib,
+~1–2 GiB each; theorem-file builds are capped at half the cores). Each mutant's output is captured and
 printed whole, in declaration order, so the evidence log reads exactly as
 before. Pass/fail semantics are unchanged: every mutant still runs, every
 expected theorem must fail and nothing else may.
