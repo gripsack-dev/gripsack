@@ -4,6 +4,7 @@ through a process root, and an environment root written by hand. With
 generation still applies with nothing to do, the running tool keeps its files,
 and every root's environment still resolves.
 """
+import fcntl
 import os
 import subprocess
 import time
@@ -23,6 +24,16 @@ def host(tmp_path):
     host = ReleaseHost(tmp_path / "release-host")
     yield host
     host.stop()
+
+
+def held(root) -> bool:
+    """Whether a process holds the lock of its root, as `gc` asks."""
+    with open(root) as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        return False
 
 
 def wait_until(condition, seconds=10.0):
@@ -54,7 +65,7 @@ def test_gc_keeps_what_is_live(sandbox, host):
     roots = state / "roots/processes"
     wait_until(lambda: roots.is_dir() and len(list(roots.iterdir())) == 1)
     [root] = roots.iterdir()
-    wait_until(lambda: len(root.read_text().splitlines()) >= 2)
+    wait_until(lambda: len(root.read_text().splitlines()) >= 2 and held(root))
     kind, env = root.read_text().splitlines()[0].split()
     assert kind == "env"
     link = state / "envs" / env / "bin/slow"
