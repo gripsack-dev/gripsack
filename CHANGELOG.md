@@ -6,6 +6,13 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Changed
+
+- `grip generations`, `grip status` and `grip doctor`, which this candidate
+  lists and does not have, answer `E0701` with the release that brings them
+  (1.0.0) and what to use until then, instead of calling the build a
+  development build ([#484](https://github.com/gripsack-dev/gripsack/issues/484)).
+
 
 ## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze
 

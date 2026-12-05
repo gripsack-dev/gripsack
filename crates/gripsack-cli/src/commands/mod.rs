@@ -28,8 +28,8 @@ use gripsack_manifest::resolve::{self, HostFacts};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// The release that brings the commands this development build lists and
-/// does not have yet.
+/// The release that brings the commands this build lists and does not have
+/// yet: a release candidate or a build from source of it.
 const THIS_RELEASE: &str = "1.0.0";
 
 /// A command whose name is taken and that this build cannot run: its name,
@@ -45,7 +45,12 @@ struct Later {
 const EDIT: &str = "until then, edit `[tools]` in `gripsack.toml` and run `grip lock`";
 const ADOPT: &str = "until then, copy the file into `home/` and run `grip apply --take-over PATH`";
 const LAUNCH: &str = "until then, `grip run -- COMMAND` and `grip shell` use the environment";
-const DEVELOPMENT: &str = "this is a development build: the release has the command";
+const UNRELEASED: &str =
+    "a release candidate or a build from source can lack a command of its release";
+const GENERATIONS: &str = "until then, they are the numbered directories of `generations/` in the state directory, and `grip rollback N` returns to one";
+const STATUS: &str = "until then, `grip plan` lists every destination of the home and `grip plan --check` says whether it is applied";
+const DOCTOR: &str =
+    "until then, `grip check` checks the file and the lock; nothing checks the store again";
 
 /// A name reserved in 1.0.0 (docs/spec/cli.md).
 fn reserved(name: &'static str, release: &'static str, until: &'static str) -> Later {
@@ -57,13 +62,18 @@ fn reserved(name: &'static str, release: &'static str, until: &'static str) -> L
     }
 }
 
-/// A command of 1.0.0 that this development build lacks.
+/// A command of 1.0.0 that this build lacks.
 fn unbuilt(name: &'static str) -> Later {
+    unbuilt_until(name, UNRELEASED)
+}
+
+/// A command of 1.0.0 that this build lacks, and what does instead.
+fn unbuilt_until(name: &'static str, until: &'static str) -> Later {
     Later {
         name,
         release: THIS_RELEASE,
         reserved: false,
-        until: DEVELOPMENT,
+        until,
     }
 }
 
@@ -76,7 +86,7 @@ fn not_here(later: &Later) -> Report {
         )
     } else {
         format!(
-            "`grip {}` is not built yet and arrives in {}",
+            "`grip {}` is not in this build and arrives in {}",
             later.name, later.release
         )
     };
@@ -264,10 +274,10 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         Command::Rollback { generation } => {
             return deploy::deploy(caps, told, deploy::Asked::Rollback { generation }, out);
         }
-        Command::Generations => unbuilt("generations"),
-        Command::Status { .. } => unbuilt("status"),
+        Command::Generations => unbuilt_until("generations", GENERATIONS),
+        Command::Status { .. } => unbuilt_until("status", STATUS),
         Command::Gc { .. } => unbuilt("gc"),
-        Command::Doctor { .. } => unbuilt("doctor"),
+        Command::Doctor { .. } => unbuilt_until("doctor", DOCTOR),
         // The binary's own until #501: `status` hands it over and never
         // passes it here.
         Command::SelfUpdate(_) => unbuilt("self-update"),
