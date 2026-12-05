@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0602","severity":"error","message":"the manifest of generation 1 cannot be read: it is missing","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"nothing was deleted: roll back or apply so that the generation is whole, or move its directory out of `generations/`"}]}

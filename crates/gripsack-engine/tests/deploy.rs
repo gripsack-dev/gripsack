@@ -495,3 +495,148 @@ fn what_cannot_be_a_destination_is_refused_at_stage() {
     assert!(temporaries(&fs).is_empty());
     let _ = fs.read_dir(&dir(&fs, HOME).unwrap()).unwrap();
 }
+
+/// Every name below the state directory, generation numbers as `N` and
+/// digests as `D`, and nothing inside an object. `generations/high-water`,
+/// `hooks/NAME` and a file under `roots/` appear when a prune, a hook that
+/// exits 0, a `sync` or a launch first write one.
+fn layout(fs: &gripsack_engine::port::MemFs) -> Vec<String> {
+    let mut seen: Vec<String> = tree(fs, STATE)
+        .into_iter()
+        .map(|path| {
+            path.strip_prefix(&format!("{STATE}/"))
+                .unwrap()
+                .split('/')
+                .map(|part| {
+                    if part.len() == 64 && part.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        "D".to_owned()
+                    } else if part.parse::<u64>().is_ok() {
+                        "N".to_owned()
+                    } else {
+                        part.to_owned()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .filter(|path| {
+            // Inside an object the store's own layout holds.
+            let mut parts = path.split('/');
+            !matches!(
+                (parts.next(), parts.next(), parts.next()),
+                (Some("store" | "private"), Some("D"), Some(_))
+            )
+        })
+        .collect();
+    seen.sort();
+    seen.dedup();
+    seen
+}
+
+// claim: DEP-23
+#[test]
+fn a_fresh_apply_has_the_state_table_layout() {
+    let fs = world();
+    write(&fs, &home(".taken"), b"the user's\n", 0o644);
+    take_over(
+        &fs,
+        &Plan::new()
+            .link("~/.a", b"a\n")
+            .copy("~/.taken", b"ours\n", false)
+            .block("~/.profile", b"x\n")
+            .hook("hello", b"#!/bin/sh\nexit 0\n"),
+    )
+    .unwrap();
+    let wanted = [
+        "current",
+        "envs",
+        "format",
+        "generations",
+        "generations/N",
+        "generations/N/bin",
+        "generations/N/home",
+        "generations/N/home/.a",
+        "generations/N/manifest",
+        "generations/N/root",
+        "generations/N/session",
+        "generations/N/session/env.fish",
+        "generations/N/session/env.sh",
+        "hooks",
+        "locks",
+        "private",
+        "private/D",
+        "roots",
+        "roots/displaced",
+        "roots/processes",
+        "roots/projects",
+        "staging",
+        "store",
+        "store/D",
+    ];
+    assert_eq!(layout(&fs), wanted);
+    assert!(
+        matches!(found(&fs, &format!("{STATE}/format")), Found::File(bytes, 0o600) if bytes == b"1\n")
+    );
+}
+
+/// Everything below `path`, with what each file holds.
+fn contents(fs: &gripsack_engine::port::MemFs, path: &str) -> Vec<(String, Found)> {
+    tree(fs, path)
+        .into_iter()
+        .map(|entry| {
+            let here = found(fs, &entry);
+            (entry, here)
+        })
+        .collect()
+}
+
+// claim: DEP-24
+#[test]
+fn state_another_release_wrote_is_refused_and_left_as_it_was() {
+    use gripsack_engine::env::{EnvError, open_state};
+    use gripsack_engine::store::StoreError;
+    use std::path::Path;
+    let refused = |error: EnvError| matches!(error, EnvError::State(StoreError::Predates { .. }));
+    // An earlier grip's state: files, and no `format`.
+    for (file, bytes) in [
+        ("version", &b"0.63.0\n"[..]),
+        ("tools/rg/manifest.json", b"{}"),
+        ("current", b"generations/3"),
+    ] {
+        let fs = gripsack_engine::port::MemFs::new();
+        write(&fs, &format!("{STATE}/{file}"), bytes, 0o600);
+        let before = contents(&fs, STATE);
+        let error = open_state(&fs, Path::new(STATE)).unwrap_err();
+        assert!(refused(error), "{file}");
+        assert_eq!(contents(&fs, STATE), before, "{file}");
+    }
+    // A format this grip does not read.
+    let fs = world();
+    write(&fs, &format!("{STATE}/format"), b"2\n", 0o600);
+    let before = contents(&fs, STATE);
+    let error = open_state(&fs, Path::new(STATE)).unwrap_err();
+    assert!(error.to_string().contains("`2`"), "{error}");
+    assert!(refused(error));
+    let error = gripsack_engine::deploy::current(&fs, Path::new(STATE)).unwrap_err();
+    assert_eq!(error.code(), "E0502");
+    assert_eq!(contents(&fs, STATE), before);
+    // An empty directory, or one with only the locks, is new: it is marked.
+    for locks in [false, true] {
+        let fs = gripsack_engine::port::MemFs::new();
+        let root = fs.root().unwrap();
+        let state = name(STATE.trim_start_matches('/'));
+        fs.create_dir(&root, &state, Permissions::new(0o711))
+            .unwrap();
+        if locks {
+            let state = fs.open_dir(&root, &state).unwrap();
+            fs.create_dir(&state, &name("locks"), Permissions::new(0o700))
+                .unwrap();
+        }
+        open_state(&fs, Path::new(STATE)).unwrap();
+        assert_eq!(
+            found(&fs, &format!("{STATE}/format")),
+            Found::File(b"1\n".to_vec(), 0o600)
+        );
+        open_state(&fs, Path::new(STATE)).unwrap();
+    }
+}

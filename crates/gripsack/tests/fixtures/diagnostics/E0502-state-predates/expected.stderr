@@ -1,3 +1,3 @@
-error[E0502]: the state directory `/state` was written by a grip before 1.0
+error[E0502]: the state directory was written by a grip before 1.0: it has no `format`
  |
- = help: move it aside and apply again: 1.0 starts a new state directory
+ = help: move the state directory aside and run the command again: 1.0 starts a new one

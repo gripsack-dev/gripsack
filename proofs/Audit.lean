@@ -30,10 +30,6 @@ def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
   floor, not yet published, and vacuous applies publish nothing; a flip binds
   a transaction that differs from the one it replaces, and transaction
   identity is byte-exact.
-* K4, retention: no plan while recovery is pending or the current generation
-  has no directory; a retired generation is pruned oldest first and never
-  current; deletions are the candidates no retained manifest or external root
-  names; the retained generations are closed under predecessors.
 * K5, managed blocks: bytes outside the owner's blocks are preserved exactly
   by upsert and removal, an upsert's output upserts to itself and reads back
   as the rendered block, a block is removed only if intact, a non-file host and
@@ -83,16 +79,16 @@ New in 1.0:
   destination only as `decide` says, a restore in one command with the bits
   that were displaced. The predicates these are stated with are the kernel's
   own: `private`, `identical`, `exactly` and `known` compute `Private`, `Is`,
-  `Exactly` and `Known`, and `record` sets nothing but the phase. -/
+  `Exactly` and `Known`, and `record` sets nothing but the phase.
+* `T5`, `GC-1` and `GC-2`, retention (docs/spec/gc.md): `plan` deletes
+  nothing a retained manifest names, as an entry or as displaced, and nothing
+  a root names; it prunes none of `current`, `pending` and the newest `keep`;
+  it deletes only objects of the inventory, and prunes nothing when `keep`
+  covers every generation. -/
 def claims : List Name := [
   ``Gripsack.Kernel.TransactionId.same_spec,
   ``Gripsack.Kernel.fresh_spec,
   ``Gripsack.Kernel.strictly_ascending_spec,
-  ``Gripsack.Kernel.admit_gc_spec,
-  ``Gripsack.Kernel.plan_prune_spec,
-  ``Gripsack.Kernel.plan_delete_spec,
-  ``Gripsack.Kernel.closure_spec,
-  ``Gripsack.Kernel.rooted_spec,
   ``Gripsack.Kernel.Block.splice_ok,
   ``Gripsack.Kernel.Block.upsert_preserves_outside,
   ``Gripsack.Kernel.Block.remove_preserves_outside,
@@ -156,7 +152,10 @@ def claims : List Name := [
   ``Gripsack.Kernel.Deploy.identical_spec,
   ``Gripsack.Kernel.Deploy.exactly_spec,
   ``Gripsack.Kernel.Deploy.known_spec,
-  ``Gripsack.Kernel.Converge.record_spec
+  ``Gripsack.Kernel.Converge.record_spec,
+  ``Gripsack.Kernel.Retention.plan_deletes_nothing_live,
+  ``Gripsack.Kernel.Retention.plan_prunes_only_old,
+  ``Gripsack.Kernel.Retention.plan_within_inventory
 ]
 
 /-- Every Gripsack theorem, including transitive use of the upstream library. -/

@@ -27,11 +27,26 @@ freeze at the 1.0.0 tag, not here (D-0063,
   carried, and 1.0 does not read the configuration or state of earlier releases.
   The development build lists the 1.0.0 commands and answers all but
   `self-update`, `init`, `check`, `lock`, `update`, `sync`, `run`, `shell`,
-  `plan`, `apply` and `rollback` with `E0701` and the release that brings the command. See the
+  `plan`, `apply`, `rollback` and `gc` with `E0701` and the release that brings the command. See the
   [scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
   and the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
 
 ### Added
+
+- **`grip gc` frees what nothing kept needs.** It prunes generations beyond
+  `--keep N` (else `[home] keep_generations`, else 5), never the current one,
+  and deletes the objects that no kept generation, project, running process,
+  environment or record of a displaced file names; what was taken out of
+  `$HOME` stays. `--dry-run` lists what would go and writes nothing. A
+  manifest or root it cannot read stops it before anything is deleted
+  (`E0602`, `E0603`). `apply` prunes old generations the same way and
+  deletes no object, and a generation number is never given twice.
+  [#507](https://github.com/gripsack-dev/gripsack/issues/507)
+
+- **The state directory has a `format`.** A state directory an earlier
+  release wrote, or one with a `format` this release does not read, is
+  refused with `E0502` and left as it is.
+  [#480](https://github.com/gripsack-dev/gripsack/issues/480)
 
 - **`grip plan`, `grip apply` and `grip rollback` deploy the home workspace.**
   `apply` stages a generation under `generations/N`, switches `current` and

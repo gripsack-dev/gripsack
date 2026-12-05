@@ -25,7 +25,8 @@ def test_version_names_the_development_build(sandbox):
     assert result.stdout.split()[:2] == ["grip", "1.0.0-rc.1"]
 
 
-BUILT = ("self-update", "init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply", "rollback")
+BUILT = ("self-update", "init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply", "rollback",
+         "gc")
 
 
 @pytest.mark.parametrize("command", [c for c in COMMANDS if c not in BUILT])

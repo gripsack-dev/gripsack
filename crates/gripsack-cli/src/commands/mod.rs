@@ -4,11 +4,13 @@
 //! the binary, which owns its I/O until it moves behind the engine's ports
 //! (#501). `init` and `check` find their workspace and read it through the
 //! filesystem port; `lock` and `update` are in [`lock`]; `sync`, `run` and
-//! `shell` are in [`env`]; `plan`, `apply` and `rollback` are in [`deploy`]. Every other command answers `not yet
-//! implemented` until its issue lands.
+//! `shell` are in [`env`]; `plan`, `apply` and `rollback` are in [`deploy`];
+//! `gc` is in [`gc`]. Every other command answers `not yet implemented`
+//! until its issue lands.
 
 mod deploy;
 mod env;
+mod gc;
 mod lock;
 
 use crate::cli::{Cli, Command, SelfUpdateArgs};
@@ -266,7 +268,9 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         }
         Command::Generations => unbuilt("generations"),
         Command::Status { .. } => unbuilt("status"),
-        Command::Gc { .. } => unbuilt("gc"),
+        Command::Gc { dry_run, keep } => {
+            return gc::gc(caps, told, dry_run, keep, out);
+        }
         Command::Doctor { .. } => unbuilt("doctor"),
         // The binary's own until #501: `status` hands it over and never
         // passes it here.
@@ -415,6 +419,22 @@ fn selected(text: Option<&str>) -> Result<Option<EnvName>, Diagnostic> {
             .help("name an environment of the file with `-e`, or `default`")
         }),
     }
+}
+
+/// The state directory could not be opened: `E0502` for state another
+/// release wrote, `E0509` otherwise.
+fn opened(error: &gripsack_engine::env::EnvError) -> Report {
+    use gripsack_engine::env::EnvError;
+    use gripsack_engine::store::{PREDATES_HELP, StoreError};
+    if let EnvError::State(StoreError::Predates { .. }) = error {
+        return Report::one(
+            Diagnostic::new(Code::StatePredates, error.to_string()).help(PREDATES_HELP),
+        );
+    }
+    Report::one(
+        Diagnostic::new(Code::StateDirectory, error.to_string())
+            .help("check the state directory's mode and the space left, and run the command again"),
+    )
 }
 
 /// `E0220`: under `--locked` the lock must already answer the file. The
