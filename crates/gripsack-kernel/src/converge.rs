@@ -27,8 +27,8 @@
 //! `ClearPending` only in answer to `Announce`, and that only after `Sync`
 //! (`step_clears_after_sync`); a write is the one `decide` chose for the
 //! destination as it was just observed, with the bits `written` gives or the
-//! bits that were displaced (`step_writes_as_decided`). Whole runs are not
-//! proved here: `T1` to `T3` are TLC's (models/Lifecycle.tla) until 1.4.
+//! bits that were displaced (`step_writes_as_decided`). Runs halt in bounded
+//! steps (`run_halts`); no destination is skipped (`step_visits_each`).
 use crate::deploy::{
     Action, Entry, Kept, Live, Manifest, Mode, absent, decide, dropped, exactly, known, worklist,
     written,

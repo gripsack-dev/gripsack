@@ -17,6 +17,16 @@ code = ["scripts/proof_claims.py"]
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/converge.rs"
+function = "enter"
+lean = "gripsack_kernel.converge.enter"
+theorems = ["Gripsack.Kernel.Converge.enter_fuel", "Gripsack.Kernel.Converge.step_clears_after_sync"]
+total = "Gripsack.Kernel.Converge.enter_fuel"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["clear-before-sync"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/converge.rs"
 function = "record"
 lean = "gripsack_kernel.converge.record"
 theorems = ["Gripsack.Kernel.Converge.record_spec"]

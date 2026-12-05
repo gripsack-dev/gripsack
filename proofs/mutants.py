@@ -487,6 +487,13 @@ MUTANTS = (
            "    if absent(live) {\n        (set(state, Phase::Creating), Command::Create(dest, fill))",
            "    if absent(live) || true {\n        (set(state, Phase::Creating), Command::Create(dest, fill))",
            ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
+    # DEP-28: the machine leaves a destination for the end of the list, and
+    # every destination after it is skipped
+    Mutant("converge-skips-a-destination", "converge.rs",
+           "        let next = state.next + 1;\n        enter(Converge { next, ..state })",
+           "        let next = state.work.len();\n        enter(Converge { next, ..state })",
+           ("Gripsack.Kernel.Converge.step_visits_each",
+            "Gripsack.Kernel.Converge.step_records_before_leaving")),
     # T5: what a manifest displaced is not live
     Mutant("gc-displaced-not-live", "retention.rs",
            "            && (contains_digest(&pins.entries, digest) || contains_digest(&pins.displaced, digest))",
