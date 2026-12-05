@@ -3,7 +3,8 @@ through a process root, and an environment root written by hand. With
 `--keep 1` the old generation and what only it named go; the current
 generation still applies with nothing to do, the running tool keeps its files,
 every root's environment still resolves, and the project's root keeps its tool
-for a `grip run` with no network until its `gripsack.toml` is gone.
+for a `grip run` with no network until its `gripsack.toml` is gone; then the
+tool and its prepared environment go.
 """
 import fcntl
 import os
@@ -150,10 +151,14 @@ def test_gc_keeps_what_is_live(sandbox, host):
     assert offline.returncode == 0, offline.stderr
     assert offline.stdout == "still-here\n"
 
-    # The project is gone: its root keeps nothing, and gc removes it and
-    # the tool.
+    # The project is gone: its root keeps nothing, and gc removes it, the
+    # tool and the prepared environment (#568).
     (project / "gripsack.toml").unlink()
+    dry = grip("gc", "--dry-run", "--keep", "1")
+    assert f"Would delete envs/{env}" in dry.stderr, dry.stderr
     result = grip("gc", "--keep", "1")
     assert result.returncode == 0, result.stderr
+    assert "and 1 environment" in result.stderr, result.stderr
     assert not project_root.exists()
     assert not link.resolve().exists()
+    assert not (state / "envs" / env).exists()

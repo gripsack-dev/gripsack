@@ -3,9 +3,10 @@
 //! `grip gc` cut at every effect, under a kill and under every power loss
 //! the pending updates allow, and the image checked as the next command
 //! finds it: `store/` and `private/` hold only complete objects, every live
-//! digest is still there, every generation left has its manifest (`GC-5`);
-//! then the next command's recovery and a second collection end where one
-//! uncut collection does, and the next apply gives a number never given.
+//! digest is still there, every generation left has its manifest, and an
+//! environment under `envs/` is whole or gone (`GC-5`); then the next
+//! command's recovery and a second collection end where one uncut
+//! collection does, and the next apply gives a number never given.
 
 mod support;
 
@@ -28,11 +29,35 @@ fn plan(number: u8) -> Plan {
 
 /// Three generations, the first of which took over a file of the user's;
 /// an object an environment root names, one a record names, one nothing
-/// names, and the root of a process that ended.
+/// names, and the root of a process that ended; a prepared environment the
+/// environment root names, whose link keeps an object, and one nothing
+/// names.
 struct Start {
     fs: MemFs,
     live: Vec<Sha256>,
     dead: Vec<Sha256>,
+    live_env: String,
+    dead_env: String,
+}
+
+/// `envs/ENV` with its one link to `target`.
+fn environment(fs: &MemFs, env: &str, target: &str) {
+    link(fs, &format!("{STATE}/envs/{env}/bin/tool"), target);
+}
+
+/// `envs/ENV` is there with its link, or not there at all.
+fn whole_or_gone(image: &MemFs, env: &str) -> Result<(), String> {
+    match found(image, &format!("{STATE}/envs/{env}")) {
+        Found::Nothing => Ok(()),
+        Found::Dir => ensure(
+            matches!(
+                found(image, &format!("{STATE}/envs/{env}/bin/tool")),
+                Found::Link(_)
+            ),
+            || format!("envs/{env} stands emptied"),
+        ),
+        other => Err(format!("envs/{env} is {other:?}")),
+    }
 }
 
 fn start() -> Start {
@@ -42,10 +67,20 @@ fn start() -> Start {
         take_over(&fs, &plan(number)).unwrap();
     }
     let rooted = publish(&fs, Area::Shared, "tool", b"rooted\n");
-    root(&fs, "environments", "work", &format!("{rooted}\n"));
+    let linked = publish(&fs, Area::Shared, "linked", b"linked\n");
+    let live_env = Sha256::of(b"live environment").to_string();
+    environment(&fs, &live_env, &format!("{STATE}/store/{linked}/linked"));
+    root(
+        &fs,
+        "environments",
+        "work",
+        &format!("{rooted}\nenv {live_env}\n"),
+    );
     let recorded = publish(&fs, Area::Private, ".odd", b"recorded\n");
     record(&fs, "~/.odd", recorded);
     let loose = publish(&fs, Area::Private, "loose", b"loose\n");
+    let dead_env = Sha256::of(b"dead environment").to_string();
+    environment(&fs, &dead_env, &format!("{STATE}/private/{loose}/loose"));
     let ended = publish(&fs, Area::Shared, "ended", b"ended\n");
     root(&fs, "processes", "9", &format!("{ended}\n"));
     // What generation 3 names, and what generations 1 and 2 alone did.
@@ -56,11 +91,13 @@ fn start() -> Start {
         .filter(|digest| !live.contains(digest))
         .collect();
     assert!(!dead.is_empty() && !live.is_empty());
-    live.extend([rooted, recorded]);
+    live.extend([rooted, recorded, linked]);
     Start {
         fs: fs.settled(),
         live,
         dead: [loose, ended].into_iter().chain(dead).collect(),
+        live_env,
+        dead_env,
     }
 }
 
@@ -89,11 +126,17 @@ fn numbers(image: &MemFs) -> Vec<u64> {
 }
 
 /// What a crash image must hold before anyone recovers it.
-fn safe(image: &MemFs, live: &[Sha256]) -> Result<(), String> {
+fn safe(image: &MemFs, start: &Start) -> Result<(), String> {
     whole(image)?;
-    for digest in live {
+    for digest in &start.live {
         ensure(held(image, digest), || format!("{digest} is gone"))?;
     }
+    ensure(
+        found(image, &format!("{STATE}/envs/{}", start.live_env)) == Found::Dir,
+        || "the live environment is gone".into(),
+    )?;
+    whole_or_gone(image, &start.live_env)?;
+    whole_or_gone(image, &start.dead_env)?;
     ensure(kept_user(image), || "the user's file is lost".into())
 }
 
@@ -116,7 +159,11 @@ fn finished(image: &MemFs, start: &Start) -> Result<(), String> {
     for digest in &start.dead {
         ensure(!held(image, digest), || format!("{digest} is still there"))?;
     }
-    safe(image, &start.live)?;
+    ensure(
+        found(image, &format!("{STATE}/envs/{}", start.dead_env)) == Found::Nothing,
+        || "the dead environment is still there".into(),
+    )?;
+    safe(image, start)?;
     take_over(image, &plan(4)).map_err(|error| format!("the next apply: {error}"))?;
     let generations = names(image, &format!("{STATE}/generations"));
     ensure(generations.contains(&"4".to_owned()), || {
@@ -134,7 +181,7 @@ fn every_cut() {
         PendingBound::default(),
         |fs| collect(fs, 1).map(|_| ()).map_err(|error| gc_io(fs, error)),
         |image, _| {
-            safe(&image, &start.live)?;
+            safe(&image, &start)?;
             finished(&image, &start)
         },
     )
@@ -277,4 +324,46 @@ fn apply_prune_every_cut() {
     )
     .unwrap_or_else(|error| panic!("{error}"));
     assert!(explored.cuts > 5, "{explored:?}");
+}
+
+/// One generation and one environment nothing names.
+fn loose_environment() -> (MemFs, String) {
+    let fs = world();
+    take_over(&fs, &Plan::new().env("a")).unwrap();
+    let env = Sha256::of(b"loose environment").to_string();
+    environment(&fs, &env, "/nowhere/tool");
+    (fs.settled(), env)
+}
+
+/// The same for an environment of `envs/`: a power loss can leave it under
+/// its own name and under `staging/`. The next command's recovery must not
+/// empty it there, or a later `sync` would take an empty directory for a
+/// prepared environment; the next collection removes it.
+// claim: GC-5
+#[test]
+fn every_power_loss_of_an_environment() {
+    let (initial, env) = loose_environment();
+    let explored = explore(
+        &initial,
+        CrashKinds::PowerLoss,
+        PendingBound(14),
+        |fs| collect(fs, 0).map(|_| ()).map_err(|error| gc_io(fs, error)),
+        |image, _| {
+            durable(&image, 1)?;
+            whole_or_gone(&image, &env)?;
+            recovered(&image).map_err(|error| format!("recovery: {error}"))?;
+            whole_or_gone(&image, &env)?;
+            collect(&image, 0).map_err(|error| format!("the next collection: {error}"))?;
+            ensure(
+                found(&image, &format!("{STATE}/envs/{env}")) == Found::Nothing,
+                || "the environment is still there".into(),
+            )?;
+            ensure(
+                names(&image, &format!("{STATE}/staging")).is_empty(),
+                || "staging".into(),
+            )
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.images > explored.cuts, "{explored:?}");
 }

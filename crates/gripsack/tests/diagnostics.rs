@@ -25,15 +25,15 @@
 mod world;
 
 use clap::Parser;
-use gripsack_cli::cli::{Cli, SelfUpdateArgs};
+use gripsack_cli::cli::Cli;
 use gripsack_cli::commands::{self, Caps, StateLocks};
 use gripsack_cli::output::{Output, Terminal};
 use gripsack_cli::render;
 use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::fetch::conda::protocol::{self, ErrorResponse, Response};
 use gripsack_engine::port::{
-    Fs, FsRead, Host, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings, Permissions,
-    Status,
+    Fs, FsRead, Host, MemClock, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings,
+    Permissions, Status,
 };
 use gripsack_manifest::diag::{Code, Diagnostic, Span};
 use std::collections::BTreeSet;
@@ -456,15 +456,6 @@ fn located(diagnostic: Diagnostic, span: Option<Span>) -> Diagnostic {
     }
 }
 
-/// `grip self-update` is the binary's own and has no diagnostic (#501).
-struct NoSelfUpdate;
-
-impl commands::Carried for NoSelfUpdate {
-    fn self_update(&self, _: SelfUpdateArgs, _: &mut Output<'_>) -> u8 {
-        panic!("no fixture runs self-update")
-    }
-}
-
 /// Every file below `from`, relative to it.
 fn files(from: &Path, below: &Path, found: &mut Vec<PathBuf>) {
     let mut entries: Vec<_> = std::fs::read_dir(from.join(below))
@@ -553,8 +544,13 @@ fn run(fixture: &Path) -> (String, String, Vec<Code>) {
                 locks: &locks,
                 roots: &roots,
             }),
+            // No fixture runs `self-update`, which has no diagnostic.
+            clock: &MemClock::new(),
+            locks_at: &|_: &Path| MemLocks::new(),
+            exe: None,
+            probe: &MemSpawn::new(),
         };
-        let status = commands::status(cli, &NoSelfUpdate, &caps, &mut out);
+        let status = commands::status(cli, &caps, &mut out);
         let failed = out
             .reported()
             .iter()

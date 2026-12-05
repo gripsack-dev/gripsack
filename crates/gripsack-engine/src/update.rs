@@ -251,7 +251,8 @@ fn remaining<C: Clock>(clock: &C, deadline: Duration) -> Result<Duration, String
 /// A whole body of at most `bytes`, with the token `bearer` gives its URL.
 fn fetch<N: Net>(net: &N, url: &str, bytes: u64, time: Duration) -> Result<Vec<u8>, NetError> {
     let token = bearer(url.as_bytes(), net.tokens());
-    let mut body = net.get(url, token, NetLimits { bytes, time })?;
+    // Mirror rules do not apply to self-update (D-0083).
+    let mut body = net.get(url, token, &[], NetLimits { bytes, time })?;
     let mut read = Vec::new();
     body.read_to_end(&mut read).map_err(NetError::Other)?;
     Ok(read)
@@ -376,6 +377,7 @@ fn download<N: Net>(
         .get_bytes(
             &url,
             token,
+            &[],
             NetLimits {
                 bytes: TARBALL_BYTES,
                 time,

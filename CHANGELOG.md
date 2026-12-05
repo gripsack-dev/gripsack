@@ -16,6 +16,10 @@ User-visible changes per release. Design decisions live in the
 - `self-update`'s own HTTP stack, and the cap-std filesystem primitives carried
   from 0.63 that only it still used
   ([#501](https://github.com/gripsack-dev/gripsack/issues/501)).
+- The debug-build filesystem fault controls `GRIPSACK_FS_TRACE`,
+  `GRIPSACK_FS_CUT` and `GRIPSACK_FS_FAULT`, which no test used, and the host
+  tests that restated the deleted 0.63 filesystem primitives over the
+  in-memory filesystem ([#571](https://github.com/gripsack-dev/gripsack/issues/571)).
 
 ### Changed
 
@@ -27,6 +31,15 @@ User-visible changes per release. Design decisions live in the
   are ordered as semver orders them, so `rc.10` is after `rc.2`
   ([#501](https://github.com/gripsack-dev/gripsack/issues/501),
   [#520](https://github.com/gripsack-dev/gripsack/issues/520)).
+- **A redirect follows the mirror rules.** When upstream redirects a download
+  to another host, `grip` asks that host's URL through the machine's
+  `[mirrors]` too, so a network that reaches only its mirror no longer fails
+  on a redirect. A redirect never gains a token
+  ([#566](https://github.com/gripsack-dev/gripsack/issues/566)).
+- **`grip gc` removes prepared environments nothing uses.** A directory under
+  `envs/` that no project, running process or environment root names goes
+  with the objects, and `--dry-run` lists it. The next `sync` makes it again
+  ([#568](https://github.com/gripsack-dev/gripsack/issues/568)).
 - **`grip check` in the home workspace plans the home of every environment**,
   offline and without the state directory: a hook without an interpreter
   (`E0125`), a missing `[files]` source (`E0126`), a hidden home file (`E0128`)
@@ -36,6 +49,7 @@ User-visible changes per release. Design decisions live in the
   lists and does not have, answer `E0701` with the release that brings them
   (1.0.0) and what to use until then, instead of calling the build a
   development build ([#484](https://github.com/gripsack-dev/gripsack/issues/484)).
+
 
 ## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze
 

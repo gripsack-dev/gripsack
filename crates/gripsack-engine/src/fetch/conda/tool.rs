@@ -21,7 +21,6 @@ use crate::fetch::download::Fetch;
 use crate::fetch::mirrors::routed;
 use crate::port::{Fs, FsRead, Host, Name, Net, NetSettings, ObjectKind, Spool};
 use crate::store::{Area, Sha256, object};
-use gripsack_kernel::mirror::Rule;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -62,7 +61,9 @@ impl From<io::Error> for CondaError {
 /// What a Conda tool may use.
 #[derive(Debug)]
 pub struct CondaCaps<'a, F: Fs, N, P> {
-    /// The filesystem, the network and the store, for the helper itself.
+    /// The filesystem, the network and the store, for the helper itself,
+    /// and the download mirrors: a channel, a package and the helper are
+    /// asked for through them, and the lock records upstream's URLs.
     pub fetch: FetchCaps<'a, F, N, P>,
     /// What starts the helper.
     pub helper: HelperProcess<'a>,
@@ -73,14 +74,11 @@ pub struct CondaCaps<'a, F: Fs, N, P> {
     /// The path of the state directory: the store's path is in a rewritten
     /// file, and the helper is given paths under `staging/`.
     pub state: &'a Path,
-    /// The download mirrors: a channel, a package and the helper are asked
-    /// for through them, and the lock records upstream's URLs.
-    pub mirrors: &'a [Rule],
 }
 
 impl<F: Fs, N: Net, P: Spool> CondaCaps<'_, F, N, P> {
     fn locate(&self) -> Result<PathBuf, LocateError> {
-        locate::locate(self.host, self.state, self.mirrors, &self.fetch)
+        locate::locate(self.host, self.state, self.fetch.mirrors, &self.fetch)
     }
 
     fn helper_at<'h>(&'h self, program: &Path) -> Helper<'h, dyn crate::port::Spawn + 'h> {
@@ -126,7 +124,7 @@ pub fn solve<F: Fs, N: Net, P: Spool>(
         channels: wanted
             .channels
             .iter()
-            .map(|channel| routed(caps.mirrors, channel))
+            .map(|channel| routed(caps.fetch.mirrors, channel))
             .collect(),
         specs: helper::specs(wanted.package, wanted.version, wanted.with.iter().copied()),
         virtual_packages: virtual_packages(wanted.glibc),
@@ -186,7 +184,7 @@ pub fn ensure_prefix<F: Fs, N: Net, P: Spool>(
             limits: caps.fetch.limits,
         };
         let route = |package: &LockedPackage| {
-            Fetch::direct(package.url.as_str(), package.sha256).through(caps.mirrors)
+            Fetch::direct(package.url.as_str(), package.sha256).through(caps.fetch.mirrors)
         };
         fetch_packages(packages, 1, route, &package_caps)?
     } else {

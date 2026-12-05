@@ -21,3 +21,4 @@
 
 # plan/0056 proofs: lake products and packages live in the proofs image
 /proofs/.lake/
+/tests/tauten-planted/target/

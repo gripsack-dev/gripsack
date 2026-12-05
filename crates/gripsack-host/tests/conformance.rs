@@ -193,6 +193,7 @@ fn store_modes_and_names() {
             home: &home,
             limits: Default::default(),
             time: std::time::Duration::from_secs(1),
+            mirrors: &[],
         };
         let tree = fetch(&Fetch::direct(url, Sha256::of(&body)), None, &caps).unwrap();
         let root = store.join(tree.to_string());
