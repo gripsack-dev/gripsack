@@ -355,7 +355,11 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     };
     let home = home_of(caps.host)?;
     let found = |out: &mut Output<'_>| -> Result<Workspace<F::Dir>, Report> {
-        let found = workspace::discover(caps.fs, caps.host, &told.start, Scope::Home)?;
+        let mut found = workspace::discover(caps.fs, caps.host, &told.start, told.scope)?;
+        if found.kind == workspace::Kind::Project {
+            super::init(caps.fs, caps.host, &found.path, true, out)?;
+            found.kind = workspace::Kind::Home;
+        }
         if !told.locked
             && let Asked::Apply { ref env, .. } = asked
         {

@@ -170,6 +170,12 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         },
         scope: if cli.home {
             Scope::Home
+        } else if matches!(cli.command, Command::Apply { .. }) {
+            if cli.yes {
+                Scope::HomeOrProject
+            } else {
+                Scope::Home
+            }
         } else {
             Scope::ProjectOrHome
         },

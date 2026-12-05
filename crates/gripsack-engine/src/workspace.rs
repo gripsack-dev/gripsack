@@ -45,6 +45,19 @@ pub enum Scope {
     /// `plan`, `apply`, `rollback`, `generations`, `status`, and every
     /// command with `--home`: the home workspace, whatever the directory.
     Home,
+    /// `apply --yes`: keep the home workspace if set, otherwise look for
+    /// the project the caller consents to register.
+    HomeOrProject,
+}
+
+impl Scope {
+    fn searches_project(self, has_home: bool) -> bool {
+        match self {
+            Self::ProjectOrHome => true,
+            Self::Home => false,
+            Self::HomeOrProject => !has_home,
+        }
+    }
 }
 
 /// What discovery saw.
@@ -81,13 +94,13 @@ pub fn choose(scope: Scope, seen: &Seen) -> Choice {
     } else {
         Choice::Nothing
     };
-    match scope {
-        Scope::Home => home,
-        Scope::ProjectOrHome => match seen.ancestors.iter().position(|holds| *holds) {
-            Some(nearest) if seen.home_at == Some(nearest) => Choice::Ancestor(nearest, Kind::Home),
-            Some(nearest) => Choice::Ancestor(nearest, Kind::Project),
-            None => home,
-        },
+    if !scope.searches_project(seen.home) {
+        return home;
+    }
+    match seen.ancestors.iter().position(|holds| *holds) {
+        Some(nearest) if seen.home_at == Some(nearest) => Choice::Ancestor(nearest, Kind::Home),
+        Some(nearest) => Choice::Ancestor(nearest, Kind::Project),
+        None => home,
     }
 }
 
@@ -281,23 +294,21 @@ pub fn discover<F: FsRead>(
             None => false,
         };
     }
-    // A home command does not look at the start at all.
-    let mut started = match scope {
-        Scope::Home => None,
-        Scope::ProjectOrHome => {
-            let reached = reach(fs, start).map_err(|error| unreadable(start, &error))?;
-            for dir in reached.dirs.iter().rev() {
-                let found = holds(fs, dir).map_err(|error| unreadable(start, &error))?;
-                seen.ancestors.push(found);
-            }
-            seen.home_at = home.as_ref().and_then(|home| {
-                reached
-                    .names
-                    .starts_with(&home.names)
-                    .then(|| reached.names.len().saturating_sub(home.names.len()))
-            });
-            Some(reached)
+    let mut started = if scope.searches_project(seen.home) {
+        let reached = reach(fs, start).map_err(|error| unreadable(start, &error))?;
+        for dir in reached.dirs.iter().rev() {
+            let found = holds(fs, dir).map_err(|error| unreadable(start, &error))?;
+            seen.ancestors.push(found);
         }
+        seen.home_at = home.as_ref().and_then(|home| {
+            reached
+                .names
+                .starts_with(&home.names)
+                .then(|| reached.names.len().saturating_sub(home.names.len()))
+        });
+        Some(reached)
+    } else {
+        None
     };
     let found = match choose(scope, &seen) {
         Choice::Ancestor(position, kind) => started.take().and_then(|mut reached| {
@@ -320,7 +331,9 @@ pub fn discover<F: FsRead>(
         |location| format!("there is no home workspace at `{}`", location.display()),
     );
     Err(match scope {
-        Scope::Home => no_workspace(format!("no workspace found: {place}"), HOW_TO_START_HOME),
+        Scope::Home | Scope::HomeOrProject => {
+            no_workspace(format!("no workspace found: {place}"), HOW_TO_START_HOME)
+        }
         Scope::ProjectOrHome => no_workspace(
             format!(
                 "no workspace found: there is no `{MANIFEST}` in `{}` or in a directory above it, and {place}",

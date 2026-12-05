@@ -4,6 +4,35 @@ machine, built from layers, and switching between them.
 from conftest import grip
 from homes import Dots, apply
 
+
+def test_first_apply_registers_only_with_consent(sandbox):
+    dots = sandbox / "dots"
+    layer = dots / "home.inside"
+    layer.mkdir(parents=True)
+    (dots / "gripsack.toml").write_text("[tools]\n[environments.inside]\n")
+    (layer / ".setting").write_text("from inside\n")
+    assert grip("lock", cwd=dots).returncode == 0
+    link = sandbox / ".config/gripsack"
+    args = ("apply", "inside", "--locked", "--take-over")
+    for flags in ((), ("--yes", "--home")):
+        refused = grip(*args, *flags, cwd=dots)
+        assert refused.returncode == 2 and "E0404" in refused.stderr
+        assert not link.is_symlink() and not (sandbox / ".setting").exists()
+
+    applied = grip(*args, "--yes", cwd=layer)
+    assert applied.returncode == 0, applied.stderr
+    assert link.is_symlink() and link.resolve() == dots
+    assert (sandbox / ".setting").read_text() == "from inside\n"
+
+    # A different project cannot replace this machine's choice.
+    other = sandbox / "other"
+    other.mkdir()
+    (other / "gripsack.toml").write_text("not toml")
+    again = grip(*args, "--yes", cwd=other)
+    assert again.returncode == 0, again.stderr
+    assert link.resolve() == dots and (sandbox / ".setting").read_text() == "from inside\n"
+
+
 LAYERS = """[tools]
 
 [files]

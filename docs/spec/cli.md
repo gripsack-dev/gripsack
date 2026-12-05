@@ -62,6 +62,8 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 
 **Workspace discovery** is a pure function of the starting directory's ancestors and `Host`: the nearest `gripsack.toml` at or above `-C DIR` or the current directory; else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home` skips the search. `plan`, `apply`, `rollback`, `generations` and `status` always use the home workspace.
 
+On a machine with no home workspace, `apply --yes` registers the nearest workspace as if by `init --home` and applies it. Without `--yes`, register it explicitly first. An existing home workspace always wins, and an explicit `--home` never searches for a project.
+
 - `workspace::discover` observes through `FsRead` from the root of the filesystem and then calls `workspace::choose`, which sees only a list of booleans (does this ancestor hold the file), whether the home workspace holds one and where it is among the ancestors. Links are followed while a directory is reached, so a workspace is known by a path with no link in it: started in `~/.config/gripsack` or in the repository it links to, a command is in the home workspace, and not in a project. `XDG_CONFIG_HOME` counts when it is an absolute path.
 - With neither a project nor a home workspace the answer is one `E0404` that says how to create either. A start that is not a directory is `E0404` too, also when a home workspace exists.
 - A diagnostic names a file of the workspace by its bare name when the command was started in the workspace, and by its whole path otherwise.

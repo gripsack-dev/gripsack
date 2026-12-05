@@ -6,6 +6,11 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Fixed
+
+- `grip apply NAME --locked --yes` can register and deploy a fresh dotfiles
+  clone in one command. It never replaces an existing home workspace ([#588](https://github.com/gripsack-dev/gripsack/issues/588)).
+
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
 A clean break from 0.x: 1.0.0 reads `gripsack.toml` and nothing written by
