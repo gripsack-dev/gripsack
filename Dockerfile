@@ -119,6 +119,11 @@ COPY scripts ./scripts
 COPY docs/spec ./docs/spec
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     python3 scripts/check_architecture.py --self-check --resolved-manifest tools/conda-helper/Cargo.toml
+# The Tauten gate is live: in a workspace with this one's layers and tiers,
+# one planted violation of each rule it stands on (TAU-A001, P001, M001, T004,
+# U001) must be reported, and nothing else (#498).
+RUN --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
+    CARGO_TARGET_DIR=/app/target/tauten-planted python3 scripts/tauten_planted.py
 # Specs, claims, proofs, tests and module headers agree (docs/spec/README.md).
 COPY proofs ./proofs
 COPY e2e ./e2e
