@@ -636,7 +636,7 @@ fn directory_archive(fs: &MemFs) -> PathBuf {
     copy
 }
 
-fn capture_report(fs: &MemFs, aside: &str) {
+fn capture_report(fs: &MemFs, aside: &str, confirmed: bool) {
     let archive = directory_archive(fs);
     let (status, doctor) = reports(fs);
     for report in [status, doctor] {
@@ -647,6 +647,11 @@ fn capture_report(fs: &MemFs, aside: &str) {
             assert!(detail.contains(expected), "{aside}: {detail}");
         }
         assert!(detail.contains("may differ"), "{aside}: {detail}");
+        assert_eq!(
+            detail.contains("move not confirmed"),
+            !confirmed,
+            "{detail}"
+        );
     }
 }
 
@@ -677,7 +682,7 @@ fn capture_archives_a_but_moves_the_replacement_b() {
         found(&fs, &format!("{aside}/replacement")),
         Found::File(b"B, not the archive\n".to_vec(), 0o610)
     );
-    capture_report(&fs, &aside);
+    capture_report(&fs, &aside, true);
 }
 
 #[test]
@@ -703,13 +708,13 @@ fn occupied_aside_never_rearms_capture() {
     let collision = Found::File(b"never move or clear this\n".to_vec(), 0o640);
     assert_eq!(found(&fs, &format!("{aside}/foreign")), collision);
     assert!(notes_at(&fs, &home("entry")));
-    capture_report(&fs, &aside);
+    capture_report(&fs, &aside, false);
     // Even when that name becomes vacant, the authority was spent.
     move_in_home(&fs, leaf, "owner-saved-collision");
     recovered(&fs).unwrap_err();
     assert_eq!(found(&fs, &aside), Found::Nothing);
     assert!(notes_at(&fs, &home("entry")));
-    capture_report(&fs, &aside);
+    capture_report(&fs, &aside, false);
     move_in_home(&fs, "entry", "owner-saved-source");
     let (settled, _) = recovered(&fs).unwrap();
     assert_eq!(settled.current(), Some(1));
@@ -752,7 +757,7 @@ fn ambiguous_restart_never_moves_a_reoccupied_destination() {
                     found(&image, &home("entry/new")),
                     Found::File(b"later occupant\n".to_vec(), 0o600)
                 );
-                capture_report(&image, &aside);
+                capture_report(&image, &aside, false);
             }
             move_in_home(&image, "entry", "owner-saved-b");
             assert_eq!(recovered(&image).unwrap().0.current(), Some(1));
@@ -801,7 +806,7 @@ fn consented_capture_every_cut() {
                         at_live && matches!(phase(&image), Phase::Converging { from: 0, to: 1 }),
                         || format!("unexpected refusal: {error}"),
                     )?;
-                    capture_report(&image, &aside);
+                    capture_report(&image, &aside, false);
                     check_slots(&image, &before)?;
                     ensure(notes_at(&image, &source), || {
                         "source moved on restart".to_owned()
@@ -878,6 +883,22 @@ fn keep_a_directory_every_cut() {
         },
         |image, _| {
             let injected = landed(&image, at, &replacement);
+            // Exactly on return from exchange no archive receipt has yet
+            // been written. Do not let an imagined private copy discharge
+            // the preservation requirement on this cut.
+            if injected
+                && image.trace().last().is_some_and(|event| {
+                    event.boundary == Boundary::Exchange && event.name.as_ref() == Some(&name(".b"))
+                })
+            {
+                ensure(records(&image).is_empty(), || {
+                    "premature displaced record".into()
+                })?;
+                ensure(
+                    holding(&image, &format!("{STATE}/private"), b"notes\n").is_empty(),
+                    || "an archive was claimed at the exchange cut".into(),
+                )?;
+            }
             let at_live = home(".b");
             let stands = |fs: &MemFs| {
                 notes_at(fs, &at_live) || temporaries(fs).iter().any(|p| notes_at(fs, p))
