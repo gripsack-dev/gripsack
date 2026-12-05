@@ -1,7 +1,7 @@
 //! Spec: docs/spec/env.md
 //!
 //! Apply close-on-exec in the child, retaining only an explicitly supplied
-//! image handles. Marking rather than closing
+//! image handle. Marking rather than closing
 //! preserves Rust's private exec error pipe until its normal exec handshake.
 #[cfg(target_os = "linux")]
 mod linux;
@@ -19,7 +19,7 @@ impl DescriptorPolicy {
 
     /// Only async-signal-safe descriptor syscalls execute after fork. Kernel
     /// descriptor limits must not be lowered by a privileged concurrent actor.
-    pub(crate) fn apply(&self, images: super::image::ImageDescriptors) -> io::Result<()> {
+    pub(crate) fn apply(&self, inherited: Option<std::os::fd::RawFd>) -> io::Result<()> {
         #[cfg(target_os = "linux")]
         {
             // SAFETY: close_range with CLOEXEC changes only descriptor flags in
@@ -42,10 +42,7 @@ impl DescriptorPolicy {
                 }
             }
         }
-        for descriptor in [images.script, images.loaded_executable]
-            .into_iter()
-            .flatten()
-        {
+        if let Some(descriptor) = inherited {
             // SAFETY: retained image owners outlive spawn. Clearing
             // CLOEXEC is an explicit grant, not ambient descriptor inheritance.
             if unsafe { libc::fcntl(descriptor, libc::F_SETFD, 0) } < 0 {

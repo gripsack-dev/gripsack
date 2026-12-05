@@ -2,7 +2,8 @@
 //!
 //! Bounded, single-threaded Linux/WSL x86_64 process spawn and supervision.
 //!
-//! Carried from 0.63 for the Conda helper and hooks. Evaluator confinement
+//! Carried from 0.63 for the Conda helper, the one process the host
+//! supervises with a sealed image (hooks run through `Spawn`). Evaluator confinement
 //! (Landlock), repository overlays, retention leases, the interactive and task
 //! supervisors and terminal handling are not carried: `run` and `shell` become
 //! `exec` with an inherited `flock` (docs/spec/env.md).
@@ -32,25 +33,19 @@ pub use deadline::{OperationDeadline, execution_deadline};
 mod digest;
 mod exchange;
 pub use digest::Sha256Digest;
-mod error;
-pub use error::{NativeIoError, NativeIoKind};
-mod receipt;
-pub use receipt::{ByteBinding, Enforcement, ProcessDisposition, ProcessReceipt};
 mod environment;
-pub use environment::{OperatorEnvironment, ProcessRole, ResolvedProgram};
+pub use environment::OperatorEnvironment;
 mod descriptors;
 mod exec_payload;
-pub mod executable;
 mod image;
-pub use image::{ProgramIdentity, SelectedGnuLoader, SelectedProgram};
+pub use image::SelectedProgram;
 mod invocation;
-pub use invocation::{Invocation, NativeInput, NativeOutcome};
-mod input;
 pub use crate::proc::budget::{
     FrameByteLimit, InputByteLimit, RetainedStderrLimit, StderrByteLimit, StdoutByteLimit,
 };
-pub use input::InputBuffer;
+pub use invocation::Invocation;
 mod lifecycle;
+mod shebang;
 mod spawn;
 pub use spawn::RealSpawn;
 mod sys;

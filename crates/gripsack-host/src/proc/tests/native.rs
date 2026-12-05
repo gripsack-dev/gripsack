@@ -12,12 +12,16 @@ use std::{
 };
 
 fn operator(values: &[(&str, &str)]) -> OperatorEnvironment {
-    OperatorEnvironment::admit(
+    OperatorEnvironment::closed(
         values
             .iter()
             .map(|(key, value)| (OsString::from(key), OsString::from(value))),
     )
-    .unwrap()
+}
+
+fn succeeded(outcome: &Outcome) -> bool {
+    matches!(outcome.reason, StopReason::Exited)
+        && outcome.status.is_some_and(|status| status.success())
 }
 
 #[test]
@@ -30,11 +34,10 @@ fn selected_script_survives_source_replacement_and_stale_approval_refuses() {
     let environment = operator(&[("PATH", "/usr/bin:/bin")]);
     let digest = Sha256Digest::of(original);
     let deadline = std::time::Instant::now() + limits().timeout;
-    let selected = SelectedProgram::select(&environment, &path, Some(digest), deadline).unwrap();
+    let selected = SelectedProgram::select(&path, Some(digest), deadline).unwrap();
     fs::write(&path, b"#!/bin/sh\nprintf replaced > effect\n").unwrap();
     let invocation = Invocation::admit(
         &environment,
-        ProcessRole::Hook,
         &selected,
         temporary.path(),
         Limits {
@@ -43,16 +46,14 @@ fn selected_script_survives_source_replacement_and_stale_approval_refuses() {
         },
     )
     .unwrap();
-    let outcome = invocation
-        .run(&[], NativeInput::Bytes(b""), |_| Control::Continue)
-        .unwrap();
-    assert!(outcome.success, "{:?}", outcome.receipt);
+    let outcome = invocation.run(&[], b"", |_| Control::Continue).unwrap();
+    assert!(succeeded(&outcome), "{outcome:?}");
     assert_eq!(
         fs::read(temporary.path().join("effect")).unwrap(),
         b"original"
     );
     fs::remove_file(temporary.path().join("effect")).unwrap();
-    assert!(SelectedProgram::select(&environment, &path, Some(digest), deadline).is_err());
+    assert!(SelectedProgram::select(&path, Some(digest), deadline).is_err());
     assert!(!temporary.path().join("effect").exists());
 }
 
@@ -79,11 +80,9 @@ fn native_child_cannot_read_ungranted_environment_or_inherited_descriptor() {
         ("BASH_ENV", "/nonexistent/gripsack-canary"),
     ]);
     let deadline = std::time::Instant::now() + limits().timeout;
-    let selected =
-        SelectedProgram::select(&environment, Path::new("/bin/sh"), None, deadline).unwrap();
+    let selected = SelectedProgram::select(Path::new("/bin/sh"), None, deadline).unwrap();
     let invocation = Invocation::admit(
         &environment,
-        ProcessRole::Hook,
         &selected,
         temporary.path(),
         Limits {
@@ -96,11 +95,11 @@ fn native_child_cannot_read_ungranted_environment_or_inherited_descriptor() {
         "set -eu\n[ -z \"${{DUMMY_SECRET+x}}\" ]\n[ -z \"${{LD_PRELOAD+x}}\" ]\n[ -z \"${{LD_AUDIT+x}}\" ]\n[ -z \"${{LD_LIBRARY_PATH+x}}\" ]\n[ -z \"${{LD_HWCAP_MASK+x}}\" ]\n[ -z \"${{GLIBC_TUNABLES+x}}\" ]\n[ -z \"${{BASH_ENV+x}}\" ]\nif cat /dev/fd/{descriptor} > stolen 2>/dev/null; then exit 91; fi\nprintf safe > effect\n"
     );
     let outcome = invocation
-        .run(&[OsStr::new("-s")], NativeInput::Script(&script), |_| {
+        .run(&[OsStr::new("-s")], script.as_bytes(), |_| {
             Control::Continue
         })
         .unwrap();
-    assert!(outcome.success, "{:?}", outcome.receipt);
+    assert!(succeeded(&outcome), "{outcome:?}");
     assert_eq!(fs::read(temporary.path().join("effect")).unwrap(), b"safe");
     assert_ne!(
         fs::read(temporary.path().join("stolen")).unwrap(),
@@ -153,10 +152,9 @@ fn spawn_failure_keeps_the_kernel_error_and_does_not_report_success() {
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
     let environment = operator(&[("PATH", "/usr/bin:/bin")]);
     let deadline = std::time::Instant::now() + limits().timeout;
-    let selected = SelectedProgram::select(&environment, &executable, None, deadline).unwrap();
+    let selected = SelectedProgram::select(&executable, None, deadline).unwrap();
     let invocation = Invocation::admit(
         &environment,
-        ProcessRole::Hook,
         &selected,
         temporary.path(),
         Limits {
@@ -165,16 +163,10 @@ fn spawn_failure_keeps_the_kernel_error_and_does_not_report_success() {
         },
     )
     .unwrap();
-    let outcome = invocation
-        .run(&[], NativeInput::Bytes(b""), |_| Control::Continue)
-        .unwrap();
-    assert!(!outcome.success);
-    assert_eq!(
-        outcome.receipt.disposition,
-        ProcessDisposition::SpawnFailure
-    );
-    assert_eq!(outcome.receipt.error.unwrap().os_code, Some(libc::ENOEXEC));
-    assert_eq!(outcome.receipt.exit_code, None);
+    let error = invocation
+        .run(&[], b"", |_| Control::Continue)
+        .expect_err("an image the kernel cannot execute does not launch");
+    assert_eq!(error.raw_os_error(), Some(libc::ENOEXEC));
 }
 
 #[test]
@@ -257,11 +249,9 @@ fn isolated_native_probe(test: &str, probe: NativeProbe) {
             };
             let environment = operator(&[("PATH", "/usr/bin:/bin")]);
             let deadline = std::time::Instant::now() + limits().timeout;
-            let selected =
-                SelectedProgram::select(&environment, Path::new("/bin/sh"), None, deadline)?;
+            let selected = SelectedProgram::select(Path::new("/bin/sh"), None, deadline)?;
             let invocation = Invocation::admit(
                 &environment,
-                ProcessRole::Hook,
                 &selected,
                 Path::new(&directory),
                 Limits {
@@ -271,16 +261,12 @@ fn isolated_native_probe(test: &str, probe: NativeProbe) {
             )?;
             let result = invocation.run(
                 &[OsStr::new("-c"), OsStr::new(script.as_ref())],
-                NativeInput::Bytes(b""),
+                b"",
                 |_| Control::Continue,
             )?;
-            if !result.success
-                || (probe != NativeProbe::ClosedStdio
-                    && result.receipt.byte_binding != ByteBinding::ExecutableHandle)
-            {
+            if !succeeded(&result) {
                 return Err(io::Error::other(format!(
-                    "native authority probe failed: {:?}",
-                    result.receipt
+                    "native authority probe failed: {result:?}"
                 )));
             }
             Ok(())

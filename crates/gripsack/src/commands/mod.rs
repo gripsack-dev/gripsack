@@ -1,5 +1,5 @@
 //! Spec: docs/spec/cli.md
 //!
-//! The commands the binary still implements itself.
+//! The command the binary runs itself: `self-update`, whose adapters it builds.
 
 pub mod self_update;

@@ -3,28 +3,23 @@
 //! Sealed executable materialization. Linux seals a memfd and executes its
 //! retained descriptor. This does not bind dynamic libraries or native
 //! subprocesses selected by the launched program.
-mod loader;
 #[cfg(target_os = "linux")]
 mod seal;
-use super::{ByteBinding, OperatorEnvironment, Sha256Digest};
-pub(crate) use loader::ImageDescriptors;
-pub use loader::SelectedGnuLoader;
+use super::Sha256Digest;
 use sha2::{Digest, Sha256};
 #[cfg(target_os = "linux")]
-use std::os::fd::{AsRawFd, FromRawFd};
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::File,
-    io::{self, Read, Seek, Write},
-    os::unix::fs::{OpenOptionsExt, PermissionsExt},
+    io::{self, Read, Write},
+    os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 
 pub(crate) const EXECUTABLE_BYTES: u64 = 512 * 1024 * 1024;
 
 pub(crate) struct Image {
-    pub(crate) digest: Sha256Digest,
-    pub(crate) binding: ByteBinding,
     pub(crate) path: PathBuf,
     pub(crate) file: File,
 }
@@ -53,7 +48,7 @@ impl Image {
             ));
         }
         #[cfg(target_os = "linux")]
-        let (mut output, path, binding) = {
+        let (mut output, path) = {
             let flags = libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING;
             // SAFETY: the name is a static terminated C string; a successful
             // return is a new owned descriptor, transferred immediately.
@@ -79,11 +74,7 @@ impl Image {
             // File owns.
             let file = super::descriptors::retain_above_stdio(unsafe { File::from_raw_fd(fd) })?;
             let fd = file.as_raw_fd();
-            (
-                file,
-                PathBuf::from(format!("/proc/self/fd/{fd}")),
-                ByteBinding::ExecutableHandle,
-            )
+            (file, PathBuf::from(format!("/proc/self/fd/{fd}")))
         };
         let mut hasher = Sha256::new();
         let mut buffer = [0; 32 * 1024];
@@ -125,33 +116,24 @@ impl Image {
         output.set_permissions(std::fs::Permissions::from_mode(0o500))?;
         #[cfg(target_os = "linux")]
         seal::executable(&output, deadline, std::thread::sleep)?;
-        Ok(Self {
-            digest,
-            binding,
-            path,
-            file: output,
-        })
+        Ok(Self { path, file: output })
     }
 
     fn interpreter(&self) -> io::Result<Option<(PathBuf, Option<OsString>)>> {
-        use std::os::unix::fs::FileExt;
-        let mut magic = [0; 2];
-        self.file.read_exact_at(&mut magic, 0)?;
-        if magic != *b"#!" {
+        let mut header = [0; super::shebang::LINE_BYTES];
+        let mut read = 0;
+        while read < header.len() {
+            let count = self.file.read_at(&mut header[read..], read as u64)?;
+            if count == 0 {
+                break;
+            }
+            read += count;
+        }
+        let header = &header[..read];
+        if !header.starts_with(b"#!") {
             return Ok(None);
         }
-        let mut reader = self.file.try_clone()?;
-        reader.rewind()?;
-        let metadata = crate::proc::executable::classify(&mut reader)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let Some(crate::proc::executable::Interpreter::Shebang { program, argument }) =
-            metadata.interpreter
-        else {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "script has no interpreter",
-            ));
-        };
+        let (program, argument) = super::shebang::interpreter(header)?;
         let interpreter = PathBuf::from(program);
         if !interpreter.is_absolute() {
             return Err(io::Error::new(
@@ -163,49 +145,45 @@ impl Image {
     }
 }
 
-/// Selected native bytes may be retained across an approval pause. Each launch
-/// still receives its own explicit operation budget; selection cannot choose
-/// another executable after that approval.
+/// An absolute path, without symbolic links.
+fn absolute(path: &Path) -> io::Result<PathBuf> {
+    if !path.is_absolute() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a native executable is named by an absolute path",
+        ));
+    }
+    path.canonicalize()
+}
+
+/// The bytes of a program, selected once and sealed: what runs is what was
+/// measured, even when the file changes afterwards. A `#!` script runs
+/// through its interpreter, whose bytes are sealed as well.
 pub struct SelectedProgram {
     pub(crate) executable: Image,
     pub(crate) script: Option<Image>,
     pub(crate) interpreter_argument: Option<OsString>,
     pub(crate) argument_zero: OsString,
-    loader: Option<loader::GnuLoader>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ProgramIdentity {
-    pub executable_sha256: Sha256Digest,
-    pub script_sha256: Option<Sha256Digest>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub loader_sha256: Option<Sha256Digest>,
-    pub byte_binding: ByteBinding,
 }
 
 impl SelectedProgram {
+    /// Select the program at `name`, an absolute path. Its bytes must hash to
+    /// `expected` when one is given.
     pub fn select(
-        environment: &OperatorEnvironment,
         name: &Path,
         expected: Option<Sha256Digest>,
         deadline: std::time::Instant,
     ) -> io::Result<Self> {
-        let selected = Image::copy(environment.resolve(name)?.canonical(), expected, deadline)?;
+        let selected = Image::copy(&absolute(name)?, expected, deadline)?;
         let Some((interpreter, argument)) = selected.interpreter()? else {
             return Ok(Self {
                 executable: selected,
                 script: None,
                 interpreter_argument: None,
                 argument_zero: name.as_os_str().to_owned(),
-                loader: None,
             });
         };
-        let executable = Image::copy(
-            environment.resolve(&interpreter)?.canonical(),
-            None,
-            deadline,
-        )?;
+        let executable = Image::copy(&absolute(&interpreter)?, None, deadline)?;
         if executable.interpreter()?.is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -217,21 +195,20 @@ impl SelectedProgram {
             script: Some(selected),
             interpreter_argument: argument,
             argument_zero: interpreter.into_os_string(),
-            loader: None,
         })
     }
 
-    /// True when the runtime is a `#!` script executed through an interpreter.
-    pub fn is_script(&self) -> bool {
-        self.script.is_some()
+    /// The arguments before the caller's: `argv[0]`, the interpreter's
+    /// argument and the sealed script, for a script.
+    pub(crate) fn leading_arguments(&self) -> impl Iterator<Item = &OsStr> + Clone {
+        std::iter::once(self.argument_zero.as_os_str())
+            .chain(self.interpreter_argument.as_deref())
+            .chain(self.script.as_ref().map(|script| script.path.as_os_str()))
     }
 
-    pub fn identity(&self) -> ProgramIdentity {
-        ProgramIdentity {
-            executable_sha256: self.executable.digest,
-            script_sha256: self.script.as_ref().map(|script| script.digest),
-            loader_sha256: self.loader_sha256(),
-            byte_binding: self.executable.binding.clone(),
-        }
+    /// The descriptor the child keeps open: the sealed script its
+    /// interpreter reads.
+    pub(crate) fn inherited(&self) -> Option<RawFd> {
+        self.script.as_ref().map(|image| image.file.as_raw_fd())
     }
 }

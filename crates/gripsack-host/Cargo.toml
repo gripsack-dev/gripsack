@@ -1,6 +1,6 @@
 [package]
 name = "gripsack-host"
-description = "gripsack ring 3: the real adapters for the engine's ports: cap-std filesystem, HTTP over rustls, process spawn and exec, flock, the Conda helper process"
+description = "gripsack ring 3: the real adapters for the engine's ports: the `*at` filesystem, HTTP over rustls, process spawn and exec, flock, the Conda helper process"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,7 +12,6 @@ layer = "host"
 # Closed (TAU-T003). The row of this crate in docs/spec/architecture.md,
 # "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
 allowed-deps = [
-    "cap-std",
     "rustix",
     "libc",
     "ureq",
@@ -24,8 +23,6 @@ allowed-deps = [
     "parking_lot",
     "sha2",
     "tempfile",
-    "serde",
-    "serde_json",
     "thiserror",
 ]
 
@@ -34,10 +31,7 @@ allowed-deps = [
 gripsack-kernel.workspace = true
 gripsack-engine.workspace = true
 sha2.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
-cap-std = "4"
 rustix = { version = "1", features = ["fs", "process"] }
 libc = "0.2"
 tempfile = "3"
