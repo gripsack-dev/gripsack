@@ -157,7 +157,15 @@ pub(super) fn machine_mirrors<F: FsRead>(fs: &F, host: &Host) -> Result<Vec<Rule
     let Some(location) = state::location(host) else {
         return Ok(Vec::new());
     };
-    mirrors::machine(fs, &location).map_err(|error| no_state(&error))
+    mirrors::machine(fs, &location).map_err(|error| match error {
+        gripsack_engine::deploy::DeployError::State(
+            gripsack_engine::store::StoreError::Predates { .. },
+        ) => Report::one(
+            Diagnostic::new(Code::StatePredates, error.to_string())
+                .help(gripsack_engine::store::PREDATES_HELP),
+        ),
+        _ => no_state(&error),
+    })
 }
 
 /// Run the lock driver for `request` with what this machine gives it,
@@ -180,7 +188,12 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             &"neither `GRIPSACK_HOME` nor `HOME` is an absolute path",
         ));
     };
-    let state = env::open_state(caps.fs, &location).map_err(|error| no_state(&error))?;
+    let state = env::open_state(caps.fs, &location).map_err(|error| match error {
+        env::EnvError::State(gripsack_engine::store::StoreError::Predates { .. }) => {
+            super::opened(&error)
+        }
+        _ => no_state(&error),
+    })?;
     let lock_caps = LockCaps {
         fs: caps.fs,
         net: caps.net,

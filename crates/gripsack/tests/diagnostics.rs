@@ -247,6 +247,7 @@ const MIRRORED_TOOL_URL: &str = "https://mirror.corp.example/org/dl/tool";
 /// through a mirror (docs/spec/store.md, "Download mirrors"): the
 /// generation's manifest, as `apply` writes it, and `current`.
 fn machine_mirror(scene: &mut Scene) {
+    gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();
     let manifest = r#"{"format": 1, "env": null, "mirrors": [["https://example.org/", "https://mirror.corp.example/org/"]], "slots": []}"#;
     world::file(
         &scene.fs,
