@@ -121,7 +121,7 @@ fn every_root_kind_pins() {
         &fs,
         "projects",
         "gone",
-        &format!("workspace /projects/gone\n{gone}\n"),
+        &format!("workspace /projects/gone\nenvironment default\n{gone}\n"),
     );
     // A process that runs, holding the lock of its root, with a Conda
     // prefix whose packages it names only through the prefix.
@@ -297,6 +297,8 @@ fn what_cannot_be_read_stops_the_collection() {
         ("environments", "the tools of work\n"),
         ("projects", "0123\n"),
         ("projects", &format!("{}\n", Sha256::of(b"no workspace"))),
+        ("projects", "workspace /projects/x\nenv 00\n"),
+        ("projects", "workspace /projects/x\n"),
         ("displaced", "{\"destination\":"),
     ] {
         let fs = generations(2);

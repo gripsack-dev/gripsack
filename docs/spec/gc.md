@@ -59,7 +59,7 @@ A root under `roots/projects/`, `roots/processes/` or `roots/environments/` is a
 | `HEX` | The object of that digest, under either root |
 | `env HEX` | The prepared environment `envs/HEX`: every object its links resolve into |
 | `workspace PATH` | (projects, the first line) the workspace the root is for; live while `PATH/gripsack.toml` exists |
-| `environment NAME` | (projects) the environment the root is for; live while the file declares it |
+| `environment NAME` | (projects, required) the environment the root is for; live while the file declares it. A project root without it, or without `workspace PATH`, is `E0603` |
 
 Empty lines are allowed. A line that is none of these makes the file unreadable (`E0603`). A Conda prefix an object holds keeps the archives and trees its `conda-meta/gripsack-packages` names, one `ARCHIVE TREE` line each. A record of `roots/displaced/` is JSON ([deploy.md](deploy.md)); one whose name ends in `.new` is a write a crash cut short and is skipped.
 

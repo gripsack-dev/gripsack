@@ -476,6 +476,9 @@ fn roots<F: FsRead, L: Locks>(
             let Some(workspace) = &root.workspace else {
                 return Err(unreadable(at, "it names no `workspace PATH`"));
             };
+            let Some(environment) = &root.environment else {
+                return Err(unreadable(at, "it names no `environment NAME`"));
+            };
             // A workspace whose `gripsack.toml` is gone, or that no longer
             // declares the environment, keeps nothing, and its root goes.
             let declared = match workspaces.get(workspace) {
@@ -487,11 +490,7 @@ fn roots<F: FsRead, L: Locks>(
                     declared
                 }
             };
-            let live = declared.is_some_and(|names| {
-                root.environment
-                    .as_ref()
-                    .is_none_or(|name| names.contains(name))
-            });
+            let live = declared.is_some_and(|names| names.contains(environment));
             if live {
                 named.extend(root.objects);
                 envs.extend(root.envs);
