@@ -961,9 +961,10 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         let caps = self.caps;
         let token = bearer(asked.url.as_bytes(), caps.net.tokens());
         let answer = if asked.bytes {
-            caps.net.get_bytes(&asked.url, token, self.bounds())
+            caps.net
+                .get_bytes(&asked.url, token, caps.mirrors, self.bounds())
         } else {
-            caps.net.get(&asked.url, token, self.bounds())
+            caps.net.get(&asked.url, token, caps.mirrors, self.bounds())
         };
         let mut body = answer.map_err(|source| StoreError::Download {
             url: asked.url.clone(),
@@ -1338,12 +1339,12 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 home,
                 limits: caps.limits,
                 time: caps.time,
+                mirrors: caps.mirrors,
             },
             helper: caps.helper,
             host: caps.host,
             network: caps.network,
             state: caps.state.path(),
-            mirrors: caps.mirrors,
         };
         let solved =
             conda::solve(&wanted, &conda_caps).map_err(|error| self.conda_refusal(&error))?;

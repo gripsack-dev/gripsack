@@ -13,6 +13,14 @@ pub trait Clock {
     fn now(&self) -> Duration;
 }
 
+/// A borrowed clock is the clock: a caller that holds `&dyn Clock` passes it
+/// where a `Clock` is asked for.
+impl<C: Clock + ?Sized> Clock for &C {
+    fn now(&self) -> Duration {
+        (**self).now()
+    }
+}
+
 #[derive(Debug, Default)]
 struct Hands {
     now: Duration,

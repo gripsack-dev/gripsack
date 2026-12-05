@@ -158,6 +158,7 @@ fn a_failed_request_is_reported_and_stages_nothing() {
         home: &home,
         limits: Default::default(),
         time: Duration::ZERO,
+        mirrors: &[],
     };
     refused(
         gripsack_engine::fetch::fetch(&lock, None, &caps),

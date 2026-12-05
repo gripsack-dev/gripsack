@@ -9,3 +9,4 @@ local-ci/
 site/
 repro/
 proofs/.lake/
+tests/tauten-planted/target/

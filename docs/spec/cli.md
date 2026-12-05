@@ -6,7 +6,7 @@
 
 ## Code
 
-`gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `output.rs` (`Output`, the only place a command writes), `render.rs` (diagnostics as text and JSON), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else), `commands/mod.rs`, `commands/self_update.rs` (the adapters `update::self_update` is given). `gripsack-engine`: `update.rs` and `update/tests.rs`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
+`gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `commands/self_update.rs` (`update::self_update` over the ports of `Caps`), `output.rs` (`Output`, the only place a command writes), `render.rs` (diagnostics as text and JSON), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else). `gripsack-engine`: `update.rs` and `update/tests.rs`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
 
 ## Interface
 
@@ -37,7 +37,7 @@ pub enum Outcome { Done, Difference }                                     // Dif
 pub fn status(result: &Result<Outcome, Report>) -> u8;                    // 0, 1 or 2
 ```
 
-A command prints nothing: it writes to the `Output` it is given, and no file of `gripsack-cli` has a `print` (clippy's `print_stdout` and `print_stderr` are denied with no exception). `dispatch` renders the `Report` a command returns and decides the exit status. `self-update` is the exception: the binary runs it, because it builds the adapters of its own (a lock in the installation's directory, a `Spawn` that asks a binary its version), and the work is the engine's (`update.rs`, every effect through a port). It writes to the same `Output`, and a failure is one `grip: MESSAGE` line and no diagnostic.
+A command prints nothing: it writes to the `Output` it is given, and no file of `gripsack-cli` has a `print` (clippy's `print_stdout` and `print_stderr` are denied with no exception). `dispatch` renders the `Report` a command returns and decides the exit status. `self-update` runs like every command, over `Caps`: the work is the engine's (`update.rs`, every effect through a port), and the binary hands it the clock, the locks of a directory (the installation's), the running binary's path and a `Spawn` bounded for a `--version` probe (#571). It is the one exception to the `Report`: it writes to the same `Output`, and a failure is one `grip: MESSAGE` line and no diagnostic.
 
 ## Commands
 

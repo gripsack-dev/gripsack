@@ -85,6 +85,7 @@ pub fn fetch_in(
         home,
         limits: FetchLimits::default(),
         time: Duration::from_secs(60),
+        mirrors: &[],
     };
     fetch(request, tree, &caps)
 }
@@ -105,6 +106,7 @@ pub fn fetch_stripped_in(
         home,
         limits: FetchLimits::default(),
         time: Duration::from_secs(60),
+        mirrors: &[],
     };
     fetch_stripped(request, strip, tree, &caps)
 }

@@ -187,7 +187,7 @@ impl Repository<'_> {
                 source,
                 via: via(mirrors, &upstream),
             };
-            let mut body = net.get(&url, token, bounds).map_err(request)?;
+            let mut body = net.get(&url, token, mirrors, bounds).map_err(request)?;
             let mut bytes = Vec::new();
             body.read_to_end(&mut bytes)
                 .map_err(|error| request(NetError::Other(error)))?;

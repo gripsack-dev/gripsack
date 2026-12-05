@@ -728,7 +728,7 @@ pub fn repair<F: Fs, L: Locks>(
     }
     if !repaired.removed.is_empty() {
         let layout = deploy::layout(fs, state)?;
-        object::sweep(state.home(), fs, &layout.generations)?;
+        object::sweep(state.home(), fs, &[&layout.generations, state.envs()])?;
         repaired.checkup.left.retain(|left| match left {
             Left::Staging(path) => {
                 repaired.swept.push(path.clone());

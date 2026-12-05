@@ -11,27 +11,11 @@
 mod support;
 
 use gripsack_engine::gc::{self, GcError};
-use gripsack_engine::port::{Fs, FsRead, MemFs, MemLocks, Name, Permissions};
+use gripsack_engine::port::{Fs, MemFs, MemLocks, Name, Permissions};
 use gripsack_engine::store::{Area, Sha256};
-use std::io;
 use std::path::Path;
 use support::deploy::*;
 use support::gc::*;
-
-/// Make the directories of `path` and a link there to `target`.
-fn link(fs: &MemFs, path: &str, target: &str) {
-    let (parent, leaf) = path.rsplit_once('/').unwrap();
-    let mut at = fs.root().unwrap();
-    for part in parent.split('/').filter(|part| !part.is_empty()) {
-        match fs.create_dir(&at, &name(part), Permissions::new(0o700)) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => panic!("{error}"),
-        }
-        at = fs.open_dir(&at, &name(part)).unwrap();
-    }
-    fs.symlink(&at, &name(leaf), Path::new(target)).unwrap();
-}
 
 /// Everything below `path`, with what each file holds.
 fn snapshot(fs: &MemFs, path: &str) -> Vec<(String, Found)> {
@@ -540,4 +524,98 @@ fn a_synced_project_keeps_its_tools_until_its_file_goes() {
     assert_eq!(report.forgotten, 1);
     assert!(world.names("store").is_empty());
     assert!(world.names("roots/projects").is_empty());
+}
+
+// claim: GC-11
+#[test]
+fn an_environment_no_live_root_names_goes() {
+    use gripsack_engine::port::Locks;
+    use support::env::{MANIFEST, STATE as ENV_STATE, WORKSPACE, resolved};
+    let world = support::env::World::new();
+    let manifest = format!("{WORKSPACE}/gripsack.toml");
+    write(&world.fs, &manifest, MANIFEST.as_bytes(), 0o644);
+    let plain = gripsack_engine::env::sync(&resolved(None), &world.sync_caps()).unwrap();
+    let both = gripsack_engine::env::sync(&resolved(Some("cpp")), &world.sync_caps()).unwrap();
+    let (plain, both) = (plain.digest.to_string(), both.digest.to_string());
+    // An environment a hand-written root names, one a running process
+    // names, one nothing names, and a name under `envs/` that is no digest.
+    let [named, running, stale] =
+        [&b"named"[..], b"running", b"stale"].map(|text| Sha256::of(text).to_string());
+    for env in [&named, &running, &stale] {
+        link(
+            &world.fs,
+            &format!("{ENV_STATE}/envs/{env}/bin/tool"),
+            "/nowhere",
+        );
+    }
+    write(
+        &world.fs,
+        &format!("{ENV_STATE}/envs/notes"),
+        b"mine\n",
+        0o600,
+    );
+    let root = |kind: &str, file: &str, text: String| {
+        write(
+            &world.fs,
+            &format!("{ENV_STATE}/roots/{kind}/{file}"),
+            text.as_bytes(),
+            0o600,
+        );
+    };
+    root("environments", "work", format!("env {named}\n"));
+    root("processes", "7", format!("env {running}\n"));
+    let process = world.roots.exclusive(&name("7")).unwrap();
+    let sorted = |mut names: Vec<String>| {
+        names.sort();
+        names
+    };
+    let prepared = || sorted(world.names("envs"));
+
+    // `--dry-run` says so and removes nothing.
+    let dry = gc::preview(
+        0,
+        &world.fs,
+        Path::new(ENV_STATE),
+        &world.locks,
+        &world.roots,
+    )
+    .unwrap();
+    let said = |report: &gc::GcReport| -> Vec<String> {
+        report
+            .environments
+            .iter()
+            .map(ToString::to_string)
+            .collect()
+    };
+    assert_eq!(said(&dry), std::slice::from_ref(&stale));
+    assert_eq!(prepared().len(), 6);
+
+    // Only the one nothing names goes, by a rename into `staging/`.
+    let report = collect_env(&world, 0);
+    assert_eq!(said(&report), std::slice::from_ref(&stale));
+    assert!(report.deleted.is_empty(), "{report:?}");
+    assert_eq!(
+        prepared(),
+        sorted(vec![
+            plain.clone(),
+            both.clone(),
+            named.clone(),
+            running.clone(),
+            "notes".into()
+        ])
+    );
+    assert!(world.names("staging").is_empty());
+
+    // `cpp` is no longer declared: its environment goes with its root.
+    let without = MANIFEST.split("[environments.cpp.tools]").next().unwrap();
+    write(&world.fs, &manifest, without.as_bytes(), 0o644);
+    assert_eq!(said(&collect_env(&world, 0)), [both]);
+    // The process ended.
+    drop(process);
+    assert_eq!(said(&collect_env(&world, 0)), [running]);
+    // The project is gone; the hand-written root still keeps its own.
+    remove(&world.fs, &manifest);
+    assert_eq!(said(&collect_env(&world, 0)), [plain]);
+    assert_eq!(prepared(), sorted(vec![named, "notes".into()]));
+    assert!(collect_env(&world, 0).environments.is_empty());
 }

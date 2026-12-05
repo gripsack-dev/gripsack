@@ -13,6 +13,7 @@ use gripsack_engine::fetch::bearer::bearer;
 use gripsack_engine::port::conformance::{self, NET_BODY, Served};
 use gripsack_engine::port::{Net, NetError, NetLimits};
 use gripsack_host::net::{NetEnv, RealNet};
+use gripsack_kernel::mirror::Rule;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use std::io::{self, Read, Write};
@@ -255,7 +256,7 @@ fn net(pairs: &[(&str, &str)]) -> RealNet {
 
 fn body(net: &RealNet, url: &str) -> Vec<u8> {
     let mut bytes = Vec::new();
-    net.get(url, None, LIMITS)
+    net.get(url, None, &[], LIMITS)
         .unwrap_or_else(|error| panic!("{url}: {error}"))
         .read_to_end(&mut bytes)
         .unwrap();
@@ -287,7 +288,7 @@ fn an_authority_in_ssl_cert_file_is_trusted_and_without_it_the_certificate_is_na
     // Without it the handshake is refused before any request is sent, and
     // the failure says it was the certificate and what to set.
     let error = net(&[])
-        .get(&network.direct("/present"), None, LIMITS)
+        .get(&network.direct("/present"), None, &[], LIMITS)
         .unwrap_err();
     let text = failure(&error);
     assert!(matches!(error, NetError::Other(_)), "{text}");
@@ -299,7 +300,7 @@ fn an_authority_in_ssl_cert_file_is_trusted_and_without_it_the_certificate_is_na
     let other = tempfile::NamedTempFile::new().unwrap();
     std::fs::write(other.path(), LEAF).unwrap();
     let error = net(&[("SSL_CERT_FILE", other.path().to_str().unwrap())])
-        .get(&network.direct("/present"), None, LIMITS)
+        .get(&network.direct("/present"), None, &[], LIMITS)
         .unwrap_err();
     assert!(failure(&error).contains("certificate"));
     assert_eq!(network.seen().len(), answered);
@@ -369,7 +370,12 @@ fn the_proxy_is_used_for_every_request_no_proxy_excepts_a_host_and_tls_is_still_
     // names the certificate; nothing was sent inside the tunnel.
     let answered = network.seen().len();
     let error = net(&[("HTTPS_PROXY", &proxy)])
-        .get("https://api.github.com/repos/o/r/releases", None, LIMITS)
+        .get(
+            "https://api.github.com/repos/o/r/releases",
+            None,
+            &[],
+            LIMITS,
+        )
         .unwrap_err();
     let text = failure(&error);
     assert!(text.contains("certificate"), "{text}");
@@ -381,7 +387,7 @@ fn the_proxy_is_used_for_every_request_no_proxy_excepts_a_host_and_tls_is_still_
         ("HTTPS_PROXY", "nonsense://127.0.0.1:1"),
         ("SSL_CERT_FILE", AUTHORITY),
     ])
-    .get(&network.direct("/present"), None, LIMITS)
+    .get(&network.direct("/present"), None, &[], LIMITS)
     .unwrap_err();
     assert!(matches!(error, NetError::Other(_)), "{}", failure(&error));
     assert_eq!(network.seen().len(), answered);
@@ -432,7 +438,7 @@ fn inside_a_tunnel_the_request_is_written_as_to_the_origin() {
     // sent to the origin and the proxy's password is not printed.
     network.record.refuse.store(true, Ordering::Relaxed);
     let error = net
-        .get("https://mirror.corp.example/a", None, LIMITS)
+        .get("https://mirror.corp.example/a", None, &[], LIMITS)
         .unwrap_err();
     let text = failure(&error);
     assert!(
@@ -475,7 +481,7 @@ fn a_token_reaches_only_its_own_api_also_across_redirects() {
     // As the engine asks: the index `bearer` gives for the URL.
     let asked = |url: &str| {
         let token = bearer(url.as_bytes(), net.tokens());
-        net.get(url, token, LIMITS)
+        net.get(url, token, &[], LIMITS)
             .unwrap_or_else(|error| panic!("{url}: {error}"));
     };
     // A release list of each API.
@@ -512,7 +518,7 @@ fn a_token_reaches_only_its_own_api_also_across_redirects() {
         ("https://ghe.corp.example/o/r", 1),
         ("https://api.github.com/repos/o/r", 2),
     ] {
-        net.get(url, Some(token), LIMITS).unwrap();
+        net.get(url, Some(token), &[], LIMITS).unwrap();
     }
     let seen = network.seen();
     assert_eq!(seen.len(), before + 7);
@@ -603,6 +609,89 @@ fn a_token_reaches_only_its_own_api_also_across_redirects() {
 
 // claim: NET-2
 #[test]
+fn a_redirect_target_is_routed_by_the_mirror_rules_and_gains_no_token() {
+    let network = Network::start();
+    let net = credentialed(&network);
+    let rule = |from: &str, to: &str| Rule {
+        from: from.as_bytes().to_vec(),
+        to: to.as_bytes().to_vec(),
+    };
+    let mirrors = [
+        rule(
+            "https://objects.githubusercontent.com/",
+            "https://mirror.corp.example/objects/",
+        ),
+        rule(
+            "https://api.github.com/repositories/",
+            "https://mirror.corp.example/repositories/",
+        ),
+    ];
+    let public = format!("Bearer {PUBLIC}");
+    // As the engine asks: the first URL already routed, the index `bearer`
+    // gives for it, and the rules it went through.
+    let asked = |url: &str| {
+        let token = bearer(url.as_bytes(), net.tokens());
+        net.get(url, token, &mirrors, LIMITS)
+            .unwrap_or_else(|error| panic!("{url}: {error}"));
+    };
+    // The mirror sends a download on to upstream's storage host, which a
+    // rule covers: it is asked from the mirror.
+    asked(
+        "https://mirror.corp.example/github/o/r/a.tar.gz/hop/https://objects.githubusercontent.com/signed",
+    );
+    // A redirect inside the API would keep the token; routed to the mirror,
+    // it loses it.
+    asked("https://api.github.com/repos/o/old/hop/https://api.github.com/repositories/1");
+    // A target no rule covers goes where it says.
+    asked("https://mirror.corp.example/moved/hop/https://github.com/f");
+
+    let all = network.seen();
+    let seen: Vec<(&str, &str, Option<&str>)> = all
+        .iter()
+        .map(|request| {
+            (
+                request.host.as_str(),
+                request.path.as_str(),
+                request.authorization.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            (
+                "mirror.corp.example",
+                "/github/o/r/a.tar.gz/hop/https://objects.githubusercontent.com/signed",
+                None
+            ),
+            ("mirror.corp.example", "/objects/signed", None),
+            (
+                "api.github.com",
+                "/repos/o/old/hop/https://api.github.com/repositories/1",
+                Some(public.as_str())
+            ),
+            ("mirror.corp.example", "/repositories/1", None),
+            (
+                "mirror.corp.example",
+                "/moved/hop/https://github.com/f",
+                None
+            ),
+            ("github.com", "/f", None),
+        ]
+    );
+    // No tunnel was asked to a host a rule covers.
+    assert!(
+        network
+            .connects()
+            .iter()
+            .all(|target| !target.starts_with("objects.githubusercontent.com:")),
+        "{:?}",
+        network.connects()
+    );
+}
+
+// claim: NET-2
+#[test]
 fn an_enterprise_token_goes_nowhere_when_gh_host_names_another_host_or_none() {
     let network = Network::start();
     for host in [None, Some("other.corp.example")] {
@@ -615,7 +704,7 @@ fn an_enterprise_token_goes_nowhere_when_gh_host_names_another_host_or_none() {
         let net = net(&pairs);
         let url = "https://ghe.corp.example/api/v3/repos/o/r/releases";
         for token in [bearer(url.as_bytes(), net.tokens()), Some(0)] {
-            net.get(url, token, LIMITS).unwrap();
+            net.get(url, token, &[], LIMITS).unwrap();
         }
     }
     let seen = network.seen();
@@ -663,7 +752,7 @@ fn a_failed_request_and_the_adapter_itself_print_no_token() {
     ] {
         let token = bearer(url.as_bytes(), net.tokens());
         assert!(token.is_some(), "{url}");
-        let error = net.get(url, token, limits).unwrap_err();
+        let error = net.get(url, token, &[], limits).unwrap_err();
         printed.push_str(&failure(&error));
     }
     let seen = network.seen();
@@ -681,7 +770,7 @@ fn a_failed_request_and_the_adapter_itself_print_no_token() {
             .map(|(name, value)| ((*name).to_owned(), (*value).into())),
     ));
     let url = "https://api.github.com/repos/o/r/releases";
-    let error = untrusting.get(url, Some(0), LIMITS).unwrap_err();
+    let error = untrusting.get(url, Some(0), &[], LIMITS).unwrap_err();
     printed.push_str(&failure(&error));
 
     assert!(printed.contains("certificate"), "{printed}");

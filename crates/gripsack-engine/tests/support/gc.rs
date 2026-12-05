@@ -7,7 +7,7 @@ use super::deploy::*;
 use gripsack_engine::deploy::interpret::{Kind, Record};
 use gripsack_engine::deploy::{lifecycle, recover};
 use gripsack_engine::gc::{self, GcCaps, GcError, GcReport};
-use gripsack_engine::port::{FsRead, MemFs, MemLocks, MemSpawn, Permissions};
+use gripsack_engine::port::{Fs, FsRead, MemFs, MemLocks, MemSpawn, Permissions};
 use gripsack_engine::store::{Area, Sha256, object, tree};
 use std::io;
 use std::path::Path;
@@ -81,6 +81,21 @@ pub fn publish(fs: &MemFs, area: Area, leaf: &str, bytes: &[u8]) -> Sha256 {
         fs,
     )
     .unwrap()
+}
+
+/// Make the directories of `path` and a link there to `target`.
+pub fn link(fs: &MemFs, path: &str, target: &str) {
+    let (parent, leaf) = path.rsplit_once('/').unwrap();
+    let mut at = fs.root().unwrap();
+    for part in parent.split('/').filter(|part| !part.is_empty()) {
+        match fs.create_dir(&at, &name(part), Permissions::new(0o700)) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => panic!("{error}"),
+        }
+        at = fs.open_dir(&at, &name(part)).unwrap();
+    }
+    fs.symlink(&at, &name(leaf), Path::new(target)).unwrap();
 }
 
 /// Whether either root holds `digest`.
