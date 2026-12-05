@@ -376,3 +376,11 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - **`[env]`:** `[env]` values reach what grip starts (`run`, `shell`, hooks). `grip` itself reads only its own process environment.
 
 **Rejected.** Checking closed issues inside the gate: the gate runs offline.
+
+### D-0085 Redirects through mirrors, `envs/` collected, self-update as a command, a live Tauten gate (2026-12-05)
+**Context.** #566, #568, #571 and #498 closed the items D-0081, D-0082 and D-0083 left open. **Decision.**
+- **Redirects** (amends D-0081): `Net::get` carries the rules its request was routed by. The adapter routes each redirect target by them (the URL of `mirror::route`), then decides the token for the URL actually requested, so a redirect can lose a token and never gain one. Self-update passes no rules. The Conda helper and `git` follow redirects themselves; only the host adapter rewrites them.
+- **`envs/`** (amends D-0082): `envs/DIGEST` is collected by the same `retention::plan` over a second inventory, whose objects are the directories of `envs/` and whose roots are the `env HEX` lines of live roots, with no generations. T5 and GC-2 cover it with no kernel change. It is swept like an object, and the staging sweep also spares a name whose inode is an entry of `envs/` (GC-11).
+- **Self-update** (amends D-0083): a `gripsack-cli` command over `Caps`, which gains a clock, the locks of a directory, the running binary's path and a `Spawn` bounded for the `--version` probe. The `Carried` trait is gone. A failure is still one `grip: MESSAGE` line.
+- **Tauten** (amends D-0012): the gate is shown live by `tests/tauten-planted`, which must draw exactly A001, P001, M001, T004 and U001. New kernel code uses `checked_*` and `slice::get`. The #498 spike shows they translate through the pinned Charon and Aeneas and draw no N001 or P003.
+- The kernel debug controls `GRIPSACK_FS_TRACE`, `GRIPSACK_FS_CUT` and `GRIPSACK_FS_FAULT` are removed; the crash explorer replaces them.
