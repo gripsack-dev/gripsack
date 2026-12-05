@@ -288,3 +288,15 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - Recovery sweeps: when `staging/` or a root holds anything a killed process left (a `staging/` entry, a `.staged-N` name), the next command that takes the lifecycle lock removes it under the store lock held exclusively, so no process is staging and no copy of a user's file outlives a killed `Keep` (`DEP-18`). A `staging/` name that is also an object's, which a power loss can keep after a rename between two directories, is the object and is left alone.
 
 **Consequences.** `deploy.rs` and `deploy_crash.rs` hold the driver to `T1`–`T3`, `T7`, `DEP-13`, `DEP-14`, `DEP-18`–`DEP-21` and `PRIV-2`; `keep_every_cut` checks that nothing from `$HOME` is under `staging/` after recovery. A recovery waits for a `grip sync` that holds the store lock. **Rejected.** Leaving staging leftovers to gc: a copy of a displaced file would sit outside `private/`'s records until then. Probing in `plan`: `plan` writes nothing.
+
+### D-0077 Mutant calibration builds only what a mutation reaches; Aeneas runs sequentially (2026-12-05)
+**Context.** The proofs gate took about 1 h 55 min, almost all of it in the 99 mutant calibrations, each a full `lake build`. **Decision.**
+- **Selection:** a mutant's scratch build compiles only the theorem files whose stored proof terms reach a constant the mutation changed (`proofs/Depends.lean`, an exact structural fingerprint per constant). A skipped file keeps proof terms the passing full build already checked over unchanged definitions, so it cannot reject the mutant.
+- **Build more, never less:** a changed attribute counts as a change; a changed `global_simps` member, a new top-level name or a changed translation frame (imports, options, namespaces) builds every file. The files declaring the mutant's named theorems are always built.
+- **Check the selection:** `mutants.py --self-check` runs mutants both ways and requires equal verdicts (`PROOF_MUTANT_SELFCHECK=1` in the gate); `PROOF_MUTANT_FULL=1` builds everything.
+- **Aeneas runs with `-sequential`:** the output is byte-identical (the gate's drift check confirms it on every run) at about a twentieth of the CPU.
+- **Jobs:** a third of the cores, between 4 and 12; theorem-file builds capped at half the cores.
+
+**Consequences.** The gate runs in about 34 minutes on a loaded host. The calibration oracle is unchanged: every expected theorem must fail and nothing else may.
+
+**Rejected.** Fewer mutants, or sampling them: each claim keeps its calibration.

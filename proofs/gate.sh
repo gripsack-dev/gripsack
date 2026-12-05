@@ -29,4 +29,12 @@ cd ..
 stamp "mutant calibration"
 python3 proofs/mutants.py
 
+# Occasionally (PROOF_MUTANT_SELFCHECK=1): the scratch builds above cover only
+# the theorem files that can tell a mutant from the kernel; build a sample of
+# mutants again over every file and require the same verdicts.
+if [ -n "${PROOF_MUTANT_SELFCHECK:-}" ]; then
+    stamp "mutant self-check: selective against full builds"
+    python3 proofs/mutants.py --self-check
+fi
+
 stamp "proofs gate: OK"
