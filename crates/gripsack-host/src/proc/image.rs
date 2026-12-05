@@ -54,9 +54,9 @@ impl Image {
         }
         #[cfg(target_os = "linux")]
         let (mut output, path, binding) = {
+            let flags = libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING;
             // SAFETY: the name is a static terminated C string; a successful
             // return is a new owned descriptor, transferred immediately.
-            let flags = libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING;
             let descriptor = unsafe {
                 libc::memfd_create(c"gripsack-native-image".as_ptr(), flags | libc::MFD_EXEC)
             };
@@ -67,6 +67,7 @@ impl Image {
                 }
                 // Pre-MFD_EXEC kernels reject the new bit. The legacy form
                 // remains sealed/descriptor-bound, not a pathname fallback.
+                // SAFETY: as above, without the MFD_EXEC bit.
                 unsafe { libc::memfd_create(c"gripsack-native-image".as_ptr(), flags) }
             } else {
                 descriptor
@@ -74,6 +75,8 @@ impl Image {
             if fd < 0 {
                 return Err(io::Error::last_os_error());
             }
+            // SAFETY: memfd_create returned a new descriptor that only this
+            // File owns.
             let file = super::descriptors::retain_above_stdio(unsafe { File::from_raw_fd(fd) })?;
             let fd = file.as_raw_fd();
             (

@@ -22,7 +22,7 @@ name = "Kernel"
 [[lean_lib]]
 name = "Tauten"
 srcDir = "/opt/tauten/proofs"
-roots = ["Tauten.Machine"]
+roots = ["Tauten.Machine", "Tauten.Total"]
 
 # Every theorem's axioms, printed and checked against Lean's standard three.
 [[lean_lib]]

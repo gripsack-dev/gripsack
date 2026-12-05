@@ -311,6 +311,16 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - Publishing candidates from `main`: `main` stays 0.63 until 1.0.0.
 - Reusing the `1.0.0-dev` helper pin: no tag publishes it.
 
+### D-0079 The proof gate earns Tauten's proof credit (2026-12-05)
+**Context.** Tauten 0.8.0 (tauten#118) credits a project's own proof gate through `TAUTEN-PROOFS` result lines; D-0012 had rejected moving under `cargo tauten proofs`. **Decision.** Amends D-0012.
+- `proofs/gate.sh` stays the gate of record. `cargo tauten proofs` runs it through `proofs/run.sh`, and the committed `proofs/claims.json` is Tauten's record of what it proved.
+- `proofs/claims.toml` is generated, never edited: a kernel function is claimed when a theorem is total over it and a mutant edits its source (`scripts/proof_claims.py`). The proofs gate refuses a stale file.
+- The kernel stays structural in `cargo tauten check` until every N001/P003 site is credited or fixed. Then `cargo tauten proofs --check-record --require-level full` joins the test gate, so a stale record fails there.
+
+**Rejected.**
+- Widening the baseline to move the kernel now: 242 sites would be waived, not proved.
+- Hand-written claims: they would drift from the audit.
+
 ### D-0080 `check` reports a lock that exceeds the stated glibc (2026-12-05)
 **Context.** #523: lowering `[defaults] glibc` under a settled lock went unnoticed until the next `grip lock`. **Decision.** Amends D-0066. `resolve` reports `E0224` when a tool's locked glibc is greater than the glibc stated for it (the tool's `glibc`, else `[defaults] glibc`), and `grip check` takes `E0224` from `resolve` as well as `E0215`. The comparison reads only the manifest and the lock, so it needs no network and gives the same answer on every machine. The check against the host's own glibc stays out of `check`. **Rejected.** Reporting it only at `grip lock`: a file and its lock that disagree would pass `check`.
 
