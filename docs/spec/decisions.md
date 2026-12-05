@@ -352,3 +352,16 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - One root per workspace: `grip run -e test` would release the default environment's tools.
 - Numbered project roots (D-0065's scheme): one more file per launch, and a scan to find a workspace's root.
 - Keeping a gone project's root: a dead record forever.
+
+### D-0083 Self-update over the ports; no carried filesystem primitives (2026-12-05)
+**Context.** #501 and #520: self-update had its own HTTP stack and wrote through the 0.63 cap-std primitives, so it honoured neither the proxy and CA settings nor the ports' guarantees. #550: the 0.63 process code outlived its callers. **Decision.**
+- **Self-update is engine code** (`update.rs`), generic over `Net`, `Fs`, `Spawn`, `Clock` and `Locks`. It reads the newest release from the API's `releases/latest` (`tag_name`, `prerelease`), since `Net` follows redirects itself and never reports the final URL. The API request carries the GitHub token and downloads never do. Proxy and CA settings apply as for every fetch; mirror rules do not.
+- **Pre-releases:** a latest release that is a pre-release is refused. `--version` may name one (`1.0.0-rc.2`). Versions order by semver, so `rc.2 < rc.10`.
+- **Replacing the binary:** the new binary is written beside the installed one, asked its `--version`, renamed over it, and the directory synced. A lock file beside the binary serializes two updates.
+- **One filesystem adapter:** the carried cap-std primitives are deleted. `RealFs` over the `*at` syscalls is the only `Fs`, and its wrappers carry the `// assume:` markers.
+- **Process code:** only what the Conda helper and `RealSpawn` use stays: sealed program, closed environment, descriptor sweep and the `#!` reader.
+- **Dependencies:** `tar` and `flate2` are dev-dependencies of the binary, for its diagnostics fixtures. The binary depends on `clap` and the workspace crates only.
+
+**Rejected.**
+- Following the web redirect to find the latest release: it cannot go through `Net`.
+- Keeping cap-std for self-update alone: a second filesystem adapter with its own assumptions.
