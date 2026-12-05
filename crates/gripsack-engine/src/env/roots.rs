@@ -5,11 +5,21 @@
 //! an exclusive lock on the file. The root is live exactly while the lock is
 //! held: `gc` removes a root whose lock it can take. No process ID is
 //! written, because a number that is reused proves nothing.
+//!
+//! Project roots: `roots/projects/HASH` names the environment a workspace
+//! last prepared, so `gc` keeps its tools while the workspace's
+//! `gripsack.toml` exists and a later `run` needs no download. `HASH` is
+//! the SHA-256 of the link-resolved workspace path (D-0054): one file per
+//! workspace, found again by name and replaced whole, never one more file
+//! per launch.
 
 use super::State;
 use super::prepare::Prepared;
 use crate::port::{Fs, Locks, Name, Permissions};
+use crate::store::Sha256;
 use std::io;
+use std::os::unix::ffi::OsStrExt;
+use std::path::Path;
 
 const FILE: Permissions = Permissions::new(0o600);
 
@@ -91,4 +101,75 @@ pub fn pin<F: Fs, L: Locks>(
     let name = write(fs, state.roots(), &text(prepared))?;
     let guard = locks.exclusive(&name)?;
     Ok(ProcessRoot { name, guard })
+}
+
+/// The name of the project root of `workspace`, a path without a link.
+pub fn project_name(workspace: &Path) -> io::Result<Name> {
+    Ok(Name::new(
+        Sha256::of(workspace.as_os_str().as_bytes()).to_string(),
+    )?)
+}
+
+/// What a project root says: `workspace PATH`, `env DIGEST`, then one line
+/// per store object, as a process root.
+pub fn project_text(prepared: &Prepared, workspace: &Path) -> String {
+    format!("workspace {}\n{}", workspace.display(), text(prepared))
+}
+
+/// Whether `name` under `roots/projects/` is a write `record` has not
+/// finished: `HASH.new` and a number.
+pub fn unfinished(name: &Name) -> bool {
+    name.as_os_str()
+        .to_str()
+        .and_then(|text| text.split_once(".new"))
+        .is_some_and(|(_, number)| number.bytes().all(|byte| byte.is_ascii_digit()))
+}
+
+/// Write the project root of `workspace` for `prepared`, replacing the one
+/// there: under a fresh name taken by exclusive create, synced, renamed
+/// over the root, and the directory synced; nothing when the root already
+/// says this. Two launchers of one workspace
+/// each write their own fresh file, and the last rename wins. The caller
+/// holds the store lock, shared, so `gc` is not reading the roots meanwhile.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn record<F: Fs>(
+    prepared: &Prepared,
+    workspace: &Path,
+    state: &State<F::Dir>,
+    fs: &F,
+) -> io::Result<()> {
+    let dir = state.projects();
+    let target = project_name(workspace)?;
+    let bytes = project_text(prepared, workspace);
+    // The same root again writes nothing: an `apply` or a `run` with
+    // nothing new to prepare stays without a write.
+    match fs.read(dir, &target) {
+        Ok(there) if there == bytes.as_bytes() => return Ok(()),
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    for number in 0..=u64::MAX {
+        let fresh = Name::new(format!(
+            "{}.new{number}",
+            target.as_os_str().to_string_lossy()
+        ))?;
+        match fs.create_file(dir, &fresh, FILE) {
+            Ok(mut file) => {
+                fs.write(&mut file, bytes.as_bytes())?;
+                fs.set_mode(&file, FILE)?;
+                fs.sync_file(&file)?;
+                fs.rename(dir, &fresh, dir, &target)?;
+                return fs.sync_dir(dir);
+            }
+            // Another launcher of this workspace is writing, or a crash
+            // left the file: `gc` removes it.
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Err(io::Error::other("roots/projects/ has no free name"))
 }

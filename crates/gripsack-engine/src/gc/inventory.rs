@@ -16,7 +16,8 @@
 //! store object, `env HEX` a prepared environment under `envs/`, and in a
 //! project root `workspace PATH`, the directory whose `gripsack.toml` keeps
 //! it. A process root is read only while its lock is held; one whose lock
-//! nobody holds belongs to a process that ended and is [`Found::ended`].
+//! nobody holds belongs to a process that ended and is [`Found::ended`]. A
+//! project root whose `gripsack.toml` is gone is [`Found::forgotten`].
 use super::GcError;
 use crate::deploy::generation::Generation;
 use crate::deploy::interpret::Record;
@@ -90,6 +91,9 @@ pub struct Found {
     pub areas: BTreeMap<Sha256, Vec<Area>>,
     /// The process roots whose lock nobody holds.
     pub ended: Vec<Name>,
+    /// The project roots whose `gripsack.toml` is gone, and the writes of
+    /// one that a crash cut short.
+    pub forgotten: Vec<Name>,
 }
 
 pub fn digest(sha: &Sha256) -> Digest {
@@ -387,6 +391,7 @@ fn roots<F: FsRead, L: Locks>(
     dirs: &Dirs<F::Dir>,
     processes: &L,
     ended: &mut Vec<Name>,
+    forgotten: &mut Vec<Name>,
 ) -> Result<Vec<Digest>, GcError> {
     let mut named: BTreeSet<Sha256> = displaced(fs, dirs)?.into_iter().collect();
     let mut envs: BTreeSet<Sha256> = BTreeSet::new();
@@ -415,17 +420,25 @@ fn roots<F: FsRead, L: Locks>(
     }
     if let Some((dir, names)) = root_dir(fs, dirs, "projects")? {
         for file in names {
+            // No writer runs while `gc` holds the store lock alone.
+            if crate::env::roots::unfinished(&file) {
+                forgotten.push(file);
+                continue;
+            }
             let at = dirs.path.join("roots/projects").join(file.as_path());
             let root = read_root(fs, &dir, &file, &at)?;
             let Some(workspace) = &root.workspace else {
                 return Err(unreadable(at, "it names no `workspace PATH`"));
             };
-            // A workspace that cannot be looked at keeps its root.
+            // A workspace that cannot be looked at keeps its root; one
+            // whose `gripsack.toml` is gone keeps nothing, and its root goes.
             let gone = matches!(
                 stage::there(fs, &workspace.join(crate::workspace::MANIFEST)),
                 Ok(false)
             );
-            if !gone {
+            if gone {
+                forgotten.push(file);
+            } else {
                 named.extend(root.objects);
                 envs.extend(root.envs);
             }
@@ -489,7 +502,8 @@ pub fn read<F: FsRead, L: Locks>(
         }
     }
     let mut ended = Vec::new();
-    let roots = roots(fs, dirs, processes, &mut ended)?;
+    let mut forgotten = Vec::new();
+    let roots = roots(fs, dirs, processes, &mut ended, &mut forgotten)?;
     let mut areas: BTreeMap<Sha256, Vec<Area>> = BTreeMap::new();
     for area in [Area::Shared, Area::Private] {
         let Some(root) = dirs.root(area) else {
@@ -513,6 +527,7 @@ pub fn read<F: FsRead, L: Locks>(
         },
         areas,
         ended,
+        forgotten,
     })
 }
 

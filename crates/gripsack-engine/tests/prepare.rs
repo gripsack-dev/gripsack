@@ -313,7 +313,10 @@ fn the_state_directory_is_made_with_its_parents_and_found_through_a_link() {
         );
     }
     let roots = fs.open_dir(&dir, &name("roots")).unwrap();
-    assert_eq!(fs.read_dir(&roots).unwrap(), [name("processes")]);
+    assert_eq!(
+        fs.read_dir(&roots).unwrap(),
+        [name("processes"), name("projects")]
+    );
 
     // `GRIPSACK_HOME` on another disk, reached through a link: the paths
     // an environment's links hold have no link in them.

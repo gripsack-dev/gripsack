@@ -121,6 +121,8 @@ pub struct GcReport {
     pub deleted: Vec<Deleted>,
     /// The process roots of processes that ended.
     pub ended: usize,
+    /// The project roots of workspaces that are gone.
+    pub forgotten: usize,
 }
 
 impl GcReport {
@@ -185,6 +187,7 @@ fn report<F: FsRead>(
         pruned: plan.prune.iter().map(|id| id.value()).collect(),
         deleted,
         ended: found.ended.len(),
+        forgotten: found.forgotten.len(),
     })
 }
 
@@ -196,7 +199,7 @@ fn store_lock() -> io::Result<Name> {
 /// the inventory, ask `retention::plan` with `keep`, and remove exactly what
 /// it lists. `settled` says the caller holds the lifecycle lock and that no
 /// convergence is pending. The process roots of processes that ended go
-/// too; nothing under `$HOME`, no record of `roots/displaced/` and no other
+/// too, and the project roots of workspaces whose `gripsack.toml` is gone; nothing under `$HOME`, no record of `roots/displaced/` and no other
 /// root file is touched.
 ///
 /// # Errors
@@ -236,6 +239,14 @@ pub fn collect<F: Fs, L: Locks>(
         }
     }
     fs.sync_dir(state.roots())?;
+    for forgotten in &found.forgotten {
+        match fs.unlink(state.projects(), forgotten) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
+    fs.sync_dir(state.projects())?;
     crate::store::object::sweep(home, fs, &layout.generations)?;
     drop(held);
     Ok(report)

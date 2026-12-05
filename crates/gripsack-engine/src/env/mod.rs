@@ -136,6 +136,7 @@ pub struct State<D> {
     home: Home<D>,
     envs: D,
     roots: D,
+    projects: D,
 }
 
 impl<D> State<D> {
@@ -157,6 +158,12 @@ impl<D> State<D> {
     /// `roots/processes/`: one file per launched process.
     pub fn roots(&self) -> &D {
         &self.roots
+    }
+
+    /// `roots/projects/`: one file per workspace that prepared an
+    /// environment.
+    pub fn projects(&self) -> &D {
+        &self.projects
     }
 }
 
@@ -241,12 +248,14 @@ pub fn open_state<F: Fs>(fs: &F, location: &Path) -> Result<State<F::Dir>, EnvEr
     private(&dir, "locks")?;
     let envs = private(&dir, "envs")?;
     let roots = private(&dir, "roots")?;
+    let projects = private(&roots, "projects")?;
     let roots = private(&roots, "processes")?;
     Ok(State {
         path: resolved.join(name.as_path()),
         home,
         envs,
         roots,
+        projects,
     })
 }
 
@@ -337,6 +346,8 @@ pub fn sync<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(
 ) -> Result<Prepared, EnvError> {
     let store = caps.locks.shared(&store_lock()?)?;
     let prepared = prepare(env, caps)?;
+    // Under the store lock, so `gc` reads the root whole or not at all.
+    roots::record(&prepared, caps.workspace, caps.state, caps.fs)?;
     drop(store);
     Ok(prepared)
 }
@@ -360,6 +371,13 @@ pub fn run<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(
     // Step 2: the store lock, shared, so that `gc` deletes nothing meanwhile.
     let store = caps.sync.locks.shared(&store_lock()?)?;
     let prepared = prepare(env, &caps.sync)?;
+    // The workspace keeps its environment after the process ends.
+    roots::record(
+        &prepared,
+        caps.sync.workspace,
+        caps.sync.state,
+        caps.sync.fs,
+    )?;
     // Step 3: the root names what is in use, and its lock says for how long.
     let root = roots::pin(&prepared, caps.sync.state, caps.sync.fs, caps.roots)?;
     // Step 4: from here the root alone keeps the objects.

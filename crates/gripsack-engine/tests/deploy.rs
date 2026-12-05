@@ -498,8 +498,8 @@ fn what_cannot_be_a_destination_is_refused_at_stage() {
 
 /// Every name below the state directory, generation numbers as `N` and
 /// digests as `D`, and nothing inside an object. `generations/high-water`,
-/// `hooks/NAME` and the other kinds of `roots/` appear when a prune, a hook
-/// that exits 0 and a `sync` or `shell` first write one.
+/// `hooks/NAME` and a file under `roots/` appear when a prune, a hook that
+/// exits 0, a `sync` or a launch first write one.
 fn layout(fs: &gripsack_engine::port::MemFs) -> Vec<String> {
     let mut seen: Vec<String> = tree(fs, STATE)
         .into_iter()
@@ -568,6 +568,7 @@ fn a_fresh_apply_has_the_state_table_layout() {
         "roots",
         "roots/displaced",
         "roots/processes",
+        "roots/projects",
         "staging",
         "store",
         "store/D",

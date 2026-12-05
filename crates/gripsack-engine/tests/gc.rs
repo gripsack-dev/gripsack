@@ -11,7 +11,7 @@
 mod support;
 
 use gripsack_engine::gc::{self, GcError};
-use gripsack_engine::port::{Fs, FsRead, MemFs, MemLocks, Permissions};
+use gripsack_engine::port::{Fs, FsRead, MemFs, MemLocks, Name, Permissions};
 use gripsack_engine::store::{Area, Sha256};
 use std::io;
 use std::path::Path;
@@ -188,9 +188,13 @@ fn every_root_kind_pins() {
     for digest in [&gone, &ended, &loose, &loose_shared] {
         assert!(deleted.contains(digest), "{digest} is not reported");
     }
-    // The root of the process that ended is gone; every other root stays.
+    // The root of the process that ended is gone, and so is the one of the
+    // project that is gone; every other root stays.
     assert_eq!(names(&fs, &format!("{STATE}/roots/processes")), ["7"]);
-    assert_eq!(names(&fs, &format!("{STATE}/roots/projects")).len(), 2);
+    // The project whose `gripsack.toml` is gone is forgotten.
+    assert_eq!(report.forgotten, 1);
+    let projects = names(&fs, &format!("{STATE}/roots/projects"));
+    assert_eq!(projects, ["live"]);
     assert!(names(&fs, &format!("{STATE}/staging")).is_empty());
     assert_eq!(
         names(&fs, &format!("{STATE}/generations")),
@@ -398,4 +402,85 @@ fn collection_is_idempotent() {
     // Only the floor and the locks were looked at; nothing was removed.
     assert!(fs.effects() >= effects);
     whole(&fs).unwrap();
+}
+
+/// `grip gc` with `keep` in the world of `support::env`.
+fn collect_env(world: &support::env::World, keep: usize) -> gc::GcReport {
+    use gripsack_engine::deploy::{DeployCaps, lifecycle, recover};
+    let home = Path::new("/home/u");
+    let caps = DeployCaps {
+        fs: &world.fs,
+        spawn: &world.spawn,
+        state: &world.state,
+        host: &world.host,
+        home,
+        workspace: home,
+    };
+    let held = lifecycle(&world.locks).unwrap();
+    let (settled, _) = recover(&held, &world.locks, &caps).unwrap();
+    gc::collect(
+        &settled,
+        keep,
+        &gc::GcCaps {
+            fs: &world.fs,
+            state: &world.state,
+            locks: &world.locks,
+            roots: &world.roots,
+        },
+    )
+    .unwrap()
+}
+
+// claim: GC-10
+#[test]
+fn a_synced_project_keeps_its_tools_until_its_file_goes() {
+    use gripsack_engine::env::roots::project_name;
+    let world = support::env::World::new();
+    let manifest = format!("{}/gripsack.toml", support::env::WORKSPACE);
+    write(&world.fs, &manifest, b"", 0o644);
+    let prepared =
+        gripsack_engine::env::sync(&support::env::resolved(Some("cpp")), &world.sync_caps())
+            .unwrap();
+    let root = project_name(Path::new(support::env::WORKSPACE))
+        .unwrap()
+        .as_os_str()
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(world.names("roots/projects"), std::slice::from_ref(&root));
+    let text = world.text("roots/projects", &root);
+    assert!(
+        text.starts_with(&format!(
+            "workspace {}\nenv {}\n",
+            support::env::WORKSPACE,
+            prepared.digest
+        )),
+        "{text}"
+    );
+    // A second sync with nothing new writes nothing.
+    let effects = world.fs.effects();
+    gripsack_engine::env::sync(&support::env::resolved(Some("cpp")), &world.sync_caps()).unwrap();
+    assert_eq!(world.fs.effects(), effects);
+    // A write a crash cut short.
+    let fresh = Name::new(format!("{root}.new0")).unwrap();
+    let mut file = world
+        .fs
+        .create_file(world.state.projects(), &fresh, Permissions::new(0o600))
+        .unwrap();
+    world.fs.write(&mut file, b"workspace /hom").unwrap();
+
+    let stored = world.names("store");
+    assert!(!stored.is_empty());
+    let report = collect_env(&world, 0);
+    assert!(report.deleted.is_empty(), "{report:?}");
+    assert_eq!(report.forgotten, 1, "the cut write goes");
+    assert_eq!(world.names("store"), stored);
+    assert_eq!(world.names("roots/projects"), std::slice::from_ref(&root));
+
+    // The project is gone: its root keeps nothing, and goes.
+    remove(&world.fs, &manifest);
+    let report = collect_env(&world, 0);
+    assert_eq!(report.forgotten, 1);
+    assert_eq!(report.deleted.len(), stored.len());
+    assert!(world.names("store").is_empty());
+    assert!(world.names("roots/projects").is_empty());
 }

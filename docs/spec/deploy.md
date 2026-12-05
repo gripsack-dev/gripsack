@@ -25,7 +25,7 @@ On disk, under `$GRIPSACK_HOME` (the RFC's table is the contract):
 | `hooks/NAME` | Digest of the hook run that last succeeded: over its script, its variables and the tools it names. Removed before the hook starts and written when it exits 0. A hook is due when this differs or is absent, so an empty state directory runs every hook again ([Hooks](#hooks)) |
 | `generations/high-water` | The highest generation number given so far, written before a prune; numbers are allocated above it, so pruning the newest generations after a rollback never gives a number twice ([gc.md](gc.md)) |
 | `store/D`, `private/D` | The objects ([store.md](store.md)) |
-| `roots/{projects,processes,environments}/NAME` | The other gc roots, written by `sync`, `run`/`shell` and from 1.2.0 by hand or `env`; their format is in [gc.md](gc.md) |
+| `roots/{projects,processes,environments}/NAME` | The other gc roots: a project's by `sync`, `run`, `shell` and `apply`, a process's by `run` and `shell`, an environment's by hand and from 1.2.0 by `env`; their format is in [gc.md](gc.md) |
 | `locks/`, `staging/`, `envs/D/` | The lock files; what is on its way into or out of the store, emptied by every recovery; prepared environments, derived and rebuildable |
 
 The lifecycle phase is a function of two names, so a process that starts after a crash knows where it is without any memory:
