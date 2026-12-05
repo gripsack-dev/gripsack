@@ -6,11 +6,11 @@
 //! exactly one name.
 //!
 //! Proved (proofs/Kernel/Select.lean): `classify` is total; `beats` is
-//! asymmetric (`SEL-1`); the pick is the unique candidate that beats all
-//! others (`SEL-2`), is a candidate (`SEL-3`), does not depend on the order of
-//! the names (`SEL-4`), honours the preferred libc (`SEL-6`) and ignores
-//! non-candidates (`SEL-7`); `Named` picks exactly the only matching name
-//! (`SEL-5`).
+//! asymmetric and transitive (`SEL-1`, `SEL-12`); `None` means no candidate
+//! and `Many` is nonempty (`SEL-13`). A pick is the unique candidate beating
+//! the others (`SEL-2`, `SEL-3`), independent of order (`SEL-4`) and of
+//! non-candidates (`SEL-7`), and honours the preferred libc (`SEL-6`).
+//! `Named` picks exactly the only matching name (`SEL-5`).
 //!
 //! Aeneas shape: `while` loops over explicit indexes, and a loop body takes
 //! one decision from a helper (`stray`, `outranks`, `open`) rather than a
