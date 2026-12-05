@@ -129,7 +129,7 @@ A mirror is another place to get the same bytes. In the home workspace, `[mirror
 
 | | Rule |
 |---|---|
-| What is rewritten | Every `https` URL requested to lock or to fetch a tool: release lists and assets, redirect targets, Conda channels and packages (the helper receives them already rewritten), `git:` and `url:` sources. `self-update` is not |
+| What is rewritten | Every `https` URL requested to lock or to fetch a tool: release lists and assets, redirect targets (not yet: [#566](https://github.com/gripsack-dev/gripsack/issues/566)), Conda channels and packages (the helper receives them already rewritten), `git:` and `url:` sources. `self-update` is not |
 | Which rule | The one with the longest `from` that starts the URL. `from` and `to` are `https` prefixes that end in `/`, so a match ends at a path boundary. A URL is rewritten once and the result is not matched again. No match: the URL as it is |
 | Which rules | Those of the home's current generation, for every workspace on the machine. `plan` and `apply` use those of the environment they apply. A project's file holds none (`W0130`): the machine's owner chooses the route, not a clone |
 | What is checked | What the lock names. The download's SHA-256 and the tree digest are compared with the lock exactly as without a mirror (`E0301`, `E0302`), and the diagnostic names the rule, as `E0305` does for a request that failed. There is no fallback to the upstream URL |
