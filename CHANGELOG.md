@@ -6,6 +6,10 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Fixed
+
+- Conda tools can be locked with a bare version prefix, such as `version = "3.13"` or `with = ["yaml 0.2"]` ([#585](https://github.com/gripsack-dev/gripsack/issues/585)).
+
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
 A clean break from 0.x: 1.0.0 reads `gripsack.toml` and nothing written by

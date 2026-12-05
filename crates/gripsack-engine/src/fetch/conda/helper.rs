@@ -58,19 +58,37 @@ pub struct Solve {
 }
 
 /// The match specifications of a tool: `package`, limited to `version` when
-/// the tool has one, and then each entry of `with` as it is written.
+/// the tool has one, and then each entry of `with`.
 pub fn specs<'a>(
     package: &str,
     version: Option<&str>,
     with: impl IntoIterator<Item = &'a str>,
 ) -> Vec<String> {
-    let own = match version {
-        Some(version) => format!("{package} {version}"),
-        None => package.to_owned(),
+    let own = version.map_or_else(|| package.to_owned(), |v| match_spec(package, v));
+    let dependency = |spec: &str| match spec.find([' ', '=', '<', '>', '!', '~']) {
+        Some(at) => {
+            let (name, constraint) = spec.split_at(at);
+            match_spec(name, constraint.trim_start())
+        }
+        None => spec.to_owned(),
     };
     std::iter::once(own)
-        .chain(with.into_iter().map(str::to_owned))
+        .chain(with.into_iter().map(dependency))
         .collect()
+}
+
+/// Render the manifest's optional operators for the helper's strict parser.
+/// An unqualified version is a prefix, not an exact equality.
+fn match_spec(package: &str, constraint: &str) -> String {
+    let mut spec = package.to_owned();
+    spec.push(' ');
+    for clause in constraint.split_inclusive([',', '|']) {
+        if !clause.starts_with(['=', '<', '>', '!', '~']) && !clause.contains('*') {
+            spec.push('=');
+        }
+        spec.push_str(clause);
+    }
+    spec
 }
 
 /// The `Spawn` the Conda helper is started through: the adapter's, which
@@ -254,6 +272,10 @@ mod tests {
             specs("python", Some(">=3.12,<3.14"), ["pip", "numpy 2.*"]),
             ["python >=3.12,<3.14", "pip", "numpy 2.*"]
         );
+        assert_eq!(
+            specs("python", Some("3.13"), ["yaml 0.2", "tool>=1,2|3.*"]),
+            ["python =3.13", "yaml =0.2", "tool >=1,=2|3.*"]
+        );
     }
 
     #[test]
@@ -274,7 +296,7 @@ mod tests {
         assert_eq!(sent.attempt, 3);
         assert_eq!(sent.platform, "linux-64");
         assert_eq!(sent.channels, ["https://mirror.corp.example/conda-forge"]);
-        assert_eq!(sent.specs, ["jq 1.7", "oniguruma >=6.9"]);
+        assert_eq!(sent.specs, ["jq =1.7", "oniguruma >=6.9"]);
         assert!(
             sent.virtual_packages
                 .iter()
