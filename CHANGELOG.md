@@ -6,6 +6,10 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- An unreadable workspace path through a symlink now names the first link.
+  Locking a `path:` tool through a symlink names the link and tells you to
+  use the physical path inside the workspace ([#606](https://github.com/gripsack-dev/gripsack/issues/606)).
+
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
 A clean break from 0.x: it reads `gripsack.toml` and nothing written by
