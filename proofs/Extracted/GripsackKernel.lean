@@ -4405,13 +4405,13 @@ def generation.strictly_ascending
   generation.strictly_ascending_loop ids 1#usize
 
 /-- [gripsack_kernel::generation::GenerationList]
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 84:0-86:1
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 93:0-95:1
     Visibility: public -/
 structure generation.GenerationList where
   ids : alloc.vec.Vec generation.GenerationId
 
 /-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationList}::new]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 90:4-96:5
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 99:4-105:5
     Visibility: public -/
 def generation.GenerationList.new
   (ids : alloc.vec.Vec generation.GenerationId) :
@@ -4424,13 +4424,13 @@ def generation.GenerationList.new
   else ok none
 
 /-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationList}::empty]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 99:4-101:5
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 108:4-110:5
     Visibility: public -/
 def generation.GenerationList.empty : Result generation.GenerationList := do
   ok { ids := (alloc.vec.Vec.new generation.GenerationId) }
 
 /-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationList}::as_slice]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 103:4-105:5
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 112:4-114:5
     Visibility: public -/
 def generation.GenerationList.as_slice
   (self : generation.GenerationList) :
@@ -4439,7 +4439,7 @@ def generation.GenerationList.as_slice
   ok (alloc.vec.Vec.deref self.ids)
 
 /-- [gripsack_kernel::generation::{gripsack_kernel::generation::GenerationList}::into_vec]:
-    Source: 'crates/gripsack-kernel/src/generation.rs', lines 107:4-109:5 -/
+    Source: 'crates/gripsack-kernel/src/generation.rs', lines 116:4-118:5 -/
 def generation.GenerationList.into_vec
   (self : generation.GenerationList) :
   Result (alloc.vec.Vec generation.GenerationId)
@@ -5487,17 +5487,34 @@ def publication.decide_commit
   then ok publication.Commit.Vacuous
   else publication.admit_publication facts
 
-/-- [gripsack_kernel::retention::GcAdmission]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 25:0-35:1
+/-- [gripsack_kernel::retention::Pins]
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 25:0-32:1
     Visibility: public -/
-@[discriminant isize]
-inductive retention.GcAdmission where
-| Admitted : retention.GcAdmission
-| RecoveryPending : retention.GcAdmission
-| CorruptCurrent : retention.GcAdmission
+structure retention.Pins where
+  generation : generation.GenerationId
+  entries : alloc.vec.Vec ids.Digest
+  displaced : alloc.vec.Vec ids.Digest
+
+/-- [gripsack_kernel::retention::Inventory]
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 35:0-48:1
+    Visibility: public -/
+structure retention.Inventory where
+  generations : generation.GenerationList
+  current : Option generation.GenerationId
+  pending : Option generation.GenerationId
+  manifests : alloc.vec.Vec retention.Pins
+  roots : alloc.vec.Vec ids.Digest
+  objects : alloc.vec.Vec ids.Digest
+
+/-- [gripsack_kernel::retention::Plan]
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 51:0-54:1
+    Visibility: public -/
+structure retention.Plan where
+  prune : alloc.vec.Vec generation.GenerationId
+  delete : alloc.vec.Vec ids.Digest
 
 /-- [gripsack_kernel::retention::contains_generation]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 63:4-70:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 59:4-66:1
     Visibility: public -/
 @[rust_loop_body]
 def retention.contains_generation_loop.body
@@ -5517,7 +5534,7 @@ def retention.contains_generation_loop.body
   else ok (done false)
 
 /-- [gripsack_kernel::retention::contains_generation]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 63:4-70:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 59:4-66:1
     Visibility: public -/
 @[rust_loop]
 def retention.contains_generation_loop
@@ -5530,7 +5547,7 @@ def retention.contains_generation_loop
     i
 
 /-- [gripsack_kernel::retention::contains_generation]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 61:0-70:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 57:0-66:1
     Visibility: public -/
 @[reducible]
 def retention.contains_generation
@@ -5540,87 +5557,304 @@ def retention.contains_generation
   := do
   retention.contains_generation_loop haystack needle 0#usize
 
-/-- [gripsack_kernel::retention::admit_gc]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 40:0-58:1
-    Visibility: public -/
-def retention.admit_gc
-  (recovery_pending : Bool) (current : Option generation.GenerationId)
-  (inventory : generation.GenerationList) :
-  Result retention.GcAdmission
-  := do
-  if recovery_pending
-  then ok retention.GcAdmission.RecoveryPending
-  else
-    match current with
-    | none => ok retention.GcAdmission.Admitted
-    | some current1 =>
-      let s ← generation.GenerationList.as_slice inventory
-      let b ← retention.contains_generation s current1
-      if b
-      then ok retention.GcAdmission.Admitted
-      else ok retention.GcAdmission.CorruptCurrent
-
-/-- [gripsack_kernel::retention::plan_prune]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 87:4-93:5
+/-- [gripsack_kernel::retention::contains_digest]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 71:4-78:1
     Visibility: public -/
 @[rust_loop_body]
-def retention.plan_prune_loop.body
-  (current : Option generation.GenerationId)
-  (generations : Slice generation.GenerationId) (excess : Std.Usize)
-  (pruned : alloc.vec.Vec generation.GenerationId) (i : Std.Usize) :
+def retention.contains_digest_loop.body
+  (haystack : Slice ids.Digest) (needle : ids.Digest) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len haystack
+  if i < i1
+  then
+    let d ← Slice.index_usize haystack i
+    let b ← ids.Digest.same d needle
+    if b
+    then ok (done true)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [gripsack_kernel::retention::contains_digest]: loop 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 71:4-78:1
+    Visibility: public -/
+@[rust_loop]
+def retention.contains_digest_loop
+  (haystack : Slice ids.Digest) (needle : ids.Digest) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => retention.contains_digest_loop.body haystack needle i1)
+    i
+
+/-- [gripsack_kernel::retention::contains_digest]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 69:0-78:1
+    Visibility: public -/
+@[reducible]
+def retention.contains_digest
+  (haystack : Slice ids.Digest) (needle : ids.Digest) : Result Bool := do
+  retention.contains_digest_loop haystack needle 0#usize
+
+/-- [gripsack_kernel::retention::newest]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 85:4-92:1
+    Visibility: public -/
+@[rust_loop_body]
+def retention.newest_loop.body
+  (generations : Slice generation.GenerationId) (keep : Std.Usize)
+  (candidate : generation.GenerationId) (n : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if i < n
+  then
+    let i1 ← n - i
+    if i1 <= keep
+    then
+      let gi ← Slice.index_usize generations i
+      let b ← generation.GenerationId.same gi candidate
+      if b
+      then ok (done true)
+      else let i2 ← i + 1#usize
+           ok (cont i2)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [gripsack_kernel::retention::newest]: loop 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 85:4-92:1
+    Visibility: public -/
+@[rust_loop]
+def retention.newest_loop
+  (generations : Slice generation.GenerationId) (keep : Std.Usize)
+  (candidate : generation.GenerationId) (n : Std.Usize) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => retention.newest_loop.body generations keep candidate n i1)
+    i
+
+/-- [gripsack_kernel::retention::newest]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 82:0-92:1
+    Visibility: public -/
+def retention.newest
+  (generations : Slice generation.GenerationId) (keep : Std.Usize)
+  (candidate : generation.GenerationId) :
+  Result Bool
+  := do
+  let n := Slice.len generations
+  retention.newest_loop generations keep candidate n 0#usize
+
+/-- [gripsack_kernel::retention::retained]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 96:0-100:1
+    Visibility: public -/
+def retention.retained
+  (inv : retention.Inventory) (keep : Std.Usize)
+  (candidate : generation.GenerationId) :
+  Result Bool
+  := do
+  let s ← generation.GenerationList.as_slice inv.generations
+  let b ← retention.newest s keep candidate
+  if b
+  then ok true
+  else
+    let b1 ← generation.names_generation inv.current candidate
+    if b1
+    then ok true
+    else generation.names_generation inv.pending candidate
+
+/-- [gripsack_kernel::retention::prune]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 107:4-113:5
+    Visibility: public -/
+@[rust_loop_body]
+def retention.prune_loop.body
+  (gl : generation.GenerationList) (o : Option generation.GenerationId)
+  (o1 : Option generation.GenerationId) (v : alloc.vec.Vec retention.Pins)
+  (v1 : alloc.vec.Vec ids.Digest) (v2 : alloc.vec.Vec ids.Digest)
+  (keep : Std.Usize) (generations : Slice generation.GenerationId)
+  (out : alloc.vec.Vec generation.GenerationId) (i : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec generation.GenerationId) × Std.Usize)
     (alloc.vec.Vec generation.GenerationId))
   := do
-  if i < excess
+  let i1 := Slice.len generations
+  if i < i1
   then
     let candidate ← Slice.index_usize generations i
-    let b ← generation.names_generation current candidate
-    let pruned1 ←
-      if b
-      then ok pruned
-      else alloc.vec.Vec.push pruned candidate
-    let i1 ← i + 1#usize
-    ok (cont (pruned1, i1))
-  else ok (done pruned)
+    let b ←
+      retention.retained
+        {
+          generations := gl,
+          current := o,
+          pending := o1,
+          manifests := v,
+          roots := v1,
+          objects := v2
+        } keep candidate
+    let out1 ← if b
+                 then ok out
+                 else alloc.vec.Vec.push out candidate
+    let i2 ← i + 1#usize
+    ok (cont (out1, i2))
+  else ok (done out)
 
-/-- [gripsack_kernel::retention::plan_prune]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 87:4-93:5
+/-- [gripsack_kernel::retention::prune]: loop 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 107:4-113:5
     Visibility: public -/
 @[rust_loop]
-def retention.plan_prune_loop
-  (current : Option generation.GenerationId)
-  (generations : Slice generation.GenerationId) (excess : Std.Usize)
-  (pruned : alloc.vec.Vec generation.GenerationId) (i : Std.Usize) :
+def retention.prune_loop
+  (gl : generation.GenerationList) (o : Option generation.GenerationId)
+  (o1 : Option generation.GenerationId) (v : alloc.vec.Vec retention.Pins)
+  (v1 : alloc.vec.Vec ids.Digest) (v2 : alloc.vec.Vec ids.Digest)
+  (keep : Std.Usize) (generations : Slice generation.GenerationId)
+  (out : alloc.vec.Vec generation.GenerationId) (i : Std.Usize) :
   Result (alloc.vec.Vec generation.GenerationId)
   := do
   loop
-    (fun (pruned1, i1) => retention.plan_prune_loop.body current generations
-      excess pruned1 i1)
-    (pruned, i)
+    (fun (out1, i1) => retention.prune_loop.body gl o o1 v v1 v2 keep
+      generations out1 i1)
+    (out, i)
 
-/-- [gripsack_kernel::retention::plan_prune]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 75:0-95:1
+/-- [gripsack_kernel::retention::prune]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 103:0-115:1
     Visibility: public -/
-def retention.plan_prune
-  (inventory : generation.GenerationList)
-  (current : Option generation.GenerationId) (keep : Option Std.Usize) :
+def retention.prune
+  (inv : retention.Inventory) (keep : Std.Usize) :
   Result (alloc.vec.Vec generation.GenerationId)
   := do
-  let generations ← generation.GenerationList.as_slice inventory
-  let excess ←
-    match keep with
-    | none => ok 0#usize
-    | some keep1 =>
-      let i := Slice.len generations
-      if i > keep1
-      then let i1 := Slice.len generations
-           i1 - keep1
-      else ok 0#usize
-  retention.plan_prune_loop current generations excess (alloc.vec.Vec.new
+  let generations ← generation.GenerationList.as_slice inv.generations
+  retention.prune_loop inv.generations inv.current inv.pending inv.manifests
+    inv.roots inv.objects keep generations (alloc.vec.Vec.new
     generation.GenerationId) 0#usize
 
+/-- [gripsack_kernel::retention::pinned]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 122:4-132:1
+    Visibility: public -/
+@[rust_loop_body]
+def retention.pinned_loop.body
+  (inv : retention.Inventory) (pruned : Slice generation.GenerationId)
+  (digest : ids.Digest) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := alloc.vec.Vec.len inv.manifests
+  if i < i1
+  then
+    let pins ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        retention.Pins) inv.manifests i
+    let b ← retention.contains_generation pruned pins.generation
+    if b
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else
+      let s := alloc.vec.Vec.deref pins.entries
+      let b1 ← retention.contains_digest s digest
+      if b1
+      then ok (done true)
+      else
+        let s1 := alloc.vec.Vec.deref pins.displaced
+        let b2 ← retention.contains_digest s1 digest
+        if b2
+        then ok (done true)
+        else let i2 ← i + 1#usize
+             ok (cont i2)
+  else ok (done false)
+
+/-- [gripsack_kernel::retention::pinned]: loop 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 122:4-132:1
+    Visibility: public -/
+@[rust_loop]
+def retention.pinned_loop
+  (inv : retention.Inventory) (pruned : Slice generation.GenerationId)
+  (digest : ids.Digest) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => retention.pinned_loop.body inv pruned digest i1)
+    i
+
+/-- [gripsack_kernel::retention::pinned]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 120:0-132:1
+    Visibility: public -/
+@[reducible]
+def retention.pinned
+  (inv : retention.Inventory) (pruned : Slice generation.GenerationId)
+  (digest : ids.Digest) :
+  Result Bool
+  := do
+  retention.pinned_loop inv pruned digest 0#usize
+
+/-- [gripsack_kernel::retention::live]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 135:0-137:1
+    Visibility: public -/
+def retention.live
+  (inv : retention.Inventory) (pruned : Slice generation.GenerationId)
+  (digest : ids.Digest) :
+  Result Bool
+  := do
+  let s := alloc.vec.Vec.deref inv.roots
+  let b ← retention.contains_digest s digest
+  if b
+  then ok true
+  else retention.pinned inv pruned digest
+
+/-- [gripsack_kernel::retention::unreferenced]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 143:4-149:5
+    Visibility: public -/
+@[rust_loop_body]
+def retention.unreferenced_loop.body
+  (inv : retention.Inventory) (pruned : Slice generation.GenerationId)
+  (out : alloc.vec.Vec ids.Digest) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec ids.Digest) × Std.Usize) (alloc.vec.Vec
+    ids.Digest))
+  := do
+  let i1 := alloc.vec.Vec.len inv.objects
+  if i < i1
+  then
+    let digest ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ids.Digest)
+        inv.objects i
+    let b ← retention.live inv pruned digest
+    let out1 ← if b
+                 then ok out
+                 else alloc.vec.Vec.push out digest
+    let i2 ← i + 1#usize
+    ok (cont (out1, i2))
+  else ok (done out)
+
+/-- [gripsack_kernel::retention::unreferenced]: loop 0:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 143:4-149:5
+    Visibility: public -/
+@[rust_loop]
+def retention.unreferenced_loop
+  (inv : retention.Inventory) (pruned : Slice generation.GenerationId)
+  (out : alloc.vec.Vec ids.Digest) (i : Std.Usize) :
+  Result (alloc.vec.Vec ids.Digest)
+  := do
+  loop
+    (fun (out1, i1) => retention.unreferenced_loop.body inv pruned out1 i1)
+    (out, i)
+
+/-- [gripsack_kernel::retention::unreferenced]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 140:0-151:1
+    Visibility: public -/
+@[reducible]
+def retention.unreferenced
+  (inv : retention.Inventory) (pruned : Slice generation.GenerationId) :
+  Result (alloc.vec.Vec ids.Digest)
+  := do
+  retention.unreferenced_loop inv pruned (alloc.vec.Vec.new ids.Digest) 0#usize
+
+/-- [gripsack_kernel::retention::plan]:
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 155:0-162:1
+    Visibility: public -/
+def retention.plan
+  (inv : retention.Inventory) (keep : Std.Usize) : Result retention.Plan := do
+  let pruned ← retention.prune inv keep
+  let s := alloc.vec.Vec.deref pruned
+  let deleted ← retention.unreferenced inv s
+  ok { prune := pruned, delete := deleted }
+
 /-- [gripsack_kernel::retention::same_bytes]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 103:4-110:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 170:4-177:1
     Visibility: public -/
 @[rust_loop_body]
 def retention.same_bytes_loop.body
@@ -5639,7 +5873,7 @@ def retention.same_bytes_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::retention::same_bytes]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 103:4-110:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 170:4-177:1
     Visibility: public -/
 @[rust_loop]
 def retention.same_bytes_loop
@@ -5649,7 +5883,7 @@ def retention.same_bytes_loop
     i
 
 /-- [gripsack_kernel::retention::same_bytes]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 98:0-110:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 165:0-177:1
     Visibility: public -/
 def retention.same_bytes
   (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
@@ -5660,7 +5894,7 @@ def retention.same_bytes
   else retention.same_bytes_loop a b 0#usize
 
 /-- [gripsack_kernel::retention::contains_bytes]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 117:4-124:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 184:4-191:1
     Visibility: public -/
 @[rust_loop_body]
 def retention.contains_bytes_loop.body
@@ -5681,7 +5915,7 @@ def retention.contains_bytes_loop.body
   else ok (done false)
 
 /-- [gripsack_kernel::retention::contains_bytes]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 117:4-124:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 184:4-191:1
     Visibility: public -/
 @[rust_loop]
 def retention.contains_bytes_loop
@@ -5694,7 +5928,7 @@ def retention.contains_bytes_loop
     i
 
 /-- [gripsack_kernel::retention::contains_bytes]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 115:0-124:1
+    Source: 'crates/gripsack-kernel/src/retention.rs', lines 182:0-191:1
     Visibility: public -/
 @[reducible]
 def retention.contains_bytes
@@ -5702,366 +5936,6 @@ def retention.contains_bytes
   Result Bool
   := do
   retention.contains_bytes_loop haystack needle 0#usize
-
-/-- [gripsack_kernel::retention::ManifestFacts]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 127:0-136:1
-    Visibility: public -/
-structure retention.ManifestFacts where
-  id : generation.GenerationId
-  predecessors : alloc.vec.Vec generation.GenerationId
-  roots : alloc.vec.Vec (alloc.vec.Vec Std.U8)
-
-/-- [gripsack_kernel::retention::Fate]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 139:0-142:1
-    Visibility: public -/
-@[discriminant isize]
-inductive retention.Fate where
-| Retained : retention.Fate
-| Retired : retention.Fate
-
-/-- [gripsack_kernel::retention::{gripsack_kernel::retention::Fate}::retained]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 145:4-150:5
-    Visibility: public -/
-def retention.Fate.retained (self : retention.Fate) : Result Bool := do
-  match self with
-  | retention.Fate.Retained => ok true
-  | retention.Fate.Retired => ok false
-
-/-- [gripsack_kernel::retention::Manifest]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 154:0-157:1
-    Visibility: public -/
-structure retention.Manifest where
-  facts : retention.ManifestFacts
-  fate : retention.Fate
-
-/-- [gripsack_kernel::retention::Scope]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 160:0-169:1
-    Visibility: public -/
-@[discriminant isize]
-inductive retention.Scope where
-| Store : retention.Scope
-| Prior : retention.Scope
-| Staging : retention.Scope
-
-/-- [gripsack_kernel::retention::Stamp]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 174:0-177:1
-    Visibility: public -/
-structure retention.Stamp where
-  filesystem : Std.U64
-  inode : Std.U64
-
-/-- [gripsack_kernel::retention::Candidate]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 180:0-184:1
-    Visibility: public -/
-structure retention.Candidate where
-  scope : retention.Scope
-  path : alloc.vec.Vec Std.U8
-  stamp : retention.Stamp
-
-/-- [gripsack_kernel::retention::{gripsack_kernel::retention::Candidate}::path]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 187:4-189:5
-    Visibility: public -/
-def retention.Candidate.impl.path
-  (self : retention.Candidate) : Result (Slice Std.U8) := do
-  ok (alloc.vec.Vec.deref self.path)
-
-/-- [gripsack_kernel::retention::needs]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 193:0-195:1
-    Visibility: public -/
-def retention.needs
-  (manifest : retention.Manifest) (generation : generation.GenerationId) :
-  Result Bool
-  := do
-  let b ← retention.Fate.retained manifest.fate
-  if b
-  then
-    let s := alloc.vec.Vec.deref manifest.facts.predecessors
-    retention.contains_generation s generation
-  else ok false
-
-/-- [gripsack_kernel::retention::pins]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 198:0-200:1
-    Visibility: public -/
-def retention.pins
-  (manifest : retention.Manifest) (path : Slice Std.U8) : Result Bool := do
-  let b ← retention.Fate.retained manifest.fate
-  if b
-  then
-    let s := alloc.vec.Vec.deref manifest.facts.roots
-    retention.contains_bytes s path
-  else ok false
-
-/-- [gripsack_kernel::retention::required]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 205:4-212:1
-    Visibility: public -/
-@[rust_loop_body]
-def retention.required_loop.body
-  (manifests : Slice retention.Manifest) (generation : generation.GenerationId)
-  (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len manifests
-  if i < i1
-  then
-    let m ← Slice.index_usize manifests i
-    let b ← retention.needs m generation
-    if b
-    then ok (done true)
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else ok (done false)
-
-/-- [gripsack_kernel::retention::required]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 205:4-212:1
-    Visibility: public -/
-@[rust_loop]
-def retention.required_loop
-  (manifests : Slice retention.Manifest) (generation : generation.GenerationId)
-  (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => retention.required_loop.body manifests generation i1)
-    i
-
-/-- [gripsack_kernel::retention::required]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 203:0-212:1
-    Visibility: public -/
-@[reducible]
-def retention.required
-  (manifests : Slice retention.Manifest) (generation : generation.GenerationId)
-  :
-  Result Bool
-  := do
-  retention.required_loop manifests generation 0#usize
-
-/-- [gripsack_kernel::retention::known]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 217:4-224:1
-    Visibility: public -/
-@[rust_loop_body]
-def retention.known_loop.body
-  (predecessors : Slice generation.GenerationId)
-  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len predecessors
-  if i < i1
-  then
-    let gi ← Slice.index_usize predecessors i
-    let b ← retention.contains_generation inventory gi
-    if b
-    then let i2 ← i + 1#usize
-         ok (cont i2)
-    else ok (done false)
-  else ok (done true)
-
-/-- [gripsack_kernel::retention::known]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 217:4-224:1
-    Visibility: public -/
-@[rust_loop]
-def retention.known_loop
-  (predecessors : Slice generation.GenerationId)
-  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => retention.known_loop.body predecessors inventory i1)
-    i
-
-/-- [gripsack_kernel::retention::known]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 215:0-224:1
-    Visibility: public -/
-@[reducible]
-def retention.known
-  (predecessors : Slice generation.GenerationId)
-  (inventory : Slice generation.GenerationId) :
-  Result Bool
-  := do
-  retention.known_loop predecessors inventory 0#usize
-
-/-- [gripsack_kernel::retention::Unclosed]
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 227:0-233:1
-    Visibility: public -/
-@[discriminant isize]
-inductive retention.Unclosed where
-| MissingPredecessor : generation.GenerationId → retention.Unclosed
-| Required : generation.GenerationId → retention.Unclosed
-
-/-- [gripsack_kernel::retention::closes]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 250:0-272:1
-    Visibility: public -/
-def retention.closes
-  (manifests : Slice retention.Manifest) (manifest : retention.Manifest)
-  (inventory : Slice generation.GenerationId) :
-  Result (Option retention.Unclosed)
-  := do
-  match manifest.fate with
-  | retention.Fate.Retained =>
-    let s := alloc.vec.Vec.deref manifest.facts.predecessors
-    let b ← retention.known s inventory
-    if b
-    then ok none
-    else ok (some (retention.Unclosed.MissingPredecessor manifest.facts.id))
-  | retention.Fate.Retired =>
-    let b ← retention.required manifests manifest.facts.id
-    if b
-    then ok (some (retention.Unclosed.Required manifest.facts.id))
-    else ok none
-
-/-- [gripsack_kernel::retention::closure]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 239:4-246:1
-    Visibility: public -/
-@[rust_loop_body]
-def retention.closure_loop.body
-  (manifests : Slice retention.Manifest)
-  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize (Option retention.Unclosed))
-  := do
-  let i1 := Slice.len manifests
-  if i < i1
-  then
-    let m ← Slice.index_usize manifests i
-    let o ← retention.closes manifests m inventory
-    match o with
-    | none => let i2 ← i + 1#usize
-              ok (cont i2)
-    | some _ => ok (done o)
-  else ok (done none)
-
-/-- [gripsack_kernel::retention::closure]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 239:4-246:1
-    Visibility: public -/
-@[rust_loop]
-def retention.closure_loop
-  (manifests : Slice retention.Manifest)
-  (inventory : Slice generation.GenerationId) (i : Std.Usize) :
-  Result (Option retention.Unclosed)
-  := do
-  loop
-    (fun i1 => retention.closure_loop.body manifests inventory i1)
-    i
-
-/-- [gripsack_kernel::retention::closure]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 237:0-246:1
-    Visibility: public -/
-@[reducible]
-def retention.closure
-  (manifests : Slice retention.Manifest)
-  (inventory : Slice generation.GenerationId) :
-  Result (Option retention.Unclosed)
-  := do
-  retention.closure_loop manifests inventory 0#usize
-
-/-- [gripsack_kernel::retention::pinned]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 277:4-284:1
-    Visibility: public -/
-@[rust_loop_body]
-def retention.pinned_loop.body
-  (manifests : Slice retention.Manifest) (path : Slice Std.U8) (i : Std.Usize)
-  :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len manifests
-  if i < i1
-  then
-    let m ← Slice.index_usize manifests i
-    let b ← retention.pins m path
-    if b
-    then ok (done true)
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else ok (done false)
-
-/-- [gripsack_kernel::retention::pinned]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 277:4-284:1
-    Visibility: public -/
-@[rust_loop]
-def retention.pinned_loop
-  (manifests : Slice retention.Manifest) (path : Slice Std.U8) (i : Std.Usize)
-  :
-  Result Bool
-  := do
-  loop
-    (fun i1 => retention.pinned_loop.body manifests path i1)
-    i
-
-/-- [gripsack_kernel::retention::pinned]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 275:0-284:1
-    Visibility: public -/
-@[reducible]
-def retention.pinned
-  (manifests : Slice retention.Manifest) (path : Slice Std.U8) :
-  Result Bool
-  := do
-  retention.pinned_loop manifests path 0#usize
-
-/-- [gripsack_kernel::retention::rooted]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 288:0-290:1
-    Visibility: public -/
-def retention.rooted
-  (manifests : Slice retention.Manifest)
-  (external : Slice (alloc.vec.Vec Std.U8)) (path : Slice Std.U8) :
-  Result Bool
-  := do
-  let b ← retention.pinned manifests path
-  if b
-  then ok true
-  else retention.contains_bytes external path
-
-/-- [gripsack_kernel::retention::plan_delete]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 301:4-306:5
-    Visibility: public -/
-@[rust_loop_body]
-def retention.plan_delete_loop.body
-  (manifests : Slice retention.Manifest)
-  (external : Slice (alloc.vec.Vec Std.U8))
-  (candidates : Slice retention.Candidate)
-  (deletions : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.Usize) × Std.Usize) (alloc.vec.Vec
-    Std.Usize))
-  := do
-  let i1 := Slice.len candidates
-  if i < i1
-  then
-    let c ← Slice.index_usize candidates i
-    let s ← retention.Candidate.impl.path c
-    let b ← retention.rooted manifests external s
-    let deletions1 ←
-      if b
-      then ok deletions
-      else alloc.vec.Vec.push deletions i
-    let i2 ← i + 1#usize
-    ok (cont (deletions1, i2))
-  else ok (done deletions)
-
-/-- [gripsack_kernel::retention::plan_delete]: loop 0:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 301:4-306:5
-    Visibility: public -/
-@[rust_loop]
-def retention.plan_delete_loop
-  (manifests : Slice retention.Manifest)
-  (external : Slice (alloc.vec.Vec Std.U8))
-  (candidates : Slice retention.Candidate)
-  (deletions : alloc.vec.Vec Std.Usize) (i : Std.Usize) :
-  Result (alloc.vec.Vec Std.Usize)
-  := do
-  loop
-    (fun (deletions1, i1) => retention.plan_delete_loop.body manifests external
-      candidates deletions1 i1)
-    (deletions, i)
-
-/-- [gripsack_kernel::retention::plan_delete]:
-    Source: 'crates/gripsack-kernel/src/retention.rs', lines 294:0-308:1
-    Visibility: public -/
-@[reducible]
-def retention.plan_delete
-  (manifests : Slice retention.Manifest)
-  (external : Slice (alloc.vec.Vec Std.U8))
-  (candidates : Slice retention.Candidate) :
-  Result (alloc.vec.Vec Std.Usize)
-  := do
-  retention.plan_delete_loop manifests external candidates (alloc.vec.Vec.new
-    Std.Usize) 0#usize
 
 /-- [gripsack_kernel::select::Libc]
     Source: 'crates/gripsack-kernel/src/select.rs', lines 23:0-26:1

@@ -202,6 +202,33 @@ const SCENES: &[(&str, Set)] = &[
         home_workspace(scene);
         world::dir(&scene.fs, "/home/u/.config/app.toml");
     }),
+    // A state directory an earlier grip wrote: no `format`, and a file.
+    ("E0502-state-predates", |scene| {
+        world::file(&scene.fs, &format!("{STATE}/version"), b"0.63.0\n", 0o600);
+    }),
+    // The current generation's directory has no manifest.
+    ("E0602-unreadable-manifest", |scene| {
+        gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();
+        world::dir(&scene.fs, &format!("{STATE}/generations/1"));
+        scene
+            .fs
+            .symlink(
+                &world::dir(&scene.fs, STATE),
+                &Name::new("current").unwrap(),
+                Path::new("generations/1"),
+            )
+            .unwrap();
+    }),
+    // A root of an environment that is not a root file.
+    ("E0603-unreadable-root", |scene| {
+        gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();
+        world::file(
+            &scene.fs,
+            &format!("{STATE}/roots/environments/work"),
+            b"the tools of work\n",
+            0o600,
+        );
+    }),
     // Group and others can write the state directory.
     ("E0509-state-directory", |scene| {
         let root = scene.fs.root().unwrap();
@@ -220,6 +247,7 @@ const MIRRORED_TOOL_URL: &str = "https://mirror.corp.example/org/dl/tool";
 /// through a mirror (docs/spec/store.md, "Download mirrors"): the
 /// generation's manifest, as `apply` writes it, and `current`.
 fn machine_mirror(scene: &mut Scene) {
+    gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();
     let manifest = r#"{"format": 1, "env": null, "mirrors": [["https://example.org/", "https://mirror.corp.example/org/"]], "slots": []}"#;
     world::file(
         &scene.fs,
@@ -309,18 +337,6 @@ const PLANNED: &[Planned] = &[
                 span,
             )
             .help("remove `home/.gitconfig`, or the entry")
-        },
-    },
-    Planned {
-        fixture: "E0502-state-predates",
-        issue: "#481",
-        at: "",
-        diagnostic: |_| {
-            Diagnostic::new(
-                Code::StatePredates,
-                "the state directory `/state` was written by a grip before 1.0",
-            )
-            .help("move it aside and apply again: 1.0 starts a new state directory")
         },
     },
     Planned {

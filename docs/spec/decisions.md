@@ -335,3 +335,20 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 **Rejected.** Reading the rules from the workspace file being locked: a project's file does not choose the machine's routes.
 
 **Open.** Redirect targets are not yet rewritten through the rules.
+
+### D-0082 What gc keeps, and how roots and the state format are written (2026-12-05)
+**Context.** #507 and #480: gc.md left the root files, the format marker and apply's pruning open, and nothing recorded which tools a project uses. **Decision.**
+- **The plan:** `retention::plan` over one inventory decides what gc and `apply` prune and delete (T5, GC-1, GC-2, proved). The sweep renames into `staging/` and then removes. It spares any staging name whose inode is still a generation's or an object's, since a power loss can leave a rename with both names.
+- **Root files:** `roots/{projects,processes,environments}` hold lines of `HEX`, `env HEX`, `workspace PATH` and `environment NAME`. Any other line is `E0603`, as is a project root without an `environment` line. A cut-short `NAME.newN` is skipped and removed.
+- **Project roots:** `sync`, `run` and `shell` (and `apply`, for the home workspace) write `roots/projects/HASH`, with HASH = SHA-256(link-resolved workspace path, NUL, environment name), listing the environment and its objects. Each is written by exclusive temporary, sync and rename under the shared store lock, replaced in place, and not rewritten when unchanged. gc keeps what a project root names while the workspace's `gripsack.toml` declares that environment (`default` always counts). It removes the root once the environment is undeclared or the file is gone. A file it cannot read or that the reader refuses is `E0603`, and nothing is deleted.
+- **Process roots:** the root of a process that ended is removed.
+- **Errors:** `E0602` covers any generation's manifest, not only the current one's.
+- **Format marker:** a `format` file is written when the state directory is created and read by every command. A missing or foreign `format` is `E0502` on every path, `lock`'s included. `locks/` and `format.new` may precede `format`. `E0601` stays doctor's.
+- **Generation numbers:** `generations/high-water` is raised by `gc` and `apply` before pruning, and only when something is pruned. `stage` allocates above it, so a number is never reused.
+- **Apply's prune** takes only the lifecycle lock and removes only the staging names it moved itself.
+- **`envs/`** is not collected in 1.0 ([#568](https://github.com/gripsack-dev/gripsack/issues/568)).
+
+**Rejected.**
+- One root per workspace: `grip run -e test` would release the default environment's tools.
+- Numbered project roots (D-0065's scheme): one more file per launch, and a scan to find a workspace's root.
+- Keeping a gone project's root: a dead record forever.

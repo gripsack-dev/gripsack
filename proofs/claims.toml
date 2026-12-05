@@ -257,52 +257,52 @@ mutants = ["publication-overwrites-published", "publication-below-floor", "publi
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/retention.rs"
-function = "admit_gc"
-lean = "gripsack_kernel.retention.admit_gc"
-theorems = ["Gripsack.Kernel.admit_gc_spec"]
-total = "Gripsack.Kernel.admit_gc_spec"
+function = "newest"
+lean = "gripsack_kernel.retention.newest"
+theorems = ["Gripsack.Kernel.Retention.newest_spec", "Gripsack.Kernel.Retention.newest_loop_spec"]
+total = "Gripsack.Kernel.Retention.newest_spec"
 subsumes = ["TAU-N001", "TAU-P003"]
-mutants = ["gc-recovery-pending-ignored", "gc-corrupt-current-admitted"]
+mutants = ["gc-prunes-newest"]
 
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/retention.rs"
-function = "plan_prune"
-lean = "gripsack_kernel.retention.plan_prune"
-theorems = ["Gripsack.Kernel.plan_prune_spec", "Gripsack.Kernel.plan_prune_loop_spec"]
-total = "Gripsack.Kernel.plan_prune_spec"
+function = "retained"
+lean = "gripsack_kernel.retention.retained"
+theorems = ["Gripsack.Kernel.Retention.retained_spec"]
+total = "Gripsack.Kernel.Retention.retained_spec"
 subsumes = ["TAU-N001", "TAU-P003"]
-mutants = ["gc-newest-prefix", "gc-prunes-current"]
+mutants = ["gc-prunes-pending"]
 
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/retention.rs"
-function = "closes"
-lean = "gripsack_kernel.retention.closes"
-theorems = ["Gripsack.Kernel.closes_spec"]
-total = "Gripsack.Kernel.closes_spec"
+function = "pinned"
+lean = "gripsack_kernel.retention.pinned"
+theorems = ["Gripsack.Kernel.Retention.pinned_spec", "Gripsack.Kernel.Retention.pinned_loop_spec"]
+total = "Gripsack.Kernel.Retention.pinned_spec"
 subsumes = ["TAU-N001", "TAU-P003"]
-mutants = ["gc-closure-ignores-needed", "gc-closure-ignores-missing"]
+mutants = ["gc-displaced-not-live"]
 
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/retention.rs"
-function = "rooted"
-lean = "gripsack_kernel.retention.rooted"
-theorems = ["Gripsack.Kernel.rooted_spec"]
-total = "Gripsack.Kernel.rooted_spec"
+function = "live"
+lean = "gripsack_kernel.retention.live"
+theorems = ["Gripsack.Kernel.Retention.live_spec"]
+total = "Gripsack.Kernel.Retention.live_spec"
 subsumes = ["TAU-N001", "TAU-P003"]
-mutants = ["gc-external-roots-ignored"]
+mutants = ["gc-roots-ignored"]
 
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/retention.rs"
-function = "plan_delete"
-lean = "gripsack_kernel.retention.plan_delete"
-theorems = ["Gripsack.Kernel.plan_delete_spec", "Gripsack.Kernel.plan_delete_loop_spec"]
-total = "Gripsack.Kernel.plan_delete_spec"
+function = "unreferenced"
+lean = "gripsack_kernel.retention.unreferenced"
+theorems = ["Gripsack.Kernel.Retention.unreferenced_spec", "Gripsack.Kernel.Retention.unreferenced_loop_spec"]
+total = "Gripsack.Kernel.Retention.unreferenced_spec"
 subsumes = ["TAU-N001", "TAU-P003"]
-mutants = ["gc-roots-in-deletion"]
+mutants = ["gc-deletes-outside-inventory"]
 
 [[claim]]
 crate = "gripsack-kernel"

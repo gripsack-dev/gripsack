@@ -25,7 +25,8 @@ def test_version_names_the_development_build(sandbox):
     assert result.stdout.split()[:2] == ["grip", "1.0.0-rc.1"]
 
 
-BUILT = ("self-update", "init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply", "rollback")
+BUILT = ("self-update", "init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply", "rollback",
+         "gc")
 
 
 UNRELEASED = "a release candidate or a build from source can lack a command of its release"
