@@ -6,10 +6,13 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
-Home hooks now receive the caller's proxy and CA settings, SSH agent socket,
-user, terminal and locale. `[env]` and the hook's own `env` still take
-precedence. Changing these caller settings does not rerun a successful hook.
-See [the exact allowlist and `PATH`](docs/spec/deploy.md#hooks) ([#607](https://github.com/gripsack-dev/gripsack/issues/607)).
+- Home hooks now receive the caller's proxy and CA settings, SSH agent socket,
+  user, terminal and locale. `[env]` and the hook's own `env` still take
+  precedence. Changing these caller settings does not rerun a successful hook.
+  See [the exact allowlist and `PATH`](docs/spec/deploy.md#hooks) ([#607](https://github.com/gripsack-dev/gripsack/issues/607)).
+- An unreadable workspace path through a symlink now names the first link.
+  Locking a `path:` tool through a symlink names the link and tells you to
+  use the physical path inside the workspace ([#606](https://github.com/gripsack-dev/gripsack/issues/606)).
 
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
@@ -22,6 +25,8 @@ because it sits at a name Gripsack uses. An explicit directory takeover keeps th
 `grip status` and `grip doctor` show where to inspect it. Gripsack never
 removes that backup; if another process replaced the directory during
 takeover, the visible backup can differ from the earlier private archive. (D-0088)
+
+**Conda packages can link to one another.** `grip lock` and `grip sync` now check a package's relative symbolic links against the assembled prefix, so a library link and its target can come from different packages. A dangling or escaping link still stops publication with `E0303` ([#604](https://github.com/gripsack-dev/gripsack/issues/604)).
 
 ### Added
 

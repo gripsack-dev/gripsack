@@ -1252,18 +1252,35 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             .help("a `path:` tool names a directory of the workspace")
         };
         let mut held: Option<F::Dir> = None;
-        for part in path.as_str().split('/') {
+        for (depth, part) in path.as_str().split('/').enumerate() {
             let current = held.as_ref().unwrap_or(&self.ws.dir);
-            let next = Name::new(part)
-                .map_err(io::Error::from)
-                .and_then(|name| match caps.fs.metadata(current, &name)?.kind {
-                    ObjectKind::Dir => caps.fs.open_dir(current, &name),
-                    ObjectKind::File | ObjectKind::Symlink | ObjectKind::Other => Err(
-                        io::Error::new(io::ErrorKind::NotADirectory, "not a directory"),
-                    ),
-                })
-                .map_err(|error| unreadable(&error))?;
-            held = Some(next);
+            let name = Name::new(part).map_err(|error| unreadable(&error))?;
+            let metadata = caps
+                .fs
+                .metadata(current, &name)
+                .map_err(|e| unreadable(&e))?;
+            match metadata.kind {
+                ObjectKind::Dir => {
+                    held = Some(
+                        caps.fs
+                            .open_dir(current, &name)
+                            .map_err(|e| unreadable(&e))?,
+                    );
+                }
+                ObjectKind::Symlink => {
+                    let mut link = self.ws.path.clone();
+                    link.extend(path.as_str().split('/').take(depth.saturating_add(1)));
+                    return Err(self
+                        .refuse(
+                            Code::NoWorkspace,
+                            format!("`path:{path}` goes through symlink `{}`", link.display()),
+                        )
+                        .help("name the physical directory relative to the workspace in `path:`; if the tree is outside the workspace, place it inside first"));
+                }
+                ObjectKind::File | ObjectKind::Other => {
+                    return Err(unreadable(&"not a directory"));
+                }
+            }
         }
         let root = held.as_ref().unwrap_or(&self.ws.dir);
         let entries = infer::entries(caps.fs, root).map_err(|error| unreadable(&error))?;
@@ -1533,6 +1550,9 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             CondaError::Helper(_) | CondaError::Records(_) => String::from(
                 "check the tool's package, `version`, `with` and `channels`, and the network",
             ),
+            CondaError::Package(_) | CondaError::Prefix(_) if code == Code::UnsafeArchive => {
+                String::from(crate::fetch::conda::tool::UNSAFE_PACKAGE_HELP)
+            }
             CondaError::Package(_) | CondaError::Prefix(_) => {
                 String::from("run the command again; if it fails again, report it")
             }

@@ -1,6 +1,7 @@
 //! Spec: docs/spec/store.md
 //!
-//! Complete payload link graph admission, independent of member order.
+//! Link graph admission, independent of member order. Conda packages may
+//! refer to other packages; only the assembled prefix is a complete graph.
 //!
 //! A lexical `..` check is insufficient: `d/up -> ..` followed by
 //! `leak -> d/up/../sentinel` crosses the root only after resolving
@@ -9,6 +10,7 @@
 
 use super::UnpackError;
 use crate::fetch::limits::FetchLimits;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
@@ -16,6 +18,19 @@ use super::paths;
 
 /// Bound recursion even if the entry cap permits a very long link chain.
 const MAX_LINK_HOPS: usize = 64;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Scope {
+    Complete,
+    CondaPackage,
+}
+
+/// A no-follow lookup of one name below the root being validated.
+pub(crate) enum LinkNode<'a> {
+    Directory,
+    File,
+    Symlink(Cow<'a, Path>),
+}
 
 #[derive(Debug)]
 pub(super) enum Kind {
@@ -130,13 +145,19 @@ impl Graph {
         Ok(())
     }
 
-    /// Validate every link, not just names used by file writes. A returned
-    /// root may never contain an escaping, cyclic or dangling link.
-    pub(super) fn validate(&self) -> Result<(), UnpackError> {
+    /// Hard links are copies of regular files in this archive, even for Conda.
+    pub(super) fn validate(&self, scope: Scope) -> Result<(), UnpackError> {
         for (name, kind) in &self.nodes {
             match kind {
-                Kind::Symlink(_) => {
-                    self.resolve_link(name, &mut BTreeSet::new(), &mut 0)?;
+                Kind::Symlink(target) => {
+                    let lookup = |path: &Path| {
+                        Ok(self.nodes.get(path).map(|kind| match kind {
+                            Kind::Directory { .. } => LinkNode::Directory,
+                            Kind::Regular | Kind::HardLink(_) => LinkNode::File,
+                            Kind::Symlink(target) => LinkNode::Symlink(Cow::Borrowed(target)),
+                        }))
+                    };
+                    resolve(name, target, &lookup, scope, &mut BTreeSet::new(), &mut 0)?;
                 }
                 Kind::HardLink(target) => {
                     let target = paths::link_target(name, target, true)?;
@@ -159,63 +180,82 @@ impl Graph {
             _ => None,
         }
     }
+}
 
-    fn resolve_link(
-        &self,
-        name: &Path,
-        visiting: &mut BTreeSet<PathBuf>,
-        hops: &mut usize,
-    ) -> Result<PathBuf, UnpackError> {
-        if *hops == MAX_LINK_HOPS || !visiting.insert(name.to_owned()) {
-            return Err(paths::violation(
-                name,
-                "link cycle or traversal bound exceeded",
-            ));
+/// Validate a symlink against the actual assembled prefix, including any
+/// package that overlaid its target. `lookup` does not follow its final
+/// component; all preceding components have already been resolved.
+pub(crate) fn validate_prefix_symlink<'a>(
+    name: &Path,
+    target: &Path,
+    lookup: impl Fn(&Path) -> Result<Option<LinkNode<'a>>, UnpackError>,
+) -> Result<(), UnpackError> {
+    resolve(
+        name,
+        target,
+        &lookup,
+        Scope::Complete,
+        &mut BTreeSet::new(),
+        &mut 0,
+    )
+    .map(drop)
+}
+
+/// Return the resolved name and whether it can be traversed as a directory.
+/// Only while checking a Conda package may an unknown component stand for
+/// a possible directory. Keep walking: a later `..` may still escape, or
+/// lead back to a known non-directory. The prefix repeats the walk strictly.
+fn resolve<'a>(
+    name: &Path,
+    target: &Path,
+    lookup: &impl Fn(&Path) -> Result<Option<LinkNode<'a>>, UnpackError>,
+    scope: Scope,
+    visiting: &mut BTreeSet<PathBuf>,
+    hops: &mut usize,
+) -> Result<(PathBuf, bool), UnpackError> {
+    if *hops == MAX_LINK_HOPS || !visiting.insert(name.to_owned()) {
+        return Err(paths::violation(
+            name,
+            "link cycle or traversal bound exceeded",
+        ));
+    }
+    *hops += 1;
+    let mut resolved = name.parent().unwrap_or(Path::new("")).to_owned();
+    let mut directory = true;
+    for part in target.components() {
+        if !directory {
+            return Err(paths::violation(name, "link crosses a non-directory"));
         }
-        *hops += 1;
-        let Some(Kind::Symlink(target)) = self.nodes.get(name) else {
-            return Err(paths::violation(name, "link is absent from payload graph"));
-        };
-        if target.is_absolute() {
-            return Err(paths::violation(name, "link target is absolute"));
-        }
-        let mut resolved = name.parent().unwrap_or(Path::new("")).to_owned();
-        let mut parts = target.components().peekable();
-        while let Some(part) = parts.next() {
-            match part {
-                Component::Normal(value) => {
-                    resolved.push(value);
-                    match self.nodes.get(&resolved) {
-                        Some(Kind::Symlink(_)) => {
-                            resolved = self.resolve_link(&resolved, visiting, hops)?;
-                        }
-                        Some(_) => {}
-                        None => {
-                            return Err(paths::violation(
-                                name,
-                                "link target is not in the payload",
-                            ));
-                        }
+        match part {
+            Component::Normal(value) => {
+                resolved.push(value);
+                match lookup(&resolved)? {
+                    Some(LinkNode::Directory) => {}
+                    Some(LinkNode::File) => directory = false,
+                    Some(LinkNode::Symlink(next)) => {
+                        (resolved, directory) =
+                            resolve(&resolved, &next, lookup, scope, visiting, hops)?;
+                    }
+                    None if scope == Scope::CondaPackage => {}
+                    None => {
+                        return Err(paths::violation(name, "link target is not in the payload"));
                     }
                 }
-                Component::CurDir => {}
-                Component::ParentDir if resolved.pop() => {}
-                Component::ParentDir => {
-                    return Err(paths::violation(name, "composed link escapes the payload"));
-                }
-                _ => return Err(paths::violation(name, "link target is absolute")),
             }
-            if parts.peek().is_some()
-                && !resolved.as_os_str().is_empty()
-                && !matches!(self.nodes.get(&resolved), Some(Kind::Directory { .. }))
-            {
-                return Err(paths::violation(name, "link crosses a non-directory"));
+            Component::CurDir => {}
+            Component::ParentDir if resolved.pop() => {}
+            Component::ParentDir => {
+                return Err(paths::violation(name, "composed link escapes the payload"));
             }
+            _ => return Err(paths::violation(name, "link target is absolute")),
         }
-        if !resolved.as_os_str().is_empty() && !self.nodes.contains_key(&resolved) {
-            return Err(paths::violation(name, "link target is not in the payload"));
-        }
-        visiting.remove(name);
-        Ok(resolved)
     }
+    // Path::components normalizes a trailing separator or `/.`, although
+    // either still requires a directory when the OS follows the link.
+    let bytes = target.as_os_str().as_encoded_bytes();
+    if !directory && (bytes.ends_with(b"/") || bytes.ends_with(b"/.")) {
+        return Err(paths::violation(name, "link crosses a non-directory"));
+    }
+    visiting.remove(name);
+    Ok((resolved, directory))
 }

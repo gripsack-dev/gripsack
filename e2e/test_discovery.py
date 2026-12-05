@@ -94,6 +94,38 @@ def test_the_home_workspace_is_usually_a_link_to_a_repository(sandbox, monkeypat
     assert grip("check", "--home", cwd=dotfiles).returncode == 0
 
 
+def test_workspace_link_chain_names_the_first_link_only_when_lookup_fails(sandbox):
+    project = write(sandbox / "project", GOOD)
+    (project / "nested").mkdir()
+    alias = sandbox / "alias"
+    alias.symlink_to("second")
+    second = sandbox / "second"
+    second.symlink_to("project")
+    start = alias / "nested"
+    assert grip("-C", str(start), "check").returncode == 0
+
+    second.unlink()
+    second.symlink_to(project / "gripsack.toml")
+    result = grip("-C", str(start), "check", "--json")
+    assert result.returncode == 2
+    diagnostic, = json.loads(result.stdout)["diagnostics"]
+    assert diagnostic["code"] == "E0404"
+    assert f"through symlink `{alias}`" in diagnostic["message"]
+    assert "physical path" in diagnostic["help"] and "-C DIR" in diagnostic["help"]
+
+
+def test_broken_home_link_is_reported_only_when_home_is_needed(sandbox):
+    project = write(sandbox / "project", GOOD)
+    link = sandbox / ".config/gripsack"
+    link.parent.mkdir()
+    link.symlink_to("../missing")
+    result = grip("--home", "check", cwd=project)
+    assert result.returncode == 2
+    assert f"through symlink `{link}`" in result.stderr
+    assert "physical path" in result.stderr
+    assert grip("check", cwd=project).returncode == 0
+
+
 def test_with_neither_one_error_says_how_to_create_either(sandbox):
     outside = sandbox / "elsewhere"
     outside.mkdir()
