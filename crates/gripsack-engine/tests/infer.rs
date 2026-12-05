@@ -10,7 +10,9 @@ use gripsack_engine::port::MemNet;
 use gripsack_engine::store::Sha256;
 use gripsack_manifest::diag::FileId;
 use gripsack_manifest::lock::{self, LockedTool};
-use support::world::{Elf, GNU_LOADER, STATIC, World, elf, gnu, gz};
+use support::world::{
+    Elf, GNU_LOADER, Listed, RELEASES, STATIC, World, asset_url, elf, gnu, gz, releases,
+};
 use support::{Item, tarball};
 
 const URL: &str = "https://example.org/dist/tool-1.2.0-linux-amd64";
@@ -77,6 +79,7 @@ fn bare_download_kind() {
     for (what, body) in [
         ("a font", b"\x00\x01\x00\x00\x00\x12\x01\x00".to_vec()),
         ("text", b"key = value\n".to_vec()),
+        ("a JSON file", b"{\"key\": \"value\"}\n".to_vec()),
         ("an empty file", Vec::new()),
         ("a shared library", elf(library)),
         (
@@ -98,6 +101,50 @@ fn bare_download_kind() {
     let (tool, world) = locked(&format!("{URL}.gz"), &gz(&elf(STATIC)));
     assert_eq!(mode(&world, &tool, file), Some(0o555));
     assert_eq!(commands(&tool), [("tool", file)]);
+
+    // The same for a release asset that `asset` names: its bytes decide,
+    // and its file is named after the asset.
+    for (asset, body, executable) in [
+        ("tool-linux-amd64", elf(STATIC), true),
+        ("install.sh", b"#!/bin/sh\necho tool\n".to_vec(), true),
+        (
+            "Mono-Regular.ttf",
+            b"\x00\x01\x00\x00\x00\x12\x01\x00".to_vec(),
+            false,
+        ),
+        ("schema.json", b"{\"key\": \"value\"}\n".to_vec(), false),
+    ] {
+        let (tool, world) = locked_asset(asset, &body);
+        if executable {
+            assert_eq!(mode(&world, &tool, asset), Some(0o555), "{asset}");
+            assert_eq!(commands(&tool), [("tool", asset)], "{asset}");
+        } else {
+            assert_eq!(mode(&world, &tool, asset), Some(0o444), "{asset}");
+            assert!(commands(&tool).is_empty(), "{asset}");
+        }
+        assert_eq!(tool.platform.strip, Some(0), "{asset}");
+    }
+}
+
+/// Lock the `github:` tool `tool` whose release has the one asset `asset`,
+/// named by `asset = "…"`, with the bytes `body`.
+fn locked_asset(asset: &str, body: &[u8]) -> (LockedTool, World) {
+    let world = World::new(&format!(
+        "[tools]\ntool = {{ github = \"o/r\", asset = \"{asset}\" }}\n"
+    ));
+    let net = MemNet::new()
+        .serve(
+            RELEASES,
+            releases(&[Listed {
+                tag: "v1.2.0",
+                prerelease: false,
+                assets: &[(asset, 1, None)],
+            }]),
+        )
+        .serve(&asset_url("v1.2.0", asset), body);
+    world.lock_with(&net).unwrap();
+    let lock = lock::read(FileId(0), &world.lock().unwrap()).unwrap();
+    (lock.tools[0].clone(), world)
 }
 
 #[test]

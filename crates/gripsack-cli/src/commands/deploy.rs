@@ -19,12 +19,15 @@ use gripsack_engine::deploy::{
 };
 use gripsack_engine::env::{self, SyncCaps};
 use gripsack_engine::fetch::limits::FetchLimits;
+use gripsack_engine::fetch::mirrors;
 use gripsack_engine::port::{Fs, Host, Locks, Name, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Scope, Workspace};
 use gripsack_kernel::deploy::Action;
-use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_kernel::mirror::Rule;
+use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
 use gripsack_manifest::home::{self, HomePlan};
+use gripsack_manifest::layers;
 use gripsack_manifest::resolve::{self, ResolvedEnv};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -152,6 +155,38 @@ fn home_plan<F: Fs>(
     resolved.tools.clone_from(&plan.tools);
     out.diagnostics(&plan.warnings);
     Ok((plan, resolved))
+}
+
+/// The download mirrors of the environment `apply` applies: the one named,
+/// else the current generation's. The file is read with texts of its own,
+/// and one that cannot be read gives none: the lock driver reads it again
+/// and reports what is wrong with it.
+///
+/// # Errors
+///
+/// `E0509` when the current generation cannot be read.
+fn applied_mirrors<F: Fs>(
+    fs: &F,
+    found: &Workspace<F::Dir>,
+    told: &Told,
+    named: Option<&str>,
+    state: &Path,
+) -> Result<Vec<Rule>, Report> {
+    let (Some(manifest), _) = load(fs, found, &told.start, &mut Sources::new(), &mut Vec::new())
+    else {
+        return Ok(Vec::new());
+    };
+    let named = match named {
+        Some(text) => Some(text.to_owned()),
+        None => engine(deploy::current(fs, state))?.and_then(|(_, generation)| generation.env),
+    };
+    let Ok(environment) = selected(named.as_deref()) else {
+        return Ok(Vec::new());
+    };
+    let folded = layers::mirrors(&manifest, environment.as_ref());
+    Ok(mirrors::rules(folded.iter().map(|supplied| {
+        (supplied.key.as_str(), supplied.value.value.as_str())
+    })))
 }
 
 /// What one destination needs, as `plan` says it.
@@ -296,8 +331,13 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     let home = home_of(caps.host)?;
     let found = |out: &mut Output<'_>| -> Result<Workspace<F::Dir>, Report> {
         let found = workspace::discover(caps.fs, caps.host, &told.start, Scope::Home)?;
-        if !told.locked && !matches!(asked, Asked::Rollback { .. }) {
-            lock::complete(caps, &found, &told.start, out)?;
+        if !told.locked
+            && let Asked::Apply { ref env, .. } = asked
+        {
+            // `apply` fetches through the mirrors of the environment it
+            // applies (docs/spec/store.md, "Download mirrors").
+            let mirrors = applied_mirrors(caps.fs, &found, told, env.as_deref(), &location)?;
+            lock::complete(caps, &found, &told.start, Some(&mirrors), out)?;
         }
         Ok(found)
     };
@@ -375,6 +415,11 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                 network: caps.network,
                 state: &state,
                 workspace: &found.path,
+                mirrors: &mirrors::rules(
+                    plan.mirrors
+                        .iter()
+                        .map(|(from, to)| (from.as_str(), to.as_str())),
+                ),
                 limits: FetchLimits::default(),
                 time: DOWNLOAD_TIME,
                 helper: caps.helper,

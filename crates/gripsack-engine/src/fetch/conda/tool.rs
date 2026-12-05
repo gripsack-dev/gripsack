@@ -18,7 +18,7 @@ use super::scripts::package_scripts;
 use super::virtuals::virtual_packages;
 use crate::fetch::FetchCaps;
 use crate::fetch::download::Fetch;
-use crate::lock::github::routed;
+use crate::fetch::mirrors::routed;
 use crate::port::{Fs, FsRead, Host, Name, Net, NetSettings, ObjectKind, Spool};
 use crate::store::{Area, Sha256, object};
 use gripsack_kernel::mirror::Rule;
@@ -186,11 +186,7 @@ pub fn ensure_prefix<F: Fs, N: Net, P: Spool>(
             limits: caps.fetch.limits,
         };
         let route = |package: &LockedPackage| {
-            Fetch::mirrored(
-                routed(caps.mirrors, &package.url),
-                &package.url,
-                package.sha256,
-            )
+            Fetch::direct(package.url.as_str(), package.sha256).through(caps.mirrors)
         };
         fetch_packages(packages, 1, route, &package_caps)?
     } else {

@@ -147,6 +147,10 @@ class ReleaseHost:
     def authority(self) -> Path:
         return self.directory / "ca.pem"
 
+    @property
+    def base(self) -> str:
+        return f"https://localhost:{self.port}"
+
     def url(self, tool: Tool) -> str:
         return f"https://localhost:{self.port}/{tool.name}.tar"
 

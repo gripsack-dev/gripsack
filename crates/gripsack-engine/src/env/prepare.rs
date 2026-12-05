@@ -17,11 +17,13 @@ use crate::fetch::bearer::token_help;
 use crate::fetch::conda::records::LockedPackage;
 use crate::fetch::conda::tool::{CondaCaps, ensure_prefix};
 use crate::fetch::download::Fetch;
+use crate::fetch::mirrors;
 use crate::fetch::{FetchCaps, fetch_stripped};
 use crate::lock::git::{Git, TreeError};
 use crate::lock::github::Repository;
 use crate::port::{Fs, Name, Net, Permissions, Spawn, Spool};
 use crate::store::{Area, Sha256, StoreError, object};
+use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::lock::Package;
 use gripsack_manifest::model::{EnvValue, Source};
 use gripsack_manifest::names::{GithubHost, ToolName};
@@ -82,8 +84,9 @@ enum Bring<'a> {
     Nothing,
 }
 
-/// What is to be done for `tool`, from its block of the lock alone.
-fn bring(tool: &ResolvedTool) -> Result<Bring<'_>, EnvError> {
+/// What is to be done for `tool`, from its block of the lock alone and the
+/// machine's mirrors.
+fn bring<'t>(tool: &'t ResolvedTool, mirrors: &[Rule]) -> Result<Bring<'t>, EnvError> {
     let platform = &tool.locked.platform;
     let tree = platform
         .tree
@@ -127,7 +130,8 @@ fn bring(tool: &ResolvedTool) -> Result<Bring<'_>, EnvError> {
         }
         (Some(_), None) => return Err(not_built(tool, "locked without an asset id")),
         (None, _) => Fetch::direct(url.as_str(), sha256),
-    };
+    }
+    .through(mirrors);
     let host = another.and_then(|repository| repository.host);
     Ok(Bring::Download(
         fetch,
@@ -157,20 +161,29 @@ fn checkout<F: Fs, N, P, L, S: Spawn>(
     if object::present(tree, Area::Shared, home, caps.fs).map_err(|error| refused(error.into()))? {
         return Ok(*tree);
     }
+    // The checkout goes through the mirrors like a download; the tree it
+    // must seal to is the lock's.
+    let via = mirrors::via(caps.mirrors, url);
     let git = Git::new(caps.spawn, caps.host, caps.network);
-    let (staged, _commit) =
-        git.tree(caps.fs, caps.state, url, rev)
-            .map_err(|error| match error {
-                TreeError::Git(source) => EnvError::Git {
-                    tool: tool.name.to_string(),
-                    url: url.to_owned(),
-                    source,
-                },
-                TreeError::Io(error) => refused(error.into()),
-            })?;
+    let (staged, _commit) = git
+        .tree(
+            caps.fs,
+            caps.state,
+            &mirrors::routed(caps.mirrors, url),
+            rev,
+        )
+        .map_err(|error| match error {
+            TreeError::Git(source) => EnvError::Git {
+                tool: tool.name.to_string(),
+                url: url.to_owned(),
+                source,
+                via: via.clone().map(Box::new),
+            },
+            TreeError::Io(error) => refused(error.into()),
+        })?;
     object::seal(staged, Some(tree), home, caps.fs)
         .and_then(|sealed| object::publish(sealed, Area::Shared, home, caps.fs))
-        .map_err(refused)
+        .map_err(|error| refused(error.through(via.as_ref())))
 }
 
 /// Each `path:` tool of `env` with the directory it names in `workspace`,
@@ -344,7 +357,7 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
     let plan = env
         .tools
         .iter()
-        .map(|tool| bring(tool).map(|bring| (tool, bring)))
+        .map(|tool| bring(tool, caps.mirrors).map(|bring| (tool, bring)))
         .collect::<Result<Vec<_>, _>>()?;
     let mut objects = Vec::new();
     for (tool, bring) in plan {
@@ -356,7 +369,7 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                         // A request the server refused says which token it
                         // carried, or that it carried none (`NET-6`).
                         help: match &source {
-                            StoreError::Download { url, source } => {
+                            StoreError::Download { url, source, .. } => {
                                 token_help(caps.net, url, host.map(GithubHost::as_str), source)
                             }
                             _ => None,
@@ -393,9 +406,7 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                     host: caps.host,
                     network: caps.network,
                     state: caps.state.path(),
-                    // The mirrors of a machine are those of its current
-                    // generation, which `apply` writes (#479).
-                    mirrors: &[],
+                    mirrors: caps.mirrors,
                 };
                 let prefix = ensure_prefix(&locked, None, &conda_caps).map_err(|source| {
                     EnvError::Conda {

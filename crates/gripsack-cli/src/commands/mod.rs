@@ -348,7 +348,8 @@ fn load<F: FsRead>(
 /// Everything `check` finds in one workspace: what the file's reader and
 /// the lock's reader refuse; under `--locked`, a lock that does not answer
 /// the file (`E0220`); a command two tools of one environment expose
-/// (`E0215`); in a project, what is only deployed from the home workspace
+/// (`E0215`); a tool locked for a newer glibc than the file states for it
+/// (`E0224`); in a project, what is only deployed from the home workspace
 /// (`W0130`).
 fn checked<F: FsRead>(
     fs: &F,
@@ -366,7 +367,7 @@ fn checked<F: FsRead>(
         if locked {
             diagnostics.extend(not_settled(&manifest, lock));
         }
-        diagnostics.extend(clashes(&manifest, lock));
+        diagnostics.extend(environments(&manifest, lock));
     }
     if found.kind == Kind::Project {
         diagnostics.extend(home_only(fs, found, &manifest));
@@ -375,11 +376,11 @@ fn checked<F: FsRead>(
     diagnostics
 }
 
-/// `E0215` in any environment of the file, each clash once. What `resolve`
-/// says about the lock and about this machine is not `check`'s to report:
-/// a stale lock is `E0220` under `--locked` alone, and a tool of another
-/// machine's environment need not run here.
-fn clashes(manifest: &Manifest, lock: &Lock) -> Vec<Diagnostic> {
+/// What `resolve` finds in any environment of the file that is the same on
+/// every machine, each finding once: `E0215` and `E0224` (D-0066). The rest
+/// is not `check`'s to report: a stale lock is `E0220` under `--locked`
+/// alone, and a tool of another machine's environment need not run here.
+fn environments(manifest: &Manifest, lock: &Lock) -> Vec<Diagnostic> {
     let environments = std::iter::once(None).chain(manifest.environments().keys().map(Some));
     let mut found: Vec<Diagnostic> = Vec::new();
     for environment in environments {
@@ -388,7 +389,8 @@ fn clashes(manifest: &Manifest, lock: &Lock) -> Vec<Diagnostic> {
             continue;
         };
         for diagnostic in report.diagnostics() {
-            if diagnostic.code == Code::CommandClash && !found.contains(diagnostic) {
+            let anywhere = matches!(diagnostic.code, Code::CommandClash | Code::GlibcTooNew);
+            if anywhere && !found.contains(diagnostic) {
                 found.push(diagnostic.clone());
             }
         }

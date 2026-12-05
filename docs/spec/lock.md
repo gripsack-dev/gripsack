@@ -92,7 +92,7 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 - **Staleness.** `stale` joins `declared` and `locked` by name: a declared tool that is not locked is `Missing`, one locked for another spec digest is `Changed`, a locked tool that is not declared is `Extra`. It is what `plan` under `Complete` resolves and drops; `grip check --locked` reports it as `E0220`.
 - **Atomicity.** The driver writes `gripsack.lock.tmp`, syncs, renames, under the workspace lock: `locks/workspace-HASH` of the state directory, the hash being of the workspace's path. The two files are read after the lock is taken. Every tool that cannot be resolved is in one report, and then nothing is written.
 - **A `conda:` tool** is solved through the helper for the glibc it is locked for, its channels routed through the mirrors, and recorded with upstream's URLs. Its packages are downloaded and its prefix built while it is locked, because its commands are what its own package installs in `bin/` (a hidden file and one that is not executable are not commands), and a stated `bin` must name a file of the prefix (`E0214`). `W0308` follows the `Locked` line when a package of the solve carries scripts ([store.md](store.md)). A tool already locked asks nothing.
-- **What is not built.** The mirrors a request is routed through are the current generation's, which `apply` writes (#479); until then the driver is given none.
+- **Which mirrors.** `lock`, `update` and the step of `sync`, `run` and `shell` that completes the lock route every request through the mirrors of the home's current generation; `apply` through those of the environment it applies ([store.md](store.md), Download mirrors).
 
 ## Claims
 

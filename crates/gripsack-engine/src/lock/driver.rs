@@ -20,6 +20,7 @@ use crate::fetch::conda::records::LockedPackage;
 use crate::fetch::conda::tool::{self as conda, CondaCaps, CondaError};
 use crate::fetch::download::{bare_name, sha256_of};
 use crate::fetch::limits::FetchLimits;
+use crate::fetch::mirrors::{self, Through, Via};
 use crate::fetch::unpack::{self, Payload};
 use crate::port::{
     Fs, FsRead, Host, Locks, Name, Net, NetLimits, NetSettings, ObjectKind, Permissions, Spawn,
@@ -541,6 +542,8 @@ struct Asked<'a> {
     /// The URL that is requested: `upstream` or an API route, through the
     /// mirrors.
     url: String,
+    /// The mirror rule that routed it, when one did.
+    via: Option<Via>,
     /// Ask for the resource's bytes (an API's asset route).
     bytes: bool,
     /// The tool's `host`, when it is on another GitHub.
@@ -698,20 +701,26 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             .map_err(|error| {
                 // A request the server refused says which token it carried,
                 // or that it carried none and what to set (`NET-6`).
-                let said = match &error {
-                    ListError::Request { url, source } => token_help(
-                        caps.net,
-                        url,
-                        repository.host.map(GithubHost::as_str),
-                        source,
+                let (said, via) = match &error {
+                    ListError::Request { url, source, via } => (
+                        token_help(
+                            caps.net,
+                            url,
+                            repository.host.map(GithubHost::as_str),
+                            source,
+                        ),
+                        via.as_ref(),
                     ),
-                    ListError::Answer { .. } => None,
+                    ListError::Answer { .. } => (None, None),
                 };
-                self.refuse(
+                let refused = self.refuse(
                     Code::DownloadFailed,
                     format!("the releases of `{place}` cannot be listed: {error}"),
-                )
-                .help(said.unwrap_or_else(|| match repository.host {
+                );
+                if said.is_none() && via.is_some() {
+                    return behind(refused);
+                }
+                refused.help(said.unwrap_or_else(|| match repository.host {
                     Some(host) => format!(
                         "check that `{host}` is reachable, and that `GH_HOST` names it and `GH_ENTERPRISE_TOKEN` holds a token for it"
                     ),
@@ -740,12 +749,14 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 )
                 .help("name another asset with `asset = \"…\"`")
             })?;
+        let route = match repository.host {
+            None => composed.as_str().to_owned(),
+            Some(_) => repository.asset_route(asset.id),
+        };
         let asked = Asked {
             upstream: composed.as_str(),
-            url: match repository.host {
-                None => github::routed(caps.mirrors, composed.as_str()),
-                Some(_) => github::routed(caps.mirrors, &repository.asset_route(asset.id)),
-            },
+            url: mirrors::routed(caps.mirrors, &route),
+            via: mirrors::via(caps.mirrors, &route),
             bytes: repository.host.is_some(),
             host: repository.host.map(GithubHost::as_str),
             expected: asset.sha256,
@@ -920,7 +931,8 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     fn url(&self, url: &HttpsUrl) -> Result<(LockedTool, Line), Diagnostic> {
         let asked = Asked {
             upstream: url.as_str(),
-            url: github::routed(self.caps.mirrors, url.as_str()),
+            url: mirrors::routed(self.caps.mirrors, url.as_str()),
+            via: mirrors::via(self.caps.mirrors, url.as_str()),
             bytes: false,
             host: None,
             expected: None,
@@ -956,6 +968,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         let mut body = answer.map_err(|source| StoreError::Download {
             url: asked.url.clone(),
             source,
+            via: asked.via.clone().map(Box::new),
         })?;
         // Locking records the digest; when the release API reports one for
         // the asset, the two must agree.
@@ -967,6 +980,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 url: asked.upstream.to_owned(),
                 expected,
                 actual: sha256,
+                via: asked.via.clone().map(Box::new),
             });
         }
         let home = &caps.state.home();
@@ -1174,13 +1188,20 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         let caps = self.caps;
         let home = &caps.state.home();
         let runner = git::Git::new(caps.spawn, caps.host, caps.network);
-        let routed = github::routed(caps.mirrors, url);
+        let routed = mirrors::routed(caps.mirrors, url);
+        let via = mirrors::via(caps.mirrors, url);
         let failed = |error: &dyn std::fmt::Display| {
-            self.refuse(
+            let refused = self.refuse(
                 Code::DownloadFailed,
-                format!("`{url}` cannot be fetched: {error}"),
-            )
-            .help("check the URL and the revision, and that `git` is installed")
+                format!(
+                    "`{url}` cannot be fetched{}: {error}",
+                    Through(via.as_ref())
+                ),
+            );
+            match via {
+                Some(_) => behind(refused),
+                None => refused.help("check the URL and the revision, and that `git` is installed"),
+            }
         };
         let rev = match &self.tool.value.version {
             Some(rev) => rev.as_str().to_owned(),
@@ -1531,26 +1552,26 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 .refuse(
                     Code::DownloadDigest,
                     format!(
-                        "`{upstream}` has sha256 {actual}, and the release lists {expected} for it"
+                        "`{upstream}` has sha256 {actual}, and the release lists {expected} for it{}",
+                        Through(asked.via.as_ref())
                     ),
                 )
                 .help("run the command again; if the two still differ, the asset was replaced after its release or changed on the way"),
             StoreError::TreeDigest { .. } => self
                 .refuse(Code::TreeDigest, error)
                 .help("run the command again"),
-            StoreError::Download { url, source } => {
+            StoreError::Download { url, source, via } => {
                 let diagnostic = self.refuse(
                     Code::DownloadFailed,
-                    format!("`{url}` cannot be downloaded: {source}"),
+                    format!(
+                        "`{url}` cannot be downloaded{}: {source}",
+                        Through(via.as_deref())
+                    ),
                 );
                 if let Some(said) = token_help(self.caps.net, url, asked.host, source) {
                     diagnostic.help(said)
-                } else if asked.url != upstream && !asked.bytes {
-                    diagnostic
-                        .note(format!(
-                            "a mirror of this machine serves `{upstream}` from there"
-                        ))
-                        .help("lock where upstream is reachable, and use `--locked` here")
+                } else if via.is_some() {
+                    behind(diagnostic)
                 } else {
                     diagnostic.help("check the network and the URL, and run the command again")
                 }
@@ -1586,6 +1607,13 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         )
         .help("check its mode and the space left, and run the command again")
     }
+}
+
+/// What a request that failed behind a mirror says when locking, after
+/// the message that names the rule: a lock is made where upstream answers
+/// (docs/spec/store.md, "Locking behind a mirror").
+fn behind(diagnostic: Diagnostic) -> Diagnostic {
+    diagnostic.help("lock where upstream is reachable, and use `--locked` here")
 }
 
 /// The names of a release the asset rule takes as candidates: Linux,

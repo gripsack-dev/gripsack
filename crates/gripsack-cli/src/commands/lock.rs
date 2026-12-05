@@ -13,11 +13,13 @@ use crate::output::Output;
 use crate::render::Palette;
 use gripsack_engine::env;
 use gripsack_engine::fetch::limits::FetchLimits;
+use gripsack_engine::fetch::mirrors;
 use gripsack_engine::lock::driver::{self, Line, LockCaps, Mode, Outcome};
-use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
+use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Workspace};
 use gripsack_kernel::lock::Action;
+use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
 use std::path::Path;
 use std::time::Duration;
@@ -144,7 +146,22 @@ fn no_state(why: &dyn std::fmt::Display) -> Report {
     )
 }
 
-/// Run the lock driver for `request` with what this machine gives it.
+/// The download mirrors of this machine: those of the home's current
+/// generation (docs/spec/store.md, "Download mirrors"). None without a
+/// state directory or a generation.
+///
+/// # Errors
+///
+/// `E0509` when the state directory or the generation cannot be read.
+pub(super) fn machine_mirrors<F: FsRead>(fs: &F, host: &Host) -> Result<Vec<Rule>, Report> {
+    let Some(location) = state::location(host) else {
+        return Ok(Vec::new());
+    };
+    mirrors::machine(fs, &location).map_err(|error| no_state(&error))
+}
+
+/// Run the lock driver for `request` with what this machine gives it,
+/// each request routed through `mirrors`.
 ///
 /// # Errors
 ///
@@ -155,6 +172,7 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     start: &Path,
     request: &driver::Request,
     mode: Mode,
+    mirrors: &[Rule],
     sources: &mut Sources,
 ) -> Result<Outcome, Report> {
     let (Some(location), Some(state_locks)) = (state::location(caps.host), &caps.state) else {
@@ -173,9 +191,7 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         host: caps.host,
         network: caps.network,
         state: &state,
-        // The mirrors of a machine are those of its current generation
-        // (docs/spec/store.md), which `apply` writes (#479).
-        mirrors: &[],
+        mirrors,
         limits: FetchLimits::default(),
         time: REQUEST_TIME,
     };
@@ -185,7 +201,8 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
 /// Step 1 of a launch (docs/spec/env.md): complete the lock of `found`
 /// unless it already answers the file, and say what was locked as
 /// progress. The plan is read first, so a settled lock costs no lock on the
-/// workspace and no state directory.
+/// workspace and no state directory. `mirrors` are those requests go
+/// through; `None` is this machine's, read only when something is locked.
 ///
 /// # Errors
 ///
@@ -194,6 +211,7 @@ pub(super) fn complete<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     caps: &Caps<'_, F, N, P, S, L>,
     found: &Workspace<F::Dir>,
     start: &Path,
+    mirrors: Option<&[Rule]>,
     out: &mut Output<'_>,
 ) -> Result<(), Report> {
     let request = driver::Request::Complete;
@@ -201,11 +219,27 @@ pub(super) fn complete<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     if pending.is_empty() {
         return Ok(());
     }
+    let machine;
+    let mirrors = match mirrors {
+        Some(mirrors) => mirrors,
+        None => {
+            machine = machine_mirrors(caps.fs, caps.host)?;
+            &machine
+        }
+    };
     let palette = out.palette();
     out.progress(&locking(&pending, palette));
     // The files are read again under the workspace's lock: their text is
     // registered once more, and the report speaks of the second reading.
-    let outcome = ensure(caps, found, start, &request, Mode::Write, out.sources())?;
+    let outcome = ensure(
+        caps,
+        found,
+        start,
+        &request,
+        Mode::Write,
+        mirrors,
+        out.sources(),
+    )?;
     out.progress(&outcome_lines(&outcome, palette, false));
     out.diagnostics(&warnings(&outcome));
     Ok(())
@@ -263,7 +297,8 @@ pub(super) fn lock<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     }
     out.progress(&locking(&pending, palette));
     let mode = if check { Mode::Check } else { Mode::Write };
-    let outcome = ensure(caps, &found, start, &request, mode, out.sources())?;
+    let mirrors = machine_mirrors(caps.fs, caps.host)?;
+    let outcome = ensure(caps, &found, start, &request, mode, &mirrors, out.sources())?;
     out.say(&outcome_lines(&outcome, palette, check));
     out.diagnostics(&warnings(&outcome));
     Ok(if check && outcome.changed {

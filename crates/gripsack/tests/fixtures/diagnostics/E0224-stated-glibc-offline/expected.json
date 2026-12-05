@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0224","severity":"error","message":"`tool` is locked for glibc 2.34, and the file states glibc 2.28 for it","file":"gripsack.toml","start":42,"end":75,"line":5,"column":8,"notes":[],"help":"`grip update tool` locks a build for glibc 2.28 or older; or raise the stated `glibc`"}]}

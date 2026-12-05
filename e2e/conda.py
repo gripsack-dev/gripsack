@@ -68,7 +68,8 @@ class Package:
 
 
 class Channel:
-    """`https://localhost:PORT/chan`, with `packages` in its two subdirectories."""
+    """`BASE/chan` of `host`, with `packages` in its two subdirectories: the
+    loopback host of `envs.py`, or a host of the fake GitHub (`github.Site`)."""
 
     def __init__(self, host: ReleaseHost, packages: list[Package]):
         self.host = host
@@ -91,7 +92,7 @@ class Channel:
 
     @property
     def url(self) -> str:
-        return f"https://localhost:{self.host.port}/chan"
+        return f"{self.host.base}/chan"
 
     def sha256(self, name: str) -> str:
         return hashlib.sha256(self.archives[name]).hexdigest()
