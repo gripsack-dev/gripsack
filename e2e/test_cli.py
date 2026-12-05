@@ -22,7 +22,7 @@ def test_help_lists_the_0_7_0_command_set(sandbox):
 def test_version_names_the_development_build(sandbox):
     result = grip("--version")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split()[:2] == ["grip", "1.0.0-dev"]
+    assert result.stdout.split()[:2] == ["grip", "1.0.0-rc.1"]
 
 
 BUILT = ("self-update", "init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply", "rollback",

@@ -1,5 +1,6 @@
 import Lean
 import Kernel
+import Tauten.Total
 
 /-!
 # Axiom audit
@@ -9,6 +10,13 @@ subset of Lean's standard three. Anything else (`sorryAx`, a project axiom,
 an Aeneas `axiom` standing in for an unmodelled external) fails the build.
 The headline claims are also required to exist, so a deleted or renamed
 theorem cannot pass silently.
+
+Then, for every audited theorem that is a triple about an extracted
+function, `SUBJECT <theorem> <function>`, and `TOTAL <theorem> <function>`
+when `Tauten.Total.totalOver` finds it states the function never fails for
+every input (no hypotheses). `scripts/proof_claims.py` reads these lines:
+they decide which kernel functions `proofs/claims.toml` claims as proved,
+and the result lines the gate prints for `cargo tauten proofs`.
 -/
 open Lean Elab Command
 
@@ -176,3 +184,15 @@ def auditAxioms : CommandElabM Unit := do
   logInfo m!"AXIOM_AUDIT ok: {sorted.size} theorems, {claims.length} required claims, axioms ⊆ {allowedAxioms}"
 
 run_cmd auditAxioms
+
+/-- The subject of every audited theorem, and whether it is total over it. -/
+def claimReport : CommandElabM Unit := do
+  let env ← getEnv
+  for decl in auditedTheorems env do
+    if let some info := env.find? decl then
+      if let some fn ← liftTermElabM (Tauten.Total.subjectOf info.type) then
+        logInfo m!"SUBJECT {decl} {fn}"
+      if let some fn ← liftTermElabM (Tauten.Total.totalOver info.type) then
+        logInfo m!"TOTAL {decl} {fn}"
+
+run_cmd claimReport

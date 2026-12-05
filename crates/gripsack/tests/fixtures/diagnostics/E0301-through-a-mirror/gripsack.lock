@@ -1,0 +1,15 @@
+# gripsack.lock. Written by grip; do not edit.
+version = 1
+
+[[tool]]
+name = "tool"
+source = "url:https://example.org/dl/tool"
+spec = "16c8c9b0c3f7f59c"
+inferred = ["strip", "bin", "abi"]
+
+[tool.linux-x86_64]
+url = "https://example.org/dl/tool"
+sha256 = "f6d21d7397af2805a25d73965775f29803f4a7659797c8529a4c05351dc51810"
+tree = "df8aba1ef6c7067fa0b2fe3876142a677901165f32525ddd5f7cdd2d810f0ede"
+strip = 0
+bin = { tool = "tool" }

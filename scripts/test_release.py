@@ -1,8 +1,14 @@
 """Pure-logic tests for release.py (no docker, network or GitHub)."""
+import argparse
+import contextlib
+import io
 import json
 from pathlib import Path
 import struct
+import subprocess
+import tempfile
 import unittest
+from unittest import mock
 import zlib
 
 import release
@@ -73,6 +79,21 @@ class PureLogic(unittest.TestCase):
         self.assertEqual(gates["smoke"]["inputs"], expected)
         self.assertEqual(profile["version"], release.workspace_version())
 
+    def test_releases_come_from_main_and_become_latest(self):
+        self.assertEqual(release.publication("1.0.0"), ("main", []))
+        self.assertEqual(release.publication("0.63.0"), ("main", []))
+
+    def test_pre_releases_come_from_their_release_branch_and_are_never_latest(self):
+        flags = ["--prerelease", "--latest=false"]
+        self.assertEqual(release.publication("1.0.0-rc.1"), ("release/1.0.0", flags))
+        self.assertEqual(release.publication("1.0.0-dev"), ("release/1.0.0", flags))
+        self.assertEqual(release.publication("1.2.3-rc.2"), ("release/1.2.3", flags))
+
+    def test_publication_rejects_non_versions(self):
+        for bad in ("1.0", "1.0.0-", "1.0.0-rc 1", "v1.0.0", "1.0.0.1", "1.0.0-rc/1"):
+            with self.assertRaises(release.ReleaseError, msg=bad):
+                release.publication(bad)
+
     def test_sidecar(self):
         self.assertTrue(release.sidecar_ok("ab  x.tar.gz\n", "x.tar.gz", "ab"))
         self.assertFalse(release.sidecar_ok("ab x.tar.gz\n", "x.tar.gz", "ab"))
@@ -124,6 +145,55 @@ class PureLogic(unittest.TestCase):
         record["artifacts"] = record["artifacts"][1:]
         with self.assertRaises(release.ReleaseError):
             release.qualification_artifacts(record, candidate, candidate_id)
+
+
+class PublishWiring(unittest.TestCase):
+    """`publish` fetches the version's branch and passes its flags (GitHub mocked)."""
+
+    def dry_run(self, version):
+        candidate_id = "c" * 64
+        commands = []
+
+        def fake_run(argv, **kwargs):
+            commands.append([str(arg) for arg in argv])
+            return subprocess.CompletedProcess(argv, 0)
+
+        def fake_capture(argv, **kwargs):
+            if argv[:2] == ["gh", "api"]:
+                return json.dumps({"statuses": [{"context": release.CONTEXT, "state": "success"}]})
+            return ""
+
+        def fake_subprocess_run(argv, **kwargs):
+            commands.append([str(arg) for arg in argv])
+            return subprocess.CompletedProcess(argv, 0, stdout=b"installer")
+
+        inputs = {"commit": "a" * 40, "profile": {"version": version}}
+        with tempfile.TemporaryDirectory() as root, tempfile.NamedTemporaryFile() as notes, \
+                mock.patch.object(release, "ROOT", Path(root)), \
+                mock.patch.object(release, "host_only"), \
+                mock.patch.object(release, "load_candidate", return_value=(inputs, {}, [])), \
+                mock.patch.object(release, "verify_assets"), \
+                mock.patch.object(release, "run", side_effect=fake_run), \
+                mock.patch.object(release, "capture", side_effect=fake_capture), \
+                mock.patch.object(release.subprocess, "run", side_effect=fake_subprocess_run), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            release.publish(argparse.Namespace(state=Path(root), candidate=candidate_id,
+                                               notes=Path(notes.name), yes=False))
+        return commands, out.getvalue()
+
+    def test_release_is_published_from_main_as_latest(self):
+        commands, out = self.dry_run("1.0.0")
+        self.assertIn(["git", "fetch", "-q", "origin", "main"], commands)
+        self.assertIn("gh release create core-v1.0.0 ", out)
+        self.assertNotIn("--prerelease", out)
+        self.assertNotIn("--latest", out)
+
+    def test_candidate_is_published_from_release_branch_as_pre_release(self):
+        commands, out = self.dry_run("1.0.0-rc.1")
+        self.assertIn(["git", "fetch", "-q", "origin", "release/1.0.0"], commands)
+        self.assertNotIn(["git", "fetch", "-q", "origin", "main"], commands)
+        self.assertIn("gh release create core-v1.0.0-rc.1 ", out)
+        self.assertIn("--prerelease --latest=false", out)
 
 
 if __name__ == "__main__":

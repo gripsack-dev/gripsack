@@ -11,6 +11,7 @@ pub mod download;
 pub mod elf;
 pub mod git;
 pub mod limits;
+pub mod mirrors;
 pub mod platform;
 pub mod unpack;
 
@@ -91,6 +92,7 @@ pub fn fetch_stripped<F: Fs, N: Net, P: Spool>(
             .into());
         }
     };
-    let sealed = object::seal(staged, tree, caps.home, caps.fs)?;
+    let sealed = object::seal(staged, tree, caps.home, caps.fs)
+        .map_err(|error| error.through(request.via()))?;
     object::publish(sealed, Area::Shared, caps.home, caps.fs)
 }

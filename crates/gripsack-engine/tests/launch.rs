@@ -311,6 +311,7 @@ fn the_protocol_is_the_models() {
             network: &world.network,
             state: &world.state,
             workspace: std::path::Path::new(support::env::WORKSPACE),
+            mirrors: &[],
             limits: Default::default(),
             time: std::time::Duration::from_secs(60),
         },

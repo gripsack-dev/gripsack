@@ -8,14 +8,17 @@
                                              qualified Buildbot candidate's commit (host only)
     release.py publish CANDIDATE --notes F [--yes]
                                              publish that candidate's qualified bytes as
-                                             GitHub release core-vX.Y.Z (dry run without --yes)
+                                             GitHub release core-vX.Y.Z (dry run without --yes);
+                                             a pre-release X.Y.Z-PRE comes from release/X.Y.Z
 
 `prepare` and `verify` are the `package` and `smoke` gates of .ci/pilot.json, so a
 green qualification has already run them on the exact source. `publish` never
 rebuilds: it copies the qualified artifacts out of the ci-infra archive, checks
 their recorded digests, re-runs the artifact checks and uploads them unchanged.
 Core and Conda helper share one version; the tag is `core-vX.Y.Z`. A pre-release such as
-`1.0.0-dev` is an ordinary version string here: assets and the tag carry it unchanged.
+`1.0.0-rc.1` carries its version unchanged in assets and tag, but is published from
+origin/release/X.Y.Z (not main) as a GitHub pre-release that is never marked latest, so
+`/releases/latest` (the installer and `self-update`) never offers it (D-0063).
 """
 from __future__ import annotations
 
@@ -76,6 +79,23 @@ def sidecar_ok(text: str, name: str, digest: str) -> bool:
 
 def tag_for(version: str) -> str:
     return f"core-v{version}"
+
+
+RELEASE_VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.]+))?")
+
+
+def publication(version: str) -> tuple[str, list[str]]:
+    """The branch a version is published from and its extra `gh release create` flags.
+
+    A release `X.Y.Z` comes from main and becomes the latest release. A pre-release
+    `X.Y.Z-PRE` (a candidate, D-0063) comes from release/X.Y.Z and is marked a
+    pre-release that is not latest, which GitHub's `/releases/latest` never resolves to."""
+    match = RELEASE_VERSION.fullmatch(version)
+    require(match is not None, f"{version!r} is not a release version (X.Y.Z or X.Y.Z-PRE)")
+    major, minor, patch, pre = match.groups()
+    if pre is None:
+        return "main", []
+    return f"release/{major}.{minor}.{patch}", ["--prerelease", "--latest=false"]
 
 
 def elf_facts(data: bytes) -> dict:
@@ -359,9 +379,10 @@ def publish(args):
     require(args.notes.is_file(), f"release notes {args.notes} not found")
     require(not capture(["git", "ls-remote", "--tags", "origin", f"refs/tags/{tag}"]),
             f"{tag} already exists; tags are never moved")
-    run(["git", "fetch", "-q", "origin", "main"])
+    branch, flags = publication(version)
+    run(["git", "fetch", "-q", "origin", branch])
     require(subprocess.run(["git", "merge-base", "--is-ancestor", commit, "FETCH_HEAD"], cwd=ROOT).returncode == 0,
-            f"{commit} is not on origin/main")
+            f"{commit} is not on origin/{branch}")
     statuses = json.loads(capture(["gh", "api", f"repos/{REPOSITORY}/commits/{commit}/status"]))["statuses"]
     require(any(item["context"] == CONTEXT and item["state"] == "success" for item in statuses),
             f"{commit} has no successful {CONTEXT} status (run `release.py status` first)")
@@ -383,7 +404,7 @@ def publish(args):
 
     files = [dist / name for name in asset_names(version)]
     command = ["gh", "release", "create", tag, "--repo", REPOSITORY, "--target", commit,
-               "--title", f"Gripsack {version}", "--notes-file", args.notes, *files]
+               "--title", f"Gripsack {version}", "--notes-file", args.notes, *flags, *files]
     if not args.yes:
         print("dry run; re-run with --yes to publish:\n  " + shlex.join(map(str, command)))
         return

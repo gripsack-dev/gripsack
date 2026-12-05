@@ -171,6 +171,10 @@ impl Guard {
             // drain normally supplies the poll sleep. When pipes are gone,
             // use a bounded empty poll instead of spinning on a running leader.
             if drained {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "a bounded sleep; an interrupted or failed poll only shortens it"
+                )]
                 let _ = sys::poll(&mut [], self.deadline.remaining().unwrap_or_default());
             }
         }

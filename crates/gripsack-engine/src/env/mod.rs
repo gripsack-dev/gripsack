@@ -18,12 +18,14 @@ pub use roots::ProcessRoot;
 use crate::fetch::conda::helper::HelperProcess;
 use crate::fetch::conda::tool::CondaError;
 use crate::fetch::limits::FetchLimits;
+use crate::fetch::mirrors::{Through, Via};
 use crate::lock::git::GitRunError;
 use crate::port::{
     Fs, FsRead, Host, Locks, Name, Net, NetSettings, ObjectKind, Permissions, Spawn, Spool,
 };
 use crate::store::{self, Home, StoreError};
 use crate::workspace::reach;
+use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::lock::Lock;
 use gripsack_manifest::resolve::{HostFacts, ResolvedEnv};
 use std::convert::Infallible;
@@ -54,7 +56,7 @@ pub enum EnvError {
     },
     /// The commit of a `git:` tool did not arrive: `git` could not be run,
     /// or one of its steps failed (`E0305`).
-    #[error("`{tool}` was not fetched from `{url}`: {source}")]
+    #[error("`{tool}` was not fetched from `{url}`{}: {source}", Through(via.as_deref()))]
     Git {
         /// The tool's name in the file.
         tool: String,
@@ -63,6 +65,8 @@ pub enum EnvError {
         /// What `git` answered.
         #[source]
         source: GitRunError,
+        /// The mirror rule that routed the checkout, when one did.
+        via: Option<Box<Via>>,
     },
     /// A Conda tool's packages or prefix did not arrive: the code is the
     /// cause's (`E0301` to `E0307`).
@@ -313,6 +317,10 @@ pub struct SyncCaps<'a, F: Fs, N, P, L, S> {
     /// The workspace's directory, without a link in it: a `path:` tool's
     /// tree is below it.
     pub workspace: &'a Path,
+    /// The download mirrors a missing object is fetched through: the
+    /// current generation's, or for `apply` those of the environment it
+    /// applies (docs/spec/store.md, "Download mirrors").
+    pub mirrors: &'a [Rule],
     /// The bounds of one download and of what it unpacks to.
     pub limits: FetchLimits,
     /// The time one download may take, retries included.

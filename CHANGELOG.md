@@ -6,6 +6,16 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+
+## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze
+
+A GitHub pre-release published from `release/1.0.0`; the installer and
+`grip self-update` do not offer it. A candidate promises nothing: 1.0.0 may
+refuse or misread its lock and its state directory, so run it with a scratch
+`GRIPSACK_HOME` and do not commit the `gripsack.lock` it writes. The formats
+freeze at the 1.0.0 tag, not here (D-0063,
+[#485](https://github.com/gripsack-dev/gripsack/issues/485)).
+
 ### Changed
 
 - **Gripsack 1.0 is a rewrite, in place.** `release/1.0.0` holds five new crates
@@ -97,15 +107,22 @@ User-visible changes per release. Design decisions live in the
   nothing and exits 1 when the lock would change; `lock --check` needs no
   network. `--locked` refuses instead of completing (`E0220`). `sync`, `run`
   and `shell` complete the lock first. A tool the lock keeps keeps its block
-  byte for byte. `conda:` tools cannot be locked yet (`E0307`).
+  byte for byte. `conda:` tools are solved through the Conda helper.
   [#477](https://github.com/gripsack-dev/gripsack/issues/477),
   [#505](https://github.com/gripsack-dev/gripsack/issues/505),
   [#320](https://github.com/gripsack-dev/gripsack/issues/320)
 - **`[defaults] glibc`.** With `glibc = "2.28"` a download that needs a newer
   glibc is refused when it is locked (`E0224`), on any machine, and no glibc
   of the machine that locks enters the lock. Without it the locking machine's
-  glibc decides (`E0223`).
+  glibc decides (`E0223`). Lowering it under a settled lock makes `grip check`
+  name, offline, every tool locked for more (`E0224`).
   [#523](https://github.com/gripsack-dev/gripsack/issues/523)
+- **Download mirrors.** The `[mirrors]` of the applied home route every
+  download, release list, `git:` checkout and Conda request of the machine;
+  `apply` uses those of the environment it applies. The lock records
+  upstream's URLs, and a download from a mirror is checked against them;
+  `E0301`, `E0302` and `E0305` name the rule that routed the request.
+  [#506](https://github.com/gripsack-dev/gripsack/issues/506)
 - **Tools on another GitHub.** `{ github = "owner/repo", host =
   "ghe.corp.example" }` is listed and downloaded from that host's API, with
   the token of `GH_ENTERPRISE_TOKEN` when `GH_HOST` names the host.
@@ -153,7 +170,7 @@ User-visible changes per release. Design decisions live in the
   the file: another `version` is `E0201`, a tool block that cannot be used is
   `E0202`, and with `--locked` a lock that does not answer the file is
   `E0220`, naming the tools. Keys and tables a newer `grip` wrote are kept
-  byte for byte. Nothing writes a lock yet.
+  byte for byte. `grip lock` writes it.
   [#473](https://github.com/gripsack-dev/gripsack/issues/473)
 - **`grip check` reads `gripsack.toml`.** The 1.0 schema is read in Rust, with
   nothing evaluated: every table of the RFC, tools in the short and the table

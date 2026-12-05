@@ -264,108 +264,114 @@ impl Client {
                 .checked_add(remaining)
                 .map_or(budget.deadline(), |end| end.min(budget.deadline()));
             let mut detail = None;
-            let (failure_kind, effective, server_delay) =
-                match self.attempt(asked, token, attempt_deadline) {
-                    Answer::Body(response) => {
-                        let effective = safe_url(response.get_url());
-                        let expected_remaining = content_length(&response);
-                        let html = response.header("content-type").is_some_and(|value| {
-                            value
-                                .split(';')
-                                .next()
-                                .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/html"))
-                        });
-                        if html {
-                            (
-                                HttpFailureKind::LoginPage,
-                                Some(effective),
-                                ServerDelay::None,
-                            )
-                        } else {
-                            let mut reader = ResponseReader {
-                                inner: response.into_reader(),
-                                budget: &mut transfer,
-                                deadline: budget.deadline(),
-                                expected_remaining,
-                            };
-                            match consume(&mut reader) {
-                                Ok(value) => {
-                                    budget
-                                        .complete(Instant::now())
-                                        .map_err(|stop| admission_failure(&budget, stop))?;
-                                    return Ok(value);
-                                }
-                                Err(error) => {
-                                    let classified = error
-                                        .get_ref()
-                                        .and_then(|cause| cause.downcast_ref::<BodyReadFailure>())
-                                        .map(|failure| failure.kind);
-                                    match classified {
-                                        Some(kind) => (kind, Some(effective), ServerDelay::None),
-                                        None => {
-                                            budget.stop(
-                                                super::retry_budget::RetryRefusal::NonRetryable,
-                                            );
-                                            return Err(error.into());
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Answer::Status(status, response) => {
-                        let effective = safe_url(response.get_url());
-                        let headers_at = Instant::now();
-                        let expected_remaining = content_length(&response);
-                        let primary = response.header("x-ratelimit-remaining") == Some("0");
-                        let has_delay = response.header("retry-after").is_some();
-                        let delay = delay_from_headers(&response, primary, status == 429);
-                        let mut error_body = Vec::new();
+            let (failure_kind, effective, server_delay) = match self.attempt(
+                asked,
+                token,
+                attempt_deadline,
+            ) {
+                Answer::Body(response) => {
+                    let effective = safe_url(response.get_url());
+                    let expected_remaining = content_length(&response);
+                    let html = response.header("content-type").is_some_and(|value| {
+                        value
+                            .split(';')
+                            .next()
+                            .is_some_and(|media| media.trim().eq_ignore_ascii_case("text/html"))
+                    });
+                    if html {
+                        (
+                            HttpFailureKind::LoginPage,
+                            Some(effective),
+                            ServerDelay::None,
+                        )
+                    } else {
                         let mut reader = ResponseReader {
                             inner: response.into_reader(),
                             budget: &mut transfer,
                             deadline: budget.deadline(),
                             expected_remaining,
                         };
-                        // Only classification is retained; never echo response bodies or header values.
-                        let _ = reader.by_ref().take(8192).read_to_end(&mut error_body);
-                        let secondary = status == 403
-                            && String::from_utf8_lossy(&error_body)
-                                .to_ascii_lowercase()
-                                .contains("secondary rate limit");
-                        let limited =
-                            status == 429 || (status == 403 && (primary || has_delay || secondary));
-                        let delay = if secondary && matches!(delay, ServerDelay::None) {
-                            ServerDelay::Minimum(Duration::from_secs(60))
-                        } else {
-                            delay
-                        };
-                        let delay = match delay {
-                            ServerDelay::Minimum(wait) => {
-                                ServerDelay::Minimum(wait.saturating_sub(headers_at.elapsed()))
+                        match consume(&mut reader) {
+                            Ok(value) => {
+                                budget
+                                    .complete(Instant::now())
+                                    .map_err(|stop| admission_failure(&budget, stop))?;
+                                return Ok(value);
                             }
-                            other => other,
-                        };
-                        (
-                            if limited {
-                                HttpFailureKind::RateLimited(status)
-                            } else {
-                                HttpFailureKind::Status(status)
-                            },
-                            Some(effective),
-                            delay,
-                        )
+                            Err(error) => {
+                                let classified = error
+                                    .get_ref()
+                                    .and_then(|cause| cause.downcast_ref::<BodyReadFailure>())
+                                    .map(|failure| failure.kind);
+                                match classified {
+                                    Some(kind) => (kind, Some(effective), ServerDelay::None),
+                                    None => {
+                                        budget
+                                            .stop(super::retry_budget::RetryRefusal::NonRetryable);
+                                        return Err(error.into());
+                                    }
+                                }
+                            }
+                        }
                     }
-                    Answer::Transport(error) => {
-                        detail = tls_detail(&error).or_else(|| tunnel_detail(&error));
-                        (
-                            transport_kind(&error),
-                            error.url().map(|url| safe_url(url.as_str())),
-                            ServerDelay::None,
-                        )
-                    }
-                    Answer::Redirect(kind, effective) => (kind, effective, ServerDelay::None),
-                };
+                }
+                Answer::Status(status, response) => {
+                    let effective = safe_url(response.get_url());
+                    let headers_at = Instant::now();
+                    let expected_remaining = content_length(&response);
+                    let primary = response.header("x-ratelimit-remaining") == Some("0");
+                    let has_delay = response.header("retry-after").is_some();
+                    let delay = delay_from_headers(&response, primary, status == 429);
+                    let mut error_body = Vec::new();
+                    let mut reader = ResponseReader {
+                        inner: response.into_reader(),
+                        budget: &mut transfer,
+                        deadline: budget.deadline(),
+                        expected_remaining,
+                    };
+                    // Only classification is retained; never echo response bodies or header values.
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "the body only classifies the refusal; the status is the error reported"
+                    )]
+                    let _ = reader.by_ref().take(8192).read_to_end(&mut error_body);
+                    let secondary = status == 403
+                        && String::from_utf8_lossy(&error_body)
+                            .to_ascii_lowercase()
+                            .contains("secondary rate limit");
+                    let limited =
+                        status == 429 || (status == 403 && (primary || has_delay || secondary));
+                    let delay = if secondary && matches!(delay, ServerDelay::None) {
+                        ServerDelay::Minimum(Duration::from_secs(60))
+                    } else {
+                        delay
+                    };
+                    let delay = match delay {
+                        ServerDelay::Minimum(wait) => {
+                            ServerDelay::Minimum(wait.saturating_sub(headers_at.elapsed()))
+                        }
+                        other => other,
+                    };
+                    (
+                        if limited {
+                            HttpFailureKind::RateLimited(status)
+                        } else {
+                            HttpFailureKind::Status(status)
+                        },
+                        Some(effective),
+                        delay,
+                    )
+                }
+                Answer::Transport(error) => {
+                    detail = tls_detail(&error).or_else(|| tunnel_detail(&error));
+                    (
+                        transport_kind(&error),
+                        error.url().map(|url| safe_url(url.as_str())),
+                        ServerDelay::None,
+                    )
+                }
+                Answer::Redirect(kind, effective) => (kind, effective, ServerDelay::None),
+            };
             if matches!(failure_kind, HttpFailureKind::RateLimited(_)) {
                 // Apply evidence to its actual response host, not an unrelated forge.
                 let cooled_host = effective

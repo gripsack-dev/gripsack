@@ -34,6 +34,7 @@ PROOF_MUTANT_SELFCHECK=1.
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+import json
 import os
 import re
 import shutil
@@ -889,7 +890,12 @@ def main() -> None:
                    for m in sorted(mutants, key=lambda m: first.get(m.file, 2))}
         for mutant, (calibrated, text) in ((m, started[m.name].result()) for m in mutants):
             print(text, flush=True)
-            if not calibrated:
+            if calibrated:
+                # the result line `cargo tauten proofs` reads: calibration
+                # holds exactly when the failing theorems are `fails`
+                print("TAUTEN-PROOFS " + json.dumps({"mutant": mutant.name, "status": "killed",
+                                                     "broken": sorted(mutant.fails)}), flush=True)
+            else:
                 failed.append(mutant.name)
     if failed:
         raise SystemExit(f"FAIL: {len(failed)} mutant(s) not calibrated: {failed}")

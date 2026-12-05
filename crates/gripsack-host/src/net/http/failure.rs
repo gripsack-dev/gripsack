@@ -172,7 +172,15 @@ impl Error for HttpFailure {}
 pub(crate) fn safe_url(value: &str) -> String {
     match url::Url::parse(value) {
         Ok(mut url) => {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a URL that cannot carry a username has none to remove"
+            )]
             let _ = url.set_username("");
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "a URL that cannot carry a password has none to remove"
+            )]
             let _ = url.set_password(None);
             url.set_query(None);
             url.set_fragment(None);

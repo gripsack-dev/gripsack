@@ -15,7 +15,6 @@ use super::AssetTarget;
 use super::pins::{CONDA_SHA256, CONDA_VERSION};
 use crate::fetch::download::Fetch;
 use crate::fetch::{FetchCaps, fetch};
-use crate::lock::github::routed;
 use crate::port::{Fs, Host, Net, Spool};
 use crate::store::tree::{self, Entry, Node};
 use crate::store::{Sha256, StoreError};
@@ -106,7 +105,7 @@ pub fn locate<F: Fs, N: Net, P: Spool>(
     }
     let pin = pinned().ok_or(LocateError::Unpinned)?;
     let upstream = asset_url();
-    let request = Fetch::mirrored(routed(mirrors, &upstream), &upstream, pin);
+    let request = Fetch::direct(upstream.as_str(), pin).through(mirrors);
     let tree = fetch(&request, Some(&tree_of(pin)), caps).map_err(|source| LocateError::Fetch {
         url: request.url().to_owned(),
         source,

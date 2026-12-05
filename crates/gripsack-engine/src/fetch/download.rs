@@ -6,17 +6,21 @@
 //! be read as an archive.
 
 use super::bearer::bearer;
+use super::mirrors::{self, Via};
 use crate::port::{Net, NetLimits};
 use crate::store::{Sha256, StoreError};
+use gripsack_kernel::Digest;
+use gripsack_kernel::mirror::{self, Rule};
 use sha2::Digest as _;
 use std::io::{self, Read, Seek, SeekFrom};
 
 /// What to ask for, and what the answer must hash to.
 ///
-/// The spec's `mirror::Fetch`, which only `mirror::route` builds from a
-/// locked tool (`MIR-4`). Until the kernel has it (#518), [`Fetch::direct`]
-/// stands where `route` goes: the one place a URL of the lock becomes a
-/// request, and the digest never passes through a rule.
+/// The spec's `mirror::Fetch`: a request goes out only after
+/// [`Fetch::through`] has given its URL to `mirror::route`, whose digest is
+/// the one it was given (`MIR-3`, `MIR-4`). A rule has no field for a
+/// digest, so the mirrors change where the bytes come from and never what
+/// they must hash to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fetch {
     url: String,
@@ -25,6 +29,8 @@ pub struct Fetch {
     bytes: bool,
     /// What the download is called when it is not an archive.
     name: String,
+    /// The mirror rule that routed the request, when one did.
+    via: Option<Via>,
 }
 
 impl Fetch {
@@ -36,6 +42,7 @@ impl Fetch {
             url,
             sha256,
             bytes: false,
+            via: None,
         }
     }
 
@@ -51,19 +58,35 @@ impl Fetch {
             sha256,
             bytes: true,
             name: bare_name(upstream),
+            via: None,
         }
     }
 
-    /// `upstream` requested at `route`, its form after the mirror rewrite,
-    /// with the digest the lock or the release pins. `upstream` names the
-    /// download, so the tree is the same whichever way the bytes came.
-    pub fn mirrored(route: impl Into<String>, upstream: &str, sha256: Sha256) -> Self {
+    /// The same request routed through the machine's mirrors by
+    /// `mirror::route`: its URL rewritten once by the rule with the longest
+    /// prefix, its digest the one it had. The name of a bare download stays
+    /// upstream's, so the tree is the same whichever way the bytes came
+    /// (D-0068).
+    #[must_use]
+    pub fn through(self, rules: &[Rule]) -> Self {
+        let routed = mirror::route(
+            rules,
+            self.url.as_bytes(),
+            Digest::from_bytes(*self.sha256.as_bytes()),
+        );
+        let via = mirrors::via(rules, &self.url);
         Self {
-            url: route.into(),
-            sha256,
-            bytes: false,
-            name: bare_name(upstream),
+            url: String::from_utf8(routed.url).unwrap_or(self.url),
+            sha256: Sha256::from_bytes(*routed.sha256.as_bytes()),
+            bytes: self.bytes,
+            name: self.name,
+            via,
         }
+    }
+
+    /// The mirror rule that routed the request, when one did.
+    pub fn via(&self) -> Option<&Via> {
+        self.via.as_ref()
     }
 
     /// The name of the download when it is not an archive.
@@ -113,6 +136,7 @@ pub fn download<N: Net>(net: &N, fetch: &Fetch, limits: NetLimits) -> Result<N::
     let mut body = answer.map_err(|source| StoreError::Download {
         url: fetch.url.clone(),
         source,
+        via: fetch.via.clone().map(Box::new),
     })?;
     let actual = sha256_of(&mut body)?;
     if actual != fetch.sha256 {
@@ -120,6 +144,7 @@ pub fn download<N: Net>(net: &N, fetch: &Fetch, limits: NetLimits) -> Result<N::
             url: fetch.url.clone(),
             expected: fetch.sha256,
             actual,
+            via: fetch.via.clone().map(Box::new),
         });
     }
     Ok(body)

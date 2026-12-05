@@ -26,7 +26,8 @@ impl Sandbox {
             "TMPDIR",
         ] {
             old.push((key, std::env::var_os(key)));
-            // All harness entries are serialized, and none starts worker threads.
+            // SAFETY: all harness entries are serialized, and none starts
+            // worker threads, so nothing reads the environment concurrently.
             unsafe { std::env::set_var(key, temp.path()) };
         }
         Self { temp, old }
@@ -40,11 +41,11 @@ impl Sandbox {
 impl Drop for Sandbox {
     fn drop(&mut self) {
         for (key, value) in &self.old {
-            unsafe {
-                match value {
-                    Some(value) => std::env::set_var(key, value),
-                    None => std::env::remove_var(key),
-                }
+            match value {
+                // SAFETY: as in `new`, no other thread reads the environment.
+                Some(value) => unsafe { std::env::set_var(key, value) },
+                // SAFETY: as above.
+                None => unsafe { std::env::remove_var(key) },
             }
         }
     }

@@ -187,6 +187,7 @@ pub fn sync(fs: &MemFs, workspace: &str, env: Option<&str>) -> gripsack_engine::
         network: &network,
         state: &state,
         workspace: Path::new(workspace),
+        mirrors: &[],
         limits: FetchLimits::default(),
         time: std::time::Duration::from_secs(60),
     };

@@ -9,6 +9,7 @@
 pub mod object;
 pub mod tree;
 
+use crate::fetch::mirrors::{Through, Via};
 use crate::fetch::unpack::UnpackError;
 use crate::port::{Fs, Name, NetError, Permissions};
 use sha2::Digest as _;
@@ -77,21 +78,29 @@ impl fmt::Debug for Sha256 {
 /// diagnostic's code in docs/spec/cli.md.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
-    #[error("{url} has sha256 {actual}, and the lock names {expected}")]
+    /// `via` is the mirror rule that routed the request, when one did
+    /// (docs/spec/store.md, "Download mirrors").
+    #[error("{url} has sha256 {actual}, and the lock names {expected}{}", Through(via.as_deref()))]
     DownloadDigest {
         url: String,
         expected: Sha256,
         actual: Sha256,
+        via: Option<Box<Via>>,
     },
-    #[error("the unpacked tree is {actual}, and the lock names {expected}")]
-    TreeDigest { expected: Sha256, actual: Sha256 },
+    #[error("the unpacked tree is {actual}, and the lock names {expected}{}", Through(via.as_deref()))]
+    TreeDigest {
+        expected: Sha256,
+        actual: Sha256,
+        via: Option<Box<Via>>,
+    },
     #[error(transparent)]
     Unpack(UnpackError),
-    #[error("{url}: {source}")]
+    #[error("{url}{}: {source}", Through(via.as_deref()))]
     Download {
         url: String,
         #[source]
         source: NetError,
+        via: Option<Box<Via>>,
     },
     #[error("{dir} has mode {mode}, which lets group or others write to it: `chmod go-w` it")]
     StateWritable { dir: StateDir, mode: Permissions },
@@ -119,6 +128,41 @@ fn predates(format: Option<&str>) -> String {
 }
 
 impl StoreError {
+    /// The same failure, said to have come through `via`: a digest that
+    /// was compared after a routed download.
+    #[must_use]
+    pub fn through(self, routed: Option<&Via>) -> Self {
+        match (self, routed) {
+            (
+                Self::TreeDigest {
+                    expected,
+                    actual,
+                    via: None,
+                },
+                Some(routed),
+            ) => Self::TreeDigest {
+                expected,
+                actual,
+                via: Some(Box::new(routed.clone())),
+            },
+            (other, _) => other,
+        }
+    }
+
+    /// The mirror rule that routed the request that failed, when one did.
+    pub fn via(&self) -> Option<&Via> {
+        match self {
+            Self::DownloadDigest { via, .. }
+            | Self::TreeDigest { via, .. }
+            | Self::Download { via, .. } => via.as_deref(),
+            Self::Unpack(_)
+            | Self::StateWritable { .. }
+            | Self::StateNotPrivate { .. }
+            | Self::Predates { .. }
+            | Self::Io(_) => None,
+        }
+    }
+
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::DownloadDigest { .. } => Some("E0301"),
