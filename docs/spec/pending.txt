@@ -25,7 +25,6 @@ ENV-8 #476
 ENV-9 #326
 
 # machines.md
-MACH-10 #561
 MACH-11 #485
 
 # gc.md

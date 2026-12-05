@@ -61,3 +61,41 @@ def test_switch_and_back(sandbox):
     assert after == before
     assert blocks(bashrc.read_text()) == 1
 
+
+EVERY_ENVIRONMENT = """[tools]
+
+[environments.work.hooks]
+setup = { run = "hooks/setup.sh" }
+
+[environments.work.files]
+"~/.gitconfig" = { copy = "conf/gitconfig" }
+
+[environments.laptop]
+extends = ["work"]
+
+[environments.laptop.files]
+"~/.config/app/app.toml" = { copy = "conf/missing.toml" }
+"""
+
+
+# claim: MACH-10
+# claim: HOOK-1
+def test_check_covers_every_environment(sandbox):
+    dots = Dots(sandbox, EVERY_ENVIRONMENT)
+    dots.write("hooks/setup.sh", "#!/usr/bin/env nosuch\n", 0o755)
+    dots.write("conf/gitconfig", "[user]\n")
+    dots.write("home.work/.gitconfig", "[user]\n")
+    # Nothing is applied: the default is what this machine would get, and
+    # check answers for work and laptop all the same.
+    result = grip("check", cwd=dots.root)
+    assert result.returncode == 2, result.stderr
+    for code in ("E0125", "E0126", "E0128"):
+        assert f"[{code}]" in result.stderr, result.stderr
+    assert not (sandbox / ".local/share/gripsack").exists(), "check made no state directory"
+
+    # Fixed, the file passes.
+    dots.write("hooks/setup.sh", "#!/bin/sh\n", 0o755)
+    dots.write("conf/missing.toml", "")
+    (dots.root / "home.work/.gitconfig").unlink()
+    result = grip("check", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
