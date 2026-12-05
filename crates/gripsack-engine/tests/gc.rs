@@ -107,15 +107,14 @@ fn every_root_kind_pins() {
             .unwrap()
             .object
     };
-    // A live project.
-    let project = publish(&fs, Area::Shared, "p", b"project\n");
-    write(&fs, "/projects/live/gripsack.toml", b"", 0o644);
-    root(
-        &fs,
-        "projects",
-        "live",
-        &format!("workspace /projects/live\n{project}\n"),
-    );
+    // A live project, synced: its root keeps the tool's tree.
+    let synced = support::gc::sync(&fs, "/projects/live", None);
+    let project = synced.objects[0];
+    let live = gripsack_engine::env::roots::project_name(Path::new("/projects/live"), "default")
+        .unwrap()
+        .as_os_str()
+        .to_string_lossy()
+        .into_owned();
     // A project whose `gripsack.toml` is gone.
     let gone = publish(&fs, Area::Shared, "g", b"gone project\n");
     root(
@@ -194,7 +193,7 @@ fn every_root_kind_pins() {
     // The project whose `gripsack.toml` is gone is forgotten.
     assert_eq!(report.forgotten, 1);
     let projects = names(&fs, &format!("{STATE}/roots/projects"));
-    assert_eq!(projects, ["live"]);
+    assert_eq!(projects, [live]);
     assert!(names(&fs, &format!("{STATE}/staging")).is_empty());
     assert_eq!(
         names(&fs, &format!("{STATE}/generations")),
@@ -435,52 +434,108 @@ fn collect_env(world: &support::env::World, keep: usize) -> gc::GcReport {
 #[test]
 fn a_synced_project_keeps_its_tools_until_its_file_goes() {
     use gripsack_engine::env::roots::project_name;
+    use support::env::{MANIFEST, WORKSPACE, resolved};
     let world = support::env::World::new();
-    let manifest = format!("{}/gripsack.toml", support::env::WORKSPACE);
-    write(&world.fs, &manifest, b"", 0o644);
-    let prepared =
-        gripsack_engine::env::sync(&support::env::resolved(Some("cpp")), &world.sync_caps())
-            .unwrap();
-    let root = project_name(Path::new(support::env::WORKSPACE))
-        .unwrap()
-        .as_os_str()
-        .to_string_lossy()
-        .into_owned();
-    assert_eq!(world.names("roots/projects"), std::slice::from_ref(&root));
-    let text = world.text("roots/projects", &root);
+    let manifest = format!("{WORKSPACE}/gripsack.toml");
+    write(&world.fs, &manifest, MANIFEST.as_bytes(), 0o644);
+    let root_of = |env: &str| {
+        project_name(Path::new(WORKSPACE), env)
+            .unwrap()
+            .as_os_str()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let (default, cpp) = (root_of("default"), root_of("cpp"));
+    // Two environments of one project: a root each.
+    let plain = gripsack_engine::env::sync(&resolved(None), &world.sync_caps()).unwrap();
+    let both = gripsack_engine::env::sync(&resolved(Some("cpp")), &world.sync_caps()).unwrap();
+    let mut wanted = vec![default.clone(), cpp.clone()];
+    wanted.sort();
+    assert_eq!(world.names("roots/projects"), wanted);
+    let text = world.text("roots/projects", &cpp);
     assert!(
         text.starts_with(&format!(
-            "workspace {}\nenv {}\n",
-            support::env::WORKSPACE,
-            prepared.digest
+            "workspace {WORKSPACE}\nenvironment cpp\nenv {}\n",
+            both.digest
         )),
         "{text}"
     );
     // A second sync with nothing new writes nothing.
     let effects = world.fs.effects();
-    gripsack_engine::env::sync(&support::env::resolved(Some("cpp")), &world.sync_caps()).unwrap();
+    gripsack_engine::env::sync(&resolved(Some("cpp")), &world.sync_caps()).unwrap();
     assert_eq!(world.fs.effects(), effects);
     // A write a crash cut short.
-    let fresh = Name::new(format!("{root}.new0")).unwrap();
+    let fresh = Name::new(format!("{cpp}.new0")).unwrap();
     let mut file = world
         .fs
         .create_file(world.state.projects(), &fresh, Permissions::new(0o600))
         .unwrap();
     world.fs.write(&mut file, b"workspace /hom").unwrap();
 
+    // Both environments survive, whichever was synced last.
     let stored = world.names("store");
-    assert!(!stored.is_empty());
+    assert_eq!(stored.len(), 2, "tool and gcc");
     let report = collect_env(&world, 0);
     assert!(report.deleted.is_empty(), "{report:?}");
     assert_eq!(report.forgotten, 1, "the cut write goes");
     assert_eq!(world.names("store"), stored);
-    assert_eq!(world.names("roots/projects"), std::slice::from_ref(&root));
+    assert_eq!(world.names("roots/projects"), wanted);
+    assert!(
+        plain
+            .objects
+            .iter()
+            .chain(&both.objects)
+            .all(|object| stored.contains(&object.to_string()))
+    );
+
+    // `cpp` is no longer declared: its root goes, and `gcc` with it; the
+    // default environment keeps `tool`.
+    let without = MANIFEST.split("[environments.cpp.tools]").next().unwrap();
+    write(&world.fs, &manifest, without.as_bytes(), 0o644);
+    let report = collect_env(&world, 0);
+    assert_eq!(report.forgotten, 1);
+    assert_eq!(report.deleted.len(), 1);
+    assert_eq!(
+        world.names("roots/projects"),
+        std::slice::from_ref(&default)
+    );
+    let kept: Vec<String> = plain.objects.iter().map(ToString::to_string).collect();
+    assert_eq!(world.names("store"), kept);
+
+    // A file `gc` cannot read stops it, and nothing goes.
+    write(&world.fs, &manifest, b"[tools\n", 0o644);
+    let error = {
+        use gripsack_engine::deploy::{DeployCaps, lifecycle, recover};
+        let home = Path::new("/home/u");
+        let caps = DeployCaps {
+            fs: &world.fs,
+            spawn: &world.spawn,
+            state: &world.state,
+            host: &world.host,
+            home,
+            workspace: home,
+        };
+        let held = lifecycle(&world.locks).unwrap();
+        let (settled, _) = recover(&held, &world.locks, &caps).unwrap();
+        gc::collect(
+            &settled,
+            0,
+            &gc::GcCaps {
+                fs: &world.fs,
+                state: &world.state,
+                locks: &world.locks,
+                roots: &world.roots,
+            },
+        )
+        .unwrap_err()
+    };
+    assert_eq!(error.code(), "E0603", "{error}");
+    assert_eq!(world.names("store"), kept);
 
     // The project is gone: its root keeps nothing, and goes.
     remove(&world.fs, &manifest);
     let report = collect_env(&world, 0);
     assert_eq!(report.forgotten, 1);
-    assert_eq!(report.deleted.len(), stored.len());
     assert!(world.names("store").is_empty());
     assert!(world.names("roots/projects").is_empty());
 }

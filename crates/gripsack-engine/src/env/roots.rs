@@ -6,12 +6,13 @@
 //! held: `gc` removes a root whose lock it can take. No process ID is
 //! written, because a number that is reused proves nothing.
 //!
-//! Project roots: `roots/projects/HASH` names the environment a workspace
-//! last prepared, so `gc` keeps its tools while the workspace's
-//! `gripsack.toml` exists and a later `run` needs no download. `HASH` is
-//! the SHA-256 of the link-resolved workspace path (D-0054): one file per
-//! workspace, found again by name and replaced whole, never one more file
-//! per launch.
+//! Project roots: `roots/projects/HASH` names what one environment of a
+//! workspace last prepared, so `gc` keeps its tools while the workspace's
+//! `gripsack.toml` exists and declares the environment, and a later `run`
+//! needs no download. `HASH` is the SHA-256 of the link-resolved workspace
+//! path (D-0054), a NUL and the environment's name: one file per
+//! (workspace, environment), found again by name and replaced whole, never
+//! one more file per launch. Switching environments keeps both.
 
 use super::State;
 use super::prepare::Prepared;
@@ -103,17 +104,24 @@ pub fn pin<F: Fs, L: Locks>(
     Ok(ProcessRoot { name, guard })
 }
 
-/// The name of the project root of `workspace`, a path without a link.
-pub fn project_name(workspace: &Path) -> io::Result<Name> {
-    Ok(Name::new(
-        Sha256::of(workspace.as_os_str().as_bytes()).to_string(),
-    )?)
+/// The name of the project root of the environment `environment` of
+/// `workspace`, a path without a link.
+pub fn project_name(workspace: &Path, environment: &str) -> io::Result<Name> {
+    let mut bytes = workspace.as_os_str().as_bytes().to_vec();
+    bytes.push(0);
+    bytes.extend_from_slice(environment.as_bytes());
+    Ok(Name::new(Sha256::of(&bytes).to_string())?)
 }
 
-/// What a project root says: `workspace PATH`, `env DIGEST`, then one line
-/// per store object, as a process root.
+/// What a project root says: `workspace PATH`, `environment NAME`,
+/// `env DIGEST`, then one line per store object, as a process root.
 pub fn project_text(prepared: &Prepared, workspace: &Path) -> String {
-    format!("workspace {}\n{}", workspace.display(), text(prepared))
+    format!(
+        "workspace {}\nenvironment {}\n{}",
+        workspace.display(),
+        prepared.name,
+        text(prepared)
+    )
 }
 
 /// Whether `name` under `roots/projects/` is a write `record` has not
@@ -125,7 +133,7 @@ pub fn unfinished(name: &Name) -> bool {
         .is_some_and(|(_, number)| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-/// Write the project root of `workspace` for `prepared`, replacing the one
+/// Write the project root of `workspace` and `prepared`'s environment, replacing the one
 /// there: under a fresh name taken by exclusive create, synced, renamed
 /// over the root, and the directory synced; nothing when the root already
 /// says this. Two launchers of one workspace
@@ -142,7 +150,7 @@ pub fn record<F: Fs>(
     fs: &F,
 ) -> io::Result<()> {
     let dir = state.projects();
-    let target = project_name(workspace)?;
+    let target = project_name(workspace, &prepared.name)?;
     let bytes = project_text(prepared, workspace);
     // The same root again writes nothing: an `apply` or a `run` with
     // nothing new to prepare stays without a write.

@@ -40,7 +40,7 @@ A generation is retained when it is one of the newest `keep` of the list, `curre
 |---|---|---|
 | Retained generations | The newest `keep` generations, `current`, and `pending` | Always |
 | Their objects | Every digest in a retained manifest: entries, displaced files, tools, hooks | The generation is retained |
-| Projects | `roots/projects/HASH`: written by `sync`, `run` and `shell` (and `apply`, which syncs the home workspace) under the store lock, shared: the workspace path, the environment it last prepared and that environment's objects. `HASH` is the SHA-256 of the link-resolved workspace path (D-0054), so a workspace has one root, found again by name | A `gripsack.toml` still exists at the recorded path. Once it is gone the root keeps nothing, and `gc` removes it |
+| Projects | `roots/projects/HASH`: written by `sync`, `run` and `shell` (and `apply`, which syncs the home workspace) under the store lock, shared: the workspace path, the environment's name, what that environment last prepared and its objects. `HASH` is the SHA-256 of the link-resolved workspace path (D-0054), a NUL and the environment's name, so each (workspace, environment) has one root, found again by name, and switching environments keeps both | A `gripsack.toml` still exists at the recorded path, `gc` can read it, and it declares the environment (`default` always). Once the file is gone every root of the workspace keeps nothing, and once the environment is not declared its root keeps nothing; `gc` removes them. A file it cannot read or that is refused is `E0603` |
 | Processes | `roots/processes/ID` | Its `flock` is held ([env.md](env.md)) |
 | Environments | `roots/environments/NAME` (written from 1.2.0) | The file exists |
 | Displaced files | `roots/displaced/NAME`: an object converge took out of `$HOME`, or could not put back, with its destination and its permission bits ([deploy.md](deploy.md)) | The file exists. gc removes none, and 1.0.0 has no command that does: a file of the user's is not deleted because generations were pruned |
@@ -48,7 +48,7 @@ A generation is retained when it is one of the newest `keep` of the list, `curre
 
 `keep` is `[home] keep_generations` (default 5) or `--keep N`. `apply` prunes generations beyond it with the same `plan` over an inventory with no object, so it deletes none (#438). It holds the lifecycle lock but not the store lock alone, so it removes only the names it moved into `staging/` itself; the rest of `staging/` waits for the next recovery or `gc`.
 
-A project root is written whole: under `HASH.newN`, a name taken by exclusive create so two launchers of one workspace never share it, synced, renamed over `HASH`, and the directory synced; the same text again writes nothing. Each launch replaces it, so it names the environment the workspace prepared last, and an environment it prepared before is kept only while another root names it. A `HASH.newN` left by a crash, a project root whose `gripsack.toml` is gone, and the root of a process whose lock can be taken are removed in step 4. A tool a project keeps needs no download at its next `run`, so an offline machine keeps working after `gc`. `envs/` is not collected in 1.0: a prepared environment keeps its trees only while a root names it, and its directory of links stays until a later release prunes it.
+A project root is written whole: under `HASH.newN`, a name taken by exclusive create so two launchers of one workspace never share it, synced, renamed over `HASH`, and the directory synced; the same text again writes nothing. Each launch of an environment replaces that environment's root, so when the lock moves, what the environment used before is kept only while another root names it. A `HASH.newN` left by a crash, a project root whose `gripsack.toml` is gone, and the root of a process whose lock can be taken are removed in step 4. A tool a project keeps needs no download at its next `run`, so an offline machine keeps working after `gc`. `envs/` is not collected in 1.0: a prepared environment keeps its trees only while a root names it, and its directory of links stays until a later release prunes it.
 
 ### Root files
 
@@ -59,6 +59,7 @@ A root under `roots/projects/`, `roots/processes/` or `roots/environments/` is a
 | `HEX` | The object of that digest, under either root |
 | `env HEX` | The prepared environment `envs/HEX`: every object its links resolve into |
 | `workspace PATH` | (projects, the first line) the workspace the root is for; live while `PATH/gripsack.toml` exists |
+| `environment NAME` | (projects) the environment the root is for; live while the file declares it |
 
 Empty lines are allowed. A line that is none of these makes the file unreadable (`E0603`). A Conda prefix an object holds keeps the archives and trees its `conda-meta/gripsack-packages` names, one `ARCHIVE TREE` line each. A record of `roots/displaced/` is JSON ([deploy.md](deploy.md)); one whose name ends in `.new` is a write a crash cut short and is skipped.
 
@@ -73,7 +74,7 @@ Empty lines are allowed. A line that is none of these makes the file unreadable 
 | 1 | `lifecycle` exclusive | `recover` first: `collect` takes `&Settled`, so it cannot run while converge is pending |
 | 2 | `store` exclusive | Read the inventory: generations, manifests, roots (dropping process roots whose lock can be taken), object names |
 | 3 | both | `retention::plan` |
-| 4 | both | Raise `generations/high-water`. For each generation in `prune`, then each digest in `delete` under each root that holds it: give the directory its owner's write bit back and rename it into `staging/`. Remove the process roots of processes that ended and the project roots of workspaces that are gone. Then sweep `staging/` as recovery does ([store.md](store.md), D-0076): everything there goes except a name that is still an object's or a generation's under its own name, which a power loss can leave. Below `staging/` a directory gets its owner's write bit back before its entries are removed |
+| 4 | both | Raise `generations/high-water`. For each generation in `prune`, then each digest in `delete` under each root that holds it: give the directory its owner's write bit back and rename it into `staging/`. Remove the process roots of processes that ended and the project roots of workspaces that are gone or no longer declare the environment. Then sweep `staging/` as recovery does ([store.md](store.md), D-0076): everything there goes except a name that is still an object's or a generation's under its own name, which a power loss can leave. Below `staging/` a directory gets its owner's write bit back before its entries are removed |
 | 5 | — | Release; report bytes freed |
 
 A crash in step 4 leaves either the object in the store or debris in `staging/`; neither is a half-deleted object under a valid name. The object may be left with a root its owner may write: it is complete, the next `gc` plans its deletion again, and a fetch that wants it meanwhile seals the root through `present` ([store.md](store.md), D-0049). The write bit comes first because an ordinary user cannot move a directory it may not write, nor remove an entry from one.
@@ -96,7 +97,7 @@ A crash in step 4 leaves either the object in the store or debris in `staging/`;
 | `GC-7` | A root under `roots/environments/` written by hand keeps what it names, and `collect` leaves the file as it was | test | `crates/gripsack-engine/tests/gc.rs::a_hand_written_environment_root_survives` |
 | `GC-8` | A missing or unreadable manifest of any generation, or an unreadable root, stops `collect` with `E0602` or `E0603` before anything is removed | test | `crates/gripsack-engine/tests/gc.rs::what_cannot_be_read_stops_the_collection` |
 | `GC-9` | `apply`'s pruning removes generations by the same plan and no object, and no number is given twice | test | `crates/gripsack-engine/tests/gc.rs::apply_prunes_generations_and_no_object` |
-| `GC-10` | `sync` records a project root that keeps its environment's objects through `collect`; once the workspace's `gripsack.toml` is gone, `collect` deletes them and removes the root, and an unfinished write of a root is removed too | test | `crates/gripsack-engine/tests/gc.rs::a_synced_project_keeps_its_tools_until_its_file_goes` |
+| `GC-10` | `sync` records a root for each environment of a project, and both keep their objects through `collect`; an environment the file no longer declares, or a `gripsack.toml` that is gone, releases them and its roots are removed; a file `gc` cannot read stops it (`E0603`); an unfinished write of a root is removed | test | `crates/gripsack-engine/tests/gc.rs::a_synced_project_keeps_its_tools_until_its_file_goes` |
 
 `ENV-4` covers `gc` running beside `run`, `shell` and `sync`. Relies on A3, A5, A6.
 

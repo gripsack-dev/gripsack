@@ -140,7 +140,8 @@ def test_gc_keeps_what_is_live(sandbox, host):
         return [root for root in (state / "roots/projects").iterdir()
                 if root.read_text().startswith(f"workspace {project.resolve()}\n")]
     [project_root] = project_roots()
-    assert project_root.read_text().startswith(f"workspace {project.resolve()}\nenv {env}\n")
+    assert project_root.read_text().startswith(
+        f"workspace {project.resolve()}\nenvironment default\nenv {env}\n")
     result = grip("gc", "--keep", "1")
     assert result.returncode == 0, result.stderr
     assert link.resolve().is_file()

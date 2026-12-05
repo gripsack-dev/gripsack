@@ -19,9 +19,9 @@
 //! nobody holds belongs to a process that ended and is [`Found::ended`]. A
 //! project root whose `gripsack.toml` is gone is [`Found::forgotten`].
 use super::GcError;
+use crate::deploy;
 use crate::deploy::generation::Generation;
 use crate::deploy::interpret::Record;
-use crate::deploy::{self, stage};
 use crate::fetch::conda::prefix::RECORD;
 use crate::port::{FsRead, Locks, Name, ObjectKind};
 use crate::store::{Area, Sha256};
@@ -157,9 +157,11 @@ pub struct RootFile {
     pub objects: Vec<Sha256>,
     pub envs: Vec<Sha256>,
     pub workspace: Option<PathBuf>,
+    /// (projects) the environment's name; `default` for the default.
+    pub environment: Option<String>,
 }
 
-/// Parse a root file; `None` for a line that is none of its three forms.
+/// Parse a root file; `None` for a line that is none of its forms.
 pub fn parse_root(text: &str) -> Option<RootFile> {
     let mut root = RootFile::default();
     for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
@@ -171,6 +173,11 @@ pub fn parse_root(text: &str) -> Option<RootFile> {
                 return None;
             }
             root.workspace = Some(path);
+        } else if let Some(name) = line.strip_prefix("environment ") {
+            if root.environment.is_some() {
+                return None;
+            }
+            root.environment = Some(name.trim().to_owned());
         } else {
             root.objects.push(Sha256::from_hex(line)?);
         }
@@ -385,6 +392,44 @@ pub fn generation_list(numbers: &[u64]) -> Result<GenerationList, GcError> {
         .ok_or_else(|| GcError::Io(io::Error::other("the generations do not ascend")))
 }
 
+/// The environments `workspace/gripsack.toml` declares, `default` among
+/// them; `None` when the file is gone.
+///
+/// # Errors
+///
+/// Why the file cannot be read or is refused: `gc` does not guess what a
+/// workspace still needs.
+fn declared<F: FsRead>(fs: &F, workspace: &Path) -> Result<Option<BTreeSet<String>>, String> {
+    let path = workspace.join(crate::workspace::MANIFEST);
+    let dir = match crate::workspace::reach(fs, workspace) {
+        Ok(mut reached) => match reached.dirs.pop() {
+            Some(dir) => dir,
+            None => return Ok(None),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("`{}`: {error}", workspace.display())),
+    };
+    let name = Name::new(crate::workspace::MANIFEST).map_err(|error| error.to_string())?;
+    let bytes = match fs.read(&dir, &name) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(format!("`{}` cannot be read: {error}", path.display())),
+    };
+    let text =
+        String::from_utf8(bytes).map_err(|_| format!("`{}` is not UTF-8", path.display()))?;
+    let mut sources = gripsack_manifest::diag::Sources::new();
+    let file = sources.add(path.display().to_string(), text.as_str());
+    let manifest = gripsack_manifest::read(file, &text)
+        .map_err(|_| format!("`{}` is refused: `grip check` says why", path.display()))?;
+    let mut names: BTreeSet<String> = manifest
+        .environments()
+        .keys()
+        .map(|name| name.as_str().to_owned())
+        .collect();
+    names.insert(gripsack_manifest::resolve::DEFAULT.to_owned());
+    Ok(Some(names))
+}
+
 /// The roots of every kind but the generations, expanded to digests.
 fn roots<F: FsRead, L: Locks>(
     fs: &F,
@@ -418,6 +463,7 @@ fn roots<F: FsRead, L: Locks>(
             envs.extend(root.envs);
         }
     }
+    let mut workspaces: BTreeMap<PathBuf, Option<BTreeSet<String>>> = BTreeMap::new();
     if let Some((dir, names)) = root_dir(fs, dirs, "projects")? {
         for file in names {
             // No writer runs while `gc` holds the store lock alone.
@@ -430,17 +476,27 @@ fn roots<F: FsRead, L: Locks>(
             let Some(workspace) = &root.workspace else {
                 return Err(unreadable(at, "it names no `workspace PATH`"));
             };
-            // A workspace that cannot be looked at keeps its root; one
-            // whose `gripsack.toml` is gone keeps nothing, and its root goes.
-            let gone = matches!(
-                stage::there(fs, &workspace.join(crate::workspace::MANIFEST)),
-                Ok(false)
-            );
-            if gone {
-                forgotten.push(file);
-            } else {
+            // A workspace whose `gripsack.toml` is gone, or that no longer
+            // declares the environment, keeps nothing, and its root goes.
+            let declared = match workspaces.get(workspace) {
+                Some(declared) => declared.clone(),
+                None => {
+                    let declared =
+                        declared(fs, workspace).map_err(|why| unreadable(at.clone(), why))?;
+                    workspaces.insert(workspace.clone(), declared.clone());
+                    declared
+                }
+            };
+            let live = declared.is_some_and(|names| {
+                root.environment
+                    .as_ref()
+                    .is_none_or(|name| names.contains(name))
+            });
+            if live {
                 named.extend(root.objects);
                 envs.extend(root.envs);
+            } else {
+                forgotten.push(file);
             }
         }
     }
@@ -549,17 +605,19 @@ mod tests {
     }
 
     #[test]
-    fn a_root_file_is_digests_environments_and_one_workspace() {
+    fn a_root_file_is_digests_environments_and_one_workspace_and_name() {
         let a = Sha256::of(b"a");
         let e = Sha256::of(b"e");
         assert_eq!(
-            parse_root(&format!("workspace /ws\nenv {e}\n{a}\n\n")),
+            parse_root(&format!("workspace /ws\nenvironment cpp\nenv {e}\n{a}\n\n")),
             Some(RootFile {
                 objects: vec![a],
                 envs: vec![e],
                 workspace: Some(PathBuf::from("/ws")),
+                environment: Some("cpp".into()),
             })
         );
+        assert_eq!(parse_root("environment a\nenvironment b\n"), None);
         assert_eq!(parse_root("what\n"), None);
         assert_eq!(parse_root("workspace relative\n"), None);
         assert_eq!(

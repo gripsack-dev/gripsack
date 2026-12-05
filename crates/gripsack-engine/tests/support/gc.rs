@@ -148,3 +148,47 @@ pub fn whole(fs: &MemFs) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// `grip sync` of the environment `env` of the project at `workspace`,
+/// whose `gripsack.toml` is `support::env::MANIFEST`, into the state
+/// directory of `support::deploy`.
+pub fn sync(fs: &MemFs, workspace: &str, env: Option<&str>) -> gripsack_engine::env::Prepared {
+    use super::env::{MANIFEST, archive, resolved, url};
+    use gripsack_engine::env::SyncCaps;
+    use gripsack_engine::fetch::conda::helper::HelperProcess;
+    use gripsack_engine::fetch::limits::FetchLimits;
+    use gripsack_engine::port::{MemNet, MemSpool, NetSettings};
+    write(
+        fs,
+        &format!("{workspace}/gripsack.toml"),
+        MANIFEST.as_bytes(),
+        0o644,
+    );
+    let state = state(fs).unwrap();
+    let net = MemNet::new()
+        .serve(&url("tool"), archive("tool"))
+        .serve(&url("gcc"), archive("gcc"));
+    let (spool, locks, spawn, helper) = (
+        MemSpool::new(),
+        MemLocks::new(),
+        MemSpawn::new(),
+        MemSpawn::new(),
+    );
+    let host = gripsack_engine::port::Host::default();
+    let network = NetSettings::default();
+    let caps = SyncCaps {
+        fs,
+        net: &net,
+        spool: &spool,
+        locks: &locks,
+        spawn: &spawn,
+        helper: HelperProcess(&helper),
+        host: &host,
+        network: &network,
+        state: &state,
+        workspace: Path::new(workspace),
+        limits: FetchLimits::default(),
+        time: std::time::Duration::from_secs(60),
+    };
+    gripsack_engine::env::sync(&resolved(env), &caps).unwrap()
+}
