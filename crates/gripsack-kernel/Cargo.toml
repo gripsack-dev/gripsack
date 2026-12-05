@@ -35,6 +35,7 @@ start_from = [
     "gripsack_kernel::tree",
     "gripsack_kernel::deploy",
     "gripsack_kernel::converge",
+    "gripsack_kernel::capture",
     "gripsack_kernel::layer",
     "gripsack_kernel::mirror",
     "gripsack_kernel::version",

@@ -16,6 +16,16 @@ code = ["scripts/proof_claims.py"]
 
 [[claim]]
 crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/capture.rs"
+function = "step"
+lean = "gripsack_kernel.capture.step"
+theorems = ["Gripsack.Kernel.Capture.step_authority", "Gripsack.Kernel.Capture.step_spent"]
+total = "Gripsack.Kernel.Capture.step_authority"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["capture-before-intent-sync", "capture-without-consent", "capture-replan-after-collision", "capture-resume-occupied"]
+
+[[claim]]
+crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/converge.rs"
 function = "record"
 lean = "gripsack_kernel.converge.record"
