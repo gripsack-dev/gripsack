@@ -45,7 +45,7 @@ fn code(error: &EnvError) -> Code {
 }
 
 /// Why the environment was not prepared or the command not started.
-fn failure(error: &EnvError) -> Report {
+pub(super) fn failure(error: &EnvError) -> Report {
     let owned;
     let help = match error {
         EnvError::CommandNotFound { .. } => {
