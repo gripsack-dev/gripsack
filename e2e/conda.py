@@ -38,6 +38,7 @@ class Package:
     subdir: str = "linux-64"
     # Paths whose text holds PLACEHOLDER.
     rewritten: list[str] = field(default_factory=list)
+    symlinks: dict[str, str] = field(default_factory=dict)
 
     @property
     def build(self) -> str:
@@ -55,6 +56,7 @@ class Package:
              **({"prefix_placeholder": PLACEHOLDER, "file_mode": "text"} if path in self.rewritten else {})}
             for path in sorted(self.files)
         ]}
+        paths["paths"].extend({"_path": path, "path_type": "softlink"} for path in sorted(self.symlinks))
         entries = dict(self.files)
         entries["info/index.json"] = (json.dumps(index).encode(), 0o644)
         entries["info/paths.json"] = (json.dumps(paths).encode(), 0o644)
@@ -64,6 +66,10 @@ class Package:
                 info = tarfile.TarInfo(path)
                 info.size, info.mode, info.mtime = len(content), mode, 0
                 tar.addfile(info, io.BytesIO(content))
+            for path, target in sorted(self.symlinks.items()):
+                info = tarfile.TarInfo(path)
+                info.type, info.linkname, info.mode = tarfile.SYMTYPE, target, 0o777
+                tar.addfile(info)
         return bz2.compress(raw.getvalue())
 
 

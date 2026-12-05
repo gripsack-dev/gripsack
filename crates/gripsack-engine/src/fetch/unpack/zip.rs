@@ -3,7 +3,7 @@
 use super::{
     UnpackError,
     budget::Budget,
-    links::{Graph, Kind},
+    links::{Graph, Kind, Scope},
     paths::{self, Root},
     tar::length,
 };
@@ -266,7 +266,7 @@ pub(super) fn extract<S: Fs, R: Read + Seek>(
         };
         graph.insert(relative, node)?;
     }
-    graph.validate()?;
+    graph.validate(Scope::Complete)?;
     // Materialize only regular content and real directories first. Every
     // link's CRC/target already passed the complete graph before the root
     // was opened; no later file write may traverse a created symlink.
