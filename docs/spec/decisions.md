@@ -300,3 +300,13 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 **Consequences.** The gate runs in about 34 minutes on a loaded host. The calibration oracle is unchanged: every expected theorem must fail and nothing else may.
 
 **Rejected.** Fewer mutants, or sampling them: each claim keeps its calibration.
+
+### D-0078 How a release candidate is published (2026-12-05)
+**Context.** D-0063 publishes `1.0.0-rc.1` from `release/1.0.0`, but `release.py publish` required the commit on `main` and created an ordinary release. **Decision.**
+- `release.py publish` takes a version with a pre-release part only from `origin/release/X.Y.Z`, and creates it with `--prerelease --latest=false`. A plain `X.Y.Z` still comes from `main`.
+- Each candidate pins its own Conda helper, measured for its version, and uploads it with the core, so the candidate fetches its helper from its own tag (D-0075).
+- `install.sh` and `self-update` follow `/releases/latest`, which never names a pre-release; a candidate is installed by hand from its assets.
+
+**Rejected.**
+- Publishing candidates from `main`: `main` stays 0.63 until 1.0.0.
+- Reusing the `1.0.0-dev` helper pin: no tag publishes it.
