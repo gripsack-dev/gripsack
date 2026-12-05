@@ -193,7 +193,7 @@ the host nor ambient authority.
   maintenance and never gate anything.
 - Releases: `python3 scripts/release.py publish <candidate_id> --notes N.md
   [--yes]` uploads the qualified bytes (never rebuilt) as immutable
-  `core-vX.Y.Z` matching the `gripsack` crate version (a pre-release such as `1.0.0-dev` is an ordinary version string to `scripts/release.py`). Unsigned,
+  `core-vX.Y.Z` matching the `gripsack` crate version (a pre-release such as `1.0.0-rc.1` is published from `origin/release/X.Y.Z` as a GitHub pre-release that is never latest, D-0063). Unsigned,
   GitHub-asset-only; no npm/crates.io. See `.agents/skills/gripsack-release`.
 - The website lives in `gripsack-dev/gripsack-dev.github.io` — edit there,
   not here. Build static pages locally from a selected core commit and
