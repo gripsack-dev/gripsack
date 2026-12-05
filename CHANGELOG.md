@@ -32,6 +32,10 @@ User-visible changes per release. Design decisions live in the
   `[mirrors]` too, so a network that reaches only its mirror no longer fails
   on a redirect. A redirect never gains a token
   ([#566](https://github.com/gripsack-dev/gripsack/issues/566)).
+- **`grip gc` removes prepared environments nothing uses.** A directory under
+  `envs/` that no project, running process or environment root names goes
+  with the objects, and `--dry-run` lists it. The next `sync` makes it again
+  ([#568](https://github.com/gripsack-dev/gripsack/issues/568)).
 
 
 ## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze
