@@ -6,6 +6,12 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
+
+A clean break from 0.x: 1.0.0 reads `gripsack.toml` and nothing written by
+earlier releases, and refuses a 0.x state directory (`E0502`). From here on,
+the file, lock and state formats only gain additions.
+
 ### Added
 
 - **`grip generations`, `grip status` and `grip doctor`.** `generations` lists
