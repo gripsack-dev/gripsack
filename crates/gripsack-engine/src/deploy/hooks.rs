@@ -53,19 +53,24 @@ pub fn due<F: FsRead>(fs: &F, dir: &F::Dir, generation: &Generation) -> io::Resu
 
 /// What a hook is started with: its program, the argument of its first
 /// line, its script; `$HOME`, a `PATH` that has the linked commands, the
-/// session's variables and its own.
+/// caller's hook variables, then the session's variables and its own.
 fn launch<F: Fs, S>(caps: &DeployCaps<'_, F, S>, generation: &Generation, hook: &Hook) -> Launch {
     let home = caps.home.as_os_str().to_owned();
     let mut path = caps.home.join(".local/bin").into_os_string();
     path.push(":/usr/local/bin:/usr/bin:/bin");
     let mut env: Vec<(OsString, OsString)> = vec![
-        ("HOME".into(), home.clone()),
+        ("HOME".into(), home),
         ("PATH".into(), path),
         (
             "GRIP_ENV".into(),
             generation.env.as_deref().unwrap_or("default").into(),
         ),
     ];
+    env.extend(
+        caps.host
+            .hook_variables()
+            .map(|(name, value)| (name.into(), value.to_owned())),
+    );
     for (name, value, under) in &generation.vars {
         let value: OsString = if *under {
             caps.home.join(value).into_os_string()
