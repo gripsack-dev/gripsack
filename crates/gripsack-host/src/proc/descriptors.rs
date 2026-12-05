@@ -69,5 +69,7 @@ pub(crate) fn retain_above_stdio(file: std::fs::File) -> io::Result<std::fs::Fil
     if descriptor < 0 {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: fcntl returned a live descriptor that nothing else owns; it is
+    // transferred to exactly one File.
     Ok(unsafe { std::fs::File::from_raw_fd(descriptor) })
 }

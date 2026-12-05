@@ -198,12 +198,10 @@ mod tests {
         // SAFETY: the array supplies exactly two writable descriptor slots.
         assert_eq!(unsafe { libc::pipe(fds.as_mut_ptr()) }, 0);
         // SAFETY: pipe returned two distinct live descriptors, each owned here.
-        unsafe {
-            (
-                std::fs::File::from_raw_fd(fds[0]),
-                std::fs::File::from_raw_fd(fds[1]),
-            )
-        }
+        let reader = unsafe { std::fs::File::from_raw_fd(fds[0]) };
+        // SAFETY: as above, the other end.
+        let writer = unsafe { std::fs::File::from_raw_fd(fds[1]) };
+        (reader, writer)
     }
 
     #[cfg(target_os = "linux")]
@@ -249,10 +247,8 @@ mod tests {
         assert_blocking(&reader);
         assert_blocking(&alias);
         // SAFETY: reader retains its valid descriptor; F_GETFD takes no pointer.
-        assert_ne!(
-            unsafe { libc::fcntl(reader.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC,
-            0
-        );
+        let flags = unsafe { libc::fcntl(reader.as_raw_fd(), libc::F_GETFD) };
+        assert_ne!(flags & libc::FD_CLOEXEC, 0);
     }
 
     #[cfg(target_os = "linux")]

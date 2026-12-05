@@ -66,9 +66,8 @@ const DIR_FLAGS: OFlags = OFlags::RDONLY
 /// alone.
 const SEARCH_FLAGS: OFlags = OFlags::PATH.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
 
-#[allow(clippy::unnecessary_cast)] // RawMode is u16 on Apple targets
 fn mode(permissions: Permissions) -> Mode {
-    Mode::from_raw_mode(permissions.bits() as rustix::fs::RawMode)
+    Mode::from_raw_mode(permissions.bits())
 }
 
 fn label(name: &Name) -> &Path {
@@ -82,14 +81,13 @@ fn metadata(stat: rustix::fs::Stat) -> Metadata {
         FileType::Symlink => ObjectKind::Symlink,
         _ => ObjectKind::Other,
     };
-    #[allow(clippy::unnecessary_cast, clippy::useless_conversion)]
     Metadata {
         kind,
         len: stat.st_size as u64,
-        permissions: Permissions::new(u32::from(stat.st_mode)),
+        permissions: Permissions::new(stat.st_mode),
         object: ObjectId {
-            filesystem: stat.st_dev as u64,
-            inode: stat.st_ino as u64,
+            filesystem: stat.st_dev,
+            inode: stat.st_ino,
         },
     }
 }

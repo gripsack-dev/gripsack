@@ -155,16 +155,18 @@ impl<'a> Invocation<'a> {
         let descriptors = DescriptorPolicy::admit()?;
         let directory = self.directory.as_raw_fd();
         let images = self.program.inherited_images();
+        let hook = move || {
+            // SAFETY: the directory owner outlives spawn, so the descriptor is live.
+            if unsafe { libc::fchdir(directory) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            descriptors.apply(images)?;
+            Err(payload.execute())
+        };
         // SAFETY: retained image/directory owners outlive spawn and supervision.
         // The closure performs only fchdir, fcntl/close_range, execve and errno reads.
         unsafe {
-            command.pre_exec(move || {
-                if libc::fchdir(directory) < 0 {
-                    return Err(io::Error::last_os_error());
-                }
-                descriptors.apply(images)?;
-                Err(payload.execute())
-            });
+            command.pre_exec(hook);
         }
         let limits = Limits {
             operation_deadline: Some(self.deadline),

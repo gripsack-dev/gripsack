@@ -73,10 +73,10 @@ RUN apk add --no-cache python3 build-base cmake perl linux-headers xz-dev bzip2-
 # that keep this true"). The release tarball and the binary inside it are both
 # pinned by SHA-256 (gripsack-dev/gripsack#498); a new version is a deliberate
 # edit of these three lines. Built from source it is
-# `cargo +1.98.0 install --locked --version 0.7.0 cargo-tauten`.
-ARG TAUTEN_VERSION=0.7.0
-ARG TAUTEN_SHA256=9a95ca27bec3a9c836593cbbddae690fea8b6b1d8ff09a841febe2987b3030c2
-ARG TAUTEN_BIN_SHA256=d22db565d9325b57d242d8d9f443d0a751d934d6415ebbb7913be9a93dc13744
+# `cargo +1.98.0 install --locked --version 0.8.0 cargo-tauten`.
+ARG TAUTEN_VERSION=0.8.0
+ARG TAUTEN_SHA256=d313affd093f7cde5b01f59f9924f69ec3e5c97897821c3041b1896db100bfed
+ARG TAUTEN_BIN_SHA256=bd6d2509de60275914f2227628711a6aa1b2dd0f7dd9e087b39b33cb5bc606ad
 ADD --checksum=sha256:${TAUTEN_SHA256} https://github.com/tauten-dev/tauten/releases/download/v${TAUTEN_VERSION}/cargo-tauten-${TAUTEN_VERSION}-x86_64-unknown-linux-musl.tar.gz /tmp/tauten.tgz
 RUN tar -xzf /tmp/tauten.tgz -C /usr/local/bin cargo-tauten \
     && echo "${TAUTEN_BIN_SHA256}  /usr/local/bin/cargo-tauten" | sha256sum -c - \
@@ -94,13 +94,15 @@ COPY tauten-baseline.json ./
 # clean they are held to the rules Tauten decides without clippy, the closed
 # dependency lists and the layers among them. A crate that becomes clean moves
 # to the first command; when all have, the two are one `cargo tauten check`.
+# Both runs read the one baseline: from 0.8.0 a partial run judges only the
+# entries it visited (tauten-dev/tauten#120).
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
     find crates -type f -exec touch {} + \
     && cargo fmt --check \
     && cargo clippy --locked --workspace --all-targets -- -D warnings \
     && cargo test --locked \
-    && cargo tauten check --no-baseline --package gripsack-manifest \
+    && cargo tauten check --package gripsack-manifest \
         --package gripsack-cli --package gripsack \
     && cargo tauten check --structure-only --package gripsack-kernel \
         --package gripsack-engine --package gripsack-host --package gripsack-fuzz

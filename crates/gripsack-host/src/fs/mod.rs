@@ -145,6 +145,10 @@ pub fn atomic_write(dir: &Dir, name: &Path, contents: &[u8]) -> io::Result<()> {
 pub fn symlink_replace(dir: &Dir, link: &Path, target: &Path) -> io::Result<()> {
     let parent = parent_rel(link);
     let tmp = parent.join(temp_name("tmp-link", link));
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "a leftover temporary link may not exist; symlinkat below reports a real conflict"
+    )]
     let _ = remove_file(dir, &tmp);
     // rustix, not Dir::symlink: cap-std validates the TARGET stays
     // inside the capability, but symlink creation writes bytes — no
@@ -155,6 +159,10 @@ pub fn symlink_replace(dir: &Dir, link: &Path, target: &Path) -> io::Result<()> 
     })
     .map_err(|e| io::Error::new(e.kind(), format!("symlink {link:?} -> {target:?}: {e}")))?;
     if let Err(e) = operation(Boundary::FilePublish, link, || dir.rename(&tmp, dir, link)) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "best-effort removal of our own temporary link; the rename error is the one reported"
+        )]
         let _ = remove_file(dir, &tmp);
         return Err(io::Error::new(
             e.kind(),
@@ -215,12 +223,20 @@ pub fn publish_dir(home: &Dir, staging: &Path, dest: &Path) -> io::Result<()> {
                 })
             })();
             if let Err(e) = result {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "best-effort removal of our own sibling; the publish error is the one reported"
+                )]
                 let _ = home.remove_dir_all(&sibling);
                 return Err(io::Error::new(
                     e.kind(),
                     format!("publish {staging:?} -> {dest:?}: {e}"),
                 ));
             }
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "the staging directory is ours and already published; a leftover is only garbage"
+            )]
             let _ = std::fs::remove_dir_all(staging);
         }
         Err(e) => {
