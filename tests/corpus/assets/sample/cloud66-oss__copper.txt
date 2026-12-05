@@ -1,0 +1,2 @@
+darwin_amd64_2.0.1
+linux_amd64_2.0.1

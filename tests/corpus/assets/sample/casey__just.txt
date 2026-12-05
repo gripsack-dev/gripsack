@@ -1,0 +1,12 @@
+CHANGELOG.md
+just-1.59.0-aarch64-apple-darwin.tar.gz
+just-1.59.0-aarch64-pc-windows-msvc.zip
+just-1.59.0-aarch64-unknown-linux-musl.tar.gz
+just-1.59.0-arm-unknown-linux-musleabihf.tar.gz
+just-1.59.0-armv7-unknown-linux-musleabihf.tar.gz
+just-1.59.0-loongarch64-unknown-linux-musl.tar.gz
+just-1.59.0-riscv64gc-unknown-linux-musl.tar.gz
+just-1.59.0-x86_64-apple-darwin.tar.gz
+just-1.59.0-x86_64-pc-windows-msvc.zip
+just-1.59.0-x86_64-unknown-linux-musl.tar.gz
+SHA256SUMS

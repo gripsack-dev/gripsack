@@ -1,0 +1,448 @@
+//! Spec: docs/spec/env.md
+//!
+//! `resolve`: the one place where the file and the lock meet. A pure join of
+//! a manifest, a lock, the name of an environment and what the host is. Every
+//! fact about a tool comes from the lock (`MAN-8`): a tool the lock does not
+//! answer for is refused, never guessed. Nothing here has a port (`ENV-1`).
+
+use crate::diag::{Code, Diagnostic, Report, Spanned};
+use crate::layers;
+use crate::lock::{Lock, LockedTool};
+use crate::model::{EnvValue, Manifest, Map, Source, Tool};
+use crate::names::{CommandName, EnvName, RelPath, Sha256, ToolName, VarName, Version};
+use crate::spec;
+use gripsack_kernel::version;
+use sha2::Digest as _;
+use std::collections::BTreeSet;
+use std::fmt;
+
+/// What `resolve` is told about the machine, as data: its glibc and which of
+/// the libraries the lock names its loader finds. It has no host name, user
+/// name or machine identifier, so none can select anything (`MACH-6`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct HostFacts {
+    /// The glibc of the host as `(major, minor)`; none on a host without one.
+    pub glibc: Option<(u32, u32)>,
+    /// The sonames the host provides, among those the lock asks of a host.
+    pub libraries: BTreeSet<String>,
+}
+
+/// One tool of the environment with the block of the lock that answers for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedTool {
+    /// The name the tool is declared under.
+    pub name: ToolName,
+    /// The name of the tool's object in the store: the tree the lock names,
+    /// or for a `conda:` tool its prefix, [`prefix_digest`] of its packages.
+    /// None for a `path:` tool, which has no object.
+    pub tree: Option<Sha256>,
+    /// Everything else: the tool's block of the lock, as it was read.
+    pub locked: LockedTool,
+}
+
+/// Where a command's program is: a path inside the object of one tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StorePath {
+    /// The tool that exposes the command.
+    pub tool: ToolName,
+    /// The name of that tool's object, as [`ResolvedTool::tree`] has it.
+    pub tree: Option<Sha256>,
+    /// The program's path inside the object.
+    pub path: RelPath,
+}
+
+/// The name of a prepared environment: SHA-256 over its sorted commands,
+/// each with its store path, and its variables. Two environments with equal
+/// commands and variables are one directory under `envs/`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EnvDigest([u8; 32]);
+
+impl EnvDigest {
+    /// The 32 bytes of the digest.
+    pub fn as_bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    /// The name of the environment's directory on a machine where its
+    /// working trees are at `trees`: each `path:` tool with the directory it
+    /// names, ascending by tool. A command of such a tool links into that
+    /// directory and not into the store, so two workspaces that declare the
+    /// same environment must not share one directory under `envs/`. Without
+    /// a working tree the digest is unchanged, and so the same on every
+    /// machine.
+    #[must_use]
+    pub fn with_trees<'a>(self, trees: impl IntoIterator<Item = (&'a ToolName, &'a [u8])>) -> Self {
+        let mut trees = trees.into_iter().peekable();
+        if trees.peek().is_none() {
+            return self;
+        }
+        let mut hash = sha2::Sha256::new();
+        hash.update(TREES_TAG);
+        frame(&mut hash, b'e', &self.0);
+        for (tool, directory) in trees {
+            frame(&mut hash, b'n', tool.as_str().as_bytes());
+            frame(&mut hash, b'd', directory);
+        }
+        Self(hash.finalize().into())
+    }
+}
+
+/// Sixty-four lower-case hexadecimal digits: the directory's name.
+impl fmt::Display for EnvDigest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+    }
+}
+
+impl fmt::Debug for EnvDigest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, f)
+    }
+}
+
+/// An environment with every fact it needs to be prepared and launched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedEnv {
+    /// The environment's name; `None` is the default.
+    pub name: Option<EnvName>,
+    /// Its tools, ascending by name.
+    pub tools: Vec<ResolvedTool>,
+    /// Every command of the environment and where its program is.
+    pub commands: Map<CommandName, StorePath>,
+    /// Its variables as written: the later layer's value for each name.
+    pub vars: Map<VarName, EnvValue>,
+    /// What names the prepared environment.
+    pub digest: EnvDigest,
+}
+
+impl ResolvedEnv {
+    /// The name `GRIP_ENV` and `-e` know the environment by: `default` for
+    /// the default.
+    pub fn label(&self) -> &str {
+        self.name.as_ref().map_or(DEFAULT, EnvName::as_str)
+    }
+}
+
+/// The name of the default environment on the command line.
+pub const DEFAULT: &str = "default";
+
+/// The first bytes of what an [`EnvDigest`] hashes: no other digest of
+/// Gripsack starts with them.
+const TAG: &[u8] = b"gripsack-env-v1\0";
+
+/// The first bytes of what [`EnvDigest::with_trees`] hashes.
+const TREES_TAG: &[u8] = b"gripsack-env-trees-v1\0";
+
+/// The first bytes of what [`prefix_digest`] hashes: no tree digest and no
+/// digest of a file's bytes starts with them.
+const PREFIX_TAG: &[u8] = b"gripsack-conda-prefix-v1\0";
+
+/// The name of a Conda tool's prefix in the store: SHA-256 over the tag and
+/// the sorted, distinct digests of the archives of its solve (D-0007). A
+/// prefix is named by its inputs because its files embed its own path.
+pub fn prefix_digest<'a>(packages: impl IntoIterator<Item = &'a Sha256>) -> Sha256 {
+    let sorted: BTreeSet<&[u8; 32]> = packages.into_iter().map(Sha256::as_bytes).collect();
+    let mut hash = sha2::Sha256::new();
+    hash.update(PREFIX_TAG);
+    for digest in sorted {
+        hash.update(digest);
+    }
+    Sha256::from_bytes(hash.finalize().into())
+}
+
+/// What names the object of `locked`: its tree, or the prefix of a Conda
+/// tool.
+fn object_of(locked: &LockedTool) -> Option<Sha256> {
+    match locked.source {
+        Source::Conda { .. } => Some(prefix_digest(
+            locked
+                .platform
+                .packages
+                .iter()
+                .map(|package| &package.sha256),
+        )),
+        Source::Github { .. } | Source::Git { .. } | Source::Url(_) | Source::Path(_) => {
+            locked.platform.tree
+        }
+    }
+}
+
+/// Whether a host with glibc `host` runs a program that needs `needs`:
+/// `needs` is not greater, the parts compared as numbers. It becomes the
+/// kernel's `version::admits` with #523.
+fn admits(host: (u32, u32), needs: Version) -> bool {
+    (needs.major(), needs.minor()) <= host
+}
+
+fn frame(hash: &mut sha2::Sha256, tag: u8, bytes: &[u8]) {
+    hash.update([tag]);
+    hash.update(u64::try_from(bytes.len()).unwrap_or(u64::MAX).to_le_bytes());
+    hash.update(bytes);
+}
+
+fn digest(commands: &Map<CommandName, StorePath>, vars: &Map<VarName, EnvValue>) -> EnvDigest {
+    let mut hash = sha2::Sha256::new();
+    hash.update(TAG);
+    for (name, at) in commands.iter() {
+        frame(&mut hash, b'c', name.as_str().as_bytes());
+        match &at.tree {
+            Some(tree) => frame(&mut hash, b't', tree.as_bytes()),
+            None => frame(&mut hash, b'n', at.tool.as_str().as_bytes()),
+        }
+        frame(&mut hash, b'p', at.path.as_str().as_bytes());
+    }
+    for (name, value) in vars.iter() {
+        frame(&mut hash, b'v', name.as_str().as_bytes());
+        match value {
+            EnvValue::Literal(text) => frame(&mut hash, b'l', text.as_bytes()),
+            EnvValue::UnderHome(rest) => frame(&mut hash, b'h', rest.as_bytes()),
+        }
+    }
+    EnvDigest(hash.finalize().into())
+}
+
+/// `E0402`, with the names the file has.
+fn no_such_environment(m: &Manifest, name: &EnvName) -> Diagnostic {
+    let names: Vec<String> = m
+        .environments()
+        .keys()
+        .map(|name| format!("`{name}`"))
+        .collect();
+    let help = if names.is_empty() {
+        format!("the file has no `[environments.{name}]`; leave out `-e` for the default")
+    } else {
+        format!("the file has `default`, {}", names.join(", "))
+    };
+    Diagnostic::new(
+        Code::NoSuchEnvironment,
+        format!("unknown environment `{name}`"),
+    )
+    .help(help)
+}
+
+/// The block of the lock that answers for `tool` as it is declared now, or
+/// `E0220`: nothing is taken from a block locked for another declaration.
+pub(crate) fn answer<'l>(
+    m: &Manifest,
+    lock: &'l Lock,
+    name: &ToolName,
+    tool: &Spanned<Tool>,
+) -> Result<&'l LockedTool, Diagnostic> {
+    let stale = |what: &str| {
+        Diagnostic::new(
+            Code::LockNotSettled,
+            format!("the lock does not answer for `{name}`: it is {what}"),
+        )
+        .at(tool.span)
+        .help("run `grip lock` and commit `gripsack.lock`")
+    };
+    let locked = lock.tool(name).ok_or_else(|| stale("not in the lock"))?;
+    if locked.spec == spec::digest(&tool.value, m.defaults()) {
+        Ok(locked)
+    } else {
+        Err(stale("changed since it was locked"))
+    }
+}
+
+/// `E0401` when the host cannot run what was locked for `name`.
+fn host_check(
+    name: &ToolName,
+    tool: &Spanned<Tool>,
+    locked: &LockedTool,
+    host: &HostFacts,
+) -> Option<Diagnostic> {
+    let refuse = |why: String| {
+        Diagnostic::new(
+            Code::HostCannotRun,
+            format!("this machine cannot run `{name}`: {why}"),
+        )
+        .at(tool.span)
+    };
+    if let Some(needs) = locked.platform.glibc {
+        match host.glibc {
+            Some(has) if admits(has, needs) => {}
+            Some((major, minor)) => {
+                return Some(
+                    refuse(format!("it needs glibc {needs}, and this machine has {major}.{minor}"))
+                        .help(format!(
+                            "lock for this machine: `glibc = \"{major}.{minor}\"` under `[defaults]`, then `grip update {name}`"
+                        )),
+                );
+            }
+            None => {
+                return Some(
+                    refuse(format!(
+                        "it needs glibc {needs}, and this machine has no glibc"
+                    ))
+                    .help("`libc = \"musl\"` under `[defaults]` prefers a static build"),
+                );
+            }
+        }
+    }
+    let missing: Vec<&str> = locked
+        .platform
+        .host_libraries
+        .iter()
+        .filter(|library| !host.libraries.contains(*library))
+        .map(String::as_str)
+        .collect();
+    if missing.is_empty() {
+        return None;
+    }
+    Some(
+        refuse(format!("this machine does not have {}", missing.join(", ")))
+            .help("install the libraries with the system's package manager"),
+    )
+}
+
+/// `E0224` when the lock records for `name` a glibc greater than the one
+/// the file states for it: its own `glibc`, else `[defaults] glibc`
+/// (docs/spec/lock.md, "A stated glibc is checked again by `resolve`").
+/// The same on every machine, and offline: no glibc of the host enters it.
+fn stated_glibc(
+    m: &Manifest,
+    name: &ToolName,
+    tool: &Spanned<Tool>,
+    locked: &LockedTool,
+) -> Option<Diagnostic> {
+    let needs = locked.platform.glibc?;
+    let (stated, defaults) = match tool.value.glibc {
+        Some(own) => (own, None),
+        None => {
+            let stated = m.defaults().glibc.as_ref()?;
+            (stated.value, Some(stated.span))
+        }
+    };
+    let parts = |version: Version| [u64::from(version.major()), u64::from(version.minor())];
+    if version::admits(&parts(stated), &parts(needs)) {
+        return None;
+    }
+    let diagnostic = Diagnostic::new(
+        Code::GlibcTooNew,
+        format!("`{name}` is locked for glibc {needs}, and the file states glibc {stated} for it"),
+    )
+    .at(tool.span)
+    .help(format!(
+        "`grip update {name}` locks a build for glibc {stated} or older; or raise the stated `glibc`"
+    ));
+    Some(match defaults {
+        Some(span) => diagnostic.label(span, "the glibc stated for every tool"),
+        None => diagnostic,
+    })
+}
+
+/// `E0215`: the command `command` of `second` is already `first`'s.
+fn clash(
+    command: &CommandName,
+    path: &RelPath,
+    first: &Spanned<Tool>,
+    first_name: &ToolName,
+    second: &Spanned<Tool>,
+    second_name: &ToolName,
+) -> Diagnostic {
+    Diagnostic::new(
+        Code::CommandClash,
+        format!("`{first_name}` and `{second_name}` both expose the command `{command}`"),
+    )
+    .at(second.span)
+    .label(first.span, format!("`{command}` is also a command of this tool"))
+    .help(format!(
+        "give one of them another name: `bin = [{{ NAME = \"{path}\" }}]` in `{second_name}`, or `bin = []` to expose none"
+    ))
+}
+
+/// The environment `env` (`None` is the default) with every fact about its
+/// tools taken from `lock`.
+///
+/// # Errors
+///
+/// Every finding, sorted by position: `E0402` when the file has no such
+/// environment; `E0220` for a tool the lock does not hold or holds for another
+/// declaration; `E0224` for a tool locked for a newer glibc than the file
+/// states for it; `E0401` for a tool `host` cannot run; `E0215` when two
+/// tools expose one command.
+pub fn resolve(
+    m: &Manifest,
+    lock: &Lock,
+    env: Option<&EnvName>,
+    host: &HostFacts,
+) -> Result<ResolvedEnv, Report> {
+    joined(m, lock, env, Some(host))
+}
+
+/// The environment as the file and the lock give it, on whatever machine:
+/// [`resolve`] without the host check, for the home plan, which `grip check`
+/// makes for every environment (`MACH-10`).
+///
+/// # Errors
+///
+/// `E0402`, `E0220`, `E0224` and `E0215`, as [`resolve`] reports them.
+pub fn declared(m: &Manifest, lock: &Lock, env: Option<&EnvName>) -> Result<ResolvedEnv, Report> {
+    joined(m, lock, env, None)
+}
+
+fn joined(
+    m: &Manifest,
+    lock: &Lock,
+    env: Option<&EnvName>,
+    host: Option<&HostFacts>,
+) -> Result<ResolvedEnv, Report> {
+    if let Some(name) = env
+        && !m.environments().contains_key(name)
+    {
+        return Err(Report::one(no_such_environment(m, name)));
+    }
+    let mut diagnostics = Vec::new();
+    let mut tools = Vec::new();
+    let mut commands: Map<CommandName, StorePath> = Map::new();
+    // Who exposes a command, to name both sides of a clash.
+    let mut owners: Vec<(&CommandName, &ToolName, &Spanned<Tool>)> = Vec::new();
+    for supplied in layers::tools(m, env) {
+        let (name, tool) = (supplied.key, supplied.value);
+        let locked = match answer(m, lock, name, tool) {
+            Ok(locked) => locked,
+            Err(diagnostic) => {
+                diagnostics.push(diagnostic);
+                continue;
+            }
+        };
+        diagnostics.extend(stated_glibc(m, name, tool, locked));
+        diagnostics.extend(host.and_then(|host| host_check(name, tool, locked, host)));
+        for (command, path) in &locked.platform.bin {
+            let owner = owners.iter().find(|(owned, _, _)| *owned == command);
+            if let Some((_, first_name, first)) = owner {
+                diagnostics.push(clash(command, path, first, first_name, tool, name));
+                continue;
+            }
+            owners.push((command, name, tool));
+            commands.insert(
+                command.clone(),
+                StorePath {
+                    tool: name.clone(),
+                    tree: object_of(locked),
+                    path: path.clone(),
+                },
+            );
+        }
+        tools.push(ResolvedTool {
+            name: name.clone(),
+            tree: object_of(locked),
+            locked: locked.clone(),
+        });
+    }
+    if let Some(report) = Report::new(diagnostics) {
+        return Err(report);
+    }
+    let mut vars: Map<VarName, EnvValue> = Map::new();
+    for supplied in layers::variables(m, env) {
+        vars.insert(supplied.key.clone(), supplied.value.value.clone());
+    }
+    let digest = digest(&commands, &vars);
+    Ok(ResolvedEnv {
+        name: env.cloned(),
+        tools,
+        commands,
+        vars,
+        digest,
+    })
+}

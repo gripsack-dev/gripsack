@@ -1,3 +1,5 @@
+//! Spec: docs/spec/deploy.md
+//!
 //! Managed blocks (plan/0056 §5 K5, F2 step 6): the marked span gripsack
 //! owns inside a file other tools also write (`~/.bashrc`), and the decision
 //! of when gripsack may touch it (K1 for blocks).

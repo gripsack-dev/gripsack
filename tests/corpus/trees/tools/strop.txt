@@ -1,0 +1,2 @@
+dir	strop-0.80.0-x86_64-unknown-linux-musl
+program	strop-0.80.0-x86_64-unknown-linux-musl/strop

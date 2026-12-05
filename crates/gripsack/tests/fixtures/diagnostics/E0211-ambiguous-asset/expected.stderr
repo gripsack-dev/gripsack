@@ -1,0 +1,8 @@
+error[E0211]: `tool`: release `v1.2.0` has 2 assets for Linux x86_64 and the rule cannot rank them
+ --> gripsack.toml:2:8
+  |
+2 | tool = "github:o/r"
+  |        ^^^^^^^^^^^^
+  |
+  = note: the candidates: `tool-cli-x86_64-unknown-linux-gnu.tar.xz`, `tool-lsp-x86_64-unknown-linux-gnu.tar.xz`
+  = help: name the asset in the tool's table, as in `asset = "tool-cli-x86_64-unknown-linux-gnu.tar.xz"`

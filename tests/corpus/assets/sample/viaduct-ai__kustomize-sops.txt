@@ -1,0 +1,17 @@
+checksums.txt
+ksops_4.5.1_Darwin_arm64.tar.gz
+ksops_4.5.1_Darwin_x86_64.tar.gz
+ksops_4.5.1_Linux_arm64.tar.gz
+ksops_4.5.1_Linux_i386.tar.gz
+ksops_4.5.1_Linux_x86_64.tar.gz
+ksops_4.5.1_Windows_arm64.tar.gz
+ksops_4.5.1_Windows_i386.tar.gz
+ksops_4.5.1_Windows_x86_64.tar.gz
+ksops_latest_Darwin_arm64.tar.gz
+ksops_latest_Darwin_x86_64.tar.gz
+ksops_latest_Linux_arm64.tar.gz
+ksops_latest_Linux_i386.tar.gz
+ksops_latest_Linux_x86_64.tar.gz
+ksops_latest_Windows_arm64.tar.gz
+ksops_latest_Windows_i386.tar.gz
+ksops_latest_Windows_x86_64.tar.gz

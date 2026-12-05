@@ -1,0 +1,9 @@
+tfnotify_1.1.14_checksums.txt
+tfnotify_darwin_amd64.tar.gz
+tfnotify_darwin_arm64.tar.gz
+tfnotify_linux_386.tar.gz
+tfnotify_linux_amd64.tar.gz
+tfnotify_linux_arm64.tar.gz
+tfnotify_windows_386.zip
+tfnotify_windows_amd64.zip
+tfnotify_windows_arm64.zip

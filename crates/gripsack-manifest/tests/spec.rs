@@ -1,0 +1,283 @@
+//! Spec: docs/spec/manifest.md
+//!
+//! The spec digest is a function of what was declared for one tool, and of
+//! nothing else.
+
+mod support;
+
+use gripsack_manifest::model::{Libc, Source, Tool};
+use gripsack_manifest::names::ToolName;
+use gripsack_manifest::spec::{SpecDigest, digest};
+use std::collections::BTreeMap;
+use support::{Rng, must_read};
+
+fn in_file(text: &str, name: &str) -> (Tool, SpecDigest) {
+    let manifest = must_read(text);
+    let tool = manifest
+        .tool(&ToolName::new(name).unwrap())
+        .unwrap()
+        .value
+        .clone();
+    let spec = digest(&tool, manifest.defaults());
+    (tool, spec)
+}
+
+fn spec(defaults: &str, declaration: &str) -> SpecDigest {
+    in_file(&format!("{defaults}[tools]\nt = {declaration}\n"), "t").1
+}
+
+/// Declarations that differ from each other in one declared field or more.
+const DISTINCT: &[&str] = &[
+    "{ github = \"o/r\" }",
+    "{ github = \"o/s\" }",
+    "{ github = \"p/r\" }",
+    "{ github = \"or/\\u0072\" }",
+    "{ github = \"o/r\", host = \"ghe.corp.example\" }",
+    "{ github = \"o/r\", host = \"ghe.other.example\" }",
+    "{ github = \"o/r\", version = \"1\" }",
+    "{ github = \"o/r\", version = \"1.0\" }",
+    "{ github = \"o/r\", asset = \"r-*.tar.gz\" }",
+    "{ github = \"o/r\", asset = \"r-?.tar.gz\" }",
+    "{ github = \"o/r\", asset = \"1\" }",
+    "{ github = \"o/r\", bin = [] }",
+    "{ github = \"o/r\", bin = [\"r\"] }",
+    "{ github = \"o/r\", bin = [\"r\", \"s\"] }",
+    "{ github = \"o/r\", bin = [\"s\", \"r\"] }",
+    "{ github = \"o/r\", bin = [{ r = \"r\" }] }",
+    "{ github = \"o/r\", bin = [{ r = \"bin/r\" }] }",
+    "{ github = \"o/r\", bin = [\"rs\"] }",
+    "{ github = \"o/r\", glibc = \"2.28\" }",
+    "{ github = \"o/r\", glibc = \"2.29\" }",
+    "{ conda = \"r\" }",
+    "{ conda = \"r\", version = \"1\" }",
+    "{ conda = \"r\", with = [\"s\"] }",
+    "{ conda = \"r\", with = [\"s\", \"t\"] }",
+    "{ conda = \"r\", with = [\"t\", \"s\"] }",
+    "{ conda = \"r\", with = [\"st\"] }",
+    "{ conda = \"r\", with = [\"s=1\"] }",
+    "{ conda = \"r\", channels = [\"conda-forge\"] }",
+    "{ conda = \"r\", channels = [\"bioconda\"] }",
+    "{ conda = \"r\", channels = [\"conda-forge\", \"bioconda\"] }",
+    "{ conda = \"r\", channels = [\"bioconda\", \"conda-forge\"] }",
+    "{ conda = \"r\", channels = [\"s\"] }",
+    "{ conda = \"r\", glibc = \"2.28\" }",
+    "{ conda = \"r\", bin = [] }",
+    "{ git = \"https://h.example/o/r\" }",
+    "{ git = \"https://h.example/o/r\", version = \"main\" }",
+    "{ git = \"ssh://git@h.example/o/r\" }",
+    "{ git = \"https://h.example/o/r\", bin = [\"r\"] }",
+    "{ url = \"https://h.example/o/r\" }",
+    "{ url = \"https://h.example/o/r\", glibc = \"2.28\" }",
+    "{ url = \"https://h.example/o/r.tar.gz\" }",
+    "{ path = \"o/r\" }",
+    "{ path = \"o/r\", bin = [\"r\"] }",
+    "{ path = \"r\" }",
+];
+
+// claim: MAN-5
+#[test]
+fn digest_tracks_declaration() {
+    // It changes when any declared field changes.
+    let mut seen: BTreeMap<SpecDigest, &str> = BTreeMap::new();
+    for declaration in DISTINCT {
+        if let Some(other) = seen.insert(spec("", declaration), declaration) {
+            panic!("{declaration} and {other} have one spec digest");
+        }
+    }
+
+    // And only then. Whitespace, key order, comments and the form:
+    let plain = spec(
+        "",
+        "{ conda = \"python\", version = \"3.13\", with = [\"pytest\"], bin = [\"python\", { py = \"bin/python\" }] }",
+    );
+    for same in [
+        "{conda=\"python\",version=\"3.13\",with=[\"pytest\"],bin=[\"python\",{py=\"bin/python\"}]}",
+        "{ bin = [\"python\", { py = \"bin/python\" }], with = [\"pytest\"], version = \"3.13\", conda = \"python\" }",
+        "{ conda = 'python', version = '''3.13''', with = [\"py\\u0074est\"], bin = [\n  \"python\", # the interpreter\n  { py = \"bin/python\" },\n] } # a comment",
+        "{ conda = \"python\", version = \"3.13\", with = [\"pytest\"], bin = [\"python\", { py = \"bin/python\" }], channels = [] }".replace(", channels = []", "").as_str(),
+        "{ conda = \"python\", version = \"3.13\", with = [\"pytest\"], bin = [\"python\", { \"py\" = \"bin/python\" }] }",
+    ] {
+        assert_eq!(spec("", same), plain, "{same}");
+    }
+    assert_eq!(
+        spec("", "{ conda = \"r\", with = [] }"),
+        spec("", "\"conda:r\"")
+    );
+
+    // The tool's name, its environment, the other tools and the other tables:
+    let alone = in_file("[tools]\nt = \"github:o/r@1\"\n", "t");
+    let moved = in_file(
+        "schema = 1\n[tools]\nother = \"conda:other\"\n[env]\nA = \"1\"\n[environments.e.tools]\nrenamed = { github = \"o/r\", version = \"1\" }\n[home]\nkeep_generations = 9\n[mirrors]\n\"https://github.com/\" = \"https://m.example/\"\n",
+        "renamed",
+    );
+    assert_eq!(
+        alone, moved,
+        "the lock is the same wherever a tool is declared (D-0020)"
+    );
+
+    // `[defaults] libc`: for a `github:` tool without `asset`, and for no other.
+    let gnu = "[defaults]\nlibc = \"gnu\"\n";
+    assert_eq!(
+        spec("[defaults]\nlibc = \"musl\"\n", "\"github:o/r\""),
+        spec("", "\"github:o/r\""),
+        "musl is the default"
+    );
+    assert_ne!(spec(gnu, "\"github:o/r\""), spec("", "\"github:o/r\""));
+    for unaffected in [
+        "{ github = \"o/r\", asset = \"r-*\" }",
+        "\"conda:r\"",
+        "\"url:https://h.example/r\"",
+        "\"git:https://h.example/r\"",
+        "\"path:r\"",
+    ] {
+        assert_eq!(spec(gnu, unaffected), spec("", unaffected), "{unaffected}");
+    }
+
+    // `[defaults] glibc`: for a `conda:` tool without `glibc`, and for no other (D-0029).
+    let stated = "[defaults]\nglibc = \"2.28\"\n";
+    assert_ne!(spec(stated, "\"conda:r\""), spec("", "\"conda:r\""));
+    assert_ne!(
+        spec(stated, "\"conda:r\""),
+        spec("[defaults]\nglibc = \"2.17\"\n", "\"conda:r\"")
+    );
+    assert_ne!(
+        spec(stated, "\"conda:r\""),
+        spec("", "{ conda = \"r\", glibc = \"2.28\" }"),
+        "stated for the tool is a declaration of the tool"
+    );
+    for unaffected in [
+        "{ conda = \"r\", glibc = \"2.39\" }",
+        "\"github:o/r\"",
+        "{ github = \"o/r\", glibc = \"2.39\" }",
+        "\"url:https://h.example/r\"",
+        "\"git:https://h.example/r\"",
+        "\"path:r\"",
+    ] {
+        assert_eq!(
+            spec(stated, unaffected),
+            spec("", unaffected),
+            "{unaffected}"
+        );
+    }
+}
+
+/// What the digest is a function of: the tool, and the defaults that apply to it.
+fn declared(tool: &Tool, libc: Libc, glibc: Option<&str>) -> (Tool, Option<Libc>, Option<String>) {
+    let libc = matches!((&tool.source, &tool.asset), (Source::Github { .. }, None)).then_some(libc);
+    let glibc = match (&tool.source, tool.glibc) {
+        (Source::Conda { .. }, None) => glibc.map(str::to_owned),
+        _ => None,
+    };
+    (tool.clone(), libc, glibc)
+}
+
+#[test]
+fn digests_are_equal_exactly_when_declarations_are() {
+    let mut rng = Rng::new(0x6d61_6e35);
+    let generate = |rng: &mut Rng| -> (String, String) {
+        let mut keys: Vec<String> = Vec::new();
+        let kind = rng.below(5);
+        keys.push(match kind {
+            0 => format!(
+                "github = \"{}/{}\"",
+                rng.pick(&["o", "p"]),
+                rng.pick(&["r", "s"])
+            ),
+            1 => format!("conda = \"{}\"", rng.pick(&["r", "s"])),
+            2 => format!("git = \"https://h.example/{}\"", rng.pick(&["r", "s"])),
+            3 => format!("url = \"https://h.example/{}\"", rng.pick(&["r", "s"])),
+            _ => format!("path = \"{}\"", rng.pick(&["r", "s"])),
+        });
+        if kind <= 2 && rng.chance(2) {
+            keys.push(format!("version = \"{}\"", rng.pick(&["1", "2"])));
+        }
+        if kind == 0 && rng.chance(3) {
+            keys.push(format!("asset = \"{}\"", rng.pick(&["a*", "b*"])));
+        }
+        if kind == 0 && rng.chance(3) {
+            keys.push(format!(
+                "host = \"{}\"",
+                rng.pick(&["a.example", "b.example"])
+            ));
+        }
+        if rng.chance(2) {
+            keys.push(format!(
+                "bin = {}",
+                rng.pick(&["[]", "[\"a\"]", "[\"a\", \"b\"]", "[{ a = \"b\" }]"])
+            ));
+        }
+        if kind == 1 && rng.chance(2) {
+            keys.push(format!(
+                "with = {}",
+                rng.pick(&["[]", "[\"a\"]", "[\"a\", \"b\"]"])
+            ));
+        }
+        if kind == 1 && rng.chance(3) {
+            keys.push(format!(
+                "channels = {}",
+                rng.pick(&["[\"a\"]", "[\"a\", \"b\"]"])
+            ));
+        }
+        if matches!(kind, 0 | 1 | 3) && rng.chance(3) {
+            keys.push(format!("glibc = \"{}\"", rng.pick(&["2.28", "2.39"])));
+        }
+        // Key order is not part of the declaration.
+        for index in (1..keys.len()).rev() {
+            keys.swap(index, rng.below(index + 1));
+        }
+        let defaults = match rng.below(4) {
+            0 => "",
+            1 => "[defaults]\nlibc = \"gnu\"\n",
+            2 => "[defaults]\nglibc = \"2.28\"\n",
+            _ => "[defaults]\nlibc = \"musl\"\nglibc = \"2.39\"\n",
+        };
+        (defaults.to_owned(), format!("{{ {} }}", keys.join(", ")))
+    };
+    let mut by_digest = BTreeMap::new();
+    let (mut equal, mut different) = (0, 0);
+    for _ in 0..4000 {
+        let (defaults, declaration) = generate(&mut rng);
+        let manifest = must_read(&format!("{defaults}[tools]\nt = {declaration}\n"));
+        let tool = &manifest
+            .tools()
+            .get(&ToolName::new("t").unwrap())
+            .unwrap()
+            .value;
+        let glibc = manifest
+            .defaults()
+            .glibc
+            .as_ref()
+            .map(|glibc| glibc.value.to_string());
+        let key = declared(tool, manifest.defaults().effective_libc(), glibc.as_deref());
+        match by_digest.insert(digest(tool, manifest.defaults()), key.clone()) {
+            Some(earlier) => {
+                assert_eq!(earlier, key, "two declarations with one digest");
+                equal += 1;
+            }
+            None => different += 1,
+        }
+    }
+    // Both directions were exercised: the same declaration came up again and
+    // gave the same digest, and the distinct declarations gave distinct ones.
+    assert!(
+        equal > 500 && different > 500,
+        "{equal} repeated, {different} distinct"
+    );
+    let distinct: std::collections::BTreeSet<_> =
+        by_digest.values().map(|key| format!("{key:?}")).collect();
+    assert_eq!(
+        distinct.len(),
+        by_digest.len(),
+        "one declaration, one digest"
+    );
+}
+
+#[test]
+fn the_digest_is_sixteen_hexadecimal_digits() {
+    let text = spec("", "\"github:BurntSushi/ripgrep\"").to_string();
+    assert_eq!(text.len(), 16);
+    assert!(
+        text.bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    );
+}

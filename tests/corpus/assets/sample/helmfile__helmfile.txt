@@ -1,0 +1,10 @@
+helmfile_1.8.6_checksums.txt
+helmfile_1.8.6_darwin_amd64.tar.gz
+helmfile_1.8.6_darwin_arm64.tar.gz
+helmfile_1.8.6_linux_386.tar.gz
+helmfile_1.8.6_linux_amd64.tar.gz
+helmfile_1.8.6_linux_arm64.tar.gz
+helmfile_1.8.6_windows_386.tar.gz
+helmfile_1.8.6_windows_amd64.tar.gz
+helmfile_1.8.6_windows_arm64.tar.gz
+packslip.sigstore.json

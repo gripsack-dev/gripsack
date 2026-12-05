@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0501","severity":"error","message":"`~/.bashrc` holds what gripsack would put there with other permission bits: only the executable or the private bit differs","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"`grip apply --take-over /home/u/.bashrc` replaces it, keeping your version; nothing was changed"}]}

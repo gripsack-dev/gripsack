@@ -1,0 +1,2 @@
+[tools]
+tool = { path = "vendor/tool", bin = ["tool", "tool-fmt"] }

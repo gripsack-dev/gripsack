@@ -1,4 +1,0 @@
-comment_types = [
-    { id = "whatever", color = "pink" },
-    { id = "mine" },
-]

@@ -1,0 +1,3 @@
+checksums.txt
+rm-version-switcher-aarch64.tar.gz
+rm-version-switcher-armv7.tar.gz

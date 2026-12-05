@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0101","severity":"error","message":"unclosed table, expected `]`","file":"gripsack.toml","start":6,"end":6,"line":1,"column":7,"notes":[],"help":null}]}

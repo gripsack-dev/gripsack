@@ -1,0 +1,15 @@
+scooter-v0.10.0-aarch64-apple-darwin.tar.gz
+scooter-v0.10.0-aarch64-apple-darwin.tar.gz.sha256
+scooter-v0.10.0-aarch64-apple-darwin.tar.gz.sha512
+scooter-v0.10.0-aarch64-unknown-linux-musl.tar.gz
+scooter-v0.10.0-aarch64-unknown-linux-musl.tar.gz.sha256
+scooter-v0.10.0-aarch64-unknown-linux-musl.tar.gz.sha512
+scooter-v0.10.0-x86_64-apple-darwin.tar.gz
+scooter-v0.10.0-x86_64-apple-darwin.tar.gz.sha256
+scooter-v0.10.0-x86_64-apple-darwin.tar.gz.sha512
+scooter-v0.10.0-x86_64-pc-windows-msvc.zip
+scooter-v0.10.0-x86_64-pc-windows-msvc.zip.sha256
+scooter-v0.10.0-x86_64-pc-windows-msvc.zip.sha512
+scooter-v0.10.0-x86_64-unknown-linux-musl.tar.gz
+scooter-v0.10.0-x86_64-unknown-linux-musl.tar.gz.sha256
+scooter-v0.10.0-x86_64-unknown-linux-musl.tar.gz.sha512

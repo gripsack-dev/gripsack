@@ -1,19 +1,17 @@
-# gripsack build/test/release services (plan/0003 §3, plan/0056 §7, plan/0057).
+# gripsack build/test/release services (docs/spec/architecture.md, plan/0003 §3).
 # Cargo builds use BuildKit cache mounts (Dockerfile); the first build after
 # `docker builder prune` is cold, every later one reuses the dependency tree.
 #
 # Required gates and commands: .ci/pilot.json, implemented by scripts/local_ci.py.
 #   python3 scripts/local_ci.py test          # Rust compose test + Python script tests
-#   docker compose run --build --rm ts-test   # deno test on the frontend
 #   docker compose run --build --rm proofs    # extraction, Lean, axiom audit, mutants
+#   docker compose run --build --rm model     # TLC: models/*.tla pass, models/mutants/* are rejected
 #   docker compose run --build --rm e2e       # flow tests (offline)
 #   docker compose run --build --rm audit     # cargo audit (core + helper locks)
 #   python3 scripts/release.py prepare        # release/helper/tools services -> ./dist/
 #   python3 scripts/release.py verify         # artifact checks + installed-consumer smoke
 #
 # Optional, only when explicitly selected (never release-blocking):
-#   docker compose run --build --rm model     # TLC model gate via scripts/check_models.sh
-#   docker compose run --build --rm tlaps     # transaction induction + semantic calibration (amd64)
 #   docker compose run --build --rm fuzz      # corpus replay (never without an owner request)
 #   scripts/check_reproducible.sh             # two clean release builds, compared (0042 F)
 #     (drives this file's `repro` service twice; artifacts under repro/run-*)
@@ -28,30 +26,14 @@ services:
     # exists, the gate passed. The command is just a confirmation.
     command: 'echo "gate passed: fmt + clippy -D warnings + cargo test"'
 
-  ts-test:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: ts-test
-    command: 'echo "gate passed: typescript frontend tests (deno test)"'
-
+  # D-0014: TLC over models/*.tla, with the planted defects of models/mutants/.
   model:
-    profiles: [optional]
     build:
       context: .
       dockerfile: Dockerfile
       target: model
-    # TLC runs at image-build time; the image existing IS the gate.
-    command: 'echo "gate passed: model checks via scripts/check_models.sh (TLC, positive + calibrated negative configs)"'
-
-  tlaps:
-    profiles: [optional]
-    platform: linux/amd64
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: tlaps
-    command: 'echo "gate passed: transaction induction and calibrated TLAPS/TLC failures"'
+    # TLC runs at image-build time; if the image exists, the gate passed.
+    command: 'echo "gate passed: TLC, the models pass and every mutant configuration is rejected"'
 
   build:
     build:
@@ -111,8 +93,7 @@ services:
       - .:/src:ro
       - ./dist:/out
 
-  # Pinned node/deno/rust/cargo-audit tool image with the source at /app.
-  # scripts/release.py uses it for the SDK pack and the installed-consumer smoke.
+  # Pinned rust/cargo-audit tool image with the source at /app.
   tools:
     profiles: [tools]
     build:

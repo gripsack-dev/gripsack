@@ -1,0 +1,366 @@
+//! Spec: docs/spec/env.md
+//!
+//! `resolve`: the join of a manifest and a hand-written lock. Membership by
+//! layers, every fact from the lock (`MAN-8`), the command clash (`ENV-2`),
+//! the host check (`E0401`) and the name of the prepared environment.
+
+mod support;
+
+use gripsack_manifest::diag::{Code, Diagnostic, Sources};
+use gripsack_manifest::lock::{self, Lock};
+use gripsack_manifest::model::{EnvValue, Manifest};
+use gripsack_manifest::names::{CommandName, EnvName, ToolName, VarName};
+use gripsack_manifest::resolve::{HostFacts, ResolvedEnv, resolve};
+use gripsack_manifest::spec;
+use support::{covered, must_read};
+
+const DOTFILES: &str = r#"
+[tools]
+ripgrep = "github:BurntSushi/ripgrep"
+jq = "url:https://example.org/dist/jq"
+
+[env]
+EDITOR = "nvim"
+CACHE = "~/.cache/tools"
+
+[environments.cpp.tools]
+gcc = { github = "example/gcc", bin = ["gcc"] }
+
+[environments.cpp.env]
+EDITOR = "hx"
+CC = "gcc"
+"#;
+
+/// A block as `grip lock` writes one for a download: `tree` is sixty-four
+/// times `digit`, and the commands are `bin`.
+fn block(m: &Manifest, name: &str, digit: char, bin: &str, more: &str) -> String {
+    let tool = m.tool(&ToolName::new(name).unwrap()).unwrap();
+    let spec = spec::digest(&tool.value, m.defaults());
+    let tree: String = std::iter::repeat_n(digit, 64).collect();
+    format!(
+        r#"
+[[tool]]
+name = "{name}"
+source = "url:https://example.org/dist/{name}"
+spec = "{spec}"
+inferred = ["strip", "bin", "abi"]
+
+[tool.linux-x86_64]
+url = "https://example.org/dist/{name}"
+sha256 = "c84d384f2a25cca2a8fde5eb61b0f81f728e5f778a232211b176ea80143877bc"
+tree = "{tree}"
+strip = 0
+bin = {bin}
+{more}"#
+    )
+}
+
+fn lock_of(blocks: &[String]) -> Lock {
+    let text = format!("version = 1\n{}", blocks.concat());
+    let mut sources = Sources::new();
+    lock::read(sources.add("gripsack.lock", text.as_str()), &text)
+        .unwrap_or_else(|report| panic!("{text}\n{}", support::render(&text, &report)))
+}
+
+fn dotfiles() -> (Manifest, Lock) {
+    let m = must_read(DOTFILES);
+    let lock = lock_of(&[
+        block(&m, "gcc", 'a', r#"{ gcc = "bin/gcc" }"#, ""),
+        block(&m, "jq", 'b', r#"{ jq = "jq" }"#, ""),
+        block(&m, "ripgrep", 'c', r#"{ rg = "rg" }"#, ""),
+    ]);
+    (m, lock)
+}
+
+fn env(name: &str) -> EnvName {
+    EnvName::new(name).unwrap()
+}
+
+fn host() -> HostFacts {
+    HostFacts {
+        glibc: Some((2, 39)),
+        libraries: ["libgcc_s.so.1".to_owned()].into(),
+    }
+}
+
+fn commands(resolved: &ResolvedEnv) -> Vec<&str> {
+    resolved.commands.keys().map(CommandName::as_str).collect()
+}
+
+fn refused(m: &Manifest, lock: &Lock, name: Option<&EnvName>, host: &HostFacts) -> Vec<Diagnostic> {
+    resolve(m, lock, name, host)
+        .unwrap_err()
+        .diagnostics()
+        .to_vec()
+}
+
+#[test]
+fn a_named_environment_is_the_default_and_its_own() {
+    let (m, lock) = dotfiles();
+    let default = resolve(&m, &lock, None, &host()).unwrap();
+    assert_eq!(default.label(), "default");
+    assert_eq!(commands(&default), ["jq", "rg"]);
+    let cpp = resolve(&m, &lock, Some(&env("cpp")), &host()).unwrap();
+    assert_eq!(cpp.label(), "cpp");
+    assert_eq!(commands(&cpp), ["gcc", "jq", "rg"]);
+    let names: Vec<&str> = cpp.tools.iter().map(|tool| tool.name.as_str()).collect();
+    assert_eq!(names, ["gcc", "jq", "ripgrep"]);
+
+    // The later layer's value wins; `~/` is kept for the launch to expand.
+    let var = |resolved: &ResolvedEnv, name: &str| {
+        resolved.vars.get(&VarName::new(name).unwrap()).cloned()
+    };
+    assert_eq!(
+        var(&default, "EDITOR"),
+        Some(EnvValue::Literal("nvim".into()))
+    );
+    assert_eq!(var(&cpp, "EDITOR"), Some(EnvValue::Literal("hx".into())));
+    assert_eq!(var(&cpp, "CC"), Some(EnvValue::Literal("gcc".into())));
+    assert_eq!(var(&default, "CC"), None);
+    assert_eq!(
+        var(&cpp, "CACHE"),
+        Some(EnvValue::UnderHome(".cache/tools".into()))
+    );
+}
+
+// claim: MAN-8
+#[test]
+fn no_guessing() {
+    let (m, lock) = dotfiles();
+    let resolved = resolve(&m, &lock, None, &host()).unwrap();
+    // Every fact is the lock's: the tree, the path of the program.
+    let rg = resolved
+        .commands
+        .get(&CommandName::new("rg").unwrap())
+        .unwrap();
+    assert_eq!(rg.tool.as_str(), "ripgrep");
+    assert_eq!(rg.tree.unwrap().to_string(), "c".repeat(64));
+    assert_eq!(rg.path.as_str(), "rg");
+    let ripgrep = &resolved.tools[1];
+    assert_eq!(Some(&ripgrep.locked), lock.tool(&ripgrep.name));
+
+    // A tool the lock does not hold is an error at its declaration.
+    let without = lock_of(&[block(&m, "jq", 'b', r#"{ jq = "jq" }"#, "")]);
+    let found = refused(&m, &without, None, &host());
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].code, Code::LockNotSettled);
+    assert!(found[0].message.contains("`ripgrep`"), "{found:#?}");
+    assert!(found[0].message.contains("not in the lock"), "{found:#?}");
+    assert_eq!(
+        covered(DOTFILES, found[0].primary.unwrap()),
+        r#""github:BurntSushi/ripgrep""#
+    );
+    // A tool of another environment is not asked for.
+    resolve(
+        &m,
+        &lock_of(&[
+            block(&m, "jq", 'b', "{}", ""),
+            block(&m, "ripgrep", 'c', "{}", ""),
+        ]),
+        None,
+        &host(),
+    )
+    .unwrap();
+
+    // A block locked for another declaration answers for nothing.
+    let edited = must_read(&DOTFILES.replace("BurntSushi/ripgrep", "BurntSushi/ripgrep@14"));
+    let found = refused(&edited, &lock, None, &host());
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].code, Code::LockNotSettled);
+    assert!(found[0].message.contains("changed since"), "{found:#?}");
+
+    // An empty lock: one finding per tool of the environment, none guessed.
+    let found = refused(&m, &Lock::default(), Some(&env("cpp")), &host());
+    assert_eq!(found.len(), 3, "{found:#?}");
+}
+
+// claim: ENV-2
+#[test]
+fn command_clash() {
+    let m = must_read(DOTFILES);
+    let lock = lock_of(&[
+        block(&m, "gcc", 'a', r#"{ gcc = "bin/gcc", rg = "bin/rg" }"#, ""),
+        block(&m, "jq", 'b', r#"{ jq = "jq" }"#, ""),
+        block(&m, "ripgrep", 'c', r#"{ rg = "rg" }"#, ""),
+    ]);
+    // The two tools are in one environment only when it is `cpp`.
+    resolve(&m, &lock, None, &host()).unwrap();
+    let found = refused(&m, &lock, Some(&env("cpp")), &host());
+    assert_eq!(found.len(), 1, "{found:#?}");
+    let clash = &found[0];
+    assert_eq!(clash.code, Code::CommandClash);
+    assert_eq!(
+        clash.message,
+        "`gcc` and `ripgrep` both expose the command `rg`"
+    );
+    assert_eq!(
+        covered(DOTFILES, clash.primary.unwrap()),
+        r#""github:BurntSushi/ripgrep""#
+    );
+    assert_eq!(
+        covered(DOTFILES, clash.labels[0].0),
+        r#"{ github = "example/gcc", bin = ["gcc"] }"#
+    );
+    assert_eq!(
+        clash.help.as_deref(),
+        Some(
+            "give one of them another name: `bin = [{ NAME = \"rg\" }]` in `ripgrep`, or `bin = []` to expose none"
+        )
+    );
+}
+
+#[test]
+fn a_tool_the_host_cannot_run_is_refused() {
+    let m = must_read(DOTFILES);
+    let needs = "glibc = \"2.38\"\nhost_libraries = [\"libgcc_s.so.1\", \"libz.so.1\"]\n";
+    let lock = lock_of(&[
+        block(&m, "jq", 'b', r#"{ jq = "jq" }"#, ""),
+        block(&m, "ripgrep", 'c', r#"{ rg = "rg" }"#, needs),
+    ]);
+    let all = HostFacts {
+        glibc: Some((2, 38)),
+        libraries: ["libgcc_s.so.1".to_owned(), "libz.so.1".to_owned()].into(),
+    };
+    resolve(&m, &lock, None, &all).unwrap();
+
+    // 2.9 is older than 2.38: the parts are numbers.
+    let old = HostFacts {
+        glibc: Some((2, 9)),
+        ..all.clone()
+    };
+    let found = refused(&m, &lock, None, &old);
+    assert_eq!(found.len(), 1, "{found:#?}");
+    assert_eq!(found[0].code, Code::HostCannotRun);
+    assert_eq!(
+        found[0].message,
+        "this machine cannot run `ripgrep`: it needs glibc 2.38, and this machine has 2.9"
+    );
+
+    let musl = HostFacts {
+        glibc: None,
+        ..all.clone()
+    };
+    let found = refused(&m, &lock, None, &musl);
+    assert!(found[0].message.ends_with("this machine has no glibc"));
+
+    let found = refused(&m, &lock, None, &host());
+    assert_eq!(found[0].code, Code::HostCannotRun);
+    assert_eq!(
+        found[0].message,
+        "this machine cannot run `ripgrep`: this machine does not have libz.so.1"
+    );
+}
+
+// A lock made for a newer glibc than the file states is refused by
+// `resolve` itself, offline and whatever the machine: for exactly the tools
+// that need more, each against its own `glibc` before `[defaults] glibc`
+// (docs/spec/lock.md, "A stated glibc is checked again by `resolve`").
+#[test]
+fn a_tool_locked_for_more_than_the_stated_glibc_is_refused() {
+    let text = r#"
+[defaults]
+glibc = "2.28"
+
+[tools]
+ripgrep = "github:BurntSushi/ripgrep"
+jq = "url:https://example.org/dist/jq"
+
+[environments.cpp.tools]
+gcc = { github = "example/gcc", bin = ["gcc"], glibc = "2.39" }
+"#;
+    let m = must_read(text);
+    let lock = lock_of(&[
+        block(
+            &m,
+            "gcc",
+            'a',
+            r#"{ gcc = "bin/gcc" }"#,
+            "glibc = \"2.34\"\n",
+        ),
+        block(&m, "jq", 'b', r#"{ jq = "jq" }"#, "glibc = \"2.17\"\n"),
+        block(&m, "ripgrep", 'c', r#"{ rg = "rg" }"#, "glibc = \"2.31\"\n"),
+    ]);
+    // Every machine says the same, also one with a newer glibc or none.
+    for glibc in [Some((2, 39)), Some((2, 17)), None] {
+        let facts = HostFacts {
+            glibc,
+            ..HostFacts::default()
+        };
+        for name in [None, Some(env("cpp"))] {
+            let found: Vec<Diagnostic> = refused(&m, &lock, name.as_ref(), &facts)
+                .into_iter()
+                .filter(|diagnostic| diagnostic.code == Code::GlibcTooNew)
+                .collect();
+            assert_eq!(found.len(), 1, "{glibc:?} {name:?}: {found:#?}");
+            assert_eq!(
+                found[0].message,
+                "`ripgrep` is locked for glibc 2.31, and the file states glibc 2.28 for it"
+            );
+        }
+    }
+    // As numbers: 2.9 is older than 2.28.
+    let lock = lock_of(&[
+        block(&m, "jq", 'b', r#"{ jq = "jq" }"#, "glibc = \"2.9\"\n"),
+        block(&m, "ripgrep", 'c', r#"{ rg = "rg" }"#, ""),
+    ]);
+    resolve(&m, &lock, None, &host()).unwrap();
+    // Without a stated glibc nothing is checked but the machine's.
+    let m = must_read("[tools]\njq = \"url:https://example.org/dist/jq\"\n");
+    let lock = lock_of(&[block(
+        &m,
+        "jq",
+        'b',
+        r#"{ jq = "jq" }"#,
+        "glibc = \"2.38\"\n",
+    )]);
+    resolve(&m, &lock, None, &host()).unwrap();
+}
+
+#[test]
+fn an_environment_the_file_does_not_have_is_named_with_those_it_has() {
+    let (m, lock) = dotfiles();
+    let found = refused(&m, &lock, Some(&env("rust")), &host());
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].code, Code::NoSuchEnvironment);
+    assert_eq!(found[0].message, "unknown environment `rust`");
+    assert_eq!(
+        found[0].help.as_deref(),
+        Some("the file has `default`, `cpp`")
+    );
+}
+
+#[test]
+fn the_digest_names_commands_and_variables_and_nothing_else() {
+    let (m, lock) = dotfiles();
+    let default = resolve(&m, &lock, None, &host()).unwrap();
+    let cpp = resolve(&m, &lock, Some(&env("cpp")), &host()).unwrap();
+    assert_ne!(default.digest, cpp.digest);
+    assert_eq!(default.digest.to_string().len(), 64);
+    // The same file and lock on another host: the same directory.
+    let elsewhere = HostFacts {
+        glibc: Some((2, 41)),
+        ..host()
+    };
+    assert_eq!(
+        resolve(&m, &lock, None, &elsewhere).unwrap().digest,
+        default.digest
+    );
+
+    // Another tree, another path, another value: another directory.
+    let changed = |m: &Manifest, lock: &Lock| resolve(m, lock, None, &host()).unwrap().digest;
+    let moved = lock_of(&[
+        block(&m, "jq", 'b', r#"{ jq = "jq" }"#, ""),
+        block(&m, "ripgrep", 'd', r#"{ rg = "rg" }"#, ""),
+    ]);
+    assert_ne!(changed(&m, &moved), default.digest);
+    let renamed = lock_of(&[
+        block(&m, "jq", 'b', r#"{ jq = "jq" }"#, ""),
+        block(&m, "ripgrep", 'c', r#"{ rg = "bin/rg" }"#, ""),
+    ]);
+    assert_ne!(changed(&m, &renamed), default.digest);
+    let value = must_read(&DOTFILES.replace("\"nvim\"", "\"vi\""));
+    assert_ne!(changed(&value, &lock), default.digest);
+    // A literal `~x` is not a path under the home.
+    let literal = must_read(&DOTFILES.replace("~/.cache/tools", ".cache/tools"));
+    assert_ne!(changed(&literal, &lock), default.digest);
+}

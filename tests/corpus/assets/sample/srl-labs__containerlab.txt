@@ -1,0 +1,11 @@
+checksums.txt
+containerlab_0.83.0_linux_amd64.apk
+containerlab_0.83.0_linux_amd64.deb
+containerlab_0.83.0_linux_amd64.pkg.tar.zst
+containerlab_0.83.0_linux_amd64.rpm
+containerlab_0.83.0_linux_amd64.tar.gz
+containerlab_0.83.0_linux_arm64.apk
+containerlab_0.83.0_linux_arm64.deb
+containerlab_0.83.0_linux_arm64.pkg.tar.zst
+containerlab_0.83.0_linux_arm64.rpm
+containerlab_0.83.0_linux_arm64.tar.gz

@@ -1,0 +1,6 @@
+hunkdiff-darwin-arm64.tar.gz
+hunkdiff-darwin-x64.tar.gz
+hunkdiff-linux-arm64.tar.gz
+hunkdiff-linux-x64.tar.gz
+hunkdiff-windows-x64.tar.gz
+SHA256SUMS

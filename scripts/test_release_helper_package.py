@@ -23,13 +23,12 @@ class HelperReuseTests(unittest.TestCase):
         self.source.mkdir()
         self.here.mkdir(parents=True)
         for relative in ("Cargo.toml", "Cargo.lock", "package.py", "src/main.rs",
-                         "vendor/pixi_git/LICENSE", "vendor/pixi_git/LICENSE-UV-MIT",
                          "vendor/rattler_package_streaming/LICENSE"):
             path = self.here / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(relative)
         (self.root / "LICENSE").write_text("fixture project MIT license\n")
-        embedded = self.root / "crates/gripsack-exec/src/workspace/sharing/notices"
+        embedded = self.here / "notices"
         embedded.mkdir(parents=True)
         for name, source in package.portable_notice_sources(self.here).items():
             (embedded / name).write_bytes(source.read_bytes())
@@ -40,17 +39,20 @@ class HelperReuseTests(unittest.TestCase):
         )
         (self.here / "Cargo.toml").write_text(
             '[package]\nname = "helper"\nversion = "0.51.0"\n'
-            '[dependencies]\ngripsack-fetch = { path = "../../crates/gripsack-fetch" }\n'
+            '[dependencies]\ngripsack-engine = { path = "../../crates/gripsack-engine" }\n'
         )
-        for name in ("gripsack-fetch", "gripsack-host", "gripsack"):
+        for name in ("gripsack-engine", "gripsack-host", "gripsack"):
             directory = self.root / "crates" / name
             (directory / "src").mkdir(parents=True)
             (directory / "src/lib.rs").write_text(f"// {name}\n")
             manifest = f'[package]\nname = "{name}"\nversion.workspace = true\n'
-            if name == "gripsack-fetch":
+            if name == "gripsack-engine":
                 manifest += '[dependencies]\ngripsack-host.workspace = true\n'
             (directory / "Cargo.toml").write_text(manifest)
-        (self.root / "crates/gripsack-fetch/src/conda_pins.rs").write_text("// independent pin\n")
+        pins = self.root / "crates/gripsack-engine/src/fetch/conda/pins.rs"
+        pins.parent.mkdir(parents=True)
+        pins.write_text("// independent pin\n")
+        (self.root / package.PROTOCOL).write_text("// the frames\n")
         self.version = "0.51.0"
         self.target = "x86_64-unknown-linux-musl"
         self.name = f"gripsack-conda-{self.version}-{self.target}"
@@ -59,9 +61,7 @@ class HelperReuseTests(unittest.TestCase):
         self.digest = package.sha(binary)
         (self.source / f"{self.name}.sha256").write_text(f"{self.digest}  {self.name}\n")
         licenses = {}
-        for suffix, relative in (("LICENSE-pixi", "pixi_git/LICENSE"),
-                                 ("LICENSE-UV-MIT", "pixi_git/LICENSE-UV-MIT"),
-                                 ("LICENSE-rattler", "rattler_package_streaming/LICENSE")):
+        for suffix, relative in package.NOTICES:
             path = self.source / f"{self.name}.{suffix}"
             path.write_bytes((self.here / "vendor" / relative).read_bytes())
             licenses[path.name] = package.sha(path)
@@ -92,7 +92,7 @@ class HelperReuseTests(unittest.TestCase):
 
     def test_portable_notices_must_match_canonical_sources(self):
         package.check_portable_notices(self.here)
-        embedded = self.root / "crates/gripsack-exec/src/workspace/sharing/notices"
+        embedded = self.here / "notices"
         for name in package.portable_notice_sources(self.here):
             with self.subTest(notice=name):
                 path = embedded / name
@@ -109,7 +109,8 @@ class HelperReuseTests(unittest.TestCase):
             self.reuse()
 
     def test_changed_source_lock_packager_or_vendor_requires_remeasurement(self):
-        for relative in ("Cargo.lock", "package.py", "src/main.rs", "vendor/pixi_git/LICENSE"):
+        for relative in ("Cargo.lock", "package.py", "src/main.rs",
+                         "vendor/rattler_package_streaming/LICENSE"):
             with self.subTest(relative=relative):
                 path = self.here / relative
                 original = path.read_bytes()
@@ -120,8 +121,8 @@ class HelperReuseTests(unittest.TestCase):
                 self.assertFalse(self.dist.exists())
 
     def test_changed_transitive_crate_inputs_require_remeasurement(self):
-        for relative in ("crates/gripsack-fetch/src/lib.rs", "crates/gripsack-host/src/lib.rs",
-                         "crates/gripsack-host/Cargo.toml", "Cargo.toml"):
+        for relative in ("crates/gripsack-engine/src/lib.rs", "crates/gripsack-host/src/lib.rs",
+                         "crates/gripsack-host/Cargo.toml", "Cargo.toml", package.PROTOCOL):
             with self.subTest(relative=relative):
                 path = self.root / relative
                 original = path.read_bytes()
@@ -138,7 +139,7 @@ class HelperReuseTests(unittest.TestCase):
     def test_unrelated_core_sdk_and_pin_table_do_not_create_measurement_cycle(self):
         expected = package.source_digest(self.here)
         for relative in ("crates/gripsack/src/lib.rs", "crates/gripsack/Cargo.toml",
-                         "typescript/src/emit.ts", "crates/gripsack-fetch/src/conda_pins.rs"):
+                         "typescript/src/emit.ts", "crates/gripsack-engine/src/fetch/conda/pins.rs"):
             path = self.root / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("unrelated to helper measurement")

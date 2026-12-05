@@ -1,0 +1,8 @@
+repo-x86_64-apple-darwin.tar.gz
+repo-x86_64-apple-darwin.tar.gz.sha256
+repo-x86_64-pc-windows-msvc.zip
+repo-x86_64-pc-windows-msvc.zip.sha256
+repo-x86_64-unknown-linux-gnu.tar.gz
+repo-x86_64-unknown-linux-gnu.tar.gz.sha256
+repo-x86_64-unknown-linux-musl.tar.gz
+repo-x86_64-unknown-linux-musl.tar.gz.sha256

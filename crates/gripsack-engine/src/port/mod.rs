@@ -1,0 +1,334 @@
+//! Spec: docs/spec/architecture.md
+//!
+//! The ports of ring 2: the only way the engine reaches the world. Each has
+//! an in-memory fake here, a real adapter in `gripsack-host`, and a suite in
+//! [`conformance`] that both must pass.
+//!
+//! The filesystem is two traits. [`FsRead`] observes and [`Fs`] changes, so a
+//! signature that takes `FsRead` cannot write. Every operation names one
+//! directory entry relative to a pinned directory handle: there are no
+//! multi-component paths, so a walk is a sequence of [`FsRead::open_dir`]
+//! calls, each refusing to follow a symlink.
+//!
+//! - S1 (A1): [`Fs::rename`] is atomic and replaces the target;
+//!   [`Fs::rename_noreplace`] and [`Fs::create_dir`] fail with
+//!   `AlreadyExists` if the name exists; [`Fs::exchange`] swaps two existing
+//!   names atomically; [`Fs::remove_tree`] is *not* atomic, it is the
+//!   sequence of unlinks it issues.
+//! - S2 (A2): [`Fs::sync_file`] makes a file's bytes and mode durable;
+//!   [`Fs::sync_dir`] makes the directory's names and mode durable.
+//! - S3: crash kinds are a property of an implementation's environment, not
+//!   of this interface; [`MemFs`] injects both.
+//!
+//! Filesystem errors are `io::Error`s carrying the platform errno, so callers
+//! match on `kind()` (or `raw_os_error()`) the same way for both
+//! implementations. `Fs` has no `hard_link` (D-0024).
+#![forbid(unsafe_code)]
+
+mod clock;
+pub mod conformance;
+mod errno;
+mod host;
+mod locks;
+mod mem;
+mod net;
+mod spawn;
+mod spool;
+
+pub use clock::{Clock, MemClock};
+pub use errno::Errno;
+pub use host::{GlibcProbe, Host};
+pub use locks::{Locks, MemGuard, MemLocks};
+pub use mem::{
+    Crash, CrashKinds, CrashPoint, Exploration, ExploreError, ExternalWrite, Lost, MemDir, MemFile,
+    MemFs, Mount, Operation, PendingBound, TraceEvent, Violation, explore,
+};
+
+pub use net::{Credentials, MemNet, Net, NetError, NetLimits, NetSettings, TokenHost};
+pub use spawn::{Launch, MemSpawn, Spawn, Status};
+pub use spool::{MemSpool, MemSpoolFile, Spool};
+
+use std::ffi::{OsStr, OsString};
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+
+/// The fault-boundary vocabulary: one name per kind of effect, in which
+/// `MemFs` records its trace and the explorer names a cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Boundary {
+    /// Opt-in read failures; excluded from the durability-only trace by default.
+    Read,
+    Write,
+    Mode,
+    FileSync,
+    DirSync,
+    FilePublish,
+    TreePublish,
+    Exchange,
+    Unlink,
+    Mkdir,
+    Symlink,
+    /// A second name for an existing file.
+    Link,
+}
+
+/// One directory entry name: a single, non-empty path component that is
+/// neither `.` nor `..` and contains no `/` or NUL. Construction is the
+/// only check; a `Name` can never address another directory.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Name(OsString);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InvalidName(pub OsString);
+
+impl fmt::Display for InvalidName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:?} is not a single directory entry name", self.0)
+    }
+}
+
+impl std::error::Error for InvalidName {}
+
+impl From<InvalidName> for io::Error {
+    fn from(error: InvalidName) -> Self {
+        io::Error::new(io::ErrorKind::InvalidInput, error)
+    }
+}
+
+impl Name {
+    pub fn new(name: impl Into<OsString>) -> Result<Self, InvalidName> {
+        let name = name.into();
+        let bytes = name.as_encoded_bytes();
+        let valid = !bytes.is_empty()
+            && bytes != b"."
+            && bytes != b".."
+            && !bytes.iter().any(|&b| b == b'/' || b == 0);
+        if valid {
+            Ok(Self(name))
+        } else {
+            Err(InvalidName(name))
+        }
+    }
+
+    pub fn as_os_str(&self) -> &OsStr {
+        &self.0
+    }
+
+    pub fn as_path(&self) -> &Path {
+        Path::new(&self.0)
+    }
+}
+
+impl fmt::Debug for Name {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Debug::fmt(&self.0, f)
+    }
+}
+
+/// Permission bits (`0o7777` at most); the file type lives in [`ObjectKind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Permissions(u32);
+
+impl Permissions {
+    pub const fn new(bits: u32) -> Self {
+        Self(bits & 0o7777)
+    }
+
+    pub const fn bits(self) -> u32 {
+        self.0
+    }
+}
+
+impl fmt::Display for Permissions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:04o}", self.0)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectKind {
+    File,
+    Dir,
+    Symlink,
+    /// Sockets, devices, FIFOs: never produced by gripsack, only observed.
+    Other,
+}
+
+/// Which object a name currently resolves to: filesystem plus inode. Equal
+/// identities mean the same inode, not the same bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ObjectId {
+    pub filesystem: u64,
+    pub inode: u64,
+}
+
+/// `lstat` of one entry: never follows a final symlink.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Metadata {
+    pub kind: ObjectKind,
+    pub len: u64,
+    pub permissions: Permissions,
+    pub object: ObjectId,
+    /// When its content last changed, in seconds since the epoch; `None`
+    /// where the filesystem keeps no time (`MemFs`). Only what is shown is
+    /// read from it, never a decision.
+    pub modified: Option<i64>,
+}
+
+/// The read half of the filesystem port, inode-based: handles pin inodes,
+/// names are single entries relative to a pinned directory.
+///
+/// Implementations take `&self`: handles are the per-operation authority,
+/// the value is shared.
+pub trait FsRead {
+    /// A pinned, syncable directory.
+    type Dir: fmt::Debug;
+    /// An open regular file. Handles from [`Fs::create_file`] write;
+    /// handles from [`FsRead::open_file`] only read and sync.
+    type File: fmt::Debug;
+
+    /// The ambient root this filesystem was opened on.
+    fn root(&self) -> io::Result<Self::Dir>;
+
+    /// Open a child directory without following a symlink (`O_NOFOLLOW`):
+    /// a symlink or non-directory at `name` is an error.
+    /// A directory that may be searched and not listed still opens: its
+    /// entries are reached by name, and [`FsRead::read_dir`] is `EACCES`.
+    fn open_dir(&self, parent: &Self::Dir, name: &Name) -> io::Result<Self::Dir>;
+
+    /// Open an existing regular file without following a symlink, for
+    /// reading and syncing. A directory or other kind is an error.
+    fn open_file(&self, parent: &Self::Dir, name: &Name) -> io::Result<Self::File> {
+        self.open_file_with_metadata(parent, name)
+            .map(|(file, _)| file)
+    }
+
+    /// Like `open_file`, with metadata of the **opened inode**, not a
+    /// separate lookup by name. A later replacing rename cannot retarget it.
+    fn open_file_with_metadata(
+        &self,
+        parent: &Self::Dir,
+        name: &Name,
+    ) -> io::Result<(Self::File, Metadata)>;
+
+    /// The file's whole content, from offset zero.
+    fn read_file(&self, file: &Self::File) -> io::Result<Vec<u8>>;
+
+    /// Open, read whole, close.
+    fn read(&self, parent: &Self::Dir, name: &Name) -> io::Result<Vec<u8>> {
+        let file = self.open_file(parent, name)?;
+        self.read_file(&file)
+    }
+
+    fn read_link(&self, parent: &Self::Dir, name: &Name) -> io::Result<PathBuf>;
+
+    /// `lstat` of the entry.
+    fn metadata(&self, parent: &Self::Dir, name: &Name) -> io::Result<Metadata>;
+
+    /// The directory's entry names, sorted, without `.` and `..`.
+    fn read_dir(&self, dir: &Self::Dir) -> io::Result<Vec<Name>>;
+}
+
+/// The write half of the filesystem port.
+pub trait Fs: FsRead {
+    /// Nonce for a bounded scratch name. Never evidence of ownership.
+    fn scratch_nonce(&self) -> io::Result<u64>;
+
+    /// Exclusive mkdir (S1): `AlreadyExists` if anything is at `name`.
+    fn create_dir(&self, parent: &Self::Dir, name: &Name, mode: Permissions) -> io::Result<()>;
+
+    /// rmdir: the directory must be empty.
+    fn remove_dir(&self, parent: &Self::Dir, name: &Name) -> io::Result<()>;
+
+    /// Exclusive create (`O_CREAT|O_EXCL|O_NOFOLLOW`), opened for writing at
+    /// offset zero. `mode` is subject to the process umask on a real
+    /// filesystem; callers that need exact bits call [`Fs::set_mode`].
+    fn create_file(
+        &self,
+        parent: &Self::Dir,
+        name: &Name,
+        mode: Permissions,
+    ) -> io::Result<Self::File>;
+
+    /// Append all of `bytes` at the handle's position.
+    fn write(&self, file: &mut Self::File, bytes: &[u8]) -> io::Result<()>;
+
+    /// `fchmod` on the open file.
+    fn set_mode(&self, file: &Self::File, mode: Permissions) -> io::Result<()>;
+
+    /// `fchmod` on the pinned directory: exact bits, whatever the umask.
+    fn set_dir_mode(&self, dir: &Self::Dir, mode: Permissions) -> io::Result<()>;
+
+    /// S2 file barrier: the file's bytes and mode are durable.
+    fn sync_file(&self, file: &Self::File) -> io::Result<()>;
+
+    /// S2 namespace barrier: this directory's entries and mode are durable.
+    fn sync_dir(&self, dir: &Self::Dir) -> io::Result<()>;
+
+    /// Atomic replacing rename (S1). Across two directories each side's
+    /// entry needs its own directory barrier.
+    fn rename(
+        &self,
+        from_dir: &Self::Dir,
+        from: &Name,
+        to_dir: &Self::Dir,
+        to: &Name,
+    ) -> io::Result<()>;
+
+    /// `RENAME_NOREPLACE` (S1): `AlreadyExists` if `to` exists.
+    fn rename_noreplace(
+        &self,
+        from_dir: &Self::Dir,
+        from: &Name,
+        to_dir: &Self::Dir,
+        to: &Name,
+    ) -> io::Result<()>;
+
+    /// `RENAME_EXCHANGE` (S1): the two names swap the objects they hold, in
+    /// one step. Both must exist: `NotFound` if either is missing. Neither
+    /// object is removed, so the caller still holds what was displaced.
+    /// Across two directories each side needs its own directory barrier.
+    fn exchange(
+        &self,
+        first_dir: &Self::Dir,
+        first: &Name,
+        second_dir: &Self::Dir,
+        second: &Name,
+    ) -> io::Result<()>;
+
+    /// Remove a non-directory entry (file or symlink, never followed).
+    fn unlink(&self, parent: &Self::Dir, name: &Name) -> io::Result<()>;
+
+    /// Create a symlink holding `target` verbatim; nothing is resolved.
+    fn symlink(&self, parent: &Self::Dir, name: &Name, target: &Path) -> io::Result<()>;
+
+    /// `linkat` without following: `to` in `to_dir` becomes a second name
+    /// of the regular file `from` in `from_dir`, the same inode, mode and
+    /// bytes. `AlreadyExists` if anything is at `to`; another filesystem, a
+    /// filesystem without hard links or a file at its link limit is an
+    /// error, after which the caller copies. Only a Conda prefix uses it: a
+    /// file of a published Package object gains a name in a prefix that is
+    /// being built (D-0007).
+    fn hard_link(
+        &self,
+        from_dir: &Self::Dir,
+        from: &Name,
+        to_dir: &Self::Dir,
+        to: &Name,
+    ) -> io::Result<()>;
+
+    /// Remove `name` and everything below it, children first. Not atomic
+    /// (S1): a crash leaves any prefix of the unlinks, and no barrier is
+    /// issued, so a power loss may keep any subset of them.
+    fn remove_tree(&self, parent: &Self::Dir, name: &Name) -> io::Result<()> {
+        if self.metadata(parent, name)?.kind != ObjectKind::Dir {
+            return self.unlink(parent, name);
+        }
+        let dir = self.open_dir(parent, name)?;
+        for child in self.read_dir(&dir)? {
+            self.remove_tree(&dir, &child)?;
+        }
+        self.remove_dir(parent, name)
+    }
+}

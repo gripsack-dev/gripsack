@@ -1,0 +1,7 @@
+[tools]
+python = { conda = "python", version = "3.13", with = ["pytest", "numpy"] }
+ruff   = "github:astral-sh/ruff"
+just   = "github:casey/just"
+
+[env]
+PYTHONDONTWRITEBYTECODE = "1"

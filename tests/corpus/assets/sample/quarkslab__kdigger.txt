@@ -1,0 +1,12 @@
+kdigger-darwin-amd64
+kdigger-darwin-amd64.sha256
+kdigger-darwin-amd64.tar.gz
+kdigger-darwin-arm64
+kdigger-darwin-arm64.sha256
+kdigger-darwin-arm64.tar.gz
+kdigger-linux-amd64
+kdigger-linux-amd64.sha256
+kdigger-linux-amd64.tar.gz
+kdigger-linux-arm64
+kdigger-linux-arm64.sha256
+kdigger-linux-arm64.tar.gz

@@ -1,0 +1,7 @@
+agg-aarch64-apple-darwin
+agg-aarch64-unknown-linux-gnu
+agg-arm-unknown-linux-gnueabihf
+agg-x86_64-apple-darwin
+agg-x86_64-pc-windows-msvc.exe
+agg-x86_64-unknown-linux-gnu
+agg-x86_64-unknown-linux-musl

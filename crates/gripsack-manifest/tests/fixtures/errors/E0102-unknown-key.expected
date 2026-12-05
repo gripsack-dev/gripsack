@@ -1,0 +1,39 @@
+error[E0102]: unknown key `schema_version` in the file
+ --> 2:1..2:15 `schema_version`
+  = help: the file takes `schema`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+error[E0102]: unknown key `colour` in the file
+ --> 3:1..3:7 `colour`
+  = help: the file takes `schema`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+error[E0102]: unknown key `archive_root` in the tool `ripgrep`
+ --> 6:44..6:56 `archive_root`
+  = help: the tool `ripgrep` takes a source (`github`, `conda`, `git`, `url` or `path`) and `version`, `asset`, `host`, `bin`, `with`, `channels`, `glibc`
+error[E0102]: unknown key `packages` in the file
+ --> 8:2..8:10 `packages`
+  = help: the file takes `schema`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+error[E0102]: unknown key `profiles` in the file
+ --> 11:2..11:10 `profiles`
+  = help: the file takes `schema`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+error[E0102]: unknown key `arch` in `[defaults]`
+ --> 15:1..15:5 `arch`
+  = help: `[defaults]` takes `libc` and `glibc`
+error[E0102]: unknown key `bin` in `[home]`
+ --> 18:1..18:4 `bin`
+  = help: `[home]` takes `keep_generations` and `exclude`
+error[E0102]: unknown key `exclude` in the entry of `~/.bashrc`
+ --> 21:41..21:48 `exclude`
+  = help: a block comes from one file; `exclude` is for a tree that is linked or copied
+error[E0102]: unknown key `mode` in the entry of `~/.vimrc`
+ --> 22:36..22:40 `mode`
+  = help: the entry of `~/.vimrc` takes `copy` and, for a tree that is linked or copied, `exclude`
+error[E0102]: unknown key `include` in the entry of `~/.local/lib/tool`
+ --> 23:43..23:50 `include`
+  = help: the entry of `~/.local/lib/tool` takes `tool` and `path`
+error[E0102]: unknown key `trigger` in the hook `fonts`
+ --> 26:35..26:42 `trigger`
+  = help: the hook `fonts` takes `run` and `env`
+error[E0102]: unknown key `bin` in the variable `RG`
+ --> 27:68..27:71 `bin`
+  = help: the variable `RG` takes `tool` and `path`
+error[E0102]: unknown key `target` in `[environments.cpp]`
+ --> 30:1..30:7 `target`
+  = help: `[environments.cpp]` takes `extends`, `tools`, `env`, `files`, `hooks` and `mirrors`

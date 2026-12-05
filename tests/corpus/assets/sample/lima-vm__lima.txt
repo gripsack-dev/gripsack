@@ -1,0 +1,17 @@
+lima-2.3.0-Darwin-arm64.tar.gz
+lima-2.3.0-Darwin-x86_64.tar.gz
+lima-2.3.0-go-mod-vendor.tar.gz
+lima-2.3.0-Linux-aarch64.tar.gz
+lima-2.3.0-Linux-x86_64.tar.gz
+lima-2.3.0-sbom.tar.gz
+lima-2.3.0-Windows-AMD64.zip
+lima-2.3.0-Windows-ARM64.zip
+lima-additional-guestagents-2.3.0-Darwin-arm64.tar.gz
+lima-additional-guestagents-2.3.0-Darwin-x86_64.tar.gz
+lima-additional-guestagents-2.3.0-Linux-aarch64.tar.gz
+lima-additional-guestagents-2.3.0-Linux-x86_64.tar.gz
+lima-additional-guestagents-2.3.0-Windows-AMD64.zip
+lima-additional-guestagents-2.3.0-Windows-ARM64.zip
+schema-limayaml.json
+SHA256SUMS
+SHA256SUMS.asc

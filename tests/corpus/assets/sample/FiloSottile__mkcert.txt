@@ -1,0 +1,7 @@
+mkcert-v1.4.4-darwin-amd64
+mkcert-v1.4.4-darwin-arm64
+mkcert-v1.4.4-linux-amd64
+mkcert-v1.4.4-linux-arm
+mkcert-v1.4.4-linux-arm64
+mkcert-v1.4.4-windows-amd64.exe
+mkcert-v1.4.4-windows-arm64.exe

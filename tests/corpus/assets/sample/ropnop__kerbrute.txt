@@ -1,0 +1,6 @@
+kerbrute_darwin_386
+kerbrute_darwin_amd64
+kerbrute_linux_386
+kerbrute_linux_amd64
+kerbrute_windows_386.exe
+kerbrute_windows_amd64.exe

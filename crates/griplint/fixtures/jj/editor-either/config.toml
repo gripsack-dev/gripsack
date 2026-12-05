@@ -1,3 +1,0 @@
-[ui]
-editor = "hx"
-pager = ["less", "-R"]

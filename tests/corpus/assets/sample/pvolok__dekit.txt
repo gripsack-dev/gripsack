@@ -1,0 +1,8 @@
+dekit-aarch64-apple-darwin.tar.gz
+dekit-aarch64-unknown-linux-musl.tar.gz
+dekit-x86_64-apple-darwin.tar.gz
+dekit-x86_64-pc-windows-msvc.zip
+dekit-x86_64-unknown-linux-musl.tar.gz
+install.ps1
+install.sh
+SHA256SUMS

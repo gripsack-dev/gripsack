@@ -1,0 +1,12 @@
+checksums.txt
+config-registry_v0.2.2_darwin_amd64.tar.gz
+config-registry_v0.2.2_darwin_arm64.tar.gz
+config-registry_v0.2.2_linux_amd64.tar.gz
+config-registry_v0.2.2_linux_arm64.tar.gz
+config-registry_v0.2.2_linux_armhf.tar.gz
+config-registry_v0.2.2_linux_armv7.tar.gz
+config-registry_v0.2.2_linux_ppc64le.tar.gz
+config-registry_v0.2.2_windows_amd64.zip
+config-registry_v0.2.2_windows_arm64.zip
+config-registry_v0.2.2_windows_armhf.zip
+config-registry_v0.2.2_windows_armv7.zip

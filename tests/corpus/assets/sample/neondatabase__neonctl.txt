@@ -1,0 +1,4 @@
+neonctl-linux-arm64
+neonctl-linux-x64
+neonctl-macos-x64
+neonctl-win-x64.exe

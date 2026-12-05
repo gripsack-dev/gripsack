@@ -1,0 +1,6 @@
+tk-darwin-amd64
+tk-darwin-arm64
+tk-linux-amd64
+tk-linux-arm
+tk-linux-arm64
+tk-windows-amd64.exe

@@ -1,0 +1,422 @@
+//! Spec: docs/spec/machines.md
+//!
+//! The order of layers, the folds over them and the choice of environment.
+
+mod support;
+
+use gripsack_manifest::diag::{Code, Sources};
+use gripsack_manifest::home::{Content, HomePlan, Leaf, Mode, WorkspaceListing, home_plan};
+use gripsack_manifest::layers::{self, Selector, choose, order};
+use gripsack_manifest::lock::{self, Lock};
+use gripsack_manifest::model::{EnvValue, FileRule, Origin};
+use gripsack_manifest::names::{EnvName, RelPath};
+use support::must_read;
+
+fn env(name: &str) -> EnvName {
+    EnvName::new(name).unwrap()
+}
+
+const MACHINES: &str = r#"
+[tools]
+ripgrep = "github:BurntSushi/ripgrep"
+
+[env]
+EDITOR = "nvim"
+TMPDIR = "/tmp"
+
+[files]
+"~/.bashrc" = "block"
+"~/.config/git/config" = "copy"
+
+[hooks]
+fonts = "hooks/fonts.sh"
+
+[mirrors]
+"https://github.com/" = "https://mirror.example/github/"
+
+[environments.work.env]
+HTTPS_PROXY = "http://proxy.corp.example:3128"
+TMPDIR = "/scratch/work"
+
+[environments.work.mirrors]
+"https://github.com/" = "https://mirror.corp.example/github/"
+"https://conda.anaconda.org/" = "https://mirror.corp.example/conda/"
+
+[environments.work.hooks]
+fonts = "hooks/work-fonts.sh"
+secrets = "hooks/work-secrets.sh"
+
+[environments.wsl.files]
+"/mnt/c/Users/me/x.json" = { copy = "windows/x.json" }
+"~/.config/git/config" = { copy = "wsl/gitconfig" }
+
+[environments.wsl.env]
+TMPDIR = "/scratch/wsl"
+
+[environments.wsl.tools]
+wslu = "conda:wslu"
+
+[environments.laptop]
+extends = ["work", "wsl"]
+
+[environments.laptop.env]
+EDITOR = "hx"
+
+[environments.space]
+extends = ["work"]
+"#;
+
+#[test]
+fn the_order_is_the_default_then_extends_as_written_then_the_environment() {
+    let manifest = must_read(MACHINES);
+    assert_eq!(order(&manifest, None), [None]);
+    assert_eq!(
+        order(&manifest, Some(&env("work"))),
+        [None, Some(env("work"))]
+    );
+    assert_eq!(
+        order(&manifest, Some(&env("laptop"))),
+        [
+            None,
+            Some(env("work")),
+            Some(env("wsl")),
+            Some(env("laptop"))
+        ]
+    );
+    assert_eq!(
+        order(&manifest, Some(&env("space"))),
+        [None, Some(env("work")), Some(env("space"))]
+    );
+    // As written, not sorted.
+    let reversed = must_read(&MACHINES.replace("[\"work\", \"wsl\"]", "[\"wsl\", \"work\"]"));
+    assert_eq!(
+        order(&reversed, Some(&env("laptop"))),
+        [
+            None,
+            Some(env("wsl")),
+            Some(env("work")),
+            Some(env("laptop"))
+        ]
+    );
+}
+
+#[test]
+fn the_later_layer_wins_and_nothing_is_removed() {
+    let manifest = must_read(MACHINES);
+    let value = |name: Option<&str>| -> Vec<(String, String, Option<String>)> {
+        layers::variables(&manifest, name.map(env).as_ref())
+            .into_iter()
+            .map(|supplied| {
+                let EnvValue::Literal(text) = &supplied.value.value else {
+                    panic!("{supplied:?}");
+                };
+                (
+                    supplied.key.to_string(),
+                    text.clone(),
+                    supplied.layer.map(|layer| layer.to_string()),
+                )
+            })
+            .collect()
+    };
+    let row = |key: &str, text: &str, layer: Option<&str>| {
+        (key.to_owned(), text.to_owned(), layer.map(str::to_owned))
+    };
+    assert_eq!(
+        value(None),
+        [row("EDITOR", "nvim", None), row("TMPDIR", "/tmp", None)]
+    );
+    assert_eq!(
+        value(Some("laptop")),
+        [
+            row("EDITOR", "hx", Some("laptop")),
+            row(
+                "HTTPS_PROXY",
+                "http://proxy.corp.example:3128",
+                Some("work")
+            ),
+            row("TMPDIR", "/scratch/wsl", Some("wsl")),
+        ]
+    );
+    assert_eq!(
+        value(Some("space")),
+        [
+            row("EDITOR", "nvim", None),
+            row(
+                "HTTPS_PROXY",
+                "http://proxy.corp.example:3128",
+                Some("work")
+            ),
+            row("TMPDIR", "/scratch/work", Some("work")),
+        ]
+    );
+
+    let laptop = env("laptop");
+    let hooks: Vec<_> = layers::hooks(&manifest, Some(&laptop))
+        .into_iter()
+        .map(|hook| (hook.key.to_string(), hook.value.value.run.to_string()))
+        .collect();
+    assert_eq!(
+        hooks,
+        [
+            ("fonts".into(), "hooks/work-fonts.sh".into()),
+            ("secrets".into(), "hooks/work-secrets.sh".into())
+        ]
+    );
+
+    let mirrors: Vec<_> = layers::mirrors(&manifest, Some(&laptop))
+        .into_iter()
+        .map(|mirror| (mirror.key.to_string(), mirror.value.value.to_string()))
+        .collect();
+    assert_eq!(
+        mirrors,
+        [
+            (
+                "https://conda.anaconda.org/".into(),
+                "https://mirror.corp.example/conda/".into()
+            ),
+            (
+                "https://github.com/".into(),
+                "https://mirror.corp.example/github/".into()
+            ),
+        ]
+    );
+    assert_eq!(layers::mirrors(&manifest, None).len(), 1);
+
+    // A `[files]` entry is replaced as a whole.
+    let files = layers::files(&manifest, Some(&laptop));
+    let entry = |destination: &str| {
+        files
+            .iter()
+            .find(|file| file.key.as_str() == destination)
+            .unwrap()
+    };
+    assert_eq!(files.len(), 3);
+    assert_eq!(
+        entry("~/.bashrc").value.value,
+        FileRule::Block(Origin::Mirror)
+    );
+    assert_eq!(entry("~/.bashrc").layer, None);
+    assert!(
+        matches!(&entry("~/.config/git/config").value.value, FileRule::Copy(Origin::Workspace { path, .. }) if path.as_str() == "wsl/gitconfig")
+    );
+    assert_eq!(entry("~/.config/git/config").layer, Some(env("wsl")));
+
+    // Tools only add.
+    let tools: Vec<_> = layers::tools(&manifest, Some(&laptop))
+        .into_iter()
+        .map(|tool| tool.key.to_string())
+        .collect();
+    assert_eq!(tools, ["ripgrep", "wslu"]);
+    assert_eq!(layers::tools(&manifest, Some(&env("space"))).len(), 1);
+
+    // Every key of an earlier layer is still there in a later one.
+    for name in ["work", "wsl", "laptop", "space"] {
+        let folded = value(Some(name));
+        assert!(
+            value(None)
+                .iter()
+                .all(|(key, _, _)| folded.iter().any(|(other, _, _)| other == key)),
+            "{name}"
+        );
+    }
+}
+
+// claim: MACH-8
+#[test]
+fn choose_table() {
+    let (e, name) = (env("e"), env("name"));
+    // Current generation: none.
+    assert_eq!(choose(&Selector::Remembered, None), None);
+    assert_eq!(
+        choose(&Selector::Named(name.clone()), None),
+        Some(name.clone())
+    );
+    assert_eq!(choose(&Selector::Default, None), None);
+    // Current generation: of environment E.
+    assert_eq!(choose(&Selector::Remembered, Some(&e)), Some(e.clone()));
+    assert_eq!(choose(&Selector::Named(name.clone()), Some(&e)), Some(name));
+    assert_eq!(choose(&Selector::Default, Some(&e)), None);
+    assert_eq!(choose(&Selector::Named(e.clone()), Some(&e)), Some(e));
+}
+
+fn listing(leaves: &[&str]) -> WorkspaceListing {
+    let mut listing = WorkspaceListing::new();
+    for path in leaves {
+        listing.leaf(*path, Leaf::File { executable: false });
+    }
+    listing
+}
+
+fn empty_lock() -> Lock {
+    let text = "version = 1\n";
+    let mut sources = Sources::new();
+    lock::read(sources.add("gripsack.lock", text), text).unwrap()
+}
+
+/// `(destination, mode, source, layer)` of every destination of the plan.
+fn rows(plan: &HomePlan) -> Vec<(String, Mode, String, Option<String>)> {
+    plan.destinations
+        .iter()
+        .map(|d| {
+            let from = match &d.content {
+                Content::File { path, .. } => path.to_string(),
+                Content::Tool { tool, .. } => format!("tool:{tool}"),
+            };
+            (
+                d.destination.to_string(),
+                d.mode,
+                from,
+                d.layer.as_ref().map(ToString::to_string),
+            )
+        })
+        .collect()
+}
+
+const HOMES: &str = r#"
+[files]
+"~/.bashrc" = "block"
+"~/.config/git/config" = "copy"
+
+[environments.work]
+[environments.wsl]
+
+[environments.wsl.files]
+"~/.config/git/config" = { copy = "wsl/gitconfig" }
+
+[environments.laptop]
+extends = ["work", "wsl"]
+"#;
+
+const TREES: [&str; 8] = [
+    "home/.bashrc",
+    "home/.config/git/config",
+    "home/.profile",
+    "home.work/.bashrc",
+    "home.work/.work",
+    "home.wsl/.profile",
+    "home.laptop/.profile",
+    "wsl/gitconfig",
+];
+
+// claim: MACH-4
+#[test]
+fn order_and_identity() {
+    let m = must_read(HOMES);
+    let lock = empty_lock();
+    // The order: the default, `extends` as written, the environment.
+    assert_eq!(
+        order(&m, Some(&env("laptop"))),
+        [
+            None,
+            Some(env("work")),
+            Some(env("wsl")),
+            Some(env("laptop"))
+        ]
+    );
+    // With no environment the plan is the plan of the default's tables and
+    // `home/` alone: what the same file without any environment plans.
+    let alone =
+        must_read("[files]\n\"~/.bashrc\" = \"block\"\n\"~/.config/git/config\" = \"copy\"\n");
+    let only_home = listing(&["home/.bashrc", "home/.config/git/config", "home/.profile"]);
+    let default = home_plan(&m, &lock, None, &listing(&TREES)).unwrap();
+    let single = home_plan(&alone, &lock, None, &only_home).unwrap();
+    assert_eq!(rows(&default), rows(&single));
+    let row = |d: &str, mode, from: &str, layer: Option<&str>| {
+        (
+            d.to_owned(),
+            mode,
+            from.to_owned(),
+            layer.map(str::to_owned),
+        )
+    };
+    assert_eq!(
+        rows(&default),
+        [
+            row("~/.bashrc", Mode::Block, "home/.bashrc", None),
+            row(
+                "~/.config/git/config",
+                Mode::Copy,
+                "home/.config/git/config",
+                None
+            ),
+            row("~/.profile", Mode::Link, "home/.profile", None),
+        ]
+    );
+    // Each key goes to the latest layer in that order: `laptop` after `wsl`
+    // after `work` after the default.
+    let laptop = home_plan(&m, &lock, Some(&env("laptop")), &listing(&TREES)).unwrap();
+    assert_eq!(
+        rows(&laptop),
+        [
+            row("~/.bashrc", Mode::Block, "home.work/.bashrc", Some("work")),
+            row(
+                "~/.config/git/config",
+                Mode::Copy,
+                "wsl/gitconfig",
+                Some("wsl")
+            ),
+            row(
+                "~/.profile",
+                Mode::Link,
+                "home.laptop/.profile",
+                Some("laptop")
+            ),
+            row("~/.work", Mode::Link, "home.work/.work", Some("work")),
+        ]
+    );
+    let wsl = home_plan(&m, &lock, Some(&env("wsl")), &listing(&TREES)).unwrap();
+    assert_eq!(
+        rows(&wsl),
+        [
+            row("~/.bashrc", Mode::Block, "home/.bashrc", None),
+            row(
+                "~/.config/git/config",
+                Mode::Copy,
+                "wsl/gitconfig",
+                Some("wsl")
+            ),
+            row("~/.profile", Mode::Link, "home.wsl/.profile", Some("wsl")),
+        ]
+    );
+}
+
+// claim: MACH-5
+#[test]
+fn mode_is_written_once() {
+    let m = must_read(HOMES);
+    let lock = empty_lock();
+    // `"~/.bashrc" = "block"` is written once, in the default; the file of
+    // `home.work/` replaces the content and the destination stays a block.
+    let work = home_plan(&m, &lock, Some(&env("work")), &listing(&TREES)).unwrap();
+    let bashrc = work
+        .destinations
+        .iter()
+        .find(|d| d.destination.as_str() == "~/.bashrc")
+        .unwrap();
+    assert_eq!(bashrc.mode, Mode::Block);
+    assert_eq!(
+        bashrc.content,
+        Content::File {
+            path: RelPath::new("home.work/.bashrc").unwrap(),
+            leaf: Leaf::File { executable: false },
+        }
+    );
+    // An entry with its own source in a later layer is an override; a home
+    // file of a layer after it would be dead, and is refused with the line
+    // that makes it win.
+    let hidden = listing(&[
+        "home/.config/git/config",
+        "home/.bashrc",
+        "home.laptop/.config/git/config",
+        "wsl/gitconfig",
+    ]);
+    let report = home_plan(&m, &lock, Some(&env("laptop")), &hidden).unwrap_err();
+    let codes: Vec<Code> = report.diagnostics().iter().map(|d| d.code).collect();
+    assert_eq!(codes, [Code::HiddenHomeFile]);
+    let help = report.diagnostics()[0].help.clone().unwrap();
+    assert!(
+        help.contains(r#""~/.config/git/config" = "link""#)
+            && help.contains("[environments.laptop.files]"),
+        "{help}"
+    );
+}

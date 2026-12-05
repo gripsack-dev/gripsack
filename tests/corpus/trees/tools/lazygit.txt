@@ -1,0 +1,3 @@
+other	LICENSE
+other	README.md
+program	lazygit

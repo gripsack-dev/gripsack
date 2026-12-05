@@ -1,0 +1,7 @@
+hub-tool-darwin-amd64.tar.gz
+hub-tool-darwin-arm64.tar.gz
+hub-tool-linux-amd64.tar.gz
+hub-tool-linux-arm.tar.gz
+hub-tool-linux-arm64.tar.gz
+hub-tool-windows-amd64.zip
+hub-tool-windows-arm64.zip

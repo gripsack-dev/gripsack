@@ -1,0 +1,7 @@
+plumber-2.9.0.x86_64.rpm
+plumber-darwin
+plumber-darwin-arm64
+plumber-linux
+plumber-windows.exe
+plumber_2.9.0_amd64.deb
+plumber_2.9.0_x86_64.apk

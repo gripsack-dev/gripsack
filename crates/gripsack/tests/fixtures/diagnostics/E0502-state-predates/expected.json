@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0502","severity":"error","message":"the state directory was written by a grip before 1.0: it has no `format`","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"move the state directory aside and run the command again: 1.0 starts a new one"}]}

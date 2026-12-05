@@ -1,0 +1,9 @@
+pgschema-1.15.0-1.aarch64.rpm
+pgschema-1.15.0-1.x86_64.rpm
+pgschema-1.15.0-checksums.txt
+pgschema-1.15.0-darwin-amd64
+pgschema-1.15.0-darwin-arm64
+pgschema-1.15.0-linux-amd64
+pgschema-1.15.0-linux-arm64
+pgschema_1.15.0_amd64.deb
+pgschema_1.15.0_arm64.deb

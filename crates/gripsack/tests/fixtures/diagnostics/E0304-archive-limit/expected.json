@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0304","severity":"error","message":"`tool`: `https://example.org/dl/tool.tar`: payload exceeds the 100000 entry cap","file":"gripsack.toml","start":15,"end":52,"line":2,"column":8,"notes":[],"help":"the archive is larger than a tool's may be"}]}

@@ -1,149 +1,160 @@
-# gripsack
+<div align="center">
 
-**Your environment, in one workspace.** Describe the tools, dotfiles,
-environments, services and tasks you rely on in one typed TypeScript file.
-`grip` shows you the exact changes, applies them as a transaction, keeps every
-state it ever applied, and rolls back in one command. The decisions that make
-that safe are proved in Lean, over the Rust that ships.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="doc/logo-dark.svg">
+  <img src="doc/logo-light.svg" width="96" height="96" alt="Gripsack logo: the brackets of a TOML table as a bag with a grip">
+</picture>
 
-**Alpha · Linux x86_64 and WSL2 only.** Documentation: [gripsack.dev](https://gripsack.dev).
+# Gripsack
 
+**Your tools, environments and dotfiles in one TOML file.**
 
-## Why
+[gripsack.dev](https://gripsack.dev) · [Get started](https://gripsack.dev/start.html) · [Reference](https://gripsack.dev/reference.html) · [Outside Gripsack](https://gripsack.dev/outside.html) · [Wiki](https://github.com/gripsack-dev/gripsack/wiki)
 
-Setting up a machine is a pile of commands nobody can replay, and the tools
-that fix it each own one slice: a dotfile manager here, a version manager
-there, `docker compose` for the database. Gripsack puts the user-space layer in
-one file and treats applying it like a database treats a transaction:
+</div>
 
-- **Plan first.** Evaluation runs in a sandboxed Deno with no network and no
-  environment. You see every file that would change and every source you are
-  about to trust before anything happens.
-- **Apply as a transaction.** Prior state is journaled before any write, each
-  destination is re-checked for your own edits, and one atomic rename makes
-  the new generation current.
-- **Keep a way back.** Every applied state is a retained generation.
-  `grip rollback` reselects one and restores each file to exactly what it
-  deployed, from retained bytes and checked against its record, or refuses
-  before switching; nothing is rebuilt and your local edits are preserved.
-- **Proved where it matters.** The commit, garbage-collection and journal
-  decisions live in a dependency-free kernel crate that is translated to Lean 4
-  and proved there. [What is proved, assumed and not claimed →](https://gripsack.dev/docs/guarantees.html)
+Gripsack pins tools from GitHub releases, Git and Conda, runs commands in named environments, and owns the files it places in your home directory. `grip plan` shows every change before it happens. `grip apply` makes a generation you can roll back to.
 
-## What you declare
+One static Rust binary. No daemon, no root. **Alpha · Linux x86_64 and WSL2.**
 
-| Output | What it gives you |
+> [!NOTE]
+> **Gripsack 1.0 is in development**, and this README describes it. The current release, 0.63.0, is configured with `gripsack.ts` and does not read `gripsack.toml`. 1.0 does not read the configuration or state of earlier releases: it is a fresh start. [Scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455) · [Coming from 0.6x](https://github.com/gripsack-dev/gripsack/wiki/Migrating-to-1.0)
+
+## One file
+
+`gripsack.toml` is data: no includes, conditions, loops or variables. This is a whole project file.
+
+```toml
+[tools]
+python = { conda = "python", version = "3.13", with = ["pytest", "numpy"], bin = ["python", "pytest"] }
+ruff   = "github:astral-sh/ruff"
+just   = "github:casey/just"
+
+[env]
+PYTHONDONTWRITEBYTECODE = "1"
+```
+
+```sh
+grip shell               # lock the tools, then a shell that has them
+grip run -- just test    # one command, from any subdirectory
+git add gripsack.toml gripsack.lock
+```
+
+`grip` finds the file by walking up from the current directory, as Cargo does. A colleague who clones the repository and runs `grip shell` gets the same bytes, because the lock names them.
+
+A home workspace is the same file in `~/.config/gripsack`, usually a symlink to your dotfiles repository:
+
+```toml
+[tools]
+ripgrep = "github:BurntSushi/ripgrep"
+nvim    = "github:neovim/neovim"
+python  = "conda:python@3.13"
+
+[env]
+EDITOR = "nvim"
+
+[files]                              # home/ is linked into ~ file by file; these are the exceptions
+"~/.config/git/config" = "copy"      # a real file; your edits are kept
+"~/.bashrc"            = "block"     # only the lines between two markers
+```
+
+```sh
+grip plan                # what would change in $HOME
+grip apply               # make the change: generation 1
+grip rollback            # back to the previous generation
+```
+
+The owner's own configuration, 31 tools and 50 files, is about 60 lines. [Get started](https://gripsack.dev/start.html) builds a file one table at a time, and the [reference](https://gripsack.dev/reference.html) lists every table and every command.
+
+## What it manages
+
+Three things, and nothing else.
+
+### A shell for a project
+
+`[tools]` and `[env]` describe the tools and variables of one project. `grip shell` starts a shell that has them, and `grip run -- CMD` runs one command. Nothing is deployed, no generation is made, and your login shell stays as it was. Named environments (`[environments.cpp.tools]`) are entered with `grip shell -e cpp`.
+
+Inside, `GRIPSACK_SHELL` names the shell (`api`, or `api:cpp` for `-e cpp`) and `GRIPSACK_ROOT` is the project's directory, as `VIRTUAL_ENV` is for a Python environment. Gripsack does not touch your prompt; the prompt reads the variable. With [Starship](https://starship.rs):
+
+```toml
+# ~/.config/starship.toml
+[env_var.GRIPSACK_SHELL]
+format = "[🎒 $env_value]($style) "
+style  = "bold green"
+```
+
+Without a prompt framework, one line in `~/.bashrc` or `~/.zshrc` does it: `PS1="${GRIPSACK_SHELL:+($GRIPSACK_SHELL) }$PS1"`.
+
+### Your home directory
+
+Everything under `home/` in the home workspace is linked into `~` file by file. `[files]` holds the exceptions, and every destination has an owner:
+
+| In `[files]` | The destination is | Use it for |
+|---|---|---|
+| (a file under `home/`) | A link to read-only content in the store | Configuration the application only reads |
+| `"copy"` | A real file. Later edits are detected and kept | Files the application rewrites |
+| `"block"` | One section of a file, between markers | Shared files such as `~/.bashrc` |
+
+Every command of every tool becomes a link in `~/.local/bin` that resolves to the pinned executable. Gripsack writes a destination only when it is absent or still holds what Gripsack last put there; a file it did not write is refused unless you pass `--take-over`.
+
+### The lock
+
+A GitHub release, a Git revision or a whole Conda solve is a tool. `grip update` resolves it and records the exact version and hash in `gripsack.lock`, the only place versions live. Nothing installs into a global prefix, and nothing moves until you update again. Commit the lock, and another machine gets the same versions.
+
+```sh
+grip update              # resolve everything
+grip update ripgrep      # move one tool
+grip update --check      # report what would move
+```
+
+## Plan, apply, go back
+
+1. **Read the plan.** `grip plan` lists every file that would be written, linked or left alone, before anything is touched. Planning downloads no package.
+2. **Apply it as one step.** Each destination is checked again for your own edits, and one atomic rename makes the new generation current.
+3. **Return to an earlier state.** Each apply keeps a generation. `grip rollback` restores its files from retained bytes. Nothing is downloaded or rebuilt.
+
+The rules that decide what may be written, deleted or recovered after a crash live in a small Rust kernel, [`crates/gripsack-kernel`](crates/gripsack-kernel), and they are proved in Lean in [`proofs/`](proofs/). [What is proved and what is assumed](https://github.com/gripsack-dev/gripsack/wiki/Guarantees)
+
+Generations protect managed files and command links. They do not undo what a hook or one of your own programs did. Keep independent backups of anything irreplaceable.
+
+## Outside Gripsack
+
+Earlier releases also ran containers, scheduled jobs, executed task graphs and evaluated TypeScript. Gripsack 1.0 removes all of that. Each need already has a tool that does it properly, and Gripsack manages that tool's files like any others.
+
+| Need | Now |
 |---|---|
-| **Packages** | Tools from release archives, a coherent Conda solve or an imported Pixi lock, pinned in `gripsack.lock`; no global prefix |
-| **Environments** | `grip run` / `grip shell` with selected packages on the path, and launchers deployed through a profile |
-| **Profiles** | Dotfiles with explicit ownership (`symlinkTo`, `trackedCopyTo`, `managedBlock`), drift protection, generations and rollback |
-| **Services** | Digest-pinned Docker Engine containers on loopback ports with health checks; `grip down` keeps the volumes |
-| **Tasks and checks** | Named command graphs with prerequisites, locks and postconditions; validate a file before it is written |
-| **Schedules** | systemd user timers that run the same tasks on a calendar |
-| **Sharing** | Signed package bundles moved to another machine or through an OCI registry |
+| Services | A `compose.yaml` is an ordinary managed file. Docker Compose runs it |
+| Scheduled jobs | A systemd `.service` and `.timer`, deployed from your home workspace |
+| Tasks | A `justfile` or `Makefile`, run as `grip run -- just test` |
+| Scripted configuration | Any program that writes `gripsack.toml`. Gripsack reads data and runs no generator |
 
-Native packages, tasks and file-only profiles need no container runtime.
-There is no daemon: Docker Engine runs services, systemd owns timers.
+[Outside Gripsack](https://gripsack.dev/outside.html) has a worked recipe for each.
 
-## Start with one profile
-
-[Install `grip`](https://gripsack.dev/docs/install.html), then save this as
-`gripsack.ts` in its own repository (or run `grip init my-env`):
-
-<!-- example: examples/workspaces/14-managed-block/gripsack.ts -->
-```ts
-import {
-  defineWorkspace, file, literalText, managedBlock, profile, workspace,
-} from "@gripsack/core";
-
-const dotfiles = profile("dotfiles", {
-  files: [file({
-    content: literalText("export EDITOR=vi\n"),
-    destination: managedBlock("~/.profile", "gripsack-editor"),
-  })],
-});
-
-export default defineWorkspace(() => workspace({ outputs: [dotfiles] }));
-```
+## Install
 
 ```sh
-grip check            # validate
-grip plan dotfiles    # read the exact changes
-grip apply dotfiles   # generation 1
-grip generations      # what you can return to
-grip rollback         # return to it
+curl -fsSL https://gripsack.dev/install.sh | sh
+grip --version
 ```
 
-The managed block owns only the section between its markers; the rest of
-`~/.profile` stays yours. For files an application rewrites, use
-`trackedCopyTo`: your later edits are preserved, never silently overwritten.
+The script downloads the latest release, checks it against the published SHA-256 and puts `grip` in `~/.local/bin`. Releases are not signed: the checksum detects a corrupt download, not a replaced one. Later, `grip self-update` replaces the binary in place.
 
-## Grow the workspace
+## Documentation
 
-```sh
-grip update                         # resolve sources into gripsack.lock; review the diff
-grip build my-package               # realize a package without deploying anything
-grip run --env dev -- my-command    # run in a selected environment
-grip up postgres                    # start a service and wait for health
-grip task run my-task               # run a task; required services must be healthy
-grip down postgres                  # stop the container, keep its volumes
-```
-
-Complete, runnable workspaces live in [`examples/workspaces/`](examples/workspaces/)
-and each guide on the site is one: [packages](https://gripsack.dev/docs/packages.html),
-[environments](https://gripsack.dev/docs/environments.html),
-[profiles and dotfiles](https://gripsack.dev/docs/adopting.html),
-[services](https://gripsack.dev/docs/services.html),
-[tasks](https://gripsack.dev/docs/tasks.html),
-[schedules](https://gripsack.dev/docs/schedules.html),
-[review and saved plans](https://gripsack.dev/docs/review.html),
-[sharing](https://gripsack.dev/docs/sharing.html).
-
-## Safety, honestly
-
-- [How gripsack stays safe](https://gripsack.dev/docs/guarantees.html): the
-  rings, the Lean theorems, the storage assumptions, and the residual risks
-  (an external writer in the window between re-check and write, effects of
-  your own hooks and services, liveness).
-- [Safety and recovery](https://gripsack.dev/docs/safety.html): what apply
-  does step by step, what a crash leaves behind, ownership and drift.
-- The design is [the verified-foundation RFC](docs/rfcs/2026-11-08-verified-foundation.md); the proofs are
-  in [`proofs/`](proofs/) over [`crates/gripsack-kernel`](crates/gripsack-kernel).
-
-**Trust.** Running grip on a checkout on disk is consent: there is no
-approval step. The guardrail is the plan. `grip plan` lists hook bodies, fetch
-domains and destinations outside `~` that are new since this checkout's last
-successful apply, and `grip apply` asks about them on a terminal. Scripts pass
-`--yes`; without a terminal and without `--yes`, an apply with new items
-refuses and changes nothing, while one with nothing new just runs. What was
-reviewed is recorded per checkout path in `reviewed.json` by a successful
-`apply` only (`plan` never writes it, rollback leaves it alone); a second
-machine or a moved checkout asks once. A `--repo <git url>` is evaluated in the
-sandbox first, so the prompt can show what it declares, and is then trusted on
-first use per origin URL (`grip trust list`, `grip trust remove <url>`). The
-sandbox, not the prompt, is the boundary.
-
-Generations protect managed files and launchers. They do not undo a database
-migration, a scheduled task's effects or anything a hook did. Keep independent
-backups of anything irreplaceable.
-
-## Reference
-
-- [SDK reference](typescript/README.md) — every declaration and its contract
-- [Sharing reference](docs/sharing-reference.md) — the signed bundle format in full
-- [Agent skills](skills/) — `gripsack-adopt` and `gripsack-debug` for coding agents
-- [Design decisions (RFCs)](docs/rfcs/README.md), [tracked work](https://github.com/gripsack-dev/gripsack/issues) and [changelog](CHANGELOG.md)
+- [Get started](https://gripsack.dev/start.html): from an empty directory to a deployed home you can roll back
+- [Reference](https://gripsack.dev/reference.html): every table of `gripsack.toml` and every `grip` command
+- [Outside Gripsack](https://gripsack.dev/outside.html): services, scheduled jobs, tasks and generated configuration
+- On the wiki: [Changelog](https://github.com/gripsack-dev/gripsack/wiki/Changelog) · [FAQ](https://github.com/gripsack-dev/gripsack/wiki/FAQ) · [Coming from 0.6x](https://github.com/gripsack-dev/gripsack/wiki/Migrating-to-1.0) · [Operations](https://github.com/gripsack-dev/gripsack/wiki/Operations) · [Guarantees](https://github.com/gripsack-dev/gripsack/wiki/Guarantees) · [Design history](https://github.com/gripsack-dev/gripsack/wiki/Design-history)
 
 ## Development
 
 ```sh
-docker compose run --build --rm test      # fmt + clippy + cargo test
-docker compose run --build --rm ts-test   # TypeScript frontend tests
+python3 scripts/local_ci.py test          # fmt + clippy + cargo test, and the script tests
 docker compose run --build --rm e2e       # flow tests against the real binary
+docker compose run --build --rm audit     # cargo audit of both lockfiles
 docker compose run --build --rm proofs    # Lean proofs over the kernel translation
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for issue intake and design review, and
-[AGENTS.md](AGENTS.md) for engineering agreements.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for issue intake and design review, and [AGENTS.md](AGENTS.md) for engineering agreements. Report security problems as described in [SECURITY.md](SECURITY.md).
 
 MIT licensed.

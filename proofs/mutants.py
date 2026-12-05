@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mutant calibration for the `proofs` gate (plan/0056 §7).
+"""Mutant calibration for the `proofs` gate.
 
 Every moved kernel function gets at least one semantic mutation of its Rust
 source. For each: copy the crate, apply the mutation, translate it exactly as
@@ -8,16 +8,41 @@ translation in a scratch copy of the lake project, and require the build to
 FAIL inside the named theorem(s) — no other theorem may fail, and the
 translation itself must still type-check. Interpreted barrier mutants instead
 use the checked-in translation and must also exhibit the specified crash cut.
+
+A scratch build covers the theorem files that can tell the mutant from the
+committed kernel, plus the files declaring the mutant's named theorems, which
+are always built. proofs/Depends.lean reads, from the gate's own full build,
+which constants of the translation each theorem file reaches (through types,
+values, constructors, recursor rules and auxiliary constants, transitively
+over the translation and the theorem files), and from each translation a
+fingerprint of every constant's whole declaration (binder names and kinds,
+universe parameters, metadata, reducibility hints included). A constant also
+counts as changed when the attributes the generated source gives it differ.
+A theorem file that reaches no changed constant keeps every proof term the
+full build checked, over the same definitions, so it is not built again.
+Every file is built when the analysis cannot bound what changed: the
+translation's frame (imports, options, namespaces) differs, it gains a
+constant other than an auxiliary of a changed one, or a changed constant is
+in an attribute set tactics consult by name (`global_simps`). Theorem files
+with commands that declare nothing (`example`, `#eval`) are always built.
+
+PROOF_MUTANT_FULL=1 builds every file for every mutant. `mutants.py
+--self-check [names]` runs mutants (default: the first of each kernel source
+file) both ways and requires the same verdicts; gate.sh runs it when
+PROOF_MUTANT_SELFCHECK=1.
 """
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+import json
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 ROOT = Path(__file__).resolve().parent.parent
 PROOFS = ROOT / "proofs"
@@ -31,632 +56,480 @@ class Mutant:
     before: str
     after: str
     fails: tuple[str, ...]
-    # A positive proof over the mutant, and the independent module it imports.
-    witness: tuple[str, str] | None = None
-
-
-@dataclass(frozen=True, kw_only=True)
-class BarrierOmission(Mutant):
-    # Appended to the *mutated* module: Lean must accept the supplied concrete
-    # counterexample at exactly this implementation's `published` state.
-    cut: str
 
 
 MUTANTS = (
-    # CLASSIFY-001: numeric/generation identity must never grant commit authority
-    Mutant("classify-generation-commit", "selection.rs",
-           "            if current.same(&facts.target) {\n                Classification::Committed",
-           "            if current.generation().same(facts.target.generation()) {\n                Classification::Committed",
-           ("Gripsack.Kernel.classify_committed_iff", "Gripsack.Kernel.classify_uncommitted_iff",
-            "Gripsack.Kernel.classify_ambiguous_iff")),
-    # a fresh machine's interrupted first run is uncommitted, not ambiguous
-    Mutant("classify-fresh-ambiguous", "selection.rs",
-           "            None => Classification::Uncommitted,",
-           "            None => Classification::Ambiguous,",
-           ("Gripsack.Kernel.classify_uncommitted_iff", "Gripsack.Kernel.classify_ambiguous_iff")),
-    # current = previous ≠ target is uncommitted; swapping the arms commits a crashed roll-forward
-    Mutant("classify-previous-commit", "selection.rs",
-           "                        if current.same(&previous) {\n                            Classification::Uncommitted",
-           "                        if current.same(&previous) {\n                            Classification::Committed",
-           ("Gripsack.Kernel.classify_committed_iff", "Gripsack.Kernel.classify_uncommitted_iff")),
-    # transaction identity is byte-exact: ignoring the last byte is a different identity
+    Mutant("capture-before-intent-sync", "capture.rs",
+           "Phase::Candidate if consented => Command::ArchiveAndPlan,",
+           "Phase::Candidate if consented => Command::RenameNoReplace,",
+           ("Gripsack.Kernel.Capture.step_authority",)),
+    Mutant("capture-without-consent", "capture.rs",
+           "Phase::IntentSynced if consented => Command::RenameNoReplace,",
+           "Phase::IntentSynced if !consented => Command::RenameNoReplace,",
+           ("Gripsack.Kernel.Capture.step_authority",)),
+    Mutant("capture-replan-after-collision", "capture.rs",
+           "Phase::IntentSynced\n        | Phase::MovedAndSynced\n        | Phase::Collision",
+           "Phase::Collision => Command::ArchiveAndPlan,\n        Phase::IntentSynced\n        | Phase::MovedAndSynced",
+           ("Gripsack.Kernel.Capture.step_spent",)),
+    Mutant("capture-resume-occupied", "capture.rs",
+           "Phase::RecoveredVacant\n        | Phase::Retained",
+           "Phase::RecoveredIntent | Phase::RecoveredVacant\n        | Phase::Retained",
+           ("Gripsack.Kernel.Capture.step_spent",)),
     Mutant("transaction-identity-prefix", "selection.rs",
            "        while i < TRANSACTION_ID_BYTES {\n            if self.bytes[i] != other.bytes[i] {",
            "        while i + 1 < TRANSACTION_ID_BYTES {\n            if self.bytes[i] != other.bytes[i] {",
            ("Gripsack.Kernel.TransactionId.same_loop_spec",)),
-    # K4: nothing is planned while recovery/activation is pending
-    Mutant("gc-recovery-pending-ignored", "retention.rs",
-           "    if recovery_pending {\n        return GcAdmission::RecoveryPending;\n    }",
-           "    if recovery_pending && current.is_none() {\n        return GcAdmission::RecoveryPending;\n    }",
-           ("Gripsack.Kernel.admit_gc_spec",)),
-    # K4: a current generation without a directory is corruption, never admission
-    Mutant("gc-corrupt-current-admitted", "retention.rs",
-           "            if contains_generation(inventory.as_slice(), current) {\n                GcAdmission::Admitted\n            } else {\n                GcAdmission::CorruptCurrent\n            }",
-           "            if contains_generation(inventory.as_slice(), current) {\n                GcAdmission::Admitted\n            } else {\n                GcAdmission::Admitted\n            }",
-           ("Gripsack.Kernel.admit_gc_spec",)),
-    # K4: prune the OLDEST excess, never the newest retained generations
-    Mutant("gc-newest-prefix", "retention.rs",
-           "        let candidate = generations[i];",
-           "        let candidate = generations[generations.len() - 1 - i];",
-           ("Gripsack.Kernel.plan_prune_loop_spec",)),
-    # K4: the current generation is never pruned
-    Mutant("gc-prunes-current", "retention.rs",
-           "        if !names_generation(current, candidate) {\n            pruned.push(candidate);\n        }",
-           "        pruned.push(candidate);",
-           # `current` leaves the loop's signature, so the top-level proof breaks too
-           ("Gripsack.Kernel.plan_prune_loop_spec", "Gripsack.Kernel.plan_prune_spec")),
-    # K4: deletions ⊆ candidates − roots; inverting deletes exactly the roots
-    Mutant("gc-roots-in-deletion", "retention.rs",
-           "        if !rooted(manifests, external, candidates[i].path()) {",
-           "        if rooted(manifests, external, candidates[i].path()) {",
-           ("Gripsack.Kernel.plan_delete_loop_spec",)),
-    # K4: a workspace or schedule root does not protect its payload
-    Mutant("gc-external-roots-ignored", "retention.rs",
-           "    pinned(manifests, path) || contains_bytes(external, path)",
-           "    pinned(manifests, path)",
-           ("Gripsack.Kernel.rooted_spec",)),
-    # K4′: a retired generation that a retained one needs passes the closure
-    Mutant("gc-closure-ignores-needed", "retention.rs",
-           "            if required(manifests, generation) {\n                Some(Unclosed::Required { generation })",
-           "            if false {\n                Some(Unclosed::Required { generation })",
-           ("Gripsack.Kernel.closes_spec",)),
-    # K4′: a retained generation's predecessor outside the inventory passes the closure
-    Mutant("gc-closure-ignores-missing", "retention.rs",
-           "            if known(&manifest.facts.predecessors, inventory) {",
-           "            if true {",
-           ("Gripsack.Kernel.closes_spec",)),
-    # K4: a generation outside the prune plan (current, or within `keep`) is retired
-    Mutant("gc-retires-unpruned", "gc.rs",
-           "    if contains_generation(prune, generation) && !required(manifests, generation) {",
-           "    if !required(manifests, generation) {",
-           ("Gripsack.Kernel.Gc.fate_spec",)),
-    # K4: collection proceeds while recovery or activation is pending
-    Mutant("gc-pending-admitted", "gc.rs",
-           "    match admit_gc(facts.recovery_pending, facts.current, &facts.generations) {",
-           "    match admit_gc(false, facts.current, &facts.generations) {",
-           ("Gripsack.Kernel.Gc.on_inventory_spec",)),
-    # K4′: a manifest that is not the inventoried generation's is accepted
-    Mutant("gc-manifest-unchecked", "gc.rs",
-           "    if !facts.id.same(expected) {",
-           "    if false {",
-           ("Gripsack.Kernel.Gc.on_manifest_spec",)),
-    # K4: a preview acts
-    Mutant("gc-preview-collects", "gc.rs",
-           "                    Mode::Preview => {\n                        next.phase = Phase::Finished;\n                        (next, Command::Finish(Outcome::Previewed))\n                    }",
-           "                    Mode::Preview => {\n                        next.phase = Phase::SealingFloor;\n                        (next, Command::SealFloor)\n                    }",
-           ("Gripsack.Kernel.Gc.step_spec",)),
-    # removal re-check: the driver is not handed the inventoried object
-    Mutant("gc-remove-unstamped", "gc.rs",
-           "            let expect = state.candidates[candidate].stamp;",
-           "            let expect = Stamp {\n                filesystem: 0,\n                inode: 0,\n            };",
-           ("Gripsack.Kernel.Gc.remove_next_spec",)),
-    # order: a retired generation is skipped before the barrier
-    Mutant("gc-retirement-skipped", "gc.rs",
-           "        Phase::SealingFloor => match event {\n            Event::Done => {\n                let mut next = state;\n                next.index = 0;",
-           "        Phase::SealingFloor => match event {\n            Event::Done => {\n                let mut next = state;\n                next.index = 1;",
-           ("Gripsack.Kernel.Gc.step_spec",)),
-    # order: payloads go before the receipts' delegated retirement
-    Mutant("gc-remove-before-delegate", "gc.rs",
-           "                next.phase = Phase::Delegating;\n                (next, Command::Delegate)",
-           "                next.index = 0;\n                remove_next(next)",
-           ("Gripsack.Kernel.Gc.step_spec",)),
-    # inventory admission must refuse duplicates (strict, not weak, ascent)
     Mutant("generation-duplicate", "generation.rs",
            "        if ids[i - 1].number >= ids[i].number {",
            "        if ids[i - 1].number > ids[i].number {",
            ("Gripsack.Kernel.strictly_ascending_loop_spec",)),
-    # journal: the file barrier cannot be skipped
-    Mutant("journal-publication-file-barrier", "journal.rs",
-           "            Self::Stage => Self::SyncFile,",
-           "            Self::Stage => Self::PublishName,",
-           # Both the journal run and the interpreted publication use this successor.
-           ("Gripsack.Kernel.PublicationAction.successor_spec", "Gripsack.Kernel.JournalRun.step_spec",
-            "Gripsack.Protocol.Publication.extracted_agrees")),
-    # journal: a failed effect is never accepted
-    Mutant("journal-publication-failed-ack", "journal.rs",
-           "        if !succeeded || !action.same(self.next) {",
-           "        if !action.same(self.next) {",
-           ("Gripsack.Kernel.RecordPublication.acknowledge_spec",)),
-    # journal: a durable record only after the namespace barrier completed
-    Mutant("journal-publication-early-authority", "journal.rs",
-           "        if self.next.same(PublicationAction::Complete) {",
-           "        if self.next.same(PublicationAction::PublishName) {",
-           ("Gripsack.Kernel.RecordPublication.finish_spec",)),
-    # journal run (P1): the mutation follows the entry's namespace barrier, not its rename
-    Mutant("run-mutates-before-entry-barrier", "journal_run.rs",
-           "    let next = state.step.successor();\n    match next {\n        PublicationAction::Complete => {\n            let unit",
-           "    let next = state.step.successor();\n    match next.successor() {\n        PublicationAction::Complete => {\n            let unit",
-           ("Gripsack.Kernel.JournalRun.step_spec",), witness=("RunBeforeEntryBarrier", "+Protocol.Publication")),
-    # journal run (P1): the marker's namespace barrier precedes any unit
-    Mutant("run-ready-before-marker-barrier", "journal_run.rs",
-           "        PublicationAction::Complete => {\n            state.phase = Phase::Ready;",
-           "        PublicationAction::SyncNamespace => {\n            state.phase = Phase::Ready;",
-           ("Gripsack.Kernel.JournalRun.step_spec",)),
-    # journal run (P1): no entry before the prior is captured
-    Mutant("run-skips-prior-capture", "journal_run.rs",
-           "                state.observed = live;\n                state.phase = Phase::Capturing;",
-           "                state.observed = live;\n                return on_captured(state);\n                state.phase = Phase::Capturing;",
-           ("Gripsack.Kernel.JournalRun.on_observed_spec",)),
-    # journal run (P1): the act re-checks the plan's observation, not whatever is there
-    Mutant("run-ignores-plan-drift", "journal_run.rs",
-           "            if !live.same(&facts.expect) {",
-           "            if !live.same(&live) {",
-           ("Gripsack.Kernel.JournalRun.on_observed_spec",)),
-    # journal run: a unit is accepted only when its intended object landed
-    Mutant("run-landed-unchecked", "journal_run.rs",
-           "    if !lands(&facts.intended, &live) {",
-           "    if !lands(&facts.intended, &live) && unit == 0 {",
-           ("Gripsack.Kernel.JournalRun.on_landed_spec",)),
-    # journal run (P3): records are removed only after the flip is acknowledged
-    Mutant("run-cleans-before-flip", "journal_run.rs",
-           "            Event::Commit => {\n                let mut next = state;\n                next.phase = Phase::Flipping;\n                (next, Command::Flip)",
-           "            Event::Commit => {\n                let mut next = state;\n                next.committed = true;\n                next.phase = Phase::Settling;\n                (next, Command::Settle(Settle::Committed))",
-           ("Gripsack.Kernel.JournalRun.step_spec",)),
-    # journal run (P3): a run that journaled a destination never ends without a flip
-    Mutant("run-ends-after-mutation", "journal_run.rs",
-           "    if state.units != 0 {",
-           "    if state.units == u32::MAX {",
-           ("Gripsack.Kernel.JournalRun.on_end_spec",)),
-    # journal run (P3): the 0.19.2 order — the marker unlink without the record barrier
-    Mutant("run-cleanup-barrier-swapped", "journal_run.rs",
-           "        state.phase = Phase::SyncingRecords;\n        (state, Command::Barrier)",
-           "        state.phase = Phase::UnlinkingMarker;\n        (state, Command::Unlink(JournalName::Marker))",
-           ("Gripsack.Kernel.JournalRun.next_unlink_spec",)),
-    # recover (a): a foreign object that replaced the run's write is never restored over
-    Mutant("recover-guard-restores-foreign", "recover.rs",
-           "            } else {\n                Decision::Preserve\n            }",
-           "            } else {\n                Decision::Restore\n            }",
-           ("Gripsack.Kernel.decide_spec",)),
-    # recover (a): the restore must carry the observed object as the driver's re-check identity
-    Mutant("recover-guard-wrong-expect", "recover.rs",
-           "                    expect: live,\n                    effect: Effect::Restore(facts.prior),",
-           "                    expect: Live::Absent,\n                    effect: Effect::Restore(facts.prior),",
-           ("Gripsack.Kernel.on_observed_spec",)),
-    # recover (b): the 0.19.2 order — marker unlink before the record barrier
-    Mutant("recover-cleanup-barrier-swapped", "recover.rs",
-           "        state.phase = Phase::SyncingRecords;\n        (state, Command::Barrier(Scope::Journal))",
-           "        state.phase = Phase::UnlinkingMarker;\n        (state, Command::Unlink(JournalName::Marker))",
-           ("Gripsack.Kernel.next_unlink_spec",),
-           witness=("RecoverBeforeRecordBarrier", "+Protocol.CleanupDisk")),
-    # P3: off by one on the leaf count, entering cleanup without its last settlement.
-    Mutant("recover-skips-final-leaf", "recover.rs",
-           "    } else if state.index < state.journal.entries {",
-           "    } else if state.index < state.journal.entries.saturating_sub(1) {",
-           ("Gripsack.Kernel.proceed_spec",)),
-    # P3: return after unlinking the marker, without making its name durably absent.
-    Mutant("recover-returns-before-marker-sync", "recover.rs",
-           "                next.phase = Phase::SyncingMarker;\n                (next, Command::Barrier(Scope::Journal))",
-           "                next.phase = Phase::SyncingMarker;\n                finish(next)",
-           ("Gripsack.Kernel.step_spec",),
-           witness=("RecoverBeforeMarkerSync", "+Protocol.CleanupDisk")),
-    # recover (c): an object without a journal identity is mutated instead of refused
-    Mutant("recover-mutates-unrestorable", "recover.rs",
-           "        Live::Unsupported => Decision::Refuse,",
-           "        Live::Unsupported => Decision::Restore,",
-           ("Gripsack.Kernel.decide_spec",)),
-    # recover (d): a committed run is restored as if uncommitted
-    Mutant("recover-restores-committed-run", "recover.rs",
-           "                Classification::Committed => {\n                    state.verdict = Verdict::Committed;\n                    state.phase = Phase::SealingSelection;\n                    (state, Command::Barrier(Scope::Selection))\n                }",
-           "                Classification::Committed => {\n                    state.verdict = Verdict::Uncommitted;\n                    state.index = 0;\n                    proceed(state)\n                }",
-           ("Gripsack.Kernel.on_current_spec",)),
-    # K1 / FND-1: a record re-points an owned destination whatever is live now
-    Mutant("ownership-recorded-overwrites-live", "ownership.rs",
-           "            Recorded::Wrote(ident) => ident.same(object),",
-           "            Recorded::Wrote(_) => true,",
-           ("Gripsack.Kernel.decide_unit_k1", "Gripsack.Kernel.decide_unit_drift_never_written",
-            "Gripsack.Kernel.decide_unit_owned_drift_refused")),
-    # K1: where a link points confers ownership (the `$GRIPSACK_HOME` prefix rule)
-    Mutant("ownership-link-target-confers", "ownership.rs",
-           "            Recorded::Unrecorded => false,\n        }\n    }",
-           "            Recorded::Unrecorded => match object {\n                Ident::Link(_) => true,\n                Ident::File(_) => false,\n            },\n        }\n    }",
-           ("Gripsack.Kernel.decide_unit_k1", "Gripsack.Kernel.decide_unit_drift_never_written",
-            "Gripsack.Kernel.decide_unit_unrecorded_refused", "Gripsack.Kernel.decide_unit_identity_only")),
-    # K1: take-over without consent
-    Mutant("ownership-consent-ignored", "ownership.rs",
-           "        Intended::Obj(_) => consent.grants_take_over(),",
-           "        Intended::Obj(_) => true,",
-           ("Gripsack.Kernel.decide_unit_k1", "Gripsack.Kernel.decide_unit_drift_never_written",
-            "Gripsack.Kernel.decide_unit_owned_drift_refused", "Gripsack.Kernel.decide_unit_unrecorded_refused",
-            "Gripsack.Kernel.decide_unit_takeover_acquires")),
-    # K2 / R1-R2: rollback installs bytes that do not reproduce the target's record
-    Mutant("rollback-unretained-installed", "rollback.rs",
-           "            Bytes::Missing => false,",
-           "            Bytes::Missing => true,",
-           ("Gripsack.Kernel.Rollback.decide_restore_spec",
-            "Gripsack.Kernel.Rollback.decide_restore_unrestorable_refused")),
-    # K2: a write installs something other than the target's recorded identity
-    Mutant("rollback-installs-not-target", "rollback.rs",
-           "            } else {\n                Restore::Write(intended)\n            }",
-           "            } else {\n                Restore::Write(Intended::Removed)\n            }",
-           ("Gripsack.Kernel.Rollback.decide_restore_spec",)),
-    # K1 through rollback: consent assumed, drift overwritten
-    Mutant("rollback-drift-overwritten", "rollback.rs",
-           "        take_over: TakeOver::Withheld,",
-           "        take_over: TakeOver::Granted,",
-           ("Gripsack.Kernel.Rollback.decide_restore_spec",
-            "Gripsack.Kernel.Rollback.decide_restore_drift_kept")),
-    # FND-2: a write lands inside a published generation's directory
-    Mutant("rollback-writes-generation", "rollback.rs",
-           "        Place::Generation => false,",
-           "        Place::Generation => true,",
-           ("Gripsack.Kernel.Rollback.decide_restore_spec",)),
-    # a unit is reported restored whatever landed
-    Mutant("rollback-restored-unchecked", "rollback.rs",
-           "            if lands(&install, &live) {",
-           "            if lands(&install, &live) || true {",
-           ("Gripsack.Kernel.Rollback.on_landed_spec",)),
-    # the flip skips a unit (the first is never settled)
-    Mutant("rollback-flip-skips-unit", "rollback.rs",
-           "            state.plan = plan;\n            state.index = 0;",
-           "            state.plan = plan;\n            state.index = 1;",
-           ("Gripsack.Kernel.Rollback.on_plan_spec",)),
-    # R3: an unrestorable delegated unit is reported settled and the flip follows
-    Mutant("rollback-unrestorable-settled", "rollback.rs",
-           "            Event::Refused => {\n                let unit = state.index;\n                refuse(\n                    state,\n                    Refusal::Unrestorable {\n                        unit,\n                        dest: facts.dest,\n                    },\n                )\n            }",
-           "            Event::Refused => report(state, facts.dest, Settled::Delegated),",
-           ("Gripsack.Kernel.Rollback.on_delegated_spec",
-            "Gripsack.Kernel.Rollback.rollback_delegated_refusal_aborts")),
-    # directory fence (step 9): a rollback write at a destination the domain holds
-    Mutant("rollback-write-held", "rollback.rs",
-           "    if names(&state.holds, dest) {",
-           "    if false && names(&state.holds, dest) {",
-           ("Gripsack.Kernel.Rollback.on_unit_spec",)),
-    # directory fence: a directory step where a unit restores the target's record
-    Mutant("rollback-directory-claimed", "rollback.rs",
-           "    if names(&state.claimed, dest) {",
-           "    if false && names(&state.claimed, dest) {",
-           ("Gripsack.Kernel.Rollback.on_directory_spec",)),
-    # directory fence: a restored destination is not claimed
-    Mutant("rollback-claim-forgotten", "rollback.rs",
-           "fn records_write(target: &Target) -> bool {\n    match target {\n        Target::Wrote { .. } => true,",
-           "fn records_write(target: &Target) -> bool {\n    match target {\n        Target::Wrote { .. } => false,",
-           ("Gripsack.Kernel.Rollback.on_unit_spec",)),
-    # a refused directory step is reported settled and the flip follows
-    Mutant("rollback-directory-refusal-settled", "rollback.rs",
-           "            Event::Done => report(state, facts.dest, Settled::Directory),\n            Event::Refused => {",
-           "            Event::Done => report(state, facts.dest, Settled::Directory),\n            Event::Refused => report(state, facts.dest, Settled::Directory),\n            Event::Start => {",
-           ("Gripsack.Kernel.Rollback.on_directed_spec",
-            "Gripsack.Kernel.Rollback.rollback_directory_refusal_aborts")),
-    # a clear keeps the user's object silently and the shape change goes ahead
-    Mutant("rollback-clear-kept", "rollback.rs",
-           "            UnitDecision::Refuse(why) => {\n                if clears(&unit.target) {",
-           "            UnitDecision::Refuse(why) => {\n                if false && clears(&unit.target) {",
-           ("Gripsack.Kernel.Rollback.decide_restore_clear_refused",)),
-    # a clear brings the epoch's origin back where a directory must go
-    Mutant("rollback-clear-restores-origin", "rollback.rs",
-           "        Target::Cleared(origin) => match origin {\n            Intended::Removed => Some(Intended::Removed),\n            Intended::Obj(_) => None,\n        },",
-           "        Target::Cleared(origin) => Some(*origin),",
-           ("Gripsack.Kernel.Rollback.decide_restore_spec",)),
-    # a unit out of stage order (a clear after a shape change) is accepted
-    Mutant("rollback-out-of-order", "rollback.rs",
-           "    let next = unit_stage(&facts.target, &facts.when);\n    if !ordered(&state.stage, &next) {",
-           "    let next = unit_stage(&facts.target, &facts.when);\n    if false && !ordered(&state.stage, &next) {",
-           ("Gripsack.Kernel.Rollback.on_unit_spec",
-            "Gripsack.Kernel.Rollback.rollback_unit_out_of_stage_aborts")),
-    # K6: a flip (rollback's reselection, apply's publication) reuses the
-    # transaction it replaces
-    Mutant("rollback-reused-transaction", "selection.rs",
+    Mutant("flip-reused-transaction", "selection.rs",
            "            }) => !transaction.same(replaced),",
            "            }) => true,",
            ("Gripsack.Kernel.fresh_spec",)),
-    # FND-2: a target without its own profile is admitted (the backfill's premise)
-    Mutant("rollback-profile-ignored", "rollback.rs",
-           "        Profile::Missing => Some(Refusal::ProfileMissing),",
-           "        Profile::Missing => None,",
-           ("Gripsack.Kernel.Rollback.admit_spec",)),
-    # K5: the bytes after the last block are kept
     Mutant("block-splice-drops-tail", "block.rs",
            "    out.extend_from_slice(&text[cursor..]);\n    out\n}",
            "    out\n}",
            # the loop no longer hands back its cursor, so its lemma breaks too
            ("Gripsack.Kernel.Block.splice_loop_ok", "Gripsack.Kernel.Block.splice_ok",
             "Gripsack.Kernel.Block.splice_single")),
-    # K5: the replacement goes in once, at the first block
     Mutant("block-splice-every-span", "block.rs",
            "        if i == 0 {\n            out.extend_from_slice(replacement);",
            "        if i < blocks.len() {\n            out.extend_from_slice(replacement);",
            ("Gripsack.Kernel.Block.splice_loop_ok",)),
-    # K5: a text without a final newline gets one before an appended block
     Mutant("block-append-no-separator", "block.rs",
            "    if text.len() > 0 && text[text.len() - 1] != b'\\n' {",
            "    if false {",
            ("Gripsack.Kernel.Block.append_ok",)),
-    # K5: the splice's precondition is checked, never assumed
     Mutant("block-overlapping-spans", "block.rs",
            "        if span.start < cursor || span.end <= span.start || span.end > len {",
            "        if span.end <= span.start || span.end > len {",
            ("Gripsack.Kernel.Block.ordered_ok",)),
-    # idempotence: an output that does not read back as written is refused
     Mutant("block-upsert-unchecked", "block.rs",
            "    if settled(&out, owner, &rendered, &normalized, &newline, &sha, mode) {",
            "    if true {",
            ("Gripsack.Kernel.Block.upsert_ok",)),
-    # idempotence: the block found in the output is the rendered block
     Mutant("block-settled-ignores-bytes", "block.rs",
            "    if !holds(out, found.start, found.end, rendered) || !newline_of(out).same(newline) {",
            "    if !newline_of(out).same(newline) {",
            ("Gripsack.Kernel.Block.settled_ok",)),
-    # K1 for blocks: an edited block is not intact
     Mutant("block-edited-intact", "block.rs",
            "        && same_digest(&record.hash, &only.content)\n        && only.marked",
            "        && same_digest(&record.hash, &only.content)",
            ("Gripsack.Kernel.Block.intact_true",)),
-    # K1 for blocks: every block's mode record participates
     Mutant("block-mode-evidence-ignored", "block.rs",
            "        if other_mode(&blocks[i].mode, live) {\n            return true;",
            "        if false {\n            return true;",
            ("Gripsack.Kernel.Block.mode_conflict_false",)),
-    # K1 for blocks: a link or directory at the hosting path is never spliced
     Mutant("block-foreign-written", "block.rs",
            "        Host::Foreign => BlockDecision::Refuse(BlockRefusal::Foreign),",
            "        Host::Foreign => BlockDecision::Write,",
            ("Gripsack.Kernel.Block.deploy_facts",)),
-    # rollback: a retained payload that is not the record is never restored
     Mutant("block-restore-mismatch-written", "block.rs",
            "BlockDecision::Write => BlockDecision::Refuse(BlockRefusal::Unrestorable),",
            "BlockDecision::Write => BlockDecision::Write,",
            ("Gripsack.Kernel.Block.decide_block_restore_exact",)),
-    # P4: an interrupted Started attempt replays under the same attempt number
-    Mutant("activation-interrupted-attempt", "activation.rs",
-           "            Some(next) => StartDecision::Start(next),",
-           "            Some(_) => StartDecision::Start(*attempt),",
-           ("Gripsack.Kernel.Activation.next_attempt_spec",)),
-    # P4: a stale outcome settles an attempt that is not the one in flight
-    Mutant("activation-stale-outcome", "activation.rs",
-           "            if active.same(attempt) {",
-           "            if !active.same(attempt) {",
-           ("Gripsack.Kernel.Activation.finish_attempt_spec",)),
-    # P4: supersession leaves an interrupted attempt Started (replayable)
-    Mutant("activation-supersession", "activation.rs",
-           "        IntentState::Started { attempt } => IntentState::Superseded {\n            last_attempt: Some(*attempt),\n        },",
-           "        IntentState::Started { attempt } => IntentState::Started { attempt: *attempt },",
-           ("Gripsack.Kernel.Activation.supersede_spec",)),
-    # P4: the hook launches before its Started record is durable
-    Mutant("activation-launch-before-start", "activation.rs",
-           "            StartDecision::Start(attempt) => {\n                persist(state, Phase::Starting, IntentState::Started { attempt })\n            }",
-           "            StartDecision::Start(attempt) => {\n                state.phase = Phase::Running;\n                state.record = IntentState::Started { attempt };\n"
-           "                let intent = state.index;\n                let expect = state.batch.selection;\n"
-           "                (state, Command::RunHook { intent, attempt, expect })\n            }",
-           ("Gripsack.Kernel.Activation.on_intent_spec",)),
-    # P4: an outcome is recorded before the hook returned
-    Mutant("activation-early-success", "activation.rs",
-           "            (\n                state,\n                Command::RunHook {\n                    intent,\n                    attempt,\n                    expect,\n                },\n            )",
-           "            let _ = (intent, expect);\n            persist(state, Phase::Settling, IntentState::Succeeded { attempt })",
-           ("Gripsack.Kernel.Activation.on_started_spec",)),
-    # P4: the selection check compares generations only (a rollback's
-    # reselection of the same generation would authorize a stale batch)
-    Mutant("activation-generation-bound", "activation.rs",
-           "        Some(current) => current.same(batch),",
-           "        Some(current) => current.generation().same(batch.generation()),",
-           ("Gripsack.Kernel.Activation.bound_spec",)),
-    # P4: hooks run whatever `current` is (a superseded batch runs)
-    Mutant("activation-superseded-runs", "activation.rs",
-           "    if bound(&current, &state.batch.selection) {",
-           "    if true {",
-           ("Gripsack.Kernel.Activation.on_current_spec",)),
-    # P4, not at-least-once: a settled intent is read again instead of passed
-    Mutant("activation-settled-reread", "activation.rs",
-           "        Phase::Superseding | Phase::Settling => match event {\n            Event::Done => advance(state),",
-           "        Phase::Superseding | Phase::Settling => match event {\n            Event::Done => proceed(state),",
-           ("Gripsack.Kernel.Activation.step_spec",)),
-    # P4: supersession rewrites terminal records
-    Mutant("activation-terminal-rewritten", "activation.rs",
-           "            if terminal(&record) {\n                advance(state)",
-           "            if false {\n                advance(state)",
-           ("Gripsack.Kernel.Activation.on_intent_spec",)),
-    # the pending pointer is cleared without the receipt
-    Mutant("activation-clear-before-archive", "activation.rs",
-           "        state.phase = Phase::Archiving;\n        (state, Command::Archive)",
-           "        state.phase = Phase::Clearing;\n        (state, Command::Clear)",
-           ("Gripsack.Kernel.Activation.proceed_spec",)),
-    # K6: allocation ignores the durable high-water floor (gc retired the tip)
     Mutant("publication-allocate-ignores-floor", "publication.rs",
            "    match later(later(observed.current, observed.newest), observed.floor) {",
            "    match later(observed.current, observed.newest) {",
            ("Gripsack.Kernel.Publication.allocate_exceeds_floor",)),
-    # K6: the floor moves to the retained maximum even when that is lower
     Mutant("publication-floor-lowered", "publication.rs",
            "    match later(observed, retained) {",
            "    match retained {",
            ("Gripsack.Kernel.Publication.floor_never_lowers",)),
-    # K6: a run that repaired the disk is called vacuous (0.18.1)
     Mutant("publication-vacuous-touched", "publication.rs",
            "        Some(_) => facts.unchanged && !facts.touched,",
            "        Some(_) => facts.unchanged,",
            ("Gripsack.Kernel.Publication.vacuous_spec",)),
-    # K6: an existing generation is published over
     Mutant("publication-overwrites-published", "publication.rs",
            "    } else if facts.exists {",
            "    } else if false {",
            ("Gripsack.Kernel.Publication.admit_publication_spec",)),
-    # K6: a number at or below the floor is published
     Mutant("publication-below-floor", "publication.rs",
            "    } else if !above(facts.allocated, facts.floor) {",
            "    } else if false {",
            ("Gripsack.Kernel.Publication.admit_publication_spec",)),
-    # K6: apply flips under a transaction it did not check is fresh
     Mutant("publication-unchecked-transaction", "publication.rs",
            "    if !fresh(&facts.reserved, &facts.previous) {",
            "    if false {",
            ("Gripsack.Kernel.Publication.admit_publication_spec",)),
-    # K2 for apply: a deploy installs something other than its intended identity
-    Mutant("apply-installs-not-intent", "apply.rs",
-           "            Write::Create => Some(Intended::Obj(*ident)),",
-           "            Write::Create => Some(Intended::Removed),",
-           ("Gripsack.Kernel.Apply.decide_apply_spec",)),
-    # K2 for apply: a take-over installs the declared mode, not the adoption
-    Mutant("apply-takeover-ignores-adoption", "apply.rs",
-           "            Write::TakeOver => Some(Intended::Obj(*adopted)),",
-           "            Write::TakeOver => Some(Intended::Obj(*ident)),",
-           ("Gripsack.Kernel.Apply.decide_apply_spec",)),
-    # K1 through apply: consent assumed, drift overwritten
-    Mutant("apply-consent-assumed", "apply.rs",
-           "    match decide_unit(&unit.recorded, live, &asked(&unit.want), &unit.consent) {",
-           "    match decide_unit(&unit.recorded, live, &asked(&unit.want), &Consent { take_over: crate::ownership::TakeOver::Granted }) {",
-           # (decide_apply_drift_never_written is a corollary of the spec)
-           ("Gripsack.Kernel.Apply.decide_apply_spec", "Gripsack.Kernel.Apply.decide_apply_refused")),
-    # a replaced owned link is kept silently instead of stopping the run
-    Mutant("apply-drift-stop-kept", "apply.rs",
-           "            UnitRefusal::Drifted => stops(&unit.drift),",
-           "            UnitRefusal::Drifted => false,",
-           ("Gripsack.Kernel.Apply.decide_apply_refused",)),
-    # a refused unit is reported settled and the run goes on to the flip
-    Mutant("apply-refused-settled", "apply.rs",
-           "        Step::Leave(settled) => report(state, dest, settled),\n        Step::Refuse(refusal) => refuse(state, refusal),",
-           "        Step::Leave(settled) => report(state, dest, settled),\n        Step::Refuse(_) => report(state, dest, Settled::Already),",
-           ("Gripsack.Kernel.Apply.on_observed_spec", "Gripsack.Kernel.Apply.apply_refused_aborts")),
-    # a unit is reported applied whatever landed
-    Mutant("apply-applied-unchecked", "apply.rs",
-           "            if lands(&install, &live) {",
-           "            if lands(&install, &live) || true {",
-           ("Gripsack.Kernel.Apply.on_landed_spec",)),
-    # FND-3: a release is examined although a deploy of this run claims it
-    Mutant("apply-release-ignores-claims", "apply.rs",
-           "            if covered(&state.declared, facts.dest, &facts.slot) {",
-           "            if false && covered(&state.declared, facts.dest, &facts.slot) {",
-           ("Gripsack.Kernel.Apply.on_unit_spec",)),
-    # FND-3: a whole-object release is not covered by a deploy at its destination
-    Mutant("apply-release-whole-uncovered", "apply.rs",
-           "        Slot::Whole => true,\n        Slot::Block(owner) => match claim.slot {",
-           "        Slot::Whole => false,\n        Slot::Block(owner) => match claim.slot {",
-           ("Gripsack.Kernel.Apply.covers_spec",)),
-    # a unit out of stage order (a deploy after releases began) is accepted:
-    # it could claim a released destination
-    Mutant("apply-deploy-after-release", "apply.rs",
-           "    let next = unit_stage(&facts.want);\n    if !ordered(&state.stage, &next) {",
-           "    let next = unit_stage(&facts.want);\n    if false && !ordered(&state.stage, &next) {",
-           ("Gripsack.Kernel.Apply.on_unit_spec", "Gripsack.Kernel.Apply.apply_no_deploy_after_release",
-            "Gripsack.Kernel.Apply.apply_unit_out_of_stage_aborts")),
-    # the flip skips a unit: the index advances by two
-    Mutant("apply-flip-skips-unit", "apply.rs",
-           "    match state.index.checked_add(1) {",
-           "    match state.index.checked_add(2) {",
-           ("Gripsack.Kernel.Apply.advance_spec",)),
-    # the mutated flag: the commit is judged as if nothing touched the disk
-    Mutant("apply-touched-ignored", "apply.rs",
-           "        touched: mutated,",
-           "        touched: false,",
-           ("Gripsack.Kernel.Apply.commit_facts_ok",)),
-    # the mutated flag: a landed unit does not record that the disk changed
-    Mutant("apply-landed-not-mutated", "apply.rs",
-           "            if lands(&install, &live) {\n                state.mutated = true;",
-           "            if lands(&install, &live) {",
-           ("Gripsack.Kernel.Apply.on_landed_spec",)),
-    # directory fence (step 9): a directory step out of stage order is commanded
-    Mutant("apply-directory-out-of-order", "apply.rs",
-           "    let next = stage(&facts.action);\n    if !ordered(&state.stage, &next) {",
-           "    let next = stage(&facts.action);\n    if false && !ordered(&state.stage, &next) {",
-           ("Gripsack.Kernel.Apply.on_directory_spec",
-            "Gripsack.Kernel.Apply.apply_directory_out_of_stage_aborts")),
-    # directory fence: a directory step at a destination a deploy claims
-    Mutant("apply-directory-claimed", "apply.rs",
-           "    if claimed(&state.declared, dest) {",
-           "    if false && claimed(&state.declared, dest) {",
-           ("Gripsack.Kernel.Apply.on_directory_spec",)),
-    # directory fence: a deploy written over a destination the domain holds
-    Mutant("apply-deploy-held", "apply.rs",
-           "        Want::Deploy { .. } => {\n            if names(&state.holds, facts.dest) {",
-           "        Want::Deploy { .. } => {\n            if false && names(&state.holds, facts.dest) {",
-           ("Gripsack.Kernel.Apply.on_unit_spec",)),
-    # directory fence: a release examined (and written) at a held destination
-    Mutant("apply-release-held-written", "apply.rs",
-           "            } else if names(&state.holds, facts.dest) {",
-           "            } else if false && names(&state.holds, facts.dest) {",
-           ("Gripsack.Kernel.Apply.on_unit_spec",)),
-    # directory fence: a clear written over a destination the domain holds
-    Mutant("apply-clear-held", "apply.rs",
-           "        Want::Clear(_) => {\n            if names(&state.holds, facts.dest) {",
-           "        Want::Clear(_) => {\n            if false && names(&state.holds, facts.dest) {",
-           ("Gripsack.Kernel.Apply.on_unit_spec",)),
-    # a hold is not recorded: later units are never checked against it
-    Mutant("apply-hold-forgotten", "apply.rs",
-           "        state.holds.push(dest);\n        report(state, dest, Settled::Held)",
-           "        report(state, dest, Settled::Held)",
-           ("Gripsack.Kernel.Apply.on_directory_spec",)),
-    # a clear brings the epoch's origin back where a directory must go
-    Mutant("apply-clear-restores-origin", "apply.rs",
-           "            Write::Replace => match origin {\n                Intended::Removed => Some(Intended::Removed),\n                Intended::Obj(_) => None,\n            },",
-           "            Write::Replace => Some(*origin),",
-           ("Gripsack.Kernel.Apply.decide_apply_spec",)),
-    # a clear keeps the user's object silently instead of refusing the run
-    Mutant("apply-clear-drift-kept", "apply.rs",
-           "        Want::Clear(_) => true,",
-           "        Want::Clear(_) => false,",
-           ("Gripsack.Kernel.Apply.decide_apply_clear_refused",)),
-    # a refused directory step is reported settled and the run goes on to the flip
-    Mutant("apply-directory-refusal-settled", "apply.rs",
-           "            Event::Refused => {\n                let unit = state.index;\n                refuse(\n                    state,\n                    Refusal::Directory {",
-           "            Event::Refused => {\n                let unit = state.index;\n                let _ = unit;\n                report(state, facts.dest, Settled::Directory { mutated: false })\n            }\n            Event::Start => {\n                let unit = state.index;\n                refuse(\n                    state,\n                    Refusal::Directory {",
-           ("Gripsack.Kernel.Apply.on_directed_spec",
-            "Gripsack.Kernel.Apply.apply_directory_refusal_aborts")),
-    # a directory step that changed the disk does not set the mutated flag
-    Mutant("apply-directory-mutation-ignored", "apply.rs",
-           "            Event::Directed { mutated } => {\n                if mutated {\n                    state.mutated = true;\n                }",
-           "            Event::Directed { mutated } => {",
-           ("Gripsack.Kernel.Apply.on_directed_spec",)),
-    # a hold is executed by the host as a directory step
-    Mutant("directory-hold-commanded", "directory.rs",
-           "        Action::Hold => false,",
-           "        Action::Hold => true,",
-           ("Gripsack.Kernel.Directory.commands_spec",)),
-    # K6: an unpublishable commit is published and flipped anyway
-    Mutant("apply-unpublishable-published", "apply.rs",
-           "        Commit::Refuse(why) => refuse(state, Refusal::Unpublishable(why)),",
-           "        Commit::Refuse(_) => {\n            state.phase = Phase::Publishing;\n            state.commit = Some(facts);\n            (state, Command::Publish(facts.allocated))\n        }",
-           ("Gripsack.Kernel.Apply.on_commit_spec",)),
-
-    # ---- update accounting and lock publication (F2 step 10a) ----
-    # a report out of position is admitted (a skipped or repeated entry counts)
-    Mutant("survey-report-position", "update_survey.rs",
-           "        if self.invalid || reported != counted || counted == self.selected {",
-           "        if self.invalid || counted == self.selected {",
-           ("Gripsack.Kernel.UpdateSurvey.record_spec",)),
-    # a report beyond the selection is admitted (counted exceeds selected)
-    Mutant("survey-selected-bound", "update_survey.rs",
-           "        if self.invalid || reported != counted || counted == self.selected {",
-           "        if self.invalid || reported != counted {",
-           ("Gripsack.Kernel.UpdateSurvey.record_spec",)),
-    # a failed entry is counted as skipped, so the lock could be published
-    Mutant("survey-failure-accounting", "update_survey.rs",
-           "            UpdateDisposition::Failed => self.failed += 1,",
-           "            UpdateDisposition::Failed => self.skipped += 1,",
-           ("Gripsack.Kernel.UpdateSurvey.record_spec",)),
-    # a rejected report does not poison the survey
-    Mutant("survey-invalid-revival", "update_survey.rs",
-           "            self.invalid = true;",
-           "            self.invalid = false;",
-           ("Gripsack.Kernel.UpdateSurvey.record_spec",)),
-    # a partial survey yields a summary
-    Mutant("survey-partial-finish", "update_survey.rs",
-           "        if self.invalid || reported != self.selected || self.counted() != self.selected {",
-           "        if self.invalid || reported != self.selected {",
-           ("Gripsack.Kernel.UpdateSurvey.finish_spec", "Gripsack.Kernel.UpdateSurvey.finish_complete")),
-    # a change hides a failure in the outcome
-    Mutant("survey-error-precedence", "update_survey.rs",
-           "        if self.counts.failed != 0 {",
-           "        if self.counts.failed != 0 && self.counts.changed == 0 {",
-           ("Gripsack.Kernel.UpdateSurvey.outcome_spec",)),
-    # `--check` publishes the lock
-    Mutant("survey-check-publication", "update_survey.rs",
-           "            UpdateMode::Check => false,",
-           "            UpdateMode::Check => self.counts.failed == 0 && self.counts.changed != 0,",
-           ("Gripsack.Kernel.UpdateSurvey.publishes_lock_spec",)),
-    # an unchanged survey rewrites the lock
-    Mutant("survey-unchanged-publication", "update_survey.rs",
-           "            UpdateMode::Publish => self.counts.failed == 0 && self.counts.changed != 0,",
-           "            UpdateMode::Publish => self.counts.failed == 0,",
-           ("Gripsack.Kernel.UpdateSurvey.publishes_lock_spec",)),
-    BarrierOmission("storage-publication-file-barrier", "Protocol/Publication.lean",
-                    "  | .SyncFile => s.syncFile r.inode", "  | .SyncFile => s",
-                    ("Gripsack.Protocol.Publication.published_record",),
-                    cut="""i.link exampleRecord.dst = some exampleRecord.inode ∧
-    (i.file exampleRecord.inode).bytes = [] ∧ (i.file exampleRecord.inode).bytes ≠ exampleRecord.value.bytes :=
-  omitted_file_barrier_loses_bytes"""),
-    BarrierOmission("storage-publication-namespace-barrier", "Protocol/Publication.lean",
-                    "  | .SyncNamespace => s.syncDir r.dst.parent", "  | .SyncNamespace => s",
-                    ("Gripsack.Protocol.Publication.published_record",),
-                    cut="""i.link exampleRecord.dst = none ∧ i.file exampleRecord.inode = exampleRecord.value :=
-  omitted_directory_barrier_loses_name"""),
+    Mutant("select-subset-not-strict", "select.rs",
+           "    within(&a.body, &b.body) && !within(&b.body, &a.body)\n}",
+           "    within(&a.body, &b.body)\n}",
+           ("Gripsack.Kernel.Select.beats_eq",)),
+    Mutant("select-lone-unbeaten-wins", "select.rs",
+           "            if open.len() == 1 && !beats_every(&facts, preference, open[0]) {",
+           "            if false {",
+           ("Gripsack.Kernel.Select.select_infer_spec",)),
+    Mutant("select-admits-junk", "select.rs",
+           "    facts.linux && facts.x64 && !facts.junk",
+           "    facts.linux && facts.x64",
+           ("Gripsack.Kernel.Select.candidate_spec",)),
+    Mutant("select-first-of-several", "select.rs",
+           "    if found.len() == 1 {\n        Pick::One(found[0])",
+           "    if found.len() >= 1 {\n        Pick::One(found[0])",
+           ("Gripsack.Kernel.Select.settle_spec",)),
+    Mutant("select-named-skips-last", "select.rs",
+           "    while i < names.len() {\n        if glob::matches(&asset.pattern, &names[i]) {",
+           "    while i + 1 < names.len() {\n        if glob::matches(&asset.pattern, &names[i]) {",
+           ("Gripsack.Kernel.Select.matching_spec",)),
+    Mutant("select-libc-ignored", "select.rs",
+           "    let libc = if preferred(&facts.libc, preference) {\n        0\n    } else {\n        2\n    };",
+           "    let libc = if preferred(&facts.libc, preference) {\n        0\n    } else {\n        0\n    };",
+           ("Gripsack.Kernel.Select.rank_spec",)),
+    Mutant("select-noncandidate-open", "select.rs",
+           "    candidate(&facts[i]) && !beaten(facts, preference, i)",
+           "    !beaten(facts, preference, i)",
+           ("Gripsack.Kernel.Select.open_spec",)),
+    Mutant("select-beaten-by-noncandidate", "select.rs",
+           "    j != i && candidate(&facts[j]) && beats(&facts[j], &facts[i], preference)",
+           "    j != i && beats(&facts[j], &facts[i], preference)",
+           ("Gripsack.Kernel.Select.outranks_spec",)),
+    Mutant("select-lowercase-overflows", "select.rs",
+           "        byte + 32\n",
+           "        byte + 200\n",
+           ("Gripsack.Kernel.Select.lower_total",)),
+    Mutant("glob-star-stalls", "glob.rs",
+           "                mark += 1;\n                n = mark;",
+           "                mark += 0;\n                n = mark;",
+           ("Gripsack.Kernel.Glob.matches_total",)),
+    Mutant("tree-strips-lone-file", "tree.rs",
+           "        i += 1;\n    }\n    below\n}",
+           "        i += 1;\n    }\n    true\n}",
+           ("Gripsack.Kernel.Tree.rooted_spec",)),
+    Mutant("tree-library-is-command", "tree.rs",
+           "        Kind::Program | Kind::Script => true,\n        Kind::Dir | Kind::Library | Kind::Other => false,",
+           "        Kind::Program | Kind::Script | Kind::Library => true,\n        Kind::Dir | Kind::Other => false,",
+           ("Gripsack.Kernel.Tree.executable_spec",)),
+    Mutant("tree-bin-tier-skipped", "tree.rs",
+           "    let bin = tier(entries, strip, &Tier::Bin);\n    if !bin.is_empty() {",
+           "    let bin = tier(entries, strip, &Tier::Bin);\n    if false {",
+           ("Gripsack.Kernel.Tree.commands_spec",)),
+    # MACH-1: both claims of one key are kept
+    Mutant("layer-keeps-both-claims", "layer.rs",
+           "            out.push(later(held, claim));",
+           "            out.push(held);\n            out.push(claim);",
+           ("Gripsack.Kernel.Layer.place_loop_spec",)),
+    # MACH-1: a claim on a key greater than every key so far is dropped
+    Mutant("layer-drops-last-key", "layer.rs",
+           "    if !placed {\n        out.push(claim);\n    }",
+           "    if false {\n        out.push(claim);\n    }",
+           # the loop no longer hands the claim back, so its lemma breaks too
+           ("Gripsack.Kernel.Layer.place_loop_spec", "Gripsack.Kernel.Layer.place_spec")),
+    # MACH-2: the earliest layer wins
+    Mutant("layer-earliest-layer", "layer.rs",
+           "    if a.layer < b.layer { b } else { a }",
+           "    if a.layer < b.layer { a } else { b }",
+           ("Gripsack.Kernel.Layer.later_spec",)),
+    # MACH-3: the first claim seen for a key wins
+    Mutant("layer-first-claim-seen", "layer.rs",
+           "            out.push(later(held, claim));",
+           "            out.push(held);",
+           ("Gripsack.Kernel.Layer.place_loop_spec",)),
+    Mutant("mirror-prefix-short-by-one", "mirror.rs",
+           "    while i < prefix.len() {\n        if url[i] != prefix[i] {",
+           "    while i + 1 < prefix.len() {\n        if url[i] != prefix[i] {",
+           ("Gripsack.Kernel.Mirror.starts_loop_spec",)),
+    # MIR-1: the first matching rule, then the shortest
+    Mutant("mirror-first-match", "mirror.rs",
+           "            if rules[held].from.len() < rules[candidate].from.len() {",
+           "            if false {",
+           ("Gripsack.Kernel.Mirror.prefer_spec",)),
+    Mutant("mirror-shortest-match", "mirror.rs",
+           "            if rules[held].from.len() < rules[candidate].from.len() {",
+           "            if rules[held].from.len() > rules[candidate].from.len() {",
+           ("Gripsack.Kernel.Mirror.prefer_spec",)),
+    # MIR-2: a URL no rule matches is changed; a byte of the rest is lost
+    Mutant("mirror-rewrites-unmatched", "mirror.rs",
+           "        None => out.extend_from_slice(url),",
+           "        None => {}",
+           ("Gripsack.Kernel.Mirror.rewrite_identity",)),
+    Mutant("mirror-drops-a-byte", "mirror.rs",
+           "            out.extend_from_slice(&url[rules[index].from.len()..]);",
+           "            out.extend_from_slice(&url[rules[index].from.len() + 1..]);",
+           ("Gripsack.Kernel.Mirror.rewrite_keeps_rest",)),
+    # MIR-2, MIR-3: the result is rewritten again; the digest is not the argument
+    Mutant("mirror-rewrites-twice", "mirror.rs",
+           "        url: rewrite(rules, url),",
+           "        url: rewrite(rules, &rewrite(rules, url)),",
+           ("Gripsack.Kernel.Mirror.route_keeps_digest",)),
+    Mutant("mirror-other-digest", "mirror.rs",
+           "        url: rewrite(rules, url),\n        sha256,",
+           "        url: rewrite(rules, url),\n        sha256: Digest::from_bytes([0; 32]),",
+           ("Gripsack.Kernel.Mirror.route_keeps_digest",)),
+    # NET-1: a token for a prefix that does not start the URL; an empty prefix
+    Mutant("bearer-ignores-prefix", "mirror.rs",
+           "    if holders[candidate].is_empty() || !starts(url, &holders[candidate]) {",
+           "    if holders[candidate].is_empty() {",
+           ("Gripsack.Kernel.Mirror.hold_spec",)),
+    Mutant("bearer-empty-prefix", "mirror.rs",
+           "    if holders[candidate].is_empty() || !starts(url, &holders[candidate]) {",
+           "    if !starts(url, &holders[candidate]) {",
+           ("Gripsack.Kernel.Mirror.hold_spec",)),
+    # a redirect gains a token: the one for the hop, not the one the caller named
+    Mutant("sent-gains-a-token", "mirror.rs",
+           "                if found == index {\n                    Some(index)\n                } else {\n                    None\n                }",
+           "                if found == index {\n                    Some(index)\n                } else {\n                    Some(found)\n                }",
+           ("Gripsack.Kernel.Mirror.sent_never_gains",)),
+    Mutant("sent-keeps-a-token", "mirror.rs",
+           "            None => None,\n        },\n        None => None,",
+           "            None => Some(index),\n        },\n        None => None,",
+           ("Gripsack.Kernel.Mirror.sent_never_gains",)),
+    # LOCK-1: the last declared tool gets no action
+    Mutant("lock-drops-a-declared-tool", "lock.rs",
+           "    while i < declared.len() {\n        let (name, spec) = declared[i];",
+           "    while i + 1 < declared.len() {\n        let (name, spec) = declared[i];",
+           ("Gripsack.Kernel.Lock.plan_loop0_spec",)),
+    # LOCK-1: a tool that left the file stays in the lock
+    Mutant("lock-keeps-an-undeclared-tool", "lock.rs",
+           "        if find(declared, name).is_none() {\n            out.push((name, Action::Drop));\n        }",
+           "        if find(declared, name).is_none() {\n            out.push((name, Action::Keep));\n        }",
+           ("Gripsack.Kernel.Lock.plan_loop1_spec",)),
+    # LOCK-2: `Update(names)` moves a tool it does not name; `Complete` moves a pin
+    Mutant("lock-update-moves-unnamed", "lock.rs",
+           "        Request::Update(names) => named(names, name),",
+           "        Request::Update(_) => true,",
+           ("Gripsack.Kernel.Lock.moves_spec",)),
+    Mutant("lock-complete-moves", "lock.rs",
+           "        Request::Complete => false,\n        Request::UpdateAll => true,",
+           "        Request::Complete => true,\n        Request::UpdateAll => true,",
+           ("Gripsack.Kernel.Lock.moves_spec",)),
+    # LOCK-2: a changed declaration keeps its old pin
+    Mutant("lock-keeps-a-changed-spec", "lock.rs",
+           "            if held != spec {\n                Action::Resolve\n            } else if moved {",
+           "            if false {\n                Action::Resolve\n            } else if moved {",
+           ("Gripsack.Kernel.Lock.decide_spec",)),
+    # LOCK-3: a lock with a tool that left the file counts as settled
+    Mutant("lock-drop-is-settled", "lock.rs",
+           "            Action::Keep => {}\n            Action::Resolve | Action::Move | Action::Drop => return false,",
+           "            Action::Keep | Action::Drop => {}\n            Action::Resolve | Action::Move => return false,",
+           ("Gripsack.Kernel.Lock.settled_loop_spec",)),
+    # E0221: a declared name is reported as unknown
+    Mutant("lock-unknown-reports-declared", "lock.rs",
+           "                if find(declared, names[i]).is_none() {\n                    out.push(names[i]);\n                }",
+           "                out.push(names[i]);",
+           # `declared` leaves the loop's signature, so the top-level proof breaks too
+           ("Gripsack.Kernel.Lock.unknown_loop_spec", "Gripsack.Kernel.Lock.unknown_spec")),
+    # LOCK-4: a pre-release is chosen; a tag that is not a version is chosen
+    Mutant("version-accepts-prerelease", "version.rs",
+           "    !tag.prerelease && !tag.parts.is_empty() && starts(&tag.parts, wanted)",
+           "    !tag.parts.is_empty() && starts(&tag.parts, wanted)",
+           ("Gripsack.Kernel.Version.eligible_spec",)),
+    Mutant("version-accepts-a-non-version", "version.rs",
+           "    !tag.prerelease && !tag.parts.is_empty() && starts(&tag.parts, wanted)",
+           "    !tag.prerelease && starts(&tag.parts, wanted)",
+           ("Gripsack.Kernel.Version.eligible_spec",)),
+    # LOCK-4, LOCK-11: only the first part is compared, so 2.9 equals 2.28
+    Mutant("version-compares-first-part-only", "version.rs",
+           "            return a[i] > b[i];\n        }\n        i += 1;",
+           "            return a[i] > b[i];\n        }\n        return false;",
+           # the loop no longer takes a second turn, so its translation and the proof over it change shape
+           ("Gripsack.Kernel.Version.greater_loop_spec", "Gripsack.Kernel.Version.greater_spec")),
+    # LOCK-4: the later of two equal versions; the requirement is not a prefix
+    Mutant("version-latest-of-equals", "version.rs",
+           "            if greater(&tags[candidate].parts, &tags[held].parts) {",
+           "            if !greater(&tags[held].parts, &tags[candidate].parts) {",
+           ("Gripsack.Kernel.Version.better_spec",)),
+    Mutant("version-requirement-short-by-one", "version.rs",
+           "    while i < wanted.len() {\n        if parts[i] != wanted[i] {",
+           "    while i + 1 < wanted.len() {\n        if parts[i] != wanted[i] {",
+           ("Gripsack.Kernel.Version.starts_loop_spec",)),
+    # LOCK-11: the comparison the other way round: 2.28 admits what needs 2.34
+    Mutant("version-admits-reversed", "version.rs",
+           "    !greater(needs, target)",
+           "    !greater(target, needs)",
+           ("Gripsack.Kernel.Version.admits_iff_le",)),
+    # --- the deployment decision (docs/spec/deploy.md). Where a TLC mutant of
+    # models/mutants/ has a kernel form, the mutant here has its name.
+    # DEP-1: a foreign object is installed over
+    Mutant("decide-drift-installs", "deploy.rs",
+           "            } else {\n                Action::Drift\n            }",
+           "            } else {\n                Action::Install\n            }",
+           ("Gripsack.Kernel.Deploy.decide_writes_only", "Gripsack.Kernel.Deploy.decide_bits_are_identity")),
+    # DEP-2, Lifecycle-restored-unrecognized: the file that was put back is not done
+    Mutant("restored-unrecognized", "deploy.rs",
+           "                    if exactly(kept, live) {\n                        Action::Nothing\n                    } else if absent(live) || own(from, live) {",
+           "                    if absent(live) || own(from, live) {",
+           ("Gripsack.Kernel.Deploy.decide_idempotent",)),
+    # DEP-10, Lifecycle-examine-ignores-bits: a file is what it is by its bytes alone
+    Mutant("examine-ignores-bits", "deploy.rs",
+           "        Live::Node { object, perm } => entry.object.same(object) && private(*perm) == entry.private,",
+           "        Live::Node { object, perm: _ } => entry.object.same(object),",
+           ("Gripsack.Kernel.Deploy.identical_spec",)),
+    # Lifecycle-displaced-two-bits, Splice-splice-compares-bytes: what was
+    # displaced, or what a splice read, is compared without its twelve bits
+    Mutant("exactly-ignores-bits", "deploy.rs",
+           "        Live::Node { object, perm } => kept.object.same(object) && kept.perm == *perm,",
+           "        Live::Node { object, perm: _ } => kept.object.same(object),",
+           ("Gripsack.Kernel.Deploy.exactly_spec",)),
+    # DEP-10: the private bit is read from the group's bits only
+    Mutant("private-reads-one-class", "deploy.rs",
+           "    perm / 64 * 64 == perm",
+           "    perm / 8 * 8 == perm",
+           ("Gripsack.Kernel.Deploy.private_spec",)),
+    # DEP-9: others get the group's bits; Lifecycle-install-keeps-bits: a
+    # copy lands with whatever private bit stands there
+    Mutant("landing-widens", "deploy.rs",
+           "            let others = class(perm % 8, exec);",
+           "            let others = class(perm / 8 % 8, exec);",
+           ("Gripsack.Kernel.Deploy.landing_never_widens",)),
+    Mutant("install-keeps-bits", "deploy.rs",
+           "    if executable(landed) == to.exec && private(landed) == to.private {",
+           "    if executable(landed) == to.exec {",
+           ("Gripsack.Kernel.Deploy.written_is_the_entry",)),
+    # DEP-4: a path that stays managed forgets what it displaced
+    Mutant("carry-drops-displaced", "deploy.rs",
+           "            displaced: from.displaced,\n        },\n        None => to,",
+           "            displaced: to.displaced,\n        },\n        None => to,",
+           ("Gripsack.Kernel.Deploy.carry_keeps_displaced",)),
+    # DEP-5, Lifecycle-worklist-skips-links: a destination in both generations is left out
+    Mutant("worklist-skips-links", "deploy.rs",
+           "        out.push(to.slots[j].dest);\n        j += 1;",
+           "        if lacks(&from.slots, to.slots[j].dest) {\n            out.push(to.slots[j].dest);\n        }\n        j += 1;",
+           ("Gripsack.Kernel.Deploy.worklist_complete", "Gripsack.Kernel.Deploy.worklist_removes_first")),
+    # DEP-11: what only `from` has is withdrawn last
+    Mutant("worklist-installs-first", "deploy.rs",
+           "    let mut i = 0;\n    while i < from.slots.len() {\n        let dest = from.slots[i].dest;\n        if lacks(&to.slots, dest) {\n            out.push(dest);\n        }\n        i += 1;\n    }\n    let mut j = 0;\n    while j < to.slots.len() {\n        out.push(to.slots[j].dest);\n        j += 1;\n    }",
+           "    let mut j = 0;\n    while j < to.slots.len() {\n        out.push(to.slots[j].dest);\n        j += 1;\n    }\n    let mut i = 0;\n    while i < from.slots.len() {\n        let dest = from.slots[i].dest;\n        if lacks(&to.slots, dest) {\n            out.push(dest);\n        }\n        i += 1;\n    }",
+           ("Gripsack.Kernel.Deploy.worklist_complete", "Gripsack.Kernel.Deploy.worklist_removes_first")),
+    # PRIV-2: a copy's object is published under the shared root
+    Mutant("area-copy-shared", "deploy.rs",
+           "        Mode::Link => Area::Shared,\n        Mode::Copy | Mode::Block => Area::Private,",
+           "        Mode::Link | Mode::Copy => Area::Shared,\n        Mode::Block => Area::Private,",
+           ("Gripsack.Kernel.Deploy.area_shared_iff_link",)),
+    # DEP-7: at a block destination the user's file is taken for known
+    Mutant("known-at-a-block", "deploy.rs",
+           "    if block(from) || block(to) {\n        return false;\n    }\n",
+           "",
+           ("Gripsack.Kernel.Deploy.known_spec",)),
+    # --- the converge machine. DEP-7, first sentence.
+    # Lifecycle-exchange-unexamined: what an exchange returns is discarded unexamined
+    Mutant("exchange-unexamined", "converge.rs",
+           "    if known(asked(&turn.from), asked(&turn.to), out) {",
+           "    if known(asked(&turn.from), asked(&turn.to), out) || true {",
+           ("Gripsack.Kernel.Converge.step_discards_only_known",)),
+    # Lifecycle-recovery-drops-temporaries, Splice-stale-dropped: the temporary
+    # a kill left beside a destination is removed unexamined
+    Mutant("recovery-drops-temporaries", "converge.rs",
+           "            Some(stale) => examine(state, turn, &stale, Then::Again),",
+           "            Some(_) => (\n                set(state, Phase::Discarding(Then::Again)),\n                Command::Discard(turn.dest),\n            ),",
+           ("Gripsack.Kernel.Converge.step_discards_only_known",)),
+    # what a splice took out is discarded whatever it read
+    Mutant("splice-unexamined", "converge.rs",
+           "            if exactly(&read, &out) {",
+           "            if exactly(&read, &out) || true {",
+           ("Gripsack.Kernel.Converge.step_discards_only_known",)),
+    # Splice-back-by-value: equal bytes and bits are taken for the splice's own file
+    Mutant("back-by-value", "converge.rs",
+           "            if ours && exactly(wrote, &out) {",
+           "            if exactly(wrote, &out) {",
+           ("Gripsack.Kernel.Converge.step_discards_only_known",)),
+    # Splice-back-unexamined: what the exchange back returns is not compared
+    Mutant("back-unexamined", "converge.rs",
+           "            if ours && exactly(wrote, &out) {",
+           "            if ours {",
+           ("Gripsack.Kernel.Converge.step_discards_only_known",)),
+    # DEP-7, second sentence. Lifecycle-forsake-unrecorded: Unrestored is
+    # reported and what `from` displaced has no record
+    Mutant("forsake-unrecorded", "converge.rs",
+           "        Action::Unrestored(_) => forsaken(turn),",
+           "        Action::Unrestored(_) => dropped(asked(&turn.from), asked(&turn.to)),",
+           ("Gripsack.Kernel.Converge.step_records_before_leaving",)),
+    # the machine leaves a destination and what `to` dropped there has no record
+    Mutant("leave-unrecorded", "converge.rs",
+           "    match outstanding(&state, dropped(asked(&turn.from), asked(&turn.to))) {\n        Some(kept) => record(state, turn.dest, kept),",
+           "    match outstanding(&state, dropped(asked(&turn.from), asked(&turn.to))) {\n        Some(_) => advance(state),",
+           ("Gripsack.Kernel.Converge.step_records_before_leaving",)),
+    # a lost race gives up on a destination without the record
+    Mutant("race-unrecorded", "converge.rs",
+           "    match outstanding(&state, forsaken(turn)) {\n        Some(kept) => record(state, turn.dest, kept),",
+           "    match outstanding(&state, forsaken(turn)) {\n        Some(_) => report(state, turn.dest, Note::Raced, Then::Next),",
+           ("Gripsack.Kernel.Converge.step_records_before_leaving",)),
+    # a block that displaced a file is cut out of the user's file, and what
+    # was displaced has no record
+    Mutant("block-cut-unrecorded", "converge.rs",
+           "            if occupied(turn, live) {\n                forsaken(turn)\n            } else {\n                dropped(asked(&turn.from), asked(&turn.to))\n            }",
+           "            dropped(asked(&turn.from), asked(&turn.to))",
+           ("Gripsack.Kernel.Converge.step_records_before_leaving",)),
+    # the record counts before it is acknowledged
+    Mutant("record-unacknowledged", "converge.rs",
+           "fn record(state: Converge, dest: DestId, kept: Kept) -> (Converge, Command) {\n    (set(state, Phase::Recording), Command::Record(dest, kept))",
+           "fn record(state: Converge, dest: DestId, kept: Kept) -> (Converge, Command) {\n    (\n        Converge {\n            recorded: true,\n            phase: Phase::Recording,\n            ..state\n        },\n        Command::Record(dest, kept),\n    )",
+           ("Gripsack.Kernel.Converge.record_spec",)),
+    # DEP-7, third sentence. Lifecycle-clear-before-sync: `pending` is removed
+    # before the home is synced
+    Mutant("clear-before-sync", "converge.rs",
+           "        (set(state, Phase::Syncing), Command::Sync)",
+           "        (set(state, Phase::Clearing), Command::ClearPending)",
+           ("Gripsack.Kernel.Converge.step_clears_after_sync",)),
+    # Lifecycle-switch-unsynced, Lifecycle-clear-unsynced: the machine goes on
+    # before the sync is acknowledged; it settles without removing `pending`
+    Mutant("sync-unacknowledged", "converge.rs",
+           "            if !synced {\n                halt(state, End::Refused)\n            } else if state.forget {",
+           "            if state.forget {",
+           ("Gripsack.Kernel.Converge.step_clears_after_sync",)),
+    Mutant("settled-without-clearing", "converge.rs",
+           "                (set(state, Phase::Clearing), Command::ClearPending)\n            } else {",
+           "                halt(state, End::Settled)\n            } else {",
+           ("Gripsack.Kernel.Converge.step_clears_after_sync",)),
+    # a converge that started from a generation forgets its hooks' records
+    Mutant("forgets-hooks-always", "converge.rs",
+           "            } else if state.forget {",
+           "            } else if state.forget || true {",
+           ("Gripsack.Kernel.Converge.step_clears_after_sync",)),
+    # DEP-2, DEP-14. Lifecycle-withdraw-then-create: a restore over an object
+    # begins with a withdrawal
+    Mutant("withdraw-then-create", "converge.rs",
+           "                put(\n                    state,\n                    turn.dest,\n                    live,\n                    Fill::Node {\n                        object: kept.object,\n                        perm: kept.perm,\n                    },\n                )",
+           "                if absent(live) {\n                    put(\n                        state,\n                        turn.dest,\n                        live,\n                        Fill::Node {\n                            object: kept.object,\n                            perm: kept.perm,\n                        },\n                    )\n                } else {\n                    (set(state, Phase::Taking), Command::Withdraw(turn.dest))\n                }",
+           ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
+    # Lifecycle-restore-default-bits: what was displaced comes back 0644
+    Mutant("restore-default-bits", "converge.rs",
+           "                        object: kept.object,\n                        perm: kept.perm,",
+           "                        object: kept.object,\n                        perm: 0o644,",
+           ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
+    # DEP-9, DEP-12: a copy over a standing file lands as into absence
+    Mutant("install-forgets-standing-bits", "converge.rs",
+           "            let perm = written(to, standing(live));",
+           "            let perm = written(to, None);",
+           ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
+    # Drift is written over
+    Mutant("drift-is-installed", "converge.rs",
+           "        Action::Drift => report(state, turn.dest, Note::Drift, Then::Next),",
+           "        Action::Drift => splice(state, turn.dest, Cut::Upsert),",
+           ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
+    # an object is renamed over instead of exchanged out
+    Mutant("create-over-an-object", "converge.rs",
+           "    if absent(live) {\n        (set(state, Phase::Creating), Command::Create(dest, fill))",
+           "    if absent(live) || true {\n        (set(state, Phase::Creating), Command::Create(dest, fill))",
+           ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
+    # T5: what a manifest displaced is not live
+    Mutant("gc-displaced-not-live", "retention.rs",
+           "            && (contains_digest(&pins.entries, digest) || contains_digest(&pins.displaced, digest))",
+           "            && contains_digest(&pins.entries, digest)",
+           ("Gripsack.Kernel.Retention.pinned_loop_spec",)),
+    # T5: the roots are ignored
+    Mutant("gc-roots-ignored", "retention.rs",
+           "    contains_digest(&inv.roots, digest) || pinned(inv, pruned, digest)",
+           "    pinned(inv, pruned, digest)",
+           ("Gripsack.Kernel.Retention.live_spec",)),
+    # GC-1: `pending` is pruned
+    Mutant("gc-prunes-pending", "retention.rs",
+           "        || names_generation(inv.current, candidate)\n        || names_generation(inv.pending, candidate)",
+           "        || names_generation(inv.current, candidate)",
+           ("Gripsack.Kernel.Retention.retained_spec",)),
+    # GC-1: the newest are pruned instead of the oldest
+    Mutant("gc-prunes-newest", "retention.rs",
+           "        if n - i <= keep && generations[i].same(candidate) {",
+           "        if i < keep && generations[i].same(candidate) {",
+           ("Gripsack.Kernel.Retention.newest_loop_spec",)),
+    # GC-2: a digest that is not an object is deleted (the roots)
+    Mutant("gc-deletes-outside-inventory", "retention.rs",
+           "        if !live(inv, pruned, &digest) {\n            out.push(digest);\n        }\n        i += 1;\n    }\n    out",
+           "        if !live(inv, pruned, &digest) {\n            out.push(digest);\n        }\n        i += 1;\n    }\n    let mut j = 0;\n    while j < inv.roots.len() {\n        out.push(inv.roots[j]);\n        j += 1;\n    }\n    out",
+           # a second loop: Aeneas renames both, so the loop lemma breaks too
+           ("Gripsack.Kernel.Retention.unreferenced_loop_spec",
+            "Gripsack.Kernel.Retention.unreferenced_spec")),
 )
 
 # lake reports `error: <path>.lean:<line>:<col>: <message>`
@@ -700,7 +573,7 @@ def failing_theorems(output: str, project: Path) -> tuple[set[str], list[str]]:
         except ValueError:
             unattributed.append(match.group(0))
             continue
-        if relative.parts[0] not in ("Kernel", "Protocol") or not file.is_file():
+        if relative.parts[0] not in ("Kernel",) or not file.is_file():
             unattributed.append(str(relative))
             continue
         name = attribute(file, int(match.group("line")))
@@ -709,6 +582,104 @@ def failing_theorems(output: str, project: Path) -> tuple[set[str], list[str]]:
         else:
             failures.add(name)
     return failures, unattributed
+
+
+class Slots:
+    """A counting lock: `take(n)` waits until `n` of the slots are free."""
+
+    def __init__(self, count: int):
+        self.count = count
+        self.free = count
+        self.changed = threading.Condition()
+
+    def take(self, wanted: int):
+        slots, wanted = self, max(1, min(wanted, self.count))
+
+        class Held:
+            def __enter__(self):
+                with slots.changed:
+                    slots.changed.wait_for(lambda: slots.free >= wanted)
+                    slots.free -= wanted
+
+            def __exit__(self, *exc):
+                with slots.changed:
+                    slots.free += wanted
+                    slots.changed.notify_all()
+
+        return Held()
+
+
+# A command of the translation at column 0 that declares a constant; anything
+# else at column 0 (bar comments, attributes and constructor lines) is part of
+# its frame: imports, options, namespaces.
+DECLARES = re.compile(r"^(?:(?:private|protected|noncomputable|partial|unsafe)\s+)*"
+                      r"(?:def|theorem|abbrev|opaque|axiom|instance|inductive|structure|class)\s+(?P<name>[^\s:(]+)")
+ATTRIBUTE = re.compile(r"^@\[[^\]]*\]\s*")
+# Commands that elaborate without declaring a constant: Depends.lean cannot
+# see what they use, so a theorem file with one is always built.
+UNNAMED = re.compile(r"^(?:example\b|#[a-z_]+\b|run_cmd\b|run_tac\b|run_elab\b|run_meta\b)", re.M)
+
+
+@dataclass(frozen=True)
+class Surface:
+    """What the translation's source gives the environment besides constants:
+    its frame, and the attributes each declaration carries."""
+    frame: tuple[str, ...]
+    attributes: dict[str, str]    # constant -> its attribute lines
+
+
+def surface(extracted: Path) -> Surface:
+    frame: list[str] = []
+    attributes: dict[str, str] = {}
+    for path in sorted(extracted.rglob("*.lean")):
+        frame.append(f"file {path.relative_to(extracted)}")
+        scopes: list[list[str]] = []   # namespace components each open scope adds
+        pending: list[str] = []
+        comment = False
+        for line in path.read_text().splitlines():
+            if comment:
+                comment = "-/" not in line
+                continue
+            if not line or line[0].isspace() or line.startswith("--") or line.startswith("|"):
+                continue
+            if line.startswith("/-"):
+                comment = "-/" not in line
+                continue
+            while match := ATTRIBUTE.match(line):
+                pending.append(match.group(0).strip())
+                line = line[match.end():]
+            if not line:
+                continue
+            if match := DECLARES.match(line):
+                attributes[".".join([*sum(scopes, []), match.group("name")])] = " ".join(pending)
+            else:
+                frame.append(" ".join([*pending, line]))
+                words = line.split()
+                if words[0] == "namespace":
+                    scopes.append(words[1].split("."))
+                elif "section" in words:
+                    scopes.append([])
+                elif words[0] == "end" and scopes:
+                    scopes.pop()
+            pending = []
+    return Surface(tuple(frame), attributes)
+
+
+# A constant in one of these attribute sets is reached by every theorem file:
+# Aeneas's tactics may consult the set by its name, so a member can shape a
+# proof without the proof term naming it.
+GLOBAL_SETS = ("global_simps",)
+
+
+@dataclass(frozen=True)
+class Baseline:
+    """What the full build of the committed kernel says about the theorem files."""
+    prints: dict[str, str]        # constant of the translation -> fingerprint of its declaration
+    reach: dict[str, frozenset]   # theorem file (module) -> constants of the translation it refers to
+    surface: Surface              # the committed translation's frame and attributes
+    always: frozenset             # theorem files with commands that declare nothing
+    homes: dict[str, str]         # theorem -> the theorem file (module) declaring it
+    builds: "Slots"               # theorem files being built, over all mutants
 
 
 def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -724,6 +695,86 @@ class Calibration(Exception):
         self.log = log
 
 
+def depends(mode: str, project: Path) -> list[list[str]]:
+    """The lines of proofs/Depends.lean over the `.olean` files `project` has built."""
+    result = subprocess.run(["lean", "--run", "Depends.lean", mode, str(project / ".lake" / "build" / "lib" / "lean")],
+                            cwd=project, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=600)
+    if result.returncode != 0 or not result.stdout:
+        raise Calibration(f"FAIL: Depends.lean {mode} in {project}", result.stdout + result.stderr)
+    return [line.split(" ") for line in result.stdout.splitlines()]
+
+
+def fingerprints(project: Path) -> dict[str, str]:
+    return {name: digest for _, digest, name in depends("fingerprint", project)}
+
+
+def module(path: Path) -> str:
+    return ".".join(path.relative_to(PROOFS).with_suffix("").parts)
+
+
+def baseline() -> Baseline:
+    """Read the committed kernel's build; `lake build` first, so it is whole and current."""
+    build = run(["lake", "build", "Extracted", "Kernel"], PROOFS)
+    if build.returncode != 0:
+        raise SystemExit(build.stdout + "\nFAIL: the unmutated proofs do not build")
+    reach: dict[str, set] = {}
+    for line in depends("reach", PROOFS):
+        reach.setdefault(line[1], set())
+        if line[0] == "R":
+            reach[line[1]].add(line[2])
+    prints = fingerprints(PROOFS)
+    unknown = set().union(*reach.values()) - set(prints)
+    if unknown:
+        raise SystemExit(f"FAIL: theorem files refer to constants the translation does not have: {sorted(unknown)}")
+    committed = surface(PROOFS / "Extracted")
+    if not set(committed.attributes) <= set(prints):
+        raise SystemExit("FAIL: the translation's source declares constants its build does not have: "
+                         f"{sorted(set(committed.attributes) - set(prints))[:10]}")
+    files = sorted((PROOFS / "Kernel").rglob("*.lean"))
+    always = frozenset(module(path) for path in files if UNNAMED.search(path.read_text()))
+    homes = {name: module(path) for path in files for _, name in declarations(path)}
+    cores = os.cpu_count() or 4
+    return Baseline(prints, {name: frozenset(names) for name, names in reach.items()}, committed,
+                    always, homes, Slots(max(4, cores // 2)))
+
+
+def affected(mutant: Mutant, project: Path, base: Baseline) -> list[str] | None:
+    """The theorem files that can tell the mutated translation from the
+    committed one, or None when all can.
+
+    A constant changed if its declaration differs (or is gone), or its
+    attributes do. A theorem file can tell only if it reaches a changed
+    constant; a changed member of a global attribute set is reached by all.
+    A constant the mutation adds can be found by name or dot notation from
+    any file, so unless it extends the name of a changed constant (`f.match_1`
+    of a changed `f`) every file is built; so too if the frame changed.
+    """
+    translation = run(["lake", "build", "Extracted"], project)
+    if translation.returncode != 0:
+        raise Calibration(f"FAIL {mutant.name}: errors outside the theorem files: the mutated translation does not build",
+                          translation.stdout)
+    mutated = fingerprints(project)
+    shape = surface(project / "Extracted")
+    if shape.frame != base.surface.frame:
+        return None
+    changed = {name for name, digest in base.prints.items() if mutated.get(name) != digest}
+    changed |= {name for name in set(base.surface.attributes) | set(shape.attributes)
+                if base.surface.attributes.get(name) != shape.attributes.get(name)}
+    added = set(mutated) - set(base.prints)
+    if any(not any(prefix in changed for prefix in prefixes(name)) for name in added):
+        return None
+    members = {name for attributes in (base.surface.attributes, shape.attributes)
+               for name, line in attributes.items() if any(s in line for s in GLOBAL_SETS)}
+    if changed & members:
+        return None
+    return sorted(name for name, names in base.reach.items() if names & changed)
+
+
+def prefixes(name: str) -> list[str]:
+    parts = name.split(".")
+    return [".".join(parts[:i]) for i in range(1, len(parts))]
+
+
 def apply_mutation(mutant: Mutant, source: Path) -> None:
     text = source.read_text()
     if text.count(mutant.before) != 1:
@@ -731,43 +782,45 @@ def apply_mutation(mutant: Mutant, source: Path) -> None:
     source.write_text(text.replace(mutant.before, mutant.after))
 
 
-def calibrate(mutant: Mutant, scratch: Path) -> str:
+def calibrate(mutant: Mutant, scratch: Path, base: Baseline, whole: bool) -> str:
     """Return the calibration line, or raise `Calibration` with the evidence."""
     project = scratch / "proofs"
     project.mkdir()
-    for name in ("lakefile.toml", "lean-toolchain", "lake-manifest.json", "Kernel.lean", "Audit.lean"):
+    for name in ("lakefile.toml", "lean-toolchain", "lake-manifest.json", "Kernel.lean", "Audit.lean", "Depends.lean"):
         shutil.copy2(PROOFS / name, project / name)
-    for name in ("Kernel", "Protocol"):
-        shutil.copytree(PROOFS / name, project / name)
-    shutil.copy2(PROOFS / "Storage.lean", project / "Storage.lean")
+    shutil.copytree(PROOFS / "Kernel", project / "Kernel")
     (project / ".lake").mkdir()
     os.symlink(PROOFS / ".lake" / "packages", project / ".lake" / "packages")
 
-    if isinstance(mutant, BarrierOmission):
-        shutil.copytree(PROOFS / "Extracted", project / "Extracted")
-        source = project / mutant.file
-        apply_mutation(mutant, source)
-        with source.open("a") as handle:
-            handle.write(f"""
-namespace Gripsack.Protocol.Publication
-open Gripsack.Storage
-theorem mutant_crash_cut : ∃ i, CrashImage (published exampleRecord (FS.stable freshImage)) i ∧
-    {mutant.cut}
-end Gripsack.Protocol.Publication
-""")
-    else:
-        crate = scratch / "crate"
-        shutil.copytree(KERNEL, crate, ignore=shutil.ignore_patterns("target"))
-        apply_mutation(mutant, crate / "src" / mutant.file)
-        extraction = run(["sh", str(PROOFS / "extract.sh"), str(crate), str(project / "Extracted")], ROOT)
-        if extraction.returncode != 0:
-            raise Calibration(f"FAIL {mutant.name}: the mutated kernel did not translate", extraction.stdout)
+    started = time.monotonic()
+    crate = scratch / "crate"
+    shutil.copytree(KERNEL, crate, ignore=shutil.ignore_patterns("target"))
+    apply_mutation(mutant, crate / "src" / mutant.file)
+    extraction = run(["sh", str(PROOFS / "extract.sh"), str(crate), str(project / "Extracted")], ROOT)
+    if extraction.returncode != 0:
+        raise Calibration(f"FAIL {mutant.name}: the mutated kernel did not translate", extraction.stdout)
 
-    # Rust source mutants face the ordinary full gate, including every positive
-    # target whose imports still build. Effect omissions isolate the concrete
-    # publication theorem and its independent crash-cut witness.
-    targets = ["+Protocol.Publication"] if isinstance(mutant, BarrierOmission) else []
-    build = run(["lake", "build", *targets], project)
+    # Rust source mutants face every theorem file that can tell the mutated
+    # translation from the committed one, and the files declaring the named
+    # theorems whatever the analysis says, as far as their imports still
+    # build: the files that can fail in the ordinary full gate.
+    homes = {base.homes.get(name) for name in mutant.fails}
+    if None in homes:
+        raise Calibration(f"FAIL {mutant.name}: no theorem file declares {sorted(n for n in mutant.fails if n not in base.homes)}")
+    extracted = time.monotonic()
+    targets = None if whole else affected(mutant, project, base)
+    analysed = time.monotonic()
+    if targets is None:
+        command, weight = ["lake", "build"], len(base.reach)
+    else:
+        targets = sorted(set(targets) | homes | base.always)
+        command, weight = ["lake", "build", *targets], len(targets)
+    with base.builds.take(weight):
+        building = time.monotonic()
+        build = run(command, project)
+    scope = (f"translated in {extracted - started:.0f}s, analysed in {analysed - extracted:.0f}s, "
+             f"built {'every theorem file' if targets is None else ', '.join(targets)} "
+             f"in {time.monotonic() - building:.0f}s (waited {building - analysed:.0f}s)")
     if build.returncode == 0:
         raise Calibration(f"FAIL {mutant.name}: the proofs still build after mutation")
     failures, unattributed = failing_theorems(build.stdout, project)
@@ -780,51 +833,85 @@ end Gripsack.Protocol.Publication
     if failures - expected:
         raise Calibration(f"FAIL {mutant.name}: unexpected failing theorems {sorted(failures - expected)}",
                           build.stdout)
-    if mutant.witness is not None:
-        # A failed ordering theorem cannot prove an inhabited bad storage image.
-        module, dependency = mutant.witness
-        path = Path("Mutant") / f"{module}.lean"
-        (project / path.parent).mkdir()
-        shutil.copy2(PROOFS / path, project / path)
-        deps = run(["lake", "build", dependency], project)
-        if deps.returncode != 0:
-            raise Calibration(f"FAIL {mutant.name}: witness dependencies did not build", deps.stdout)
-        check = run(["lake", "env", "lean", "-DwarningAsError=true", str(path)], project)
-        if check.returncode != 0:
-            raise Calibration(f"FAIL {mutant.name}: {path} did not prove the crash cut", check.stdout)
-        return (f"calibration: {mutant.name} rejected by {', '.join(sorted(failures))}; "
-                f"storage counterexample proved by {path}")
-    return f"calibration: {mutant.name} rejected by {', '.join(sorted(failures))}"
+    return f"  {mutant.name}: {scope}\ncalibration: {mutant.name} rejected by {', '.join(sorted(failures))}"
 
 
-def verdict(mutant: Mutant) -> tuple[bool, str]:
-    """(calibrated, text to print) for one mutant, in its own scratch directory."""
+def verdict(mutant: Mutant, base: Baseline, whole: bool) -> tuple[bool, str]:
+    """(calibrated, text to print) for one mutant, in its own scratch directory;
+    `whole` builds every theorem file."""
     with tempfile.TemporaryDirectory(prefix=f"mutant-{mutant.name}-") as directory:
         try:
-            return True, calibrate(mutant, Path(directory))
+            return True, calibrate(mutant, Path(directory), base, whole)
         except Calibration as error:
             return False, (error.log + "\n" if error.log else "") + str(error)
 
 
 def jobs(count: int) -> int:
-    """Concurrent calibrations (plan/0057 D5): each is one Charon/Aeneas run plus
-    a scratch `lake build`; PROOF_MUTANT_JOBS overrides the default of 4."""
+    """Concurrent calibrations (plan/0057 D5): each is one Charon/Aeneas run
+    (single-threaded, proofs/extract.sh) plus scratch `lake build`s.
+    PROOF_MUTANT_JOBS overrides the default: a third of the cores, at least 4
+    and at most 12, so a shared host keeps most of its cores. The theorem
+    files the scratch builds elaborate at once are bounded apart from this
+    (`Baseline.builds`), at half the cores."""
     configured = os.environ.get("PROOF_MUTANT_JOBS")
-    return max(1, min(count, int(configured) if configured else 4))
+    cores = os.cpu_count() or 4
+    return max(1, min(count, int(configured) if configured else max(4, min(12, cores // 3))))
+
+
+def sample() -> list[Mutant]:
+    """The self-check's default mutants: the first of each kernel source file."""
+    first: dict[str, Mutant] = {}
+    for mutant in MUTANTS:
+        first.setdefault(mutant.file, mutant)
+    return list(first.values())
 
 
 def main() -> None:
-    selected = set(sys.argv[1:])
+    arguments = sys.argv[1:]
+    check = "--self-check" in arguments
+    selected = set(arguments) - {"--self-check"}
     mutants = [m for m in MUTANTS if not selected or m.name in selected]
     if selected and len(mutants) != len(selected):
         raise SystemExit(f"unknown mutant(s): {sorted(selected - {m.name for m in mutants})}")
+    if check and not selected:
+        mutants = sample()
+    try:
+        base = baseline()
+    except Calibration as error:
+        raise SystemExit(error.log + "\n" + str(error))
     # Every mutant runs even after a failure, so one gate run reports them all;
     # verdicts are printed in declaration order whatever order they finish in.
     failed: list[str] = []
     with ThreadPoolExecutor(max_workers=jobs(len(mutants))) as pool:
-        for mutant, (calibrated, text) in zip(mutants, pool.map(verdict, mutants)):
+        if check:
+            # --self-check: each mutant both ways, the verdicts compared.
+            selective = pool.map(lambda m: verdict(m, base, False), mutants)
+            whole = pool.map(lambda m: verdict(m, base, True), mutants)
+            for mutant, mine, theirs in zip(mutants, selective, whole):
+                same = mine[0] == theirs[0] and mine[1].splitlines()[-1] == theirs[1].splitlines()[-1]
+                print(f"self-check: {mutant.name}: {'same' if same else 'DIFFERENT'}: "
+                      f"{mine[1].splitlines()[-1]}" + ("" if same else f" / full build: {theirs[1].splitlines()[-1]}"),
+                      flush=True)
+                if not same:
+                    failed.append(mutant.name)
+            if failed:
+                raise SystemExit(f"FAIL: the selective build disagrees with the full build for {failed}")
+            print(f"PROOF_SELF_CHECKS={len(mutants)}", flush=True)
+            return
+        whole = os.environ.get("PROOF_MUTANT_FULL", "") not in ("", "0")
+        # The converge machine's files take the longest to build, so the
+        # mutants that reach them start first rather than make the run's tail.
+        first = {"converge.rs": 0, "deploy.rs": 1}
+        started = {m.name: pool.submit(verdict, m, base, whole)
+                   for m in sorted(mutants, key=lambda m: first.get(m.file, 2))}
+        for mutant, (calibrated, text) in ((m, started[m.name].result()) for m in mutants):
             print(text, flush=True)
-            if not calibrated:
+            if calibrated:
+                # the result line `cargo tauten proofs` reads: calibration
+                # holds exactly when the failing theorems are `fails`
+                print("TAUTEN-PROOFS " + json.dumps({"mutant": mutant.name, "status": "killed",
+                                                     "broken": sorted(mutant.fails)}), flush=True)
+            else:
                 failed.append(mutant.name)
     if failed:
         raise SystemExit(f"FAIL: {len(failed)} mutant(s) not calibrated: {failed}")

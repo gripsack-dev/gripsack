@@ -1,0 +1,5 @@
+checksums.txt
+spannerdef-v1.9.2-darwin-amd64
+spannerdef-v1.9.2-darwin-arm64
+spannerdef-v1.9.2-linux-amd64
+spannerdef-v1.9.2-linux-arm64

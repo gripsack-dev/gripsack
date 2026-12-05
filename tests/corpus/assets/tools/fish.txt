@@ -1,0 +1,6 @@
+fish-4.9.3-linux-aarch64.tar.xz
+fish-4.9.3-linux-x86_64.tar.xz
+fish-4.9.3.app.zip
+fish-4.9.3.pkg
+fish-4.9.3.tar.xz
+fish-4.9.3.tar.xz.asc

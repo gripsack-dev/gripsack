@@ -1,0 +1,17 @@
+checksums.txt
+gh-do_0.6.0-1_amd64.apk
+gh-do_0.6.0-1_amd64.deb
+gh-do_0.6.0-1_amd64.rpm
+gh-do_0.6.0-1_arm64.apk
+gh-do_0.6.0-1_arm64.deb
+gh-do_0.6.0-1_arm64.rpm
+gh-do_v0.6.0_darwin_amd64
+gh-do_v0.6.0_darwin_amd64.zip
+gh-do_v0.6.0_darwin_arm64
+gh-do_v0.6.0_darwin_arm64.zip
+gh-do_v0.6.0_linux_amd64
+gh-do_v0.6.0_linux_amd64.tar.gz
+gh-do_v0.6.0_linux_arm64
+gh-do_v0.6.0_linux_arm64.tar.gz
+gh-do_v0.6.0_windows_amd64.exe
+gh-do_v0.6.0_windows_amd64.tar.gz

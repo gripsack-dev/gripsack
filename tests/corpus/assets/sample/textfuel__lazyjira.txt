@@ -1,0 +1,13 @@
+lazyjira_2.19.2_checksums.txt
+lazyjira_2.19.2_linux_amd64.apk
+lazyjira_2.19.2_linux_amd64.deb
+lazyjira_2.19.2_linux_amd64.rpm
+lazyjira_2.19.2_linux_arm64.apk
+lazyjira_2.19.2_linux_arm64.deb
+lazyjira_2.19.2_linux_arm64.rpm
+lazyjira_darwin_amd64.tar.gz
+lazyjira_darwin_arm64.tar.gz
+lazyjira_linux_amd64.tar.gz
+lazyjira_linux_arm64.tar.gz
+lazyjira_windows_amd64.zip
+lazyjira_windows_arm64.zip

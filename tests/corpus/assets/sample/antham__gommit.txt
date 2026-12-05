@@ -1,0 +1,4 @@
+gommit_2.13.0_checksums.txt
+gommit_2.13.0_darwin_amd64.tar.gz
+gommit_2.13.0_linux_amd64.tar.gz
+gommit_2.13.0_windows_amd64.tar.gz

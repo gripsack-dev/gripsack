@@ -1,118 +1,97 @@
 import Lean
 import Kernel
-import Protocol.LeafExample
-import Protocol.RecoverExample
-import Protocol.RecoveryRetry
-import Protocol.LegacyRestart
+import Tauten.Total
 
 /-!
-# Axiom audit (plan/0056 §7)
+# Axiom audit
 
-Every theorem under `Gripsack` (kernel, storage and protocol) is audited: its
-transitive axioms must be a subset of Lean's standard three. Anything else — `sorryAx`, a project
-axiom, an Aeneas `axiom` standing in for an unmodelled external — fails the
-build. The headline claims are also required to exist, so a deleted or
-renamed theorem cannot pass silently.
+Every theorem under `Gripsack` is audited: its transitive axioms must be a
+subset of Lean's standard three. Anything else (`sorryAx`, a project axiom,
+an Aeneas `axiom` standing in for an unmodelled external) fails the build.
+The headline claims are also required to exist, so a deleted or renamed
+theorem cannot pass silently.
+
+Then, for every audited theorem that is a triple about an extracted
+function, `SUBJECT <theorem> <function>`, and `TOTAL <theorem> <function>`
+when `Tauten.Total.totalOver` finds it states the function never fails for
+every input (no hypotheses). `scripts/proof_claims.py` reads these lines:
+they decide which kernel functions `proofs/claims.toml` claims as proved,
+and the result lines the gate prints for `cargo tauten proofs`.
 -/
 open Lean Elab Command
 
 /-- Lean's standard axioms. -/
 def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
-/-- The headline claims: K3 (CLASSIFY-001), K4 retention admission, the
-journal publication transition, and the recover
-machine (F2 step 2): the restore guard, unrestorable refusal, cleanup order
-and classification before restore; and the per-unit ownership decision (K1):
-writes only to absence, gripsack's own last write, or a consented object;
-drift never written; identities matter only through equality; and the
-rollback machine (F2 step 8): every write installs the target generation's
-recorded identity (K2) into absence or gripsack's own write (K1), never inside
-a generation; a restore is reported only when it landed; the flip follows
-every unit, under a fresh transaction, onto a target that keeps its profile;
-an unrestorable unit aborts; managed blocks (K5, F2 step 6): bytes outside
-the owner's blocks are preserved exactly by upsert and removal, an upsert's
-output upserts to itself and reads back as the rendered block, a block is
-removed only if intact, a non-file host and conflicting mode evidence are
-never written, and rollback restores a block only from a payload that is its
-record; and the GC machine (F2 step 4, K4/K4′): no effect
-while recovery or activation is pending or in a preview; a retired generation
-is pruned, never current, and needed by no retained manifest; a removed
-candidate is pinned by no retained manifest and named by no external root; the
-retained generations are closed under predecessors; removal follows the
-durable retirement; the journal run (F2 step 3): a mutation only right after its
-destination's observation, durable prior capture and durable entry, in a run
-whose marker is durable (P1); journal records removed only after the flip was
-acknowledged or in a run that journaled nothing, and the marker only after a
-barrier following every record unlink (P3); a unit accepted only when its
-intended object landed; the activation machine (F2 step 5, P4 at the kernel
-level): a hook runs only right after its durable `Started` record, while its
-batch's exact selection is current and authorized, at most once per run, with
-the attempt that replays its previous record under the same intent; terminal
-records are never rewritten and never run; a returned hook is recorded as
-what it returned and nothing is rolled back; a superseded batch runs nothing;
-the receipt follows every intent and precedes the pointer's removal; and
-generation numbering (K6): an allocated number exceeds the floor, the floor
-never lowers, a publication is the allocated number above the floor, not yet
-published, under a fresh transaction, and vacuous applies publish nothing;
-and the directory fence (F2 step 9, relative to premise D): no whole-object
-write of apply or rollback targets a destination the directory domain holds,
-no directory step is commanded for a destination a deploy (or a rollback
-restore) claims, a clear only removes gripsack's own write, a step is
-reported settled only when the host settled it and a refused step aborts,
-and no item is accepted out of stage order;
-and update accounting (F2 step 10a): a report is admitted only at its own
-position while entries remain and is counted under its own disposition, a
-summary exists only for a survey that counted every selected entry, a failure
-outranks a change, and the lock is published only in publish mode from a
-complete survey with no failure and at least one change. -/
+/-- The headline claims. Carried from 0.63:
+
+* K6, generation numbering and flips: an allocated number exceeds the floor,
+  the floor never lowers, a publication is the allocated number above the
+  floor, not yet published, and vacuous applies publish nothing; a flip binds
+  a transaction that differs from the one it replaces, and transaction
+  identity is byte-exact.
+* K5, managed blocks: bytes outside the owner's blocks are preserved exactly
+  by upsert and removal, an upsert's output upserts to itself and reads back
+  as the rendered block, a block is removed only if intact, a non-file host and
+  conflicting mode evidence are never written, and a block is restored only
+  from a payload that is its record.
+
+And the inference rules of 1.0 (docs/spec/select.md):
+
+* `SEL-1` to `SEL-7`, the asset choice: the preference is asymmetric, so at
+  most one candidate beats all others; `One` is returned exactly for that
+  candidate; a pick is linux, x64 and not junk; it does not depend on the
+  order of the names; an `asset` line picks exactly the only name it matches
+  and consults nothing else; the preferred libc is honoured; a name that is
+  not a candidate changes nothing. Classification and the glob are total.
+* `TREE-1` to `TREE-3`, the tree: `strip` is 1 exactly under one shared
+  top-level directory; a command is a program or a script; the commands are
+  the executables of the first tier that has any, whatever the entry order.
+
+New in 1.0:
+
+* `MACH-1` to `MACH-3`, the layer fold: every claimed key once and no other,
+  each with its latest layer, whatever the order of the claims.
+* `MIR-1` to `MIR-3`, download mirrors: the longest matching rule, whatever
+  the order of the rules; the URL itself or the chosen `to` and the rest; the
+  digest that was given.
+* `NET-1`, tokens: a token goes only to a URL its prefix starts, and a
+  redirect never gains one.
+* `LOCK-1` to `LOCK-3`, the lock plan: one action for every tool that is
+  declared or locked and for no other, the declared ones never dropped; a
+  tool locked with the spec it is declared with moves only when the request
+  names it; the plan under `Complete` is settled exactly when the lock holds
+  the declared tools with their specs and no other.
+* `LOCK-4` and `LOCK-11`, versions: the chosen tag is an eligible one that no
+  eligible tag exceeds, the first of equals; a glibc is admitted exactly when
+  it is not greater than the target, parts compared as numbers.
+* `DEP-1`, `DEP-2`, `DEP-4`, `DEP-5`, `DEP-9` to `DEP-11` and `PRIV-2`, the
+  deployment decision (docs/spec/deploy.md): `decide` writes only over what is
+  absent, Gripsack's own, the same, or exactly what `to` records as displaced;
+  performing its action leaves nothing to do; the private bit is part of what
+  a file is and no other permission bit is read; a copy lands with the entry's
+  two bits and never a read or a write bit more; `carry` keeps what was
+  displaced; the work list has every destination once, what only `from` has
+  first; only a link's object is shared.
+* `DEP-7`, the converge machine, one call of `step` at a time: it discards
+  only what is known, records before it leaves, gives up or cuts a block out,
+  ends in the order `Sync`, `Announce`, `ClearPending`, and writes a
+  destination only as `decide` says, a restore in one command with the bits
+  that were displaced. The predicates these are stated with are the kernel's
+  own: `private`, `identical`, `exactly` and `known` compute `Private`, `Is`,
+  `Exactly` and `Known`, and `record` sets nothing but the phase.
+* `DEP-27`, visible directory capture: the only public write is one
+  no-replace move after consent and a freshly synced intent; spent and
+  ambiguous observations can only stop or hand back to convergence.
+* `T5`, `GC-1` and `GC-2`, retention (docs/spec/gc.md): `plan` deletes
+  nothing a retained manifest names, as an entry or as displaced, and nothing
+  a root names; it prunes none of `current`, `pending` and the newest `keep`;
+  it deletes only objects of the inventory, and prunes nothing when `keep`
+  covers every generation. -/
 def claims : List Name := [
-  ``Gripsack.Kernel.classify_committed_iff,
-  ``Gripsack.Kernel.classify_uncommitted_iff,
-  ``Gripsack.Kernel.classify_ambiguous_iff,
   ``Gripsack.Kernel.TransactionId.same_spec,
+  ``Gripsack.Kernel.fresh_spec,
   ``Gripsack.Kernel.strictly_ascending_spec,
-  ``Gripsack.Kernel.admit_gc_spec,
-  ``Gripsack.Kernel.plan_prune_spec,
-  ``Gripsack.Kernel.plan_delete_spec,
-  ``Gripsack.Kernel.PublicationAction.successor_spec,
-  ``Gripsack.Kernel.RecordPublication.acknowledge_spec,
-  ``Gripsack.Kernel.RecordPublication.finish_spec,
-  ``Gripsack.Kernel.decide_spec,
-  ``Gripsack.Kernel.step_spec,
-  ``Gripsack.Kernel.mutate_guard,
-  ``Gripsack.Kernel.unrestorable_refused,
-  ``Gripsack.Kernel.mutate_never_unsupported,
-  ``Gripsack.Kernel.marker_unlink_after_record_barrier,
-  ``Gripsack.Kernel.mutate_after_classification,
-  ``Gripsack.Kernel.decide_unit_k1,
-  ``Gripsack.Kernel.decide_unit_drift_never_written,
-  ``Gripsack.Kernel.decide_unit_owned_drift_refused,
-  ``Gripsack.Kernel.decide_unit_unrecorded_refused,
-  ``Gripsack.Kernel.decide_unit_identity_only,
-  ``Gripsack.Kernel.decide_unit_takeover_acquires,
-  ``Gripsack.Kernel.decide_unit_progress,
-  ``Gripsack.Kernel.Rollback.decide_restore_spec,
-  ``Gripsack.Kernel.Rollback.decide_restore_drift_kept,
-  ``Gripsack.Kernel.Rollback.decide_restore_unrestorable_refused,
-  ``Gripsack.Kernel.Rollback.rollback_installs_target,
-  ``Gripsack.Kernel.Rollback.rollback_write_k1,
-  ``Gripsack.Kernel.Rollback.rollback_never_writes_generation,
-  ``Gripsack.Kernel.Rollback.rollback_restored_landed,
-  ``Gripsack.Kernel.Rollback.rollback_flip_after_every_unit,
-  ``Gripsack.Kernel.Rollback.rollback_flip_admitted,
-  ``Gripsack.Kernel.Rollback.rollback_unrestorable_aborts,
-  ``Gripsack.Kernel.Rollback.rollback_delegated_refusal_aborts,
-  ``Gripsack.Kernel.closure_spec,
-  ``Gripsack.Kernel.rooted_spec,
-  ``Gripsack.Kernel.Gc.gc_effects_admitted,
-  ``Gripsack.Kernel.Gc.gc_preview_effect_free,
-  ``Gripsack.Kernel.Gc.gc_retire_pruned,
-  ``Gripsack.Kernel.Gc.gc_never_retires_current,
-  ``Gripsack.Kernel.Gc.gc_retire_newest_first,
-  ``Gripsack.Kernel.Gc.gc_remove_unreferenced,
-  ``Gripsack.Kernel.Gc.gc_doomed_exact,
-  ``Gripsack.Kernel.Gc.gc_retained_closed,
-  ``Gripsack.Kernel.Gc.gc_remove_after_retirement,
   ``Gripsack.Kernel.Block.splice_ok,
   ``Gripsack.Kernel.Block.upsert_preserves_outside,
   ``Gripsack.Kernel.Block.remove_preserves_outside,
@@ -122,103 +101,66 @@ def claims : List Name := [
   ``Gripsack.Kernel.Block.decide_block_foreign_untouched,
   ``Gripsack.Kernel.Block.decide_block_mode_evidence_preserves,
   ``Gripsack.Kernel.Block.decide_block_restore_exact,
-  ``Gripsack.Kernel.JournalRun.step_spec,
-  ``Gripsack.Kernel.JournalRun.mutate_after_durable_intent,
-  ``Gripsack.Kernel.JournalRun.record_unlink_needs_no_evidence,
-  ``Gripsack.Kernel.JournalRun.marker_unlink_after_record_barrier,
-  ``Gripsack.Kernel.JournalRun.unit_accepted_only_landed,
-  ``Gripsack.Kernel.fresh_spec,
-  ``Gripsack.Kernel.Activation.next_attempt_spec,
-  ``Gripsack.Kernel.Activation.finish_attempt_spec,
-  ``Gripsack.Kernel.Activation.supersede_spec,
-  ``Gripsack.Kernel.Activation.hook_after_durable_start,
-  ``Gripsack.Kernel.Activation.hook_selection_current,
-  ``Gripsack.Kernel.Activation.hook_once_per_run,
-  ``Gripsack.Kernel.Activation.start_replays,
-  ``Gripsack.Kernel.Activation.settle_returned,
-  ``Gripsack.Kernel.Activation.terminal_never_rewritten,
-  ``Gripsack.Kernel.Activation.terminal_never_runs,
-  ``Gripsack.Kernel.Activation.superseded_runs_nothing,
-  ``Gripsack.Kernel.Activation.supersede_writes_superseded,
-  ``Gripsack.Kernel.Activation.leaves_terminal,
-  ``Gripsack.Kernel.Activation.archive_after_every_intent,
-  ``Gripsack.Kernel.Activation.clear_after_archive,
   ``Gripsack.Kernel.Publication.allocate_exceeds_floor,
   ``Gripsack.Kernel.Publication.floor_never_lowers,
   ``Gripsack.Kernel.Publication.publish_admitted,
   ``Gripsack.Kernel.Publication.vacuous_iff,
-  ``Gripsack.Kernel.Apply.decide_apply_spec,
-  ``Gripsack.Kernel.Apply.decide_apply_drift_never_written,
-  ``Gripsack.Kernel.Apply.decide_apply_refused,
-  ``Gripsack.Kernel.Apply.apply_installs_intended,
-  ``Gripsack.Kernel.Apply.apply_write_k1,
-  ``Gripsack.Kernel.Apply.apply_applied_landed,
-  ``Gripsack.Kernel.Apply.apply_release_undeclared,
-  ``Gripsack.Kernel.Apply.apply_no_deploy_after_release,
-  ``Gripsack.Kernel.Apply.apply_flip_after_every_unit,
-  ``Gripsack.Kernel.Apply.apply_flip_admitted,
-  ``Gripsack.Kernel.Apply.apply_vacuous_untouched,
-  ``Gripsack.Kernel.Apply.apply_refused_aborts,
-  ``Gripsack.Kernel.Apply.apply_aborted_terminal,
-  ``Gripsack.Kernel.Apply.decide_apply_clear_refused,
-  ``Gripsack.Kernel.Apply.apply_write_unheld,
-  ``Gripsack.Kernel.Apply.apply_directory_unclaimed,
-  ``Gripsack.Kernel.Apply.apply_directory_settled_answers,
-  ``Gripsack.Kernel.Apply.apply_directory_refusal_aborts,
-  ``Gripsack.Kernel.Apply.apply_unit_out_of_stage_aborts,
-  ``Gripsack.Kernel.Apply.apply_directory_out_of_stage_aborts,
-  ``Gripsack.Kernel.Rollback.decide_restore_clear_refused,
-  ``Gripsack.Kernel.Rollback.rollback_write_unheld,
-  ``Gripsack.Kernel.Rollback.rollback_directory_unclaimed,
-  ``Gripsack.Kernel.Rollback.rollback_directory_settled_answers,
-  ``Gripsack.Kernel.Rollback.rollback_directory_refusal_aborts,
-  ``Gripsack.Kernel.Rollback.rollback_unit_out_of_stage_aborts,
-  ``Gripsack.Kernel.Rollback.rollback_directory_out_of_stage_aborts,
-  -- update accounting and lock publication (F2 step 10a)
-  ``Gripsack.Kernel.UpdateSurvey.record_spec,
-  ``Gripsack.Kernel.UpdateSurvey.finish_spec,
-  ``Gripsack.Kernel.UpdateSurvey.finish_complete,
-  ``Gripsack.Kernel.UpdateSurvey.outcome_spec,
-  ``Gripsack.Kernel.UpdateSurvey.publishes_lock_spec,
-  ``Gripsack.Kernel.UpdateSurvey.lock_published_only_complete,
-  -- Storage S1–S3 and P1 at the leaf mutation cut (F3.1–2)
-  ``Gripsack.Storage.withinDir_rename_atomic,
-  ``Gripsack.Storage.noreplace_requires_vacant,
-  ``Gripsack.Storage.kill_example,
-  ``Gripsack.Storage.power_nonprefix_example,
-  ``Gripsack.Storage.dir_barrier_excludes_example,
-  ``Gripsack.Storage.crossDir_one_barrier_insufficient,
-  ``Gripsack.Storage.post_prefix_outcomes,
-  ``Gripsack.Storage.partial_write_never_acknowledges,
-  ``Gripsack.Protocol.Publication.reachable_record,
-  ``Gripsack.Protocol.Publication.chunked_sync_refines,
-  ``Gripsack.Protocol.Publication.checked_publication_record,
-  ``Gripsack.Protocol.Publication.fresh_reachable,
-  ``Gripsack.Protocol.Publication.stopped_never_acknowledges,
-  ``Gripsack.Protocol.Publication.omitted_file_barrier_loses_bytes,
-  ``Gripsack.Protocol.Publication.omitted_directory_barrier_loses_name,
-  ``Gripsack.Protocol.Leaf.capture_durable,
-  ``Gripsack.Protocol.Leaf.failed_never_mutates,
-  ``Gripsack.Protocol.Leaf.mutation_evidence_survives,
-  ``Gripsack.Protocol.Leaf.mutation_cut_after_crash,
-  ``Gripsack.Protocol.Leaf.Example.reachable_file_removal,
-  ``Gripsack.Protocol.Preservation.checked_file_settlement,
-  ``Gripsack.Protocol.Preservation.checked_symlink_settlement,
-  ``Gripsack.Protocol.Preservation.checked_absence_settlement,
-  ``Gripsack.Protocol.RecoverWalk.handoff,
-  ``Gripsack.Protocol.RecoverWalk.malformed_header_aborts,
-  ``Gripsack.Protocol.RecoverWalk.failure_aborts,
-  ``Gripsack.Protocol.RecoveryReplay.failure_keeps_evidence,
-  ``Gripsack.Protocol.RecoveryCleanup.leaf_cleanup_after_crash,
-  ``Gripsack.Protocol.RecoveryCleanup.finish_retires_names,
-  ``Gripsack.Protocol.RecoveryRetry.readmitted_row_step,
-  ``Gripsack.Protocol.RecoveryRetry.Authorized.reproduces,
-  ``Gripsack.Protocol.CleanupDisk.restart_cut_marked,
-  ``Gripsack.Protocol.RecoverExample.reachable_leaf_cleanup,
-  ``Gripsack.Protocol.CleanupDisk.Example.historical_0191_after_return,
-  ``Gripsack.Protocol.CleanupDisk.Example.historical_0192_before_trailing_sync,
-  ``Gripsack.Protocol.CleanupDisk.Example.before_second_barrier_marker_can_return,
-  ``Gripsack.Protocol.LegacyRestart.stale_row_authorizes_prior,
+  ``Gripsack.Kernel.Glob.matches_total,
+  ``Gripsack.Kernel.Select.classify_total,
+  ``Gripsack.Kernel.Select.beats_asymm,
+  ``Gripsack.Kernel.Select.winner_unique,
+  ``Gripsack.Kernel.Select.select_one_iff,
+  ``Gripsack.Kernel.Select.select_sound,
+  ``Gripsack.Kernel.Select.select_perm,
+  ``Gripsack.Kernel.Select.select_named_iff,
+  ``Gripsack.Kernel.Select.select_prefers_libc,
+  ``Gripsack.Kernel.Select.select_ignores_noncandidate,
+  ``Gripsack.Kernel.Tree.strip_iff,
+  ``Gripsack.Kernel.Tree.commands_executable,
+  ``Gripsack.Kernel.Tree.commands_one_tier,
+  ``Gripsack.Kernel.Tree.commands_perm,
+  ``Gripsack.Kernel.Layer.winners_once,
+  ``Gripsack.Kernel.Layer.winners_latest,
+  ``Gripsack.Kernel.Layer.winners_order_free,
+  ``Gripsack.Kernel.Mirror.choose_longest,
+  ``Gripsack.Kernel.Mirror.choose_order_free,
+  ``Gripsack.Kernel.Mirror.rewrite_identity,
+  ``Gripsack.Kernel.Mirror.rewrite_keeps_rest,
+  ``Gripsack.Kernel.Mirror.route_keeps_digest,
+  ``Gripsack.Kernel.Mirror.bearer_only_under_prefix,
+  ``Gripsack.Kernel.Mirror.sent_never_gains,
+  ``Gripsack.Kernel.Lock.plan_covers,
+  ``Gripsack.Kernel.Lock.plan_minimal,
+  ``Gripsack.Kernel.Lock.plan_complete_moves_nothing,
+  ``Gripsack.Kernel.Lock.plan_update_moves_named,
+  ``Gripsack.Kernel.Lock.settled_iff,
+  ``Gripsack.Kernel.Lock.unknown_spec,
+  ``Gripsack.Kernel.Version.choose_greatest,
+  ``Gripsack.Kernel.Version.admits_iff_le,
+  ``Gripsack.Kernel.Deploy.decide_writes_only,
+  ``Gripsack.Kernel.Deploy.decide_idempotent,
+  ``Gripsack.Kernel.Deploy.decide_bits_are_identity,
+  ``Gripsack.Kernel.Deploy.decide_ignores_other_bits,
+  ``Gripsack.Kernel.Deploy.landing_never_widens,
+  ``Gripsack.Kernel.Deploy.written_is_the_entry,
+  ``Gripsack.Kernel.Deploy.carry_keeps_displaced,
+  ``Gripsack.Kernel.Deploy.worklist_complete,
+  ``Gripsack.Kernel.Deploy.worklist_removes_first,
+  ``Gripsack.Kernel.Deploy.area_shared_iff_link,
+  ``Gripsack.Kernel.Converge.step_discards_only_known,
+  ``Gripsack.Kernel.Converge.step_records_before_leaving,
+  ``Gripsack.Kernel.Converge.step_clears_after_sync,
+  ``Gripsack.Kernel.Converge.step_writes_as_decided,
+  ``Gripsack.Kernel.Capture.step_authority,
+  ``Gripsack.Kernel.Capture.step_spent,
+  ``Gripsack.Kernel.Deploy.private_spec,
+  ``Gripsack.Kernel.Deploy.identical_spec,
+  ``Gripsack.Kernel.Deploy.exactly_spec,
+  ``Gripsack.Kernel.Deploy.known_spec,
+  ``Gripsack.Kernel.Converge.record_spec,
+  ``Gripsack.Kernel.Retention.plan_deletes_nothing_live,
+  ``Gripsack.Kernel.Retention.plan_prunes_only_old,
+  ``Gripsack.Kernel.Retention.plan_within_inventory
 ]
 
 /-- Every Gripsack theorem, including transitive use of the upstream library. -/
@@ -247,3 +189,15 @@ def auditAxioms : CommandElabM Unit := do
   logInfo m!"AXIOM_AUDIT ok: {sorted.size} theorems, {claims.length} required claims, axioms ⊆ {allowedAxioms}"
 
 run_cmd auditAxioms
+
+/-- The subject of every audited theorem, and whether it is total over it. -/
+def claimReport : CommandElabM Unit := do
+  let env ← getEnv
+  for decl in auditedTheorems env do
+    if let some info := env.find? decl then
+      if let some fn ← liftTermElabM (Tauten.Total.subjectOf info.type) then
+        logInfo m!"SUBJECT {decl} {fn}"
+      if let some fn ← liftTermElabM (Tauten.Total.totalOver info.type) then
+        logInfo m!"TOTAL {decl} {fn}"
+
+run_cmd claimReport

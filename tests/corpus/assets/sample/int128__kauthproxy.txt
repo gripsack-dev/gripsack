@@ -1,0 +1,12 @@
+kauthproxy_darwin_amd64.zip
+kauthproxy_darwin_amd64.zip.sha256
+kauthproxy_darwin_arm64.zip
+kauthproxy_darwin_arm64.zip.sha256
+kauthproxy_linux_amd64.zip
+kauthproxy_linux_amd64.zip.sha256
+kauthproxy_linux_arm.zip
+kauthproxy_linux_arm.zip.sha256
+kauthproxy_linux_arm64.zip
+kauthproxy_linux_arm64.zip.sha256
+kauthproxy_windows_amd64.zip
+kauthproxy_windows_amd64.zip.sha256

@@ -1,0 +1,3 @@
+kubectl-fzf_checksums.txt
+kubectl-fzf_darwin_amd64.tar.gz
+kubectl-fzf_linux_amd64.tar.gz

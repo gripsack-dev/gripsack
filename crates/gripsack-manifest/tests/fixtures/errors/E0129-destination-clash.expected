@@ -1,0 +1,15 @@
+error[E0129]: `~/.config/git/config` and `~/.config/Git/config` in `[files]` differ only in case and are one destination
+ --> 3:1..3:23 `"~/.config/git/config"`
+  |  2:1..2:23 `"~/.config/Git/config"`: the other spelling
+  = note: the file is written on one filesystem and applied on another, which may fold case
+  = help: keep one of the two lines
+error[E0129]: `~/.bashrc` and `~/.Bashrc` in `[environments.work.files]` differ only in case and are one destination
+ --> 8:1..8:12 `"~/.bashrc"`
+  |  7:1..7:12 `"~/.Bashrc"`: the other spelling
+  = note: the file is written on one filesystem and applied on another, which may fold case
+  = help: keep one of the two lines
+error[E0129]: `~/.BASHRC` and `~/.bashrc` differ only in case and are one destination
+ --> 11:1..11:12 `"~/.BASHRC"`
+  |  4:1..4:12 `"~/.bashrc"`: the spelling of an earlier layer
+  = note: both are layers of the environment `laptop`
+  = help: spell it `~/.bashrc` in both layers

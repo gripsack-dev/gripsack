@@ -1,0 +1,5 @@
+[environments.work.env]
+HTTPS_PROXY = "http://proxy.corp.example:3128"
+
+[environments.laptop]
+extends = ["work", "wsl"]

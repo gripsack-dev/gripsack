@@ -1,0 +1,7 @@
+dog-v0.1.0-x86_64-apple-darwin.zip
+dog-v0.1.0-x86_64-apple-darwin.zip.minisig
+dog-v0.1.0-x86_64-pc-windows-msvc.zip
+dog-v0.1.0-x86_64-pc-windows-msvc.zip.minisig
+dog-v0.1.0-x86_64-unknown-linux-gnu.zip
+dog-v0.1.0-x86_64-unknown-linux-gnu.zip.minisig
+SHA256SUMS

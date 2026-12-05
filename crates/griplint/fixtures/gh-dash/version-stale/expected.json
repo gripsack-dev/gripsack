@@ -1,8 +1,0 @@
-[
-  {
-    "code": "W10",
-    "severity": "warning",
-    "message": "key tables are written for gh-dash 4.x; this module pins 9.9 — results may be stale",
-    "labels": []
-  }
-]

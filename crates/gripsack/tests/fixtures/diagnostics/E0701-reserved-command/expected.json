@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0701","severity":"error","message":"`grip add` is reserved and arrives in 1.1.0","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"until then, edit `[tools]` in `gripsack.toml` and run `grip lock`"}]}

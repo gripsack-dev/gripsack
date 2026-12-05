@@ -1,0 +1,9 @@
+kubectl-ai_0.0.31_checksums.txt
+kubectl-ai_Darwin_arm64.tar.gz
+kubectl-ai_Darwin_x86_64.tar.gz
+kubectl-ai_Linux_arm64.tar.gz
+kubectl-ai_Linux_i386.tar.gz
+kubectl-ai_Linux_x86_64.tar.gz
+kubectl-ai_Windows_arm64.zip
+kubectl-ai_Windows_i386.zip
+kubectl-ai_Windows_x86_64.zip

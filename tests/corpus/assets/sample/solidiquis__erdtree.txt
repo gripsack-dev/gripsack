@@ -1,0 +1,7 @@
+erd-v3.1.2-aarch64-apple-darwin.tar.gz
+erd-v3.1.2-aarch64-unknown-linux-gnu.tar.gz
+erd-v3.1.2-aarch64-unknown-linux-musl.tar.gz
+erd-v3.1.2-x86_64-apple-darwin.tar.gz
+erd-v3.1.2-x86_64-pc-windows-msvc.exe
+erd-v3.1.2-x86_64-unknown-linux-gnu.tar.gz
+erd-v3.1.2-x86_64-unknown-linux-musl.tar.gz

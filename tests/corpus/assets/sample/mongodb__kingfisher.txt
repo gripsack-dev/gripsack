@@ -1,0 +1,12 @@
+kingfisher-darwin-arm64.tgz
+kingfisher-darwin-x64.tgz
+kingfisher-linux-arm64.deb
+kingfisher-linux-arm64.rpm
+kingfisher-linux-arm64.tgz
+kingfisher-linux-x64.deb
+kingfisher-linux-x64.rpm
+kingfisher-linux-x64.tgz
+kingfisher-rule-bundle.tgz
+kingfisher-windows-arm64.zip
+kingfisher-windows-x64.zip
+multiple.intoto.jsonl

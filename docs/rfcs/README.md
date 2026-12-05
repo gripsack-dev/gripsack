@@ -6,6 +6,10 @@ Start with a [GitHub issue](https://github.com/gripsack-dev/gripsack/issues). Is
 
 Use an RFC for a user-visible CLI or SDK contract; an IR, lockfile, store or retained-data format; a change in authority, ownership, rollback or recovery; new kernel decision logic or storage assumptions; or a dependency, platform or release policy that would be costly to undo. An ordinary bug fix that restores the existing contract usually needs only an issue and a regression witness. See [Contributing](../../CONTRIBUTING.md) and [Governance](../../GOVERNANCE.md), including the [private security reporting route](../../SECURITY.md).
 
+## RFC or spec
+
+An RFC decides **what** the product does and is a dated record. How a component is built so that the decision holds is a [spec](../spec/README.md): a living contract with checked claims, edited with the code. Design choices inside a component go in the [decision log](../spec/decisions.md), not in a new RFC. From 1.0 on, "new kernel decision logic" needs a spec change and its proof; it needs an RFC only when it changes a contract users see.
+
 ## Propose and decide
 
 1. Find or open the issue. The owner triages it; `needs-rfc` means the design must be reviewed before implementation.
@@ -34,7 +38,7 @@ This workflow follows [writfold's adoption of Omnigraph's RFC process](https://g
 
 The old headings, status lines, promises, release numbers and paths in historical prose describe their time. Each RFC links its exact original and its tracking issue, including later changes of direction. Numeric citations such as `plan/0002 §4` in historical commits, code comments and versioned schemas resolve by **Legacy** below. For an old revision, use the original path in that revision. Import dates on GitHub are not historical acceptance or completion dates. The drafting date is the document's stated date where available, otherwise the first recorded Git addition. The credited Git author is not a claim of sole authorship.
 
-Start with [Gripsack 0.7 (#470)](https://github.com/gripsack-dev/gripsack/issues/470) for the schema, the lock, the commands and the deployment model, and the [verified foundation (#306)](https://github.com/gripsack-dev/gripsack/issues/306) for the proof toolchain and gate. The [front door (#310)](https://github.com/gripsack-dev/gripsack/issues/310) is superseded. The [handover reconciliation (#309)](https://github.com/gripsack-dev/gripsack/issues/309) links the surviving follow-ups; its closed state is for the review, not those changes.
+Start with the [verified foundation (#306)](https://github.com/gripsack-dev/gripsack/issues/306) for remaining storage proofs and the [front door (#310)](https://github.com/gripsack-dev/gripsack/issues/310) for IR11 and daily-use commands. The [handover reconciliation (#309)](https://github.com/gripsack-dev/gripsack/issues/309) links the surviving follow-ups; its closed state is for the review, not those changes.
 
 ## Registry
 
@@ -53,7 +57,7 @@ Creation order; new proposals use `—` in the Legacy column.
 | <a id="legacy-0009"></a>0009 | [Structured diagnostics across process boundaries](2026-08-23-diagnostics-across-boundaries.md) | accepted | complete | [#259](https://github.com/gripsack-dev/gripsack/issues/259) |
 | <a id="legacy-0010"></a>0010 | [Provision Python plugins in the frontend environment](2026-08-24-plugin-provisioning.md) | superseded | removed | [#260](https://github.com/gripsack-dev/gripsack/issues/260) |
 | <a id="legacy-0011"></a>0011 | [Frontend-driven validation plugins](2026-08-24-validation-plugins.md) | superseded | removed | [#261](https://github.com/gripsack-dev/gripsack/issues/261) |
-| <a id="legacy-0012"></a>0012 | [Core-driven linting and managed plugin executables](2026-08-26-linters-in-core.md) | accepted | partial | [#262](https://github.com/gripsack-dev/gripsack/issues/262) |
+| <a id="legacy-0012"></a>0012 | [Core-driven linting and managed plugin executables](2026-08-26-linters-in-core.md) | accepted | removed | [#262](https://github.com/gripsack-dev/gripsack/issues/262) |
 | <a id="legacy-0013"></a>0013 | [Constrained TypeScript evaluation and explicit trust](2026-08-28-constrained-evaluation.md) | accepted | partial | [#263](https://github.com/gripsack-dev/gripsack/issues/263) |
 | <a id="legacy-0014"></a>0014 | [Content-addressed fetches and input-addressed builds](2026-08-28-content-addressed-fetches.md) | accepted | complete | [#264](https://github.com/gripsack-dev/gripsack/issues/264) |
 | <a id="legacy-0015"></a>0015 | [Reversible adoption of existing dotfiles](2026-08-29-grip-adopt.md) | accepted | complete | [#265](https://github.com/gripsack-dev/gripsack/issues/265) |
@@ -97,10 +101,10 @@ Creation order; new proposals use `—` in the Legacy column.
 | <a id="legacy-0053"></a>0053 | [Move release qualification to exact-source local builds](2026-10-04-release-ci-research-handoff.md) | accepted | complete | [#303](https://github.com/gripsack-dev/gripsack/issues/303) |
 | <a id="legacy-0054"></a>0054 | [Simplify workspace authoring and the reviewer migration path](2026-10-24-workspace-ergonomics-and-handover-completion.md) | accepted | complete | [#304](https://github.com/gripsack-dev/gripsack/issues/304) |
 | <a id="legacy-0055"></a>0055 | [Make native workspaces the only product surface](2026-10-27-workspace-only-product.md) | accepted | complete | [#305](https://github.com/gripsack-dev/gripsack/issues/305) |
-| <a id="legacy-0056"></a>0056 | [Build a Lean-proved transaction kernel and explicit storage protocols](2026-11-08-verified-foundation.md) | accepted | in-progress | [#306](https://github.com/gripsack-dev/gripsack/issues/306), [leaf P1](https://github.com/gripsack-dev/gripsack/issues/365), [leaf cleanup P3](https://github.com/gripsack-dev/gripsack/issues/367) |
+| <a id="legacy-0056"></a>0056 | [Build a Lean-proved transaction kernel and explicit storage protocols](2026-11-08-verified-foundation.md) | accepted | partial | [#306](https://github.com/gripsack-dev/gripsack/issues/306), [leaf P1](https://github.com/gripsack-dev/gripsack/issues/365), [leaf cleanup P3](https://github.com/gripsack-dev/gripsack/issues/367) |
 | <a id="legacy-0056a"></a>0056a | [Reconcile the original handover against the 0.51 tree](2026-11-08-handover-reconciliation.md) | superseded | complete | [#307](https://github.com/gripsack-dev/gripsack/issues/307) |
 | <a id="legacy-0057"></a>0057 | [Shorten qualification without dropping gates](2026-11-08-fast-qualification.md) | accepted | complete | [#308](https://github.com/gripsack-dev/gripsack/issues/308) |
 | <a id="legacy-0058"></a>0058 | [Close the historical handover and identify surviving work](2026-11-09-handover-final.md) | accepted | complete | [#309](https://github.com/gripsack-dev/gripsack/issues/309) |
 | <a id="legacy-0059"></a>0059 | [Simplify approval, workspace syntax and everyday commands](2026-11-09-front-door.md) | superseded | partial | [#310](https://github.com/gripsack-dev/gripsack/issues/310) |
 | — | [Syntax-check bash hook and check bodies before the generation flips](2026-12-02-shell-body-syntax-check.md) | accepted | complete | [#445](https://github.com/gripsack-dev/gripsack/issues/445) |
-| — | [Gripsack 0.7: one small file for project shells and the home directory](2026-12-04-gripsack-0-7.md) | accepted | in-progress | [#470](https://github.com/gripsack-dev/gripsack/issues/470) |
+| — | [Gripsack 1.0: one small file for project shells and the home directory](2026-12-04-gripsack-0-7.md) | accepted | in-progress | [#470](https://github.com/gripsack-dev/gripsack/issues/470) |

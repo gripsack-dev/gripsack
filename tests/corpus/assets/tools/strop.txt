@@ -1,0 +1,3 @@
+catalog.json
+strop-0.80.0-x86_64-unknown-linux-musl.tar.gz
+strop-0.80.0-x86_64-unknown-linux-musl.tar.gz.sha256

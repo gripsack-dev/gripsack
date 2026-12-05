@@ -1,0 +1,94 @@
+"""Generations (docs/spec/deploy.md): apply, an edit kept and not destroyed,
+rollback, and a switch that moves the content of every link at once.
+"""
+import os
+from conftest import grip
+from homes import Dots, apply, plan_check, replace
+
+COPY = '[tools]\n\n[files]\n"~/.config/app.toml" = "copy"\n'
+
+
+# claim: T4
+def test_update_changes_no_inode(sandbox):
+    dots = Dots(sandbox)
+    dots.write("home/.bashrc", "one\n")
+    dots.write("home/.config/nvim/init.lua", "one\n")
+    assert apply().returncode == 0
+    links = [sandbox / ".bashrc", sandbox / ".config/nvim/init.lua"]
+    before = [path.lstat().st_ino for path in links]
+    dots.write("home/.bashrc", "two\n")
+    dots.write("home/.config/nvim/init.lua", "two\n")
+    result = apply()
+    assert result.returncode == 0, result.stderr
+    assert [path.lstat().st_ino for path in links] == before
+    assert [path.read_text() for path in links] == ["two\n", "two\n"]
+    assert dots.generations() == [1, 2]
+
+
+def test_apply_edit_apply_rollback(sandbox):
+    dots = Dots(sandbox, COPY)
+    dots.write("home/.config/app.toml", "a = 1\n")
+    dots.write("home/.bashrc", "one\n")
+    result = grip("plan")
+    assert result.returncode == 0
+    assert "install ~/.config/app.toml (copy)" in result.stderr
+    assert dots.generations() == [], "plan writes nothing"
+    result = apply()
+    assert (result.returncode, result.stderr) == (0, "Applied generation 1\n")
+    app = sandbox / ".config/app.toml"
+    assert app.read_text() == "a = 1\n" and not app.is_symlink()
+
+    # An edit of the copy is refused, and nothing changes.
+    app.write_text("mine\n")
+    dots.write("home/.config/app.toml", "a = 2\n")
+    result = apply()
+    assert result.returncode == 2
+    assert "E0501" in result.stderr and "--take-over" in result.stderr
+    assert app.read_text() == "mine\n"
+    assert dots.generations() == [1]
+    # Taken over: the edit is displaced, not destroyed.
+    result = apply("--take-over", str(app))
+    assert result.returncode == 0, result.stderr
+    assert app.read_text() == "a = 2\n"
+    kept = [path for path in (dots.state / "private").rglob("app.toml") if path.read_text() == "mine\n"]
+    assert kept, "the edit is kept under private/"
+    assert (sandbox / ".bashrc").read_text() == "one\n"
+
+    # Back: generation 1's copy, and the edit stays kept; forward again.
+    result = grip("rollback")
+    assert result.returncode == 0, result.stderr
+    assert "Rolled back to generation 1" in result.stderr
+    assert app.read_text() == "a = 1\n"
+    assert plan_check().returncode == 1
+    result = grip("rollback", "2")
+    assert result.returncode == 0, result.stderr
+    assert app.read_text() == "a = 2\n"
+    assert plan_check().returncode == 0
+    result = grip("rollback", "9")
+    assert result.returncode == 2 and "E0503" in result.stderr
+
+    # No longer managed: the copy goes, and what it displaced comes back.
+    dots.manifest("[tools]\n")
+    os.unlink(dots.root / "home/.config/app.toml")
+    result = apply()
+    assert result.returncode == 0, result.stderr
+    assert app.read_text() == "mine\n"
+    leftovers = [*sandbox.rglob(".gripsack.*"), *sandbox.rglob("gripsack-kept-*")]
+    assert leftovers == []
+
+
+def test_a_copy_on_another_filesystem(sandbox, second_mount):
+    target = second_mount / "app.ini"
+    target.write_text("theirs\n")
+    dots = Dots(sandbox, f'[tools]\n\n[files]\n"{target}" = {{ copy = "app.ini" }}\n')
+    dots.write("app.ini", "ours\n")
+    result = apply("--take-over")
+    assert result.returncode == 0, result.stderr
+    assert target.read_text() == "ours\n"
+    dots.write("app.ini", "ours 2\n")
+    assert apply().returncode == 0
+    assert target.read_text() == "ours 2\n"
+    dots.manifest("[tools]\n")
+    assert apply().returncode == 0
+    assert target.read_text() == "theirs\n"
+    assert [path.name for path in second_mount.iterdir()] == ["app.ini"]

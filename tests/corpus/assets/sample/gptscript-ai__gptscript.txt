@@ -1,0 +1,6 @@
+checksums.txt
+gptscript-v0.9.9-linux-amd64.tar.gz
+gptscript-v0.9.9-linux-arm64.tar.gz
+gptscript-v0.9.9-macOS-universal.tar.gz
+gptscript-v0.9.9-windows-amd64.zip
+gptscript-v0.9.9-windows-arm64.zip

@@ -1,0 +1,9 @@
+[tools]
+restic = "conda:restic"
+
+[files]
+"~/.config/systemd/user/backup.service" = "copy"
+"~/.config/systemd/user/backup.timer"   = "copy"
+
+[hooks]
+enable-timers = "hooks/enable-timers.sh"

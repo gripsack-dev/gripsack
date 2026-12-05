@@ -1,0 +1,7 @@
+error[E0307]: `python`: cannot solve the request: nothing provides python 3.13 needed by the request
+ --> gripsack.toml:2:10
+  |
+2 | python = "conda:python@3.13"
+  |          ^^^^^^^^^^^^^^^^^^^
+  |
+  = help: check the tool's package, `version`, `with` and `channels`, and the network

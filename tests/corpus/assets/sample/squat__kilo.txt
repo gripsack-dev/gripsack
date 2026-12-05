@@ -1,0 +1,6 @@
+kgctl-darwin-amd64
+kgctl-darwin-arm64
+kgctl-linux-amd64
+kgctl-linux-arm
+kgctl-linux-arm64
+kgctl-windows-amd64.exe

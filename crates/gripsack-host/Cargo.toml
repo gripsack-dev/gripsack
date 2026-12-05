@@ -1,22 +1,47 @@
 [package]
 name = "gripsack-host"
-description = "gripsack ring-2 host (plan/0056 §6): storage trait and filesystems, cap-std fs, process supervisor, store layout and wire codecs"
+description = "gripsack ring 3: the real adapters for the engine's ports: the `*at` filesystem, HTTP over rustls, process spawn and exec, flock, the Conda helper process"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# Ring 2 depends only inward, on the kernel whose machines it drives
-# (plan/0056 §6); scripts/check_architecture.py enforces the set. It absorbed
-# gripsack-fs, gripsack-process, the store layout of gripsack-store and the
-# process/operation budgets of gripsack-policy in F2 step 10b.
+[package.metadata.tauten]
+tier = "edge"
+layer = "host"
+# Closed (TAU-T003). The row of this crate in docs/spec/architecture.md,
+# "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
+allowed-deps = [
+    "rustix",
+    "libc",
+    "ureq",
+    "rustls",
+    "rustls-native-certs",
+    "webpki-roots",
+    "url",
+    "httpdate",
+    "parking_lot",
+    "sha2",
+    "tempfile",
+    "thiserror",
+]
+
+# Spec: docs/spec/architecture.md. rustls only, never openssl.
 [dependencies]
 gripsack-kernel.workspace = true
-cap-std = "4"
+gripsack-engine.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
 rustix = { version = "1", features = ["fs", "process"] }
 libc = "0.2"
-serde.workspace = true
-serde_json.workspace = true
-sha2.workspace = true
 tempfile = "3"
-getrandom = "0.4"
+# Bounded HTTPS. Keep the forward-proxy HTTP semantics; TLS is supplied
+# explicitly through the connector API.
+ureq = { version = "2.12.1", default-features = false }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "logging", "std", "tls12"] }
+rustls-native-certs = "0.8"
+webpki-roots = "1.0.10"
+url = "2"
+httpdate = "1"
+# Timed mutex acquisition for the per-host cooldown table (try_lock_until).
+parking_lot = "0.12"

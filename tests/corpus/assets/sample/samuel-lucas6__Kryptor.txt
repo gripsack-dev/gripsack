@@ -1,0 +1,15 @@
+kryptor-linux-arm64.zip
+kryptor-linux-arm64.zip.digest
+kryptor-linux-arm64.zip.signature
+kryptor-linux-x64.zip
+kryptor-linux-x64.zip.digest
+kryptor-linux-x64.zip.signature
+kryptor-macos-arm64.zip
+kryptor-macos-arm64.zip.digest
+kryptor-macos-arm64.zip.signature
+kryptor-macos-x64.zip
+kryptor-macos-x64.zip.digest
+kryptor-macos-x64.zip.signature
+kryptor-windows-x64.zip
+kryptor-windows-x64.zip.digest
+kryptor-windows-x64.zip.signature

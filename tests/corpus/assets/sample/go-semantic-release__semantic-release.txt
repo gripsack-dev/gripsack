@@ -1,0 +1,7 @@
+semantic-release_v2.31.0_checksums.txt
+semantic-release_v2.31.0_darwin_amd64
+semantic-release_v2.31.0_darwin_arm64
+semantic-release_v2.31.0_linux_amd64
+semantic-release_v2.31.0_linux_arm
+semantic-release_v2.31.0_linux_arm64
+semantic-release_v2.31.0_windows_amd64.exe

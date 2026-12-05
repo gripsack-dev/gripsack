@@ -1,0 +1,6 @@
+binnacle-darwin_amd64.tar.gz
+binnacle-darwin_arm64.tar.gz
+binnacle-linux_amd64.tar.gz
+binnacle-linux_arm64.tar.gz
+binnacle-windows_amd64.tar.gz
+SHA256SUM.txt

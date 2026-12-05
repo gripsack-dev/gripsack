@@ -1,0 +1,30 @@
+error[E0202]: a `[[tool]]` block has no `name`
+ --> 3:1..3:9 `[[tool]]`
+  = help: remove the block, then run `grip lock`
+error[E0202]: the lock entry of `bat` has no `[tool.linux-x86_64]`
+ --> 6:1..6:9 `[[tool]]`
+  = help: remove the `[[tool]]` block of `bat`, then run `grip lock`
+error[E0202]: the lock entry of `fd` has no `url`
+ --> 12:1..12:9 `[[tool]]`
+  = help: remove the `[[tool]]` block of `fd`, then run `grip lock`
+error[E0202]: the lock entry of `fd` has no `strip`
+ --> 12:1..12:9 `[[tool]]`
+  = help: remove the `[[tool]]` block of `fd`, then run `grip lock`
+error[E0202]: the lock entry of `fd` has no `bin`
+ --> 12:1..12:9 `[[tool]]`
+  = help: remove the `[[tool]]` block of `fd`, then run `grip lock`
+error[E0202]: the lock entry of `fzf` has no `rev`
+ --> 23:1..23:9 `[[tool]]`
+  = help: remove the `[[tool]]` block of `fzf`, then run `grip lock`
+error[E0202]: the lock entry of `fzf` has no `tree`
+ --> 23:1..23:9 `[[tool]]`
+  = help: remove the `[[tool]]` block of `fzf`, then run `grip lock`
+error[E0202]: the lock entry of `internal` has no `asset_id`
+ --> 32:1..32:9 `[[tool]]`
+  = help: remove the `[[tool]]` block of `internal`, then run `grip lock`
+error[E0202]: the lock entry of `python` has no `packages`
+ --> 46:1..46:9 `[[tool]]`
+  = help: remove the `[[tool]]` block of `python`, then run `grip lock`
+error[E0202]: the lock entry of `scripts` says `strip` was inferred and has no `strip`
+ --> 59:13..59:20 `"strip"`
+  = help: remove the `[[tool]]` block of `scripts`, then run `grip lock`

@@ -1,0 +1,7 @@
+error[E0305]: `tool`: `https://mirror.corp.example/org/dl/tool` cannot be downloaded, asked through the mirror rule `"https://example.org/" = "https://mirror.corp.example/org/"`: the server answered with status 404
+ --> gripsack.toml:2:8
+  |
+2 | tool = "url:https://example.org/dl/tool"
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: lock where upstream is reachable, and use `--locked` here

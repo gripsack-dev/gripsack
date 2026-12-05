@@ -1,0 +1,10 @@
+ASSET-INVENTORY.json
+checksums.txt
+RELEASE-NOTES.md
+SIGNING-MANIFEST.json
+wacli_0.26.1_darwin_amd64.tar.gz
+wacli_0.26.1_darwin_arm64.tar.gz
+wacli_0.26.1_linux_amd64.tar.gz
+wacli_0.26.1_linux_arm64.tar.gz
+wacli_0.26.1_universal_darwin_all.tar.gz
+wacli_0.26.1_windows_amd64.zip

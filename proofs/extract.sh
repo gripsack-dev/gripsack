@@ -39,5 +39,8 @@ charon cargo --preset=aeneas --dest-file "$work/gripsack_kernel.llbc" -- --lib
 
 rm -rf "$dest"
 mkdir -p "$dest"
-aeneas -backend lean -no-progress-bar -abort-on-error -dest "$dest" "$work/gripsack_kernel.llbc"
+# -sequential: Aeneas's parallel mode spends some twenty times the CPU
+# (about 285 s against 14 s for this crate) and is slower even alone; the
+# translation is the same byte for byte, which the gate's drift check holds.
+aeneas -backend lean -no-progress-bar -abort-on-error -sequential -dest "$dest" "$work/gripsack_kernel.llbc"
 echo "extracted: $(ls "$dest" | tr '\n' ' ')"

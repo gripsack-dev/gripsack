@@ -1,0 +1,7 @@
+notation_1.3.2_checksums.txt
+notation_1.3.2_darwin_amd64.tar.gz
+notation_1.3.2_darwin_arm64.tar.gz
+notation_1.3.2_linux_amd64.tar.gz
+notation_1.3.2_linux_arm64.tar.gz
+notation_1.3.2_linux_armv7.tar.gz
+notation_1.3.2_windows_amd64.zip

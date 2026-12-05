@@ -1,0 +1,15 @@
+error[E0121]: there is no tool `tmp` in this file
+ --> gripsack.toml:8:41
+  |
+8 | "~/.config/tmux/plugins/tpm" = { tool = "tmp" }
+  |                                         ^^^^^
+  |
+  = note: the tools are `gcc`, `tpm`
+
+error[E0121]: there is no tool `g++` in this file
+  --> gripsack.toml:12:62
+   |
+12 | clangd = { run = "hooks/clangd.bash", env = { CXX = { tool = "g++", path = "bin/g++" } } }
+   |                                                              ^^^^^
+   |
+   = note: the tools are `gcc`, `tpm`

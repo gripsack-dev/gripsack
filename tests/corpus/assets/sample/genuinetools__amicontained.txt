@@ -1,0 +1,3 @@
+amicontained-linux-amd64
+amicontained-linux-amd64.md5
+amicontained-linux-amd64.sha256

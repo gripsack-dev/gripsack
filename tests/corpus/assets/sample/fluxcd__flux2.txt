@@ -1,0 +1,16 @@
+crd-schemas.tar.gz
+flux_2.10.1_checksums.txt
+flux_2.10.1_checksums.txt.sigstore.json
+flux_2.10.1_darwin_amd64.tar.gz
+flux_2.10.1_darwin_arm64.tar.gz
+flux_2.10.1_linux_amd64.tar.gz
+flux_2.10.1_linux_arm.tar.gz
+flux_2.10.1_linux_arm64.tar.gz
+flux_2.10.1_sbom.spdx.json
+flux_2.10.1_source_code.tar.gz
+flux_2.10.1_windows_386.zip
+flux_2.10.1_windows_amd64.zip
+flux_2.10.1_windows_arm64.zip
+install.yaml
+manifests.tar.gz
+provenance.intoto.jsonl

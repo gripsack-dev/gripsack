@@ -1,0 +1,29 @@
+# Claims whose evidence, Code paths whose file and codes of the table in cli.md
+# whose `Code` do not exist yet, each with the open issue that delivers it:
+# `ID-or-path-or-code #issue`. scripts/check_spec.py fails on a line whose
+# evidence, path or code exists, and with --issues on one whose issue is closed,
+# so this file only shrinks. It is empty before 1.0.0 is released
+# (docs/spec/README.md).
+
+# select.md
+
+# manifest.md
+
+# lock.md
+
+# store.md
+
+# deploy.md
+proofs/Model/ #490
+
+# env.md
+ENV-8 #476
+ENV-9 #326
+
+# machines.md
+MACH-11 #485
+
+# gc.md
+
+# cli.md
+E0901 #474

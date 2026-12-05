@@ -1,0 +1,483 @@
+//! Spec: docs/spec/deploy.md
+//!
+//! Stage, commit and converge: the driver of `kernel::deploy` and
+//! `kernel::converge`. `apply`, `rollback` and recovery are the same three
+//! steps. The phase is on disk (`current`, `pending`), so a process that
+//! starts after a crash knows where it is; within one process the tokens
+//! [`Settled`], [`Staged`] and [`Converging`] can only be had in order.
+//!
+//! The engine decides nothing about a destination: stage observes and asks
+//! `deploy::decide` whether consent is needed, and converge performs exactly
+//! the commands `converge::step` returns ([`interpret`]).
+pub mod commit;
+pub mod generation;
+pub mod hooks;
+pub mod interpret;
+pub mod observe;
+pub mod retained;
+pub mod stage;
+
+use crate::env::State;
+use crate::port::{Fs, FsRead, Host, Locks, Name, Spawn};
+use crate::store::{self, Sha256, StoreError};
+use crate::workspace;
+use generation::Generation;
+use std::fmt;
+use std::io;
+use std::path::{Path, PathBuf};
+
+pub use commit::{Phase, phase};
+pub use stage::{Consent, Drifted, Planned, Preview, StageOutcome, listing, preview, stage};
+
+/// The name of the lifecycle lock under `locks/`.
+pub const LIFECYCLE: &str = "lifecycle";
+
+/// What deployment reaches the world through.
+#[derive(Debug)]
+pub struct DeployCaps<'a, F: Fs, S> {
+    /// The filesystem, from its root.
+    pub fs: &'a F,
+    /// The hooks.
+    pub spawn: &'a S,
+    /// The state directory, opened.
+    pub state: &'a State<F::Dir>,
+    /// The machine: `$HOME` and what a hook is given.
+    pub host: &'a Host,
+    /// `$HOME`, absolute.
+    pub home: &'a Path,
+    /// The workspace, without a link in its path: nothing is deployed into it.
+    pub workspace: &'a Path,
+}
+
+/// Why a deployment stopped. [`DeployError::code`] is the diagnostic's code.
+#[derive(Debug)]
+pub enum DeployError {
+    /// `E0503`.
+    NoSuchGeneration(u64),
+    /// `E0503`: a plain `rollback` with no generation before the current one.
+    NoEarlierGeneration,
+    /// `E0504`: a destination's block cannot be placed.
+    MalformedBlock(String),
+    /// `E0506`: a directory or a special file stands at a destination.
+    NotAFile(String),
+    /// `E0507`: a destination's directory is inside the workspace or the
+    /// state directory.
+    Inside(String),
+    /// `E0508`: a generation names an object the store does not hold.
+    MissingObject { generation: u64, object: Sha256 },
+    /// `E0513`: a hook's program is not an executable file of this machine.
+    NoInterpreter { hook: String, program: String },
+    /// `E0509`.
+    State(StoreError),
+    /// Converge stopped: `pending` stands and the next command recovers.
+    Halted(&'static str),
+    /// `E0509`: an effect failed.
+    Io(io::Error),
+}
+
+impl DeployError {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NoSuchGeneration(_) | Self::NoEarlierGeneration => "E0503",
+            Self::MalformedBlock(_) => "E0504",
+            Self::NotAFile(_) => "E0506",
+            Self::Inside(_) => "E0507",
+            Self::MissingObject { .. } => "E0508",
+            Self::NoInterpreter { .. } => "E0513",
+            Self::State(error) => error.code().unwrap_or("E0509"),
+            Self::Halted(_) | Self::Io(_) => "E0509",
+        }
+    }
+
+    /// The underlying failure of an effect, for a caller that tells a crash
+    /// from a refusal.
+    pub fn io(&self) -> Option<&io::Error> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::State(StoreError::Io(error)) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for DeployError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoSuchGeneration(number) => write!(f, "generation {number} does not exist"),
+            Self::NoEarlierGeneration => {
+                write!(f, "there is no earlier generation to roll back to")
+            }
+            Self::MalformedBlock(destination) => write!(
+                f,
+                "the Gripsack block of `{destination}` is malformed: its markers cannot be placed"
+            ),
+            Self::NotAFile(destination) => write!(
+                f,
+                "a directory or a special file stands at `{destination}`; it cannot be installed over as requested"
+            ),
+            Self::Inside(destination) => write!(
+                f,
+                "the directory of `{destination}` is inside the workspace or the state directory"
+            ),
+            Self::MissingObject { generation, object } => write!(
+                f,
+                "generation {generation} names the object {object}, which the store does not hold"
+            ),
+            Self::NoInterpreter { hook, program } => write!(
+                f,
+                "hook `{hook}` runs `{program}`, and this machine has no executable file there"
+            ),
+            Self::State(error) => error.fmt(f),
+            Self::Halted(why) => write!(f, "converge stopped: {why}"),
+            Self::Io(error) => write!(f, "io: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for DeployError {}
+
+impl From<io::Error> for DeployError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<StoreError> for DeployError {
+    fn from(error: StoreError) -> Self {
+        match error {
+            StoreError::Io(error) => Self::Io(error),
+            other => Self::State(other),
+        }
+    }
+}
+
+/// The exclusive lifecycle lock, held while the phase may change.
+#[derive(Debug)]
+pub struct Lifecycle<G>(G);
+
+/// Take the lifecycle lock of `locks/`, exclusive.
+///
+/// # Errors
+///
+/// What the lock refuses.
+pub fn lifecycle<L: Locks>(locks: &L) -> io::Result<Lifecycle<L::Guard>> {
+    Ok(Lifecycle(locks.exclusive(&Name::new(LIFECYCLE)?)?))
+}
+
+/// Settled on `current`: no convergence is pending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Settled {
+    current: Option<u64>,
+}
+
+impl Settled {
+    /// The generation `current` names.
+    pub fn current(&self) -> Option<u64> {
+        self.current
+    }
+}
+
+/// `generations/N` is written; `current` still names the old one.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Staged {
+    from: Option<u64>,
+    to: u64,
+    captures: Vec<retained::Request>,
+}
+
+impl Staged {
+    pub fn number(&self) -> u64 {
+        self.to
+    }
+}
+
+/// `pending` names the generation being left (`0` for none) and `current`
+/// the one being entered.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Converging {
+    from: u64,
+    to: u64,
+}
+
+/// One warning of a convergence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Warning {
+    /// `W0510`: an object nobody expected came out and is kept.
+    Displaced { destination: String, copy: PathBuf },
+    /// `W0512`: what was displaced could not be put back, or is no longer
+    /// carried, and is kept.
+    Unrestored { destination: String, copy: PathBuf },
+    /// `W0511`: the destination's filesystem has no atomic exchange.
+    NoExchange { destination: String },
+    /// The destination's filesystem keeps no permission bits: its bytes
+    /// alone are compared (#416).
+    NoBits { directory: PathBuf },
+    /// Exact visible path and private archive for a completed directory Keep.
+    Visible { path: PathBuf, archive: PathBuf },
+}
+
+/// A destination converge left as it found it, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Left {
+    /// A foreign object stands there.
+    Drift(String),
+    /// It changed under every attempt.
+    Raced(String),
+}
+
+/// What a convergence did that the user is told.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ConvergeReport {
+    pub warnings: Vec<Warning>,
+    pub left: Vec<Left>,
+}
+
+/// The state directory as deployment uses it, opened.
+#[derive(Debug)]
+pub struct Layout<D> {
+    /// Its path, without a link.
+    pub path: PathBuf,
+    pub dir: D,
+    pub generations: D,
+    /// `roots/displaced/`.
+    pub displaced: D,
+    /// Owner-private public-path receipts.
+    pub captures: D,
+    /// `hooks/`.
+    pub hooks: D,
+}
+
+/// Open what deployment keeps in the state directory, making what is
+/// missing with its mode.
+///
+/// # Errors
+///
+/// `E0509` when a directory has lost its mode or cannot be made.
+pub fn layout<F: Fs>(fs: &F, state: &State<F::Dir>) -> Result<Layout<F::Dir>, DeployError> {
+    let path = state.path().to_path_buf();
+    let mut reached = workspace::reach(fs, &path)?;
+    let dir = reached
+        .dirs
+        .pop()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    let name = |text: &str| Name::new(text).map_err(io::Error::from);
+    let generations = fs.open_dir(&dir, &name("generations")?)?;
+    let private = |parent: &F::Dir, holder: &Path, text: &str| {
+        store::private_dir(fs, parent, &name(text)?).map_err(|error| error.under(holder))
+    };
+    let roots = private(&dir, &path, "roots")?;
+    let displaced = private(&roots, &path.join("roots"), "displaced")?;
+    let captures = private(&dir, &path, retained::DIRECTORY)?;
+    let hooks = private(&dir, &path, "hooks")?;
+    Ok(Layout {
+        path,
+        dir,
+        generations,
+        displaced,
+        captures,
+        hooks,
+    })
+}
+
+/// The manifest of generation `number`.
+///
+/// # Errors
+///
+/// `E0503` when the generation does not exist; `E0509` when its manifest
+/// cannot be read.
+pub fn read_generation<F: FsRead>(
+    fs: &F,
+    generations: &F::Dir,
+    number: u64,
+) -> Result<Generation, DeployError> {
+    let dir = match fs.open_dir(
+        generations,
+        &Name::new(number.to_string()).map_err(io::Error::from)?,
+    ) {
+        Ok(dir) => dir,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(DeployError::NoSuchGeneration(number));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let bytes = fs.read(&dir, &Name::new(stage::MANIFEST).map_err(io::Error::from)?)?;
+    Ok(Generation::decode(&bytes)?)
+}
+
+/// Converge if a convergence is pending: the first thing every command that
+/// takes the lifecycle lock does.
+///
+/// # Errors
+///
+/// What [`converge`] refuses.
+pub fn recover<F: Fs, S: Spawn, G, L: Locks>(
+    _lifecycle: &Lifecycle<G>,
+    locks: &L,
+    caps: &DeployCaps<'_, F, S>,
+) -> Result<(Settled, ConvergeReport), DeployError> {
+    let layout = layout(caps.fs, caps.state)?;
+    let recovered = match phase(caps.fs, &layout.dir)? {
+        Phase::Settled { current } => (Settled { current }, ConvergeReport::default()),
+        Phase::Converging { from, to } => {
+            if from == 0 && commit::current(caps.fs, &layout.dir)?.is_none() {
+                commit::point(caps.fs, &layout.dir, to)?;
+            }
+            converge(Converging { from, to }, caps)?
+        }
+    };
+    // What a killed stage or `Keep` left under `staging/`, a copy of a
+    // user's file included, goes now: under the store lock held
+    // exclusively, no process is staging (`DEP-18`, D-0076).
+    let home = caps.state.home();
+    if store::object::leftovers(home, caps.fs)? {
+        let store =
+            locks.exclusive(&Name::new(crate::env::STORE_LOCK).map_err(io::Error::from)?)?;
+        store::object::sweep(home, caps.fs, &[&layout.generations, caps.state.envs()])?;
+        drop(store);
+    }
+    Ok(recovered)
+}
+
+/// Make `$HOME` match `current`, one command of the kernel's machine at a
+/// time, and remove `pending`.
+///
+/// # Errors
+///
+/// `E0509` when an effect failed or the machine refused: `pending` stands and
+/// the next command converges again.
+pub fn converge<F: Fs, S: Spawn>(
+    converging: Converging,
+    caps: &DeployCaps<'_, F, S>,
+) -> Result<(Settled, ConvergeReport), DeployError> {
+    let layout = layout(caps.fs, caps.state)?;
+    let from = match converging.from {
+        0 => None,
+        number => Some(read_generation(caps.fs, &layout.generations, number)?),
+    };
+    let to = read_generation(caps.fs, &layout.generations, converging.to)?;
+    let report = interpret::run(caps, &layout, from.as_ref(), &to, converging.to)?;
+    Ok((
+        Settled {
+            current: Some(converging.to),
+        },
+        report,
+    ))
+}
+
+/// Switch to an existing generation, `to`, or the one before `current`.
+///
+/// # Errors
+///
+/// `E0503` when there is no such generation, or none before `current`; `E0508` when it names an
+/// object the store does not hold, before anything is switched.
+pub fn rollback<F: Fs, S>(
+    settled: &Settled,
+    to: Option<u64>,
+    caps: &DeployCaps<'_, F, S>,
+) -> Result<Converging, DeployError> {
+    let layout = layout(caps.fs, caps.state)?;
+    let numbers = commit::numbers(caps.fs, &layout.generations)?;
+    let target = match to {
+        Some(number) => number,
+        None => {
+            let current = settled.current.unwrap_or(0);
+            numbers
+                .iter()
+                .copied()
+                .filter(|number| *number < current)
+                .max()
+                .ok_or(DeployError::NoEarlierGeneration)?
+        }
+    };
+    if !numbers.contains(&target) {
+        return Err(DeployError::NoSuchGeneration(target));
+    }
+    let generation = read_generation(caps.fs, &layout.generations, target)?;
+    stage::present(caps.fs, caps.state, &generation, target)?;
+    commit::switch(caps.fs, &layout, settled.current, target)
+}
+
+/// What an apply did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Applied {
+    /// The manifest equals the current one and every destination is `met`:
+    /// nothing was written (`T7`).
+    Unchanged(Settled),
+    /// A generation was staged and entered, or an equal one repaired.
+    Converged {
+        settled: Settled,
+        report: ConvergeReport,
+        /// The generation that was staged, if one was.
+        staged: Option<u64>,
+    },
+    /// Foreign objects stand where nothing consented: `E0501`, and nothing
+    /// outside the state directory changed.
+    Refused(Vec<Drifted>),
+}
+
+/// Stage, commit and converge the generation `planned` asks for. The hooks
+/// are the caller's: they run after this returns `Settled`.
+///
+/// # Errors
+///
+/// What [`stage`], the commit and [`converge`] refuse.
+pub fn apply<F: Fs, S: Spawn>(
+    settled: &Settled,
+    planned: Planned,
+    consent: &Consent,
+    caps: &DeployCaps<'_, F, S>,
+) -> Result<Applied, DeployError> {
+    match stage(settled, planned, consent, caps)? {
+        StageOutcome::Unchanged(settled) => Ok(Applied::Unchanged(settled)),
+        StageOutcome::Refused(drifted) => Ok(Applied::Refused(drifted)),
+        StageOutcome::Repair(converging) => {
+            let (settled, report) = converge(converging, caps)?;
+            Ok(Applied::Converged {
+                settled,
+                report,
+                staged: None,
+            })
+        }
+        StageOutcome::Staged(staged) => {
+            let number = staged.number();
+            let layout = layout(caps.fs, caps.state)?;
+            let converging = commit::commit(staged, caps.fs, &layout)?;
+            let (settled, report) = converge(converging, caps)?;
+            Ok(Applied::Converged {
+                settled,
+                report,
+                staged: Some(number),
+            })
+        }
+    }
+}
+
+/// The generation `current` names, or the one a pending convergence goes
+/// to, read without writing anything: what `plan` compares with, and the
+/// environment `plan` and `apply` deploy when none is named. `None` when
+/// there is no state directory or no generation.
+///
+/// # Errors
+///
+/// `E0502` when another release wrote the state directory; `E0509` when it
+/// or the manifest cannot be read.
+pub fn current<F: FsRead>(fs: &F, state: &Path) -> Result<Option<(u64, Generation)>, DeployError> {
+    let dir = match workspace::reach(fs, state) {
+        Ok(mut reached) => match reached.dirs.pop() {
+            Some(dir) => dir,
+            None => return Ok(None),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    crate::state::check(fs, &dir)?;
+    let number = match phase(fs, &dir)? {
+        Phase::Settled { current: None } => return Ok(None),
+        Phase::Settled {
+            current: Some(number),
+        }
+        | Phase::Converging { to: number, .. } => number,
+    };
+    let generations = fs.open_dir(&dir, &Name::new("generations").map_err(io::Error::from)?)?;
+    Ok(Some((number, read_generation(fs, &generations, number)?)))
+}

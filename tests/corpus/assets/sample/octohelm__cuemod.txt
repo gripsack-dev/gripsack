@@ -1,0 +1,4 @@
+cuem_darwin_amd64.tar.gz
+cuem_darwin_arm64.tar.gz
+cuem_linux_amd64.tar.gz
+cuem_linux_arm64.tar.gz

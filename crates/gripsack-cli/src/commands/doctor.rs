@@ -1,0 +1,269 @@
+//! Spec: docs/spec/store.md
+//!
+//! `grip doctor [--store] [--repair]`: check the state directory and say
+//! what is wrong with it (docs/spec/cli.md). Without `--repair` it is
+//! `store::verify::verify`, which takes `FsRead` and no port that writes:
+//! the check cannot change what it checks. `--store` hashes every object
+//! again (`E0601`). `--repair` is the one form that writes: it hashes every
+//! object and removes the corrupt ones as `gc` removes an object
+//! (`store::verify::repair`), keeping what is the only copy of a file of the
+//! user's. Each finding is a diagnostic; what a killed process left and the
+//! roots that name what the store lacks are said on stderr, as `gc` says
+//! what it did.
+
+use super::Caps;
+use super::deploy::{failure, home_of, no_state};
+use super::opened;
+use crate::exit::Outcome;
+use crate::output::Output;
+use gripsack_engine::port::{Fs, FsRead, Host, Locks};
+use gripsack_engine::state;
+use gripsack_engine::store::Area;
+use gripsack_engine::store::verify::{self, Checkup, Finding, Kept, Left};
+use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use std::path::Path;
+
+/// `store/HEX` or `private/HEX`.
+fn object_path(object: &impl std::fmt::Display, area: Area) -> String {
+    let root = match area {
+        Area::Shared => "store",
+        Area::Private => "private",
+    };
+    format!("{root}/{object}")
+}
+
+/// One finding as the user reads it.
+fn diagnostic(finding: &Finding, state: &Path) -> Diagnostic {
+    match finding {
+        Finding::Mode { dir, mode, shared } => {
+            let named = if dir.as_os_str().is_empty() {
+                String::from("the state directory")
+            } else {
+                format!("`{}/` in the state directory", dir.display())
+            };
+            let path = state.join(dir);
+            if *shared {
+                Diagnostic::new(
+                    Code::StateDirectory,
+                    format!("{named} has mode {mode}, which lets group or others write to it"),
+                )
+                .help(format!("chmod go-w {}", path.display()))
+            } else {
+                Diagnostic::new(
+                    Code::StateDirectory,
+                    format!("{named} has mode {mode}, open to group or others"),
+                )
+                .help(format!("chmod 700 {}", path.display()))
+            }
+        }
+        Finding::Manifest { generation, why } => Diagnostic::new(
+            Code::UnreadableManifest,
+            format!("the manifest of generation {generation} cannot be read: {why}"),
+        )
+        .help("roll back or apply so that the generation is not needed, then move its directory out of `generations/`"),
+        Finding::Missing { generation, object } => Diagnostic::new(
+            Code::MissingObject,
+            format!(
+                "generation {generation} names the object {object}, which the store does not hold"
+            ),
+        )
+        .help("a rollback to it is refused; `grip apply` stages the object again while the workspace has it"),
+        Finding::Lost {
+            destination,
+            object,
+        } => Diagnostic::new(
+            Code::MissingObject,
+            format!(
+                "the record of what `{destination}` held names the object {object}, which the store does not hold"
+            ),
+        )
+        .help("the file it kept cannot be copied back from the state directory; restore it from a backup if you need it"),
+        Finding::Root { path, why } => Diagnostic::new(
+            Code::UnreadableRoot,
+            format!("the root `{}` cannot be read: {why}", path.display()),
+        )
+        .help("make the file readable, or move it out of `roots/` if nothing needs what it keeps"),
+        Finding::Corrupt {
+            object,
+            area,
+            actual,
+        } => Diagnostic::new(
+            Code::CorruptObject,
+            format!(
+                "the object `{}` does not match its digest: its tree is now {actual}",
+                object_path(object, *area)
+            ),
+        )
+        .help("`grip doctor --repair` removes it unless it is the only copy of a file of yours or the current generation deploys it; `grip sync` fetches a tool again"),
+    }
+}
+
+/// What a killed process left, and who removes it.
+fn left(left: &Left) -> String {
+    match left {
+        Left::Staging(path) => format!(
+            "Left by a stopped process: {} (the next `grip apply`, `grip rollback` or `grip gc` removes it)\n",
+            path.display()
+        ),
+        Left::Unfinished(path) => format!(
+            "A write cut short: {} (the next write of the file replaces it)\n",
+            path.display()
+        ),
+        Left::Beside { destination, path } => format!(
+            "Unverified sibling beside {destination}: {} (inspect by hand; Gripsack does not remove it)\n",
+            path.display()
+        ),
+        Left::Retained { path, detail } => format!("{detail}: {}\n", path.display()),
+    }
+}
+
+/// What `doctor` says besides its diagnostics.
+fn said(checkup: &Checkup, store: bool, out: &mut Output<'_>) {
+    let count = |number: usize, word: &str| {
+        let s = if number == 1 { "" } else { "s" };
+        format!("{number} {word}{s}")
+    };
+    let mut parts = vec![
+        count(checkup.generations, "generation"),
+        count(checkup.records, "record"),
+    ];
+    if store {
+        parts.push(format!("{} hashed", count(checkup.hashed, "object")));
+        if checkup.prefixes > 0 {
+            parts.push(format!(
+                "{} not hashed: a prefix has no recorded tree",
+                count(checkup.prefixes, "Conda prefix")
+            ));
+        }
+    }
+    out.say(&format!(
+        "Checked {}: {}\n",
+        checkup.path.display(),
+        parts.join(", ")
+    ));
+    for found in &checkup.left {
+        out.say(&left(found));
+    }
+    for unheld in &checkup.unheld {
+        out.say(&format!(
+            "{} names {} the store does not hold; the next `grip sync` of its workspace fetches them again\n",
+            unheld.root.display(),
+            count(unheld.objects.len(), "object")
+        ));
+    }
+}
+
+/// The findings as the outcome: a report when there is one.
+fn outcome(findings: &[Finding], state: &Path) -> Result<Outcome, Report> {
+    let diagnostics = findings
+        .iter()
+        .map(|finding| diagnostic(finding, state))
+        .collect();
+    match Report::in_order(diagnostics) {
+        Some(report) => Err(report),
+        None => Ok(Outcome::Done),
+    }
+}
+
+/// `grip doctor [--store]`: through `FsRead` alone.
+fn check<F: FsRead, L: Locks>(
+    fs: &F,
+    host: &Host,
+    locks: &L,
+    store: bool,
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    let Some(location) = state::location(host) else {
+        return Err(no_state());
+    };
+    let home = home_of(host)?;
+    let checked =
+        verify::verify(fs, &location, &home, store, locks).map_err(|error| failure(&error))?;
+    let Some(checkup) = checked else {
+        out.say(&format!(
+            "No state directory at {}: nothing to check\n",
+            location.display()
+        ));
+        return Ok(Outcome::Done);
+    };
+    said(&checkup, store, out);
+    outcome(&checkup.findings, &checkup.path)
+}
+
+/// `grip doctor [--store] [--repair]`.
+///
+/// # Errors
+///
+/// Every finding: `E0509`, `E0508`, `E0602`, `E0603` and, with `--store`,
+/// `E0601`; `E0502` for state another release wrote.
+pub(super) fn doctor<F: Fs, N, P, S, L: Locks>(
+    caps: &Caps<'_, F, N, P, S, L>,
+    store: bool,
+    repair: bool,
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    let Some(state_locks) = &caps.state else {
+        return Err(no_state());
+    };
+    if !repair {
+        return check(caps.fs, caps.host, state_locks.locks, store, out);
+    }
+    let Some(location) = state::location(caps.host) else {
+        return Err(no_state());
+    };
+    let home = home_of(caps.host)?;
+    // Nothing to repair, and nothing is made.
+    if verify::verify(caps.fs, &location, &home, false, state_locks.locks)
+        .map_err(|error| failure(&error))?
+        .is_none()
+    {
+        out.say(&format!(
+            "No state directory at {}: nothing to check\n",
+            location.display()
+        ));
+        return Ok(Outcome::Done);
+    }
+    let state =
+        gripsack_engine::env::open_state(caps.fs, &location).map_err(|error| opened(&error))?;
+    let repaired = verify::repair(caps.fs, &state, &home, state_locks.locks)
+        .map_err(|error| failure(&error))?;
+    said(&repaired.checkup, true, out);
+    for (object, area) in &repaired.removed {
+        out.say(&format!(
+            "{} {} (corrupt)\n",
+            out.palette().good("Removed"),
+            object_path(object, *area)
+        ));
+    }
+    for path in &repaired.swept {
+        out.say(&format!(
+            "{} {} (left by a stopped process)\n",
+            out.palette().good("Removed"),
+            path.display()
+        ));
+    }
+    for (object, area, why) in &repaired.kept {
+        let why = match why {
+            Kept::Theirs => String::from("it is the only copy of a file of yours"),
+            Kept::Deployed(number) => format!(
+                "generation {number} deploys it, and an apply of the same workspace would not stage it again"
+            ),
+        };
+        out.say(&format!("Kept {}: {why}\n", object_path(object, *area)));
+    }
+    let left: Vec<Finding> = repaired
+        .checkup
+        .findings
+        .iter()
+        .filter(|finding| match finding {
+            Finding::Corrupt { object, area, .. } => !repaired.removed.contains(&(*object, *area)),
+            Finding::Mode { .. }
+            | Finding::Manifest { .. }
+            | Finding::Missing { .. }
+            | Finding::Lost { .. }
+            | Finding::Root { .. } => true,
+        })
+        .cloned()
+        .collect();
+    outcome(&left, &repaired.checkup.path)
+}

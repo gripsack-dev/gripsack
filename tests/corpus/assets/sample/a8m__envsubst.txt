@@ -1,0 +1,10 @@
+envsubst-Darwin-arm64
+envsubst-Darwin-arm64.md5
+envsubst-Darwin-x86_64
+envsubst-Darwin-x86_64.md5
+envsubst-Linux-arm64
+envsubst-Linux-arm64.md5
+envsubst-Linux-x86_64
+envsubst-Linux-x86_64.md5
+envsubst.exe
+envsubst.exe.md5

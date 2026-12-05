@@ -1,0 +1,5 @@
+checksums.txt
+flowpipe.darwin.amd64.tar.gz
+flowpipe.darwin.arm64.tar.gz
+flowpipe.linux.amd64.tar.gz
+flowpipe.linux.arm64.tar.gz

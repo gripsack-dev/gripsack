@@ -1,0 +1,9 @@
+checksums.txt
+delstack_2.17.0_Darwin_arm64.tar.gz
+delstack_2.17.0_Darwin_x86_64.tar.gz
+delstack_2.17.0_Linux_arm64.tar.gz
+delstack_2.17.0_Linux_i386.tar.gz
+delstack_2.17.0_Linux_x86_64.tar.gz
+delstack_2.17.0_Windows_arm64.tar.gz
+delstack_2.17.0_Windows_i386.tar.gz
+delstack_2.17.0_Windows_x86_64.tar.gz

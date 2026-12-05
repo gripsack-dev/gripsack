@@ -1,0 +1,10 @@
+error[E0120]: the tool name `python` is used twice
+ --> 8:1..8:7 `python`
+  |  2:1..2:7 `python`: first declared here
+  = note: tool names are unique in the file, across the default and every environment; this one is in `[environments.data.tools]`
+  = help: give one of the two another name
+error[E0120]: the tool name `gcc` is used twice
+ --> 9:1..9:4 `gcc`
+  |  5:1..5:4 `gcc`: first declared here
+  = note: tool names are unique in the file, across the default and every environment; this one is in `[environments.data.tools]`
+  = help: give one of the two another name

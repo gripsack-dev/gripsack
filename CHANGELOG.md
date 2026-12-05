@@ -6,6 +6,323 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
+
+A clean break from 0.x: it reads `gripsack.toml` and nothing written by
+earlier releases, and refuses a 0.x state directory (`E0502`). From here on,
+the file, lock and state formats only gain additions.
+
+**Files are never destroyed.** Fixed since rc.2 ([#586](https://github.com/gripsack-dev/gripsack/issues/586)): apply no longer removes a directory
+because it sits at a name Gripsack uses. An explicit directory takeover keeps the original at a visible sibling path.
+`grip status` and `grip doctor` show where to inspect it. Gripsack never
+removes that backup; if another process replaced the directory during
+takeover, the visible backup can differ from the earlier private archive. (D-0088)
+
+**Conda packages can link to one another.** `grip lock` and `grip sync` now check a package's relative symbolic links against the assembled prefix, so a library link and its target can come from different packages. A dangling or escaping link still stops publication with `E0303` ([#604](https://github.com/gripsack-dev/gripsack/issues/604)).
+
+**Also fixed since rc.2:**
+
+- Home hooks now receive the caller's proxy and CA settings, SSH agent socket,
+  user, terminal and locale. `[env]` and the hook's own `env` still take
+  precedence. Changing these caller settings does not rerun a successful hook.
+  See [the exact allowlist and `PATH`](docs/spec/deploy.md#hooks) ([#607](https://github.com/gripsack-dev/gripsack/issues/607)).
+- An unreadable workspace path through a symlink now names the first link.
+  Locking a `path:` tool through a symlink names the link and tells you to
+  use the physical path inside the workspace ([#606](https://github.com/gripsack-dev/gripsack/issues/606)).
+
+### Added
+
+- **`grip generations`, `grip status` and `grip doctor`.** `generations` lists
+  every generation with when it was made, its environment, `current`, and
+  whether a rollback can reach it. `status` shows the current generation, an
+  unfinished convergence, whether the lock answers the file, whether `apply`
+  would change anything, and every file of yours gripsack kept with the path to
+  copy it from; `status PATH` says who owns a path. `doctor` checks the state
+  directory without writing to it (format, modes, manifests, missing objects,
+  root files, leftovers); `--store` hashes every object again (`E0601`) and
+  `--repair` removes a corrupt object, keeping the only copy of a file of yours
+  ([#572](https://github.com/gripsack-dev/gripsack/issues/572)).
+
+### Removed
+
+- The 0.63 process code that neither the Conda helper nor hooks use: the hook
+  and fact process roles, shell-body invocation, the GNU-loader path and its
+  ELF reader, the serialisable process receipt and the operator-environment
+  capture. The helper still runs from a sealed image in a closed environment
+  ([#550](https://github.com/gripsack-dev/gripsack/issues/550)).
+- `self-update`'s own HTTP stack, and the cap-std filesystem primitives carried
+  from 0.63 that only it still used
+  ([#501](https://github.com/gripsack-dev/gripsack/issues/501)).
+- The debug-build filesystem fault controls `GRIPSACK_FS_TRACE`,
+  `GRIPSACK_FS_CUT` and `GRIPSACK_FS_FAULT`, which no test used, and the host
+  tests that restated the deleted 0.63 filesystem primitives over the
+  in-memory filesystem ([#571](https://github.com/gripsack-dev/gripsack/issues/571)).
+
+### Added
+
+- **`grip plan --json` gives the plan itself**, as `plan` beside
+  `diagnostics`, format 1: per destination its action, mode, kind, source,
+  tool, and whether it takes over; the hooks that are due; and whether an
+  apply would do anything ([#561](https://github.com/gripsack-dev/gripsack/issues/561)).
+
+### Changed
+
+- **`grip self-update` reaches GitHub like every other request.** It finds the
+  newest release through the API's `releases/latest`, with `GH_TOKEN` when one
+  is set, and downloads through the same client as `sync`: it honours
+  `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE` and `SSL_CERT_DIR`.
+  `--version` may now name a pre-release such as `1.0.0-rc.2`, and versions
+  are ordered as semver orders them, so `rc.10` is after `rc.2`
+  ([#501](https://github.com/gripsack-dev/gripsack/issues/501),
+  [#520](https://github.com/gripsack-dev/gripsack/issues/520)).
+- **A redirect follows the mirror rules.** When upstream redirects a download
+  to another host, `grip` asks that host's URL through the machine's
+  `[mirrors]` too, so a network that reaches only its mirror no longer fails
+  on a redirect. A redirect never gains a token
+  ([#566](https://github.com/gripsack-dev/gripsack/issues/566)).
+- **`grip gc` removes prepared environments nothing uses.** A directory under
+  `envs/` that no project, running process or environment root names goes
+  with the objects, and `--dry-run` lists it. The next `sync` makes it again
+  ([#568](https://github.com/gripsack-dev/gripsack/issues/568)).
+- **`grip check` in the home workspace plans the home of every environment**,
+  offline and without the state directory: a hook without an interpreter
+  (`E0125`), a missing `[files]` source (`E0126`), a hidden home file (`E0128`)
+  or a clashing destination (`E0129`) of any machine's environment is reported
+  on every machine ([#484](https://github.com/gripsack-dev/gripsack/issues/484)).
+- `grip generations`, `grip status` and `grip doctor`, which this candidate
+  lists and does not have, answer `E0701` with the release that brings them
+  (1.0.0) and what to use until then, instead of calling the build a
+  development build ([#484](https://github.com/gripsack-dev/gripsack/issues/484)).
+- **`grip plan` says when it cannot tell whether a filesystem keeps permission
+  bits.** Where a file reads `0777`, `plan`, which writes nothing, cannot probe
+  as `apply` does: it says so, shows what `apply` does there (files compared by
+  their bytes), and `plan --check` counts such a destination as a difference
+  ([#561](https://github.com/gripsack-dev/gripsack/issues/561)).
+- **A directory that appears where a deployed file was is kept whole.** When
+  one comes out of a destination while `apply` replaces or removes the file,
+  it is kept under `private/` with its name, its files and every permission
+  bit recorded, and `W0510` says where, as for a file; it no longer stops the
+  convergence ([#561](https://github.com/gripsack-dev/gripsack/issues/561)).
+- `E0501` says when the file at a destination has the workspace's bytes and
+  differs only by its executable or private bit
+  ([#529](https://github.com/gripsack-dev/gripsack/issues/529)).
+- `E0509`'s help line is the `chmod` to run, with the directory's path
+  ([#537](https://github.com/gripsack-dev/gripsack/issues/537)).
+
+
+## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze
+
+A GitHub pre-release published from `release/1.0.0`; the installer and
+`grip self-update` do not offer it. A candidate promises nothing: 1.0.0 may
+refuse or misread its lock and its state directory, so run it with a scratch
+`GRIPSACK_HOME` and do not commit the `gripsack.lock` it writes. The formats
+freeze at the 1.0.0 tag, not here (D-0063,
+[#485](https://github.com/gripsack-dev/gripsack/issues/485)).
+
+### Changed
+
+- **Gripsack 1.0 is a rewrite, in place.** `release/1.0.0` holds five new crates
+  (`gripsack-kernel`, `-manifest`, `-engine`, `-host`, `gripsack`) and carries
+  only what earns its place: the proved kernel modules and their Lean, the
+  storage port, the cap-std adapter, bounded HTTPS, archive unpacking, ELF facts,
+  the Conda helper path, `grip self-update` and the CI and release tooling. The
+  `gripsack.ts` frontend, the IR, the executor and the undo journal are not
+  carried, and 1.0 does not read the configuration or state of earlier releases.
+  The development build lists the 1.0.0 commands and answers all but
+  `self-update`, `init`, `check`, `lock`, `update`, `sync`, `run`, `shell`,
+  `plan`, `apply`, `rollback` and `gc` with `E0701` and the release that brings the command. See the
+  [scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455), [#497](https://github.com/gripsack-dev/gripsack/issues/497)
+  and the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
+
+### Added
+
+- **`grip gc` frees what nothing kept needs.** It prunes generations beyond
+  `--keep N` (else `[home] keep_generations`, else 5), never the current one,
+  and deletes the objects that no kept generation, project, running process,
+  environment or record of a displaced file names; what was taken out of
+  `$HOME` stays. `--dry-run` lists what would go and writes nothing. A
+  manifest or root it cannot read stops it before anything is deleted
+  (`E0602`, `E0603`). `apply` prunes old generations the same way and
+  deletes no object, and a generation number is never given twice.
+  [#507](https://github.com/gripsack-dev/gripsack/issues/507)
+
+- **The state directory has a `format`.** A state directory an earlier
+  release wrote, or one with a `format` this release does not read, is
+  refused with `E0502` and left as it is.
+  [#480](https://github.com/gripsack-dev/gripsack/issues/480)
+
+- **`grip plan`, `grip apply` and `grip rollback` deploy the home workspace.**
+  `apply` stages a generation under `generations/N`, switches `current` and
+  converges `$HOME` to it: links through `current/home/`, copies written
+  beside their destination and exchanged into place, blocks spliced between
+  markers. A file it did not write is refused with `E0501` unless
+  `--take-over` names it; what is taken over or found changed is kept under
+  `private/` and comes back, with all its permission bits, when the entry
+  goes or a rollback reaches a generation without it. An interrupted apply
+  is finished by the next command. `plan --check` exits 1 unless an apply
+  would do nothing. Hooks run after the convergence, at least once for the
+  home they are applied to and again until they succeed (`E0505`). A
+  destination on a filesystem without permission bits is compared by its
+  bytes (#416). [#481](https://github.com/gripsack-dev/gripsack/issues/481),
+  [#526](https://github.com/gripsack-dev/gripsack/issues/526)
+
+- **`conda:` tools work.** `grip lock` solves a `conda:` tool through the
+  Conda helper for the glibc it is locked for, its channels routed through the
+  mirrors, and records the packages; a package with activation or post-link
+  scripts is named by `W0308`, and the scripts are not run. The packages are
+  verified and kept once in the store, and each tool's prefix is built from
+  them by hard link (a file that names the build prefix is copied and
+  rewritten), so two tools that share a package share its files. `grip run`
+  starts a Conda command from its prefix, so a program that finds its data
+  next to `/proc/self/exe` works. The helper is not installed with `grip`: the
+  first solve fetches the pinned helper of the release into the store, and
+  `GRIPSACK_CONDA_HELPER` names one placed by hand
+  ([#495](https://github.com/gripsack-dev/gripsack/issues/495),
+  [#525](https://github.com/gripsack-dev/gripsack/issues/525),
+  [#437](https://github.com/gripsack-dev/gripsack/issues/437)).
+
+- **The command surface of 1.0.0, and one shape for every failure.** `grip
+  --help` and each `grip COMMAND --help` are fixed by snapshots that are held
+  against the RFC's command table. Every option has one spelling: `-C DIR`,
+  `--home`, `--locked`, `--yes` and the new `--verbose`; `-e ENV` is also
+  `--env ENV`; `plan` takes `--check`. Exit statuses are 0, 1 only when a
+  `--check` found a difference (`self-update --check` included, when a newer
+  release exists) and 2 for anything else; `run` and `shell` return the
+  command's own. Every failure is a diagnostic with its code, `file:line:column`,
+  the source line with a caret under what is wrong, and a help line, laid out
+  as rustc lays out its own; `check --json` is the same diagnostics as one
+  object. Progress (`Locking 2 tools`, and what `sync`, `run` and `shell`
+  lock on the way) is written to a terminal and not to a pipe, so `grip run
+  -- CMD` in a script writes what CMD writes; `--verbose` writes it anyway. A
+  reserved command (`add`, `remove`, `adopt`, `env`, `hook`) says which release
+  brings it and what to do until then.
+  [#483](https://github.com/gripsack-dev/gripsack/issues/483),
+  [#474](https://github.com/gripsack-dev/gripsack/issues/474)
+- **`grip lock` and `grip update`.** `grip lock` resolves every tool the lock
+  does not answer for and moves no other pin: it lists the releases of a
+  `github:` tool, takes the greatest version that starts with the one you
+  wrote, picks the asset for Linux x86_64 (musl unless `[defaults] libc =
+  "gnu"`, or the one `asset` names), downloads it, and records its digests,
+  the directory to strip and the commands it found. A `url:` tool is
+  downloaded and read the same way, a `git:` tool is pinned to its commit, a
+  `path:` tool to the commands `bin` names. `grip update [NAME…]` moves every
+  pin, or the named ones, and prints `NAME OLD → NEW`. `--check` writes
+  nothing and exits 1 when the lock would change; `lock --check` needs no
+  network. `--locked` refuses instead of completing (`E0220`). `sync`, `run`
+  and `shell` complete the lock first. A tool the lock keeps keeps its block
+  byte for byte. `conda:` tools are solved through the Conda helper.
+  [#477](https://github.com/gripsack-dev/gripsack/issues/477),
+  [#505](https://github.com/gripsack-dev/gripsack/issues/505),
+  [#320](https://github.com/gripsack-dev/gripsack/issues/320)
+- **`[defaults] glibc`.** With `glibc = "2.28"` a download that needs a newer
+  glibc is refused when it is locked (`E0224`), on any machine, and no glibc
+  of the machine that locks enters the lock. Without it the locking machine's
+  glibc decides (`E0223`). Lowering it under a settled lock makes `grip check`
+  name, offline, every tool locked for more (`E0224`).
+  [#523](https://github.com/gripsack-dev/gripsack/issues/523)
+- **Download mirrors.** The `[mirrors]` of the applied home route every
+  download, release list, `git:` checkout and Conda request of the machine;
+  `apply` uses those of the environment it applies. The lock records
+  upstream's URLs, and a download from a mirror is checked against them;
+  `E0301`, `E0302` and `E0305` name the rule that routed the request.
+  [#506](https://github.com/gripsack-dev/gripsack/issues/506)
+- **Tools on another GitHub.** `{ github = "owner/repo", host =
+  "ghe.corp.example" }` is listed and downloaded from that host's API, with
+  the token of `GH_ENTERPRISE_TOKEN` when `GH_HOST` names the host.
+  [#522](https://github.com/gripsack-dev/gripsack/issues/522)
+- **A bare download is a command only when it is a program.** A `url:` or
+  release file that is not an archive is stored executable and exposed as a
+  command when it is an ELF executable or starts with `#!`; a font or a data
+  file is stored as a plain file with no command.
+  [#524](https://github.com/gripsack-dev/gripsack/issues/524)
+- **`grip run`, `grip shell` and `grip sync`.** `grip run [-e ENV] -- CMD` runs
+  one command with the tools and `[env]` values of an environment, `grip shell`
+  starts your `$SHELL` in it, and `grip sync` only prepares it. What the store
+  lacks is downloaded and checked against `gripsack.lock`; commands are links
+  to the tools' own programs. `grip` becomes the command and does not stay
+  behind, and a running tool keeps its files through `grip gc` until it and
+  its children exit. A second run fetches and writes nothing. A `git:` tool
+  is its locked commit, checked out with your `git` and accepted only as the
+  tree the lock names; a `path:` tool runs the commands `bin` names straight
+  from the workspace, as the files are now. A command completes the lock
+  first unless `--locked` forbids it.
+  [#476](https://github.com/gripsack-dev/gripsack/issues/476),
+  [#553](https://github.com/gripsack-dev/gripsack/issues/553)
+- **`GRIPSACK_SHELL` and `GRIPSACK_ROOT`.** Inside `grip shell` and `grip run`
+  they name the environment (`api`, `api:cpp`, or `default` in the home
+  workspace) and the workspace's directory, for a prompt to show. The README
+  has the Starship snippet.
+  [#513](https://github.com/gripsack-dev/gripsack/issues/513)
+- **`grip` finds its workspace, and `grip init` starts one.** A command uses
+  the nearest `gripsack.toml` at or above the current directory or `-C DIR`,
+  else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home`
+  skips the search. `grip init [DIR]` writes a starter file and never writes
+  over one (`E0405`); `grip init --home [DIR]` makes a directory, such as a
+  fresh clone of your dotfiles, the home workspace. With no workspace, one
+  error (`E0404`) says how to create either. In a project, `grip check` notes
+  what is only deployed from the home workspace (`W0130`). A directory above
+  the workspace that you may pass through and not list, such as a `/home` at
+  mode `0711`, is no obstacle.
+  [#475](https://github.com/gripsack-dev/gripsack/issues/475),
+  [#547](https://github.com/gripsack-dev/gripsack/issues/547)
+- **`grip` starts no process it does not need.** The machine's glibc version
+  is asked of `ldd` only by a command that needs it (`sync`, `run`, `shell`,
+  and locking a tool), not by `check`, `init` or `self-update`.
+  [#548](https://github.com/gripsack-dev/gripsack/issues/548)
+- **`gripsack.lock`, format version 1.** `grip check` reads the lock beside
+  the file: another `version` is `E0201`, a tool block that cannot be used is
+  `E0202`, and with `--locked` a lock that does not answer the file is
+  `E0220`, naming the tools. Keys and tables a newer `grip` wrote are kept
+  byte for byte. `grip lock` writes it.
+  [#473](https://github.com/gripsack-dev/gripsack/issues/473)
+- **`grip check` reads `gripsack.toml`.** The 1.0 schema is read in Rust, with
+  nothing evaluated: every table of the RFC, tools in the short and the table
+  form, environments with `extends`, `[files]`, `[hooks]`, `[home]`,
+  `[defaults]` and `[mirrors]`. Every mistake is reported at once, each with a
+  code (`E0101` to `E0129`), its line and column and, where there is one right
+  answer, the text to write. `--json` prints the same diagnostics as one
+  object. ([#463](https://github.com/gripsack-dev/gripsack/issues/463))
+- **Tokens, proxies and company certificates.** `GH_TOKEN` or `GITHUB_TOKEN`
+  is sent to `https://api.github.com/` and nowhere else; `GH_ENTERPRISE_TOKEN`
+  or `GITHUB_ENTERPRISE_TOKEN` to the API of the host `GH_HOST` names. A token
+  never goes to an asset host, a redirect target or a mirror, and is in no
+  file or message. `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` are honoured, and
+  `SSL_CERT_FILE` or `SSL_CERT_DIR` stand in for the system's trust store, for
+  `git` too. A proxy is an `http://` URL, with a user and a password when it
+  asks for them. When a private GitHub refuses a request, the message says
+  whether a token was sent: which variable it came from, or what `GH_HOST`
+  holds and what to set.
+  ([#520](https://github.com/gripsack-dev/gripsack/issues/520),
+  [#522](https://github.com/gripsack-dev/gripsack/issues/522))
+
+### Removed
+
+- **The Conda helper only solves and downloads.** It no longer builds a
+  prefix, writes receipts or runs anything of a package: Gripsack hashes every
+  archive the helper fetched, extracts it itself and owns the store. The
+  helper is given the proxy and certificate variables and nothing else of
+  your environment. ([#519](https://github.com/gripsack-dev/gripsack/issues/519))
+- Explicit wheels in Conda environments. A Python package that the channels
+  do not carry is installed by your own `pip` or `uv` inside a project.
+  ([#467](https://github.com/gripsack-dev/gripsack/issues/467))
+- Frozen Pixi lock import. Write the tool as `"conda:NAME"` with `with`, or
+  keep running Pixi for that project.
+  ([#472](https://github.com/gripsack-dev/gripsack/issues/472))
+- The unused `griplint` crate and its 20 config-linter data packs, together
+  with the weekly pack-freshness watch that opened "tables lag upstream"
+  issues. No `grip` command or workspace setting used them; validate a
+  config file with a `check` that runs the tool's own linter instead.
+  ([#451](https://github.com/gripsack-dev/gripsack/issues/451))
+- The TLAPS proofs and tooling: `specs/*Proofs.tla`, their step/frame support modules,
+  the `tlaps` image stage and compose service, the evidence catalog and
+  `verification/guarantees.md`. TLC models and the Lean proofs remain.
+  ([#313](https://github.com/gripsack-dev/gripsack/issues/313), [#380](https://github.com/gripsack-dev/gripsack/issues/380))
+- `pluginFetch`, the `gripfetch-*` fetcher-plugin host, the `plugin` fetch kind in IR
+  and schema, and `[fetchers.*]` in `env.toml`/user config. Use `githubRelease`, `tarball`,
+  `git` or `fileFetch`; bespoke transports belong in a `check`/build step or an external tool.
+  The unused IR v9 schema files went with it.
+  ([#452](https://github.com/gripsack-dev/gripsack/issues/452))
+
 ## [0.63.0] — Shell bodies you can trust before they run
 
 ### Added
@@ -307,7 +624,7 @@ User-visible changes per release. Design decisions live in the
 - `grip task status` and `task log` can inspect a retained invocation after
   its checkout is gone. Truncation warnings go to stderr without changing
   the saved bytes on stdout or JSON output. The full-history error links to
-  a [procedure for archiving terminal receipt/log pairs](https://gripsack.dev/docs/tasks.html#archiving-task-history);
+  a procedure for archiving terminal receipt/log pairs (see the [wiki](https://github.com/gripsack-dev/gripsack/wiki));
   active and indeterminate task evidence is not pruned.
 - SDK preflight diagnoses command bindings without an owning subject,
   incompatible runtime dependencies and package layouts, colliding literal
@@ -3086,8 +3403,7 @@ Breaking: the Python frontend, bun, and uv are removed.
   the mandatory sha256 sidecar, and atomically swap the running binary
   (takes effect next launch). brew/cargo/mise installs get their
   manager's command instead. `--check` reports only.
-- This changelog, mirrored at
-  [gripsack.dev/docs/changelog](https://gripsack.dev/docs/changelog.html).
+- This changelog; the documentation is on the [wiki](https://github.com/gripsack-dev/gripsack/wiki).
 
 ## [0.16.2] — 2026-08-28
 

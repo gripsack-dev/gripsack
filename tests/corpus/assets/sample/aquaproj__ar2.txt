@@ -1,0 +1,15 @@
+ar2_checksums.txt
+ar2_checksums.txt.sigstore.json
+ar2_darwin_amd64.tar.gz
+ar2_darwin_amd64.tar.gz.sbom.json
+ar2_darwin_arm64.tar.gz
+ar2_darwin_arm64.tar.gz.sbom.json
+ar2_linux_amd64.tar.gz
+ar2_linux_amd64.tar.gz.sbom.json
+ar2_linux_arm64.tar.gz
+ar2_linux_arm64.tar.gz.sbom.json
+ar2_windows_amd64.tar.gz
+ar2_windows_amd64.tar.gz.sbom.json
+ar2_windows_arm64.tar.gz
+ar2_windows_arm64.tar.gz.sbom.json
+packslip.sigstore.json

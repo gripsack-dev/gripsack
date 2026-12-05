@@ -5,7 +5,7 @@ status: "superseded"
 implementation: "partial"
 authors: ["tknawara"]
 created: "2026-11-09"
-updated: "2026-12-02"
+updated: "2026-12-05"
 issue: "https://github.com/gripsack-dev/gripsack/issues/310"
 milestone: "Later"
 supersedes: []
@@ -16,7 +16,7 @@ legacy_id: "0059"
 
 # RFC: Simplify approval, workspace syntax and everyday commands
 
-> **Superseded 2026-12-04** by [Gripsack 0.7](2026-12-04-gripsack-0-7.md). Step 1 and the parts of step 4 that shipped stand as delivered. The remaining steps (IR11, the SDK redesign, the IR compatibility policy, step 6) are replaced: there is no SDK and no IR contract in 0.7.
+> **Superseded (2026-12-05).** The [1.0 RFC](2026-12-04-gripsack-0-7.md) replaces its remaining steps (IR11, the SDK redesign, the IR compatibility policy); step 1 shipped in 0.54 and is unaffected. [#310](https://github.com/gripsack-dev/gripsack/issues/310) is closed.
 
 > **Backfill note (2026-11-20).** [#228](https://github.com/gripsack-dev/gripsack/pull/228) admitted the design, not every suggestion in the source review. [#235](https://github.com/gripsack-dev/gripsack/pull/235) delivered step 1, shipped in 0.54: ELF-derived ABI, default host CDT libraries with strict opt-in and executed documented examples (Conda/Pixi/Docker/systemd examples are checked/planned offline, not all applied). Dynamic glibc releases can still need hostRuntime and abi: gnu; that belongs to step 3 inference. F2’s sequencing gate is satisfied by [#239](https://github.com/gripsack-dev/gripsack/pull/239). No IR11 cutover on main at 7924bc2: [#244](https://github.com/gripsack-dev/gripsack/pull/244)/#249 shipped lock-bound selectors and live task output on IR10, not steps 2–5. Steps 2–5 ship together as the intended 0.6x IR11 change; step 6 follows. [#228](https://github.com/gripsack-dev/gripsack/pull/228) explicitly leaves vision wording and service disposition to the owner. Tool catalog/grip add, provisioned Conda solver, aarch64 and encrypted secrets were deferred, not active deliverables.
 > [Original design 0059](https://github.com/gripsack-dev/gripsack/blob/7924bc2b844d109dbb520040f5954ad237007ff3/plan/0059-front-door.md) · [tracking issue #310](https://github.com/gripsack-dev/gripsack/issues/310). The text below is the historical record.

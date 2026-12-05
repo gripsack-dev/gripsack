@@ -1,0 +1,3 @@
+lazytail-linux-x86_64.tar.gz
+lazytail-macos-aarch64.tar.gz
+lazytail-macos-x86_64.tar.gz

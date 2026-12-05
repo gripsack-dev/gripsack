@@ -1,0 +1,15 @@
+warning[W0130]: `[files]` is not deployed from a project
+ --> gripsack.toml:5:18
+  |
+5 | "~/.gitconfig" = { link = "config/gitconfig" }
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: it takes effect in the home workspace; `grip init --home` makes this directory the home workspace
+
+warning[W0130]: `[home]` is not deployed from a project
+ --> gripsack.toml:8:20
+  |
+8 | keep_generations = 3
+  |                    ^
+  |
+  = help: it takes effect in the home workspace; `grip init --home` makes this directory the home workspace

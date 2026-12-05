@@ -1,0 +1,2 @@
+ffsend-v0.2.77-linux-x64
+ffsend-v0.2.77-linux-x64-static

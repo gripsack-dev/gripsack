@@ -23,7 +23,7 @@ permissions:
 jobs:
   fuzz:
     runs-on: ubuntu-latest
-    # Five targets × FUZZ_SECONDS + build + seeds; hard ceiling so a
+    # One target × FUZZ_SECONDS + build + seeds; hard ceiling so a
     # wedged target cannot burn the runner indefinitely.
     timeout-minutes: 90
     steps:

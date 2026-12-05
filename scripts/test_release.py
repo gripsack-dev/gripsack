@@ -1,9 +1,14 @@
 """Pure-logic tests for release.py (no docker, network or GitHub)."""
+import argparse
+import contextlib
+import io
 import json
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 import unittest
+from unittest import mock
 import zlib
 
 import release
@@ -49,9 +54,10 @@ SBOM = zlib.compress(json.dumps({"packages": [
 
 class PureLogic(unittest.TestCase):
     def test_versions_must_be_coordinated(self):
-        self.assertEqual(release.coordinated_version("1.2.3", "1.2.3", "1.2.3"), "1.2.3")
+        self.assertEqual(release.coordinated_version("1.2.3", "1.2.3"), "1.2.3")
+        self.assertEqual(release.coordinated_version("1.0.0-dev", "1.0.0-dev"), "1.0.0-dev")
         with self.assertRaises(release.ReleaseError):
-            release.coordinated_version("1.2.3", "1.2.3", "1.2.4")
+            release.coordinated_version("1.2.3", "1.2.4")
 
     def test_asset_set_matches_last_release_minus_evidence(self):
         self.assertEqual(release.asset_names("0.51.0"), [
@@ -60,10 +66,8 @@ class PureLogic(unittest.TestCase):
             "gripsack-conda-0.51.0-x86_64-unknown-linux-musl",
             "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.sha256",
             "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.manifest.json",
-            "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.LICENSE-pixi",
-            "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.LICENSE-UV-MIT",
             "gripsack-conda-0.51.0-x86_64-unknown-linux-musl.LICENSE-rattler",
-            "gripsack-core-0.51.0.tgz", "install.sh"])
+            "install.sh"])
         self.assertEqual(release.tag_for("0.51.0"), "core-v0.51.0")
 
     def test_profile_declares_the_release_assets(self):
@@ -75,29 +79,20 @@ class PureLogic(unittest.TestCase):
         self.assertEqual(gates["smoke"]["inputs"], expected)
         self.assertEqual(profile["version"], release.workspace_version())
 
-    def test_profile_pins_a_published_previous_release(self):
-        profile = json.loads((ROOT / ".ci/pilot.json").read_text())
-        pin = profile["external_inputs"]["previous_release"]
-        self.assertEqual(pin, release.previous_pin(pin["version"], pin["core"]["sha256"], pin["helper"]["sha256"]))
-        for kind in ("core", "helper"):
-            self.assertRegex(pin[kind]["sha256"], r"^[0-9a-f]{64}$")
-        older = tuple(map(int, pin["version"].split(".")))
-        self.assertLess(older, tuple(map(int, profile["version"].split("."))),
-                        "the upgrade gate's predecessor must be an earlier release")
+    def test_releases_come_from_main_and_become_latest(self):
+        self.assertEqual(release.publication("1.0.0"), ("main", []))
+        self.assertEqual(release.publication("0.63.0"), ("main", []))
 
-    def test_publishing_moves_the_previous_release_pin(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            path = Path(scratch) / "pilot.json"
-            original = json.loads((ROOT / ".ci/pilot.json").read_text())
-            path.write_text(json.dumps(original, indent=2) + "\n")
-            release.write_previous_pin(release.previous_pin("9.9.9", "a" * 64, "b" * 64), path)
-            moved = json.loads(path.read_text())
-            self.assertEqual(moved["external_inputs"]["previous_release"]["version"], "9.9.9")
-            self.assertTrue(moved["external_inputs"]["previous_release"]["helper"]["url"]
-                            .endswith("/core-v9.9.9/gripsack-conda-9.9.9-x86_64-unknown-linux-musl"))
-            moved["external_inputs"].pop("previous_release")
-            original["external_inputs"].pop("previous_release")
-            self.assertEqual(moved, original, "only the pin moves")
+    def test_pre_releases_come_from_their_release_branch_and_are_never_latest(self):
+        flags = ["--prerelease", "--latest=false"]
+        self.assertEqual(release.publication("1.0.0-rc.1"), ("release/1.0.0", flags))
+        self.assertEqual(release.publication("1.0.0-dev"), ("release/1.0.0", flags))
+        self.assertEqual(release.publication("1.2.3-rc.2"), ("release/1.2.3", flags))
+
+    def test_publication_rejects_non_versions(self):
+        for bad in ("1.0", "1.0.0-", "1.0.0-rc 1", "v1.0.0", "1.0.0.1", "1.0.0-rc/1"):
+            with self.assertRaises(release.ReleaseError, msg=bad):
+                release.publication(bad)
 
     def test_sidecar(self):
         self.assertTrue(release.sidecar_ok("ab  x.tar.gz\n", "x.tar.gz", "ab"))
@@ -140,7 +135,7 @@ class PureLogic(unittest.TestCase):
 
     def test_qualification_must_cover_gates_and_assets(self):
         record, candidate, candidate_id = self.qualified()
-        self.assertEqual(len(release.qualification_artifacts(record, candidate, candidate_id)), 10)
+        self.assertEqual(len(release.qualification_artifacts(record, candidate, candidate_id)), 7)
         with self.assertRaises(release.ReleaseError):
             release.qualification_artifacts(record, candidate, "d" * 64)
         record["gates"] = record["gates"][:-1]
@@ -150,6 +145,55 @@ class PureLogic(unittest.TestCase):
         record["artifacts"] = record["artifacts"][1:]
         with self.assertRaises(release.ReleaseError):
             release.qualification_artifacts(record, candidate, candidate_id)
+
+
+class PublishWiring(unittest.TestCase):
+    """`publish` fetches the version's branch and passes its flags (GitHub mocked)."""
+
+    def dry_run(self, version):
+        candidate_id = "c" * 64
+        commands = []
+
+        def fake_run(argv, **kwargs):
+            commands.append([str(arg) for arg in argv])
+            return subprocess.CompletedProcess(argv, 0)
+
+        def fake_capture(argv, **kwargs):
+            if argv[:2] == ["gh", "api"]:
+                return json.dumps({"statuses": [{"context": release.CONTEXT, "state": "success"}]})
+            return ""
+
+        def fake_subprocess_run(argv, **kwargs):
+            commands.append([str(arg) for arg in argv])
+            return subprocess.CompletedProcess(argv, 0, stdout=b"installer")
+
+        inputs = {"commit": "a" * 40, "profile": {"version": version}}
+        with tempfile.TemporaryDirectory() as root, tempfile.NamedTemporaryFile() as notes, \
+                mock.patch.object(release, "ROOT", Path(root)), \
+                mock.patch.object(release, "host_only"), \
+                mock.patch.object(release, "load_candidate", return_value=(inputs, {}, [])), \
+                mock.patch.object(release, "verify_assets"), \
+                mock.patch.object(release, "run", side_effect=fake_run), \
+                mock.patch.object(release, "capture", side_effect=fake_capture), \
+                mock.patch.object(release.subprocess, "run", side_effect=fake_subprocess_run), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            release.publish(argparse.Namespace(state=Path(root), candidate=candidate_id,
+                                               notes=Path(notes.name), yes=False))
+        return commands, out.getvalue()
+
+    def test_release_is_published_from_main_as_latest(self):
+        commands, out = self.dry_run("1.0.0")
+        self.assertIn(["git", "fetch", "-q", "origin", "main"], commands)
+        self.assertIn("gh release create core-v1.0.0 ", out)
+        self.assertNotIn("--prerelease", out)
+        self.assertNotIn("--latest", out)
+
+    def test_candidate_is_published_from_release_branch_as_pre_release(self):
+        commands, out = self.dry_run("1.0.0-rc.1")
+        self.assertIn(["git", "fetch", "-q", "origin", "release/1.0.0"], commands)
+        self.assertNotIn(["git", "fetch", "-q", "origin", "main"], commands)
+        self.assertIn("gh release create core-v1.0.0-rc.1 ", out)
+        self.assertIn("--prerelease --latest=false", out)
 
 
 if __name__ == "__main__":

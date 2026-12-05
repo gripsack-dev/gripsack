@@ -1,0 +1,20 @@
+[tools]
+RipGrep = "github:BurntSushi/ripgrep"
+"my tool" = "conda:tmux"
+gcc = { conda = "gcc", bin = ["bin/gcc", { "." = "bin/g++" }], channels = ["conda forge"] }
+
+[env]
+"MY-VAR" = "1"
+2FA = "x"
+
+[hooks]
+"Fonts!" = "hooks/fonts.sh"
+
+[files]
+"~/.config/x" = { tool = "Rip Grep" }
+
+[environments.default.env]
+A = "1"
+
+[environments."Work Laptop"]
+extends = ["default"]

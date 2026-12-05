@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0405","severity":"error","message":"`/ws/gripsack.toml` exists already","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"edit that file; `grip check` validates it"}]}

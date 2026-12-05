@@ -1,3 +1,0 @@
-[env]
-WINIT_X11_SCALE_FACTOR = "1.0"
-MY_OWN_VAR = "x"

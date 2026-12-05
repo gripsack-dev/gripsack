@@ -1,7 +1,5 @@
 target/
 tools/conda-helper/target/
-typescript/node_modules/
-typescript/dist/
 dist/
 .git/
 **/.venv/
@@ -9,8 +7,6 @@ dist/
 persistence-reports/
 local-ci/
 site/
-example/
 repro/
-tools/buildkit-bridge/bridge-bin
-verification/buildkit-qualification/bridge/bridge-bin
 proofs/.lake/
+tests/tauten-planted/target/

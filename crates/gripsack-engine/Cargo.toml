@@ -1,0 +1,50 @@
+[package]
+name = "gripsack-engine"
+description = "gripsack ring 2: ports for effects with in-memory fakes, and the drivers that interpret kernel commands over them"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[package.metadata.tauten]
+tier = "core"
+layer = "engine"
+# Closed (TAU-T003). The row of this crate in docs/spec/architecture.md,
+# "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
+allowed-deps = [
+    "sha2",
+    "tar",
+    "zip",
+    "flate2",
+    "xz2",
+    "bzip2",
+    "zstd",
+    "crc32fast",
+    "hex",
+    "url",
+    "thiserror",
+    "serde",
+    "serde_json",
+]
+
+# Spec: docs/spec/architecture.md. The engine never names an adapter: no
+# std::fs, std::net, std::process or clock outside the ports.
+[dependencies]
+gripsack-kernel.workspace = true
+gripsack-manifest.workspace = true
+sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tar = "0.4"
+crc32fast = "1"
+flate2 = "1"
+xz2 = { version = "0.1", features = ["static"] }
+bzip2 = "0.6"
+zstd = "0.14.3"
+zip = { version = "9.0.3", default-features = false, features = ["deflate", "bzip2", "zstd"] }
+url = "2"
+hex = "0.4"
+
+[dev-dependencies]
+libc = "0.2"

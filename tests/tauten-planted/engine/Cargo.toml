@@ -1,0 +1,13 @@
+[package]
+name = "planted-engine"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata.tauten]
+tier = "core"
+layer = "engine"
+allowed-deps = []
+
+[dependencies]
+planted-kernel = { path = "../kernel" }

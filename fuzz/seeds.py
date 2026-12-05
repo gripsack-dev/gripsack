@@ -1,4 +1,4 @@
-"""Deterministic composite journal cases, including NUL framing and CRLF.
+"""Deterministic seeds: archives, and the fixtures of the lock and `gripsack.toml` readers.
 
 Archive seeds are REAL archives (gzip/xz/zip/tar through Python's own
 encoders with pinned metadata: mtime/uid/gid 0, fixed timestamps) so the
@@ -7,7 +7,6 @@ Every seed is under the 64 KiB download cap.
 """
 import gzip
 import io
-import json
 import lzma
 import tarfile
 import zipfile
@@ -15,34 +14,25 @@ from pathlib import Path
 
 
 def build(root: Path) -> None:
-    journal = root / "journal"
-    journal.mkdir(parents=True, exist_ok=True)
-    for kind, prior in [
-        ("absent", {"kind": "absent"}),
-        ("file", {"kind": "file", "hash": "../../outside", "mode": 384}),
-        ("symlink", {"kind": "symlink", "target": "/outside"}),
-    ]:
-        # the legacy pre-0.40 shape (fail-closed quarantine coverage)
-        # and the tagged 0.40 shape (admission + decision coverage),
-        # including the collision class: a link target spelling the
-        # old removal sentinel or a file-identity-looking string
-        entries = [
-            ("legacy-removed", {"after": "gripsack:removed"}),
-            ("removed", {"v": 1, "after": {"kind": "removed"}}),
-            ("link-sentinel", {"v": 1, "after": {"kind": "link", "target": "gripsack:removed"}}),
-            ("file", {"v": 1, "after": {"kind": "file", "identity": "ab" * 32}}),
-            ("link-identity", {"v": 1, "after": {"kind": "link", "target": "ab" * 32}}),
-        ]
-        for case, fields in entries:
-            entry = json.dumps({"dest": "/outside", "prior": prior, **fields}, sort_keys=True).encode()
-            for previous, target, op in [(None, 1, "apply"), (3, 1, "rollback"), (1, 2, "apply"), (2, 3, "rollback")]:
-                marker = json.dumps({"previous_generation": previous, "target_generation": target, "op": op}, sort_keys=True).encode()
-                # Whitespace changes fixture current selection without altering Entry semantics.
-                for prefix in [b"", b" ", b"\n", b"\t"]:
-                    name = f"{kind}-{previous}-{target}-{op}-{prefix.hex() or 'none'}-{case}.json"
-                    with (journal / name).open("xb") as out:
-                        out.write(marker + b"\0" + prefix + entry)
     archive_seeds(root / "archive")
+    lock_seeds(root / "lock")
+    manifest_seeds(root / "manifest")
+
+
+def manifest_seeds(out: Path) -> None:
+    """The `gripsack.toml` reader's fixtures: files that read and files that are refused."""
+    out.mkdir(parents=True, exist_ok=True)
+    fixtures = Path(__file__).resolve().parent.parent / "crates/gripsack-manifest/tests/fixtures"
+    for path in sorted([*fixtures.glob("ok/*.toml"), *fixtures.glob("errors/*.toml")]):
+        (out / f"{path.parent.name}-{path.name}").write_bytes(path.read_bytes())
+
+
+def lock_seeds(out: Path) -> None:
+    """The lock reader's fixtures: files that read and files that are refused."""
+    out.mkdir(parents=True, exist_ok=True)
+    fixtures = Path(__file__).resolve().parent.parent / "crates/gripsack-manifest/tests/fixtures/lock"
+    for path in sorted(fixtures.glob("*/*.lock")):
+        (out / f"{path.parent.name}-{path.name}").write_bytes(path.read_bytes())
 
 
 def archive_seeds(out: Path) -> None:

@@ -1,0 +1,328 @@
+//! Spec: docs/spec/lock.md
+//!
+//! `grip lock` and `grip update`: find the workspace, hand the request to
+//! the engine's lock driver and say what it resolved. `--locked` and
+//! `lock --check` read the two files and nothing else; every other form
+//! opens the state directory, because a download is unpacked into it.
+//! `sync`, `run` and `shell` complete the lock here too, before they
+//! resolve their environment.
+
+use super::Caps;
+use crate::exit;
+use crate::output::Output;
+use crate::render::Palette;
+use gripsack_engine::env;
+use gripsack_engine::fetch::limits::FetchLimits;
+use gripsack_engine::fetch::mirrors;
+use gripsack_engine::lock::driver::{self, Line, LockCaps, Mode, Outcome};
+use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
+use gripsack_engine::state;
+use gripsack_engine::workspace::{self, Workspace};
+use gripsack_kernel::lock::Action;
+use gripsack_kernel::mirror::Rule;
+use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
+use std::path::Path;
+use std::time::Duration;
+
+/// The time one request may take, retries included.
+const REQUEST_TIME: Duration = Duration::from_secs(600);
+
+/// Which of the two commands was typed.
+pub(super) enum Asked {
+    /// `grip lock`: complete the lock.
+    Lock,
+    /// `grip update [NAME…]`: move every pin, or the pins of the named tools.
+    Update(Vec<String>),
+}
+
+/// The verb of a line, right-aligned as Cargo's are.
+fn verb(palette: Palette, word: &str) -> String {
+    palette.good(&format!("{word:>12}"))
+}
+
+/// A release tag as it is, a commit by its first twelve digits.
+fn short(version: &str) -> &str {
+    let commit =
+        matches!(version.len(), 40 | 64) && version.bytes().all(|byte| byte.is_ascii_hexdigit());
+    match version.get(..12) {
+        Some(prefix) if commit => prefix,
+        Some(_) | None => version,
+    }
+}
+
+/// `NAME VERSION (DETAIL)   COMMANDS` for a tool that was resolved, or
+/// `NAME OLD → NEW` for a pin an update moved. `None` for a pin that an
+/// update found where it was.
+fn line(resolved: &Line, palette: Palette, would: bool) -> Option<String> {
+    let name = palette.bold(resolved.name.as_str());
+    let version = short(&resolved.version);
+    match &resolved.moved_from {
+        Some(old) if old == &resolved.version => None,
+        Some(old) => {
+            let word = if would { "Would update" } else { "Updated" };
+            Some(format!(
+                "{} {name} {} → {version}\n",
+                verb(palette, word),
+                short(old)
+            ))
+        }
+        None => {
+            let word = if would { "Would lock" } else { "Locked" };
+            let commands: Vec<&str> = resolved
+                .commands
+                .iter()
+                .map(|command| command.as_str())
+                .collect();
+            let mut text = format!("{} {name}", verb(palette, word));
+            if !version.is_empty() {
+                text.push(' ');
+                text.push_str(version);
+            }
+            if !resolved.detail.is_empty() {
+                text.push_str(&format!(" ({})", resolved.detail));
+            }
+            if !commands.is_empty() {
+                text.push_str(&format!("   {}", commands.join(", ")));
+            }
+            text.push('\n');
+            Some(text)
+        }
+    }
+}
+
+/// What the driver did, or under `--check` would do, as lines.
+fn outcome_lines(outcome: &Outcome, palette: Palette, would: bool) -> String {
+    let mut text: String = outcome
+        .resolved
+        .iter()
+        .filter_map(|resolved| line(resolved, palette, would))
+        .collect();
+    let word = if would { "Would drop" } else { "Dropped" };
+    for name in &outcome.dropped {
+        text.push_str(&format!(
+            "{} {}\n",
+            verb(palette, word),
+            palette.bold(name.as_str())
+        ));
+    }
+    text
+}
+
+/// What locking noted and did not refuse, after the lines: `W0308`.
+fn warnings(outcome: &Outcome) -> Vec<Diagnostic> {
+    outcome
+        .resolved
+        .iter()
+        .flat_map(|resolved| resolved.warnings.iter().cloned())
+        .collect()
+}
+
+/// What a plan that is not settled names, one line per tool: the answer of
+/// `lock --check`.
+fn pending_lines(pending: &[(String, Action)], palette: Palette) -> String {
+    pending
+        .iter()
+        .filter_map(|(name, action)| {
+            let word = match action {
+                Action::Keep => return None,
+                Action::Resolve => "Would lock",
+                Action::Move => "Would update",
+                Action::Drop => "Would drop",
+            };
+            Some(format!("{} {}\n", verb(palette, word), palette.bold(name)))
+        })
+        .collect()
+}
+
+/// `E0509`: locking needs the state directory, and this machine has none
+/// that can be used.
+fn no_state(why: &dyn std::fmt::Display) -> Report {
+    Report::one(
+        Diagnostic::new(
+            Code::StateDirectory,
+            format!("the state directory cannot be used: {why}"),
+        )
+        .help("set `GRIPSACK_HOME` to an absolute path of a directory only you can write"),
+    )
+}
+
+/// The download mirrors of this machine: those of the home's current
+/// generation (docs/spec/store.md, "Download mirrors"). None without a
+/// state directory or a generation.
+///
+/// # Errors
+///
+/// `E0509` when the state directory or the generation cannot be read.
+pub(super) fn machine_mirrors<F: FsRead>(fs: &F, host: &Host) -> Result<Vec<Rule>, Report> {
+    let Some(location) = state::location(host) else {
+        return Ok(Vec::new());
+    };
+    mirrors::machine(fs, &location).map_err(|error| {
+        if let gripsack_engine::deploy::DeployError::State(
+            gripsack_engine::store::StoreError::Predates { .. },
+        ) = error
+        {
+            return Report::one(
+                Diagnostic::new(Code::StatePredates, error.to_string())
+                    .help(gripsack_engine::store::PREDATES_HELP),
+            );
+        }
+        no_state(&error)
+    })
+}
+
+/// Run the lock driver for `request` with what this machine gives it,
+/// each request routed through `mirrors`.
+///
+/// # Errors
+///
+/// The driver's report; `E0509` when the state directory cannot be opened.
+pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    caps: &Caps<'_, F, N, P, S, L>,
+    found: &Workspace<F::Dir>,
+    start: &Path,
+    request: &driver::Request,
+    mode: Mode,
+    mirrors: &[Rule],
+    sources: &mut Sources,
+) -> Result<Outcome, Report> {
+    let (Some(location), Some(state_locks)) = (state::location(caps.host), &caps.state) else {
+        return Err(no_state(
+            &"neither `GRIPSACK_HOME` nor `HOME` is an absolute path",
+        ));
+    };
+    let state = env::open_state(caps.fs, &location).map_err(|error| {
+        if let env::EnvError::State(state) = &error
+            && (matches!(state, gripsack_engine::store::StoreError::Predates { .. })
+                || state.chmod().is_some())
+        {
+            return super::opened(&error);
+        }
+        no_state(&error)
+    })?;
+    let lock_caps = LockCaps {
+        fs: caps.fs,
+        net: caps.net,
+        spawn: caps.spawn,
+        helper: caps.helper,
+        spool: caps.spool,
+        locks: state_locks.locks,
+        host: caps.host,
+        network: caps.network,
+        state: &state,
+        mirrors,
+        limits: FetchLimits::default(),
+        time: REQUEST_TIME,
+    };
+    driver::ensure(found, start, request, mode, &lock_caps, sources)
+}
+
+/// Step 1 of a launch (docs/spec/env.md): complete the lock of `found`
+/// unless it already answers the file, and say what was locked as
+/// progress. The plan is read first, so a settled lock costs no lock on the
+/// workspace and no state directory. `mirrors` are those requests go
+/// through; `None` is this machine's, read only when something is locked.
+///
+/// # Errors
+///
+/// What the readers refuse, and every tool that cannot be resolved.
+pub(super) fn complete<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    caps: &Caps<'_, F, N, P, S, L>,
+    found: &Workspace<F::Dir>,
+    start: &Path,
+    mirrors: Option<&[Rule]>,
+    out: &mut Output<'_>,
+) -> Result<(), Report> {
+    let request = driver::Request::Complete;
+    let pending = driver::pending(caps.fs, found, start, &request, out.sources())?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let machine;
+    let mirrors = match mirrors {
+        Some(mirrors) => mirrors,
+        None => {
+            machine = machine_mirrors(caps.fs, caps.host)?;
+            &machine
+        }
+    };
+    let palette = out.palette();
+    out.progress(&locking(&pending, palette));
+    // The files are read again under the workspace's lock: their text is
+    // registered once more, and the report speaks of the second reading.
+    let outcome = ensure(
+        caps,
+        found,
+        start,
+        &request,
+        Mode::Write,
+        mirrors,
+        out.sources(),
+    )?;
+    out.progress(&outcome_lines(&outcome, palette, false));
+    out.diagnostics(&warnings(&outcome));
+    Ok(())
+}
+
+/// `Locking N tools`, when the plan resolves any.
+fn locking(pending: &[(String, Action)], palette: Palette) -> String {
+    let count = pending
+        .iter()
+        .filter(|(_, action)| matches!(action, Action::Resolve | Action::Move))
+        .count();
+    match count {
+        0 => String::new(),
+        1 => format!("{} 1 tool\n", verb(palette, "Locking")),
+        more => format!("{} {more} tools\n", verb(palette, "Locking")),
+    }
+}
+
+/// `grip lock [--check]` and `grip update [NAME…] [--check]`. The line of
+/// each tool is what the command has to say, on a terminal or not;
+/// `Locking N tools` is progress.
+///
+/// # Errors
+///
+/// What the readers and the driver refuse; `E0220` under `--locked`.
+pub(super) fn lock<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    caps: &Caps<'_, F, N, P, S, L>,
+    told: &super::Told,
+    asked: &Asked,
+    check: bool,
+    out: &mut Output<'_>,
+) -> Result<exit::Outcome, Report> {
+    let request = match asked {
+        Asked::Lock => driver::Request::Complete,
+        Asked::Update(names) if names.is_empty() => driver::Request::UpdateAll,
+        Asked::Update(names) => driver::Request::Update(names.clone()),
+    };
+    let start = told.start.as_path();
+    let found = workspace::discover(caps.fs, caps.host, start, told.scope)?;
+    if told.locked {
+        // `--locked` forbids a change, so there is nothing to check
+        // beyond it: the lock answers, or `E0220`.
+        driver::ensure_locked(caps.fs, &found, start, &request, out.sources())?;
+        return Ok(exit::Outcome::Done);
+    }
+    let pending = driver::pending(caps.fs, &found, start, &request, out.sources())?;
+    if pending.is_empty() {
+        return Ok(exit::Outcome::Done);
+    }
+    let palette = out.palette();
+    if check && request == driver::Request::Complete {
+        // `lock --check` stops after the plan.
+        out.say(&pending_lines(&pending, palette));
+        return Ok(exit::Outcome::Difference);
+    }
+    out.progress(&locking(&pending, palette));
+    let mode = if check { Mode::Check } else { Mode::Write };
+    let mirrors = machine_mirrors(caps.fs, caps.host)?;
+    let outcome = ensure(caps, &found, start, &request, mode, &mirrors, out.sources())?;
+    out.say(&outcome_lines(&outcome, palette, check));
+    out.diagnostics(&warnings(&outcome));
+    Ok(if check && outcome.changed {
+        exit::Outcome::Difference
+    } else {
+        exit::Outcome::Done
+    })
+}

@@ -1,0 +1,5 @@
+checksums.txt
+kwt-darwin-amd64
+kwt-darwin-arm64
+kwt-linux-amd64
+kwt-linux-arm64

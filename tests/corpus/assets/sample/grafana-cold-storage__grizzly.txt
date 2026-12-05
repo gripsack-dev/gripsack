@@ -1,0 +1,5 @@
+grr-darwin-amd64
+grr-darwin-arm64
+grr-linux-amd64
+grr-linux-arm
+grr-linux-arm64

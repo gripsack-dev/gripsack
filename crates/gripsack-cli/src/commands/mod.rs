@@ -1,0 +1,579 @@
+//! Spec: docs/spec/cli.md
+//!
+//! One function per command. `self-update` is in [`self_update`], the
+//! engine's `update` over the ports (#571). `init` and `check` find their
+//! workspace and read it through the filesystem port; `lock` and `update` are in [`lock`]; `sync`, `run` and
+//! `shell` are in [`env`]; `plan`, `apply` and `rollback` are in [`deploy`];
+//! `gc` is in [`gc`]; `generations` and `status` are in [`state`] and
+//! `doctor` in [`doctor`]. The reserved commands answer `E0701` with the
+//! release that brings them.
+
+mod deploy;
+mod doctor;
+mod env;
+mod gc;
+mod lock;
+mod self_update;
+mod state;
+
+use crate::cli::{Cli, Command};
+use crate::exit::{self, Outcome};
+use crate::output::Output;
+use gripsack_engine::fetch::conda::helper::HelperProcess;
+use gripsack_engine::lock::driver;
+use gripsack_engine::port::{
+    Clock, Fs, FsRead, Host, Locks, Name, Net, NetSettings, ObjectKind, Spawn, Spool,
+};
+use gripsack_engine::workspace::{self, Kind, Scope, Workspace};
+use gripsack_manifest::diag::{Code, Diagnostic, Report, Severity, Sources, Span};
+use gripsack_manifest::lock::Lock;
+use gripsack_manifest::model::Manifest;
+use gripsack_manifest::names::EnvName;
+use gripsack_manifest::resolve::{self, HostFacts};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+/// The release that brings the commands this build lists and does not have
+/// yet: a release candidate or a build from source of it.
+const THIS_RELEASE: &str = "1.0.0";
+
+/// A command whose name is taken and that this build cannot run: its name,
+/// the release that brings it, and what to do until then.
+struct Later {
+    name: &'static str,
+    release: &'static str,
+    /// Reserved for a later release, and not merely unbuilt in this one.
+    reserved: bool,
+    until: &'static str,
+}
+
+const EDIT: &str = "until then, edit `[tools]` in `gripsack.toml` and run `grip lock`";
+const ADOPT: &str = "until then, copy the file into `home/` and run `grip apply --take-over PATH`";
+const LAUNCH: &str = "until then, `grip run -- COMMAND` and `grip shell` use the environment";
+const UNRELEASED: &str =
+    "a release candidate or a build from source can lack a command of its release";
+
+/// A name reserved in 1.0.0 (docs/spec/cli.md).
+fn reserved(name: &'static str, release: &'static str, until: &'static str) -> Later {
+    Later {
+        name,
+        release,
+        reserved: true,
+        until,
+    }
+}
+
+/// A command of 1.0.0 that this build lacks, and what to use until then.
+fn unbuilt(name: &'static str) -> Later {
+    Later {
+        name,
+        release: THIS_RELEASE,
+        reserved: false,
+        until: UNRELEASED,
+    }
+}
+
+/// `E0701` for a command this build cannot run.
+fn not_here(later: &Later) -> Report {
+    let message = if later.reserved {
+        format!(
+            "`grip {}` is reserved and arrives in {}",
+            later.name, later.release
+        )
+    } else {
+        format!(
+            "`grip {}` is not in this build and arrives in {}",
+            later.name, later.release
+        )
+    };
+    Report::one(Diagnostic::new(Code::ReservedCommand, message).help(later.until))
+}
+
+/// The locks of the state directory, which is known once the machine names
+/// one: those of `locks/`, and those whose files are the process roots.
+pub struct StateLocks<'a, L> {
+    /// The locks of `$GRIPSACK_HOME/locks/`.
+    pub locks: &'a L,
+    /// The locks on the files of `$GRIPSACK_HOME/roots/processes/`.
+    pub roots: &'a L,
+}
+
+/// How a command touches the world: the filesystem from its root, the
+/// snapshot of the machine, the directory `grip` was started in, the
+/// network, processes and locks. The binary builds them; nothing here can
+/// reach past them (`CLI-3`).
+pub struct Caps<'a, F, N, P, S, L> {
+    /// The filesystem, held from its root.
+    pub fs: &'a F,
+    /// The machine as it was when `grip` started: its platform and the user's directories.
+    pub host: &'a Host,
+    /// Absolute.
+    pub cwd: &'a Path,
+    /// Bounded HTTPS, for what the store lacks.
+    pub net: &'a N,
+    /// The proxy and the certificates `net` uses, for `git`.
+    pub network: &'a NetSettings,
+    /// Temporary files for a download that is unpacked.
+    pub spool: &'a P,
+    /// `exec`, for `run` and `shell`.
+    pub spawn: &'a S,
+    /// What starts the Conda helper: only the pinned one in a release.
+    pub helper: HelperProcess<'a>,
+    /// None when the machine names no state directory (`state::location`).
+    pub state: Option<StateLocks<'a, L>>,
+    /// Monotonic time, for a command's own deadline: `self-update`'s.
+    pub clock: &'a dyn Clock,
+    /// The locks of a directory outside the state directory: the
+    /// installation's, where a lock file serializes two `self-update`s.
+    pub locks_at: &'a dyn Fn(&Path) -> L,
+    /// The running binary, as the system names it; none when it cannot be
+    /// told.
+    pub exe: Option<&'a Path>,
+    /// `exec` bounded for asking a binary its `--version`.
+    pub probe: &'a S,
+}
+
+/// What every command is told besides its own arguments: where it was
+/// started and the two options that every command takes.
+struct Told {
+    /// The current directory, or `-C DIR`. Absolute.
+    start: PathBuf,
+    /// `--home` skips the search for a project.
+    scope: Scope,
+    /// `--locked`: the lock must already answer the file.
+    locked: bool,
+}
+
+/// Runs the command `cli` names through `caps`, writes what it says to
+/// `out`, and returns the exit status of `grip`. `run` and `shell` do not
+/// return when the command starts: it is then this process.
+pub fn dispatch<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    cli: Cli,
+    caps: &Caps<'_, F, N, P, S, L>,
+    out: &mut Output<'_>,
+) -> ExitCode {
+    exit::code(status(cli, caps, out))
+}
+
+/// [`dispatch`], with the exit status as a number: 0, 1 or 2.
+pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    cli: Cli,
+    caps: &Caps<'_, F, N, P, S, L>,
+    out: &mut Output<'_>,
+) -> u8 {
+    out.set_verbose(cli.verbose);
+    let told = Told {
+        // `-C DIR`: act as if started in DIR.
+        start: match &cli.dir {
+            Some(dir) => caps.cwd.join(dir),
+            None => caps.cwd.to_path_buf(),
+        },
+        scope: if cli.home {
+            Scope::Home
+        } else {
+            Scope::ProjectOrHome
+        },
+        locked: cli.locked,
+    };
+    let command = match cli.command {
+        Command::SelfUpdate(args) => {
+            // Its failure is one line and no diagnostic (docs/spec/cli.md).
+            let status = self_update::self_update(args, caps, out);
+            out.finish();
+            return status;
+        }
+        Command::Init { directory, home } => Command::Init {
+            directory,
+            // `grip --home init` and `grip init --home` are one request.
+            home: home || cli.home,
+        },
+        command @ (Command::Check { .. }
+        | Command::Lock { .. }
+        | Command::Update { .. }
+        | Command::Sync(_)
+        | Command::Run { .. }
+        | Command::Shell(_)
+        | Command::Plan { .. }
+        | Command::Apply { .. }
+        | Command::Rollback { .. }
+        | Command::Generations
+        | Command::Status { .. }
+        | Command::Gc { .. }
+        | Command::Doctor { .. }
+        | Command::Add(_)
+        | Command::Remove(_)
+        | Command::Adopt(_)
+        | Command::Env(_)
+        | Command::Hook(_)) => command,
+    };
+    let result = run(command, &told, caps, out);
+    if let Err(report) = &result {
+        out.diagnostics(report.diagnostics());
+    }
+    out.finish();
+    exit::status(&result)
+}
+
+/// One command: every one has this shape (docs/spec/cli.md). What it has to
+/// say goes to `out` as it happens; what it refuses is the `Report`.
+fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    command: Command,
+    told: &Told,
+    caps: &Caps<'_, F, N, P, S, L>,
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    let later = match command {
+        Command::Init { directory, home } => {
+            let directory = match directory {
+                Some(dir) => told.start.join(dir),
+                None => told.start.clone(),
+            };
+            return init(caps.fs, caps.host, &directory, home, out);
+        }
+        Command::Check { json } => {
+            out.set_json(json);
+            return check(caps.fs, caps.host, told, out);
+        }
+        Command::Lock { check } => {
+            return lock::lock(caps, told, &lock::Asked::Lock, check, out);
+        }
+        Command::Update { names, check } => {
+            return lock::lock(caps, told, &lock::Asked::Update(names), check, out);
+        }
+        Command::Sync(selected) => {
+            let selected = selected.env.as_deref();
+            return env::environment(caps, told, selected, env::Action::Sync, out);
+        }
+        Command::Shell(selected) => {
+            let selected = selected.env.as_deref();
+            return env::environment(caps, told, selected, env::Action::Shell, out);
+        }
+        Command::Run {
+            env: selected,
+            command,
+        } => {
+            let selected = selected.env.as_deref();
+            return env::environment(caps, told, selected, env::Action::Run(command), out);
+        }
+        Command::Add(_) => reserved("add", "1.1.0", EDIT),
+        Command::Remove(_) => reserved("remove", "1.1.0", EDIT),
+        Command::Adopt(_) => reserved("adopt", "1.1.0", ADOPT),
+        Command::Env(_) => reserved("env", "1.2.0", LAUNCH),
+        Command::Hook(_) => reserved("hook", "1.2.0", LAUNCH),
+        Command::Plan { env, check, json } => {
+            out.set_json(json);
+            return deploy::deploy(caps, told, deploy::Asked::Plan { env, check }, out);
+        }
+        Command::Apply { env, take_over } => {
+            return deploy::deploy(caps, told, deploy::Asked::Apply { env, take_over }, out);
+        }
+        Command::Rollback { generation } => {
+            return deploy::deploy(caps, told, deploy::Asked::Rollback { generation }, out);
+        }
+        Command::Generations => {
+            let locks = caps.state.as_ref().map(|state| state.locks);
+            return state::generations(caps.fs, caps.host, locks, out);
+        }
+        Command::Status { path } => {
+            let locks = caps.state.as_ref().map(|state| state.locks);
+            return state::status(caps.fs, caps.host, told, locks, path.as_deref(), out);
+        }
+        Command::Gc { dry_run, keep } => {
+            return gc::gc(caps, told, dry_run, keep, out);
+        }
+        Command::Doctor { store, repair } => {
+            return doctor::doctor(caps, store, repair, out);
+        }
+        // `status` runs it, with its own way of failing, and never passes
+        // it here.
+        Command::SelfUpdate(_) => unbuilt("self-update"),
+    };
+    Err(not_here(&later))
+}
+
+/// `grip init [DIR] [--home]`: says what it made.
+///
+/// # Errors
+///
+/// `E0405` when it would replace a file or a home workspace, or cannot write.
+fn init<F: Fs>(
+    fs: &F,
+    host: &Host,
+    directory: &Path,
+    home: bool,
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    let done = workspace::init(fs, host, directory, home)?;
+    let created = out.palette().good("Created");
+    if done.wrote_manifest {
+        out.say(&format!("{created} {}\n", done.manifest.display()));
+    }
+    if let Some(tree) = &done.home_tree {
+        out.say(&format!("{created} {}/\n", tree.display()));
+    }
+    if let Some(link) = &done.link {
+        let target = done.manifest.parent().unwrap_or(directory);
+        out.say(&format!(
+            "{created} {} -> {}\n",
+            link.display(),
+            target.display()
+        ));
+    }
+    Ok(Outcome::Done)
+}
+
+/// `grip check`: validates the file and the lock, offline. Warnings alone
+/// are reported and do not fail it.
+///
+/// # Errors
+///
+/// Everything it found, in order, when any of it is an error.
+fn check<F: FsRead>(
+    fs: &F,
+    host: &Host,
+    told: &Told,
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    let found = workspace::discover(fs, host, &told.start, told.scope)?;
+    let diagnostics = checked(fs, &found, &told.start, told.locked, out.sources());
+    let failed = diagnostics
+        .iter()
+        .any(|diagnostic| diagnostic.severity() == Severity::Error);
+    if failed && let Some(report) = Report::in_order(diagnostics.clone()) {
+        return Err(report);
+    }
+    out.diagnostics(&diagnostics);
+    Ok(Outcome::Done)
+}
+
+/// The file and the lock of a workspace, read: each is `None` when it could
+/// not be, and `diagnostics` then says why. No lock is an empty lock:
+/// nothing is pinned yet.
+fn load<F: FsRead>(
+    fs: &F,
+    found: &Workspace<F::Dir>,
+    start: &Path,
+    sources: &mut Sources,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> (Option<Manifest>, Option<Lock>) {
+    let files = workspace::read(fs, found, start, sources);
+    diagnostics.extend(files.diagnostics);
+    (files.manifest, files.lock)
+}
+
+/// Everything `check` finds in one workspace: what the file's reader and
+/// the lock's reader refuse; under `--locked`, a lock that does not answer
+/// the file (`E0220`); a command two tools of one environment expose
+/// (`E0215`); a tool locked for a newer glibc than the file states for it
+/// (`E0224`); in the home workspace, what the home plan of any environment
+/// refuses (`E0125`, `E0126`, `E0128`, `E0129`); in a project, what is only
+/// deployed from the home workspace (`W0130`).
+fn checked<F: FsRead>(
+    fs: &F,
+    found: &Workspace<F::Dir>,
+    start: &Path,
+    locked: bool,
+    sources: &mut Sources,
+) -> Vec<Diagnostic> {
+    let mut diagnostics = Vec::new();
+    let (manifest, lock) = load(fs, found, start, sources, &mut diagnostics);
+    let Some(manifest) = manifest else {
+        return diagnostics;
+    };
+    if let Some(lock) = &lock {
+        if locked {
+            diagnostics.extend(not_settled(&manifest, lock));
+        }
+        diagnostics.extend(environments(&manifest, lock));
+        if found.kind == Kind::Home {
+            diagnostics.extend(home_plans(fs, found, &manifest, lock));
+        }
+    }
+    if found.kind == Kind::Project {
+        diagnostics.extend(home_only(fs, found, &manifest));
+    }
+    // A reader's report is sorted; the notes follow in a fixed order.
+    diagnostics
+}
+
+/// What `resolve` finds in any environment of the file that is the same on
+/// every machine, each finding once: `E0215` and `E0224` (D-0066). The rest
+/// is not `check`'s to report: a stale lock is `E0220` under `--locked`
+/// alone, and a tool of another machine's environment need not run here.
+fn environments(manifest: &Manifest, lock: &Lock) -> Vec<Diagnostic> {
+    let environments = std::iter::once(None).chain(manifest.environments().keys().map(Some));
+    let mut found: Vec<Diagnostic> = Vec::new();
+    for environment in environments {
+        let Err(report) = resolve::resolve(manifest, lock, environment, &HostFacts::default())
+        else {
+            continue;
+        };
+        for diagnostic in report.diagnostics() {
+            let anywhere = matches!(diagnostic.code, Code::CommandClash | Code::GlibcTooNew);
+            if anywhere && !found.contains(diagnostic) {
+                found.push(diagnostic.clone());
+            }
+        }
+    }
+    found
+}
+
+/// What the home plan of each environment refuses that concerns the
+/// workspace and not the lock, each finding once (docs/spec/machines.md,
+/// `MACH-10`). It reads the workspace's tree and no state directory, so it is
+/// the same on every machine. A lock that does not answer the file stops a
+/// plan before these checks; that lock is `E0220`'s, under `--locked`.
+fn home_plans<F: FsRead>(
+    fs: &F,
+    found: &Workspace<F::Dir>,
+    manifest: &Manifest,
+    lock: &Lock,
+) -> Vec<Diagnostic> {
+    use gripsack_engine::deploy::stage;
+    let Ok(listing) = stage::listing(fs, &found.path, manifest) else {
+        return Vec::new();
+    };
+    let environments = std::iter::once(None).chain(manifest.environments().keys().map(Some));
+    let mut findings: Vec<Diagnostic> = Vec::new();
+    for environment in environments {
+        let Err(report) = gripsack_manifest::home::home_plan(manifest, lock, environment, &listing)
+        else {
+            continue;
+        };
+        for diagnostic in report.diagnostics() {
+            let home = matches!(
+                diagnostic.code,
+                Code::HookInterpreter
+                    | Code::FilesSource
+                    | Code::HiddenHomeFile
+                    | Code::DestinationClash
+            );
+            if home && !findings.contains(diagnostic) {
+                findings.push(diagnostic.clone());
+            }
+        }
+    }
+    findings
+}
+
+/// The environment `-e` names: `None` is the default, which `default` also
+/// names.
+///
+/// # Errors
+///
+/// `E0402` when the text cannot be the name of an environment.
+fn selected(text: Option<&str>) -> Result<Option<EnvName>, Diagnostic> {
+    match text {
+        None | Some(resolve::DEFAULT) => Ok(None),
+        Some(text) => EnvName::new(text).map(Some).map_err(|invalid| {
+            Diagnostic::new(
+                Code::NoSuchEnvironment,
+                format!("unknown environment `{text}`: {}", invalid.0),
+            )
+            .help("name an environment of the file with `-e`, or `default`")
+        }),
+    }
+}
+
+/// The state directory could not be opened: `E0502` for state another
+/// release wrote, `E0509` otherwise.
+fn opened(error: &gripsack_engine::env::EnvError) -> Report {
+    use gripsack_engine::env::EnvError;
+    use gripsack_engine::store::{PREDATES_HELP, StoreError};
+    if let EnvError::State(StoreError::Predates { .. }) = error {
+        return Report::one(
+            Diagnostic::new(Code::StatePredates, error.to_string()).help(PREDATES_HELP),
+        );
+    }
+    let help = if let EnvError::State(state) = error {
+        state_help(state)
+    } else {
+        STATE_HELP.to_owned()
+    };
+    Report::one(Diagnostic::new(Code::StateDirectory, error.to_string()).help(help))
+}
+
+/// What to do when the state directory could not be used.
+const STATE_HELP: &str =
+    "check the state directory's mode and the space left, and run the command again";
+
+/// `E0509`'s help: the `chmod` to run when a directory has lost its mode,
+/// else [`STATE_HELP`].
+fn state_help(error: &gripsack_engine::store::StoreError) -> String {
+    error.chmod().unwrap_or_else(|| STATE_HELP.to_owned())
+}
+
+/// `E0220`: under `--locked` the lock must already answer the file. The
+/// plan is the kernel's, as it is for `grip lock` (docs/spec/lock.md).
+fn not_settled(manifest: &Manifest, lock: &Lock) -> Option<Diagnostic> {
+    let plan = driver::planned(manifest, lock, &driver::Request::Complete).ok()?;
+    driver::not_settled(manifest, lock, &plan)
+}
+
+/// `W0130`: what a project's file says for a home, which is deployed only
+/// from the home workspace.
+fn home_only<F: FsRead>(fs: &F, found: &Workspace<F::Dir>, manifest: &Manifest) -> Vec<Diagnostic> {
+    const HELP: &str = "it takes effect in the home workspace; `grip init --home` makes this directory the home workspace";
+    let note = |what: String, span: Option<Span>| {
+        let diagnostic = Diagnostic::new(
+            Code::HomeOnlyTable,
+            format!("{what} is not deployed from a project"),
+        )
+        .help(HELP);
+        match span {
+            Some(span) => diagnostic.at(span),
+            None => diagnostic,
+        }
+    };
+    let mut notes: Vec<Diagnostic> = Vec::new();
+    let mut table = |name: String, first: Option<Span>| {
+        if let Some(span) = first {
+            notes.push(note(format!("`[{name}]`"), Some(span)));
+        }
+    };
+    // The entry written first, whatever the order of the keys.
+    let first = |spans: &mut dyn Iterator<Item = Span>| spans.min();
+    table(
+        "files".into(),
+        first(&mut manifest.files().values().map(|rule| rule.span)),
+    );
+    table(
+        "hooks".into(),
+        first(&mut manifest.hooks().values().map(|hook| hook.span)),
+    );
+    table(
+        "mirrors".into(),
+        first(&mut manifest.mirrors().values().map(|mirror| mirror.span)),
+    );
+    let home = manifest.home();
+    table(
+        "home".into(),
+        home.keep_generations
+            .as_ref()
+            .map(|keep| keep.span)
+            .or_else(|| home.exclude.first().map(|glob| glob.span)),
+    );
+    for (name, environment) in manifest.environments().iter() {
+        table(
+            format!("environments.{name}.files"),
+            first(&mut environment.files.values().map(|rule| rule.span)),
+        );
+        table(
+            format!("environments.{name}.hooks"),
+            first(&mut environment.hooks.values().map(|hook| hook.span)),
+        );
+        table(
+            format!("environments.{name}.mirrors"),
+            first(&mut environment.mirrors.values().map(|mirror| mirror.span)),
+        );
+    }
+    notes.sort_by_key(|diagnostic| diagnostic.primary);
+    let tree = Name::new(workspace::HOME_TREE)
+        .ok()
+        .and_then(|name| fs.metadata(&found.dir, &name).ok())
+        .is_some_and(|metadata| metadata.kind == ObjectKind::Dir);
+    if tree {
+        notes.push(note(format!("`{}/`", workspace::HOME_TREE), None));
+    }
+    notes
+}

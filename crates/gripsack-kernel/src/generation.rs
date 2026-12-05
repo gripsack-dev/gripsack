@@ -1,3 +1,5 @@
+//! Spec: docs/spec/deploy.md
+//!
 //! Generation identities and strictly ordered inventories. Serialization and
 //! filesystem enumeration stay in the store; the kernel receives admitted
 //! values.
@@ -73,11 +75,20 @@ pub fn strictly_ascending(ids: &[GenerationId]) -> bool {
 }
 
 /// Admitted, strictly ascending and duplicate-free generation identities.
-/// Raw vectors cannot enter retention policy without admission.
+/// A raw vector cannot be the generations of a `retention::Inventory`
+/// without admission.
 ///
 /// ```compile_fail
-/// use gripsack_kernel::retention::plan_prune;
-/// plan_prune(&vec![1, 2, 3], None, Some(1));
+/// use gripsack_kernel::GenerationId;
+/// use gripsack_kernel::retention::Inventory;
+/// let _ = Inventory {
+///     generations: vec![GenerationId::new(1)],
+///     current: None,
+///     pending: None,
+///     manifests: Vec::new(),
+///     roots: Vec::new(),
+///     objects: Vec::new(),
+/// };
 /// ```
 pub struct GenerationList {
     ids: Vec<GenerationId>,

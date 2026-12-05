@@ -1,0 +1,8 @@
+reManager-aarch64.flatpak
+reManager-android.apk
+reManager-linux-amd64.tar.gz
+reManager-linux-arm64.tar.gz
+reManager-macos-universal.zip
+reManager-windows-amd64.zip
+reManager-windows-arm64.zip
+reManager-x86_64.flatpak

@@ -1,0 +1,4 @@
+checksums.txt
+egress-auditor_linux_386
+egress-auditor_linux_amd64
+egress-auditor_linux_arm64

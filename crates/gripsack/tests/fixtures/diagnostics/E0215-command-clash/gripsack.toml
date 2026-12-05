@@ -1,0 +1,3 @@
+[tools]
+fd = { path = "vendor/fd", bin = ["fd"] }
+fdfind = { path = "vendor/fdfind", bin = ["fd"] }

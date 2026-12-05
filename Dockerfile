@@ -4,9 +4,8 @@
 # `cargo build` already produces a static binary. rustls only — a
 # dependency that drags in openssl is a bug (AGENTS.md hard rules).
 #
-# The eval runtime is deno (plan/0013 D2), which ships no musl build:
-# the grip binary stays musl-static; deno-dependent stages (ts-test,
-# e2e) run on glibc bases, where the static binary works fine.
+# The grip binary stays musl-static; the e2e and tools stages run on glibc
+# bases, where the static binary works fine.
 
 # GNU Rust toolchain for the local-tools image (dependency audit and the
 # installed-consumer smoke). Coupled to the musl builder/native CI toolchain
@@ -57,13 +56,6 @@ COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # Fuzzing shares Cargo.lock with production, including decoder dependencies.
 COPY fuzz ./fuzz
-# The current IR10 schema is embedded by the IR crate's schema-acceptance
-# tests; only the workspace schema is shipped in the source inventory.
-COPY schema/diagnostics.json ./schema/
-COPY schema/source-bundle ./schema/source-bundle
-COPY schema/trust ./schema/trust
-COPY schema/evaluation ./schema/evaluation
-COPY schema/ir/v10.json ./schema/ir/v10.json
 
 # Cargo fingerprints local crates by source mtime. The target directories are
 # shared cache mounts (plan/0057 D1) and BuildKit reuses COPY layers with their
@@ -77,12 +69,43 @@ COPY schema/ir/v10.json ./schema/ir/v10.json
 FROM builder AS test
 COPY tools/conda-helper ./tools/conda-helper
 RUN apk add --no-cache python3 build-base cmake perl linux-headers xz-dev bzip2-dev zstd-dev
+# Tauten, the strictness checker (D-0012; docs/spec/architecture.md, "Checks
+# that keep this true"). The release tarball and the binary inside it are both
+# pinned by SHA-256 (gripsack-dev/gripsack#498); a new version is a deliberate
+# edit of these three lines. Built from source it is
+# `cargo +1.98.0 install --locked --version 0.8.0 cargo-tauten`.
+ARG TAUTEN_VERSION=0.8.0
+ARG TAUTEN_SHA256=d313affd093f7cde5b01f59f9924f69ec3e5c97897821c3041b1896db100bfed
+ARG TAUTEN_BIN_SHA256=bd6d2509de60275914f2227628711a6aa1b2dd0f7dd9e087b39b33cb5bc606ad
+ADD --checksum=sha256:${TAUTEN_SHA256} https://github.com/tauten-dev/tauten/releases/download/v${TAUTEN_VERSION}/cargo-tauten-${TAUTEN_VERSION}-x86_64-unknown-linux-musl.tar.gz /tmp/tauten.tgz
+RUN tar -xzf /tmp/tauten.tgz -C /usr/local/bin cargo-tauten \
+    && echo "${TAUTEN_BIN_SHA256}  /usr/local/bin/cargo-tauten" | sha256sum -c - \
+    && rm /tmp/tauten.tgz \
+    && cargo tauten --version
+# The recorded corpora the kernel's conformance tests read (SEL-8, TREE-4).
+COPY tests ./tests
+# The only findings Tauten may pass over: the file-level clippy allowance of
+# the kept kernel module `block.rs`.
+COPY tauten-baseline.json ./
+# `cargo tauten check` runs last, in the step that has the target cache. The
+# whole profile holds for the manifest crate, the CLI and the binary. The
+# kernel, the engine, the host and the fuzz crate still have findings (#498
+# lists them with their issues) and get no baseline for them: until they are
+# clean they are held to the rules Tauten decides without clippy, the closed
+# dependency lists and the layers among them. A crate that becomes clean moves
+# to the first command; when all have, the two are one `cargo tauten check`.
+# Both runs read the one baseline: from 0.8.0 a partial run judges only the
+# entries it visited (tauten-dev/tauten#120).
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
     find crates -type f -exec touch {} + \
     && cargo fmt --check \
     && cargo clippy --locked --workspace --all-targets -- -D warnings \
-    && cargo test --locked
+    && cargo test --locked \
+    && cargo tauten check --package gripsack-manifest \
+        --package gripsack-cli --package gripsack \
+    && cargo tauten check --structure-only --package gripsack-kernel \
+        --package gripsack-engine --package gripsack-host --package gripsack-fuzz
 # The optional installer has its own dependency lock, but not an optional gate.
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
@@ -90,99 +113,51 @@ RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/regist
     && cargo fmt --manifest-path tools/conda-helper/Cargo.toml --all --check \
     && CARGO_TARGET_DIR=/app/target cargo clippy --locked --manifest-path tools/conda-helper/Cargo.toml --all-targets -- -D warnings \
     && CARGO_TARGET_DIR=/app/target cargo test --locked --manifest-path tools/conda-helper/Cargo.toml --all-targets
-# CI-only script changes must not invalidate Rust compilation layers.
+# CI-only script and spec changes must not invalidate Rust compilation layers.
+# check_architecture.py reads each crate's third-party list from architecture.md.
 COPY scripts ./scripts
-# The frontend is checked-in generated Rust, not a build.rs filesystem input.
-# Copy only its authoritative inputs for freshness checks. Editing SDK docs
-# must not invalidate the Rust compilation layers.
-COPY typescript/src ./typescript/src
-COPY typescript/deno.json typescript/package.json ./typescript/
+COPY docs/spec ./docs/spec
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     python3 scripts/check_architecture.py --self-check --resolved-manifest tools/conda-helper/Cargo.toml
-# Fast generated-source freshness checks.
-RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
-    cargo package --list -p gripsack-exec | grep -q "embedded_frontend.rs" \
-    && python3 scripts/gen_diagnostic_registry.py --check \
-    && python3 scripts/gen_frontend_embed.py --check
+# The Tauten gate is live: in a workspace with this one's layers and tiers,
+# one planted violation of each rule it stands on (TAU-A001, P001, M001, T004,
+# U001) must be reported, and nothing else (#498).
+RUN --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
+    CARGO_TARGET_DIR=/app/target/tauten-planted python3 scripts/tauten_planted.py
+# Specs, claims, proofs, tests and module headers agree (docs/spec/README.md).
+COPY proofs ./proofs
+COPY e2e ./e2e
+COPY models ./models
+RUN python3 scripts/check_spec.py --self-check
 
 # The e2e binary: the builder's dev profile (assertions, overflow checks and
 # fault controls on, opt-level 1), built in the same target cache as the
 # `test` stage so the dependency tree is shared. The copy outside the cache
 # mount omits only debugger metadata.
+# The Conda helper is built beside it, in the same profile, from this
+# checkout: a debug `grip` runs the helper `GRIPSACK_CONDA_HELPER` names
+# without its pin, so the e2e Conda tests need neither the network nor a
+# helper whose pin matches these sources.
 FROM builder AS bin
+RUN apk add --no-cache binutils build-base cmake perl linux-headers xz-dev bzip2-dev zstd-dev
+COPY tools/conda-helper ./tools/conda-helper
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
-    find crates -type f -exec touch {} + \
+    find crates tools/conda-helper -type f -exec touch {} + \
     && cargo build --locked -p gripsack \
-    && apk add --no-cache binutils \
+    && CARGO_TARGET_DIR=/app/target cargo build --locked --manifest-path tools/conda-helper/Cargo.toml \
     && mkdir -p /app/e2e-bin \
-    && objcopy --strip-debug /app/target/debug/grip /app/e2e-bin/grip
+    && objcopy --strip-debug /app/target/debug/grip /app/e2e-bin/grip \
+    && objcopy --strip-debug /app/target/debug/gripsack-conda /app/e2e-bin/gripsack-conda
 
-# The model gate (plan/0028, 0042 G): TLC over the TLA+ specs via the
-# canonical runner scripts/check_models.sh — positive protocols AND
-# calibrated counterexamples (each negative config must violate exactly
-# the invariant/temporal property it names; parser errors never count).
-# tla2tools is checksum-pinned to a stable release; prerelease assets are replaced.
-# Digest independently corroborated by nixpkgs; base image digest-pinned like the rest.
-FROM eclipse-temurin:21-jre@sha256:7a65df4b22d2de92d4e04056e884f3b9122d70b21e2847fd66084278bd0ce037 AS model
-ARG TLA_TOOLS_VERSION=1.7.4
-ARG TLA_TOOLS_SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
-ADD --checksum=sha256:${TLA_TOOLS_SHA256} https://github.com/tlaplus/tlaplus/releases/download/v${TLA_TOOLS_VERSION}/tla2tools.jar /tla/tla2tools.jar
-WORKDIR /work
-COPY specs ./specs
-COPY scripts/check_models.sh ./scripts/check_models.sh
-RUN sh scripts/check_models.sh /tla/tla2tools.jar
-
-# The rolling upstream asset is byte-pinned; replacement must fail closed.
-# GitHub asset 647831989 (2026-10-16, 46,758,585 bytes) and an independent
-# HTTPS download matched this digest; the relocated binary reports 901ae51.
-# Its Isabelle2025 bundle is self-contained. The full induction and mutant
-# gate below must qualify this exact revision; no checksum or proof waiver.
-FROM model AS tlaps
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
-    python3 libgmp10 \
-    && rm -rf /var/lib/apt/lists/*
-ARG TLAPS_SHA256=b3c2554d3dd2198772ea8c814639a024fe9c390eac0ec25f4f444ad446a7dd28
-ADD --checksum=sha256:${TLAPS_SHA256} https://github.com/tlaplus/tlapm/releases/download/1.6.0-pre/tlapm-1.6.0-pre-x86_64-linux-gnu.tar.gz /tmp/tlapm.tar.gz
-RUN mkdir -p /opt/tlapm \
-    && tar -xzf /tmp/tlapm.tar.gz -C /opt/tlapm --strip-components=1 \
-    && rm /tmp/tlapm.tar.gz
-ENV PATH="/opt/tlapm/bin:$PATH"
-COPY scripts/check_tlaps.py scripts/tlaps_evidence.py scripts/tlaps_source.py scripts/tlaps_catalog.py ./scripts/
-RUN python3 scripts/check_tlaps.py
-
-# TypeScript frontend tests and strict type checking of the public workspace
-# examples. The image tag matches DENO_RELEASE in gripsack-fetch/src/host.rs.
-FROM denoland/deno:2.9.6@sha256:2014dc167ece617ef7e7ba40631ac2234c59e75ce693e7cc2dc2602b3c87859d AS ts-test
-WORKDIR /app
-COPY typescript ./typescript
-COPY examples ./examples
-# deno install materializes node_modules (@types/node) for the
-# type-checker; build-time network is fine — the runtime eval path
-# stays --cached-only --no-remote.
-RUN cd typescript && deno install && deno task test \
-    && deno run --cached-only --no-remote --allow-all node_modules/typescript/bin/tsc \
-       --project tsconfig.examples.json --noEmit
-
-# E2E flow tests: the real (musl-static, runs-everywhere) binary
-# against fixture env repos in a sandboxed HOME (offline). Base is
-# glibc because the eval runtime (deno) ships no musl build; the
-# harness stays pytest. The pinned deno is prefetched at image build
-# into $GRIPSACK_HOME/tools (checksum-verified, same sha256 as
-# DENO_RELEASE) and GRIPSACK_DENO points at it — e2e never provisions.
+# E2E flow tests: the real (musl-static) binary against a fake release host,
+# offline, in a sandboxed HOME. Base is glibc so the harness can build native
+# fixtures; the harness is pytest.
 FROM python:3.13-slim@sha256:9d2e5553305c7c7b0097999bb17187c69b921ccd6bc9d40e4bb5ebe652c00285 AS e2e
 WORKDIR /app
 # git: trust; curl/OpenSSL: local TLS fixtures; cc/libc: native loader/static fixtures.
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl build-essential openssl libc-bin \
     && rm -rf /var/lib/apt/lists/*
-ARG DENO_VERSION=2.9.6
-ARG DENO_SHA256=394f07f4da2bebe6ce6f1e7ce0fa16429b29b08c35e3fac3fe25972676dff4b2
-ADD --checksum=sha256:${DENO_SHA256} https://github.com/denoland/deno/releases/download/v${DENO_VERSION}/deno-x86_64-unknown-linux-gnu.zip /tmp/deno.zip
-RUN python3 -m zipfile -e /tmp/deno.zip /tmp/deno \
-    && mkdir -p /root/.local/share/gripsack/tools/deno-${DENO_VERSION} \
-    && mv /tmp/deno/deno /root/.local/share/gripsack/tools/deno-${DENO_VERSION}/deno \
-    && chmod 755 /root/.local/share/gripsack/tools/deno-${DENO_VERSION}/deno \
-    && rm -rf /tmp/deno.zip /tmp/deno
 # uv pinned to PyPI-published wheel digests (plan/0042 F) — official
 # metadata, no guessed checksums; refreshed deliberately by
 # scripts/check_pins.py. --require-hashes makes the digests the gate.
@@ -192,15 +167,15 @@ RUN printf 'uv==%s --hash=sha256:f7d6248ad9f2d282fea795f248da8fa666ab382df50d838
     && pip install --no-cache-dir --no-deps --require-hashes -r /tmp/uv.req \
     && uv --version \
     && rm -f /tmp/uv.req
-ENV GRIPSACK_DENO=/root/.local/share/gripsack/tools/deno-${DENO_VERSION}/deno
 COPY --from=bin /app/e2e-bin/grip /usr/local/bin/grip
+COPY --from=bin /app/e2e-bin/gripsack-conda /usr/local/libexec/gripsack-conda
 COPY e2e/pyproject.toml e2e/uv.lock ./e2e/
 RUN cd e2e && uv sync --locked
 COPY e2e ./e2e
-COPY examples ./examples
-# test_documented_examples.py binds the README code blocks to examples/.
+# test_documented_examples.py runs the gripsack.toml examples of these (CLI-6).
 COPY README.md ./README.md
-COPY typescript/README.md ./typescript/README.md
+COPY docs/spec ./docs/spec
+COPY docs/rfcs/2026-12-04-gripsack-0-7.md ./docs/rfcs/
 COPY install.sh ./install.sh
 COPY scripts ./scripts
 ENV GRIPSACK_E2E_IN_DOCKER=1
@@ -209,7 +184,7 @@ ENV GRIPSACK_E2E_IN_DOCKER=1
 ENV PYTEST_XDIST_AUTO_NUM_WORKERS=6
 ENV GRIPSACK_BIN=/usr/local/bin/grip
 WORKDIR /app/e2e
-CMD ["uv", "run", "--locked", "--no-sync", "pytest", "-n", "auto", "--durations=25", "--ignore=test_persistence_matrix.py", "--ignore=test_golden.py"]
+CMD ["uv", "run", "--locked", "--no-sync", "pytest", "-n", "auto", "--durations=25"]
 
 # Nonpublishing local qualification tools. Tool bytes are immutable; dependency
 # audits deliberately fetch the current advisory database and retain its revision.
@@ -221,13 +196,7 @@ ENV RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
 ENV PATH="/app/e2e/.venv/bin:/usr/local/cargo/bin:$PATH"
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
     file binutils zstd bzip2 xz-utils ca-certificates \
-    && rm -rf /var/lib/apt/lists/* \
-    && install -m755 "$GRIPSACK_DENO" /usr/local/bin/deno
-ARG LOCAL_NODE_VERSION=22.23.2
-ARG LOCAL_NODE_SHA256=d60acfe00a2932254bb0ad20e01b0d74397a0875595de719654b214f4b03f307
-ADD --checksum=sha256:${LOCAL_NODE_SHA256} https://nodejs.org/dist/v${LOCAL_NODE_VERSION}/node-v${LOCAL_NODE_VERSION}-linux-x64.tar.xz /tmp/node.tar.xz
-RUN tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 \
-    && rm /tmp/node.tar.xz
+    && rm -rf /var/lib/apt/lists/*
 ARG LOCAL_AUDIT_VERSION=0.22.2
 ARG LOCAL_AUDIT_SHA256=7fb9497f8594b389e5fce5ef9b92db08432996895b2e0c5a0167a69ed445c428
 ADD --checksum=sha256:${LOCAL_AUDIT_SHA256} https://github.com/rustsec/rustsec/releases/download/cargo-audit/v${LOCAL_AUDIT_VERSION}/cargo-audit-x86_64-unknown-linux-musl-v${LOCAL_AUDIT_VERSION}.tgz /tmp/audit.tgz
@@ -268,6 +237,20 @@ RUN apk add --no-cache bubblewrap python3 g++
 COPY scripts ./scripts
 ENV FUZZ_TOOLCHAIN=1.98.0
 CMD ["sh", "scripts/check_fuzz.sh"]
+
+# The model gate (D-0014): TLC over models/*.tla through scripts/check_models.sh.
+# The protocols must pass and every configuration under models/mutants/ must be
+# rejected for the property it names. tla2tools is the stable release, pinned
+# by checksum; the base image is pinned by digest like the rest. TLC runs while
+# the image builds, so no run debris reaches the checkout.
+FROM eclipse-temurin:21-jre@sha256:7a65df4b22d2de92d4e04056e884f3b9122d70b21e2847fd66084278bd0ce037 AS model
+ARG TLA_TOOLS_VERSION=1.7.4
+ARG TLA_TOOLS_SHA256=936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
+ADD --checksum=sha256:${TLA_TOOLS_SHA256} https://github.com/tlaplus/tlaplus/releases/download/v${TLA_TOOLS_VERSION}/tla2tools.jar /tla/tla2tools.jar
+WORKDIR /work
+COPY models ./models
+COPY scripts/check_models.sh ./scripts/check_models.sh
+RUN sh scripts/check_models.sh /tla/tla2tools.jar
 
 # Shipping image: just the binary.
 FROM scratch AS ship

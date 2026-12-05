@@ -1,0 +1,5 @@
+checksums.txt
+turso-cli_Darwin_arm64.tar.gz
+turso-cli_Darwin_x86_64.tar.gz
+turso-cli_Linux_arm64.tar.gz
+turso-cli_Linux_x86_64.tar.gz

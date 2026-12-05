@@ -1,0 +1,6 @@
+node-problem-detector-v1.37.0-linux_amd64.tar.gz
+node-problem-detector-v1.37.0-linux_amd64.tar.gz.sha512
+node-problem-detector-v1.37.0-linux_arm64.tar.gz
+node-problem-detector-v1.37.0-linux_arm64.tar.gz.sha512
+node-problem-detector-v1.37.0-windows_amd64.tar.gz
+node-problem-detector-v1.37.0-windows_amd64.tar.gz.sha512

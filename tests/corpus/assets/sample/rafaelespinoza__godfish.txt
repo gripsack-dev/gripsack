@@ -1,0 +1,8 @@
+checksums.txt
+checksums.txt.sigstore.json
+godfish_0.18.1_darwin_amd64.tar.gz
+godfish_0.18.1_darwin_arm64.tar.gz
+godfish_0.18.1_linux_amd64.tar.gz
+godfish_0.18.1_linux_arm64.tar.gz
+godfish_0.18.1_windows_amd64.tar.gz
+godfish_0.18.1_windows_arm64.tar.gz

@@ -1,0 +1,6 @@
+walk_darwin_amd64
+walk_darwin_arm64
+walk_linux_amd64
+walk_linux_arm64
+walk_windows_amd64.exe
+walk_windows_arm64.exe

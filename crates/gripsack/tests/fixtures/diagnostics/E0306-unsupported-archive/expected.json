@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0306","severity":"error","message":"`tool`: `https://example.org/dl/tool.zip`: unsupported fetch: ZIP compression Unsupported(14)","file":"gripsack.toml","start":15,"end":52,"line":2,"column":8,"notes":[],"help":"tar (plain, gz, xz) and zip are unpacked: name another asset with `asset = \"…\"`"}]}

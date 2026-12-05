@@ -1,0 +1,26 @@
+[tools]                             # the default: what every machine has
+ripgrep = "github:BurntSushi/ripgrep"
+nvim    = "github:neovim/neovim"
+uv      = "github:astral-sh/uv"
+
+[files]
+"~/.config/git/config" = "copy"     # the mode is written once, for every machine
+"~/.bashrc"            = "block"
+
+[environments.work.env]             # a layer: what the work machines add
+HTTPS_PROXY = "http://proxy.corp.example:3128"
+
+[environments.work.mirrors]         # downloads come from the company mirror
+"https://github.com/" = "https://artifactory.corp.example/github/"
+
+[environments.work.hooks]
+secrets = "hooks/work-secrets.sh"   # asks the vault; no secret is in the repository
+
+[environments.personal.tools]       # a layer: the machines at home
+ffmpeg = "conda:ffmpeg"
+
+[environments.vm]                   # a machine: work, then its own additions
+extends = ["work"]
+
+[environments.vm.env]
+TMPDIR = "/scratch/tmp"

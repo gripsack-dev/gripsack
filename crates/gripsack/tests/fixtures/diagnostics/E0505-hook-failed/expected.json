@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0505","severity":"error","message":"the hook `fonts` failed: it exited with 1","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"the generation stands; the hook runs again at the next `grip apply`"}]}

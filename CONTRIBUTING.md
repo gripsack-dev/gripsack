@@ -12,7 +12,7 @@
 
 Read [AGENTS.md](AGENTS.md) for working agreements. Gripsack targets Linux/WSL x86_64. Dependencies point inward: ring 0 makes pure decisions, ring 1 advances sans-IO protocol machines, ring 2 performs host effects under stated assumptions, and ring 3 admits untrusted input. Change the shipped kernel and its Lean proofs together; specify what stays tested rather than proved. A hand-written model is not a proof of the Rust.
 
-For local iteration use `docker compose run --build --rm <service>` (for example `test`, `ts-test`, `e2e`, or `proofs`). The proofs gate checks Aeneas translation drift, builds the Lean proofs, audits axioms and runs mutant calibration. An IR change updates the schema, Rust types and TypeScript emitter together. Exercise a changed user flow with the real `grip` binary.
+For local iteration use `docker compose run --build --rm <service>` (for example `test`, `e2e`, `audit`, or `proofs`). The proofs gate checks Aeneas translation drift, builds the Lean proofs, audits axioms and runs mutant calibration. Exercise a changed user flow with the real `grip` binary.
 
 Protected `main` requires `local-practical-qualification` for the exact source on the owner's local Buildbot. [`.ci/pilot.json`](.ci/pilot.json) defines the required gates, including package and installed-consumer smoke checks. Local iteration and hosted diagnostics do not substitute for that status. External contributors need not operate the owner's Buildbot.
 

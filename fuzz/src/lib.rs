@@ -1,10 +1,12 @@
+//! Spec: docs/spec/store.md
+
 pub mod archive;
-pub mod journal;
+pub mod lock;
 pub mod manifest;
 mod sandbox;
 
 pub const MAX_INPUT: usize = 65_536;
-pub const TARGETS: &[&str] = &["manifest", "journal", "archive"];
+pub const TARGETS: &[&str] = &["archive", "lock", "manifest"];
 
 /// Replay and libFuzzer enter the identical implementation.
 pub fn dispatch(target: &str, input: &[u8]) {
@@ -19,11 +21,11 @@ pub fn dispatch(target: &str, input: &[u8]) {
         "use fuzz/run.py; direct execution has no OS containment"
     );
     let _guard = sandbox::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let sandbox = sandbox::Sandbox::new();
     match target {
-        "manifest" => manifest::exercise(&sandbox, input),
-        "journal" => journal::exercise(&sandbox, input),
-        "archive" => archive::exercise(&sandbox, input),
+        "archive" => archive::exercise(&sandbox::Sandbox::new(), input),
+        // A reader of text takes no port: there is nothing to contain.
+        "lock" => lock::exercise(input),
+        "manifest" => manifest::exercise(input),
         _ => unreachable!(),
     }
 }

@@ -1,0 +1,5 @@
+checksums.txt
+tfstate-lookup_1.12.3_darwin_amd64.tar.gz
+tfstate-lookup_1.12.3_darwin_arm64.tar.gz
+tfstate-lookup_1.12.3_linux_amd64.tar.gz
+tfstate-lookup_1.12.3_linux_arm64.tar.gz

@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"W0512","severity":"warning","message":"what `~/.gitconfig` held before gripsack could not be put back; it is kept at `/state/private/5f2b/.gitconfig`","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"copy it back from there if you want it; `grip status` lists what is kept"}]}

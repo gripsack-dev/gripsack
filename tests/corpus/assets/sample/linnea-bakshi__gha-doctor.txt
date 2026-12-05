@@ -1,0 +1,13 @@
+checksums.txt
+gha-doctor_0.66.0_darwin_amd64.tar.gz
+gha-doctor_0.66.0_darwin_arm64.tar.gz
+gha-doctor_0.66.0_linux_amd64.apk
+gha-doctor_0.66.0_linux_amd64.deb
+gha-doctor_0.66.0_linux_amd64.rpm
+gha-doctor_0.66.0_linux_amd64.tar.gz
+gha-doctor_0.66.0_linux_arm64.apk
+gha-doctor_0.66.0_linux_arm64.deb
+gha-doctor_0.66.0_linux_arm64.rpm
+gha-doctor_0.66.0_linux_arm64.tar.gz
+gha-doctor_0.66.0_windows_amd64.zip
+gha-doctor_0.66.0_windows_arm64.zip

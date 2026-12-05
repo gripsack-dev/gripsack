@@ -1,0 +1,14 @@
+dir	xh-v0.26.3-x86_64-unknown-linux-musl
+other	xh-v0.26.3-x86_64-unknown-linux-musl/LICENSE
+program	xh-v0.26.3-x86_64-unknown-linux-musl/xh
+dir	xh-v0.26.3-x86_64-unknown-linux-musl/completions
+other	xh-v0.26.3-x86_64-unknown-linux-musl/completions/xh.fish
+other	xh-v0.26.3-x86_64-unknown-linux-musl/completions/xh.elv
+other	xh-v0.26.3-x86_64-unknown-linux-musl/completions/_xh
+other	xh-v0.26.3-x86_64-unknown-linux-musl/completions/_xh.ps1
+other	xh-v0.26.3-x86_64-unknown-linux-musl/completions/xh.bash
+other	xh-v0.26.3-x86_64-unknown-linux-musl/completions/xh.nu
+dir	xh-v0.26.3-x86_64-unknown-linux-musl/doc
+other	xh-v0.26.3-x86_64-unknown-linux-musl/doc/CHANGELOG.md
+other	xh-v0.26.3-x86_64-unknown-linux-musl/doc/xh.1
+other	xh-v0.26.3-x86_64-unknown-linux-musl/README.md

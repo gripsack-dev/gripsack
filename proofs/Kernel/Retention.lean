@@ -1,21 +1,25 @@
 import Extracted.GripsackKernel
 import Kernel.Selection
+import Kernel.Ids
 
 /-!
-# GC retention admission (plan/0056 K4)
+# Retention (docs/spec/gc.md)
 
 Theorems over the Aeneas translation of `gripsack_kernel::retention` and
-`gripsack_kernel::generation` (`Extracted/GripsackKernel.lean`), relative to
-the GC inventory the kernel is handed:
+`gripsack_kernel::generation` (`Extracted/GripsackKernel.lean`):
 
-- nothing is planned while recovery or activation is pending, and a current
-  generation missing from the inventory is refused (`admit_gc_spec`);
-- pruning takes exactly the oldest excess of the inventory and never names
-  the current generation (`plan_prune_spec`);
-- deletions are exactly the candidate positions no root names
-  (`plan_delete_spec`);
 - inventory admission accepts exactly strictly ascending identities
-  (`strictly_ascending_spec`, `GenerationList.new_spec`).
+  (`strictly_ascending_spec`, `GenerationList.new_spec`);
+- `T5`: `plan` deletes nothing a retained manifest names, as an entry or as
+  displaced, and nothing a root names (`Retention.plan_deletes_nothing_live`);
+- `GC-1`: a pruned generation is in the inventory and is none of `current`,
+  `pending` and the newest `keep` (`Retention.plan_prunes_only_old`);
+- `GC-2`: every deleted digest is an object of the inventory, and with `keep`
+  at least the number of generations nothing is pruned
+  (`Retention.plan_within_inventory`).
+
+`same_bytes` and `contains_bytes` are the byte identities the inference rules
+use (`Kernel/Select.lean`, `Kernel/Tree.lean`).
 -/
 
 open Aeneas Aeneas.Std Result
@@ -164,130 +168,6 @@ theorem contains_generation_spec (haystack : Slice generation.GenerationId)
   · simp
   · intro j _ hj; simp at hj
 
-/-- K4 admission: recovery state wins; a current generation not in the
-inventory is corruption; otherwise collection is admitted. -/
-theorem admit_gc_spec (recovery_pending : Bool) (current : Option generation.GenerationId)
-    (inventory : generation.GenerationList) :
-    retention.admit_gc recovery_pending current inventory ⦃ r =>
-      (r = .RecoveryPending ↔ recovery_pending) ∧
-      (r = .CorruptCurrent ↔
-        (¬ recovery_pending ∧ ∃ c, current = some c ∧ c ∉ inventory.ids.val)) ∧
-      (r = .Admitted ↔
-        (¬ recovery_pending ∧ ∀ c, current = some c → c ∈ inventory.ids.val)) ⦄ := by
-  unfold retention.admit_gc
-  cases recovery_pending
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    cases current with
-    | none => simp
-    | some c =>
-      simp only [generation.GenerationList.as_slice, bind_ok]
-      apply WP.spec_bind (contains_generation_spec (alloc.vec.Vec.deref inventory.ids) c)
-      intro b hb
-      split_ifs with h <;> simp_all [alloc.vec.Vec.deref, Slice.from_val]
-  · simp
-
-/-- The pruning loop from position `i`: the result is what was pruned so far
-plus the non-current identities among positions `i` to `excess`. -/
-theorem plan_prune_loop_spec (current : Option generation.GenerationId)
-    (generations : Slice generation.GenerationId) (excess : Usize)
-    (pruned : alloc.vec.Vec generation.GenerationId) (i : Usize)
-    (hexcess : excess.val ≤ generations.val.length)
-    (hi : i.val ≤ excess.val)
-    (hpruned : pruned.val =
-      (generations.val.take i.val).filter (fun g => decide (current ≠ some g))) :
-    retention.plan_prune_loop current generations excess pruned i ⦃ v =>
-      v.val = (generations.val.take excess.val).filter (fun g => decide (current ≠ some g)) ⦄ := by
-  unfold retention.plan_prune_loop
-  apply loop.spec_decr_nat
-    (fun s : alloc.vec.Vec generation.GenerationId × Usize => excess.val - s.2.val)
-    (fun s : alloc.vec.Vec generation.GenerationId × Usize => s.2.val ≤ excess.val ∧
-      s.1.val = (generations.val.take s.2.val).filter (fun g => decide (current ≠ some g)))
-  · rintro ⟨pruned, i⟩ ⟨hi, hpruned⟩
-    dsimp only at hi hpruned
-    unfold retention.plan_prune_loop.body
-    try dsimp only
-    split_ifs with hlt
-    · have hlt' : i.val < excess.val := by scalar_tac
-      have hig : i.val < generations.val.length := by omega
-      step as ⟨ g, hg ⟩
-      apply WP.spec_bind (names_generation_spec current g)
-      intro b hb
-      have hlen : pruned.val.length < Usize.max := by
-        have := List.length_filter_le (fun g => decide (current ≠ some g))
-          (generations.val.take i.val)
-        have := generations.property
-        rw [hpruned]
-        scalar_tac
-      have htake : generations.val.take (i.val + 1) = generations.val.take i.val ++ [g] := by
-        rw [List.take_add_one, List.getElem?_eq_getElem hig, hg]
-        rfl
-      split_ifs with hcur
-      · try simp only [bind_ok]
-        apply WP.spec_bind (Usize.add_spec (by scalar_tac))
-        intro i' hi'
-        have hi'' : i'.val = i.val + 1 := by scalar_tac
-        simp only [WP.spec_ok]
-        and_intros
-        all_goals try scalar_tac
-        rw [hi'', htake, List.filter_append, hpruned]
-        simp [hb.mp hcur]
-      · apply WP.spec_bind (alloc.vec.Vec.push_spec pruned g hlen)
-        intro pruned' hpruned'
-        apply WP.spec_bind (Usize.add_spec (by scalar_tac))
-        intro i' hi'
-        have hi'' : i'.val = i.val + 1 := by scalar_tac
-        simp only [WP.spec_ok]
-        and_intros
-        all_goals try scalar_tac
-        rw [hi'', htake, List.filter_append, hpruned', hpruned]
-        have : current ≠ some g := fun h => hcur (hb.mpr h)
-        simp [this]
-    · simp only [WP.spec_ok]
-      have : i.val = excess.val := by scalar_tac
-      rw [hpruned, this]
-  · exact ⟨hi, hpruned⟩
-
-/-- The excess the caller asked to prune: everything beyond `keep`. -/
-def pruneExcess (length : Nat) (keep : Option Usize) : Nat :=
-  match keep with
-  | none => 0
-  | some k => if k.val < length then length - k.val else 0
-
-/-- K4 pruning: exactly the oldest `len - keep` identities of the inventory,
-in order, minus the current generation. Hence every pruned identity is in
-the inventory, the current generation is never pruned, and nothing newer
-than the excess prefix is pruned. -/
-theorem plan_prune_spec (inventory : generation.GenerationList)
-    (current : Option generation.GenerationId) (keep : Option Usize) :
-    retention.plan_prune inventory current keep ⦃ v =>
-      v.val = (inventory.ids.val.take (pruneExcess inventory.ids.val.length keep)).filter
-        (fun g => decide (current ≠ some g)) ⦄ := by
-  unfold retention.plan_prune
-  simp only [generation.GenerationList.as_slice, bind_ok]
-  have hderef := deref_val inventory.ids
-  cases keep with
-  | none =>
-    simp only [bind_ok, pruneExcess]
-    rw [← hderef]
-    exact plan_prune_loop_spec _ _ _ _ _ (by simp) (by simp) (by simp)
-  | some k =>
-    dsimp only
-    split_ifs with hgt
-    · rw [gt_iff_lt, UScalar.lt_equiv, deref_len] at hgt
-      apply WP.spec_bind (Usize.sub_spec (by rw [deref_len]; omega))
-      intro excess hexcess
-      rw [deref_len] at hexcess
-      have hE : pruneExcess inventory.ids.val.length (some k) = excess.val := by
-        simp only [pruneExcess, hgt, ↓reduceIte]
-        omega
-      rw [hE, ← hderef]
-      exact plan_prune_loop_spec _ _ _ _ _ (by rw [hderef]; omega) (by simp) (by simp)
-    · rw [gt_iff_lt, UScalar.lt_equiv, deref_len, not_lt] at hgt
-      have hE : pruneExcess inventory.ids.val.length (some k) = 0 := by
-        simp only [pruneExcess, Nat.not_lt.mpr hgt, ↓reduceIte]
-      simp only [bind_ok]
-      rw [hE, ← hderef]
-      exact plan_prune_loop_spec _ _ _ _ _ (by simp) (by simp) (by simp)
 
 /-- The byte loop of `same_bytes` from position `i`: equality of two
 equal-length slices, given the bytes before `i` agree. -/
@@ -409,49 +289,58 @@ theorem contains_bytes_spec (haystack : Slice (alloc.vec.Vec U8)) (needle : Slic
   · simp
   · intro j _ hj; simp at hj
 
-/-! ## The retained closure and the deletion set (plan/0056 F2 step 4) -/
 
-theorem Fate.retained_spec (f : retention.Fate) :
-    retention.Fate.retained f ⦃ b => b ↔ f = .Retained ⦄ := by
-  cases f <;> simp [retention.Fate.retained]
+end Gripsack.Kernel
 
-/-- A retained manifest that names `g` as a predecessor. -/
-def Needs (m : retention.Manifest) (g : generation.GenerationId) : Prop :=
-  m.fate = .Retained ∧ g ∈ m.facts.predecessors.val
+/-! ## The plan (`T5`, `GC-1`, `GC-2`) -/
 
-theorem needs_spec (m : retention.Manifest) (g : generation.GenerationId) :
-    retention.needs m g ⦃ b => b ↔ Needs m g ⦄ := by
-  unfold retention.needs
-  step with Fate.retained_spec as ⟨ b, hb ⟩
-  split_ifs with h
-  · refine WP.spec_mono (contains_generation_spec _ _) ?_
-    intro r hr
-    simp only [deref_val] at hr
-    simp [Needs, hb.mp h, hr]
-  · simp only [WP.spec_ok, Bool.false_eq_true, false_iff, Needs, not_and]
-    intro hr
-    exact absurd (hb.mpr hr) h
+namespace Gripsack.Kernel.Retention
 
-/-- The search from position `i`, knowing no manifest before `i` needs `g`. -/
-theorem required_loop_spec (ms : Slice retention.Manifest) (g : generation.GenerationId)
-    (i : Usize) (hi : i.val ≤ ms.val.length)
-    (hprefix : ∀ j (h : j < ms.val.length), j < i.val → ¬ Needs ms.val[j] g) :
-    retention.required_loop ms g i ⦃ r => r ↔ ∃ m ∈ ms.val, Needs m g ⦄ := by
-  unfold retention.required_loop
-  apply loop.spec_decr_nat (fun i : Usize => ms.val.length - i.val)
-    (fun i : Usize => i.val ≤ ms.val.length ∧
-      ∀ j (h : j < ms.val.length), j < i.val → ¬ Needs ms.val[j] g)
+open Aeneas Aeneas.Std Result
+open gripsack_kernel
+
+/-- `g` stands at one of the newest `keep` positions of `gs`. -/
+def Newest (gs : List generation.GenerationId) (keep : Usize) (g : generation.GenerationId) :
+    Prop :=
+  ∃ i, ∃ h : i < gs.length, gs[i] = g ∧ gs.length - i ≤ keep.val
+
+/-- A generation `gc` keeps: one of the newest `keep`, `current` or `pending`. -/
+def Retained (inv : retention.Inventory) (keep : Usize) (g : generation.GenerationId) : Prop :=
+  (∃ i, ∃ h : i < inv.generations.ids.val.length,
+      inv.generations.ids.val[i] = g ∧ inv.generations.ids.val.length - i ≤ keep.val) ∨
+    inv.current = some g ∨ inv.pending = some g
+
+/-- A manifest whose generation is not pruned names `d`, as an entry or as
+displaced. -/
+def Names (m : retention.Pins) (pruned : List generation.GenerationId) (d : ids.Digest) : Prop :=
+  m.generation ∉ pruned ∧ (d ∈ m.entries.val ∨ d ∈ m.displaced.val)
+
+/-- Some manifest of the inventory whose generation is not pruned names `d`. -/
+def Pinned (inv : retention.Inventory) (pruned : List generation.GenerationId)
+    (d : ids.Digest) : Prop :=
+  ∃ m ∈ inv.manifests.val, Names m pruned d
+
+/-- Membership of a digest from position `i`, knowing it is not before `i`. -/
+theorem contains_digest_loop_spec (haystack : Slice ids.Digest) (needle : ids.Digest) (i : Usize)
+    (hi : i.val ≤ haystack.val.length)
+    (hprefix : ∀ j (h : j < haystack.val.length), j < i.val → haystack.val[j] ≠ needle) :
+    retention.contains_digest_loop haystack needle i ⦃ r => r ↔ needle ∈ haystack.val ⦄ := by
+  unfold retention.contains_digest_loop
+  apply loop.spec_decr_nat (fun i : Usize => haystack.val.length - i.val)
+    (fun i : Usize => i.val ≤ haystack.val.length ∧
+      ∀ j (h : j < haystack.val.length), j < i.val → haystack.val[j] ≠ needle)
   · intro i ⟨hi, hprefix⟩
-    unfold retention.required_loop.body
+    unfold retention.contains_digest_loop.body
     try dsimp only
     split_ifs with hlt
-    · have hlt' : i.val < ms.val.length := by scalar_tac
-      step as ⟨ m, hm ⟩
-      apply WP.spec_bind (needs_spec m g)
+    · have hlt' : i.val < haystack.val.length := by scalar_tac
+      step as ⟨ x, hx ⟩
+      apply WP.spec_bind (Digest.same_spec x needle)
       intro b hb
-      split_ifs with hn
+      split_ifs with hsame
       · simp only [WP.spec_ok, true_iff]
-        exact ⟨m, by rw [hm]; exact List.getElem_mem _, hb.mp hn⟩
+        rw [← hb.mp hsame, hx]
+        exact List.getElem_mem _
       · apply WP.spec_bind (Usize.add_spec (by scalar_tac))
         intro i2 hi2
         simp only [WP.spec_ok]
@@ -462,113 +351,198 @@ theorem required_loop_spec (ms : Slice retention.Manifest) (g : generation.Gener
         · exact hprefix j hj hlt''
         · have : j = i.val := by scalar_tac
           subst this
-          intro hneed
-          exact hn (hb.mpr (by rw [hm]; exact hneed))
+          intro heq
+          exact hsame (hb.mpr (by rw [hx, heq]))
     · simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
-      have hlen : i.val = ms.val.length := by scalar_tac
-      rintro ⟨m, hmem, hn⟩
-      obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hmem
-      exact hprefix j hj (by omega) hn
+      have hlen : i.val = haystack.val.length := by scalar_tac
+      intro hmem
+      obtain ⟨j, hj, hjeq⟩ := List.getElem_of_mem hmem
+      exact hprefix j hj (by omega) hjeq
   · exact ⟨hi, hprefix⟩
 
-/-- `required` decides whether some retained manifest names `g`. -/
-theorem required_spec (ms : Slice retention.Manifest) (g : generation.GenerationId) :
-    retention.required ms g ⦃ r => r ↔ ∃ m ∈ ms.val, Needs m g ⦄ := by
-  unfold retention.required
-  apply required_loop_spec
+/-- `contains_digest` is membership. -/
+theorem contains_digest_spec (haystack : Slice ids.Digest) (needle : ids.Digest) :
+    retention.contains_digest haystack needle ⦃ r => r ↔ needle ∈ haystack.val ⦄ := by
+  unfold retention.contains_digest
+  apply contains_digest_loop_spec
   · simp
   · intro j _ hj; simp at hj
 
-/-- The check from position `i`, knowing every predecessor before `i` is known. -/
-theorem known_loop_spec (ps inv : Slice generation.GenerationId) (i : Usize)
-    (hi : i.val ≤ ps.val.length)
-    (hprefix : ∀ j (h : j < ps.val.length), j < i.val → ps.val[j] ∈ inv.val) :
-    retention.known_loop ps inv i ⦃ r => r ↔ ∀ p ∈ ps.val, p ∈ inv.val ⦄ := by
-  unfold retention.known_loop
-  apply loop.spec_decr_nat (fun i : Usize => ps.val.length - i.val)
-    (fun i : Usize => i.val ≤ ps.val.length ∧
-      ∀ j (h : j < ps.val.length), j < i.val → ps.val[j] ∈ inv.val)
+/-- The search of `newest` from position `i`, knowing no earlier position
+holds the candidate among the newest `keep`. -/
+theorem newest_loop_spec (gs : Slice generation.GenerationId) (keep : Usize)
+    (c : generation.GenerationId) (n i : Usize) (hn : n.val = gs.val.length)
+    (hi : i.val ≤ n.val)
+    (hprefix : ∀ j (h : j < gs.val.length), j < i.val →
+      ¬ (gs.val[j] = c ∧ gs.val.length - j ≤ keep.val)) :
+    retention.newest_loop gs keep c n i ⦃ r => r ↔ Newest gs.val keep c ⦄ := by
+  unfold retention.newest_loop
+  apply loop.spec_decr_nat (fun i : Usize => n.val - i.val)
+    (fun i : Usize => i.val ≤ n.val ∧ ∀ j (h : j < gs.val.length), j < i.val →
+      ¬ (gs.val[j] = c ∧ gs.val.length - j ≤ keep.val))
   · intro i ⟨hi, hprefix⟩
-    unfold retention.known_loop.body
+    unfold retention.newest_loop.body
     try dsimp only
     split_ifs with hlt
-    · have hlt' : i.val < ps.val.length := by scalar_tac
-      step as ⟨ p, hp ⟩
-      apply WP.spec_bind (contains_generation_spec inv p)
-      intro b hb
-      split_ifs with hin
+    · have hlt' : i.val < gs.val.length := by scalar_tac
+      apply WP.spec_bind (Usize.sub_spec (by scalar_tac))
+      intro d hd
+      split_ifs with hle
+      · step as ⟨ x, hx ⟩
+        apply WP.spec_bind (GenerationId.same_spec x c)
+        intro b hb
+        split_ifs with hsame
+        · simp only [WP.spec_ok, true_iff]
+          refine ⟨i.val, hlt', ?_, by scalar_tac⟩
+          rw [← hb.mp hsame]; exact hx.symm
+        · apply WP.spec_bind (Usize.add_spec (by scalar_tac))
+          intro i2 hi2
+          simp only [WP.spec_ok]
+          and_intros
+          all_goals try scalar_tac
+          rintro j hj hji ⟨heq, hk⟩
+          by_cases hlt'' : j < i.val
+          · exact hprefix j hj hlt'' ⟨heq, hk⟩
+          · have : j = i.val := by scalar_tac
+            subst this
+            exact hsame (hb.mpr (by rw [hx, heq]))
       · apply WP.spec_bind (Usize.add_spec (by scalar_tac))
         intro i2 hi2
         simp only [WP.spec_ok]
         and_intros
         all_goals try scalar_tac
-        intro j hj hji
-        by_cases hlt'' : j < i.val
-        · exact hprefix j hj hlt''
-        · have : j = i.val := by scalar_tac
-          subst this
-          rw [← hp]
-          exact hb.mp hin
-      · simp only [WP.spec_ok, Bool.false_eq_true, false_iff, not_forall]
-        exact ⟨p, by rw [hp]; exact List.getElem_mem _, fun h => hin (hb.mpr h)⟩
-    · simp only [WP.spec_ok, true_iff]
-      have hlen : i.val = ps.val.length := by scalar_tac
-      intro p hmem
-      obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hmem
-      exact hprefix j hj (by omega)
+    · simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+      rintro ⟨j, hj, heq, hk⟩
+      exact hprefix j hj (by scalar_tac) ⟨heq, hk⟩
   · exact ⟨hi, hprefix⟩
 
-theorem known_spec (ps inv : Slice generation.GenerationId) :
-    retention.known ps inv ⦃ r => r ↔ ∀ p ∈ ps.val, p ∈ inv.val ⦄ := by
-  unfold retention.known
-  apply known_loop_spec
+/-- `newest` decides `Newest`. -/
+theorem newest_spec (gs : Slice generation.GenerationId) (keep : Usize)
+    (c : generation.GenerationId) :
+    retention.newest gs keep c ⦃ r => r ↔ Newest gs.val keep c ⦄ := by
+  unfold retention.newest
+  apply newest_loop_spec
+  · simp
   · simp
   · intro j _ hj; simp at hj
 
-/-- One manifest's part of the closure over the manifests `ms` and the
-inventory `inv`: a retained manifest's predecessors are inventoried, and no
-retained manifest names a retired one. -/
-def Closes (ms : List retention.Manifest) (m : retention.Manifest)
-    (inv : List generation.GenerationId) : Prop :=
-  (m.fate = .Retained → ∀ p ∈ m.facts.predecessors.val, p ∈ inv) ∧
-  (m.fate = .Retired → ¬ ∃ m' ∈ ms, Needs m' m.facts.id)
+/-- `retained` decides `Retained`. -/
+theorem retained_spec (inv : retention.Inventory) (keep : Usize) (c : generation.GenerationId) :
+    retention.retained inv keep c ⦃ r => r ↔ Retained inv keep c ⦄ := by
+  unfold retention.retained
+  simp only [generation.GenerationList.as_slice, bind_ok]
+  apply WP.spec_bind (newest_spec (alloc.vec.Vec.deref inv.generations.ids) keep c)
+  intro b hb
+  rw [deref_val] at hb
+  split_ifs with h1
+  · simp only [WP.spec_ok, true_iff]
+    exact Or.inl (hb.mp h1)
+  · apply WP.spec_bind (names_generation_spec inv.current c)
+    intro b1 hb1
+    split_ifs with h2
+    · simp only [WP.spec_ok, true_iff]
+      exact Or.inr (Or.inl (hb1.mp h2))
+    · refine WP.spec_mono (names_generation_spec inv.pending c) ?_
+      intro r hr
+      constructor
+      · intro h; exact Or.inr (Or.inr (hr.mp h))
+      · rintro (h | h | h)
+        · exact absurd (hb.mpr h) h1
+        · exact absurd (hb1.mpr h) h2
+        · exact hr.mpr h
 
-theorem closes_spec (ms : Slice retention.Manifest) (m : retention.Manifest)
-    (inv : Slice generation.GenerationId) :
-    retention.closes ms m inv ⦃ o => o = none ↔ Closes ms.val m inv.val ⦄ := by
-  unfold retention.closes
-  cases hf : m.fate with
-  | Retained =>
-    simp only
-    step with known_spec as ⟨ b, hb ⟩
-    simp only [deref_val] at hb
-    split_ifs with h <;> simp_all [Closes]
-  | Retired =>
-    simp only
-    step with required_spec as ⟨ b, hb ⟩
-    split_ifs with h <;> simp_all [Closes]
-
-/-- The closure check from position `i`, knowing every manifest before `i`
-closes. -/
-theorem closure_loop_spec (ms : Slice retention.Manifest) (inv : Slice generation.GenerationId)
-    (i : Usize) (hi : i.val ≤ ms.val.length)
-    (hprefix : ∀ j (h : j < ms.val.length), j < i.val → Closes ms.val ms.val[j] inv.val) :
-    retention.closure_loop ms inv i ⦃ o => o = none → ∀ m ∈ ms.val, Closes ms.val m inv.val ⦄ := by
-  unfold retention.closure_loop
-  apply loop.spec_decr_nat (fun i : Usize => ms.val.length - i.val)
-    (fun i : Usize => i.val ≤ ms.val.length ∧
-      ∀ j (h : j < ms.val.length), j < i.val → Closes ms.val ms.val[j] inv.val)
-  · intro i ⟨hi, hprefix⟩
-    unfold retention.closure_loop.body
+/-- The pruning loop from position `i`: everything it collects is a
+generation of the inventory that is not retained. -/
+theorem prune_loop_spec (inv : retention.Inventory) (keep : Usize)
+    (gs : Slice generation.GenerationId) (hgs : gs.val = inv.generations.ids.val)
+    (out : alloc.vec.Vec generation.GenerationId) (i : Usize)
+    (hi : i.val ≤ gs.val.length) (hlen : out.val.length ≤ i.val)
+    (hout : ∀ g ∈ out.val, g ∈ gs.val ∧ ¬ Retained inv keep g) :
+    retention.prune_loop inv.generations inv.current inv.pending inv.manifests inv.roots
+      inv.objects keep gs out i
+      ⦃ v => ∀ g ∈ v.val, g ∈ gs.val ∧ ¬ Retained inv keep g ⦄ := by
+  unfold retention.prune_loop
+  apply loop.spec_decr_nat
+    (fun s : alloc.vec.Vec generation.GenerationId × Usize => gs.val.length - s.2.val)
+    (fun s : alloc.vec.Vec generation.GenerationId × Usize => s.2.val ≤ gs.val.length ∧
+      s.1.val.length ≤ s.2.val ∧ ∀ g ∈ s.1.val, g ∈ gs.val ∧ ¬ Retained inv keep g)
+  · rintro ⟨out, i⟩ ⟨hi, hlen, hout⟩
+    dsimp only at hi hlen hout
+    unfold retention.prune_loop.body
     try dsimp only
     split_ifs with hlt
-    · have hlt' : i.val < ms.val.length := by scalar_tac
+    · have hlt' : i.val < gs.val.length := by scalar_tac
+      step as ⟨ c, hc ⟩
+      apply WP.spec_bind (retained_spec inv keep c)
+      intro b hb
+      split_ifs with hret
+      · simp only [bind_ok]
+        apply WP.spec_bind (Usize.add_spec (by scalar_tac))
+        intro i' hi'
+        simp only [WP.spec_ok]
+        and_intros
+        all_goals try scalar_tac
+        all_goals exact hout
+      · have hmax : out.val.length < Usize.max := by
+          have := gs.property
+          scalar_tac
+        apply WP.spec_bind (alloc.vec.Vec.push_spec out c hmax)
+        intro out' hout'
+        have hlen' : out'.val.length = out.val.length + 1 := by rw [hout']; simp
+        apply WP.spec_bind (Usize.add_spec (by scalar_tac))
+        intro i' hi'
+        simp only [WP.spec_ok]
+        and_intros
+        all_goals try scalar_tac
+        intro g hg
+        rw [hout'] at hg
+        rcases List.mem_append.mp hg with h | h
+        · exact hout g h
+        · simp only [List.mem_singleton] at h
+          subst h
+          refine ⟨?_, fun hr => hret (hb.mpr hr)⟩
+          rw [hc]
+          exact List.getElem_mem _
+    · simp only [WP.spec_ok]
+      exact hout
+  · exact ⟨hi, hlen, hout⟩
+
+/-- `prune` collects only generations of the inventory that are not
+retained. -/
+theorem prune_spec (inv : retention.Inventory) (keep : Usize) :
+    retention.prune inv keep ⦃ v =>
+      ∀ g ∈ v.val, g ∈ inv.generations.ids.val ∧ ¬ Retained inv keep g ⦄ := by
+  unfold retention.prune
+  simp only [generation.GenerationList.as_slice, bind_ok]
+  refine WP.spec_mono (prune_loop_spec inv keep (alloc.vec.Vec.deref inv.generations.ids)
+    (by simp) (alloc.vec.Vec.new _) 0#usize (by simp) (by simp) (by simp)) ?_
+  intro v hv g hg
+  have := hv g hg
+  rw [deref_val] at this
+  exact this
+
+/-- The search of `pinned` from position `i`, knowing no manifest before `i`
+names `d`. -/
+theorem pinned_loop_spec (inv : retention.Inventory) (pruned : Slice generation.GenerationId)
+    (d : ids.Digest) (i : Usize) (hi : i.val ≤ inv.manifests.val.length)
+    (hprefix : ∀ j (h : j < inv.manifests.val.length), j < i.val →
+      ¬ Names inv.manifests.val[j] pruned.val d) :
+    retention.pinned_loop inv pruned d i ⦃ r => r ↔ Pinned inv pruned.val d ⦄ := by
+  unfold retention.pinned_loop
+  apply loop.spec_decr_nat (fun i : Usize => inv.manifests.val.length - i.val)
+    (fun i : Usize => i.val ≤ inv.manifests.val.length ∧
+      ∀ j (h : j < inv.manifests.val.length), j < i.val → ¬ Names inv.manifests.val[j] pruned.val d)
+  · intro i ⟨hi, hprefix⟩
+    unfold retention.pinned_loop.body
+    try dsimp only
+    split_ifs with hlt
+    · have hlt' : i.val < inv.manifests.val.length := by scalar_tac
       step as ⟨ m, hm ⟩
-      apply WP.spec_bind (closes_spec ms m inv)
-      intro o ho
-      cases o with
-      | none =>
-        simp only
+      have hmem : m ∈ inv.manifests.val := by rw [hm]; exact List.getElem_mem _
+      apply WP.spec_bind (contains_generation_spec pruned m.generation)
+      intro b hb
+      split_ifs with hp
+      · have hnot : ¬ Names m pruned.val d := fun h => h.1 (hb.mp hp)
         apply WP.spec_bind (Usize.add_spec (by scalar_tac))
         intro i2 hi2
         simp only [WP.spec_ok]
@@ -580,203 +554,192 @@ theorem closure_loop_spec (ms : Slice retention.Manifest) (inv : Slice generatio
         · have : j = i.val := by scalar_tac
           subst this
           rw [← hm]
-          exact ho.mp rfl
-      | some u => simp
-    · simp only [WP.spec_ok]
-      have hlen : i.val = ms.val.length := by scalar_tac
-      intro _ m hmem
-      obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hmem
-      exact hprefix j hj (by omega)
-  · exact ⟨hi, hprefix⟩
-
-/-- `closure` returns `none` only when every manifest closes. -/
-theorem closure_spec (ms : Slice retention.Manifest) (inv : Slice generation.GenerationId) :
-    retention.closure ms inv ⦃ o => o = none → ∀ m ∈ ms.val, Closes ms.val m inv.val ⦄ := by
-  unfold retention.closure
-  apply closure_loop_spec
-  · simp
-  · intro j _ hj; simp at hj
-
-/-- A retained manifest that pins the path `p`. -/
-def Pins (m : retention.Manifest) (p : List U8) : Prop :=
-  m.fate = .Retained ∧ ∃ v ∈ m.facts.roots.val, v.val = p
-
-/-- `p` is a root: a retained manifest pins it, or an external root names it. -/
-def Rooted (ms : List retention.Manifest) (ext : List (alloc.vec.Vec U8)) (p : List U8) : Prop :=
-  (∃ m ∈ ms, Pins m p) ∨ ∃ v ∈ ext, v.val = p
-
-theorem pins_spec (m : retention.Manifest) (p : Slice U8) :
-    retention.pins m p ⦃ b => b ↔ Pins m p.val ⦄ := by
-  unfold retention.pins
-  step with Fate.retained_spec as ⟨ b, hb ⟩
-  split_ifs with h
-  · refine WP.spec_mono (contains_bytes_spec _ _) ?_
-    intro r hr
-    simp only [deref_val] at hr
-    simp [Pins, hb.mp h, hr]
-  · simp only [WP.spec_ok, Bool.false_eq_true, false_iff, Pins, not_and]
-    intro hr
-    exact absurd (hb.mpr hr) h
-
-theorem pinned_loop_spec (ms : Slice retention.Manifest) (p : Slice U8)
-    (i : Usize) (hi : i.val ≤ ms.val.length)
-    (hprefix : ∀ j (h : j < ms.val.length), j < i.val → ¬ Pins ms.val[j] p.val) :
-    retention.pinned_loop ms p i ⦃ r => r ↔ ∃ m ∈ ms.val, Pins m p.val ⦄ := by
-  unfold retention.pinned_loop
-  apply loop.spec_decr_nat (fun i : Usize => ms.val.length - i.val)
-    (fun i : Usize => i.val ≤ ms.val.length ∧
-      ∀ j (h : j < ms.val.length), j < i.val → ¬ Pins ms.val[j] p.val)
-  · intro i ⟨hi, hprefix⟩
-    unfold retention.pinned_loop.body
-    try dsimp only
-    split_ifs with hlt
-    · have hlt' : i.val < ms.val.length := by scalar_tac
-      step as ⟨ m, hm ⟩
-      apply WP.spec_bind (pins_spec m p)
-      intro b hb
-      split_ifs with hn
-      · simp only [WP.spec_ok, true_iff]
-        exact ⟨m, by rw [hm]; exact List.getElem_mem _, hb.mp hn⟩
-      · apply WP.spec_bind (Usize.add_spec (by scalar_tac))
-        intro i2 hi2
-        simp only [WP.spec_ok]
-        and_intros
-        all_goals try scalar_tac
-        intro j hj hji
-        by_cases hlt'' : j < i.val
-        · exact hprefix j hj hlt''
-        · have : j = i.val := by scalar_tac
-          subst this
-          intro hpin
-          exact hn (hb.mpr (by rw [hm]; exact hpin))
+          exact hnot
+      · apply WP.spec_bind (contains_digest_spec (alloc.vec.Vec.deref m.entries) d)
+        intro b1 hb1
+        rw [deref_val] at hb1
+        split_ifs with he
+        · simp only [WP.spec_ok, true_iff]
+          exact ⟨m, hmem, fun h => hp (hb.mpr h), Or.inl (hb1.mp he)⟩
+        · apply WP.spec_bind (contains_digest_spec (alloc.vec.Vec.deref m.displaced) d)
+          intro b2 hb2
+          rw [deref_val] at hb2
+          split_ifs with hd
+          · simp only [WP.spec_ok, true_iff]
+            exact ⟨m, hmem, fun h => hp (hb.mpr h), Or.inr (hb2.mp hd)⟩
+          · have hnot : ¬ Names m pruned.val d :=
+              fun ⟨_, h⟩ => h.elim (fun h => he (hb1.mpr h)) (fun h => hd (hb2.mpr h))
+            apply WP.spec_bind (Usize.add_spec (by scalar_tac))
+            intro i2 hi2
+            simp only [WP.spec_ok]
+            and_intros
+            all_goals try scalar_tac
+            intro j hj hji
+            by_cases hlt'' : j < i.val
+            · exact hprefix j hj hlt''
+            · have : j = i.val := by scalar_tac
+              subst this
+              rw [← hm]
+              exact hnot
     · simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
-      have hlen : i.val = ms.val.length := by scalar_tac
-      rintro ⟨m, hmem, hn⟩
+      rintro ⟨m, hmem, hnames⟩
       obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hmem
-      exact hprefix j hj (by omega) hn
+      exact hprefix j hj (by scalar_tac) hnames
   · exact ⟨hi, hprefix⟩
 
-theorem pinned_spec (ms : Slice retention.Manifest) (p : Slice U8) :
-    retention.pinned ms p ⦃ r => r ↔ ∃ m ∈ ms.val, Pins m p.val ⦄ := by
+/-- `pinned` decides `Pinned`. -/
+theorem pinned_spec (inv : retention.Inventory) (pruned : Slice generation.GenerationId)
+    (d : ids.Digest) :
+    retention.pinned inv pruned d ⦃ r => r ↔ Pinned inv pruned.val d ⦄ := by
   unfold retention.pinned
   apply pinned_loop_spec
   · simp
   · intro j _ hj; simp at hj
 
-theorem rooted_spec (ms : Slice retention.Manifest) (ext : Slice (alloc.vec.Vec U8))
-    (p : Slice U8) :
-    retention.rooted ms ext p ⦃ r => r ↔ Rooted ms.val ext.val p.val ⦄ := by
-  unfold retention.rooted
-  step with pinned_spec as ⟨ b, hb ⟩
+/-- `live`: a root or a manifest that is not pruned names `d`. -/
+theorem live_spec (inv : retention.Inventory) (pruned : Slice generation.GenerationId)
+    (d : ids.Digest) :
+    retention.live inv pruned d ⦃ r => r ↔ (d ∈ inv.roots.val ∨ Pinned inv pruned.val d) ⦄ := by
+  unfold retention.live
+  try dsimp only
+  apply WP.spec_bind (contains_digest_spec (alloc.vec.Vec.deref inv.roots) d)
+  intro b hb
+  rw [deref_val] at hb
   split_ifs with h
-  · simp [Rooted, hb.mp h]
-  · refine WP.spec_mono (contains_bytes_spec _ _) ?_
+  · simp only [WP.spec_ok, true_iff]
+    exact Or.inl (hb.mp h)
+  · refine WP.spec_mono (pinned_spec inv pruned d) ?_
     intro r hr
-    have : ¬ ∃ m ∈ ms.val, Pins m p.val := fun h' => h (hb.mpr h')
-    simp only [Rooted, hr, this, false_or]
+    constructor
+    · intro h'; exact Or.inr (hr.mp h')
+    · rintro (h' | h')
+      · exact absurd (hb.mpr h') h
+      · exact hr.mpr h'
 
-/-- A candidate position no root names. -/
-def Unreferenced (ms : List retention.Manifest) (ext : List (alloc.vec.Vec U8))
-    (candidates : List retention.Candidate) (i : Nat) : Prop :=
-  ∃ c, candidates[i]? = some c ∧ ¬ Rooted ms ext c.path.val
-
-/-- The deletion loop from position `i`: the deletions so far are exactly the
-unreferenced positions below `i`. -/
-theorem plan_delete_loop_spec (ms : Slice retention.Manifest) (ext : Slice (alloc.vec.Vec U8))
-    (candidates : Slice retention.Candidate)
-    (deletions : alloc.vec.Vec Usize) (i : Usize)
-    (hi : i.val ≤ candidates.val.length)
-    (hdel : ∀ d : Usize, d ∈ deletions.val ↔
-      (d.val < i.val ∧ Unreferenced ms.val ext.val candidates.val d.val))
-    (hlen : deletions.val.length ≤ i.val) :
-    retention.plan_delete_loop ms ext candidates deletions i ⦃ v =>
-      ∀ d : Usize, d ∈ v.val ↔ Unreferenced ms.val ext.val candidates.val d.val ⦄ := by
-  unfold retention.plan_delete_loop
+/-- The deletion loop from position `i`: everything it collects is an
+object of the inventory that is not live. -/
+theorem unreferenced_loop_spec (inv : retention.Inventory) (pruned : Slice generation.GenerationId)
+    (out : alloc.vec.Vec ids.Digest) (i : Usize)
+    (hi : i.val ≤ inv.objects.val.length) (hlen : out.val.length ≤ i.val)
+    (hout : ∀ d ∈ out.val, d ∈ inv.objects.val ∧ ¬ (d ∈ inv.roots.val ∨ Pinned inv pruned.val d)) :
+    retention.unreferenced_loop inv pruned out i ⦃ v =>
+      ∀ d ∈ v.val, d ∈ inv.objects.val ∧ ¬ (d ∈ inv.roots.val ∨ Pinned inv pruned.val d) ⦄ := by
+  unfold retention.unreferenced_loop
   apply loop.spec_decr_nat
-    (fun s : alloc.vec.Vec Usize × Usize => candidates.val.length - s.2.val)
-    (fun s : alloc.vec.Vec Usize × Usize => s.2.val ≤ candidates.val.length ∧
-      (∀ d : Usize, d ∈ s.1.val ↔
-        (d.val < s.2.val ∧ Unreferenced ms.val ext.val candidates.val d.val)) ∧
-      s.1.val.length ≤ s.2.val)
-  · rintro ⟨deletions, i⟩ ⟨hi, hdel, hlen⟩
-    dsimp only at hi hdel hlen
-    unfold retention.plan_delete_loop.body
+    (fun s : alloc.vec.Vec ids.Digest × Usize => inv.objects.val.length - s.2.val)
+    (fun s : alloc.vec.Vec ids.Digest × Usize => s.2.val ≤ inv.objects.val.length ∧
+      s.1.val.length ≤ s.2.val ∧
+      ∀ d ∈ s.1.val, d ∈ inv.objects.val ∧ ¬ (d ∈ inv.roots.val ∨ Pinned inv pruned.val d))
+  · rintro ⟨out, i⟩ ⟨hi, hlen, hout⟩
+    dsimp only at hi hlen hout
+    unfold retention.unreferenced_loop.body
     try dsimp only
     split_ifs with hlt
-    · have hlt' : i.val < candidates.val.length := by scalar_tac
+    · have hlt' : i.val < inv.objects.val.length := by scalar_tac
       step as ⟨ c, hc ⟩
-      have hci : candidates.val[i.val]? = some c := by
-        rw [List.getElem?_eq_getElem hlt', hc]
-      simp only [retention.Candidate.impl.path, bind_ok]
-      apply WP.spec_bind (rooted_spec _ _ _)
+      apply WP.spec_bind (live_spec inv pruned c)
       intro b hb
-      simp only [deref_val] at hb
-      split_ifs with href
-      · try simp only [bind_ok]
+      split_ifs with hlive
+      · simp only [bind_ok]
         apply WP.spec_bind (Usize.add_spec (by scalar_tac))
         intro i' hi'
         simp only [WP.spec_ok]
         and_intros
         all_goals try scalar_tac
-        intro d
-        rw [hdel]
-        constructor
-        · rintro ⟨hd, hu⟩; exact ⟨by scalar_tac, hu⟩
-        · rintro ⟨hd, hu⟩
-          refine ⟨?_, hu⟩
-          by_contra hge
-          have : d.val = i.val := by scalar_tac
-          obtain ⟨c', hc', hall⟩ := hu
-          rw [this, hci] at hc'
-          cases hc'
-          exact hall (hb.mp href)
-      · have hdlen : deletions.val.length < Usize.max := by
-          have := candidates.property
+        all_goals exact hout
+      · have hmax : out.val.length < Usize.max := by
+          have := inv.objects.property
           scalar_tac
-        apply WP.spec_bind (alloc.vec.Vec.push_spec deletions i hdlen)
-        intro deletions' hdeletions'
+        apply WP.spec_bind (alloc.vec.Vec.push_spec out c hmax)
+        intro out' hout'
+        have hlen' : out'.val.length = out.val.length + 1 := by rw [hout']; simp
         apply WP.spec_bind (Usize.add_spec (by scalar_tac))
         intro i' hi'
         simp only [WP.spec_ok]
         and_intros
         all_goals try scalar_tac
-        · intro d
-          rw [hdeletions', List.mem_append, List.mem_singleton, hdel]
-          constructor
-          · rintro (⟨hd, hu⟩ | hd)
-            · exact ⟨by scalar_tac, hu⟩
-            · subst hd
-              exact ⟨by scalar_tac, c, hci, fun h => href (hb.mpr h)⟩
-          · rintro ⟨hd, hu⟩
-            by_cases hlt'' : d.val < i.val
-            · exact Or.inl ⟨hlt'', hu⟩
-            · right
-              have : d.val = i.val := by scalar_tac
-              exact UScalar.eq_of_val_eq this
+        intro g hg
+        rw [hout'] at hg
+        rcases List.mem_append.mp hg with h | h
+        · exact hout g h
+        · simp only [List.mem_singleton] at h
+          subst h
+          refine ⟨?_, fun hr => hlive (hb.mpr hr)⟩
+          rw [hc]
+          exact List.getElem_mem _
     · simp only [WP.spec_ok]
-      have : i.val = candidates.val.length := by scalar_tac
-      intro d
-      rw [hdel]
-      constructor
-      · exact And.right
-      · intro hu
-        refine ⟨?_, hu⟩
-        obtain ⟨c, hc, _⟩ := hu
-        obtain ⟨hdlt, _⟩ := List.getElem?_eq_some_iff.mp hc
-        omega
-  · exact ⟨hi, hdel, hlen⟩
+      exact hout
+  · exact ⟨hi, hlen, hout⟩
 
-/-- K4 deletion: a position is deleted iff it is a candidate no root names —
-no retained manifest pins it and no external root names it. Deletions ⊆
-candidates − roots, and nothing unreferenced survives. -/
-theorem plan_delete_spec (ms : Slice retention.Manifest) (ext : Slice (alloc.vec.Vec U8))
-    (candidates : Slice retention.Candidate) :
-    retention.plan_delete ms ext candidates ⦃ v =>
-      ∀ d : Usize, d ∈ v.val ↔ Unreferenced ms.val ext.val candidates.val d.val ⦄ := by
-  unfold retention.plan_delete
-  apply plan_delete_loop_spec
-  · simp
-  · intro d; simp
-  · simp
+/-- `unreferenced` collects only objects of the inventory that are not
+live. -/
+theorem unreferenced_spec (inv : retention.Inventory) (pruned : Slice generation.GenerationId) :
+    retention.unreferenced inv pruned ⦃ v =>
+      ∀ d ∈ v.val, d ∈ inv.objects.val ∧ ¬ (d ∈ inv.roots.val ∨ Pinned inv pruned.val d) ⦄ := by
+  unfold retention.unreferenced
+  exact unreferenced_loop_spec inv pruned _ 0#usize (by simp) (by simp) (by simp)
 
-end Gripsack.Kernel
+/-- What `plan` returns: pruned generations are in the inventory and not
+retained; deleted digests are objects that no root and no manifest of a
+generation that stays names. -/
+theorem plan_spec (inv : retention.Inventory) (keep : Usize) :
+    retention.plan inv keep ⦃ p =>
+      (∀ g ∈ p.prune.val, g ∈ inv.generations.ids.val ∧ ¬ Retained inv keep g) ∧
+      (∀ d ∈ p.delete.val, d ∈ inv.objects.val ∧
+        ¬ (d ∈ inv.roots.val ∨ Pinned inv p.prune.val d)) ⦄ := by
+  unfold retention.plan
+  apply WP.spec_bind (prune_spec inv keep)
+  intro pruned hp
+  try dsimp only
+  apply WP.spec_bind (unreferenced_spec inv (alloc.vec.Vec.deref pruned))
+  intro deleted hd
+  simp only [WP.spec_ok]
+  refine ⟨hp, fun d h => ?_⟩
+  have := hd d h
+  rw [deref_val] at this
+  exact this
+
+/-- `T5`: nothing a retained manifest names, as an entry or as displaced,
+and nothing a root names is deleted. -/
+theorem plan_deletes_nothing_live (inv : retention.Inventory) (keep : Usize) :
+    retention.plan inv keep ⦃ p => ∀ d ∈ p.delete.val, d ∉ inv.roots.val ∧
+      ∀ m ∈ inv.manifests.val, Retained inv keep m.generation →
+        d ∉ m.entries.val ∧ d ∉ m.displaced.val ⦄ := by
+  refine WP.spec_mono (plan_spec inv keep) ?_
+  rintro p ⟨hprune, hdelete⟩ d hd
+  obtain ⟨_, hlive⟩ := hdelete d hd
+  refine ⟨fun h => hlive (Or.inl h), fun m hm hret => ?_⟩
+  have hnot : m.generation ∉ p.prune.val := fun h => (hprune _ h).2 hret
+  exact ⟨fun h => hlive (Or.inr ⟨m, hm, hnot, Or.inl h⟩),
+    fun h => hlive (Or.inr ⟨m, hm, hnot, Or.inr h⟩)⟩
+
+/-- `GC-1`: a pruned generation is one of the inventory's, and none of
+`current`, `pending` and the newest `keep`. -/
+theorem plan_prunes_only_old (inv : retention.Inventory) (keep : Usize) :
+    retention.plan inv keep ⦃ p => ∀ g ∈ p.prune.val, g ∈ inv.generations.ids.val ∧
+      inv.current ≠ some g ∧ inv.pending ≠ some g ∧
+      ∀ i (h : i < inv.generations.ids.val.length), inv.generations.ids.val[i] = g →
+        keep.val < inv.generations.ids.val.length - i ⦄ := by
+  refine WP.spec_mono (plan_spec inv keep) ?_
+  rintro p ⟨hprune, _⟩ g hg
+  obtain ⟨hmem, hret⟩ := hprune g hg
+  refine ⟨hmem, fun h => hret (Or.inr (Or.inl h)), fun h => hret (Or.inr (Or.inr h)),
+    fun i hi heq => ?_⟩
+  by_contra hk
+  exact hret (Or.inl ⟨i, hi, heq, by omega⟩)
+
+/-- `GC-2`: every deleted digest is an object of the inventory, and with
+`keep` at least the number of generations nothing is pruned. -/
+theorem plan_within_inventory (inv : retention.Inventory) (keep : Usize) :
+    retention.plan inv keep ⦃ p => (∀ d ∈ p.delete.val, d ∈ inv.objects.val) ∧
+      (inv.generations.ids.val.length ≤ keep.val → p.prune.val = []) ⦄ := by
+  refine WP.spec_mono (plan_spec inv keep) ?_
+  rintro p ⟨hprune, hdelete⟩
+  refine ⟨fun d hd => (hdelete d hd).1, fun hn => ?_⟩
+  apply List.eq_nil_iff_forall_not_mem.mpr
+  intro g hg
+  obtain ⟨hmem, hret⟩ := hprune g hg
+  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hmem
+  exact hret (Or.inl ⟨i, hi, rfl, by omega⟩)
+
+end Gripsack.Kernel.Retention

@@ -1,0 +1,8 @@
+dir	hunkdiff-linux-x64
+dir	hunkdiff-linux-x64/skills
+dir	hunkdiff-linux-x64/skills/hunk-review
+other	hunkdiff-linux-x64/skills/hunk-review/SKILL.md
+dir	hunkdiff-linux-x64/skills/hunk-extensions
+other	hunkdiff-linux-x64/skills/hunk-extensions/SKILL.md
+other	hunkdiff-linux-x64/metadata.json
+program	hunkdiff-linux-x64/hunk

@@ -1,3 +1,5 @@
+//! Spec: docs/spec/deploy.md
+//!
 //! Kernel-facing identities (plan/0056 §4): interned, `Copy`, no strings,
 //! paths or maps. The host interns destination paths to [`DestId`]s, hashes
 //! content to [`Digest`]s and numbers outstanding commands with [`CmdId`]s;
