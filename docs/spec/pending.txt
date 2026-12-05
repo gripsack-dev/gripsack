@@ -14,7 +14,6 @@
 # store.md
 
 # deploy.md
-DEP-22 #572
 proofs/Model/ #490
 
 # env.md
@@ -27,5 +26,4 @@ MACH-11 #485
 # gc.md
 
 # cli.md
-E0601 #489
 E0901 #474

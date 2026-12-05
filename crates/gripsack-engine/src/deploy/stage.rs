@@ -1035,6 +1035,46 @@ pub fn present<F: Fs>(
     Ok(())
 }
 
+/// The first object `generation` names that the store at `state` does not
+/// hold, read through `FsRead` alone: what [`present`] refuses a rollback
+/// for (`E0508`), asked without the right to seal anything. `grip
+/// generations` says from it whether a rollback can reach a generation, and
+/// `grip doctor` reports it.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn missing<F: FsRead>(
+    fs: &F,
+    state: &Path,
+    generation: &Generation,
+) -> io::Result<Option<Sha256>> {
+    let held = |object: &Sha256| -> io::Result<bool> {
+        for root in ["private", "store"] {
+            if located(fs, &state.join(root).join(object.to_string()))?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    for slot in &generation.slots {
+        let there = match (slot.mode, &slot.source) {
+            (Mode::Copy, _) => held(&slot.object)?,
+            (Mode::Link | Mode::Block, Some(source)) => located(fs, &state.join(source))?.is_some(),
+            (Mode::Link | Mode::Block, None) => false,
+        };
+        if !there {
+            return Ok(Some(slot.object));
+        }
+        if let Some(kept) = slot.displaced
+            && !held(&kept.object)?
+        {
+            return Ok(Some(kept.object));
+        }
+    }
+    Ok(None)
+}
+
 /// Write `generations/N`: built under `staging/`, given its modes, synced,
 /// and renamed into place, so one that exists is complete.
 fn write_generation<F: Fs>(

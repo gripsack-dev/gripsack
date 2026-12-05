@@ -6,11 +6,20 @@
 //! wrote is refused with `E0502` and nothing in it is changed (D8). The rest
 //! of the layout is opened by `store::open_home`, `env::open_state` and
 //! `deploy::layout`.
+//!
+//! [`read`] is what `grip generations` and `grip status` show: the
+//! generations with their phase and whether a rollback reaches each, and the
+//! records of `roots/displaced/`. It takes `FsRead` and no other port that
+//! writes, so neither command can change the state it reports.
 
-use crate::port::{Fs, FsRead, Host, Name};
-use crate::store::StoreError;
+use crate::deploy::generation::Generation;
+use crate::deploy::interpret::{self, Record};
+use crate::deploy::{self, DeployError, Phase, stage};
+use crate::port::{Fs, FsRead, Host, Locks, Name};
+use crate::store::{Sha256, StoreError};
+use crate::workspace;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// The name of the marker.
 pub const FORMAT: &str = "format";
@@ -84,6 +93,157 @@ pub fn location(host: &Host) -> Option<PathBuf> {
     };
     absolute("GRIPSACK_HOME")
         .or_else(|| absolute("HOME").map(|home| home.join(".local/share/gripsack")))
+}
+
+/// Whether a rollback can reach a generation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reach {
+    /// Every object it names is in the store.
+    Whole,
+    /// The first object it names that the store does not hold: a rollback
+    /// is refused with `E0508`.
+    Missing(Sha256),
+    /// Its manifest cannot be read (`E0602`).
+    Unreadable(String),
+}
+
+/// One generation as `grip generations` lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listed {
+    pub number: u64,
+    /// Its environment; `None` is the default. `None` too when the manifest
+    /// cannot be read.
+    pub env: Option<String>,
+    /// When its manifest was written, in seconds since the epoch, where the
+    /// filesystem keeps a time.
+    pub made: Option<i64>,
+    /// `current` names it.
+    pub current: bool,
+    /// A convergence that is not finished is leaving it (`pending`).
+    pub left: bool,
+    pub reach: Reach,
+}
+
+/// The state directory as `generations` and `status` show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Overview {
+    /// The state directory.
+    pub path: PathBuf,
+    /// Where it is between two generations.
+    pub phase: Phase,
+    /// Every generation, ascending.
+    pub generations: Vec<Listed>,
+    /// The manifest of the generation `current` names, when it can be read.
+    pub current: Option<(u64, Generation)>,
+    /// The records of `roots/displaced/`, in the order of their names.
+    pub records: Vec<Record>,
+}
+
+impl Overview {
+    /// The generation of `number`, if it is listed.
+    pub fn listed(&self, number: u64) -> Option<&Listed> {
+        self.generations
+            .iter()
+            .find(|listed| listed.number == number)
+    }
+}
+
+/// The directory `text` of `parent`, `None` when there is none.
+fn optional<F: FsRead>(fs: &F, parent: &F::Dir, text: &str) -> io::Result<Option<F::Dir>> {
+    match fs.open_dir(parent, &Name::new(text)?) {
+        Ok(dir) => Ok(Some(dir)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Read the state directory at `location` under the lifecycle lock held
+/// shared, so that no apply, rollback or gc changes it meanwhile: the
+/// phase, every generation with its environment, its time and whether a
+/// rollback reaches it, the current manifest, and the records of
+/// `roots/displaced/`. `None` when there is no state directory, or one with
+/// nothing in it yet. Nothing is written: the only port that could is the
+/// lock's, which may make `locks/`.
+///
+/// # Errors
+///
+/// `E0502` for state another release wrote; `E0509` when the phase or a
+/// directory cannot be read.
+pub fn read<F: FsRead, L: Locks>(
+    fs: &F,
+    location: &Path,
+    locks: &L,
+) -> Result<Option<Overview>, DeployError> {
+    let (dir, path) = match workspace::reach(fs, location) {
+        Ok(mut reached) => match reached.dirs.pop() {
+            Some(dir) => (dir, reached.path()),
+            None => return Ok(None),
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if !check(fs, &dir)? {
+        return Ok(None);
+    }
+    let _lifecycle = locks.shared(&Name::new(deploy::LIFECYCLE).map_err(io::Error::from)?)?;
+    let phase = deploy::phase(fs, &dir)?;
+    let (current, left) = match phase {
+        Phase::Settled { current } => (current, None),
+        Phase::Converging { from, to } => (Some(to), Some(from)),
+    };
+    let mut generations = Vec::new();
+    let mut manifest = None;
+    if let Some(dir) = optional(fs, &dir, "generations")? {
+        for number in deploy::commit::numbers(fs, &dir)? {
+            let made = Name::new(number.to_string())
+                .map_err(io::Error::from)
+                .and_then(|name| fs.open_dir(&dir, &name))
+                .and_then(|generation| {
+                    fs.metadata(
+                        &generation,
+                        &Name::new(stage::MANIFEST).map_err(io::Error::from)?,
+                    )
+                })
+                .ok()
+                .and_then(|meta| meta.modified);
+            let (env, reach) = match deploy::read_generation(fs, &dir, number) {
+                Ok(generation) => {
+                    let reach = match stage::missing(fs, &path, &generation)? {
+                        None => Reach::Whole,
+                        Some(object) => Reach::Missing(object),
+                    };
+                    let env = generation.env.clone();
+                    if current == Some(number) {
+                        manifest = Some((number, generation));
+                    }
+                    (env, reach)
+                }
+                Err(error) => (None, Reach::Unreadable(error.to_string())),
+            };
+            generations.push(Listed {
+                number,
+                env,
+                made,
+                current: current == Some(number),
+                left: left.is_some_and(|from| from == number),
+                reach,
+            });
+        }
+    }
+    let records = match optional(fs, &dir, "roots")? {
+        Some(roots) => match optional(fs, &roots, "displaced")? {
+            Some(displaced) => interpret::records(fs, &displaced)?,
+            None => Vec::new(),
+        },
+        None => Vec::new(),
+    };
+    Ok(Some(Overview {
+        path,
+        phase,
+        generations,
+        current: manifest,
+        records,
+    }))
 }
 
 #[cfg(test)]

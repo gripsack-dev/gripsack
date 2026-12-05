@@ -1,4 +1,4 @@
-"""The 1.0.0 command set: what `grip --help` lists, and what an unbuilt command says."""
+"""The 1.0.0 command set: what `grip --help` lists, and that each is built."""
 import pytest
 from conftest import grip
 
@@ -25,30 +25,23 @@ def test_version_names_the_development_build(sandbox):
     assert result.stdout.split()[:2] == ["grip", "1.0.0-rc.1"]
 
 
-BUILT = ("self-update", "init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply", "rollback",
-         "gc")
-
-
-UNRELEASED = "a release candidate or a build from source can lack a command of its release"
-# What to do until 1.0.0 brings the command (docs/spec/cli.md).
-UNBUILT_HELP = {
-    "generations": "until then, they are the numbered directories of `generations/` in the state directory, "
-    "and `grip rollback N` returns to one",
-    "status": "until then, `grip plan` lists every destination of the home and `grip plan --check` says whether it is applied",
-    "doctor": "until then, `grip check` checks the file and the lock; nothing checks the store again",
-}
-
-
-@pytest.mark.parametrize("command", [c for c in COMMANDS if c not in BUILT])
-def test_unbuilt_commands_fail_with_one_clear_error(sandbox, command):
-    result = grip(command)
-    assert result.returncode == 2
-    assert result.stdout == ""
-    assert result.stderr == (
-        f"error[E0701]: `grip {command}` is not in this build and arrives in 1.0.0\n"
-        " |\n"
-        f" = help: {UNBUILT_HELP.get(command, UNRELEASED)}\n"
+def test_the_state_commands_answer_without_a_state_directory(sandbox):
+    """`generations`, `status` and `doctor` are built: on a machine with no
+    state directory each says so, exits 0 and makes none."""
+    state = sandbox / ".local/share/gripsack"
+    result = grip("generations")
+    assert (result.returncode, result.stdout, result.stderr) == (
+        0, "No generation yet: `grip apply` makes the first\n", "")
+    result = grip("status")
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        "No generation yet: `grip apply` makes the first\n"
+        "Workspace: none; `grip init --home DIR` makes one\n"
     )
+    result = grip("doctor", "--store")
+    assert (result.returncode, result.stdout) == (0, "")
+    assert result.stderr == f"No state directory at {state}: nothing to check\n"
+    assert not state.exists()
 
 
 def test_run_takes_a_command(sandbox):

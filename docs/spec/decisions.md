@@ -384,3 +384,17 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - **Self-update** (amends D-0083): a `gripsack-cli` command over `Caps`, which gains a clock, the locks of a directory, the running binary's path and a `Spawn` bounded for the `--version` probe. The `Carried` trait is gone. A failure is still one `grip: MESSAGE` line.
 - **Tauten** (amends D-0012): the gate is shown live by `tests/tauten-planted`, which must draw exactly A001, P001, M001, T004 and U001. New kernel code uses `checked_*` and `slice::get`. The #498 spike shows they translate through the pinned Charon and Aeneas and draw no N001 or P003.
 - The host's debug controls `GRIPSACK_FS_TRACE`, `GRIPSACK_FS_CUT` and `GRIPSACK_FS_FAULT` are removed; the crash explorer replaces them.
+
+### D-0086 What `generations`, `status` and `doctor` show (2026-12-05)
+**Context.** #572: the RFC's command table gives the three commands to 1.0.0. **Decision.**
+- **Read-only by type:** all three take `FsRead`. Only `doctor --repair` takes `Fs`. `generations` and `status` hold the lifecycle lock shared, `doctor` holds lifecycle and store shared, and none takes a lock when there is no state directory.
+- **Generation time:** when a generation was made is its manifest's mtime, read through `Metadata::modified`. No field is added to the manifest, since that would enter its identity.
+- **`generations`:** prints number, time and environment on stdout, marking `current`, `being left` and an unreadable manifest. Whether a rollback reaches a generation is `stage::missing`, the read-only twin of the check `rollback` makes.
+- **`status`:** prints on stdout and exits 0. It shows the generation, a pending convergence, a lock line from `driver::pending`, a home line from one `deploy::preview` (the call `plan --check` makes), and every record of `roots/displaced/` (DEP-22). `status PATH` explains one destination. Per-destination drift and `--json` are 1.3.0 (#325, #327).
+- **`doctor`:** each finding is a diagnostic and any finding exits 2.
+  - The codes: `E0502` for the format marker, `E0509` for modes (D-0074 applied to every listed directory, generation trees and `roots/*` included), `E0602` for manifests, `E0603` for roots, `E0508` for a missing generation or record object, and, under `--store`, `E0601` for an object that no longer matches its digest.
+  - Leftovers and roots naming missing objects are reported on stderr, never removed, and do not fail the command.
+  - A Conda package object is checked against the tree its prefix records; a prefix itself is not hashed.
+- **`doctor --repair`:** under both locks held exclusively, it removes corrupt objects the gc way (rename into `staging/`, then sweep). It keeps, and reports, the only copy of a user's file (GC-6's principle) and any non-tool object of the current or pending generation, until `apply` can restore one ([#575](https://github.com/gripsack-dev/gripsack/issues/575)). A tool's tree is removed, because `sync` fetches it again.
+
+**Rejected.** Refusing `--repair` in 1.0.0: the RFC gives it to 1.0.0, and one corrupt object must not block repairing another (#489).

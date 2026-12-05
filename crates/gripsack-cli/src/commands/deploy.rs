@@ -22,7 +22,7 @@ use gripsack_engine::env::{self, SyncCaps};
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::fetch::mirrors;
 use gripsack_engine::gc;
-use gripsack_engine::port::{Fs, Host, Locks, Name, Net, Spawn, Spool};
+use gripsack_engine::port::{Fs, FsRead, Host, Locks, Name, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::store::{PREDATES_HELP, StoreError};
 use gripsack_engine::workspace::{self, Scope, Workspace};
@@ -129,8 +129,9 @@ fn unreadable() -> Report {
 }
 
 /// The home workspace's plan for the environment named, or the current
-/// generation's, and the environment `resolve` gives for its tools.
-fn home_plan<F: Fs>(
+/// generation's, and the environment `resolve` gives for its tools. It reads
+/// and writes nothing: `status` asks it too.
+pub(super) fn home_plan<F: FsRead>(
     fs: &F,
     host: &Host,
     found: &Workspace<F::Dir>,
