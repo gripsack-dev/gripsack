@@ -11,6 +11,48 @@ from homes import Dots, apply, plan_check, replace
 COPY = '[tools]\n\n[files]\n"~/.config/app.toml" = "copy"\n'
 
 
+def test_rollback_to_an_empty_generation_restores_the_foreign_home(sandbox):
+    dots = Dots(sandbox)
+    profile = sandbox / ".profile"
+    profile.write_bytes(b"export USER_SETTING=1\n")
+    profile.chmod(0o640)
+    app = sandbox / ".config/app.toml"
+    app.write_bytes(b"original = true\n")
+    app.chmod(0o600)
+    link = sandbox / ".toolrc"
+    link.symlink_to("my-original-target")
+
+    # An empty *managed* home still has the user's own files. With only
+    # generation 1, the implicit rollback has no predecessor.
+    assert apply().returncode == 0
+    refused = grip("rollback")
+    assert refused.returncode == 2 and "E0503" in refused.stderr
+
+    dots.manifest(COPY + '"~/.profile" = "block"\n')
+    dots.write("home/.profile", "export FROM_DOTFILES=1\n")
+    dots.write("home/.config/app.toml", "managed = true\n")
+    dots.write("home/.toolrc", "managed\n")
+    dots.write("home/.new-file", "only in generation 2\n")
+    installed = apply("--yes", "--take-over")
+    assert installed.returncode == 0, installed.stderr
+    assert profile.read_bytes().startswith(b"export USER_SETTING=1\n")
+    assert b"export FROM_DOTFILES=1\n" in profile.read_bytes()
+    assert app.read_bytes() == b"managed = true\n"
+    assert link.read_text() == "managed\n"
+    assert (sandbox / ".new-file").is_symlink()
+    assert apply("--yes").returncode == 0 and dots.generations() == [1, 2]
+
+    restored = grip("rollback", "1")
+    assert restored.returncode == 0, restored.stderr
+    assert dots.current() == 1
+    assert profile.read_bytes() == b"export USER_SETTING=1\n" and not profile.is_symlink()
+    assert profile.stat().st_mode & 0o7777 == 0o640
+    assert app.read_bytes() == b"original = true\n" and not app.is_symlink()
+    assert app.stat().st_mode & 0o7777 == 0o600
+    assert os.readlink(link) == "my-original-target"
+    assert not os.path.lexists(sandbox / ".new-file")
+
+
 # claim: T4
 def test_update_changes_no_inode(sandbox):
     dots = Dots(sandbox)
