@@ -6,6 +6,11 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+An explicit directory takeover keeps the original at a visible sibling path.
+`grip status` and `grip doctor` show where to inspect it. Gripsack never
+removes that backup; if another process replaced the directory during
+takeover, the visible backup can differ from the earlier private archive.
+
 ## [1.0.0-rc.2] — The second candidate for 1.0.0
 
 A GitHub pre-release from `release/1.0.0`; the installer and `grip self-update`
