@@ -89,8 +89,15 @@ User-visible changes per release. Design decisions live in the
 - **`[defaults] glibc`.** With `glibc = "2.28"` a download that needs a newer
   glibc is refused when it is locked (`E0224`), on any machine, and no glibc
   of the machine that locks enters the lock. Without it the locking machine's
-  glibc decides (`E0223`).
+  glibc decides (`E0223`). Lowering it under a settled lock makes `grip check`
+  name, offline, every tool locked for more (`E0224`).
   [#523](https://github.com/gripsack-dev/gripsack/issues/523)
+- **Download mirrors.** The `[mirrors]` of the applied home route every
+  download, release list, `git:` checkout and Conda request of the machine;
+  `apply` uses those of the environment it applies. The lock records
+  upstream's URLs, and a download from a mirror is checked against them;
+  `E0301`, `E0302` and `E0305` name the rule that routed the request.
+  [#506](https://github.com/gripsack-dev/gripsack/issues/506)
 - **Tools on another GitHub.** `{ github = "owner/repo", host =
   "ghe.corp.example" }` is listed and downloaded from that host's API, with
   the token of `GH_ENTERPRISE_TOKEN` when `GH_HOST` names the host.
