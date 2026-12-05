@@ -135,6 +135,14 @@ fn parts(path: &Path) -> Vec<OsString> {
 /// is read and followed here, so the names that come back spell the
 /// directory itself.
 pub(crate) fn reach<F: FsRead>(fs: &F, path: &Path) -> io::Result<Reached<F::Dir>> {
+    walk(fs, path, &mut None)
+}
+
+fn walk<F: FsRead>(
+    fs: &F,
+    path: &Path,
+    after_first_link: &mut Option<usize>,
+) -> io::Result<Reached<F::Dir>> {
     if !path.is_absolute() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -171,6 +179,9 @@ pub(crate) fn reach<F: FsRead>(fs: &F, path: &Path) -> io::Result<Reached<F::Dir
                         reached.names.push(name);
                     }
                     ObjectKind::Symlink => {
+                        // Before the first expansion, pending is exactly the
+                        // suffix of the supplied path after the link.
+                        after_first_link.get_or_insert(pending.len());
                         links = links.saturating_add(1);
                         if links > LINKS {
                             return Err(io::Error::new(
@@ -190,6 +201,16 @@ pub(crate) fn reach<F: FsRead>(fs: &F, path: &Path) -> io::Result<Reached<F::Dir
         }
     }
     Ok(reached)
+}
+
+/// Only reconstruct the link's spelling on failure, from the same walk
+/// that failed: no second lookup of a possibly changed directory.
+fn workspace_dir<'p, F: FsRead>(
+    fs: &F,
+    path: &'p Path,
+) -> Result<Reached<F::Dir>, (io::Error, Option<&'p Path>)> {
+    let mut tail = None;
+    walk(fs, path, &mut tail).map_err(|error| (error, tail.and_then(|n| path.ancestors().nth(n))))
 }
 
 /// The directory `path` names, opened from the root with every link on the
@@ -237,6 +258,7 @@ fn no_workspace(message: String, help: &str) -> Report {
 
 const HOW_TO_START: &str = "run `grip init` to start a project here, or `grip init --home` to make this directory the home workspace";
 const HOW_TO_START_HOME: &str = "run `grip init --home` in the directory that holds your dotfiles";
+const HOME_LINK_HELP: &str = "use the existing directory's physical path for the home workspace link; if there is no home workspace yet, run `grip init --home` in your dotfiles directory";
 
 /// Finds the workspace for a command started in `start` (the current
 /// directory, or `-C DIR`; absolute). Nothing is read but directory entries:
@@ -257,21 +279,38 @@ pub fn discover<F: FsRead>(
         )
     };
     let location = home_location(host);
+    let through_link = |path: &Path, link: &Path, error: &io::Error, help| {
+        no_workspace(
+            format!(
+                "no workspace found: `{}` goes through symlink `{}` and cannot be read: {error}",
+                path.display(),
+                link.display()
+            ),
+            help,
+        )
+    };
+    let mut missing_home = None;
     let home = match &location {
         None => None,
-        Some(location) => match reach(fs, location) {
+        Some(location) => match workspace_dir(fs, location) {
             Ok(reached) => Some(reached),
             // No such directory, or something that is not one: no home
             // workspace.
-            Err(error)
+            Err((error, link))
                 if matches!(
                     error.kind(),
                     io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
                 ) =>
             {
+                missing_home = link.map(|link| (location, link, error));
                 None
             }
-            Err(error) => return Err(unreadable(location, &error)),
+            Err((error, link)) => {
+                return Err(match link {
+                    Some(link) => through_link(location, link, &error, HOME_LINK_HELP),
+                    None => unreadable(location, &error),
+                });
+            }
         },
     };
     let mut seen = Seen::default();
@@ -285,7 +324,15 @@ pub fn discover<F: FsRead>(
     let mut started = match scope {
         Scope::Home => None,
         Scope::ProjectOrHome => {
-            let reached = reach(fs, start).map_err(|error| unreadable(start, &error))?;
+            let reached = workspace_dir(fs, start).map_err(|(error, link)| match link {
+                Some(link) => through_link(
+                    start,
+                    link,
+                    &error,
+                    "use the existing workspace directory's physical path with `-C DIR`",
+                ),
+                None => unreadable(start, &error),
+            })?;
             for dir in reached.dirs.iter().rev() {
                 let found = holds(fs, dir).map_err(|error| unreadable(start, &error))?;
                 seen.ancestors.push(found);
@@ -314,6 +361,9 @@ pub fn discover<F: FsRead>(
         if let Some(dir) = reached.dirs.pop() {
             return Ok(Workspace { dir, path, kind });
         }
+    }
+    if let Some((location, link, error)) = missing_home {
+        return Err(through_link(location, link, &error, HOME_LINK_HELP));
     }
     let place = location.map_or_else(
         || String::from("no home directory is set, so there is no home workspace either"),
