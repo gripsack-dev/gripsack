@@ -6,6 +6,19 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Added
+
+- **`grip generations`, `grip status` and `grip doctor`.** `generations` lists
+  every generation with when it was made, its environment, `current`, and
+  whether a rollback can reach it. `status` shows the current generation, an
+  unfinished convergence, whether the lock answers the file, whether `apply`
+  would change anything, and every file of yours gripsack kept with the path to
+  copy it from; `status PATH` says who owns a path. `doctor` checks the state
+  directory without writing to it (format, modes, manifests, missing objects,
+  root files, leftovers); `--store` hashes every object again (`E0601`) and
+  `--repair` removes a corrupt object, keeping the only copy of a file of yours
+  ([#572](https://github.com/gripsack-dev/gripsack/issues/572)).
+
 ### Removed
 
 - The 0.63 process code that neither the Conda helper nor hooks use: the hook

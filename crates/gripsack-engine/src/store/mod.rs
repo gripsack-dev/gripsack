@@ -8,6 +8,7 @@
 //! identity function. `fetch` brings a download in through them.
 pub mod object;
 pub mod tree;
+pub mod verify;
 
 use crate::fetch::mirrors::{Through, Via};
 use crate::fetch::unpack::UnpackError;

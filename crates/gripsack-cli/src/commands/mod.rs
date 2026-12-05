@@ -4,14 +4,17 @@
 //! engine's `update` over the ports (#571). `init` and `check` find their
 //! workspace and read it through the filesystem port; `lock` and `update` are in [`lock`]; `sync`, `run` and
 //! `shell` are in [`env`]; `plan`, `apply` and `rollback` are in [`deploy`];
-//! `gc` is in [`gc`]. Every other command answers `not yet implemented`
-//! until its issue lands.
+//! `gc` is in [`gc`]; `generations` and `status` are in [`state`] and
+//! `doctor` in [`doctor`]. The reserved commands answer `E0701` with the
+//! release that brings them.
 
 mod deploy;
+mod doctor;
 mod env;
 mod gc;
 mod lock;
 mod self_update;
+mod state;
 
 use crate::cli::{Cli, Command};
 use crate::exit::{self, Outcome};
@@ -49,10 +52,6 @@ const ADOPT: &str = "until then, copy the file into `home/` and run `grip apply 
 const LAUNCH: &str = "until then, `grip run -- COMMAND` and `grip shell` use the environment";
 const UNRELEASED: &str =
     "a release candidate or a build from source can lack a command of its release";
-const GENERATIONS: &str = "until then, they are the numbered directories of `generations/` in the state directory, and `grip rollback N` returns to one";
-const STATUS: &str = "until then, `grip plan` lists every destination of the home and `grip plan --check` says whether it is applied";
-const DOCTOR: &str =
-    "until then, `grip check` checks the file and the lock; nothing checks the store again";
 
 /// A name reserved in 1.0.0 (docs/spec/cli.md).
 fn reserved(name: &'static str, release: &'static str, until: &'static str) -> Later {
@@ -66,17 +65,11 @@ fn reserved(name: &'static str, release: &'static str, until: &'static str) -> L
 
 /// A command of 1.0.0 that this build lacks, and what to use until then.
 fn unbuilt(name: &'static str) -> Later {
-    let until = match name {
-        "generations" => GENERATIONS,
-        "status" => STATUS,
-        "doctor" => DOCTOR,
-        _ => UNRELEASED,
-    };
     Later {
         name,
         release: THIS_RELEASE,
         reserved: false,
-        until,
+        until: UNRELEASED,
     }
 }
 
@@ -277,12 +270,20 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         Command::Rollback { generation } => {
             return deploy::deploy(caps, told, deploy::Asked::Rollback { generation }, out);
         }
-        Command::Generations => unbuilt("generations"),
-        Command::Status { .. } => unbuilt("status"),
+        Command::Generations => {
+            let locks = caps.state.as_ref().map(|state| state.locks);
+            return state::generations(caps.fs, caps.host, locks, out);
+        }
+        Command::Status { path } => {
+            let locks = caps.state.as_ref().map(|state| state.locks);
+            return state::status(caps.fs, caps.host, told, locks, path.as_deref(), out);
+        }
         Command::Gc { dry_run, keep } => {
             return gc::gc(caps, told, dry_run, keep, out);
         }
-        Command::Doctor { .. } => unbuilt("doctor"),
+        Command::Doctor { store, repair } => {
+            return doctor::doctor(caps, store, repair, out);
+        }
         // `status` runs it, with its own way of failing, and never passes
         // it here.
         Command::SelfUpdate(_) => unbuilt("self-update"),

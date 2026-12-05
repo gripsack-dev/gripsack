@@ -115,6 +115,9 @@ class CommandTable(unittest.TestCase):
         for name, version in said.items():
             with self.subTest(command=name):
                 self.assertEqual(version, release[name])
+        # Every command of this release is built: only `self-update`, which
+        # the binary runs before `run` is reached, keeps an `unbuilt` arm.
+        self.assertEqual(set(re.findall(r'unbuilt\("([a-z-]+)"\)', code)), {"self-update"})
 
     def test_the_global_options_are_the_specs(self):
         stated = stated_globals()

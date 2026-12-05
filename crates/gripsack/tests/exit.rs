@@ -63,6 +63,10 @@ fn mapping() {
     assert_eq!(status(&empty, &["init"]), 0);
     assert_eq!(status(&project, &["gc", "--dry-run"]), 0);
     assert_eq!(status(&project, &["gc"]), 0);
+    // What the state directory holds, shown, whatever it is.
+    assert_eq!(status(&project, &["generations"]), 0);
+    assert_eq!(status(&project, &["status"]), 0);
+    assert_eq!(status(&project, &["doctor", "--store"]), 0);
 
     // 1: a `--check` found a difference, and nothing else is 1.
     let stale = sandbox.path().join("stale");
@@ -90,15 +94,9 @@ fn mapping() {
     assert_eq!(status(&project, &["sync", "-e", "absent"]), 2);
     assert_eq!(status(&project, &["init"]), 2);
     assert_eq!(status(sandbox.path(), &["check"]), 2);
-    for unbuilt in [
-        "plan",
-        "apply",
-        "rollback",
-        "generations",
-        "status",
-        "doctor",
-    ] {
-        assert_eq!(status(&project, &[unbuilt]), 2, "{unbuilt}");
+    // No home workspace to deploy.
+    for deploying in ["plan", "apply", "rollback"] {
+        assert_eq!(status(&project, &[deploying]), 2, "{deploying}");
     }
     assert_eq!(status(&project, &["plan", "--check"]), 2);
     assert_eq!(status(&project, &["add", "github:o/r"]), 2);
