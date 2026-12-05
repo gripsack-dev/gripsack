@@ -58,16 +58,6 @@ fn checkpoint(boundary: Boundary, edge: Edge, path: &Path) -> io::Result<()> {
             },
         })
     });
-    #[cfg(test)]
-    RECORD.with(|record| {
-        if let Some(events) = &mut *record.borrow_mut() {
-            events.push(Event {
-                boundary,
-                edge,
-                path: path.to_owned(),
-            });
-        }
-    });
     let mut state = CONFIG.lock().expect("fault observer");
     if matches!(boundary, Boundary::Read) && !state.reads {
         return Ok(());
@@ -99,52 +89,4 @@ fn checkpoint(boundary: Boundary, edge: Edge, path: &Path) -> io::Result<()> {
         return Err(io::Error::other(format!("injected {edge:?} {boundary:?}")));
     }
     Ok(())
-}
-
-#[inline]
-pub(crate) fn force_copy() -> bool {
-    #[cfg(test)]
-    if FORCE_COPY.with(|force| force.get()) {
-        return true;
-    }
-    #[cfg(debug_assertions)]
-    {
-        std::env::var_os("GRIPSACK_FS_FORCE_COPY").is_some()
-    }
-    #[cfg(not(debug_assertions))]
-    {
-        false
-    }
-}
-
-#[cfg(test)]
-#[derive(Debug, Clone)]
-pub(crate) struct Event {
-    pub boundary: Boundary,
-    pub edge: Edge,
-    pub path: std::path::PathBuf,
-}
-#[cfg(test)]
-thread_local! {
-    static RECORD: std::cell::RefCell<Option<Vec<Event>>> = const { std::cell::RefCell::new(None) };
-    static FORCE_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-#[cfg(test)]
-pub(crate) fn capture<T>(force_copy: bool, perform: impl FnOnce() -> T) -> (T, Vec<Event>) {
-    struct Reset;
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            RECORD.with(|r| {
-                r.borrow_mut().take();
-            });
-            FORCE_COPY.with(|f| f.set(false));
-        }
-    }
-    RECORD.with(|r| *r.borrow_mut() = Some(Vec::new()));
-    FORCE_COPY.with(|f| f.set(force_copy));
-    let reset = Reset;
-    let result = perform();
-    let events = RECORD.with(|r| r.borrow_mut().take().expect("capturing"));
-    drop(reset);
-    (result, events)
 }

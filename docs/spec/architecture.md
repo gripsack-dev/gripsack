@@ -11,7 +11,7 @@ Six crates. Dependencies point down the table only, except that `gripsack-cli` n
 | `gripsack-kernel` | 0 | `kernel`, `kernel` | Decisions and plans in the Aeneas subset: asset selection, archive root, commands, version choice, lock plan, the layer fold, the mirror rewrite, per-destination decision, converge machine, block splice, retention, numbering, transaction identity | None. `no_std` + `alloc` |
 | `gripsack-manifest` | 1 | `core`, `model` | `gripsack.toml` reader and typed model, `gripsack.lock` codec, `resolve`, the home plan, diagnostics as data. No capability parameters at all | kernel |
 | `gripsack-engine` | 2 | `core`, `engine` | Ports (traits for effects) with in-memory fakes; the drivers for lock, fetch, store, deploy, environments, gc, doctor; archive and ELF readers; the pure side of the Conda helper protocol | manifest, kernel |
-| `gripsack-host` | 3 | `edge`, `host` | The real adapters for the ports: cap-std filesystem with `renameat2`, HTTP over rustls, process spawn and `exec`, `flock`, the Conda helper process | engine, kernel |
+| `gripsack-host` | 3 | `edge`, `host` | The real adapters for the ports: the `*at` filesystem with `renameat2`, HTTP over rustls, process spawn and `exec`, `flock`, the Conda helper process | engine, kernel |
 | `gripsack-cli` | 4 | `core`, `cli` | clap types, one function per command, rendering, exit codes, diagnostics. Effects arrive as ports; no I/O of its own | manifest, engine, kernel |
 | `gripsack` | – | `edge`, `main` | `grip`: `main`, building the adapters and handing them to the commands; `self-update` | all |
 
@@ -26,16 +26,15 @@ Each crate's list is closed and exact ([D-0023](decisions.md)). A crate's row is
 | `gripsack-kernel` | — | — | — |
 | `gripsack-manifest` | `toml`, `sha2` | — | — |
 | `gripsack-engine` | `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd`, `crc32fast`, `hex`, `url`, `thiserror`, `serde`, `serde_json` | — | — |
-| `gripsack-host` | `cap-std`, `rustix`, `libc`, `ureq`, `rustls`, `rustls-native-certs`, `webpki-roots`, `url`, `httpdate`, `parking_lot`, `sha2`, `tempfile`, `thiserror` | — | — |
+| `gripsack-host` | `rustix`, `libc`, `ureq`, `rustls`, `rustls-native-certs`, `webpki-roots`, `url`, `httpdate`, `parking_lot`, `sha2`, `tempfile`, `thiserror` | — | — |
 | `gripsack-cli` | `clap`, `owo-colors`, `annotate-snippets` | — | — |
-| `gripsack` | `clap` | — | #501: `sha2`, `flate2`, `tar`, `ureq`, `rustls`, `rustls-native-certs`, `url`, `libc`, `rustix`, `tempfile` |
+| `gripsack` | `clap` | — | — |
 | `gripsack-fuzz` | `libfuzzer-sys`, `tempfile` | — | — |
 
-- **Dev-dependencies:** `tempfile` and `libc`, in any crate but the kernel, which has none. Tauten does not see dev-dependencies; the script checks them.
+- **Dev-dependencies:** `tempfile` and `libc`, in any crate but the kernel, which has none, and `tar` and `flate2`, with which the binary's diagnostics fixtures build archives. Tauten does not see dev-dependencies; the script checks them.
 - **Engine, in use:** the decoders, of which `bzip2` and `zstd` also open the two forms of a Conda archive; `crc32fast` checks zip entries; `hex` prints digests; `url` finds the last path segment of a download's URL (`fetch/download.rs`); `thiserror` derives the one error enum per module; `serde` and `serde_json` are the frames of the helper protocol and a Conda package's `info/paths.json` and `info/link.json`, and nothing else (the manifest and the lock are lowered by hand, D-0004).
-- **Host, in use:** `rustls-native-certs` and `webpki-roots` are the trust roots; `url` and `httpdate` parse what HTTP returns; `parking_lot` is the timed mutex of the per-host cooldown table; `sha2` hashes a body while it streams; `tempfile` is the unlinked file behind `Spool` (`net/spool.rs`, `TempSpool`); `serde` and `serde_json` read release lists and helper frames.
+- **Host, in use:** `rustls-native-certs` and `webpki-roots` are the trust roots; `url` and `httpdate` parse what HTTP returns; `parking_lot` is the timed mutex of the per-host cooldown table; `sha2` hashes a body while it streams; `tempfile` is the unlinked file behind `Spool` (`net/spool.rs`, `TempSpool`).
 - **CLI, in use:** `clap` reads the command line; `owo-colors` colours the words of a status line; `annotate-snippets` lays a diagnostic out as rustc does (`render.rs`, #474).
-- **Binary, carried:** `self-update` has its own HTTP and archive stack until its effects are behind `Net` and `Fs` (#501).
 - rustls only: no crate, and no resolved graph of the helper, may contain `openssl`, `openssl-sys` or `native-tls`.
 
 ## Code
@@ -112,7 +111,7 @@ What the code has today:
 - `git` runs through `Spawn` (`lock/git.rs`, over the pure `fetch/git.rs`), with `PATH` and `HOME` from `Host`, the proxy and certificate variables from `NetSettings`, and no other variable of the caller. The Conda helper runs through `Spawn` too (`fetch/conda/helper.rs`), with the proxy and certificate variables and nothing else, not even `PATH` and `HOME`. Its `Spawn` is a capability of its own, `HelperProcess`, beside the one for `git` and hooks: the host's `proc/conda.rs` (`PinnedHelper` over `HelperSpawn`), which starts only the helper whose bytes hash to the release's pin. Which path that is, the store's copy or `GRIPSACK_CONDA_HELPER`, the engine finds (`fetch/conda/locate.rs`); a debug build is given the variable's helper to run unpinned ([store.md](store.md)).
 - `Net` fails with a closed `NetError`: not `https`, a status, too large, out of time, or anything else. `RealNet` spools the body to an unlinked temporary file, follows redirects itself and adds a token's header only while `bearer` gives the caller's index for the URL of that hop; `MemNet` answers canned URLs, holds prefixes and records every request and which ones carried a token. `bearer` is `fetch/bearer.rs` of the engine until `mirror.rs` is in the kernel (#518).
 - `NetSettings` is a value like `Host`, in `port/net.rs`: the proxy and certificate variables of [store.md](store.md) and no other, so no token. The host's `NetEnv` reads the environment once and gives `RealNet` the tokens and the engine the settings.
-- `self-update` still carries its own HTTP, archive and filesystem code in the binary; moving it behind `Net`, `Fs` and `Clock` (`update::replace_binary`, [cli.md](cli.md)) is what remains of #501.
+- `self-update` is `update.rs` of the engine over `Net`, `Fs`, `Spawn`, `Clock` and `Locks` ([cli.md](cli.md)): the release through `Net`, so the proxy, the certificates and a token reach it as they reach every request; the new binary written beside the installed one, asked its version and renamed over it. The binary builds its adapters: the lock is a file in the installation's directory.
 - Filesystem errors are `io::Error` with the platform errno. `MemFs` produces them through `port/errno.rs`, a local table, because the engine may not depend on `rustix` or `libc`.
 - `MemFs` cuts a protocol after every effect (`explore`: kill, and every subset of the pending updates under power loss) and lands another process's write before a chosen operation (`inject`), which is how a test places an edit between a check and an exchange. A power-loss witness names each lost update, so the two sides of a rename or an exchange across directories are told apart.
 - `MemFs` refuses what Linux refuses a user who is not root: adding or removing an entry in a directory whose owner may not write it, and moving such a directory to another parent. A protocol that only root could run fails in the crash explorer and not first on a host. `Fs::set_dir_mode` is `fchmod` on a pinned directory, durable after `sync_dir` of it (D-0051).

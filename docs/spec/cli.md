@@ -6,7 +6,7 @@
 
 ## Code
 
-`gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `output.rs` (`Output`, the only place a command writes), `render.rs` (diagnostics as text and JSON), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else), `commands/mod.rs`, `commands/self_update.rs` and `commands/self_update/` (carried with its own HTTP stack until its effects are behind ports, #501). `gripsack-engine`: `update.rs`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
+`gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `output.rs` (`Output`, the only place a command writes), `render.rs` (diagnostics as text and JSON), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else), `commands/mod.rs`, `commands/self_update.rs` (the adapters `update::self_update` is given). `gripsack-engine`: `update.rs` and `update/tests.rs`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
 
 ## Interface
 
@@ -37,7 +37,7 @@ pub enum Outcome { Done, Difference }                                     // Dif
 pub fn status(result: &Result<Outcome, Report>) -> u8;                    // 0, 1 or 2
 ```
 
-A command prints nothing: it writes to the `Output` it is given, and no file of `gripsack-cli` has a `print` (clippy's `print_stdout` and `print_stderr` are denied with no exception). `dispatch` renders the `Report` a command returns and decides the exit status. `self-update` is the exception that #501 ends: the binary runs it, it writes to the same `Output`, and a failure is one `grip: MESSAGE` line and no diagnostic.
+A command prints nothing: it writes to the `Output` it is given, and no file of `gripsack-cli` has a `print` (clippy's `print_stdout` and `print_stderr` are denied with no exception). `dispatch` renders the `Report` a command returns and decides the exit status. `self-update` is the exception: the binary runs it, because it builds the adapters of its own (a lock in the installation's directory, a `Spawn` that asks a binary its version), and the work is the engine's (`update.rs`, every effect through a port). It writes to the same `Output`, and a failure is one `grip: MESSAGE` line and no diagnostic.
 
 ## Commands
 
@@ -56,7 +56,7 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `generations`, `status` | home | `state::read` | — | lifecycle shared |
 | `gc` | — | `gc::collect`; `gc::preview` with `--dry-run` | `Fs` | lifecycle, store |
 | `doctor` | — | `store::verify`; with `--repair`, `gc`-style removal of corrupt objects | `Fs` with `--repair` | lifecycle, store |
-| `self-update` | — | `update::replace_binary` | `Fs`, `Net`, `Clock` | — |
+| `self-update` | — | `update::self_update`, `update::replace_binary` | `Fs`, `Net`, `Spawn`, `Clock`, `Locks` | its own, beside the binary |
 
 Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `remove`, `adopt`, `env`, `hook`. They are not listed in `--help`. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
 
@@ -95,7 +95,7 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 | `doctor` | `--store`, `--repair` |
 | `self-update` | `--check`, `--reinstall`, `--version VERSION` |
 
-`-e ENV` is also `--env ENV`; `default` names the default environment. No other option has a second spelling: `-C` and `--yes` have no long or short form. `self-update --reinstall` replaces the installed release with itself and `--version VERSION` installs that release and never an older one; the two are the installer's and come from 0.63.
+`-e ENV` is also `--env ENV`; `default` names the default environment. No other option has a second spelling: `-C` and `--yes` have no long or short form. `self-update --reinstall` replaces the installed release with itself and `--version VERSION` installs that release and never an older one; the two are the installer's and come from 0.63. Without `--version`, `self-update` follows the API's `releases/latest`, which never names a pre-release, and refuses one; `--version` may name a pre-release (`1.0.0-rc.2`). Versions are ordered as semver orders them: a pre-release before its release, numeric identifiers as numbers (`rc.2 < rc.10`).
 
 **Exit status:** 0 success; 1 a `--check` found a difference (the lock would change, a pin would move, `apply` would do something, a newer release exists); 2 anything else: every `Report`, and a command line that clap refuses. Warnings alone are 0. `run` and `shell` return the command's own status, whatever it is.
 

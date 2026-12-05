@@ -13,6 +13,20 @@ User-visible changes per release. Design decisions live in the
   ELF reader, the serialisable process receipt and the operator-environment
   capture. The helper still runs from a sealed image in a closed environment
   ([#550](https://github.com/gripsack-dev/gripsack/issues/550)).
+- `self-update`'s own HTTP stack, and the cap-std filesystem primitives carried
+  from 0.63 that only it still used
+  ([#501](https://github.com/gripsack-dev/gripsack/issues/501)).
+
+### Changed
+
+- **`grip self-update` reaches GitHub like every other request.** It finds the
+  newest release through the API's `releases/latest`, with `GH_TOKEN` when one
+  is set, and downloads through the same client as `sync`: it honours
+  `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, `SSL_CERT_FILE` and `SSL_CERT_DIR`.
+  `--version` may now name a pre-release such as `1.0.0-rc.2`, and versions
+  are ordered as semver orders them, so `rc.10` is after `rc.2`
+  ([#501](https://github.com/gripsack-dev/gripsack/issues/501),
+  [#520](https://github.com/gripsack-dev/gripsack/issues/520)).
 
 
 ## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze
