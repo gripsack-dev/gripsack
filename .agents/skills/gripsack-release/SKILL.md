@@ -7,8 +7,10 @@ description: Qualify exact-source Gripsack artifacts locally and publish an immu
 
 A release is the local Buildbot qualification green on the exact source,
 then one script that uploads those same bytes ([RFC 0056](../../../docs/rfcs/2026-11-08-verified-foundation.md) §2 rule 6). Core
-and the Conda helper share one version (a pre-release such as `1.0.0-dev` is an
-ordinary version string). Publication is manual, unsigned and GitHub-asset-only;
+and the Conda helper share one version. A pre-release such as `1.0.0-rc.1` (a
+candidate, D-0063) is qualified and published from `release/X.Y.Z` instead of
+`main`, as a GitHub pre-release that is never marked latest, so the installer
+and `self-update` (both resolve `/releases/latest`) never offer it. Publication is manual, unsigned and GitHub-asset-only;
 no npm/crates.io publication.
 
 ## Sequence
@@ -39,7 +41,8 @@ no npm/crates.io publication.
    python3 scripts/release.py publish <candidate_id> --notes NOTES.md          # dry run
    python3 scripts/release.py publish <candidate_id> --notes NOTES.md --yes    # publish
    ```
-   `publish` refuses an existing tag, a commit not on origin/main or a missing
+   `publish` refuses an existing tag, a commit not on origin/main (origin/release/X.Y.Z
+   for a pre-release) or a missing
    status; copies the archived qualified bytes (digest-checked), re-verifies
    them, creates `core-vX.Y.Z` at the qualified commit and reads every asset back.
 4. Check a public install by hand: download the tarball + `.sha256`, install
