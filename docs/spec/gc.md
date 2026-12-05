@@ -61,7 +61,7 @@ A crash in step 4 leaves either the object in the store or debris in `staging/`;
 
 | ID | Statement | Kind | Evidence |
 |---|---|---|---|
-| `T5` | `plan.delete` contains no digest named by a retained manifest (as an entry or as displaced) or by `roots` | lean | `Gripsack.Kernel.Retention.plan_deletes_nothing_live`; until #507, `Gripsack.Kernel.plan_delete_spec` over the carried `plan_delete` |
+| `T5` | `plan.delete` contains no digest named by a retained manifest (as an entry or as displaced) or by `roots` | lean | `Gripsack.Kernel.Retention.plan_deletes_nothing_live`; until #507, `Gripsack.Kernel.plan_delete_spec` over the carried `plan_delete`, with `Gripsack.Kernel.closure_spec`, `Gripsack.Kernel.rooted_spec` and `Gripsack.Kernel.admit_gc_spec` |
 | `GC-1` | `plan.prune` never contains `current`, `pending`, or one of the newest `keep` generations | lean | `Gripsack.Kernel.Retention.plan_prunes_only_old`; until #507, `Gripsack.Kernel.plan_prune_spec` over the carried `plan_prune` |
 | `GC-2` | `plan.delete` is a subset of `objects`, and `plan` with `keep` at least the number of generations prunes nothing | lean | `Gripsack.Kernel.Retention.plan_within_inventory` |
 | `GC-3` | The inventory the engine builds contains every root kind of the table above | test | `crates/gripsack-engine/tests/gc.rs::every_root_kind_pins` |

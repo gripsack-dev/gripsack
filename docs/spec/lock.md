@@ -111,6 +111,7 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 | `LOCK-11` | `admits(target, needs)` is true exactly when `needs` is not greater than `target`, the parts compared as numbers from the left, so `2.9` is less than `2.28` | lean | `Gripsack.Kernel.Version.admits_iff_le` |
 | `LOCK-12` | With `[defaults] glibc`, two machines with different glibc write the same lock, and a download that needs more than the stated glibc is refused on both | test | `crates/gripsack-engine/tests/lock.rs::stated_glibc_is_host_independent` |
 | `LOCK-13` | A tool with `host` is listed and fetched from that host's API and from no other host, and its download and tree are checked against the lock as for github.com | test | `e2e/test_github_host.py::enterprise_release` |
+| `LOCK-14` | `unknown` returns exactly the names `Update` asks to move that are not declared, in the request's order (`E0221`) | lean | `Gripsack.Kernel.Lock.unknown_spec` |
 
 ## Errors
 

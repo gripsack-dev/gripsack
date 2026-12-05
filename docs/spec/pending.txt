@@ -1,12 +1,13 @@
-# Claims whose evidence, and Code paths whose file, do not exist yet, each with
-# the issue that delivers it: `ID-or-path #issue`. scripts/check_spec.py fails
-# on a line whose evidence or path exists, so this file only shrinks. It is
-# empty before 1.0.0 is released (docs/spec/README.md).
+# Claims whose evidence, Code paths whose file and codes of the table in cli.md
+# whose `Code` do not exist yet, each with the open issue that delivers it:
+# `ID-or-path-or-code #issue`. scripts/check_spec.py fails on a line whose
+# evidence, path or code exists, and with --issues on one whose issue is closed,
+# so this file only shrinks. It is empty before 1.0.0 is released
+# (docs/spec/README.md).
 
 # select.md
 
 # manifest.md
-MAN-7 #463
 
 # lock.md
 
@@ -15,18 +16,18 @@ MAN-7 #463
 # deploy.md
 DEP-8 #501
 DEP-12 #529
-DEP-15 #478
-DEP-22 #481
+DEP-15 #485
+DEP-22 #485
 proofs/Model/ #490
 
 # env.md
-ENV-8 #525
+ENV-8 #476
 ENV-9 #326
 
 # machines.md
-MACH-9 #478
-MACH-10 #478
-MACH-11 #478
+MACH-9 #484
+MACH-10 #561
+MACH-11 #485
 
 # gc.md
 T5 #507
@@ -38,3 +39,7 @@ GC-6 #507
 
 # cli.md
 CLI-6 #484
+E0601 #489
+E0602 #507
+E0603 #507
+E0901 #474

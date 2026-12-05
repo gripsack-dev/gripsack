@@ -7,7 +7,10 @@ Standard library only. The rules, by their README row:
 1. Claim IDs are unique; a claim has exactly one kind (lean, tlc, type, test or
    assume) and evidence. A claim row outside a claims table is an error.
 2. A `lean` claim names theorems that are declared under `proofs/` and listed
-   in the `claims` of `proofs/Audit.lean`.
+   in the `claims` of `proofs/Audit.lean`, and some mutant of
+   `proofs/mutants.py` fails in a theorem they reach.
+3. Every theorem of that list is cited by a claim, and every mutant fails in
+   a theorem that a cited theorem reaches.
 4. A `tlc` claim names a model that exists and an invariant its `.cfg` lists.
 5. A `test` claim names a file and a function that exist, and the file carries
    the marker `claim: ID`.
@@ -15,6 +18,16 @@ Standard library only. The rules, by their README row:
 7. Every Rust file under `crates/` starts with `//! Spec: docs/spec/NAME.md`,
    that spec exists and, for a file under `src/`, lists it under **Code**;
    every path a spec lists under **Code** exists.
+8. Every `Code` of `gripsack-manifest::diag` is in the table of codes of
+   `docs/spec/cli.md` and has a fixture under
+   `crates/gripsack/tests/fixtures/diagnostics/`; every code of that table is
+   a `Code`.
+
+A theorem reaches the theorems its statement and proof name, resolved in its
+namespaces as Lean does, and, when its proof uses the `step` tactic, every
+`@[step]` theorem of its file and the files that file imports; then
+transitively. This over-approximates what the proof term uses and needs no
+Lean: the `proofs` gate builds every mutant and checks where it fails.
 
 And the corpora of `tests/corpus/assets/` and `tests/corpus/trees/` are well
 formed and append-only (SEL-9): every row of `expected.tsv` is covered by a
@@ -22,16 +35,19 @@ seal in `sealed.txt`, and a seal no longer matches once a row under it, or
 the list a row names, is changed, moved or removed. `--seal` prints the line
 that seals new rows.
 
-Evidence or code that does not exist yet is listed in `docs/spec/pending.txt`
-as `ID-or-path #issue`. An entry whose evidence or path exists, or that names
-nothing a spec states, is an error, so the file can only shrink.
-
-Rules 3 and 8, the mutant half of rule 2 and the closed-issue rule for pending
-entries are not checked here yet.
+Evidence, code or a code of the table that does not exist yet is listed in
+`docs/spec/pending.txt` as `ID-or-path-or-code #issue`. An entry whose
+evidence, path or code exists, or that names nothing a spec states, is an
+error, so the file can only shrink. With `--issues FILE`, a list of the
+numbers of closed issues (one a line, as `gh issue list --state closed --json
+number --jq '.[].number'` prints them), an entry whose issue is closed is an
+error too. The gate runs offline and does not pass the list; `python3
+scripts/local_ci.py test` fetches it on the host and runs this script with it.
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import re
 import sys
@@ -57,6 +73,15 @@ MARKER_SUFFIXES = {".rs", ".py", ".lean", ".tla", ".cfg", ".sh"}
 SKIPPED_DIRS = {"target", ".lake", ".venv", "__pycache__", "node_modules", "vendor", "Extracted"}
 # These two quote markers as examples and plant them in scratch trees.
 MARKER_EXEMPT = {"scripts/check_spec.py", "scripts/test_check_spec.py"}
+MUTANTS = Path("proofs/mutants.py")
+DIAG = Path("crates/gripsack-manifest/src/diag.rs")
+CODES_SPEC = SPEC_DIR / "cli.md"
+FIXTURES = Path("crates/gripsack/tests/fixtures/diagnostics")
+DIAG_CODE = re.compile(r"\b([EW]\d{4})\b")
+LEAN_DECLARATION = re.compile(
+    r"^\s*(?:@\[([^\]]*)\]\s*)?(?:(?:private|protected|noncomputable|partial|unsafe)\s+)*"
+    r"(theorem|lemma|def|abbrev|instance|structure|inductive|class|opaque|axiom|example)\b\s*([^\s({:\[]+)?"
+)
 ASSET_CORPUS = Path("tests/corpus/assets")
 TREE_CORPUS = Path("tests/corpus/trees")
 ASSET_COLUMNS = ["release", "repo", "tag", "result", "pin", "asset"]
@@ -215,6 +240,157 @@ def audited(root: Path) -> set[str]:
     return set(re.findall(r"``([\w.]+)", listed.group(1))) if listed else set()
 
 
+@dataclass
+class Theorem:
+    module: str
+    namespaces: list[str]
+    body: list[str]
+    step: bool  # tagged `@[step]`, so the `step` tactic may use it unnamed
+
+
+def lean_declarations(root: Path) -> tuple[dict[str, Theorem], dict[str, list[str]]]:
+    """The theorems under proofs/ with their text, and each file's imports."""
+    theorems: dict[str, Theorem] = {}
+    imports: dict[str, list[str]] = {}
+    for path in walk(root, "proofs", {".lean"}):
+        module = ".".join(path.relative_to(root / "proofs").with_suffix("").parts)
+        imports[module] = []
+        stack: list[str] = []
+        current: Theorem | None = None
+        attributes = ""
+        for line in path.read_text().splitlines():
+            imported = re.match(r"import\s+(\S+)", line)
+            opened = re.match(r"\s*namespace\s+(\S+)", line)
+            closed = re.match(r"\s*end\s+(\S+)", line)
+            alone = re.fullmatch(r"\s*@\[([^\]]*)\]\s*", line)
+            declared = LEAN_DECLARATION.match(line)
+            if imported:
+                imports[module].append(imported.group(1))
+            elif alone:
+                attributes += "," + alone.group(1)
+            elif opened:
+                stack.append(opened.group(1))
+                current, attributes = None, ""
+            elif closed and stack and stack[-1] == closed.group(1):
+                stack.pop()
+                current, attributes = None, ""
+            elif declared:
+                tags = {tag.strip() for tag in f"{declared.group(1) or ''},{attributes}".split(",")}
+                current, attributes = None, ""
+                if declared.group(2) in ("theorem", "lemma") and declared.group(3):
+                    current = Theorem(module, list(stack), [line[declared.end():]], "step" in tags)
+                    theorems[".".join([*stack, declared.group(3)])] = current
+            elif current is not None:
+                current.body.append(line)
+    return theorems, imports
+
+
+def reach_map(root: Path) -> dict[str, set[str]]:
+    """Every theorem under proofs/ with the theorems it reaches, itself included."""
+    theorems, imports = lean_declarations(root)
+
+    def imported(module: str) -> set[str]:
+        seen, todo = {module}, [module]
+        while todo:
+            for other in imports.get(todo.pop(), []):
+                if other not in seen:
+                    seen.add(other)
+                    todo.append(other)
+        return seen
+
+    named: dict[str, set[str]] = {}
+    for name, theorem in theorems.items():
+        text = "\n".join(theorem.body)
+        found: set[str] = set()
+        for token in set(re.findall(r"[A-Za-z_][\w'.]*", text)):
+            token = token.strip(".")
+            for depth in range(len(theorem.namespaces), -1, -1):
+                candidate = ".".join([*theorem.namespaces[:depth], token])
+                if candidate in theorems:
+                    found.add(candidate)
+                    break
+        if re.search(r"\bstep\b", text):
+            modules = imported(theorem.module)
+            found |= {other for other, it in theorems.items() if it.step and it.module in modules}
+        named[name] = found
+    reach: dict[str, set[str]] = {}
+    for name in theorems:
+        seen, todo = {name}, [name]
+        while todo:
+            for other in named.get(todo.pop(), ()):
+                if other not in seen:
+                    seen.add(other)
+                    todo.append(other)
+        reach[name] = seen
+    return reach
+
+
+def read_mutants(root: Path) -> tuple[dict[str, tuple[str, ...]], list[str]]:
+    """The `MUTANTS` of proofs/mutants.py: each name with the theorems it must fail in."""
+    path = root / MUTANTS
+    if not path.is_file():
+        return {}, []
+    mutants: dict[str, tuple[str, ...]] = {}
+    for node in ast.parse(path.read_text()).body:
+        if not (isinstance(node, ast.Assign) and any(getattr(target, "id", None) == "MUTANTS" for target in node.targets)):
+            continue
+        for call in getattr(node.value, "elts", []):
+            arguments = {keyword.arg: keyword.value for keyword in getattr(call, "keywords", [])}
+            positional = getattr(call, "args", [])
+            name = positional[0] if positional else arguments.get("name")
+            fails = positional[4] if len(positional) > 4 else arguments.get("fails")
+            try:
+                mutants[ast.literal_eval(name)] = tuple(ast.literal_eval(fails))
+            except (ValueError, TypeError, SyntaxError):
+                return mutants, [f"{MUTANTS}:{call.lineno}: a mutant's name and `fails` are not literals"]
+    return mutants, []
+
+
+def code_table(text: str) -> set[str]:
+    """The codes of the table under `## Codes`; `A` to `B` is every code between."""
+    lines = text.splitlines()
+    try:
+        start = lines.index("## Codes") + 1
+    except ValueError:
+        return set()
+    section = []
+    for line in lines[start:]:
+        if line.startswith("## "):
+            break
+        section.append(line)
+    body = "\n".join(section)
+    codes = set(DIAG_CODE.findall(body))
+    for first, last in re.findall(r"`([EW]\d{4})` to `([EW]\d{4})`", body):
+        codes |= {f"{first[0]}{number:04d}" for number in range(int(first[1:]), int(last[1:]) + 1)}
+    return codes
+
+
+def code_enum(root: Path) -> tuple[dict[str, str], list[str]]:
+    """Each variant of `Code` by its code, from the doc line above it that starts with the code."""
+    path = root / DIAG
+    text = path.read_text()
+    start = text.find("pub enum Code {")
+    if start < 0:
+        return {}, [f"{DIAG}: no `pub enum Code`"]
+    body = text[start:text.find("\n}", start)]
+    codes: dict[str, str] = {}
+    issues: list[str] = []
+    documented = re.compile(r"///\s*`([EW]\d{4})`[^\n]*\n(?:\s*///[^\n]*\n|\s*#\[[^\n]*\n)*\s*(\w+)\s*=\s*(\d+),")
+    found = {match.group(2): match for match in documented.finditer(body)}
+    for variant, number in re.findall(r"^\s*(\w+)\s*=\s*(\d+),", body, re.M):
+        match = found.get(variant)
+        if match is None or int(match.group(1)[1:]) != int(number):
+            issues.append(f"{DIAG}: `Code::{variant} = {number}` is not under a `/// `E{int(number):04d}`:` or `W` line of its number")
+        else:
+            codes[match.group(1)] = variant
+    return codes, issues
+
+
+def read_closed(path: Path) -> set[str]:
+    """`#N` for each number of the list of closed issues."""
+    return {f"#{match.group(1)}" for match in re.finditer(r"^\s*#?(\d+)\s*$", path.read_text(), re.M)}
+
+
 def read_pending(root: Path) -> tuple[dict[str, str], list[str]]:
     entries: dict[str, str] = {}
     issues: list[str] = []
@@ -235,7 +411,18 @@ def read_pending(root: Path) -> tuple[dict[str, str], list[str]]:
     return entries, issues
 
 
-def missing_evidence(claim: Claim, root: Path, theorems: set[str], audit: set[str]) -> list[str]:
+@dataclass(frozen=True)
+class Proofs:
+    theorems: set[str]                  # declared under proofs/
+    audit: set[str]                     # the claims list of proofs/Audit.lean
+    reach: dict[str, set[str]]          # theorem -> the theorems it reaches
+    mutants: dict[str, tuple[str, ...]]  # mutant -> the theorems it fails in
+
+    def reached(self, names: list[str]) -> set[str]:
+        return set().union(*(self.reach.get(name, {name}) for name in names))
+
+
+def missing_evidence(claim: Claim, root: Path, proofs: Proofs) -> list[str]:
     """What the claim's primary evidence names and the tree does not have."""
     names = primary(claim.evidence)
     missing: list[str] = []
@@ -244,10 +431,13 @@ def missing_evidence(claim: Claim, root: Path, theorems: set[str], audit: set[st
         if not cited:
             missing.append("no theorem named (a full name starting with `Gripsack.`)")
         for name in cited:
-            if name not in theorems:
+            if name not in proofs.theorems:
                 missing.append(f"theorem {name} is not declared under proofs/")
-            elif name not in audit:
+            elif name not in proofs.audit:
                 missing.append(f"theorem {name} is not in the claims list of proofs/Audit.lean")
+        reached = proofs.reached(cited)
+        if cited and not missing and not any(reached & set(fails) for fails in proofs.mutants.values()):
+            missing.append(f"no mutant of {MUTANTS} fails in a theorem that {', '.join(cited)} reaches")
     elif claim.kind == "tlc":
         cited = [name for name in names if name.startswith("models/")]
         if not cited:
@@ -417,7 +607,8 @@ def sealed_corpus(root: Path, corpus: Path) -> list[str]:
 
 
 
-def check(root: Path) -> list[str]:
+def check(root: Path, closed: set[str] | None = None) -> list[str]:
+    """Every drift in the tree at `root`; `closed` is the issues known to be closed."""
     issues: list[str] = []
     spec_dir = root / SPEC_DIR
     specs = {path.name: path.read_text() for path in sorted(spec_dir.glob("*.md"))} if spec_dir.is_dir() else {}
@@ -440,7 +631,9 @@ def check(root: Path) -> list[str]:
 
     # Rules 1, 2, 4, 5.
     claims: dict[str, Claim] = {}
-    theorems, audit = lean_theorems(root), audited(root)
+    mutants, mutant_issues = read_mutants(root)
+    issues.extend(mutant_issues)
+    proofs = Proofs(lean_theorems(root), audited(root), reach_map(root), mutants)
     for name, text in specs.items():
         found, table_issues = read_claims(text, str(SPEC_DIR / name))
         issues.extend(table_issues)
@@ -450,7 +643,17 @@ def check(root: Path) -> list[str]:
                 continue
             claims[claim.id] = claim
             if claim.kind in ("lean", "tlc", "test") and claim.evidence.strip():
-                settle(claim.id, missing_evidence(claim, root, theorems, audit), claim.where, f"claim {claim.id}")
+                settle(claim.id, missing_evidence(claim, root, proofs), claim.where, f"claim {claim.id}")
+
+    # Rule 3: a theorem is cited when a claim's evidence names it, the weaker
+    # evidence after a semicolon included.
+    cited = {name for claim in claims.values() for name in TICKED.findall(claim.evidence) if name.startswith("Gripsack.")}
+    for name in sorted(proofs.audit - cited):
+        issues.append(f"proofs/Audit.lean: theorem {name} is in the claims list and cited by no claim of {SPEC_DIR}")
+    reached = proofs.reached(sorted(cited))
+    for mutant, fails in proofs.mutants.items():
+        if not reached & set(fails):
+            issues.append(f"{MUTANTS}: mutant {mutant} fails in {', '.join(fails) or 'nothing'}, which no theorem a claim cites reaches")
 
     # Rule 6.
     for top in MARKER_ROOTS:
@@ -484,8 +687,26 @@ def check(root: Path) -> list[str]:
         ):
             issues.append(f"{relative}: {header.group(1)} does not list this file under Code")
 
+    # Rule 8.
+    if (root / DIAG).is_file():
+        enum, enum_issues = code_enum(root)
+        issues.extend(enum_issues)
+        table = code_table(specs.get(CODES_SPEC.name, ""))
+        fixtures = {path.name.split("-", 1)[0] for path in (root / FIXTURES).iterdir()} if (root / FIXTURES).is_dir() else set()
+        for code, variant in sorted(enum.items()):
+            if code not in table:
+                issues.append(f"{DIAG}: `{code}` (`Code::{variant}`) is not in the table of codes of {CODES_SPEC}")
+            if code not in fixtures:
+                issues.append(f"{DIAG}: `{code}` (`Code::{variant}`) has no fixture `{FIXTURES}/{code}-WHAT/`")
+        for code in sorted(table):
+            settle(code, [] if code in enum else ["it is no variant of `Code`"], str(CODES_SPEC), f"code {code}")
+
     for key in sorted(set(pending) - used):
-        issues.append(f"{PENDING}: {key} is not a claim with checked evidence or a Code path of any spec")
+        issues.append(f"{PENDING}: {key} is not a claim with checked evidence, a Code path of any spec or a code of {CODES_SPEC}")
+    if closed is not None:
+        for key, issue in sorted(pending.items()):
+            if issue in closed:
+                issues.append(f"{PENDING}: {key} waits for {issue}, which is closed; name the open issue that delivers it, or deliver it")
     issues.extend(corpus_append_only(root))
     return issues
 
@@ -496,7 +717,7 @@ SCRATCH_SPEC = """# Toy
 
 ## Code
 
-`gripsack-kernel`: `toy.rs`, `later.rs`. Model: `models/Toy.tla`.
+`gripsack-kernel`: `toy.rs`, `later.rs`. `gripsack-manifest`: `diag.rs`. Model: `models/Toy.tla`.
 
 ## Claims
 
@@ -509,6 +730,31 @@ SCRATCH_SPEC = """# Toy
 | `TOY-5` | It will hold | lean | `Gripsack.Kernel.Toy.later` |
 | `TOY-6` | It is checked end to end | test | `e2e/test_toy.py::flow`; `crates/gripsack-kernel/tests/toy.rs::runs` |
 """
+SCRATCH_CLI = """# Toy commands
+
+## Codes
+
+| Range | Codes |
+|---|---|
+| `E01xx` | `E0101` bad · `W0102` odd |
+
+## Next
+"""
+SCRATCH_DIAG = """//! Spec: docs/spec/toy.md
+pub enum Code {
+    /// `E0101`: bad.
+    Bad = 101,
+    /// `W0102`: odd.
+    #[doc(alias = "odd")]
+    Odd = 102,
+}
+"""
+SCRATCH_MUTANTS = """MUTANTS = (
+    Mutant("toy-helper", "toy.rs", "a", "b", ("Gripsack.Kernel.Toy.helper",)),
+)
+"""
+# The closed issues the self-check knows of.
+SCRATCH_CLOSED = {"#2"}
 SCRATCH_EXPECTED = "".join("\t".join(row) + "\n" for row in [
     ["# release", "repo", "tag", "result", "pin", "asset"],
     ["tools/toy", "o/toy", "v1", "toy-linux-x64-musl.tar.gz", "toy-linux-x64-gnu.tar.gz", "*-gnu.tar.gz"],
@@ -527,7 +773,15 @@ SCRATCH_FILES = {
     "e2e/test_toy.py": "# claim: TOY-6\ndef test_flow():\n    pass\n",
     "models/Toy.tla": "---- MODULE Toy ----\n====\n",
     "models/Toy.cfg": "INVARIANT Safe\n",
-    "proofs/Kernel/Toy.lean": "namespace Gripsack.Kernel.Toy\ntheorem holds : True := trivial\nend Gripsack.Kernel.Toy\n",
+    "proofs/Kernel/Toy.lean": (
+        "namespace Gripsack.Kernel.Toy\ntheorem helper : True := trivial\n"
+        "theorem holds : True := by\n  exact helper\nend Gripsack.Kernel.Toy\n"
+    ),
+    "proofs/mutants.py": SCRATCH_MUTANTS,
+    "docs/spec/cli.md": SCRATCH_CLI,
+    "crates/gripsack-manifest/src/diag.rs": SCRATCH_DIAG,
+    "crates/gripsack/tests/fixtures/diagnostics/E0101-bad/args": "check\n",
+    "crates/gripsack/tests/fixtures/diagnostics/W0102-odd/args": "check\n",
     "proofs/Audit.lean": "def claims : List Name := [\n  ``Gripsack.Kernel.Toy.holds\n]\n",
     "tests/corpus/assets/tools/toy.txt": "toy-linux-x64-gnu.tar.gz\ntoy-linux-x64-musl.tar.gz\ntoy.sha256\n",
     "tests/corpus/assets/sample/a__b.txt": "b-linux-amd64\nb-cli-linux-amd64\nb-lsp-linux-amd64\n",
@@ -576,7 +830,20 @@ def _write(name: str, text: str):
 
 
 def _remove(name: str):
-    return lambda root: (root / name).unlink()
+    def mutate(root: Path) -> None:
+        path = root / name
+        if path.is_dir():
+            for child in path.iterdir():
+                child.unlink()
+            path.rmdir()
+        else:
+            path.unlink()
+    return mutate
+
+
+def _mutant(name: str, theorem: str):
+    """Another mutant, failing in `theorem`."""
+    return _replace("proofs/mutants.py", "\n)\n", f'\n    Mutant("{name}", "toy.rs", "a", "b", ("{theorem}",)),\n)\n')
 
 
 def _both(first, second):
@@ -615,9 +882,35 @@ CASES = [
      "does not list this file under Code"),
     ("a Code path that does not exist", _remove("crates/gripsack-kernel/src/toy.rs"), "Code path crates/gripsack-kernel/src/toy.rs"),
     ("a pending claim whose evidence exists",
-     _both(_replace("proofs/Kernel/Toy.lean", "theorem holds", "theorem later : True := trivial\ntheorem holds"),
-           _replace("proofs/Audit.lean", "holds\n", "holds,\n  ``Gripsack.Kernel.Toy.later\n")),
+     _both(_both(_replace("proofs/Kernel/Toy.lean", "theorem holds", "theorem later : True := trivial\ntheorem holds"),
+                 _replace("proofs/Audit.lean", "holds\n", "holds,\n  ``Gripsack.Kernel.Toy.later\n")),
+           _mutant("toy-later", "Gripsack.Kernel.Toy.later")),
      "TOY-5 is listed as pending but exists"),
+    ("a lean claim whose theorems no mutant reaches", _replace("proofs/Kernel/Toy.lean", "exact helper", "trivial"),
+     "no mutant of proofs/mutants.py fails in a theorem that Gripsack.Kernel.Toy.holds reaches"),
+    ("a lean claim whose only mutant is deleted", _replace("proofs/mutants.py", '    Mutant("toy-helper"', '    # Mutant("toy-helper"'),
+     "no mutant of proofs/mutants.py fails in"),
+    ("an audited theorem no claim cites",
+     _replace("proofs/Audit.lean", "holds\n", "holds,\n  ``Gripsack.Kernel.Toy.helper\n"),
+     "theorem Gripsack.Kernel.Toy.helper is in the claims list and cited by no claim"),
+    ("a mutant that breaks no cited theorem",
+     _both(_replace("proofs/Kernel/Toy.lean", "theorem holds", "theorem orphan : True := trivial\ntheorem holds"),
+           _mutant("toy-orphan", "Gripsack.Kernel.Toy.orphan")),
+     "mutant toy-orphan fails in Gripsack.Kernel.Toy.orphan, which no theorem a claim cites reaches"),
+    ("a mutant whose fails are not literals", _replace("proofs/mutants.py", '("Gripsack.Kernel.Toy.helper",)', "HELPERS"),
+     "are not literals"),
+    ("a Code missing from the table of codes", _replace("docs/spec/cli.md", " · `W0102` odd", ""),
+     "`W0102` (`Code::Odd`) is not in the table of codes"),
+    ("a code of the table that is no Code", _replace("docs/spec/cli.md", "`W0102` odd", "`W0102` odd · `E0103` to `E0104` new"),
+     "code E0104: it is no variant of `Code`"),
+    ("a Code without a fixture", _remove("crates/gripsack/tests/fixtures/diagnostics/E0101-bad"),
+     "`E0101` (`Code::Bad`) has no fixture"),
+    ("a Code under the doc line of another number", _replace("crates/gripsack-manifest/src/diag.rs", "`E0101`", "`E0109`"),
+     "`Code::Bad = 101` is not under"),
+    ("a pending code that exists", _replace("docs/spec/pending.txt", "TOY-5 #1", "TOY-5 #1\nE0101 #1"),
+     "E0101 is listed as pending but exists"),
+    ("a pending entry whose issue is closed", _replace("docs/spec/pending.txt", "TOY-5 #1", "TOY-5 #2"),
+     "TOY-5 waits for #2, which is closed"),
     ("a pending path that exists", _write("crates/gripsack-kernel/src/later.rs", "//! Spec: docs/spec/toy.md\n"),
      "later.rs is listed as pending but exists"),
     ("a pending entry that names nothing", _replace("docs/spec/pending.txt", "TOY-5 #1", "TOY-5 #1\nTOY-8 #1"),
@@ -661,14 +954,14 @@ def self_check() -> list[str]:
     with tempfile.TemporaryDirectory() as scratch:
         clean = Path(scratch) / "clean"
         scratch_tree(clean)
-        control = check(clean)
+        control = check(clean, SCRATCH_CLOSED)
         if control:
             failures.append(f"self-check failed: the clean tree is rejected: {control}")
         for number, (label, mutate, needle) in enumerate(CASES):
             root = Path(scratch) / f"case{number}"
             scratch_tree(root)
             mutate(root)
-            if not any(needle in issue for issue in check(root)):
+            if not any(needle in issue for issue in check(root, SCRATCH_CLOSED)):
                 failures.append(f"self-check failed: {label} is not reported")
     return failures
 
@@ -678,6 +971,8 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--self-check", action="store_true", help="plant one violation of each rule and require its report")
     parser.add_argument("--seal", action="store_true", help="print the line that seals the rows appended to the corpus")
+    parser.add_argument("--issues", type=Path, metavar="FILE",
+                        help="the numbers of the closed issues, one a line: a pending entry naming one fails")
     args = parser.parse_args()
     if args.seal:
         status = 0
@@ -690,7 +985,8 @@ def main() -> int:
             else:
                 print(f"{corpus}/sealed.txt: {len(rows)} {corpus_seal(rows)}")
         return status
-    issues = check(args.root)
+    closed = read_closed(args.issues) if args.issues else None
+    issues = check(args.root, closed)
     if issues:
         for issue in issues:
             print(f"spec drift: {issue}", file=sys.stderr)
@@ -702,7 +998,10 @@ def main() -> int:
                 print(failure, file=sys.stderr)
             return 1
         print(f"ok: {len(CASES)} planted violations all reported")
-    print("ok: specs, claims, proofs, tests, module headers and the corpus agree")
+    if closed is None:
+        print(f"note: no --issues FILE, so no entry of {PENDING} was checked against closed issues "
+              "(the gate is offline; `python3 scripts/local_ci.py test` checks it on the host)")
+    print("ok: specs, claims, proofs, mutants, codes, tests, module headers and the corpus agree")
     return 0
 
 

@@ -89,7 +89,7 @@ The preference is a strict partial order, not a total one. It has to be partial:
 
 | ID | Statement | Kind | Evidence |
 |---|---|---|---|
-| `SEL-1` | `beats` is irreflexive and asymmetric, so at most one candidate beats all others | lean | `Gripsack.Kernel.Select.beats_asymm` |
+| `SEL-1` | `beats` is irreflexive and asymmetric, so at most one candidate beats all others | lean | `Gripsack.Kernel.Select.beats_asymm`, `Gripsack.Kernel.Select.winner_unique` |
 | `SEL-2` | Unique or refuse: `Infer` returns `One i` exactly when `i` is a candidate that beats every other candidate | lean | `Gripsack.Kernel.Select.select_one_iff` |
 | `SEL-3` | Soundness: an inferred `One i` is `linux`, `x64` and not `junk` | lean | `Gripsack.Kernel.Select.select_sound` |
 | `SEL-4` | Determinism: the picked name does not depend on the order of `names` | lean | `Gripsack.Kernel.Select.select_perm` |
@@ -99,9 +99,10 @@ The preference is a strict partial order, not a total one. It has to be partial:
 | `SEL-8` | Conformance: on the 27-tool corpus the rule picks the pinned asset for 26 and the musl build of flyline; on the 217-package corpus it gives the recorded result for each | test | `crates/gripsack-kernel/tests/corpus.rs::assets` |
 | `SEL-9` | Compatibility: a recorded pick in the corpus never changes; the expected file is append-only | test | `scripts/check_spec.py::corpus_append_only` |
 | `SEL-10` | `glob::matches` agrees with a reference matcher (`*` any run, `?` one byte, all else literal) | test | `crates/gripsack-kernel/tests/glob.rs::differential` |
+| `SEL-11` | `classify` and `glob::matches` return on every name and every pattern | lean | `Gripsack.Kernel.Select.classify_total`, `Gripsack.Kernel.Glob.matches_total` |
 | `TREE-1` | `strip` is 1 exactly when all entries share one first component and one of them lies below it | lean | `Gripsack.Kernel.Tree.strip_iff` |
 | `TREE-2` | Every command is a `Program` or `Script`; a `Library` is never a command | lean | `Gripsack.Kernel.Tree.commands_executable` |
-| `TREE-3` | All commands come from the first non-empty tier of `bin/`, root, `usr/bin/`, and the result does not depend on entry order | lean | `Gripsack.Kernel.Tree.commands_one_tier` |
+| `TREE-3` | All commands come from the first non-empty tier of `bin/`, root, `usr/bin/`, and the result does not depend on entry order | lean | `Gripsack.Kernel.Tree.commands_one_tier`, `Gripsack.Kernel.Tree.commands_perm` |
 | `TREE-4` | Conformance: on the 27 archive listings the rule gives the pinned strip and commands for 25, adds `flashfetch` for fastfetch and gives none for flyline | test | `crates/gripsack-kernel/tests/corpus.rs::trees` |
 | `TREE-5` | A bare download is stored executable and exposed as one command exactly when its bytes are an ELF executable or start with `#!`; any other file is stored plain and exposes none | test | `crates/gripsack-engine/tests/infer.rs::bare_download_kind` |
 
