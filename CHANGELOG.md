@@ -92,7 +92,7 @@ freeze at the 1.0.0 tag, not here (D-0063,
   nothing and exits 1 when the lock would change; `lock --check` needs no
   network. `--locked` refuses instead of completing (`E0220`). `sync`, `run`
   and `shell` complete the lock first. A tool the lock keeps keeps its block
-  byte for byte. `conda:` tools cannot be locked yet (`E0307`).
+  byte for byte. `conda:` tools are solved through the Conda helper.
   [#477](https://github.com/gripsack-dev/gripsack/issues/477),
   [#505](https://github.com/gripsack-dev/gripsack/issues/505),
   [#320](https://github.com/gripsack-dev/gripsack/issues/320)
@@ -148,7 +148,7 @@ freeze at the 1.0.0 tag, not here (D-0063,
   the file: another `version` is `E0201`, a tool block that cannot be used is
   `E0202`, and with `--locked` a lock that does not answer the file is
   `E0220`, naming the tools. Keys and tables a newer `grip` wrote are kept
-  byte for byte. Nothing writes a lock yet.
+  byte for byte. `grip lock` writes it.
   [#473](https://github.com/gripsack-dev/gripsack/issues/473)
 - **`grip check` reads `gripsack.toml`.** The 1.0 schema is read in Rust, with
   nothing evaluated: every table of the RFC, tools in the short and the table
