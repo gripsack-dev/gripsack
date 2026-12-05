@@ -1,60 +1,56 @@
 //! Spec: docs/spec/gc.md
 //!
-//! GC retention as a pure kernel (0046 §5.3, 0056 K4): admission, generation
-//! pruning, the retained closure over admitted manifests, and the deletion
-//! set over an admitted inventory. The GC machine (`gc.rs`) sequences these
-//! decisions; this module never touches the filesystem.
+//! Retention: what `grip gc` deletes, as one pure plan over an inventory of
+//! digests and generation numbers (#507). The engine reads the inventory
+//! (generations, the digests each manifest names, the live roots already
+//! expanded, the objects the two roots hold) and carries out the plan it
+//! gets back; this module never touches the filesystem.
 //!
-//! Proved (proofs/Kernel/Retention.lean, proofs/Kernel/Gc.lean):
+//! Proved (proofs/Kernel/Retention.lean):
 //!
-//! - nothing is planned while recovery or activation is pending, and a
-//!   current generation missing from the inventory is refused
-//!   (`admit_gc`'s biconditionals);
-//! - pruned generations are the oldest excess of the inventory, never the
-//!   current generation (`plan_prune`);
-//! - a generation a retained manifest names as its predecessor is in the
-//!   inventory and is retained (`closure`);
-//! - the deletion set is exactly the candidates no root names — no path a
-//!   retained manifest pins, no external root — by position and in order
-//!   (`plan_delete`).
-use crate::{GenerationId, GenerationList, generation::names_generation};
+//! - nothing a retained manifest names, as an entry or as displaced, and
+//!   nothing a root names is deleted (`T5`, `plan_deletes_nothing_live`);
+//! - a pruned generation is none of `current`, `pending` and the newest
+//!   `keep` (`GC-1`, `plan_prunes_only_old`);
+//! - every deleted digest is an object of the inventory, and with `keep` at
+//!   least the number of generations nothing is pruned (`GC-2`,
+//!   `plan_within_inventory`).
+//!
+//! `same_bytes` and `contains_bytes` are byte identities the inference
+//! rules (`select`, `tree`) use; they stay here with their proofs.
+use crate::{Digest, GenerationId, GenerationList, generation::names_generation};
 use alloc::vec::Vec;
 
-/// GC admission (0045 F3): the destructive command's preconditions as a total
-/// function, so a caller cannot forget a check.
-pub enum GcAdmission {
-    /// Inventory is sound and recovery is finished — plan away.
-    Admitted,
-    /// A run marker, recovery records, a quarantine or a pending activation
-    /// exist: blobs held for recovery may be referenced by no manifest, so no
-    /// deletion set is computable. Reconcile first.
-    RecoveryPending,
-    /// The current generation has no directory on disk — corruption;
-    /// "cannot read" must never read as "nothing referenced".
-    CorruptCurrent,
+/// What one generation's manifest names.
+pub struct Pins {
+    pub generation: GenerationId,
+    /// The objects of its entries, its tools, its hook scripts and the
+    /// sources of its links and blocks, with what they depend on.
+    pub entries: Vec<Digest>,
+    /// The objects its entries displaced.
+    pub displaced: Vec<Digest>,
 }
 
-/// Admit or refuse destructive collection. Recovery state wins over inventory
-/// shape: while recovery is pending, even a sound inventory proves nothing
-/// about blobs held only for recovery.
-pub fn admit_gc(
-    recovery_pending: bool,
-    current: Option<GenerationId>,
-    inventory: &GenerationList,
-) -> GcAdmission {
-    if recovery_pending {
-        return GcAdmission::RecoveryPending;
-    }
-    match current {
-        Some(current) => {
-            if contains_generation(inventory.as_slice(), current) {
-                GcAdmission::Admitted
-            } else {
-                GcAdmission::CorruptCurrent
-            }
-        }
-        None => GcAdmission::Admitted,
-    }
+/// The state directory as `gc` read it: digests and numbers only.
+pub struct Inventory {
+    /// Every generation under `generations/`, ascending.
+    pub generations: GenerationList,
+    pub current: Option<GenerationId>,
+    pub pending: Option<GenerationId>,
+    /// One for every manifest that was read.
+    pub manifests: Vec<Pins>,
+    /// What the live roots name, already expanded: project, process and
+    /// environment roots, the records of `roots/displaced/`, and what a live
+    /// prefix or prepared environment depends on.
+    pub roots: Vec<Digest>,
+    /// What `store/` and `private/` hold, in either.
+    pub objects: Vec<Digest>,
+}
+
+/// What `gc` removes: generations, then objects.
+pub struct Plan {
+    pub prune: Vec<GenerationId>,
+    pub delete: Vec<Digest>,
 }
 
 /// Membership over generation identities.
@@ -69,29 +65,100 @@ pub fn contains_generation(haystack: &[GenerationId], needle: GenerationId) -> b
     false
 }
 
-/// Prune exactly the oldest excess prefix except current. Current protection
-/// can retain one extra generation; it never shifts deletion to a newer one.
-/// Inventory admission has already checked strict ascending order.
-pub fn plan_prune(
-    inventory: &GenerationList,
-    current: Option<GenerationId>,
-    keep: Option<usize>,
-) -> Vec<GenerationId> {
-    let generations = inventory.as_slice();
-    let excess = match keep {
-        Some(keep) if generations.len() > keep => generations.len() - keep,
-        _ => 0,
-    };
-    let mut pruned: Vec<GenerationId> = Vec::new();
+/// Byte-exact membership of a digest.
+pub fn contains_digest(haystack: &[Digest], needle: &Digest) -> bool {
     let mut i = 0;
-    while i < excess {
-        let candidate = generations[i];
-        if !names_generation(current, candidate) {
-            pruned.push(candidate);
+    while i < haystack.len() {
+        if haystack[i].same(needle) {
+            return true;
         }
         i += 1;
     }
-    pruned
+    false
+}
+
+/// `candidate` stands at one of the newest `keep` positions of
+/// `generations`.
+pub fn newest(generations: &[GenerationId], keep: usize, candidate: GenerationId) -> bool {
+    let n = generations.len();
+    let mut i = 0;
+    while i < n {
+        if n - i <= keep && generations[i].same(candidate) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// A generation that is kept: one of the newest `keep`, `current` or
+/// `pending`.
+pub fn retained(inv: &Inventory, keep: usize, candidate: GenerationId) -> bool {
+    newest(inv.generations.as_slice(), keep, candidate)
+        || names_generation(inv.current, candidate)
+        || names_generation(inv.pending, candidate)
+}
+
+/// Every generation of the inventory that is not retained, in order.
+pub fn prune(inv: &Inventory, keep: usize) -> Vec<GenerationId> {
+    let generations = inv.generations.as_slice();
+    let mut out: Vec<GenerationId> = Vec::new();
+    let mut i = 0;
+    while i < generations.len() {
+        let candidate = generations[i];
+        if !retained(inv, keep, candidate) {
+            out.push(candidate);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// A manifest whose generation is not pruned names `digest`, as an entry
+/// or as displaced. A manifest of a generation the inventory does not list
+/// is not pruned, so it keeps what it names.
+pub fn pinned(inv: &Inventory, pruned: &[GenerationId], digest: &Digest) -> bool {
+    let mut i = 0;
+    while i < inv.manifests.len() {
+        let pins = &inv.manifests[i];
+        if !contains_generation(pruned, pins.generation)
+            && (contains_digest(&pins.entries, digest) || contains_digest(&pins.displaced, digest))
+        {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// A root or a kept manifest names `digest`.
+pub fn live(inv: &Inventory, pruned: &[GenerationId], digest: &Digest) -> bool {
+    contains_digest(&inv.roots, digest) || pinned(inv, pruned, digest)
+}
+
+/// Every object of the inventory that is not live, in order.
+pub fn unreferenced(inv: &Inventory, pruned: &[GenerationId]) -> Vec<Digest> {
+    let mut out: Vec<Digest> = Vec::new();
+    let mut i = 0;
+    while i < inv.objects.len() {
+        let digest = inv.objects[i];
+        if !live(inv, pruned, &digest) {
+            out.push(digest);
+        }
+        i += 1;
+    }
+    out
+}
+
+/// What `gc` with `keep` removes from the state `inv` describes: the
+/// generations that are not retained, and the objects nothing left names.
+pub fn plan(inv: &Inventory, keep: usize) -> Plan {
+    let pruned = prune(inv, keep);
+    let deleted = unreferenced(inv, &pruned);
+    Plan {
+        prune: pruned,
+        delete: deleted,
+    }
 }
 
 /// Byte-exact identity of two path identities.
@@ -121,188 +188,4 @@ pub fn contains_bytes(haystack: &[Vec<u8>], needle: &[u8]) -> bool {
         i += 1;
     }
     false
-}
-
-/// One generation's manifest as the host admitted it: what it pins.
-pub struct ManifestFacts {
-    pub id: GenerationId,
-    /// The generations its directory-transition and migration receipts
-    /// restore to: rolling back this generation needs them, so they live
-    /// as long as it does.
-    pub predecessors: Vec<GenerationId>,
-    /// The paths it pins: deployed store payloads, their build closures and
-    /// the prior blobs of its entries.
-    pub roots: Vec<Vec<u8>>,
-}
-
-/// What collection does with a generation.
-pub enum Fate {
-    Retained,
-    Retired,
-}
-
-impl Fate {
-    pub fn retained(&self) -> bool {
-        match self {
-            Fate::Retained => true,
-            Fate::Retired => false,
-        }
-    }
-}
-
-/// A read manifest and the fate the GC decided for its generation.
-pub struct Manifest {
-    pub facts: ManifestFacts,
-    pub fate: Fate,
-}
-
-/// Which directory a collection candidate lives in.
-pub enum Scope {
-    /// `store/`: input-addressed payloads.
-    Store,
-    /// `prior/`: blobs of objects gripsack replaced.
-    Prior,
-    /// `generations/.staging-<N>-<pid>`: a publication that died before its
-    /// rename. Nothing ever names one; under the lifecycle session no
-    /// publisher is live.
-    Staging,
-}
-
-/// The object the host inventoried at a candidate's name (filesystem and
-/// inode). The kernel never interprets it; the driver re-checks it before
-/// removing the name.
-pub struct Stamp {
-    pub filesystem: u64,
-    pub inode: u64,
-}
-
-/// One entry of a collectable directory, as inventoried.
-pub struct Candidate {
-    pub scope: Scope,
-    pub path: Vec<u8>,
-    pub stamp: Stamp,
-}
-
-impl Candidate {
-    pub fn path(&self) -> &[u8] {
-        &self.path
-    }
-}
-
-/// This manifest is retained and names `generation` as a predecessor.
-pub fn needs(manifest: &Manifest, generation: GenerationId) -> bool {
-    manifest.fate.retained() && contains_generation(&manifest.facts.predecessors, generation)
-}
-
-/// This manifest is retained and pins `path`.
-pub fn pins(manifest: &Manifest, path: &[u8]) -> bool {
-    manifest.fate.retained() && contains_bytes(&manifest.facts.roots, path)
-}
-
-/// Some retained manifest names `generation` as a predecessor.
-pub fn required(manifests: &[Manifest], generation: GenerationId) -> bool {
-    let mut i = 0;
-    while i < manifests.len() {
-        if needs(&manifests[i], generation) {
-            return true;
-        }
-        i += 1;
-    }
-    false
-}
-
-/// Every predecessor is in the inventory.
-pub fn known(predecessors: &[GenerationId], inventory: &[GenerationId]) -> bool {
-    let mut i = 0;
-    while i < predecessors.len() {
-        if !contains_generation(inventory, predecessors[i]) {
-            return false;
-        }
-        i += 1;
-    }
-    true
-}
-
-/// Why the decided fates do not close.
-pub enum Unclosed {
-    /// A retained generation names a predecessor that is not in the
-    /// inventory: its rollback would have nothing to restore to.
-    MissingPredecessor { generation: GenerationId },
-    /// A retired generation is a retained one's predecessor.
-    Required { generation: GenerationId },
-}
-
-/// The retained set is closed under predecessors: every retained
-/// generation's predecessors are in the inventory, and none is retired.
-pub fn closure(manifests: &[Manifest], inventory: &[GenerationId]) -> Option<Unclosed> {
-    let mut i = 0;
-    while i < manifests.len() {
-        if let Some(unclosed) = closes(manifests, &manifests[i], inventory) {
-            return Some(unclosed);
-        }
-        i += 1;
-    }
-    None
-}
-
-/// One manifest's part of the closure: a retained one's predecessors are
-/// in the inventory, a retired one is no retained one's predecessor.
-pub fn closes(
-    manifests: &[Manifest],
-    manifest: &Manifest,
-    inventory: &[GenerationId],
-) -> Option<Unclosed> {
-    let generation = manifest.facts.id;
-    match manifest.fate {
-        Fate::Retained => {
-            if known(&manifest.facts.predecessors, inventory) {
-                None
-            } else {
-                Some(Unclosed::MissingPredecessor { generation })
-            }
-        }
-        Fate::Retired => {
-            if required(manifests, generation) {
-                Some(Unclosed::Required { generation })
-            } else {
-                None
-            }
-        }
-    }
-}
-
-/// A retained manifest pins `path`.
-pub fn pinned(manifests: &[Manifest], path: &[u8]) -> bool {
-    let mut i = 0;
-    while i < manifests.len() {
-        if pins(&manifests[i], path) {
-            return true;
-        }
-        i += 1;
-    }
-    false
-}
-
-/// `path` is a root: a retained manifest pins it, or the host's external
-/// roots (workspace and schedule roots) name it.
-pub fn rooted(manifests: &[Manifest], external: &[Vec<u8>], path: &[u8]) -> bool {
-    pinned(manifests, path) || contains_bytes(external, path)
-}
-
-/// The deletion set: the positions of the candidates that no root names, in
-/// order.
-pub fn plan_delete(
-    manifests: &[Manifest],
-    external: &[Vec<u8>],
-    candidates: &[Candidate],
-) -> Vec<usize> {
-    let mut deletions: Vec<usize> = Vec::new();
-    let mut i = 0;
-    while i < candidates.len() {
-        if !rooted(manifests, external, candidates[i].path()) {
-            deletions.push(i);
-        }
-        i += 1;
-    }
-    deletions
 }
