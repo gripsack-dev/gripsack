@@ -33,7 +33,7 @@ class Dots:
 
     def generations(self) -> list[int]:
         found = self.state / "generations"
-        return sorted(int(name) for name in os.listdir(found)) if found.exists() else []
+        return sorted(int(name) for name in os.listdir(found) if name.isdigit()) if found.exists() else []
 
     def current(self) -> int | None:
         link = self.state / "current"

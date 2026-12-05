@@ -191,6 +191,10 @@ pub enum Code {
     KeptDisplaced = 512,
     /// `E0513`: a hook's interpreter is a path at which this machine has no executable file.
     NoInterpreter = 513,
+    /// `E0602`: a generation's manifest is missing or cannot be read; `gc` deleted nothing.
+    UnreadableManifest = 602,
+    /// `E0603`: a root file cannot be read; `gc` deleted nothing.
+    UnreadableRoot = 603,
     /// `E0701`: a command that is reserved for a later release, with that release.
     ReservedCommand = 701,
 }
@@ -259,6 +263,8 @@ impl Code {
         Code::NoAtomicExchange,
         Code::KeptDisplaced,
         Code::NoInterpreter,
+        Code::UnreadableManifest,
+        Code::UnreadableRoot,
         Code::ReservedCommand,
     ];
 
@@ -362,6 +368,8 @@ impl Code {
             | Code::DestinationInside
             | Code::MissingObject
             | Code::NoInterpreter
+            | Code::UnreadableManifest
+            | Code::UnreadableRoot
             | Code::StateDirectory
             | Code::ReservedCommand
             | Code::NoWorkspace

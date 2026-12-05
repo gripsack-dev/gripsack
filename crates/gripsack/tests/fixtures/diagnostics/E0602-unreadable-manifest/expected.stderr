@@ -1,0 +1,3 @@
+error[E0602]: the manifest of generation 1 cannot be read: it is missing
+ |
+ = help: nothing was deleted: roll back or apply so that the generation is whole, or move its directory out of `generations/`

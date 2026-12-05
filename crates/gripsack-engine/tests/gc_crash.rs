@@ -1,0 +1,280 @@
+//! Spec: docs/spec/gc.md
+//!
+//! `grip gc` cut at every effect, under a kill and under every power loss
+//! the pending updates allow, and the image checked as the next command
+//! finds it: `store/` and `private/` hold only complete objects, every live
+//! digest is still there, every generation left has its manifest (`GC-5`);
+//! then the next command's recovery and a second collection end where one
+//! uncut collection does, and the next apply gives a number never given.
+
+mod support;
+
+use gripsack_engine::port::{CrashKinds, MemFs, PendingBound, explore};
+use gripsack_engine::store::{Area, Sha256};
+use support::deploy::*;
+use support::gc::*;
+
+fn ensure(ok: bool, what: impl FnOnce() -> String) -> Result<(), String> {
+    if ok { Ok(()) } else { Err(what()) }
+}
+
+fn plan(number: u8) -> Plan {
+    let content = format!("generation {number}\n");
+    Plan::new()
+        .link("~/.a", content.as_bytes())
+        .copy("~/.b", content.as_bytes(), false)
+        .copy("~/.taken", b"ours\n", false)
+}
+
+/// Three generations, the first of which took over a file of the user's;
+/// an object an environment root names, one a record names, one nothing
+/// names, and the root of a process that ended.
+struct Start {
+    fs: MemFs,
+    live: Vec<Sha256>,
+    dead: Vec<Sha256>,
+}
+
+fn start() -> Start {
+    let fs = world();
+    write(&fs, &home(".taken"), b"the user's\n", 0o640);
+    for number in 1..=3 {
+        take_over(&fs, &plan(number)).unwrap();
+    }
+    let rooted = publish(&fs, Area::Shared, "tool", b"rooted\n");
+    root(&fs, "environments", "work", &format!("{rooted}\n"));
+    let recorded = publish(&fs, Area::Private, ".odd", b"recorded\n");
+    record(&fs, "~/.odd", recorded);
+    let loose = publish(&fs, Area::Private, "loose", b"loose\n");
+    let ended = publish(&fs, Area::Shared, "ended", b"ended\n");
+    root(&fs, "processes", "9", &format!("{ended}\n"));
+    // What generation 3 names, and what generations 1 and 2 alone did.
+    let mut live = objects_of(&fs, 3);
+    let dead: Vec<Sha256> = objects_of(&fs, 1)
+        .into_iter()
+        .chain(objects_of(&fs, 2))
+        .filter(|digest| !live.contains(digest))
+        .collect();
+    assert!(!dead.is_empty() && !live.is_empty());
+    live.extend([rooted, recorded]);
+    Start {
+        fs: fs.settled(),
+        live,
+        dead: [loose, ended].into_iter().chain(dead).collect(),
+    }
+}
+
+/// The objects generation `number`'s manifest names that a root holds.
+fn objects_of(fs: &MemFs, number: u64) -> Vec<Sha256> {
+    let Found::File(bytes, _) = found(fs, &format!("{STATE}/generations/{number}/manifest")) else {
+        panic!("generation {number} has no manifest");
+    };
+    let generation = gripsack_engine::deploy::generation::Generation::decode(&bytes).unwrap();
+    let (mut entries, displaced) = gripsack_engine::gc::inventory::pins(&generation);
+    entries.extend(displaced);
+    entries.retain(|digest| held(fs, digest));
+    entries
+}
+
+/// The generation numbers present, and the floor.
+fn numbers(image: &MemFs) -> Vec<u64> {
+    let mut numbers: Vec<u64> = names(image, &format!("{STATE}/generations"))
+        .iter()
+        .filter_map(|name| name.parse().ok())
+        .collect();
+    if let Found::File(bytes, _) = found(image, &format!("{STATE}/generations/high-water")) {
+        numbers.extend(String::from_utf8_lossy(&bytes).trim().parse::<u64>().ok());
+    }
+    numbers
+}
+
+/// What a crash image must hold before anyone recovers it.
+fn safe(image: &MemFs, live: &[Sha256]) -> Result<(), String> {
+    whole(image)?;
+    for digest in live {
+        ensure(held(image, digest), || format!("{digest} is gone"))?;
+    }
+    ensure(kept_user(image), || "the user's file is lost".into())
+}
+
+fn kept_user(image: &MemFs) -> bool {
+    kept(image, b"the user's\n")
+}
+
+/// The next `grip gc` finishes what was cut: the generations and objects
+/// are those of an uncut collection, nothing is left in `staging/`, and
+/// the next apply's number is one never given.
+fn finished(image: &MemFs, start: &Start) -> Result<(), String> {
+    collect(image, 1).map_err(|error| format!("the next collection: {error}"))?;
+    let generations = names(image, &format!("{STATE}/generations"));
+    ensure(generations == ["3", "high-water"], || {
+        format!("generations: {generations:?}")
+    })?;
+    ensure(names(image, &format!("{STATE}/staging")).is_empty(), || {
+        format!("staging: {:?}", names(image, &format!("{STATE}/staging")))
+    })?;
+    for digest in &start.dead {
+        ensure(!held(image, digest), || format!("{digest} is still there"))?;
+    }
+    safe(image, &start.live)?;
+    take_over(image, &plan(4)).map_err(|error| format!("the next apply: {error}"))?;
+    let generations = names(image, &format!("{STATE}/generations"));
+    ensure(generations.contains(&"4".to_owned()), || {
+        format!("the next apply gave {generations:?}")
+    })
+}
+
+// claim: GC-5
+#[test]
+fn every_cut() {
+    let start = start();
+    let explored = explore(
+        &start.fs,
+        CrashKinds::Kill,
+        PendingBound::default(),
+        |fs| collect(fs, 1).map(|_| ()).map_err(|error| gc_io(fs, error)),
+        |image, _| {
+            safe(&image, &start.live)?;
+            finished(&image, &start)
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.cuts > 10, "{explored:?}");
+}
+
+/// Two generations with no entry, small enough that every subset of the
+/// pending updates is tried; rolled back to the first, so `keep` 0 prunes
+/// the newest and only the floor keeps its number. With `loose`, one
+/// object nothing names.
+fn rolled_back(loose: bool) -> (MemFs, Option<Sha256>) {
+    let fs = world();
+    take_over(&fs, &Plan::new().env("a")).unwrap();
+    take_over(&fs, &Plan::new().env("b")).unwrap();
+    rollback(&fs, Some(1)).unwrap();
+    let loose = loose.then(|| publish(&fs, Area::Private, "loose", b"loose\n"));
+    (fs.settled(), loose)
+}
+
+/// One generation and one object nothing names.
+fn loose_object() -> (MemFs, Sha256) {
+    let fs = world();
+    take_over(&fs, &Plan::new().env("a")).unwrap();
+    let loose = publish(&fs, Area::Private, "loose", b"loose\n");
+    (fs.settled(), loose)
+}
+
+/// What every power-loss image must give: whole objects and generations,
+/// generation 1 with its manifest, and a number at least `given` on record.
+fn durable(image: &MemFs, given: u64) -> Result<(), String> {
+    whole(image)?;
+    ensure(
+        matches!(
+            found(image, &format!("{STATE}/generations/1/manifest")),
+            Found::File(..)
+        ),
+        || "generation 1 is gone".into(),
+    )?;
+    let most = numbers(image).into_iter().max().unwrap_or(0);
+    ensure(most >= given, || {
+        format!("{given} can be given again: {:?}", numbers(image))
+    })
+}
+
+/// Under power loss a rename into `staging/` can leave both names: the
+/// recovery sweep must not empty the generation that still stands under
+/// its own name, and the floor is durable before the newest generation
+/// goes.
+// claim: GC-5
+#[test]
+fn every_power_loss() {
+    let (initial, _) = rolled_back(false);
+    let explored = explore(
+        &initial,
+        CrashKinds::PowerLoss,
+        PendingBound(14),
+        |fs| collect(fs, 0).map(|_| ()).map_err(|error| gc_io(fs, error)),
+        |image, _| {
+            durable(&image, 2)?;
+            collect(&image, 0).map_err(|error| format!("the next collection: {error}"))?;
+            durable(&image, 2)?;
+            let generations = names(&image, &format!("{STATE}/generations"));
+            ensure(generations == ["1", "high-water"], || {
+                format!("{generations:?}")
+            })?;
+            ensure(
+                names(&image, &format!("{STATE}/staging")).is_empty(),
+                || "staging".into(),
+            )
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.images > explored.cuts, "{explored:?}");
+}
+
+/// The same for an object: under either of its names it is whole, and the
+/// next collection removes it.
+// claim: GC-5
+#[test]
+fn every_power_loss_of_an_object() {
+    let (initial, loose) = loose_object();
+    let explored = explore(
+        &initial,
+        CrashKinds::PowerLoss,
+        PendingBound(14),
+        |fs| collect(fs, 0).map(|_| ()).map_err(|error| gc_io(fs, error)),
+        |image, _| {
+            durable(&image, 1)?;
+            collect(&image, 0).map_err(|error| format!("the next collection: {error}"))?;
+            durable(&image, 1)?;
+            ensure(!held(&image, &loose), || {
+                "the loose object is still there".into()
+            })?;
+            ensure(
+                names(&image, &format!("{STATE}/staging")).is_empty(),
+                || "staging".into(),
+            )
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.images > explored.cuts, "{explored:?}");
+}
+
+/// `apply`'s pruning, killed or powered off anywhere: generations stay
+/// whole, no object goes, and no number can be given twice.
+#[test]
+fn apply_prune_every_cut() {
+    let (initial, loose) = rolled_back(true);
+    let loose = loose.unwrap();
+    let explored = explore(
+        &initial,
+        CrashKinds::Both,
+        PendingBound(14),
+        |fs| {
+            let state = state(fs)?;
+            let (held, _) = recovered(fs).map_err(|error| io(fs, error))?;
+            gripsack_engine::gc::prune(&held, 0, fs, &state)
+                .map(|_| ())
+                .map_err(|error| gc_io(fs, error))
+        },
+        |image, _| {
+            durable(&image, 2)?;
+            ensure(held(&image, &loose), || "apply deleted an object".into())?;
+            recovered(&image).map_err(|error| format!("recovery: {error}"))?;
+            durable(&image, 2)?;
+            // What a power loss left under two names stays, as a generation
+            // or an object; the next `gc` finishes the prune.
+            collect(&image, 0).map_err(|error| format!("the next collection: {error}"))?;
+            durable(&image, 2)?;
+            let generations = names(&image, &format!("{STATE}/generations"));
+            ensure(generations == ["1", "high-water"], || {
+                format!("{generations:?}")
+            })?;
+            ensure(
+                names(&image, &format!("{STATE}/staging")).is_empty(),
+                || "staging".into(),
+            )
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.cuts > 5, "{explored:?}");
+}

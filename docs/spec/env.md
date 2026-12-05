@@ -21,7 +21,7 @@ impl EnvDigest { pub fn with_trees(self, trees: impl IntoIterator<Item = (&ToolN
 pub fn resolve(m: &Manifest, lock: &Lock, env: Option<&EnvName>, host: &HostFacts) -> Result<ResolvedEnv, Report>;
 
 // gripsack-engine::env
-pub fn open_state(fs: &impl Fs, location: &Path) -> Result<State, EnvError>;             // store/, staging/, envs/, roots/processes/
+pub fn open_state(fs: &impl Fs, location: &Path) -> Result<State, EnvError>;             // store/, staging/, envs/, roots/processes/, roots/projects/
 pub fn host_facts(fs: &impl FsRead, host: &Host, lock: &Lock) -> HostFacts;
 pub fn prepare(env: &ResolvedEnv, caps: &SyncCaps) -> Result<Prepared, EnvError>;         // fetch + envs/DIGEST/
 pub fn roots::pin(p: &Prepared, state: &State, fs: &impl Fs, roots: &impl Locks) -> io::Result<ProcessRoot>;
@@ -55,7 +55,7 @@ An `EnvError` has the code of its diagnostic, as a `StoreError` has ([store.md](
 |---|---|---|
 | 1 | — | Complete the lock if allowed ([lock.md](lock.md)); `resolve` |
 | 2 | `store` shared | `prepare`: fetch what is missing, build `envs/DIGEST` |
-| 3 | `store` shared | Create `roots/processes/ID` listing `DIGEST` and its store digests (`env DIGEST`, then a digest per line; `ID` is the number after the greatest in use, taken by an exclusive create); take an exclusive `flock` on it and keep the descriptor open across `exec` (`Locks::pass_on`) |
+| 3 | `store` shared | Write the project root of this workspace and environment, `roots/projects/HASH` (`workspace PATH`, `environment NAME`, `env DIGEST`, its store digests; replaced whole, [gc.md](gc.md)), as `sync` does. Create `roots/processes/ID` listing `DIGEST` and its store digests (`env DIGEST`, then a digest per line; `ID` is the number after the greatest in use, taken by an exclusive create); take an exclusive `flock` on it and keep the descriptor open across `exec` (`Locks::pass_on`) |
 | 4 | — | Release the store lock; `exec` the command (`run`) or `$SHELL` (`shell`) |
 | 5 | the root's `flock`, until the process and every descriptor heir exit | The kernel releases it. `gc` removes a root whose lock it can take |
 

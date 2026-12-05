@@ -17,9 +17,7 @@ use crate::{
     layer::Claim,
     mirror::{Fetch, Rule},
     publication::{Allocation, Commit, CommitFacts, CommitRefusal, FloorAction},
-    retention::{
-        Candidate, Fate, GcAdmission, Manifest, ManifestFacts, Scope as GcScope, Stamp, Unclosed,
-    },
+    retention::{Inventory, Pins, Plan},
     selection::{SelectionIdentity, TransactionId},
 };
 use alloc::vec::Vec;
@@ -121,11 +119,6 @@ copy_impls!(
     CmdId,
     TransactionId,
     SelectionIdentity,
-    GcAdmission,
-    Fate,
-    GcScope,
-    Stamp,
-    Unclosed,
     Allocation,
     FloorAction,
     CommitFacts,
@@ -166,10 +159,6 @@ same_eq!(
     CmdId => |a, b| a.same(*b),
     TransactionId => |a, b| a.same(b),
     SelectionIdentity => |a, b| a.same(b),
-    GcAdmission => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
-    Fate => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
-    GcScope => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
-    Stamp => |a, b| a.filesystem == b.filesystem && a.inode == b.inode,
     FloorAction => |a, b| match (a, b) {
         (FloorAction::Raise(a), FloorAction::Raise(b)) => a == b,
         _ => core::mem::discriminant(a) == core::mem::discriminant(b),
@@ -238,17 +227,6 @@ macro_rules! unit_debug {
     )*};
 }
 unit_debug!(
-    GcAdmission {
-        Admitted,
-        RecoveryPending,
-        CorruptCurrent
-    },
-    Fate { Retained, Retired },
-    GcScope {
-        Store,
-        Prior,
-        Staging
-    },
     Malformation {
         Metadata,
         Nested,
@@ -349,52 +327,34 @@ impl fmt::Debug for Digest {
     }
 }
 
-impl fmt::Debug for Stamp {
+impl fmt::Debug for Pins {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Stamp")
-            .field("filesystem", &self.filesystem)
-            .field("inode", &self.inode)
+        f.debug_struct("Pins")
+            .field("generation", &self.generation)
+            .field("entries", &self.entries)
+            .field("displaced", &self.displaced)
             .finish()
     }
 }
 
-impl fmt::Debug for Unclosed {
+impl fmt::Debug for Inventory {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let (name, generation) = match self {
-            Unclosed::MissingPredecessor { generation } => ("MissingPredecessor", generation),
-            Unclosed::Required { generation } => ("Required", generation),
-        };
-        f.debug_struct(name)
-            .field("generation", generation)
+        f.debug_struct("Inventory")
+            .field("generations", &self.generations)
+            .field("current", &self.current)
+            .field("pending", &self.pending)
+            .field("manifests", &self.manifests)
+            .field("roots", &self.roots)
+            .field("objects", &self.objects)
             .finish()
     }
 }
 
-impl fmt::Debug for ManifestFacts {
+impl fmt::Debug for Plan {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ManifestFacts")
-            .field("id", &self.id)
-            .field("predecessors", &self.predecessors)
-            .field("roots", &self.roots.len())
-            .finish()
-    }
-}
-
-impl fmt::Debug for Manifest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Manifest")
-            .field("facts", &self.facts)
-            .field("fate", &self.fate)
-            .finish()
-    }
-}
-
-impl fmt::Debug for Candidate {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Candidate")
-            .field("scope", &self.scope)
-            .field("path", &alloc::string::String::from_utf8_lossy(&self.path))
-            .field("stamp", &self.stamp)
+        f.debug_struct("Plan")
+            .field("prune", &self.prune)
+            .field("delete", &self.delete)
             .finish()
     }
 }

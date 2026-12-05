@@ -216,18 +216,23 @@ pub fn leftovers<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<bool> {
 }
 
 /// Remove what killed processes left under `staging/` and beside the
-/// objects, synced. The caller holds the store lock exclusively, so no
-/// process is staging. A name of `staging/` that is also an object's (a
-/// power loss can keep both names of a rename between two directories) is
-/// the object and is left alone.
+/// objects, and what `gc` moved there, synced. The caller holds the store
+/// lock exclusively, so no process is staging. A name of `staging/` that is
+/// also an object's or a generation's (a power loss can keep both names of
+/// a rename between two directories, `generations/N` being written or `gc`
+/// moving either out) is that object or generation and is left alone.
+/// Recovery and `gc` both empty `staging/` with this.
 ///
 /// # Errors
 ///
 /// What the port refuses.
-pub fn sweep<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<()> {
+pub fn sweep<F: Fs>(home: &Home<F::Dir>, fs: &F, generations: &F::Dir) -> io::Result<()> {
     let mut objects = std::collections::BTreeSet::new();
-    for area in [Area::Shared, Area::Private] {
-        let root = home.root(area);
+    for root in [
+        home.root(Area::Shared),
+        home.root(Area::Private),
+        generations,
+    ] {
         for name in fs.read_dir(root)? {
             objects.insert(fs.metadata(root, &name)?.object);
         }
@@ -256,7 +261,11 @@ pub fn sweep<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<()> {
 
 /// Give the owner back the write bit of every directory below `dir`: an
 /// entry is removed only from a directory its owner may write.
-fn unseal<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<()> {
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn unseal<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<()> {
     for name in fs.read_dir(dir)? {
         if fs.metadata(dir, &name)?.kind == ObjectKind::Dir {
             let child = fs.open_dir(dir, &name)?;
