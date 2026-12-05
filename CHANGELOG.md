@@ -6,9 +6,16 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
-## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
+## [1.0.0-rc.2] — The second candidate for 1.0.0
 
-A clean break from 0.x: 1.0.0 reads `gripsack.toml` and nothing written by
+A GitHub pre-release from `release/1.0.0`; the installer and `grip self-update`
+do not offer it. Run it with a scratch `GRIPSACK_HOME` and `HOME`, and do not
+commit its lock. **Known issue, blocks 1.0.0:** a first `grip apply` can remove
+an unrelated directory that sits at the hidden name Gripsack uses when it keeps
+a directory ([#586](https://github.com/gripsack-dev/gripsack/issues/586)).
+
+The rewrite: one static gripsack.toml, a lock, proved deployment. A clean break
+from 0.x: it reads `gripsack.toml` and nothing written by
 earlier releases, and refuses a 0.x state directory (`E0502`). From here on,
 the file, lock and state formats only gain additions.
 
