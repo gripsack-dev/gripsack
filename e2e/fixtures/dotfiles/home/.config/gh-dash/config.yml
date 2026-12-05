@@ -1,0 +1,3 @@
+prSections:
+  - title: Mine
+    filters: is:open author:@me

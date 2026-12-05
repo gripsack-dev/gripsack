@@ -68,34 +68,39 @@ class Package:
 
 
 class Channel:
-    """`BASE/chan` of `host`, with `packages` in its two subdirectories: the
-    loopback host of `envs.py`, or a host of the fake GitHub (`github.Site`)."""
+    """`BASE/NAME` of `host`, `chan` unless named, with `packages` in its two
+    subdirectories: the loopback host of `envs.py`, or a host of the fake
+    GitHub (`github.Site`)."""
 
-    def __init__(self, host: ReleaseHost, packages: list[Package]):
+    def __init__(self, host: ReleaseHost, packages: list[Package], name: str = "chan"):
         self.host = host
-        self.archives = {package.name: package.archive() for package in packages}
+        self.name = name
+        # By file name: a package may be in the channel at two versions.
+        self.archives = {package.file_name: package.archive() for package in packages}
+        self.names = {package.name: package.file_name for package in packages}
         for subdir in ("linux-64", "noarch"):
             records = {}
             for package in packages:
                 if package.subdir != subdir:
                     continue
-                body = self.archives[package.name]
+                body = self.archives[package.file_name]
                 records[package.file_name] = {
                     "name": package.name, "version": package.version, "build": package.build,
                     "build_number": 0, "depends": package.depends, "subdir": subdir,
                     "sha256": hashlib.sha256(body).hexdigest(), "size": len(body),
                 }
-                host.served[f"/chan/{subdir}/{package.file_name}"] = body
-            host.served[f"/chan/{subdir}/repodata.json"] = json.dumps(
+                host.served[f"/{name}/{subdir}/{package.file_name}"] = body
+            host.served[f"/{name}/{subdir}/repodata.json"] = json.dumps(
                 {"info": {"subdir": subdir}, "packages": records, "packages.conda": {}}
             ).encode()
 
     @property
     def url(self) -> str:
-        return f"{self.host.base}/chan"
+        return f"{self.host.base}/{self.name}"
 
     def sha256(self, name: str) -> str:
-        return hashlib.sha256(self.archives[name]).hexdigest()
+        """The digest of the archive of `name`, of its last version listed."""
+        return hashlib.sha256(self.archives[self.names[name]]).hexdigest()
 
 
 def prefix_digest(archives: list[str]) -> str:

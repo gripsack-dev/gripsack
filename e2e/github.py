@@ -52,8 +52,10 @@ STORAGE = "storage.corp.example"
 FILES = "downloads.example.org"
 GIT = "git.example.org"
 CONDA = "conda.example.org"
+# Where the default channel, `conda-forge`, is served from.
+ANACONDA = "conda.anaconda.org"
 MIRROR = "mirror.corp.example"
-HOSTS = (API, WEB, ENTERPRISE, OBJECTS, STORAGE, FILES, GIT, CONDA, MIRROR)
+HOSTS = (API, WEB, ENTERPRISE, OBJECTS, STORAGE, FILES, GIT, CONDA, ANACONDA, MIRROR)
 
 
 def static_program(line: str) -> bytes:
@@ -84,17 +86,23 @@ def static_program(line: str) -> bytes:
 
 class Release:
     """One release of `OWNER/REPO`: the tag and one asset for Linux x86_64 musl,
-    an archive with one top-level directory that holds the program `name`."""
+    an archive with one top-level directory that holds the program `name`.
+    `programs` names other programs instead, `files` adds files (path ->
+    bytes, executable)."""
 
-    def __init__(self, repo: str, name: str, version: str, *, prerelease: bool = False):
+    def __init__(self, repo: str, name: str, version: str, *, prerelease: bool = False,
+                 programs: list[str] | None = None, files: dict[str, tuple[bytes, bool]] | None = None):
         self.repo, self.name, self.version, self.prerelease = repo, name, version, prerelease
         self.tag = f"v{version}"
         self.asset = f"{name}-{version}-x86_64-unknown-linux-musl.tar.gz"
         self.program = static_program(f"{name} {version}")
-        self.files = {name: (self.program, True), "README.md": (f"{name}\n".encode(), False)}
+        self.files = {command: (self.program if command == name else static_program(f"{command} {version}"), True)
+                      for command in (programs if programs is not None else [name])}
+        self.files["README.md"] = (f"{name}\n".encode(), False)
+        self.files.update(files or {})
         buffer = io.BytesIO()
         with gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as packed, tarfile.open(fileobj=packed, mode="w") as tar:
-            for path, (content, executable) in self.files.items():
+            for path, (content, executable) in sorted(self.files.items()):
                 info = tarfile.TarInfo(f"{name}-{version}/{path}")
                 info.size, info.mode = len(content), 0o755 if executable else 0o644
                 tar.addfile(info, io.BytesIO(content))
@@ -147,8 +155,10 @@ class Github:
         # A private host and its token: a request without one is 404, with
         # another 401.
         self.private: dict[str, str] = {}
-        # The directory of bare repositories that GIT serves.
+        # The directory of bare repositories, and the hosts that serve them:
+        # GIT, and github.com for a repository named as on GitHub.
         self.repositories: Path | None = None
+        self.git_hosts: set[str] = set()
         owner = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -182,7 +192,7 @@ class Github:
                 host, path = self._seen()
                 if self._refused(host):
                     return
-                if host == GIT and owner.repositories is not None:
+                if owner.is_git(host, path):
                     return self._git(path, b"")
                 target = owner.redirects.get((host, path))
                 if target is not None:
@@ -206,7 +216,7 @@ class Github:
             def do_POST(self):
                 host, path = self._seen()
                 body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-                if host == GIT and owner.repositories is not None:
+                if owner.is_git(host, path):
                     return self._git(path, body)
                 self._send(405)
 
@@ -367,9 +377,18 @@ class Github:
                     return release.archive
         return None
 
-    def repository(self, name: str, files: dict[str, tuple[bytes, bool]]) -> tuple[str, str]:
+    def is_git(self, host: str, path: str) -> bool:
+        """Whether a request is git's: anything of GIT, and on another host
+        that serves repositories, git's own routes."""
+        if self.repositories is None or host not in self.git_hosts:
+            return False
+        route = path.split("?")[0]
+        return host == GIT or route.endswith(("/info/refs", "/git-upload-pack"))
+
+    def repository(self, name: str, files: dict[str, tuple[bytes, bool]], host: str = GIT) -> tuple[str, str]:
         """A repository with one commit of `files` (path -> bytes, executable),
-        served to git at `https://GIT/NAME.git`: its URL and its commit."""
+        served to git at `https://GIT/NAME.git`, or at `https://HOST/NAME` on
+        another host such as github.com: its URL and its commit."""
         root = self.directory / "git"
         work = root / "work" / name
         work.mkdir(parents=True)
@@ -380,6 +399,7 @@ class Github:
 
         def git(*args: str, cwd: Path) -> str:
             environment = {"PATH": os.environ["PATH"], "HOME": str(root), "GIT_CONFIG_NOSYSTEM": "1"}
+            environment.update(GIT_AUTHOR_DATE="2000-01-01T00:00:00Z", GIT_COMMITTER_DATE="2000-01-01T00:00:00Z")
             identity = ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid",
                         "-c", "init.defaultBranch=main"]
             done = subprocess.run(["git", *identity, *args], cwd=cwd, env=environment,
@@ -397,7 +417,8 @@ class Github:
         # A commit is fetched by its name, as a forge allows.
         git("config", "uploadpack.allowAnySHA1InWant", "true", cwd=bare)
         self.repositories = served
-        return f"https://{GIT}/{name}.git", commit
+        self.git_hosts.add(host)
+        return (f"https://{GIT}/{name}.git" if host == GIT else f"https://{host}/{name}"), commit
 
     def environment(self, env: dict[str, str] | None = None, *, trust: bool = True) -> dict[str, str]:
         """This process's environment with the proxy of the fake and, unless
@@ -411,10 +432,14 @@ class Github:
         return environment
 
     def run(self, *args: str, cwd: Path, env: dict[str, str] | None = None,
-            timeout: int = 60, trust: bool = True) -> subprocess.CompletedProcess:
-        """`grip` in `cwd`, reaching every host through the proxy."""
+            timeout: int = 60, trust: bool = True, stdin: str | None = None,
+            user: int | None = None) -> subprocess.CompletedProcess:
+        """`grip` in `cwd`, reaching every host through the proxy; `stdin` is
+        all it can read, and `user` the uid and gid it runs as."""
+        ids = {"user": user, "group": user, "extra_groups": []} if user is not None else {}
         return subprocess.run([str(GRIP), *args], cwd=cwd, env=self.environment(env, trust=trust),
-                              capture_output=True, text=True, timeout=timeout, check=False)
+                              input=stdin, capture_output=True, text=True, timeout=timeout, check=False,
+                              **ids)
 
     def stop(self):
         self.proxy.close()

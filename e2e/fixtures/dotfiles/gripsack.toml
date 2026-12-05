@@ -1,0 +1,85 @@
+[tools]
+fish      = "github:fish-shell/fish-shell"
+starship  = "github:starship/starship"
+atuin     = "github:atuinsh/atuin"
+strop     = "github:stropdev/strop"
+nvim      = "github:neovim/neovim"
+gitui     = "github:gitui-org/gitui"
+lazygit   = "github:jesseduffield/lazygit"
+tuicr     = "github:agavra/tuicr"
+hunk      = "github:modem-dev/hunk"
+gh-dash   = "github:dlvhdr/gh-dash"
+worktrunk = "github:max-sixty/worktrunk"
+yazi      = "github:sxyazi/yazi"
+bat       = "github:sharkdp/bat"
+ripgrep   = "github:BurntSushi/ripgrep"
+fd        = "github:sharkdp/fd"
+eza       = "github:eza-community/eza"
+fastfetch = "github:fastfetch-cli/fastfetch"
+zoxide    = "github:ajeetdsouza/zoxide"
+dust      = "github:bootandy/dust"
+procs     = "github:dalance/procs"
+bottom    = "github:ClementTsang/bottom"
+sd        = "github:chmln/sd"
+delta     = "github:dandavison/delta"
+hyperfine = "github:sharkdp/hyperfine"
+xh        = "github:ducaale/xh"
+herdr     = "github:herdrdev/herdr"
+flyline   = "github:HalFrgrd/flyline"                # a library; no command
+tpm       = "git:https://github.com/tmux-plugins/tpm"
+helix     = "conda:helix"
+tmux      = "conda:tmux"
+htop      = "conda:htop"
+gh        = "conda:gh"
+bash      = { conda = "bash", bin = [] }             # runs the hook below; not on PATH
+python    = { conda = "python", version = "3.13", bin = ["python", "python3", "ipython", "pytest", "ruff"], with = [
+  "ipython", "pytest", "ruff", "numpy", "pandas", "polars", "scipy", "httpx", "requests", "rich", "typer",
+  "pyyaml", "yaml=0.2.5", "tomli-w", "jinja2", "beautifulsoup4", "openpyxl", "tabulate", "tqdm",
+] }
+
+[env]
+PYTHONPYCACHEPREFIX = "~/.cache/python"
+
+[environments.cpp.tools]                             # grip shell -e cpp; never linked into ~/.local/bin
+gcc = { conda = "gcc", version = "15", with = ["gxx=15", "cmake", "ninja", "make", "sysroot_linux-64=2.39"], bin = [
+  "gcc", "g++", "cmake", "ninja", "make", { cc = "bin/gcc" }, { "c++" = "bin/g++" },
+] }
+
+[files]                                              # home/ covers the other 15 destinations
+"~/.config/nvim/lazy-lock.json"   = "copy"
+"~/.claude/settings.json"         = "copy"
+"~/.bashrc"                       = "block"
+"~/.profile"                      = "block"
+"~/.config/tmux/plugins/tpm"      = { tool = "tpm" }
+"~/.local/lib/bash/libflyline.so" = { tool = "flyline", path = "libflyline.so.*" }
+"/mnt/c/Users/me/.poshthemes/retro-amber.omp.json" = { copy = "windows/retro-amber.omp.json" }
+
+[hooks]
+clangd-gcc15 = { run = "hooks/clangd-gcc15.bash", env = { CPP_GXX = { tool = "gcc", path = "bin/g++" } } }
+
+[home]
+keep_generations = 20
+
+# The machines of docs/spec/machines.md ("Example: a laptop, a weekly VM and
+# a desktop"), invented: two work machines and a desktop (#485).
+[environments.work.env]                    # a layer: what both work machines add
+HTTPS_PROXY = "http://proxy.corp.example:3128"
+
+[environments.work.mirrors]                # the same bytes, from inside the network
+"https://github.com/"         = "https://mirror.corp.example/github/"
+"https://conda.anaconda.org/" = "https://mirror.corp.example/conda/"
+
+[environments.work.hooks]
+secrets = "hooks/work-secrets.sh"          # asks the vault and writes ~/.netrc itself
+
+[environments.wsl.files]                   # a layer: machines with a Windows side
+"/mnt/c/Users/me/.poshthemes/amber.omp.json" = { copy = "windows/amber.omp.json" }
+
+[environments.laptop]
+extends = ["work", "wsl"]
+
+[environments.space]                       # rebuilt every week
+extends = ["work"]
+
+[environments.desktop]                     # home
+extends = ["wsl"]

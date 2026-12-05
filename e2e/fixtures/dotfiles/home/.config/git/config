@@ -1,0 +1,4 @@
+[core]
+	pager = delta
+[include]
+	path = identity
