@@ -106,11 +106,15 @@ pub(super) fn mark_all_cloexec() -> io::Result<()> {
                         if error.raw_os_error() != Some(libc::EBADF) {
                             return Err(error);
                         }
-                    } else if unsafe {
-                        libc::fcntl(descriptor, libc::F_SETFD, flags | libc::FD_CLOEXEC)
-                    } < 0
-                    {
-                        return Err(io::Error::last_os_error());
+                    } else {
+                        // SAFETY: as above; F_SETFD only adds FD_CLOEXEC to the
+                        // flags just read.
+                        let set = unsafe {
+                            libc::fcntl(descriptor, libc::F_SETFD, flags | libc::FD_CLOEXEC)
+                        };
+                        if set < 0 {
+                            return Err(io::Error::last_os_error());
+                        }
                     }
                 }
             }

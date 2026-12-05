@@ -106,12 +106,12 @@ pub(super) fn reap(pid: libc::pid_t) -> io::Result<Option<ExitStatus>> {
 pub(super) fn without_sigpipe(write: impl FnOnce() -> io::Result<usize>) -> io::Result<usize> {
     // SAFETY: initialized by sigemptyset before being passed as signal sets.
     let mut set: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: an all-zero sigset_t is valid; pthread_sigmask overwrites it.
     let mut old: libc::sigset_t = unsafe { std::mem::zeroed() };
-    unsafe {
-        // SAFETY: pointers refer to valid local sigset_t objects.
-        libc::sigemptyset(&mut set);
-        libc::sigaddset(&mut set, libc::SIGPIPE);
-    }
+    // SAFETY: the pointer refers to a valid local sigset_t.
+    unsafe { libc::sigemptyset(&mut set) };
+    // SAFETY: as above, and SIGPIPE is a valid signal number.
+    unsafe { libc::sigaddset(&mut set, libc::SIGPIPE) };
     // SAFETY: modifies only the calling thread's mask, saving its exact value.
     let rc = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, &set, &mut old) };
     if rc != 0 {
@@ -140,9 +140,11 @@ pub(super) fn without_sigpipe(write: impl FnOnce() -> io::Result<usize>) -> io::
 fn pending_pipe() -> io::Result<bool> {
     // SAFETY: output-only initialized signal set and a valid signal number.
     let mut pending: libc::sigset_t = unsafe { std::mem::zeroed() };
+    // SAFETY: the pointer refers to the valid local set above.
     if unsafe { libc::sigpending(&mut pending) } < 0 {
         return Err(io::Error::last_os_error());
     }
+    // SAFETY: sigpending filled the set; SIGPIPE is a valid signal number.
     Ok(unsafe { libc::sigismember(&pending, libc::SIGPIPE) } == 1)
 }
 
@@ -165,6 +167,10 @@ impl Mask {
 impl Drop for Mask {
     fn drop(&mut self) {
         if self.active {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "Drop cannot report; the explicit restore() path reports the error"
+            )]
             let _ = self.restore();
         }
     }

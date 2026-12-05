@@ -43,6 +43,8 @@ pub(crate) struct ExecPayload {
 // same object. Moving the vectors/object does not relocate those allocations.
 // No pointer is exposed or mutated; the payload outlives its pre_exec call.
 unsafe impl Send for ExecPayload {}
+// SAFETY: as for Send: the pointed-to CStrings are never mutated, so shared
+// references from several threads read the same immutable bytes.
 unsafe impl Sync for ExecPayload {}
 
 impl ExecPayload {

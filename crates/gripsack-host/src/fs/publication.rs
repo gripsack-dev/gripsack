@@ -21,6 +21,10 @@ impl Drop for PendingWrite<'_> {
         if !self.published {
             // Only our successfully created staging file is disposable. Keep
             // the original write/sync error if best-effort removal also fails.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "best-effort removal of our own staging file; the write or sync error is the one reported"
+            )]
             let _ = remove_file(self.directory, &self.temporary);
         }
     }

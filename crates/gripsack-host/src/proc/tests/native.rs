@@ -66,6 +66,7 @@ fn native_child_cannot_read_ungranted_environment_or_inherited_descriptor() {
     // throughout invocation and transferred to exactly one File owner.
     let descriptor = unsafe { libc::dup(original.as_raw_fd()) };
     assert!(descriptor >= 0);
+    // SAFETY: dup returned a live descriptor that only this File owns.
     let canary = unsafe { fs::File::from_raw_fd(descriptor) };
     let environment = operator(&[
         ("PATH", "/usr/bin:/bin"),
@@ -218,11 +219,13 @@ fn isolated_native_probe(test: &str, probe: NativeProbe) {
             let canary: Option<fs::File> = match probe {
                 NativeProbe::ClosedStdio => {
                     // Only this re-executed test process loses its stdio.
-                    unsafe {
-                        libc::close(0);
-                        libc::close(1);
-                        libc::close(2);
-                    }
+                    // SAFETY: closing a descriptor number releases nothing Rust owns
+                    // that is used again in this process.
+                    unsafe { libc::close(0) };
+                    // SAFETY: as above.
+                    unsafe { libc::close(1) };
+                    // SAFETY: as above.
+                    unsafe { libc::close(2) };
                     None
                 }
                 #[cfg(target_os = "linux")]
@@ -236,10 +239,12 @@ fn isolated_native_probe(test: &str, probe: NativeProbe) {
                     let path = Path::new(&directory).join("descriptor-canary");
                     fs::write(&path, b"private inherited bytes")?;
                     let file = fs::File::open(path)?;
+                    // SAFETY: file is open; dup returns a new descriptor or -1.
                     let descriptor = unsafe { libc::dup(file.as_raw_fd()) };
                     if descriptor < 0 {
                         return Err(io::Error::last_os_error());
                     }
+                    // SAFETY: dup returned a live descriptor that only this File owns.
                     Some(unsafe { fs::File::from_raw_fd(descriptor) })
                 }
             };
@@ -384,11 +389,13 @@ fn install_filter(instructions: &mut [libc::sock_filter]) -> io::Result<()> {
         len: u16::try_from(instructions.len()).map_err(io::Error::other)?,
         filter: instructions.as_mut_ptr(),
     };
+    // SAFETY: no-new-privileges affects this child only and takes no pointer.
+    if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
     // SAFETY: the filter is a bounded local instruction array; the kernel copies
-    // it before returning. No-new-privileges/filter affect this child only.
-    if unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } < 0
-        || unsafe { libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &program) } < 0
-    {
+    // it before returning. The filter affects this child only.
+    if unsafe { libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_FILTER, &program) } < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
