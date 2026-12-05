@@ -779,3 +779,52 @@ fn a_git_tool_is_checked_out_through_the_machines_mirror() {
     );
 }
 
+// A working tree exposes only what `bin` names: a `git:` tool with
+// programs in `bin/` and no `bin` has no command (docs/spec/lock.md,
+// "Which sources infer").
+#[test]
+fn a_git_tool_without_bin_exposes_nothing() {
+    const BARE: &str = "[tools]\nrepo = { git = \"https://example.org/o/repo.git\" }\n";
+    let mut machine = support::world::World::new(BARE);
+    machine.spawn = git(&machine.fs, HELLO, None);
+    let outcome = machine.lock_with(&MemNet::new()).unwrap();
+    assert!(outcome.resolved[0].commands.is_empty());
+    let lock = machine.lock().unwrap();
+    assert!(lock.contains("bin = {}"), "{lock}");
+    let tree = locked_tree(&lock);
+    let first = Machine::new(Arc::clone(&machine.fs), machine.spawn);
+    let prepared = first
+        .prepare_from(BARE, &lock, "/ws", &MemNet::new())
+        .unwrap();
+    assert_eq!(prepared.objects, [tree]);
+    // The program is in the tree and is no command.
+    assert_eq!(first.names(&format!("store/{tree}/bin")), ["hello"]);
+    assert!(
+        first
+            .names(&format!("envs/{}/bin", prepared.digest))
+            .is_empty()
+    );
+}
+
+// A bare download is the tree of one file named by the last segment of its
+// URL, so the link of its command resolves to a path with that name, on
+// the machine that locked it and on one that has only the lock
+// (docs/spec/store.md, "One file is a tree of one entry").
+#[test]
+fn the_link_of_a_bare_download_ends_in_the_last_segment_of_its_url() {
+    let url = "https://example.org/dl/tool-1.2.0-linux-amd64?download=1";
+    let text = format!("[tools]\ntool = \"url:{url}\"\n");
+    let net = || MemNet::new().serve(url, HELLO);
+    let locking = support::world::World::new(&text);
+    locking.lock_with(&net()).unwrap();
+    let lock = locking.lock().unwrap();
+    let tree = locked_tree(&lock);
+    for fs in [Arc::clone(&locking.fs), Arc::new(MemFs::new())] {
+        let machine = Machine::new(fs, MemSpawn::new());
+        let prepared = machine.prepare_from(&text, &lock, "/ws", &net()).unwrap();
+        assert_eq!(
+            machine.link(&prepared, "tool"),
+            PathBuf::from(format!("/state/store/{tree}/tool-1.2.0-linux-amd64"))
+        );
+    }
+}
