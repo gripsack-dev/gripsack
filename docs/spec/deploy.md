@@ -7,8 +7,7 @@ Make `$HOME` match a generation, switch generations in one rename, and never los
 ## Code
 
 `gripsack-kernel`: `deploy.rs` (entries, `decide`, `carry`, `worklist`), `converge.rs` (the machine), `block.rs` (splice), `generation.rs` and `publication.rs` (numbering), `selection.rs` (transaction identity: `TransactionId`, `SelectionIdentity`, byte-exact `same`, `fresh`), `ids.rs` (the interned `DestId`, `Digest` and `CmdId`; `GenId` and `TxId` name the two above). `gripsack-engine`: `deploy/mod.rs`, `deploy/stage.rs`, `deploy/commit.rs`, `deploy/interpret.rs`, `deploy/observe.rs`, `deploy/hooks.rs`, `deploy/generation.rs` (the manifest's format: JSON, `format: 1`, slots sorted by destination; everything but the slots is the kernel's `rest` digest), `state.rs` (layout, and `read`: what `generations` and `status` show, through `FsRead`). `gripsack-cli`: `commands/deploy.rs` (`plan`, `apply`, `rollback`), `commands/state.rs` (`generations`, `status`). Models: `models/Lifecycle.tla`, `models/Splice.tla`; from 1.4.0 `proofs/Model/`.
-
-`gripsack-kernel::capture` (`capture.rs`) decides each transition of the one-shot directory takeover. The engine's `deploy/retained.rs` stores its receipts and provides the read-only path inventory for `status` and `doctor`.
+`gripsack-kernel`: `capture.rs` decides each transition of the one-shot directory takeover. `gripsack-engine`: `deploy/retained.rs` stores its receipts and provides the read-only path inventory for `status` and `doctor`.
 
 `selection.rs` is carried from 0.63 with its proofs (K6) and nothing in 1.0 calls it yet: the design below has `current` and `pending` and no transaction. #479 either names a generation's identity with it in the manifest or deletes it with its theorems and mutant; it does not stay unused.
 
