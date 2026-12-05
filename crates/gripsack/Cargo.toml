@@ -12,27 +12,14 @@ tier = "edge"
 layer = "main"
 # Closed (TAU-T003). The row of this crate in docs/spec/architecture.md,
 # "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
-allowed-deps = [
-    "clap",
-    "sha2",
-    "flate2",
-    "tar",
-    "ureq",
-    "rustls",
-    "rustls-native-certs",
-    "url",
-    "libc",
-    "rustix",
-    "tempfile",
-]
+allowed-deps = ["clap"]
 
 [[bin]]
 name = "grip"
 path = "src/main.rs"
 
 # Spec: docs/spec/architecture.md. All of the other crates, plus the CLI's own
-# libraries. `self-update` still carries its own HTTP stack (ureq, rustls, tar):
-# it moves behind the engine's `Net` port with #501.
+# libraries.
 [dependencies]
 gripsack-kernel.workspace = true
 gripsack-manifest.workspace = true
@@ -40,13 +27,9 @@ gripsack-engine.workspace = true
 gripsack-host.workspace = true
 gripsack-cli.workspace = true
 clap.workspace = true
-sha2.workspace = true
+
+# The diagnostics fixtures build archives; `exit.rs` works in a scratch directory.
+[dev-dependencies]
 flate2 = "1"
 tar = "0.4"
-ureq = { version = "2.12.1", default-features = false }
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "logging", "std", "tls12"] }
-rustls-native-certs = "0.8"
-url = "2"
-libc = "0.2"
-rustix = { version = "1", features = ["process"] }
 tempfile = "3"

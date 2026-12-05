@@ -16,8 +16,8 @@
 mod tests;
 
 use super::{
-    Control, InputByteLimit, Invocation, Limits, NativeInput, OperatorEnvironment,
-    ProcessDisposition, ProcessRole, SelectedProgram, Sha256Digest, StdoutByteLimit,
+    Control, InputByteLimit, Invocation, Limits, OperatorEnvironment, SelectedProgram,
+    Sha256Digest, StdoutByteLimit, StopReason,
 };
 use gripsack_engine::fetch::conda::pins::CONDA_SHA256;
 use gripsack_engine::fetch::conda::{AssetTarget, protocol};
@@ -61,8 +61,7 @@ impl HelperSpawn {
                 "the Conda helper is named by an absolute path",
             ));
         }
-        let nothing = OperatorEnvironment::closed([]);
-        let program = SelectedProgram::select(&nothing, path, expected, deadline)?;
+        let program = SelectedProgram::select(path, expected, deadline)?;
         let frame = protocol::FRAME_HEADER_BYTES as u64;
         Ok(Self {
             path: path.to_owned(),
@@ -131,40 +130,25 @@ impl Spawn for HelperSpawn {
             ));
         }
         let environment = OperatorEnvironment::closed(launch.env.iter().cloned());
-        let invocation = Invocation::admit(
-            &environment,
-            ProcessRole::Helper,
-            &self.program,
-            &launch.dir,
-            self.limits,
-        )?;
+        let invocation = Invocation::admit(&environment, &self.program, &launch.dir, self.limits)?;
         let arguments: Vec<&OsStr> = launch.args.iter().map(|arg| arg.as_os_str()).collect();
         let mut stdout = Vec::new();
-        let outcome = invocation.run(&arguments, NativeInput::Bytes(&launch.input), |bytes| {
+        let outcome = invocation.run(&arguments, &launch.input, |bytes| {
             stdout.extend_from_slice(bytes);
             Control::Continue
         })?;
-        match outcome.receipt.disposition {
-            ProcessDisposition::Exited => Ok(Status {
-                code: outcome.receipt.exit_code,
+        match outcome.reason {
+            StopReason::Exited => Ok(Status {
+                code: outcome.status.and_then(|status| status.code()),
                 stdout,
                 stderr: outcome.stderr,
             }),
-            ProcessDisposition::Deadline => Err(io::ErrorKind::TimedOut.into()),
-            ProcessDisposition::InputLimit
-            | ProcessDisposition::LineLimit
-            | ProcessDisposition::StdoutLimit
-            | ProcessDisposition::StderrLimit => Err(io::ErrorKind::FileTooLarge.into()),
-            ProcessDisposition::Io
-            | ProcessDisposition::CleanupFailure
-            | ProcessDisposition::SpawnFailure => Err(outcome
-                .receipt
-                .error
-                .and_then(|error| error.os_code)
-                .map_or_else(
-                    || io::Error::other("the Conda helper could not be supervised"),
-                    io::Error::from_raw_os_error,
-                )),
+            StopReason::Deadline => Err(io::ErrorKind::TimedOut.into()),
+            StopReason::InputLimit
+            | StopReason::LineLimit
+            | StopReason::StdoutLimit
+            | StopReason::StderrLimit => Err(io::ErrorKind::FileTooLarge.into()),
+            StopReason::Io(error) | StopReason::Cleanup { error, .. } => Err(error),
         }
     }
 

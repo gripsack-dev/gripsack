@@ -4,7 +4,7 @@
 //!
 //! - [`budget`]: the elapsed-time budget shared by `net` and `proc`;
 //! - [`clock`]: the monotonic clock behind `Clock`;
-//! - [`fs`]: the cap-std filesystem and the `*at` syscall `Fs` (`RealFs`);
+//! - [`fs`]: the `*at` syscall `Fs` (`RealFs`);
 //! - [`host`]: the `Host` snapshot of this machine;
 //! - [`locks`]: `flock` on files under `$GRIPSACK_HOME/locks/`;
 //! - [`net`]: bounded HTTPS over rustls;

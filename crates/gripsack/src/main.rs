@@ -2,9 +2,9 @@
 //!
 //! `grip`: parses arguments, builds the host adapters (`RealFs` from the root,
 //! the `Host` snapshot, the current directory, the network, `exec` and the
-//! locks of the state directory) and wires them into `gripsack-cli`. Nothing else lives here, except `self-update`, which still
-//! carries its own I/O until it moves behind the engine's `Net` and `Fs` ports
-//! (#501).
+//! locks of the state directory) and wires them into `gripsack-cli`. Nothing
+//! else lives here, except the adapters of `self-update`
+//! (`commands/self_update.rs`), whose work is the engine's `update`.
 
 mod commands;
 

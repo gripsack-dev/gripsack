@@ -375,3 +375,406 @@ fn state_modes() {
         assert_eq!(mode(&by_hand.join("private")), 0o700);
     });
 }
+
+/// `DEP-8`: the deploy interpreter's port calls. `Recorder` stands between
+/// the interpreter and a filesystem and writes down every call with the
+/// names it gives, so the same deployments can be run on `MemFs` and on
+/// `RealFs` and their calls compared.
+mod commands {
+    use gripsack_engine::deploy::generation::{self, Generation, Mode, Slot};
+    use gripsack_engine::deploy::stage::{Body, Publish};
+    use gripsack_engine::deploy::{
+        self, Applied, Consent, DeployCaps, Planned, lifecycle, observe, recover,
+    };
+    use gripsack_engine::env::open_state;
+    use gripsack_engine::port::{
+        Fs, FsRead, Host, MemFs, MemLocks, MemSpawn, Metadata, Name, Permissions,
+    };
+    use gripsack_engine::store::Area;
+    use gripsack_host::fs::RealFs;
+    use std::cell::RefCell;
+    use std::io;
+    use std::path::{Path, PathBuf};
+
+    /// One port call: the method and the names it was given.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Call(pub &'static str, pub Vec<String>);
+
+    pub struct Recorder<'a, F> {
+        fs: &'a F,
+        calls: RefCell<Vec<Call>>,
+    }
+
+    impl<'a, F> Recorder<'a, F> {
+        pub fn new(fs: &'a F) -> Self {
+            Self {
+                fs,
+                calls: RefCell::new(Vec::new()),
+            }
+        }
+
+        fn note(&self, method: &'static str, names: &[&Name]) {
+            let names = names
+                .iter()
+                .map(|name| name.as_os_str().to_string_lossy().into_owned())
+                .collect();
+            self.calls.borrow_mut().push(Call(method, names));
+        }
+
+        pub fn take(&self) -> Vec<Call> {
+            self.calls.take()
+        }
+    }
+
+    impl<F: FsRead> FsRead for Recorder<'_, F> {
+        type Dir = F::Dir;
+        type File = F::File;
+
+        fn root(&self) -> io::Result<F::Dir> {
+            self.note("root", &[]);
+            self.fs.root()
+        }
+        fn open_dir(&self, parent: &F::Dir, name: &Name) -> io::Result<F::Dir> {
+            self.note("open_dir", &[name]);
+            self.fs.open_dir(parent, name)
+        }
+        fn open_file_with_metadata(
+            &self,
+            parent: &F::Dir,
+            name: &Name,
+        ) -> io::Result<(F::File, Metadata)> {
+            self.note("open_file", &[name]);
+            self.fs.open_file_with_metadata(parent, name)
+        }
+        fn read_file(&self, file: &F::File) -> io::Result<Vec<u8>> {
+            self.note("read_file", &[]);
+            self.fs.read_file(file)
+        }
+        fn read_link(&self, parent: &F::Dir, name: &Name) -> io::Result<PathBuf> {
+            self.note("read_link", &[name]);
+            self.fs.read_link(parent, name)
+        }
+        fn metadata(&self, parent: &F::Dir, name: &Name) -> io::Result<Metadata> {
+            self.note("metadata", &[name]);
+            self.fs.metadata(parent, name)
+        }
+        fn read_dir(&self, dir: &F::Dir) -> io::Result<Vec<Name>> {
+            self.note("read_dir", &[]);
+            self.fs.read_dir(dir)
+        }
+    }
+
+    impl<F: Fs> Fs for Recorder<'_, F> {
+        fn create_dir(&self, parent: &F::Dir, name: &Name, mode: Permissions) -> io::Result<()> {
+            self.note("create_dir", &[name]);
+            self.fs.create_dir(parent, name, mode)
+        }
+        fn remove_dir(&self, parent: &F::Dir, name: &Name) -> io::Result<()> {
+            self.note("remove_dir", &[name]);
+            self.fs.remove_dir(parent, name)
+        }
+        fn create_file(
+            &self,
+            parent: &F::Dir,
+            name: &Name,
+            mode: Permissions,
+        ) -> io::Result<F::File> {
+            self.note("create_file", &[name]);
+            self.fs.create_file(parent, name, mode)
+        }
+        fn write(&self, file: &mut F::File, bytes: &[u8]) -> io::Result<()> {
+            self.note("write", &[]);
+            self.fs.write(file, bytes)
+        }
+        fn set_mode(&self, file: &F::File, mode: Permissions) -> io::Result<()> {
+            self.note("set_mode", &[]);
+            self.fs.set_mode(file, mode)
+        }
+        fn set_dir_mode(&self, dir: &F::Dir, mode: Permissions) -> io::Result<()> {
+            self.note("set_dir_mode", &[]);
+            self.fs.set_dir_mode(dir, mode)
+        }
+        fn sync_file(&self, file: &F::File) -> io::Result<()> {
+            self.note("sync_file", &[]);
+            self.fs.sync_file(file)
+        }
+        fn sync_dir(&self, dir: &F::Dir) -> io::Result<()> {
+            self.note("sync_dir", &[]);
+            self.fs.sync_dir(dir)
+        }
+        fn rename(&self, a: &F::Dir, from: &Name, b: &F::Dir, to: &Name) -> io::Result<()> {
+            self.note("rename", &[from, to]);
+            self.fs.rename(a, from, b, to)
+        }
+        fn rename_noreplace(
+            &self,
+            a: &F::Dir,
+            from: &Name,
+            b: &F::Dir,
+            to: &Name,
+        ) -> io::Result<()> {
+            self.note("rename_noreplace", &[from, to]);
+            self.fs.rename_noreplace(a, from, b, to)
+        }
+        fn exchange(&self, a: &F::Dir, first: &Name, b: &F::Dir, second: &Name) -> io::Result<()> {
+            self.note("exchange", &[first, second]);
+            self.fs.exchange(a, first, b, second)
+        }
+        fn unlink(&self, parent: &F::Dir, name: &Name) -> io::Result<()> {
+            self.note("unlink", &[name]);
+            self.fs.unlink(parent, name)
+        }
+        fn symlink(&self, parent: &F::Dir, name: &Name, target: &Path) -> io::Result<()> {
+            self.note("symlink", &[name]);
+            self.fs.symlink(parent, name, target)
+        }
+        fn hard_link(&self, a: &F::Dir, from: &Name, b: &F::Dir, to: &Name) -> io::Result<()> {
+            self.note("hard_link", &[from, to]);
+            self.fs.hard_link(a, from, b, to)
+        }
+    }
+
+    const HOME: &str = "/home/u";
+    const STATE: &str = "/state";
+
+    fn name(text: &str) -> Name {
+        Name::new(text).unwrap()
+    }
+
+    /// A deployment of these files: `(destination, mode, bytes)`.
+    fn planned(files: &[(&str, Mode, &[u8])]) -> Planned {
+        let mut slots = Vec::new();
+        let mut publish = Vec::new();
+        for (destination, mode, bytes) in files {
+            let leaf = name(destination.rsplit('/').next().unwrap());
+            let area = if *mode == Mode::Link {
+                Area::Shared
+            } else {
+                Area::Private
+            };
+            let file = Publish {
+                area,
+                name: leaf,
+                body: Body::File {
+                    bytes: bytes.to_vec(),
+                    executable: false,
+                },
+            };
+            let (object, source) = match mode {
+                Mode::Link => (file.digest(), Some(format!("{STATE}/{}", file.path()))),
+                Mode::Block => (observe::block_digest(bytes), Some(file.path())),
+                Mode::Copy => (file.digest(), None),
+            };
+            slots.push(Slot {
+                destination: (*destination).to_owned(),
+                mode: *mode,
+                object,
+                exec: false,
+                private: false,
+                displaced: None,
+                command: false,
+                source,
+            });
+            publish.push(file);
+        }
+        slots.sort_by(|a, b| a.destination.cmp(&b.destination));
+        Planned {
+            generation: Generation {
+                format: generation::FORMAT,
+                env: None,
+                mirrors: Vec::new(),
+                tools: Vec::new(),
+                vars: Vec::new(),
+                hooks: Vec::new(),
+                slots,
+            },
+            publish,
+        }
+    }
+
+    /// Write `bytes` at `path` below the root of `fs`, as a user would.
+    fn write<F: Fs>(fs: &F, path: &str, bytes: &[u8]) {
+        let (parent, leaf) = path.rsplit_once('/').unwrap();
+        let mut dir = fs.root().unwrap();
+        for part in parent.split('/').filter(|part| !part.is_empty()) {
+            match fs.create_dir(&dir, &name(part), Permissions::new(0o755)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) => panic!("{error}"),
+            }
+            dir = fs.open_dir(&dir, &name(part)).unwrap();
+        }
+        let mut file = fs
+            .create_file(&dir, &name(leaf), Permissions::new(0o644))
+            .unwrap();
+        fs.write(&mut file, bytes).unwrap();
+        fs.set_mode(&file, Permissions::new(0o644)).unwrap();
+        fs.sync_file(&file).unwrap();
+    }
+
+    /// The calls of each of three deployments on `fs`: the first installs
+    /// a link, a copy and a block into a file of the user's, and takes over
+    /// another file of the user's; the second withdraws the link, replaces
+    /// the copy and drops the block; the third deploys nothing.
+    pub fn deployments<F: Fs>(fs: &F) -> Vec<Vec<Call>> {
+        write(fs, &format!("{HOME}/.profile"), b"export A=1\n");
+        write(fs, &format!("{HOME}/.taken"), b"theirs\n");
+        let state = open_state(fs, Path::new(STATE)).unwrap();
+        let host = Host::new([("HOME".into(), HOME.into())], None, []);
+        let spawn = MemSpawn::new();
+        let recorder = Recorder::new(fs);
+        let caps = DeployCaps {
+            fs: &recorder,
+            spawn: &spawn,
+            state: &state,
+            host: &host,
+            home: Path::new(HOME),
+            workspace: Path::new("/ws"),
+        };
+        let locks = MemLocks::new();
+        let plans = [
+            planned(&[
+                ("~/.config/a", Mode::Link, b"a\n"),
+                ("~/.b", Mode::Copy, b"b1\n"),
+                ("~/.profile", Mode::Block, b"export B=2\n"),
+                ("~/.taken", Mode::Copy, b"ours\n"),
+            ]),
+            planned(&[("~/.b", Mode::Copy, b"b2\n")]),
+            planned(&[]),
+        ];
+        let consent = Consent {
+            all: true,
+            paths: Vec::new(),
+        };
+        plans
+            .into_iter()
+            .map(|plan| {
+                let held = lifecycle(&locks).unwrap();
+                let (settled, _) = recover(&held, &locks, &caps).unwrap();
+                recorder.take();
+                let applied = deploy::apply(&settled, plan, &consent, &caps).unwrap();
+                assert!(matches!(applied, Applied::Converged { .. }), "{applied:?}");
+                recorder.take()
+            })
+            .collect()
+    }
+
+    /// The calls that change a temporary below `$HOME` or rename one, in
+    /// order: what converge does to the destinations.
+    pub fn effects(calls: &[Call]) -> Vec<Call> {
+        const CHANGES: [&str; 7] = [
+            "rename",
+            "rename_noreplace",
+            "exchange",
+            "unlink",
+            "symlink",
+            "create_file",
+            "hard_link",
+        ];
+        calls
+            .iter()
+            .filter(|Call(method, names)| {
+                CHANGES.contains(method) && names.iter().any(|name| name.starts_with(".gripsack."))
+            })
+            .cloned()
+            .collect()
+    }
+
+    pub fn mem() -> Vec<Vec<Call>> {
+        deployments(&MemFs::new())
+    }
+
+    pub fn real(root: &Path) -> Vec<Vec<Call>> {
+        deployments(&RealFs::new(root))
+    }
+
+    /// The temporary of a destination, as the interpreter names it.
+    pub fn temporary(leaf: &str) -> String {
+        observe::temporary(&name(leaf))
+            .unwrap()
+            .as_os_str()
+            .to_string_lossy()
+            .into_owned()
+    }
+}
+
+// claim: DEP-8
+#[test]
+fn commands() {
+    use commands::{Call, effects, temporary};
+    let root = tempfile::tempdir().unwrap();
+    let real = {
+        let _alone = SPAWNING.lock().unwrap();
+        commands::real(root.path())
+    };
+    let mem = commands::mem();
+    // The interpreter asks the two filesystems the same questions and makes
+    // the same changes, call for call.
+    assert_eq!(mem, real);
+
+    let call = |method, names: &[&str]| {
+        Call(
+            method,
+            names.iter().map(|name| (*name).to_owned()).collect(),
+        )
+    };
+    let [a, b, profile, taken] = [".config/a", ".b", ".profile", ".taken"]
+        .map(|destination| temporary(destination.rsplit('/').next().unwrap()));
+    let (a, b, profile, taken) = (a.as_str(), b.as_str(), profile.as_str(), taken.as_str());
+    // Each command is the port calls its row of the command table names,
+    // destination by destination in the order of the work list.
+    assert_eq!(
+        effects(&mem[0]),
+        [
+            // Install into absence: `Create`, the temporary renamed without
+            // replacing.
+            call("create_file", &[b]),
+            call("rename_noreplace", &[b, ".b"]),
+            call("symlink", &[a]),
+            call("rename_noreplace", &[a, "a"]),
+            // A block into the user's file: `Splice`, then `Discard` of what
+            // was read, which is what came out.
+            call("create_file", &[profile]),
+            call("exchange", &[profile, ".profile"]),
+            call("unlink", &[profile]),
+            // Taken over: `Exchange`, then `Discard` of what came out,
+            // which this generation's manifest names as displaced.
+            call("create_file", &[taken]),
+            call("exchange", &[taken, ".taken"]),
+            call("unlink", &[taken]),
+        ]
+    );
+    assert_eq!(
+        effects(&mem[1]),
+        [
+            // Remove: `Withdraw` renames the destination to the temporary,
+            // then `Discard`.
+            call("rename_noreplace", &["a", a]),
+            call("unlink", &[a]),
+            // The block leaves the user's file: `Splice`.
+            call("create_file", &[profile]),
+            call("exchange", &[profile, ".profile"]),
+            call("unlink", &[profile]),
+            // Restore what was taken over: `Exchange` with Gripsack's own.
+            call("create_file", &[taken]),
+            call("exchange", &[taken, ".taken"]),
+            call("unlink", &[taken]),
+            // Install over its own object: `Exchange`, `Discard`.
+            call("create_file", &[b]),
+            call("exchange", &[b, ".b"]),
+            call("unlink", &[b]),
+        ]
+    );
+    assert_eq!(
+        effects(&mem[2]),
+        [call("rename_noreplace", &[".b", b]), call("unlink", &[b]),]
+    );
+    // `ClearPending` is the last effect of every convergence: `pending`
+    // goes, and then the state directory is synced.
+    for calls in &mem {
+        assert_eq!(
+            calls[calls.len() - 2..],
+            [call("unlink", &["pending"]), call("sync_dir", &[])]
+        );
+    }
+}

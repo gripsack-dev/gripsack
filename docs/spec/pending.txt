@@ -13,7 +13,6 @@ MAN-7 #463
 # store.md
 
 # deploy.md
-DEP-8 #501
 DEP-12 #529
 DEP-15 #478
 DEP-22 #481

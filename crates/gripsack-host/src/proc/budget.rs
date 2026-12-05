@@ -9,7 +9,7 @@ mod output;
 mod tail;
 mod transfer;
 pub use frame::{FrameAction, FrameBudget, FrameByteLimit};
-pub use input::{InputAppend, InputByteLimit, admit_input_append};
+pub use input::InputByteLimit;
 pub use lifecycle::{
     ChildLifecycle, CleanupDecision, ObserveAction, ReapObservation, SignalAction,
 };
