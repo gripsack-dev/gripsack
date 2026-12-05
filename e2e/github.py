@@ -192,6 +192,17 @@ class Github:
                     body = owner.answer(host, path, self.headers.get("Accept", ""))
                 self._send(200 if body is not None else 404, body or b"")
 
+            def do_HEAD(self):
+                """What a Conda client asks before it downloads: whether a
+                file is there, and its length."""
+                host, path = self._seen()
+                body = owner.files.get((host, path))
+                if body is None:
+                    body = owner.answer(host, path, self.headers.get("Accept", ""))
+                self.send_response(200 if body is not None else 404)
+                self.send_header("Content-Length", str(len(body or b"")))
+                self.end_headers()
+
             def do_POST(self):
                 host, path = self._seen()
                 body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
