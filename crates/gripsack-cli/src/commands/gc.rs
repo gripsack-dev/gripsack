@@ -60,8 +60,11 @@ fn size(bytes: u64) -> String {
         if value < 1024 {
             break;
         }
-        tenths = (value % 1024) * 10 / 1024;
-        value /= 1024;
+        // 1024 is not zero, and a remainder below 1024 times 10 does not
+        // overflow: neither `checked_*` can give `None`.
+        let rest = value.checked_rem(1024).unwrap_or(0);
+        tenths = rest.saturating_mul(10).checked_div(1024).unwrap_or(0);
+        value = value.checked_div(1024).unwrap_or(0);
         unit = next;
     }
     format!("{value}.{tenths} {unit}")
