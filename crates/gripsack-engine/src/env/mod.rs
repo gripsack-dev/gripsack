@@ -242,20 +242,24 @@ fn state_place<F: Fs>(fs: &F, location: &Path) -> io::Result<(F::Dir, PathBuf, N
 /// directories (`E0509`); [`EnvError::Io`] when it cannot be reached or made.
 pub fn open_state<F: Fs>(fs: &F, location: &Path) -> Result<State<F::Dir>, EnvError> {
     let (parent, resolved, name) = state_place(fs, location)?;
-    let home = store::open_home(fs, &parent, &name).map_err(EnvError::State)?;
+    let path = resolved.join(name.as_path());
+    // `E0509` names the directory by its path, so its help is the `chmod`.
+    let home = store::open_home(fs, &parent, &name)
+        .map_err(|error| EnvError::State(error.under(&path)))?;
     let dir = fs.open_dir(&parent, &name)?;
-    let private = |parent: &F::Dir, name: &str| {
-        store::private_dir(fs, parent, &Name::new(name)?).map_err(EnvError::State)
+    let private = |parent: &F::Dir, holder: &Path, name: &str| {
+        store::private_dir(fs, parent, &Name::new(name)?)
+            .map_err(|error| EnvError::State(error.under(holder)))
     };
     // A lock another user can open can be held against `apply` and `gc`
     // for ever.
-    private(&dir, "locks")?;
-    let envs = private(&dir, "envs")?;
-    let roots = private(&dir, "roots")?;
-    let projects = private(&roots, "projects")?;
-    let roots = private(&roots, "processes")?;
+    private(&dir, &path, "locks")?;
+    let envs = private(&dir, &path, "envs")?;
+    let roots = private(&dir, &path, "roots")?;
+    let projects = private(&roots, &path.join("roots"), "projects")?;
+    let roots = private(&roots, &path.join("roots"), "processes")?;
     Ok(State {
-        path: resolved.join(name.as_path()),
+        path,
         home,
         envs,
         roots,

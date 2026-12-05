@@ -1608,7 +1608,9 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 self.caps.state.path().display()
             ),
         )
-        .help("check its mode and the space left, and run the command again")
+        .help(error.chmod().unwrap_or_else(|| {
+            "check its mode and the space left, and run the command again".to_owned()
+        }))
     }
 }
 

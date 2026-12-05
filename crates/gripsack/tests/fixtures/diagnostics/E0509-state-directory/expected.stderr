@@ -1,3 +1,3 @@
 error[E0509]: the state directory has mode 0777, which lets group or others write to it: `chmod go-w` it
  |
- = help: check the state directory's mode and the space left, and run the command again
+ = help: run `chmod go-w /state`, then the command again

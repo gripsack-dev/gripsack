@@ -31,6 +31,7 @@ fn code(error: &GcError) -> Code {
 
 /// Why the collection stopped.
 pub(super) fn failure(error: &GcError) -> Report {
+    let owned;
     let help = match error {
         GcError::Manifest { .. } => {
             "nothing was deleted: roll back or apply so that the generation is whole, or move its directory out of `generations/`"
@@ -40,9 +41,11 @@ pub(super) fn failure(error: &GcError) -> Report {
         }
         GcError::Deploy(error) => return deploy_failure(error),
         GcError::State(StoreError::Predates { .. }) => PREDATES_HELP,
-        GcError::State(_) | GcError::Io(_) => {
-            "check the state directory's mode and the space left, and run the command again"
+        GcError::State(state) => {
+            owned = super::state_help(state);
+            &owned
         }
+        GcError::Io(_) => super::STATE_HELP,
     };
     Report::one(Diagnostic::new(code(error), error.to_string()).help(help))
 }

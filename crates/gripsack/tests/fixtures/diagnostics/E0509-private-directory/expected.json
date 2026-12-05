@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0509","severity":"error","message":"`private/` in the state directory has mode 0750, open to group or others: `chmod 700` it","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"run `chmod 700 /state/private`, then the command again"}]}

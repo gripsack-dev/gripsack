@@ -192,7 +192,10 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         ));
     };
     let state = env::open_state(caps.fs, &location).map_err(|error| {
-        if let env::EnvError::State(gripsack_engine::store::StoreError::Predates { .. }) = error {
+        if let env::EnvError::State(state) = &error
+            && (matches!(state, gripsack_engine::store::StoreError::Predates { .. })
+                || state.chmod().is_some())
+        {
             return super::opened(&error);
         }
         no_state(&error)
