@@ -274,3 +274,15 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 **Rejected.**
 - Shipping the helper inside every release archive: 15 MB for users with no Conda tool.
 - Copying every file into each prefix: two tools would store a package twice (STORE-9).
+
+### D-0077 Mutant calibration builds only what a mutation reaches; Aeneas runs sequentially (2026-12-05)
+**Context.** The proofs gate took about 1 h 55 min, almost all of it in the 99 mutant calibrations, each a full `lake build`. **Decision.**
+- **Selection:** a mutant's scratch build compiles only the theorem files whose stored proof terms reach a constant the mutation changed (`proofs/Depends.lean`, an exact structural fingerprint per constant). A skipped file keeps proof terms the passing full build already checked over unchanged definitions, so it cannot reject the mutant.
+- **Build more, never less:** a changed attribute counts as a change; a changed `global_simps` member, a new top-level name or a changed translation frame (imports, options, namespaces) builds every file. The files declaring the mutant's named theorems are always built.
+- **Check the selection:** `mutants.py --self-check` runs mutants both ways and requires equal verdicts (`PROOF_MUTANT_SELFCHECK=1` in the gate); `PROOF_MUTANT_FULL=1` builds everything.
+- **Aeneas runs with `-sequential`:** the output is byte-identical (the gate's drift check confirms it on every run) at about a twentieth of the CPU.
+- **Jobs:** a third of the cores, between 4 and 12; theorem-file builds capped at half the cores.
+
+**Consequences.** The gate runs in about 34 minutes on a loaded host. The calibration oracle is unchanged: every expected theorem must fail and nothing else may.
+
+**Rejected.** Fewer mutants, or sampling them: each claim keeps its calibration.
