@@ -2,7 +2,7 @@
 
 ## Purpose
 
-`gripsack.lock` is data: for each tool, everything needed to fetch and use the same bytes again. `grip lock`, `grip update`, `--locked` and "a command completes the lock" are one pure plan over (manifest, lock, request), followed by a driver that resolves only the tools the plan names.
+`gripsack.lock` records what each tool needs to be used again. For a remote source it pins the bytes; for a `path:` tool it names a live workspace directory instead. `grip lock`, `grip update`, `--locked` and "a command completes the lock" are one pure plan over (manifest, lock, request), followed by a driver that resolves only the tools the plan names.
 
 ## Code
 
@@ -76,6 +76,7 @@ tags, assets (Net) ─► version::choose ─► select::select ─► download,
 - **Integrity when locking.** The download's SHA-256 is compared with the digest the release API reports for the asset, when it reports one; a mismatch is `E0301`.
 - **Conda** is one solve by the helper; the lock records every package of the solve. **Git** records the commit and tree digest; a full commit in the manifest never moves, and a tool without one is locked to the remote's `HEAD`. git's own directory is not part of the tree. The checkout is staged by `lock/git.rs` (`Git::tree`), for the lock and for every later fetch of the locked commit ([env.md](env.md)), so both seal the same tree.
 - **Which sources infer.** A download (`github:`, `url:`) gets its `strip`, its commands and its ELF facts from the rules of [select.md](select.md). A working tree (`git:`, `path:`) is taken as it is: nothing is stripped, it exposes only the commands `bin` names, and the ELF facts are read for those.
+- **A `path:` tool is live.** Its `spec` identifies the declaration, not the directory contents. Its lock block records neither `sha256` nor `tree`. Editing a file in that directory does not make the lock stale: `grip lock --check` checks the declaration, and `grip sync` uses the workspace tree without verifying a content pin ([env.md](env.md)).
 - **The glibc a tool is locked for** is its own `glibc`, else `[defaults] glibc`, else the glibc of the machine that locks. For a Conda tool it is the `__glibc` of the solve ([store.md](store.md)). For a download it is the most the tool may need: after the ELF facts are read, `version::admits` decides, and a candidate that needs more is refused with the other candidates shown, as `E0224` when the file states the glibc and as `E0223` when it is this machine's. With `[defaults] glibc`, no glibc of the locking machine enters the lock, so a laptop locks for an older machine.
 - **A stated glibc is checked again by `resolve`**, offline, for every tool of every environment: a locked tool that records a greater `glibc` than the one stated for it is `E0224`. Lowering `[defaults] glibc` therefore names every tool that has to change, on any machine.
 - **Other host checks when locking** stay with the machine that locks: host libraries, and that a dynamically linked musl program is not chosen on a glibc host (`E0223`, with the other candidates). #516 narrows them to the environment in use.
@@ -106,7 +107,7 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 | `LOCK-6` | `write` is a function of the lock's data: `write(read(write(l))) = write(l)`, and no clock, host name or absolute path can enter (the driver has no `Clock` and `LockedTool` has no path field) | test | `crates/gripsack-manifest/tests/lock.rs::write_is_canonical` |
 | `LOCK-7` | A `Keep` tool's block is byte-identical after any command | test | `crates/gripsack-engine/tests/lock.rs::kept_blocks_are_untouched` |
 | `LOCK-8` | A lock with unknown keys or an unknown top-level table reads, and writing it back keeps them | test | `crates/gripsack-manifest/tests/lock.rs::unknown_survives` |
-| `LOCK-9` | From the lock alone a second machine produces the same tree digests | test | `e2e/test_reproduce.py::second_machine` |
+| `LOCK-9` | For a pinned source, a second machine produces the same tree digests from the lock alone | test | `e2e/test_reproduce.py::second_machine` |
 | `LOCK-10` | With a settled lock and a filled store no command opens a connection | test | `e2e/test_offline.py::refusing_server` |
 | `LOCK-11` | `admits(target, needs)` is true exactly when `needs` is not greater than `target`, the parts compared as numbers from the left, so `2.9` is less than `2.28` | lean | `Gripsack.Kernel.Version.admits_iff_le` |
 | `LOCK-12` | With `[defaults] glibc`, two machines with different glibc write the same lock, and a download that needs more than the stated glibc is refused on both | test | `crates/gripsack-engine/tests/lock.rs::stated_glibc_is_host_independent` |

@@ -181,6 +181,8 @@ The last row is why `ClearPending` syncs. gc, and the pruning an `apply` ends wi
 
 A hook is **due** when `hooks/NAME` is absent or is not the digest of the hook: its script, its variables and the tools it names. Every `apply`, every `rollback` and every recovery ends by running the hooks of the current generation that are due, in name order, after `pending` is removed. An `apply` that finds nothing else to do runs them too.
 
+A hook variable that names a `path:` tool resolves into its live workspace directory ([env.md](env.md)). Editing a file there does not by itself make the hook due: the tool's contents are not part of the hook digest. When the hook next runs, it reads the current files.
+
 | Rule | Why |
 |---|---|
 | `hooks/NAME` is removed, and the removal synced, before the hook starts; it is written when the hook exits 0 | A hook that failed, or that a crash or a signal cut short, has no record: it is due at every `apply` until it succeeds (`E0505` each time; the generation stands and the other hooks still run) |
