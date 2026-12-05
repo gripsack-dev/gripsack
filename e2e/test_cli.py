@@ -29,15 +29,25 @@ BUILT = ("self-update", "init", "check", "lock", "update", "sync", "run", "shell
          "gc")
 
 
+UNRELEASED = "a release candidate or a build from source can lack a command of its release"
+# What to do until 1.0.0 brings the command (docs/spec/cli.md).
+UNBUILT_HELP = {
+    "generations": "until then, they are the numbered directories of `generations/` in the state directory, "
+    "and `grip rollback N` returns to one",
+    "status": "until then, `grip plan` lists every destination of the home and `grip plan --check` says whether it is applied",
+    "doctor": "until then, `grip check` checks the file and the lock; nothing checks the store again",
+}
+
+
 @pytest.mark.parametrize("command", [c for c in COMMANDS if c not in BUILT])
 def test_unbuilt_commands_fail_with_one_clear_error(sandbox, command):
     result = grip(command)
     assert result.returncode == 2
     assert result.stdout == ""
     assert result.stderr == (
-        f"error[E0701]: `grip {command}` is not built yet and arrives in 1.0.0\n"
+        f"error[E0701]: `grip {command}` is not in this build and arrives in 1.0.0\n"
         " |\n"
-        " = help: this is a development build: the release has the command\n"
+        f" = help: {UNBUILT_HELP.get(command, UNRELEASED)}\n"
     )
 
 

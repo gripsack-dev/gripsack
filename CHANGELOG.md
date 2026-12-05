@@ -27,7 +27,15 @@ User-visible changes per release. Design decisions live in the
   are ordered as semver orders them, so `rc.10` is after `rc.2`
   ([#501](https://github.com/gripsack-dev/gripsack/issues/501),
   [#520](https://github.com/gripsack-dev/gripsack/issues/520)).
-
+- **`grip check` in the home workspace plans the home of every environment**,
+  offline and without the state directory: a hook without an interpreter
+  (`E0125`), a missing `[files]` source (`E0126`), a hidden home file (`E0128`)
+  or a clashing destination (`E0129`) of any machine's environment is reported
+  on every machine ([#484](https://github.com/gripsack-dev/gripsack/issues/484)).
+- `grip generations`, `grip status` and `grip doctor`, which this candidate
+  lists and does not have, answer `E0701` with the release that brings them
+  (1.0.0) and what to use until then, instead of calling the build a
+  development build ([#484](https://github.com/gripsack-dev/gripsack/issues/484)).
 
 ## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze
 

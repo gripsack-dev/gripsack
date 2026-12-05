@@ -6,6 +6,7 @@ fresh committed checkout; the same commands work in any developer checkout.
 Nothing here publishes.
 
     test      fmt + clippy -D warnings + cargo test (compose `test`) + script unit tests
+              + the closed-issue rule of check_spec.py, on the host (the image is offline)
     e2e       flow tests against the real debug binary (compose `e2e`)
     audit     cargo audit of the core and helper lockfiles (compose `audit`)
     package   release.py prepare: core tarball, Conda helper (pin-checked), installer
@@ -21,6 +22,7 @@ from pathlib import Path
 import shlex
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -29,8 +31,28 @@ def compose(service):
     return [["docker", "compose", "run", "--build", "--rm", service]]
 
 
+def closed_issues() -> int:
+    """check_spec.py with the closed issues, which `gh` lists; skipped without it.
+
+    The `test` image runs check_spec.py offline, so no entry of
+    docs/spec/pending.txt is checked there against the state of its issue.
+    """
+    command = ["gh", "issue", "list", "--state", "closed", "--limit", "10000", "--json", "number", "--jq", ".[].number"]
+    try:
+        listed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=120)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        listed = subprocess.CompletedProcess(command, 1, "", str(error))
+    if listed.returncode or not listed.stdout.strip():
+        print(f"skipped: the closed-issue rule of check_spec.py needs `gh` and the network ({listed.stderr.strip()[:200]})", flush=True)
+        return 0
+    with tempfile.NamedTemporaryFile("w", suffix=".txt") as closed:
+        closed.write(listed.stdout)
+        closed.flush()
+        return subprocess.run([sys.executable, "scripts/check_spec.py", "--issues", closed.name], cwd=ROOT).returncode
+
+
 GATES = {
-    "test": compose("test") + [[sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"]],
+    "test": compose("test") + [[sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"], closed_issues],
     "e2e": compose("e2e"),
     "audit": compose("audit"),
     "package": [[sys.executable, "scripts/release.py", "prepare"]],
@@ -44,6 +66,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("gate", choices=GATES)
     for command in GATES[parser.parse_args().gate]:
+        if callable(command):
+            print(f"+ {command.__name__}", flush=True)
+            if command():
+                return 1
+            continue
         print("+ " + shlex.join(command), flush=True)
         if subprocess.run(command, cwd=ROOT).returncode:
             return 1

@@ -365,3 +365,14 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 **Rejected.**
 - Following the web redirect to find the latest release: it cannot go through `Net`.
 - Keeping cap-std for self-update alone: a second filesystem adapter with its own assumptions.
+
+### D-0084 What check_spec enforces, and what `check` sees of the home (2026-12-05)
+**Context.** #499 left four rules of `check_spec.py` unchecked. #484 found `grip check` silent on home-only errors that HOOK-1 and machines.md give it. **Decision.**
+- **Reach:** a claim's theorems reach the namespace-resolved names of their statements and proofs, plus the `@[step]` theorems of their file and its imports when a proof uses `step`, closed transitively. A mutant counts for a claim when it fails in a theorem the claim reaches. Every audited theorem and every mutant must be cited by a claim. Lean is not needed to check this.
+- **Codes:** the diagnostic `Code` enum and cli.md's code table must agree both ways. `pending.txt` may hold codes as well as claim IDs.
+- **Closed issues:** the closed-issue rule runs on the host. `local_ci.py test` passes a `gh` list to `--issues FILE`; offline, the gate prints a note instead of failing.
+- **Unbuilt commands:** a command not yet built answers `E0701`, naming its release from the RFC's command table and what to use until then, never "development build". A test checks those releases against the table.
+- **`check` and the home:** in the home workspace, `grip check` plans `home/` and every `home.NAME/` for each environment, without the state directory, and reports `E0125`, `E0126`, `E0128` and `E0129`. A stale lock stops it first, as it stops `plan`.
+- **`[env]`:** `[env]` values reach what grip starts (`run`, `shell`, hooks). `grip` itself reads only its own process environment.
+
+**Rejected.** Checking closed issues inside the gate: the gate runs offline.
