@@ -1,3 +1,413 @@
 //! Spec: docs/spec/deploy.md
 //!
-//! Stage, commit and converge (observe).
+//! Observing a destination without following a link at it: `Stable` for the
+//! link whose target is the destination's own path under `current/`, a
+//! `Node` (its one-entry tree digest, named by the destination's final
+//! component, and its twelve permission bits) for any other link or a
+//! regular file, a `Span` for a file that holds Gripsack's block where the
+//! entry is a block, and `Other` for a directory or a special file.
+//!
+//! A destination's directory is reached following links, as the kernel
+//! does; one that does not exist holds nothing. Where the filesystem keeps
+//! no permission bits (#416), a file is observed with the executable and
+//! the private bit of its entry, so that its bytes alone are compared.
+use super::generation::digest;
+use crate::port::{Fs, FsRead, Metadata, Name, ObjectId, ObjectKind, Permissions};
+use crate::store::Sha256;
+use crate::store::tree::{self, Node};
+use crate::workspace;
+use gripsack_kernel::block;
+use gripsack_kernel::deploy::{self, Live, Mode};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+/// The owner word of every block (D-0019).
+pub const OWNER: &[u8] = b"gripsack";
+
+/// Where a destination is, and the names beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    /// The destination, absolute.
+    pub path: PathBuf,
+    /// Its directory, absolute, as written.
+    pub parent: PathBuf,
+    /// Its final component.
+    pub name: Name,
+    /// `.gripsack.` and sixteen hexadecimal digits of the SHA-256 of `name`.
+    pub temporary: Name,
+    /// The target of the stable link: the destination's path under
+    /// `current/`.
+    pub stable: PathBuf,
+}
+
+/// `.gripsack.` and the first sixteen hexadecimal digits of the SHA-256 of
+/// `bytes`.
+fn hidden(bytes: &[u8]) -> io::Result<Name> {
+    let digest = Sha256::of(bytes).to_string();
+    let short = digest.get(..16).unwrap_or(&digest);
+    Ok(Name::new(format!(".gripsack.{short}"))?)
+}
+
+/// The name of a destination's temporary (D-0031): bounded, and the same
+/// after a crash.
+pub fn temporary(name: &Name) -> io::Result<Name> {
+    hidden(name.as_os_str().as_encoded_bytes())
+}
+
+impl Place {
+    /// `destination` is `~/P` or `/P`; `served` is its path below a
+    /// generation (`home/P`, `root/P` or `bin/NAME`).
+    ///
+    /// # Errors
+    ///
+    /// `InvalidInput` for a destination with no final component.
+    pub fn new(home: &Path, state: &Path, destination: &str, served: &str) -> io::Result<Self> {
+        let path = match destination.strip_prefix("~/") {
+            Some(rest) => home.join(rest),
+            None => PathBuf::from(destination),
+        };
+        let invalid = || io::Error::new(io::ErrorKind::InvalidInput, destination.to_owned());
+        let parent = path.parent().ok_or_else(invalid)?.to_path_buf();
+        let name = Name::new(path.file_name().ok_or_else(invalid)?)?;
+        Ok(Self {
+            temporary: temporary(&name)?,
+            stable: state.join("current").join(served),
+            path,
+            parent,
+            name,
+        })
+    }
+}
+
+/// The digest of the tree of one entry named `name`.
+pub fn one(name: &Name, node: Node) -> Sha256 {
+    tree::digest_of(vec![tree::Entry {
+        path: name.as_os_str().as_encoded_bytes().to_vec(),
+        node,
+    }])
+}
+
+/// The digest of a block's content, as its entry records it.
+pub fn block_digest(content: &[u8]) -> Sha256 {
+    Sha256::of(&block::normalize(content))
+}
+
+/// The content between Gripsack's markers, when the text has a block.
+///
+/// # Errors
+///
+/// `InvalidData` for markers the grammar refuses (`E0504`).
+pub fn span(text: &[u8]) -> io::Result<Option<Vec<u8>>> {
+    let blocks = block::scan(text, OWNER)
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "a malformed block"))?;
+    Ok(blocks.first().and_then(|found| {
+        text.get(found.content_start..found.content_end)
+            .map(<[u8]>::to_vec)
+    }))
+}
+
+/// The twelve bits of a file on a filesystem that keeps them, or those of
+/// its entry on one that does not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bits {
+    Kept,
+    /// The filesystem keeps none: the entry's executable and private bit.
+    Entry {
+        exec: bool,
+        private: bool,
+    },
+}
+
+fn twelve(meta: &Metadata) -> u16 {
+    u16::try_from(meta.permissions.bits() & 0o7777).unwrap_or(0)
+}
+
+/// A link or a regular file at `dir/name`, as a `Node` named `named`.
+/// `Absent` when nothing is there, `Other` for anything else.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn node<F: FsRead>(
+    fs: &F,
+    dir: &F::Dir,
+    name: &Name,
+    named: &Name,
+    bits: Bits,
+) -> io::Result<Live> {
+    let meta = match fs.metadata(dir, name) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Live::Absent),
+        Err(error) => return Err(error),
+    };
+    match meta.kind {
+        ObjectKind::Symlink => {
+            let target = fs.read_link(dir, name)?;
+            Ok(Live::Node {
+                object: digest(&one(
+                    named,
+                    Node::Link {
+                        target: target.into_os_string().into_encoded_bytes(),
+                    },
+                )),
+                perm: twelve(&meta),
+            })
+        }
+        ObjectKind::File => {
+            let (file, meta) = fs.open_file_with_metadata(dir, name)?;
+            let bytes = fs.read_file(&file)?;
+            let (executable, perm) = match bits {
+                Bits::Kept => (meta.permissions.bits() & 0o111 != 0, twelve(&meta)),
+                Bits::Entry { exec, private } => (exec, deploy::bits(exec, private)),
+            };
+            Ok(Live::Node {
+                object: digest(&one(
+                    named,
+                    Node::File {
+                        executable,
+                        content: Sha256::of(&bytes),
+                    },
+                )),
+                perm,
+            })
+        }
+        ObjectKind::Dir | ObjectKind::Other => Ok(Live::Other),
+    }
+}
+
+/// What came out of a destination, or what a crash left under its
+/// temporary's name: the stable link is Gripsack's by its target, whatever
+/// name it has now; anything else is a `Node` named by the destination.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn came_out<F: FsRead>(fs: &F, dir: &F::Dir, place: &Place, bits: Bits) -> io::Result<Live> {
+    let name = &place.temporary;
+    match fs.metadata(dir, name) {
+        Ok(meta) if meta.kind == ObjectKind::Symlink => {
+            if fs.read_link(dir, name)? == place.stable {
+                return Ok(Live::Stable);
+            }
+        }
+        Ok(_) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Live::Absent),
+        Err(error) => return Err(error),
+    }
+    node(fs, dir, name, &place.name, bits)
+}
+
+/// The destination as an entry of `mode` sees it.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn live<F: FsRead>(
+    fs: &F,
+    dir: &F::Dir,
+    place: &Place,
+    mode: Mode,
+    bits: Bits,
+) -> io::Result<Live> {
+    let name = &place.name;
+    let meta = match fs.metadata(dir, name) {
+        Ok(meta) => meta,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Live::Absent),
+        Err(error) => return Err(error),
+    };
+    if meta.kind == ObjectKind::Symlink && fs.read_link(dir, name)? == place.stable {
+        return Ok(Live::Stable);
+    }
+    match (mode, meta.kind) {
+        (Mode::Block, ObjectKind::File) => {
+            let bytes = fs.read(dir, name)?;
+            match span(&bytes) {
+                Ok(Some(content)) => Ok(Live::Span {
+                    digest: digest(&block_digest(&content)),
+                }),
+                Ok(None) => Ok(Live::Absent),
+                // A block the grammar cannot place is never written.
+                Err(_) => Ok(Live::Other),
+            }
+        }
+        (Mode::Link | Mode::Copy | Mode::Block, _) => node(fs, dir, name, name, bits),
+    }
+}
+
+/// The inode at `dir/name`.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn identity<F: FsRead>(fs: &F, dir: &F::Dir, name: &Name) -> io::Result<ObjectId> {
+    Ok(fs.metadata(dir, name)?.object)
+}
+
+/// A directory of the destinations: its handle and its path without a link.
+pub type Reached<D> = Option<(Rc<D>, PathBuf)>;
+
+/// The directories of the destinations, reached once each, and what was
+/// learnt of their filesystems.
+#[derive(Debug)]
+pub struct Directories<D> {
+    /// Whether a directory is probed for permission bits: only by a command
+    /// that may write (`apply`, `rollback`, recovery), never by `plan`.
+    probe: bool,
+    reached: RefCell<BTreeMap<PathBuf, (Rc<D>, PathBuf)>>,
+    modeless: RefCell<BTreeMap<PathBuf, bool>>,
+}
+
+impl<D> Directories<D> {
+    pub fn new(probe: bool) -> Self {
+        Self {
+            probe,
+            reached: RefCell::new(BTreeMap::new()),
+            modeless: RefCell::new(BTreeMap::new()),
+        }
+    }
+
+    /// The directory at `path` and its path without a link, if it exists.
+    ///
+    /// # Errors
+    ///
+    /// What the port refuses, but that the directory or one above it is
+    /// missing or is not a directory.
+    pub fn reach<F: FsRead<Dir = D>>(&self, fs: &F, path: &Path) -> io::Result<Reached<D>> {
+        if let Some(found) = self.reached.borrow().get(path) {
+            return Ok(Some(found.clone()));
+        }
+        let found = match workspace::reach(fs, path) {
+            Ok(mut reached) => {
+                let resolved = reached.path();
+                reached.dirs.pop().map(|dir| (Rc::new(dir), resolved))
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                None
+            }
+            Err(error) => return Err(error),
+        };
+        // A missing directory is asked again: converge may make it.
+        if let Some(found) = &found {
+            self.reached
+                .borrow_mut()
+                .insert(path.to_path_buf(), found.clone());
+        }
+        Ok(found)
+    }
+
+    /// Whether the filesystem of `dir` keeps no permission bits: a file
+    /// given `0600` and then `0755` beside the destinations reads back other
+    /// bits. Asked once per directory, and only when probing.
+    ///
+    /// # Errors
+    ///
+    /// What the port refuses.
+    pub fn modeless<F: Fs<Dir = D>>(&self, fs: &F, path: &Path, dir: &D) -> io::Result<bool> {
+        if !self.probe {
+            return Ok(false);
+        }
+        if let Some(known) = self.modeless.borrow().get(path) {
+            return Ok(*known);
+        }
+        let found = probe(fs, dir)?;
+        self.modeless.borrow_mut().insert(path.to_path_buf(), found);
+        Ok(found)
+    }
+
+    /// The bits files at `names` in `dir` are observed with. A filesystem
+    /// without permission bits reports every file as `0777`, so a directory
+    /// is probed only when one of them is a regular file with exactly those
+    /// bits; then, if it keeps none, the entry's two bits stand in (#416).
+    ///
+    /// # Errors
+    ///
+    /// What the port refuses.
+    pub fn bits<F: Fs<Dir = D>>(
+        &self,
+        fs: &F,
+        dir: &D,
+        resolved: &Path,
+        names: &[&Name],
+        entry: Option<(bool, bool)>,
+    ) -> io::Result<Bits> {
+        let Some((exec, private)) = entry else {
+            return Ok(Bits::Kept);
+        };
+        let mut suspect = self
+            .modeless
+            .borrow()
+            .get(resolved)
+            .copied()
+            .unwrap_or(false);
+        if !suspect {
+            for name in names {
+                match fs.metadata(dir, name) {
+                    Ok(meta)
+                        if meta.kind == ObjectKind::File
+                            && meta.permissions.bits() & 0o7777 == 0o777 =>
+                    {
+                        suspect = true;
+                    }
+                    Ok(_) => {}
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(error) => return Err(error),
+                }
+            }
+        }
+        if suspect && self.modeless(fs, resolved, dir)? {
+            Ok(Bits::Entry { exec, private })
+        } else {
+            Ok(Bits::Kept)
+        }
+    }
+
+    /// The directories found to keep no permission bits.
+    pub fn without_bits(&self) -> Vec<PathBuf> {
+        self.modeless
+            .borrow()
+            .iter()
+            .filter(|(_, modeless)| **modeless)
+            .map(|(path, _)| path.clone())
+            .collect()
+    }
+}
+
+/// The probe's own name: the hidden name of no bytes, which no
+/// destination's temporary has.
+fn probe_name() -> io::Result<Name> {
+    hidden(b"")
+}
+
+fn probe<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<bool> {
+    let name = probe_name()?;
+    // One a crash left is the probe's own: its name is no destination's.
+    match fs.unlink(dir, &name) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    let file = match fs.create_file(dir, &name, Permissions::new(0o600)) {
+        Ok(file) => file,
+        // Converge cannot write there either, and says so when it tries.
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let mut modeless = false;
+    for bits in [0o600, 0o755] {
+        fs.set_mode(&file, Permissions::new(bits))?;
+        if fs.metadata(dir, &name)?.permissions.bits() & 0o7777 != bits {
+            modeless = true;
+        }
+    }
+    drop(file);
+    fs.unlink(dir, &name)?;
+    Ok(modeless)
+}

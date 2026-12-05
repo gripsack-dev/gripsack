@@ -228,6 +228,18 @@ fn script(
         .collect()
 }
 
+/// `env.sh` and `env.fish` with `vars`: the session files of an
+/// environment and of a generation.
+pub(crate) fn session(vars: &[(String, EnvValue)]) -> [(&'static str, String); 2] {
+    let sh = script(vars, sh_quoted, |name, value| {
+        format!("export {name}={value}\n")
+    });
+    let fish = script(vars, fish_quoted, |name, value| {
+        format!("set -gx {name} {value}\n")
+    });
+    [(ENV_SH, sh), (ENV_FISH, fish)]
+}
+
 fn write_file<F: Fs>(fs: &F, dir: &F::Dir, name: &str, text: &str) -> io::Result<()> {
     let mut file = fs.create_file(dir, &Name::new(name)?, FILE)?;
     fs.write(&mut file, text.as_bytes())?;

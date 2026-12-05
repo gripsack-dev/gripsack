@@ -41,6 +41,12 @@
 //! Every effect is recorded as a [`TraceEvent`] in the shared fault-boundary
 //! vocabulary; [`explore`] enumerates every crash cut and loss subset.
 //!
+//! A second filesystem is a directory given to [`MemFs::mount`]: what is
+//! created below it is on it, a rename or an exchange between it and another
+//! filesystem fails with `EXDEV` (A1 holds within one filesystem only), and
+//! it may keep no permission bits (WSL `drvfs`: every file reads `0777` and
+//! `chmod` changes nothing) or have no atomic exchange (`EINVAL`).
+//!
 //! S5 (external writers): every call, observation or effect, is numbered as
 //! an [`Operation`]. [`MemFs::inject`] arms one [`ExternalWrite`] — another
 //! process replacing a file — to land just before a chosen operation runs,
@@ -152,6 +158,24 @@ struct Faults {
     crashed: bool,
 }
 
+/// What a filesystem [`MemFs::mount`] adds can and cannot do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mount {
+    /// It keeps permission bits.
+    pub modes: bool,
+    /// It has `RENAME_EXCHANGE`.
+    pub exchange: bool,
+}
+
+impl Default for Mount {
+    fn default() -> Self {
+        Self {
+            modes: true,
+            exchange: true,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct State {
     volatile: Image,
@@ -163,6 +187,10 @@ struct State {
     operations: Vec<Operation>,
     /// The external write armed for operation `.0`.
     injection: Option<(usize, ExternalWrite)>,
+    /// The filesystem of each inode that is not on the first one.
+    devices: std::collections::BTreeMap<Ino, u64>,
+    /// The filesystems [`MemFs::mount`] added, by number.
+    mounts: std::collections::BTreeMap<u64, Mount>,
 }
 
 impl State {
@@ -186,6 +214,7 @@ impl State {
             permissions: write.permissions,
         });
         let dir = write.dir.ino;
+        self.inherit(ino, dir);
         self.pending
             .retain_mut(|p| p.update.retain_after_replacement(dir, &write.name));
         self.volatile
@@ -198,6 +227,35 @@ impl State {
         ObjectId {
             filesystem: MEM_FILESYSTEM,
             inode: ino,
+        }
+    }
+
+    /// The filesystem `ino` is on: `0` for the first.
+    fn device(&self, ino: Ino) -> u64 {
+        self.devices.get(&ino).copied().unwrap_or(0)
+    }
+
+    fn mount_of(&self, ino: Ino) -> Mount {
+        self.mounts
+            .get(&self.device(ino))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    /// A new inode is on the filesystem of the directory it is made in.
+    fn inherit(&mut self, ino: Ino, parent: Ino) {
+        let device = self.device(parent);
+        if device != 0 {
+            self.devices.insert(ino, device);
+        }
+    }
+
+    /// `EXDEV` unless the two inodes are on one filesystem.
+    fn same_device(&self, a: Ino, b: Ino) -> io::Result<()> {
+        if self.device(a) == self.device(b) {
+            Ok(())
+        } else {
+            Err(Errno::XDEV.into())
         }
     }
 
@@ -242,7 +300,11 @@ impl State {
     }
 
     fn metadata(&self, ino: Ino) -> Metadata {
+        let modes = self.mount_of(ino).modes;
         let (kind, len, permissions) = match self.node(ino) {
+            Node::File { data, .. } if !modes => {
+                (ObjectKind::File, data.len() as u64, Permissions::new(0o777))
+            }
             Node::File { data, permissions } => (ObjectKind::File, data.len() as u64, *permissions),
             Node::Dir { permissions, .. } => (ObjectKind::Dir, 0, *permissions),
             Node::Symlink { target } => (
@@ -255,7 +317,10 @@ impl State {
             kind,
             len,
             permissions,
-            object: Self::object(ino),
+            object: ObjectId {
+                filesystem: MEM_FILESYSTEM + self.device(ino),
+                inode: ino,
+            },
         }
     }
 
@@ -311,6 +376,7 @@ impl State {
     ) -> io::Result<()> {
         let source = self.lookup(from_dir, from)?;
         self.live_dir(to_dir)?;
+        self.same_device(from_dir, to_dir)?;
         let source_is_dir = matches!(self.node(source), Node::Dir { .. });
         let replaced = self.volatile.lookup(to_dir, to);
         if let Some(existing) = replaced {
@@ -371,6 +437,10 @@ impl State {
     ) -> io::Result<()> {
         let a = self.lookup(first_dir, first)?;
         let b = self.lookup(second_dir, second)?;
+        self.same_device(first_dir, second_dir)?;
+        if !self.mount_of(second_dir).exchange {
+            return Err(Errno::INVAL.into());
+        }
         if a == b {
             return Ok(());
         }
@@ -454,6 +524,8 @@ impl MemFs {
             faults: Faults::default(),
             operations: Vec::new(),
             injection: None,
+            devices: Default::default(),
+            mounts: Default::default(),
         })
     }
 
@@ -467,6 +539,15 @@ impl MemFs {
         self.state
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// Make the empty directory `dir` the root of another filesystem with
+    /// what `mount` says it can do. Not an effect: the machine was set up so.
+    pub fn mount(&self, dir: &MemDir, mount: Mount) {
+        let mut state = self.lock();
+        let device = state.mounts.len() as u64 + 1;
+        state.mounts.insert(device, mount);
+        state.devices.insert(dir.ino, device);
     }
 
     /// Whether `error` is the injected crash.
@@ -533,6 +614,8 @@ impl MemFs {
             faults: Faults::default(),
             operations: state.operations.clone(),
             injection: None,
+            devices: state.devices.clone(),
+            mounts: state.mounts.clone(),
         };
         (Self::from_state(next), lost)
     }
@@ -719,6 +802,7 @@ impl Fs for MemFs {
                 permissions,
                 removed: false,
             });
+            state.inherit(ino, parent.ino);
             state.stage(Update::Entry {
                 dir: parent.ino,
                 name: name.clone(),
@@ -761,6 +845,7 @@ impl Fs for MemFs {
                 data: Vec::new(),
                 permissions,
             });
+            state.inherit(ino, parent.ino);
             state.stage(Update::Entry {
                 dir: parent.ino,
                 name: name.clone(),
@@ -802,6 +887,9 @@ impl Fs for MemFs {
 
     fn set_mode(&self, file: &MemFile, permissions: Permissions) -> io::Result<()> {
         self.effect(Boundary::Mode, file.ino, None, |state| {
+            if !state.mount_of(file.ino).modes {
+                return Ok(());
+            }
             state.stage(Update::Mode {
                 ino: file.ino,
                 permissions,
@@ -886,6 +974,7 @@ impl Fs for MemFs {
             let ino = state.allocate(Node::Symlink {
                 target: target.to_owned(),
             });
+            state.inherit(ino, parent.ino);
             state.stage(Update::Entry {
                 dir: parent.ino,
                 name: name.clone(),

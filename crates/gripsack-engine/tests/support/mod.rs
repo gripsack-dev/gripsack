@@ -194,5 +194,6 @@ pub fn finished(fs: &MemFs) -> Result<(), String> {
     }
 }
 
+pub mod deploy;
 pub mod env;
 pub mod world;

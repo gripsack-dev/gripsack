@@ -1,0 +1,3 @@
+warning[W0511]: `/mnt/c/app.ini` is on a filesystem without atomic exchange: it was checked, then replaced
+ |
+ = help: an edit made between the two steps is kept and reported

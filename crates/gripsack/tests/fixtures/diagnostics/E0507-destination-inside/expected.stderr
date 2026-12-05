@@ -1,0 +1,3 @@
+error[E0507]: the directory of `~/.config/gripsack/x` is inside the workspace or the state directory
+ |
+ = help: a destination cannot be in the workspace or the state directory: change the entry

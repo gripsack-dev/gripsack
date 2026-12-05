@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0503","severity":"error","message":"there is no earlier generation to roll back to","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"`grip apply` makes a generation; a rollback needs two"}]}

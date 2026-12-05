@@ -221,7 +221,7 @@ fn no_such_environment(m: &Manifest, name: &EnvName) -> Diagnostic {
 
 /// The block of the lock that answers for `tool` as it is declared now, or
 /// `E0220`: nothing is taken from a block locked for another declaration.
-fn answer<'l>(
+pub(crate) fn answer<'l>(
     m: &Manifest,
     lock: &'l Lock,
     name: &ToolName,
@@ -329,6 +329,26 @@ pub fn resolve(
     env: Option<&EnvName>,
     host: &HostFacts,
 ) -> Result<ResolvedEnv, Report> {
+    joined(m, lock, env, Some(host))
+}
+
+/// The environment as the file and the lock give it, on whatever machine:
+/// [`resolve`] without the host check, for the home plan, which `grip check`
+/// makes for every environment (`MACH-10`).
+///
+/// # Errors
+///
+/// `E0402`, `E0220` and `E0215`, as [`resolve`] reports them.
+pub fn declared(m: &Manifest, lock: &Lock, env: Option<&EnvName>) -> Result<ResolvedEnv, Report> {
+    joined(m, lock, env, None)
+}
+
+fn joined(
+    m: &Manifest,
+    lock: &Lock,
+    env: Option<&EnvName>,
+    host: Option<&HostFacts>,
+) -> Result<ResolvedEnv, Report> {
     if let Some(name) = env
         && !m.environments().contains_key(name)
     {
@@ -348,7 +368,7 @@ pub fn resolve(
                 continue;
             }
         };
-        diagnostics.extend(host_check(name, tool, locked, host));
+        diagnostics.extend(host.and_then(|host| host_check(name, tool, locked, host)));
         for (command, path) in &locked.platform.bin {
             let owner = owners.iter().find(|(owned, _, _)| *owned == command);
             if let Some((_, first_name, first)) = owner {

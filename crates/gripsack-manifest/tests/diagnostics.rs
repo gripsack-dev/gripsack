@@ -497,6 +497,11 @@ fn codes_are_stable_numbers() {
     assert_eq!(Code::UnknownKey.to_string(), "E0102");
     assert_eq!(Code::HomeOnlyTable.to_string(), "W0130");
     assert_eq!(Code::UnmatchedHomeDirectory.to_string(), "W0131");
+    assert_eq!(Code::ForeignObject.to_string(), "E0501");
+    assert_eq!(Code::KeptUnexpected.to_string(), "W0510");
+    assert_eq!(Code::NoAtomicExchange.to_string(), "W0511");
+    assert_eq!(Code::KeptDisplaced.to_string(), "W0512");
+    assert_eq!(Code::NoInterpreter.to_string(), "E0513");
     for code in Code::READER {
         assert!(Code::ALL.contains(code));
         assert_eq!(code.severity(), Severity::Error);

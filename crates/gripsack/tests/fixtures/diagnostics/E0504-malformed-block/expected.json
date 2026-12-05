@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0504","severity":"error","message":"the Gripsack block of `~/.profile` is malformed: its markers cannot be placed","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"repair or remove the markers of the managed block, then apply again"}]}

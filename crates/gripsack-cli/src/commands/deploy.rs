@@ -1,0 +1,518 @@
+//! Spec: docs/spec/deploy.md
+//!
+//! `grip plan`, `grip apply` and `grip rollback`, always on the home
+//! workspace (docs/spec/cli.md). `plan` reads the workspace and the home and
+//! performs nothing; `apply` completes the lock unless `--locked`, prepares
+//! the tools, and hands the home plan to the engine, which recovers, stages,
+//! commits and converges under the lifecycle lock and then runs the hooks
+//! that are due; `rollback` converges to an existing generation.
+
+use super::{Caps, Told, load, lock, not_settled, selected};
+use crate::exit::Outcome;
+use crate::output::Output;
+use gripsack_engine::deploy::generation::Mode;
+use gripsack_engine::deploy::hooks::{self, Ran};
+use gripsack_engine::deploy::stage::{self, Decided, Planned};
+use gripsack_engine::deploy::{
+    self, Applied, Consent, ConvergeReport, DeployCaps, DeployError, Drifted, Left, Settled,
+    Warning,
+};
+use gripsack_engine::env::{self, SyncCaps};
+use gripsack_engine::fetch::limits::FetchLimits;
+use gripsack_engine::port::{Fs, Host, Locks, Name, Net, Spawn, Spool};
+use gripsack_engine::state;
+use gripsack_engine::workspace::{self, Scope, Workspace};
+use gripsack_kernel::deploy::Action;
+use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_manifest::home::{self, HomePlan};
+use gripsack_manifest::resolve::{self, ResolvedEnv};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The time one download may take, retries included.
+const DOWNLOAD_TIME: Duration = Duration::from_secs(600);
+
+/// What `plan`, `apply` and `rollback` are asked.
+pub(super) enum Asked {
+    /// `grip plan [ENV] [--check]`.
+    Plan { env: Option<String>, check: bool },
+    /// `grip apply [ENV] [--take-over [PATH]...]`.
+    Apply {
+        env: Option<String>,
+        take_over: Option<Vec<PathBuf>>,
+    },
+    /// `grip rollback [N]`.
+    Rollback { generation: Option<u64> },
+}
+
+/// The code an engine failure names.
+fn code(error: &DeployError) -> Code {
+    let named = error.code();
+    Code::ALL
+        .iter()
+        .copied()
+        .find(|code| code.to_string() == named)
+        .unwrap_or(Code::StateDirectory)
+}
+
+/// Why the deployment stopped.
+fn failure(error: &DeployError) -> Report {
+    let help = match error {
+        DeployError::NoEarlierGeneration => "`grip apply` makes a generation; a rollback needs two",
+        DeployError::NoSuchGeneration(_) => {
+            "name a generation that exists: they are numbered under `generations/` of the state directory"
+        }
+        DeployError::MalformedBlock(_) => {
+            "repair or remove the markers of the managed block, then apply again"
+        }
+        DeployError::NotAFile(_) => {
+            "move what stands there away, or remove the entry from the workspace"
+        }
+        DeployError::Inside(_) => {
+            "a destination cannot be in the workspace or the state directory: change the entry"
+        }
+        DeployError::MissingObject { .. } => {
+            "apply the workspace again to put the object back, or roll back to another generation"
+        }
+        DeployError::NoInterpreter { .. } => {
+            "install the interpreter, or change the first line of the hook"
+        }
+        DeployError::State(_) | DeployError::Halted(_) | DeployError::Io(_) => {
+            "check the state directory's mode and the space left, and run the command again: it finishes what was started"
+        }
+    };
+    Report::one(Diagnostic::new(code(error), error.to_string()).help(help))
+}
+
+/// `E0509`: the machine names no state directory or no home.
+fn no_state() -> Report {
+    Report::one(
+        Diagnostic::new(
+            Code::StateDirectory,
+            "there is no state directory: neither `GRIPSACK_HOME` nor `HOME` is an absolute path",
+        )
+        .help("set `GRIPSACK_HOME` to an absolute path of a directory only you can write"),
+    )
+}
+
+/// `$HOME`, which every destination is under.
+fn home_of(host: &Host) -> Result<PathBuf, Report> {
+    host.var("HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .ok_or_else(no_state)
+}
+
+/// The engine's failure as a report, for a `?`.
+fn engine<T>(result: Result<T, DeployError>) -> Result<T, Report> {
+    result.map_err(|error| failure(&error))
+}
+
+/// What a workspace that cannot be read says when its readers said nothing.
+fn unreadable() -> Report {
+    Report::one(Diagnostic::new(
+        Code::NoWorkspace,
+        "the workspace cannot be read",
+    ))
+}
+
+/// The home workspace's plan for the environment named, or the current
+/// generation's, and the environment `resolve` gives for its tools.
+fn home_plan<F: Fs>(
+    fs: &F,
+    host: &Host,
+    found: &Workspace<F::Dir>,
+    told: &Told,
+    named: Option<&str>,
+    state: &Path,
+    out: &mut Output<'_>,
+) -> Result<(HomePlan, ResolvedEnv), Report> {
+    let mut diagnostics = Vec::new();
+    let (manifest, lock) = load(fs, found, &told.start, out.sources(), &mut diagnostics);
+    let (Some(manifest), Some(lock)) = (manifest, lock) else {
+        return Err(Report::in_order(diagnostics).unwrap_or_else(unreadable));
+    };
+    if told.locked
+        && let Some(diagnostic) = not_settled(&manifest, &lock)
+    {
+        return Err(Report::one(diagnostic));
+    }
+    // With no name, the environment of the current generation.
+    let current = engine(deploy::current(fs, state))?;
+    let named = match named {
+        Some(text) => Some(text.to_owned()),
+        None => current.and_then(|(_, generation)| generation.env),
+    };
+    let environment = selected(named.as_deref()).map_err(Report::one)?;
+    let listing = engine(stage::listing(fs, &found.path, &manifest).map_err(DeployError::Io))?;
+    let plan = home::home_plan(&manifest, &lock, environment.as_ref(), &listing)?;
+    let facts = env::host_facts(fs, host, &lock);
+    let mut resolved = resolve::resolve(&manifest, &lock, environment.as_ref(), &facts)?;
+    // The tools a `[files]` entry or a hook names are fetched too.
+    resolved.tools.clone_from(&plan.tools);
+    out.diagnostics(&plan.warnings);
+    Ok((plan, resolved))
+}
+
+/// What one destination needs, as `plan` says it.
+fn line(decided: &Decided) -> Option<String> {
+    let verb = match &decided.action {
+        Action::Nothing => return None,
+        Action::Install => "install",
+        Action::Displace => "replace (keeping yours)",
+        Action::Remove => "remove",
+        Action::Restore(_) => "put back",
+        Action::Unrestored(_) => "keep what cannot go back",
+        Action::Drift => "refuse: changed outside gripsack",
+    };
+    let mode = match decided.mode {
+        Mode::Link => "link",
+        Mode::Copy => "copy",
+        Mode::Block => "block",
+    };
+    Some(format!("  {verb} {} ({mode})\n", decided.destination))
+}
+
+/// `W0510`, `W0511`, `W0512` and the drift a convergence left.
+fn reported(report: &ConvergeReport) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for warning in &report.warnings {
+        out.push(match warning {
+            Warning::Displaced { destination, copy } => Diagnostic::new(
+                Code::KeptUnexpected,
+                format!(
+                    "`{destination}` held something gripsack did not expect; it is kept at `{}`",
+                    copy.display()
+                ),
+            )
+            .help("copy it back from there if you want it; `grip status` lists what is kept"),
+            Warning::Unrestored { destination, copy } => Diagnostic::new(
+                Code::KeptDisplaced,
+                format!(
+                    "what `{destination}` held before gripsack could not be put back; it is kept at `{}`",
+                    copy.display()
+                ),
+            )
+            .help("copy it back from there if you want it; `grip status` lists what is kept"),
+            Warning::NoExchange { destination } => Diagnostic::new(
+                Code::NoAtomicExchange,
+                format!(
+                    "`{destination}` is on a filesystem without atomic exchange: it was checked, then replaced"
+                ),
+            )
+            .help("an edit made between the two steps is kept and reported"),
+            // Said by [`notes`]: it is how the filesystem is, not a warning.
+            Warning::NoBits { .. } => continue,
+        });
+    }
+    for left in &report.left {
+        let (destination, why) = match left {
+            Left::Drift(destination) => (destination, "was changed outside gripsack"),
+            Left::Raced(destination) => (destination, "changed while it was written"),
+        };
+        out.push(
+            Diagnostic::new(
+                Code::ForeignObject,
+                format!("`{destination}` {why} and was left as it is"),
+            )
+            .help(format!(
+                "`grip apply --take-over {destination}` replaces it, keeping your version"
+            )),
+        );
+    }
+    out
+}
+
+/// What a convergence found about the filesystems it wrote to.
+fn notes(report: &ConvergeReport, out: &mut Output<'_>) {
+    for warning in &report.warnings {
+        if let Warning::NoBits { directory } = warning {
+            out.say(&format!(
+                "note: `{}` is on a filesystem that keeps no permission bits: its files are compared by their bytes\n",
+                directory.display()
+            ));
+        }
+    }
+}
+
+/// Everything a convergence has to say.
+fn said(report: &ConvergeReport, out: &mut Output<'_>) {
+    notes(report, out);
+    out.diagnostics(&reported(report));
+}
+
+/// `E0501` for each destination an apply would replace without consent.
+fn refused(drifted: &[Drifted]) -> Report {
+    let diagnostics = drifted
+        .iter()
+        .map(|drifted| {
+            Diagnostic::new(
+                Code::ForeignObject,
+                format!(
+                    "`{}` holds something gripsack did not put there",
+                    drifted.destination
+                ),
+            )
+            .help(format!(
+                "`grip apply --take-over {}` replaces it, keeping your version; nothing was changed",
+                drifted.path.display()
+            ))
+        })
+        .collect();
+    Report::in_order(diagnostics).unwrap_or_else(unreadable)
+}
+
+/// `E0505` for each hook that failed: the generation stands.
+fn hooks_failed(ran: &Ran) -> Option<Report> {
+    let diagnostics = ran
+        .failed
+        .iter()
+        .map(|failed| {
+            Diagnostic::new(
+                Code::HookFailed,
+                format!("the hook `{}` failed: {}", failed.name, failed.why),
+            )
+            .help("the generation stands; the hook runs again at the next `grip apply`")
+        })
+        .collect();
+    Report::in_order(diagnostics)
+}
+
+/// `grip plan`, `grip apply` and `grip rollback`.
+///
+/// # Errors
+///
+/// What the readers and the lock driver refuse, a refused take-over
+/// (`E0501`), what the engine refuses, and a hook that failed (`E0505`).
+pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    caps: &Caps<'_, F, N, P, S, L>,
+    told: &Told,
+    asked: Asked,
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    let (Some(location), Some(state_locks)) = (state::location(caps.host), &caps.state) else {
+        return Err(no_state());
+    };
+    let home = home_of(caps.host)?;
+    let found = |out: &mut Output<'_>| -> Result<Workspace<F::Dir>, Report> {
+        let found = workspace::discover(caps.fs, caps.host, &told.start, Scope::Home)?;
+        if !told.locked && !matches!(asked, Asked::Rollback { .. }) {
+            lock::complete(caps, &found, &told.start, out)?;
+        }
+        Ok(found)
+    };
+    match asked {
+        Asked::Plan { ref env, check } => {
+            let found = workspace::discover(caps.fs, caps.host, &told.start, Scope::Home)?;
+            let (plan, _) = home_plan(
+                caps.fs,
+                caps.host,
+                &found,
+                told,
+                env.as_deref(),
+                &location,
+                out,
+            )?;
+            let lifecycle = Name::new(deploy::LIFECYCLE)
+                .map_err(|error| failure(&DeployError::Io(error.into())))?;
+            // Without a state directory there is nothing to hold, and
+            // taking a lock would make one: `plan` writes nothing.
+            let made = engine(stage::there(caps.fs, &location).map_err(DeployError::Io))?;
+            let held = if made {
+                Some(
+                    state_locks
+                        .locks
+                        .shared(&lifecycle)
+                        .map_err(|error| failure(&DeployError::Io(error)))?,
+                )
+            } else {
+                None
+            };
+            let planned = engine(stage::planned(
+                caps.fs,
+                &plan,
+                &location,
+                &home,
+                &found.path,
+            ))?;
+            let preview = engine(stage::preview(caps.fs, &location, &home, &planned))?;
+            drop(held);
+            planned_text(&preview, out);
+            if check && !preview.nothing() {
+                return Ok(Outcome::Difference);
+            }
+            Ok(Outcome::Done)
+        }
+        Asked::Apply {
+            ref env,
+            ref take_over,
+        } => {
+            let found = found(out)?;
+            let (plan, resolved) = home_plan(
+                caps.fs,
+                caps.host,
+                &found,
+                told,
+                env.as_deref(),
+                &location,
+                out,
+            )?;
+            let state = env::open_state(caps.fs, &location).map_err(|error| {
+                Report::one(
+                    Diagnostic::new(Code::StateDirectory, error.to_string()).help(
+                        "check the state directory's mode and the space left, and run the command again",
+                    ),
+                )
+            })?;
+            // The tools the plan links to or runs.
+            let sync = SyncCaps {
+                fs: caps.fs,
+                net: caps.net,
+                spool: caps.spool,
+                locks: state_locks.locks,
+                spawn: caps.spawn,
+                host: caps.host,
+                network: caps.network,
+                state: &state,
+                workspace: &found.path,
+                limits: FetchLimits::default(),
+                time: DOWNLOAD_TIME,
+                helper: caps.helper,
+            };
+            if !resolved.tools.is_empty() {
+                env::sync(&resolved, &sync).map_err(|error| {
+                    Report::one(Diagnostic::new(Code::StateDirectory, error.to_string()))
+                })?;
+            }
+            let consent = match take_over {
+                None => Consent::default(),
+                Some(paths) => Consent {
+                    all: paths.is_empty(),
+                    // As written (`~/.bashrc`) and from where grip started.
+                    paths: paths
+                        .iter()
+                        .flat_map(|path| {
+                            [
+                                path.to_string_lossy().into_owned(),
+                                told.start.join(path).to_string_lossy().into_owned(),
+                            ]
+                        })
+                        .collect(),
+                },
+            };
+            let deploy_caps = DeployCaps {
+                fs: caps.fs,
+                spawn: caps.spawn,
+                state: &state,
+                host: caps.host,
+                home: &home,
+                workspace: &found.path,
+            };
+            let held = deploy::lifecycle(state_locks.locks)
+                .map_err(|error| failure(&DeployError::Io(error)))?;
+            let (settled, recovered) =
+                engine(deploy::recover(&held, state_locks.locks, &deploy_caps))?;
+            said(&recovered, out);
+            let planned: Planned = engine(stage::planned(
+                caps.fs,
+                &plan,
+                &location,
+                &home,
+                &found.path,
+            ))?;
+            let applied = engine(deploy::apply(&settled, planned, &consent, &deploy_caps))?;
+            let settled = match applied {
+                Applied::Refused(drifted) => return Err(refused(&drifted)),
+                Applied::Unchanged(settled) => settled,
+                Applied::Converged {
+                    settled,
+                    report,
+                    staged,
+                } => {
+                    said(&report, out);
+                    let done = out.palette().good("Applied");
+                    match (staged, settled.current()) {
+                        (Some(number), _) => out.say(&format!("{done} generation {number}\n")),
+                        (None, Some(number)) => {
+                            out.say(&format!("{done} generation {number} again\n"));
+                        }
+                        (None, None) => {}
+                    }
+                    settled
+                }
+            };
+            finish(&settled, &deploy_caps, out)
+        }
+        Asked::Rollback { generation } => {
+            let state = env::open_state(caps.fs, &location).map_err(|error| {
+                Report::one(Diagnostic::new(Code::StateDirectory, error.to_string()))
+            })?;
+            let found = workspace::discover(caps.fs, caps.host, &told.start, Scope::Home)
+                .map(|found| found.path)
+                .unwrap_or_else(|_| home.clone());
+            let deploy_caps = DeployCaps {
+                fs: caps.fs,
+                spawn: caps.spawn,
+                state: &state,
+                host: caps.host,
+                home: &home,
+                workspace: &found,
+            };
+            let held = deploy::lifecycle(state_locks.locks)
+                .map_err(|error| failure(&DeployError::Io(error)))?;
+            let (settled, recovered) =
+                engine(deploy::recover(&held, state_locks.locks, &deploy_caps))?;
+            said(&recovered, out);
+            let converging = engine(deploy::rollback(&settled, generation, &deploy_caps))?;
+            let (settled, report) = engine(deploy::converge(converging, &deploy_caps))?;
+            said(&report, out);
+            if let Some(number) = settled.current() {
+                let done = out.palette().good("Rolled back");
+                out.say(&format!("{done} to generation {number}\n"));
+            }
+            finish(&settled, &deploy_caps, out)
+        }
+    }
+}
+
+/// The hooks that are due, then the outcome: `E0505` when one failed.
+fn finish<F: Fs, S: Spawn>(
+    settled: &Settled,
+    caps: &DeployCaps<'_, F, S>,
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    let ran = engine(hooks::run_due(settled, caps))?;
+    for name in &ran.succeeded {
+        let done = out.palette().good("Ran");
+        out.say(&format!("{done} hook {name}\n"));
+    }
+    match hooks_failed(&ran) {
+        Some(report) => Err(report),
+        None => Ok(Outcome::Done),
+    }
+}
+
+/// What `plan` says: each destination that needs something, the hooks that
+/// are due, or that nothing would change.
+fn planned_text(preview: &stage::Preview, out: &mut Output<'_>) {
+    if preview.nothing() {
+        out.say("Nothing to do\n");
+        return;
+    }
+    let would = out.palette().bold("Would");
+    let env = preview.env.as_deref().unwrap_or(resolve::DEFAULT);
+    if !preview.same {
+        out.say(&format!("{would} create a generation for `{env}`\n"));
+    }
+    if preview.pending {
+        out.say(&format!("{would} finish the apply that was interrupted\n"));
+    }
+    for decided in &preview.decided {
+        if let Some(text) = line(decided) {
+            out.say(&text);
+        }
+    }
+    for hook in &preview.due {
+        out.say(&format!("  run hook {hook}\n"));
+    }
+}

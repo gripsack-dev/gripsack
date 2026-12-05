@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0507","severity":"error","message":"the directory of `~/.config/gripsack/x` is inside the workspace or the state directory","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"a destination cannot be in the workspace or the state directory: change the entry"}]}

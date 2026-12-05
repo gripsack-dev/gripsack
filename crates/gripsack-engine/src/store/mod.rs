@@ -54,6 +54,19 @@ impl fmt::Display for Sha256 {
     }
 }
 
+impl serde::Serialize for Sha256 {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.to_string())
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for Sha256 {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::from_hex(&text).ok_or_else(|| serde::de::Error::custom("not a SHA-256"))
+    }
+}
+
 impl fmt::Debug for Sha256 {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(self, f)
@@ -226,7 +239,14 @@ fn state_dir<F: Fs>(
     dir: StateDir,
     made: Permissions,
 ) -> Result<F::Dir, StoreError> {
-    match fs.create_dir(parent, name, made) {
+    // Looked at first: an attempt to make a directory that is there is an
+    // effect, and a command with nothing to do makes none.
+    let there = match fs.metadata(parent, name) {
+        Ok(_) => Err(io::Error::from(io::ErrorKind::AlreadyExists)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => fs.create_dir(parent, name, made),
+        Err(error) => Err(error),
+    };
+    match there {
         Ok(()) => {
             let created = fs.open_dir(parent, name)?;
             // The umask has no say.

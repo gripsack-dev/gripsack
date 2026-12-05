@@ -173,6 +173,18 @@ const SCENES: &[(&str, Set)] = &[
         scene.helper = world::conda_helper(&scene.fs, vec![gdb]);
     }),
     ("E0401-host-cannot-run", |scene| scene.glibc = Some((2, 17))),
+    // A file of the user's where the workspace has `home/.bashrc`.
+    ("E0501-foreign-object", |scene| {
+        home_workspace(scene);
+        world::file(&scene.fs, "/home/u/.bashrc", b"# mine\n", 0o644);
+    }),
+    ("E0503-no-earlier-generation", home_workspace),
+    ("E0503-no-such-generation", home_workspace),
+    // A directory where the workspace has `home/.config/app.toml`.
+    ("E0506-not-a-file", |scene| {
+        home_workspace(scene);
+        world::dir(&scene.fs, "/home/u/.config/app.toml");
+    }),
     // Group and others can write the state directory.
     ("E0509-state-directory", |scene| {
         let root = scene.fs.root().unwrap();
@@ -184,6 +196,20 @@ const SCENES: &[(&str, Set)] = &[
     }),
 ];
 
+/// The fixture's workspace as the home workspace: `~/.config/gripsack` links
+/// to it, as `grip init --home` makes it.
+fn home_workspace(scene: &mut Scene) {
+    let config = world::dir(&scene.fs, "/home/u/.config");
+    scene
+        .fs
+        .symlink(
+            &config,
+            &Name::new("gripsack").unwrap(),
+            Path::new(WORKSPACE),
+        )
+        .unwrap();
+}
+
 /// A diagnostic no command of this build reports yet, pointing at `at` in
 /// the fixture's `gripsack.toml`.
 struct Planned {
@@ -194,8 +220,10 @@ struct Planned {
     diagnostic: fn(Option<Span>) -> Diagnostic,
 }
 
-/// The codes of the home plan (docs/spec/deploy.md, docs/spec/machines.md),
-/// which is not built: `E0125`, `E0126`, `E0128` and `W0131`.
+/// The codes of the home plan's reader (docs/spec/deploy.md,
+/// docs/spec/machines.md), `E0125`, `E0126`, `E0128` and `W0131`, and the
+/// deployment codes a fixture over the in-memory ports cannot reach yet:
+/// a hook that runs, a second filesystem, an interrupted convergence.
 const PLANNED: &[Planned] = &[
     Planned {
         fixture: "E0125-hook-interpreter",
@@ -240,6 +268,114 @@ const PLANNED: &[Planned] = &[
                 span,
             )
             .help("remove `home/.gitconfig`, or the entry")
+        },
+    },
+    Planned {
+        fixture: "E0502-state-predates",
+        issue: "#481",
+        at: "",
+        diagnostic: |_| {
+            Diagnostic::new(
+                Code::StatePredates,
+                "the state directory `/state` was written by a grip before 1.0",
+            )
+            .help("move it aside and apply again: 1.0 starts a new state directory")
+        },
+    },
+    Planned {
+        fixture: "E0504-malformed-block",
+        issue: "#481",
+        at: "",
+        diagnostic: |_| {
+            Diagnostic::new(
+                Code::MalformedBlock,
+                "the Gripsack block of `~/.profile` is malformed: its markers cannot be placed",
+            )
+            .help("repair or remove the markers of the managed block, then apply again")
+        },
+    },
+    Planned {
+        fixture: "E0505-hook-failed",
+        issue: "#481",
+        at: "",
+        diagnostic: |_| {
+            Diagnostic::new(
+                Code::HookFailed,
+                "the hook `fonts` failed: it exited with 1",
+            )
+            .help("the generation stands; the hook runs again at the next `grip apply`")
+        },
+    },
+    Planned {
+        fixture: "E0507-destination-inside",
+        issue: "#481",
+        at: "",
+        diagnostic: |_| {
+            Diagnostic::new(
+                Code::DestinationInside,
+                "the directory of `~/.config/gripsack/x` is inside the workspace or the state directory",
+            )
+            .help("a destination cannot be in the workspace or the state directory: change the entry")
+        },
+    },
+    Planned {
+        fixture: "E0508-missing-object",
+        issue: "#481",
+        at: "",
+        diagnostic: |_| {
+            Diagnostic::new(
+                Code::MissingObject,
+                "generation 2 names the object 5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b, which the store does not hold",
+            )
+            .help("apply the workspace again to put the object back, or roll back to another generation")
+        },
+    },
+    Planned {
+        fixture: "W0510-kept-unexpected",
+        issue: "#481",
+        at: "",
+        diagnostic: |_| {
+            Diagnostic::new(
+                Code::KeptUnexpected,
+                "`~/.bashrc` held something gripsack did not expect; it is kept at `/state/private/5f2b/.bashrc`",
+            )
+            .help("copy it back from there if you want it; `grip status` lists what is kept")
+        },
+    },
+    Planned {
+        fixture: "W0511-no-atomic-exchange",
+        issue: "#416",
+        at: "",
+        diagnostic: |_| {
+            Diagnostic::new(
+                Code::NoAtomicExchange,
+                "`/mnt/c/app.ini` is on a filesystem without atomic exchange: it was checked, then replaced",
+            )
+            .help("an edit made between the two steps is kept and reported")
+        },
+    },
+    Planned {
+        fixture: "W0512-kept-displaced",
+        issue: "#481",
+        at: "",
+        diagnostic: |_| {
+            Diagnostic::new(
+                Code::KeptDisplaced,
+                "what `~/.gitconfig` held before gripsack could not be put back; it is kept at `/state/private/5f2b/.gitconfig`",
+            )
+            .help("copy it back from there if you want it; `grip status` lists what is kept")
+        },
+    },
+    Planned {
+        fixture: "E0513-no-interpreter",
+        issue: "#538",
+        at: "",
+        diagnostic: |_| {
+            Diagnostic::new(
+                Code::NoInterpreter,
+                "hook `fonts` runs `/usr/bin/python3`, and this machine has no executable file there",
+            )
+            .help("install the interpreter, or change the first line of the hook")
         },
     },
     Planned {
