@@ -24,8 +24,6 @@ allowed-deps = [
     "parking_lot",
     "sha2",
     "tempfile",
-    "serde",
-    "serde_json",
     "thiserror",
 ]
 
@@ -34,8 +32,6 @@ allowed-deps = [
 gripsack-kernel.workspace = true
 gripsack-engine.workspace = true
 sha2.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
 cap-std = "4"
 rustix = { version = "1", features = ["fs", "process"] }

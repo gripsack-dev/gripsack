@@ -3,9 +3,9 @@
 //! Exec exactly the admitted image. std::Command's Unix execvp fallback may
 //! interpret ENOEXEC through an unadmitted shell; this path deliberately uses
 //! execve after the shared supervisor has configured stdio/process groups.
-use super::{OperatorEnvironment, ProcessRole, image::SelectedProgram};
+use super::{OperatorEnvironment, image::SelectedProgram};
 use std::{
-    ffi::{CString, OsStr, OsString},
+    ffi::{CString, OsStr},
     io,
     os::unix::ffi::OsStrExt,
 };
@@ -52,28 +52,10 @@ impl ExecPayload {
         program: &SelectedProgram,
         arguments: &[&OsStr],
         operator: &OperatorEnvironment,
-        role: ProcessRole,
-    ) -> io::Result<(Self, Vec<String>)> {
-        let execution = program.execution_image().path.as_os_str();
-        let initial_arguments = std::iter::once(program.execution_argument_zero());
-        let arguments = initial_arguments
-            .chain(program.loader_arguments())
-            .chain(program.interpreter_argument.as_deref())
-            .chain(
-                program
-                    .script
-                    .as_ref()
-                    .map(|script| script.path.as_os_str()),
-            )
-            .chain(arguments.iter().copied());
-        let operator_entries: Vec<(OsString, OsString)> = operator
-            .entries(role)
-            .map(|(key, value)| (key.to_os_string(), value.to_os_string()))
-            .collect();
-        program.admit_gnu_environment(&operator_entries)?;
-        let environment = operator_entries
-            .iter()
-            .map(|(key, value)| (key.as_os_str(), value.as_os_str()));
+    ) -> io::Result<Self> {
+        let execution = program.executable.path.as_os_str();
+        let arguments = program.leading_arguments().chain(arguments.iter().copied());
+        let environment = operator.entries();
         let mut budget = VectorBudget {
             bytes: 2 * std::mem::size_of::<*const libc::c_char>(),
         };
@@ -104,32 +86,26 @@ impl ExecPayload {
             owned_arguments.push(c_string(argument.as_bytes())?);
         }
         let mut owned_environment = Vec::with_capacity(environment_count);
-        let mut keys = Vec::with_capacity(environment_count);
         for (key, value) in environment {
             let mut bytes = Vec::with_capacity(key.as_bytes().len() + value.as_bytes().len() + 2);
             bytes.extend_from_slice(key.as_bytes());
             bytes.push(b'=');
             bytes.extend_from_slice(value.as_bytes());
             owned_environment.push(CString::new(bytes).map_err(|_| invalid_nul())?);
-            keys.push(key.to_string_lossy().into_owned());
         }
-        keys.sort_unstable();
         let mut arguments = Vec::with_capacity(owned_arguments.len() + 1);
         arguments.extend(owned_arguments.iter().map(|argument| argument.as_ptr()));
         arguments.push(std::ptr::null());
         let mut environment = Vec::with_capacity(owned_environment.len() + 1);
         environment.extend(owned_environment.iter().map(|value| value.as_ptr()));
         environment.push(std::ptr::null());
-        Ok((
-            Self {
-                program: c_string(execution.as_bytes())?,
-                _arguments: owned_arguments,
-                _environment: owned_environment,
-                arguments,
-                environment,
-            },
-            keys,
-        ))
+        Ok(Self {
+            program: c_string(execution.as_bytes())?,
+            _arguments: owned_arguments,
+            _environment: owned_environment,
+            arguments,
+            environment,
+        })
     }
 
     /// Called only in the forked child after descriptor/working-directory

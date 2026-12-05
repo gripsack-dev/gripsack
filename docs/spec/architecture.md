@@ -26,7 +26,7 @@ Each crate's list is closed and exact ([D-0023](decisions.md)). A crate's row is
 | `gripsack-kernel` | — | — | — |
 | `gripsack-manifest` | `toml`, `sha2` | — | — |
 | `gripsack-engine` | `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd`, `crc32fast`, `hex`, `url`, `thiserror`, `serde`, `serde_json` | — | — |
-| `gripsack-host` | `cap-std`, `rustix`, `libc`, `ureq`, `rustls`, `rustls-native-certs`, `webpki-roots`, `url`, `httpdate`, `parking_lot`, `sha2`, `tempfile`, `serde`, `serde_json`, `thiserror` | — | — |
+| `gripsack-host` | `cap-std`, `rustix`, `libc`, `ureq`, `rustls`, `rustls-native-certs`, `webpki-roots`, `url`, `httpdate`, `parking_lot`, `sha2`, `tempfile`, `thiserror` | — | — |
 | `gripsack-cli` | `clap`, `owo-colors`, `annotate-snippets` | — | — |
 | `gripsack` | `clap` | — | #501: `sha2`, `flate2`, `tar`, `ureq`, `rustls`, `rustls-native-certs`, `url`, `libc`, `rustix`, `tempfile` |
 | `gripsack-fuzz` | `libfuzzer-sys`, `tempfile` | — | — |

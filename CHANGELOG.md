@@ -6,6 +6,14 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+### Removed
+
+- The 0.63 process code that neither the Conda helper nor hooks use: the hook
+  and fact process roles, shell-body invocation, the GNU-loader path and its
+  ELF reader, the serialisable process receipt and the operator-environment
+  capture. The helper still runs from a sealed image in a closed environment
+  ([#550](https://github.com/gripsack-dev/gripsack/issues/550)).
+
 
 ## [1.0.0-rc.1] — A candidate for 1.0.0, to try before the formats freeze
 
