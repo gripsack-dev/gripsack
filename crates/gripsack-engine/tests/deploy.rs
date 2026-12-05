@@ -185,6 +185,223 @@ fn restore_is_exact() {
     );
 }
 
+/// What stands at the three destinations before any take-over: a private
+/// file, a group-writable one and a link of the user's.
+fn theirs() -> [(&'static str, Found); 3] {
+    [
+        (".secret", Found::File(b"key\n".to_vec(), 0o600)),
+        (".shared", Found::File(b"group\n".to_vec(), 0o664)),
+        (
+            ".lnk",
+            Found::Link(std::path::PathBuf::from("/etc/elsewhere")),
+        ),
+    ]
+}
+
+fn stands_as_theirs(fs: &gripsack_engine::port::MemFs) {
+    for (rest, wanted) in theirs() {
+        assert_eq!(found(fs, &home(rest)), wanted, "~/{rest}");
+    }
+}
+
+/// `DEP-14` for each kind the user may have: a `0600` file, a `0664` file
+/// and a symlink are taken over, then come back with their kind, their
+/// bytes or target and all their bits, when the paths are no longer
+/// managed and on the way back across a rollback.
+// claim: DEP-14
+#[test]
+fn every_kind_is_restored_exactly() {
+    let fs = world();
+    write(&fs, &home(".secret"), b"key\n", 0o600);
+    write(&fs, &home(".shared"), b"group\n", 0o664);
+    fs.symlink(
+        &dir(&fs, HOME).unwrap(),
+        &name(".lnk"),
+        std::path::Path::new("/etc/elsewhere"),
+    )
+    .unwrap();
+    let managed = Plan::new()
+        .copy("~/.secret", b"ours\n", false)
+        .copy("~/.shared", b"ours\n", false)
+        .link("~/.lnk", b"ours\n");
+
+    // Generation 1 takes the three over. A copy lands with the bits of the
+    // file it replaces: the private file stays private.
+    converged(take_over(&fs, &managed).unwrap());
+    assert_eq!(
+        found(&fs, &home(".secret")),
+        Found::File(b"ours\n".to_vec(), 0o600)
+    );
+    assert_eq!(
+        found(&fs, &home(".shared")),
+        Found::File(b"ours\n".to_vec(), 0o664)
+    );
+    assert_eq!(found(&fs, &home(".lnk")), stable(".lnk"));
+
+    // Generation 2 manages none of them: each is back exactly.
+    let report = converged(apply(&fs, &Plan::new()).unwrap());
+    assert!(report.warnings.is_empty(), "{report:?}");
+    stands_as_theirs(&fs);
+    assert!(temporaries(&fs).is_empty());
+
+    // Rolled back to 1, they are displaced again without asking; forward
+    // to 2, back again, every bit with them.
+    let (_, report) = rollback(&fs, Some(1)).unwrap();
+    assert!(report.warnings.is_empty(), "{report:?}");
+    assert_eq!(
+        found(&fs, &home(".secret")),
+        Found::File(b"ours\n".to_vec(), 0o600)
+    );
+    assert_eq!(found(&fs, &home(".lnk")), stable(".lnk"));
+    let (_, report) = rollback(&fs, Some(2)).unwrap();
+    assert!(report.warnings.is_empty(), "{report:?}");
+    stands_as_theirs(&fs);
+    assert!(temporaries(&fs).is_empty());
+}
+
+/// A `chmod` that changes the private bit of a managed copy is an edit: when
+/// the source changed too, the apply is refused and nothing moves; with
+/// `--take-over` the new content lands with the user's bits, and what the
+/// user had is kept. A `chmod 664` on a `0644` copy is no edit at all.
+#[test]
+fn a_private_bit_on_a_changed_copy_is_drift() {
+    let fs = world();
+    let first = Plan::new()
+        .copy("~/.netrc", b"v1\n", false)
+        .copy("~/.vimrc", b"v1\n", false);
+    converged(apply(&fs, &first).unwrap());
+    write(&fs, &home(".netrc"), b"v1\n", 0o600);
+    write(&fs, &home(".vimrc"), b"v1\n", 0o664);
+    // Neither is a difference for the generation that wrote them but the
+    // private bit.
+    let next = Plan::new()
+        .copy("~/.netrc", b"v2\n", false)
+        .copy("~/.vimrc", b"v2\n", false);
+    let Applied::Refused(drifted) = apply(&fs, &next).unwrap() else {
+        panic!("not refused");
+    };
+    assert_eq!(
+        drifted
+            .iter()
+            .map(|drifted| drifted.destination.as_str())
+            .collect::<Vec<_>>(),
+        ["~/.netrc"]
+    );
+    assert_eq!(
+        found(&fs, &home(".netrc")),
+        Found::File(b"v1\n".to_vec(), 0o600)
+    );
+    assert_eq!(phase(&fs), Phase::Settled { current: Some(1) });
+
+    converged(take_over(&fs, &next).unwrap());
+    assert_eq!(
+        found(&fs, &home(".netrc")),
+        Found::File(b"v2\n".to_vec(), 0o600)
+    );
+    assert_eq!(
+        found(&fs, &home(".vimrc")),
+        Found::File(b"v2\n".to_vec(), 0o664)
+    );
+    // The user's `0600` file is kept, and returns with its bits.
+    assert!(kept(&fs, b"v1\n"));
+    converged(apply(&fs, &Plan::new()).unwrap());
+    assert_eq!(
+        found(&fs, &home(".netrc")),
+        Found::File(b"v1\n".to_vec(), 0o600)
+    );
+}
+
+/// A foreign file with the source's bytes at a link destination: with
+/// another private bit it is drift, and stage says that only the bits
+/// differ; with `0664` instead of `0644` it is the same file and the link
+/// replaces it.
+#[test]
+fn only_the_bits_differ_at_a_link() {
+    let fs = world();
+    write(&fs, &home(".bashrc"), b"alias ll='ls -l'\n", 0o600);
+    let plan = Plan::new().link("~/.bashrc", b"alias ll='ls -l'\n");
+    let Applied::Refused(drifted) = apply(&fs, &plan).unwrap() else {
+        panic!("not refused");
+    };
+    assert_eq!(drifted.len(), 1);
+    assert!(drifted[0].bits_only, "{drifted:?}");
+    // Other bytes are not only bits.
+    write(&fs, &home(".bashrc"), b"# mine\n", 0o600);
+    let Applied::Refused(drifted) = apply(&fs, &plan).unwrap() else {
+        panic!("not refused");
+    };
+    assert!(!drifted[0].bits_only, "{drifted:?}");
+    // The executable bit is identity as well.
+    write(&fs, &home(".bashrc"), b"alias ll='ls -l'\n", 0o755);
+    let Applied::Refused(drifted) = apply(&fs, &plan).unwrap() else {
+        panic!("not refused");
+    };
+    assert!(drifted[0].bits_only, "{drifted:?}");
+    // `0664` is the same file as `0644`.
+    write(&fs, &home(".bashrc"), b"alias ll='ls -l'\n", 0o664);
+    let report = converged(apply(&fs, &plan).unwrap());
+    assert!(report.warnings.is_empty(), "{report:?}");
+    assert_eq!(found(&fs, &home(".bashrc")), stable(".bashrc"));
+}
+
+/// `E0508`: a rollback to a generation whose objects under `private/` are
+/// gone, a copy's source or what it displaced, is refused before the
+/// switch, and the home is left byte for byte.
+#[test]
+fn a_rollback_that_needs_a_missing_private_object_is_refused() {
+    let fs = world();
+    write(&fs, &home(".taken"), b"theirs\n", 0o640);
+    let first = Plan::new()
+        .copy("~/.taken", b"ours\n", false)
+        .copy("~/.app", b"one\n", false);
+    converged(take_over(&fs, &first).unwrap());
+    converged(apply(&fs, &Plan::new()).unwrap());
+    let before = tree(&fs, HOME)
+        .into_iter()
+        .map(|path| (path.clone(), found(&fs, &path)))
+        .collect::<Vec<_>>();
+    let generation = first.planned().generation;
+    // What stage stored when it took `~/.taken` over.
+    let Found::File(manifest, _) = found(&fs, &format!("{STATE}/generations/1/manifest")) else {
+        panic!("no manifest");
+    };
+    let displaced = gripsack_engine::deploy::generation::Generation::decode(&manifest)
+        .unwrap()
+        .slot("~/.taken")
+        .and_then(|slot| slot.displaced)
+        .unwrap()
+        .object
+        .to_string();
+    let copy = generation.slot("~/.app").unwrap().object.to_string();
+    for object in [displaced, copy] {
+        let snapshot = fs.snapshot();
+        let held = dir(&snapshot, &format!("{STATE}/private/{object}")).unwrap();
+        snapshot
+            .set_dir_mode(&held, Permissions::new(0o755))
+            .unwrap();
+        snapshot
+            .remove_tree(
+                &dir(&snapshot, &format!("{STATE}/private")).unwrap(),
+                &name(&object),
+            )
+            .unwrap();
+        let refused = rollback(&snapshot, Some(1));
+        assert!(
+            matches!(
+                refused,
+                Err(DeployError::MissingObject { generation: 1, .. })
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(phase(&snapshot), Phase::Settled { current: Some(2) });
+        let after = tree(&snapshot, HOME)
+            .into_iter()
+            .map(|path| (path.clone(), found(&snapshot, &path)))
+            .collect::<Vec<_>>();
+        assert_eq!(after, before);
+    }
+}
+
 // claim: DEP-13
 #[test]
 fn temporaries_are_siblings() {
@@ -335,6 +552,43 @@ fn a_filesystem_without_permission_bits_compares_bytes() {
         found(&fs, "/mnt/c/app.ini"),
         Found::File(b"a=1\n".to_vec(), 0o777)
     );
+    // `plan` writes nothing, so it cannot probe: it finds a file that reads
+    // `0777`, says so, and shows what `apply` does where no bits are kept,
+    // as a difference `plan --check` cannot rule out.
+    let before = fs.effects();
+    let preview = gripsack_engine::deploy::stage::preview(
+        &fs,
+        std::path::Path::new(STATE),
+        std::path::Path::new(HOME),
+        &plan.planned(),
+    )
+    .unwrap();
+    assert_eq!(fs.effects(), before, "plan wrote");
+    assert_eq!(preview.unprobed, [std::path::PathBuf::from("/mnt/c")]);
+    let [decided] = preview.decided.as_slice() else {
+        panic!("{preview:?}");
+    };
+    assert!(
+        matches!(decided.action, gripsack_kernel::deploy::Action::Nothing) && decided.unprobed,
+        "{decided:?}"
+    );
+    assert!(!preview.nothing());
+    // On a filesystem that keeps bits nothing is in doubt.
+    let elsewhere = Plan::new().copy("~/.app.ini", b"a=1\n", false);
+    converged(apply(&fs, &elsewhere).unwrap());
+    let preview = gripsack_engine::deploy::stage::preview(
+        &fs,
+        std::path::Path::new(STATE),
+        std::path::Path::new(HOME),
+        &elsewhere.planned(),
+    )
+    .unwrap();
+    assert!(
+        preview.unprobed.is_empty() && preview.nothing(),
+        "{preview:?}"
+    );
+    converged(apply(&fs, &plan).unwrap());
+
     // Met: a second apply writes nothing but the probe that finds the
     // filesystem keeps no bits, beside the destination, and removes it.
     let before = fs.effects();

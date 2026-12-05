@@ -314,6 +314,7 @@ fn edit(fs: &MemFs, leaf: &str, bytes: &[u8]) -> ExternalWrite {
         name: name(leaf),
         bytes: bytes.to_vec(),
         permissions: Permissions::new(0o644),
+        inside: None,
     }
 }
 
@@ -401,6 +402,139 @@ fn keep_every_cut() {
         },
     )
     .unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// A directory of the user's at `~/.b`, holding `notes.txt`.
+fn directory(fs: &MemFs) -> ExternalWrite {
+    ExternalWrite {
+        inside: Some(name("notes.txt")),
+        permissions: Permissions::new(0o640),
+        ..edit(fs, ".b", b"notes\n")
+    }
+}
+
+/// Every path below `path` that is a file holding `bytes`.
+fn holding(fs: &MemFs, path: &str, bytes: &[u8]) -> Vec<String> {
+    tree(fs, path)
+        .into_iter()
+        .filter(|path| matches!(found(fs, path), Found::File(held, _) if held == bytes))
+        .collect()
+}
+
+/// Whether the directory is kept whole under `private/`, as `.b`, with a
+/// record that names it.
+fn kept_directory(fs: &MemFs) -> bool {
+    holding(fs, &format!("{STATE}/private"), b"notes\n")
+        .iter()
+        .any(|path| path.ends_with("/.b/notes.txt"))
+        && support::deploy::records(fs)
+            .iter()
+            .any(|record| record.destination == "~/.b")
+}
+
+/// A directory the user puts where a copy is being replaced comes out of
+/// the exchange and is kept whole under `private/`, like a file: the
+/// directory with its name, its file's bytes, and every bit recorded.
+#[test]
+fn keep_a_directory() {
+    let initial = initial();
+    let update = Plan::new()
+        .link("~/.a", b"a1\n")
+        .copy("~/.b", b"b2\n", false)
+        .block("~/.profile", b"x1\n");
+    let at = operation(&initial, Boundary::Exchange, ".b", |fs| {
+        apply(fs, &update).unwrap();
+    });
+    let fs = initial.snapshot();
+    fs.inject(at, directory(&fs));
+    let applied = apply(&fs, &update).unwrap();
+    assert_eq!(file(&fs, ".b").unwrap(), b"b2\n");
+    assert!(temporaries(&fs).is_empty(), "{:?}", temporaries(&fs));
+    assert!(kept_directory(&fs), "{:?}", tree(&fs, STATE));
+    let record = records(&fs)
+        .into_iter()
+        .find(|record| record.destination == "~/.b")
+        .unwrap();
+    assert_eq!(record.perm, 0o755);
+    assert_eq!(record.inside, vec![("notes.txt".to_owned(), 0o640)]);
+    // The copy to take is the directory, named as it was.
+    let copy = record.copy(std::path::Path::new(STATE));
+    assert_eq!(
+        found(&fs, &format!("{}/notes.txt", copy.display())),
+        Found::File(b"notes\n".to_vec(), 0o444)
+    );
+    let gripsack_engine::deploy::Applied::Converged { report, .. } = applied else {
+        panic!("{applied:?}");
+    };
+    assert!(
+        report.warnings.iter().any(|warning| matches!(
+            warning,
+            gripsack_engine::deploy::Warning::Displaced { destination, .. } if destination == "~/.b"
+        )),
+        "{report:?}"
+    );
+}
+
+/// The same at every cut, under a kill and a power loss: the directory is
+/// at the destination, in its temporary, or kept under a record, and after
+/// recovery no part of it is left below `$HOME` or under `staging/`.
+// claim: DEP-18
+#[test]
+fn keep_a_directory_every_cut() {
+    let initial = initial();
+    let update = Plan::new()
+        .link("~/.a", b"a1\n")
+        .copy("~/.b", b"b2\n", false)
+        .block("~/.profile", b"x1\n");
+    let at = operation(&initial, Boundary::Exchange, ".b", |fs| {
+        apply(fs, &update).unwrap();
+    });
+    let explored = explore(
+        &initial,
+        CrashKinds::Both,
+        PendingBound(14),
+        |fs| {
+            fs.inject(at, directory(fs));
+            apply(fs, &update)
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
+        },
+        |image, _| {
+            let injected = landed(&image, at);
+            let temporary = temporary_of(&home(".b"));
+            let whole = |path: &str| {
+                found(&image, &format!("{path}/notes.txt"))
+                    == Found::File(b"notes\n".to_vec(), 0o640)
+            };
+            let held = whole(&home(".b")) || whole(&temporary) || kept_directory(&image);
+            ensure(!injected || held, || {
+                format!(
+                    "the directory is lost: {:?} {:?} {:?}",
+                    view(&image),
+                    tree(&image, STATE),
+                    support::deploy::records(&image),
+                )
+            })?;
+            ensure(
+                holding(&image, &format!("{STATE}/staging"), b"notes\n").is_empty(),
+                || "the directory is under staging/".into(),
+            )?;
+            recovered(&image).map_err(|error| format!("recovery: {error}"))?;
+            ensure(temporaries(&image).is_empty(), || {
+                format!("temporaries left: {:?}", temporaries(&image))
+            })?;
+            let held = whole(&home(".b")) || kept_directory(&image);
+            ensure(!injected || held, || {
+                "the directory is lost after recovery".into()
+            })?;
+            ensure(
+                holding(&image, &format!("{STATE}/staging"), b"notes\n").is_empty(),
+                || "the directory is under staging/ after recovery".into(),
+            )
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.cuts > 20, "{explored:?}");
 }
 
 // claim: DEP-20

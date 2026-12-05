@@ -639,6 +639,9 @@ impl Consent {
 pub struct Drifted {
     pub destination: String,
     pub path: PathBuf,
+    /// What stands there has the entry's bytes, or its link's target, and
+    /// differs only by the executable or the private bit (D-0037).
+    pub bits_only: bool,
 }
 
 /// What a destination is decided to need, as `plan` shows it.
@@ -647,6 +650,11 @@ pub struct Decided {
     pub destination: String,
     pub mode: Mode,
     pub action: Action,
+    /// The destination's directory may keep no permission bits and `plan`,
+    /// which writes nothing, could not probe it; the action differs by
+    /// whether it does. `action` is the one `apply` takes where it keeps
+    /// none: files compared by their bytes.
+    pub unprobed: bool,
 }
 
 /// What `grip plan` shows: every destination with its action, whether the
@@ -658,10 +666,15 @@ pub struct Preview {
     pub same: bool,
     pub pending: bool,
     pub due: Vec<String>,
+    /// The directories where a file reads `0777`, as on a filesystem that
+    /// keeps no permission bits: `apply` probes them, `plan` cannot.
+    pub unprobed: Vec<PathBuf>,
 }
 
 impl Preview {
-    /// An `apply` would do nothing (`plan --check`, D-0035).
+    /// An `apply` would do nothing (`plan --check`, D-0035). A destination
+    /// whose action depends on a probe `plan` cannot make is a difference:
+    /// the answer is "nothing" only when it is certain.
     pub fn nothing(&self) -> bool {
         self.same
             && !self.pending
@@ -669,7 +682,7 @@ impl Preview {
             && self
                 .decided
                 .iter()
-                .all(|decided| matches!(decided.action, Action::Nothing))
+                .all(|decided| matches!(decided.action, Action::Nothing) && !decided.unprobed)
     }
 }
 
@@ -706,17 +719,43 @@ fn seen<F: Fs>(
     observe::live(fs, &dir, place, slot.mode.kernel(), bits)
 }
 
-/// The same, through `FsRead` alone.
+/// The same, through `FsRead` alone: as observed, and, when a file there
+/// reads `0777` (the read-only half of `apply`'s probe), also as `apply`
+/// observes it where the filesystem keeps no permission bits; and the
+/// directory, resolved, when it is in doubt.
 fn seen_read<F: FsRead>(
     fs: &F,
     dirs: &Directories<F::Dir>,
     place: &Place,
     slot: &Slot,
-) -> io::Result<Live> {
-    let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
-        return Ok(Live::Absent);
+) -> io::Result<(Live, Option<(Live, PathBuf)>)> {
+    let Some((dir, resolved)) = dirs.reach(fs, &place.parent)? else {
+        return Ok((Live::Absent, None));
     };
-    observe::live(fs, &dir, place, slot.mode.kernel(), Bits::Kept)
+    let mode = slot.mode.kernel();
+    let live = observe::live(fs, &dir, place, mode, Bits::Kept)?;
+    if !observe::suspect(fs, &dir, &[&place.name, &place.temporary])? {
+        return Ok((live, None));
+    }
+    let bits = Bits::Entry {
+        exec: slot.exec,
+        private: slot.private,
+    };
+    let modeless = observe::live(fs, &dir, place, mode, bits)?;
+    Ok((live, Some((modeless, resolved))))
+}
+
+/// The action and the slot `plan` shows for one destination of the plan,
+/// observed as `live`.
+fn previewed(slot: &Slot, from: Option<&Entry>, live: &Live) -> (Action, Slot) {
+    let mut slot = slot.clone();
+    slot.private = private_bit(&slot, from, live, false);
+    let entry = kernel::carry(from, slot.entry());
+    slot.displaced = entry.displaced.map(|kept| Displaced {
+        object: generation::sha(&kept.object),
+        perm: kept.perm,
+    });
+    (kernel::decide(from, Some(&entry), live), slot)
 }
 
 /// A copy is private exactly when `landing(standing, exec)` is, where
@@ -765,7 +804,11 @@ fn inside<F: FsRead>(
 }
 
 /// `grip plan`: observe every destination of the current generation and of
-/// the plan, and decide; nothing is written, nothing is probed.
+/// the plan, and decide; nothing is written, so nothing is probed. Where a
+/// file reads `0777`, as every file does on a filesystem that keeps no
+/// permission bits, the destination is decided both ways: when the two
+/// differ it is marked `unprobed` and shows what `apply` does on such a
+/// filesystem, where files are compared by their bytes (#416, D-0076).
 ///
 /// # Errors
 ///
@@ -806,27 +849,34 @@ pub fn preview<F: FsRead>(
     let to = &planned.generation;
     let mut decided = Vec::new();
     let mut slots: Vec<Slot> = Vec::new();
+    let mut unprobed: Vec<PathBuf> = Vec::new();
+    let mut doubt = |resolved: PathBuf| {
+        if !unprobed.contains(&resolved) {
+            unprobed.push(resolved);
+        }
+    };
     for slot in &to.slots {
         let from = current
             .as_ref()
             .and_then(|generation| generation.slot(&slot.destination));
         let from_entry = from.map(Slot::entry);
         let place = place(slot, home, state)?;
-        let live = seen_read(fs, &dirs, &place, slot)?;
-        let mut slot = slot.clone();
-        slot.private = private_bit(&slot, from_entry.as_ref(), &live, false);
-        let entry = kernel::carry(from_entry.as_ref(), slot.entry());
-        slot.displaced = entry.displaced.map(|kept| Displaced {
-            object: generation::sha(&kept.object),
-            perm: kept.perm,
-        });
-        let action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
+        let (live, modeless) = seen_read(fs, &dirs, &place, slot)?;
+        let (mut action, mut staged) = previewed(slot, from_entry.as_ref(), &live);
+        let mut differs = false;
+        if let Some((modeless, resolved)) = modeless {
+            doubt(resolved);
+            let (other, other_slot) = previewed(slot, from_entry.as_ref(), &modeless);
+            differs = other != action;
+            (action, staged) = (other, other_slot);
+        }
         decided.push(Decided {
-            destination: slot.destination.clone(),
-            mode: slot.mode,
+            destination: staged.destination.clone(),
+            mode: staged.mode,
             action,
+            unprobed: differs,
         });
-        slots.push(slot);
+        slots.push(staged);
     }
     if let Some(current) = &current {
         for slot in &current.slots {
@@ -834,14 +884,25 @@ pub fn preview<F: FsRead>(
                 continue;
             }
             let place = place(slot, home, state)?;
-            let live = seen_read(fs, &dirs, &place, slot)?;
+            let (live, modeless) = seen_read(fs, &dirs, &place, slot)?;
+            let entry = slot.entry();
+            let mut action = kernel::decide(Some(&entry), None, &live);
+            let mut differs = false;
+            if let Some((modeless, resolved)) = modeless {
+                doubt(resolved);
+                let other = kernel::decide(Some(&entry), None, &modeless);
+                differs = other != action;
+                action = other;
+            }
             decided.push(Decided {
                 destination: slot.destination.clone(),
                 mode: slot.mode,
-                action: kernel::decide(Some(&slot.entry()), None, &live),
+                action,
+                unprobed: differs,
             });
         }
     }
+    unprobed.sort();
     decided.sort_by(|a, b| a.destination.cmp(&b.destination));
     let staged = Generation {
         slots,
@@ -858,6 +919,7 @@ pub fn preview<F: FsRead>(
         same,
         pending,
         due,
+        unprobed,
     })
 }
 
@@ -1163,10 +1225,33 @@ pub fn stage<F: Fs, S>(
                     });
                     action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
                 }
-                Live::Absent | Live::Stable | Live::Node { .. } | Live::Span { .. } => {
+                Live::Node { .. } => {
+                    // Observed again as if its bits were the entry's: the
+                    // same object then is the same bytes with other bits.
+                    let bits_only = match dirs.reach(fs, &place.parent)? {
+                        Some((dir, _)) => {
+                            let bits = Bits::Entry {
+                                exec: slot.exec,
+                                private: slot.private,
+                            };
+                            matches!(
+                                observe::live(fs, &dir, &place, slot.mode.kernel(), bits)?,
+                                Live::Node { object, .. } if object == entry.object
+                            )
+                        }
+                        None => false,
+                    };
                     drifted.push(Drifted {
                         destination: slot.destination.clone(),
                         path: place.path.clone(),
+                        bits_only,
+                    });
+                }
+                Live::Absent | Live::Stable | Live::Span { .. } => {
+                    drifted.push(Drifted {
+                        destination: slot.destination.clone(),
+                        path: place.path.clone(),
+                        bits_only: false,
                     });
                 }
             }

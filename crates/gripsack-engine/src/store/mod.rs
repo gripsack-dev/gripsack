@@ -16,6 +16,7 @@ use crate::port::{Fs, Name, NetError, Permissions};
 use sha2::Digest as _;
 use std::fmt;
 use std::io;
+use std::path::{Path, PathBuf};
 
 /// A SHA-256: of a download's bytes, of a file's bytes, or a tree digest.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -164,6 +165,53 @@ impl StoreError {
         }
     }
 
+    /// The error, with the absolute path of the state directory's
+    /// directory it names: `holder` is the directory that holds its name,
+    /// or the state directory itself when it names none.
+    #[must_use]
+    pub fn under(self, holder: &Path) -> Self {
+        let locate = |dir: StateDir| {
+            let path = match &dir.name {
+                Some(name) => holder.join(name.as_path()),
+                None => holder.to_path_buf(),
+            };
+            StateDir {
+                path: Some(path),
+                ..dir
+            }
+        };
+        match self {
+            Self::StateWritable { dir, mode } => Self::StateWritable {
+                dir: locate(dir),
+                mode,
+            },
+            Self::StateNotPrivate { dir, mode } => Self::StateNotPrivate {
+                dir: locate(dir),
+                mode,
+            },
+            other => other,
+        }
+    }
+
+    /// `E0509`'s help line: the `chmod` to run, when the path is known.
+    pub fn chmod(&self) -> Option<String> {
+        let (bits, dir) = match self {
+            Self::StateWritable { dir, .. } => ("go-w", dir),
+            Self::StateNotPrivate { dir, .. } => ("700", dir),
+            Self::DownloadDigest { .. }
+            | Self::TreeDigest { .. }
+            | Self::Unpack(_)
+            | Self::Download { .. }
+            | Self::Predates { .. }
+            | Self::Io(_) => return None,
+        };
+        let path = dir.path.as_deref()?;
+        Some(format!(
+            "run `chmod {bits} {}`, then the command again",
+            word(path)
+        ))
+    }
+
     pub fn code(&self) -> Option<&'static str> {
         match self {
             Self::DownloadDigest { .. } => Some("E0301"),
@@ -190,17 +238,42 @@ impl From<UnpackError> for StoreError {
     }
 }
 
-/// A directory of the state directory, as a diagnostic names it.
+/// A directory of the state directory, as a diagnostic names it: its name,
+/// and its absolute path once the caller that knows it has said it
+/// ([`StoreError::under`]), so that the help line is the `chmod` to run.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct StateDir(Option<Name>);
+pub struct StateDir {
+    name: Option<Name>,
+    path: Option<PathBuf>,
+}
+
+impl StateDir {
+    fn new(name: Option<Name>) -> Self {
+        Self { name, path: None }
+    }
+}
 
 impl fmt::Display for StateDir {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.0 {
+        match &self.name {
             None => f.write_str("the state directory"),
             Some(name) => write!(f, "`{}/` in the state directory", name.as_path().display()),
         }
     }
+}
+
+/// `path` as a shell word: bare when it has nothing a shell reads, else in
+/// single quotes.
+fn word(path: &Path) -> String {
+    let text = path.to_string_lossy();
+    if !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/._-+,:@%".contains(&byte))
+    {
+        return text.into_owned();
+    }
+    format!("'{}'", text.replace('\'', "'\\''"))
 }
 
 /// Others pass through by name and list nothing: the state directory,
@@ -268,11 +341,11 @@ impl<D> Home<D> {
 /// replaces every command, and `private/` keeps displaced files `0444`.
 // claim: STORE-11
 pub fn open_home<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> Result<Home<F::Dir>, StoreError> {
-    let home = state_dir(fs, parent, name, StateDir(None), SHARED)?;
+    let home = state_dir(fs, parent, name, StateDir::new(None), SHARED)?;
     crate::state::mark(fs, &home)?;
     let sub = |text: &str, mode| {
         let name = Name::new(text).map_err(io::Error::from)?;
-        state_dir(fs, &home, &name, StateDir(Some(name.clone())), mode)
+        state_dir(fs, &home, &name, StateDir::new(Some(name.clone())), mode)
     };
     let store = sub("store", SHARED)?;
     sub("generations", SHARED)?;
@@ -288,14 +361,14 @@ pub fn open_home<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> Result<Home<F::
 /// write it. A generation's `home/`, `root/` and `bin/` trees are made with
 /// it.
 pub fn shared_dir<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> Result<F::Dir, StoreError> {
-    state_dir(fs, parent, name, StateDir(Some(name.clone())), SHARED)
+    state_dir(fs, parent, name, StateDir::new(Some(name.clone())), SHARED)
 }
 
 /// The directory `name` of `parent`, which only its owner enters: made
 /// `0700` and durable when nothing was there, refused when it gives group
 /// or others any bit.
 pub fn private_dir<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> Result<F::Dir, StoreError> {
-    state_dir(fs, parent, name, StateDir(Some(name.clone())), PRIVATE)
+    state_dir(fs, parent, name, StateDir::new(Some(name.clone())), PRIVATE)
 }
 
 fn state_dir<F: Fs>(

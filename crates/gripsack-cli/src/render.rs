@@ -146,6 +146,16 @@ pub fn text(diagnostic: &Diagnostic, sources: &Sources, palette: Palette) -> Str
 
 /// The diagnostics as the one JSON object of `--json`.
 pub fn json(diagnostics: &[Diagnostic], sources: &Sources) -> String {
+    json_with(diagnostics, sources, &[])
+}
+
+/// The one JSON object of `--json`: the diagnostics, then the command's
+/// result, each member a key and its value, already JSON.
+pub fn json_with(
+    diagnostics: &[Diagnostic],
+    sources: &Sources,
+    members: &[(&str, String)],
+) -> String {
     let mut out = String::from("{\"diagnostics\":[");
     for (index, diagnostic) in diagnostics.iter().enumerate() {
         if index > 0 {
@@ -189,12 +199,16 @@ pub fn json(diagnostics: &[Diagnostic], sources: &Sources) -> String {
             notes.join(",")
         ));
     }
-    out.push_str("]}");
+    out.push(']');
+    for (key, value) in members {
+        out.push_str(&format!(",{}:{value}", quoted(key)));
+    }
+    out.push('}');
     out
 }
 
 /// A JSON string.
-fn quoted(text: &str) -> String {
+pub fn quoted(text: &str) -> String {
     let mut out = String::from("\"");
     for character in text.chars() {
         match character {

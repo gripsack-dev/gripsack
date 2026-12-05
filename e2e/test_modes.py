@@ -5,10 +5,8 @@ another account passes through the state directory by name, as it would have rea
 the file the link replaced. Everything else is the owner's: `private/`, the
 prepared environments, the roots and the locks.
 
-`grip sync` and `grip run` make the state directory here. `apply` is not built
-yet (#479), so the generation and the links that resolve through `current` are
-made by hand, with the modes store.md gives them, and so is the object under
-`private/`.
+The owner's `grip apply` makes all of it: a home workspace with a tool, a link, a
+copy, a block, a hook and a variable, and a file of the owner's it takes over.
 """
 import os
 import shutil
@@ -35,11 +33,27 @@ def mode(path: Path) -> int:
 
 
 def owned(path: Path, bits: int | None = None) -> Path:
-    """What the owner would have made: `path` is theirs, with these bits."""
+    """What the owner made: `path` is theirs, with these bits."""
     os.lchown(path, OWNER, OWNER)
     if bits is not None:
         path.chmod(bits)
     return path
+
+
+MANIFEST = """[tools]
+hello = "url:{url}"
+
+[env]
+TOKEN = "secret"
+
+[files]
+"~/.config/hello/README" = {{ tool = "hello", path = "README" }}
+"~/.config/app.toml" = "copy"
+"~/.profile" = "block"
+
+[hooks]
+greet = "hooks/greet.sh"
+"""
 
 
 # claim: PRIV-1
@@ -62,8 +76,8 @@ def test_another_user_reads_links_only():
         variables.pop("GRIPSACK_HOME", None)
         state = home / ".local/share/gripsack"
 
-        def grip(*args: str):
-            return as_user(OWNER, str(GRIP), *args, cwd=project, env=variables)
+        def grip(*args: str, cwd: Path = project):
+            return as_user(OWNER, str(GRIP), *args, cwd=cwd, env=variables)
 
         def other(*command: str):
             return as_user(OTHER, *command, env={"PATH": os.environ["PATH"]})
@@ -86,40 +100,58 @@ def test_another_user_reads_links_only():
         [prepared] = (state / "envs").iterdir()
         tree = state / "store" / HELLO.tree
 
-        # What `apply` will make: a generation whose `home/` and `bin/` link into
-        # the store, `current`, and the links of `$HOME` through it.
-        generation = state / "generations/1"
-        generation.mkdir()
-        owned(generation, 0o711)
-        for directory in ("home", "home/.config", "home/.config/hello", "bin", "session"):
-            (generation / directory).mkdir()
-            owned(generation / directory, 0o700 if directory == "session" else 0o711)
-        (generation / "home/.config/hello/README").symlink_to(tree / "README")
-        (generation / "bin/hello").symlink_to(tree / "bin/hello")
-        (generation / "session/env.sh").write_text("export TOKEN=secret\n")
-        owned(generation / "session/env.sh", 0o600)
-        (generation / "manifest").write_text('{"format": 1, "env": null, "mirrors": [], "slots": []}')
-        owned(generation / "manifest", 0o600)
-        (state / "current").symlink_to("generations/1")
-        deployed = home / ".config/hello/README"
-        command = home / ".local/bin/hello"
-        for link, target in ((deployed, "current/home/.config/hello/README"), (command, "current/bin/hello")):
-            link.parent.mkdir(parents=True, exist_ok=True)
-            link.symlink_to(state / target)
-        for path in (generation / "home/.config/hello/README", generation / "bin/hello", state / "current",
-                     deployed, command):
+        # The owner's home workspace, applied: a tool's command and file, a
+        # link, a copy, a block in the owner's profile, a hook, a variable,
+        # and the owner's private `~/.gitconfig`, taken over.
+        dots = home / "dots"
+        files = {
+            "gripsack.toml": MANIFEST.format(url=url),
+            "gripsack.lock": "version = 1\n" + HELLO.block(url),
+            "home/.bashrc": "alias ll='ls -l'\n",
+            "home/.gitconfig": "[user]\n",
+            "home/.config/app.toml": "a = 1\n",
+            "home/.profile": "export B=2\n",
+            "hooks/greet.sh": "#!/bin/sh\ntrue\n",
+        }
+        for relative, text in files.items():
+            path = dots / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        (home / ".gitconfig").write_text("[user]\n  name = mine\n")
+        (home / ".gitconfig").chmod(0o600)
+        (home / ".profile").write_text("export A=1\n")
+        for path in (dots, *dots.rglob("*"), home / ".gitconfig", home / ".profile"):
             owned(path)
-        # What `Keep` will make: a displaced private file, sealed like any object.
-        kept = state / "private" / ("0" * 64)
-        kept.mkdir()
-        (kept / "id_ed25519").write_text("key\n")
-        owned(kept / "id_ed25519", 0o444)
-        owned(kept, 0o555)
+        result = grip("init", "--home", cwd=dots)
+        assert result.returncode == 0, result.stderr
+        result = grip("apply", "--locked", "--take-over", str(home / ".gitconfig"), cwd=dots)
+        assert result.returncode == 0, result.stderr
+        generation = state / "generations/1"
+        deployed = home / ".bashrc"
+        command = home / ".local/bin/hello"
+        readme = home / ".config/hello/README"
+        for link in (deployed, home / ".gitconfig", command, readme):
+            assert link.is_symlink(), link
+        copy = home / ".config/app.toml"
+        assert not copy.is_symlink() and copy.read_text() == "a = 1\n"
+        assert (home / ".profile").read_text().startswith("export A=1\n")
+        # What was taken over is kept under `private/`, never `store/`.
+        [kept] = [path for path in (state / "private").rglob(".gitconfig") if path.read_text().endswith("mine\n")]
+        assert not [path for path in (state / "store").rglob(".gitconfig") if path.read_text().endswith("mine\n")]
+        [copied] = (state / "private").rglob("app.toml")
+        [hook] = (state / "private").rglob("greet.sh")
+        [block] = (state / "private").rglob(".profile")
+        session = [path for path in (generation / "session").iterdir()]
+        assert session and any("secret" in path.read_text() for path in session)
 
-        # Another user reads a deployed link and runs a linked command, as they
-        # would the files the links replaced, and an environment's command where
-        # the store keeps it.
-        assert other("cat", str(deployed)).stdout == "hello\n"
+        # Another user reads every deployed link and runs the linked command,
+        # as they would the files the links replaced.
+        assert other("cat", str(deployed)).stdout == "alias ll='ls -l'\n"
+        assert other("cat", str(home / ".gitconfig")).stdout == "[user]\n"
+        # Whether others enter `~/.config` is the owner's choice, not Gripsack's:
+        # `grip init --home` made it `0700`, and this owner opens it.
+        (home / ".config").chmod(0o755)
+        assert other("cat", str(readme)).stdout == "hello\n"
         assert other(str(command), "there").stdout == "hello 1.2.3 there\n"
         assert other(str(tree / "bin/hello")).stdout == "hello 1.2.3\n"
         assert other("cat", str(tree / "README")).stdout == "hello\n"
@@ -136,8 +168,9 @@ def test_another_user_reads_links_only():
         # file, session file, prepared environment, root or lock.
         roots = list((state / "roots/processes").iterdir())
         assert roots
-        secrets = [kept / "id_ed25519", generation / "manifest", generation / "session/env.sh",
-                   prepared / "env.sh", prepared / "bin/hello", state / "locks/store", *roots]
+        secrets = [kept, copied, hook, block, generation / "manifest", *session,
+                   prepared / "env.sh", prepared / "bin/hello", state / "locks/store", *roots,
+                   *(state / "roots/displaced").iterdir(), *(state / "hooks").iterdir()]
         for secret in secrets:
             assert secret.exists() or secret.is_symlink(), secret
             assert other("cat", str(secret)).returncode != 0, secret
@@ -148,7 +181,7 @@ def test_another_user_reads_links_only():
         assert grip("run", "--", "hello").stdout == "hello 1.2.3\n"
         assert mode(state) == 0o700
         for attempt in (["cat", str(deployed)], [str(command)], [str(tree / "bin/hello")],
-                        ["cat", str(tree / "README")], ["cat", str(kept / "id_ed25519")]):
+                        ["cat", str(tree / "README")], ["cat", str(readme)], ["cat", str(kept)]):
             assert denied(*attempt), attempt
         state.chmod(0o711)
         assert other(str(command)).stdout == "hello 1.2.3\n"
@@ -160,7 +193,9 @@ def test_another_user_reads_links_only():
             refused = grip("sync")
             assert refused.returncode != 0 and refused.stdout == ""
             assert refused.stderr.startswith("error[E0509]: "), refused.stderr
-            assert "chmod go-w" in refused.stderr or "chmod 700" in refused.stderr
+            # The help line is the `chmod` to run.
+            fix = "go-w" if directory in (state, state / "store") else "700"
+            assert f"help: run `chmod {fix} {directory}`, then the command again" in refused.stderr, refused.stderr
             assert mode(directory) == bits
             directory.chmod(restored)
         assert grip("sync").returncode == 0

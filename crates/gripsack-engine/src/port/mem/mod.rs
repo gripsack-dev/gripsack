@@ -137,14 +137,16 @@ pub struct Operation {
 }
 
 /// Another process (the user's editor) replacing `dir/name` with a new
-/// regular file. It lands durably at once: S5 writers are only *detected*,
-/// never crash-explored here.
+/// regular file, or with a new directory that holds one (`inside`: the
+/// file's name; the directory is `0755`). It lands durably at once: S5
+/// writers are only *detected*, never crash-explored here.
 #[derive(Debug, Clone)]
 pub struct ExternalWrite {
     pub dir: MemDir,
     pub name: Name,
     pub bytes: Vec<u8>,
     pub permissions: Permissions,
+    pub inside: Option<Name>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -209,12 +211,24 @@ impl State {
     }
 
     fn land(&mut self, write: ExternalWrite) {
-        let ino = self.allocate(Node::File {
+        let dir = write.dir.ino;
+        let file = self.allocate(Node::File {
             data: write.bytes,
             permissions: write.permissions,
         });
-        let dir = write.dir.ino;
-        self.inherit(ino, dir);
+        self.inherit(file, dir);
+        let ino = match write.inside {
+            None => file,
+            Some(child) => {
+                let made = self.allocate(Node::Dir {
+                    entries: [(child, file)].into_iter().collect(),
+                    permissions: Permissions::new(0o755),
+                    removed: false,
+                });
+                self.inherit(made, dir);
+                made
+            }
+        };
         self.pending
             .retain_mut(|p| p.update.retain_after_replacement(dir, &write.name));
         self.volatile

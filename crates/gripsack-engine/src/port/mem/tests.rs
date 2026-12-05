@@ -127,6 +127,7 @@ fn land_replacement(fs: &MemFs, dir: MemDir, at: &Name) {
             name: at.clone(),
             bytes: b"external".to_vec(),
             permissions: Permissions::new(0o640),
+            inside: None,
         },
     );
     // A read lands the writer without staging another update.

@@ -50,6 +50,11 @@ pub struct Record {
     /// The generation that was being entered.
     pub generation: u64,
     pub kind: Kind,
+    /// For a directory, every entry below it that has bits of its own, by
+    /// its path from the directory, with all twelve of them: the object
+    /// keeps the names, kinds and bytes, and the store's modes are its own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inside: Vec<(String, u16)>,
 }
 
 impl Record {
@@ -61,6 +66,12 @@ impl Record {
         bytes.extend_from_slice(self.object.to_string().as_bytes());
         bytes.push(0);
         bytes.extend_from_slice(format!("{:o}", self.perm).as_bytes());
+        for (path, perm) in &self.inside {
+            bytes.push(0);
+            bytes.extend_from_slice(path.as_bytes());
+            bytes.push(0);
+            bytes.extend_from_slice(format!("{perm:o}").as_bytes());
+        }
         Ok(Name::new(Sha256::of(&bytes).to_string())?)
     }
 
@@ -345,6 +356,11 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             });
         };
         let place = &turn.place;
+        // A kept directory a crash cut short while it was removed: its
+        // record was written before it took this name.
+        if exists(self.fs.metadata(&dir, &place.gone).map(|_| ()))? {
+            self.remove_kept(&dir, &place.gone);
+        }
         let live = observe::live(self.fs, &dir, place, turn.mode(), bits)?;
         let temporary = match observe::came_out(self.fs, &dir, place, bits)? {
             Live::Absent => None,
@@ -361,6 +377,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             perm: kept.perm,
             generation: self.entering,
             kind: Kind::Unrestored,
+            inside: Vec::new(),
         };
         write_record(self.fs, &self.layout.displaced, &record)?;
         Ok(Event::Stored)
@@ -697,28 +714,14 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         };
         let meta = self.fs.metadata(&dir, &place.temporary)?;
         let staged = object::stage_beside(self.home, Area::Private, self.fs)?;
-        let copied = match meta.kind {
-            ObjectKind::Symlink => {
-                let target = self.fs.read_link(&dir, &place.temporary)?;
-                self.fs.symlink(staged.root(), &place.name, &target)
-            }
-            ObjectKind::File => {
-                let bytes = self.fs.read(&dir, &place.temporary)?;
-                let executable = meta.permissions.bits() & 0o111 != 0;
-                let mut file = self
-                    .fs
-                    .create_file(staged.root(), &place.name, PRIVATE_FILE)?;
-                self.fs.write(&mut file, &bytes)?;
-                self.fs.set_mode(
-                    &file,
-                    Permissions::new(if executable { 0o700 } else { 0o600 }),
-                )
-            }
-            ObjectKind::Dir | ObjectKind::Other => Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "a directory came out of a destination",
-            )),
-        };
+        let mut inside = Vec::new();
+        let copied = copy(
+            self.fs,
+            (&dir, &place.temporary),
+            (staged.root(), &place.name),
+            "",
+            &mut inside,
+        );
         if let Err(error) = copied {
             object::abandon(staged, self.home, self.fs);
             return Err(error);
@@ -732,11 +735,48 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             perm: u16::try_from(meta.permissions.bits() & 0o7777).unwrap_or(0),
             generation: self.entering,
             kind: Kind::Displaced,
+            inside,
         };
         write_record(self.fs, &self.layout.displaced, &record)?;
-        exists(self.fs.unlink(&dir, &place.temporary))?;
+        if meta.kind == ObjectKind::Dir {
+            // Out of the temporary's name in one rename, so a crash while it
+            // is removed leaves no part of it to be taken for what came out.
+            match self
+                .fs
+                .rename_noreplace(&dir, &place.temporary, &dir, &place.gone)
+            {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    self.remove_kept(&dir, &place.gone);
+                    self.fs
+                        .rename_noreplace(&dir, &place.temporary, &dir, &place.gone)?;
+                }
+                Err(error) => return Err(error),
+            }
+            self.fs.sync_dir(&dir)?;
+            self.remove_kept(&dir, &place.gone);
+        } else {
+            exists(self.fs.unlink(&dir, &place.temporary))?;
+        }
         self.wrote(&place.parent, &dir);
         Ok(Event::Stored)
+    }
+
+    /// Remove a kept directory under its `gone` name: everything in it is
+    /// under `private/` with a record. Best effort: what cannot be removed
+    /// (a directory its owner cannot write, say) stays under that name,
+    /// which no step reads, and the next observation tries again.
+    fn remove_kept(&self, dir: &F::Dir, gone: &Name) {
+        let removed = self
+            .fs
+            .open_dir(dir, gone)
+            .and_then(|kept| {
+                self.fs.set_dir_mode(&kept, Permissions::new(0o700))?;
+                object::unseal(self.fs, &kept)
+            })
+            .and_then(|()| self.fs.remove_tree(dir, gone))
+            .and_then(|()| self.fs.sync_dir(dir));
+        drop(removed);
     }
 
     fn sync(&self) -> io::Result<Event> {
@@ -776,6 +816,59 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         )?;
         self.fs.sync_dir(&self.layout.dir)?;
         Ok(Event::Done)
+    }
+}
+
+/// Copy what stands at `from` to `to`, a new name: a link as the link it
+/// is, a file's bytes with its kind (the store gives it its mode), and a
+/// directory whole. `inside` gets every entry below a directory with all
+/// twelve of its bits, by its path from it (`at`). A socket, a device or a
+/// FIFO is no part of any tree, and is refused.
+fn copy<F: Fs>(
+    fs: &F,
+    (from_dir, from): (&F::Dir, &Name),
+    (to_dir, to): (&F::Dir, &Name),
+    at: &str,
+    inside: &mut Vec<(String, u16)>,
+) -> io::Result<()> {
+    let meta = fs.metadata(from_dir, from)?;
+    if !at.is_empty() && meta.kind != ObjectKind::Symlink {
+        let perm = u16::try_from(meta.permissions.bits() & 0o7777).unwrap_or(0);
+        inside.push((at.to_owned(), perm));
+    }
+    match meta.kind {
+        ObjectKind::Symlink => {
+            let target = fs.read_link(from_dir, from)?;
+            fs.symlink(to_dir, to, &target)
+        }
+        ObjectKind::File => {
+            let bytes = fs.read(from_dir, from)?;
+            let executable = meta.permissions.bits() & 0o111 != 0;
+            let mut file = fs.create_file(to_dir, to, PRIVATE_FILE)?;
+            fs.write(&mut file, &bytes)?;
+            fs.set_mode(
+                &file,
+                Permissions::new(if executable { 0o700 } else { 0o600 }),
+            )
+        }
+        ObjectKind::Dir => {
+            fs.create_dir(to_dir, to, Permissions::new(0o700))?;
+            let source = fs.open_dir(from_dir, from)?;
+            let target = fs.open_dir(to_dir, to)?;
+            for name in fs.read_dir(&source)? {
+                let path = if at.is_empty() {
+                    name.as_os_str().to_string_lossy().into_owned()
+                } else {
+                    format!("{at}/{}", name.as_os_str().to_string_lossy())
+                };
+                copy(fs, (&source, &name), (&target, &name), &path, inside)?;
+            }
+            Ok(())
+        }
+        ObjectKind::Other => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "a socket, a device or a FIFO came out of a destination: it cannot be kept",
+        )),
     }
 }
 

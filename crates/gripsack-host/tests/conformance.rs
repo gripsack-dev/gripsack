@@ -74,11 +74,17 @@ static UMASK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Run `body` once under each umask, on a fresh directory that holds the
 /// state directory `state`.
 fn under_each_umask(body: impl Fn(&RealFs, &std::path::Path)) {
+    under_each_umask_in(&std::env::temp_dir(), body);
+}
+
+/// The same, with the fresh directories made in `base`, so that a case runs
+/// on the filesystem that holds it.
+fn under_each_umask_in(base: &std::path::Path, body: impl Fn(&RealFs, &std::path::Path)) {
     use rustix::fs::Mode;
     let _turn = UMASK.lock().unwrap();
     let _alone = SPAWNING.lock().unwrap();
     for mask in [0o000, 0o022, 0o077] {
-        let parent = tempfile::tempdir().unwrap();
+        let parent = tempfile::tempdir_in(base).unwrap();
         let before = rustix::process::umask(Mode::from_raw_mode(mask));
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             body(&RealFs::new(parent.path()), &parent.path().join("state"));
@@ -777,5 +783,261 @@ fn commands() {
             calls[calls.len() - 2..],
             [call("unlink", &["pending"]), call("sync_dir", &[])]
         );
+    }
+}
+
+/// `DEP-12` on the real filesystem: after every kind of install the
+/// destination has exactly the entry's kind and the bits `written` gives,
+/// whatever the umask, and observing it gives `met` (the next apply of the
+/// same plan writes nothing): `0644` and `0755` into absence, `0600` and
+/// `0700` into absence on a rollback to a generation whose copies are
+/// private, `0664` kept over a `0664` file that is the same, a link that
+/// resolves to `store/DIGEST/NAME` with the destination's final component,
+/// and a splice that leaves the user's file with its bits.
+mod installed {
+    use gripsack_engine::deploy::generation::{self, Generation, Mode, Slot};
+    use gripsack_engine::deploy::stage::{Body, Publish};
+    use gripsack_engine::deploy::{
+        self, Applied, Consent, DeployCaps, Planned, lifecycle, observe, recover,
+    };
+    use gripsack_engine::env::open_state;
+    use gripsack_engine::port::{Host, MemLocks, MemSpawn, Name};
+    use gripsack_engine::store::Area;
+    use gripsack_host::fs::RealFs;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+
+    const HOME: &str = "/home/u";
+    const STATE: &str = "/state";
+
+    /// `(destination, mode, bytes, executable)`.
+    type File<'a> = (&'a str, Mode, &'a [u8], bool);
+
+    const PLAN: [File<'static>; 7] = [
+        ("~/.plain", Mode::Copy, b"p\n", false),
+        ("~/.tool", Mode::Copy, b"t\n", true),
+        ("~/.secret", Mode::Copy, b"s\n", false),
+        ("~/.secretx", Mode::Copy, b"x\n", true),
+        ("~/.group", Mode::Copy, b"g\n", false),
+        ("~/.config/app/link.toml", Mode::Link, b"l\n", false),
+        ("~/.profile", Mode::Block, b"export B=2\n", false),
+    ];
+
+    fn planned(files: &[File<'_>]) -> Planned {
+        let mut slots = Vec::new();
+        let mut publish = Vec::new();
+        for (destination, mode, bytes, executable) in files {
+            let leaf = Name::new(destination.rsplit('/').next().unwrap()).unwrap();
+            let file = Publish {
+                area: if *mode == Mode::Link {
+                    Area::Shared
+                } else {
+                    Area::Private
+                },
+                name: leaf,
+                body: Body::File {
+                    bytes: bytes.to_vec(),
+                    executable: *executable && *mode != Mode::Block,
+                },
+            };
+            let (object, source) = match mode {
+                Mode::Link => (file.digest(), Some(format!("{STATE}/{}", file.path()))),
+                Mode::Block => (observe::block_digest(bytes), Some(file.path())),
+                Mode::Copy => (file.digest(), None),
+            };
+            slots.push(Slot {
+                destination: (*destination).to_owned(),
+                mode: *mode,
+                object,
+                exec: *executable && *mode != Mode::Block,
+                private: false,
+                displaced: None,
+                command: false,
+                source,
+            });
+            publish.push(file);
+        }
+        slots.sort_by(|a, b| a.destination.cmp(&b.destination));
+        Planned {
+            generation: Generation {
+                format: generation::FORMAT,
+                env: None,
+                mirrors: Vec::new(),
+                tools: Vec::new(),
+                vars: Vec::new(),
+                hooks: Vec::new(),
+                slots,
+            },
+            publish,
+        }
+    }
+
+    fn mode(path: &Path) -> u32 {
+        std::fs::symlink_metadata(path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o7777
+    }
+
+    /// What the user had before Gripsack: written as a user would.
+    fn theirs(root: &Path, rest: &str, bytes: &[u8], bits: u32) {
+        let path = root.join("home/u").join(rest);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(bits)).unwrap();
+    }
+
+    /// `path` with every link resolved, as a path of the filesystem whose
+    /// root is `root`, which the links are written for.
+    fn resolve(root: &Path, path: &Path) -> std::path::PathBuf {
+        let mut done = std::path::PathBuf::from("/");
+        let mut rest: Vec<std::ffi::OsString> = path
+            .components()
+            .rev()
+            .filter_map(|part| match part {
+                std::path::Component::Normal(name) => Some(name.to_owned()),
+                _ => None,
+            })
+            .collect();
+        let mut hops = 0;
+        while let Some(part) = rest.pop() {
+            let next = done.join(&part);
+            let real = root.join(next.strip_prefix("/").unwrap());
+            match std::fs::read_link(&real) {
+                Ok(target) => {
+                    hops += 1;
+                    assert!(hops < 40, "a loop at {}", next.display());
+                    if target.is_absolute() {
+                        done = std::path::PathBuf::from("/");
+                    }
+                    for part in target.components().rev() {
+                        match part {
+                            std::path::Component::Normal(name) => rest.push(name.to_owned()),
+                            std::path::Component::ParentDir => rest.push("..".into()),
+                            _ => {}
+                        }
+                    }
+                }
+                Err(_) if part == ".." => {
+                    done.pop();
+                }
+                Err(_) => done = next,
+            }
+        }
+        done
+    }
+
+    /// The deployments on the filesystem below `root`.
+    pub fn run(root: &Path) {
+        let fs = RealFs::new(root);
+        theirs(root, ".secret", b"s\n", 0o600);
+        theirs(root, ".secretx", b"x\n", 0o700);
+        theirs(root, ".group", b"g\n", 0o664);
+        theirs(root, ".profile", b"export A=1\n", 0o640);
+        let state = open_state(&fs, Path::new(STATE)).unwrap();
+        let host = Host::new([("HOME".into(), HOME.into())], None, []);
+        let spawn = MemSpawn::new();
+        let caps = DeployCaps {
+            fs: &fs,
+            spawn: &spawn,
+            state: &state,
+            host: &host,
+            home: Path::new(HOME),
+            workspace: Path::new("/ws"),
+        };
+        let locks = MemLocks::new();
+        let apply = |files: &[File<'_>]| {
+            let held = lifecycle(&locks).unwrap();
+            let (settled, _) = recover(&held, &locks, &caps).unwrap();
+            deploy::apply(&settled, planned(files), &Consent::default(), &caps).unwrap()
+        };
+        let home = |rest: &str| root.join("home/u").join(rest);
+        let bits = |wanted: &[(&str, u32)]| {
+            for (rest, bits) in wanted {
+                assert_eq!(mode(&home(rest)), *bits, "~/{rest}");
+            }
+        };
+
+        let applied = apply(&PLAN);
+        assert!(matches!(applied, Applied::Converged { .. }), "{applied:?}");
+        bits(&[
+            (".plain", 0o644),
+            (".tool", 0o755),
+            (".secret", 0o600),
+            (".secretx", 0o700),
+            (".group", 0o664),
+            (".profile", 0o640),
+        ]);
+        assert_eq!(
+            std::fs::read_to_string(home(".profile"))
+                .unwrap()
+                .lines()
+                .next(),
+            Some("export A=1")
+        );
+        // The link resolves into the store, to a file with its own name.
+        let resolved = resolve(root, Path::new("/home/u/.config/app/link.toml"));
+        assert_eq!(resolved.file_name().unwrap(), "link.toml");
+        assert_eq!(
+            resolved.parent().unwrap().parent().unwrap(),
+            Path::new("/state/store")
+        );
+        let stored = root.join(resolved.strip_prefix("/").unwrap());
+        assert_eq!(std::fs::read(&stored).unwrap(), b"l\n");
+        assert_eq!(mode(&stored), 0o444);
+        // Observed, every destination is met: nothing to do.
+        let again = apply(&PLAN);
+        assert!(matches!(again, Applied::Unchanged(_)), "{again:?}");
+
+        // Unmanaged, the private copies go; a rollback to the generation
+        // whose copies are private writes them into absence `0600` and
+        // `0700`, whatever the umask.
+        let fewer: Vec<File<'_>> = PLAN
+            .iter()
+            .copied()
+            .filter(|(destination, ..)| !destination.starts_with("~/.secret"))
+            .collect();
+        assert!(matches!(apply(&fewer), Applied::Converged { .. }));
+        assert!(!home(".secret").exists() && !home(".secretx").exists());
+        let held = lifecycle(&locks).unwrap();
+        let (settled, _) = recover(&held, &locks, &caps).unwrap();
+        let converging = deploy::rollback(&settled, Some(1), &caps).unwrap();
+        deploy::converge(converging, &caps).unwrap();
+        drop(held);
+        bits(&[(".secret", 0o600), (".secretx", 0o700), (".plain", 0o644)]);
+        let again = apply(&PLAN);
+        assert!(matches!(again, Applied::Unchanged(_)), "{again:?}");
+    }
+}
+
+/// The filesystem of `path`, as `statfs` names it.
+fn filesystem(path: &std::path::Path) -> u64 {
+    rustix::fs::statfs(path).map_or(0, |stat| stat.f_type as u64)
+}
+
+// claim: DEP-12
+#[test]
+fn installed_is_met() {
+    const TMPFS_MAGIC: u64 = 0x0102_1994;
+    // Cargo's own directory for test files is in the target directory, on
+    // the disk of the build (ext4 in the `test` image); the temporary
+    // directory may be another; `/dev/shm` is a tmpfs.
+    let mut bases = vec![
+        std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")),
+        std::env::temp_dir(),
+    ];
+    let shm = std::path::Path::new("/dev/shm");
+    if filesystem(shm) == TMPFS_MAGIC {
+        bases.push(shm.to_path_buf());
+    } else {
+        eprintln!("no tmpfs at /dev/shm here");
+    }
+    for base in bases {
+        std::fs::create_dir_all(&base).unwrap();
+        eprintln!("{} is filesystem {:#x}", base.display(), filesystem(&base));
+        under_each_umask_in(&base, |_, state| {
+            installed::run(state.parent().unwrap());
+        });
     }
 }

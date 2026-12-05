@@ -485,10 +485,22 @@ fn opened(error: &gripsack_engine::env::EnvError) -> Report {
             Diagnostic::new(Code::StatePredates, error.to_string()).help(PREDATES_HELP),
         );
     }
-    Report::one(
-        Diagnostic::new(Code::StateDirectory, error.to_string())
-            .help("check the state directory's mode and the space left, and run the command again"),
-    )
+    let help = if let EnvError::State(state) = error {
+        state_help(state)
+    } else {
+        STATE_HELP.to_owned()
+    };
+    Report::one(Diagnostic::new(Code::StateDirectory, error.to_string()).help(help))
+}
+
+/// What to do when the state directory could not be used.
+const STATE_HELP: &str =
+    "check the state directory's mode and the space left, and run the command again";
+
+/// `E0509`'s help: the `chmod` to run when a directory has lost its mode,
+/// else [`STATE_HELP`].
+fn state_help(error: &gripsack_engine::store::StoreError) -> String {
+    error.chmod().unwrap_or_else(|| STATE_HELP.to_owned())
 }
 
 /// `E0220`: under `--locked` the lock must already answer the file. The

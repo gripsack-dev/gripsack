@@ -39,6 +39,9 @@ pub struct Output<'a> {
     json: bool,
     sources: Sources,
     reported: Vec<Diagnostic>,
+    /// The result a command gives under `--json`, beside its diagnostics:
+    /// a key of the object and its value, already JSON.
+    members: Vec<(&'static str, String)>,
 }
 
 /// Writes `text` to `stream`. A stream that is closed takes nothing more:
@@ -58,6 +61,7 @@ impl<'a> Output<'a> {
             json: false,
             sources: Sources::new(),
             reported: Vec::new(),
+            members: Vec::new(),
         }
     }
 
@@ -69,6 +73,19 @@ impl<'a> Output<'a> {
     /// `--json`: diagnostics are one object on stdout, and not text.
     pub fn set_json(&mut self, json: bool) {
         self.json = json;
+    }
+
+    /// Whether the result is the object of `--json`.
+    pub fn json(&self) -> bool {
+        self.json
+    }
+
+    /// Under `--json`, a member of the one object beside `diagnostics`:
+    /// `value` is JSON. Nothing otherwise.
+    pub fn member(&mut self, key: &'static str, value: String) {
+        if self.json {
+            self.members.push((key, value));
+        }
     }
 
     /// The colours of stderr: on when it is a terminal and colour is wanted.
@@ -133,7 +150,7 @@ impl<'a> Output<'a> {
     /// diagnostic reported; then both streams are flushed.
     pub fn finish(&mut self) {
         if self.json {
-            let object = render::json(&self.reported, &self.sources);
+            let object = render::json_with(&self.reported, &self.sources, &self.members);
             put(self.stdout, &object);
             put(self.stdout, "\n");
         }

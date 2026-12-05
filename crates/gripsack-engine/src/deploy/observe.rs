@@ -38,6 +38,9 @@ pub struct Place {
     pub name: Name,
     /// `.gripsack.` and sixteen hexadecimal digits of the SHA-256 of `name`.
     pub temporary: Name,
+    /// Where a kept directory's temporary goes once its record is written
+    /// ([`gone`]).
+    pub gone: Name,
     /// The target of the stable link: the destination's path under
     /// `current/`.
     pub stable: PathBuf,
@@ -57,6 +60,19 @@ pub fn temporary(name: &Name) -> io::Result<Name> {
     hidden(name.as_os_str().as_encoded_bytes())
 }
 
+/// The name a kept directory's temporary takes before it is removed: a
+/// directory goes in many steps, and under this name a crash between them
+/// leaves nothing a recovery would take for something that came out.
+///
+/// # Errors
+///
+/// None in practice: the name is ASCII.
+pub fn gone(name: &Name) -> io::Result<Name> {
+    let mut bytes = b"gone\0".to_vec();
+    bytes.extend_from_slice(name.as_os_str().as_encoded_bytes());
+    hidden(&bytes)
+}
+
 impl Place {
     /// `destination` is `~/P` or `/P`; `served` is its path below a
     /// generation (`home/P`, `root/P` or `bin/NAME`).
@@ -74,6 +90,7 @@ impl Place {
         let name = Name::new(path.file_name().ok_or_else(invalid)?)?;
         Ok(Self {
             temporary: temporary(&name)?,
+            gone: gone(&name)?,
             stable: state.join("current").join(served),
             path,
             parent,
@@ -348,19 +365,7 @@ impl<D> Directories<D> {
             .copied()
             .unwrap_or(false);
         if !suspect {
-            for name in names {
-                match fs.metadata(dir, name) {
-                    Ok(meta)
-                        if meta.kind == ObjectKind::File
-                            && meta.permissions.bits() & 0o7777 == 0o777 =>
-                    {
-                        suspect = true;
-                    }
-                    Ok(_) => {}
-                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                    Err(error) => return Err(error),
-                }
-            }
+            suspect = self::suspect(fs, dir, names)?;
         }
         if suspect && self.modeless(fs, resolved, dir)? {
             Ok(Bits::Entry { exec, private })
@@ -378,6 +383,30 @@ impl<D> Directories<D> {
             .map(|(path, _)| path.clone())
             .collect()
     }
+}
+
+/// The read-only half of the probe (D-0076): whether one of `names` in
+/// `dir` is a regular file whose bits read `0777`, as every file does on a
+/// filesystem that keeps no permission bits. Only then is the directory
+/// probed, by `apply`; `plan`, which writes nothing, stops here.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn suspect<F: FsRead>(fs: &F, dir: &F::Dir, names: &[&Name]) -> io::Result<bool> {
+    for name in names {
+        match fs.metadata(dir, name) {
+            Ok(meta)
+                if meta.kind == ObjectKind::File && meta.permissions.bits() & 0o7777 == 0o777 =>
+            {
+                return Ok(true);
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(false)
 }
 
 /// The probe's own name: the hidden name of no bytes, which no

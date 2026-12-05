@@ -10,6 +10,7 @@
 use super::{Caps, Told, load, lock, not_settled, opened, selected};
 use crate::exit::Outcome;
 use crate::output::Output;
+use crate::render;
 use gripsack_engine::deploy::generation::Mode;
 use gripsack_engine::deploy::hooks::{self, Ran};
 use gripsack_engine::deploy::stage::{self, Decided, Planned};
@@ -62,6 +63,7 @@ fn code(error: &DeployError) -> Code {
 
 /// Why the deployment stopped.
 pub(super) fn failure(error: &DeployError) -> Report {
+    let owned;
     let help = match error {
         DeployError::NoEarlierGeneration => "`grip apply` makes a generation; a rollback needs two",
         DeployError::NoSuchGeneration(_) => {
@@ -83,6 +85,10 @@ pub(super) fn failure(error: &DeployError) -> Report {
             "install the interpreter, or change the first line of the hook"
         }
         DeployError::State(StoreError::Predates { .. }) => PREDATES_HELP,
+        DeployError::State(state) if state.chmod().is_some() => {
+            owned = super::state_help(state);
+            &owned
+        }
         DeployError::State(_) | DeployError::Halted(_) | DeployError::Io(_) => {
             "check the state directory's mode and the space left, and run the command again: it finishes what was started"
         }
@@ -197,7 +203,8 @@ fn applied_mirrors<F: Fs>(
 /// What one destination needs, as `plan` says it.
 fn line(decided: &Decided) -> Option<String> {
     let verb = match &decided.action {
-        Action::Nothing => return None,
+        Action::Nothing if !decided.unprobed => return None,
+        Action::Nothing => "leave",
         Action::Install => "install",
         Action::Displace => "replace (keeping yours)",
         Action::Remove => "remove",
@@ -210,7 +217,15 @@ fn line(decided: &Decided) -> Option<String> {
         Mode::Copy => "copy",
         Mode::Block => "block",
     };
-    Some(format!("  {verb} {} ({mode})\n", decided.destination))
+    let unprobed = if decided.unprobed {
+        " [if the filesystem keeps no permission bits]"
+    } else {
+        ""
+    };
+    Some(format!(
+        "  {verb} {} ({mode}){unprobed}\n",
+        decided.destination
+    ))
 }
 
 /// `W0510`, `W0511`, `W0512` and the drift a convergence left.
@@ -286,13 +301,18 @@ fn refused(drifted: &[Drifted]) -> Report {
     let diagnostics = drifted
         .iter()
         .map(|drifted| {
-            Diagnostic::new(
-                Code::ForeignObject,
+            let message = if drifted.bits_only {
+                format!(
+                    "`{}` holds what gripsack would put there with other permission bits: only the executable or the private bit differs",
+                    drifted.destination
+                )
+            } else {
                 format!(
                     "`{}` holds something gripsack did not put there",
                     drifted.destination
-                ),
-            )
+                )
+            };
+            Diagnostic::new(Code::ForeignObject, message)
             .help(format!(
                 "`grip apply --take-over {}` replaces it, keeping your version; nothing was changed",
                 drifted.path.display()
@@ -382,7 +402,11 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             ))?;
             let preview = engine(stage::preview(caps.fs, &location, &home, &planned))?;
             drop(held);
-            planned_text(&preview, out);
+            if out.json() {
+                out.member("plan", plan_json(&preview, &plan));
+            } else {
+                planned_text(&preview, out);
+            }
             if check && !preview.nothing() {
                 return Ok(Outcome::Difference);
             }
@@ -539,9 +563,108 @@ fn finish<F: Fs, S: Spawn>(
     }
 }
 
+/// The word `plan --json` gives an action (docs/spec/cli.md).
+fn action_word(action: &Action) -> &'static str {
+    match action {
+        Action::Nothing => "nothing",
+        Action::Install => "install",
+        Action::Displace => "displace",
+        Action::Remove => "remove",
+        Action::Restore(_) => "restore",
+        Action::Unrestored(_) => "unrestored",
+        Action::Drift => "drift",
+    }
+}
+
+/// What the workspace deploys at a destination: its kind, its source and
+/// the tool it is in, as `plan --json` names them.
+fn deployed(at: &home::DestinationPlan) -> (&'static str, String, Option<String>) {
+    match &at.content {
+        home::Content::File { path, leaf } => {
+            let kind = match leaf {
+                home::Leaf::File { executable: false } => "file",
+                home::Leaf::File { executable: true } => "executable",
+                home::Leaf::Link => "symlink",
+            };
+            (kind, path.as_str().to_owned(), None)
+        }
+        home::Content::Tool { tool, path } => {
+            let inside = match path {
+                home::ToolPath::Root => String::new(),
+                home::ToolPath::Path(path) => path.as_str().to_owned(),
+                home::ToolPath::Glob(glob) => glob.to_string(),
+            };
+            ("tool", inside, Some(tool.to_string()))
+        }
+    }
+}
+
+/// A JSON string, or `null`.
+fn nullable(text: Option<&str>) -> String {
+    text.map_or_else(|| "null".to_owned(), render::quoted)
+}
+
+/// The plan under `--json`, format 1 (docs/spec/cli.md, "`plan --json`").
+fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
+    let destinations: Vec<String> = preview
+        .decided
+        .iter()
+        .map(|decided| {
+            let at = plan
+                .destinations
+                .iter()
+                .find(|at| at.destination.as_str() == decided.destination);
+            let (kind, source, tool) = match at.map(deployed) {
+                Some((kind, source, tool)) => (Some(kind), Some(source), tool),
+                None => (None, None, None),
+            };
+            format!(
+                "{{\"destination\":{},\"action\":\"{}\",\"mode\":\"{}\",\"kind\":{},\"source\":{},\"tool\":{},\"takes_over\":{},\"unprobed\":{}}}",
+                render::quoted(&decided.destination),
+                action_word(&decided.action),
+                decided.mode.word(),
+                nullable(kind),
+                nullable(source.as_deref()),
+                nullable(tool.as_deref()),
+                matches!(decided.action, Action::Displace),
+                decided.unprobed,
+            )
+        })
+        .collect();
+    let list = |items: Vec<String>| items.join(",");
+    format!(
+        "{{\"format\":1,\"environment\":{},\"new_generation\":{},\"pending\":{},\"nothing\":{},\"hooks\":[{}],\"unprobed\":[{}],\"destinations\":[{}]}}",
+        render::quoted(preview.env.as_deref().unwrap_or(resolve::DEFAULT)),
+        !preview.same,
+        preview.pending,
+        preview.nothing(),
+        list(
+            preview
+                .due
+                .iter()
+                .map(|hook| render::quoted(hook))
+                .collect()
+        ),
+        list(
+            preview
+                .unprobed
+                .iter()
+                .map(|dir| render::quoted(&dir.to_string_lossy()))
+                .collect()
+        ),
+        list(destinations),
+    )
+}
+
 /// What `plan` says: each destination that needs something, the hooks that
 /// are due, or that nothing would change.
 fn planned_text(preview: &stage::Preview, out: &mut Output<'_>) {
+    for dir in &preview.unprobed {
+        out.say(&format!(
+            "note: a file in `{}` reads 0777, as on a filesystem that keeps no permission bits; `plan` writes nothing, so it cannot probe it: `apply` does, and where no bits are kept it compares files by their bytes\n",
+            dir.display()
+        ));
+    }
     if preview.nothing() {
         out.say("Nothing to do\n");
         return;

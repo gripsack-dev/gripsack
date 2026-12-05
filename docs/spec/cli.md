@@ -81,6 +81,34 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 
 **`plan --check`** is the read-only question "is this home what the workspace says": it exits 0 when the manifest equals the current generation's, every destination is `met`, no hook is due and no convergence is pending ([deploy.md](deploy.md), T7), and 1 otherwise. Per-destination drift in `status` is 1.3.0 (#325).
 
+**`plan --json`** writes the plan itself as the member `plan` of the one object, beside `diagnostics`. It is a contract from 1.0.0, versioned by `format`: a member is added under the same `format`, and one that changes or goes raises it.
+
+```json
+{"diagnostics": [],
+ "plan": {"format": 1, "environment": "default", "new_generation": true, "pending": false, "nothing": false,
+          "hooks": ["fonts"], "unprobed": [],
+          "destinations": [{"destination": "~/.bashrc", "action": "install", "mode": "link", "kind": "file",
+                            "source": "home/.bashrc", "tool": null, "takes_over": false, "unprobed": false}]}}
+```
+
+| Member | Means |
+|---|---|
+| `environment` | The environment applied: the one named, else the current generation's; `default` for the default |
+| `new_generation` | `apply` would write a generation: the manifest is not the current one's |
+| `pending` | A convergence was interrupted and `apply` finishes it first |
+| `nothing` | `apply` would do nothing: what `plan --check` answers with 0 |
+| `hooks` | The hooks that are due, in the order they run |
+| `unprobed` | The directories in which a file reads `0777`, as on a filesystem that keeps no permission bits: `apply` probes them, `plan` writes nothing and cannot (deploy.md, Order) |
+| `destinations` | Every destination of the plan and of the current generation, sorted, also those with nothing to do |
+| `destination` | As the manifest writes it: `~/P` or `/P` |
+| `action` | The kernel's decision: `nothing`, `install`, `displace` (what stands is kept under `private/` and the entry put there), `remove`, `restore`, `unrestored` (what was displaced cannot go back and is kept), `drift` (`apply` refuses without `--take-over`) |
+| `mode` | `link`, `copy` or `block` |
+| `kind` | What the workspace deploys there: `file`, `executable`, `symlink` or `tool`; `null` for a destination only the current generation has |
+| `source` | The path in the workspace, or in the tool's tree (`""` for the whole tree); `null` as for `kind` |
+| `tool` | The tool, for a `{ tool }` entry and a command; else `null` |
+| `takes_over` | The action displaces what stands there: a take-over the generation records, which `apply` performs without asking again |
+| `unprobed` (of a destination) | The action depends on whether the directory keeps permission bits, which `plan` cannot tell: it is the action `apply` takes where none are kept, files compared by their bytes, and `nothing` is then false |
+
 **Global options:** `-C DIR`, `--home`, `--locked`, `--yes`, `--verbose`, accepted before or after the command; `--json` on `check` and `plan`; `--check` on `lock`, `update`, `plan` and `self-update`. The whole surface, which `--help` prints and the snapshots fix (`CLI-1`):
 
 | Command | Arguments and options |

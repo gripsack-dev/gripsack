@@ -195,6 +195,13 @@ const SCENES: &[(&str, Set)] = &[
         home_workspace(scene);
         world::file(&scene.fs, "/home/u/.bashrc", b"# mine\n", 0o644);
     }),
+    // The workspace's `home/.bashrc`, byte for byte, but private: only the
+    // bits differ, and the message says so.
+    ("E0501-only-bits", |scene| {
+        home_workspace(scene);
+        let bytes = std::fs::read(scene.fixture.join("home/.bashrc")).unwrap();
+        world::file(&scene.fs, "/home/u/.bashrc", &bytes, 0o600);
+    }),
     ("E0503-no-earlier-generation", home_workspace),
     ("E0503-no-such-generation", home_workspace),
     // A directory where the workspace has `home/.config/app.toml`.
@@ -253,6 +260,44 @@ const SCENES: &[(&str, Set)] = &[
             b"the tools of work\n",
             0o600,
         );
+    }),
+    // Generation 1 deployed `~/.bashrc` as a copy, whose object is under
+    // `private/`; it is gone, and `grip rollback 1` is asked.
+    ("E0508-missing-object", |scene| {
+        home_workspace(scene);
+        gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();
+        let copy = format!(
+            r#"{{"format": 1, "env": null, "slots": [{{"destination": "~/.bashrc", "mode": "copy", "object": "{}", "exec": false, "private": false}}]}}"#,
+            "5f2b".repeat(16)
+        );
+        for (number, manifest) in [
+            (1, copy.as_str()),
+            (2, r#"{"format": 1, "env": null, "slots": []}"#),
+        ] {
+            world::file(
+                &scene.fs,
+                &format!("{STATE}/generations/{number}/manifest"),
+                manifest.as_bytes(),
+                0o600,
+            );
+        }
+        scene
+            .fs
+            .symlink(
+                &world::dir(&scene.fs, STATE),
+                &Name::new("current").unwrap(),
+                Path::new("generations/2"),
+            )
+            .unwrap();
+    }),
+    // `private/` gives group a bit: it keeps displaced files.
+    ("E0509-private-directory", |scene| {
+        gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();
+        let private = world::dir(&scene.fs, &format!("{STATE}/private"));
+        scene
+            .fs
+            .set_dir_mode(&private, Permissions::new(0o750))
+            .unwrap();
     }),
     // Group and others can write the state directory.
     ("E0509-state-directory", |scene| {
@@ -398,18 +443,6 @@ const PLANNED: &[Planned] = &[
                 "the directory of `~/.config/gripsack/x` is inside the workspace or the state directory",
             )
             .help("a destination cannot be in the workspace or the state directory: change the entry")
-        },
-    },
-    Planned {
-        fixture: "E0508-missing-object",
-        issue: "#481",
-        at: "",
-        diagnostic: |_| {
-            Diagnostic::new(
-                Code::MissingObject,
-                "generation 2 names the object 5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b5f2b, which the store does not hold",
-            )
-            .help("apply the workspace again to put the object back, or roll back to another generation")
         },
     },
     Planned {

@@ -256,9 +256,12 @@ pub fn layout<F: Fs>(fs: &F, state: &State<F::Dir>) -> Result<Layout<F::Dir>, De
         .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
     let name = |text: &str| Name::new(text).map_err(io::Error::from);
     let generations = fs.open_dir(&dir, &name("generations")?)?;
-    let roots = store::private_dir(fs, &dir, &name("roots")?)?;
-    let displaced = store::private_dir(fs, &roots, &name("displaced")?)?;
-    let hooks = store::private_dir(fs, &dir, &name("hooks")?)?;
+    let private = |parent: &F::Dir, holder: &Path, text: &str| {
+        store::private_dir(fs, parent, &name(text)?).map_err(|error| error.under(holder))
+    };
+    let roots = private(&dir, &path, "roots")?;
+    let displaced = private(&roots, &path.join("roots"), "displaced")?;
+    let hooks = private(&dir, &path, "hooks")?;
     Ok(Layout {
         path,
         dir,

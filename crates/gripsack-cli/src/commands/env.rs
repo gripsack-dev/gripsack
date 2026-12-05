@@ -46,6 +46,7 @@ fn code(error: &EnvError) -> Code {
 
 /// Why the environment was not prepared or the command not started.
 fn failure(error: &EnvError) -> Report {
+    let owned;
     let help = match error {
         EnvError::CommandNotFound { .. } => {
             "add the tool that has it to `[tools]`, or install it on this machine"
@@ -69,9 +70,11 @@ fn failure(error: &EnvError) -> Report {
         }
         EnvError::NotBuilt { .. } => "this is a development build: the release fetches it",
         EnvError::Exec { .. } => "check that the file is a program this machine can run",
-        EnvError::State(_) | EnvError::Io(_) => {
-            "check the state directory's mode and the space left, and run the command again"
+        EnvError::State(state) => {
+            owned = super::state_help(state);
+            &owned
         }
+        EnvError::Io(_) => super::STATE_HELP,
     };
     let code = match error {
         // Not a failure of the state directory: the command was found and
