@@ -349,6 +349,7 @@ fn sync_caps<'a>(
     spawn: &'a MemSpawn,
 ) -> SyncCaps<'a, MemFs, MemNet, MemSpool, MemLocks, MemSpawn> {
     SyncCaps {
+        progress: Default::default(),
         fs,
         net: Box::leak(Box::new(MemNet::new())),
         spool: Box::leak(Box::new(MemSpool::new())),

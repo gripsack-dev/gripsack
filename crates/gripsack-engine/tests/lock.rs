@@ -1224,6 +1224,7 @@ fn prepare_in(
     use gripsack_manifest::resolve::{HostFacts, resolve};
     let state = open_state(fs, std::path::Path::new("/state")).unwrap();
     let caps = SyncCaps {
+        progress: Default::default(),
         fs,
         net,
         spool: &MemSpool::new(),

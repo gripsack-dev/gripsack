@@ -301,6 +301,7 @@ fn the_protocol_is_the_models() {
     let (locks, roots) = (logged(&world.locks, "locks"), logged(&world.roots, "roots"));
     let caps = env::LaunchCaps {
         sync: env::SyncCaps {
+            progress: Default::default(),
             fs: &world.fs,
             net: &world.net,
             spool: &world.spool,

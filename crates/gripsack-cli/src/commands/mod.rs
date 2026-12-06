@@ -12,7 +12,7 @@ mod deploy;
 mod doctor;
 mod env;
 mod gc;
-mod lock;
+pub(crate) mod lock;
 mod self_update;
 mod state;
 
@@ -121,7 +121,7 @@ pub struct Caps<'a, F, N, P, S, L> {
     pub helper: HelperProcess<'a>,
     /// None when the machine names no state directory (`state::location`).
     pub state: Option<StateLocks<'a, L>>,
-    /// Monotonic time, for a command's own deadline: `self-update`'s.
+    /// Monotonic time for deadlines and optional phase observations.
     pub clock: &'a dyn Clock,
     /// The locks of a directory outside the state directory: the
     /// installation's, where a lock file serializes two `self-update`s.
@@ -162,6 +162,10 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     out: &mut Output<'_>,
 ) -> u8 {
     out.set_verbose(cli.verbose);
+    out.live_tools = matches!(
+        cli.command,
+        Command::Lock { check: false } | Command::Apply { .. }
+    );
     let told = Told {
         // `-C DIR`: act as if started in DIR.
         start: match &cli.dir {

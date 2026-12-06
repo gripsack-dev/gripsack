@@ -45,18 +45,24 @@ pub enum TreeError {
 /// never a prompt for credentials.
 pub struct Git<'a, S> {
     spawn: &'a S,
+    task: crate::progress::Task<'a>,
     env: Vec<(OsString, OsString)>,
 }
 
 impl<'a, S: Spawn> Git<'a, S> {
-    pub fn new(spawn: &'a S, host: &Host, network: &NetSettings) -> Self {
+    pub fn new(
+        spawn: &'a S,
+        host: &Host,
+        network: &NetSettings,
+        task: crate::progress::Task<'a>,
+    ) -> Self {
         let mut env: Vec<(OsString, OsString)> = ["PATH", "HOME"]
             .into_iter()
             .filter_map(|name| Some((name.into(), host.var(name)?.to_owned())))
             .collect();
         env.push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
         env.extend(git::network_env(network));
-        Self { spawn, env }
+        Self { spawn, env, task }
     }
 
     fn run(&self, step: &Step, dir: &Path) -> Result<Vec<u8>, GitRunError> {
@@ -93,7 +99,11 @@ impl<'a, S: Spawn> Git<'a, S> {
     pub fn checkout(&self, url: &str, rev: &str, dest: &Path) -> Result<String, GitRunError> {
         let mut output = Vec::new();
         for step in git::checkout(url, rev)? {
-            output = self.run(&step, dest)?;
+            output = match step.args.first().map(String::as_str) {
+                Some("fetch") => self.task.during("download", || self.run(&step, dest)),
+                Some("checkout") => self.task.during("unpack", || self.run(&step, dest)),
+                _ => self.run(&step, dest),
+            }?;
         }
         Ok(git::parse_object_id(&output)?)
     }
@@ -186,7 +196,7 @@ mod tests {
     #[test]
     fn a_checkout_runs_every_step_in_the_destination_and_returns_the_commit() {
         let spawn = fake(None);
-        let git = Git::new(&spawn, &host(), &NetSettings::default());
+        let git = Git::new(&spawn, &host(), &NetSettings::default(), Default::default());
         let commit = git
             .checkout(
                 "https://example.test/r.git",
@@ -220,7 +230,7 @@ mod tests {
             ]
             .map(|(name, value)| (name.into(), value.into())),
         );
-        let git = Git::new(&spawn, &host(), &network);
+        let git = Git::new(&spawn, &host(), &network, Default::default());
         git.checkout("https://example.test/r.git", "v1", Path::new("/d"))
             .unwrap();
         for launch in spawn.launches() {
@@ -243,7 +253,7 @@ mod tests {
     #[test]
     fn head_reads_the_object_id_git_printed() {
         let spawn = fake(None);
-        let git = Git::new(&spawn, &host(), &NetSettings::default());
+        let git = Git::new(&spawn, &host(), &NetSettings::default(), Default::default());
         assert_eq!(
             git.head("https://example.test/r.git", Path::new("/state"))
                 .unwrap(),
@@ -256,7 +266,7 @@ mod tests {
     #[test]
     fn the_first_failing_step_stops_the_checkout() {
         let spawn = fake(Some("fetch"));
-        let git = Git::new(&spawn, &host(), &NetSettings::default());
+        let git = Git::new(&spawn, &host(), &NetSettings::default(), Default::default());
         let error = git.checkout("u", "main", Path::new("/d")).unwrap_err();
         let GitRunError::Failed { step, code, stderr } = error else {
             panic!("{error}");
@@ -269,7 +279,7 @@ mod tests {
     #[test]
     fn an_unsafe_revision_and_a_missing_git_start_nothing_more() {
         let spawn = fake(None);
-        let git = Git::new(&spawn, &host(), &NetSettings::default());
+        let git = Git::new(&spawn, &host(), &NetSettings::default(), Default::default());
         let error = git
             .checkout("u", "--upload-pack=x", Path::new("/d"))
             .unwrap_err();

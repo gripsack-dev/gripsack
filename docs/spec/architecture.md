@@ -96,7 +96,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | `Spawn` | `run(launch) -> Status`: bounded, with the output captured. `exec(launch) -> !`. A `Launch` is the program, its arguments, its variables and its directory. For `run` they are the whole environment and nothing is inherited; `exec` is the user's own command, which keeps the environment of the process with the launch's variables set over it ([env.md](env.md)) | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
 | `Locks` | `shared(name)`, `exclusive(name)`: wait, then a guard that releases when dropped. `held(name)`: whether anyone holds it; never waits. `pass_on(guard)`: the lock stays with the program this process `exec`s and with its heirs, until the last of them exits | see Locks below |
 | `Host` | A snapshot taken once: `HOME`, `SHELL`, `PATH`, `XDG_*`, `GRIPSACK_*`, glibc version, system library directories; separately, the [hook launch allowlist](deploy.md#hooks), not available as machine settings | resolve, launch |
-| `Clock` | `now()` for deadlines only: time since an origin the adapter fixes, never a date | fetch |
+| `Clock` | `now()` for deadlines and optional elapsed-time reports: time since an origin the adapter fixes, never a date | fetch, CLI timings |
 | `Spool` | `create() -> File`: scratch space that can be read, written and sought, and has no name | unpack, for decoder output whose size is not known beforehand |
 
 `Boundary` is not a port. It is the one vocabulary of filesystem effects (`Write`, `FileSync`, `DirSync`, `FilePublish`, …) in `port/mod.rs`: `MemFs` records a trace in it and cuts at each. The real adapter has no fault controls (#571): crashes are explored on `MemFs`.
@@ -117,7 +117,7 @@ What the code has today:
 - `MemFs` cuts a protocol after every effect (`explore`: kill, and every subset of the pending updates under power loss) and lands another process's write before a chosen operation (`inject`), which is how a test places an edit between a check and an exchange. A power-loss witness names each lost update, so the two sides of a rename or an exchange across directories are told apart.
 - `MemFs` refuses what Linux refuses a user who is not root: adding or removing an entry in a directory whose owner may not write it, and moving such a directory to another parent. A protocol that only root could run fails in the crash explorer and not first on a host. `Fs::set_dir_mode` is `fchmod` on a pinned directory, durable after `sync_dir` of it (D-0051).
 
-What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and the `--locked` path take `FsRead` and cannot write; apply takes no `Net` after sync; nothing that writes a lock or a generation manifest takes `Clock`, so no timestamp can reach them.
+What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and the `--locked` path take `FsRead` and cannot write; apply takes no `Net` after sync; the lock and generation writers take no `Clock`. An optional progress observer times work and returns only its original result; neither its clock nor its readings are available to the writers.
 
 ## What is proved, checked, tested, assumed
 

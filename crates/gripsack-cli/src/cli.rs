@@ -30,7 +30,7 @@ pub struct Cli {
     /// Answer yes to confirmations
     #[arg(long, global = true)]
     pub yes: bool,
-    /// Write progress to stderr also when it is not a terminal
+    /// Show progress in pipes and phase timings for lock and apply
     #[arg(long, global = true)]
     pub verbose: bool,
     /// The command to run.

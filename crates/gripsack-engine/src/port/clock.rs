@@ -1,6 +1,6 @@
 //! Spec: docs/spec/architecture.md
 //!
-//! `Clock`: monotonic time, for deadlines only. A reading is a duration since
+//! `Clock`: monotonic time for deadlines and elapsed-time observations. A reading is a duration since
 //! an origin the implementation fixes, so it can be compared and subtracted
 //! and can never be written down as a date: nothing that writes a lock or a
 //! generation manifest takes a `Clock`.

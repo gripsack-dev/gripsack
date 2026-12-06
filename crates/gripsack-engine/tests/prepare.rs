@@ -472,6 +472,7 @@ impl Machine {
         let lock = read_text(lock);
         let env = resolve(&m, &lock, None, &HostFacts::default()).unwrap();
         let caps = SyncCaps {
+            progress: Default::default(),
             fs: &*self.fs,
             net,
             spool: &MemSpool::new(),
