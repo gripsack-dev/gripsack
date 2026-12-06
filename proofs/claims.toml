@@ -16,6 +16,16 @@ code = ["scripts/proof_claims.py"]
 
 [[claim]]
 crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/batch.rs"
+function = "next"
+lean = "gripsack_kernel.batch.next"
+theorems = ["Gripsack.Kernel.Batch.next_spec"]
+total = "Gripsack.Kernel.Batch.next_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["batch-early-generation"]
+
+[[claim]]
+crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/capture.rs"
 function = "step"
 lean = "gripsack_kernel.capture.step"

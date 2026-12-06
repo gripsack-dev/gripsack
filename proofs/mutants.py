@@ -59,6 +59,9 @@ class Mutant:
 
 
 MUTANTS = (
+    Mutant("batch-early-generation", "batch.rs",
+           "Command::FlushNamesAndModes", "Command::WriteGeneration",
+           ('Gripsack.Kernel.Batch.next_spec',)),
     Mutant("capture-before-intent-sync", "capture.rs",
            "Phase::Candidate if consented => Command::ArchiveAndPlan,",
            "Phase::Candidate if consented => Command::RenameNoReplace,",

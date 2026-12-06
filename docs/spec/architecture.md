@@ -131,11 +131,12 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 | `block` | Managed-block splice | kept with its proofs (K5) | [deploy.md](deploy.md) |
 | `retention` | Generations to prune, digests to delete | kept with its proofs (K4); restated over one inventory by #507 | [gc.md](gc.md) |
 | `layer` | Which layer of an environment supplies each variable, hook and file | new | [machines.md](machines.md) |
+| `batch` | Next object-batch publication command from successful barriers and observations | unwired draft, #649 | [store.md](store.md) |
 | `mirror` | Which URL a download is requested from; the expected digest passes through unchanged; which request carries a token | new | [store.md](store.md) |
 | `generation`, `publication` | Numbering: the next number is above the floor and the floor never lowers | kept (K6) | [deploy.md](deploy.md) |
 | `selection`, `ids` | Transaction identity: `TransactionId` and `SelectionIdentity` with byte-exact `same`, and `fresh` (a flip binds a transaction that differs from the one it replaces); the interned `DestId`, `Digest`, `CmdId` | kept (K6); the 0.63 commit classifier is not | [deploy.md](deploy.md) |
 
-**Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Lifecycle.tla`: stage, commit, converge, gc's pruning, crash, power loss and user edits over copies and links, as a counterexample finder for T1 to T3 until their Lean proofs land. `Splice.tla`: one block destination against a writer and a kill (D-0048). The old `specs/` directory is not carried.
+**Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Lifecycle.tla`: stage, commit, converge, gc's pruning, crash, power loss and user edits over copies and links, as a counterexample finder for T1 to T3 until their Lean proofs land. `Splice.tla`: one block destination against a writer and a kill (D-0048). `PublicationBatch.tla` checks the proposed finer object-publication boundary of `Lifecycle.Stage`. The old `specs/` directory is not carried.
 
 **Host assumptions, all of them.** A1 to A5 are the RFC's; A6 is added for the concurrent-launch protocol.
 

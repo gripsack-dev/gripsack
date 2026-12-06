@@ -174,6 +174,7 @@ Init ==
 ---------------------------------------------------------------------------
 (* Settled: stage or rollback, then commit. *)
 
+\* PublicationBatch refines the pre-generation object publication boundary of Stage.
 Stage ==
     /\ pc = "idle" /\ pending = NoGen /\ Len(gens) < MaxGen
     /\ \E b \in [Dests -> ({"copy", "link"} \X Objects) \cup {No}], ok \in BOOLEAN :

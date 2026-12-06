@@ -20,6 +20,38 @@ set_option maxRecDepth 2048
 
 namespace gripsack_kernel
 
+/-- [gripsack_kernel::batch::Command]
+    Source: 'crates/gripsack-kernel/src/batch.rs', lines 5:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive batch.Command where
+| FlushTrees : batch.Command
+| PublishNames : batch.Command
+| CloseRoots : batch.Command
+| FlushNamesAndModes : batch.Command
+| WriteGeneration : batch.Command
+
+/-- [gripsack_kernel::batch::next]:
+    Source: 'crates/gripsack-kernel/src/batch.rs', lines 15:0-32:1
+    Visibility: public -/
+def batch.next
+  (trees_durable : Bool) (names_visible : Bool) (roots_closed : Bool)
+  (names_durable : Bool) :
+  Result batch.Command
+  := do
+  if trees_durable
+  then
+    if names_visible
+    then
+      if roots_closed
+      then
+        if names_durable
+        then ok batch.Command.WriteGeneration
+        else ok batch.Command.FlushNamesAndModes
+      else ok batch.Command.CloseRoots
+    else ok batch.Command.PublishNames
+  else ok batch.Command.FlushTrees
+
 /-- [gripsack_kernel::block::OPEN_KEY]
     Source: 'crates/gripsack-kernel/src/block.rs', lines 61:0-61:52 -/
 @[global_simps, irreducible]
