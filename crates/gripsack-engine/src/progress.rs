@@ -38,6 +38,10 @@ impl<'a> Progress<'a> {
         }
     }
 
+    pub(crate) fn clock(self) -> Option<&'a dyn Clock> {
+        self.clock
+    }
+
     pub fn report(self, event: Event<'_>) {
         if let Some(report) = self.report {
             report(event);

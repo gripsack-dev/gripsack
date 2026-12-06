@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+Cold locks can look up eight GitHub releases concurrently while retaining deterministic lock output and respecting host rate limits (#635).
+
 ## [1.0.1] — Fixes from the first real 0.x → 1.0 port
 
 A 54-tool 0.62 workspace on two Linux machines behind a corporate proxy was

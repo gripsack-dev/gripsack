@@ -145,6 +145,7 @@ class Github:
         self.redirects: dict[tuple[str, str], str] = {}
         self.files: dict[tuple[str, str], bytes] = {}
         self.statuses: dict[tuple[str, str], int] = {}
+        self.response_headers: dict[tuple[str, str], tuple[int, dict[str, str]]] = {}
         # A private host and its token: a request without one is 404, with
         # another 401.
         self.private: dict[str, str] = {}
@@ -193,7 +194,8 @@ class Github:
                 body = owner.files.get((host, path))
                 if body is None:
                     body = owner.answer(host, path, self.headers.get("Accept", ""))
-                self._send(200 if body is not None else 404, body or b"")
+                status, headers = owner.response_headers.get((host, path), (200 if body is not None else 404, {}))
+                self._send(status, body or b"", headers)
 
             def do_HEAD(self):
                 """What a Conda client asks before it downloads: whether a
@@ -242,7 +244,12 @@ class Github:
                 pass
 
         self._make_certificates()
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        # Let a whole window queue while accept() handshakes the first TLS
+        # connection; the stdlib default of five drops a burst of eight.
+        class Server(http.server.ThreadingHTTPServer):
+            request_queue_size = 32
+
+        self.server = Server(("127.0.0.1", 0), Handler)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(directory / "leaf.pem", directory / "leaf.key")
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True)
@@ -295,8 +302,9 @@ class Github:
             if len(words) < 2 or words[0] != "CONNECT":
                 client.sendall(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n")
                 return
-            self.tunnels.append(words[1].rsplit(":", 1)[0])
-            if self.tunnels[-1] in self.unreachable:
+            host = words[1].rsplit(":", 1)[0]
+            self.tunnels.append(host)
+            if host in self.unreachable:
                 client.sendall(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n")
                 return
             if self.refuse:

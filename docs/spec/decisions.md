@@ -445,3 +445,7 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 **Rejected.** Printing every package pin in full: in a large environment that obscures the version changes the user needs to see.
 ### D-0094 Report tool work as it happens (2026-12-06)
 **Context.** #636: behind a proxy, a single initial line masked a long serial lock. **Decision.** Explicit `lock` and `apply` flush one completion per tool per operation even in a pipe. `--verbose` adds monotonic timings around actual work; the observer returns no readings to pinning or publication. A completion describes one tool, not a committed lock or generation. Other commands retain their progress policy (narrows D-0073’s pipe rule). **Rejected.** Printing the accumulated outcome (silent until the last request); persisting timings (would make identical inputs produce different locks).
+
+### D-0095 Resolve independent GitHub release lists ahead of the coordinator (2026-12-06)
+
+In #635, GitHub release lookup and archive transfer each account for a substantial share of a cold lock over the latency proxy. Limit the window to eight independent metadata lookups. One coordinator processes each result in plan order, preserves retained lock blocks and reports completion. All workers use the same host cooldown state. Compare concurrent observations with `cooldown::replace` before replacing a reset deadline.

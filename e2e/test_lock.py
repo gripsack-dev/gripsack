@@ -4,11 +4,13 @@ GitHub is a fake behind a proxy (`github.py`): the release list comes from its
 API, the asset is an archive with one top-level directory around a real static
 program, and what `grip` infers from it is checked against the archive.
 """
+import json
+import threading
 import tomllib
 
 import pytest
 from conftest import grip
-from github import ENTERPRISE, Github, Release
+from github import API, ENTERPRISE, Github, Release
 
 HELLO = "acme/hello"
 EXTRA = "acme/extra"
@@ -249,3 +251,94 @@ def test_what_cannot_be_locked_is_a_diagnostic_and_writes_nothing(sandbox, githu
     store = sandbox / ".local/share/gripsack/store"
     assert not store.exists() or list(store.iterdir()) == []
     assert list((sandbox / ".local/share/gripsack/staging").iterdir()) == []
+
+
+# claim: LOCK-17
+def test_concurrent_release_order(sandbox, github):
+    names = [f"tool{i}" for i in range(8)]
+    github.publish(Release("acme/kept", "kept", "1.0.0"))
+    for name in names:
+        github.publish(Release(f"acme/{name}", name, "1.0.0"))
+
+    base = '[tools]\nkept = "github:acme/kept"\n'
+    directory = project(sandbox, base)
+    assert github.run("lock", cwd=directory).returncode == 0
+    lock = directory / "gripsack.lock"
+    seed = lock.read_bytes().replace(b'name = "kept"', b'name = "kept" # untouched')
+    (directory / "gripsack.toml").write_text(base + "".join(
+        f'{name} = "github:acme/{name}"\n' for name in reversed(names)))
+    answer = github.answer
+    outcomes = []
+    for order in (names[::-1], names):
+        lock.write_bytes(seed)
+        cv = threading.Condition()
+        arrived, finished = set(), []
+
+        def delayed(host, path, accept):
+            if host != API:
+                return answer(host, path, accept)
+            name = path.split("/")[3]
+            with cv:
+                if path.endswith("&page=2"):
+                    # Page two acknowledges that grip received page one.
+                    finished.append(name)
+                    cv.notify_all()
+                    return b"[]"
+                arrived.add(name)
+                cv.notify_all()
+                if not cv.wait_for(lambda: arrived == set(names) and
+                                   name == order[len(finished)], timeout=5):
+                    return None
+                releases = json.loads(answer(host, path, accept))
+                return json.dumps(releases + [{"tag_name": "unused", "draft": True}] * 99).encode()
+
+        github.answer = delayed
+        result = github.run("lock", cwd=directory)
+        assert result.returncode == 0, result.stderr
+        assert finished == order
+        assert [line.split()[1] for line in result.stderr.splitlines()] == names
+        assert block(directory, "kept").rstrip().encode() == seed[seed.index(b"[[tool]]"):].rstrip()
+        outcomes.append((result.stderr, lock.read_bytes()))
+    assert outcomes[0] == outcomes[1]
+
+
+# claim: LOCK-17
+@pytest.mark.parametrize(("status", "headers"), [
+    (429, {"Retry-After": "120"}),
+    (403, {"Retry-After": "Tue, 01 Jan 2069 00:00:00 GMT"}),
+    (200, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "4102444800", "Retry-After": "0"}),
+])
+def test_shared_release_cooldown(sandbox, github, status, headers):
+    base = '[tools]\nlocal = { path = "bin", bin = [] }\n'
+    directory = project(sandbox, base)
+    (directory / "bin").mkdir()
+    assert github.run("lock", cwd=directory).returncode == 0
+    lock = directory / "gripsack.lock"
+    before = lock.read_bytes()
+    names = [f"tool{i}" for i in range(10)]
+    for name in names:
+        github.publish(Release(f"acme/{name}", name, "1.0.0"))
+    github.publish(Release("acme/other", "other", "1.0.0"), host=ENTERPRISE)
+    (directory / "gripsack.toml").write_text(base + "".join(
+        f'{name} = "github:acme/{name}"\n' for name in names)
+        + f'zzother = {{ github = "acme/other", host = "{ENTERPRISE}" }}\n')
+
+    # These eight were already admitted when the host announced a cooldown.
+    # Later tools on it must be refused without even sending their requests.
+    wave = threading.Barrier(8, timeout=5)
+    answer = github.answer
+
+    def delayed(host, path, accept):
+        if host == API and path.split("/")[3] in names[:8]:
+            wave.wait()
+        return answer(host, path, accept)
+
+    github.answer = delayed
+    github.response_headers[API, "/repos/acme/tool0/releases?per_page=100&page=1"] = status, headers
+    result = github.run("lock", cwd=directory)
+    assert result.returncode == 2, result.stderr
+    refused = [line.split("`")[1] for line in result.stderr.splitlines() if line.startswith("error[E0305]")]
+    assert refused == ([] if status == 200 else ["tool0"]) + names[8:]
+    assert sorted(path.split("/")[3] for host, path, _, _ in github.requests if host == API) == names[:8]
+    assert any(host == ENTERPRISE and "/assets/" in path for host, path, _, _ in github.requests)
+    assert lock.read_bytes() == before and not (directory / "gripsack.lock.tmp").exists()

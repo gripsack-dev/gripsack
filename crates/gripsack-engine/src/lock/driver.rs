@@ -41,9 +41,10 @@ use gripsack_manifest::names::{
     self, CommandName, GithubHost, HttpsUrl, RelPath, ToolName, Version,
 };
 use gripsack_manifest::spec::{self, SpecDigest};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::io;
 use std::path::Path;
+use std::thread::{Scope, ScopedJoinHandle};
 use std::time::Duration;
 
 /// What a command asks of the lock.
@@ -478,17 +479,18 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     let mut outcome = Outcome::default();
     let mut tools: Vec<LockedTool> = Vec::new();
     let mut refused: Vec<Diagnostic> = Vec::new();
+    let declared = loaded.manifest.declared();
+    let mut jobs = Vec::new();
     for (name, action) in &plan {
         let held = loaded
             .lock
             .tools
             .iter()
             .find(|tool| tool.name.as_str() == name);
-        let declared = loaded
-            .manifest
-            .declared()
-            .into_iter()
-            .find(|(declared, _)| declared.as_str() == name);
+        let declared = declared
+            .binary_search_by(|(tool, _)| tool.as_str().cmp(name))
+            .ok()
+            .and_then(|index| declared.get(index).copied());
         match (action, held, declared) {
             (Action::Keep, Some(held), _) => tools.push(held.clone()),
             (Action::Drop, Some(held), _) => outcome.dropped.push(held.name.clone()),
@@ -500,39 +502,50 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
                     name,
                     tool,
                 };
-                match job.resolve() {
-                    Ok((mut tool, mut line)) => {
-                        if let Some(previous) = held
-                            && matches!(previous.source, Source::Conda { .. })
-                            && matches!(tool.source, Source::Conda { .. })
-                        {
-                            line.packages = changed_packages(
-                                &previous.platform.packages,
-                                &tool.platform.packages,
-                            );
-                        }
-                        if let (Action::Move, Some(held)) = (action, held) {
-                            line.moved_from = Some(held.version.clone());
-                            // Resolved to what the lock had: the block stays
-                            // as it was written.
-                            let mut before = held.clone();
-                            before.raw = None;
-                            if before == tool {
-                                tool = held.clone();
-                            }
-                        }
-                        caps.progress
-                            .report(crate::progress::Event::Resolved(&line));
-                        tools.push(tool);
-                        outcome.resolved.push(line);
-                    }
-                    Err(diagnostic) => refused.push(diagnostic),
-                }
+                jobs.push((job, held, action));
             }
             // The plan names only what one of the two lists holds.
             (Action::Keep | Action::Drop, None, _) | (Action::Resolve | Action::Move, _, None) => {}
         }
     }
+    // Only metadata reads leave this thread. Bound both open requests and
+    // retained release lists. Wait only for the next tool in plan order,
+    // never for a whole batch before making the first result available.
+    std::thread::scope(|scope| {
+        let mut jobs = jobs
+            .iter()
+            .map(|(job, held, action)| (job, *held, *action, job.start(scope, jobs.len() > 1)));
+        let mut window: VecDeque<_> = jobs.by_ref().take(8).collect();
+        while let Some((job, held, action, input)) = window.pop_front() {
+            match job.resolve(input) {
+                Ok((mut tool, mut line)) => {
+                    if let Some(previous) = held
+                        && matches!(previous.source, Source::Conda { .. })
+                        && matches!(tool.source, Source::Conda { .. })
+                    {
+                        line.packages =
+                            changed_packages(&previous.platform.packages, &tool.platform.packages);
+                    }
+                    if let (Action::Move, Some(held)) = (action, held) {
+                        line.moved_from = Some(held.version.clone());
+                        // Resolved to what the lock had: the block stays
+                        // as it was written.
+                        let mut before = held.clone();
+                        before.raw = None;
+                        if before == tool {
+                            tool = held.clone();
+                        }
+                    }
+                    caps.progress
+                        .report(crate::progress::Event::Resolved(&line));
+                    tools.push(tool);
+                    outcome.resolved.push(line);
+                }
+                Err(diagnostic) => refused.push(diagnostic),
+            }
+            window.extend(jobs.next());
+        }
+    });
     if let Some(report) = Report::new(refused) {
         return Err(report);
     }
@@ -589,6 +602,19 @@ struct Job<'a, F: Fs, N, S, P, L> {
     manifest: &'a Manifest,
     name: &'a ToolName,
     tool: &'a Spanned<Tool>,
+}
+
+type Listing = Result<Vec<Release>, ListError>;
+
+enum Input<'a> {
+    Github(
+        Repository<'a>,
+        Option<ScopedJoinHandle<'a, (Listing, Option<Duration>)>>,
+    ),
+    Url(&'a HttpsUrl),
+    Git(&'a str),
+    Path(&'a RelPath),
+    Conda(&'a str),
 }
 
 /// What a download is asked from.
@@ -674,17 +700,70 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         }
     }
 
-    fn resolve(&self) -> Result<(LockedTool, Line), Diagnostic> {
+    fn start<'scope, 'env: 'scope>(
+        &'env self,
+        scope: &'scope Scope<'scope, 'env>,
+        parallel: bool,
+    ) -> Input<'scope> {
         match &self.tool.value.source {
-            Source::Github { host, owner, repo } => self.github(Repository {
-                host: host.as_ref(),
-                owner,
-                repo,
-            }),
-            Source::Url(url) => self.url(url),
-            Source::Git { url } => self.git(url.as_str()),
-            Source::Path(path) => self.task().during("inspect", || self.path(path)),
-            Source::Conda { package } => self.conda(package.as_str()),
+            Source::Github { host, owner, repo } => {
+                let repository = Repository {
+                    host: host.as_ref(),
+                    owner,
+                    repo,
+                };
+                let clock = self.caps.progress.clock();
+                let worker = if parallel {
+                    let (net, mirrors, bounds) = (self.caps.net, self.caps.mirrors, self.bounds());
+                    // If the OS declines a thread, perform the same first
+                    // request inline when this tool reaches the queue head.
+                    std::thread::Builder::new()
+                        .spawn_scoped(scope, move || {
+                            let start = clock.map(|c| (c, c.now()));
+                            let listing = repository.list(net, mirrors, bounds);
+                            (listing, start.map(|(c, t)| c.now().saturating_sub(t)))
+                        })
+                        .ok()
+                } else {
+                    None
+                };
+                Input::Github(repository, worker)
+            }
+            Source::Url(url) => Input::Url(url),
+            Source::Git { url } => Input::Git(url.as_str()),
+            Source::Path(path) => Input::Path(path),
+            Source::Conda { package } => Input::Conda(package.as_str()),
+        }
+    }
+
+    fn resolve(&self, input: Input<'_>) -> Result<(LockedTool, Line), Diagnostic> {
+        match input {
+            Input::Github(repository, worker) => {
+                let releases = match worker {
+                    Some(worker) => {
+                        let (listing, elapsed) = worker.join().map_err(|_| {
+                            self.refuse(Code::DownloadFailed, "the GitHub lookup worker stopped")
+                                .help("retry the lock command")
+                        })?;
+                        if let Some(time) = elapsed {
+                            self.caps.progress.report(crate::progress::Event::Elapsed {
+                                subject: self.name.as_str(),
+                                phase: "lookup",
+                                time,
+                            });
+                        }
+                        listing
+                    }
+                    None => self.task().during("lookup", || {
+                        repository.list(self.caps.net, self.caps.mirrors, self.bounds())
+                    }),
+                };
+                self.github(repository, releases)
+            }
+            Input::Url(url) => self.url(url),
+            Input::Git(url) => self.git(url),
+            Input::Path(path) => self.task().during("inspect", || self.path(path)),
+            Input::Conda(package) => self.conda(package),
         }
     }
 
@@ -754,11 +833,14 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
 
     // ---- github: ----------------------------------------------------------
 
-    fn github(&self, repository: Repository<'_>) -> Result<(LockedTool, Line), Diagnostic> {
+    fn github(
+        &self,
+        repository: Repository<'_>,
+        listed: Listing,
+    ) -> Result<(LockedTool, Line), Diagnostic> {
         let caps = self.caps;
         let place = format!("{}/{}", repository.owner, repository.repo);
-        let releases = self.task().during("lookup", || repository.list(caps.net, caps.mirrors, self.bounds()))
-            .map_err(|error| {
+        let releases = listed.map_err(|error| {
                 // A request the server refused says which token it carried,
                 // or that it carried none and what to set (`NET-6`).
                 let (said, via) = match &error {
