@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from conda import HELPER, PLACEHOLDER, Channel, Package, prefix_digest, probe
 from envs import ReleaseHost, run
+from homes import Dots
 
 pytestmark = pytest.mark.skipif(not os.path.exists(HELPER), reason="no Conda helper in this image")
 
@@ -110,6 +111,21 @@ def test_conda_solve_changes(sandbox, host):
         rows = "".join(f"             old{i:02} 2 → -\n" for i in range(20))
         tail = "             and 3 more\n" if count == 23 else ""
         says(["update"], "     Updated condatools 3.14.10\n" + rows + tail)
+
+
+def test_home_can_deploy_a_file_from_another_environments_conda_prefix(sandbox, host):
+    channel = Channel(host, [libgreet(), hello()])
+    dots = Dots(sandbox, f'''[environments.toolshed.tools]
+hello = {{ conda = "hello", channels = ["{channel.url}"] }}
+[files]
+"~/message" = {{ tool = "hello", path = "share/greet/msg.txt" }}
+''')
+    for args in [("lock",), ("plan",), ("apply", "--locked"), ("plan", "--check")]:
+        result = run(*args, cwd=dots.root, host=host, env=env(host))
+        assert result.returncode == 0, (args, result.stderr)
+    prefix = prefix_digest([channel.sha256("hello"), channel.sha256("libgreet")])
+    assert (sandbox / "message").resolve() == store(sandbox) / prefix / "share/greet/msg.txt"
+    assert (sandbox / "message").read_bytes() == b"greetings\n"
 
 
 def test_a_conda_tool_is_locked_and_runs_from_its_prefix(sandbox, host, tmp_path):

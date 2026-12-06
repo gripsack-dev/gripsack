@@ -860,7 +860,7 @@ fn tools(
         match resolve::answer(m, lock, name, declared) {
             Ok(locked) => all.push(ResolvedTool {
                 name: name.clone(),
-                tree: locked.platform.tree,
+                tree: resolve::object_of(locked),
                 locked: locked.clone(),
             }),
             Err(diagnostic) => diagnostics.push(diagnostic),
