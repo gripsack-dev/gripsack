@@ -1,16 +1,16 @@
 ---
 rfc: "2026-12-05-environment-bin-directory"
 title: "Select a home environment's public command directory"
-status: draft
+status: accepted
 implementation: not-started
 authors: [OpenAI Codex]
 created: 2026-12-05
-updated: 2026-12-05
+updated: 2026-12-06
 issue: https://github.com/gripsack-dev/gripsack/issues/610
 milestone: "1.1: authoring comfort"
 supersedes: []
 superseded_by: []
-blocked_on: ["Owner acceptance of #610 for 1.1"]
+blocked_on: []
 ---
 
 # RFC: Select a home environment's public command directory
@@ -48,3 +48,5 @@ Required evidence after acceptance: actual binary in a sandbox, two user-writabl
 ## Decision log
 
 2026-12-05: Proposed for 1.1 ([format notice](https://github.com/gripsack-dev/gripsack/issues/610#issuecomment-7445436877)); owner to accept or reject replacement-directory semantics. No 1.0 defaults are amended.
+
+2026-12-06: **Accepted by the owner** for 1.1, as written. Requested repeatedly by the rc.1 and 1.0.0 porters; #608 is their top workaround. Implementation tracked in #610.

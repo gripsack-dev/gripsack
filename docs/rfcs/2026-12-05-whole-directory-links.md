@@ -1,16 +1,16 @@
 ---
 rfc: "2026-12-05-whole-directory-links"
 title: "Deploy a workspace directory as one read-only link"
-status: draft
+status: accepted
 implementation: not-started
 authors: [OpenAI Codex]
 created: 2026-12-05
-updated: 2026-12-05
+updated: 2026-12-06
 issue: https://github.com/gripsack-dev/gripsack/issues/612
 milestone: "1.1: authoring comfort"
 supersedes: []
 superseded_by: []
-blocked_on: ["Owner acceptance of #612 for 1.1"]
+blocked_on: []
 ---
 
 # RFC: Deploy a workspace directory as one read-only link
@@ -45,3 +45,5 @@ No new lock fields, store digest algorithm or kernel mode. In a format-1 retaine
 ## Decision log
 
 2026-12-05: Draft, not accepted ([format notice](https://github.com/gripsack-dev/gripsack/issues/612#issuecomment-7445437567)). Owner decision requested on the explicit whole-tree and overlap/refusal contract for 1.1 only.
+
+2026-12-06: **Accepted by the owner** for 1.1, as written. Requested repeatedly by the rc.1 and 1.0.0 porters; #608 is their top workaround. Implementation tracked in #612.

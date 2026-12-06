@@ -1,16 +1,16 @@
 ---
 rfc: "2026-12-05-hook-watch"
 title: "Rerun a home hook when its workspace inputs change"
-status: draft
+status: accepted
 implementation: not-started
 authors: [OpenAI Codex]
 created: 2026-12-05
-updated: 2026-12-05
+updated: 2026-12-06
 issue: https://github.com/gripsack-dev/gripsack/issues/608
 milestone: "1.1: authoring comfort"
 supersedes: []
 superseded_by: []
-blocked_on: ["Owner acceptance of #608 for 1.1"]
+blocked_on: []
 ---
 
 # RFC: Rerun a home hook when its workspace inputs change
@@ -46,3 +46,5 @@ After owner acceptance, require a scratch-home binary fixture: apply twice, edit
 ## Decision log
 
 2026-12-05: Proposed for owner review ([format notice](https://github.com/gripsack-dev/gripsack/issues/608#issuecomment-7445436467)). Not accepted; no change to the [1.0 product decision](2026-12-04-gripsack-0-7.md).
+
+2026-12-06: **Accepted by the owner** for 1.1, as written. Requested repeatedly by the rc.1 and 1.0.0 porters; #608 is their top workaround. Implementation tracked in #608.

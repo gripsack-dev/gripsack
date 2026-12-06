@@ -1,16 +1,16 @@
 ---
 rfc: "2026-12-05-command-launchers"
 title: "Expose a tool command with a fixed argument vector"
-status: draft
+status: accepted
 implementation: not-started
 authors: [OpenAI Codex]
 created: 2026-12-05
-updated: 2026-12-05
+updated: 2026-12-06
 issue: https://github.com/gripsack-dev/gripsack/issues/611
 milestone: "1.1: authoring comfort"
 supersedes: []
 superseded_by: []
-blocked_on: ["Owner acceptance of #611 option (b)"]
+blocked_on: []
 ---
 
 # RFC: Expose a tool command with a fixed argument vector
@@ -50,3 +50,5 @@ Acceptance witnesses (still to be run **only after approval**): offline scratch 
 ## Decision log
 
 2026-12-05: Option (b) proposed for 1.1 ([format notice](https://github.com/gripsack-dev/gripsack/issues/611#issuecomment-7445437198)); no owner decision, product change or implementation.
+
+2026-12-06: **Accepted by the owner** for 1.1 (option (b): typed program/argument words), as written. Requested repeatedly by the rc.1 and 1.0.0 porters; #608 is their top workaround. Implementation tracked in #611.
