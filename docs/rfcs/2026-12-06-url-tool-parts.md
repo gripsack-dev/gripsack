@@ -1,7 +1,7 @@
 ---
 rfc: "2026-12-06-url-tool-parts"
 title: "One url: tool made of several downloads"
-status: draft
+status: accepted
 implementation: not-started
 authors: [Claude Opus 5.5]
 created: 2026-12-06
@@ -10,7 +10,7 @@ issue: https://github.com/gripsack-dev/gripsack/issues/633
 milestone: "1.1: authoring comfort"
 supersedes: []
 superseded_by: []
-blocked_on: ["Owner acceptance of #633 for 1.1"]
+blocked_on: []
 ---
 
 # RFC: One url: tool made of several downloads
@@ -69,3 +69,5 @@ After approval, use a fixture server with two bare files and one `.tar.gz`. `gri
 ## Decision log
 
 2026-12-06: Proposed for owner review in 1.1, from the 1.0.0 porting feedback (item 15). No decision or implementation.
+
+2026-12-06: **Accepted by the owner** for 1.1, as written. Users of the 1.0.0 port asked for it repeatedly; the design keeps the lock version, the kernel decision tables and the store unchanged. Implementation tracked in #633.

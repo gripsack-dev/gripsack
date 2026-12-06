@@ -1,7 +1,7 @@
 ---
 rfc: "2026-12-06-environment-glibc"
 title: "State the glibc of the machines that apply an environment"
-status: draft
+status: accepted
 implementation: not-started
 authors: [Claude Opus 5.5]
 created: 2026-12-06
@@ -10,7 +10,7 @@ issue: https://github.com/gripsack-dev/gripsack/issues/632
 milestone: "1.1: authoring comfort"
 supersedes: []
 superseded_by: []
-blocked_on: ["Owner acceptance of #632 for 1.1", "Owner decision to amend D-0029's rejection of a glibc per environment"]
+blocked_on: []
 ---
 
 # RFC: State the glibc of the machines that apply an environment
@@ -70,3 +70,5 @@ After approval, use the porting fixture: two environments, `[defaults] glibc = "
 ## Decision log
 
 2026-12-06: Proposed for owner review in 1.1, from the 1.0.0 porting feedback (item 13). It would amend D-0029's rejection of a per-environment glibc. The lock stays free of environment names. No decision or implementation.
+
+2026-12-06: **Accepted by the owner** for 1.1, as written. Users of the 1.0.0 port asked for it repeatedly; the design keeps the lock version, the kernel decision tables and the store unchanged. Implementation tracked in #632.
