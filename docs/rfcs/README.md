@@ -108,3 +108,5 @@ Creation order; new proposals use `—` in the Legacy column.
 | <a id="legacy-0059"></a>0059 | [Simplify approval, workspace syntax and everyday commands](2026-11-09-front-door.md) | superseded | partial | [#310](https://github.com/gripsack-dev/gripsack/issues/310) |
 | — | [Syntax-check bash hook and check bodies before the generation flips](2026-12-02-shell-body-syntax-check.md) | accepted | complete | [#445](https://github.com/gripsack-dev/gripsack/issues/445) |
 | — | [Gripsack 1.0: one small file for project shells and the home directory](2026-12-04-gripsack-0-7.md) | accepted | in-progress | [#470](https://github.com/gripsack-dev/gripsack/issues/470) |
+| — | [State the glibc of the machines that apply an environment](2026-12-06-environment-glibc.md) | draft | not-started | [#632](https://github.com/gripsack-dev/gripsack/issues/632) |
+| — | [One url: tool made of several downloads](2026-12-06-url-tool-parts.md) | draft | not-started | [#633](https://github.com/gripsack-dev/gripsack/issues/633) |
