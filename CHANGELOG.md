@@ -4,7 +4,9 @@ User-visible changes per release. Design decisions live in the
 [RFC registry](docs/rfcs/README.md); this file is for "what's new for me".
 
 
-## [Unreleased]
+## [Unreleased] — 1.0.1
+
+- The [reference](https://gripsack.dev/reference.html) covers moving a 0.x home to 1.0, splitting long tool declarations into TOML tables without changing their pins, and wrapping a tool through a stable link ([#630](https://github.com/gripsack-dev/gripsack/issues/630)).
 
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
