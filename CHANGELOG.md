@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+**1.0.1:** `grip lock` and `grip update` show which packages changed inside a Conda tool, even when the tool itself stayed at the same version ([#628](https://github.com/gripsack-dev/gripsack/issues/628)).
+
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
 A clean break from 0.x: it reads `gripsack.toml` and nothing written by

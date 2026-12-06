@@ -50,21 +50,43 @@ fn short(version: &str) -> &str {
     }
 }
 
+/// Show only as much of the locked record as it takes to distinguish the pins.
+fn package_pin(
+    package: &gripsack_manifest::lock::Package,
+    peer: &gripsack_manifest::lock::Package,
+) -> String {
+    if package.version != peer.version {
+        package.version.clone()
+    } else if package.build != peer.build {
+        format!("{} ({})", package.version, package.build)
+    } else if package.sha256 != peer.sha256 {
+        format!("{} ({})", package.version, package.sha256)
+    } else {
+        format!("{} ({})", package.version, package.url.as_str())
+    }
+}
+
 /// `NAME VERSION (DETAIL)   COMMANDS` for a tool that was resolved, or
 /// `NAME OLD → NEW` for a pin an update moved. `None` for a pin that an
 /// update found where it was.
 fn line(resolved: &Line, palette: Palette, would: bool) -> Option<String> {
     let name = palette.bold(resolved.name.as_str());
     let version = short(&resolved.version);
-    match &resolved.moved_from {
-        Some(old) if old == &resolved.version => None,
+    let mut text = match &resolved.moved_from {
+        Some(old) if old == &resolved.version => {
+            if resolved.packages.rows.is_empty() {
+                return None;
+            }
+            let word = if would { "Would update" } else { "Updated" };
+            format!("{} {name} {version}\n", verb(palette, word))
+        }
         Some(old) => {
             let word = if would { "Would update" } else { "Updated" };
-            Some(format!(
+            format!(
                 "{} {name} {} → {version}\n",
                 verb(palette, word),
                 short(old)
-            ))
+            )
         }
         None => {
             let word = if would { "Would lock" } else { "Locked" };
@@ -85,9 +107,28 @@ fn line(resolved: &Line, palette: Palette, would: bool) -> Option<String> {
                 text.push_str(&format!("   {}", commands.join(", ")));
             }
             text.push('\n');
-            Some(text)
+            text
         }
+    };
+    for change in &resolved.packages.rows {
+        use driver::PackageChange;
+        let row = match change {
+            PackageChange::Added(new) => format!("{} - → {}", new.name, new.version),
+            PackageChange::Removed(old) => format!("{} {} → -", old.name, old.version),
+            PackageChange::Changed(old, new) => format!(
+                "{} {} → {}",
+                new.name,
+                package_pin(old, new),
+                package_pin(new, old)
+            ),
+        };
+        text.push_str(&format!("             {row}\n"));
     }
+    let more = resolved.packages.omitted;
+    if more != 0 {
+        text.push_str(&format!("             and {more} more\n"));
+    }
+    Some(text)
 }
 
 /// What the driver did, or under `--check` would do, as lines.

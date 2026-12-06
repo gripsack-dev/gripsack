@@ -420,3 +420,9 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - The kernel's `capture` (Lean, `proofs/Kernel/Capture.lean`) says when a capture may be requested and when that authority is spent.
 
 **Rejected.** Verifying and deleting a quarantined tree (#586's first proposal). Nothing a process sees at a public path can prove the tree is still Gripsack's, so the delete itself was the hazard. home-manager's backup-aside is the precedent.
+
+### D-0093 Compare Conda solves by package name (2026-12-06)
+
+**Decision.** For #628, order the package diff by name, not by the solver's record order. Show versions unless the same version hides a different build, archive digest or source URL; then show the distinguishing field. Show the tool version just once if it did not change. A first solve has no comparison.
+
+**Rejected.** Printing every package pin in full: in a large environment that obscures the version changes the user needs to see.

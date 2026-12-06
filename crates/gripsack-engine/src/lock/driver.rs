@@ -107,8 +107,52 @@ pub struct Line {
     /// Where the bytes come from: the asset, the file, the repository.
     pub detail: String,
     pub commands: Vec<CommandName>,
+    /// Changes inside the solve, when a previous Conda pin existed.
+    pub packages: PackageChanges,
     /// What locking the tool noted and did not refuse: `W0308`.
     pub warnings: Vec<Diagnostic>,
+}
+
+/// A bounded summary of a solve diff, ordered by package name.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PackageChanges {
+    pub rows: Vec<PackageChange>,
+    pub omitted: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackageChange {
+    Added(lockfile::Package),
+    Removed(lockfile::Package),
+    Changed(lockfile::Package, lockfile::Package),
+}
+
+fn changed_packages(old: &[lockfile::Package], new: &[lockfile::Package]) -> PackageChanges {
+    let mut changes = PackageChanges::default();
+    if old == new {
+        return changes;
+    }
+    let mut by_name = std::collections::BTreeMap::new();
+    for package in old {
+        by_name.entry(&package.name).or_insert((None, None)).0 = Some(package);
+    }
+    for package in new {
+        by_name.entry(&package.name).or_insert((None, None)).1 = Some(package);
+    }
+    for (before, after) in by_name.into_values().filter(|(old, new)| old != new) {
+        if changes.rows.len() == 20 {
+            changes.omitted = changes.omitted.saturating_add(1);
+            continue;
+        }
+        let change = match (before, after) {
+            (None, Some(new)) => PackageChange::Added(new.clone()),
+            (Some(old), None) => PackageChange::Removed(old.clone()),
+            (Some(old), Some(new)) => PackageChange::Changed(old.clone(), new.clone()),
+            (None, None) => continue,
+        };
+        changes.rows.push(change);
+    }
+    changes
 }
 
 /// What [`ensure`] did, or under [`Mode::Check`] would do.
@@ -457,6 +501,15 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
                 };
                 match job.resolve() {
                     Ok((mut tool, mut line)) => {
+                        if let Some(previous) = held
+                            && matches!(previous.source, Source::Conda { .. })
+                            && matches!(tool.source, Source::Conda { .. })
+                        {
+                            line.packages = changed_packages(
+                                &previous.platform.packages,
+                                &tool.platform.packages,
+                            );
+                        }
                         if let (Action::Move, Some(held)) = (action, held) {
                             line.moved_from = Some(held.version.clone());
                             // Resolved to what the lock had: the block stays
@@ -687,6 +740,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             version: version.to_owned(),
             detail: detail.into(),
             commands: bin.keys().cloned().collect(),
+            packages: PackageChanges::default(),
             warnings: Vec::new(),
         }
     }
