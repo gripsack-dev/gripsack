@@ -22,7 +22,7 @@ use gripsack_engine::env::{self, SyncCaps};
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::fetch::mirrors;
 use gripsack_engine::gc;
-use gripsack_engine::port::{Fs, FsRead, Host, Locks, Name, Net, Spawn, Spool};
+use gripsack_engine::port::{Clock, Fs, FsRead, Host, Locks, Name, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::store::{PREDATES_HELP, StoreError};
 use gripsack_engine::workspace::{self, Scope, Workspace};
@@ -526,13 +526,18 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                     }
                     // Generations beyond `keep_generations` go with the same
                     // plan as `gc`'s, and no object (#438).
-                    let pruned = gc::prune(&settled, keep, caps.fs, &state)
+                    let pruned = out
+                        .observing(caps.clock, |progress, _| {
+                            progress
+                                .task("home")
+                                .during("prune", || gc::prune(&settled, keep, caps.fs, &state))
+                        })
                         .map_err(|error| super::gc::failure(&error))?;
                     super::gc::said_pruned(&pruned, false, out);
                     settled
                 }
             };
-            finish(&settled, &deploy_caps, out)
+            finish(&settled, &deploy_caps, caps.clock, out)
         }
         Asked::Rollback { generation } => {
             let state = env::open_state(caps.fs, &location).map_err(|error| opened(&error))?;
@@ -559,7 +564,7 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                 let done = out.palette().good("Rolled back");
                 out.say(&format!("{done} to generation {number}\n"));
             }
-            finish(&settled, &deploy_caps, out)
+            finish(&settled, &deploy_caps, caps.clock, out)
         }
     }
 }
@@ -568,9 +573,12 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
 fn finish<F: Fs, S: Spawn>(
     settled: &Settled,
     caps: &DeployCaps<'_, F, S>,
+    clock: &dyn Clock,
     out: &mut Output<'_>,
 ) -> Result<Outcome, Report> {
-    let ran = engine(hooks::run_due(settled, caps))?;
+    let ran = engine(out.observing(clock, |progress, _| {
+        hooks::run_due_observed(settled, caps, progress)
+    }))?;
     for name in &ran.succeeded {
         let done = out.palette().good("Ran");
         out.say(&format!("{done} hook {name}\n"));

@@ -10,6 +10,7 @@
 use super::generation::{Generation, Hook};
 use super::{DeployCaps, DeployError, Settled, commit, layout, read_generation};
 use crate::port::{Fs, FsRead, Launch, Name, Spawn};
+use crate::progress::Progress;
 use std::ffi::OsString;
 use std::io;
 
@@ -103,6 +104,20 @@ pub fn run_due<F: Fs, S: Spawn>(
     settled: &Settled,
     caps: &DeployCaps<'_, F, S>,
 ) -> Result<Ran, DeployError> {
+    run_due_observed(settled, caps, Progress::default())
+}
+
+/// [`run_due`], reporting the wall time of each hook that runs as its
+/// `hook` phase. The observation never changes what runs or what is recorded.
+///
+/// # Errors
+///
+/// As [`run_due`].
+pub fn run_due_observed<F: Fs, S: Spawn>(
+    settled: &Settled,
+    caps: &DeployCaps<'_, F, S>,
+    progress: Progress<'_>,
+) -> Result<Ran, DeployError> {
     let mut ran = Ran::default();
     let Some(number) = settled.current() else {
         return Ok(ran);
@@ -121,7 +136,10 @@ pub fn run_due<F: Fs, S: Spawn>(
             Err(error) => return Err(error.into()),
         }
         fs.sync_dir(&layout.hooks)?;
-        match caps.spawn.run(&launch(caps, &generation, hook)) {
+        let outcome = progress
+            .task(hook.name.as_str())
+            .during("hook", || caps.spawn.run(&launch(caps, &generation, hook)));
+        match outcome {
             Ok(status) if status.success() => {
                 commit::replace(
                     fs,

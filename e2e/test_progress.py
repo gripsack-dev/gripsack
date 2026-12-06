@@ -103,3 +103,25 @@ def test_failed_lock_does_not_publish_progress(sandbox):
     assert "Locked beta" not in result.stderr and "error[" in result.stderr
     assert not (dots.root / "gripsack.lock").exists()
 
+
+
+# claim: CLI-9
+def test_verbose_apply_times_prune_and_each_hook(sandbox):
+    # The porter's first apply spent most of its time after `deploy`: hooks.
+    dots = Dots(sandbox, '[tools]\n\n[hooks]\nfast = "hooks/fast.sh"\nslow = "hooks/slow.sh"\n')
+    dots.write("hooks/fast.sh", "#!/bin/sh\nexit 0\n", 0o755)
+    dots.write("hooks/slow.sh", "#!/bin/sh\nsleep 0.1\n", 0o755)
+    result = subprocess.run([str(GRIP), "--verbose", "apply"], cwd=dots.root,
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    timings = {(name, phase): float(ms) for name, phase, ms in
+               re.findall(r"Timing (\S+): (\w+) (\d+\.\d+) ms", result.stderr)}
+    assert ("home", "deploy") in timings and ("home", "prune") in timings, timings
+    assert ("fast", "hook") in timings and timings["slow", "hook"] >= 100, timings
+    # Nothing is due the second time: no hook is timed.
+    again = subprocess.run([str(GRIP), "--verbose", "apply"], cwd=dots.root,
+                           capture_output=True, text=True, check=False)
+    assert again.returncode == 0, again.stderr
+    assert ": hook " not in again.stderr, again.stderr
+    plain = subprocess.run([str(GRIP), "apply"], cwd=dots.root, capture_output=True, text=True, check=False)
+    assert "Timing " not in plain.stderr
