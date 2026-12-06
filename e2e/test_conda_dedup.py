@@ -131,7 +131,8 @@ hello = {{ conda = "hello", channels = ["{channel.url}"] }}
 def test_a_conda_tool_is_locked_and_runs_from_its_prefix(sandbox, host, tmp_path):
     probe_bytes = probe(tmp_path / "probe")
     channel = Channel(host, [libgreet(), hello(probe_bytes)])
-    api = project(sandbox, channel, f'hello = {{ conda = "hello", channels = ["{channel.url}"] }}\n')
+    api = project(sandbox, channel,
+                  f'hello = {{ conda = "hello", version = "1", with = ["libgreet 0"], channels = ["{channel.url}"] }}\n')
     locked = run("lock", cwd=api, host=host, env=env(host), timeout=180)
     assert locked.returncode == 0, locked.stderr
     # W0308: the activation script is named and not run.

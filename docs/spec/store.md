@@ -98,6 +98,8 @@ A crash leaves `staging/` entries, which the next recovery or `gc` removes (`sto
 
 The helper solves and downloads; Gripsack owns the store.
 
+A bare Conda version in `version` or `with` is a prefix: `version = "3.13"` accepts `3.13.1`; `==3.13` requests exactly that version. Explicit operators and wildcards keep their Conda meanings.
+
 ### The helper protocol
 
 `tools/conda-helper` runs once per request: one JSON frame on standard input and one on standard output, both bounded, each with `protocol = 5` and the request's `attempt`. It never sees the store (D-0025).
