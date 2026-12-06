@@ -483,3 +483,108 @@ theorems = ["Gripsack.Kernel.Version.admits_iff_le"]
 total = "Gripsack.Kernel.Version.admits_iff_le"
 subsumes = ["TAU-N001", "TAU-P003"]
 mutants = ["version-admits-reversed"]
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "admit_gc"
+kind = "theorem"
+name = "Gripsack.Kernel.admit_gc_spec"
+reason = "admit_gc is gone (#507). GC never runs while recovery is pending, by type: collect takes &Settled, which only recover returns (docs/spec/gc.md, step 1). It never runs over an unreadable current manifest: collect stops with E0602 before removing anything (GC-8, tests/gc.rs::what_cannot_be_read_stops_the_collection)."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "admit_gc"
+kind = "mutant"
+name = "gc-recovery-pending-ignored"
+reason = "admit_gc is gone (#507). The property is a type now: collect takes &Settled, so it cannot be called while converge is pending (docs/spec/gc.md, step 1). The pending generation itself is retained by retained_spec, under the mutant gc-prunes-pending."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "admit_gc"
+kind = "mutant"
+name = "gc-corrupt-current-admitted"
+reason = "admit_gc is gone (#507). An unreadable or corrupt manifest of any generation, current included, stops collect with E0602 before anything is removed. GC-8 tests this in the engine, which reads the manifests and is not the pure planner."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "plan_prune"
+kind = "theorem"
+name = "Gripsack.Kernel.plan_prune_spec"
+reason = "Replaced by retention::plan, which prunes through newest/retained (#507). GC-1, Gripsack.Kernel.Retention.plan_prunes_only_old: never current, pending or one of the newest keep. Claimed by newest_spec and retained_spec."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "plan_prune"
+kind = "theorem"
+name = "Gripsack.Kernel.plan_prune_loop_spec"
+reason = "Its loop went with plan_prune (#507). newest_loop_spec covers the loop of the replacement newest."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "plan_prune"
+kind = "mutant"
+name = "gc-newest-prefix"
+reason = "Replaced by gc-prunes-newest, which edits newest. Retention is now decided by value rather than by a list prefix, so a list with a repeated number cannot weaken it (#507)."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "plan_prune"
+kind = "mutant"
+name = "gc-prunes-current"
+reason = "Replaced by gc-prunes-pending, which edits retained. Keeping current and keeping pending are the same disjunct of retained, and GC-1 (plan_prunes_only_old) states both."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "plan_delete"
+kind = "theorem"
+name = "Gripsack.Kernel.plan_delete_spec"
+reason = "Replaced by retention::plan's delete through unreferenced (#507). T5, Gripsack.Kernel.Retention.plan_deletes_nothing_live: nothing live is deleted. GC-2, plan_within_inventory: only objects the inventory holds are deleted. Claimed by unreferenced_spec."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "plan_delete"
+kind = "theorem"
+name = "Gripsack.Kernel.plan_delete_loop_spec"
+reason = "Its loop went with plan_delete (#507). unreferenced_loop_spec covers the loop of the replacement unreferenced."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "plan_delete"
+kind = "mutant"
+name = "gc-roots-in-deletion"
+reason = "Replaced by gc-roots-ignored, which edits live (a rooted digest is deleted) and is refuted under T5, and by gc-deletes-outside-inventory, which edits unreferenced and is refuted under GC-2."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "closes"
+kind = "theorem"
+name = "Gripsack.Kernel.closes_spec"
+reason = "The kernel no longer computes a reference closure (#507). Store objects reference no other objects. A generation manifest names every digest its slots use, as an entry or as displaced, and the engine expands roots before planning (Inventory.roots, 'already expanded'). Liveness is then direct, by live_spec and T5. GC-3 tests that the engine's inventory includes every root kind."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "closes"
+kind = "mutant"
+name = "gc-closure-ignores-needed"
+reason = "There is no closure to mutate (#507). The property, that an object a kept generation needs is not deleted, is T5 over live, and gc-roots-ignored and gc-displaced-not-live break it."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "closes"
+kind = "mutant"
+name = "gc-closure-ignores-missing"
+reason = "There is no closure to mutate (#507). A root or manifest that names something unreadable stops collect before anything is removed (E0602/E0603, GC-8). That is an engine test, since reading happens outside the pure planner."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "rooted"
+kind = "theorem"
+name = "Gripsack.Kernel.rooted_spec"
+reason = "Replaced by live/pinned (#507). A digest is live when roots name it or a kept manifest names it, as an entry or as displaced. Claimed by live_spec and pinned_spec, and used by T5."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/retention.rs"
+function = "rooted"
+kind = "mutant"
+name = "gc-external-roots-ignored"
+reason = "Replaced by gc-roots-ignored, which edits live so that roots are ignored and is refuted under T5. Roots of every kind (environments, processes, displaced, hand-written) reach Inventory.roots through the engine, tested by GC-3, GC-7 and GC-10."
