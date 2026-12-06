@@ -115,6 +115,7 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 | `LOCK-13` | A tool with `host` is listed and fetched from that host's API and from no other host, and its download and tree are checked against the lock as for github.com | test | `e2e/test_github_host.py::enterprise_release` |
 | `LOCK-14` | `unknown` returns exactly the names `Update` asks to move that are not declared, in the request's order (`E0221`) | lean | `Gripsack.Kernel.Lock.unknown_spec` |
 | `LOCK-15` | A pre-1.0 JSON lock gives one syntax diagnostic naming the old format and how to replace it | test | `crates/gripsack/tests/diagnostics.rs::every_code` (`E0101-legacy-lock`) |
+| `LOCK-16` | Re-solving a Conda tool reports changed packages even when the tool version stays pinned, without listing unchanged packages or more than 20 names | test | `e2e/test_conda_dedup.py::test_conda_solve_changes` |
 
 ## Errors
 

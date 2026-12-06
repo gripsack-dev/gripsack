@@ -438,3 +438,8 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 **Decision.** Narrow D-0084's lock prerequisite in the home workspace: check the workspace-file sources (`E0126`) in every environment even if tool resolution cannot finish. Use the same merged home tree as `plan` for a shorthand entry. D-0066 still excludes machine-dependent facts; projects still do not deploy home entries.
 
 **Rejected.** Checking paths against the default `home/` alone: a later layer can supply or replace a file.
+### D-0093 Compare Conda solves by package name (2026-12-06)
+
+**Decision.** For #628, order the package diff by name, not by the solver's record order. Show versions unless the same version hides a different build, archive digest or source URL; then show the distinguishing field. Show the tool version just once if it did not change. A first solve has no comparison.
+
+**Rejected.** Printing every package pin in full: in a large environment that obscures the version changes the user needs to see.
