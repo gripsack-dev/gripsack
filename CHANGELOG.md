@@ -9,6 +9,10 @@ User-visible changes per release. Design decisions live in the
 - `grip check` gives one message for a pre-1.0 JSON `gripsack.lock`: move it away and run `grip lock` to write a new one ([#625](https://github.com/gripsack-dev/gripsack/issues/625)).
 
 - 1.0.1: A partially removed state directory with 1.0 layout entries is reported as incomplete or damaged (`E0514`), not as pre-1.0. The help explains how to finish removing it (#627).
+## [1.0.1] — Unreleased
+
+- `grip check` reports missing workspace sources of `link` and `copy`
+  at their manifest entries, even before tools are locked (#629).
 
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 

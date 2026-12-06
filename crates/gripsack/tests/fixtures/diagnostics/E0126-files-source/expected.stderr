@@ -1,7 +1,15 @@
-error[E0126]: the source `config/nvim` of `~/.config/nvim` is not in the workspace
- --> gripsack.toml:2:29
+error[E0126]: the workspace has no file or tree `config/nvim` for `~/.config/nvim`
+ --> gripsack.toml:5:20
   |
-2 | "~/.config/nvim" = { link = "config/nvim" }
-  |                             ^^^^^^^^^^^^^
+5 | "~/.config/nvim" = { link = "config/nvim" }
+  |                    ^^^^^^^^^^^^^^^^^^^^^^^^
   |
-  = help: create `config/nvim`, or name the file or directory that is there
+  = help: name a file or a directory of the workspace, from its root
+
+error[E0126]: the workspace has no file or tree `conf/gitconfig` for `~/.gitconfig`
+ --> gripsack.toml:8:18
+  |
+8 | "~/.gitconfig" = { copy = "conf/gitconfig" }
+  |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: name a file or a directory of the workspace, from its root

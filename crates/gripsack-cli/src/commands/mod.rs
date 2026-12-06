@@ -385,9 +385,9 @@ fn checked<F: FsRead>(
             diagnostics.extend(not_settled(&manifest, lock));
         }
         diagnostics.extend(environments(&manifest, lock));
-        if found.kind == Kind::Home {
-            diagnostics.extend(home_plans(fs, found, &manifest, lock));
-        }
+    }
+    if found.kind == Kind::Home {
+        diagnostics.extend(home_plans(fs, found, &manifest, lock.as_ref()));
     }
     if found.kind == Kind::Project {
         diagnostics.extend(home_only(fs, found, &manifest));
@@ -421,22 +421,23 @@ fn environments(manifest: &Manifest, lock: &Lock) -> Vec<Diagnostic> {
 /// What the home plan of each environment refuses that concerns the
 /// workspace and not the lock, each finding once (docs/spec/machines.md,
 /// `MACH-10`). It reads the workspace's tree and no state directory, so it is
-/// the same on every machine. A lock that does not answer the file stops a
-/// plan before these checks; that lock is `E0220`'s, under `--locked`.
+/// the same on every machine. Without a usable lock, the workspace-file
+/// part of the plan still checks sources; only `--locked` demands pins.
 fn home_plans<F: FsRead>(
     fs: &F,
     found: &Workspace<F::Dir>,
     manifest: &Manifest,
-    lock: &Lock,
+    lock: Option<&Lock>,
 ) -> Vec<Diagnostic> {
     use gripsack_engine::deploy::stage;
     let Ok(listing) = stage::listing(fs, &found.path, manifest) else {
         return Vec::new();
     };
+    let mut findings = Vec::new();
     let environments = std::iter::once(None).chain(manifest.environments().keys().map(Some));
-    let mut findings: Vec<Diagnostic> = Vec::new();
     for environment in environments {
-        let Err(report) = gripsack_manifest::home::home_plan(manifest, lock, environment, &listing)
+        let Some(report) =
+            gripsack_manifest::home::check_home(manifest, lock, environment, &listing)
         else {
             continue;
         };

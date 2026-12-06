@@ -1,2 +1,11 @@
+[tools]
+bat = "github:sharkdp/bat"
+
 [files]
 "~/.config/nvim" = { link = "config/nvim" }
+
+[environments.work.files]
+"~/.gitconfig" = { copy = "conf/gitconfig" }
+
+[environments.laptop]
+extends = ["work"]

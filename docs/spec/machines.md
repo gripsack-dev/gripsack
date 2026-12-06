@@ -75,6 +75,8 @@ The environment's name and its download mirrors are part of the generation manif
 
 One `gripsack.lock` per workspace, for all machines. `lock::plan` takes as `declared` every tool of the file, in every environment. The lock names no environment and the spec digest does not include one, so moving a tool between layers changes no byte of the lock. `sync` and `apply` fetch only the tools of the environment in use. `grip check` resolves and plans every environment, so an error only the VM would hit is reported on the laptop. Its plans read the workspace and no state directory; with a lock that does not answer the file, `grip lock` comes first.
 
+Workspace file sources are an exception: `check` reports each missing entry once across environments without waiting for a lock. A shorthand `link` or `copy` gets its source from that environment's merged home tree (D-0091).
+
 ## A new machine
 
 `grip apply NAME --locked --yes --take-over`, run in a fresh clone, is the whole first apply.
@@ -113,7 +115,7 @@ One `gripsack.lock` per workspace, for all machines. `lock::plan` takes as `decl
 | `MACH-7` | The lock is the same whichever environment a command names, and moving a tool between layers leaves it byte-identical | test | `crates/gripsack-engine/tests/lock.rs::layers_do_not_enter_the_lock` |
 | `MACH-8` | `choose` equals the table above | test | `crates/gripsack-manifest/tests/layers.rs::choose_table` |
 | `MACH-9` | Switching the applied environment and switching back leaves `$HOME` as it was, with one block per file | test | `e2e/test_machines.py::switch_and_back` |
-| `MACH-10` | `grip check` reports an error of any environment, whichever is applied | test | `e2e/test_machines.py::check_covers_every_environment` |
+| `MACH-10` | `grip check` reports an error of any environment, whichever is applied; missing link and copy sources need no lock | test | `e2e/test_machines.py::check_covers_every_environment`, `e2e/test_check.py::sources_without_a_lock` |
 | `MACH-11` | From an empty state directory and a home with foreign files, `grip apply NAME --locked --yes --take-over` asks nothing, requests only URLs of the lock, and a second run does nothing | test | `e2e/test_machines.py::new_machine` |
 
 ## Errors
