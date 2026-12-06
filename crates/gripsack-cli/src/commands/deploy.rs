@@ -440,27 +440,31 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             )?;
             let state = env::open_state(caps.fs, &location).map_err(|error| opened(&error))?;
             // The tools the plan links to or runs.
-            let sync = SyncCaps {
-                fs: caps.fs,
-                net: caps.net,
-                spool: caps.spool,
-                locks: state_locks.locks,
-                spawn: caps.spawn,
-                host: caps.host,
-                network: caps.network,
-                state: &state,
-                workspace: &found.path,
-                mirrors: &mirrors::rules(
-                    plan.mirrors
-                        .iter()
-                        .map(|(from, to)| (from.as_str(), to.as_str())),
-                ),
-                limits: FetchLimits::default(),
-                time: DOWNLOAD_TIME,
-                helper: caps.helper,
-            };
             if !resolved.tools.is_empty() {
-                env::sync(&resolved, &sync).map_err(|error| {
+                out.observing(caps.clock, |progress, _| {
+                    let sync = SyncCaps {
+                        progress,
+                        fs: caps.fs,
+                        net: caps.net,
+                        spool: caps.spool,
+                        locks: state_locks.locks,
+                        spawn: caps.spawn,
+                        host: caps.host,
+                        network: caps.network,
+                        state: &state,
+                        workspace: &found.path,
+                        mirrors: &mirrors::rules(
+                            plan.mirrors
+                                .iter()
+                                .map(|(from, to)| (from.as_str(), to.as_str())),
+                        ),
+                        limits: FetchLimits::default(),
+                        time: DOWNLOAD_TIME,
+                        helper: caps.helper,
+                    };
+                    env::sync(&resolved, &sync)
+                })
+                .map_err(|error| {
                     Report::one(Diagnostic::new(Code::StateDirectory, error.to_string()))
                 })?;
             }
@@ -493,14 +497,16 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             let (settled, recovered) =
                 engine(deploy::recover(&held, state_locks.locks, &deploy_caps))?;
             said(&recovered, out);
-            let planned: Planned = engine(stage::planned(
-                caps.fs,
-                &plan,
-                &location,
-                &home,
-                &found.path,
-            ))?;
-            let applied = engine(deploy::apply(&settled, planned, &consent, &deploy_caps))?;
+            let planned: Planned = engine(out.observing(caps.clock, |progress, _| {
+                progress.task("home").during("plan", || {
+                    stage::planned(caps.fs, &plan, &location, &home, &found.path)
+                })
+            }))?;
+            let applied = engine(out.observing(caps.clock, |progress, _| {
+                progress.task("home").during("deploy", || {
+                    deploy::apply(&settled, planned, &consent, &deploy_caps)
+                })
+            }))?;
             let settled = match applied {
                 Applied::Refused(drifted) => return Err(refused(&drifted)),
                 Applied::Unchanged(settled) => settled,

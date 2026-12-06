@@ -42,7 +42,7 @@ pub fn ensure(ws: &Workspace, start: &Path, request: &Request, mode: Mode, caps:
 pub fn ensure_locked(fs: &impl FsRead, ws: &Workspace, start: &Path, request: &Request, sources: &mut Sources) -> Result<Loaded, Report>;   // `--locked`
 pub fn pending(fs: &impl FsRead, ws: &Workspace, start: &Path, request: &Request, sources: &mut Sources) -> Result<Vec<(String, Action)>, Report>;   // the plan without its `Keep`s
 pub fn check(fs: &impl FsRead, ws: &Workspace, start: &Path, sources: &mut Sources) -> Result<bool, Report>;   // `lock --check`
-pub struct LockCaps { fs, net, spawn, spool, locks, host, network, state, mirrors, limits, time }   // no clock
+pub struct LockCaps { fs, net, spawn, spool, locks, host, network, state, mirrors, limits, time, progress }   // no clock reading is exposed
 pub struct Outcome { pub resolved: Vec<Line>, pub dropped: Vec<ToolName>, pub changed: bool, pub written: bool }
 ```
 
@@ -104,7 +104,7 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 | `LOCK-3` | `settled` is true exactly when the lock already answers the manifest: same names, equal specs | lean | `Gripsack.Kernel.Lock.settled_iff` |
 | `LOCK-4` | `choose` returns a tag that is a version, is not a pre-release and whose parts start with `wanted`; no such tag has greater parts, and of equal ones it is the first | lean | `Gripsack.Kernel.Version.choose_greatest` |
 | `LOCK-5` | Under `Locked` and under `lock --check` nothing is written and no connection is opened | type | `ensure_locked(&impl FsRead, …)`; no `Fs`, `Net` or `Spawn` parameter |
-| `LOCK-6` | `write` is a function of the lock's data: `write(read(write(l))) = write(l)`, and no clock, host name or absolute path can enter (the driver has no `Clock` and `LockedTool` has no path field) | test | `crates/gripsack-manifest/tests/lock.rs::write_is_canonical` |
+| `LOCK-6` | `write` is a function of the lock's data: `write(read(write(l))) = write(l)`, and no clock, host name or absolute path can enter (the optional progress observer returns no time to the driver and `LockedTool` has no path field) | test | `crates/gripsack-manifest/tests/lock.rs::write_is_canonical` |
 | `LOCK-7` | A `Keep` tool's block is byte-identical after any command | test | `crates/gripsack-engine/tests/lock.rs::kept_blocks_are_untouched` |
 | `LOCK-8` | A lock with unknown keys or an unknown top-level table reads, and writing it back keeps them | test | `crates/gripsack-manifest/tests/lock.rs::unknown_survives` |
 | `LOCK-9` | For a pinned source, a second machine produces the same tree digests from the lock alone | test | `e2e/test_reproduce.py::second_machine` |

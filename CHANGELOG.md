@@ -4,7 +4,9 @@ User-visible changes per release. Design decisions live in the
 [RFC registry](docs/rfcs/README.md); this file is for "what's new for me".
 
 
-## [Unreleased]
+## [Unreleased] — 1.0.1
+
+- `grip lock` and `grip apply` report each tool on stderr as it finishes, including in a pipe. Use `--verbose` to see where time went: looking up releases, downloading, unpacking, linking, or deploying the home ([#636](https://github.com/gripsack-dev/gripsack/issues/636)).
 
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 

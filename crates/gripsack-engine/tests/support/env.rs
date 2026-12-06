@@ -165,6 +165,7 @@ impl World {
 
     pub fn sync_caps(&self) -> SyncCaps<'_, MemFs, MemNet, MemSpool, MemLocks, MemSpawn> {
         SyncCaps {
+            progress: Default::default(),
             fs: &self.fs,
             net: &self.net,
             spool: &self.spool,

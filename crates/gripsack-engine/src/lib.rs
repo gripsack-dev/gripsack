@@ -8,6 +8,7 @@ pub mod fetch;
 pub mod gc;
 pub mod lock;
 pub mod port;
+pub mod progress;
 pub mod state;
 pub mod store;
 pub mod update;

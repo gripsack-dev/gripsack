@@ -14,7 +14,7 @@
 use super::AssetTarget;
 use super::pins::{CONDA_SHA256, CONDA_VERSION};
 use crate::fetch::download::Fetch;
-use crate::fetch::{FetchCaps, fetch};
+use crate::fetch::{FetchCaps, fetch_stripped};
 use crate::port::{Fs, Host, Net, Spool};
 use crate::store::tree::{self, Entry, Node};
 use crate::store::{Sha256, StoreError};
@@ -94,6 +94,7 @@ pub fn locate<F: Fs, N: Net, P: Spool>(
     state: &Path,
     mirrors: &[Rule],
     caps: &FetchCaps<'_, F, N, P>,
+    task: crate::progress::Task<'_>,
 ) -> Result<PathBuf, LocateError> {
     if let Some(named) = host.var(VARIABLE).filter(|value| !value.is_empty()) {
         let named = PathBuf::from(named);
@@ -106,9 +107,11 @@ pub fn locate<F: Fs, N: Net, P: Spool>(
     let pin = pinned().ok_or(LocateError::Unpinned)?;
     let upstream = asset_url();
     let request = Fetch::direct(upstream.as_str(), pin).through(mirrors);
-    let tree = fetch(&request, Some(&tree_of(pin)), caps).map_err(|source| LocateError::Fetch {
-        url: request.url().to_owned(),
-        source,
+    let tree = fetch_stripped(&request, 0, Some(&tree_of(pin)), caps, task).map_err(|source| {
+        LocateError::Fetch {
+            url: request.url().to_owned(),
+            source,
+        }
     })?;
     Ok(state
         .join("store")

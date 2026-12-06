@@ -73,6 +73,7 @@ pub enum Mode {
 /// cannot enter the lock (`LOCK-6`).
 #[derive(Debug)]
 pub struct LockCaps<'a, F: Fs, N, S, P, L> {
+    pub progress: crate::progress::Progress<'a>,
     /// The filesystem, held from its root.
     pub fs: &'a F,
     pub net: &'a N,
@@ -467,6 +468,8 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
                                 tool = held.clone();
                             }
                         }
+                        caps.progress
+                            .report(crate::progress::Event::Resolved(&line));
                         tools.push(tool);
                         outcome.resolved.push(line);
                     }
@@ -599,6 +602,10 @@ fn listed(paths: &[String]) -> String {
 }
 
 impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
+    fn task(&self) -> crate::progress::Task<'_> {
+        self.caps.progress.task(self.name.as_str())
+    }
+
     fn span(&self) -> Span {
         self.tool.span
     }
@@ -623,7 +630,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             }),
             Source::Url(url) => self.url(url),
             Source::Git { url } => self.git(url.as_str()),
-            Source::Path(path) => self.path(path),
+            Source::Path(path) => self.task().during("inspect", || self.path(path)),
             Source::Conda { package } => self.conda(package.as_str()),
         }
     }
@@ -696,8 +703,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     fn github(&self, repository: Repository<'_>) -> Result<(LockedTool, Line), Diagnostic> {
         let caps = self.caps;
         let place = format!("{}/{}", repository.owner, repository.repo);
-        let releases = repository
-            .list(caps.net, caps.mirrors, self.bounds())
+        let releases = self.task().during("lookup", || repository.list(caps.net, caps.mirrors, self.bounds()))
             .map_err(|error| {
                 // A request the server refused says which token it carried,
                 // or that it carried none and what to set (`NET-6`).
@@ -960,12 +966,14 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     fn unpacked(&self, asked: &Asked<'_>) -> Result<Staged<F::Dir>, StoreError> {
         let caps = self.caps;
         let token = bearer(asked.url.as_bytes(), caps.net.tokens());
-        let answer = if asked.bytes {
-            caps.net
-                .get_bytes(&asked.url, token, caps.mirrors, self.bounds())
-        } else {
-            caps.net.get(&asked.url, token, caps.mirrors, self.bounds())
-        };
+        let answer = self.task().during("download", || {
+            if asked.bytes {
+                caps.net
+                    .get_bytes(&asked.url, token, caps.mirrors, self.bounds())
+            } else {
+                caps.net.get(&asked.url, token, caps.mirrors, self.bounds())
+            }
+        });
         let mut body = answer.map_err(|source| StoreError::Download {
             url: asked.url.clone(),
             source,
@@ -987,19 +995,23 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         let home = &caps.state.home();
         let staged = object::stage(home, caps.fs)?;
         let name = bare_name(asked.upstream);
-        let unpacked = unpack::unpack(
-            caps.fs,
-            staged.root(),
-            caps.spool,
-            &mut body,
-            &name,
-            caps.limits,
-        )
-        .map_err(StoreError::from)
-        .and_then(|payload| {
-            let entries = infer::entries(caps.fs, staged.root())?;
-            Ok((payload, entries))
-        });
+        let unpacked = self
+            .task()
+            .during("unpack", || {
+                unpack::unpack(
+                    caps.fs,
+                    staged.root(),
+                    caps.spool,
+                    &mut body,
+                    &name,
+                    caps.limits,
+                )
+            })
+            .map_err(StoreError::from)
+            .and_then(|payload| {
+                let entries = infer::entries(caps.fs, staged.root())?;
+                Ok((payload, entries))
+            });
         let (payload, entries) = match unpacked {
             Ok(unpacked) => unpacked,
             Err(error) => {
@@ -1188,7 +1200,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     fn git(&self, url: &str) -> Result<(LockedTool, Line), Diagnostic> {
         let caps = self.caps;
         let home = &caps.state.home();
-        let runner = git::Git::new(caps.spawn, caps.host, caps.network);
+        let runner = git::Git::new(caps.spawn, caps.host, caps.network, self.task());
         let routed = mirrors::routed(caps.mirrors, url);
         let via = mirrors::via(caps.mirrors, url);
         let failed = |error: &dyn std::fmt::Display| {
@@ -1206,8 +1218,9 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         };
         let rev = match &self.tool.value.version {
             Some(rev) => rev.as_str().to_owned(),
-            None => runner
-                .head(&routed, caps.state.path())
+            None => self
+                .task()
+                .during("lookup", || runner.head(&routed, caps.state.path()))
                 .map_err(|error| failed(&error))?,
         };
         let (staged, commit) =
@@ -1349,6 +1362,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         };
         let home = caps.state.home();
         let conda_caps = CondaCaps {
+            task: self.task(),
             fetch: FetchCaps {
                 fs: caps.fs,
                 net: caps.net,

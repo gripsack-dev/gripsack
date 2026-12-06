@@ -299,6 +299,7 @@ pub fn host_facts<F: FsRead>(fs: &F, host: &Host, lock: &Lock) -> HostFacts {
 /// `locks/`, the bounds of one download, and where the workspace is.
 #[derive(Debug)]
 pub struct SyncCaps<'a, F: Fs, N, P, L, S> {
+    pub progress: crate::progress::Progress<'a>,
     /// The filesystem, from its root.
     pub fs: &'a F,
     /// Bounded HTTPS, for an object the store lacks.

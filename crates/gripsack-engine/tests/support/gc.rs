@@ -193,6 +193,7 @@ pub fn sync(fs: &MemFs, workspace: &str, env: Option<&str>) -> gripsack_engine::
     let host = gripsack_engine::port::Host::default();
     let network = NetSettings::default();
     let caps = SyncCaps {
+        progress: Default::default(),
         fs,
         net: &net,
         spool: &spool,

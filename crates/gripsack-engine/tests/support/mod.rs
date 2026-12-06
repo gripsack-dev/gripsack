@@ -108,7 +108,7 @@ pub fn fetch_stripped_in(
         time: Duration::from_secs(60),
         mirrors: &[],
     };
-    fetch_stripped(request, strip, tree, &caps)
+    fetch_stripped(request, strip, tree, &caps, Default::default())
 }
 
 /// `state/DIR` without making anything; none when it is not there.
