@@ -59,6 +59,9 @@ class Mutant:
 
 
 MUTANTS = (
+    Mutant("admission-racy-hit", "admission.rs",
+           "same_metadata && !racy", "same_metadata",
+           ('Gripsack.Kernel.Admission.decide_spec', 'Gripsack.Kernel.Admission.reuse_matches_source')),
     Mutant("capture-before-intent-sync", "capture.rs",
            "Phase::Candidate if consented => Command::ArchiveAndPlan,",
            "Phase::Candidate if consented => Command::RenameNoReplace,",

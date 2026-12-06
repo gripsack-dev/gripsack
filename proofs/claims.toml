@@ -16,6 +16,16 @@ code = ["scripts/proof_claims.py"]
 
 [[claim]]
 crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/admission.rs"
+function = "decide"
+lean = "gripsack_kernel.admission.decide"
+theorems = ["Gripsack.Kernel.Admission.decide_spec", "Gripsack.Kernel.Admission.reuse_matches_source"]
+total = "Gripsack.Kernel.Admission.decide_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["admission-racy-hit"]
+
+[[claim]]
+crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/capture.rs"
 function = "step"
 lean = "gripsack_kernel.capture.step"

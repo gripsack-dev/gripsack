@@ -21,6 +21,7 @@ extern crate alloc;
 
 // Carried from 0.63 with their proofs: block splice (K5), numbering (K6),
 // retention (K4).
+pub mod admission;
 pub mod block;
 pub mod convenience;
 pub mod generation;

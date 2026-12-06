@@ -20,6 +20,46 @@ set_option maxRecDepth 2048
 
 namespace gripsack_kernel
 
+/-- [gripsack_kernel::admission::Identity]
+    Source: 'crates/gripsack-kernel/src/admission.rs', lines 6:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive admission.Identity where
+| Unobserved : admission.Identity
+| Hashed : admission.Identity
+| Indexed : Bool → Bool → admission.Identity
+
+/-- [gripsack_kernel::admission::Command]
+    Source: 'crates/gripsack-kernel/src/admission.rs', lines 12:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive admission.Command where
+| HashSource : admission.Command
+| Stage : admission.Command
+| Reuse : admission.Command
+
+/-- [gripsack_kernel::admission::decide]:
+    Source: 'crates/gripsack-kernel/src/admission.rs', lines 20:0-36:1
+    Visibility: public -/
+def admission.decide
+  (identity : admission.Identity) (present : Bool) :
+  Result admission.Command
+  := do
+  let trusted ←
+    match identity with
+    | admission.Identity.Unobserved => ok false
+    | admission.Identity.Hashed => ok true
+    | admission.Identity.Indexed same_metadata racy =>
+      if same_metadata
+      then ok (¬ racy)
+      else ok false
+  if trusted
+  then
+    if present
+    then ok admission.Command.Reuse
+    else ok admission.Command.Stage
+  else ok admission.Command.HashSource
+
 /-- [gripsack_kernel::block::OPEN_KEY]
     Source: 'crates/gripsack-kernel/src/block.rs', lines 61:0-61:52 -/
 @[global_simps, irreducible]
