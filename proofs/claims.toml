@@ -46,6 +46,16 @@ mutants = ["forsake-unrecorded", "block-cut-unrecorded"]
 
 [[claim]]
 crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/cooldown.rs"
+function = "replace"
+lean = "gripsack_kernel.cooldown.replace"
+theorems = ["Gripsack.Kernel.Cooldown.replace_spec"]
+total = "Gripsack.Kernel.Cooldown.replace_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["cooldown-relaxes-unknown"]
+
+[[claim]]
+crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/deploy.rs"
 function = "area"
 lean = "gripsack_kernel.deploy.area"

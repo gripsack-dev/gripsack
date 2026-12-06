@@ -163,6 +163,8 @@ Gripsack reads these from its own environment when a command starts, and from no
 - **A proxy** is an `http://` URL, with a user and a password when it asks for them. It is only ever asked to `CONNECT`: every request goes through a tunnel to its origin and is written inside it as to the origin, with the origin form of its target. The proxy sees host names and no header of a request. A value that is not such a URL is refused, never skipped.
 - **A proxy that re-signs TLS** works when its authority is in the system's trust store or in `SSL_CERT_FILE`: the release list, the download, the Conda solve and the `git` checkout verify against the same roots. Variables of other tools, such as `NODE_EXTRA_CA_CERTS`, are not read.
 
+When responses overlap, a cooldown for the response host can only grow. A reset with no usable deadline takes precedence over a finite reset. Between two finite resets the later deadline takes precedence. A response that exhausts the quota (including a successful response with a remaining count of zero) records a cooldown as soon as its headers arrive. Existing request deadlines bound access to the shared state. In-flight requests may finish. Only the responding host is cooled.
+
 ## Claims
 
 | ID | Statement | Kind | Evidence |
@@ -191,6 +193,7 @@ Gripsack reads these from its own environment when a command starts, and from no
 | `NET-4` | A token's value is in no file Gripsack writes and in no output, also when the request fails | test | `e2e/test_credentials.py::canary_is_never_written`; the adapter's output in `crates/gripsack-host/tests/net.rs::a_failed_request_and_the_adapter_itself_print_no_token` |
 | `NET-5` | Behind a proxy that re-signs TLS with an authority found only in the system's trust store or in `SSL_CERT_FILE`, the release list, the download, the Conda solve and download and the `git` checkout succeed; without the authority each fails and names the certificate | test | `e2e/test_proxy.py::intercepting_proxy`; `Net` alone in `crates/gripsack-host/tests/net.rs`, against a loopback proxy and an authority of its own |
 | `NET-6` | A refused GitHub API request names the variable whose token that hop actually carried, never the token; an anonymous 401/403 says what to set for that API. For an Enterprise tool it explains an unset, unusable or different `GH_HOST`. Lock, sync and apply report `E0305` and retain the help | test | `e2e/test_credentials.py::no_token_is_said`, `e2e/test_credentials.py::apply_reports_the_refused_request` |
+| `NET-7` | Overlapping rate-limit observations never shorten the host's cooldown. An unknown deadline prevents requests for the rest of the command | lean | `Gripsack.Kernel.Cooldown.replace_spec` |
 
 Relies on A1 (publish), A2 (seal), A4 (names), A5 (nobody else writes the store).
 
