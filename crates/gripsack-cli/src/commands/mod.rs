@@ -480,20 +480,29 @@ fn selected(text: Option<&str>) -> Result<Option<EnvName>, Diagnostic> {
     }
 }
 
-/// The state directory could not be opened: `E0502` for state another
-/// release wrote, `E0509` otherwise.
+/// What the state directory's `format` marker says, when it says this
+/// grip cannot use the directory: `E0514` for damaged 1.0 state, `E0502`
+/// for state another release wrote.
 fn marker_report(state: &gripsack_engine::store::StoreError) -> Option<Report> {
     use gripsack_engine::store::{DAMAGED_HELP, PREDATES_HELP, StoreError};
     let (code, help) = match state {
         StoreError::DamagedState => (Code::DamagedState, DAMAGED_HELP),
         StoreError::Predates { .. } => (Code::StatePredates, PREDATES_HELP),
-        _ => return None,
+        StoreError::DownloadDigest { .. }
+        | StoreError::TreeDigest { .. }
+        | StoreError::Unpack(_)
+        | StoreError::Download { .. }
+        | StoreError::StateWritable { .. }
+        | StoreError::StateNotPrivate { .. }
+        | StoreError::Io(_) => return None,
     };
     Some(Report::one(
         Diagnostic::new(code, state.to_string()).help(help),
     ))
 }
 
+/// The state directory could not be opened: `E0514` or `E0502` from its
+/// marker, `E0509` otherwise.
 fn opened(error: &gripsack_engine::env::EnvError) -> Report {
     use gripsack_engine::env::EnvError;
     let help = if let EnvError::State(state) = error {
