@@ -53,3 +53,53 @@ def test_overlap_without_out_of_order_publication(sandbox):
             assert (sandbox / '.local/bin' / release.name).read_bytes() == release.program
     finally:
         site.stop()
+
+
+# claim: ENV-13
+def test_apply_uses_tool_order_with_both_response_orders(sandbox, monkeypatch):
+    names = ["alpha", "beta"]
+    manifest = '[tools]\n' + "".join(f'{name}="github:acme/{name}"\n' for name in names)
+    site = Github(sandbox / "github")
+    try:
+        releases = [site.publish(Release(f"acme/{n}", n, "1.0.0")) for n in names]
+        seed = sandbox / "seed"
+        seed.mkdir()
+        (seed / "gripsack.toml").write_text(manifest)
+        made = site.run("lock", cwd=seed)
+        assert made.returncode == 0, made.stderr
+        locked = (seed / "gripsack.lock").read_bytes()
+        handler = site.server.RequestHandlerClass
+        send = handler._send
+        for run, order in enumerate([names, names[::-1]]):
+            home = sandbox / f"home-{run}"
+            home.mkdir()
+            monkeypatch.setenv("HOME", str(home))
+            monkeypatch.setenv("GRIPSACK_HOME", str(home / ".local/share/gripsack"))
+            dots = Dots(home, manifest)
+            (dots.root / "gripsack.lock").write_bytes(locked)
+            cv = threading.Condition()
+            sent = []
+
+            def ordered_send(request, *args, **kwargs):
+                asset = request.path.rsplit("/", 1)[-1]
+                name = next((r.name for r in releases if r.asset == asset), None)
+                if name is None:
+                    return send(request, *args, **kwargs)
+                with cv:
+                    assert cv.wait_for(lambda: name == order[len(sent)], timeout=5)
+                    result = send(request, *args, **kwargs)
+                    sent.append(name)
+                    cv.notify_all()
+                    return result
+
+            monkeypatch.setattr(handler, "_send", ordered_send)
+            done = site.run("--locked", "apply", cwd=dots.root)
+            assert done.returncode == 0, done.stderr
+            assert sent == order
+            assert [line.split()[1] for line in done.stderr.splitlines()
+                    if line.strip().startswith("Ready ")] == names
+            assert (dots.root / "gripsack.lock").read_bytes() == locked
+            for r in releases:
+                assert (home / ".local/bin" / r.name).read_bytes() == r.program
+    finally:
+        site.stop()
