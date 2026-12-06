@@ -41,11 +41,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PROOFS = ROOT / "proofs"
 CLAIMS = PROOFS / "claims.toml"
-# Reviewed retirements of recorded obligations (TAU-R002): each entry is
-# copied into claims.toml as an `[[amend]]` until `cargo tauten proofs`
-# re-records proofs/claims.json, and is then deleted (tauten #99: retiring a
-# spent amendment stales nothing).
-AMENDMENTS = PROOFS / "amendments.toml"
+# A reviewed retirement of a recorded obligation (TAU-R002) is written by
+# hand as an `[[amend]]` at the end of claims.toml. `generate` and `check`
+# keep those blocks as they are: tauten ignores edits to them, so a spent one
+# is deleted after `cargo tauten proofs` re-records proofs/claims.json
+# (tauten #99, D-0095).
 AMEND_KEYS = ("file", "function", "kind", "name", "reason")
 EXTRACTED = PROOFS / "Extracted"
 CRATE = "gripsack-kernel"
@@ -276,16 +276,16 @@ def render(made: list[Claim]) -> str:
 
 
 def amendments() -> list[dict[str, str]]:
-    """The reviewed `[[amend]]` entries of proofs/amendments.toml, if any."""
-    if not AMENDMENTS.exists():
+    """The `[[amend]]` entries already written in proofs/claims.toml."""
+    if not CLAIMS.exists():
         return []
-    entries = tomllib.loads(AMENDMENTS.read_text()).get("amend", [])
+    entries = tomllib.loads(CLAIMS.read_text()).get("amend", [])
     for entry in entries:
         if sorted(entry) != sorted(AMEND_KEYS) or entry["kind"] not in ("theorem", "mutant", "assumption"):
-            raise SystemExit(f"proof_claims: proofs/amendments.toml: {entry}: needs exactly "
+            raise SystemExit(f"proof_claims: proofs/claims.toml: {entry}: an [[amend]] needs exactly "
                              f"{', '.join(AMEND_KEYS)}, kind theorem, mutant or assumption")
         if not entry["reason"].strip():
-            raise SystemExit(f"proof_claims: proofs/amendments.toml: {entry['name']}: empty reason")
+            raise SystemExit(f"proof_claims: proofs/claims.toml: {entry['name']}: empty reason")
     return entries
 
 
