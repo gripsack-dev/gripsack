@@ -191,6 +191,8 @@ pub enum Code {
     KeptDisplaced = 512,
     /// `E0513`: a hook's interpreter is a path at which this machine has no executable file.
     NoInterpreter = 513,
+    /// `E0514`: 1.0 state layout entries remain without a format marker.
+    DamagedState = 514,
     /// `E0601`: a store object does not match its digest (`doctor --store`).
     CorruptObject = 601,
     /// `E0602`: a generation's manifest is missing or cannot be read; `gc` deleted nothing.
@@ -265,6 +267,7 @@ impl Code {
         Code::NoAtomicExchange,
         Code::KeptDisplaced,
         Code::NoInterpreter,
+        Code::DamagedState,
         Code::CorruptObject,
         Code::UnreadableManifest,
         Code::UnreadableRoot,
@@ -370,6 +373,7 @@ impl Code {
             | Code::NotAFile
             | Code::DestinationInside
             | Code::MissingObject
+            | Code::DamagedState
             | Code::NoInterpreter
             | Code::CorruptObject
             | Code::UnreadableManifest

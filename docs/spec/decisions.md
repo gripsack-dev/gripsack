@@ -424,3 +424,10 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 ### D-0089 Recognise the old lock without reading it (2026-12-06)
 
 **Decision.** A leading `{` after JSON whitespace cannot begin a TOML document. The lock reader gives one actionable `E0101` at that byte, before TOML error recovery. This is still a syntax refusal, not a new version of the lock. Parsing JSON to identify its fields would do unnecessary work and contradict D-0036.
+### D-0090 A missing marker need not mean old state (2026-12-06)
+
+**Context.** Removing a 1.0 state directory can stop at read-only store objects after `format` has gone (#627).
+
+**Decision.** Keep `E0502` for earlier or foreign state. When `format` is absent and any of the top-level names `store`, `generations` or `roots` remains, report `E0514` instead. Refuse without changing anything; only the user may choose to discard the state. This changes no format or layout.
+
+**Rejected.** Recreating `format` would treat a partial deletion as a fresh initialization.

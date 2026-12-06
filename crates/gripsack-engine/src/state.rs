@@ -39,7 +39,8 @@ const BEFORE_FORMAT: [&str; 2] = ["locks", "format.new"];
 /// # Errors
 ///
 /// `E0502` for a directory with another `format`, or with none and
-/// something in it; what the port refuses.
+/// legacy entries; `E0514` if 1.0 layout entries remain without `format`;
+/// what the port refuses.
 pub fn check<F: FsRead>(fs: &F, dir: &F::Dir) -> Result<bool, StoreError> {
     match fs.read(dir, &Name::new(FORMAT).map_err(io::Error::from)?) {
         Ok(bytes) => {
@@ -53,7 +54,16 @@ pub fn check<F: FsRead>(fs: &F, dir: &F::Dir) -> Result<bool, StoreError> {
             }
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let earlier = fs.read_dir(dir)?.iter().any(|name| {
+            let entries = fs.read_dir(dir)?;
+            if entries.iter().any(|name| {
+                matches!(
+                    name.as_os_str().as_encoded_bytes(),
+                    b"store" | b"generations" | b"roots"
+                )
+            }) {
+                return Err(StoreError::DamagedState);
+            }
+            let earlier = entries.iter().any(|name| {
                 !BEFORE_FORMAT
                     .iter()
                     .any(|allowed| name.as_os_str() == *allowed)
