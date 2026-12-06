@@ -13,6 +13,10 @@ everything after it is stated over the facts of the names, `factsOf`.
 
 - `beats` is asymmetric, so at most one candidate beats all others
   (`beats_asymm`, `winner_unique`, `SEL-1`);
+- `beats` is transitive (`beats_trans`, `SEL-12`), so a release with a
+  candidate has an open one: `Infer` returns `None` exactly when no name is a
+  candidate (`select_none_iff_no_candidate`), and `Many` is never empty
+  (`select_many_nonempty`, `SEL-13`);
 - `Infer` returns `One i` exactly when `i` is a candidate that beats every
   other candidate (`select_one_iff`, `SEL-2`), and such a pick is linux, x64
   and not junk (`select_sound`, `SEL-3`);
@@ -401,6 +405,152 @@ theorem beatsB_rank {p : select.Libc} {a b : select.Facts} (h : BeatsB p a b = t
   · omega
   · simp only [ne_eq, hr, not_false_eq_true, ↓reduceIte, decide_eq_true_eq] at h
     omega
+
+/-! ## The order is transitive -/
+
+/-- A token that names the tool, as `word` computes it. -/
+noncomputable def Word (t : alloc.vec.Vec U8) : Bool := out (select.word (alloc.vec.Vec.deref t))
+
+theorem word_eq (t : alloc.vec.Vec U8) : select.word (alloc.vec.Vec.deref t) = ok (Word t) :=
+  (eq_ok_out (word_total _)).1
+
+/-- `stray` is a word of the tool that `b` lacks. -/
+theorem stray_spec (v : alloc.vec.Vec U8) (b : Slice (alloc.vec.Vec U8)) :
+    select.stray (alloc.vec.Vec.deref v) b ⦃ r => r = true ↔ Word v = true ∧ v ∉ b.val ⦄ := by
+  unfold select.stray
+  rw [word_eq]
+  simp only [Std.bind_ok]
+  cases hw : Word v
+  · simp
+  · simp only [↓reduceIte, true_and]
+    step with contains_bytes_spec as ⟨ c, hc ⟩
+    have hmem : (∃ x ∈ b.val, x.val = (alloc.vec.Vec.deref v).val) ↔ v ∈ b.val := by
+      constructor
+      · rintro ⟨x, hx, he⟩
+        have : x = v := alloc.vec.Vec.ext x v (by simpa using he)
+        rw [← this]
+        exact hx
+      · intro h
+        exact ⟨v, h, by simp⟩
+    rw [← hmem, ← hc]
+    cases c <;> simp
+
+/-- `within`: every word of `a` is a token of `b`. -/
+theorem within_spec (a b : Slice (alloc.vec.Vec U8)) :
+    select.within a b ⦃ r => r = true ↔ ∀ t ∈ a.val, Word t = true → t ∈ b.val ⦄ := by
+  unfold select.within select.within_loop
+  refine WP.spec_mono (scan_spec a.val.length false
+    (fun j => ∃ hj : j < a.val.length, Word a.val[j] = true ∧ a.val[j] ∉ b.val) _ _ ?_) ?_
+  · intro i _
+    unfold select.within_loop.body
+    dsimp only
+    by_cases hlt : i < a.len
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : i.val < a.val.length := by scalar_tac
+      step as ⟨ v, hv ⟩
+      step with stray_spec as ⟨ s, hs ⟩
+      by_cases hst : s = true
+      · simp only [hst, ↓reduceIte]
+        refine (WP.spec_ok _).mpr (Or.inr ⟨hlt', Or.inl ⟨⟨hlt', ?_⟩, rfl⟩⟩)
+        rw [← hv]
+        exact hs.mp hst
+      · simp only [hst, Bool.false_eq_true, ↓reduceIte]
+        step as ⟨ i2, hi2 ⟩
+        refine Or.inr ⟨hlt', Or.inr ⟨?_, i2, rfl, hi2⟩⟩
+        rintro ⟨_, h⟩
+        apply hst
+        apply hs.mpr
+        rw [hv]
+        exact h
+    · simp only [hlt, ↓reduceIte]
+      exact (WP.spec_ok _).mpr (Or.inl ⟨by scalar_tac, rfl⟩)
+  · intro r hr
+    constructor
+    · intro hrt t ht hw
+      by_contra hn
+      obtain ⟨j, hj, hjt⟩ := List.getElem_of_mem ht
+      have : r = false := hr.mpr ⟨j, by simp, hj, hj, by rw [hjt]; exact hw, by rw [hjt]; exact hn⟩
+      simp [this] at hrt
+    · intro hall
+      by_contra hrf
+      have : r = false := by simpa using hrf
+      obtain ⟨j, _, hj, _, hw, hn⟩ := hr.mp this
+      exact hn (hall _ (List.getElem_mem _) hw)
+
+theorem within_iff (a b : select.Facts) :
+    Within a b = true ↔ ∀ t ∈ a.body.val, Word t = true → t ∈ b.body.val := by
+  unfold Within
+  simpa [deref_val] using
+    (eq_ok_out (within_spec (alloc.vec.Vec.deref a.body) (alloc.vec.Vec.deref b.body))).2
+
+theorem within_trans {a b c : select.Facts} (h1 : Within a b = true) (h2 : Within b c = true) :
+    Within a c = true := by
+  rw [within_iff] at h1 h2 ⊢
+  intro t ht hw
+  exact h2 t (h1 t ht hw) hw
+
+theorem within_left {a b : select.Facts} (x : select.Facts) (h : a.body = b.body) :
+    Within a x = Within b x := by
+  unfold Within
+  rw [h]
+
+theorem within_right {a b : select.Facts} (x : select.Facts) (h : a.body = b.body) :
+    Within x a = Within x b := by
+  unfold Within
+  rw [h]
+
+theorem same_left {a b : select.Facts} (x : select.Facts) (h : a.body = b.body) :
+    Same a x = Same b x := by
+  unfold Same
+  rw [h]
+
+/-- The preference is transitive, on facts. -/
+theorem beatsB_trans (p : select.Libc) {a b c : select.Facts} (h1 : BeatsB p a b = true)
+    (h2 : BeatsB p b c = true) : BeatsB p a c = true := by
+  have r1 := beatsB_rank h1
+  have r2 := beatsB_rank h2
+  by_cases hac : Rank a p = Rank c p
+  · have hab : Rank a p = Rank b p := by omega
+    have hbc : Rank b p = Rank c p := by omega
+    unfold BeatsB at h1 h2 ⊢
+    rw [ite_cond_eq_false _ _ (by simp [hab])] at h1
+    rw [ite_cond_eq_false _ _ (by simp [hbc])] at h2
+    rw [ite_cond_eq_false _ _ (by simp [hac])]
+    simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h1 h2 ⊢
+    rcases h1 with ⟨f1, s1⟩ | ⟨w1, n1⟩ <;> rcases h2 with ⟨f2, s2⟩ | ⟨w2, n2⟩
+    · left
+      refine ⟨by omega, ?_⟩
+      rw [same_left c (same_body s1)]
+      exact s2
+    · right
+      have e := same_body s1
+      rw [within_left c e, within_right c e]
+      exact ⟨w2, n2⟩
+    · right
+      have e := same_body s2
+      rw [← within_right a e, ← within_left a e]
+      exact ⟨w1, n1⟩
+    · right
+      refine ⟨within_trans w1 w2, ?_⟩
+      cases hca : Within c a
+      · rfl
+      · have := within_trans hca w1
+        rw [n2] at this
+        exact absurd this (by simp)
+  · unfold BeatsB
+    rw [ite_cond_eq_true _ _ (by simp [hac])]
+    simp only [decide_eq_true_eq]
+    omega
+
+/-- `SEL-12`: `beats` is transitive. With `SEL-1` it is a strict partial
+order, so every release with a candidate has an unbeaten one
+(`exists_open`). -/
+theorem beats_trans (a b c : select.Facts) (p : select.Libc)
+    (h1 : select.beats a b p = ok true) (h2 : select.beats b c p = ok true) :
+    select.beats a c p = ok true := by
+  rw [beats_eq] at h1 h2 ⊢
+  rw [Result.ok.injEq] at h1 h2 ⊢
+  exact beatsB_trans p h1 h2
 
 /-! ## The decision over a release -/
 
@@ -1122,5 +1272,152 @@ theorem select_ignores_noncandidate (names names' : Slice (alloc.vec.Vec U8))
   | a :: b :: t =>
     have : 2 ≤ U'.val.length := by rw [hUv]; simp
     rw [h2 this, h2' this]
+
+/-! ## None and Many -/
+
+/-- The other candidates that beat `i`, as a decision on `k`. -/
+noncomputable def BeatenBy (p : select.Libc) (F : List select.Facts) (i k : Nat) : Bool :=
+  open Classical in
+  decide (∃ (hk : k < F.length) (hi : i < F.length), k ≠ i ∧ Cand F[k] = true ∧
+    BeatsB p F[k] F[i] = true)
+
+/-- A release with a candidate has an open one: a candidate beaten by fewer
+candidates than any other is beaten by none, since what beats a candidate
+that beats `i` beats `i` too. -/
+theorem exists_open {p : select.Libc} {F : List select.Facts} {i : Nat} (hi : i < F.length)
+    (hc : Cand F[i] = true) : ∃ k, Open p F k = true := by
+  suffices H : ∀ m, ∀ i (hi : i < F.length), Cand F[i] = true →
+      ((Finset.range F.length).filter (fun k => BeatenBy p F i k = true)).card = m →
+      ∃ k, Open p F k = true from H _ i hi hc rfl
+  intro m
+  induction m using Nat.strong_induction_on with
+  | _ m ih =>
+    intro i hi hc hm
+    by_cases hb : Beaten p F i
+    · obtain ⟨j, hj, _, hne, hjc, hji⟩ := hb
+      have hsub : (Finset.range F.length).filter (fun k => BeatenBy p F j k = true) ⊆
+          (Finset.range F.length).filter (fun k => BeatenBy p F i k = true) := by
+        intro k hk
+        rw [Finset.mem_filter] at hk ⊢
+        obtain ⟨hkr, hkb'⟩ := hk
+        unfold BeatenBy at hkb' ⊢
+        rw [decide_eq_true_eq] at hkb' ⊢
+        obtain ⟨hk', hj', hkj, hkc, hkb⟩ := hkb'
+        refine ⟨hkr, hk', hi, ?_, hkc, beatsB_trans p hkb hji⟩
+        intro hki
+        subst hki
+        have := beatsB_asymm p _ _ hji
+        simp_all
+      have hjin : j ∈ (Finset.range F.length).filter (fun k => BeatenBy p F i k = true) := by
+        rw [Finset.mem_filter, Finset.mem_range]
+        refine ⟨hj, ?_⟩
+        unfold BeatenBy
+        rw [decide_eq_true_eq]
+        exact ⟨hj, hi, hne, hjc, hji⟩
+      have hjout : j ∉ (Finset.range F.length).filter (fun k => BeatenBy p F j k = true) := by
+        intro h
+        rw [Finset.mem_filter] at h
+        have h2 := h.2
+        unfold BeatenBy at h2
+        rw [decide_eq_true_eq] at h2
+        obtain ⟨_, _, hjj, -⟩ := h2
+        exact hjj rfl
+      have hlt := Finset.card_lt_card ((Finset.ssubset_iff_of_subset hsub).mpr ⟨j, hjin, hjout⟩)
+      exact ih _ (by rw [← hm]; exact hlt) j hj hjc rfl
+    · exact ⟨i, open_iff.mpr ⟨hi, hc, hb⟩⟩
+
+/-- `SEL-13`, first half: `Infer` returns `None` exactly when no name is a
+candidate. -/
+theorem select_none_iff_no_candidate (names : Slice (alloc.vec.Vec U8)) (p : select.Libc) :
+    select.select names (.Infer p) ⦃ r =>
+      r = .None ↔ ∀ nm ∈ names.val, Cand (factsOf nm) = false ⦄ := by
+  refine WP.spec_mono (select_infer_spec names p) ?_
+  rintro r ⟨U, hU, h0, h1, h2⟩
+  have hnone : r = .None ↔ U.val = [] := by
+    constructor
+    · intro hr
+      match hUv : U.val with
+      | [] => rfl
+      | [u] =>
+        by_cases hw : Winner p (names.val.map factsOf) u.val
+        · rw [(h1 u hUv).1 hw] at hr
+          exact absurd hr (by simp)
+        · rw [(h1 u hUv).2 hw] at hr
+          exact absurd hr (by simp)
+      | a :: b :: t =>
+        rw [h2 (by rw [hUv]; simp)] at hr
+        exact absurd hr (by simp)
+    · exact h0
+  have hempty : U.val = [] ↔ ∀ k, Open p (names.val.map factsOf) k = false := by
+    rw [← List.map_eq_nil_iff (f := fun u : Usize => u.val), hU, List.filter_eq_nil_iff]
+    constructor
+    · intro h k
+      by_cases hk : k < (names.val.map factsOf).length
+      · simpa using h k (List.mem_range.mpr hk)
+      · rw [Bool.eq_false_iff]
+        intro ho
+        exact hk (open_iff.mp ho).1
+    · intro h k _
+      simp [h k]
+  rw [hnone, hempty]
+  constructor
+  · intro h nm hmem
+    rw [Bool.eq_false_iff]
+    intro hc
+    obtain ⟨i, hi, hie⟩ := List.getElem_of_mem hmem
+    obtain ⟨k, hk⟩ := exists_open (p := p) (F := names.val.map factsOf) (i := i)
+      (by simpa using hi) (by simpa [hie] using hc)
+    rw [h k] at hk
+    exact absurd hk (by simp)
+  · intro h k
+    rw [Bool.eq_false_iff]
+    intro ho
+    obtain ⟨hk, hc, -⟩ := open_iff.mp ho
+    have hk' : k < names.val.length := by simpa using hk
+    have := h names.val[k] (List.getElem_mem hk')
+    simp only [List.getElem_map] at hc
+    rw [this] at hc
+    exact absurd hc (by simp)
+
+/-- `SEL-13`, second half: `Many` is never empty, under either request. -/
+theorem select_many_nonempty (names : Slice (alloc.vec.Vec U8)) (req : select.Request) :
+    select.select names req ⦃ r => ∀ U : alloc.vec.Vec Usize, r = .Many U → U.val ≠ [] ⦄ := by
+  cases req with
+  | Infer p =>
+    refine WP.spec_mono (select_infer_spec names p) ?_
+    rintro r ⟨U, hU, h0, h1, h2⟩ V hV
+    match hUv : U.val with
+    | [] =>
+      rw [h0 hUv] at hV
+      exact absurd hV (by simp)
+    | [u] =>
+      by_cases hw : Winner p (names.val.map factsOf) u.val
+      · rw [(h1 u hUv).1 hw] at hV
+        exact absurd hV (by simp)
+      · rw [(h1 u hUv).2 hw, select.Pick.Many.injEq] at hV
+        subst hV
+        simp [hUv]
+    | a :: b :: t =>
+      rw [h2 (by rw [hUv]; simp), select.Pick.Many.injEq] at hV
+      subst hV
+      simp [hUv]
+  | Named g =>
+    unfold select.select
+    simp only
+    step as ⟨ U, hU ⟩
+    step as ⟨ r, h1, h2, h3 ⟩
+    rename_i V hV
+    intro hnil
+    match hUv : U.val with
+    | [] =>
+      rw [h2 hUv] at hV
+      exact absurd hV (by simp)
+    | [u] =>
+      rw [h1 u hUv] at hV
+      exact absurd hV (by simp)
+    | a :: b :: t =>
+      rw [h3 (by rw [hUv]; simp), select.Pick.Many.injEq] at hV
+      subst hV
+      simp [hUv] at hnil
 
 end Gripsack.Kernel.Select
