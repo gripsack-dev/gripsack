@@ -103,6 +103,9 @@ def test_a_valid_file_passes_silently(sandbox):
     # Their sources are there: check plans the home of every environment.
     for text in [HOME, MACHINES]:
         directory = home_workspace(sandbox, text)
+        (directory / "home/.config/git").mkdir(parents=True, exist_ok=True)
+        (directory / "home/.config/git/config").touch()
+        (directory / "home/.bashrc").touch()
         (directory / "windows").mkdir(exist_ok=True)
         (directory / "windows/amber.omp.json").write_text("{}\n")
         result = grip("check", cwd=directory)
@@ -221,6 +224,30 @@ def test_a_lock_that_answers_the_file_passes_also_under_locked(sandbox):
     assert (directory / "gripsack.lock").read_text() == LOCK, "check writes nothing"
 
 
+# claim: MACH-10
+def test_sources_without_a_lock(sandbox):
+    directory = home_workspace(sandbox, '[tools]\nbat = "github:sharkdp/bat"\n'
+                               + MACHINES + '\n[environments.laptop.files]\n"~/.rc" = "link"\n')
+    # The default does not include wsl; laptop inherits it. Report the entry once.
+    result = grip("check", cwd=directory)
+    assert result.returncode == 2
+    assert result.stderr.count("error[E0126]") == 2
+    assert '"~/.rc" = "link"' in result.stderr
+    assert 'copy = "windows/amber.omp.json"' in result.stderr
+    locked = grip("check", "--locked", cwd=directory)
+    assert locked.returncode == 2
+    assert "error[E0220]" in locked.stderr and "error[E0126]" in locked.stderr
+
+    (directory / "windows").mkdir()
+    (directory / "windows/amber.omp.json").touch()
+    (directory / "home.wsl").mkdir()
+    (directory / "home.wsl/.rc").touch()
+    fixed = grip("check", cwd=directory)
+    assert (fixed.returncode, fixed.stdout, fixed.stderr) == (0, "", "")
+    assert not (directory / "gripsack.lock").exists()
+    assert not (sandbox / ".local/share/gripsack").exists()
+
+
 def test_a_stale_lock_is_refused_only_under_locked(sandbox):
     # One line changed, one tool added, one removed.
     changed = TOOLS.replace("fd@10", "fd@9").replace("ripgrep = ", "bat = \"github:sharkdp/bat\"\nrg = ")
@@ -318,7 +345,10 @@ warning[W0130]: `home/` is not deployed from a project
 """
     codes = [d["code"] for d in json.loads(grip("check", "--json", cwd=directory).stdout)["diagnostics"]]
     assert codes == ["W0130", "W0130", "W0130"]
-    # The same directory as the home workspace has nothing to be told.
+    # Once selected as the home workspace, those sources must actually exist.
     assert grip("init", "--home", cwd=directory).returncode == 0
-    result = grip("check", cwd=directory)
-    assert (result.returncode, result.stderr) == (0, "")
+    result = grip("check", "--json", cwd=directory)
+    assert result.returncode == 2
+    assert [(d["code"], d["line"]) for d in json.loads(result.stdout)["diagnostics"]] == [
+        ("E0126", 10), ("E0126", 11)
+    ]

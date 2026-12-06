@@ -52,7 +52,7 @@ pub fn fetch<F: Fs, N: Net, P: Spool>(
     tree: Option<&Sha256>,
     caps: &FetchCaps<'_, F, N, P>,
 ) -> Result<Sha256, StoreError> {
-    fetch_stripped(request, 0, tree, caps)
+    fetch_stripped(request, 0, tree, caps, Default::default())
 }
 
 /// [`fetch`] for a tree the lock records with `strip`: after unpacking,
@@ -65,6 +65,7 @@ pub fn fetch_stripped<F: Fs, N: Net, P: Spool>(
     strip: u32,
     tree: Option<&Sha256>,
     caps: &FetchCaps<'_, F, N, P>,
+    task: crate::progress::Task<'_>,
 ) -> Result<Sha256, StoreError> {
     if let Some(tree) = tree
         && object::present(tree, Area::Shared, caps.home, caps.fs)?
@@ -75,12 +76,15 @@ pub fn fetch_stripped<F: Fs, N: Net, P: Spool>(
         bytes: caps.limits.download_bytes.get(),
         time: caps.time,
     };
-    let mut body = download::download(caps.net, request, caps.mirrors, bounds)?;
+    let mut body = task.during("download", || {
+        download::download(caps.net, request, caps.mirrors, bounds)
+    })?;
     let staged = object::stage(caps.home, caps.fs)?;
     let name = request.name();
     let limits = caps.limits;
-    if let Err(error) = unpack::unpack(caps.fs, staged.root(), caps.spool, &mut body, name, limits)
-    {
+    if let Err(error) = task.during("unpack", || {
+        unpack::unpack(caps.fs, staged.root(), caps.spool, &mut body, name, limits)
+    }) {
         object::abandon(staged, caps.home, caps.fs);
         return Err(error.into());
     }

@@ -28,6 +28,20 @@ use std::collections::BTreeMap;
 /// else one diagnostic for each fault in the TOML and in each tool block
 /// (`E0202`).
 pub fn read(file: FileId, text: &str) -> Result<Lock, Report> {
+    // A TOML document cannot start with an inline table. Do not run TOML
+    // error recovery over a pre-1.0 JSON lock, or try to import its pins.
+    let body = text.trim_start_matches([' ', '\t', '\r', '\n']);
+    if body.starts_with('{') {
+        let start = text.len().saturating_sub(body.len());
+        return Err(Report::one(
+            Diagnostic::new(
+                Code::TomlSyntax,
+                "this JSON lock was written by grip before 1.0",
+            )
+            .at(Span::new(file, start..start.saturating_add(1)))
+            .help("move `gripsack.lock` away, then run `grip lock`"),
+        ));
+    }
     let failed = |diagnostics| match Report::new(diagnostics) {
         Some(report) => report,
         // Unreachable: a failure carries at least one diagnostic.

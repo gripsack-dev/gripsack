@@ -65,7 +65,12 @@ fn refusal(error: Error, limits: NetLimits) -> NetError {
             limit: limits.bytes,
         },
         Error::Http(failure) => match (failure.status(), failure.kind()) {
-            (Some(status), _) => NetError::Status(status),
+            (Some(status), _) if failure.attempts() != 0 => NetError::response(
+                status,
+                failure.effective_url.as_deref().unwrap_or(&failure.url),
+                failure.token,
+            ),
+            (Some(_), _) => NetError::Other(io::Error::other(failure)),
             (None, HttpFailureKind::Timeout) => NetError::TimedOut,
             (None, HttpFailureKind::NotHttps) => NetError::NotHttps,
             (None, _) => NetError::Other(io::Error::other(failure)),

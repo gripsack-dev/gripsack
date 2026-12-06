@@ -1,0 +1,77 @@
+//! Spec: docs/spec/cli.md
+//!
+//! Observations of work, never inputs to it. Neither clock readings nor
+//! elapsed times are returned to the operation that produces a pin or tree.
+
+use crate::lock::driver::Line;
+use crate::port::Clock;
+use std::fmt;
+use std::time::Duration;
+
+pub enum Event<'a> {
+    Resolved(&'a Line),
+    Ready(&'a str),
+    Elapsed {
+        subject: &'a str,
+        phase: &'static str,
+        time: Duration,
+    },
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Progress<'a> {
+    report: Option<&'a dyn Fn(Event<'_>)>,
+    clock: Option<&'a dyn Clock>,
+}
+
+impl fmt::Debug for Progress<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Progress").finish_non_exhaustive()
+    }
+}
+
+impl<'a> Progress<'a> {
+    pub fn new(report: &'a dyn Fn(Event<'_>), clock: Option<&'a dyn Clock>) -> Self {
+        Self {
+            report: Some(report),
+            clock,
+        }
+    }
+
+    pub fn report(self, event: Event<'_>) {
+        if let Some(report) = self.report {
+            report(event);
+        }
+    }
+
+    pub fn task(self, subject: &'a str) -> Task<'a> {
+        Task {
+            progress: self,
+            subject,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Task<'a> {
+    progress: Progress<'a>,
+    subject: &'a str,
+}
+
+impl Task<'_> {
+    /// Time only work actually attempted; a satisfied cache never invents
+    /// a download. A failed attempt reports its duration too.
+    pub fn during<T>(self, phase: &'static str, work: impl FnOnce() -> T) -> T {
+        let Some(clock) = self.progress.clock else {
+            return work();
+        };
+        let start = clock.now();
+        let answer = work();
+        self.progress.report(Event::Elapsed {
+            subject: self.subject,
+            phase,
+            time: clock.now().saturating_sub(start),
+        });
+        answer
+    }
+}

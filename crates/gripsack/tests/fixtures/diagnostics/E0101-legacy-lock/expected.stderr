@@ -1,0 +1,7 @@
+error[E0101]: this JSON lock was written by grip before 1.0
+ --> gripsack.lock:2:3
+  |
+2 |   {
+  |   ^
+  |
+  = help: move `gripsack.lock` away, then run `grip lock`

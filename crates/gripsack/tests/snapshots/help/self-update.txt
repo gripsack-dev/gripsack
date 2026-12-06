@@ -10,5 +10,5 @@ Options:
       --locked             Fail instead of completing the lock
       --version <VERSION>  The exact release to install, instead of the latest; never an older one
       --yes                Answer yes to confirmations
-      --verbose            Write progress to stderr also when it is not a terminal
+      --verbose            Show progress in pipes and phase timings for lock and apply
   -h, --help               Print help

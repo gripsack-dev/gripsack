@@ -25,6 +25,6 @@ Options:
       --home     Use the home workspace, skipping the search for a gripsack.toml
       --locked   Fail instead of completing the lock
       --yes      Answer yes to confirmations
-      --verbose  Write progress to stderr also when it is not a terminal
+      --verbose  Show progress in pipes and phase timings for lock and apply
   -h, --help     Print help
   -V, --version  Print version

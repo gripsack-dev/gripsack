@@ -45,7 +45,7 @@ fn code(error: &EnvError) -> Code {
 }
 
 /// Why the environment was not prepared or the command not started.
-fn failure(error: &EnvError) -> Report {
+pub(super) fn failure(error: &EnvError) -> Report {
     let owned;
     let help = match error {
         EnvError::CommandNotFound { .. } => {
@@ -178,6 +178,7 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     let mirrors = lock::machine_mirrors(caps.fs, caps.host)?;
     let outcome = env::open_state(caps.fs, &location).and_then(|state| {
         let sync = SyncCaps {
+            progress: Default::default(),
             fs: caps.fs,
             net: caps.net,
             spool: caps.spool,

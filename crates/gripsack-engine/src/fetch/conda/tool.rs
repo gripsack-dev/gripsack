@@ -68,6 +68,7 @@ pub struct CondaCaps<'a, F: Fs, N, P> {
     /// and the download mirrors: a channel, a package and the helper are
     /// asked for through them, and the lock records upstream's URLs.
     pub fetch: FetchCaps<'a, F, N, P>,
+    pub task: crate::progress::Task<'a>,
     /// What starts the helper.
     pub helper: HelperProcess<'a>,
     /// `GRIPSACK_CONDA_HELPER`.
@@ -81,7 +82,13 @@ pub struct CondaCaps<'a, F: Fs, N, P> {
 
 impl<F: Fs, N: Net, P: Spool> CondaCaps<'_, F, N, P> {
     fn locate(&self) -> Result<PathBuf, LocateError> {
-        locate::locate(self.host, self.state, self.fetch.mirrors, &self.fetch)
+        locate::locate(
+            self.host,
+            self.state,
+            self.fetch.mirrors,
+            &self.fetch,
+            self.task,
+        )
     }
 
     fn helper_at<'h>(&'h self, program: &Path) -> Helper<'h, dyn crate::port::Spawn + 'h> {
@@ -132,7 +139,9 @@ pub fn solve<F: Fs, N: Net, P: Spool>(
         specs: helper::specs(wanted.package, wanted.version, wanted.with.iter().copied()),
         virtual_packages: virtual_packages(wanted.glibc),
     };
-    let solved = helper.solve(1, &request, caps.state)?;
+    let solved = caps
+        .task
+        .during("lookup", || helper.solve(1, &request, caps.state))?;
     let packages = records::locked(&wanted.channels, &solved, wanted.package)?;
     Ok(Solved {
         packages,
@@ -189,7 +198,7 @@ pub fn ensure_prefix<F: Fs, N: Net, P: Spool>(
         let route = |package: &LockedPackage| {
             Fetch::direct(package.url.as_str(), package.sha256).through(caps.fetch.mirrors)
         };
-        fetch_packages(packages, 1, route, &package_caps)?
+        fetch_packages(packages, 1, route, &package_caps, caps.task)?
     } else {
         Vec::new()
     };
@@ -210,11 +219,9 @@ pub fn ensure_prefix<F: Fs, N: Net, P: Spool>(
         home,
         store: &store,
     };
-    Ok(prefix::build(
-        &parts,
-        python(packages).as_deref(),
-        &prefix_caps,
-    )?)
+    Ok(caps.task.during("link", || {
+        prefix::build(&parts, python(packages).as_deref(), &prefix_caps)
+    })?)
 }
 
 /// The packages of a solve that carry a script that is not run, each with

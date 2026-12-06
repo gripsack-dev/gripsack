@@ -22,9 +22,9 @@ use gripsack_engine::env::{self, SyncCaps};
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::fetch::mirrors;
 use gripsack_engine::gc;
-use gripsack_engine::port::{Fs, FsRead, Host, Locks, Name, Net, Spawn, Spool};
+use gripsack_engine::port::{Clock, Fs, FsRead, Host, Locks, Name, Net, Spawn, Spool};
 use gripsack_engine::state;
-use gripsack_engine::store::{PREDATES_HELP, StoreError};
+use gripsack_engine::store::{DAMAGED_HELP, PREDATES_HELP, StoreError};
 use gripsack_engine::workspace::{self, Scope, Workspace};
 use gripsack_kernel::deploy::Action;
 use gripsack_kernel::mirror::Rule;
@@ -84,6 +84,7 @@ pub(super) fn failure(error: &DeployError) -> Report {
         DeployError::NoInterpreter { .. } => {
             "install the interpreter, or change the first line of the hook"
         }
+        DeployError::State(StoreError::DamagedState) => DAMAGED_HELP,
         DeployError::State(StoreError::Predates { .. }) => PREDATES_HELP,
         DeployError::State(state) if state.chmod().is_some() => {
             owned = super::state_help(state);
@@ -440,29 +441,31 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             )?;
             let state = env::open_state(caps.fs, &location).map_err(|error| opened(&error))?;
             // The tools the plan links to or runs.
-            let sync = SyncCaps {
-                fs: caps.fs,
-                net: caps.net,
-                spool: caps.spool,
-                locks: state_locks.locks,
-                spawn: caps.spawn,
-                host: caps.host,
-                network: caps.network,
-                state: &state,
-                workspace: &found.path,
-                mirrors: &mirrors::rules(
-                    plan.mirrors
-                        .iter()
-                        .map(|(from, to)| (from.as_str(), to.as_str())),
-                ),
-                limits: FetchLimits::default(),
-                time: DOWNLOAD_TIME,
-                helper: caps.helper,
-            };
             if !resolved.tools.is_empty() {
-                env::sync(&resolved, &sync).map_err(|error| {
-                    Report::one(Diagnostic::new(Code::StateDirectory, error.to_string()))
-                })?;
+                out.observing(caps.clock, |progress, _| {
+                    let sync = SyncCaps {
+                        progress,
+                        fs: caps.fs,
+                        net: caps.net,
+                        spool: caps.spool,
+                        locks: state_locks.locks,
+                        spawn: caps.spawn,
+                        host: caps.host,
+                        network: caps.network,
+                        state: &state,
+                        workspace: &found.path,
+                        mirrors: &mirrors::rules(
+                            plan.mirrors
+                                .iter()
+                                .map(|(from, to)| (from.as_str(), to.as_str())),
+                        ),
+                        limits: FetchLimits::default(),
+                        time: DOWNLOAD_TIME,
+                        helper: caps.helper,
+                    };
+                    env::sync(&resolved, &sync)
+                })
+                .map_err(|error| super::env::failure(&error))?;
             }
             let consent = match take_over {
                 None => Consent::default(),
@@ -493,14 +496,16 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             let (settled, recovered) =
                 engine(deploy::recover(&held, state_locks.locks, &deploy_caps))?;
             said(&recovered, out);
-            let planned: Planned = engine(stage::planned(
-                caps.fs,
-                &plan,
-                &location,
-                &home,
-                &found.path,
-            ))?;
-            let applied = engine(deploy::apply(&settled, planned, &consent, &deploy_caps))?;
+            let planned: Planned = engine(out.observing(caps.clock, |progress, _| {
+                progress.task("home").during("plan", || {
+                    stage::planned(caps.fs, &plan, &location, &home, &found.path)
+                })
+            }))?;
+            let applied = engine(out.observing(caps.clock, |progress, _| {
+                progress.task("home").during("deploy", || {
+                    deploy::apply(&settled, planned, &consent, &deploy_caps)
+                })
+            }))?;
             let settled = match applied {
                 Applied::Refused(drifted) => return Err(refused(&drifted)),
                 Applied::Unchanged(settled) => settled,
@@ -520,13 +525,18 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                     }
                     // Generations beyond `keep_generations` go with the same
                     // plan as `gc`'s, and no object (#438).
-                    let pruned = gc::prune(&settled, keep, caps.fs, &state)
+                    let pruned = out
+                        .observing(caps.clock, |progress, _| {
+                            progress
+                                .task("home")
+                                .during("prune", || gc::prune(&settled, keep, caps.fs, &state))
+                        })
                         .map_err(|error| super::gc::failure(&error))?;
                     super::gc::said_pruned(&pruned, false, out);
                     settled
                 }
             };
-            finish(&settled, &deploy_caps, out)
+            finish(&settled, &deploy_caps, caps.clock, out)
         }
         Asked::Rollback { generation } => {
             let state = env::open_state(caps.fs, &location).map_err(|error| opened(&error))?;
@@ -553,7 +563,7 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                 let done = out.palette().good("Rolled back");
                 out.say(&format!("{done} to generation {number}\n"));
             }
-            finish(&settled, &deploy_caps, out)
+            finish(&settled, &deploy_caps, caps.clock, out)
         }
     }
 }
@@ -562,9 +572,12 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
 fn finish<F: Fs, S: Spawn>(
     settled: &Settled,
     caps: &DeployCaps<'_, F, S>,
+    clock: &dyn Clock,
     out: &mut Output<'_>,
 ) -> Result<Outcome, Report> {
-    let ran = engine(hooks::run_due(settled, caps))?;
+    let ran = engine(out.observing(clock, |progress, _| {
+        hooks::run_due_observed(settled, caps, progress)
+    }))?;
     for name in &ran.succeeded {
         let done = out.palette().good("Ran");
         out.say(&format!("{done} hook {name}\n"));

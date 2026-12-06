@@ -87,6 +87,7 @@ type Set = fn(&mut Scene);
 
 /// The scene of each fixture that has one, by the fixture's name.
 const SCENES: &[(&str, Set)] = &[
+    ("E0126-files-source", home_workspace),
     ("E0211-ambiguous-asset", |scene| {
         scene.serve_file(world::RELEASES, "releases.json");
     }),
@@ -143,6 +144,17 @@ const SCENES: &[(&str, Set)] = &[
                 .unwrap();
         }
         scene.serve(ARCHIVE_URL, builder.into_inner().unwrap());
+    }),
+    ("E0305-apply-github-auth", |scene| {
+        home_workspace(scene);
+        scene.net = MemNet::new()
+            .gh_host(gripsack_engine::port::TokenHost::Named(
+                "ghe.corp.example".into(),
+            ))
+            .status(
+                "https://ghe.corp.example/api/v3/repos/acme/corp/releases/assets/54791",
+                401,
+            );
     }),
     // The machine's mirror serves other bytes than the lock names.
     ("E0301-through-a-mirror", |scene| {
@@ -212,6 +224,9 @@ const SCENES: &[(&str, Set)] = &[
     // A state directory an earlier grip wrote: no `format`, and a file.
     ("E0502-state-predates", |scene| {
         world::file(&scene.fs, &format!("{STATE}/version"), b"0.63.0\n", 0o600);
+    }),
+    ("E0514-damaged-state", |scene| {
+        world::dir(&scene.fs, &format!("{STATE}/store"));
     }),
     // An object of the store whose file was changed after it was sealed.
     ("E0601-corrupt-object", |scene| {
@@ -360,7 +375,7 @@ struct Planned {
 }
 
 /// The codes of the home plan's reader (docs/spec/deploy.md,
-/// docs/spec/machines.md), `E0125`, `E0126`, `E0128` and `W0131`, and the
+/// docs/spec/machines.md), `E0125`, `E0128` and `W0131`, and the
 /// deployment codes a fixture over the in-memory ports cannot reach yet:
 /// a hook that runs, a second filesystem, an interrupted convergence.
 const PLANNED: &[Planned] = &[
@@ -377,21 +392,6 @@ const PLANNED: &[Planned] = &[
                 span,
             )
             .help("write `#!/bin/sh`, another absolute path, or `#!/usr/bin/env NAME` with a tool of the environment")
-        },
-    },
-    Planned {
-        fixture: "E0126-files-source",
-        issue: "#478",
-        at: "\"config/nvim\"",
-        diagnostic: |span| {
-            located(
-                Diagnostic::new(
-                    Code::FilesSource,
-                    "the source `config/nvim` of `~/.config/nvim` is not in the workspace",
-                ),
-                span,
-            )
-            .help("create `config/nvim`, or name the file or directory that is there")
         },
     },
     Planned {
@@ -631,6 +631,7 @@ fn run(fixture: &Path) -> (String, String, Vec<Code>) {
     (String::from_utf8(stderr).unwrap(), json, codes)
 }
 
+// claim: LOCK-15
 // claim: CLI-2
 #[test]
 fn every_code() {

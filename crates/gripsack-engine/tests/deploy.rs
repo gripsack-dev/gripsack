@@ -865,6 +865,19 @@ fn state_another_release_wrote_is_refused_and_left_as_it_was() {
         assert!(refused(error), "{file}");
         assert_eq!(contents(&fs, STATE), before, "{file}");
     }
+    // Each surviving 1.0 layout name distinguishes damage, even among older entries.
+    for entry in ["store", "generations", "roots"] {
+        let fs = gripsack_engine::port::MemFs::new();
+        write(&fs, &format!("{STATE}/{entry}/kept"), b"original", 0o444);
+        write(&fs, &format!("{STATE}/version"), b"0.63.0\n", 0o600);
+        let before = contents(&fs, STATE);
+        let error = open_state(&fs, Path::new(STATE)).unwrap_err();
+        assert!(
+            matches!(error, EnvError::State(StoreError::DamagedState)),
+            "{entry}"
+        );
+        assert_eq!(contents(&fs, STATE), before);
+    }
     // A format this grip does not read.
     let fs = world();
     write(&fs, &format!("{STATE}/format"), b"2\n", 0o600);

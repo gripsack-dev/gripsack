@@ -420,3 +420,28 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - The kernel's `capture` (Lean, `proofs/Kernel/Capture.lean`) says when a capture may be requested and when that authority is spent.
 
 **Rejected.** Verifying and deleting a quarantined tree (#586's first proposal). Nothing a process sees at a public path can prove the tree is still Gripsack's, so the delete itself was the hazard. home-manager's backup-aside is the precedent.
+
+### D-0089 Recognise the old lock without reading it (2026-12-06)
+
+**Decision.** A leading `{` after JSON whitespace cannot begin a TOML document. The lock reader gives one actionable `E0101` at that byte, before TOML error recovery. This is still a syntax refusal, not a new version of the lock. Parsing JSON to identify its fields would do unnecessary work and contradict D-0036.
+### D-0090 A missing marker need not mean old state (2026-12-06)
+
+**Context.** Removing a 1.0 state directory can stop at read-only store objects after `format` has gone (#627).
+
+**Decision.** Keep `E0502` for earlier or foreign state. When `format` is absent and any of the top-level names `store`, `generations` or `roots` remains, report `E0514` instead. Refuse without changing anything; only the user may choose to discard the state. This changes no format or layout.
+
+**Rejected.** Recreating `format` would treat a partial deletion as a fresh initialization.
+### D-0091 Workspace file sources do not need a lock (2026-12-06)
+
+**Context.** A stale or absent pin could hide a missing `link` or `copy` source during `check` (#629).
+
+**Decision.** Narrow D-0084's lock prerequisite in the home workspace: check the workspace-file sources (`E0126`) in every environment even if tool resolution cannot finish. Use the same merged home tree as `plan` for a shorthand entry. D-0066 still excludes machine-dependent facts; projects still do not deploy home entries.
+
+**Rejected.** Checking paths against the default `home/` alone: a later layer can supply or replace a file.
+### D-0093 Compare Conda solves by package name (2026-12-06)
+
+**Decision.** For #628, order the package diff by name, not by the solver's record order. Show versions unless the same version hides a different build, archive digest or source URL; then show the distinguishing field. Show the tool version just once if it did not change. A first solve has no comparison.
+
+**Rejected.** Printing every package pin in full: in a large environment that obscures the version changes the user needs to see.
+### D-0094 Report tool work as it happens (2026-12-06)
+**Context.** #636: behind a proxy, a single initial line masked a long serial lock. **Decision.** Explicit `lock` and `apply` flush one completion per tool per operation even in a pipe. `--verbose` adds monotonic timings around actual work; the observer returns no readings to pinning or publication. A completion describes one tool, not a committed lock or generation. Other commands retain their progress policy (narrows D-0073’s pipe rule). **Rejected.** Printing the accumulated outcome (silent until the last request); persisting timings (would make identical inputs produce different locks).

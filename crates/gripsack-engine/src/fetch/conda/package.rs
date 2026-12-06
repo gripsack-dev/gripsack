@@ -155,6 +155,7 @@ pub fn fetch_packages<F: Fs, S: Spawn + ?Sized, P: Spool>(
     attempt: u64,
     route: impl Fn(&LockedPackage) -> Fetch,
     caps: &PackageCaps<'_, F, S, P>,
+    task: crate::progress::Task<'_>,
 ) -> Result<Vec<Package>, PackageError> {
     let mut wanted: Vec<Fetch> = Vec::new();
     for package in packages {
@@ -169,11 +170,12 @@ pub fn fetch_packages<F: Fs, S: Spawn + ?Sized, P: Spool>(
     let downloads = object::stage(caps.home, caps.fs)?;
     let directory = caps.staging.join(downloads.name().as_path());
     let bound = caps.limits.download_bytes.get();
-    let result = caps
-        .helper
-        .download(attempt, &wanted, &directory, bound)
+    let result = task
+        .during("download", || {
+            caps.helper.download(attempt, &wanted, &directory, bound)
+        })
         .map_err(PackageError::from)
-        .and_then(|_advisory| admit(&wanted, &downloads, caps));
+        .and_then(|_advisory| task.during("unpack", || admit(&wanted, &downloads, caps)));
     object::abandon(downloads, caps.home, caps.fs);
     result
 }

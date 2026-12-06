@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from conda import HELPER, PLACEHOLDER, Channel, Package, prefix_digest, probe
 from envs import ReleaseHost, run
+from homes import Dots
 
 pytestmark = pytest.mark.skipif(not os.path.exists(HELPER), reason="no Conda helper in this image")
 
@@ -55,10 +56,83 @@ def store(sandbox: Path) -> Path:
     return sandbox / ".local/share/gripsack/store"
 
 
+# claim: LOCK-16
+def test_conda_solve_changes(sandbox, host):
+    root = Package("condatools", "3.14.10", {"bin/tools": (b"#!/bin/sh\n", 0o755)},
+                   depends=["added", "rebuilt", "typescript"])
+    channel = Channel(host, [root, Package("added", "2", {}), Package("rebuilt", "1", {}),
+                             Package("typescript", "7.0.2", {})])
+    api = project(sandbox, channel,
+                  f'condatools = {{ conda = "condatools", channels = ["{channel.url}"] }}\n')
+
+    def says(args, expected, code=0):
+        result = run(*args, cwd=api, host=host, env=env(host))
+        assert (result.returncode, result.stdout, result.stderr) == (code, "", expected)
+
+    locked = f"      Locked condatools 3.14.10 ({channel.url}, 4 packages)   tools\n"
+    says(["lock"], locked)
+    path = api / "gripsack.lock"
+    current = path.read_text()
+    # Prior solve: the same root, one different dependency, an older build and
+    # the pre-native TypeScript release. Its archives are never requested.
+    added = next(line for line in current.splitlines(True) if 'name = "added"' in line)
+    prior = current.replace(added, added.replace("added", "removed"))
+    prior = prior.replace("7.0.2", "6.0.2").replace(
+        'name = "rebuilt", version = "1", build = "h0_0"',
+        'name = "rebuilt", version = "1", build = "h0_1"')
+    path.write_text(prior)
+    expected = (Path(__file__).parent / "fixtures/conda-update/expected.stderr").read_text()
+    _, _, details = expected.partition("\n")
+    says(["update", "--check"], "Would update condatools 3.14.10\n" + details, 1)
+    assert path.read_text() == prior
+    says(["update"], expected)
+    assert path.read_text() == current
+    says(["update"], "")
+
+    # Even identical version/build pairs can point at different bytes or URLs.
+    digest = channel.sha256("added")
+    url = f"{channel.url}/linux-64/added-2-h0_0.tar.bz2"
+    previous_url = url.replace("/chan/", "/older/")
+    for old, new in [("0" * 64, digest), (previous_url, url)]:
+        path.write_text(current.replace(new, old))
+        says(["update"], f"     Updated condatools 3.14.10\n             added 2 ({old}) → 2 ({new})\n")
+
+    # A changed declaration triggers `lock` rather than `update`.
+    path.write_text(prior)
+    manifest = api / "gripsack.toml"
+    manifest.write_text(manifest.read_text().replace('conda = "condatools"',
+                                                     'conda = "condatools", bin = [{ tools = "bin/tools" }]'))
+    says(["lock"], locked + details)
+
+    current = path.read_text()
+    for count in (20, 23):
+        extra = "".join(added.replace("added", f"old{i:02}") for i in reversed(range(count)))
+        path.write_text(current.replace(added, added + extra))
+        rows = "".join(f"             old{i:02} 2 → -\n" for i in range(20))
+        tail = "             and 3 more\n" if count == 23 else ""
+        says(["update"], "     Updated condatools 3.14.10\n" + rows + tail)
+
+
+def test_home_can_deploy_a_file_from_another_environments_conda_prefix(sandbox, host):
+    channel = Channel(host, [libgreet(), hello()])
+    dots = Dots(sandbox, f'''[environments.toolshed.tools]
+hello = {{ conda = "hello", channels = ["{channel.url}"] }}
+[files]
+"~/message" = {{ tool = "hello", path = "share/greet/msg.txt" }}
+''')
+    for args in [("lock",), ("plan",), ("apply", "--locked"), ("plan", "--check")]:
+        result = run(*args, cwd=dots.root, host=host, env=env(host))
+        assert result.returncode == 0, (args, result.stderr)
+    prefix = prefix_digest([channel.sha256("hello"), channel.sha256("libgreet")])
+    assert (sandbox / "message").resolve() == store(sandbox) / prefix / "share/greet/msg.txt"
+    assert (sandbox / "message").read_bytes() == b"greetings\n"
+
+
 def test_a_conda_tool_is_locked_and_runs_from_its_prefix(sandbox, host, tmp_path):
     probe_bytes = probe(tmp_path / "probe")
     channel = Channel(host, [libgreet(), hello(probe_bytes)])
-    api = project(sandbox, channel, f'hello = {{ conda = "hello", channels = ["{channel.url}"] }}\n')
+    api = project(sandbox, channel,
+                  f'hello = {{ conda = "hello", version = "1", with = ["libgreet 0"], channels = ["{channel.url}"] }}\n')
     locked = run("lock", cwd=api, host=host, env=env(host), timeout=180)
     assert locked.returncode == 0, locked.stderr
     # W0308: the activation script is named and not run.

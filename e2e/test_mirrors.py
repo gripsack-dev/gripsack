@@ -169,6 +169,20 @@ def test_same_bytes_or_refused(sandbox, github):
     assert '"https://downloads.example.org/" = "https://mirror.corp.example/files/"' in result.stderr
     assert store(third) == set() and staged(third) == []
     assert set(github.tunnels[tunnels:]) == {MIRROR}
+
+    # Apply's preparation of the same locked tool must preserve the digest
+    # refusal and its mirror-specific help, not report a state directory error.
+    dots = Path(third["HOME"]) / "dots"
+    (dots / "gripsack.toml").write_text(f'[tools]\nplain = "url:{plain}"\n\n{MIRRORS}')
+    shutil.copyfile(clone / "gripsack.lock", dots / "gripsack.lock")
+    current = Path(third["GRIPSACK_HOME"]) / "current"
+    previous = os.readlink(current)
+    applied = github.run("apply", "--locked", cwd=dots, env=third)
+    assert applied.returncode == 2 and "error[E0301]" in applied.stderr, applied.stderr
+    assert "upstream is never asked instead" in applied.stderr
+    assert os.readlink(current) == previous
+    assert store(third) == set() and staged(third) == []
+    assert set(github.tunnels[tunnels:]) == {MIRROR}
     shutil.rmtree(clone)
 
 

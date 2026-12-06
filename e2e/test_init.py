@@ -77,6 +77,9 @@ def test_a_fresh_clone_becomes_the_home_workspace(sandbox):
     assert (dotfiles / "gripsack.toml").read_text() == mine, "the clone's file is kept"
     assert (dotfiles / "home").is_dir()
     assert link.is_symlink() and os.readlink(link) == str(dotfiles)
+    # The clone carries the file its `block` entry takes (`check` reports a
+    # missing source even without a lock, #629).
+    (dotfiles / "home/.bashrc").write_text("# mine\n")
 
     # Every command now finds it, from anywhere, and it is the home workspace.
     outside = sandbox / "elsewhere"

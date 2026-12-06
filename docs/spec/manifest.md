@@ -122,3 +122,4 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 - **Newtypes with one constructor** make illegal values unrepresentable past the reader.
 - **Spans throughout**: later stages (inference, resolve, the home plan) attach their diagnostics to the line that caused them.
 - **Sans-IO**: `home_plan` takes a listing of `home/` and of each `home.NAME/`, and the first line of each hook's script (`E0125`; [deploy.md](deploy.md), Hooks), as data, so the plan is a pure function and `grip plan` can be tested without a filesystem. How the layers of an environment are combined is in [machines.md](machines.md).
+- `check` can run the workspace-file part of `home_plan` on its own. Source diagnostics use the same tree expansion, layer winners and entry spans, with or without a usable lock (D-0091).

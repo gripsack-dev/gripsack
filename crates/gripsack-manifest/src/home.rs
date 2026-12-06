@@ -860,7 +860,7 @@ fn tools(
         match resolve::answer(m, lock, name, declared) {
             Ok(locked) => all.push(ResolvedTool {
                 name: name.clone(),
-                tree: locked.platform.tree,
+                tree: resolve::object_of(locked),
                 locked: locked.clone(),
             }),
             Err(diagnostic) => diagnostics.push(diagnostic),
@@ -914,6 +914,33 @@ pub fn home_plan(
     listing: &WorkspaceListing,
 ) -> Result<HomePlan, Report> {
     let declared = resolve::declared(m, lock, env)?;
+    resolved_home_plan(m, lock, env, listing, declared)
+}
+
+/// Home-plan diagnostics for `check`. Without usable tool declarations,
+/// only the workspace-file part of the plan can establish source errors.
+pub fn check_home(
+    m: &Manifest,
+    lock: Option<&Lock>,
+    env: Option<&EnvName>,
+    listing: &WorkspaceListing,
+) -> Option<Report> {
+    if let Some(lock) = lock
+        && let Ok(declared) = resolve::declared(m, lock, env)
+    {
+        return resolved_home_plan(m, lock, env, listing, declared).err();
+    }
+    let (_, mut diagnostics) = file_destinations(m, env, listing);
+    diagnostics.retain(|diagnostic| diagnostic.code == Code::FilesSource);
+    Report::new(diagnostics)
+}
+
+/// Expand and merge the workspace files before adding any tool commands.
+fn file_destinations(
+    m: &Manifest,
+    env: Option<&EnvName>,
+    listing: &WorkspaceListing,
+) -> (Vec<DestinationPlan>, Vec<Diagnostic>) {
     let layers = Layers {
         order: layers::order(m, env),
     };
@@ -1020,6 +1047,17 @@ pub fn home_plan(
             });
         }
     }
+    (destinations, diagnostics)
+}
+
+fn resolved_home_plan(
+    m: &Manifest,
+    lock: &Lock,
+    env: Option<&EnvName>,
+    listing: &WorkspaceListing,
+    declared: resolve::ResolvedEnv,
+) -> Result<HomePlan, Report> {
+    let (mut destinations, mut diagnostics) = file_destinations(m, env, listing);
     // Every command of every tool of the environment.
     let supplying = layers::tools(m, env);
     for (command, program) in declared.commands.iter() {

@@ -147,7 +147,7 @@ fn fetch_with(
         staging: Path::new("/state/staging"),
         limits: FetchLimits::default(),
     };
-    fetch_packages(packages, 1, route, &caps)
+    fetch_packages(packages, 1, route, &caps, Default::default())
 }
 
 fn read(fs: &MemFs, path: &str) -> Vec<u8> {

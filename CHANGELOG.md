@@ -6,6 +6,49 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.0.1] — Fixes from the first real 0.x → 1.0 port
+
+A 54-tool 0.62 workspace on two Linux machines behind a corporate proxy was
+ported to 1.0.0. This release fixes what that port hit. No format changes:
+the file, lock and state written by 1.0.0 are read as they are.
+
+**`grip lock` and `grip apply` say what they are doing.** Each tool is reported
+on stderr as it finishes, also in a pipe, instead of one line and then silence.
+With `--verbose`, each phase is timed: looking up releases, downloading,
+unpacking, linking, planning and deploying the home, pruning old generations,
+and each hook that runs ([#636](https://github.com/gripsack-dev/gripsack/issues/636)).
+
+**Conda solves show what moved.** `grip lock` and `grip update` list the packages
+that changed inside a Conda tool, such as `typescript 6.0.2 → 7.0.2`, even when
+the tool's own version stayed the same ([#628](https://github.com/gripsack-dev/gripsack/issues/628)).
+
+**Clearer errors:**
+
+- A pre-1.0 JSON `gripsack.lock` gives one message (move it away, run `grip lock`),
+  not thousands of TOML errors ([#625](https://github.com/gripsack-dev/gripsack/issues/625)).
+- A 401 or 403 from GitHub says whether a token was sent, and which variable to
+  set for that host. `grip apply` reports it as a download error (`E0305`), not a
+  state-directory error ([#626](https://github.com/gripsack-dev/gripsack/issues/626)).
+- A partly deleted state directory is reported as incomplete or damaged (`E0514`),
+  not as written before 1.0. The help says how to finish removing it
+  ([#627](https://github.com/gripsack-dev/gripsack/issues/627)).
+- `grip check` reports a missing `link` or `copy` source at its manifest entry,
+  even before tools are locked ([#629](https://github.com/gripsack-dev/gripsack/issues/629)).
+- `grip apply --locked` keeps a download's own diagnostic: a mirror serving other
+  bytes is `E0301`, not a state-directory error ([#599](https://github.com/gripsack-dev/gripsack/issues/599)).
+
+**Also fixed:**
+
+- Conda tools lock with a bare version prefix, such as `version = "3.13"` or
+  `with = ["yaml 0.2"]`, as the reference documents ([#585](https://github.com/gripsack-dev/gripsack/issues/585)).
+- A home file can link into a Conda tool declared in another environment
+  ([#591](https://github.com/gripsack-dev/gripsack/issues/591)).
+
+**Documentation.** The [reference](https://gripsack.dev/reference.html) covers moving
+a 0.x home to 1.0, writing long tool declarations as `[tools.NAME]` tables (which
+never changes their pins), and wrapping a tool through a stable link
+([#630](https://github.com/gripsack-dev/gripsack/issues/630)).
+
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
 A clean break from 0.x: it reads `gripsack.toml` and nothing written by

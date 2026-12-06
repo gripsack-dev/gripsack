@@ -12,7 +12,7 @@ mod deploy;
 mod doctor;
 mod env;
 mod gc;
-mod lock;
+pub(crate) mod lock;
 mod self_update;
 mod state;
 
@@ -121,7 +121,7 @@ pub struct Caps<'a, F, N, P, S, L> {
     pub helper: HelperProcess<'a>,
     /// None when the machine names no state directory (`state::location`).
     pub state: Option<StateLocks<'a, L>>,
-    /// Monotonic time, for a command's own deadline: `self-update`'s.
+    /// Monotonic time for deadlines and optional phase observations.
     pub clock: &'a dyn Clock,
     /// The locks of a directory outside the state directory: the
     /// installation's, where a lock file serializes two `self-update`s.
@@ -162,6 +162,10 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     out: &mut Output<'_>,
 ) -> u8 {
     out.set_verbose(cli.verbose);
+    out.live_tools = matches!(
+        cli.command,
+        Command::Lock { check: false } | Command::Apply { .. }
+    );
     let told = Told {
         // `-C DIR`: act as if started in DIR.
         start: match &cli.dir {
@@ -385,9 +389,9 @@ fn checked<F: FsRead>(
             diagnostics.extend(not_settled(&manifest, lock));
         }
         diagnostics.extend(environments(&manifest, lock));
-        if found.kind == Kind::Home {
-            diagnostics.extend(home_plans(fs, found, &manifest, lock));
-        }
+    }
+    if found.kind == Kind::Home {
+        diagnostics.extend(home_plans(fs, found, &manifest, lock.as_ref()));
     }
     if found.kind == Kind::Project {
         diagnostics.extend(home_only(fs, found, &manifest));
@@ -421,22 +425,23 @@ fn environments(manifest: &Manifest, lock: &Lock) -> Vec<Diagnostic> {
 /// What the home plan of each environment refuses that concerns the
 /// workspace and not the lock, each finding once (docs/spec/machines.md,
 /// `MACH-10`). It reads the workspace's tree and no state directory, so it is
-/// the same on every machine. A lock that does not answer the file stops a
-/// plan before these checks; that lock is `E0220`'s, under `--locked`.
+/// the same on every machine. Without a usable lock, the workspace-file
+/// part of the plan still checks sources; only `--locked` demands pins.
 fn home_plans<F: FsRead>(
     fs: &F,
     found: &Workspace<F::Dir>,
     manifest: &Manifest,
-    lock: &Lock,
+    lock: Option<&Lock>,
 ) -> Vec<Diagnostic> {
     use gripsack_engine::deploy::stage;
     let Ok(listing) = stage::listing(fs, &found.path, manifest) else {
         return Vec::new();
     };
+    let mut findings = Vec::new();
     let environments = std::iter::once(None).chain(manifest.environments().keys().map(Some));
-    let mut findings: Vec<Diagnostic> = Vec::new();
     for environment in environments {
-        let Err(report) = gripsack_manifest::home::home_plan(manifest, lock, environment, &listing)
+        let Some(report) =
+            gripsack_manifest::home::check_home(manifest, lock, environment, &listing)
         else {
             continue;
         };
@@ -475,17 +480,35 @@ fn selected(text: Option<&str>) -> Result<Option<EnvName>, Diagnostic> {
     }
 }
 
-/// The state directory could not be opened: `E0502` for state another
-/// release wrote, `E0509` otherwise.
+/// What the state directory's `format` marker says, when it says this
+/// grip cannot use the directory: `E0514` for damaged 1.0 state, `E0502`
+/// for state another release wrote.
+fn marker_report(state: &gripsack_engine::store::StoreError) -> Option<Report> {
+    use gripsack_engine::store::{DAMAGED_HELP, PREDATES_HELP, StoreError};
+    let (code, help) = match state {
+        StoreError::DamagedState => (Code::DamagedState, DAMAGED_HELP),
+        StoreError::Predates { .. } => (Code::StatePredates, PREDATES_HELP),
+        StoreError::DownloadDigest { .. }
+        | StoreError::TreeDigest { .. }
+        | StoreError::Unpack(_)
+        | StoreError::Download { .. }
+        | StoreError::StateWritable { .. }
+        | StoreError::StateNotPrivate { .. }
+        | StoreError::Io(_) => return None,
+    };
+    Some(Report::one(
+        Diagnostic::new(code, state.to_string()).help(help),
+    ))
+}
+
+/// The state directory could not be opened: `E0514` or `E0502` from its
+/// marker, `E0509` otherwise.
 fn opened(error: &gripsack_engine::env::EnvError) -> Report {
     use gripsack_engine::env::EnvError;
-    use gripsack_engine::store::{PREDATES_HELP, StoreError};
-    if let EnvError::State(StoreError::Predates { .. }) = error {
-        return Report::one(
-            Diagnostic::new(Code::StatePredates, error.to_string()).help(PREDATES_HELP),
-        );
-    }
     let help = if let EnvError::State(state) = error {
+        if let Some(report) = marker_report(state) {
+            return report;
+        }
         state_help(state)
     } else {
         STATE_HELP.to_owned()

@@ -164,7 +164,12 @@ fn checkout<F: Fs, N, P, L, S: Spawn>(
     // The checkout goes through the mirrors like a download; the tree it
     // must seal to is the lock's.
     let via = mirrors::via(caps.mirrors, url);
-    let git = Git::new(caps.spawn, caps.host, caps.network);
+    let git = Git::new(
+        caps.spawn,
+        caps.host,
+        caps.network,
+        caps.progress.task(tool.name.as_str()),
+    );
     let (staged, _commit) = git
         .tree(
             caps.fs,
@@ -308,7 +313,11 @@ fn build<F: Fs, N, P, L, S>(
     }
     let staged = object::stage(state.home(), fs)?;
     let store = state.path().join("store");
-    if let Err(error) = fill(fs, staged.root(), env, vars, &store, trees) {
+    if let Err(error) = caps
+        .progress
+        .task(env.label())
+        .during("link", || fill(fs, staged.root(), env, vars, &store, trees))
+    {
         object::abandon(staged, state.home(), fs);
         return Err(error);
     }
@@ -362,10 +371,11 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
         .collect::<Result<Vec<_>, _>>()?;
     let mut objects = Vec::new();
     for (tool, bring) in plan {
+        let task = caps.progress.task(tool.name.as_str());
         match bring {
             Bring::Download(request, strip, tree, host) => {
-                let digest = fetch_stripped(&request, strip, Some(&tree), &fetch_caps).map_err(
-                    |source| EnvError::Fetch {
+                let digest = fetch_stripped(&request, strip, Some(&tree), &fetch_caps, task)
+                    .map_err(|source| EnvError::Fetch {
                         tool: tool.name.to_string(),
                         // A request the server refused says which token it
                         // carried, or that it carried none (`NET-6`).
@@ -376,8 +386,7 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                             _ => None,
                         },
                         source: Box::new(source),
-                    },
-                )?;
+                    })?;
                 objects.push(digest);
             }
             Bring::Git { url, rev, tree } => {
@@ -395,6 +404,7 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                     })
                     .collect();
                 let conda_caps = CondaCaps {
+                    task,
                     fetch: FetchCaps {
                         fs: caps.fs,
                         net: caps.net,
@@ -421,6 +431,8 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
             }
             Bring::Nothing => {}
         }
+        caps.progress
+            .report(crate::progress::Event::Ready(tool.name.as_str()));
     }
     objects.sort();
     objects.dedup();

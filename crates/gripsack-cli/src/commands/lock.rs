@@ -20,7 +20,7 @@ use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Workspace};
 use gripsack_kernel::lock::Action;
 use gripsack_kernel::mirror::Rule;
-use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
+use gripsack_manifest::diag::{Code, Diagnostic, Report};
 use std::path::Path;
 use std::time::Duration;
 
@@ -50,21 +50,43 @@ fn short(version: &str) -> &str {
     }
 }
 
+/// Show only as much of the locked record as it takes to distinguish the pins.
+fn package_pin(
+    package: &gripsack_manifest::lock::Package,
+    peer: &gripsack_manifest::lock::Package,
+) -> String {
+    if package.version != peer.version {
+        package.version.clone()
+    } else if package.build != peer.build {
+        format!("{} ({})", package.version, package.build)
+    } else if package.sha256 != peer.sha256 {
+        format!("{} ({})", package.version, package.sha256)
+    } else {
+        format!("{} ({})", package.version, package.url.as_str())
+    }
+}
+
 /// `NAME VERSION (DETAIL)   COMMANDS` for a tool that was resolved, or
 /// `NAME OLD → NEW` for a pin an update moved. `None` for a pin that an
 /// update found where it was.
-fn line(resolved: &Line, palette: Palette, would: bool) -> Option<String> {
+pub(crate) fn line(resolved: &Line, palette: Palette, would: bool) -> Option<String> {
     let name = palette.bold(resolved.name.as_str());
     let version = short(&resolved.version);
-    match &resolved.moved_from {
-        Some(old) if old == &resolved.version => None,
+    let mut text = match &resolved.moved_from {
+        Some(old) if old == &resolved.version => {
+            if resolved.packages.rows.is_empty() {
+                return None;
+            }
+            let word = if would { "Would update" } else { "Updated" };
+            format!("{} {name} {version}\n", verb(palette, word))
+        }
         Some(old) => {
             let word = if would { "Would update" } else { "Updated" };
-            Some(format!(
+            format!(
                 "{} {name} {} → {version}\n",
                 verb(palette, word),
                 short(old)
-            ))
+            )
         }
         None => {
             let word = if would { "Would lock" } else { "Locked" };
@@ -85,18 +107,41 @@ fn line(resolved: &Line, palette: Palette, would: bool) -> Option<String> {
                 text.push_str(&format!("   {}", commands.join(", ")));
             }
             text.push('\n');
-            Some(text)
+            text
         }
+    };
+    for change in &resolved.packages.rows {
+        use driver::PackageChange;
+        let row = match change {
+            PackageChange::Added(new) => format!("{} - → {}", new.name, new.version),
+            PackageChange::Removed(old) => format!("{} {} → -", old.name, old.version),
+            PackageChange::Changed(old, new) => format!(
+                "{} {} → {}",
+                new.name,
+                package_pin(old, new),
+                package_pin(new, old)
+            ),
+        };
+        text.push_str(&format!("             {row}\n"));
     }
+    let more = resolved.packages.omitted;
+    if more != 0 {
+        text.push_str(&format!("             and {more} more\n"));
+    }
+    Some(text)
 }
 
 /// What the driver did, or under `--check` would do, as lines.
-fn outcome_lines(outcome: &Outcome, palette: Palette, would: bool) -> String {
-    let mut text: String = outcome
-        .resolved
-        .iter()
-        .filter_map(|resolved| line(resolved, palette, would))
-        .collect();
+fn outcome_lines(outcome: &Outcome, palette: Palette, would: bool, streamed: bool) -> String {
+    let mut text = if streamed {
+        String::new()
+    } else {
+        outcome
+            .resolved
+            .iter()
+            .filter_map(|resolved| line(resolved, palette, would))
+            .collect()
+    };
     let word = if would { "Would drop" } else { "Dropped" };
     for name in &outcome.dropped {
         text.push_str(&format!(
@@ -158,14 +203,10 @@ pub(super) fn machine_mirrors<F: FsRead>(fs: &F, host: &Host) -> Result<Vec<Rule
         return Ok(Vec::new());
     };
     mirrors::machine(fs, &location).map_err(|error| {
-        if let gripsack_engine::deploy::DeployError::State(
-            gripsack_engine::store::StoreError::Predates { .. },
-        ) = error
+        if let gripsack_engine::deploy::DeployError::State(state) = &error
+            && let Some(report) = super::marker_report(state)
         {
-            return Report::one(
-                Diagnostic::new(Code::StatePredates, error.to_string())
-                    .help(gripsack_engine::store::PREDATES_HELP),
-            );
+            return report;
         }
         no_state(&error)
     })
@@ -184,7 +225,7 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     request: &driver::Request,
     mode: Mode,
     mirrors: &[Rule],
-    sources: &mut Sources,
+    out: &mut Output<'_>,
 ) -> Result<Outcome, Report> {
     let (Some(location), Some(state_locks)) = (state::location(caps.host), &caps.state) else {
         return Err(no_state(
@@ -192,29 +233,34 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         ));
     };
     let state = env::open_state(caps.fs, &location).map_err(|error| {
-        if let env::EnvError::State(state) = &error
-            && (matches!(state, gripsack_engine::store::StoreError::Predates { .. })
-                || state.chmod().is_some())
-        {
-            return super::opened(&error);
+        if let env::EnvError::State(state) = &error {
+            if let Some(report) = super::marker_report(state) {
+                return report;
+            }
+            if state.chmod().is_some() {
+                return super::opened(&error);
+            }
         }
         no_state(&error)
     })?;
-    let lock_caps = LockCaps {
-        fs: caps.fs,
-        net: caps.net,
-        spawn: caps.spawn,
-        helper: caps.helper,
-        spool: caps.spool,
-        locks: state_locks.locks,
-        host: caps.host,
-        network: caps.network,
-        state: &state,
-        mirrors,
-        limits: FetchLimits::default(),
-        time: REQUEST_TIME,
-    };
-    driver::ensure(found, start, request, mode, &lock_caps, sources)
+    out.observing(caps.clock, |progress, sources| {
+        let lock_caps = LockCaps {
+            progress,
+            fs: caps.fs,
+            net: caps.net,
+            spawn: caps.spawn,
+            helper: caps.helper,
+            spool: caps.spool,
+            locks: state_locks.locks,
+            host: caps.host,
+            network: caps.network,
+            state: &state,
+            mirrors,
+            limits: FetchLimits::default(),
+            time: REQUEST_TIME,
+        };
+        driver::ensure(found, start, request, mode, &lock_caps, sources)
+    })
 }
 
 /// Step 1 of a launch (docs/spec/env.md): complete the lock of `found`
@@ -250,16 +296,8 @@ pub(super) fn complete<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     out.progress(&locking(&pending, palette));
     // The files are read again under the workspace's lock: their text is
     // registered once more, and the report speaks of the second reading.
-    let outcome = ensure(
-        caps,
-        found,
-        start,
-        &request,
-        Mode::Write,
-        mirrors,
-        out.sources(),
-    )?;
-    out.progress(&outcome_lines(&outcome, palette, false));
+    let outcome = ensure(caps, found, start, &request, Mode::Write, mirrors, out)?;
+    out.progress(&outcome_lines(&outcome, palette, false, out.live_tools));
     out.diagnostics(&warnings(&outcome));
     Ok(())
 }
@@ -317,8 +355,8 @@ pub(super) fn lock<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     out.progress(&locking(&pending, palette));
     let mode = if check { Mode::Check } else { Mode::Write };
     let mirrors = machine_mirrors(caps.fs, caps.host)?;
-    let outcome = ensure(caps, &found, start, &request, mode, &mirrors, out.sources())?;
-    out.say(&outcome_lines(&outcome, palette, check));
+    let outcome = ensure(caps, &found, start, &request, mode, &mirrors, out)?;
+    out.say(&outcome_lines(&outcome, palette, check, out.live_tools));
     out.diagnostics(&warnings(&outcome));
     Ok(if check && outcome.changed {
         exit::Outcome::Difference

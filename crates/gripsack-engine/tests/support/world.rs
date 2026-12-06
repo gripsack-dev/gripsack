@@ -149,6 +149,7 @@ impl World {
         let fs: &MemFs = &self.fs;
         let state = env::open_state(fs, Path::new(STATE)).unwrap();
         let caps = LockCaps {
+            progress: Default::default(),
             fs,
             net,
             spawn: &self.spawn,

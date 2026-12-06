@@ -100,6 +100,8 @@ The preference is a strict partial order, not a total one. It has to be partial:
 | `SEL-9` | Compatibility: a recorded pick in the corpus never changes; the expected file is append-only | test | `scripts/check_spec.py::corpus_append_only` |
 | `SEL-10` | `glob::matches` agrees with a reference matcher (`*` any run, `?` one byte, all else literal) | test | `crates/gripsack-kernel/tests/glob.rs::differential` |
 | `SEL-11` | `classify` and `glob::matches` return on every name and every pattern | lean | `Gripsack.Kernel.Select.classify_total`, `Gripsack.Kernel.Glob.matches_total` |
+| `SEL-12` | `beats` is transitive, so with `SEL-1` it is a strict partial order | lean | `Gripsack.Kernel.Select.beats_trans` |
+| `SEL-13` | `Infer` returns `None` exactly when no name is a candidate; `Many` is never empty, under `Infer` or `Named` | lean | `Gripsack.Kernel.Select.select_none_iff_no_candidate`, `Gripsack.Kernel.Select.select_many_nonempty` |
 | `TREE-1` | `strip` is 1 exactly when all entries share one first component and one of them lies below it | lean | `Gripsack.Kernel.Tree.strip_iff` |
 | `TREE-2` | Every command is a `Program` or `Script`; a `Library` is never a command | lean | `Gripsack.Kernel.Tree.commands_executable` |
 | `TREE-3` | All commands come from the first non-empty tier of `bin/`, root, `usr/bin/`, and the result does not depend on entry order | lean | `Gripsack.Kernel.Tree.commands_one_tier`, `Gripsack.Kernel.Tree.commands_perm` |
