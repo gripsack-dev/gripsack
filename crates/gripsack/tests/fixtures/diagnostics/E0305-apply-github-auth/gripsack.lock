@@ -1,0 +1,18 @@
+# gripsack.lock. Written by grip; do not edit.
+version = 1
+
+[[tool]]
+name = "corp"
+source = "github:acme/corp"
+host = "ghe.corp.example"
+spec = "09cd0fcb6bbf586d"
+version = "v3.0.0"
+inferred = ["asset", "strip", "bin", "abi"]
+
+[tool.linux-x86_64]
+url = "https://ghe.corp.example/acme/corp/releases/download/v3.0.0/corp-3.0.0-x86_64-unknown-linux-musl.tar.gz"
+asset_id = 54791
+sha256 = "3e8ad848393c045a319e7424f28e7db7bc12183e92809fe1768436de8eb4e632"
+tree = "3039ab9c7000dde7a278cbfb6642c974bc0d0b6731b03954e46c216071395392"
+strip = 1
+bin = { corp = "corp" }

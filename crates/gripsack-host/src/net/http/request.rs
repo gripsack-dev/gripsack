@@ -18,9 +18,9 @@ const REDIRECT_LIMIT: u8 = 10;
 /// What one attempt came to, redirects followed.
 enum Answer {
     /// A 2xx response, with the URL that gave it.
-    Body(ureq::Response),
+    Body(ureq::Response, Option<&'static str>),
     /// Any other status, 3xx that is no redirect included.
-    Status(u16, ureq::Response),
+    Status(u16, ureq::Response, Option<&'static str>),
     Transport(Box<ureq::Transport>),
     /// A redirect that is not followed: no or an unusable `Location`, a
     /// target that is not `https`, or too many of them.
@@ -176,22 +176,24 @@ impl Client {
             if asked.bytes {
                 request = request.set("Accept", "application/octet-stream");
             }
-            if let Some(token) = self.policy.sent(&url, token) {
+            let attached = self.policy.sent(&url, token);
+            let variable = attached.map(|token| token.variable);
+            if let Some(token) = attached {
                 request = request.set("Authorization", &token.header);
             }
             let response = match request.call() {
                 Ok(response) => response,
                 Err(ureq::Error::Status(status, response)) => {
-                    return Answer::Status(status, response);
+                    return Answer::Status(status, response, variable);
                 }
                 Err(ureq::Error::Transport(error)) => return Answer::Transport(Box::new(error)),
             };
             let status = response.status();
             if (200..300).contains(&status) {
-                return Answer::Body(response);
+                return Answer::Body(response, variable);
             }
             if !matches!(status, 301 | 302 | 303 | 307 | 308) {
-                return Answer::Status(status, response);
+                return Answer::Status(status, response, variable);
             }
             let refused = |kind| Answer::Redirect(kind, Some(safe_url(&url)));
             let target = response.header("location").and_then(|location| {
@@ -232,14 +234,8 @@ impl Client {
         let host = super::host_port(url).map(|(host, _)| host);
         let mut budget = RequestBudget::until(started, deadline)?;
         let mut transfer = TransferBudget::new(limit);
-        // The variable whose token the first request carries: named in a
-        // failure, never its value.
-        let variable = self.policy.sent(url, token).map(|token| token.variable);
-        let failure = |kind, budget: &RequestBudget, stop| {
-            let mut error = HttpFailure::new(url, kind, budget, stop);
-            error.token = variable;
-            error
-        };
+        let failure =
+            |kind, budget: &RequestBudget, stop| HttpFailure::new(url, kind, budget, stop);
         let admission_failure = |budget: &RequestBudget, stop: RetryStopReason| -> FetchError {
             if stop == RetryStopReason::ProtocolOrder {
                 io::Error::new(io::ErrorKind::InvalidData, stop.to_string()).into()
@@ -289,12 +285,14 @@ impl Client {
                 .checked_add(remaining)
                 .map_or(budget.deadline(), |end| end.min(budget.deadline()));
             let mut detail = None;
+            let mut variable = None;
             let (failure_kind, effective, server_delay) = match self.attempt(
                 asked,
                 token,
                 attempt_deadline,
             ) {
-                Answer::Body(response) => {
+                Answer::Body(response, attached) => {
+                    variable = attached;
                     let effective = safe_url(response.get_url());
                     let expected_remaining = content_length(&response);
                     let html = response.header("content-type").is_some_and(|value| {
@@ -340,7 +338,8 @@ impl Client {
                         }
                     }
                 }
-                Answer::Status(status, response) => {
+                Answer::Status(status, response, attached) => {
+                    variable = attached;
                     let effective = safe_url(response.get_url());
                     let headers_at = Instant::now();
                     let expected_remaining = content_length(&response);
@@ -449,6 +448,7 @@ impl Client {
                 }
                 RetryDecision::Stop(stop) => {
                     let mut error = failure(failure_kind, &budget, stop);
+                    error.token = variable;
                     error.effective_url = effective.filter(|effective| *effective != safe);
                     error.server_wait = server_wait;
                     error.detail = detail;

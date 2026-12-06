@@ -20,6 +20,8 @@ User-visible changes per release. Design decisions live in the
 
 - `grip apply --locked` now reports a tool download failure with its original diagnostic and help. A mirror serving different bytes is `E0301`, not a state-directory error ([#599](https://github.com/gripsack-dev/gripsack/issues/599)).
 
+- **1.0.1:** When GitHub refuses a fetch with 401 or 403, `grip apply` now reports the download error (`E0305`), not a state-directory error. The diagnostic names the token variable actually sent or explains which one to set for the host, without printing credentials ([#626](https://github.com/gripsack-dev/gripsack/issues/626)).
+
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
 A clean break from 0.x: it reads `gripsack.toml` and nothing written by

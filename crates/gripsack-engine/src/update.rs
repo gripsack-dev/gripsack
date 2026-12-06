@@ -15,7 +15,7 @@
 //! it, under a lock on a file in the installation's directory. A release
 //! older than the installed one is never installed.
 
-use crate::fetch::bearer::bearer;
+use crate::fetch::bearer::{bearer, token_help};
 use crate::port::{
     Clock, Fs, FsRead, Launch, Locks, Metadata, Name, Net, NetError, NetLimits, ObjectId,
     ObjectKind, Permissions, Spawn,
@@ -258,6 +258,14 @@ fn fetch<N: Net>(net: &N, url: &str, bytes: u64, time: Duration) -> Result<Vec<u
     Ok(read)
 }
 
+/// `self-update` has a single error line, rather than a diagnostic help field.
+fn refusal(net: &impl Net, url: &str, error: &NetError) -> String {
+    match token_help(net, url, None, error) {
+        Some(help) => format!("{error}; {help}"),
+        None => error.to_string(),
+    }
+}
+
 fn archive(version: &Version) -> String {
     format!("gripsack-{version}-{TARGET}.tar.gz")
 }
@@ -276,7 +284,8 @@ struct Latest {
 
 /// The newest release: the one the API's `releases/latest` names.
 fn latest<N: Net>(net: &N, time: Duration) -> Result<Version, String> {
-    let body = fetch(net, LATEST, ANSWER_BYTES, time).map_err(|error| error.to_string())?;
+    let body =
+        fetch(net, LATEST, ANSWER_BYTES, time).map_err(|error| refusal(net, LATEST, &error))?;
     let latest: Latest = serde_json::from_slice(&body)
         .map_err(|error| format!("the answer is not a release: {error}"))?;
     let version = latest
@@ -310,11 +319,12 @@ pub fn resolve<N: Net, C: Clock>(
     let sidecar = format!("{}.sha256", asset(version));
     match fetch(net, &sidecar, SIDECAR_BYTES, time) {
         Ok(_) => Ok(version.clone()),
-        Err(NetError::Status(404)) => Err(format!(
+        Err(NetError::Status { code: 404, .. }) => Err(format!(
             "grip {version} not found: no published release for {TARGET}"
         )),
         Err(error) => Err(format!(
-            "cannot confirm grip {version} is published: {error}"
+            "cannot confirm grip {version} is published: {}",
+            refusal(net, &sidecar, &error)
         )),
     }
 }
@@ -383,11 +393,11 @@ fn download<N: Net>(
                 time,
             },
         )
-        .map_err(|error| failed(&name, &error))?;
+        .map_err(|error| failed(&name, &refusal(net, &url, &error)))?;
     let actual = digest(&mut tarball).map_err(|error| failed(&name, &error))?;
     let sidecar = format!("{name}.sha256");
     let listed = fetch(net, &format!("{url}.sha256"), SIDECAR_BYTES, time)
-        .map_err(|error| failed(&sidecar, &error))?;
+        .map_err(|error| failed(&sidecar, &refusal(net, &url, &error)))?;
     let listed = String::from_utf8(listed).map_err(|_| "malformed checksum file".to_owned())?;
     if actual != expected_digest(&listed, &name)? {
         return Err(format!("checksum mismatch for {name}; nothing installed"));

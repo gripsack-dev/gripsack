@@ -37,8 +37,14 @@ pub struct NetLimits {
 pub enum NetError {
     #[error("only https URLs are requested")]
     NotHttps,
-    #[error("the server answered with status {0}")]
-    Status(u16),
+    #[error("the server answered with status {code}")]
+    Status {
+        code: u16,
+        /// The API host of the answering request, never a redirect URL or its query.
+        api: Option<String>,
+        /// Name only, from the header attached to this hop.
+        variable: Option<&'static str>,
+    },
     #[error("the body exceeds the {limit} byte limit")]
     TooLarge { limit: u64 },
     #[error("the request did not finish in time")]
@@ -46,6 +52,24 @@ pub enum NetError {
     /// Anything else: no route, a failed handshake, a broken transfer.
     #[error("{0}")]
     Other(#[source] io::Error),
+}
+
+impl NetError {
+    /// A response from `url`, which may not be the URL originally requested.
+    pub fn response(code: u16, url: &str, variable: Option<&'static str>) -> Self {
+        let api = url::Url::parse(url).ok().and_then(|url| {
+            let host = url.host_str()?;
+            (url.scheme() == "https"
+                && url.port().is_none()
+                && (host == "api.github.com" || url.path().starts_with("/api/v3/")))
+            .then(|| host.to_owned())
+        });
+        Self::Status {
+            code,
+            api,
+            variable,
+        }
+    }
 }
 
 /// What `GH_HOST` holds: the host the machine's owner bound the Enterprise
@@ -285,7 +309,8 @@ impl Net for MemNet {
         if !url.starts_with("https://") {
             return Err(NetError::NotHttps);
         }
-        if let Some(index) = sent(url, token, &self.tokens) {
+        let attached = sent(url, token, &self.tokens);
+        if let Some(index) = attached {
             state.authorized.push((url.to_owned(), index));
         }
         if let Some(error) = state.fail_next.take() {
@@ -294,6 +319,10 @@ impl Net for MemNet {
         if limits.time.is_zero() {
             return Err(NetError::TimedOut);
         }
+        let refusal = |code| {
+            let variable = attached.and_then(|index| self.credentials.variables.get(index));
+            NetError::response(code, url, variable.copied())
+        };
         match self.answers.get(url) {
             Some(Canned::Body(body)) if body.len() as u64 > limits.bytes => {
                 Err(NetError::TooLarge {
@@ -301,8 +330,8 @@ impl Net for MemNet {
                 })
             }
             Some(Canned::Body(body)) => Ok(Cursor::new(body.clone())),
-            Some(Canned::Status(status)) => Err(NetError::Status(*status)),
-            None => Err(NetError::Status(404)),
+            Some(Canned::Status(code)) => Err(refusal(*code)),
+            None => Err(refusal(404)),
         }
     }
 
@@ -338,15 +367,15 @@ mod tests {
     #[test]
     fn an_injected_failure_is_reported_once_and_every_request_is_recorded() {
         let net = MemNet::new().serve("https://h.test/a", "a");
-        net.fail_next(NetError::Status(503));
+        net.fail_next(NetError::response(503, "https://h.test/a", None));
         assert!(matches!(
             net.get("https://h.test/a", None, &[], LIMITS),
-            Err(NetError::Status(503))
+            Err(NetError::Status { code: 503, .. })
         ));
         net.get("https://h.test/a", None, &[], LIMITS).unwrap();
         assert!(matches!(
             net.get("https://h.test/b", None, &[], LIMITS),
-            Err(NetError::Status(404))
+            Err(NetError::Status { code: 404, .. })
         ));
         assert_eq!(
             net.requests(),

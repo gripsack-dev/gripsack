@@ -866,7 +866,7 @@ fn a_refused_request_says_which_token_it_carried_or_what_to_set() {
         "no token was sent: GH_HOST is unset; set GH_HOST=ghe.corp.example and GH_ENTERPRISE_TOKEN";
     const OTHER: &str = "no token was sent: GH_HOST is other.corp.example; set GH_HOST=ghe.corp.example and GH_ENTERPRISE_TOKEN";
     const TOKEN: &str = "no token was sent: set GH_ENTERPRISE_TOKEN";
-    const CARRIED: &str = "the request carried the token from GH_ENTERPRISE_TOKEN: check that it is valid and may read the repository";
+    const CARRIED: &str = "the token from GH_ENTERPRISE_TOKEN was refused: check that it is valid and may read the repository";
     let manifest = "[tools]\ntool = { github = \"o/r\", host = \"ghe.corp.example\" }\n";
     let world = World::new(manifest);
     let body = script();
@@ -932,7 +932,7 @@ fn a_refused_request_says_which_token_it_carried_or_what_to_set() {
     assert_eq!(
         report.diagnostics()[0].help.as_deref(),
         Some(
-            "the request carried the token from GH_TOKEN: check that it is valid and may read the repository"
+            "the token from GH_TOKEN was refused: check that it is valid and may read the repository"
         )
     );
     let report = public
