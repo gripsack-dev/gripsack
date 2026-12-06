@@ -16,6 +16,10 @@ User-visible changes per release. Design decisions live in the
 
 **1.0.1:** `grip lock` and `grip update` show which packages changed inside a Conda tool, even when the tool itself stayed at the same version ([#628](https://github.com/gripsack-dev/gripsack/issues/628)).
 
+### Fixed
+
+- `grip apply --locked` now reports a tool download failure with its original diagnostic and help. A mirror serving different bytes is `E0301`, not a state-directory error ([#599](https://github.com/gripsack-dev/gripsack/issues/599)).
+
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
 A clean break from 0.x: it reads `gripsack.toml` and nothing written by
