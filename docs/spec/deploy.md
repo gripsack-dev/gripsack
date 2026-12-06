@@ -181,12 +181,22 @@ The last row is why `ClearPending` syncs. gc, and the pruning an `apply` ends wi
 
 A hook is **due** when `hooks/NAME` is absent or is not the digest of the hook: its script, its variables and the tools it names. Every `apply`, every `rollback` and every recovery ends by running the hooks of the current generation that are due, in name order, after `pending` is removed. An `apply` that finds nothing else to do runs them too.
 
+A hook variable that names a `path:` tool resolves into its live workspace directory ([env.md](env.md)). Editing a file there does not by itself make the hook due: the tool's contents are not part of the hook digest. When the hook next runs, it reads the current files.
+
 | Rule | Why |
 |---|---|
 | `hooks/NAME` is removed, and the removal synced, before the hook starts; it is written when the hook exits 0 | A hook that failed, or that a crash or a signal cut short, has no record: it is due at every `apply` until it succeeds (`E0505` each time; the generation stands and the other hooks still run) |
 | A converge that starts from no generation (`pending` is `0`) removes every `hooks/NAME` after its `Sync` and before `ClearPending`: the first apply, and the repair of an equal manifest | A home that had to be repaired may have lost what its hooks did, and no destination shows that: a machine was rebuilt and its state directory outlived its `$HOME` ([machines.md](machines.md)). A crash before `ClearPending` leaves `pending` at `0` and recovery removes them again; after it they are gone |
 
 So a hook runs at least once for the home it is applied to, and again whenever it changes. The cost is stated: removing one deployed copy and applying runs every hook, which is why a hook must be harmless to repeat. With every destination `met` and every hook recorded, an apply of an equal manifest writes nothing (`T7`), and `grip plan --check` exits 0 only then ([cli.md](cli.md)). See D-0038.
+
+**The launch environment.** The hook starts in the home directory with `HOME`, `GRIP_ENV` and `PATH` (in order: `$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin`, not the caller's `PATH`). It receives these variables from the process running `grip`, only if set:
+
+- `USER`, `LOGNAME`, `LANG`, `LC_*` (a nonempty suffix of ASCII letters, digits or underscores), `TERM`, `SSH_AUTH_SOCK`;
+- `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lower-case spellings;
+- `SSL_CERT_FILE` and `SSL_CERT_DIR`.
+
+The applied environment's `[env]` overrides these defaults, and the hook's own `env` wins last, by exact name. No other variable is passed through: in particular, no GitHub token, loader setting or arbitrary secret. A hook is trusted workspace code: it can use the forwarded SSH agent and read a password embedded in a proxy URL. Do not print secrets in a hook's error output. Gripsack does not save these caller values in the workspace, store, generation or success record. They are read for the invocation, not added to the hook's digest: a changed socket alone does not run a successful hook again.
 
 **The interpreter** is read from the script's first line by `home_plan`, so `grip check` answers for every environment on any machine. The line says where the interpreter comes from: `env` is the environment, a path is the machine. The script is passed as an argument and need not be executable.
 

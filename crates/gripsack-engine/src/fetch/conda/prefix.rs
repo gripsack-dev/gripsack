@@ -19,14 +19,16 @@
 //! Nothing of a package's `info/` reaches the prefix, and no script is run.
 
 use super::relocate::{self, HAS_PREFIX, PATHS_JSON, Placeholder, RelocateError, Rewrites};
+use crate::fetch::unpack::{LinkNode, UnpackError, validate_prefix_symlink};
 use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
 use crate::store::object::{self, Staged};
 use crate::store::{Area, Home, Sha256, StoreError, tree};
 use gripsack_manifest::names;
 use serde::Deserialize;
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Where a prefix records its packages, one line each: the archive's
 /// SHA-256, a space, the SHA-256 of its tree.
@@ -40,6 +42,16 @@ const EXECUTABLE: Permissions = Permissions::new(0o700);
 
 #[derive(Debug, thiserror::Error)]
 pub enum PrefixError {
+    #[error(
+        "package `{package}` links {path:?} to {target:?}: {reason} in the assembled prefix (packages: {packages})"
+    )]
+    InvalidLink {
+        package: String,
+        path: PathBuf,
+        target: PathBuf,
+        reason: &'static str,
+        packages: String,
+    },
     #[error("package {archive}: {source}")]
     Relocate {
         archive: Sha256,
@@ -60,6 +72,7 @@ impl PrefixError {
     /// The diagnostic's code in docs/spec/cli.md.
     pub fn code(&self) -> Option<&'static str> {
         match self {
+            Self::InvalidLink { .. } => Some("E0303"),
             Self::Relocate { .. }
             | Self::NoPython { .. }
             | Self::Link { .. }
@@ -94,7 +107,8 @@ pub fn prefix_digest<'a>(archives: impl IntoIterator<Item = &'a Sha256>) -> Sha2
 /// and its tree digest when it is known (the call that published it
 /// returned it); otherwise it is computed from the object.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Part {
+pub struct Part<'a> {
+    pub name: &'a str,
     pub archive: Sha256,
     pub tree: Option<Sha256>,
 }
@@ -313,15 +327,17 @@ fn split(path: &str) -> (Vec<&str>, &str) {
 }
 
 /// Lay one package into the staged prefix.
-fn lay<F: Fs>(
+fn lay<'a, F: Fs>(
     caps: &PrefixCaps<'_, F>,
     staged: &F::Dir,
     package: &F::Dir,
     layout: &Layout,
     prefix: &[u8],
-    archive: Sha256,
+    part: &Part<'a>,
+    links: &mut BTreeMap<String, &'a str>,
 ) -> Result<(), PrefixError> {
     let fs = caps.fs;
+    let archive = part.archive;
     let mut found = Vec::new();
     items(fs, package, "", archive, &mut found)?;
     for item in found {
@@ -340,6 +356,7 @@ fn lay<F: Fs>(
             ObjectKind::Symlink => {
                 vacate(fs, to_dir, &to)?;
                 fs.symlink(to_dir, &to, &fs.read_link(from_dir, &from)?)?;
+                links.insert(target, part.name);
             }
             ObjectKind::File => {
                 vacate(fs, to_dir, &to)?;
@@ -401,7 +418,7 @@ fn lay<F: Fs>(
 /// `E0307` for a package that cannot be laid out (a rewrite that does not
 /// fit, a `noarch: python` package without Python); the store's errors.
 pub fn build<F: Fs>(
-    parts: &[Part],
+    parts: &[Part<'_>],
     python: Option<&str>,
     caps: &PrefixCaps<'_, F>,
 ) -> Result<Sha256, PrefixError> {
@@ -424,7 +441,7 @@ pub fn build<F: Fs>(
 
 fn fill<F: Fs>(
     staged: &Staged<F::Dir>,
-    parts: &[Part],
+    parts: &[Part<'_>],
     python: Option<&str>,
     digest: &Sha256,
     caps: &PrefixCaps<'_, F>,
@@ -433,6 +450,7 @@ fn fill<F: Fs>(
     let prefix = caps.store.join(digest.to_string());
     let prefix = prefix.as_os_str().as_encoded_bytes();
     let mut record = BTreeMap::new();
+    let mut links = BTreeMap::new();
     for part in parts {
         let package = fs.open_dir(caps.home.store(), &part.archive.name()?)?;
         let tree = match part.tree {
@@ -441,7 +459,15 @@ fn fill<F: Fs>(
         };
         record.insert(part.archive, tree);
         let layout = layout(fs, &package, part.archive, python)?;
-        lay(caps, staged.root(), &package, &layout, prefix, part.archive)?;
+        lay(
+            caps,
+            staged.root(),
+            &package,
+            &layout,
+            prefix,
+            part,
+            &mut links,
+        )?;
     }
     let (dirs, last) = split(RECORD);
     let dir = made(fs, staged.root(), &dirs)?;
@@ -453,6 +479,62 @@ fn fill<F: Fs>(
     let name = Name::new(last)?;
     vacate(fs, dir, &name)?;
     write_new(fs, dir, &name, text.as_bytes(), false)?;
+    validate_links(fs, staged.root(), links, parts)
+}
+
+/// Look up a resolved path component-wise without following any link. A later
+/// package may have replaced an entire subtree containing an earlier link.
+fn node<F: FsRead>(fs: &F, root: &F::Dir, path: &Path) -> io::Result<Option<LinkNode<'static>>> {
+    let mut dir = None;
+    let mut parts = path.iter().peekable();
+    while let Some(part) = parts.next() {
+        let name = Name::new(part)?;
+        let parent = dir.as_ref().unwrap_or(root);
+        let kind = match fs.metadata(parent, &name) {
+            Ok(metadata) => metadata.kind,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        if parts.peek().is_none() {
+            return Ok(Some(match kind {
+                ObjectKind::Dir => LinkNode::Directory,
+                ObjectKind::Symlink => LinkNode::Symlink(Cow::Owned(fs.read_link(parent, &name)?)),
+                ObjectKind::File | ObjectKind::Other => LinkNode::File,
+            }));
+        }
+        if kind != ObjectKind::Dir {
+            return Ok(None);
+        }
+        dir = Some(fs.open_dir(parent, &name)?);
+    }
+    Ok(Some(LinkNode::Directory))
+}
+
+fn validate_links<F: FsRead>(
+    fs: &F,
+    root: &F::Dir,
+    links: BTreeMap<String, &str>,
+    parts: &[Part<'_>],
+) -> Result<(), PrefixError> {
+    for (path, owner) in links {
+        let path = Path::new(&path);
+        let Some(LinkNode::Symlink(target)) = node(fs, root, path)? else {
+            continue; // Overwritten by a later package or a generated file.
+        };
+        match validate_prefix_symlink(path, &target, |p| Ok(node(fs, root, p)?)) {
+            Ok(()) => {}
+            Err(UnpackError::UnsafeArchive { reason, .. }) => {
+                return Err(PrefixError::InvalidLink {
+                    package: owner.to_owned(),
+                    path: path.to_owned(),
+                    target: target.into_owned(),
+                    reason,
+                    packages: parts.iter().map(|p| p.name).collect::<Vec<_>>().join(", "),
+                });
+            }
+            Err(error) => return Err(StoreError::from(error).into()),
+        }
+    }
     Ok(())
 }
 

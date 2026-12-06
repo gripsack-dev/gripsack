@@ -24,6 +24,9 @@ use crate::store::{Area, Sha256, object};
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Help shared by locking and fetching a Conda package that failed admission.
+pub const UNSAFE_PACKAGE_HELP: &str = "this is a packaging error: report the refused entry to the channel maintainer or select a corrected package";
+
 /// Why a Conda tool was not locked or its prefix not built.
 #[derive(Debug, thiserror::Error)]
 pub enum CondaError {
@@ -190,9 +193,10 @@ pub fn ensure_prefix<F: Fs, N: Net, P: Spool>(
     } else {
         Vec::new()
     };
-    let parts: Vec<Part> = packages
+    let parts: Vec<Part<'_>> = packages
         .iter()
         .map(|package| Part {
+            name: &package.name,
             archive: package.sha256,
             tree: made
                 .iter()

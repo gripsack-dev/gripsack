@@ -7,6 +7,7 @@ program, and what `grip` infers from it is checked against the archive.
 import tomllib
 
 import pytest
+from conftest import grip
 from github import ENTERPRISE, Github, Release
 
 HELLO = "acme/hello"
@@ -37,6 +38,28 @@ def block(directory, name: str) -> str:
     start = text.index(f'[[tool]]\nname = "{name}"')
     end = text.find("[[tool]]", start + 1)
     return text[start:] if end < 0 else text[start:end]
+
+
+@pytest.mark.parametrize("inside", [True, False], ids=["in-workspace", "outside-workspace"])
+def test_local_tool_refuses_the_first_link_in_its_directory(sandbox, inside):
+    text = '[tools]\nlocal = "path:vendor/alias/bin"\n'
+    directory = project(sandbox, text)
+    vendor = directory / "vendor"
+    vendor.mkdir()
+    physical = (directory if inside else sandbox) / "tree"
+    (physical / "bin").mkdir(parents=True)
+    (vendor / "alias").symlink_to("second")
+    (vendor / "second").symlink_to(physical)
+
+    result = grip("lock", cwd=directory)
+    assert result.returncode == 2
+    assert "error[E0404]" in result.stderr
+    assert f"through symlink `{vendor}/alias`" in result.stderr
+    assert "physical directory relative to the workspace" in result.stderr
+    assert not (directory / "gripsack.lock").exists()
+    if inside:
+        (directory / "gripsack.toml").write_text(text.replace("vendor/alias", "tree"))
+        assert grip("lock", cwd=directory).returncode == 0
 
 
 def test_a_github_tool_is_locked_and_the_lock_round_trips(sandbox, github):

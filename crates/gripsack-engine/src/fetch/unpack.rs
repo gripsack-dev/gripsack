@@ -25,6 +25,8 @@ use gripsack_kernel::tree::Kind;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
+pub(crate) use links::{LinkNode, validate_prefix_symlink};
+
 #[derive(Debug, thiserror::Error)]
 pub enum UnpackError {
     #[error("io: {0}")]
@@ -182,7 +184,12 @@ fn plain<S: Fs, R: Read + Seek>(
     let empty_tar =
         bare_name.ends_with(".tar") && prefix.len() == 512 && prefix.iter().all(|byte| *byte == 0);
     if tar || empty_tar {
-        tar::extract(root, file, limits)?;
+        tar::extract(
+            root,
+            std::slice::from_mut(file),
+            limits,
+            links::Scope::Complete,
+        )?;
         return Ok(Payload::Archive);
     }
     let relative = paths::relative(Path::new(bare_name))?;

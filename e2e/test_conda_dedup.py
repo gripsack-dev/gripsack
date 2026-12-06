@@ -110,3 +110,43 @@ def test_shared_package(sandbox, host):
     for prefix in (first, second):
         record = (prefix / "conda-meta/gripsack-packages").read_text()
         assert channel.sha256("libgreet") in record
+
+
+def split_tmux(host, sandbox, target):
+    # Model the conda-forge split. The fixture command reads its version through
+    # the library link so a successful invocation proves the target is usable.
+    command = f'#!/bin/sh\n[ "$#" = 1 ] && [ "$1" = -V ] && cat "{PLACEHOLDER}/lib/libgomp.so.1"\n'
+    packages = [
+        Package("tmux", "3.5", {"bin/tmux": (command.encode(), 0o755)},
+                depends=["_openmp_mutex", "libgomp"], rewritten=["bin/tmux"]),
+        Package("_openmp_mutex", "1.0", {}, symlinks={"lib/libgomp.so.1": target}),
+        Package("libgomp", "1.0", {"lib/libgomp.so.1.0.0": (b"tmux 3.5\n", 0o644)}),
+    ]
+    channel = Channel(host, packages)
+    api = project(sandbox, channel, f'tmux = {{ conda = "tmux", channels = ["{channel.url}"] }}\n')
+    prefix = store(sandbox) / prefix_digest([channel.sha256(package.name) for package in packages])
+    return api, prefix
+
+
+def test_conda_split_tmux_runs(sandbox, host):
+    api, prefix = split_tmux(host, sandbox, "libgomp.so.1.0.0")
+    locked = run("lock", cwd=api, host=host, env=env(host), timeout=180)
+    assert locked.returncode == 0, locked.stderr
+    assert (api / "gripsack.lock").is_file()
+    assert os.readlink(prefix / "lib/libgomp.so.1") == "libgomp.so.1.0.0"
+    result = run("run", "--", "tmux", "-V", cwd=api, host=host, env=env(host))
+    assert (result.returncode, result.stdout) == (0, "tmux 3.5\n"), result.stderr
+
+
+@pytest.mark.parametrize("target", ["../../escape", "missing.so"])
+def test_conda_split_tmux_refused(sandbox, host, target):
+    api, prefix = split_tmux(host, sandbox, target)
+    result = run("lock", cwd=api, host=host, env=env(host), timeout=180)
+    assert result.returncode == 2, result.stderr
+    assert "error[E0303]" in result.stderr
+    assert "lib/libgomp.so.1" in result.stderr
+    if target == "missing.so":
+        assert all(name in result.stderr for name in ("_openmp_mutex", "libgomp", target, "assembled prefix"))
+    assert "again" not in result.stderr.lower() and "retry" not in result.stderr.lower()
+    assert not (api / "gripsack.lock").exists()
+    assert not prefix.exists()

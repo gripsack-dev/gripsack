@@ -3,7 +3,7 @@
 use super::{
     UnpackError,
     budget::Budget,
-    links::{Graph, Kind},
+    links::{Graph, Kind, Scope},
     paths::{self, Root},
 };
 use crate::fetch::limits::FetchLimits;
@@ -25,8 +25,30 @@ pub(super) fn length<R: Seek>(file: &mut R) -> std::io::Result<u64> {
 
 pub(super) fn extract<S: Fs, R: Read + Seek>(
     root: &Root<'_, S>,
+    files: &mut [R],
+    limits: FetchLimits,
+    scope: Scope,
+) -> Result<(), UnpackError> {
+    let mut graph = Graph::new(limits);
+    for file in &mut *files {
+        admit(file, limits, &mut graph)?;
+    }
+    graph.validate(scope)?;
+    let mut budget = Budget::new(limits);
+    // Plan all members together: the two tars of a modern Conda package
+    // share one root, including each other's links and regular files.
+    for pass in [Pass::Files, Pass::HardLinks, Pass::Symlinks] {
+        for file in &mut *files {
+            materialize(root, file, pass, &mut budget)?;
+        }
+    }
+    Ok(())
+}
+
+fn admit<R: Read + Seek>(
     file: &mut R,
     limits: FetchLimits,
+    graph: &mut Graph,
 ) -> Result<(), UnpackError> {
     if length(file)? > limits.expanded_bytes.get() {
         return Err(UnpackError::PayloadTooLarge {
@@ -64,7 +86,6 @@ pub(super) fn extract<S: Fs, R: Read + Seek>(
         }
     }
     file.seek(SeekFrom::Start(0))?;
-    let mut graph = Graph::new(limits);
     for entry in ::tar::Archive::new(&mut *file).entries_with_seek()? {
         let entry = entry?;
         let kind = entry.header().entry_type().as_byte();
@@ -99,59 +120,62 @@ pub(super) fn extract<S: Fs, R: Read + Seek>(
         };
         graph.insert(path, node)?;
     }
-    graph.validate()?;
-    let mut budget = Budget::new(limits);
-    // Hard links may precede their regular targets. Symlinks are last so no
-    // following operation can address an archive-created link as a parent.
-    for pass in [Pass::Files, Pass::HardLinks, Pass::Symlinks] {
-        file.seek(SeekFrom::Start(0))?;
-        for entry in ::tar::Archive::new(&mut *file).entries()? {
-            let mut entry = entry?;
-            let kind = entry.header().entry_type().as_byte();
-            if matches!(kind, b'g' | b'x' | b'L' | b'K') {
-                continue;
-            }
-            let path = paths::relative(&entry.path()?)?;
-            if path.as_os_str().is_empty() && kind == b'5' {
-                continue;
-            }
-            match (pass, kind) {
-                (Pass::Files, b'5') => root.directories(&path)?,
-                (Pass::Files, 0 | b'0' | b'7') => {
-                    let mut output = root.file(&path)?;
-                    let copied = budget.copy(&mut entry, |part| {
-                        root.storage().write(&mut output, part).map_err(Into::into)
-                    })?;
-                    if copied != entry.size() {
-                        return Err(paths::violation(
-                            &path,
-                            "tar entry size changed during extraction",
-                        ));
-                    }
-                    // Mode bits above 0o777 (setuid, setgid, sticky) are dropped.
-                    root.storage()
-                        .set_mode(&output, Permissions::new(entry.header().mode()? & 0o777))?;
+    Ok(())
+}
+
+fn materialize<S: Fs, R: Read + Seek>(
+    root: &Root<'_, S>,
+    file: &mut R,
+    pass: Pass,
+    budget: &mut Budget,
+) -> Result<(), UnpackError> {
+    file.seek(SeekFrom::Start(0))?;
+    for entry in ::tar::Archive::new(&mut *file).entries()? {
+        let mut entry = entry?;
+        let kind = entry.header().entry_type().as_byte();
+        if matches!(kind, b'g' | b'x' | b'L' | b'K') {
+            continue;
+        }
+        let path = paths::relative(&entry.path()?)?;
+        if path.as_os_str().is_empty() && kind == b'5' {
+            continue;
+        }
+        match (pass, kind) {
+            (Pass::Files, b'5') => root.directories(&path)?,
+            (Pass::Files, 0 | b'0' | b'7') => {
+                let mut output = root.file(&path)?;
+                let copied = budget.copy(&mut entry, |part| {
+                    root.storage().write(&mut output, part).map_err(Into::into)
+                })?;
+                if copied != entry.size() {
+                    return Err(paths::violation(
+                        &path,
+                        "tar entry size changed during extraction",
+                    ));
                 }
-                (Pass::HardLinks, b'1') => {
-                    let target = entry
-                        .link_name()?
-                        .ok_or_else(|| paths::violation(&path, "hard link has no target"))?;
-                    let target = paths::link_target(&path, &target, true)?;
-                    // The port has no hard link: the payload gets its own copy.
-                    let (bytes, mode) = root.contents(&target)?;
-                    budget.bytes(bytes.len() as u64)?;
-                    let mut output = root.file(&path)?;
-                    root.storage().write(&mut output, &bytes)?;
-                    root.storage().set_mode(&output, mode)?;
-                }
-                (Pass::Symlinks, b'2') => {
-                    let target = entry
-                        .link_name()?
-                        .ok_or_else(|| paths::violation(&path, "symlink has no target"))?;
-                    root.symlink(&path, &target)?;
-                }
-                _ => {}
+                // Mode bits above 0o777 (setuid, setgid, sticky) are dropped.
+                root.storage()
+                    .set_mode(&output, Permissions::new(entry.header().mode()? & 0o777))?;
             }
+            (Pass::HardLinks, b'1') => {
+                let target = entry
+                    .link_name()?
+                    .ok_or_else(|| paths::violation(&path, "hard link has no target"))?;
+                let target = paths::link_target(&path, &target, true)?;
+                // The port has no hard link: the payload gets its own copy.
+                let (bytes, mode) = root.contents(&target)?;
+                budget.bytes(bytes.len() as u64)?;
+                let mut output = root.file(&path)?;
+                root.storage().write(&mut output, &bytes)?;
+                root.storage().set_mode(&output, mode)?;
+            }
+            (Pass::Symlinks, b'2') => {
+                let target = entry
+                    .link_name()?
+                    .ok_or_else(|| paths::violation(&path, "symlink has no target"))?;
+                root.symlink(&path, &target)?;
+            }
+            _ => {}
         }
     }
     Ok(())
