@@ -55,6 +55,18 @@ A disposable, instrumented debug build of the 1.0.1 tree and a matched build wit
 
 The median decrease was 4.275 s wall and 3.177 s inside fsync on links, and 7.389 s wall and 5.640 s inside fsync on copies. The candidate linked runs ranged from 5.340 to 45.206 s. Six interleaved changes retained the default five generations. Later runs pruned one generation (five additional fsyncs). Comparing like retention states removes exactly 3,998 calls in either mode, two per known home object. The other linked-generation work still runs. Each mode's clean candidate store passed `doctor --store` and deliberately corrupted content produced E0601. The repository's corruption-and-repair e2e also passed. [Uninstrumented release and descriptor traces](https://github.com/gripsack-dev/gripsack/issues/469#issuecomment-7464547489).
 
+For 96 fresh files plus the same 54 commands, the control and lookup needed identical flush counts (881 linked, 877 copied). Three-run first-apply wall medians were 6.837 → 4.605 s for links and 6.910 → 5.446 s for copies, with no admission hits. Unchanged remained at zero flushes. In 2,000-file debug runs, unchanged wall medians were 197 → 205 ms and 257 → 330 ms respectively. The equal-manifest path returns before the lookup. The variation does not distinguish a warm regression or improvement.
+
+A separate same-filesystem Python experiment measured inspection, hashing and materializing leaves, excluding publication and barriers. Three repetitions used 2,000 regular files under one directory and an on-disk state-directory index with a conservative one-second racy window.
+
+| Strategy | First / unchanged / one changed (ms) | Source reads, one changed | Leaves materialized, one changed |
+|---|---:|---:|---:|
+| Hash and lookup per leaf | 116.3 / 38.1 / 35.6 | 2,000 | 1 |
+| State-directory metadata index | 108.6 / 18.8 / 21.6 | 1 | 1 |
+| One directory object | 95.5 / 37.0 / 99.9 | 2,000 | 2,000 |
+
+The index avoided 2,000 source reads on an unchanged, clean snapshot. Its 19.3 ms difference from per-leaf hashing in this experiment is not a measured saving in the current Rust CLI. The coarse representation materialized every sibling on a sparse edit. A mixed private/public tree or larger source files require their own fixture.
+
 The first increment recommends the existing plan digest plus an area-specific lookup. This requires no index writer or additional filesystem timestamp assumption.
 
 Use fresh, unchanged, one-of-2,000 and preseeded states in both deployment modes. Verify generation references, file bytes, modes, symlink targets, missing and private-only objects, a root mode recovered after a crash, concurrent GC exclusion, and the existing `doctor --store` corruption witness. Assert that a race-created object still uses the existing no-replace collision path. Before a metadata feature, add same-size same-tick rewrites, changed execute bits, rename replacement, symlinks, timestamp rollback and unsupported mounts. Owner Buildbot qualifies any accepted integration.
