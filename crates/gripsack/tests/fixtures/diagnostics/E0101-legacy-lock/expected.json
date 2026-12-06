@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0101","severity":"error","message":"this JSON lock was written by grip before 1.0","file":"gripsack.lock","start":3,"end":4,"line":2,"column":3,"notes":[],"help":"move `gripsack.lock` away, then run `grip lock`"}]}

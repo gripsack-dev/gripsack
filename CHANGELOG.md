@@ -4,7 +4,9 @@ User-visible changes per release. Design decisions live in the
 [RFC registry](docs/rfcs/README.md); this file is for "what's new for me".
 
 
-## [Unreleased]
+## [Unreleased] — 1.0.1
+
+- `grip check` gives one message for a pre-1.0 JSON `gripsack.lock`: move it away and run `grip lock` to write a new one ([#625](https://github.com/gripsack-dev/gripsack/issues/625)).
 
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 

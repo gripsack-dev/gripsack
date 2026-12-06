@@ -631,6 +631,7 @@ fn run(fixture: &Path) -> (String, String, Vec<Code>) {
     (String::from_utf8(stderr).unwrap(), json, codes)
 }
 
+// claim: LOCK-15
 // claim: CLI-2
 #[test]
 fn every_code() {

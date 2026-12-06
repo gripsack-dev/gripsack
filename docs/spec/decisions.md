@@ -420,3 +420,7 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - The kernel's `capture` (Lean, `proofs/Kernel/Capture.lean`) says when a capture may be requested and when that authority is spent.
 
 **Rejected.** Verifying and deleting a quarantined tree (#586's first proposal). Nothing a process sees at a public path can prove the tree is still Gripsack's, so the delete itself was the hazard. home-manager's backup-aside is the precedent.
+
+### D-0089 Recognise the old lock without reading it (2026-12-06)
+
+**Decision.** A leading `{` after JSON whitespace cannot begin a TOML document. The lock reader gives one actionable `E0101` at that byte, before TOML error recovery. This is still a syntax refusal, not a new version of the lock. Parsing JSON to identify its fields would do unnecessary work and contradict D-0036.
