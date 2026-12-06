@@ -113,24 +113,27 @@ impl HttpFailure {
     /// What to check when the server refused: the token that was sent, by
     /// the name of its variable, or the variables that would supply one.
     fn hint(&self) -> Option<String> {
-        if !matches!(
-            self.kind,
-            HttpFailureKind::Status(401 | 403 | 404)
-                | HttpFailureKind::RateLimited(_)
-                | HttpFailureKind::LoginPage
-        ) {
+        if self.attempts == 0
+            || !matches!(
+                self.kind,
+                HttpFailureKind::Status(401 | 403 | 404)
+                    | HttpFailureKind::RateLimited(_)
+                    | HttpFailureKind::LoginPage
+            )
+        {
             return None;
         }
+        let url = self.effective_url.as_ref().unwrap_or(&self.url);
         if let Some(variable) = self.token {
             Some(format!(
                 "the request carried the token from {variable}; check that it is valid, its scopes and the server's rate limit"
             ))
-        } else if self.url.starts_with("https://api.github.com/") {
+        } else if url.starts_with("https://api.github.com/") {
             Some(
                 "no token was sent; GH_TOKEN or GITHUB_TOKEN supplies one (anonymous requests are limited to 60 an hour per address)"
                     .into(),
             )
-        } else if self.url.contains("/api/v3/") {
+        } else if url.contains("/api/v3/") {
             Some(
                 "no token was sent; GH_ENTERPRISE_TOKEN supplies one for the host GH_HOST names"
                     .into(),

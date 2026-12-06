@@ -144,6 +144,7 @@ class Github:
         # (host, path) -> the URL it redirects to; (host, path) -> a file.
         self.redirects: dict[tuple[str, str], str] = {}
         self.files: dict[tuple[str, str], bytes] = {}
+        self.statuses: dict[tuple[str, str], int] = {}
         # A private host and its token: a request without one is 404, with
         # another 401.
         self.private: dict[str, str] = {}
@@ -180,6 +181,8 @@ class Github:
 
             def do_GET(self):
                 host, path = self._seen()
+                if (host, path) in owner.statuses:
+                    return self._send(owner.statuses[host, path])
                 if self._refused(host):
                     return
                 if host == GIT and owner.repositories is not None:

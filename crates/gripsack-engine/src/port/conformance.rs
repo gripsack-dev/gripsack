@@ -452,7 +452,7 @@ pub fn net_transfers<N: Net>(net: &N, served: Served<'_>) {
     // an error status is that status
     assert!(matches!(
         net.get(served.absent, None, &[], limits(1 << 20)),
-        Err(NetError::Status(404))
+        Err(NetError::Status { code: 404, .. })
     ));
 }
 

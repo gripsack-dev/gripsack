@@ -56,17 +56,56 @@ pub fn token_help<N: Net>(
     host: Option<&str>,
     error: &NetError,
 ) -> Option<String> {
-    let NetError::Status(_) = error else {
+    let NetError::Status {
+        code,
+        api,
+        variable,
+    } = error
+    else {
         return None;
     };
-    let credentials = net.credentials();
-    if let Some(index) = bearer(url.as_bytes(), net.tokens()) {
-        let variable = credentials.variables.get(index)?;
+    let denied = matches!(code, 401 | 403);
+    if let Some(variable) = variable {
+        if denied {
+            return Some(format!(
+                "the token from {variable} was refused: check that it is valid and may read the repository"
+            ));
+        }
         return Some(format!(
             "the request carried the token from {variable}: check that it is valid and may read the repository"
         ));
     }
-    let host = host?;
+    let credentials = net.credentials();
+    let Some(api) = api.as_deref() else {
+        return (denied
+            && (host.is_some()
+                || url.starts_with("https://github.com/")
+                || url.starts_with("https://api.github.com/")))
+        .then(|| "no token was sent: GitHub tokens are only sent to their own API".to_owned());
+    };
+    // A redirect can reach an API for which a token is already configured
+    // without being allowed to gain that token.
+    if denied
+        && net.tokens().iter().any(|prefix| {
+            prefix
+                .strip_prefix("https://")
+                .and_then(|rest| rest.split_once('/'))
+                .is_some_and(|(configured, _)| configured == api)
+        })
+    {
+        return Some(format!(
+            "no token was sent to {api}: a redirect cannot acquire a GitHub token"
+        ));
+    }
+    if api == "api.github.com" {
+        return denied.then(|| {
+            "no token was sent (set GH_TOKEN or GITHUB_TOKEN for api.github.com)".to_owned()
+        });
+    }
+    if host != Some(api) && !matches!(&credentials.host, TokenHost::Named(named) if named == api) {
+        return None;
+    }
+    let host = api;
     let set = format!("set GH_HOST={host} and GH_ENTERPRISE_TOKEN");
     match &credentials.host {
         TokenHost::Unset => Some(format!("no token was sent: GH_HOST is unset; {set}")),
@@ -77,9 +116,13 @@ pub fn token_help<N: Net>(
             Some(format!("no token was sent: GH_HOST is {named}; {set}"))
         }
         TokenHost::Named(_) => {
-            let api = format!("https://{host}/api/v3/");
-            let held = net.tokens().contains(&api);
-            (!held).then(|| String::from("no token was sent: set GH_ENTERPRISE_TOKEN"))
+            if denied {
+                Some(format!(
+                    "no token was sent (set GH_ENTERPRISE_TOKEN or GITHUB_ENTERPRISE_TOKEN for {host})"
+                ))
+            } else {
+                Some(String::from("no token was sent: set GH_ENTERPRISE_TOKEN"))
+            }
         }
     }
 }
@@ -210,9 +253,10 @@ mod tests {
     fn a_refused_request_says_which_token_it_carried_or_what_to_set() {
         const HOST: &str = "ghe.corp.example";
         let route = "https://ghe.corp.example/api/v3/repos/o/r/releases/assets/7";
-        let denied = NetError::Status(404);
         let help = |net: &MemNet, url: &str, host: Option<&str>| {
-            token_help(net, url, host, &denied).unwrap_or_default()
+            let variable = bearer(url.as_bytes(), net.tokens())
+                .and_then(|index| net.credentials().variables.get(index).copied());
+            token_help(net, url, host, &NetError::response(404, url, variable)).unwrap_or_default()
         };
         let named = |host: &str| TokenHost::Named(host.to_owned());
 
@@ -266,14 +310,22 @@ mod tests {
         assert_eq!(
             token_help(
                 &MemNet::new(),
-                "https://api.github.com/repos/o/r",
+                PUBLIC,
                 None,
-                &denied
+                &NetError::response(404, PUBLIC, None)
             ),
             None
         );
         let mirrored = "https://mirror.corp.example/ghe/repos/o/r/releases/assets/7";
-        assert_eq!(token_help(&both, mirrored, Some(HOST), &denied), None);
+        assert_eq!(
+            token_help(
+                &both,
+                mirrored,
+                Some(HOST),
+                &NetError::response(404, mirrored, None)
+            ),
+            None
+        );
         for error in [
             NetError::TimedOut,
             NetError::NotHttps,

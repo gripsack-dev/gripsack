@@ -144,6 +144,17 @@ const SCENES: &[(&str, Set)] = &[
         }
         scene.serve(ARCHIVE_URL, builder.into_inner().unwrap());
     }),
+    ("E0305-apply-github-auth", |scene| {
+        home_workspace(scene);
+        scene.net = MemNet::new()
+            .gh_host(gripsack_engine::port::TokenHost::Named(
+                "ghe.corp.example".into(),
+            ))
+            .status(
+                "https://ghe.corp.example/api/v3/repos/acme/corp/releases/assets/54791",
+                401,
+            );
+    }),
     // The machine's mirror serves other bytes than the lock names.
     ("E0301-through-a-mirror", |scene| {
         machine_mirror(scene);

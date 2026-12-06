@@ -460,9 +460,7 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                 helper: caps.helper,
             };
             if !resolved.tools.is_empty() {
-                env::sync(&resolved, &sync).map_err(|error| {
-                    Report::one(Diagnostic::new(Code::StateDirectory, error.to_string()))
-                })?;
+                env::sync(&resolved, &sync).map_err(|error| super::env::failure(&error))?;
             }
             let consent = match take_over {
                 None => Consent::default(),

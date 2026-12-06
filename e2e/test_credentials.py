@@ -29,7 +29,7 @@ BOTH = {"GH_TOKEN": PUBLIC, "GH_HOST": ENTERPRISE, "GH_ENTERPRISE_TOKEN": PRIVAT
 UNSET = f"help: no token was sent: GH_HOST is unset; set GH_HOST={ENTERPRISE} and GH_ENTERPRISE_TOKEN"
 OTHER = f"help: no token was sent: GH_HOST is other.corp.example; set GH_HOST={ENTERPRISE} and GH_ENTERPRISE_TOKEN"
 TOKEN = "help: no token was sent: set GH_ENTERPRISE_TOKEN"
-CARRIED = "help: the request carried the token from GH_ENTERPRISE_TOKEN: "
+CARRIED = "help: the token from GH_ENTERPRISE_TOKEN was refused: "
 
 
 @pytest.fixture
@@ -199,7 +199,7 @@ def test_no_token_is_said(sandbox, github):
     assert CARRIED in stderr, stderr
     assert [value for _, _, value in tokens] == [f"Bearer {WRONG}"]
     stderr, _ = refused("lock", env={"GH_HOST": ENTERPRISE, "GITHUB_ENTERPRISE_TOKEN": WRONG})
-    assert "the request carried the token from GITHUB_ENTERPRISE_TOKEN: " in stderr, stderr
+    assert "the token from GITHUB_ENTERPRISE_TOKEN was refused: " in stderr, stderr
     # A value of `GH_HOST` that is no host name is not repeated.
     stderr, _ = refused("lock", env={"GH_HOST": f"https://user:{WRONG}@{ENTERPRISE}", "GH_ENTERPRISE_TOKEN": PRIVATE})
     assert "help: no token was sent: GH_HOST is not a host name; " in stderr, stderr
@@ -228,6 +228,60 @@ def test_no_token_is_said(sandbox, github):
     # And with the token it is fetched.
     result = github.run("--locked", "run", "--", "corp", cwd=clone, env={**machine, **right})
     assert (result.returncode, result.stdout) == (0, "corp 3.0.0\n"), result.stderr
+
+
+# claim: NET-6
+def test_apply_reports_the_refused_request(sandbox, github):
+    home = sandbox / ".config/gripsack"
+    home.mkdir(parents=True)
+    (home / "gripsack.toml").write_text(f'[tools]\ncorp = {{ github = "acme/corp", host = "{ENTERPRISE}" }}\n')
+    release = github.publish(Release("acme/corp", "corp", "3.0.0"), host=ENTERPRISE)
+    result = github.run("lock", cwd=home, env={"GRIPSACK_HOME": str(sandbox / "lock-machine")})
+    assert result.returncode == 0, result.stderr
+    path = f"/api/v3/repos/acme/corp/releases/assets/{release.id}"
+
+    def denied(env, status, help, authorization):
+        before = len(github.requests)
+        result = github.run("--locked", "apply", cwd=home, env=env)
+        assert (result.returncode, result.stdout) == (2, ""), result.stderr
+        assert f"error[E0305]" in result.stderr and f"status {status}" in result.stderr
+        assert f"help: {help}" in result.stderr
+        assert all(canary not in result.stderr for canary in CANARIES)
+        assert [h.get("Authorization") for h in github.headers[before:]] == authorization
+
+    # Even with a public token, an empty Enterprise variable means no
+    # header; its long-name fallback and the short-name winner are distinct.
+    for status in (401, 403):
+        github.statuses[ENTERPRISE, path] = status
+        env = {"GH_HOST": ENTERPRISE, "GH_TOKEN": PUBLIC, "GH_ENTERPRISE_TOKEN": ""}
+        denied(env, status, f"no token was sent (set GH_ENTERPRISE_TOKEN or GITHUB_ENTERPRISE_TOKEN for {ENTERPRISE})", [None])
+        env["GITHUB_ENTERPRISE_TOKEN"] = PRIVATE
+        denied(env, status, "the token from GITHUB_ENTERPRISE_TOKEN was refused", [f"Bearer {PRIVATE}"])
+        env["GH_ENTERPRISE_TOKEN"] = WRONG
+        denied(env, status, "the token from GH_ENTERPRISE_TOKEN was refused", [f"Bearer {WRONG}"])
+
+    del github.statuses[ENTERPRISE, path]
+    github.redirect(ENTERPRISE, path, f"https://{STORAGE}/file?signature={WRONG}")
+    github.statuses[STORAGE, f"/file?signature={WRONG}"] = 403
+    denied(BOTH, 403, "no token was sent: GitHub tokens are only sent to their own API", [f"Bearer {PRIVATE}", None])
+
+    # Conversely a redirect into the public API may not gain its token.
+    github.redirect(ENTERPRISE, path, f"https://{API}/asset")
+    github.statuses[API, "/asset"] = 401
+    denied(BOTH, 401, f"no token was sent to {API}: a redirect cannot acquire a GitHub token", [f"Bearer {PRIVATE}", None])
+
+    # The public API uses a different pair of variables.
+    (home / "gripsack.toml").write_text('[tools]\ncorp = "github:acme/corp"\n')
+    github.statuses[API, "/repos/acme/corp/releases?per_page=100&page=1"] = 403
+    for env, help, header in [
+        ({"GH_HOST": ENTERPRISE, "GH_ENTERPRISE_TOKEN": PRIVATE}, f"no token was sent (set GH_TOKEN or GITHUB_TOKEN for {API})", None),
+        ({"GH_TOKEN": "", "GITHUB_TOKEN": PUBLIC}, "the token from GITHUB_TOKEN was refused", f"Bearer {PUBLIC}"),
+        ({"GH_TOKEN": WRONG, "GITHUB_TOKEN": PUBLIC}, "the token from GH_TOKEN was refused", f"Bearer {WRONG}"),
+    ]:
+        result = github.run("lock", cwd=home, env=env)
+        assert result.returncode == 2 and f"help: {help}" in result.stderr, result.stderr
+        assert github.headers[-1].get("Authorization") == header
+        assert all(canary not in result.stdout + result.stderr for canary in CANARIES)
 
 
 # claim: NET-4
