@@ -87,6 +87,7 @@ type Set = fn(&mut Scene);
 
 /// The scene of each fixture that has one, by the fixture's name.
 const SCENES: &[(&str, Set)] = &[
+    ("E0126-files-source", home_workspace),
     ("E0211-ambiguous-asset", |scene| {
         scene.serve_file(world::RELEASES, "releases.json");
     }),
@@ -360,7 +361,7 @@ struct Planned {
 }
 
 /// The codes of the home plan's reader (docs/spec/deploy.md,
-/// docs/spec/machines.md), `E0125`, `E0126`, `E0128` and `W0131`, and the
+/// docs/spec/machines.md), `E0125`, `E0128` and `W0131`, and the
 /// deployment codes a fixture over the in-memory ports cannot reach yet:
 /// a hook that runs, a second filesystem, an interrupted convergence.
 const PLANNED: &[Planned] = &[
@@ -377,21 +378,6 @@ const PLANNED: &[Planned] = &[
                 span,
             )
             .help("write `#!/bin/sh`, another absolute path, or `#!/usr/bin/env NAME` with a tool of the environment")
-        },
-    },
-    Planned {
-        fixture: "E0126-files-source",
-        issue: "#478",
-        at: "\"config/nvim\"",
-        diagnostic: |span| {
-            located(
-                Diagnostic::new(
-                    Code::FilesSource,
-                    "the source `config/nvim` of `~/.config/nvim` is not in the workspace",
-                ),
-                span,
-            )
-            .help("create `config/nvim`, or name the file or directory that is there")
         },
     },
     Planned {

@@ -4,7 +4,10 @@ User-visible changes per release. Design decisions live in the
 [RFC registry](docs/rfcs/README.md); this file is for "what's new for me".
 
 
-## [Unreleased]
+## [1.0.1] — Unreleased
+
+- `grip check` reports missing workspace sources of `link` and `copy`
+  at their manifest entries, even before tools are locked (#629).
 
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 

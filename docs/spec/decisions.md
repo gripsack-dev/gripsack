@@ -420,3 +420,11 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - The kernel's `capture` (Lean, `proofs/Kernel/Capture.lean`) says when a capture may be requested and when that authority is spent.
 
 **Rejected.** Verifying and deleting a quarantined tree (#586's first proposal). Nothing a process sees at a public path can prove the tree is still Gripsack's, so the delete itself was the hazard. home-manager's backup-aside is the precedent.
+
+### D-0091 Workspace file sources do not need a lock (2026-12-06)
+
+**Context.** A stale or absent pin could hide a missing `link` or `copy` source during `check` (#629).
+
+**Decision.** Narrow D-0084's lock prerequisite in the home workspace: check the workspace-file sources (`E0126`) in every environment even if tool resolution cannot finish. Use the same merged home tree as `plan` for a shorthand entry. D-0066 still excludes machine-dependent facts; projects still do not deploy home entries.
+
+**Rejected.** Checking paths against the default `home/` alone: a later layer can supply or replace a file.
