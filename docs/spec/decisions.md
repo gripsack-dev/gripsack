@@ -420,3 +420,11 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - The kernel's `capture` (Lean, `proofs/Kernel/Capture.lean`) says when a capture may be requested and when that authority is spent.
 
 **Rejected.** Verifying and deleting a quarantined tree (#586's first proposal). Nothing a process sees at a public path can prove the tree is still Gripsack's, so the delete itself was the hazard. home-manager's backup-aside is the precedent.
+
+### D-0090 A missing marker need not mean old state (2026-12-06)
+
+**Context.** Removing a 1.0 state directory can stop at read-only store objects after `format` has gone (#627).
+
+**Decision.** Keep `E0502` for earlier or foreign state. When `format` is absent and any of the top-level names `store`, `generations` or `roots` remains, report `E0514` instead. Refuse without changing anything; only the user may choose to discard the state. This changes no format or layout.
+
+**Rejected.** Recreating `format` would treat a partial deletion as a fresh initialization.

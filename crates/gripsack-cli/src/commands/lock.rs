@@ -158,14 +158,10 @@ pub(super) fn machine_mirrors<F: FsRead>(fs: &F, host: &Host) -> Result<Vec<Rule
         return Ok(Vec::new());
     };
     mirrors::machine(fs, &location).map_err(|error| {
-        if let gripsack_engine::deploy::DeployError::State(
-            gripsack_engine::store::StoreError::Predates { .. },
-        ) = error
+        if let gripsack_engine::deploy::DeployError::State(state) = &error
+            && let Some(report) = super::marker_report(state)
         {
-            return Report::one(
-                Diagnostic::new(Code::StatePredates, error.to_string())
-                    .help(gripsack_engine::store::PREDATES_HELP),
-            );
+            return report;
         }
         no_state(&error)
     })
@@ -192,11 +188,13 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         ));
     };
     let state = env::open_state(caps.fs, &location).map_err(|error| {
-        if let env::EnvError::State(state) = &error
-            && (matches!(state, gripsack_engine::store::StoreError::Predates { .. })
-                || state.chmod().is_some())
-        {
-            return super::opened(&error);
+        if let env::EnvError::State(state) = &error {
+            if let Some(report) = super::marker_report(state) {
+                return report;
+            }
+            if state.chmod().is_some() {
+                return super::opened(&error);
+            }
         }
         no_state(&error)
     })?;

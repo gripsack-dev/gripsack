@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- 1.0.1: A partially removed state directory with 1.0 layout entries is reported as incomplete or damaged (`E0514`), not as pre-1.0. The help explains how to finish removing it (#627).
+
 ## [1.0.0] — The rewrite: one static gripsack.toml, a lock, proved deployment
 
 A clean break from 0.x: it reads `gripsack.toml` and nothing written by

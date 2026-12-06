@@ -213,6 +213,9 @@ const SCENES: &[(&str, Set)] = &[
     ("E0502-state-predates", |scene| {
         world::file(&scene.fs, &format!("{STATE}/version"), b"0.63.0\n", 0o600);
     }),
+    ("E0514-damaged-state", |scene| {
+        world::dir(&scene.fs, &format!("{STATE}/store"));
+    }),
     // An object of the store whose file was changed after it was sealed.
     ("E0601-corrupt-object", |scene| {
         let state = gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();

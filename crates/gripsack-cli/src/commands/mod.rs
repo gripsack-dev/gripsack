@@ -477,15 +477,24 @@ fn selected(text: Option<&str>) -> Result<Option<EnvName>, Diagnostic> {
 
 /// The state directory could not be opened: `E0502` for state another
 /// release wrote, `E0509` otherwise.
+fn marker_report(state: &gripsack_engine::store::StoreError) -> Option<Report> {
+    use gripsack_engine::store::{DAMAGED_HELP, PREDATES_HELP, StoreError};
+    let (code, help) = match state {
+        StoreError::DamagedState => (Code::DamagedState, DAMAGED_HELP),
+        StoreError::Predates { .. } => (Code::StatePredates, PREDATES_HELP),
+        _ => return None,
+    };
+    Some(Report::one(
+        Diagnostic::new(code, state.to_string()).help(help),
+    ))
+}
+
 fn opened(error: &gripsack_engine::env::EnvError) -> Report {
     use gripsack_engine::env::EnvError;
-    use gripsack_engine::store::{PREDATES_HELP, StoreError};
-    if let EnvError::State(StoreError::Predates { .. }) = error {
-        return Report::one(
-            Diagnostic::new(Code::StatePredates, error.to_string()).help(PREDATES_HELP),
-        );
-    }
     let help = if let EnvError::State(state) = error {
+        if let Some(report) = marker_report(state) {
+            return report;
+        }
         state_help(state)
     } else {
         STATE_HELP.to_owned()

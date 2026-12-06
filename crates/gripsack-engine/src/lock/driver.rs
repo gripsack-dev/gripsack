@@ -1611,6 +1611,9 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             ) => self
                 .refuse(Code::UnsupportedArchive, format!("`{upstream}`: {error}"))
                 .help("tar (plain, gz, xz) and zip are unpacked: name another asset with `asset = \"…\"`"),
+            StoreError::DamagedState => self
+                .refuse(Code::DamagedState, error)
+                .help(crate::store::DAMAGED_HELP),
             StoreError::Predates { .. } => self
                 .refuse(Code::StatePredates, error)
                 .help(crate::store::PREDATES_HELP),

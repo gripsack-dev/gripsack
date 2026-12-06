@@ -24,7 +24,7 @@ use gripsack_engine::fetch::mirrors;
 use gripsack_engine::gc;
 use gripsack_engine::port::{Fs, FsRead, Host, Locks, Name, Net, Spawn, Spool};
 use gripsack_engine::state;
-use gripsack_engine::store::{PREDATES_HELP, StoreError};
+use gripsack_engine::store::{DAMAGED_HELP, PREDATES_HELP, StoreError};
 use gripsack_engine::workspace::{self, Scope, Workspace};
 use gripsack_kernel::deploy::Action;
 use gripsack_kernel::mirror::Rule;
@@ -84,6 +84,7 @@ pub(super) fn failure(error: &DeployError) -> Report {
         DeployError::NoInterpreter { .. } => {
             "install the interpreter, or change the first line of the hook"
         }
+        DeployError::State(StoreError::DamagedState) => DAMAGED_HELP,
         DeployError::State(StoreError::Predates { .. }) => PREDATES_HELP,
         DeployError::State(state) if state.chmod().is_some() => {
             owned = super::state_help(state);

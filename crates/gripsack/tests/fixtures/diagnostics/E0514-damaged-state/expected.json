@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0514","severity":"error","message":"the state directory is incomplete or damaged: 1.0 layout entries remain but `format` is missing","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"to discard this state, replace DIR with the state directory in `chmod -R u+w DIR && rm -rf DIR`"}]}

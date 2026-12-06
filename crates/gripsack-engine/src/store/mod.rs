@@ -112,6 +112,10 @@ pub enum StoreError {
     /// is not empty: an earlier `grip`, or another program, wrote it.
     #[error("{}", predates(.format.as_deref()))]
     Predates { format: Option<String> },
+    #[error(
+        "the state directory is incomplete or damaged: 1.0 layout entries remain but `format` is missing"
+    )]
+    DamagedState,
     #[error("io: {0}")]
     Io(#[from] io::Error),
 }
@@ -119,6 +123,9 @@ pub enum StoreError {
 /// What `E0502` says to do.
 pub const PREDATES_HELP: &str =
     "move the state directory aside and run the command again: 1.0 starts a new one";
+
+/// What `E0514` says to do.
+pub const DAMAGED_HELP: &str = "to discard this state, replace DIR with the state directory in `chmod -R u+w DIR && rm -rf DIR`";
 
 fn predates(format: Option<&str>) -> String {
     match format {
@@ -160,6 +167,7 @@ impl StoreError {
             Self::Unpack(_)
             | Self::StateWritable { .. }
             | Self::StateNotPrivate { .. }
+            | Self::DamagedState
             | Self::Predates { .. }
             | Self::Io(_) => None,
         }
@@ -202,6 +210,7 @@ impl StoreError {
             | Self::TreeDigest { .. }
             | Self::Unpack(_)
             | Self::Download { .. }
+            | Self::DamagedState
             | Self::Predates { .. }
             | Self::Io(_) => return None,
         };
@@ -223,6 +232,7 @@ impl StoreError {
             Self::Download { .. } => Some("E0305"),
             Self::Unpack(UnpackError::Zip(_) | UnpackError::Unsupported(_)) => Some("E0306"),
             Self::StateWritable { .. } | Self::StateNotPrivate { .. } => Some("E0509"),
+            Self::DamagedState => Some("E0514"),
             Self::Predates { .. } => Some("E0502"),
             Self::Unpack(UnpackError::Io(_)) | Self::Io(_) => None,
         }
