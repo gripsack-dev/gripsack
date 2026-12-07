@@ -125,6 +125,7 @@ def claims : List Name := [
   ``Gripsack.Kernel.Layer.winners_once,
   ``Gripsack.Kernel.Layer.winners_latest,
   ``Gripsack.Kernel.Layer.winners_order_free,
+  ``Gripsack.Kernel.Layer.grouped_eq_winners,
   ``Gripsack.Kernel.Mirror.choose_longest,
   ``Gripsack.Kernel.Mirror.choose_order_free,
   ``Gripsack.Kernel.Mirror.rewrite_identity,
