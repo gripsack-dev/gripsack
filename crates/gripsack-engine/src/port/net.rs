@@ -97,7 +97,8 @@ pub struct Credentials {
     pub host: TokenHost,
 }
 
-pub trait Net {
+/// One command shares a single client (and its host cooldowns) among lookups.
+pub trait Net: Sync {
     /// A whole response body, positioned at its start.
     type Body: Read + Seek;
 

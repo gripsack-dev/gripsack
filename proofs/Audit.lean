@@ -154,6 +154,7 @@ def claims : List Name := [
   ``Gripsack.Kernel.Converge.step_records_before_leaving,
   ``Gripsack.Kernel.Converge.step_clears_after_sync,
   ``Gripsack.Kernel.Converge.step_writes_as_decided,
+  ``Gripsack.Kernel.Cooldown.replace_spec,
   ``Gripsack.Kernel.Capture.step_authority,
   ``Gripsack.Kernel.Capture.step_spent,
   ``Gripsack.Kernel.Deploy.private_spec,

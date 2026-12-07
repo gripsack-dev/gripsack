@@ -59,6 +59,9 @@ class Mutant:
 
 
 MUTANTS = (
+    Mutant("cooldown-relaxes-unknown", "cooldown.rs",
+           "old_known && (!new_known || new_later)", "!new_known || new_later",
+           ("Gripsack.Kernel.Cooldown.replace_spec",)),
     Mutant("capture-before-intent-sync", "capture.rs",
            "Phase::Candidate if consented => Command::ArchiveAndPlan,",
            "Phase::Candidate if consented => Command::RenameNoReplace,",

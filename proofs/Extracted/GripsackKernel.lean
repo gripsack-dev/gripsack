@@ -4116,6 +4116,17 @@ def converge.step
       else converge.finish state event
   | some «end» => converge.halt state «end»
 
+/-- [gripsack_kernel::cooldown::replace]:
+    Source: 'crates/gripsack-kernel/src/cooldown.rs', lines 7:0-9:1
+    Visibility: public -/
+def cooldown.replace
+  (old_known : Bool) (new_known : Bool) (new_later : Bool) : Result Bool := do
+  if old_known
+  then if new_known
+       then ok new_later
+       else ok true
+  else ok false
+
 /-- [gripsack_kernel::deploy::Area]
     Source: 'crates/gripsack-kernel/src/deploy.rs', lines 85:0-90:1
     Visibility: public -/

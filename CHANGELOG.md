@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+Cold locks can look up four GitHub releases concurrently while retaining deterministic lock output and respecting host rate limits (#635).
+
 ## [1.0.2] — Security update for JSON parsing
 
 Upgrade from 1.0.1. No format changes: the file, lock and state written by
