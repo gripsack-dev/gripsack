@@ -125,3 +125,29 @@ def test_verbose_apply_times_prune_and_each_hook(sandbox):
     assert ": hook " not in again.stderr, again.stderr
     plain = subprocess.run([str(GRIP), "apply"], cwd=dots.root, capture_output=True, text=True, check=False)
     assert "Timing " not in plain.stderr
+
+
+# claim: CLI-9
+def test_verbose_apply_breaks_deploy_down_by_kind(sandbox):
+    # #659: a porter's first apply spent 259 s of 325 s in `deploy` with no
+    # way to tell links from copies, blocks or the final syncs.
+    dots = Dots(sandbox, '[tools]\n\n[files]\n"~/.config/c" = { copy = "copies" }\n"~/.profile" = "block"\n')
+    for i in range(3):
+        dots.write(f"home/.config/a/f{i}", f"a{i}\n")
+    for i in range(2):
+        dots.write(f"copies/f{i}", f"c{i}\n")
+    dots.write("home/.profile", "export X=1\n")
+    (sandbox / ".profile").write_text("# mine\n")
+    result = subprocess.run([str(GRIP), "--verbose", "apply"], cwd=dots.root,
+                            capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr
+    found = re.findall(r"Timing home: deploy (\w+) (\d+\.\d+) ms(?: for (\d+))?\n", result.stderr)
+    counts = {phase: int(count) if count else None for phase, _, count in found}
+    assert counts["link"] == 3 and counts["copy"] == 2 and counts["block"] == 1, counts
+    assert counts["observe"] == 6 and counts["admit"] == 6, counts
+    assert {"generation", "commit", "sync"} <= counts.keys(), counts
+    # The parts never exceed the whole they were measured inside.
+    whole = float(re.search(r"Timing home: deploy (\d+\.\d+) ms\n", result.stderr).group(1))
+    assert sum(float(ms) for _, ms, _ in found) <= whole, result.stderr
+    plain = subprocess.run([str(GRIP), "apply"], cwd=dots.root, capture_output=True, text=True, check=False)
+    assert "Timing " not in plain.stderr

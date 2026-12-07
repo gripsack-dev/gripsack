@@ -8,11 +8,12 @@
 //! Working slots are created exclusively beside the destination. A returned
 //! directory stays in that visible slot; a restarted observation never acts
 //! on an old slot. Directory takeover drives the kernel's capture protocol.
-use super::generation::{Generation, Interned, Slot, sha};
+use super::generation::{self, Generation, Interned, Slot, sha};
 use super::observe::{self, Bits, Directories, Place, block_digest};
 use super::retained::{self, Receipt, Request};
 use super::{ConvergeReport, DeployCaps, DeployError, Layout, Left, Warning};
 use crate::port::{Fs, Name, ObjectId, ObjectKind, Permissions, Spawn};
+use crate::progress::Task;
 use crate::store::tree::Node;
 use crate::store::{Area, Home, Sha256, object};
 use gripsack_kernel::DestId;
@@ -196,6 +197,7 @@ pub fn run<F: Fs, S: Spawn>(
     from: Option<&Generation>,
     to: &Generation,
     entering: u64,
+    task: Task<'_>,
 ) -> Result<ConvergeReport, DeployError> {
     let mut requests: BTreeMap<_, _> = match super::commit::operation(caps.fs, &layout.dir)? {
         Some(super::commit::Pending::Capture { to, captures, .. }) if to == entering => captures
@@ -237,8 +239,10 @@ pub fn run<F: Fs, S: Spawn>(
         report: RefCell::new(ConvergeReport::default()),
     };
     let (mut machine, mut command) = converge::start(from_manifest, to_manifest);
+    let mut tally = task.tally();
     loop {
         if let Command::Halt(end) = command {
+            tally.finish();
             return match end {
                 End::Settled => {
                     let mut report = interpreter.report.take();
@@ -251,11 +255,13 @@ pub fn run<F: Fs, S: Spawn>(
                 End::Refused => Err(DeployError::Halted("the machine refused an event")),
             };
         }
-        let event = match interpreter.perform(&command) {
+        let (phase, unit) = interpreter.timed(&command);
+        let event = match tally.during(phase, unit, || interpreter.perform(&command)) {
             Ok(event) => event,
             Err(error) => {
                 // The machine halts with `pending` in place; the error is
                 // what the caller is told.
+                tally.finish();
                 let (_, halted) = converge::step(machine, Event::Failed);
                 debug_assert!(matches!(halted, Command::Halt(End::Failed)));
                 return Err(DeployError::Io(error));
@@ -279,6 +285,38 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             .ok()
             .and_then(|index| self.turns.get(index))
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "no such destination"))
+    }
+
+    /// The `--verbose` phase a command's time counts under: its
+    /// destination's kind, or the work that names no destination.
+    fn timed(&self, command: &Command) -> (&'static str, Option<u32>) {
+        let dest = match *command {
+            Command::Observe(d)
+            | Command::Record(d, _)
+            | Command::Report(d, _)
+            | Command::Create(d, _)
+            | Command::Exchange(d, _)
+            | Command::Withdraw(d)
+            | Command::Splice(d, _)
+            | Command::Revert(d)
+            | Command::Discard(d)
+            | Command::Keep(d) => d,
+            Command::Sync => return ("deploy sync", None),
+            Command::ForgetHooks | Command::Announce | Command::ClearPending | Command::Halt(_) => {
+                return ("deploy state", None);
+            }
+        };
+        let slot = self.turn(dest).ok().and_then(|turn| turn.to.or(turn.from));
+        let phase = match slot {
+            Some(slot) if slot.command => "deploy command",
+            Some(slot) => match slot.mode {
+                generation::Mode::Link => "deploy link",
+                generation::Mode::Copy => "deploy copy",
+                generation::Mode::Block => "deploy block",
+            },
+            None => "deploy state",
+        };
+        (phase, Some(dest.value()))
     }
 
     /// One command, one row of the command table.
