@@ -38,9 +38,10 @@ pub fn stale(m: &Manifest, lock: &Lock) -> Vec<(&ToolName, Stale)>;   // empty e
 // gripsack-engine::lock::driver — `start` is where the command was started, for the names a diagnostic shows
 pub enum Request { Complete, UpdateAll, Update(Vec<String>) }
 pub enum Mode { Write, Check, Locked }
-pub fn ensure(ws: &Workspace, start: &Path, request: &Request, mode: Mode, caps: &LockCaps, sources: &mut Sources) -> Result<Outcome, Report>;
+pub fn ensure(ws: &Workspace, start: &Path, request: &Request, mode: Mode, caps: &LockCaps, sources: &mut Sources) -> Result<(Outcome, Loaded), Report>;   // the observed pair, with the lock replaced if written
 pub fn ensure_locked(fs: &impl FsRead, ws: &Workspace, start: &Path, request: &Request, sources: &mut Sources) -> Result<Loaded, Report>;   // `--locked`
 pub fn pending(fs: &impl FsRead, ws: &Workspace, start: &Path, request: &Request, sources: &mut Sources) -> Result<Vec<(String, Action)>, Report>;   // the plan without its `Keep`s
+pub fn pending_in(loaded: &Loaded, request: &Request) -> Result<Vec<(String, Action)>, Report>;   // the same plan over an existing reading
 pub fn check(fs: &impl FsRead, ws: &Workspace, start: &Path, sources: &mut Sources) -> Result<bool, Report>;   // `lock --check`
 pub struct LockCaps { fs, net, spawn, spool, locks, host, network, state, mirrors, limits, time, progress }   // no clock reading is exposed
 pub struct Outcome { pub resolved: Vec<Line>, pub dropped: Vec<ToolName>, pub changed: bool, pub written: bool }

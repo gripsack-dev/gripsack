@@ -14,7 +14,7 @@ use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Kind};
 use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
-use gripsack_manifest::resolve::{self, ResolvedEnv};
+use gripsack_manifest::{lock::Lock, model::Manifest, resolve};
 use std::convert::Infallible;
 use std::path::Path;
 use std::time::Duration;
@@ -105,33 +105,22 @@ fn no_state() -> Report {
     )
 }
 
-/// The file and the lock of the workspace, joined for the environment
-/// `selected` names.
-fn resolved<F: Fs>(
+/// The read-only path: retain the readers' diagnostic order and refuse a stale lock.
+fn locked<F: gripsack_engine::port::FsRead>(
     fs: &F,
-    host: &gripsack_engine::port::Host,
     found: &workspace::Workspace<F::Dir>,
-    told: &Told,
-    selected_env: Option<&str>,
+    start: &Path,
     sources: &mut Sources,
-) -> Result<ResolvedEnv, Vec<Diagnostic>> {
+) -> Result<(Manifest, Lock), Report> {
     let mut diagnostics = Vec::new();
-    let (manifest, lock) = load(fs, found, &told.start, sources, &mut diagnostics);
+    let (manifest, lock) = load(fs, found, start, sources, &mut diagnostics);
     let (Some(manifest), Some(lock)) = (manifest, lock) else {
-        return Err(diagnostics);
+        return Err(Report::in_order(diagnostics).unwrap_or_else(unreadable));
     };
-    // Under `--locked` a lock that is not settled is refused here;
-    // otherwise it was completed before this, and `resolve` refuses what
-    // the environment still lacks.
-    if told.locked
-        && let Some(diagnostic) = not_settled(&manifest, &lock)
-    {
-        return Err(vec![diagnostic]);
+    if let Some(diagnostic) = not_settled(&manifest, &lock) {
+        return Err(Report::one(diagnostic));
     }
-    let environment = selected(selected_env).map_err(|diagnostic| vec![diagnostic])?;
-    let facts = env::host_facts(fs, host, &lock);
-    resolve::resolve(&manifest, &lock, environment.as_ref(), &facts)
-        .map_err(|report| report.diagnostics().to_vec())
+    Ok((manifest, lock))
 }
 
 /// What a workspace that cannot be read says when its readers said nothing.
@@ -160,18 +149,15 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     let start: &Path = &told.start;
     let found = workspace::discover(caps.fs, caps.host, start, told.scope)?;
     // Step 1 of the launch protocol: complete the lock if allowed.
-    if !told.locked {
-        lock::complete(caps, &found, start, None, out)?;
-    }
-    let environment = resolved(
-        caps.fs,
-        caps.host,
-        &found,
-        told,
-        selected_env,
-        out.sources(),
-    )
-    .map_err(|diagnostics| Report::in_order(diagnostics).unwrap_or_else(unreadable))?;
+    let (manifest, lock) = if told.locked {
+        locked(caps.fs, &found, start, out.sources())?
+    } else {
+        let completed = lock::complete(caps, &found, start, None, out)?;
+        (completed.manifest, completed.lock)
+    };
+    let selected = selected(selected_env).map_err(Report::one)?;
+    let facts = env::host_facts(caps.fs, caps.host, &lock);
+    let environment = resolve::resolve(&manifest, &lock, selected.as_ref(), &facts)?;
     let (Some(location), Some(state_locks)) = (state::location(caps.host), &caps.state) else {
         return Err(no_state());
     };
