@@ -6,6 +6,7 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+`grip check` and `grip plan` group home files by destination before choosing layer winners, avoiding repeated scans on large workspaces (#668).
 Unpacking a tar no longer rereads file payloads while materializing its links (#671).
 Planning a linked home file hashes its contents once instead of twice (#670).
 `grip gc` no longer retries every staging name from zero for each object it removes (#669).
