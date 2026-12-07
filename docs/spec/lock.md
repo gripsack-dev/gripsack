@@ -121,7 +121,6 @@ When pinning downloads, at most four independent assets may be fetched, verified
 | `LOCK-15` | A pre-1.0 JSON lock gives one syntax diagnostic naming the old format and how to replace it | test | `crates/gripsack/tests/diagnostics.rs::every_code` (`E0101-legacy-lock`) |
 | `LOCK-16` | Re-solving a Conda tool reports changed packages even when the tool version stays pinned, without listing unchanged packages or more than 20 names | test | `e2e/test_conda_dedup.py::test_conda_solve_changes` |
 | `LOCK-17` | Permuting concurrent GitHub release lookup completion preserves lock bytes, retained raw blocks and ordinary completion output. A throttled host stops receiving newly admitted work | test | `e2e/test_lock.py::concurrent_release_order`, `e2e/test_lock.py::shared_release_cooldown` |
-
 | `LOCK-18` | A validated staged pin at the head of the plan may be published exactly when the consumed prefix contains no refusals | lean | `Gripsack.Kernel.Lock.publish_pin_spec` |
 
 ## Errors

@@ -8,6 +8,8 @@ User-visible changes per release. Design decisions live in the
 
 Cold locks can look up eight GitHub releases concurrently while retaining deterministic lock output and respecting host rate limits (#635).
 
+`grip lock` and `grip update` can download, verify and unpack four independent assets concurrently. Lock bytes and diagnostics still follow tool order (#656).
+
 A cold locked apply can download up to four independent GitHub or URL assets at once. It continues to verify and publish tools in plan order (#637).
 
 ## [1.0.1] — Fixes from the first real 0.x → 1.0 port
