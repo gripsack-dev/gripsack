@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 pub enum HttpFailureKind {
     Status(u16),
     RateLimited(u16),
+    HostCooldown,
     Connection,
     Timeout,
     InterruptedBody,
@@ -32,7 +33,16 @@ impl HttpFailureKind {
     pub fn status(self) -> Option<u16> {
         match self {
             Self::Status(status) | Self::RateLimited(status) => Some(status),
-            _ => None,
+            Self::Connection
+            | Self::HostCooldown
+            | Self::Timeout
+            | Self::InterruptedBody
+            | Self::Tls
+            | Self::Dns
+            | Self::InvalidRequest
+            | Self::NotHttps
+            | Self::InvalidResponse
+            | Self::LoginPage => None,
         }
     }
 }
@@ -41,22 +51,16 @@ impl std::fmt::Display for HttpFailureKind {
         match self {
             Self::Status(code) => write!(f, "status code {code}"),
             Self::RateLimited(code) => write!(f, "status code {code} (rate limited)"),
-            other => f.write_str(match other {
-                Self::Connection => "transient connection failure",
-                Self::Timeout => "request timed out",
-                Self::InterruptedBody => "response body interrupted",
-                Self::Tls => {
-                    "the server's certificate was not accepted; an authority outside the system's trust store is named with SSL_CERT_FILE"
-                }
-                Self::Dns => "DNS lookup failed",
-                Self::InvalidRequest => "invalid URL, proxy or request configuration",
-                Self::NotHttps => "only https URLs are requested or followed",
-                Self::InvalidResponse => "invalid HTTP response or redirect",
-                Self::LoginPage => {
-                    "server returned an HTML/login page instead of an asset or API response"
-                }
-                _ => unreachable!(),
-            }),
+            Self::Connection => f.write_str("transient connection failure"),
+            Self::HostCooldown => f.write_str("a previous response throttled requests to this host"),
+            Self::Timeout => f.write_str("request timed out"),
+            Self::InterruptedBody => f.write_str("response body interrupted"),
+            Self::Tls => f.write_str("the server's certificate was not accepted; an authority outside the system's trust store is named with SSL_CERT_FILE"),
+            Self::Dns => f.write_str("DNS lookup failed"),
+            Self::InvalidRequest => f.write_str("invalid URL, proxy or request configuration"),
+            Self::NotHttps => f.write_str("only https URLs are requested or followed"),
+            Self::InvalidResponse => f.write_str("invalid HTTP response or redirect"),
+            Self::LoginPage => f.write_str("server returned an HTML/login page instead of an asset or API response"),
         }
     }
 }

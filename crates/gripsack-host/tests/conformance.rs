@@ -399,9 +399,9 @@ mod commands {
     };
     use gripsack_engine::store::Area;
     use gripsack_host::fs::RealFs;
-    use std::cell::RefCell;
     use std::io;
     use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
 
     /// One port call: the method and the names it was given.
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -409,20 +409,20 @@ mod commands {
 
     pub struct Recorder<'a, F> {
         fs: &'a F,
-        calls: RefCell<Vec<Call>>,
+        calls: Mutex<Vec<Call>>,
         // The second run gets the first run's entropy, not different input
         // hidden by normalizing names out of the call trace.
         replay: Option<&'a [u64]>,
-        nonces: RefCell<Vec<u64>>,
+        nonces: Mutex<Vec<u64>>,
     }
 
     impl<'a, F> Recorder<'a, F> {
         fn new(fs: &'a F, replay: Option<&'a [u64]>) -> Self {
             Self {
                 fs,
-                calls: RefCell::new(Vec::new()),
+                calls: Mutex::default(),
                 replay,
-                nonces: RefCell::default(),
+                nonces: Mutex::default(),
             }
         }
 
@@ -431,11 +431,11 @@ mod commands {
                 .iter()
                 .map(|name| name.as_os_str().to_string_lossy().into_owned())
                 .collect();
-            self.calls.borrow_mut().push(Call(method, names));
+            self.calls.lock().unwrap().push(Call(method, names));
         }
 
         pub fn take(&self) -> Vec<Call> {
-            self.calls.take()
+            std::mem::take(&mut *self.calls.lock().unwrap())
         }
     }
 
@@ -480,7 +480,7 @@ mod commands {
     impl<F: Fs> Fs for Recorder<'_, F> {
         fn scratch_nonce(&self) -> io::Result<u64> {
             self.note("scratch_nonce", &[]);
-            let mut nonces = self.nonces.borrow_mut();
+            let mut nonces = self.nonces.lock().unwrap();
             let value = match self.replay {
                 Some(replay) => *replay.get(nonces.len()).expect("extra nonce requested"),
                 None => self.fs.scratch_nonce()?,
@@ -680,7 +680,7 @@ mod commands {
                 recorder.take()
             })
             .collect();
-        (calls, recorder.nonces.into_inner())
+        (calls, recorder.nonces.into_inner().unwrap())
     }
 
     /// The calls that change a temporary below `$HOME` or rename one, in

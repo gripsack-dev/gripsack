@@ -8,7 +8,7 @@
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-pub trait Clock {
+pub trait Clock: Sync {
     /// Time since this clock's origin. It never goes back.
     fn now(&self) -> Duration;
 }
