@@ -171,6 +171,7 @@ impl World {
             &caps,
             &mut Sources::new(),
         )
+        .map(|(outcome, _)| outcome)
     }
 
     /// `grip lock --check`: whether the lock answers the file. It is given

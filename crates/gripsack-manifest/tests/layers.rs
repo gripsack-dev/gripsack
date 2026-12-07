@@ -298,6 +298,41 @@ const TREES: [&str; 8] = [
     "wsl/gitconfig",
 ];
 
+// claim: MACH-3
+#[test]
+fn later_winner_does_not_hide_an_earlier_clash_or_change_its_spans() {
+    let m = must_read(
+        r#"
+[files]
+"~/d" = { link = "tree" }
+"~/d/a" = { copy = "other" }
+[environments.work.files]
+"~/d/a" = { link = "work/a" }
+"#,
+    );
+    let report = home_plan(
+        &m,
+        &empty_lock(),
+        Some(&env("work")),
+        &listing(&["tree/a", "other", "work/a"]),
+    )
+    .unwrap_err();
+    let [diag] = report.diagnostics() else {
+        panic!("{report:?}")
+    };
+    let span = |key: &str| {
+        m.files()
+            .iter()
+            .find(|(dest, _)| dest.as_str() == key)
+            .unwrap()
+            .1
+            .span
+    };
+    assert_eq!(diag.code, Code::DestinationClash);
+    assert_eq!(diag.primary, Some(span("~/d/a")));
+    assert_eq!(diag.labels, [(span("~/d"), "the other entry".into())]);
+}
+
 // claim: MACH-4
 #[test]
 fn order_and_identity() {
