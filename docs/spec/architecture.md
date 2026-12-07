@@ -193,11 +193,11 @@ All locks are `flock` on files under `$GRIPSACK_HOME/locks/`, always taken in th
 |---|---|---|---|
 | 1 | `workspace-HASH` | — | Completing or updating one `gripsack.lock` |
 | 2 | `lifecycle` | `plan`, `status`, `generations`, `doctor` | `apply`, `rollback`, recovery, `gc`, `doctor --repair` |
-| 3 | `store` | `sync`, and `run`/`shell` until the process root is written; `doctor` | The delete phase of `gc` and of `doctor --repair` |
+| 3 | `store` | lock while resolving tools, `sync`, and `run`/`shell` until the process root is written; `doctor` | The delete phase of `gc` and of `doctor --repair` |
 
 - A **process root** is a file `roots/processes/ID` listing the digests in use, held under `flock` by the launched process itself: the descriptor is inherited across `exec`. A root is live exactly while its lock is held, so a dead supervisor cannot pin objects and a live child cannot lose them (#436).
 - Publishing into the store needs no lock: objects are immutable and arrive by `rename_noreplace`, so two writers of one digest race harmlessly.
-- Inside a process, drivers are single-threaded. Downloads run in a bounded scoped thread pool behind `Net`. No async runtime.
+- The lock coordinator owns publication and diagnostics. Its bounded asset workers may share `Fs`, held directory handles, `Net` and `Spool` to fill distinct unpublished staging trees under a shared store lock. File and spool handles are local to the worker. No async runtime.
 - `Launch.tla` checks: no object is deleted while a live root or a holder of the shared store lock names it; no deadlock.
 
 ## Tests

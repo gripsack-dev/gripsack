@@ -4,7 +4,7 @@
 //! progress stay on the coordinator in the order of the validated plan.
 
 use super::{Bring, EnvError, Fetch, FetchCaps, ResolvedTool, Sha256};
-use crate::fetch::{admit_body, download, fetch_stripped};
+use crate::fetch::{admit_body, download, fetch_stripped, workers};
 use crate::port::{Fs, Net, NetLimits, Spool};
 use crate::progress::Progress;
 use crate::store::{Area, StoreError, object};
@@ -65,7 +65,7 @@ pub(super) fn visit<'a, F: Fs, N: Net, P>(
     let groups = plan.chunk_by(|(_, left), (_, right)| {
         matches!((left, right), (Bring::Download(..), Bring::Download(..)))
     });
-    for window in groups.flat_map(|group| group.chunks(4)) {
+    for window in groups.flat_map(|group| group.chunks(workers::WINDOW)) {
         std::thread::scope(|scope| {
             let mut seen = BTreeSet::new();
             let workers: Vec<_> = window
@@ -84,7 +84,7 @@ pub(super) fn visit<'a, F: Fs, N: Net, P>(
                             bytes: caps.limits.download_bytes.get(),
                             time: caps.time,
                         };
-                        let worker = std::thread::Builder::new().spawn_scoped(scope, move || {
+                        let worker = workers::start(scope, move || {
                             let start = clock.map(|c| (c, c.now()));
                             let body = download::download(net, request, mirrors, bounds);
                             (body, start.map(|(c, t)| c.now().saturating_sub(t)))

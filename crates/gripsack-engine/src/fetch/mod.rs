@@ -14,6 +14,7 @@ pub mod limits;
 pub mod mirrors;
 pub mod platform;
 pub mod unpack;
+pub(crate) mod workers;
 
 use crate::port::{Fs, Net, NetLimits, Spool};
 use crate::store::{Area, Home, Sha256, StoreError, object};
