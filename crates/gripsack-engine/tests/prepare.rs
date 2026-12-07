@@ -26,6 +26,12 @@ use support::env::{
 };
 use support::name;
 
+/// Requests in a stable order, for fills that run concurrently.
+fn sorted(mut requests: Vec<String>) -> Vec<String> {
+    requests.sort();
+    requests
+}
+
 #[test]
 fn an_environment_is_fetched_and_linked_by_digest() {
     let world = World::new();
@@ -44,7 +50,9 @@ fn an_environment_is_fetched_and_linked_by_digest() {
     names.sort();
     assert_eq!(world.names("store"), names);
     assert!(world.names("staging").is_empty());
-    assert_eq!(world.net.requests(), [url("gcc"), url("tool")]);
+    // Independent fills run concurrently (#637): which request goes out
+    // first is not part of the contract, publication order is.
+    assert_eq!(sorted(world.net.requests()), [url("gcc"), url("tool")]);
 
     // `envs/DIGEST`: one link per command, to the program in the store.
     let digest = cpp.digest.to_string();
@@ -697,7 +705,7 @@ fn a_download_is_fetched_through_the_machines_mirror() {
     let through = prepare(&cpp, &world.sync_caps()).unwrap();
     assert_eq!(through, prepare(&cpp, &direct.sync_caps()).unwrap());
     assert_eq!(
-        world.net.requests(),
+        sorted(world.net.requests()),
         [
             "https://mirror.corp.example/org/dist/gcc.tar",
             "https://mirror.corp.example/org/dist/tool.tar"
