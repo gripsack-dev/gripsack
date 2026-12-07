@@ -14,6 +14,7 @@ One dotfiles repository serves every machine its owner has: mostly the same, sli
 // gripsack-kernel::layer — keys are interned by the caller; a layer is its position in the order
 pub struct Claim { pub key: KeyId, pub layer: u32 }
 pub fn winners(claims: &[Claim]) -> Vec<Claim>;       // one per key, ascending by key: the claim of the greatest layer
+pub fn grouped(claims: &[Claim]) -> Vec<Claim>;       // equivalent for input sorted by key (layer order within each key is arbitrary)
 
 // gripsack-manifest::layers — pure
 pub fn order(m: &Manifest, env: Option<&EnvName>) -> Vec<Option<EnvName>>;    // None is the default; it comes first
@@ -37,7 +38,7 @@ pub fn choose(selector: &Selector, current: Option<&EnvName>) -> Option<EnvName>
 
 **Order.** The layers of environment `E` are the default (the top-level tables and `home/`), then each environment in `E`'s `extends` in the order written, then `E`. An environment named in `extends` must exist, must not be `E`, must not be listed twice and must not have an `extends` of its own. The order is therefore the list as written, and no cycle can be written.
 
-**Fold.** Everything a layer contributes has a key, and `layer::winners` gives each key to the latest layer that has it.
+**Fold.** Everything a layer contributes has a key, and `layer::winners` gives each key to the latest layer that has it. For the home tree and file table, sort claims by destination and fold adjacent equal keys with `layer::grouped`. Finish the held winner exactly at a key boundary or end of input. Within a group keep the greater layer, or the first claim on an equal layer. For any key-sorted permutation this must produce exactly the list `winners` returns on the original input (MACH-1 through MACH-3), even with duplicate claims. When selecting the original entry, ties retain input order.
 
 | Contribution | Key | Two layers have the key |
 |---|---|---|
@@ -108,7 +109,7 @@ Workspace file sources are an exception: `check` reports each missing entry once
 |---|---|---|---|
 | `MACH-1` | `winners` returns exactly one claim for every key some layer claims, and no other key: nothing is removed and no key is given twice | lean | `Gripsack.Kernel.Layer.winners_once` |
 | `MACH-2` | The claim returned for a key is the one of the latest layer that claims it | lean | `Gripsack.Kernel.Layer.winners_latest` |
-| `MACH-3` | The result does not depend on the order in which the claims are listed | lean | `Gripsack.Kernel.Layer.winners_order_free` |
+| `MACH-3` | The result does not depend on the order in which the claims are listed | lean | `Gripsack.Kernel.Layer.winners_order_free`, `Gripsack.Kernel.Layer.grouped_eq_winners` |
 | `MACH-4` | The order is the default, `extends` as written, then the environment; with no environment the plan equals the plan of manifest.md | test | `crates/gripsack-manifest/tests/layers.rs::order_and_identity` |
 | `MACH-5` | A home file of a later layer replaces the content at its destination and keeps the mode an earlier `[files]` entry gave it | test | `crates/gripsack-manifest/tests/layers.rs::mode_is_written_once` |
 | `MACH-6` | The plan is a function of the manifest, the lock, the name and the listing: no fact about the machine can select a layer | type | `home_plan` and `resolve` take no port; `HostFacts` has no host, user or machine field |

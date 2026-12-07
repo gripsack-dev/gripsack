@@ -6,6 +6,9 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+`run`, `shell` and `sync` no longer reopen a settled workspace's manifest and lock to resolve the environment (#672).
+
+`grip check` and `grip plan` group home files by destination before choosing layer winners, avoiding repeated scans on large workspaces (#668).
 Unpacking a tar no longer rereads file payloads while materializing its links (#671).
 Planning a linked home file hashes its contents once instead of twice (#670).
 `grip gc` no longer retries every staging name from zero for each object it removes (#669).

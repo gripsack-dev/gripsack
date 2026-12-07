@@ -230,6 +230,10 @@ MUTANTS = (
            "    let bin = tier(entries, strip, &Tier::Bin);\n    if false {",
            ("Gripsack.Kernel.Tree.commands_spec",)),
     # MACH-1: both claims of one key are kept
+    Mutant("layer-crosses-group-boundary", "layer.rs",
+           "Some(last) if last.key == claim.key => later(last, claim)",
+           "Some(last) if last.key <= claim.key => later(last, claim)",
+           ("Gripsack.Kernel.Layer.grouped_loop_spec",)),
     Mutant("layer-keeps-both-claims", "layer.rs",
            "            out.push(later(held, claim));",
            "            out.push(held);\n            out.push(claim);",
