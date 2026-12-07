@@ -1,7 +1,7 @@
 ---
 rfc: "2026-12-07-prefix-durability"
 title: "Reuse the file barrier of a sealed Conda package inode"
-status: draft
+status: accepted
 implementation: not-started
 authors: [Astra]
 created: 2026-12-07
@@ -10,12 +10,14 @@ issue: https://github.com/gripsack-dev/gripsack/issues/658
 milestone: "Performance: latency after 1.0"
 supersedes: []
 superseded_by: []
-blocked_on: ["Owner acceptance of the ext4 hard-link durability assumption and scope"]
+blocked_on: ["https://github.com/gripsack-dev/gripsack/issues/697 (enabling production admission only)"]
 ---
 
 # RFC: Reuse the file barrier of a sealed Conda package inode
 
-## Decision for Dec 9
+## Accepted scope; production admission stays off
+
+[Owner decision](https://github.com/gripsack-dev/gripsack/pull/692#issuecomment-7498761965): ship the plan **disabled**. The production adapter reports **not admitted on every mount**, including ext4. Only tests may supply an admitted capability. There is no user or environment override. A separately reviewed rule and a separate enablement PR after [#697](https://github.com/gripsack-dev/gripsack/issues/697) are required; accepting this RFC does not turn the path on.
 
 **Change the Conda prefix sealer, not the Package sealer or the store publication protocol.** When a prefix gains a second name for a regular file whose contents and final mode are already durable, sync the directory that gained the name. Do not `fchmod` and `fsync` the inode again. Only a successful hard link from an immutable Package object on an admitted filesystem earns this exception. A copy of the very same bytes does not.
 
@@ -121,8 +123,8 @@ Full sealing remains the reference and the fallback. Skipping every file sync lo
 
 **Ask the porter for counts, not package names or home paths:** regular files in the built prefix (including the record), how many are actually links to Package inodes versus rewrites/copies/generated files, and directory count. Ask for `findmnt -T` filesystem type and mount options of the **store and staging** (WSL ext4 VHD or Windows-backed mount?), version, prefix hit/miss and whether Package objects were already present. If practical, ask for three separate verbose `lookup`/`download`/`unpack`/`link` readings and an independent `strace -f -c -e trace=linkat,fsync` run with errors/counts. The possible saving tracks *eligible links times the local cost of the redundant barrier*, not the number of packages. We do not know how much of 120 s that is.
 
-**Owner decision requested:** accept the ext4-only assumption and the fail-closed fallback, or keep full sealing. If accepted, change the store/architecture specs, then prove the extracted decisions, then wire the adapter and driver; run proof mutants, port conformance, crash cuts and real-binary compatibility/dedup/doctor/GC tests before qualification. No implementation in this PR, no release date, no dependency on accepting the [sparse-apply RFC](https://github.com/gripsack-dev/gripsack/pull/685).
+**Implementation order:** change the store/architecture specs, then prove the extracted decisions, then check the crash explorer and wire the disabled adapter and driver; run proof mutants, port conformance, crash cuts and real-binary compatibility/dedup/doctor/GC tests before qualification. No implementation in this PR, no release date, no dependency on accepting the [sparse-apply RFC](https://github.com/gripsack-dev/gripsack/pull/685).
 
 ## Decision log
 
-2026-12-07 — Draft for Dec 9 review. No owner decision yet.
+2026-12-07 — Proposed for the Dec 9 review. Owner accepted the narrow same-inode rule, ext4 `data=ordered` with barriers as a host assumption, and fail-closed full sealing. Production admission stays off everywhere pending independent mount-rule review (#697) and a separate enablement PR. Proofs do not certify the mount or the storage device.
