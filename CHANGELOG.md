@@ -6,17 +6,33 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
-`run`, `shell` and `sync` no longer reopen a settled workspace's manifest and lock to resolve the environment (#672).
+## [1.0.3] — Faster cold locks, plans, GC and launches
 
-`grip check` and `grip plan` group home files by destination before choosing layer winners, avoiding repeated scans on large workspaces (#668).
-Unpacking a tar no longer rereads file payloads while materializing its links (#671).
-Planning a linked home file hashes its contents once instead of twice (#670).
-`grip gc` no longer retries every staging name from zero for each object it removes (#669).
-Cold locks can look up four GitHub releases concurrently while retaining deterministic lock output and respecting host rate limits (#635).
+Upgrade from 1.0.2. No format changes: the file, lock and state written by
+1.0.x are read as they are, and lock bytes are unchanged.
 
-`grip lock` and `grip update` can download, verify and unpack four independent assets concurrently. Lock bytes and diagnostics still follow tool order (#656).
+**Cold locks fetch concurrently.** `grip lock` and `grip update` look up up to
+four GitHub releases at once, sharing each host's rate-limit cooldown (#635),
+and download, verify and unpack up to four independent assets at once (#656).
+A cold locked apply fills the store for up to four tools at once (#637). Lock
+bytes, diagnostics and the first reported error still follow tool order. On a
+proxied fixture of eight tools a cold lock went from 965 to 302 ms.
 
-A cold locked apply can download up to four independent GitHub or URL assets at once. It continues to verify and publish tools in plan order (#637).
+**Large homes plan faster.** `grip check` and `grip plan` group home files by
+destination before choosing layer winners instead of rescanning every claim
+(proved equivalent in Lean): `check` on 20,000 files went from 745 to 64 ms
+(#668). Planning a linked home file hashes its contents once instead of twice
+(#670).
+
+**`grip gc` no longer retries every staging name from zero** for each object
+it removes: 256 removed trees take 256 renames instead of 32,896 (#669).
+
+**Launches read the workspace once.** `run`, `shell` and `sync` resolve the
+environment from the manifest and lock that completing the lock already read
+(#672).
+
+**Unpacking a tar reads each payload once** while materializing its links,
+halving the bytes read from the spool (#671).
 
 ## [1.0.2] — Security update for JSON parsing
 

@@ -4,7 +4,7 @@
   "profile": "linux-x64-trusted-pilot",
   "platform": "linux-x86_64",
   "policy": "PLATFORM-LINUX-X64-2026-10-09",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "gates": [
     {
       "id": "test",
@@ -71,12 +71,12 @@
       "timeout_seconds": 3600,
       "inputs": [],
       "outputs": [
-        "dist/gripsack-1.0.2-x86_64-unknown-linux-musl.tar.gz",
-        "dist/gripsack-1.0.2-x86_64-unknown-linux-musl.tar.gz.sha256",
-        "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl",
-        "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl.sha256",
-        "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl.manifest.json",
-        "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl.LICENSE-rattler",
+        "dist/gripsack-1.0.3-x86_64-unknown-linux-musl.tar.gz",
+        "dist/gripsack-1.0.3-x86_64-unknown-linux-musl.tar.gz.sha256",
+        "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl",
+        "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl.sha256",
+        "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl.manifest.json",
+        "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl.LICENSE-rattler",
         "dist/install.sh"
       ]
     },
@@ -89,24 +89,24 @@
       ],
       "timeout_seconds": 2700,
       "inputs": [
-        "dist/gripsack-1.0.2-x86_64-unknown-linux-musl.tar.gz",
-        "dist/gripsack-1.0.2-x86_64-unknown-linux-musl.tar.gz.sha256",
-        "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl",
-        "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl.sha256",
-        "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl.manifest.json",
-        "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl.LICENSE-rattler",
+        "dist/gripsack-1.0.3-x86_64-unknown-linux-musl.tar.gz",
+        "dist/gripsack-1.0.3-x86_64-unknown-linux-musl.tar.gz.sha256",
+        "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl",
+        "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl.sha256",
+        "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl.manifest.json",
+        "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl.LICENSE-rattler",
         "dist/install.sh"
       ],
       "outputs": []
     }
   ],
   "artifacts": [
-    "dist/gripsack-1.0.2-x86_64-unknown-linux-musl.tar.gz",
-    "dist/gripsack-1.0.2-x86_64-unknown-linux-musl.tar.gz.sha256",
-    "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl",
-    "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl.sha256",
-    "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl.manifest.json",
-    "dist/gripsack-conda-1.0.2-x86_64-unknown-linux-musl.LICENSE-rattler",
+    "dist/gripsack-1.0.3-x86_64-unknown-linux-musl.tar.gz",
+    "dist/gripsack-1.0.3-x86_64-unknown-linux-musl.tar.gz.sha256",
+    "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl",
+    "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl.sha256",
+    "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl.manifest.json",
+    "dist/gripsack-conda-1.0.3-x86_64-unknown-linux-musl.LICENSE-rattler",
     "dist/install.sh"
   ],
   "external_inputs": {
