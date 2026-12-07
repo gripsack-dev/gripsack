@@ -244,12 +244,7 @@ class Github:
                 pass
 
         self._make_certificates()
-        # Let a whole window queue while accept() handshakes the first TLS
-        # connection; the stdlib default of five drops a burst of eight.
-        class Server(http.server.ThreadingHTTPServer):
-            request_queue_size = 32
-
-        self.server = Server(("127.0.0.1", 0), Handler)
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(directory / "leaf.pem", directory / "leaf.key")
         self.server.socket = context.wrap_socket(self.server.socket, server_side=True)

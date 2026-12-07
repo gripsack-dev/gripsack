@@ -515,7 +515,7 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         let mut jobs = jobs
             .iter()
             .map(|(job, held, action)| (job, *held, *action, job.start(scope, jobs.len() > 1)));
-        let mut window: VecDeque<_> = jobs.by_ref().take(8).collect();
+        let mut window: VecDeque<_> = jobs.by_ref().take(4).collect();
         while let Some((job, held, action, input)) = window.pop_front() {
             match job.resolve(input) {
                 Ok((mut tool, mut line)) => {

@@ -63,8 +63,8 @@ def main():
         for case in ('default', 'wide'):
             forge = Github(root / case)
             try:
-                # Reproduce the 1.0.2 Python 3.13 default HTTPS queue (5),
-                # not the larger e2e queue. Leave CONNECT at its default.
+                # Pin the survey's Python 3.13 default HTTPS queue (5) even
+                # under newer interpreters. Leave CONNECT at its default.
                 forge.server.socket.listen(5 if case == 'default' else 128)
                 if case == 'wide':
                     forge.proxy.listen(128)
