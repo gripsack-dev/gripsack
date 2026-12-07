@@ -226,15 +226,15 @@ impl Publish {
 
     /// Where it is, below the state directory.
     pub fn path(&self) -> String {
+        self.path_with_tree(self.digest())
+    }
+
+    fn path_with_tree(&self, tree: Sha256) -> String {
         let root = match self.area {
             Area::Shared => "store",
             Area::Private => "private",
         };
-        format!(
-            "{root}/{}/{}",
-            self.digest(),
-            self.name.as_os_str().to_string_lossy()
-        )
+        format!("{root}/{tree}/{}", self.name.as_os_str().to_string_lossy())
     }
 }
 
@@ -416,7 +416,8 @@ fn destination<F: FsRead>(
                 name,
                 body,
             };
-            slot.object = publish.digest();
+            let tree = publish.digest();
+            slot.object = tree;
             slot.exec = matches!(
                 publish.body,
                 Body::File {
@@ -425,7 +426,12 @@ fn destination<F: FsRead>(
                 }
             );
             if mode == Mode::Link {
-                slot.source = Some(state.join(publish.path()).to_string_lossy().into_owned());
+                slot.source = Some(
+                    state
+                        .join(publish.path_with_tree(tree))
+                        .to_string_lossy()
+                        .into_owned(),
+                );
             }
             publish
         }

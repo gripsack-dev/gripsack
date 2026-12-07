@@ -4634,7 +4634,7 @@ structure layer.Claim where
   layer : Std.U32
 
 /-- [gripsack_kernel::layer::later]:
-    Source: 'crates/gripsack-kernel/src/layer.rs', lines 60:0-62:1
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 84:0-86:1
     Visibility: public -/
 def layer.later (a : layer.Claim) (b : layer.Claim) : Result layer.Claim := do
   if a.layer < b.layer
@@ -4642,7 +4642,7 @@ def layer.later (a : layer.Claim) (b : layer.Claim) : Result layer.Claim := do
   else ok a
 
 /-- [gripsack_kernel::layer::place]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/layer.rs', lines 39:4-52:5
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 63:4-76:5
     Visibility: public -/
 @[rust_loop_body]
 def layer.place_loop.body
@@ -4685,7 +4685,7 @@ def layer.place_loop.body
   else ok (done (claim, out, placed))
 
 /-- [gripsack_kernel::layer::place]: loop 0:
-    Source: 'crates/gripsack-kernel/src/layer.rs', lines 39:4-52:5
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 63:4-76:5
     Visibility: public -/
 @[rust_loop]
 def layer.place_loop
@@ -4699,7 +4699,7 @@ def layer.place_loop
     (claim, out, placed, i)
 
 /-- [gripsack_kernel::layer::place]:
-    Source: 'crates/gripsack-kernel/src/layer.rs', lines 35:0-57:1
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 59:0-81:1
     Visibility: public -/
 def layer.place
   (won : Slice layer.Claim) (claim : layer.Claim) :
@@ -4751,6 +4751,60 @@ def layer.winners_loop
 def layer.winners
   (claims : Slice layer.Claim) : Result (alloc.vec.Vec layer.Claim) := do
   layer.winners_loop claims (alloc.vec.Vec.new layer.Claim) 0#usize
+
+/-- [gripsack_kernel::layer::grouped]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 40:4-50:5
+    Visibility: public -/
+@[rust_loop_body]
+def layer.grouped_loop.body
+  (claims : Slice layer.Claim) (i : Std.Usize)
+  (done1 : alloc.vec.Vec layer.Claim) (held : Option layer.Claim) :
+  Result (ControlFlow (Std.Usize × (alloc.vec.Vec layer.Claim) × (Option
+    layer.Claim)) ((alloc.vec.Vec layer.Claim) × (Option layer.Claim)))
+  := do
+  let o ←
+    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice layer.Claim)
+      claims i
+  match o with
+  | none => ok (done (done1, held))
+  | some claim =>
+    let (done2, c) ←
+      match held with
+      | none => ok (done1, claim)
+      | some last =>
+        if last.key = claim.key
+        then do
+             let claim1 ← layer.later last claim
+             ok (done1, claim1)
+        else do
+             let done3 ← alloc.vec.Vec.push done1 last
+             ok (done3, claim)
+    let i1 ← lift (core.num.Usize.saturating_add i 1#usize)
+    ok (cont (i1, done2, some c))
+
+/-- [gripsack_kernel::layer::grouped]: loop 0:
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 40:4-50:5
+    Visibility: public -/
+@[rust_loop]
+def layer.grouped_loop
+  (i : Std.Usize) (claims : Slice layer.Claim)
+  (done1 : alloc.vec.Vec layer.Claim) (held : Option layer.Claim) :
+  Result ((alloc.vec.Vec layer.Claim) × (Option layer.Claim))
+  := do
+  loop
+    (fun (i1, done2, held1) => layer.grouped_loop.body claims i1 done2 held1)
+    (i, done1, held)
+
+/-- [gripsack_kernel::layer::grouped]:
+    Source: 'crates/gripsack-kernel/src/layer.rs', lines 36:0-55:1
+    Visibility: public -/
+def layer.grouped
+  (claims : Slice layer.Claim) : Result (alloc.vec.Vec layer.Claim) := do
+  let (done1, held) ←
+    layer.grouped_loop 0#usize claims (alloc.vec.Vec.new layer.Claim) none
+  match held with
+  | none => ok done1
+  | some last => alloc.vec.Vec.push done1 last
 
 /-- [gripsack_kernel::lock::publish_pin]:
     Source: 'crates/gripsack-kernel/src/lock.rs', lines 22:0-24:1
