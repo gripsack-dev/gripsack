@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+Unpacking a tar no longer rereads file payloads while materializing its links (#671).
+
 ## [1.0.2] — Security update for JSON parsing
 
 Upgrade from 1.0.1. No format changes: the file, lock and state written by

@@ -130,7 +130,14 @@ fn materialize<S: Fs, R: Read + Seek>(
     budget: &mut Budget,
 ) -> Result<(), UnpackError> {
     file.seek(SeekFrom::Start(0))?;
-    for entry in ::tar::Archive::new(&mut *file).entries()? {
+    let mut archive = ::tar::Archive::new(file);
+    // The streaming pass checks payload lengths *and* reads through the
+    // padding. A successful seek alone wouldn't detect missing padding.
+    let entries = match pass {
+        Pass::Files => archive.entries()?,
+        Pass::HardLinks | Pass::Symlinks => archive.entries_with_seek()?,
+    };
+    for entry in entries {
         let mut entry = entry?;
         let kind = entry.header().entry_type().as_byte();
         if matches!(kind, b'g' | b'x' | b'L' | b'K') {
