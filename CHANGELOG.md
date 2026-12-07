@@ -6,6 +6,7 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+`grip gc` no longer retries every staging name from zero for each object it removes (#669).
 Cold locks can look up four GitHub releases concurrently while retaining deterministic lock output and respecting host rate limits (#635).
 
 `grip lock` and `grip update` can download, verify and unpack four independent assets concurrently. Lock bytes and diagnostics still follow tool order (#656).
