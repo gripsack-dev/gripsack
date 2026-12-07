@@ -6,6 +6,19 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.0.2] — Security update for JSON parsing
+
+Upgrade from 1.0.1. No format changes: the file, lock and state written by
+1.0.0 and 1.0.1 are read as they are.
+
+**Security: `serde_json` 1.0.157.** `grip` and its Conda helper parse JSON
+from the network: GitHub API responses, Conda channel metadata and the
+helper's own replies. 1.0.1 used `serde_json` 1.0.151, which is affected by
+[RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650) (deeply
+nested input can overflow the stack) and
+[RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649)
+(`RawValue` deserialized from a map skips validation) ([#665](https://github.com/gripsack-dev/gripsack/pull/665)).
+
 **`grip apply --verbose` says where deployment time goes.** The single `deploy`
 time is broken down into observing destinations, admitting objects to the
 store, writing and committing the generation, converging each kind of
