@@ -523,13 +523,13 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
             (Action::Keep | Action::Drop, None, _) | (Action::Resolve | Action::Move, _, None) => {}
         }
     }
-    // Eight release lists look ahead. Pin workers can wait for their own
-    // list without delaying delivery of a completed predecessor (CLI-9).
+    // One window counts tools from lookup through ordered consumption. Do
+    // not burst a second window of connections ahead of the pin workers.
     std::thread::scope(|scope| {
         let mut jobs = jobs
             .iter()
             .map(|(job, held, action)| (job, *held, *action, job.start(scope, jobs.len() > 1)));
-        let mut window: VecDeque<_> = jobs.by_ref().take(8).collect();
+        let mut window: VecDeque<_> = jobs.by_ref().take(workers::WINDOW).collect();
         while !window.is_empty() {
             let mut batch = Vec::new();
             while batch.len() < workers::WINDOW {

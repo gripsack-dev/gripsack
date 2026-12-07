@@ -269,7 +269,9 @@ def test_concurrent_release_order(sandbox, github):
         f'{name} = "github:acme/{name}"\n' for name in reversed(names)))
     answer = github.answer
     outcomes = []
-    for order in (names[::-1], names):
+    # Exercise two full windows, reversing completion within each. Waiting
+    # for the second window before releasing the first would deadlock.
+    for order in (names[:4][::-1] + names[4:][::-1], names):
         lock.write_bytes(seed)
         cv = threading.Condition()
         arrived, finished = set(), []
@@ -286,7 +288,8 @@ def test_concurrent_release_order(sandbox, github):
                     return b"[]"
                 arrived.add(name)
                 cv.notify_all()
-                if not cv.wait_for(lambda: arrived == set(names) and
+                wave = names[:4] if name in names[:4] else names[4:]
+                if not cv.wait_for(lambda: arrived.issuperset(wave) and
                                    name == order[len(finished)], timeout=5):
                     return None
                 releases = json.loads(answer(host, path, accept))
@@ -323,13 +326,14 @@ def test_shared_release_cooldown(sandbox, github, status, headers):
         f'{name} = "github:acme/{name}"\n' for name in names)
         + f'zzother = {{ github = "acme/other", host = "{ENTERPRISE}" }}\n')
 
-    # These eight were already admitted when the host announced a cooldown.
+    # These four were already admitted when the host announced a cooldown.
     # Later tools on it must be refused without even sending their requests.
-    wave = threading.Barrier(8, timeout=5)
+    admitted = names[:4]
+    wave = threading.Barrier(len(admitted), timeout=5)
     answer = github.answer
 
     def delayed(host, path, accept):
-        if host == API and path.split("/")[3] in names[:8]:
+        if host == API and path.split("/")[3] in admitted:
             wave.wait()
         return answer(host, path, accept)
 
@@ -338,7 +342,7 @@ def test_shared_release_cooldown(sandbox, github, status, headers):
     result = github.run("lock", cwd=directory)
     assert result.returncode == 2, result.stderr
     refused = [line.split("`")[1] for line in result.stderr.splitlines() if line.startswith("error[E0305]")]
-    assert refused == ([] if status == 200 else ["tool0"]) + names[8:]
-    assert sorted(path.split("/")[3] for host, path, _, _ in github.requests if host == API) == names[:8]
+    assert refused == ([] if status == 200 else ["tool0"]) + names[len(admitted):]
+    assert sorted(path.split("/")[3] for host, path, _, _ in github.requests if host == API) == admitted
     assert any(host == ENTERPRISE and "/assets/" in path for host, path, _, _ in github.requests)
     assert lock.read_bytes() == before and not (directory / "gripsack.lock.tmp").exists()
