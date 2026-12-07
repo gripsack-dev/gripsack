@@ -202,12 +202,13 @@ fn rolled_back(loose: bool) -> (MemFs, Option<Sha256>) {
     (fs.settled(), loose)
 }
 
-/// One generation and one object nothing names.
-fn loose_object() -> (MemFs, Sha256) {
+/// One generation and two objects nothing names, spanning a partial batch.
+fn loose_objects() -> (MemFs, [Sha256; 2]) {
     let fs = world();
     take_over(&fs, &Plan::new().env("a")).unwrap();
     let loose = publish(&fs, Area::Private, "loose", b"loose\n");
-    (fs.settled(), loose)
+    let other = publish(&fs, Area::Shared, "other", b"other\n");
+    (fs.settled(), [loose, other])
 }
 
 /// What every power-loss image must give: whole objects and generations,
@@ -263,7 +264,8 @@ fn every_power_loss() {
 // claim: GC-5
 #[test]
 fn every_power_loss_of_an_object() {
-    let (initial, loose) = loose_object();
+    let (initial, loose) = loose_objects();
+    let partial = std::cell::Cell::new(false);
     let explored = explore(
         &initial,
         CrashKinds::PowerLoss,
@@ -271,10 +273,13 @@ fn every_power_loss_of_an_object() {
         |fs| collect(fs, 0).map(|_| ()).map_err(|error| gc_io(fs, error)),
         |image, _| {
             durable(&image, 1)?;
+            if loose.iter().filter(|object| held(&image, object)).count() == 1 {
+                partial.set(true);
+            }
             collect(&image, 0).map_err(|error| format!("the next collection: {error}"))?;
             durable(&image, 1)?;
-            ensure(!held(&image, &loose), || {
-                "the loose object is still there".into()
+            ensure(!loose.iter().any(|object| held(&image, object)), || {
+                "a loose object is still there".into()
             })?;
             ensure(
                 names(&image, &format!("{STATE}/staging")).is_empty(),
@@ -284,6 +289,7 @@ fn every_power_loss_of_an_object() {
     )
     .unwrap_or_else(|error| panic!("{error}"));
     assert!(explored.images > explored.cuts, "{explored:?}");
+    assert!(partial.get(), "no crash image between the two moves");
 }
 
 /// `apply`'s pruning, killed or powered off anywhere: generations stay
