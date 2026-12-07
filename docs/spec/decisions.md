@@ -453,3 +453,7 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 ### D-0096 Resolve independent GitHub release lists ahead of the coordinator (2026-12-06)
 
 In #635, GitHub release lookup and archive transfer each account for a substantial share of a cold lock over the latency proxy. Limit the window to four independent metadata lookups: eight improved wide-listener throughput but sometimes stalled for about a second on the default listener (#666). One coordinator processes each result in plan order, preserves retained lock blocks and reports completion. All workers use the same host cooldown state. Compare concurrent observations with `cooldown::replace` before replacing a reset deadline.
+
+### D-0097 Fetch verified bodies ahead of ordered store admission (2026-12-06)
+
+In #637, downloads dominated a cold apply with an empty store. For adjacent GitHub and URL assets, retrieve up to four verified bodies concurrently. Keep unpacking, publication, diagnostics and progress on the coordinator in the existing plan order. A worker that outlives an earlier failure can release its body without touching the store. Shared trees are admitted by their first consumer. Git and Conda remain serial pending separate measurements.
