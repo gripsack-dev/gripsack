@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+`grip check` and `grip plan` group home files by destination before choosing layer winners, avoiding repeated scans on large workspaces (#668).
+
 ## [1.0.2] — Security update for JSON parsing
 
 Upgrade from 1.0.1. No format changes: the file, lock and state written by

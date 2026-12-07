@@ -10,7 +10,7 @@
 //! (`~/.local/bin/NAME`), a file of the merged home tree (`home/`, then
 //! `home.NAME/` of each layer), or an entry of the merged `[files]` table,
 //! a tree expanded to its files. Which layer supplies a key is the kernel's
-//! `layer::winners` (docs/spec/machines.md). A hook's interpreter is read
+//! grouped form of `layer::winners` (docs/spec/machines.md). A hook's interpreter is read
 //! from the first line of its script (docs/spec/deploy.md, Hooks).
 
 use crate::diag::{Code, Diagnostic, Report, Span, Spanned};
@@ -22,7 +22,7 @@ use crate::names::{
 };
 use crate::resolve::{self, ResolvedTool, StorePath};
 use gripsack_kernel::glob;
-use gripsack_kernel::layer::{Claim, winners};
+use gripsack_kernel::layer::{Claim, grouped};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The directory of a workspace whose files are deployed at the same path
@@ -349,25 +349,28 @@ struct Ruled {
     span: Span,
 }
 
-/// For each key, the latest layer that claims it (`layer::winners`).
-fn latest<K: Ord + Clone>(claims: &[(K, u32)]) -> BTreeMap<K, u32> {
-    let mut keys: Vec<&K> = claims.iter().map(|(key, _)| key).collect();
-    keys.sort();
-    keys.dedup();
-    let interned: Vec<Claim> = claims
-        .iter()
-        .filter_map(|(key, layer)| {
-            Some(Claim {
-                key: u32::try_from(keys.binary_search(&key).ok()?).ok()?,
-                layer: *layer,
-            })
-        })
-        .collect();
-    winners(&interned)
-        .into_iter()
-        .filter_map(|claim| {
-            let key = keys.get(usize::try_from(claim.key).ok()?)?;
-            Some(((*key).clone(), claim.layer))
+/// Assign a key to each group of equal destinations, then join each group
+/// with its kernel winner. Stable sorting preserves the original first
+/// entry (and span) when two entries have the winning layer.
+fn latest<V>(
+    rows: &mut [(Destination, V)],
+    layer: impl Fn(&V) -> u32,
+) -> BTreeMap<Destination, &V> {
+    rows.sort_by(|a, b| a.0.cmp(&b.0));
+    let groups = || rows.chunk_by(|a, b| a.0 == b.0);
+    let mut claims = Vec::with_capacity(rows.len());
+    for (index, group) in groups().enumerate() {
+        let Ok(key) = u32::try_from(index) else { break };
+        claims.extend(group.iter().map(|(_, row)| Claim {
+            key,
+            layer: layer(row),
+        }));
+    }
+    groups()
+        .zip(grouped(&claims))
+        .filter_map(|(group, winner)| {
+            let (destination, row) = group.iter().find(|(_, row)| layer(row) == winner.layer)?;
+            Some((destination.clone(), row))
         })
         .collect()
 }
@@ -948,38 +951,14 @@ fn file_destinations(
     let count = u32::try_from(layers.order.len()).unwrap_or(u32::MAX);
 
     // The merged home tree: the later layer's file at each path.
-    let files = home_files(m, &layers, listing, &mut diagnostics);
-    let claims: Vec<(Destination, u32)> = files
-        .iter()
-        .map(|(destination, file)| (destination.clone(), file.layer))
-        .collect();
-    let tree: BTreeMap<Destination, &HomeFile> = latest(&claims)
-        .into_iter()
-        .filter_map(|(destination, layer)| {
-            let file = files
-                .iter()
-                .find(|(at, file)| *at == destination && file.layer == layer)?;
-            Some((destination, &file.1))
-        })
-        .collect();
+    let mut files = home_files(m, &layers, listing, &mut diagnostics);
+    let tree = latest(&mut files, |file| file.layer);
 
     // The merged table: the later layer's entry at each destination.
-    let entries: Vec<(Destination, Ruled)> = (0..count)
+    let mut entries: Vec<(Destination, Ruled)> = (0..count)
         .flat_map(|layer| ruled(m, &layers, layer, listing, &mut diagnostics))
         .collect();
-    let claims: Vec<(Destination, u32)> = entries
-        .iter()
-        .map(|(destination, entry)| (destination.clone(), entry.layer))
-        .collect();
-    let table: BTreeMap<Destination, &Ruled> = latest(&claims)
-        .into_iter()
-        .filter_map(|(destination, layer)| {
-            let entry = entries
-                .iter()
-                .find(|(at, entry)| *at == destination && entry.layer == layer)?;
-            Some((destination, &entry.1))
-        })
-        .collect();
+    let table = latest(&mut entries, |entry| entry.layer);
 
     let mut destinations: Vec<DestinationPlan> = Vec::new();
     for (destination, entry) in &table {
