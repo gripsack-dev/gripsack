@@ -12,13 +12,15 @@
 //! tool is its prefix, built from its packages (`fetch/conda/tool.rs`); a
 //! `path:` tool has no object, and its commands link into the workspace.
 
+mod prefetch;
+
 use super::{EnvError, SyncCaps};
+use crate::fetch::FetchCaps;
 use crate::fetch::bearer::token_help;
 use crate::fetch::conda::records::LockedPackage;
 use crate::fetch::conda::tool::{CondaCaps, ensure_prefix};
 use crate::fetch::download::Fetch;
 use crate::fetch::mirrors;
-use crate::fetch::{FetchCaps, fetch_stripped};
 use crate::lock::git::{Git, TreeError};
 use crate::lock::github::Repository;
 use crate::port::{Fs, Name, Net, Permissions, Spawn, Spool};
@@ -370,11 +372,19 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
         .map(|tool| bring(tool, caps.mirrors).map(|bring| (tool, bring)))
         .collect::<Result<Vec<_>, _>>()?;
     let mut objects = Vec::new();
-    for (tool, bring) in plan {
+    prefetch::visit(&plan, &fetch_caps, caps.progress, |tool, bring, pending| {
         let task = caps.progress.task(tool.name.as_str());
         match bring {
             Bring::Download(request, strip, tree, host) => {
-                let digest = fetch_stripped(&request, strip, Some(&tree), &fetch_caps, task)
+                let digest = pending
+                    .admit(
+                        request,
+                        *strip,
+                        tree,
+                        &fetch_caps,
+                        caps.progress,
+                        tool.name.as_str(),
+                    )
                     .map_err(|source| EnvError::Fetch {
                         tool: tool.name.to_string(),
                         // A request the server refused says which token it
@@ -383,14 +393,21 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                             StoreError::Download { url, source, .. } => {
                                 token_help(caps.net, url, host.map(GithubHost::as_str), source)
                             }
-                            _ => None,
+                            StoreError::DownloadDigest { .. }
+                            | StoreError::TreeDigest { .. }
+                            | StoreError::Unpack(_)
+                            | StoreError::StateWritable { .. }
+                            | StoreError::StateNotPrivate { .. }
+                            | StoreError::Predates { .. }
+                            | StoreError::DamagedState
+                            | StoreError::Io(_) => None,
                         },
                         source: Box::new(source),
                     })?;
                 objects.push(digest);
             }
             Bring::Git { url, rev, tree } => {
-                objects.push(checkout(tool, url, rev, &tree, caps)?);
+                objects.push(checkout(tool, url, rev, tree, caps)?);
             }
             Bring::Conda(packages) => {
                 let locked: Vec<LockedPackage> = packages
@@ -433,7 +450,8 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
         }
         caps.progress
             .report(crate::progress::Event::Ready(tool.name.as_str()));
-    }
+        Ok(())
+    })?;
     objects.sort();
     objects.dedup();
     let vars: Vec<(String, EnvValue)> = env

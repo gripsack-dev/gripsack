@@ -100,7 +100,7 @@ pub struct Credentials {
 /// One command shares a single client (and its host cooldowns) among lookups.
 pub trait Net: Sync {
     /// A whole response body, positioned at its start.
-    type Body: Read + Seek;
+    type Body: Read + Seek + Send;
 
     /// Request `url`. `token` is an index into [`Net::tokens`], as `bearer`
     /// returned it for this URL, or none. The adapter sends that token only
