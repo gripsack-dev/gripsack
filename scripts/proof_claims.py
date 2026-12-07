@@ -41,6 +41,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PROOFS = ROOT / "proofs"
 CLAIMS = PROOFS / "claims.toml"
+# A reviewed retirement of a recorded obligation (TAU-R002) is written by
+# hand as an `[[amend]]` at the end of claims.toml. `generate` and `check`
+# keep those blocks as they are: tauten ignores edits to them, so a spent one
+# is deleted after `cargo tauten proofs` re-records proofs/claims.json
+# (tauten #99, D-0095).
+AMEND_KEYS = ("file", "function", "kind", "name", "reason")
 EXTRACTED = PROOFS / "Extracted"
 CRATE = "gripsack-kernel"
 CRATE_DIR = "crates/gripsack-kernel"
@@ -262,7 +268,25 @@ def render(made: list[Claim]) -> str:
         out.append(f"subsumes = {toml_list(SUBSUMES)}")
         out.append(f"mutants = {toml_list(claim.mutants)}")
         out.append("")
+    for amend in amendments():
+        out.append("[[amend]]")
+        out.extend(f"{key} = {json.dumps(amend[key])}" for key in AMEND_KEYS)
+        out.append("")
     return "\n".join(out).rstrip("\n") + "\n"
+
+
+def amendments() -> list[dict[str, str]]:
+    """The `[[amend]]` entries already written in proofs/claims.toml."""
+    if not CLAIMS.exists():
+        return []
+    entries = tomllib.loads(CLAIMS.read_text()).get("amend", [])
+    for entry in entries:
+        if sorted(entry) != sorted(AMEND_KEYS) or entry["kind"] not in ("theorem", "mutant", "assumption"):
+            raise SystemExit(f"proof_claims: proofs/claims.toml: {entry}: an [[amend]] needs exactly "
+                             f"{', '.join(AMEND_KEYS)}, kind theorem, mutant or assumption")
+        if not entry["reason"].strip():
+            raise SystemExit(f"proof_claims: proofs/claims.toml: {entry['name']}: empty reason")
+    return entries
 
 
 def result_lines(audit: Audit) -> list[str]:
