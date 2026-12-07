@@ -1,7 +1,10 @@
 """Machines (docs/spec/machines.md): one home workspace, an environment per
 machine, built from layers, and switching between them.
 """
+import shutil
+
 from conftest import grip
+from github import Github, Release
 from homes import Dots, apply
 
 LAYERS = """[tools]
@@ -99,3 +102,66 @@ def test_check_covers_every_environment(sandbox):
     (dots.root / "home.work/.gitconfig").unlink()
     result = grip("check", cwd=dots.root)
     assert result.returncode == 0, result.stderr
+
+
+NEW_MACHINE = """[tools]
+hello = "github:acme/hello"
+
+[files]
+"~/.bashrc" = "block"
+
+[environments.work]
+
+[environments.laptop]
+extends = ["work"]
+"""
+
+
+# claim: MACH-11
+def test_new_machine(sandbox):
+    github = Github(sandbox / "github")
+    try:
+        hello = github.publish(Release("acme/hello", "hello", "1.2.0"))
+        dots = Dots(sandbox, NEW_MACHINE)
+        dots.write("home/.bashrc", "export EVERY=1\n")
+        dots.write("home/.config/app/app.toml", "every = true\n")
+        dots.write("home.laptop/.config/git/identity", "[user]\nemail = me@laptop.example\n")
+        # The lock is made elsewhere: this machine's state directory stays empty.
+        elsewhere = {"GRIPSACK_HOME": str(sandbox / "elsewhere")}
+        locked = github.run("lock", cwd=dots.root, env=elsewhere)
+        assert locked.returncode == 0, locked.stderr
+        shutil.rmtree(dots.state, ignore_errors=True)
+        assert not dots.state.exists()
+        # A home with foreign files where the profile goes.
+        (sandbox / ".bashrc").write_text("# mine\n")
+        foreign = {
+            sandbox / ".config/app/app.toml": "theirs = 1\n",
+            sandbox / ".config/git/identity": "[user]\nemail = old@example.org\n",
+        }
+        for path, text in foreign.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+
+        asked = len(github.requests)
+        result = github.run("apply", "laptop", "--locked", "--yes", "--take-over", cwd=dots.root)
+        assert result.returncode == 0, result.stderr
+        # Only the URLs of the lock: no release list, no other download.
+        assert sorted(path for _, path, _, _ in github.requests[asked:]) == [
+            hello.download().removeprefix("https://github.com")]
+        assert (sandbox / ".config/app/app.toml").read_text() == "every = true\n"
+        assert (sandbox / ".config/git/identity").read_text() == "[user]\nemail = me@laptop.example\n"
+        bashrc = (sandbox / ".bashrc").read_text()
+        assert bashrc.startswith("# mine\n") and blocks(bashrc) == 1 and "EVERY" in bashrc
+        generations = dots.generations()
+        assert len(generations) == 1, generations
+
+        # A second run does nothing: no request, no generation, no change.
+        before = {path: path.read_text() for path in (*foreign, sandbox / ".bashrc")}
+        asked = len(github.requests)
+        again = github.run("apply", "laptop", "--locked", "--yes", "--take-over", cwd=dots.root)
+        assert again.returncode == 0, again.stderr
+        assert github.requests[asked:] == []
+        assert dots.generations() == generations
+        assert {path: path.read_text() for path in before} == before
+    finally:
+        github.stop()
