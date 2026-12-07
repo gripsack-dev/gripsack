@@ -30,12 +30,12 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:capture-before-intent-sync": "fnv1a64:528959ad9988b8f1",
-        "exact:capture-replan-after-collision": "fnv1a64:528959ad9988b8f1",
-        "exact:capture-resume-occupied": "fnv1a64:528959ad9988b8f1",
-        "exact:capture-without-consent": "fnv1a64:528959ad9988b8f1",
+        "exact:capture-before-intent-sync": "fnv1a64:7f3073aaee0121a4",
+        "exact:capture-replan-after-collision": "fnv1a64:7f3073aaee0121a4",
+        "exact:capture-resume-occupied": "fnv1a64:7f3073aaee0121a4",
+        "exact:capture-without-consent": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:capture.Command": "fnv1a64:968e219ecdc72f8a",
         "lean:capture.Phase": "fnv1a64:30e3cf5fdacf751e",
@@ -58,10 +58,10 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:d62a4c23a06e806b",
-        "exact:capture-before-intent-sync": "fnv1a64:528959ad9988b8f1",
-        "exact:capture-replan-after-collision": "fnv1a64:528959ad9988b8f1",
-        "exact:capture-resume-occupied": "fnv1a64:528959ad9988b8f1",
-        "exact:capture-without-consent": "fnv1a64:528959ad9988b8f1",
+        "exact:capture-before-intent-sync": "fnv1a64:7f3073aaee0121a4",
+        "exact:capture-replan-after-collision": "fnv1a64:7f3073aaee0121a4",
+        "exact:capture-resume-occupied": "fnv1a64:7f3073aaee0121a4",
+        "exact:capture-without-consent": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:capture.Command": "fnv1a64:968e219ecdc72f8a",
@@ -81,7 +81,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -95,7 +95,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -113,7 +113,7 @@
             "Gripsack.Kernel.Capture.step_authority"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         },
         {
           "mutant": "capture-without-consent",
@@ -122,7 +122,7 @@
             "Gripsack.Kernel.Capture.step_authority"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         },
         {
           "mutant": "capture-replan-after-collision",
@@ -131,7 +131,7 @@
             "Gripsack.Kernel.Capture.step_spent"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         },
         {
           "mutant": "capture-resume-occupied",
@@ -140,7 +140,7 @@
             "Gripsack.Kernel.Capture.step_spent"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -162,9 +162,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:record-unacknowledged": "fnv1a64:528959ad9988b8f1",
+        "exact:record-unacknowledged": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -549,7 +549,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:9b3c67cc825a6258",
-        "exact:record-unacknowledged": "fnv1a64:528959ad9988b8f1",
+        "exact:record-unacknowledged": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -931,7 +931,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -945,7 +945,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -963,7 +963,7 @@
             "Gripsack.Kernel.Converge.record_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -987,10 +987,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:block-cut-unrecorded": "fnv1a64:528959ad9988b8f1",
-        "exact:forsake-unrecorded": "fnv1a64:528959ad9988b8f1",
+        "exact:block-cut-unrecorded": "fnv1a64:7f3073aaee0121a4",
+        "exact:forsake-unrecorded": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -1377,8 +1377,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:7008beb259e75f15",
-        "exact:block-cut-unrecorded": "fnv1a64:528959ad9988b8f1",
-        "exact:forsake-unrecorded": "fnv1a64:528959ad9988b8f1",
+        "exact:block-cut-unrecorded": "fnv1a64:7f3073aaee0121a4",
+        "exact:forsake-unrecorded": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -1762,7 +1762,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -1776,7 +1776,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -1794,7 +1794,7 @@
             "Gripsack.Kernel.Converge.step_records_before_leaving"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         },
         {
           "mutant": "block-cut-unrecorded",
@@ -1803,7 +1803,7 @@
             "Gripsack.Kernel.Converge.step_records_before_leaving"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -1825,9 +1825,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:cooldown-relaxes-unknown": "fnv1a64:528959ad9988b8f1",
+        "exact:cooldown-relaxes-unknown": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:cooldown.replace": "fnv1a64:0612d57f0ca4dcdb",
         "mutant:cooldown-relaxes-unknown": "fnv1a64:87def24155fbfb2d",
@@ -1845,7 +1845,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:ee5e801db7e10ea7",
-        "exact:cooldown-relaxes-unknown": "fnv1a64:528959ad9988b8f1",
+        "exact:cooldown-relaxes-unknown": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:cooldown.replace": "fnv1a64:0612d57f0ca4dcdb",
@@ -1860,7 +1860,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -1874,7 +1874,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -1892,7 +1892,7 @@
             "Gripsack.Kernel.Cooldown.replace_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -1914,9 +1914,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:area-copy-shared": "fnv1a64:528959ad9988b8f1",
+        "exact:area-copy-shared": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -2298,7 +2298,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:671227e7d0932df1",
-        "exact:area-copy-shared": "fnv1a64:528959ad9988b8f1",
+        "exact:area-copy-shared": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -2677,7 +2677,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -2691,7 +2691,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -2709,7 +2709,7 @@
             "Gripsack.Kernel.Deploy.area_shared_iff_link"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -2731,9 +2731,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:private-reads-one-class": "fnv1a64:528959ad9988b8f1",
+        "exact:private-reads-one-class": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -3115,7 +3115,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:54ef5966ee24dbee",
-        "exact:private-reads-one-class": "fnv1a64:528959ad9988b8f1",
+        "exact:private-reads-one-class": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -3494,7 +3494,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -3508,7 +3508,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -3526,7 +3526,7 @@
             "Gripsack.Kernel.Deploy.private_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -3548,9 +3548,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:landing-widens": "fnv1a64:528959ad9988b8f1",
+        "exact:landing-widens": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -3932,7 +3932,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:93196285d9b9f626",
-        "exact:landing-widens": "fnv1a64:528959ad9988b8f1",
+        "exact:landing-widens": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -4311,7 +4311,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -4325,7 +4325,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -4343,7 +4343,7 @@
             "Gripsack.Kernel.Deploy.landing_never_widens"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -4365,9 +4365,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:install-keeps-bits": "fnv1a64:528959ad9988b8f1",
+        "exact:install-keeps-bits": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -4749,7 +4749,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:41ce2498f68cb0f1",
-        "exact:install-keeps-bits": "fnv1a64:528959ad9988b8f1",
+        "exact:install-keeps-bits": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -5128,7 +5128,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -5142,7 +5142,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -5160,7 +5160,7 @@
             "Gripsack.Kernel.Deploy.written_is_the_entry"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -5182,9 +5182,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:examine-ignores-bits": "fnv1a64:528959ad9988b8f1",
+        "exact:examine-ignores-bits": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -5566,7 +5566,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:6f7f7d13f119b75e",
-        "exact:examine-ignores-bits": "fnv1a64:528959ad9988b8f1",
+        "exact:examine-ignores-bits": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -5945,7 +5945,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -5959,7 +5959,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -5977,7 +5977,7 @@
             "Gripsack.Kernel.Deploy.identical_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -5999,9 +5999,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:exactly-ignores-bits": "fnv1a64:528959ad9988b8f1",
+        "exact:exactly-ignores-bits": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -6383,7 +6383,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:7e8326f7dbcc1407",
-        "exact:exactly-ignores-bits": "fnv1a64:528959ad9988b8f1",
+        "exact:exactly-ignores-bits": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -6762,7 +6762,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -6776,7 +6776,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -6794,7 +6794,7 @@
             "Gripsack.Kernel.Deploy.exactly_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -6819,10 +6819,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:decide-drift-installs": "fnv1a64:528959ad9988b8f1",
-        "exact:restored-unrecognized": "fnv1a64:528959ad9988b8f1",
+        "exact:decide-drift-installs": "fnv1a64:7f3073aaee0121a4",
+        "exact:restored-unrecognized": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -7205,8 +7205,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:0b24cf29db3851de",
-        "exact:decide-drift-installs": "fnv1a64:528959ad9988b8f1",
-        "exact:restored-unrecognized": "fnv1a64:528959ad9988b8f1",
+        "exact:decide-drift-installs": "fnv1a64:7f3073aaee0121a4",
+        "exact:restored-unrecognized": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -7586,7 +7586,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -7600,7 +7600,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -7619,7 +7619,7 @@
             "Gripsack.Kernel.Deploy.decide_writes_only"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         },
         {
           "mutant": "restored-unrecognized",
@@ -7628,7 +7628,7 @@
             "Gripsack.Kernel.Deploy.decide_idempotent"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -7650,9 +7650,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:known-at-a-block": "fnv1a64:528959ad9988b8f1",
+        "exact:known-at-a-block": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -8034,7 +8034,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:c5d5609f8a052cf1",
-        "exact:known-at-a-block": "fnv1a64:528959ad9988b8f1",
+        "exact:known-at-a-block": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -8413,7 +8413,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -8427,7 +8427,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -8445,7 +8445,7 @@
             "Gripsack.Kernel.Deploy.known_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -8467,9 +8467,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:carry-drops-displaced": "fnv1a64:528959ad9988b8f1",
+        "exact:carry-drops-displaced": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -8851,7 +8851,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:8f0e2dbc8d04d3ef",
-        "exact:carry-drops-displaced": "fnv1a64:528959ad9988b8f1",
+        "exact:carry-drops-displaced": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -9230,7 +9230,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -9244,7 +9244,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -9262,7 +9262,7 @@
             "Gripsack.Kernel.Deploy.carry_keeps_displaced"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -9285,9 +9285,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:generation-duplicate": "fnv1a64:528959ad9988b8f1",
+        "exact:generation-duplicate": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -9371,7 +9371,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:f10f789da0ac682a",
-        "exact:generation-duplicate": "fnv1a64:528959ad9988b8f1",
+        "exact:generation-duplicate": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -9452,7 +9452,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -9466,7 +9466,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -9484,7 +9484,7 @@
             "Gripsack.Kernel.strictly_ascending_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -9506,9 +9506,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:glob-star-stalls": "fnv1a64:528959ad9988b8f1",
+        "exact:glob-star-stalls": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:glob.Step": "fnv1a64:201e7a8813eb2d5b",
         "lean:glob.matches": "fnv1a64:1ef827923c0b616e",
@@ -9533,7 +9533,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:134dbeccceeea3cd",
-        "exact:glob-star-stalls": "fnv1a64:528959ad9988b8f1",
+        "exact:glob-star-stalls": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:glob.Step": "fnv1a64:201e7a8813eb2d5b",
@@ -9555,7 +9555,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -9569,7 +9569,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -9587,7 +9587,7 @@
             "Gripsack.Kernel.Glob.matches_total"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -9609,9 +9609,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:layer-earliest-layer": "fnv1a64:528959ad9988b8f1",
+        "exact:layer-earliest-layer": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
         "lean:generation.GenerationId.checked_next": "fnv1a64:7b4bc745c43d0b5b",
@@ -9670,7 +9670,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:b2e744f804227e4d",
-        "exact:layer-earliest-layer": "fnv1a64:528959ad9988b8f1",
+        "exact:layer-earliest-layer": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
@@ -9726,7 +9726,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -9740,7 +9740,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -9758,7 +9758,188 @@
             "Gripsack.Kernel.Layer.later_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
+        }
+      ]
+    },
+    {
+      "crate": "gripsack-kernel",
+      "file": "crates/gripsack-kernel/src/lock.rs",
+      "function": "publish_pin",
+      "lean": "gripsack_kernel.lock.publish_pin",
+      "theorems": [
+        "Gripsack.Kernel.Lock.publish_pin_spec"
+      ],
+      "total": "Gripsack.Kernel.Lock.publish_pin_spec",
+      "subsumes": [
+        "TAU-N001",
+        "TAU-P003"
+      ],
+      "mutants": [
+        "pin-publishes-after-first-refusal"
+      ],
+      "outcome": "proved",
+      "badge": "proved",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
+      "inputs": {
+        "exact:pin-publishes-after-first-refusal": "fnv1a64:7f3073aaee0121a4",
+        "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
+        "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
+        "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
+        "lean:deploy.Manifest": "fnv1a64:a016e39b6d5f7ff9",
+        "lean:deploy.Manifest.new": "fnv1a64:a2bf55063059a89b",
+        "lean:deploy.Mode": "fnv1a64:31c8c07f2711e003",
+        "lean:deploy.Slot": "fnv1a64:eac4f019c20fcc6c",
+        "lean:deploy.ascending": "fnv1a64:fceef5f816d15748",
+        "lean:deploy.ascending_loop": "fnv1a64:3a36e7229dc4cb53",
+        "lean:deploy.ascending_loop.body": "fnv1a64:dee1d9fdcebc8241",
+        "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
+        "lean:generation.GenerationId.new": "fnv1a64:0d8566bf65126c55",
+        "lean:generation.GenerationList": "fnv1a64:17a54e20a52bc89d",
+        "lean:generation.GenerationList.new": "fnv1a64:43d275496c1afaf0",
+        "lean:generation.strictly_ascending": "fnv1a64:88bd7425d63dd152",
+        "lean:generation.strictly_ascending_loop": "fnv1a64:30a28ce129408bf7",
+        "lean:generation.strictly_ascending_loop.body": "fnv1a64:a752774b3bc9798c",
+        "lean:ids.DIGEST_BYTES": "fnv1a64:35fc7756bc2f9986",
+        "lean:ids.DestId": "fnv1a64:837064e5a0178a49",
+        "lean:ids.DestId.value": "fnv1a64:7c86869774823278",
+        "lean:ids.Digest": "fnv1a64:6a80d0ff8d0f85bc",
+        "lean:ids.Digest.same": "fnv1a64:aa388a7f750d98a6",
+        "lean:ids.Digest.same_loop": "fnv1a64:39c97f33808f64c0",
+        "lean:ids.Digest.same_loop.body": "fnv1a64:f42064a5e4998512",
+        "lean:lock.Action": "fnv1a64:16e0cfb13894ac03",
+        "lean:lock.Request": "fnv1a64:1c7fa34ed83f7305",
+        "lean:lock.decide": "fnv1a64:cd80cffa54a909a7",
+        "lean:lock.find": "fnv1a64:7846ba89a8b97542",
+        "lean:lock.find_loop": "fnv1a64:6dfd834aeb27373e",
+        "lean:lock.find_loop.body": "fnv1a64:41f60d47dcfeb072",
+        "lean:lock.moves": "fnv1a64:2e0b2ff9df7a3273",
+        "lean:lock.named": "fnv1a64:247119018f2ad0b8",
+        "lean:lock.named_loop": "fnv1a64:aaf8a6f47a1da4b4",
+        "lean:lock.named_loop.body": "fnv1a64:5f3dc6db5482c8e9",
+        "lean:lock.plan": "fnv1a64:e0f57a4e5c5234fb",
+        "lean:lock.plan_loop0": "fnv1a64:3c06d3ae85a75352",
+        "lean:lock.plan_loop0.body": "fnv1a64:30bb60cf1389bf82",
+        "lean:lock.plan_loop1": "fnv1a64:3cd7de1df4426ceb",
+        "lean:lock.plan_loop1.body": "fnv1a64:0072b4d70fdf9cba",
+        "lean:lock.publish_pin": "fnv1a64:06d81564abde599e",
+        "lean:lock.settled": "fnv1a64:509268590e2833eb",
+        "lean:lock.settled_loop": "fnv1a64:32b3f6b500823657",
+        "lean:lock.settled_loop.body": "fnv1a64:3715252550366330",
+        "lean:lock.unknown": "fnv1a64:d7a0005ff687c5a6",
+        "lean:lock.unknown_loop": "fnv1a64:87fe4793ba5fa20e",
+        "lean:lock.unknown_loop.body": "fnv1a64:f4c7246e52a56309",
+        "mutant:pin-publishes-after-first-refusal": "fnv1a64:bab08fa00cbf774e",
+        "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
+        "proof:Kernel/Lock.lean": "fnv1a64:472a0975917499b9",
+        "proof:Kernel/Scan.lean": "fnv1a64:32bcd3fea23e426c",
+        "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
+        "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
+        "proofs:proofs/extract.sh": "fnv1a64:1c264f439b80e1e6",
+        "proofs:proofs/gate.sh": "fnv1a64:8ed85c8ed07b66b8",
+        "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
+        "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
+        "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
+        "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
+        "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
+        "toolchain": "fnv1a64:b99ad200916455ad"
+      },
+      "check_inputs": {
+        "claim": "fnv1a64:dee67d41bedd47e5",
+        "exact:pin-publishes-after-first-refusal": "fnv1a64:7f3073aaee0121a4",
+        "gate": "fnv1a64:2922b0a7d7dfe061",
+        "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
+        "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
+        "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
+        "lean:deploy.Manifest": "fnv1a64:a016e39b6d5f7ff9",
+        "lean:deploy.Manifest.new": "fnv1a64:a2bf55063059a89b",
+        "lean:deploy.Mode": "fnv1a64:31c8c07f2711e003",
+        "lean:deploy.Slot": "fnv1a64:eac4f019c20fcc6c",
+        "lean:deploy.ascending": "fnv1a64:fceef5f816d15748",
+        "lean:deploy.ascending_loop": "fnv1a64:3a36e7229dc4cb53",
+        "lean:deploy.ascending_loop.body": "fnv1a64:dee1d9fdcebc8241",
+        "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
+        "lean:generation.GenerationId.new": "fnv1a64:0d8566bf65126c55",
+        "lean:generation.GenerationList": "fnv1a64:17a54e20a52bc89d",
+        "lean:generation.GenerationList.new": "fnv1a64:43d275496c1afaf0",
+        "lean:generation.strictly_ascending": "fnv1a64:88bd7425d63dd152",
+        "lean:generation.strictly_ascending_loop": "fnv1a64:30a28ce129408bf7",
+        "lean:generation.strictly_ascending_loop.body": "fnv1a64:a752774b3bc9798c",
+        "lean:ids.DIGEST_BYTES": "fnv1a64:35fc7756bc2f9986",
+        "lean:ids.DestId": "fnv1a64:837064e5a0178a49",
+        "lean:ids.DestId.value": "fnv1a64:7c86869774823278",
+        "lean:ids.Digest": "fnv1a64:6a80d0ff8d0f85bc",
+        "lean:ids.Digest.same": "fnv1a64:aa388a7f750d98a6",
+        "lean:ids.Digest.same_loop": "fnv1a64:39c97f33808f64c0",
+        "lean:ids.Digest.same_loop.body": "fnv1a64:f42064a5e4998512",
+        "lean:lock.Action": "fnv1a64:16e0cfb13894ac03",
+        "lean:lock.Request": "fnv1a64:1c7fa34ed83f7305",
+        "lean:lock.decide": "fnv1a64:cd80cffa54a909a7",
+        "lean:lock.find": "fnv1a64:7846ba89a8b97542",
+        "lean:lock.find_loop": "fnv1a64:6dfd834aeb27373e",
+        "lean:lock.find_loop.body": "fnv1a64:41f60d47dcfeb072",
+        "lean:lock.moves": "fnv1a64:2e0b2ff9df7a3273",
+        "lean:lock.named": "fnv1a64:247119018f2ad0b8",
+        "lean:lock.named_loop": "fnv1a64:aaf8a6f47a1da4b4",
+        "lean:lock.named_loop.body": "fnv1a64:5f3dc6db5482c8e9",
+        "lean:lock.plan": "fnv1a64:e0f57a4e5c5234fb",
+        "lean:lock.plan_loop0": "fnv1a64:3c06d3ae85a75352",
+        "lean:lock.plan_loop0.body": "fnv1a64:30bb60cf1389bf82",
+        "lean:lock.plan_loop1": "fnv1a64:3cd7de1df4426ceb",
+        "lean:lock.plan_loop1.body": "fnv1a64:0072b4d70fdf9cba",
+        "lean:lock.publish_pin": "fnv1a64:06d81564abde599e",
+        "lean:lock.settled": "fnv1a64:509268590e2833eb",
+        "lean:lock.settled_loop": "fnv1a64:32b3f6b500823657",
+        "lean:lock.settled_loop.body": "fnv1a64:3715252550366330",
+        "lean:lock.unknown": "fnv1a64:d7a0005ff687c5a6",
+        "lean:lock.unknown_loop": "fnv1a64:87fe4793ba5fa20e",
+        "lean:lock.unknown_loop.body": "fnv1a64:f4c7246e52a56309",
+        "manifest:Cargo.toml": "fnv1a64:917bd8fc31b3e607",
+        "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:86b9f47bf7b359e3",
+        "mutant:pin-publishes-after-first-refusal": "fnv1a64:bab08fa00cbf774e",
+        "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
+        "proof:Kernel/Lock.lean": "fnv1a64:472a0975917499b9",
+        "proof:Kernel/Scan.lean": "fnv1a64:32bcd3fea23e426c",
+        "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
+        "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
+        "proofs:proofs/extract.sh": "fnv1a64:1c264f439b80e1e6",
+        "proofs:proofs/gate.sh": "fnv1a64:8ed85c8ed07b66b8",
+        "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
+        "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
+        "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
+        "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
+        "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
+        "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
+        "rust:crates/gripsack-kernel/src/capture.rs": "fnv1a64:195cf8643f0c98ff",
+        "rust:crates/gripsack-kernel/src/convenience.rs": "fnv1a64:5cd8f14e7effd4be",
+        "rust:crates/gripsack-kernel/src/converge.rs": "fnv1a64:8e78fcd2cc98899c",
+        "rust:crates/gripsack-kernel/src/cooldown.rs": "fnv1a64:387bd82113f16936",
+        "rust:crates/gripsack-kernel/src/deploy.rs": "fnv1a64:2f35081d14924c6b",
+        "rust:crates/gripsack-kernel/src/generation.rs": "fnv1a64:2c78e80ba25c89d8",
+        "rust:crates/gripsack-kernel/src/glob.rs": "fnv1a64:6fe7cc6f1969fd00",
+        "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
+        "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
+        "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
+        "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
+        "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
+        "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
+        "rust:crates/gripsack-kernel/src/select.rs": "fnv1a64:a33bf72aed2037fd",
+        "rust:crates/gripsack-kernel/src/selection.rs": "fnv1a64:eca4345a93ae5093",
+        "rust:crates/gripsack-kernel/src/tree.rs": "fnv1a64:d1945f70475426ad",
+        "rust:crates/gripsack-kernel/src/version.rs": "fnv1a64:8d483038152a53cf",
+        "toolchain": "fnv1a64:b99ad200916455ad"
+      },
+      "mutant_results": [
+        {
+          "mutant": "pin-publishes-after-first-refusal",
+          "status": "killed",
+          "broken": [
+            "Gripsack.Kernel.Lock.publish_pin_spec"
+          ],
+          "source": "observed",
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -9781,10 +9962,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:lock-complete-moves": "fnv1a64:528959ad9988b8f1",
-        "exact:lock-update-moves-unnamed": "fnv1a64:528959ad9988b8f1",
+        "exact:lock-complete-moves": "fnv1a64:7f3073aaee0121a4",
+        "exact:lock-update-moves-unnamed": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -9824,6 +10005,7 @@
         "lean:lock.plan_loop0.body": "fnv1a64:30bb60cf1389bf82",
         "lean:lock.plan_loop1": "fnv1a64:3cd7de1df4426ceb",
         "lean:lock.plan_loop1.body": "fnv1a64:0072b4d70fdf9cba",
+        "lean:lock.publish_pin": "fnv1a64:06d81564abde599e",
         "lean:lock.settled": "fnv1a64:509268590e2833eb",
         "lean:lock.settled_loop": "fnv1a64:32b3f6b500823657",
         "lean:lock.settled_loop.body": "fnv1a64:3715252550366330",
@@ -9833,7 +10015,7 @@
         "mutant:lock-complete-moves": "fnv1a64:9034c910b1d849ee",
         "mutant:lock-update-moves-unnamed": "fnv1a64:35d48803112dab5a",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
-        "proof:Kernel/Lock.lean": "fnv1a64:01307114ecf09ed2",
+        "proof:Kernel/Lock.lean": "fnv1a64:472a0975917499b9",
         "proof:Kernel/Scan.lean": "fnv1a64:32bcd3fea23e426c",
         "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
         "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
@@ -9848,8 +10030,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:85c43e56e0f4148c",
-        "exact:lock-complete-moves": "fnv1a64:528959ad9988b8f1",
-        "exact:lock-update-moves-unnamed": "fnv1a64:528959ad9988b8f1",
+        "exact:lock-complete-moves": "fnv1a64:7f3073aaee0121a4",
+        "exact:lock-update-moves-unnamed": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -9890,6 +10072,7 @@
         "lean:lock.plan_loop0.body": "fnv1a64:30bb60cf1389bf82",
         "lean:lock.plan_loop1": "fnv1a64:3cd7de1df4426ceb",
         "lean:lock.plan_loop1.body": "fnv1a64:0072b4d70fdf9cba",
+        "lean:lock.publish_pin": "fnv1a64:06d81564abde599e",
         "lean:lock.settled": "fnv1a64:509268590e2833eb",
         "lean:lock.settled_loop": "fnv1a64:32b3f6b500823657",
         "lean:lock.settled_loop.body": "fnv1a64:3715252550366330",
@@ -9901,7 +10084,7 @@
         "mutant:lock-complete-moves": "fnv1a64:9034c910b1d849ee",
         "mutant:lock-update-moves-unnamed": "fnv1a64:35d48803112dab5a",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
-        "proof:Kernel/Lock.lean": "fnv1a64:01307114ecf09ed2",
+        "proof:Kernel/Lock.lean": "fnv1a64:472a0975917499b9",
         "proof:Kernel/Scan.lean": "fnv1a64:32bcd3fea23e426c",
         "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
         "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
@@ -9910,7 +10093,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -9924,7 +10107,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -9942,7 +10125,7 @@
             "Gripsack.Kernel.Lock.moves_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         },
         {
           "mutant": "lock-complete-moves",
@@ -9951,7 +10134,7 @@
             "Gripsack.Kernel.Lock.moves_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -9973,9 +10156,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:lock-keeps-a-changed-spec": "fnv1a64:528959ad9988b8f1",
+        "exact:lock-keeps-a-changed-spec": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -10224,6 +10407,7 @@
         "lean:lock.plan_loop0.body": "fnv1a64:30bb60cf1389bf82",
         "lean:lock.plan_loop1": "fnv1a64:3cd7de1df4426ceb",
         "lean:lock.plan_loop1.body": "fnv1a64:0072b4d70fdf9cba",
+        "lean:lock.publish_pin": "fnv1a64:06d81564abde599e",
         "lean:lock.settled": "fnv1a64:509268590e2833eb",
         "lean:lock.settled_loop": "fnv1a64:32b3f6b500823657",
         "lean:lock.settled_loop.body": "fnv1a64:3715252550366330",
@@ -10353,7 +10537,7 @@
         "proof:Kernel/Converge/Basic.lean": "fnv1a64:ba41e5f1e9d9e7de",
         "proof:Kernel/Deploy.lean": "fnv1a64:be192a48f5fcb566",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
-        "proof:Kernel/Lock.lean": "fnv1a64:01307114ecf09ed2",
+        "proof:Kernel/Lock.lean": "fnv1a64:472a0975917499b9",
         "proof:Kernel/Scan.lean": "fnv1a64:32bcd3fea23e426c",
         "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
         "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
@@ -10368,7 +10552,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:06f0d675eb630f20",
-        "exact:lock-keeps-a-changed-spec": "fnv1a64:528959ad9988b8f1",
+        "exact:lock-keeps-a-changed-spec": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -10618,6 +10802,7 @@
         "lean:lock.plan_loop0.body": "fnv1a64:30bb60cf1389bf82",
         "lean:lock.plan_loop1": "fnv1a64:3cd7de1df4426ceb",
         "lean:lock.plan_loop1.body": "fnv1a64:0072b4d70fdf9cba",
+        "lean:lock.publish_pin": "fnv1a64:06d81564abde599e",
         "lean:lock.settled": "fnv1a64:509268590e2833eb",
         "lean:lock.settled_loop": "fnv1a64:32b3f6b500823657",
         "lean:lock.settled_loop.body": "fnv1a64:3715252550366330",
@@ -10749,7 +10934,7 @@
         "proof:Kernel/Converge/Basic.lean": "fnv1a64:ba41e5f1e9d9e7de",
         "proof:Kernel/Deploy.lean": "fnv1a64:be192a48f5fcb566",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
-        "proof:Kernel/Lock.lean": "fnv1a64:01307114ecf09ed2",
+        "proof:Kernel/Lock.lean": "fnv1a64:472a0975917499b9",
         "proof:Kernel/Scan.lean": "fnv1a64:32bcd3fea23e426c",
         "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
         "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
@@ -10758,7 +10943,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -10772,7 +10957,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -10790,7 +10975,7 @@
             "Gripsack.Kernel.Lock.decide_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -10813,9 +10998,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:lock-drop-is-settled": "fnv1a64:528959ad9988b8f1",
+        "exact:lock-drop-is-settled": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -10855,6 +11040,7 @@
         "lean:lock.plan_loop0.body": "fnv1a64:30bb60cf1389bf82",
         "lean:lock.plan_loop1": "fnv1a64:3cd7de1df4426ceb",
         "lean:lock.plan_loop1.body": "fnv1a64:0072b4d70fdf9cba",
+        "lean:lock.publish_pin": "fnv1a64:06d81564abde599e",
         "lean:lock.settled": "fnv1a64:509268590e2833eb",
         "lean:lock.settled_loop": "fnv1a64:32b3f6b500823657",
         "lean:lock.settled_loop.body": "fnv1a64:3715252550366330",
@@ -10863,7 +11049,7 @@
         "lean:lock.unknown_loop.body": "fnv1a64:f4c7246e52a56309",
         "mutant:lock-drop-is-settled": "fnv1a64:d56966a7f98053fd",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
-        "proof:Kernel/Lock.lean": "fnv1a64:01307114ecf09ed2",
+        "proof:Kernel/Lock.lean": "fnv1a64:472a0975917499b9",
         "proof:Kernel/Scan.lean": "fnv1a64:32bcd3fea23e426c",
         "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
         "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
@@ -10878,7 +11064,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:a8a113be9f3a63d9",
-        "exact:lock-drop-is-settled": "fnv1a64:528959ad9988b8f1",
+        "exact:lock-drop-is-settled": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -10919,6 +11105,7 @@
         "lean:lock.plan_loop0.body": "fnv1a64:30bb60cf1389bf82",
         "lean:lock.plan_loop1": "fnv1a64:3cd7de1df4426ceb",
         "lean:lock.plan_loop1.body": "fnv1a64:0072b4d70fdf9cba",
+        "lean:lock.publish_pin": "fnv1a64:06d81564abde599e",
         "lean:lock.settled": "fnv1a64:509268590e2833eb",
         "lean:lock.settled_loop": "fnv1a64:32b3f6b500823657",
         "lean:lock.settled_loop.body": "fnv1a64:3715252550366330",
@@ -10929,7 +11116,7 @@
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:86b9f47bf7b359e3",
         "mutant:lock-drop-is-settled": "fnv1a64:d56966a7f98053fd",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
-        "proof:Kernel/Lock.lean": "fnv1a64:01307114ecf09ed2",
+        "proof:Kernel/Lock.lean": "fnv1a64:472a0975917499b9",
         "proof:Kernel/Scan.lean": "fnv1a64:32bcd3fea23e426c",
         "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
         "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
@@ -10938,7 +11125,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -10952,7 +11139,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -10970,7 +11157,7 @@
             "Gripsack.Kernel.Lock.settled_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -10993,9 +11180,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:lock-unknown-reports-declared": "fnv1a64:528959ad9988b8f1",
+        "exact:lock-unknown-reports-declared": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -11035,6 +11222,7 @@
         "lean:lock.plan_loop0.body": "fnv1a64:30bb60cf1389bf82",
         "lean:lock.plan_loop1": "fnv1a64:3cd7de1df4426ceb",
         "lean:lock.plan_loop1.body": "fnv1a64:0072b4d70fdf9cba",
+        "lean:lock.publish_pin": "fnv1a64:06d81564abde599e",
         "lean:lock.settled": "fnv1a64:509268590e2833eb",
         "lean:lock.settled_loop": "fnv1a64:32b3f6b500823657",
         "lean:lock.settled_loop.body": "fnv1a64:3715252550366330",
@@ -11043,7 +11231,7 @@
         "lean:lock.unknown_loop.body": "fnv1a64:f4c7246e52a56309",
         "mutant:lock-unknown-reports-declared": "fnv1a64:d856127edb8ce771",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
-        "proof:Kernel/Lock.lean": "fnv1a64:01307114ecf09ed2",
+        "proof:Kernel/Lock.lean": "fnv1a64:472a0975917499b9",
         "proof:Kernel/Scan.lean": "fnv1a64:32bcd3fea23e426c",
         "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
         "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
@@ -11058,7 +11246,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:0941aac1c6f506fc",
-        "exact:lock-unknown-reports-declared": "fnv1a64:528959ad9988b8f1",
+        "exact:lock-unknown-reports-declared": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -11099,6 +11287,7 @@
         "lean:lock.plan_loop0.body": "fnv1a64:30bb60cf1389bf82",
         "lean:lock.plan_loop1": "fnv1a64:3cd7de1df4426ceb",
         "lean:lock.plan_loop1.body": "fnv1a64:0072b4d70fdf9cba",
+        "lean:lock.publish_pin": "fnv1a64:06d81564abde599e",
         "lean:lock.settled": "fnv1a64:509268590e2833eb",
         "lean:lock.settled_loop": "fnv1a64:32b3f6b500823657",
         "lean:lock.settled_loop.body": "fnv1a64:3715252550366330",
@@ -11109,7 +11298,7 @@
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:86b9f47bf7b359e3",
         "mutant:lock-unknown-reports-declared": "fnv1a64:d856127edb8ce771",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
-        "proof:Kernel/Lock.lean": "fnv1a64:01307114ecf09ed2",
+        "proof:Kernel/Lock.lean": "fnv1a64:472a0975917499b9",
         "proof:Kernel/Scan.lean": "fnv1a64:32bcd3fea23e426c",
         "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
         "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
@@ -11118,7 +11307,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -11132,7 +11321,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -11151,7 +11340,7 @@
             "Gripsack.Kernel.Lock.unknown_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -11174,9 +11363,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:mirror-prefix-short-by-one": "fnv1a64:528959ad9988b8f1",
+        "exact:mirror-prefix-short-by-one": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -11401,7 +11590,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:8b7a06001783546c",
-        "exact:mirror-prefix-short-by-one": "fnv1a64:528959ad9988b8f1",
+        "exact:mirror-prefix-short-by-one": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -11623,7 +11812,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -11637,7 +11826,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -11655,7 +11844,7 @@
             "Gripsack.Kernel.Mirror.starts_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -11678,10 +11867,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:sent-gains-a-token": "fnv1a64:528959ad9988b8f1",
-        "exact:sent-keeps-a-token": "fnv1a64:528959ad9988b8f1",
+        "exact:sent-gains-a-token": "fnv1a64:7f3073aaee0121a4",
+        "exact:sent-keeps-a-token": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -11892,8 +12081,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:d0f681f8b8a7fd65",
-        "exact:sent-gains-a-token": "fnv1a64:528959ad9988b8f1",
-        "exact:sent-keeps-a-token": "fnv1a64:528959ad9988b8f1",
+        "exact:sent-gains-a-token": "fnv1a64:7f3073aaee0121a4",
+        "exact:sent-keeps-a-token": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -12101,7 +12290,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -12115,7 +12304,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -12133,7 +12322,7 @@
             "Gripsack.Kernel.Mirror.sent_never_gains"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         },
         {
           "mutant": "sent-keeps-a-token",
@@ -12142,7 +12331,7 @@
             "Gripsack.Kernel.Mirror.sent_never_gains"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -12164,9 +12353,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:publication-allocate-ignores-floor": "fnv1a64:528959ad9988b8f1",
+        "exact:publication-allocate-ignores-floor": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
         "lean:generation.GenerationId.checked_next": "fnv1a64:7b4bc745c43d0b5b",
@@ -12210,7 +12399,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:6134e864398566d5",
-        "exact:publication-allocate-ignores-floor": "fnv1a64:528959ad9988b8f1",
+        "exact:publication-allocate-ignores-floor": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
@@ -12251,7 +12440,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -12265,7 +12454,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -12283,7 +12472,7 @@
             "Gripsack.Kernel.Publication.allocate_exceeds_floor"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -12305,9 +12494,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:publication-floor-lowered": "fnv1a64:528959ad9988b8f1",
+        "exact:publication-floor-lowered": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
         "lean:generation.GenerationId.checked_next": "fnv1a64:7b4bc745c43d0b5b",
@@ -12351,7 +12540,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:538348c0ad7957ad",
-        "exact:publication-floor-lowered": "fnv1a64:528959ad9988b8f1",
+        "exact:publication-floor-lowered": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
@@ -12392,7 +12581,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -12406,7 +12595,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -12424,7 +12613,7 @@
             "Gripsack.Kernel.Publication.floor_never_lowers"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -12446,9 +12635,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:publication-vacuous-touched": "fnv1a64:528959ad9988b8f1",
+        "exact:publication-vacuous-touched": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
         "lean:generation.GenerationId.checked_next": "fnv1a64:7b4bc745c43d0b5b",
@@ -12492,7 +12681,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:16efdc6d90131897",
-        "exact:publication-vacuous-touched": "fnv1a64:528959ad9988b8f1",
+        "exact:publication-vacuous-touched": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
@@ -12533,7 +12722,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -12547,7 +12736,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -12565,7 +12754,7 @@
             "Gripsack.Kernel.Publication.vacuous_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -12589,11 +12778,11 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:publication-below-floor": "fnv1a64:528959ad9988b8f1",
-        "exact:publication-overwrites-published": "fnv1a64:528959ad9988b8f1",
-        "exact:publication-unchecked-transaction": "fnv1a64:528959ad9988b8f1",
+        "exact:publication-below-floor": "fnv1a64:7f3073aaee0121a4",
+        "exact:publication-overwrites-published": "fnv1a64:7f3073aaee0121a4",
+        "exact:publication-unchecked-transaction": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
         "lean:generation.GenerationId.checked_next": "fnv1a64:7b4bc745c43d0b5b",
@@ -12639,9 +12828,9 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:315cafe6470fa883",
-        "exact:publication-below-floor": "fnv1a64:528959ad9988b8f1",
-        "exact:publication-overwrites-published": "fnv1a64:528959ad9988b8f1",
-        "exact:publication-unchecked-transaction": "fnv1a64:528959ad9988b8f1",
+        "exact:publication-below-floor": "fnv1a64:7f3073aaee0121a4",
+        "exact:publication-overwrites-published": "fnv1a64:7f3073aaee0121a4",
+        "exact:publication-unchecked-transaction": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
@@ -12684,7 +12873,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -12698,7 +12887,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -12716,7 +12905,7 @@
             "Gripsack.Kernel.Publication.admit_publication_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         },
         {
           "mutant": "publication-below-floor",
@@ -12725,7 +12914,7 @@
             "Gripsack.Kernel.Publication.admit_publication_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         },
         {
           "mutant": "publication-unchecked-transaction",
@@ -12734,7 +12923,7 @@
             "Gripsack.Kernel.Publication.admit_publication_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -12757,9 +12946,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:gc-prunes-newest": "fnv1a64:528959ad9988b8f1",
+        "exact:gc-prunes-newest": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -12843,7 +13032,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:8ae15f8f97398400",
-        "exact:gc-prunes-newest": "fnv1a64:528959ad9988b8f1",
+        "exact:gc-prunes-newest": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -12924,7 +13113,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -12938,7 +13127,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -12956,7 +13145,7 @@
             "Gripsack.Kernel.Retention.newest_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -12978,9 +13167,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:gc-prunes-pending": "fnv1a64:528959ad9988b8f1",
+        "exact:gc-prunes-pending": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -13064,7 +13253,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:f3e875764b23dc25",
-        "exact:gc-prunes-pending": "fnv1a64:528959ad9988b8f1",
+        "exact:gc-prunes-pending": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -13145,7 +13334,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -13159,7 +13348,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -13177,7 +13366,7 @@
             "Gripsack.Kernel.Retention.retained_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -13200,9 +13389,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:gc-displaced-not-live": "fnv1a64:528959ad9988b8f1",
+        "exact:gc-displaced-not-live": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -13286,7 +13475,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:08272cea4d666ddb",
-        "exact:gc-displaced-not-live": "fnv1a64:528959ad9988b8f1",
+        "exact:gc-displaced-not-live": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -13367,7 +13556,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -13381,7 +13570,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -13399,7 +13588,7 @@
             "Gripsack.Kernel.Retention.pinned_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -13421,9 +13610,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:gc-roots-ignored": "fnv1a64:528959ad9988b8f1",
+        "exact:gc-roots-ignored": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -13507,7 +13696,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:f7fc2c062982b5ab",
-        "exact:gc-roots-ignored": "fnv1a64:528959ad9988b8f1",
+        "exact:gc-roots-ignored": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -13588,7 +13777,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -13602,7 +13791,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -13620,7 +13809,7 @@
             "Gripsack.Kernel.Retention.live_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -13643,9 +13832,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:gc-deletes-outside-inventory": "fnv1a64:528959ad9988b8f1",
+        "exact:gc-deletes-outside-inventory": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -13729,7 +13918,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:46222a982573add7",
-        "exact:gc-deletes-outside-inventory": "fnv1a64:528959ad9988b8f1",
+        "exact:gc-deletes-outside-inventory": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -13810,7 +13999,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -13824,7 +14013,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -13843,7 +14032,7 @@
             "Gripsack.Kernel.Retention.unreferenced_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -13865,9 +14054,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:select-lowercase-overflows": "fnv1a64:528959ad9988b8f1",
+        "exact:select-lowercase-overflows": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -14213,7 +14402,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:4e0f4e18b28ac444",
-        "exact:select-lowercase-overflows": "fnv1a64:528959ad9988b8f1",
+        "exact:select-lowercase-overflows": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -14556,7 +14745,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -14570,7 +14759,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -14588,7 +14777,7 @@
             "Gripsack.Kernel.Select.lower_total"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -14610,9 +14799,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:select-admits-junk": "fnv1a64:528959ad9988b8f1",
+        "exact:select-admits-junk": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -14958,7 +15147,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:2294665f9cc62c54",
-        "exact:select-admits-junk": "fnv1a64:528959ad9988b8f1",
+        "exact:select-admits-junk": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -15301,7 +15490,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -15315,7 +15504,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -15333,7 +15522,7 @@
             "Gripsack.Kernel.Select.candidate_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -15355,9 +15544,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:select-libc-ignored": "fnv1a64:528959ad9988b8f1",
+        "exact:select-libc-ignored": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -15703,7 +15892,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:eb3d34c8bf1f2c1b",
-        "exact:select-libc-ignored": "fnv1a64:528959ad9988b8f1",
+        "exact:select-libc-ignored": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -16046,7 +16235,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -16060,7 +16249,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -16078,7 +16267,7 @@
             "Gripsack.Kernel.Select.rank_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -16101,9 +16290,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:select-within-skips-last": "fnv1a64:528959ad9988b8f1",
+        "exact:select-within-skips-last": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -16449,7 +16638,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:06f8645327d7c869",
-        "exact:select-within-skips-last": "fnv1a64:528959ad9988b8f1",
+        "exact:select-within-skips-last": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -16792,7 +16981,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -16806,7 +16995,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -16825,7 +17014,7 @@
             "Gripsack.Kernel.Select.within_total"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -16848,9 +17037,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:select-subset-not-strict": "fnv1a64:528959ad9988b8f1",
+        "exact:select-subset-not-strict": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -17196,7 +17385,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:ec914d4c1de70e26",
-        "exact:select-subset-not-strict": "fnv1a64:528959ad9988b8f1",
+        "exact:select-subset-not-strict": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -17539,7 +17728,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -17553,7 +17742,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -17571,7 +17760,7 @@
             "Gripsack.Kernel.Select.beats_eq"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -17593,9 +17782,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:select-unbeaten-skips-last": "fnv1a64:528959ad9988b8f1",
+        "exact:select-unbeaten-skips-last": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -17941,7 +18130,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:d33f586438638843",
-        "exact:select-unbeaten-skips-last": "fnv1a64:528959ad9988b8f1",
+        "exact:select-unbeaten-skips-last": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -18284,7 +18473,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -18298,7 +18487,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -18316,7 +18505,7 @@
             "Gripsack.Kernel.Select.unbeaten_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -18338,9 +18527,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:select-named-skips-last": "fnv1a64:528959ad9988b8f1",
+        "exact:select-named-skips-last": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -18686,7 +18875,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:555950d5f2dbdff1",
-        "exact:select-named-skips-last": "fnv1a64:528959ad9988b8f1",
+        "exact:select-named-skips-last": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -19029,7 +19218,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -19043,7 +19232,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -19061,7 +19250,7 @@
             "Gripsack.Kernel.Select.matching_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -19084,10 +19273,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:select-first-of-several": "fnv1a64:528959ad9988b8f1",
-        "exact:select-many-empty": "fnv1a64:528959ad9988b8f1",
+        "exact:select-first-of-several": "fnv1a64:7f3073aaee0121a4",
+        "exact:select-many-empty": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -19434,8 +19623,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:03aef26165d6a9b3",
-        "exact:select-first-of-several": "fnv1a64:528959ad9988b8f1",
-        "exact:select-many-empty": "fnv1a64:528959ad9988b8f1",
+        "exact:select-first-of-several": "fnv1a64:7f3073aaee0121a4",
+        "exact:select-many-empty": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -19779,7 +19968,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -19793,7 +19982,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -19811,7 +20000,7 @@
             "Gripsack.Kernel.Select.settle_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         },
         {
           "mutant": "select-many-empty",
@@ -19820,7 +20009,7 @@
             "Gripsack.Kernel.Select.settle_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -19848,9 +20037,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:select-lone-unbeaten-wins": "fnv1a64:528959ad9988b8f1",
+        "exact:select-lone-unbeaten-wins": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -20196,7 +20385,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:19a07372fc421a04",
-        "exact:select-lone-unbeaten-wins": "fnv1a64:528959ad9988b8f1",
+        "exact:select-lone-unbeaten-wins": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -20539,7 +20728,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -20553,7 +20742,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -20571,7 +20760,7 @@
             "Gripsack.Kernel.Select.select_infer_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -20594,9 +20783,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:transaction-identity-prefix": "fnv1a64:528959ad9988b8f1",
+        "exact:transaction-identity-prefix": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -20980,7 +21169,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:a7171318abed37f6",
-        "exact:transaction-identity-prefix": "fnv1a64:528959ad9988b8f1",
+        "exact:transaction-identity-prefix": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -21361,7 +21550,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -21375,7 +21564,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -21393,7 +21582,7 @@
             "Gripsack.Kernel.TransactionId.same_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -21415,9 +21604,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:flip-reused-transaction": "fnv1a64:528959ad9988b8f1",
+        "exact:flip-reused-transaction": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
         "lean:generation.GenerationId.same": "fnv1a64:92a6ca70bb5de98f",
@@ -21444,7 +21633,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:ac8fd36dc4577d6c",
-        "exact:flip-reused-transaction": "fnv1a64:528959ad9988b8f1",
+        "exact:flip-reused-transaction": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
@@ -21468,7 +21657,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -21482,7 +21671,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -21500,7 +21689,7 @@
             "Gripsack.Kernel.fresh_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -21522,9 +21711,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:tree-library-is-command": "fnv1a64:528959ad9988b8f1",
+        "exact:tree-library-is-command": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -21923,7 +22112,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:43a6ba12484f6b3c",
-        "exact:tree-library-is-command": "fnv1a64:528959ad9988b8f1",
+        "exact:tree-library-is-command": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -22319,7 +22508,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -22333,7 +22522,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -22351,7 +22540,7 @@
             "Gripsack.Kernel.Tree.executable_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -22375,9 +22564,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:tree-bin-tier-skipped": "fnv1a64:528959ad9988b8f1",
+        "exact:tree-bin-tier-skipped": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -22477,7 +22666,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:6eef19d9dc60c509",
-        "exact:tree-bin-tier-skipped": "fnv1a64:528959ad9988b8f1",
+        "exact:tree-bin-tier-skipped": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -22574,7 +22763,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -22588,7 +22777,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -22606,7 +22795,7 @@
             "Gripsack.Kernel.Tree.commands_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -22629,9 +22818,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:version-compares-first-part-only": "fnv1a64:528959ad9988b8f1",
+        "exact:version-compares-first-part-only": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -22686,7 +22875,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:2fc08c632e23e1ed",
-        "exact:version-compares-first-part-only": "fnv1a64:528959ad9988b8f1",
+        "exact:version-compares-first-part-only": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -22738,7 +22927,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -22752,7 +22941,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -22771,7 +22960,7 @@
             "Gripsack.Kernel.Version.greater_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -22794,9 +22983,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:version-requirement-short-by-one": "fnv1a64:528959ad9988b8f1",
+        "exact:version-requirement-short-by-one": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.BlockDecision": "fnv1a64:7acad540c5d09251",
@@ -23021,7 +23210,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:c0833b14e143702a",
-        "exact:version-requirement-short-by-one": "fnv1a64:528959ad9988b8f1",
+        "exact:version-requirement-short-by-one": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -23243,7 +23432,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -23257,7 +23446,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -23275,7 +23464,7 @@
             "Gripsack.Kernel.Version.starts_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -23298,10 +23487,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:version-accepts-a-non-version": "fnv1a64:528959ad9988b8f1",
-        "exact:version-accepts-prerelease": "fnv1a64:528959ad9988b8f1",
+        "exact:version-accepts-a-non-version": "fnv1a64:7f3073aaee0121a4",
+        "exact:version-accepts-prerelease": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -23357,8 +23546,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:fe9ad360c5ecf1c8",
-        "exact:version-accepts-a-non-version": "fnv1a64:528959ad9988b8f1",
-        "exact:version-accepts-prerelease": "fnv1a64:528959ad9988b8f1",
+        "exact:version-accepts-a-non-version": "fnv1a64:7f3073aaee0121a4",
+        "exact:version-accepts-prerelease": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -23411,7 +23600,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -23425,7 +23614,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -23443,7 +23632,7 @@
             "Gripsack.Kernel.Version.eligible_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         },
         {
           "mutant": "version-accepts-a-non-version",
@@ -23452,7 +23641,7 @@
             "Gripsack.Kernel.Version.eligible_spec"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     },
@@ -23474,9 +23663,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:67b05d6a4339ebb3",
+      "fingerprint": "fnv1a64:2c303a42c17e9cf0",
       "inputs": {
-        "exact:version-admits-reversed": "fnv1a64:528959ad9988b8f1",
+        "exact:version-admits-reversed": "fnv1a64:7f3073aaee0121a4",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -23531,7 +23720,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:091927ac015db843",
-        "exact:version-admits-reversed": "fnv1a64:528959ad9988b8f1",
+        "exact:version-admits-reversed": "fnv1a64:7f3073aaee0121a4",
         "gate": "fnv1a64:2922b0a7d7dfe061",
         "gate:scripts/proof_claims.py": "fnv1a64:9c624e39f7b8958f",
         "lean:deploy.Entry": "fnv1a64:b9c21e0285543ee0",
@@ -23583,7 +23772,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:a044fd2f438b9803",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:4cceef8c55f72d17",
+        "proofs:proofs/mutants.py": "fnv1a64:97251f4650a1a9aa",
         "proofs:proofs/refresh.sh": "fnv1a64:0084a48bc8ff22f3",
         "proofs:proofs/run.sh": "fnv1a64:a28863b6a2c78b46",
         "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:0c75036b1d8c0038",
@@ -23597,7 +23786,7 @@
         "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:437239f8714bd2b9",
         "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:e988224600afc5b9",
         "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:fac2879f849fed03",
-        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:43d965bed6b2f20a",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
         "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
         "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:312e6962c153ea43",
         "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
@@ -23615,10 +23804,10 @@
             "Gripsack.Kernel.Version.admits_iff_le"
           ],
           "source": "observed",
-          "observed_at": "c43c80759c78581f672b0d2dce3cf044f8572896"
+          "observed_at": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
         }
       ]
     }
   ],
-  "commit": "c43c80759c78581f672b0d2dce3cf044f8572896"
+  "commit": "aadd0a7ed59a8970743b34b693479238dd95ed2e"
 }

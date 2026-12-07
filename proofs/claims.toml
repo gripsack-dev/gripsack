@@ -177,6 +177,16 @@ mutants = ["layer-earliest-layer"]
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/lock.rs"
+function = "publish_pin"
+lean = "gripsack_kernel.lock.publish_pin"
+theorems = ["Gripsack.Kernel.Lock.publish_pin_spec"]
+total = "Gripsack.Kernel.Lock.publish_pin_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["pin-publishes-after-first-refusal"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/lock.rs"
 function = "moves"
 lean = "gripsack_kernel.lock.moves"
 theorems = ["Gripsack.Kernel.Lock.moves_spec"]

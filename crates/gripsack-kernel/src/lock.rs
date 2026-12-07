@@ -16,6 +16,13 @@
 //! lock holds the declared tools with their specs and no other (`LOCK-3`).
 use alloc::vec::Vec;
 
+/// Admission of a validated staged pin at the head of the plan. Workers
+/// never publish: the coordinator knows the refusals in the consumed prefix.
+// claim: LOCK-18
+pub fn publish_pin(prior_refusals: usize) -> bool {
+    prior_refusals == 0
+}
+
 /// A tool's name, interned by the caller.
 pub type NameId = u32;
 
