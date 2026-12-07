@@ -6,6 +6,12 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+**`grip apply --verbose` says where deployment time goes.** The single `deploy`
+time is broken down into observing destinations, admitting objects to the
+store, writing and committing the generation, converging each kind of
+destination (links, copies, blocks, tool commands) and the final directory
+syncs, each with its count ([#659](https://github.com/gripsack-dev/gripsack/issues/659)).
+
 ## [1.0.1] — Fixes from the first real 0.x → 1.0 port
 
 A 54-tool 0.62 workspace on two Linux machines behind a corporate proxy was
