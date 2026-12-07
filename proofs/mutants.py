@@ -59,6 +59,9 @@ class Mutant:
 
 
 MUTANTS = (
+    Mutant("pin-publishes-after-first-refusal", "lock.rs",
+           "prior_refusals == 0", "prior_refusals <= 1",
+           ("Gripsack.Kernel.Lock.publish_pin_spec",)),
     Mutant("cooldown-relaxes-unknown", "cooldown.rs",
            "old_known && (!new_known || new_later)", "!new_known || new_later",
            ("Gripsack.Kernel.Cooldown.replace_spec",)),

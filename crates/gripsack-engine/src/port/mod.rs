@@ -183,7 +183,7 @@ pub struct Metadata {
 /// the value is shared.
 pub trait FsRead {
     /// A pinned, syncable directory.
-    type Dir: fmt::Debug;
+    type Dir: fmt::Debug + Send + Sync;
     /// An open regular file. Handles from [`Fs::create_file`] write;
     /// handles from [`FsRead::open_file`] only read and sync.
     type File: fmt::Debug;
@@ -231,7 +231,7 @@ pub trait FsRead {
 }
 
 /// The write half of the filesystem port.
-pub trait Fs: FsRead {
+pub trait Fs: FsRead + Sync {
     /// Nonce for a bounded scratch name. Never evidence of ownership.
     fn scratch_nonce(&self) -> io::Result<u64>;
 

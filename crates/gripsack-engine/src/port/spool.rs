@@ -9,7 +9,7 @@ use super::errno::Errno;
 use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
 use std::sync::{Mutex, MutexGuard};
 
-pub trait Spool {
+pub trait Spool: Sync {
     type File: Read + Write + Seek;
 
     /// A new, empty scratch file positioned at its start. It is gone when

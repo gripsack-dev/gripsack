@@ -132,6 +132,7 @@ def claims : List Name := [
   ``Gripsack.Kernel.Mirror.route_keeps_digest,
   ``Gripsack.Kernel.Mirror.bearer_only_under_prefix,
   ``Gripsack.Kernel.Mirror.sent_never_gains,
+  ``Gripsack.Kernel.Lock.publish_pin_spec,
   ``Gripsack.Kernel.Lock.plan_covers,
   ``Gripsack.Kernel.Lock.plan_minimal,
   ``Gripsack.Kernel.Lock.plan_complete_moves_nothing,
