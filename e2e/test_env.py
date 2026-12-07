@@ -3,11 +3,14 @@
 The workspace's lock is written by hand; its tools come from a loopback HTTPS
 host, are verified against the lock and are linked by digest.
 """
+import fcntl
 import os
+import select
+import subprocess
 
 import pytest
 from conftest import GRIP
-from envs import ReleaseHost, Tool, run
+from envs import ReleaseHost, Tool, environment, run
 
 HELLO = Tool("hello")
 EXTRA = Tool("extra", "9.0")
@@ -196,6 +199,57 @@ def test_locked_refuses_before_anything_is_fetched(sandbox, host):
     api.joinpath("gripsack.lock").write_text(
         "version = 1\n" + EXTRA.block(host.url(EXTRA)) + HELLO.block(host.url(HELLO)))
     assert run("--locked", "run", "--", "hello", cwd=api, host=host).stdout == "hello 1.2.3\n"
+
+
+def test_pending_launch_rereads_both_files_after_taking_the_writer_lock(sandbox, host):
+    api = project(sandbox, host, lock=[])
+    assert run('run', '--', 'hello', cwd=api, host=host).returncode == 0
+    manifest, lock = api / 'gripsack.toml', api / 'gripsack.lock'
+    settled = lock.read_bytes()
+    text = manifest.read_text()
+    lock.write_text('version = 1\n')
+    [writer] = (state(sandbox) / 'locks').glob('workspace-*')
+    with writer.open('rb') as guard:
+        fcntl.flock(guard, fcntl.LOCK_EX)
+        child = subprocess.Popen([GRIP, '--verbose', 'run', '--', 'sh', '-c', 'echo "$GREETING"'],
+                                 cwd=api, env=environment(host), stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True)
+        try:
+            assert select.select([child.stderr], [], [], 10)[0]
+            assert 'Locking 2 tools' in child.stderr.readline()
+            # Another writer settled it, and the author replaced the file,
+            # while the launch was between preflight and exclusive flock.
+            lock.write_bytes(settled)
+            manifest.write_text(text.replace('good day', 'from the writer snapshot'))
+            fcntl.flock(guard, fcntl.LOCK_UN)
+            stdout, stderr = child.communicate(timeout=10)
+            assert (child.returncode, stdout) == (0, 'from the writer snapshot\n'), stderr
+            assert 'Locked' not in stderr and lock.read_bytes() == settled
+        finally:
+            child.kill()
+            child.wait()
+
+
+def test_launch_uses_the_pair_that_completed_the_lock(sandbox, host):
+    # The resolution request is after the writer took the workspace lock
+    # and read both inputs, but before it publishes the completed lock.
+    kept = EXTRA.block(host.url(EXTRA)) + '# keep this too\n'
+    api = project(sandbox, host, lock=[kept])
+    manifest = api / 'gripsack.toml'
+    replacement = api / 'edited.toml'
+    replacement.write_text('# edited while locking\n[tools\n')
+    host.before_get = lambda _: replacement.replace(manifest)
+    result = run('run', '--', 'hello', cwd=api, host=host)
+    assert (result.returncode, result.stdout) == (0, 'hello 1.2.3\n'), result.stderr
+    assert kept in (api / 'gripsack.lock').read_text()
+    assert host.requests == ['/hello.tar']
+
+    # No cross-launch cache: the next launch diagnoses the replacement,
+    # with a span in *its* text, and does not run the child or ask the host.
+    bad = run('run', '--', 'hello', cwd=api, host=host)
+    assert bad.returncode == 2 and not bad.stdout
+    assert 'E0101' in bad.stderr and '[tools' in bad.stderr
+    assert host.requests == ['/hello.tar']
 
 
 def test_bytes_the_lock_does_not_name_are_not_used(sandbox, host):
