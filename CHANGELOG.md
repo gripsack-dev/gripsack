@@ -6,7 +6,7 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
-Cold locks can look up eight GitHub releases concurrently while retaining deterministic lock output and respecting host rate limits (#635).
+Cold locks can look up four GitHub releases concurrently while retaining deterministic lock output and respecting host rate limits (#635).
 
 A cold locked apply can download up to four independent GitHub or URL assets at once. It continues to verify and publish tools in plan order (#637).
 

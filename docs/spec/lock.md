@@ -96,7 +96,7 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 - **A `conda:` tool** is solved through the helper for the glibc it is locked for, its channels routed through the mirrors, and recorded with upstream's URLs. Its packages are downloaded and its prefix built while it is locked, because its commands are what its own package installs in `bin/` (a hidden file and one that is not executable are not commands), and a stated `bin` must name a file of the prefix (`E0214`). `W0308` follows the `Locked` line when a package of the solve carries scripts ([store.md](store.md)). A tool already locked asks nothing.
 - **Which mirrors.** `lock`, `update` and the step of `sync`, `run` and `shell` that completes the lock route every request through the mirrors of the home's current generation; `apply` through those of the environment it applies ([store.md](store.md), Download mirrors).
 
-A command may start up to eight GitHub release-list lookups ahead of the coordinator. It consumes their results and emits progress in plan order (D-0096). The download, admission, diagnostics and lock writer use the same data as a serial lookup. Per-tool lookup time measures the actual request; intervals can overlap.
+A command may start up to four GitHub release-list lookups ahead of the coordinator. It consumes their results and emits progress in plan order (D-0096). The download, admission, diagnostics and lock writer use the same data as a serial lookup. Per-tool lookup time measures the actual request; intervals can overlap.
 
 ## Claims
 
