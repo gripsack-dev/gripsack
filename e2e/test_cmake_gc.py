@@ -1,4 +1,4 @@
-"""A configured CMake build after `update gcc` and immediate `gc` (#689)."""
+"""The CMake build and language server across a project-root replacement (docs/spec/gc.md, #689)."""
 import json
 import os
 import shlex
@@ -12,24 +12,36 @@ from conda import HELPER, Channel, Package, prefix_digest
 from envs import ReleaseHost, run
 
 
+class CachedToolchainCollected(Exception):
+    """Only this specific post-GC failure is expected; setup failures must stay red."""
+
+
+@pytest.mark.parametrize('reload', [False, pytest.param(True, marks=pytest.mark.xfail(
+    strict=True, raises=CachedToolchainCollected, reason='#689: reload replaced the project root'))],
+    ids=['immediate-gc', 'direnv-reload'])
 @pytest.mark.parametrize('canonical', [False, True], ids=['PATH', 'resolved-CXX'])
-def test_cached_compiler_after_update_and_gc(sandbox, monkeypatch, canonical):
+def test_cached_compiler_after_update_and_gc(sandbox, monkeypatch, canonical, reload):
     cxx = shutil.which('g++')
-    if not (cxx and shutil.which('cmake') and shutil.which('ninja') and Path(HELPER).exists()):
-        pytest.skip('requires cmake, ninja, g++, and the real Conda helper')
+    if not all((cxx, shutil.which('cmake'), shutil.which('ninja'), shutil.which('clangd'), Path(HELPER).exists())):
+        if os.environ.get('GRIPSACK_E2E_IN_DOCKER'):
+            pytest.fail('CMake compiler fixture dependencies missing in the e2e image')
+        pytest.skip('requires cmake, ninja, g++, clangd, and the real Conda helper')
     monkeypatch.delenv('CXX', raising=False)
     work = sandbox / 'app'
     work.mkdir()
     build = work / 'build'
     source = work / 'main.cpp'
-    source.write_text('int main() { return 0; }\n')
+    program = '#include <fixture-sdk.hpp>\nint main() { return CODE; }\n'
+    source.write_text(program.replace('CODE', 'fixture_code'))
     (work / 'CMakeLists.txt').write_text('cmake_minimum_required(VERSION 3.20)\n'
                                         'project(demo LANGUAGES CXX)\nadd_executable(demo main.cpp)\n')
     host = ReleaseHost(sandbox / 'channel')
     try:
         def serve(version):
-            driver = f'#!/bin/sh\n# fixture release {version}\nexec {shlex.quote(cxx)} "$@"\n'
-            return Channel(host, [Package('gcc', version, {'bin/c++': (driver.encode(), 0o755)})])
+            driver = ('#!/bin/sh\nself=$(readlink -f "$0")\n'
+                      f'exec {shlex.quote(cxx)} -isystem "${{self%/bin/c++}}/include" "$@"\n')
+            return Channel(host, [Package('gcc', version, {
+                'bin/c++': (driver.encode(), 0o755), 'include/fixture-sdk.hpp': (b'constexpr int fixture_code = 0;\n', 0o644)})])
 
         def grip(*args):
             result = run(*args, cwd=work, host=host, env={'GRIPSACK_CONDA_HELPER': HELPER})
@@ -45,10 +57,8 @@ def test_cached_compiler_after_update_and_gc(sandbox, monkeypatch, canonical):
             # Also cover a toolchain that explicitly stores the resolved path, not the PATH spelling.
             command = ['sh', '-c', 'export CXX="$(readlink -f "$(command -v c++)")"; exec "$@"', 'sh', *command]
         grip('run', '--', *command)
-        def build_it():
-            grip('run', '--', 'cmake', '--build', 'build', '--verbose')
-
-        build_it()
+        build_args = ('run', '--', 'cmake', '--build', 'build', '--verbose')
+        grip(*build_args)
         state = Path(os.environ['GRIPSACK_HOME'])
         prefix = state / 'store' / prefix_digest([first.sha256('gcc')])
         cache = (build / 'CMakeCache.txt').read_text().splitlines()
@@ -58,6 +68,16 @@ def test_cached_compiler_after_update_and_gc(sandbox, monkeypatch, canonical):
         assert compiler.resolve(strict=True) == prefix / 'bin/c++'
         if canonical:
             assert compiler == prefix / 'bin/c++'
+        else:
+            assert compiler.is_relative_to(state / 'envs')
+
+        def clang_check():
+            # Only the exact driver from the compilation database may supply implicit include dirs.
+            return subprocess.run(['clangd', f'--compile-commands-dir={build}', f'--check={source}',
+                                   f'--query-driver={compiler}'], cwd=work, text=True, capture_output=True)
+
+        checked = clang_check()
+        assert checked.returncode == 0, checked.stderr
         roots = state / 'roots/projects'
         root, = roots.iterdir()
         previous = root.read_bytes()
@@ -66,15 +86,20 @@ def test_cached_compiler_after_update_and_gc(sandbox, monkeypatch, canonical):
         grip('update', 'gcc')
         lock = (work / 'gripsack.lock').read_text()
         assert second.sha256('gcc') in lock and first.sha256('gcc') not in lock
-        root_after_update = root.read_bytes()
+        assert root.read_bytes() == previous
+        if reload:
+            grip('--locked', 'run', '--', 'true')  # .envrc runs `direnv dump`; both exit and release the lease
+            assert prefix_digest([second.sha256('gcc')]).encode() in root.read_bytes().splitlines()
         grip('gc')
-        survived = compiler.exists() and (prefix / 'bin/c++').exists()
-        source.write_text('int main() { return 23; }\n')  # force recompilation, not a no-op build
-        build_it()
+        source.write_text(program.replace('CODE', 'fixture_code + 23'))  # force recompilation
+        result = run(*build_args, cwd=work, host=host, env={'GRIPSACK_CONDA_HELPER': HELPER})
+        checked = clang_check()
+        if reload and not compiler.exists() and not prefix.exists():
+            assert result.returncode != 0 and str(compiler) in result.stdout + result.stderr
+            assert checked.returncode != 0 and "'fixture-sdk.hpp' file not found" in checked.stderr, checked.stderr
+            raise CachedToolchainCollected(f'both Ninja and clangd lost {compiler}')
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert checked.returncode == 0, checked.stderr
         assert subprocess.run([build / 'demo']).returncode == 23
-        print('compiler:', compiler, '->', prefix / 'bin/c++',
-              'root unchanged at update:', previous == root_after_update,
-              'compiler present after gc:', survived,
-              'root replaced by subsequent run:', root.read_bytes() != previous)
     finally:
         host.stop()
