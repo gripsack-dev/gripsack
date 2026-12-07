@@ -63,7 +63,7 @@ An `EnvError` has the code of its diagnostic, as a `StoreError` has ([store.md](
 
 What is built today: a tool that is a download (`github:` on github.com or on another GitHub, and `url:`), fetched with the lock's `strip`; a `git:` tool, whose locked commit is checked out by `git` through `Spawn` into `staging/`, without git's own directory, and published only when its tree digest is the lock's (`E0302` otherwise; `E0305` when `git` is missing or fails), by the code that locked it ([lock.md](lock.md)); a `path:` tool; and a `conda:` tool, whose missing packages the helper downloads and whose prefix is built from them ([store.md](store.md)), its commands linked from the prefix's `bin/`. An object the store holds is not fetched again, so `git` and the Conda helper are then not started. Step 1 completes the lock with `grip lock`'s driver unless `--locked` forbids it; what is locked is said as `grip lock` says it, and a lock that already answers costs one reading of the two files.
 
-For groups of adjacent missing GitHub and URL assets, up to four worker threads retrieve and verify bodies. The coordinator unpacks and publishes in resolved tool order. Conda and Git retain their position in that order. A failed asset prevents publication of later tools and of the environment. The caller holds the shared store lock throughout (D-0096).
+For groups of adjacent missing GitHub and URL assets, up to four worker threads retrieve and verify bodies. The coordinator unpacks and publishes in resolved tool order. Conda and Git retain their position in that order. A failed asset prevents publication of later tools and of the environment. The caller holds the shared store lock throughout (D-0097).
 
 ## A prompt
 

@@ -503,7 +503,13 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             }))?;
             let applied = engine(out.observing(caps.clock, |progress, _| {
                 progress.task("home").during("deploy", || {
-                    deploy::apply(&settled, planned, &consent, &deploy_caps)
+                    deploy::apply_observed(
+                        &settled,
+                        planned,
+                        &consent,
+                        &deploy_caps,
+                        progress.task("home"),
+                    )
                 })
             }))?;
             let settled = match applied {

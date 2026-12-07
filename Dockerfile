@@ -73,10 +73,10 @@ RUN apk add --no-cache python3 build-base cmake perl linux-headers xz-dev bzip2-
 # that keep this true"). The release tarball and the binary inside it are both
 # pinned by SHA-256 (gripsack-dev/gripsack#498); a new version is a deliberate
 # edit of these three lines. Built from source it is
-# `cargo +1.98.0 install --locked --version 0.8.0 cargo-tauten`.
-ARG TAUTEN_VERSION=0.8.0
-ARG TAUTEN_SHA256=d313affd093f7cde5b01f59f9924f69ec3e5c97897821c3041b1896db100bfed
-ARG TAUTEN_BIN_SHA256=bd6d2509de60275914f2227628711a6aa1b2dd0f7dd9e087b39b33cb5bc606ad
+# `cargo +1.98.0 install --locked --version 0.9.1 cargo-tauten`.
+ARG TAUTEN_VERSION=0.9.1
+ARG TAUTEN_SHA256=e26f98c5368d5e43aac13afc3947e7cf12b3c4e564ea892257f8f33396ce46a2
+ARG TAUTEN_BIN_SHA256=705d4a25c7853b6e73b33ba929c5a0990c323d643f95851443ad5d9f76b2c2c4
 ADD --checksum=sha256:${TAUTEN_SHA256} https://github.com/tauten-dev/tauten/releases/download/v${TAUTEN_VERSION}/cargo-tauten-${TAUTEN_VERSION}-x86_64-unknown-linux-musl.tar.gz /tmp/tauten.tgz
 RUN tar -xzf /tmp/tauten.tgz -C /usr/local/bin cargo-tauten \
     && echo "${TAUTEN_BIN_SHA256}  /usr/local/bin/cargo-tauten" | sha256sum -c - \

@@ -26,6 +26,7 @@ use super::{
 };
 use crate::env::State;
 use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
+use crate::progress::Task;
 use crate::store::tree::Node;
 use crate::store::{self, Area, Home, Sha256, object};
 use crate::workspace;
@@ -1177,6 +1178,22 @@ pub fn stage<F: Fs, S>(
     consent: &Consent,
     caps: &DeployCaps<'_, F, S>,
 ) -> Result<StageOutcome, DeployError> {
+    stage_observed(settled, planned, consent, caps, Task::default())
+}
+
+/// [`stage`], timing the observation of each destination, the admission of
+/// each object and the generation's write under `--verbose`.
+///
+/// # Errors
+///
+/// What [`stage`] refuses.
+pub fn stage_observed<F: Fs, S>(
+    settled: &Settled,
+    planned: Planned,
+    consent: &Consent,
+    caps: &DeployCaps<'_, F, S>,
+    task: Task<'_>,
+) -> Result<StageOutcome, DeployError> {
     let fs = caps.fs;
     let layout = layout(fs, caps.state)?;
     let state = layout.path.clone();
@@ -1189,103 +1206,108 @@ pub fn stage<F: Fs, S>(
     let mut drifted = Vec::new();
     let mut actions = Vec::new();
     let mut captures = Vec::new();
-    for slot in &planned.generation.slots {
-        let place = place(slot, caps.home, &state)?;
-        if inside(fs, &dirs, &place, caps.workspace, &state)? {
-            return Err(DeployError::Inside(slot.destination.clone()));
-        }
-        let from = current
-            .as_ref()
-            .and_then(|generation| generation.slot(&slot.destination));
-        let from_entry = from.map(Slot::entry);
-        let live = seen(fs, &dirs, &place, slot, true)?;
-        let consented = consent.covers(&place, &slot.destination);
-        let mut slot = slot.clone();
-        slot.private = private_bit(&slot, from_entry.as_ref(), &live, consented);
-        let mut entry = kernel::carry(from_entry.as_ref(), slot.entry());
-        let mut action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
-        if matches!(action, Action::Drift) {
-            match live {
-                Live::Other => {
-                    let (dir, parent) = dirs
-                        .reach(fs, &place.parent)?
-                        .ok_or(io::ErrorKind::NotFound)
-                        .map_err(io::Error::from)?;
-                    let meta = fs.metadata(&dir, &place.name)?;
-                    if slot.mode == Mode::Block && meta.kind == ObjectKind::File {
-                        return Err(DeployError::MalformedBlock(slot.destination.clone()));
-                    }
-                    if !consented || meta.kind != ObjectKind::Dir || slot.mode == Mode::Block {
-                        return Err(DeployError::NotAFile(slot.destination.clone()));
-                    }
-                    let source = parent.join(place.name.as_path());
-                    if state.starts_with(&source) || caps.workspace.starts_with(&source) {
-                        return Err(io::Error::other(format!(
-                            "cannot take over {}: it contains the state directory or the workspace",
-                            source.display()
-                        ))
-                        .into());
-                    }
-                    let archive = super::interpret::archive(
-                        fs,
-                        caps.state.home(),
-                        &dir,
-                        &place.name,
-                        &place.name,
-                        &slot.destination,
-                        0,
-                    )?;
-                    captures.push(super::retained::Request { source, archive });
-                }
-                Live::Node { perm, .. } if consented => {
-                    let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
-                        return Err(DeployError::Io(io::ErrorKind::NotFound.into()));
-                    };
-                    let object = take(fs, caps.state.home(), &dir, &place)?;
-                    entry.displaced = Some(Kept {
-                        object: generation::digest(&object),
-                        perm,
-                    });
-                    action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
-                }
-                Live::Node { .. } => {
-                    // Observed again as if its bits were the entry's: the
-                    // same object then is the same bytes with other bits.
-                    let bits_only = match dirs.reach(fs, &place.parent)? {
-                        Some((dir, _)) => {
-                            let bits = Bits::Entry {
-                                exec: slot.exec,
-                                private: slot.private,
-                            };
-                            matches!(
-                                observe::live(fs, &dir, &place, slot.mode.kernel(), bits)?,
-                                Live::Node { object, .. } if object == entry.object
-                            )
+    let mut observed = task.tally();
+    for (unit, slot) in (0u32..).zip(&planned.generation.slots) {
+        observed.during("deploy observe", Some(unit), || -> Result<(), DeployError> {
+            let place = place(slot, caps.home, &state)?;
+            if inside(fs, &dirs, &place, caps.workspace, &state)? {
+                return Err(DeployError::Inside(slot.destination.clone()));
+            }
+            let from = current
+                .as_ref()
+                .and_then(|generation| generation.slot(&slot.destination));
+            let from_entry = from.map(Slot::entry);
+            let live = seen(fs, &dirs, &place, slot, true)?;
+            let consented = consent.covers(&place, &slot.destination);
+            let mut slot = slot.clone();
+            slot.private = private_bit(&slot, from_entry.as_ref(), &live, consented);
+            let mut entry = kernel::carry(from_entry.as_ref(), slot.entry());
+            let mut action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
+            if matches!(action, Action::Drift) {
+                match live {
+                    Live::Other => {
+                        let (dir, parent) = dirs
+                            .reach(fs, &place.parent)?
+                            .ok_or(io::ErrorKind::NotFound)
+                            .map_err(io::Error::from)?;
+                        let meta = fs.metadata(&dir, &place.name)?;
+                        if slot.mode == Mode::Block && meta.kind == ObjectKind::File {
+                            return Err(DeployError::MalformedBlock(slot.destination.clone()));
                         }
-                        None => false,
-                    };
-                    drifted.push(Drifted {
-                        destination: slot.destination.clone(),
-                        path: place.path.clone(),
-                        bits_only,
-                    });
-                }
-                Live::Absent | Live::Stable | Live::Span { .. } => {
-                    drifted.push(Drifted {
-                        destination: slot.destination.clone(),
-                        path: place.path.clone(),
-                        bits_only: false,
-                    });
+                        if !consented || meta.kind != ObjectKind::Dir || slot.mode == Mode::Block {
+                            return Err(DeployError::NotAFile(slot.destination.clone()));
+                        }
+                        let source = parent.join(place.name.as_path());
+                        if state.starts_with(&source) || caps.workspace.starts_with(&source) {
+                            return Err(io::Error::other(format!(
+                                "cannot take over {}: it contains the state directory or the workspace",
+                                source.display()
+                            ))
+                            .into());
+                        }
+                        let archive = super::interpret::archive(
+                            fs,
+                            caps.state.home(),
+                            &dir,
+                            &place.name,
+                            &place.name,
+                            &slot.destination,
+                            0,
+                        )?;
+                        captures.push(super::retained::Request { source, archive });
+                    }
+                    Live::Node { perm, .. } if consented => {
+                        let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
+                            return Err(DeployError::Io(io::ErrorKind::NotFound.into()));
+                        };
+                        let object = take(fs, caps.state.home(), &dir, &place)?;
+                        entry.displaced = Some(Kept {
+                            object: generation::digest(&object),
+                            perm,
+                        });
+                        action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
+                    }
+                    Live::Node { .. } => {
+                        // Observed again as if its bits were the entry's: the
+                        // same object then is the same bytes with other bits.
+                        let bits_only = match dirs.reach(fs, &place.parent)? {
+                            Some((dir, _)) => {
+                                let bits = Bits::Entry {
+                                    exec: slot.exec,
+                                    private: slot.private,
+                                };
+                                matches!(
+                                    observe::live(fs, &dir, &place, slot.mode.kernel(), bits)?,
+                                    Live::Node { object, .. } if object == entry.object
+                                )
+                            }
+                            None => false,
+                        };
+                        drifted.push(Drifted {
+                            destination: slot.destination.clone(),
+                            path: place.path.clone(),
+                            bits_only,
+                        });
+                    }
+                    Live::Absent | Live::Stable | Live::Span { .. } => {
+                        drifted.push(Drifted {
+                            destination: slot.destination.clone(),
+                            path: place.path.clone(),
+                            bits_only: false,
+                        });
+                    }
                 }
             }
-        }
-        slot.displaced = entry.displaced.map(|kept| Displaced {
-            object: generation::sha(&kept.object),
-            perm: kept.perm,
-        });
-        actions.push(action);
-        slots.push(slot);
+            slot.displaced = entry.displaced.map(|kept| Displaced {
+                object: generation::sha(&kept.object),
+                perm: kept.perm,
+            });
+            actions.push(action);
+            slots.push(slot);
+            Ok(())
+        })?;
     }
+    observed.finish();
     let generation = Generation {
         slots,
         ..planned.generation
@@ -1308,8 +1330,9 @@ pub fn stage<F: Fs, S>(
         return Ok(StageOutcome::Refused(drifted));
     }
     let home = caps.state.home();
-    for object in &planned.publish {
-        let digest = put(fs, home, object)?;
+    let mut admitted = task.tally();
+    for (unit, object) in (0u32..).zip(&planned.publish) {
+        let digest = admitted.during("deploy admit", Some(unit), || put(fs, home, object))?;
         if digest != object.digest() {
             return Err(DeployError::Io(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -1318,8 +1341,11 @@ pub fn stage<F: Fs, S>(
         }
     }
     // An object that was already there need not be durable yet.
-    fs.sync_dir(home.store())?;
-    fs.sync_dir(home.private())?;
+    admitted.during("deploy admit", None, || -> io::Result<()> {
+        fs.sync_dir(home.store())?;
+        fs.sync_dir(home.private())
+    })?;
+    admitted.finish();
     let numbers = commit::numbers(fs, &layout.generations)?;
     let number = publication::allocate(&Allocation {
         current: settled.current.map(GenerationId::new),
@@ -1331,7 +1357,9 @@ pub fn stage<F: Fs, S>(
     for request in &mut captures {
         request.archive.generation = number;
     }
-    write_generation(fs, caps.state, &layout, &generation, number)?;
+    task.during("deploy generation", || {
+        write_generation(fs, caps.state, &layout, &generation, number)
+    })?;
     Ok(StageOutcome::Staged(Staged {
         from: settled.current,
         to: number,

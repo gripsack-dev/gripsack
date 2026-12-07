@@ -10,6 +10,25 @@ Cold locks can look up eight GitHub releases concurrently while retaining determ
 
 A cold locked apply can download up to four independent GitHub or URL assets at once. It continues to verify and publish tools in plan order (#637).
 
+## [1.0.2] — Security update for JSON parsing
+
+Upgrade from 1.0.1. No format changes: the file, lock and state written by
+1.0.0 and 1.0.1 are read as they are.
+
+**Security: `serde_json` 1.0.157.** `grip` and its Conda helper parse JSON
+from the network: GitHub API responses, Conda channel metadata and the
+helper's own replies. 1.0.1 used `serde_json` 1.0.151, which is affected by
+[RUSTSEC-2026-0650](https://rustsec.org/advisories/RUSTSEC-2026-0650) (deeply
+nested input can overflow the stack) and
+[RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649)
+(`RawValue` deserialized from a map skips validation) ([#665](https://github.com/gripsack-dev/gripsack/pull/665)).
+
+**`grip apply --verbose` says where deployment time goes.** The single `deploy`
+time is broken down into observing destinations, admitting objects to the
+store, writing and committing the generation, converging each kind of
+destination (links, copies, blocks, tool commands) and the final directory
+syncs, each with its count ([#659](https://github.com/gripsack-dev/gripsack/issues/659)).
+
 ## [1.0.1] — Fixes from the first real 0.x → 1.0 port
 
 A 54-tool 0.62 workspace on two Linux machines behind a corporate proxy was

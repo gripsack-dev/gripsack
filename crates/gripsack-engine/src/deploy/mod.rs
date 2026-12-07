@@ -19,6 +19,7 @@ pub mod stage;
 
 use crate::env::State;
 use crate::port::{Fs, FsRead, Host, Locks, Name, Spawn};
+use crate::progress::Task;
 use crate::store::{self, Sha256, StoreError};
 use crate::workspace;
 use generation::Generation;
@@ -27,7 +28,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 pub use commit::{Phase, phase};
-pub use stage::{Consent, Drifted, Planned, Preview, StageOutcome, listing, preview, stage};
+pub use stage::{
+    Consent, Drifted, Planned, Preview, StageOutcome, listing, preview, stage, stage_observed,
+};
 
 /// The name of the lifecycle lock under `locks/`.
 pub const LIFECYCLE: &str = "lifecycle";
@@ -349,13 +352,27 @@ pub fn converge<F: Fs, S: Spawn>(
     converging: Converging,
     caps: &DeployCaps<'_, F, S>,
 ) -> Result<(Settled, ConvergeReport), DeployError> {
+    converge_observed(converging, caps, Task::default())
+}
+
+/// [`converge`], timing each command under its destination's kind
+/// (`--verbose`).
+///
+/// # Errors
+///
+/// What [`converge`] refuses.
+pub fn converge_observed<F: Fs, S: Spawn>(
+    converging: Converging,
+    caps: &DeployCaps<'_, F, S>,
+    task: Task<'_>,
+) -> Result<(Settled, ConvergeReport), DeployError> {
     let layout = layout(caps.fs, caps.state)?;
     let from = match converging.from {
         0 => None,
         number => Some(read_generation(caps.fs, &layout.generations, number)?),
     };
     let to = read_generation(caps.fs, &layout.generations, converging.to)?;
-    let report = interpret::run(caps, &layout, from.as_ref(), &to, converging.to)?;
+    let report = interpret::run(caps, &layout, from.as_ref(), &to, converging.to, task)?;
     Ok((
         Settled {
             current: Some(converging.to),
@@ -427,11 +444,28 @@ pub fn apply<F: Fs, S: Spawn>(
     consent: &Consent,
     caps: &DeployCaps<'_, F, S>,
 ) -> Result<Applied, DeployError> {
-    match stage(settled, planned, consent, caps)? {
+    apply_observed(settled, planned, consent, caps, Task::default())
+}
+
+/// [`apply`], reporting where its time goes under `--verbose`: observing
+/// destinations, admitting objects, writing and committing the generation,
+/// and converging each kind of destination. Observation only.
+///
+/// # Errors
+///
+/// What [`apply`] refuses.
+pub fn apply_observed<F: Fs, S: Spawn>(
+    settled: &Settled,
+    planned: Planned,
+    consent: &Consent,
+    caps: &DeployCaps<'_, F, S>,
+    task: Task<'_>,
+) -> Result<Applied, DeployError> {
+    match stage_observed(settled, planned, consent, caps, task)? {
         StageOutcome::Unchanged(settled) => Ok(Applied::Unchanged(settled)),
         StageOutcome::Refused(drifted) => Ok(Applied::Refused(drifted)),
         StageOutcome::Repair(converging) => {
-            let (settled, report) = converge(converging, caps)?;
+            let (settled, report) = converge_observed(converging, caps, task)?;
             Ok(Applied::Converged {
                 settled,
                 report,
@@ -440,9 +474,11 @@ pub fn apply<F: Fs, S: Spawn>(
         }
         StageOutcome::Staged(staged) => {
             let number = staged.number();
-            let layout = layout(caps.fs, caps.state)?;
-            let converging = commit::commit(staged, caps.fs, &layout)?;
-            let (settled, report) = converge(converging, caps)?;
+            let converging = task.during("deploy commit", || {
+                let layout = layout(caps.fs, caps.state)?;
+                commit::commit(staged, caps.fs, &layout)
+            })?;
+            let (settled, report) = converge_observed(converging, caps, task)?;
             Ok(Applied::Converged {
                 settled,
                 report,

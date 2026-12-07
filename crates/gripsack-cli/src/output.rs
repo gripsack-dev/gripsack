@@ -122,6 +122,19 @@ impl<'a> Output<'a> {
                     "      Timing {subject}: {phase} {:.3} ms\n",
                     time.as_secs_f64() * 1000.0
                 ),
+                Event::Tally {
+                    subject,
+                    phase,
+                    count,
+                    time,
+                } => {
+                    let millis = time.as_secs_f64() * 1000.0;
+                    if count == 0 {
+                        format!("      Timing {subject}: {phase} {millis:.3} ms\n")
+                    } else {
+                        format!("      Timing {subject}: {phase} {millis:.3} ms for {count}\n")
+                    }
+                }
             };
             let mut stream = stderr.borrow_mut();
             put(*stream, &text);
