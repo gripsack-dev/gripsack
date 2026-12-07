@@ -32,6 +32,7 @@ pub mod selection;
 // New in 1.0; each lands with its theorems (docs/spec).
 pub mod capture;
 pub mod converge;
+pub mod cooldown;
 pub mod deploy;
 pub mod glob;
 pub mod layer;

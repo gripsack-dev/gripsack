@@ -26,8 +26,26 @@ const OPEN: Permissions = Permissions::new(0o700);
 ///
 /// What the port refuses; nothing was moved unless the rename succeeded.
 pub fn retire<F: Fs>(fs: &F, home: &Home<F::Dir>, dir: &F::Dir, name: &Name) -> io::Result<Name> {
+    retire_next(fs, home, dir, name, &mut (0..=u64::MAX))
+}
+
+/// The iterator belongs to the batch, not the object. Its inclusive end
+/// can be used exactly once, even when it is `u64::MAX`.
+pub(super) fn retire_next<F: Fs>(
+    fs: &F,
+    home: &Home<F::Dir>,
+    dir: &F::Dir,
+    name: &Name,
+    numbers: &mut std::ops::RangeInclusive<u64>,
+) -> io::Result<Name> {
+    let mut next = || {
+        numbers
+            .next()
+            .ok_or_else(|| io::Error::other("staging/ has no free name"))
+    };
+    let mut number = next()?;
     fs.set_dir_mode(&fs.open_dir(dir, name)?, OPEN)?;
-    for number in 0..=u64::MAX {
+    loop {
         let to = Name::new(format!("gc-{number}"))?;
         match fs.rename_noreplace(dir, name, home.staging(), &to) {
             Ok(()) => {
@@ -35,11 +53,10 @@ pub fn retire<F: Fs>(fs: &F, home: &Home<F::Dir>, dir: &F::Dir, name: &Name) -> 
                 fs.sync_dir(home.staging())?;
                 return Ok(to);
             }
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number = next()?,
             Err(error) => return Err(error),
         }
     }
-    Err(io::Error::other("staging/ has no free name"))
 }
 
 /// Remove `staging/name`, which this process put there, and sync
@@ -73,5 +90,43 @@ pub fn keep_floor<F: Fs>(fs: &F, generations: &F::Dir, newest: Option<u64>) -> i
         ),
         // Written by `replace`, which syncs: it is durable as it is.
         FloorAction::Seal | FloorAction::Nothing => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::port::{FsRead, MemFs};
+
+    #[test]
+    fn collision_then_last_name_then_exhaustion() {
+        let fs = MemFs::new();
+        let name = |text: &str| Name::new(text).unwrap();
+        let home = crate::store::open_home(&fs, &fs.root().unwrap(), &name("state")).unwrap();
+        let occupied = name(&format!("gc-{}", u64::MAX - 1));
+        fs.create_dir(home.staging(), &occupied, OPEN).unwrap();
+        let old = fs.metadata(home.staging(), &occupied).unwrap();
+        let a = name("first");
+        let b = name("second");
+        fs.create_dir(home.store(), &a, OPEN).unwrap();
+        fs.create_dir(home.store(), &b, Permissions::new(0o555))
+            .unwrap();
+        let first = fs.metadata(home.store(), &a).unwrap().object;
+        let second = fs.metadata(home.store(), &b).unwrap();
+        let mut numbers = (u64::MAX - 1)..=u64::MAX;
+        let moved = retire_next(&fs, &home, home.store(), &a, &mut numbers).unwrap();
+        assert_eq!(moved, name(&format!("gc-{}", u64::MAX)));
+        assert_eq!(fs.metadata(home.staging(), &moved).unwrap().object, first);
+        assert_eq!(fs.metadata(home.staging(), &occupied).unwrap(), old);
+        // The last candidate was used, not wrapped or retried. A later
+        // error leaves the first move intact and the second source alone.
+        assert_eq!(
+            retire_next(&fs, &home, home.store(), &b, &mut numbers)
+                .unwrap_err()
+                .to_string(),
+            "staging/ has no free name"
+        );
+        assert_eq!(fs.metadata(home.store(), &b).unwrap(), second);
+        assert_eq!(fs.metadata(home.staging(), &moved).unwrap().object, first);
     }
 }

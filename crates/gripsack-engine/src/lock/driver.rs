@@ -12,7 +12,6 @@ use super::git;
 use super::github::{self, Asset, ListError, Release, Repository, Wanted};
 use super::infer::{self, Commands, Needs};
 use crate::env::State;
-use crate::fetch::FetchCaps;
 use crate::fetch::bearer::{bearer, token_help};
 use crate::fetch::conda::channels::channel_urls;
 use crate::fetch::conda::helper::HelperProcess;
@@ -22,10 +21,12 @@ use crate::fetch::download::{bare_name, sha256_of};
 use crate::fetch::limits::FetchLimits;
 use crate::fetch::mirrors::{self, Through, Via};
 use crate::fetch::unpack::{self, Payload};
+use crate::fetch::{FetchCaps, workers};
 use crate::port::{
     Fs, FsRead, Host, Locks, Name, Net, NetLimits, NetSettings, ObjectKind, Permissions, Spawn,
     Spool,
 };
+use crate::progress::{Event, Progress};
 use crate::store::{self, Area, StoreError, object};
 use crate::workspace::{self, LOCK, Workspace};
 use gripsack_kernel::glob::Glob;
@@ -41,9 +42,10 @@ use gripsack_manifest::names::{
     self, CommandName, GithubHost, HttpsUrl, RelPath, ToolName, Version,
 };
 use gripsack_manifest::spec::{self, SpecDigest};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use std::io;
 use std::path::Path;
+use std::thread::{Scope, ScopedJoinHandle};
 use std::time::Duration;
 
 /// What a command asks of the lock.
@@ -475,20 +477,35 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     if settled(&plan) {
         return Ok(Outcome::default());
     }
+    // Recovery and GC sweep staging under the exclusive store lock. Keep
+    // the shared guard until all workers have been joined and the lock written.
+    let _store = Name::new("store")
+        .map_err(io::Error::from)
+        .and_then(|name| caps.locks.shared(&name))
+        .map_err(|error| {
+            Report::one(
+                Diagnostic::new(
+                    Code::StateDirectory,
+                    format!("the store lock cannot be taken: {error}"),
+                )
+                .help("check the state directory's mode and run the command again"),
+            )
+        })?;
     let mut outcome = Outcome::default();
     let mut tools: Vec<LockedTool> = Vec::new();
     let mut refused: Vec<Diagnostic> = Vec::new();
+    let declared = loaded.manifest.declared();
+    let mut jobs = Vec::new();
     for (name, action) in &plan {
         let held = loaded
             .lock
             .tools
             .iter()
             .find(|tool| tool.name.as_str() == name);
-        let declared = loaded
-            .manifest
-            .declared()
-            .into_iter()
-            .find(|(declared, _)| declared.as_str() == name);
+        let declared = declared
+            .binary_search_by(|(tool, _)| tool.as_str().cmp(name))
+            .ok()
+            .and_then(|index| declared.get(index).copied());
         match (action, held, declared) {
             (Action::Keep, Some(held), _) => tools.push(held.clone()),
             (Action::Drop, Some(held), _) => outcome.dropped.push(held.name.clone()),
@@ -500,8 +517,41 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
                     name,
                     tool,
                 };
-                match job.resolve() {
-                    Ok((mut tool, mut line)) => {
+                jobs.push((job, held, action));
+            }
+            // The plan names only what one of the two lists holds.
+            (Action::Keep | Action::Drop, None, _) | (Action::Resolve | Action::Move, _, None) => {}
+        }
+    }
+    // One window counts tools from lookup through ordered consumption. Do
+    // not burst a second window of connections ahead of the pin workers.
+    std::thread::scope(|scope| {
+        let mut jobs = jobs
+            .iter()
+            .map(|(job, held, action)| (job, *held, *action, job.start(scope, jobs.len() > 1)));
+        let mut window: VecDeque<_> = jobs.by_ref().take(workers::WINDOW).collect();
+        while !window.is_empty() {
+            let mut batch = Vec::new();
+            while batch.len() < workers::WINDOW {
+                let Some((_, _, _, next)) = window.front() else {
+                    break;
+                };
+                let remote = matches!(next, Input::Asset(_));
+                if !remote && !batch.is_empty() {
+                    break;
+                }
+                let parallel = remote && (!batch.is_empty() || window.len() > 1);
+                if let Some((job, held, action, input)) = window.pop_front() {
+                    batch.push((job, held, action, job.submit(scope, input, parallel)));
+                }
+                if !remote {
+                    break;
+                }
+            }
+            for (job, held, action, pending) in batch {
+                match job.finish(pending, refused.len()) {
+                    Ok(None) => {}
+                    Ok(Some((mut tool, mut line))) => {
                         if let Some(previous) = held
                             && matches!(previous.source, Source::Conda { .. })
                             && matches!(tool.source, Source::Conda { .. })
@@ -528,11 +578,10 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
                     }
                     Err(diagnostic) => refused.push(diagnostic),
                 }
+                window.extend(jobs.next());
             }
-            // The plan names only what one of the two lists holds.
-            (Action::Keep | Action::Drop, None, _) | (Action::Resolve | Action::Move, _, None) => {}
         }
-    }
+    });
     if let Some(report) = Report::new(refused) {
         return Err(report);
     }
@@ -589,6 +638,56 @@ struct Job<'a, F: Fs, N, S, P, L> {
     manifest: &'a Manifest,
     name: &'a ToolName,
     tool: &'a Spanned<Tool>,
+}
+
+type Listing = Result<Vec<Release>, ListError>;
+
+enum Remote<'a> {
+    Github(
+        Repository<'a>,
+        Option<ScopedJoinHandle<'a, (Listing, Option<Duration>)>>,
+    ),
+    Url(&'a HttpsUrl),
+}
+
+enum Input<'a> {
+    Asset(Remote<'a>),
+    Git(&'a str),
+    Path(&'a RelPath),
+    Conda(&'a str),
+}
+
+/// The selected release and the private output of its worker. Neither is a pin yet.
+struct PreparedPin<D> {
+    staged: Staged<D>,
+    url: HttpsUrl,
+    asset_id: Option<u64>,
+    version: String,
+    detail: String,
+    alternatives: Option<Vec<String>>,
+}
+
+type TimedPin<D> = (
+    Vec<(&'static str, Duration)>,
+    Result<PreparedPin<D>, Diagnostic>,
+);
+
+enum Pending<'s, D> {
+    Worker(ScopedJoinHandle<'s, TimedPin<D>>),
+    Inline(TimedPin<D>),
+    Failed(Diagnostic),
+    Git(&'s str),
+    Path(&'s RelPath),
+    Conda(&'s str),
+}
+
+struct Pinning<'a, F: Fs, N, P> {
+    caps: FetchCaps<'a, F, N, P>,
+    path: &'a Path,
+    manifest: &'a Manifest,
+    name: &'a ToolName,
+    tool: &'a Spanned<Tool>,
+    progress: Progress<'a>,
 }
 
 /// What a download is asked from.
@@ -674,20 +773,216 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         }
     }
 
-    fn resolve(&self) -> Result<(LockedTool, Line), Diagnostic> {
+    fn start<'scope, 'env: 'scope>(
+        &'env self,
+        scope: &'scope Scope<'scope, 'env>,
+        parallel: bool,
+    ) -> Input<'scope> {
         match &self.tool.value.source {
-            Source::Github { host, owner, repo } => self.github(Repository {
-                host: host.as_ref(),
-                owner,
-                repo,
-            }),
-            Source::Url(url) => self.url(url),
-            Source::Git { url } => self.git(url.as_str()),
-            Source::Path(path) => self.task().during("inspect", || self.path(path)),
-            Source::Conda { package } => self.conda(package.as_str()),
+            Source::Github { host, owner, repo } => {
+                let repository = Repository {
+                    host: host.as_ref(),
+                    owner,
+                    repo,
+                };
+                let clock = self.caps.progress.clock();
+                let worker = if parallel {
+                    let (net, mirrors, bounds) = (self.caps.net, self.caps.mirrors, self.bounds());
+                    // If the OS declines a thread, perform the same first
+                    // request inline when this tool reaches the queue head.
+                    std::thread::Builder::new()
+                        .spawn_scoped(scope, move || {
+                            let start = clock.map(|c| (c, c.now()));
+                            let listing = repository.list(net, mirrors, bounds);
+                            (listing, start.map(|(c, t)| c.now().saturating_sub(t)))
+                        })
+                        .ok()
+                } else {
+                    None
+                };
+                Input::Asset(Remote::Github(repository, worker))
+            }
+            Source::Url(url) => Input::Asset(Remote::Url(url)),
+            Source::Git { url } => Input::Git(url.as_str()),
+            Source::Path(path) => Input::Path(path),
+            Source::Conda { package } => Input::Conda(package.as_str()),
         }
     }
 
+    fn submit<'s, 'env: 's>(
+        &'env self,
+        scope: &'s Scope<'s, 'env>,
+        input: Input<'s>,
+        parallel: bool,
+    ) -> Pending<'s, F::Dir> {
+        let remote = match input {
+            Input::Git(url) => return Pending::Git(url),
+            Input::Path(path) => return Pending::Path(path),
+            Input::Conda(package) => return Pending::Conda(package),
+            Input::Asset(remote) => remote,
+        };
+        let caps = FetchCaps {
+            fs: self.caps.fs,
+            net: self.caps.net,
+            spool: self.caps.spool,
+            home: self.caps.state.home(),
+            mirrors: self.caps.mirrors,
+            time: self.caps.time,
+            limits: self.caps.limits,
+        };
+        let (path, manifest, name, tool, clock) = (
+            self.caps.state.path(),
+            self.manifest,
+            self.name,
+            self.tool,
+            self.caps.progress.clock(),
+        );
+        let work = move || {
+            let times = std::cell::RefCell::new(Vec::new());
+            let observe = |event: Event<'_>| {
+                if let Event::Elapsed { phase, time, .. } = event {
+                    times.borrow_mut().push((phase, time));
+                }
+            };
+            let pin = Pinning {
+                caps,
+                path,
+                manifest,
+                name,
+                tool,
+                progress: Progress::new(&observe, clock),
+            };
+            let staged = match remote {
+                Remote::Github(repo, worker) => pin.stage_listed(repo, worker),
+                Remote::Url(url) => pin.url(url),
+            };
+            (times.into_inner(), staged)
+        };
+        if !parallel {
+            return Pending::Inline(work());
+        }
+        match workers::start(scope, work) {
+            Ok(handle) => Pending::Worker(handle),
+            Err(error) => Pending::Failed(
+                self.refuse(Code::DownloadFailed, error)
+                    .help("retry the lock command"),
+            ),
+        }
+    }
+
+    fn finish(
+        &self,
+        pending: Pending<'_, F::Dir>,
+        refusals: usize,
+    ) -> Result<Option<(LockedTool, Line)>, Diagnostic> {
+        let (times, pin) = match pending {
+            Pending::Worker(worker) => worker.join().map_err(|_| {
+                self.refuse(Code::DownloadFailed, "the pin worker stopped")
+                    .help("retry the lock command")
+            })?,
+            Pending::Inline(result) => result,
+            Pending::Failed(error) => return Err(error),
+            Pending::Git(url) => return self.git(url).map(Some),
+            Pending::Path(path) => {
+                return self.task().during("inspect", || self.path(path)).map(Some);
+            }
+            Pending::Conda(package) => return self.conda(package).map(Some),
+        };
+        for (phase, time) in times {
+            self.caps.progress.report(Event::Elapsed {
+                subject: self.name.as_str(),
+                phase,
+                time,
+            });
+        }
+        let pin = pin?;
+        let validated = if plan::publish_pin(refusals) {
+            self.publish(pin.staged).map(Some)
+        } else {
+            // Keep all independent diagnostics, even after the first failure.
+            let exposed = self.exposed(&pin.staged);
+            object::abandon(pin.staged.staged, self.caps.state.home(), self.caps.fs);
+            exposed.map(|_| None)
+        };
+        let done = validated.map_err(|diagnostic| {
+            let Some(others) = &pin.alternatives else {
+                return diagnostic;
+            };
+            if !matches!(diagnostic.code, Code::AssetCannotRun | Code::GlibcTooNew) {
+                return diagnostic;
+            }
+            if others.is_empty() {
+                diagnostic.note(format!(
+                    "`{}` is the only asset of release `{}` for Linux x86_64",
+                    pin.detail, pin.version
+                ))
+            } else {
+                diagnostic.note(format!(
+                    "`{}` was chosen; the other candidates of release `{}`: {}",
+                    pin.detail,
+                    pin.version,
+                    others.join(", ")
+                ))
+            }
+        })?;
+        Ok(done.map(|done| {
+            let platform = self.platform(Some(pin.url), pin.asset_id, &done);
+            let line = self.line(&pin.version, pin.detail, &done.bin);
+            (
+                self.locked(
+                    pin.version,
+                    self.inferred(pin.alternatives.is_some()),
+                    platform,
+                ),
+                line,
+            )
+        }))
+    }
+}
+
+impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
+    fn refuse(&self, code: Code, message: impl std::fmt::Display) -> Diagnostic {
+        Diagnostic::new(code, format!("`{}`: {message}", self.name)).at(self.tool.span)
+    }
+
+    fn bounds(&self) -> NetLimits {
+        NetLimits {
+            bytes: self.caps.limits.download_bytes.get(),
+            time: self.caps.time,
+        }
+    }
+    fn task(&self) -> crate::progress::Task<'_> {
+        self.progress.task(self.name.as_str())
+    }
+    fn stage_listed(
+        &self,
+        repository: Repository<'_>,
+        worker: Option<ScopedJoinHandle<'_, (Listing, Option<Duration>)>>,
+    ) -> Result<PreparedPin<F::Dir>, Diagnostic> {
+        let releases = match worker {
+            Some(worker) => {
+                let (listing, elapsed) = worker.join().map_err(|_| {
+                    self.refuse(Code::DownloadFailed, "the GitHub lookup worker stopped")
+                        .help("retry the lock command")
+                })?;
+                if let Some(time) = elapsed {
+                    self.progress.report(crate::progress::Event::Elapsed {
+                        subject: self.name.as_str(),
+                        phase: "lookup",
+                        time,
+                    });
+                }
+                listing
+            }
+            None => self.task().during("lookup", || {
+                repository.list(self.caps.net, self.caps.mirrors, self.bounds())
+            }),
+        };
+        self.github(repository, releases)
+    }
+}
+
+impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     fn locked(&self, version: String, inferred: Vec<Fact>, platform: Platform) -> LockedTool {
         LockedTool {
             name: self.name.clone(),
@@ -751,14 +1046,19 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             warnings: Vec::new(),
         }
     }
+}
 
+impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
     // ---- github: ----------------------------------------------------------
 
-    fn github(&self, repository: Repository<'_>) -> Result<(LockedTool, Line), Diagnostic> {
-        let caps = self.caps;
+    fn github(
+        &self,
+        repository: Repository<'_>,
+        listed: Listing,
+    ) -> Result<PreparedPin<F::Dir>, Diagnostic> {
+        let caps = &self.caps;
         let place = format!("{}/{}", repository.owner, repository.repo);
-        let releases = self.task().during("lookup", || repository.list(caps.net, caps.mirrors, self.bounds()))
-            .map_err(|error| {
+        let releases = listed.map_err(|error| {
                 // A request the server refused says which token it carried,
                 // or that it carried none and what to set (`NET-6`).
                 let (said, via) = match &error {
@@ -821,38 +1121,20 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             host: repository.host.map(GithubHost::as_str),
             expected: asset.sha256,
         };
-        let done = self.download(&asked).map_err(|diagnostic| {
-            // A candidate the host or the stated glibc refuses: show the
-            // others, so the file can name one.
-            if !matches!(diagnostic.code, Code::AssetCannotRun | Code::GlibcTooNew) {
-                return diagnostic;
-            }
-            let others: Vec<String> = candidates(&names)
-                .into_iter()
-                .filter(|name| *name != asset.name)
-                .map(|name| format!("`{name}`"))
-                .collect();
-            if others.is_empty() {
-                diagnostic.note(format!(
-                    "`{}` is the only asset of release `{}` for Linux x86_64",
-                    asset.name, release.tag
-                ))
-            } else {
-                diagnostic.note(format!(
-                    "`{}` was chosen; the other candidates of release `{}`: {}",
-                    asset.name,
-                    release.tag,
-                    others.join(", ")
-                ))
-            }
-        })?;
-        let asset_id = repository.host.map(|_| asset.id);
-        let platform = self.platform(Some(composed), asset_id, &done);
-        let line = self.line(&release.tag, asset.name.as_str(), &done.bin);
-        Ok((
-            self.locked(release.tag.clone(), self.inferred(true), platform),
-            line,
-        ))
+        let staged = self.download(&asked)?;
+        let others: Vec<String> = candidates(&names)
+            .into_iter()
+            .filter(|name| *name != asset.name)
+            .map(|name| format!("`{name}`"))
+            .collect();
+        Ok(PreparedPin {
+            staged,
+            url: composed,
+            asset_id: repository.host.map(|_| asset.id),
+            version: release.tag.clone(),
+            detail: asset.name.clone(),
+            alternatives: Some(others),
+        })
     }
 
     /// The release the tool's version asks for (`E0222`).
@@ -988,7 +1270,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
 
     // ---- url: -------------------------------------------------------------
 
-    fn url(&self, url: &HttpsUrl) -> Result<(LockedTool, Line), Diagnostic> {
+    fn url(&self, url: &HttpsUrl) -> Result<PreparedPin<F::Dir>, Diagnostic> {
         let asked = Asked {
             upstream: url.as_str(),
             url: mirrors::routed(self.caps.mirrors, url.as_str()),
@@ -997,28 +1279,27 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             host: None,
             expected: None,
         };
-        let done = self.download(&asked)?;
-        let platform = self.platform(Some(url.clone()), None, &done);
-        let line = self.line("", bare_name(url.as_str()), &done.bin);
-        Ok((
-            self.locked(String::new(), self.inferred(false), platform),
-            line,
-        ))
+        Ok(PreparedPin {
+            staged: self.download(&asked)?,
+            url: url.clone(),
+            asset_id: None,
+            detail: bare_name(url.as_str()),
+            version: String::new(),
+            alternatives: None,
+        })
     }
 
     // ---- downloads --------------------------------------------------------
 
     /// download ─► hash ─► unpack into `staging/` ─► the tree rule ─► ELF
     /// facts and the host check ─► seal ─► publish.
-    fn download(&self, asked: &Asked<'_>) -> Result<Published, Diagnostic> {
-        let staged = self
-            .unpacked(asked)
-            .map_err(|error| self.store_refusal(&error, asked))?;
-        self.publish(staged)
+    fn download(&self, asked: &Asked<'_>) -> Result<Staged<F::Dir>, Diagnostic> {
+        self.unpacked(asked)
+            .map_err(|error| self.store_refusal(&error, asked))
     }
 
     fn unpacked(&self, asked: &Asked<'_>) -> Result<Staged<F::Dir>, StoreError> {
-        let caps = self.caps;
+        let caps = &self.caps;
         let token = bearer(asked.url.as_bytes(), caps.net.tokens());
         let answer = self.task().during("download", || {
             if asked.bytes {
@@ -1046,7 +1327,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 via: asked.via.clone().map(Box::new),
             });
         }
-        let home = &caps.state.home();
+        let home = caps.home;
         let staged = object::stage(home, caps.fs)?;
         let name = bare_name(asked.upstream);
         let unpacked = self
@@ -1087,7 +1368,9 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             sha256: Some(sha256),
         })
     }
+}
 
+impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     /// The commands, the ELF facts and the host check of a staged tree,
     /// then its place in the store. A tree that is refused is removed.
     fn publish(&self, staged: Staged<F::Dir>) -> Result<Published, Diagnostic> {
@@ -1629,7 +1912,9 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     }
 
     // ---- refusals ---------------------------------------------------------
+}
 
+impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
     /// A failure of the store while a download was brought in, under the
     /// code docs/spec/store.md gives it.
     fn store_refusal(&self, error: &StoreError, asked: &Asked<'_>) -> Diagnostic {
@@ -1688,22 +1973,29 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             StoreError::Unpack(unpack::UnpackError::Io(_))
             | StoreError::StateWritable { .. }
             | StoreError::StateNotPrivate { .. }
-            | StoreError::Io(_) => self.state_refusal(error),
+            | StoreError::Io(_) => state_refusal(self.name,self.tool.span,self.path,error),
         }
     }
+}
 
+impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     fn state_refusal(&self, error: &StoreError) -> Diagnostic {
-        self.refuse(
-            Code::StateDirectory,
-            format!(
-                "the state directory `{}` cannot be used: {error}",
-                self.caps.state.path().display()
-            ),
-        )
-        .help(error.chmod().unwrap_or_else(|| {
-            "check its mode and the space left, and run the command again".to_owned()
-        }))
+        state_refusal(self.name, self.span(), self.caps.state.path(), error)
     }
+}
+
+fn state_refusal(name: &ToolName, span: Span, path: &Path, error: &StoreError) -> Diagnostic {
+    Diagnostic::new(
+        Code::StateDirectory,
+        format!(
+            "`{name}`: the state directory `{}` cannot be used: {error}",
+            path.display()
+        ),
+    )
+    .at(span)
+    .help(error.chmod().unwrap_or_else(|| {
+        "check its mode and the space left, and run the command again".to_owned()
+    }))
 }
 
 /// What a request that failed behind a mirror says when locking, after
