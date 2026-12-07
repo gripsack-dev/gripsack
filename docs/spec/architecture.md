@@ -92,11 +92,11 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 |---|---|---|
 | `FsRead` | `open_dir`, `read`, `read_link`, `metadata`, `read_dir`; one name relative to a held directory, never a path | everything |
 | `Fs: FsRead` | `create_file`, `write`, `set_mode`, `set_dir_mode`, `symlink`, `hard_link`, `rename`, `rename_noreplace`, `exchange`, `unlink`, `sync_file`, `sync_dir` | lock (to write), sync, apply, rollback, gc |
-| `Net` | `get(url, token, limits) -> Body`, and `get_bytes`, the same request asking for the resource's bytes (`Accept: application/octet-stream`), which is how a GitHub API serves an asset; bounded in bytes and time, HTTPS only. The body is whole when `get` returns and can be read and sought. `tokens()`: the URL prefixes the adapter holds a token for, never a token; `token` is an index into them. `credentials()`: the name of the variable each of those tokens came from and what `GH_HOST` holds (unset, not a host name, or the host), which is what a refused request says about its token (`NET-6`); names only, so the engine still cannot hold a token ([store.md](store.md), Credentials) | lock, update, sync |
+| `Net` | Shareable across workers; completed bodies can move to the coordinator. `get(url, token, limits) -> Body`, and `get_bytes`, the same request asking for the resource's bytes (`Accept: application/octet-stream`), which is how a GitHub API serves an asset; bounded in bytes and time, HTTPS only. The body is whole when `get` returns and can be read and sought. `tokens()`: the URL prefixes the adapter holds a token for, never a token; `token` is an index into them. `credentials()`: the name of the variable each of those tokens came from and what `GH_HOST` holds (unset, not a host name, or the host), which is what a refused request says about its token (`NET-6`); names only, so the engine still cannot hold a token ([store.md](store.md), Credentials) | lock, update, sync |
 | `Spawn` | `run(launch) -> Status`: bounded, with the output captured. `exec(launch) -> !`. A `Launch` is the program, its arguments, its variables and its directory. For `run` they are the whole environment and nothing is inherited; `exec` is the user's own command, which keeps the environment of the process with the launch's variables set over it ([env.md](env.md)) | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
 | `Locks` | `shared(name)`, `exclusive(name)`: wait, then a guard that releases when dropped. `held(name)`: whether anyone holds it; never waits. `pass_on(guard)`: the lock stays with the program this process `exec`s and with its heirs, until the last of them exits | see Locks below |
 | `Host` | A snapshot taken once: `HOME`, `SHELL`, `PATH`, `XDG_*`, `GRIPSACK_*`, glibc version, system library directories; separately, the [hook launch allowlist](deploy.md#hooks), not available as machine settings | resolve, launch |
-| `Clock` | `now()` for deadlines and optional elapsed-time reports: time since an origin the adapter fixes, never a date | fetch, CLI timings |
+| `Clock` | Shareable across workers. `now()` for deadlines and optional elapsed-time reports: time since an origin the adapter fixes, never a date | fetch, CLI timings |
 | `Spool` | `create() -> File`: scratch space that can be read, written and sought, and has no name | unpack, for decoder output whose size is not known beforehand |
 
 `Boundary` is not a port. It is the one vocabulary of filesystem effects (`Write`, `FileSync`, `DirSync`, `FilePublish`, …) in `port/mod.rs`: `MemFs` records a trace in it and cuts at each. The real adapter has no fault controls (#571): crashes are explored on `MemFs`.
@@ -193,11 +193,11 @@ All locks are `flock` on files under `$GRIPSACK_HOME/locks/`, always taken in th
 |---|---|---|---|
 | 1 | `workspace-HASH` | — | Completing or updating one `gripsack.lock` |
 | 2 | `lifecycle` | `plan`, `status`, `generations`, `doctor` | `apply`, `rollback`, recovery, `gc`, `doctor --repair` |
-| 3 | `store` | `sync`, and `run`/`shell` until the process root is written; `doctor` | The delete phase of `gc` and of `doctor --repair` |
+| 3 | `store` | lock while resolving tools, `sync`, and `run`/`shell` until the process root is written; `doctor` | The delete phase of `gc` and of `doctor --repair` |
 
 - A **process root** is a file `roots/processes/ID` listing the digests in use, held under `flock` by the launched process itself: the descriptor is inherited across `exec`. A root is live exactly while its lock is held, so a dead supervisor cannot pin objects and a live child cannot lose them (#436).
 - Publishing into the store needs no lock: objects are immutable and arrive by `rename_noreplace`, so two writers of one digest race harmlessly.
-- Inside a process, drivers are single-threaded. Downloads run in a bounded scoped thread pool behind `Net`. No async runtime.
+- The lock coordinator owns publication and diagnostics. Its bounded asset workers may share `Fs`, held directory handles, `Net` and `Spool` to fill distinct unpublished staging trees under a shared store lock. File and spool handles are local to the worker. No async runtime.
 - `Launch.tla` checks: no object is deleted while a live root or a holder of the shared store lock names it; no deadlock.
 
 ## Tests

@@ -46,6 +46,16 @@ mutants = ["forsake-unrecorded", "block-cut-unrecorded"]
 
 [[claim]]
 crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/cooldown.rs"
+function = "replace"
+lean = "gripsack_kernel.cooldown.replace"
+theorems = ["Gripsack.Kernel.Cooldown.replace_spec"]
+total = "Gripsack.Kernel.Cooldown.replace_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["cooldown-relaxes-unknown"]
+
+[[claim]]
+crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/deploy.rs"
 function = "area"
 lean = "gripsack_kernel.deploy.area"
@@ -163,6 +173,16 @@ theorems = ["Gripsack.Kernel.Layer.later_spec"]
 total = "Gripsack.Kernel.Layer.later_spec"
 subsumes = ["TAU-N001", "TAU-P003"]
 mutants = ["layer-earliest-layer"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/lock.rs"
+function = "publish_pin"
+lean = "gripsack_kernel.lock.publish_pin"
+theorems = ["Gripsack.Kernel.Lock.publish_pin_spec"]
+total = "Gripsack.Kernel.Lock.publish_pin_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["pin-publishes-after-first-refusal"]
 
 [[claim]]
 crate = "gripsack-kernel"
