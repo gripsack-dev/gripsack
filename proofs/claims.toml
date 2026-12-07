@@ -167,6 +167,16 @@ mutants = ["glob-star-stalls"]
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/layer.rs"
+function = "grouped"
+lean = "gripsack_kernel.layer.grouped"
+theorems = ["Gripsack.Kernel.Layer.grouped_spec", "Gripsack.Kernel.Layer.grouped_loop_spec"]
+total = "Gripsack.Kernel.Layer.grouped_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["layer-crosses-group-boundary"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/layer.rs"
 function = "later"
 lean = "gripsack_kernel.layer.later"
 theorems = ["Gripsack.Kernel.Layer.later_spec"]

@@ -30,6 +30,30 @@ pub fn winners(claims: &[Claim]) -> Vec<Claim> {
     won
 }
 
+/// The same winners when the caller supplies claims sorted by key. Until
+/// a different key arrives only the winner of the current group may change.
+#[must_use]
+pub fn grouped(claims: &[Claim]) -> Vec<Claim> {
+    let mut done = Vec::new();
+    let mut held: Option<Claim> = None;
+    let mut i = 0usize;
+    while let Some(&claim) = claims.get(i) {
+        held = Some(match held {
+            Some(last) if last.key == claim.key => later(last, claim),
+            Some(last) => {
+                done.push(last);
+                claim
+            }
+            None => claim,
+        });
+        i = i.saturating_add(1);
+    }
+    if let Some(last) = held {
+        done.push(last);
+    }
+    done
+}
+
 /// `won` and `claim`: `won` is ascending by key and stays so. A key it
 /// already has keeps the later of its two layers.
 pub fn place(won: &[Claim], claim: Claim) -> Vec<Claim> {

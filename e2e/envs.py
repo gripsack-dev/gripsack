@@ -91,10 +91,13 @@ class ReleaseHost:
         self.directory = directory
         self.served: dict[str, bytes] = {}
         self.requests: list[str] = []
+        self.before_get = None
         host = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                if host.before_get is not None:
+                    host.before_get(self.path)
                 host.requests.append(self.path)
                 body = host.served.get(self.path)
                 self.send_response(200 if body is not None else 404)

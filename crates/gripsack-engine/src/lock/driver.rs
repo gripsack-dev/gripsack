@@ -386,7 +386,13 @@ pub fn pending<F: FsRead>(
     sources: &mut Sources,
 ) -> Result<Vec<(String, Action)>, Report> {
     let loaded = load(fs, ws, start, sources)?;
-    let mut plan = plan_of(&loaded, request)?;
+    pending_in(&loaded, request)
+}
+
+/// As [`pending`], without reopening either file. A settled plan certifies
+/// this pair, not whatever its paths name later.
+pub fn pending_in(loaded: &Loaded, request: &Request) -> Result<Vec<(String, Action)>, Report> {
+    let mut plan = plan_of(loaded, request)?;
     plan.retain(|(_, action)| !matches!(action, Action::Keep));
     Ok(plan)
 }
@@ -444,17 +450,22 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     mode: Mode,
     caps: &LockCaps<'_, F, N, S, P, L>,
     sources: &mut Sources,
-) -> Result<Outcome, Report> {
+) -> Result<(Outcome, Loaded), Report> {
     match (mode, request) {
         (Mode::Locked, _) => {
-            ensure_locked(caps.fs, ws, start, request, sources)?;
-            return Ok(Outcome::default());
+            let loaded = ensure_locked(caps.fs, ws, start, request, sources)?;
+            return Ok((Outcome::default(), loaded));
         }
         (Mode::Check, Request::Complete) => {
-            return Ok(Outcome {
-                changed: !check(caps.fs, ws, start, sources)?,
-                ..Outcome::default()
-            });
+            let loaded = load(caps.fs, ws, start, sources)?;
+            let changed = !settled(&plan_of(&loaded, request)?);
+            return Ok((
+                Outcome {
+                    changed,
+                    ..Outcome::default()
+                },
+                loaded,
+            ));
         }
         (Mode::Check | Mode::Write, _) => {}
     }
@@ -472,10 +483,10 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
                 .help("check the state directory's mode and run the command again"),
             )
         })?;
-    let loaded = load(caps.fs, ws, start, sources)?;
+    let mut loaded = load(caps.fs, ws, start, sources)?;
     let plan = plan_of(&loaded, request)?;
     if settled(&plan) {
-        return Ok(Outcome::default());
+        return Ok((Outcome::default(), loaded));
     }
     // Recovery and GC sweep staging under the exclusive store lock. Keep
     // the shared guard until all workers have been joined and the lock written.
@@ -586,11 +597,12 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         return Err(report);
     }
     tools.sort_by(|a, b| a.name.cmp(&b.name));
-    let text = lockfile::write(&Lock {
+    let result = Lock {
         tools,
         keys: loaded.lock.keys.clone(),
         foreign: loaded.lock.foreign.clone(),
-    });
+    };
+    let text = lockfile::write(&result);
     outcome.changed = loaded.lock_text.as_deref() != Some(text.as_str());
     if mode == Mode::Write && outcome.changed {
         write(caps.fs, &ws.dir, &text).map_err(|error| {
@@ -609,8 +621,10 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
             )
         })?;
         outcome.written = true;
+        loaded.lock = result;
+        loaded.lock_text = Some(text);
     }
-    Ok(outcome)
+    Ok((outcome, loaded))
 }
 
 /// The lock's name while it is being written.

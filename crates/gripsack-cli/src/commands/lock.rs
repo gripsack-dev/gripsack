@@ -14,7 +14,7 @@ use crate::render::Palette;
 use gripsack_engine::env;
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::fetch::mirrors;
-use gripsack_engine::lock::driver::{self, Line, LockCaps, Mode, Outcome};
+use gripsack_engine::lock::driver::{self, Line, Loaded, LockCaps, Mode, Outcome};
 use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Workspace};
@@ -226,7 +226,7 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     mode: Mode,
     mirrors: &[Rule],
     out: &mut Output<'_>,
-) -> Result<Outcome, Report> {
+) -> Result<(Outcome, Loaded), Report> {
     let (Some(location), Some(state_locks)) = (state::location(caps.host), &caps.state) else {
         return Err(no_state(
             &"neither `GRIPSACK_HOME` nor `HOME` is an absolute path",
@@ -278,12 +278,14 @@ pub(super) fn complete<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     start: &Path,
     mirrors: Option<&[Rule]>,
     out: &mut Output<'_>,
-) -> Result<(), Report> {
+) -> Result<Loaded, Report> {
     let request = driver::Request::Complete;
-    let pending = driver::pending(caps.fs, found, start, &request, out.sources())?;
+    let observed = driver::load(caps.fs, found, start, out.sources())?;
+    let pending = driver::pending_in(&observed, &request)?;
     if pending.is_empty() {
-        return Ok(());
+        return Ok(observed);
     }
+    drop(observed);
     let machine;
     let mirrors = match mirrors {
         Some(mirrors) => mirrors,
@@ -296,10 +298,10 @@ pub(super) fn complete<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     out.progress(&locking(&pending, palette));
     // The files are read again under the workspace's lock: their text is
     // registered once more, and the report speaks of the second reading.
-    let outcome = ensure(caps, found, start, &request, Mode::Write, mirrors, out)?;
+    let (outcome, completed) = ensure(caps, found, start, &request, Mode::Write, mirrors, out)?;
     out.progress(&outcome_lines(&outcome, palette, false, out.live_tools));
     out.diagnostics(&warnings(&outcome));
-    Ok(())
+    Ok(completed)
 }
 
 /// `Locking N tools`, when the plan resolves any.
@@ -355,7 +357,7 @@ pub(super) fn lock<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     out.progress(&locking(&pending, palette));
     let mode = if check { Mode::Check } else { Mode::Write };
     let mirrors = machine_mirrors(caps.fs, caps.host)?;
-    let outcome = ensure(caps, &found, start, &request, mode, &mirrors, out)?;
+    let (outcome, _) = ensure(caps, &found, start, &request, mode, &mirrors, out)?;
     out.say(&outcome_lines(&outcome, palette, check, out.live_tools));
     out.diagnostics(&warnings(&outcome));
     Ok(if check && outcome.changed {
