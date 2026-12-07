@@ -98,6 +98,8 @@ The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by 
 
 A command may start up to eight GitHub release-list lookups ahead of the coordinator. It consumes their results and emits progress in plan order (D-0095). The download, admission, diagnostics and lock writer use the same data as a serial lookup. Per-tool lookup time measures the actual request; intervals can overlap.
 
+When pinning downloads, at most four independent assets may be fetched, verified and unpacked ahead of the writer. A worker owns only its private staging tree; the coordinator takes results in plan order, never completion order. Before publishing a validated staged pin it consults `lock::publish_pin` with the number of refusals already consumed. Zero permits publication. Otherwise it abandons the tree. All workers are joined, including after a refusal, and diagnostics for later invalid tools still belong in the same ordered report. A settled plan starts no workers. Timings measure each actual phase, not time waiting for the coordinator; their sum can exceed wall time.
+
 ## Claims
 
 | ID | Statement | Kind | Evidence |
@@ -119,6 +121,8 @@ A command may start up to eight GitHub release-list lookups ahead of the coordin
 | `LOCK-15` | A pre-1.0 JSON lock gives one syntax diagnostic naming the old format and how to replace it | test | `crates/gripsack/tests/diagnostics.rs::every_code` (`E0101-legacy-lock`) |
 | `LOCK-16` | Re-solving a Conda tool reports changed packages even when the tool version stays pinned, without listing unchanged packages or more than 20 names | test | `e2e/test_conda_dedup.py::test_conda_solve_changes` |
 | `LOCK-17` | Permuting concurrent GitHub release lookup completion preserves lock bytes, retained raw blocks and ordinary completion output. A throttled host stops receiving newly admitted work | test | `e2e/test_lock.py::concurrent_release_order`, `e2e/test_lock.py::shared_release_cooldown` |
+
+| `LOCK-18` | A validated staged pin at the head of the plan may be published exactly when the consumed prefix contains no refusals | lean | `Gripsack.Kernel.Lock.publish_pin_spec` |
 
 ## Errors
 
