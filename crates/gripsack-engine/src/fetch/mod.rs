@@ -14,6 +14,7 @@ pub mod limits;
 pub mod mirrors;
 pub mod platform;
 pub mod unpack;
+pub(crate) mod workers;
 
 use crate::port::{Fs, Net, NetLimits, Spool};
 use crate::store::{Area, Home, Sha256, StoreError, object};
@@ -76,9 +77,21 @@ pub fn fetch_stripped<F: Fs, N: Net, P: Spool>(
         bytes: caps.limits.download_bytes.get(),
         time: caps.time,
     };
-    let mut body = task.during("download", || {
+    let body = task.during("download", || {
         download::download(caps.net, request, caps.mirrors, bounds)
     })?;
+    admit_body(body, request, strip, tree, caps, task)
+}
+
+/// Admit the verified body returned by `download::download` in plan order.
+pub(crate) fn admit_body<F: Fs, N: Net, P: Spool>(
+    mut body: N::Body,
+    request: &Fetch,
+    strip: u32,
+    tree: Option<&Sha256>,
+    caps: &FetchCaps<'_, F, N, P>,
+    task: crate::progress::Task<'_>,
+) -> Result<Sha256, StoreError> {
     let staged = object::stage(caps.home, caps.fs)?;
     let name = request.name();
     let limits = caps.limits;

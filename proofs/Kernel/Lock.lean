@@ -665,4 +665,9 @@ theorem settled_iff (declared locked : Slice (U32 × U64))
       simp only at hqn
       exact absurd (List.mem_map.mpr ⟨(n, d), (hsame (n, d)).mpr hq, hqn⟩) hnot
 
+/-- LOCK-18: already-validated pins cannot pass a refused predecessor. -/
+theorem publish_pin_spec (prior : Usize) :
+    lock.publish_pin prior ⦃ publish => publish = true ↔ prior = 0#usize ⦄ := by
+  simp [lock.publish_pin]
+
 end Gripsack.Kernel.Lock

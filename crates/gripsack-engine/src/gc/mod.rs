@@ -240,15 +240,22 @@ pub fn collect<F: Fs, L: Locks>(
         let numbers = inventory::numbers(fs, Some(&layout.generations))?;
         sweep::keep_floor(fs, &layout.generations, numbers.last().copied())?;
     }
+    let mut numbers = 0..=u64::MAX;
     for generation in &plan.prune {
         let name = Name::new(generation.value().to_string())?;
-        sweep::retire(fs, home, &layout.generations, &name)?;
+        sweep::retire_next(fs, home, &layout.generations, &name, &mut numbers)?;
     }
     for deleted in &report.deleted {
-        sweep::retire(fs, home, home.root(deleted.area), &deleted.object.name()?)?;
+        sweep::retire_next(
+            fs,
+            home,
+            home.root(deleted.area),
+            &deleted.object.name()?,
+            &mut numbers,
+        )?;
     }
     for env in &report.environments {
-        sweep::retire(fs, home, state.envs(), &env.name()?)?;
+        sweep::retire_next(fs, home, state.envs(), &env.name()?, &mut numbers)?;
     }
     for ended in &found.ended {
         match fs.unlink(state.roots(), ended) {

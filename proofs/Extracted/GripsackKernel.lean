@@ -4116,6 +4116,17 @@ def converge.step
       else converge.finish state event
   | some «end» => converge.halt state «end»
 
+/-- [gripsack_kernel::cooldown::replace]:
+    Source: 'crates/gripsack-kernel/src/cooldown.rs', lines 7:0-9:1
+    Visibility: public -/
+def cooldown.replace
+  (old_known : Bool) (new_known : Bool) (new_later : Bool) : Result Bool := do
+  if old_known
+  then if new_known
+       then ok new_later
+       else ok true
+  else ok false
+
 /-- [gripsack_kernel::deploy::Area]
     Source: 'crates/gripsack-kernel/src/deploy.rs', lines 85:0-90:1
     Visibility: public -/
@@ -4741,8 +4752,14 @@ def layer.winners
   (claims : Slice layer.Claim) : Result (alloc.vec.Vec layer.Claim) := do
   layer.winners_loop claims (alloc.vec.Vec.new layer.Claim) 0#usize
 
+/-- [gripsack_kernel::lock::publish_pin]:
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 22:0-24:1
+    Visibility: public -/
+def lock.publish_pin (prior_refusals : Std.Usize) : Result Bool := do
+  ok (prior_refusals = 0#usize)
+
 /-- [gripsack_kernel::lock::Request]
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 26:0-33:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 33:0-40:1
     Visibility: public -/
 @[discriminant isize]
 inductive lock.Request where
@@ -4751,7 +4768,7 @@ inductive lock.Request where
 | Update : alloc.vec.Vec Std.U32 → lock.Request
 
 /-- [gripsack_kernel::lock::Action]
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 36:0-45:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 43:0-52:1
     Visibility: public -/
 @[discriminant isize]
 inductive lock.Action where
@@ -4761,7 +4778,7 @@ inductive lock.Action where
 | Drop : lock.Action
 
 /-- [gripsack_kernel::lock::find]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 50:4-57:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 57:4-64:1
     Visibility: public -/
 @[rust_loop_body]
 def lock.find_loop.body
@@ -4779,7 +4796,7 @@ def lock.find_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::lock::find]: loop 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 50:4-57:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 57:4-64:1
     Visibility: public -/
 @[rust_loop]
 def lock.find_loop
@@ -4791,7 +4808,7 @@ def lock.find_loop
     i
 
 /-- [gripsack_kernel::lock::find]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 48:0-57:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 55:0-64:1
     Visibility: public -/
 @[reducible]
 def lock.find
@@ -4801,7 +4818,7 @@ def lock.find
   lock.find_loop tools «name» 0#usize
 
 /-- [gripsack_kernel::lock::named]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 62:4-69:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 69:4-76:1
     Visibility: public -/
 @[rust_loop_body]
 def lock.named_loop.body
@@ -4819,7 +4836,7 @@ def lock.named_loop.body
   else ok (done false)
 
 /-- [gripsack_kernel::lock::named]: loop 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 62:4-69:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 69:4-76:1
     Visibility: public -/
 @[rust_loop]
 def lock.named_loop
@@ -4831,14 +4848,14 @@ def lock.named_loop
     i
 
 /-- [gripsack_kernel::lock::named]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 60:0-69:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 67:0-76:1
     Visibility: public -/
 @[reducible]
 def lock.named (names : Slice Std.U32) («name» : Std.U32) : Result Bool := do
   lock.named_loop names «name» 0#usize
 
 /-- [gripsack_kernel::lock::moves]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 72:0-78:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 79:0-85:1
     Visibility: public -/
 def lock.moves
   (request : lock.Request) («name» : Std.U32) : Result Bool := do
@@ -4850,7 +4867,7 @@ def lock.moves
     lock.named s «name»
 
 /-- [gripsack_kernel::lock::decide]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 82:0-95:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 89:0-102:1
     Visibility: public -/
 def lock.decide
   (locked : Option Std.U64) (spec : Std.U64) (moved : Bool) :
@@ -4866,7 +4883,7 @@ def lock.decide
          else ok lock.Action.Keep
 
 /-- [gripsack_kernel::lock::plan]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 106:4-111:5
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 113:4-118:5
     Visibility: public -/
 @[rust_loop_body]
 def lock.plan_loop0.body
@@ -4891,7 +4908,7 @@ def lock.plan_loop0.body
   else ok (done out)
 
 /-- [gripsack_kernel::lock::plan]: loop 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 106:4-111:5
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 113:4-118:5
     Visibility: public -/
 @[rust_loop]
 def lock.plan_loop0
@@ -4905,7 +4922,7 @@ def lock.plan_loop0
     (out, i)
 
 /-- [gripsack_kernel::lock::plan]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 113:4-119:5
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 120:4-126:5
     Visibility: public -/
 @[rust_loop_body]
 def lock.plan_loop1.body
@@ -4929,7 +4946,7 @@ def lock.plan_loop1.body
   else ok (done out)
 
 /-- [gripsack_kernel::lock::plan]: loop 1:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 113:4-119:5
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 120:4-126:5
     Visibility: public -/
 @[rust_loop]
 def lock.plan_loop1
@@ -4942,7 +4959,7 @@ def lock.plan_loop1
     (out, j)
 
 /-- [gripsack_kernel::lock::plan]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 99:0-121:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 106:0-128:1
     Visibility: public -/
 def lock.plan
   (declared : Slice (Std.U32 × Std.U64)) (locked : Slice (Std.U32 × Std.U64))
@@ -4955,7 +4972,7 @@ def lock.plan
   lock.plan_loop1 declared locked out 0#usize
 
 /-- [gripsack_kernel::lock::settled]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 126:4-134:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 133:4-141:1
     Visibility: public -/
 @[rust_loop_body]
 def lock.settled_loop.body
@@ -4976,7 +4993,7 @@ def lock.settled_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::lock::settled]: loop 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 126:4-134:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 133:4-141:1
     Visibility: public -/
 @[rust_loop]
 def lock.settled_loop
@@ -4986,14 +5003,14 @@ def lock.settled_loop
     i
 
 /-- [gripsack_kernel::lock::settled]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 124:0-134:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 131:0-141:1
     Visibility: public -/
 @[reducible]
 def lock.settled (plan : Slice (Std.U32 × lock.Action)) : Result Bool := do
   lock.settled_loop plan 0#usize
 
 /-- [gripsack_kernel::lock::unknown]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 144:12-149:13
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 151:12-156:13
     Visibility: public -/
 @[rust_loop_body]
 def lock.unknown_loop.body
@@ -5018,7 +5035,7 @@ def lock.unknown_loop.body
   else ok (done out)
 
 /-- [gripsack_kernel::lock::unknown]: loop 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 144:12-149:13
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 151:12-156:13
     Visibility: public -/
 @[rust_loop]
 def lock.unknown_loop
@@ -5031,7 +5048,7 @@ def lock.unknown_loop
     (out, i)
 
 /-- [gripsack_kernel::lock::unknown]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 138:0-153:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 145:0-160:1
     Visibility: public -/
 def lock.unknown
   (declared : Slice (Std.U32 × Std.U64)) (request : lock.Request) :

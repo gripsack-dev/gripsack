@@ -7,6 +7,7 @@ use super::failure::{
     HttpFailure, HttpFailureKind, safe_url, tls_detail, transport_kind, tunnel_detail,
 };
 use super::retry::{RequestBudget, RetryDecision, RetryStopReason};
+use super::retry_budget::RetryRefusal;
 use gripsack_engine::fetch::mirrors::routed;
 use gripsack_kernel::mirror::Rule;
 use std::io::{self, Read};
@@ -20,7 +21,14 @@ enum Answer {
     /// A 2xx response, with the URL that gave it.
     Body(ureq::Response, Option<&'static str>),
     /// Any other status, 3xx that is no redirect included.
-    Status(u16, ureq::Response, Option<&'static str>),
+    Status(
+        u16,
+        ureq::Response,
+        ServerDelay,
+        Instant,
+        Option<&'static str>,
+    ),
+    Cooldown(Cooldown, String),
     Transport(Box<ureq::Transport>),
     /// A redirect that is not followed: no or an unusable `Location`, a
     /// target that is not `https`, or too many of them.
@@ -33,6 +41,7 @@ pub(super) struct Cooldown {
     pub kind: HttpFailureKind,
 }
 
+#[derive(Clone, Copy)]
 enum ServerDelay {
     None,
     Minimum(Duration),
@@ -106,6 +115,62 @@ impl<'a> Asked<'a> {
 }
 
 impl Client {
+    fn cooldown(&self, url: &str, deadline: Instant) -> Result<Option<Cooldown>, RetryRefusal> {
+        let Some((host, _)) = super::host_port(url) else {
+            return Ok(None);
+        };
+        let mut hosts = self
+            .cooldowns
+            .try_lock_until(deadline)
+            .ok_or(RetryRefusal::Deadline)?;
+        let Some(cooldown) = hosts.get(&host).copied() else {
+            return Ok(None);
+        };
+        if cooldown.until.is_some_and(|until| until <= Instant::now()) {
+            hosts.remove(&host);
+            return Ok(None);
+        }
+        Ok(Some(cooldown))
+    }
+
+    fn remember(
+        &self,
+        url: &str,
+        kind: HttpFailureKind,
+        observed: Instant,
+        delay: ServerDelay,
+        deadline: Instant,
+    ) -> Result<(), RetryRefusal> {
+        let until = match delay {
+            ServerDelay::None => return Ok(()),
+            ServerDelay::Minimum(wait) => observed.checked_add(wait),
+            ServerDelay::Unknown => None,
+        };
+        if let Some((host, _)) = super::host_port(url) {
+            let mut hosts = self
+                .cooldowns
+                .try_lock_until(deadline)
+                .ok_or(RetryRefusal::Deadline)?;
+            let new = Cooldown { until, kind };
+            // None means no usable reset time: do not guess one. Overlapping
+            // responses may extend a known restriction but never shorten it.
+            hosts
+                .entry(host)
+                .and_modify(|old| {
+                    let later = old.until.zip(until).is_some_and(|(old, new)| new > old);
+                    if gripsack_kernel::cooldown::replace(
+                        old.until.is_some(),
+                        until.is_some(),
+                        later,
+                    ) {
+                        *old = new;
+                    }
+                })
+                .or_insert(new);
+        }
+        Ok(())
+    }
+
     /// Request `url` and hand the body to `consume`, within `limit` bytes
     /// and until `deadline`, retries included. `token` is the caller's index
     /// into [`Client::prefixes`]; whether a request carries it is asked
@@ -165,6 +230,17 @@ impl Client {
         let mut url = asked.url().to_owned();
         let mut hops = 0u8;
         loop {
+            // The caller checks the original host before admitting an attempt;
+            // a redirect is a fresh admission for its actual destination.
+            if hops != 0 {
+                match self.cooldown(&url, deadline) {
+                    Ok(Some(cooldown)) => return Answer::Cooldown(cooldown, safe_url(&url)),
+                    Err(_) => {
+                        return Answer::Redirect(HttpFailureKind::Timeout, Some(safe_url(&url)));
+                    }
+                    Ok(None) => {}
+                }
+            }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 return Answer::Redirect(HttpFailureKind::Timeout, Some(safe_url(&url)));
@@ -182,18 +258,32 @@ impl Client {
                 request = request.set("Authorization", &token.header);
             }
             let response = match request.call() {
-                Ok(response) => response,
-                Err(ureq::Error::Status(status, response)) => {
-                    return Answer::Status(status, response, variable);
-                }
+                Ok(response) | Err(ureq::Error::Status(_, response)) => response,
                 Err(ureq::Error::Transport(error)) => return Answer::Transport(Box::new(error)),
             };
             let status = response.status();
+            let observed = Instant::now();
+            let primary = response.header("x-ratelimit-remaining") == Some("0");
+            let delay = if primary || status == 429 || response.header("retry-after").is_some() {
+                delay_from_headers(&response, primary, status == 429)
+            } else {
+                ServerDelay::None
+            };
+            let kind = match status {
+                403 | 429 => HttpFailureKind::RateLimited(status),
+                _ => HttpFailureKind::HostCooldown,
+            };
+            if self
+                .remember(&url, kind, observed, delay, deadline)
+                .is_err()
+            {
+                return Answer::Redirect(HttpFailureKind::Timeout, Some(safe_url(&url)));
+            }
             if (200..300).contains(&status) {
                 return Answer::Body(response, variable);
             }
             if !matches!(status, 301 | 302 | 303 | 307 | 308) {
-                return Answer::Status(status, response, variable);
+                return Answer::Status(status, response, delay, observed, variable);
             }
             let refused = |kind| Answer::Redirect(kind, Some(safe_url(&url)));
             let target = response.header("location").and_then(|location| {
@@ -231,7 +321,6 @@ impl Client {
     ) -> Result<T, FetchError> {
         let url = asked.url();
         let safe = safe_url(url);
-        let host = super::host_port(url).map(|(host, _)| host);
         let mut budget = RequestBudget::until(started, deadline)?;
         let mut transfer = TransferBudget::new(limit);
         let failure =
@@ -256,28 +345,18 @@ impl Client {
             budget.stop(super::retry_budget::RetryRefusal::NonRetryable);
             return Err(failure(kind, &budget, RetryStopReason::NonRetryable).into());
         }
-        if let Some(host) = &host {
-            let mut cooldowns = self
-                .cooldowns
-                .try_lock_until(budget.deadline())
-                .ok_or_else(|| {
-                    let stop = budget.stop(super::retry_budget::RetryRefusal::Deadline);
-                    admission_failure(&budget, stop)
-                })?;
-            if let Some(cooldown) = cooldowns.get(host).copied() {
-                if cooldown.until.is_none_or(|until| until > Instant::now()) {
-                    budget.stop(super::retry_budget::RetryRefusal::ServerCooldown);
-                    let mut error =
-                        failure(cooldown.kind, &budget, RetryStopReason::ServerCooldown);
-                    error.server_wait = cooldown
-                        .until
-                        .map(|until| until.saturating_duration_since(Instant::now()));
-                    return Err(error.into());
-                }
-                cooldowns.remove(host);
-            }
-        }
         loop {
+            if let Some(cooldown) = self.cooldown(url, budget.deadline()).map_err(|reason| {
+                let stop = budget.stop(reason);
+                admission_failure(&budget, stop)
+            })? {
+                let stop = budget.stop(RetryRefusal::ServerCooldown);
+                let mut error = failure(cooldown.kind, &budget, stop);
+                error.server_wait = cooldown
+                    .until
+                    .map(|end| end.saturating_duration_since(Instant::now()));
+                return Err(error.into());
+            }
             let remaining = budget
                 .begin(Instant::now())
                 .map_err(|stop| admission_failure(&budget, stop))?;
@@ -338,14 +417,12 @@ impl Client {
                         }
                     }
                 }
-                Answer::Status(status, response, attached) => {
+                Answer::Status(status, response, delay, headers_at, attached) => {
                     variable = attached;
                     let effective = safe_url(response.get_url());
-                    let headers_at = Instant::now();
                     let expected_remaining = content_length(&response);
                     let primary = response.header("x-ratelimit-remaining") == Some("0");
                     let has_delay = response.header("retry-after").is_some();
-                    let delay = delay_from_headers(&response, primary, status == 429);
                     let mut error_body = Vec::new();
                     let mut reader = ResponseReader {
                         inner: response.into_reader(),
@@ -366,7 +443,19 @@ impl Client {
                     let limited =
                         status == 429 || (status == 403 && (primary || has_delay || secondary));
                     let delay = if secondary && matches!(delay, ServerDelay::None) {
-                        ServerDelay::Minimum(Duration::from_secs(60))
+                        let delay = ServerDelay::Minimum(Duration::from_secs(60));
+                        self.remember(
+                            &effective,
+                            HttpFailureKind::RateLimited(status),
+                            headers_at,
+                            delay,
+                            budget.deadline(),
+                        )
+                        .map_err(|reason| {
+                            let stop = budget.stop(reason);
+                            admission_failure(&budget, stop)
+                        })?;
+                        delay
                     } else {
                         delay
                     };
@@ -374,7 +463,8 @@ impl Client {
                         ServerDelay::Minimum(wait) => {
                             ServerDelay::Minimum(wait.saturating_sub(headers_at.elapsed()))
                         }
-                        other => other,
+                        ServerDelay::None => ServerDelay::None,
+                        ServerDelay::Unknown => ServerDelay::Unknown,
                     };
                     (
                         if limited {
@@ -394,39 +484,20 @@ impl Client {
                         ServerDelay::None,
                     )
                 }
+                Answer::Cooldown(cooldown, effective) => {
+                    let stop = budget.stop(RetryRefusal::ServerCooldown);
+                    let mut error = failure(HttpFailureKind::HostCooldown, &budget, stop);
+                    error.effective_url = Some(effective);
+                    error.server_wait = cooldown
+                        .until
+                        .map(|end| end.saturating_duration_since(Instant::now()));
+                    return Err(error.into());
+                }
                 Answer::Redirect(kind, effective) => (kind, effective, ServerDelay::None),
             };
-            if matches!(failure_kind, HttpFailureKind::RateLimited(_)) {
-                // Apply evidence to its actual response host, not an unrelated forge.
-                let cooled_host = effective
-                    .as_deref()
-                    .and_then(super::host_port)
-                    .map(|(host, _)| host)
-                    .or_else(|| host.clone());
-                if let Some(host) = cooled_host {
-                    let until = match server_delay {
-                        ServerDelay::Minimum(wait) => Instant::now().checked_add(wait),
-                        _ => None,
-                    };
-                    let mut cooldowns = self
-                        .cooldowns
-                        .try_lock_until(budget.deadline())
-                        .ok_or_else(|| {
-                            let stop = budget.stop(super::retry_budget::RetryRefusal::Deadline);
-                            admission_failure(&budget, stop)
-                        })?;
-                    cooldowns.insert(
-                        host,
-                        Cooldown {
-                            until,
-                            kind: failure_kind,
-                        },
-                    );
-                }
-            }
             let server_wait = match server_delay {
                 ServerDelay::Minimum(wait) => Some(wait),
-                _ => None,
+                ServerDelay::None | ServerDelay::Unknown => None,
             };
             let decision = if matches!(server_delay, ServerDelay::Unknown) {
                 RetryDecision::Stop(
