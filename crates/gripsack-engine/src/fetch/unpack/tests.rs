@@ -103,6 +103,76 @@ fn tar_entries(names: &[&str]) -> Vec<u8> {
     builder.into_inner().unwrap()
 }
 
+#[test]
+fn tar_with_missing_body_or_padding_is_still_refused() {
+    let bytes = tar_entries(&["doc"]);
+    // A Cursor permits a successful seek to the next header even beyond
+    // EOF. A one-byte member needs both its byte and the following padding.
+    for (len, expected) in [
+        (512, "tar entry size changed during extraction"),
+        (513, "unexpected EOF during skip"),
+    ] {
+        let err = Sandbox::new()
+            .unpack(&bytes[..len], "one.tar", FetchLimits::default())
+            .unwrap_err();
+        assert!(err.to_string().contains(expected), "{err}");
+    }
+}
+
+#[test]
+fn short_reads_deliver_the_tar_body_once() {
+    struct Short {
+        bytes: Cursor<Vec<u8>>,
+        body_end: u64,
+        body_read: u64,
+    }
+    impl Seek for Short {
+        fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+            self.bytes.seek(pos)
+        }
+    }
+    impl Read for Short {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            let start = self.bytes.position();
+            let limit = out.len().min(37);
+            let n = self.bytes.read(&mut out[..limit])?;
+            self.body_read += self
+                .bytes
+                .position()
+                .min(self.body_end)
+                .saturating_sub(start.max(512));
+            Ok(n)
+        }
+    }
+    let data = vec![b'z'; 8193];
+    let mut tar = ::tar::Builder::new(Vec::new());
+    let mut header = ::tar::Header::new_gnu();
+    header.set_size(data.len() as u64);
+    header.set_mode(0o755);
+    tar.append_data(&mut header, "tool", &data[..]).unwrap();
+    let mut input = Short {
+        bytes: Cursor::new(tar.into_inner().unwrap()),
+        body_end: 512 + data.len() as u64,
+        body_read: 0,
+    };
+    let s = Sandbox::new();
+    assert_eq!(
+        unpack(
+            &s.fs,
+            &s.out,
+            &MemSpool::new(),
+            &mut input,
+            "one.tar",
+            FetchLimits::default()
+        )
+        .unwrap(),
+        Payload::Archive
+    );
+    assert_eq!(s.read("tool"), data);
+    assert_eq!(s.mode("tool"), 0o755);
+    assert_eq!(input.body_read, data.len() as u64);
+}
+
 /// The header of a 64-bit little-endian `ET_EXEC` for x86_64 with no
 /// program headers: the least a file needs to be an ELF executable.
 fn elf_executable() -> Vec<u8> {

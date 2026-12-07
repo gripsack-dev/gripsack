@@ -6,6 +6,7 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+Unpacking a tar no longer rereads file payloads while materializing its links (#671).
 Planning a linked home file hashes its contents once instead of twice (#670).
 `grip gc` no longer retries every staging name from zero for each object it removes (#669).
 Cold locks can look up four GitHub releases concurrently while retaining deterministic lock output and respecting host rate limits (#635).
