@@ -95,7 +95,9 @@ def test_conda_solve_changes(sandbox, host):
     previous_url = url.replace("/chan/", "/older/")
     for old, new in [("0" * 64, digest), (previous_url, url)]:
         path.write_text(current.replace(new, old))
-        says(["update"], f"     Updated condatools 3.14.10\n             added 2 ({old}) → 2 ({new})\n")
+        advice = ('Project environment `default` changed; reconfigure its build directories (`cmake -B build --fresh` or a new build directory).\n'
+                  if new == digest else '')
+        says(["update"], f"     Updated condatools 3.14.10\n             added 2 ({old}) → 2 ({new})\n" + advice)
 
     # A changed declaration triggers `lock` rather than `update`.
     path.write_text(prior)
@@ -111,6 +113,43 @@ def test_conda_solve_changes(sandbox, host):
         rows = "".join(f"             old{i:02} 2 → -\n" for i in range(20))
         tail = "             and 3 more\n" if count == 23 else ""
         says(["update"], "     Updated condatools 3.14.10\n" + rows + tail)
+
+
+@pytest.mark.parametrize('named', ['transitive', 'with', 'conda'])
+def test_w0308_reports_named_and_new_or_changed_scripts(sandbox, host, named):
+    script = 'etc/conda/activate.d/gdb.sh'
+    gcc = Package('gcc', '15', {'bin/gcc': (b'#!/bin/sh\n', 0o755)}, depends=['gdb'])
+
+    def channel(version, body):
+        return Channel(host, [gcc, Package('gdb', version, {
+            'bin/gdb': (b'#!/bin/sh\n', 0o755), script: (body, 0o644)})])
+
+    first = channel('1', b'export DEBUG=1\n')
+    declaration = {'transitive': 'conda="gcc"', 'with': 'conda="gcc", with=["gdb>=1"]',
+                   'conda': 'conda="gdb"'}[named]
+    api = project(sandbox, first, f'tool = {{ {declaration}, channels=["{first.url}"] }}\n')
+
+    def warns(*cmd):
+        result = run(*cmd, cwd=api, host=host, env=env(host))
+        assert result.returncode == 0, result.stderr
+        assert ('warning[W0308]' in result.stderr) == (script in result.stderr)
+        return script in result.stderr
+
+    assert warns('lock')
+    assert not warns('lock')  # no solve at all
+    assert warns('update') == (named != 'transitive')  # a new solve with identical archives
+    channel('2', b'export DEBUG=1\n')  # release changed, script did not
+    assert warns('update') == (named != 'transitive')
+    third = channel('3', b'export DEBUG=2\n')  # same script path, new contents
+    assert warns('update')
+    # A lock alone is not a project root. Without the old Package even an
+    # unrelated rebuild cannot be certified script-identical; warn again.
+    collected = run('gc', cwd=api, host=host, env=env(host))
+    assert collected.returncode == 0, collected.stderr
+    assert not (store(sandbox) / third.sha256('gdb')).exists()
+    assert not warns('lock')  # still no solve or store read
+    channel('4', b'export DEBUG=2\n')
+    assert warns('update')
 
 
 def test_home_can_deploy_a_file_from_another_environments_conda_prefix(sandbox, host):

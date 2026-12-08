@@ -156,7 +156,7 @@ RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/regist
 FROM python:3.13-slim@sha256:9d2e5553305c7c7b0097999bb17187c69b921ccd6bc9d40e4bb5ebe652c00285 AS e2e
 WORKDIR /app
 # git: trust; curl/OpenSSL: local TLS fixtures; cc/libc: native loader/static fixtures.
-RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl build-essential openssl libc-bin \
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends git curl build-essential openssl libc-bin cmake ninja-build clangd \
     && rm -rf /var/lib/apt/lists/*
 # uv pinned to PyPI-published wheel digests (plan/0042 F) — official
 # metadata, no guessed checksums; refreshed deliberately by

@@ -42,4 +42,5 @@ start_from = [
     "gripsack_kernel::version",
     "gripsack_kernel::lock",
     "gripsack_kernel::cooldown",
+    "gripsack_kernel::script_notice",
 ]

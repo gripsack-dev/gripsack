@@ -150,6 +150,9 @@ fn outcome_lines(outcome: &Outcome, palette: Palette, would: bool, streamed: boo
             palette.bold(name.as_str())
         ));
     }
+    for name in &outcome.changed_environments {
+        text.push_str(&format!("Project environment `{name}` changed; reconfigure its build directories (`cmake -B build --fresh` or a new build directory).\n"));
+    }
     text
 }
 
