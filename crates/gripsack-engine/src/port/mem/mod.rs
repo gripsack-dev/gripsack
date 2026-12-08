@@ -193,6 +193,7 @@ struct State {
     devices: std::collections::BTreeMap<Ino, u64>,
     /// The filesystems [`MemFs::mount`] added, by number.
     mounts: std::collections::BTreeMap<u64, Mount>,
+    prefix_admitted: bool,
 }
 
 impl State {
@@ -541,6 +542,7 @@ impl MemFs {
             injection: None,
             devices: Default::default(),
             mounts: Default::default(),
+            prefix_admitted: false,
         })
     }
 
@@ -563,6 +565,11 @@ impl MemFs {
         let device = state.mounts.len() as u64 + 1;
         state.mounts.insert(device, mount);
         state.devices.insert(dir.ino, device);
+    }
+
+    /// Select the admitted world for prefix crash/conformance tests only.
+    pub fn model_prefix_admission(&self, admitted: bool) {
+        self.lock().prefix_admitted = admitted;
     }
 
     /// Whether `error` is the injected crash.
@@ -631,6 +638,7 @@ impl MemFs {
             injection: None,
             devices: state.devices.clone(),
             mounts: state.mounts.clone(),
+            prefix_admitted: state.prefix_admitted,
         };
         (Self::from_state(next), lost)
     }
@@ -809,6 +817,13 @@ impl FsRead for MemFs {
 }
 
 impl Fs for MemFs {
+    fn prefix_link_admitted(&self, stage: &MemDir, source: &MemDir, destination: &MemDir) -> bool {
+        let state = self.lock();
+        state.prefix_admitted
+            && state.devices.get(&stage.ino) == state.devices.get(&source.ino)
+            && state.devices.get(&stage.ino) == state.devices.get(&destination.ino)
+    }
+
     fn scratch_nonce(&self) -> io::Result<u64> {
         self.observe(None, |state| {
             u64::try_from(state.operations.len()).map_err(io::Error::other)

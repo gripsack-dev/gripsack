@@ -242,7 +242,14 @@ fn a_conda_tool_is_solved_through_the_helper_and_locked_with_its_packages() {
 
 #[test]
 fn the_prefix_is_built_from_the_packages_and_rewritten_for_its_path() {
+    for admitted in [false, true] {
+        check_relocated_prefix(admitted);
+    }
+}
+
+fn check_relocated_prefix(admitted: bool) {
     let mut world = World::new(HELLO);
+    world.fs.model_prefix_admission(admitted);
     world.helper = conda_helper(&world.fs, vec![hello(), libgreet()]);
     world.lock_with(&MemNet::new()).unwrap();
     let prefix = prefix_of(&[&hello(), &libgreet()]);
