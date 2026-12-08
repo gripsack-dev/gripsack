@@ -181,7 +181,8 @@ def test_update_moves_only_the_tool_it_names(sandbox, github):
     # `--verbose` writes the progress to a pipe as well.
     result = github.run("--verbose", "update", "hello", cwd=api)
     assert (result.returncode, result.stdout) == (0, "")
-    assert result.stderr == "     Locking 1 tool\n     Updated hello v1.2.0 → v1.3.0\n"
+    advice = 'Project environment `default` changed; reconfigure its build directories (`cmake -B build --fresh` or a new build directory).\n'
+    assert result.stderr == "     Locking 1 tool\n     Updated hello v1.2.0 → v1.3.0\n" + advice
     assert 'version = "v1.3.0"' in block(api, "hello")
     assert newer.sha256 in block(api, "hello")
     # The other tool's block is the bytes it was.
@@ -202,7 +203,7 @@ def test_update_moves_only_the_tool_it_names(sandbox, github):
     # Without a name every pin moves.
     result = github.run("update", cwd=api)
     assert result.returncode == 0
-    assert result.stderr == "     Updated extra v9.0.0 → v9.1.0\n"
+    assert result.stderr == "     Updated extra v9.0.0 → v9.1.0\n" + advice
     assert 'version = "v9.1.0"' in block(api, "extra")
     result = github.run("--locked", "run", "--", "extra", cwd=api)
     assert (result.returncode, result.stdout) == (0, "extra 9.1.0\n")

@@ -53,6 +53,8 @@ A generation is retained when it is one of the newest `keep` of the list, `curre
 
 A project root is written whole: under `HASH.newN`, a name taken by exclusive create so two launchers of one workspace never share it, synced, renamed over `HASH`, and the directory synced; the same text again writes nothing. Each launch of an environment replaces that environment's root, so when the lock moves, what the environment used before is kept only while another root names it. A `HASH.newN` left by a crash, a project root whose `gripsack.toml` is gone, and the root of a process whose lock can be taken are removed in step 4. A tool a project keeps needs no download at its next `run`, so an offline machine keeps working after `gc`. A prepared environment no live root names goes with the trees only it kept; the next `sync` makes it again.
 
+**Build directories are not roots (#689).** `update` changes the workspace lock, not its last-prepared root. A direnv reload that starts another `grip run` replaces that root, even if the child only dumps its environment and exits. After the next `gc`, a cached `envs/OLD/bin/c++` **or** `store/OLD_PREFIX/bin/c++` can disappear: CMake cannot rebuild and clangd can lose its SDK. An open file, compilation database or exported PATH is not a process lease. After updating a project environment, configure its build directories again (`cmake -B build --fresh` or a new directory), then reload consumers. Gripsack does not delete or edit the build directory and does not extend retention for it.
+
 ### Root files
 
 A root under `roots/projects/`, `roots/processes/` or `roots/environments/` is a text file, one item a line, written whole by `deploy::commit::replace` (`0600`):

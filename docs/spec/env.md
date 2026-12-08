@@ -65,6 +65,8 @@ What is built today: a tool that is a download (`github:` on github.com or on an
 
 For groups of adjacent missing GitHub and URL assets, up to four worker threads retrieve and verify bodies. The coordinator unpacks and publishes in resolved tool order. Conda and Git retain their position in that order. A failed asset prevents publication of later tools and of the environment. The caller holds the shared store lock throughout (D-0097).
 
+**Project updates and build caches (#689).** After writing a changed lock, `grip update` names each project environment (including inherited environments) whose resolved command/variable digest changed between the two locks for this manifest. The workspace and its `path:` directories are the same in that comparison. This compares actual environment identities, not tool versions: a pin change with the same commands, trees and variables is not a changed environment. An environment without a valid identity on both sides is not a pair of different digests. A settled, refused or check-only update, `lock`, and an update of the home workspace do not print this advice. No project is prepared merely to print it. Reconfigure affected build directories (`cmake -B build --fresh` or a new directory). A later direnv reload replaces the root: the compiler and headers named by old CMake/clangd caches may then be collected ([gc.md](gc.md)). No build files are deleted by Gripsack.
+
 ## A prompt
 
 `GRIPSACK_SHELL` is for the prompt. Starship shows it with its `env_var` module:
