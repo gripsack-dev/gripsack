@@ -38,6 +38,7 @@ pub mod glob;
 pub mod layer;
 pub mod lock;
 pub mod mirror;
+pub mod script_notice;
 pub mod select;
 pub mod tree;
 pub mod version;

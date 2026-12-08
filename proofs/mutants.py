@@ -59,6 +59,9 @@ class Mutant:
 
 
 MUTANTS = (
+    Mutant("unknown-script-silenced", "script_notice.rs",
+           "Evidence::OtherOrUnknown => Notice::Report", "Evidence::OtherOrUnknown => Notice::Quiet",
+           ("Gripsack.Kernel.ScriptNotice.decide_spec",)),
     Mutant("pin-publishes-after-first-refusal", "lock.rs",
            "prior_refusals == 0", "prior_refusals <= 1",
            ("Gripsack.Kernel.Lock.publish_pin_spec",)),

@@ -527,6 +527,9 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
                     caps,
                     ws,
                     manifest: &loaded.manifest,
+                    previous_packages: held
+                        .filter(|t| matches!(t.source, Source::Conda { .. }))
+                        .map_or(&[], |t| t.platform.packages.as_slice()),
                     name,
                     tool,
                 };
@@ -661,6 +664,7 @@ struct Job<'a, F: Fs, N, S, P, L> {
     caps: &'a LockCaps<'a, F, N, S, P, L>,
     ws: &'a Workspace<F::Dir>,
     manifest: &'a Manifest,
+    previous_packages: &'a [lockfile::Package],
     name: &'a ToolName,
     tool: &'a Spanned<Tool>,
 }
@@ -1757,7 +1761,15 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 Ok(diagnostic) => diagnostic,
                 Err(error) => state(error),
             })?;
-        let scripts = conda::scripts(&solved.packages, caps.fs, home.store()).map_err(state)?;
+        let scripts = conda::scripts(
+            &solved.packages,
+            self.previous_packages,
+            package,
+            &tool.with,
+            caps.fs,
+            home.store(),
+        )
+        .map_err(state)?;
         let mut platform = Platform {
             bin: bin.clone(),
             glibc: Version::new(&format!("{}.{}", glibc.0, glibc.1)).ok(),
