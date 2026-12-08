@@ -256,6 +256,36 @@ mutants = ["sent-gains-a-token", "sent-keeps-a-token"]
 
 [[claim]]
 crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/prefix.rs"
+function = "needs_own_sync"
+lean = "gripsack_kernel.prefix.needs_own_sync"
+theorems = ["Gripsack.Kernel.Prefix.skip_iff", "Gripsack.Kernel.Prefix.files_spec"]
+total = "Gripsack.Kernel.Prefix.skip_iff"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["prefix-skip-rewritten"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/prefix.rs"
+function = "directories"
+lean = "gripsack_kernel.prefix.directories"
+theorems = ["Gripsack.Kernel.Prefix.directories_spec"]
+total = "Gripsack.Kernel.Prefix.directories_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["prefix-drop-empty-child"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/prefix.rs"
+function = "plan"
+lean = "gripsack_kernel.prefix.plan"
+theorems = ["Gripsack.Kernel.Prefix.plan_spec"]
+total = "Gripsack.Kernel.Prefix.plan_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["prefix-publish-before-dirs"]
+
+[[claim]]
+crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/publication.rs"
 function = "allocate"
 lean = "gripsack_kernel.publication.allocate"
