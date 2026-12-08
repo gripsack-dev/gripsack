@@ -80,6 +80,55 @@ pub fn package_scripts<F: FsRead>(fs: &F, root: &F::Dir) -> io::Result<Vec<Strin
     Ok(scripts(paths.iter().map(String::as_str)))
 }
 
+/// Positive evidence of identical scripts across different archive pins. The
+/// former package need not still exist. Never follow a package link to read
+/// its target: even the same link text does not certify its target's bytes.
+/// File bytes are only compared; they are not decoded or interpreted.
+fn same_package_scripts<F: FsRead>(
+    fs: &F,
+    old: &F::Dir,
+    new: &F::Dir,
+    paths: &[String],
+) -> io::Result<bool> {
+    if package_scripts(fs, old)? != paths {
+        return Ok(false);
+    }
+    for path in paths {
+        let Some((dir, leaf)) = path.rsplit_once('/') else {
+            return Ok(false);
+        };
+        let name = Name::new(leaf)?;
+        let (Some(a), Some(b)) = (descend(fs, old, dir)?, descend(fs, new, dir)?) else {
+            return Ok(false);
+        };
+        let before = fs.metadata(&a, &name)?;
+        let after = fs.metadata(&b, &name)?;
+        if before.kind != ObjectKind::File
+            || after.kind != ObjectKind::File
+            || before.permissions != after.permissions
+            || before.len != after.len
+        {
+            return Ok(false);
+        }
+        if fs.read(&a, &name)? != fs.read(&b, &name)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+pub(super) fn identical<F: FsRead>(
+    fs: &F,
+    store: &F::Dir,
+    prior: &Name,
+    new: &F::Dir,
+    paths: &[String],
+) -> bool {
+    fs.open_dir(store, prior)
+        .and_then(|old| same_package_scripts(fs, &old, new, paths))
+        .unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

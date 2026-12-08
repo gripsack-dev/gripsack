@@ -138,7 +138,15 @@ def test_w0308_reports_named_and_new_or_changed_scripts(sandbox, host, named):
     assert warns('update') == (named != 'transitive')  # a new solve with identical archives
     channel('2', b'export DEBUG=1\n')  # release changed, script did not
     assert warns('update') == (named != 'transitive')
-    channel('3', b'export DEBUG=2\n')  # same script path, new contents
+    third = channel('3', b'export DEBUG=2\n')  # same script path, new contents
+    assert warns('update')
+    # A lock alone is not a project root. Without the old Package even an
+    # unrelated rebuild cannot be certified script-identical; warn again.
+    collected = run('gc', cwd=api, host=host, env=env(host))
+    assert collected.returncode == 0, collected.stderr
+    assert not (store(sandbox) / third.sha256('gdb')).exists()
+    assert not warns('lock')  # still no solve or store read
+    channel('4', b'export DEBUG=2\n')
     assert warns('update')
 
 
