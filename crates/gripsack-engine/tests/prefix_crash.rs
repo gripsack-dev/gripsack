@@ -18,6 +18,8 @@ fn fixture(admitted: bool) -> (MemFs, Sha256, Sha256) {
         .create_file(st.root(), &name("tool"), Permissions::new(0o700))
         .unwrap();
     fs.write(&mut f, b"sealed SDK\n").unwrap();
+    fs.symlink(st.root(), &name("current-tool"), Path::new("tool"))
+        .unwrap();
     fs.create_dir(st.root(), &name("nested"), Permissions::new(0o700))
         .unwrap();
     let nested = fs.open_dir(st.root(), &name("nested")).unwrap();
@@ -314,6 +316,10 @@ fn every_prefix_cut() {
                 match cut.open_dir(h.store(), &prefix.name().unwrap()) {
                     Ok(p) => {
                         assert_eq!(tree::digest(&cut, &p).unwrap(), expected);
+                        assert_eq!(
+                            cut.read_link(&p, &name("current-tool")).unwrap(),
+                            Path::new("tool")
+                        );
                         let target = cut.metadata(&p, &name("tool")).unwrap();
                         assert_eq!(source.object == target.object, !copy);
                         assert_eq!(target.permissions.bits(), 0o555);
