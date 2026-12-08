@@ -97,6 +97,36 @@ mutants = ["install-keeps-bits"]
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/deploy.rs"
+function = "adoption_base"
+lean = "gripsack_kernel.deploy.adoption_base"
+theorems = ["Gripsack.Kernel.Deploy.adoption_base_spec"]
+total = "Gripsack.Kernel.Deploy.adoption_base_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["adoption-keeps-other-write"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/deploy.rs"
+function = "copy_admission"
+lean = "gripsack_kernel.deploy.copy_admission"
+theorems = ["Gripsack.Kernel.Deploy.copy_admission_spec"]
+total = "Gripsack.Kernel.Deploy.copy_admission_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["adoption-treats-managed-as-new"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/deploy.rs"
+function = "copy_base"
+lean = "gripsack_kernel.deploy.copy_base"
+theorems = ["Gripsack.Kernel.Deploy.copy_base_spec"]
+total = "Gripsack.Kernel.Deploy.copy_base_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["adoption-skips-mode-base"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/deploy.rs"
 function = "identical"
 lean = "gripsack_kernel.deploy.identical"
 theorems = ["Gripsack.Kernel.Deploy.identical_spec"]
@@ -123,6 +153,16 @@ theorems = ["Gripsack.Kernel.Deploy.decide_writes_only", "Gripsack.Kernel.Deploy
 total = "Gripsack.Kernel.Deploy.decide_writes_only"
 subsumes = ["TAU-N001", "TAU-P003"]
 mutants = ["decide-drift-installs", "restored-unrecognized"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/deploy.rs"
+function = "switch_action"
+lean = "gripsack_kernel.deploy.switch_action"
+theorems = ["Gripsack.Kernel.Converge.switch_action_spec"]
+total = "Gripsack.Kernel.Converge.switch_action_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["adoption-skips-preimage-check"]
 
 [[claim]]
 crate = "gripsack-kernel"

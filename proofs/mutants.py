@@ -418,7 +418,7 @@ MUTANTS = (
            "&& taken(entry, live)", "&& true",
            ("Gripsack.Kernel.Converge.switch_action_spec",)),
     Mutant("adoption-skips-mode-base", "deploy.rs",
-           "Some(adoption_base(perm))", "Some(perm)",
+           "Some(perm) if to.admitting => Some(adoption_base(perm))", "Some(perm) if to.admitting => Some(perm)",
            ("Gripsack.Kernel.Deploy.copy_base_spec",)),
     Mutant("adoption-keeps-other-write", "deploy.rs",
            "perm - (perm / 2 % 2) * 2", "perm",
@@ -433,8 +433,8 @@ MUTANTS = (
            ("Gripsack.Kernel.Deploy.written_is_the_entry",)),
     # DEP-4: a path that stays managed forgets what it displaced
     Mutant("carry-drops-displaced", "deploy.rs",
-           "            displaced: from.displaced,\n        },\n        None => to,",
-           "            displaced: to.displaced,\n        },\n        None => to,",
+           "            displaced: from.displaced,",
+           "            displaced: to.displaced,",
            ("Gripsack.Kernel.Deploy.carry_keeps_displaced",)),
     # DEP-5, Lifecycle-worklist-skips-links: a destination in both generations is left out
     Mutant("worklist-skips-links", "deploy.rs",
