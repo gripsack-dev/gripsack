@@ -11,6 +11,12 @@
 //! has its name: a directory moves to another parent only while its owner
 //! may write it. [`present`] finishes a root a crash left in between.
 
+mod prefix;
+
+/// Successful admitted links in this stage only, keyed by destination.
+pub(crate) type Aliases =
+    std::collections::BTreeMap<std::path::PathBuf, (crate::port::ObjectId, Permissions)>;
+
 use super::tree;
 use super::{Area, Home, PRIVATE, Sha256, StoreError};
 use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
@@ -286,7 +292,32 @@ pub fn seal<F: Fs>(
     home: &Home<F::Dir>,
     fs: &F,
 ) -> Result<Sealed<F::Dir>, StoreError> {
-    match sealed(&staged.root, expected, fs) {
+    let result = sealed(&staged.root, expected, fs);
+    finish_seal(staged, result, home, fs)
+}
+
+/// No admitted link: keep the original full seal (including operation order).
+/// Otherwise interpret the proved plan over the final stage.
+pub(crate) fn seal_prefix<F: Fs>(
+    staged: Staged<F::Dir>,
+    aliases: &Aliases,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<Sealed<F::Dir>, StoreError> {
+    if aliases.is_empty() {
+        return seal(staged, None, home, fs);
+    }
+    let result = prefix::seal(fs, &staged.root, aliases);
+    finish_seal(staged, result, home, fs)
+}
+
+fn finish_seal<F: Fs>(
+    staged: Staged<F::Dir>,
+    result: Result<Sha256, StoreError>,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<Sealed<F::Dir>, StoreError> {
+    match result {
         Ok(digest) => Ok(Sealed { staged, digest }),
         Err(error) => {
             abandon(staged, home, fs);
