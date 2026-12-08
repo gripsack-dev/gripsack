@@ -95,7 +95,9 @@ def test_conda_solve_changes(sandbox, host):
     previous_url = url.replace("/chan/", "/older/")
     for old, new in [("0" * 64, digest), (previous_url, url)]:
         path.write_text(current.replace(new, old))
-        says(["update"], f"     Updated condatools 3.14.10\n             added 2 ({old}) → 2 ({new})\n")
+        advice = ('Project environment `default` changed; reconfigure its build directories (`cmake -B build --fresh` or a new build directory).\n'
+                  if new == digest else '')
+        says(["update"], f"     Updated condatools 3.14.10\n             added 2 ({old}) → 2 ({new})\n" + advice)
 
     # A changed declaration triggers `lock` rather than `update`.
     path.write_text(prior)

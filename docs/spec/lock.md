@@ -101,6 +101,8 @@ The coordinator admits up to four tools ahead, counting both GitHub release-list
 
 When pinning downloads, at most four independent assets may be fetched, verified and unpacked ahead of the writer. A worker owns only its private staging tree; the coordinator takes results in plan order, never completion order. Before publishing a validated staged pin it consults `lock::publish_pin` with the number of refusals already consumed. Zero permits publication. Otherwise it abandons the tree. All workers are joined, including after a refusal, and diagnostics for later invalid tools still belong in the same ordered report. A settled plan starts no workers. Timings measure each actual phase, not time waiting for the coordinator; their sum can exceed wall time.
 
+On a project `update` that writes a changed lock, compare resolved environment digests before and after with the kernel's byte-exact `ids::Digest::same` (K6). Name each changed environment and advise configuring its build directories again ([env.md](env.md)); this is an output projection, not a new pinning or retention decision.
+
 ## Claims
 
 | ID | Statement | Kind | Evidence |

@@ -12,13 +12,7 @@ from conda import HELPER, Channel, Package, prefix_digest
 from envs import ReleaseHost, run
 
 
-class CachedToolchainCollected(Exception):
-    """Only this specific post-GC failure is expected; setup failures must stay red."""
-
-
-@pytest.mark.parametrize('reload', [False, pytest.param(True, marks=pytest.mark.xfail(
-    strict=True, raises=CachedToolchainCollected, reason='#689: reload replaced the project root'))],
-    ids=['immediate-gc', 'direnv-reload'])
+@pytest.mark.parametrize('reload', [False, True], ids=['immediate-gc', 'direnv-reload'])
 @pytest.mark.parametrize('canonical', [False, True], ids=['PATH', 'resolved-CXX'])
 def test_cached_compiler_after_update_and_gc(sandbox, monkeypatch, canonical, reload):
     cxx = shutil.which('g++')
@@ -50,7 +44,7 @@ def test_cached_compiler_after_update_and_gc(sandbox, monkeypatch, canonical, re
 
         first = serve('1.0')
         (work / 'gripsack.toml').write_text('[tools]\n'
-            f'gcc = {{ conda = "gcc", channels = ["{first.url}"], bin = ["c++"] }}\n')
+            f'gcc = {{ conda = "gcc", channels = ["{first.url}"], bin = ["c++"] }}\n[environments.ci]\n')
         grip('lock')
         command = ['cmake', '-S', '.', '-B', 'build', '-G', 'Ninja', '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON']
         if canonical:
@@ -83,7 +77,11 @@ def test_cached_compiler_after_update_and_gc(sandbox, monkeypatch, canonical, re
         previous = root.read_bytes()
         assert prefix.name.encode() in previous.splitlines()
         second = serve('2.0')
-        grip('update', 'gcc')
+        updated = grip('update', 'gcc')
+        assert [s for s in updated.stderr.splitlines() if s.startswith('Project environment')] == [
+            f'Project environment `{name}` changed; reconfigure its build directories (`cmake -B build --fresh` or a new build directory).'
+            for name in ['default', 'ci']]
+        assert 'reconfigure' not in grip('update', 'gcc').stderr
         lock = (work / 'gripsack.lock').read_text()
         assert second.sha256('gcc') in lock and first.sha256('gcc') not in lock
         assert root.read_bytes() == previous
@@ -94,12 +92,14 @@ def test_cached_compiler_after_update_and_gc(sandbox, monkeypatch, canonical, re
         source.write_text(program.replace('CODE', 'fixture_code + 23'))  # force recompilation
         result = run(*build_args, cwd=work, host=host, env={'GRIPSACK_CONDA_HELPER': HELPER})
         checked = clang_check()
-        if reload and not compiler.exists() and not prefix.exists():
+        if reload:
+            assert not compiler.exists() and not prefix.exists()
             assert result.returncode != 0 and str(compiler) in result.stdout + result.stderr
             assert checked.returncode != 0 and "'fixture-sdk.hpp' file not found" in checked.stderr, checked.stderr
-            raise CachedToolchainCollected(f'both Ninja and clangd lost {compiler}')
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert checked.returncode == 0, checked.stderr
-        assert subprocess.run([build / 'demo']).returncode == 23
+            assert build.is_dir()  # Gripsack never removes the user's build cache
+        else:
+            assert result.returncode == 0, result.stdout + result.stderr
+            assert checked.returncode == 0, checked.stderr
+            assert subprocess.run([build / 'demo']).returncode == 23
     finally:
         host.stop()
