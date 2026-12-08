@@ -5355,6 +5355,115 @@ def mirror.sent
                     then ok token
                     else ok none
 
+/-- [gripsack_kernel::prefix::Arrival]
+    Source: 'crates/gripsack-kernel/src/prefix.rs', lines 9:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix.Arrival where
+| SealedAlias : prefix.Arrival
+| Rewritten : prefix.Arrival
+| Copied : prefix.Arrival
+| Generated : prefix.Arrival
+| MetadataChanged : prefix.Arrival
+| Unknown : prefix.Arrival
+
+/-- [gripsack_kernel::prefix::needs_own_sync]:
+    Source: 'crates/gripsack-kernel/src/prefix.rs', lines 18:0-24:1
+    Visibility: public -/
+def prefix.needs_own_sync
+  (admitted : Bool) (arrival : prefix.Arrival) : Result Bool := do
+  match arrival with
+  | prefix.Arrival.SealedAlias => ok (¬ admitted)
+  | prefix.Arrival.Rewritten => ok true
+  | prefix.Arrival.Copied => ok true
+  | prefix.Arrival.Generated => ok true
+  | prefix.Arrival.MetadataChanged => ok true
+  | prefix.Arrival.Unknown => ok true
+
+/-- [gripsack_kernel::prefix::Forest]
+    Source: 'crates/gripsack-kernel/src/prefix.rs', lines 26:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix.Forest where
+| Empty : prefix.Forest
+| Link : prefix.Forest
+| File : Std.Usize → prefix.Arrival → prefix.Forest
+| Directory : Std.Usize → prefix.Forest → prefix.Forest
+| Join : prefix.Forest → prefix.Forest → prefix.Forest
+
+/-- [gripsack_kernel::prefix::Command]
+    Source: 'crates/gripsack-kernel/src/prefix.rs', lines 34:0-39:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix.Command where
+| HardenFile : Std.Usize → prefix.Command
+| CloseDirectory : Std.Usize → prefix.Command
+| SyncRoot : prefix.Command
+| Publish : prefix.Command
+
+/-- [gripsack_kernel::prefix::Steps]
+    Source: 'crates/gripsack-kernel/src/prefix.rs', lines 42:0-46:1
+    Visibility: public -/
+@[discriminant isize]
+inductive prefix.Steps where
+| None : prefix.Steps
+| One : prefix.Command → prefix.Steps
+| Then : prefix.Steps → prefix.Steps → prefix.Steps
+
+/-- [gripsack_kernel::prefix::then]:
+    Source: 'crates/gripsack-kernel/src/prefix.rs', lines 48:0-50:1 -/
+def prefix.then
+  (left : prefix.Steps) (right : prefix.Steps) : Result prefix.Steps := do
+  ok (prefix.Steps.Then left right)
+
+/-- [gripsack_kernel::prefix::files]:
+    Source: 'crates/gripsack-kernel/src/prefix.rs', lines 52:0-65:1 -/
+def prefix.files
+  (tree : prefix.Forest) (admitted : Bool) : Result prefix.Steps := do
+  match tree with
+  | prefix.Forest.Empty => ok prefix.Steps.None
+  | prefix.Forest.Link => ok prefix.Steps.None
+  | prefix.Forest.File id how =>
+    let b ← prefix.needs_own_sync admitted how
+    if b
+    then ok (prefix.Steps.One (prefix.Command.HardenFile id))
+    else ok prefix.Steps.None
+  | prefix.Forest.Directory _ children => prefix.files children admitted
+  | prefix.Forest.Join left right =>
+    let s ← prefix.files left admitted
+    let s1 ← prefix.files right admitted
+    prefix.then s s1
+partial_fixpoint
+
+/-- [gripsack_kernel::prefix::directories]:
+    Source: 'crates/gripsack-kernel/src/prefix.rs', lines 67:0-76:1 -/
+def prefix.directories (tree : prefix.Forest) : Result prefix.Steps := do
+  match tree with
+  | prefix.Forest.Empty => ok prefix.Steps.None
+  | prefix.Forest.Link => ok prefix.Steps.None
+  | prefix.Forest.File _ _ => ok prefix.Steps.None
+  | prefix.Forest.Directory id children =>
+    let s ← prefix.directories children
+    prefix.then s (prefix.Steps.One (prefix.Command.CloseDirectory id))
+  | prefix.Forest.Join left right =>
+    let s ← prefix.directories left
+    let s1 ← prefix.directories right
+    prefix.then s s1
+partial_fixpoint
+
+/-- [gripsack_kernel::prefix::plan]:
+    Source: 'crates/gripsack-kernel/src/prefix.rs', lines 78:0-86:1
+    Visibility: public -/
+def prefix.plan
+  (children : prefix.Forest) (admitted : Bool) : Result prefix.Steps := do
+  let s ← prefix.files children admitted
+  let s1 ← prefix.directories children
+  let s2 ←
+    prefix.then (prefix.Steps.One prefix.Command.SyncRoot) (prefix.Steps.One
+      prefix.Command.Publish)
+  let s3 ← prefix.then s1 s2
+  prefix.then s s3
+
 /-- [gripsack_kernel::publication::Allocation]
     Source: 'crates/gripsack-kernel/src/publication.rs', lines 29:0-36:1
     Visibility: public -/

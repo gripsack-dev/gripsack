@@ -59,6 +59,17 @@ class Mutant:
 
 
 MUTANTS = (
+    Mutant("prefix-skip-rewritten", "prefix.rs",
+           "Arrival::Rewritten => true", "Arrival::Rewritten => false",
+           ("Gripsack.Kernel.Prefix.skip_iff", "Gripsack.Kernel.Prefix.files_spec")),
+    Mutant("prefix-publish-before-dirs", "prefix.rs",
+           "directories(children),\n            then(Steps::One(Command::SyncRoot), Steps::One(Command::Publish))",
+           "Steps::One(Command::Publish),\n            then(directories(children), Steps::One(Command::SyncRoot))",
+           ("Gripsack.Kernel.Prefix.plan_spec",)),
+    Mutant("prefix-drop-empty-child", "prefix.rs",
+           "Forest::Directory(id, children) => then(",
+           "Forest::Directory(_, children) if matches!(children.as_ref(), Forest::Empty) => Steps::None,\n        Forest::Directory(id, children) => then(",
+           ("Gripsack.Kernel.Prefix.directories_spec",)),
     Mutant("unknown-script-silenced", "script_notice.rs",
            "Evidence::OtherOrUnknown => Notice::Report", "Evidence::OtherOrUnknown => Notice::Quiet",
            ("Gripsack.Kernel.ScriptNotice.decide_spec",)),
