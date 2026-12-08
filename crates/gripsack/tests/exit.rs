@@ -32,6 +32,7 @@ fn grip(directory: &Path, home: &Path, args: &[&str]) -> i32 {
 fn mapping() {
     assert_eq!(exit::status(&Ok(Outcome::Done)), 0);
     assert_eq!(exit::status(&Ok(Outcome::Difference)), 1);
+    assert_eq!(exit::status(&Ok(Outcome::HooksFailed)), 3);
     for code in Code::ALL {
         // Also a report of one warning: a command that returns a `Report`
         // has failed, and a warning that fails nothing is not returned.

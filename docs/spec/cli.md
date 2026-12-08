@@ -33,8 +33,8 @@ impl Output<'_> {
     pub fn sources(&mut self) -> &mut Sources;          // the texts spans point into
 }
 // gripsack-cli::exit
-pub enum Outcome { Done, Difference }                                     // Difference: what a --check found
-pub fn status(result: &Result<Outcome, Report>) -> u8;                    // 0, 1 or 2
+pub enum Outcome { Done, Difference, HooksFailed }                                     // Difference: what a --check found
+pub fn status(result: &Result<Outcome, Report>) -> u8;                    // 0, 1, 2 or 3
 ```
 
 A command prints nothing: it writes to the `Output` it is given, and no file of `gripsack-cli` has a `print` (clippy's `print_stdout` and `print_stderr` are denied with no exception). `dispatch` renders the `Report` a command returns and decides the exit status. `self-update` runs like every command, over `Caps`: the work is the engine's (`update.rs`, every effect through a port), and the binary hands it the clock, the locks of a directory (the installation's), the running binary's path and a `Spawn` bounded for a `--version` probe (#571). It is the one exception to the `Report`: it writes to the same `Output`, and a failure is one `grip: MESSAGE` line and no diagnostic.
@@ -133,7 +133,7 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 
 `-e ENV` is also `--env ENV`; `default` names the default environment. No other option has a second spelling: `-C` and `--yes` have no long or short form. `self-update --reinstall` replaces the installed release with itself and `--version VERSION` installs that release and never an older one; the two are the installer's and come from 0.63. Without `--version`, `self-update` follows the API's `releases/latest`, which never names a pre-release, and refuses one; `--version` may name a pre-release (`1.0.0-rc.2`). Versions are ordered as semver orders them: a pre-release before its release, numeric identifiers as numbers (`rc.2 < rc.10`).
 
-**Exit status:** 0 success; 1 a `--check` found a difference (the lock would change, a pin would move, `apply` would do something, a newer release exists); 2 anything else: every `Report`, and a command line that clap refuses. Warnings alone are 0. `run` and `shell` return the command's own status, whatever it is.
+**Exit status:** 0 success; 1 a `--check` found a difference (the lock would change, a pin would move, `apply` would do something, a newer release exists); 2 a refused command or other failure (every `Err(Report)`, including a refused apply, and a command line that clap refuses); 3 the generation is current but one or more of its post-convergence hooks failed. This includes retrying a due hook without creating a generation, and hooks after rollback. Status 3 names each failed hook on stderr (`E0505`); do not undo the generation. Warnings alone are 0. `run` and `shell` return the command's own status, whatever it is.
 
 ## Rendering
 
@@ -183,7 +183,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `CLI-1` | `grip --help` and every `grip COMMAND --help` equal the checked-in snapshots, which equal the RFC's command table | test | `crates/gripsack/tests/help.rs::snapshots`; the snapshots against the RFC's table and the table of options above in `scripts/test_command_table.py` |
 | `CLI-2` | Every `Code` has a fixture whose rendered text and JSON are checked exactly | test | `crates/gripsack/tests/diagnostics.rs::every_code`: one directory of `tests/fixtures/diagnostics/` or more per code, the workspace as written and the command line, run whole over the in-memory ports |
 | `CLI-3` | No file of `gripsack-cli` names `gripsack-host`, `std::fs`, `std::net`, `std::env` or `std::process` (but `ExitCode`); a command touches the world only through `Caps` | test | `scripts/check_architecture.py::commands_do_not_import_host`, which `--self-check` calibrates |
-| `CLI-4` | The exit status is 1 only for a `--check` difference and 2 for every `Report` | test | `crates/gripsack/tests/exit.rs::mapping`, over every code and with the real binary |
+| `CLI-4` | The exit status is 1 only for a `--check` difference, 2 for every `Err(Report)` and 3 for the settled generation with failed hooks | test | `crates/gripsack/tests/exit.rs::mapping`, over every code and with the real binary |
 | `CLI-5` | Workspace discovery finds the nearest file from any depth and never leaves the home workspace for home commands | test | `crates/gripsack-engine/tests/discover.rs::table`; `e2e/test_discovery.py` with the real binary |
 | `CLI-6` | Every example on the website and in the RFC runs as written | test | `e2e/test_documented_examples.py::all` |
 | `CLI-7` | `grip plan --check` exits 0 exactly when an `apply` at that moment would create no generation, write nothing and run no hook, and it writes nothing itself | test | `e2e/test_plan_check.py::agrees_with_apply` |
