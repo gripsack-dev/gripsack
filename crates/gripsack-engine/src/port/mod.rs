@@ -232,6 +232,17 @@ pub trait FsRead {
 
 /// The write half of the filesystem port.
 pub trait Fs: FsRead + Sync {
+    /// Whether a successful Package link between these held parents in this
+    /// stage may borrow its producer's barrier. Denied by default (D-0099).
+    fn prefix_link_admitted(
+        &self,
+        _stage: &Self::Dir,
+        _source: &Self::Dir,
+        _destination: &Self::Dir,
+    ) -> bool {
+        false
+    }
+
     /// Nonce for a bounded scratch name. Never evidence of ownership.
     fn scratch_nonce(&self) -> io::Result<u64>;
 
