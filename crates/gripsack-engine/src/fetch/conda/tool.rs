@@ -224,19 +224,61 @@ pub fn ensure_prefix<F: Fs, N: Net, P: Spool>(
     })?)
 }
 
-/// The packages of a solve that carry a script that is not run, each with
-/// those scripts. Every package must be in the store.
-pub fn scripts<F: FsRead>(
+/// The script-bearing packages of this solve that warrant a warning. Old
+/// pins are evidence, never a request to fetch a missing prior archive.
+pub(crate) fn scripts<F: FsRead>(
     packages: &[LockedPackage],
+    previous: &[gripsack_manifest::lock::Package],
+    own: &str,
+    with: &[gripsack_manifest::names::MatchSpec],
     fs: &F,
     store: &F::Dir,
 ) -> io::Result<Vec<(String, Vec<String>)>> {
+    use gripsack_kernel::script_notice::{Evidence, Notice, decide};
+    let prior: std::collections::BTreeMap<_, _> = previous
+        .iter()
+        .map(|p| (p.name.as_str(), &p.sha256))
+        .collect();
     let mut found = Vec::new();
     for package in packages {
+        let named = own == package.name || with.iter().any(|s| s.package() == package.name);
+        let pin = prior.get(package.name.as_str());
+        let evidence = match pin {
+            None => Evidence::OtherOrUnknown,
+            Some(digest) if digest.as_bytes() == package.sha256.as_bytes() => Evidence::Identical,
+            Some(_) => Evidence::ChangedArchive,
+        };
+        let notice = decide(named, evidence);
+        if matches!(notice, Notice::Quiet) {
+            continue;
+        }
         let root = fs.open_dir(store, &package.sha256.name()?)?;
-        let scripts = package_scripts(fs, &root)?;
-        if !scripts.is_empty() {
-            found.push((package.name.clone(), scripts));
+        let paths = package_scripts(fs, &root)?;
+        if paths.is_empty() {
+            continue;
+        }
+        let notice = match (notice, pin) {
+            (Notice::Compare, Some(digest)) => {
+                let same = super::scripts::identical(
+                    fs,
+                    store,
+                    &Name::new(digest.to_string())?,
+                    &root,
+                    &paths,
+                );
+                decide(
+                    named,
+                    if same {
+                        Evidence::Identical
+                    } else {
+                        Evidence::OtherOrUnknown
+                    },
+                )
+            }
+            (cmd, _) => cmd,
+        };
+        if matches!(notice, Notice::Report) {
+            found.push((package.name.clone(), paths));
         }
     }
     Ok(found)

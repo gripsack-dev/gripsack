@@ -17,3 +17,4 @@ import Kernel.Converge
 import Kernel.Capture
 import Kernel.Cooldown
 import Kernel.Prefix
+import Kernel.ScriptNotice

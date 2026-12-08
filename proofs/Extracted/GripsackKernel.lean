@@ -6167,6 +6167,39 @@ def retention.contains_bytes
   := do
   retention.contains_bytes_loop haystack needle 0#usize
 
+/-- [gripsack_kernel::script_notice::Evidence]
+    Source: 'crates/gripsack-kernel/src/script_notice.rs', lines 8:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive script_notice.Evidence where
+| Identical : script_notice.Evidence
+| OtherOrUnknown : script_notice.Evidence
+| ChangedArchive : script_notice.Evidence
+
+/-- [gripsack_kernel::script_notice::Notice]
+    Source: 'crates/gripsack-kernel/src/script_notice.rs', lines 15:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive script_notice.Notice where
+| Quiet : script_notice.Notice
+| Report : script_notice.Notice
+| Compare : script_notice.Notice
+
+/-- [gripsack_kernel::script_notice::decide]:
+    Source: 'crates/gripsack-kernel/src/script_notice.rs', lines 23:0-32:1
+    Visibility: public -/
+def script_notice.decide
+  (named : Bool) (prior : script_notice.Evidence) :
+  Result script_notice.Notice
+  := do
+  if named
+  then ok script_notice.Notice.Report
+  else
+    match prior with
+    | script_notice.Evidence.Identical => ok script_notice.Notice.Quiet
+    | script_notice.Evidence.OtherOrUnknown => ok script_notice.Notice.Report
+    | script_notice.Evidence.ChangedArchive => ok script_notice.Notice.Compare
+
 /-- [gripsack_kernel::select::Libc]
     Source: 'crates/gripsack-kernel/src/select.rs', lines 23:0-26:1
     Visibility: public -/

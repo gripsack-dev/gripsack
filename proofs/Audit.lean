@@ -161,6 +161,7 @@ def claims : List Name := [
   ``Gripsack.Kernel.Prefix.files_spec,
   ``Gripsack.Kernel.Prefix.directories_spec,
   ``Gripsack.Kernel.Prefix.plan_spec,
+  ``Gripsack.Kernel.ScriptNotice.decide_spec,
   ``Gripsack.Kernel.Capture.step_authority,
   ``Gripsack.Kernel.Capture.step_spent,
   ``Gripsack.Kernel.Deploy.private_spec,

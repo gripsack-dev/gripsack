@@ -445,16 +445,25 @@ text_newtype!(
 );
 
 impl MatchSpec {
+    /// The declared package, excluding its optional version constraint.
+    pub fn package(&self) -> &str {
+        Self::parts(self.as_str()).0
+    }
+
+    fn parts(text: &str) -> (&str, &str) {
+        text.split_at(
+            text.find(['=', '<', '>', '!', '~', ' '])
+                .unwrap_or(text.len()),
+        )
+    }
+
     /// Accepts a match specification.
     ///
     /// # Errors
     ///
     /// Its package name is not a valid Conda package name, or its constraint is not an operator and a version, joined by `,` or `|`.
     pub fn new(text: &str) -> Checked<Self> {
-        let end = text
-            .find(['=', '<', '>', '!', '~', ' '])
-            .unwrap_or(text.len());
-        let (package, constraint) = text.split_at(end);
+        let (package, constraint) = Self::parts(text);
         conda_name(package)?;
         if !constraint.is_empty() {
             // `gxx=15` and `gxx 15` say the same; the text is kept as written.
