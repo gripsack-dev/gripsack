@@ -246,6 +246,62 @@ pub struct Planned {
     pub publish: Vec<Publish>,
 }
 
+/// Identity of the same regular payload with the other executable bit. Both
+/// keys come from one source payload; compare them to one live observation.
+type CopyAliases = std::collections::BTreeMap<Sha256, Sha256>;
+
+fn copy_aliases(planned: &Planned) -> CopyAliases {
+    planned
+        .publish
+        .iter()
+        .filter_map(|p| {
+            let Body::File { bytes, executable } = &p.body else {
+                return None;
+            };
+            if p.area != Area::Private {
+                return None;
+            }
+            let content = Sha256::of(bytes);
+            let tree = |executable| {
+                one(
+                    &p.name,
+                    Node::File {
+                        executable,
+                        content,
+                    },
+                )
+            };
+            Some((tree(*executable), tree(!executable)))
+        })
+        .collect()
+}
+
+fn admission(
+    slot: &Slot,
+    first: bool,
+    live: &Live,
+    takeover: bool,
+    aliases: &CopyAliases,
+) -> Option<(bool, Displaced)> {
+    if slot.mode != Mode::Copy {
+        return None;
+    }
+    let alternate = aliases.get(&slot.object)?;
+    let Live::Node { object, perm } = live else {
+        return None;
+    };
+    let object = generation::sha(object);
+    let same = object == slot.object || object == *alternate;
+    let private = kernel::copy_admission(first, same, takeover, *perm, slot.exec)?;
+    Some((
+        private,
+        Displaced {
+            object,
+            perm: *perm,
+        },
+    ))
+}
+
 /// The content of the file or link at `path`.
 fn body<F: FsRead>(fs: &F, path: &Path) -> io::Result<Body> {
     let Some((dir, name, kind)) = located(fs, path)? else {
@@ -657,6 +713,8 @@ pub struct Decided {
     pub destination: String,
     pub mode: Mode,
     pub action: Action,
+    /// Observed mode and entry's default mode, not a filesystem diagnosis.
+    pub modes: Option<(u16, u16)>,
     /// The destination's directory may keep no permission bits and `plan`,
     /// which writes nothing, could not probe it; the action differs by
     /// whether it does. `action` is the one `apply` takes where it keeps
@@ -707,23 +765,21 @@ fn seen<F: Fs>(
     dirs: &Directories<F::Dir>,
     place: &Place,
     slot: &Slot,
-    probe: bool,
-) -> io::Result<Live> {
+) -> io::Result<(Live, Bits)> {
     let Some((dir, resolved)) = dirs.reach(fs, &place.parent)? else {
-        return Ok(Live::Absent);
+        return Ok((Live::Absent, Bits::Kept));
     };
-    let bits = if probe {
-        dirs.bits(
-            fs,
-            &dir,
-            &resolved,
-            &[&place.name],
-            Some((slot.exec, slot.private)),
-        )?
-    } else {
-        Bits::Kept
-    };
-    observe::live(fs, &dir, place, slot.mode.kernel(), bits)
+    let bits = dirs.bits(
+        fs,
+        &dir,
+        &resolved,
+        &[&place.name],
+        Some((slot.exec, slot.private)),
+    )?;
+    Ok((
+        observe::live(fs, &dir, place, slot.mode.kernel(), bits)?,
+        bits,
+    ))
 }
 
 /// The same, through `FsRead` alone: as observed, and, when a file there
@@ -754,7 +810,12 @@ fn seen_read<F: FsRead>(
 
 /// The action and the slot `plan` shows for one destination of the plan,
 /// observed as `live`.
-fn previewed(slot: &Slot, from: Option<&Entry>, live: &Live) -> (Action, Slot) {
+fn previewed(
+    slot: &Slot,
+    from: Option<&Entry>,
+    live: &Live,
+    aliases: &CopyAliases,
+) -> (Action, Slot) {
     let mut slot = slot.clone();
     slot.private = private_bit(&slot, from, live, false);
     let entry = kernel::carry(from, slot.entry());
@@ -762,6 +823,10 @@ fn previewed(slot: &Slot, from: Option<&Entry>, live: &Live) -> (Action, Slot) {
         object: generation::sha(&kept.object),
         perm: kept.perm,
     });
+    if let Some((private, _)) = admission(&slot, from.is_none(), live, false, aliases) {
+        slot.private = private;
+        return (Action::Install, slot);
+    }
     (kernel::decide(from, Some(&entry), live), slot)
 }
 
@@ -853,6 +918,7 @@ pub fn preview<F: FsRead>(
         (Some(number), Some(generations)) => Some(read_generation(fs, generations, number)?),
         _ => None,
     };
+    let aliases = copy_aliases(planned);
     let to = &planned.generation;
     let mut decided = Vec::new();
     let mut slots: Vec<Slot> = Vec::new();
@@ -869,17 +935,25 @@ pub fn preview<F: FsRead>(
         let from_entry = from.map(Slot::entry);
         let place = place(slot, home, state)?;
         let (live, modeless) = seen_read(fs, &dirs, &place, slot)?;
-        let (mut action, mut staged) = previewed(slot, from_entry.as_ref(), &live);
+        let (mut action, mut staged) = previewed(slot, from_entry.as_ref(), &live, &aliases);
+        let modes = match live {
+            Live::Node { perm, .. } if !matches!(action, Action::Nothing) => {
+                let wants = kernel::bits(slot.exec, staged.private);
+                (perm != wants).then_some((perm, wants))
+            }
+            _ => None,
+        };
         let mut differs = false;
         if let Some((modeless, resolved)) = modeless {
             doubt(resolved);
-            let (other, other_slot) = previewed(slot, from_entry.as_ref(), &modeless);
+            let (other, other_slot) = previewed(slot, from_entry.as_ref(), &modeless, &aliases);
             differs = other != action;
             (action, staged) = (other, other_slot);
         }
         decided.push(Decided {
             destination: staged.destination.clone(),
             mode: staged.mode,
+            modes,
             action,
             unprobed: differs,
         });
@@ -904,6 +978,7 @@ pub fn preview<F: FsRead>(
             decided.push(Decided {
                 destination: slot.destination.clone(),
                 mode: slot.mode,
+                modes: None,
                 action,
                 unprobed: differs,
             });
@@ -951,31 +1026,69 @@ fn take<F: Fs>(
     home: &Home<F::Dir>,
     dir: &F::Dir,
     place: &Place,
-) -> Result<Sha256, DeployError> {
+    bits: Bits,
+    live: &Live,
+) -> Result<Kept, DeployError> {
     let meta = fs.metadata(dir, &place.name)?;
-    let body = match meta.kind {
-        ObjectKind::Symlink => Body::Link {
-            target: fs.read_link(dir, &place.name)?,
-        },
-        ObjectKind::File => Body::File {
-            bytes: fs.read(dir, &place.name)?,
-            executable: meta.permissions.bits() & 0o111 != 0,
-        },
+    let (body, meta) = match meta.kind {
+        ObjectKind::Symlink => (
+            Body::Link {
+                target: fs.read_link(dir, &place.name)?,
+            },
+            meta,
+        ),
+        ObjectKind::File => {
+            let (file, meta) = fs.open_file_with_metadata(dir, &place.name)?;
+            (
+                Body::File {
+                    bytes: fs.read_file(&file)?,
+                    executable: meta.permissions.bits() & 0o111 != 0,
+                },
+                meta,
+            )
+        }
         ObjectKind::Dir | ObjectKind::Other => {
             return Err(DeployError::NotAFile(
                 place.path.to_string_lossy().into_owned(),
             ));
         }
     };
-    put(
-        fs,
-        home,
-        &Publish {
-            area: Area::Private,
-            name: place.name.clone(),
-            body,
+    let perm = u16::try_from(meta.permissions.bits() & 0o7777).unwrap_or(0);
+    let publish = Publish {
+        area: Area::Private,
+        name: place.name.clone(),
+        body,
+    };
+    let (observed, compared) = match (&publish.body, bits) {
+        (Body::File { bytes, .. }, Bits::Entry { exec, private }) => (
+            one(
+                &place.name,
+                Node::File {
+                    executable: exec,
+                    content: Sha256::of(bytes),
+                },
+            ),
+            kernel::bits(exec, private),
+        ),
+        _ => (publish.digest(), perm),
+    };
+    if !kernel::exactly(
+        &Kept {
+            object: generation::digest(&observed),
+            perm: compared,
         },
-    )
+        live,
+    ) {
+        return Err(io::Error::other(format!(
+            "{} changed while staging take-over",
+            place.path.display()
+        ))
+        .into());
+    }
+    Ok(Kept {
+        object: generation::digest(&put(fs, home, &publish)?),
+        perm,
+    })
 }
 
 /// Publish an object of one entry.
@@ -1212,6 +1325,8 @@ pub fn stage_observed<F: Fs, S>(
     let mut drifted = Vec::new();
     let mut actions = Vec::new();
     let mut captures = Vec::new();
+    let aliases = copy_aliases(&planned);
+    let mut admissions = generation::Admissions::new();
     let mut observed = task.tally();
     for (unit, slot) in (0u32..).zip(&planned.generation.slots) {
         observed.during("deploy observe", Some(unit), || -> Result<(), DeployError> {
@@ -1223,12 +1338,17 @@ pub fn stage_observed<F: Fs, S>(
                 .as_ref()
                 .and_then(|generation| generation.slot(&slot.destination));
             let from_entry = from.map(Slot::entry);
-            let live = seen(fs, &dirs, &place, slot, true)?;
+            let (live, bits) = seen(fs, &dirs, &place, slot)?;
             let consented = consent.covers(&place, &slot.destination);
             let mut slot = slot.clone();
             slot.private = private_bit(&slot, from_entry.as_ref(), &live, consented);
             let mut entry = kernel::carry(from_entry.as_ref(), slot.entry());
             let mut action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
+            if let Some((private, preimage)) = admission(&slot, from.is_none(), &live, false, &aliases) {
+                slot.private = private;
+                admissions.insert(slot.destination.clone(), preimage);
+                action = Action::Install;
+            }
             if matches!(action, Action::Drift) {
                 match live {
                     Live::Other => {
@@ -1262,15 +1382,16 @@ pub fn stage_observed<F: Fs, S>(
                         )?;
                         captures.push(super::retained::Request { source, archive });
                     }
-                    Live::Node { perm, .. } if consented => {
+                    Live::Node { .. } if consented => {
                         let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
                             return Err(DeployError::Io(io::ErrorKind::NotFound.into()));
                         };
-                        let object = take(fs, caps.state.home(), &dir, &place)?;
-                        entry.displaced = Some(Kept {
-                            object: generation::digest(&object),
-                            perm,
-                        });
+                        let kept = take(fs, caps.state.home(), &dir, &place, bits, &live)?;
+                        if let Some((private, preimage)) = admission(&slot, false, &live, true, &aliases) {
+                            slot.private = private;
+                            admissions.insert(slot.destination.clone(), preimage);
+                        }
+                        entry.displaced = Some(kept);
                         action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
                     }
                     Live::Node { .. } => {
@@ -1320,6 +1441,7 @@ pub fn stage_observed<F: Fs, S>(
     };
     if let (Some(number), Some(current)) = (settled.current, &current)
         && captures.is_empty()
+        && admissions.is_empty()
         && *current == generation
     {
         // Every destination of an equal manifest is on the list: none is
@@ -1370,5 +1492,6 @@ pub fn stage_observed<F: Fs, S>(
         from: settled.current,
         to: number,
         captures,
+        admissions,
     }))
 }

@@ -468,3 +468,7 @@ In #637, downloads dominated a cold apply with an empty store. For adjacent GitH
 ### D-0100 Advise reconfiguration, do not retain superseded project toolchains (2026-12-07)
 
 [Owner decision, #689](https://github.com/gripsack-dev/gripsack/issues/689): a cached build that silently continues to use the old compiler risks an ABI mix. A successful project update names the environments whose identity changed and advises configuring again; it deletes nothing. Keep K4, the inventory, root rotation and process leases unchanged. A previous-environment grace period and explicit build roots remain review alternatives, not 1.0.x behavior.
+
+### D-0102 First copy adoption is a switch, not ongoing mode enforcement (2026-12-08)
+
+[Owner decision, #710](https://github.com/gripsack-dev/gripsack/issues/710): D-0037 still applies to group-writable homes. For admission only, clear other-write before applying the source's executable bit. Keep explicit take-over restoration separate: the original twelve bits are never normalized in the displacement record. Persist adoption evidence in `pending`, not in the reusable generation; otherwise a later repair with an empty `from` could silently normalize a managed edit. A read-only preview reports the modes, not an unverified property of the filesystem.
