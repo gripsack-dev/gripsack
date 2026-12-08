@@ -166,6 +166,17 @@ impl FsRead for RealFs {
 }
 
 impl Fs for RealFs {
+    /// D-0099: no production mount is admitted before independent review
+    /// (#697). No pathname, mountinfo read, configuration or env override.
+    fn prefix_link_admitted(
+        &self,
+        _stage: &RealDir,
+        _source: &RealDir,
+        _destination: &RealDir,
+    ) -> bool {
+        false
+    }
+
     fn scratch_nonce(&self) -> io::Result<u64> {
         use std::io::Read;
         let mut bytes = [0; 8];
