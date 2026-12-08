@@ -336,9 +336,8 @@ fn refused(drifted: &[Drifted]) -> Report {
 }
 
 /// `E0505` for each hook that failed: the generation stands.
-fn hooks_failed(ran: &Ran) -> Option<Report> {
-    let diagnostics = ran
-        .failed
+fn hooks_failed(ran: &Ran) -> Vec<Diagnostic> {
+    ran.failed
         .iter()
         .map(|failed| {
             Diagnostic::new(
@@ -347,8 +346,7 @@ fn hooks_failed(ran: &Ran) -> Option<Report> {
             )
             .help("the generation stands; the hook runs again at the next `grip apply`")
         })
-        .collect();
-    Report::in_order(diagnostics)
+        .collect()
 }
 
 /// `grip plan`, `grip apply` and `grip rollback`.
@@ -588,10 +586,11 @@ fn finish<F: Fs, S: Spawn>(
         let done = out.palette().good("Ran");
         out.say(&format!("{done} hook {name}\n"));
     }
-    match hooks_failed(&ran) {
-        Some(report) => Err(report),
-        None => Ok(Outcome::Done),
+    if ran.failed.is_empty() {
+        return Ok(Outcome::Done);
     }
+    out.diagnostics(&hooks_failed(&ran));
+    Ok(Outcome::HooksFailed)
 }
 
 /// The word `plan --json` gives an action (docs/spec/cli.md).

@@ -155,7 +155,7 @@ pub fn dispatch<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     exit::code(status(cli, caps, out))
 }
 
-/// [`dispatch`], with the exit status as a number: 0, 1 or 2.
+/// [`dispatch`], with the exit status as a number.
 pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     cli: Cli,
     caps: &Caps<'_, F, N, P, S, L>,

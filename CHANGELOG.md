@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- Apply and rollback exit 3 when the generation stands but a hook failed. A refused apply still exits 2 (#714).
+
 ## [1.0.3] — Faster cold locks, plans, GC and launches
 
 Upgrade from 1.0.2. No format changes: the file, lock and state written by
