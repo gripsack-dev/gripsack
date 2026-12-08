@@ -148,6 +148,16 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 | A5 | Only Gripsack writes under the state directory | store, generations, roots |
 | A6 | `flock` excludes as documented, and the kernel releases a lock when the last process holding its descriptor exits | store lock, process roots |
 
+### Conda prefix mount capability (D-0099; production: not admitted)
+
+**Conditional host assumption.** Given an already durably sealed source inode and a successful `linkat`, on local ext4 `data=ordered` with journal and write barriers enabled and the underlying storage honoring flushes, successful destination-directory `fsync` makes the binding and associated link accounting durable consistently. The source content and final access mode need no second inode barrier. File sync is not a substitute for directory sync, or directory sync for new file data. No Lean theorem, timings or successful Linux syscall proves this power-loss assumption. WSL's ext4 VHD additionally relies on the host flush path. DrvFS is not ext4. A1/A2 still apply to full sealing and publication.
+
+**Current admission rule: return `NotAdmitted` for every input.** Only the fake/test adapter can exercise `Admitted`. No path prefix, kernel version, mount string, environment override or benchmark may select it in a shipped binary. The host observes mount identity, the kernel decides the barrier plan, and the engine interprets it over the ports. No reading `/proc` in the kernel or engine.
+
+**Review contract for a future nonconstant rule ([#697](https://github.com/gripsack-dev/gripsack/issues/697)).** Start with the directory FD of the new stage and the held Package source, in the same mount namespace; do not select the longest string prefix of a pathname. Match mount ID from FD-bound Linux metadata to exactly one `/proc/self/mountinfo` record. Parse mount ID, parent ID, major:minor, escaped root and mountpoint, per-mount options, optional fields, separator `-`, filesystem type, mount source and superblock options. `st_dev` alone identifies neither bind mounts nor mount instance. Confirm identity remains valid throughout the work, including directories actually traversed; a path-based precheck cannot rule out a substituted or nested mount. Require positive evidence of local ext4, ordered data and enabled barriers with no conflicting options. `rw` does not mean ordered; absence of `nobarrier` in mountinfo is **not** positive barrier evidence. A root `/` does not rule out a bind of an entire filesystem. Until the independent review establishes how each of these facts can be witnessed, uncertainty means no admission, even on an apparently ordinary ext4 VHD.
+
+Fixture expectations for the shipping adapter: captured WSL VHD ext4 (including omitted default options), DrvFS/9p, overlay, XFS, btrfs, same-device binds, nested/changed mount IDs, malformed/unknown options and unavailable metadata all yield `NotAdmitted`. Distinguish a captured observation from a synthetic mutation; fixtures alone cannot certify replay after power loss. Enabling even a positive candidate requires a **separate** PR after review.
+
 ### Coverage map
 
 One row per thing a user relies on. "0.63" is what the proofs covered before the rewrite.
