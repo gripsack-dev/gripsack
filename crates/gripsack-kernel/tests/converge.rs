@@ -20,6 +20,7 @@ fn entry(mode: Mode, n: u8) -> Entry {
         object: object(n),
         exec: false,
         private: false,
+        admitting: false,
         displaced: None,
     }
 }

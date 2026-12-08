@@ -32,7 +32,7 @@ def Installs (d : ids.DestId) (t : deploy.Entry) (live : deploy.Live) (c : conve
     Prop :=
   match t.mode with
   | .Link => (live = .Absent → c = .Create d .Link) ∧ (live ≠ .Absent → c = .Exchange d .Link)
-  | .Copy => ∃ p, deploy.written t (Standing live) = ok p ∧
+  | .Copy => ∃ base p, deploy.copy_base t (Standing live) = ok base ∧ deploy.written t base = ok p ∧
       (live = .Absent → c = .Create d (.Node t.object p)) ∧
       (live ≠ .Absent → c = .Exchange d (.Node t.object p))
   | .Block => c = .Splice d .Upsert
@@ -44,7 +44,7 @@ displaced with all twelve bits: a `Create` into absence, an `Exchange`
 otherwise, and where a block stood in a file the block is cut out. Nothing,
 Drift and Unrestored write nothing. -/
 def Decided (turn : converge.Turn) (live : deploy.Live) (c : converge.Command) : Prop :=
-  ∃ a, deploy.decide turn.from turn.to live = ok a ∧
+  ∃ a, deploy.switch_action turn.from turn.to live = ok a ∧
     match a with
     | .Install => ∃ t, turn.to = some t ∧ Installs turn.dest t live c
     | .Displace => ∃ t, turn.to = some t ∧ Installs turn.dest t live c

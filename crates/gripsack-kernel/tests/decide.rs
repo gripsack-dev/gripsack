@@ -41,6 +41,7 @@ fn entries() -> Vec<Option<Entry>> {
                         object: object(n),
                         exec: false,
                         private,
+                        admitting: false,
                         displaced,
                     }));
                 }
@@ -166,6 +167,7 @@ fn rows_by_example() {
         object: object(n),
         exec: false,
         private: false,
+        admitting: false,
         displaced,
     };
     let node = |n, perm| Live::Node {
@@ -223,6 +225,7 @@ fn known_and_dropped_by_example() {
         object: object(n),
         exec: false,
         private: false,
+        admitting: false,
         displaced,
     };
     let node = |n, perm| Live::Node {
@@ -285,6 +288,7 @@ fn permission_bits_are_the_masks() {
                     object: object(1),
                     exec,
                     private: private_bit,
+                    admitting: false,
                     displaced: None,
                 };
                 let landed = landing(Some(perm), exec);
@@ -319,6 +323,7 @@ fn permission_bits_are_the_masks() {
         object: object(1),
         exec: false,
         private,
+        admitting: false,
         displaced: None,
     };
     assert_eq!(written(&copy(false), Some(0o664)), 0o664);

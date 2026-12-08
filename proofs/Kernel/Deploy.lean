@@ -176,6 +176,50 @@ theorem written_is_the_entry (e : deploy.Entry) (standing : Option U16) :
     obtain ⟨hx, hp⟩ := bits_identity _ _ r hr
     exact ⟨hx, hp, fun h _ => absurd (hexec.mp h) h1, fun _ => hr⟩
 
+/-- `DEP-9`: the standing mode for first adoption clears exactly other-write.
+All higher bits (including the umask's group bits) and other-exec survive. -/
+@[step]
+theorem adoption_base_spec (p : U16) : deploy.adoption_base p ⦃ r =>
+    r.val / 4 = p.val / 4 ∧ r.val % 4 = p.val % 2 ⦄ := by
+  unfold deploy.adoption_base
+  step* <;> scalar_tac
+
+/-- Admission is possible only for a matching unmanaged copy or explicit
+consent. Its privacy comes from the actual landing, never from source mode. -/
+theorem copy_admission_spec (first same consent : Bool) (perm : U16) (exec : Bool) :
+    deploy.copy_admission first same consent perm exec ⦃ r =>
+      ∃ base landed, deploy.adoption_base perm = ok base ∧
+      deploy.landing (some base) exec = ok landed ∧
+      (∀ b, r = some b ↔ (consent = true ∨ first = true ∧ same = true ∧
+        (landed ≠ perm ∨ ¬ (Executable perm ↔ exec = true))) ∧ (b = true ↔ Private landed)) ⦄ := by
+  obtain ⟨base, hb, _⟩ := spec_exists_ok (adoption_base_spec perm)
+  obtain ⟨landed, hl, _⟩ := spec_exists_ok (landing_never_widens (some base) exec)
+  obtain ⟨x, hx, hX⟩ := spec_exists_ok (executable_spec perm)
+  obtain ⟨p, hp, hP⟩ := spec_exists_ok (private_spec landed)
+  have sameExec : (Executable perm ↔ exec = true) ↔ x = exec := by
+    rw [← hX]; cases x <;> cases exec <;> simp
+  have samePrivate (b : Bool) : (b = true ↔ Private landed) ↔ b = p := by
+    rw [← hP]; cases b <;> cases p <;> simp
+  unfold deploy.copy_admission
+  simp [hb, hl, hx, hp, sameExec, samePrivate, bind_tc_ok]
+  split_ifs <;> simp_all [WP.spec_ok]
+
+@[step]
+theorem copy_base_spec (t : deploy.Entry) (p : Option U16) : deploy.copy_base t p ⦃ r =>
+    deploy.copy_base t p = ok r ∧
+    (t.admitting = false → r = p) ∧ (p = none → r = none) ∧
+    (∀ m, t.admitting = true → p = some m → ∃ n, r = some n ∧
+      n.val / 4 = m.val / 4 ∧ n.val % 4 = m.val % 2) ⦄ := by
+  have h : deploy.copy_base t p ⦃ r =>
+      (t.admitting = false → r = p) ∧ (p = none → r = none) ∧
+      (∀ m, t.admitting = true → p = some m → ∃ n, r = some n ∧
+        n.val / 4 = m.val / 4 ∧ n.val % 4 = m.val % 2) ⦄ := by
+    unfold deploy.copy_base
+    cases p <;> cases h : t.admitting <;> simp [h] <;> step*
+  obtain ⟨r, hr, hp⟩ := spec_exists_ok h
+  rw [hr]
+  exact (WP.spec_ok _).mpr ⟨rfl, hp⟩
+
 /-! ## The predicates of the decision table -/
 
 /-- The live object is the entry's file: its bytes, and the entry's private

@@ -411,6 +411,18 @@ MUTANTS = (
            ("Gripsack.Kernel.Deploy.private_spec",)),
     # DEP-9: others get the group's bits; Lifecycle-install-keeps-bits: a
     # copy lands with whatever private bit stands there
+    Mutant("adoption-treats-managed-as-new", "deploy.rs",
+           "first && same_bytes &&", "same_bytes &&",
+           ("Gripsack.Kernel.Deploy.copy_admission_spec",)),
+    Mutant("adoption-skips-preimage-check", "deploy.rs",
+           "&& taken(entry, live)", "&& true",
+           ("Gripsack.Kernel.Converge.switch_action_spec",)),
+    Mutant("adoption-skips-mode-base", "deploy.rs",
+           "Some(adoption_base(perm))", "Some(perm)",
+           ("Gripsack.Kernel.Deploy.copy_base_spec",)),
+    Mutant("adoption-keeps-other-write", "deploy.rs",
+           "perm - (perm / 2 % 2) * 2", "perm",
+           ("Gripsack.Kernel.Deploy.adoption_base_spec",)),
     Mutant("landing-widens", "deploy.rs",
            "            let others = class(perm % 8, exec);",
            "            let others = class(perm / 8 % 8, exec);",
@@ -532,7 +544,7 @@ MUTANTS = (
            ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
     # DEP-9, DEP-12: a copy over a standing file lands as into absence
     Mutant("install-forgets-standing-bits", "converge.rs",
-           "            let perm = written(to, standing(live));",
+           "            let perm = written(to, copy_base(to, standing(live)));",
            "            let perm = written(to, None);",
            ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
     # Drift is written over

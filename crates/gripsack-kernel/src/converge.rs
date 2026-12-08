@@ -30,8 +30,8 @@
 //! bits that were displaced (`step_writes_as_decided`). Whole runs are not
 //! proved here: `T1` to `T3` are TLC's (models/Lifecycle.tla) until 1.4.
 use crate::deploy::{
-    Action, Entry, Kept, Live, Manifest, Mode, absent, decide, dropped, exactly, known, worklist,
-    written,
+    Action, Entry, Kept, Live, Manifest, Mode, absent, copy_base, dropped, exactly, known,
+    switch_action, worklist, written,
 };
 use crate::ids::{DestId, Digest};
 use alloc::vec::Vec;
@@ -394,7 +394,7 @@ fn install(state: Converge, dest: DestId, to: &Entry, live: &Live) -> (Converge,
         Mode::Block => splice(state, dest, Cut::Upsert),
         Mode::Link => put(state, dest, live, Fill::Link),
         Mode::Copy => {
-            let perm = written(to, standing(live));
+            let perm = written(to, copy_base(to, standing(live)));
             put(
                 state,
                 dest,
@@ -445,7 +445,7 @@ fn owed(turn: &Turn, action: &Action, live: &Live) -> Option<Kept> {
 /// `Exchange` with all twelve bits; where a block stood in a file of the
 /// user's, the block is cut out and what was displaced stays under its record.
 fn act(state: Converge, turn: &Turn, live: &Live) -> (Converge, Command) {
-    let action = decide(asked(&turn.from), asked(&turn.to), live);
+    let action = switch_action(asked(&turn.from), asked(&turn.to), live);
     match outstanding(&state, owed(turn, &action, live)) {
         Some(kept) => record(state, turn.dest, kept),
         None => perform(state, turn, &action, live),

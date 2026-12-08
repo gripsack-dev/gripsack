@@ -49,6 +49,8 @@ pub struct Entry {
     pub exec: bool,
     pub private: bool,
     pub displaced: Option<Kept>,
+    /// This switch admitted the exact preimage in `displaced`. Never carried.
+    pub admitting: bool,
 }
 
 /// A destination as observed, without following a link at it.
@@ -179,6 +181,39 @@ pub fn written(to: &Entry, standing: Option<u16>) -> u16 {
     }
 }
 
+/// claim: DEP-9
+/// Clear exactly the write bit for others, before computing adoption permissions.
+/// The original mode, not this mode, belongs in any displacement record.
+pub fn adoption_base(perm: u16) -> u16 {
+    perm - (perm / 2 % 2) * 2
+}
+
+/// The private bit to stage for an admitted copy. A matching unmanaged
+/// file only needs admission when the landing changes its mode. Managed
+/// edits require explicit takeover. `perm` is the witnessed preimage.
+pub fn copy_admission(
+    first: bool,
+    same_bytes: bool,
+    takeover: bool,
+    perm: u16,
+    exec: bool,
+) -> Option<bool> {
+    let landed = landing(Some(adoption_base(perm)), exec);
+    if takeover || first && same_bytes && (landed != perm || executable(perm) != exec) {
+        Some(private(landed))
+    } else {
+        None
+    }
+}
+
+/// The standing mode used by `written` for this switch.
+pub fn copy_base(to: &Entry, standing: Option<u16>) -> Option<u16> {
+    match standing {
+        Some(perm) if to.admitting => Some(adoption_base(perm)),
+        other => other,
+    }
+}
+
 // ---- what a live object is ------------------------------------------------
 
 /// A `Node` *is* an entry: the entry's object, which includes the executable
@@ -296,6 +331,18 @@ pub fn decide(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> Action {
     }
 }
 
+/// An exact, switch-local adoption preimage that needs normalization must
+/// be exchanged even when the managed identity (bytes, exec, privacy) matches.
+pub fn switch_action(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> Action {
+    if let Some(entry) = to
+        && entry.admitting
+        && taken(entry, live)
+    {
+        return Action::Displace;
+    }
+    decide(from, to, live)
+}
+
 fn block(entry: Option<&Entry>) -> bool {
     match entry {
         Some(entry) => match entry.mode {
@@ -371,6 +418,7 @@ pub fn carry(from: Option<&Entry>, to: Entry) -> Entry {
             exec: to.exec,
             private: to.private,
             displaced: from.displaced,
+            admitting: false,
         },
         None => to,
     }
@@ -500,6 +548,7 @@ impl Entry {
             && self.object.same(&other.object)
             && self.exec == other.exec
             && self.private == other.private
+            && self.admitting == other.admitting
             && same_displaced(&self.displaced, &other.displaced)
     }
 }
