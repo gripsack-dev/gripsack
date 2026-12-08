@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- Hooks can find vendor tools on the caller's `PATH`. Deployed commands and system directories still take precedence (#712).
+
 ## [1.0.3] — Faster cold locks, plans, GC and launches
 
 Upgrade from 1.0.2. No format changes: the file, lock and state written by

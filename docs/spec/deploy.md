@@ -200,7 +200,7 @@ A hook variable that names a `path:` tool resolves into its live workspace direc
 
 So a hook runs at least once for the home it is applied to, and again whenever it changes. The cost is stated: removing one deployed copy and applying runs every hook, which is why a hook must be harmless to repeat. With every destination `met` and every hook recorded, an apply of an equal manifest writes nothing (`T7`), and `grip plan --check` exits 0 only then ([cli.md](cli.md)). See D-0038.
 
-**The launch environment.** The hook starts in the home directory with `HOME`, `GRIP_ENV` and `PATH` (in order: `$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin`, not the caller's `PATH`). It receives these variables from the process running `grip`, only if set:
+**The launch environment.** The hook starts in the home directory with `HOME`, `GRIP_ENV` and `PATH` (in order: the deployed commands in `$HOME/.local/bin`, the system directories `/usr/local/bin:/usr/bin:/bin`, then the caller's `PATH` if nonempty). It receives these variables from the process running `grip`, only if set:
 
 - `USER`, `LOGNAME`, `LANG`, `LC_*` (a nonempty suffix of ASCII letters, digits or underscores), `TERM`, `SSH_AUTH_SOCK`;
 - `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lower-case spellings;

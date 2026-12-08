@@ -117,6 +117,23 @@ def test_interpreters(sandbox):
     assert ran(sandbox) == ["setup"]
 
 
+def test_hook_finds_vendor_command_but_prefers_deployed_command(sandbox, monkeypatch):
+    dots = Dots(sandbox, '[tools]\nscripts = { path = "tools", bin = ["pick"] }\n'
+                '[hooks]\nprobe = "probe.sh"\n')
+    dots.write("tools/bin/pick", "#!/bin/sh\necho deployed\n", 0o755)
+    dots.write("probe.sh", '#!/bin/sh -e\nvendor_only > "$HOME/ran.log"\npick >> "$HOME/ran.log"\n')
+    vendor = sandbox / "vendor-bin"
+    vendor.mkdir()
+    for name in ("vendor_only", "pick"):
+        command = vendor / name
+        command.write_text("#!/bin/sh\necho vendor\n")
+        command.chmod(0o755)
+    monkeypatch.setenv("PATH", str(vendor))
+    result = apply()
+    assert result.returncode == 0, result.stderr
+    assert ran(sandbox) == ["vendor", "deployed"]
+
+
 def test_hook_launch_environment(sandbox, monkeypatch):
     dots = Dots(sandbox, '[env]\nTERM = "workspace-term"\nUSER = "workspace-user"\n'
                 '[hooks]\nprobe = { run = "probe.sh", env = { USER = "hook-user" } }\n')
@@ -149,7 +166,7 @@ def test_hook_launch_environment(sandbox, monkeypatch):
     expected = inherited | {
         "USER": "hook-user", "TERM": "workspace-term", "HOME": str(sandbox),
         "PWD": str(sandbox), "GRIP_ENV": "default",
-        "PATH": f"{sandbox}/.local/bin:/usr/local/bin:/usr/bin:/bin",
+        "PATH": f"{sandbox}/.local/bin:/usr/local/bin:/usr/bin:/bin:/opt/corp/bin",
     }
     assert expected.items() <= observed.items()
     assert not observed.keys() & {*excluded, "GRIPSACK_HOME"}
