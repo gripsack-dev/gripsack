@@ -7,6 +7,8 @@ User-visible changes per release. Design decisions live in the
 ## [Unreleased]
 
 - `doctor --repair` can replace a corrupt deployed tree without breaking its links or changing generation. If it cannot verify replacement bytes it leaves the tree in place. `apply` warns when run as root, which can write through a link into the read-only store (#708).
+- Apply and rollback exit 3 when the generation stands but a hook failed. A refused apply still exits 2 (#714).
+- Hooks can find vendor tools on the caller's `PATH`. Deployed commands and system directories still take precedence (#712).
 
 ## [1.0.3] — Faster cold locks, plans, GC and launches
 
