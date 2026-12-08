@@ -346,6 +346,16 @@ mutants = ["gc-deletes-outside-inventory"]
 
 [[claim]]
 crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/script_notice.rs"
+function = "decide"
+lean = "gripsack_kernel.script_notice.decide"
+theorems = ["Gripsack.Kernel.ScriptNotice.decide_spec"]
+total = "Gripsack.Kernel.ScriptNotice.decide_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["unknown-script-silenced"]
+
+[[claim]]
+crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/select.rs"
 function = "lower"
 lean = "gripsack_kernel.select.lower"
