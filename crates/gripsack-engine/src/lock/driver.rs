@@ -169,6 +169,8 @@ pub struct Outcome {
     pub changed: bool,
     /// The result was written.
     pub written: bool,
+    /// Project environments with different digests across a written update.
+    pub changed_environments: Vec<String>,
 }
 
 /// The two files of a workspace, read and accepted by their readers.
@@ -624,6 +626,15 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
             )
         })?;
         outcome.written = true;
+        if ws.kind == workspace::Kind::Project
+            && matches!(request, Request::UpdateAll | Request::Update(_))
+        {
+            outcome.changed_environments = gripsack_manifest::resolve::changed_environments(
+                &loaded.manifest,
+                &loaded.lock,
+                &result,
+            );
+        }
         loaded.lock = result;
         loaded.lock_text = Some(text);
     }

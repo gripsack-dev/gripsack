@@ -381,6 +381,24 @@ pub fn declared(m: &Manifest, lock: &Lock, env: Option<&EnvName>) -> Result<Reso
     joined(m, lock, env, None)
 }
 
+/// The environment names for reconfiguration advice after a project update.
+/// Both sides use exactly the launch projection, without a host check or a
+/// preparation. The path-tool directories for this workspace/manifest do not
+/// move between locks. A missing or invalid side has no digest to compare.
+pub fn changed_environments(m: &Manifest, old: &Lock, new: &Lock) -> Vec<String> {
+    use gripsack_kernel::ids::Digest;
+    std::iter::once(None)
+        .chain(m.environments().keys().map(Some))
+        .filter_map(|name| {
+            let before = declared(m, old, name).ok()?.digest;
+            let after = declared(m, new, name).ok()?.digest;
+            let same =
+                Digest::from_bytes(*before.as_bytes()).same(&Digest::from_bytes(*after.as_bytes()));
+            (!same).then(|| name.map_or("default", EnvName::as_str).to_owned())
+        })
+        .collect()
+}
+
 fn joined(
     m: &Manifest,
     lock: &Lock,
