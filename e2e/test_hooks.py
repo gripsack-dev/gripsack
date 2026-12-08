@@ -71,9 +71,12 @@ def test_failed_hook_runs_again(sandbox):
         '#!/bin/sh\necho run >> "$HOME/ran.log"\ntest -e "$HOME/healed"\n',
     )
     result = apply()
-    assert result.returncode == 2
+    assert result.returncode == 3, result.stderr
     assert "E0505" in result.stderr and "flaky" in result.stderr
     assert dots.current() == 1, "the generation stands"
+    status = grip("status")
+    assert status.returncode == 0, status.stderr
+    assert status.stdout.startswith("Generation 1 of `default`")
     assert plan_check().returncode == 1, "a failed hook is due"
     (sandbox / "healed").write_text("")
     result = apply()
@@ -83,6 +86,17 @@ def test_failed_hook_runs_again(sandbox):
     assert apply().returncode == 0
     assert ran(sandbox) == ["run", "run"], "not again once it exited 0"
     assert plan_check().returncode == 0
+
+
+def test_refused_apply_is_not_a_hook_failure(sandbox):
+    dots = Dots(sandbox, '[hooks]\nh = "hooks/h.sh"\n')
+    counting(dots, "h")
+    dots.write("home/.bashrc", "wanted\n")
+    (sandbox / ".bashrc").write_text("mine\n")
+    result = apply()
+    assert result.returncode == 2 and "E0501" in result.stderr, result.stderr
+    assert dots.current() is None and ran(sandbox) == []
+    assert (sandbox / ".bashrc").read_text() == "mine\n"
 
 
 # claim: HOOK-2
