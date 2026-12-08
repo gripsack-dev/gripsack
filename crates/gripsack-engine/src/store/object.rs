@@ -13,7 +13,8 @@
 
 use super::tree;
 use super::{Area, Home, PRIVATE, Sha256, StoreError};
-use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
+use crate::port::{Fs, FsRead, Locks, Name, ObjectKind, Permissions};
+use gripsack_kernel::{ids::Digest, repair};
 use std::io;
 
 const FILE: Permissions = Permissions::new(0o444);
@@ -242,6 +243,11 @@ pub fn sweep<F: Fs>(home: &Home<F::Dir>, fs: &F, kept: &[&F::Dir]) -> io::Result
             Some(area) => home.root(area),
             None => &home.staging,
         };
+        // A killed repair may have exchanged a beside slot but not yet
+        // synced its parent. Pin that binding before dismantling the old inode.
+        if area.is_some() {
+            fs.sync_dir(dir)?;
+        }
         let meta = fs.metadata(dir, &name)?;
         if area.is_none() && objects.contains(&meta.object) {
             continue;
@@ -351,6 +357,73 @@ pub fn publish<F: Fs>(
     let Sealed { staged, digest } = sealed;
     place(staged, &digest, area, home, fs)?;
     Ok(digest)
+}
+
+/// The store lock held exclusively for the entire repair, including re-admission.
+/// The caller acquires the lifecycle lock first.
+pub struct RepairGuard<G> {
+    _exclusive: G,
+}
+
+pub fn repair_guard<L: Locks>(locks: &L) -> io::Result<RepairGuard<L::Guard>> {
+    Ok(RepairGuard {
+        _exclusive: locks.exclusive(&Name::new(crate::env::STORE_LOCK)?)?,
+    })
+}
+
+impl<G> RepairGuard<G> {
+    /// Exchange a known corrupt tree only with a sealed candidate of exactly
+    /// the requested identity. No unlink-first or non-atomic fallback. The
+    /// old tree under the sibling name is now ordinary sweepable debris.
+    pub fn replace<F: Fs>(
+        &self,
+        expected: Sha256,
+        candidate: Option<Sealed<F::Dir>>,
+        area: Area,
+        home: &Home<F::Dir>,
+        fs: &F,
+    ) -> Result<bool, StoreError> {
+        let digest = |sha: Sha256| Digest::from_bytes(*sha.as_bytes());
+        let measured = candidate.as_ref().map(|tree| digest(tree.digest));
+        match (
+            repair::decide(&digest(expected), measured.as_ref()),
+            candidate,
+        ) {
+            (repair::Decision::Exchange, Some(sealed)) => {
+                let root = home.root(area);
+                let staged = sealed.staged;
+                let sibling = if staged.beside == Some(area) {
+                    staged.name.clone()
+                } else {
+                    let reserved = stage_beside(home, area, fs)?;
+                    let from = parent(&staged, home);
+                    fs.rename(from, &staged.name, root, &reserved.name)?;
+                    fs.sync_dir(root)?;
+                    fs.sync_dir(from)?;
+                    reserved.name
+                };
+                close(fs, &staged.root)?;
+                fs.sync_dir(root)?;
+                fs.exchange(root, &sibling, root, &expected.name()?)?;
+                fs.sync_dir(root)?;
+                Ok(true)
+            }
+            (repair::Decision::WrongTree, Some(sealed)) => {
+                let actual = sealed.digest;
+                abandon(sealed.staged, home, fs);
+                Err(StoreError::TreeDigest {
+                    expected,
+                    actual,
+                    via: None,
+                })
+            }
+            (repair::Decision::Unavailable, None) => Ok(false),
+            (repair::Decision::Exchange | repair::Decision::WrongTree, None)
+            | (repair::Decision::Unavailable, Some(_)) => {
+                Err(io::Error::other("inconsistent repair decision").into())
+            }
+        }
+    }
 }
 
 /// The SHA-256 of bytes that were hashed in this process. Only

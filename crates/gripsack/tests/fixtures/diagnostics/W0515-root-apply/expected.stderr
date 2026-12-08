@@ -1,0 +1,2 @@
+warning[W0515]: running as root: read-only modes do not protect the store from root writes
+Applied generation 1

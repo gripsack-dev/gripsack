@@ -46,6 +46,7 @@ struct Scene {
     /// Shared with a fake Conda helper, which writes what it downloads.
     fs: Arc<MemFs>,
     net: MemNet,
+    root: bool,
     /// The glibc of the machine.
     glibc: Option<(u32, u32)>,
     /// The fixture's directory, for the bodies the network serves.
@@ -87,6 +88,10 @@ type Set = fn(&mut Scene);
 
 /// The scene of each fixture that has one, by the fixture's name.
 const SCENES: &[(&str, Set)] = &[
+    ("W0515-root-apply", |scene| {
+        scene.root = true;
+        home_workspace(scene);
+    }),
     ("E0126-files-source", home_workspace),
     ("E0211-ambiguous-asset", |scene| {
         scene.serve_file(world::RELEASES, "releases.json");
@@ -549,6 +554,7 @@ fn run(fixture: &Path) -> (String, String, Vec<Code>) {
         fs: Arc::new(MemFs::new()),
         net: MemNet::new(),
         glibc: Some((2, 39)),
+        root: false,
         fixture: fixture.to_path_buf(),
         helper: MemSpawn::new(),
     };
@@ -587,7 +593,8 @@ fn run(fixture: &Path) -> (String, String, Vec<Code>) {
         let args = std::fs::read_to_string(fixture.join("args")).unwrap_or_else(|_| "check".into());
         let cli = Cli::try_parse_from(std::iter::once("grip").chain(args.split_whitespace()))
             .unwrap_or_else(|error| panic!("{name}: {error}"));
-        let host: Host = world::host(scene.glibc);
+        let mut host: Host = world::host(scene.glibc);
+        host.running_as_root = scene.root;
         let (locks, roots) = (MemLocks::new(), MemLocks::new());
         let caps = Caps {
             fs: &*scene.fs,

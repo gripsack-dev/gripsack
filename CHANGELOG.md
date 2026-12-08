@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- `doctor --repair` can replace a corrupt deployed tree without breaking its links or changing generation. If it cannot verify replacement bytes it leaves the tree in place. `apply` warns when run as root, which can write through a link into the read-only store (#708).
+
 ## [1.0.3] — Faster cold locks, plans, GC and launches
 
 Upgrade from 1.0.2. No format changes: the file, lock and state written by

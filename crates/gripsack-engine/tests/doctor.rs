@@ -215,7 +215,10 @@ fn repair_removes_a_corrupt_object_and_keeps_what_nothing_would_put_back() {
     write(&fs, &format!("{STATE}/staging/7"), b"half\n", 0o600);
 
     let state = state(&fs).unwrap();
-    let repaired = verify::repair(&fs, &state, Path::new(HOME), &MemLocks::new()).unwrap();
+    let repaired = verify::repair(&fs, &state, Path::new(HOME), &MemLocks::new(), |_, _, _| {
+        None
+    })
+    .unwrap();
     let mut removed = repaired.removed.clone();
     removed.sort_by_key(|(object, _)| *object);
     let mut want = vec![(tool, Area::Shared), (old, Area::Shared)];

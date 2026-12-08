@@ -269,6 +269,12 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             return deploy::deploy(caps, told, deploy::Asked::Plan { env, check }, out);
         }
         Command::Apply { env, take_over } => {
+            if caps.host.running_as_root {
+                out.diagnostics(&[Diagnostic::new(
+                    Code::RunningAsRoot,
+                    "running as root: read-only modes do not protect the store from root writes",
+                )]);
+            }
             return deploy::deploy(caps, told, deploy::Asked::Apply { env, take_over }, out);
         }
         Command::Rollback { generation } => {

@@ -3,7 +3,7 @@ rollback, and a switch that moves the content of every link at once.
 """
 import os
 from conftest import grip
-from homes import Dots, apply, plan_check, replace
+from homes import Dots, apply, plan_check, root_warning, replace
 
 COPY = '[tools]\n\n[files]\n"~/.config/app.toml" = "copy"\n'
 
@@ -76,7 +76,7 @@ def test_apply_edit_apply_rollback(sandbox):
     assert "install ~/.config/app.toml (copy)" in result.stderr
     assert dots.generations() == [], "plan writes nothing"
     result = apply()
-    assert (result.returncode, result.stderr) == (0, "Applied generation 1\n")
+    assert (result.returncode, result.stderr) == (0, root_warning() + "Applied generation 1\n")
     app = sandbox / ".config/app.toml"
     assert app.read_text() == "a = 1\n" and not app.is_symlink()
 
