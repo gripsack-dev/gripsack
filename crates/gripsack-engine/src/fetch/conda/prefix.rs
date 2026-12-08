@@ -327,6 +327,12 @@ fn split(path: &str) -> (Vec<&str>, &str) {
 }
 
 /// Lay one package into the staged prefix.
+#[derive(Default)]
+struct StageFacts<'a> {
+    links: BTreeMap<String, &'a str>,
+    aliases: object::Aliases,
+}
+
 fn lay<'a, F: Fs>(
     caps: &PrefixCaps<'_, F>,
     staged: &F::Dir,
@@ -334,7 +340,7 @@ fn lay<'a, F: Fs>(
     layout: &Layout,
     prefix: &[u8],
     part: &Part<'a>,
-    links: &mut BTreeMap<String, &'a str>,
+    facts: &mut StageFacts<'a>,
 ) -> Result<(), PrefixError> {
     let fs = caps.fs;
     let archive = part.archive;
@@ -349,6 +355,7 @@ fn lay<'a, F: Fs>(
         let from_dir = opened(fs, package, &from_parts)?;
         let from_dir = from_dir.as_ref().unwrap_or(package);
         let (from, to) = (Name::new(from_last)?, Name::new(to_last)?);
+        facts.aliases.remove(Path::new(&target));
         match item.kind {
             ObjectKind::Dir => {
                 made(fs, to_dir, &[to_last])?;
@@ -356,7 +363,7 @@ fn lay<'a, F: Fs>(
             ObjectKind::Symlink => {
                 vacate(fs, to_dir, &to)?;
                 fs.symlink(to_dir, &to, &fs.read_link(from_dir, &from)?)?;
-                links.insert(target, part.name);
+                facts.links.insert(target, part.name);
             }
             ObjectKind::File => {
                 vacate(fs, to_dir, &to)?;
@@ -371,13 +378,29 @@ fn lay<'a, F: Fs>(
                         write_new(fs, to_dir, &to, &rewritten, executable)?;
                     }
                     None => {
-                        if fs.hard_link(from_dir, &from, to_dir, &to).is_err() {
+                        let witness = if fs.prefix_link_admitted(staged, from_dir, to_dir) {
+                            let meta = fs.metadata(from_dir, &from)?;
+                            Some((
+                                meta.object,
+                                meta.permissions,
+                                matches!(meta.permissions.bits(), 0o444 | 0o555),
+                            ))
+                        } else {
+                            None
+                        };
+                        // Don't link an inode we would have to chmod to finish
+                        // this prefix. It becomes a private copy instead.
+                        if matches!(witness, Some((_, _, false)))
+                            || fs.hard_link(from_dir, &from, to_dir, &to).is_err()
+                        {
                             // Another filesystem, or one without hard links:
                             // the bytes are copied.
                             vacate(fs, to_dir, &to)?;
                             let (file, meta) = fs.open_file_with_metadata(from_dir, &from)?;
                             let executable = meta.permissions.bits() & 0o111 != 0;
                             write_new(fs, to_dir, &to, &fs.read_file(&file)?, executable)?;
+                        } else if let Some((object, mode, true)) = witness {
+                            facts.aliases.insert(target.into(), (object, mode));
                         }
                     }
                 }
@@ -401,6 +424,9 @@ fn lay<'a, F: Fs>(
                 "#!{python}\n# -*- coding: utf-8 -*-\nimport re\nimport sys\nfrom {module} import {function}\nif __name__ == '__main__':\n    sys.argv[0] = re.sub(r'(-script\\.pyw?|\\.exe)?$', '', sys.argv[0])\n    sys.exit({function}())\n"
             );
             let name = Name::new(command)?;
+            if !facts.aliases.is_empty() {
+                facts.aliases.remove(&Path::new("bin").join(command));
+            }
             vacate(fs, bin, &name)?;
             write_new(fs, bin, &name, script.as_bytes(), true)?;
         }
@@ -427,30 +453,31 @@ pub fn build<F: Fs>(
         return Ok(digest);
     }
     let staged = object::stage(caps.home, caps.fs)?;
-    match fill(&staged, parts, python, &digest, caps) {
+    let mut facts = StageFacts::default();
+    match fill(&staged, parts, python, &digest, caps, &mut facts) {
         Ok(()) => {}
         Err(error) => {
             object::abandon(staged, caps.home, caps.fs);
             return Err(error);
         }
     }
-    let sealed = object::seal(staged, None, caps.home, caps.fs)?;
+    let sealed = object::seal_prefix(staged, &facts.aliases, caps.home, caps.fs)?;
     object::publish_prefix(sealed, &digest, caps.home, caps.fs)?;
     Ok(digest)
 }
 
-fn fill<F: Fs>(
+fn fill<'a, F: Fs>(
     staged: &Staged<F::Dir>,
-    parts: &[Part<'_>],
+    parts: &[Part<'a>],
     python: Option<&str>,
     digest: &Sha256,
     caps: &PrefixCaps<'_, F>,
+    facts: &mut StageFacts<'a>,
 ) -> Result<(), PrefixError> {
     let fs = caps.fs;
     let prefix = caps.store.join(digest.to_string());
     let prefix = prefix.as_os_str().as_encoded_bytes();
     let mut record = BTreeMap::new();
-    let mut links = BTreeMap::new();
     for part in parts {
         let package = fs.open_dir(caps.home.store(), &part.archive.name()?)?;
         let tree = match part.tree {
@@ -459,16 +486,9 @@ fn fill<F: Fs>(
         };
         record.insert(part.archive, tree);
         let layout = layout(fs, &package, part.archive, python)?;
-        lay(
-            caps,
-            staged.root(),
-            &package,
-            &layout,
-            prefix,
-            part,
-            &mut links,
-        )?;
+        lay(caps, staged.root(), &package, &layout, prefix, part, facts)?;
     }
+    facts.aliases.remove(Path::new(RECORD));
     let (dirs, last) = split(RECORD);
     let dir = made(fs, staged.root(), &dirs)?;
     let dir = dir.as_ref().unwrap_or(staged.root());
@@ -479,7 +499,7 @@ fn fill<F: Fs>(
     let name = Name::new(last)?;
     vacate(fs, dir, &name)?;
     write_new(fs, dir, &name, text.as_bytes(), false)?;
-    validate_links(fs, staged.root(), links, parts)
+    validate_links(fs, staged.root(), std::mem::take(&mut facts.links), parts)
 }
 
 /// Look up a resolved path component-wise without following any link. A later

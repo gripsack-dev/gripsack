@@ -59,6 +59,10 @@ fn launch<F: Fs, S>(caps: &DeployCaps<'_, F, S>, generation: &Generation, hook: 
     let home = caps.home.as_os_str().to_owned();
     let mut path = caps.home.join(".local/bin").into_os_string();
     path.push(":/usr/local/bin:/usr/bin:/bin");
+    if let Some(caller) = caps.host.var("PATH").filter(|value| !value.is_empty()) {
+        path.push(":");
+        path.push(caller);
+    }
     let mut env: Vec<(OsString, OsString)> = vec![
         ("HOME".into(), home),
         ("PATH".into(), path),
