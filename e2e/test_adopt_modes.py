@@ -57,9 +57,18 @@ def test_copy_modes(sandbox, modeless, takeover):
                 assert S_IMODE(path.stat().st_mode) == before
 
 
-def test_adopt_tree_without_changing_hardlink_or_managed_modes(sandbox):
-    dots = Dots(sandbox, '[files]\n"~/skills" = { copy = "payload" }\n')
-    tree = sandbox / 'skills'
+@pytest.mark.parametrize('modeless', [False, True], ids=['keeps-mode', 'ignores-chmod'])
+def test_adopt_tree_without_changing_hardlink(sandbox, modeless):
+    mount = os.environ.get('GRIPSACK_TEST_MODELESS_DIR')
+    if modeless and not mount:
+        pytest.skip('no drvfs without metadata supplied')
+    with tempfile.TemporaryDirectory(dir=mount if modeless else sandbox) as directory:
+        adopt_tree(sandbox, Path(directory), modeless)
+
+
+def adopt_tree(sandbox, directory, modeless):
+    tree = directory / 'skills'
+    dots = Dots(sandbox, f'[files]\n"{tree}" = {{ copy = "payload" }}\n')
     tree.mkdir()
     for i in range(128):
         name = f'skill-{i}'
@@ -67,17 +76,41 @@ def test_adopt_tree_without_changing_hardlink_or_managed_modes(sandbox):
         path = tree / name
         path.write_text(name)
         path.chmod(0o777)
-    sibling = sandbox / 'not-managed'
+    sibling = directory / 'not-managed'
     os.link(tree / 'skill-0', sibling)
     result = apply()
     assert result.returncode == 0, result.stderr
-    assert all(S_IMODE(p.stat().st_mode) == 0o664 for p in tree.iterdir())
+    assert all(S_IMODE(p.stat().st_mode) == (0o777 if modeless else 0o664) for p in tree.iterdir())
     assert S_IMODE(sibling.stat().st_mode) == 0o777
-    # A later chmod is not first adoption, even through repair's empty `from`.
-    edited = tree / 'skill-0'
+    again = apply()
+    assert again.returncode == 0 and dots.generations() == [1], again.stderr
+
+
+def test_managed_edit_is_not_a_first_adoption(sandbox):
+    dots = Dots(sandbox, '[files]\n"~/skills" = { copy = "payload" }\n')
+    for name in ('edited', 'missing'):
+        dots.write('payload/' + name, name)
+    assert apply().returncode == 0
+    edited = sandbox / 'skills/edited'
     edited.chmod(0o666)
-    (tree / 'skill-1').unlink()
+    missing = sandbox / 'skills/missing'
+    missing.unlink()
+    # Repair uses a synthetic empty `from`, not an admission witness.
     again = apply()
     assert again.returncode == 0 and dots.generations() == [1], again.stderr
     assert S_IMODE(edited.stat().st_mode) == 0o666
-    assert (tree / 'skill-1').read_text() == 'skill-1'
+    assert missing.read_text() == 'missing'
+
+
+def test_adopt_private_copy(sandbox):
+    dots = Dots(sandbox, '[files]\n"~/tool" = { copy = "source" }\n')
+    dots.write('source', 'same', 0o755)
+    dest = sandbox / 'tool'
+    dest.write_text('same')
+    dest.chmod(0o600)
+    result = apply()
+    assert result.returncode == 0, result.stderr
+    assert S_IMODE(dest.stat().st_mode) == 0o700
+    dest.write_text('changed after adoption')
+    result = apply()
+    assert dest.read_text() == 'changed after adoption', result.stderr

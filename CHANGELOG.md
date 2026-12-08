@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- When adopting or taking over a copy, `apply` clears write access for others and takes execution from the source. A group-writable `0664` remains group-writable. `plan` reports the observed mode without diagnosing the filesystem from `0777` alone (#710).
+
 - Hooks can find vendor tools on the caller's `PATH`. Deployed commands and system directories still take precedence (#712).
 
 ## [1.0.3] — Faster cold locks, plans, GC and launches

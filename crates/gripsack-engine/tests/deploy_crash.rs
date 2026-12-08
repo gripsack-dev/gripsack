@@ -420,6 +420,43 @@ fn edit_between_check_and_exchange() {
     assert_eq!(file(&fs, ".b").unwrap(), b"b2\n");
 }
 
+// claim: DEP-12
+#[test]
+fn copy_admission_survives_recovery_but_not_a_racing_edit() {
+    let initial = world();
+    write(&initial, &home("app"), b"same", 0o777);
+    let initial = initial.settled();
+    let plan = Plan::new().copy("~/app", b"same", false);
+    explore(
+        &initial,
+        CrashKinds::Kill,
+        PendingBound::default(),
+        |fs| apply(fs, &plan).map(|_| ()).map_err(|error| io(fs, error)),
+        |image, _| {
+            let (settled, _) = recovered(&image).map_err(|error| error.to_string())?;
+            let perm = if settled.current().is_some() {
+                0o664
+            } else {
+                0o777
+            };
+            ensure(
+                found(&image, &home("app")) == Found::File(b"same".to_vec(), perm),
+                || format!("after recovery: {:?}", found(&image, &home("app"))),
+            )
+        },
+    )
+    .unwrap();
+
+    let at = operation(&initial, Boundary::Exchange, "app", |fs| {
+        apply(fs, &plan).unwrap();
+    });
+    let fs = initial.snapshot();
+    fs.inject(at, edit(&fs, "app", b"new bytes"));
+    apply(&fs, &plan).unwrap();
+    assert!(kept(&fs, b"new bytes"));
+    assert_eq!(records(&fs).pop().unwrap().destination, "~/app");
+}
+
 // claim: DEP-18
 #[test]
 fn keep_every_cut() {
