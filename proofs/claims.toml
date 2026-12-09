@@ -309,6 +309,26 @@ mutants = ["sent-gains-a-token", "sent-keeps-a-token"]
 
 [[claim]]
 crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/parts.rs"
+function = "same_folded"
+lean = "gripsack_kernel.parts.same_folded"
+theorems = ["Gripsack.Kernel.Parts.same_folded_spec"]
+total = "Gripsack.Kernel.Parts.same_folded_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["parts-case-sensitive"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/parts.rs"
+function = "leads"
+lean = "gripsack_kernel.parts.leads"
+theorems = ["Gripsack.Kernel.Parts.leads_spec"]
+total = "Gripsack.Kernel.Parts.leads_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["parts-prefix-accepted"]
+
+[[claim]]
+crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/prefix.rs"
 function = "needs_own_sync"
 lean = "gripsack_kernel.prefix.needs_own_sync"

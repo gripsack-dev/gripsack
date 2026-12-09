@@ -261,6 +261,59 @@ def _env_glibc_removed(dots: Dots) -> None:
     dots.manifest('[tools]\n\n[files]\n"~/.x" = "link"\n\n[environments.laptop]\n')
 
 
+# #633: a tool made of parts. A 1.0.x manifest reader refuses a table `url`;
+# beside a string `url` it can read, its lock reader finds a `url:` block
+# without `url` and refuses it as incomplete (E0202), so it never fetches one
+# part as the tool (docs/spec/lock.md, "A tool made of parts"). The lock is the
+# writer's own layout: the bytes of the fixture
+# crates/gripsack-manifest/tests/fixtures/lock/ok/url-parts.lock, which LOCK-21
+# writes back unchanged (the e2e image holds no crate sources).
+PARTS_LOCK = """# gripsack.lock. Written by grip; do not edit.
+version = 1
+
+[[tool]]
+name = "typst-packages"
+source = "url:"
+spec = "89abcdef01234567"
+inferred = ["strip"]
+
+[tool.linux-x86_64]
+tree = "2d1f0a6c9e3b4a5d8c7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+bin = {}
+
+[[tool.linux-x86_64.part]]
+path = "cetz/0.3.4"
+url = "https://packages.typst.org/preview/cetz-0.3.4.tar.gz"
+sha256 = "a3f1c2e4b5d6a7f8e9d0c1b2a3f4e5d6c7b8a9f0e1d2c3b4a5f6e7d8c9b0a1f2"
+strip = 0
+
+[[tool.linux-x86_64.part]]
+path = "tablex/0.0.9"
+url = "https://packages.typst.org/preview/tablex-0.0.9.tar.gz"
+sha256 = "b4e2d3f5c6e7b8a9f0e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d0c1b2a3"
+strip = 0
+"""
+PARTS_DECLARED = (
+    "[tools.typst-packages.url]\n"
+    '"cetz/0.3.4" = "https://packages.typst.org/preview/cetz-0.3.4.tar.gz"\n'
+    '"tablex/0.0.9" = "https://packages.typst.org/preview/tablex-0.0.9.tar.gz"\n'
+)
+
+
+def url_parts_table(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    dots.manifest(PARTS_DECLARED)
+    (dots.root / "gripsack.lock").write_text(PARTS_LOCK)
+    return dots
+
+
+def url_parts_lock(sandbox: Path) -> Dots:
+    dots = url_parts_table(sandbox)
+    dots.manifest('[tools]\ntypst-packages = "url:https://packages.typst.org/preview/cetz-0.3.4.tar.gz"\n')
+    return dots
+
+
+# claim: LOCK-22
 CASES = (
     Case("reads-1.0-state", 726, plain_home, (
         Step(("status",)),
@@ -321,6 +374,12 @@ CASES = (
         Step(("status",), before=_env_glibc_removed),
         Step(("plan", "--check")),
         Step(("check",)),
+    )),
+    Case("url-parts-manifest", 633, url_parts_table, tuple(
+        Step(args, exit=2, code="E0103") for args in (("check",), ("plan",), ("apply", "--yes"))
+    )),
+    Case("url-parts", 633, url_parts_lock, tuple(
+        Step(args, exit=2, code="E0202") for args in (("check",), ("plan",), ("apply", "--yes"))
     )),
 )
 

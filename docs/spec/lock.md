@@ -129,7 +129,7 @@ On a project `update` that writes a changed lock, compare resolved environment d
 | `LOCK-19` | A pin admitted under the least glibc stated for a tool is admitted under every stated glibc at or above it | lean | `Gripsack.Kernel.Version.admits_under_least`, `Gripsack.Kernel.Version.admits_least_all` |
 | `LOCK-20` | An environment's `glibc` holds exactly the tools it contains: lowering it under a settled lock refuses those whose locked glibc is now too new (`E0224`, naming `[environments.NAME]`), in every environment that contains them and on every machine, and no other tool | test | `crates/gripsack-manifest/tests/resolve.rs::an_environment_glibc_holds_only_the_tools_it_contains` |
 | `LOCK-21` | A lock with a tool made of parts reads and writes back byte for byte, with its parts in ascending order of path whatever order they were read in | test | `crates/gripsack-manifest/tests/lock.rs::parts_round_trip` |
-| `LOCK-22` | The released 1.0.4 refuses a lock with a tool made of parts as `E0202` and writes nothing | test | `e2e/test_old_reader.py::url_parts` |
+| `LOCK-22` | The released 1.0.4 refuses a lock with a tool made of parts as `E0202` and writes nothing | test | `e2e/test_old_reader.py::previous_release_reads_or_refuses`, case `url-parts` |
 
 ## Errors
 
