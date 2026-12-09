@@ -583,10 +583,15 @@ fn home_only<F: FsRead>(fs: &F, found: &Workspace<F::Dir>, manifest: &Manifest) 
     let home = manifest.home();
     table(
         "home".into(),
-        home.keep_generations
-            .as_ref()
-            .map(|keep| keep.span)
-            .or_else(|| home.exclude.first().map(|glob| glob.span)),
+        first(
+            &mut home
+                .keep_generations
+                .as_ref()
+                .map(|keep| keep.span)
+                .into_iter()
+                .chain(home.exclude.first().map(|glob| glob.span))
+                .chain(home.bin.as_ref().map(|bin| bin.span)),
+        ),
     );
     for (name, environment) in manifest.environments().iter() {
         table(
@@ -601,6 +606,16 @@ fn home_only<F: FsRead>(fs: &F, found: &Workspace<F::Dir>, manifest: &Manifest) 
             format!("environments.{name}.mirrors"),
             first(&mut environment.mirrors.values().map(|mirror| mirror.span)),
         );
+    }
+    // An environment's tools are a project's too; its command directory is
+    // not (#610).
+    for (name, environment) in manifest.environments().iter() {
+        if let Some(bin) = &environment.bin {
+            notes.push(note(
+                format!("`bin` of `[environments.{name}]`"),
+                Some(bin.span),
+            ));
+        }
     }
     notes.sort_by_key(|diagnostic| diagnostic.primary);
     let tree = Name::new(workspace::HOME_TREE)

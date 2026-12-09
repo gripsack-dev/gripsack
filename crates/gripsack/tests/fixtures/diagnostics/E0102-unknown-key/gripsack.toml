@@ -15,7 +15,7 @@ environment = "default"
 arch = "x86_64"
 
 [home]
-bin = "/usr/local/bin"
+shell = "zsh"
 
 [files]
 "~/.bashrc" = { block = "shell/bashrc", exclude = ["*.bak"] }

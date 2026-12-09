@@ -330,7 +330,8 @@ fn modes<F: FsRead>(fs: &F, opened: &Opened<F::Dir>, out: &mut Vec<Finding>) -> 
             continue;
         };
         check(&generation, "session", below.join("session"), false)?;
-        for tree in ["home", "root", "bin"] {
+        // `commands/` only in a generation with a command directory (#610).
+        for tree in ["home", "root", "bin", "commands"] {
             check(&generation, tree, below.join(tree), true)?;
             if let Some(served) = optional(fs, &generation, tree)? {
                 served_modes(fs, &served, &below.join(tree), &mut check)?;
@@ -340,7 +341,8 @@ fn modes<F: FsRead>(fs: &F, opened: &Opened<F::Dir>, out: &mut Vec<Finding>) -> 
     Ok(())
 }
 
-/// The directories below a generation's `home/`, `root/` or `bin/`: shared.
+/// The directories below a generation's `home/`, `root/`, `bin/` or
+/// `commands/`: shared.
 fn served_modes<F: FsRead>(
     fs: &F,
     dir: &F::Dir,

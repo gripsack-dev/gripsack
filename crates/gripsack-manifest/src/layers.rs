@@ -183,3 +183,37 @@ pub fn mirrors<'m>(
         Some(name) => m.environments().get(name).map(|e| &e.mirrors),
     }))
 }
+
+/// The command directory of `env` and the layer that states it: the `bin`
+/// of the last layer that has one, `[home] bin` being the default layer's,
+/// as `layer::winners` decides for one key (docs/spec/machines.md). `None`
+/// when no layer states one: `~/.local/bin`.
+pub fn bin(m: &Manifest, env: Option<&EnvName>) -> Option<(Spanned<Destination>, Option<EnvName>)> {
+    let layers: Vec<(Option<EnvName>, Option<&Spanned<Destination>>)> = order(m, env)
+        .into_iter()
+        .map(|layer| {
+            let stated = match layer.as_ref() {
+                None => m.home().bin.as_ref(),
+                Some(name) => m.environments().get(name).and_then(|e| e.bin.as_ref()),
+            };
+            (layer, stated)
+        })
+        .collect();
+    let claims: Vec<Claim> = layers
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, stated))| stated.is_some())
+        .filter_map(|(layer, _)| {
+            Some(Claim {
+                key: 0,
+                layer: u32::try_from(layer).ok()?,
+            })
+        })
+        .collect();
+    let won = winners(&claims);
+    let [winner] = won.as_slice() else {
+        return None;
+    };
+    let (layer, stated) = layers.get(usize::try_from(winner.layer).ok()?)?;
+    Some(((*stated)?.clone(), layer.clone()))
+}

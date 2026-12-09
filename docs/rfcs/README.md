@@ -109,7 +109,7 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [Syntax-check bash hook and check bodies before the generation flips](2026-12-02-shell-body-syntax-check.md) | accepted | complete | [#445](https://github.com/gripsack-dev/gripsack/issues/445) |
 | — | [Gripsack 1.0: one small file for project shells and the home directory](2026-12-04-gripsack-0-7.md) | accepted | in-progress | [#470](https://github.com/gripsack-dev/gripsack/issues/470) |
 | — | [Rerun a home hook when its workspace inputs change](2026-12-05-hook-watch.md) | accepted | not-started | [#608](https://github.com/gripsack-dev/gripsack/issues/608) |
-| — | [Select a home environment's public command directory](2026-12-05-environment-bin-directory.md) | accepted | not-started | [#610](https://github.com/gripsack-dev/gripsack/issues/610) |
+| — | [Select a home environment's public command directory](2026-12-05-environment-bin-directory.md) | accepted | complete | [#610](https://github.com/gripsack-dev/gripsack/issues/610) |
 | — | [Expose a tool command with a fixed argument vector](2026-12-05-command-launchers.md) | accepted | not-started | [#611](https://github.com/gripsack-dev/gripsack/issues/611) |
 | — | [Deploy a workspace directory as one read-only link](2026-12-05-whole-directory-links.md) | accepted | not-started | [#612](https://github.com/gripsack-dev/gripsack/issues/612) |
 | — | [Deploy a link to an unmanaged absolute path](2026-12-05-external-symlink.md) | accepted | complete | [#613](https://github.com/gripsack-dev/gripsack/issues/613) |

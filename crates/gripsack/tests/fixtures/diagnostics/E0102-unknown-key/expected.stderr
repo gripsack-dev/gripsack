@@ -46,13 +46,13 @@ error[E0102]: unknown key `arch` in `[defaults]`
    |
    = help: `[defaults]` takes `libc` and `glibc`
 
-error[E0102]: unknown key `bin` in `[home]`
+error[E0102]: unknown key `shell` in `[home]`
   --> gripsack.toml:18:1
    |
-18 | bin = "/usr/local/bin"
-   | ^^^
+18 | shell = "zsh"
+   | ^^^^^
    |
-   = help: `[home]` takes `keep_generations` and `exclude`
+   = help: `[home]` takes `keep_generations`, `exclude` and `bin`
 
 error[E0102]: unknown key `exclude` in the entry of `~/.bashrc`
   --> gripsack.toml:21:41
@@ -100,4 +100,4 @@ error[E0102]: unknown key `target` in `[environments.cpp]`
 30 | target = "linux-x64"
    | ^^^^^^
    |
-   = help: `[environments.cpp]` takes `extends`, `tools`, `env`, `files`, `hooks` and `mirrors`
+   = help: `[environments.cpp]` takes `extends`, `tools`, `env`, `files`, `hooks`, `mirrors` and `bin`

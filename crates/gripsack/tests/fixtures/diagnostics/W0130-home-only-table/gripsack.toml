@@ -6,3 +6,7 @@
 
 [home]
 keep_generations = 3
+bin = "~/bin"
+
+[environments.remote]
+bin = "/usr/local/bin"

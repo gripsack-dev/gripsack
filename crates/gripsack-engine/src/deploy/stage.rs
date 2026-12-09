@@ -489,7 +489,9 @@ fn destination<F: FsRead>(
         exec: false,
         private: false,
         displaced: None,
-        command: at.command,
+        // In a command directory a command is a plain link slot, served
+        // at its path, as a 1.0 reader serves it too (#610).
+        command: at.command && plan.bin.is_none(),
         source: None,
         external_target: None,
     };
@@ -717,7 +719,13 @@ pub fn planned<F: FsRead>(
             env.push((name.to_string(), text));
         }
         let identity = (script.digest(), &program, &argument, &env);
-        let digest = Sha256::of(&serde_json::to_vec(&identity).unwrap_or_default());
+        // A hook finds commands through the generation's view when there
+        // is a command directory, so a change of it makes the hook due.
+        let identity = match &plan.bin {
+            None => serde_json::to_vec(&identity),
+            Some(bin) => serde_json::to_vec(&(identity, bin.as_str())),
+        };
+        let digest = Sha256::of(&identity.unwrap_or_default());
         hooks.push(Hook {
             name: hook.name.to_string(),
             digest,
@@ -757,6 +765,7 @@ pub fn planned<F: FsRead>(
             })
             .collect(),
         hooks,
+        bin: plan.bin.as_ref().map(ToString::to_string),
         slots,
     };
     Ok(Planned {
@@ -1391,6 +1400,25 @@ fn write_generation<F: Fs>(
             let dir = dir.as_ref().unwrap_or(root);
             fs.symlink(dir, &name(leaf)?, Path::new(source))?;
             fs.sync_dir(dir)?;
+        }
+        // With a command directory, the view its hooks find commands
+        // through (#610): each link of the generation directly in that
+        // directory, to what the link reaches.
+        if let Some(bin) = &generation.bin {
+            let commands = store::shared_dir(fs, root, &name("commands")?)?;
+            for slot in &generation.slots {
+                let leaf = slot
+                    .destination
+                    .strip_prefix(bin.as_str())
+                    .and_then(|rest| rest.strip_prefix('/'))
+                    .filter(|leaf| !leaf.contains('/'));
+                let reaches = slot.external_target.as_ref().or(slot.source.as_ref());
+                let (Mode::Link, Some(leaf), Some(reaches)) = (slot.mode, leaf, reaches) else {
+                    continue;
+                };
+                fs.symlink(&commands, &name(leaf)?, Path::new(reaches))?;
+            }
+            fs.sync_dir(&commands)?;
         }
         let session = store::private_dir(fs, root, &name("session")?)?;
         let vars: Vec<(String, EnvValue)> = generation

@@ -7,7 +7,8 @@
 //! filesystem.
 //!
 //! A destination comes from one of three places: a command of a tool
-//! (`~/.local/bin/NAME`), a file of the merged home tree (`home/`, then
+//! (`~/.local/bin/NAME`, or `DIR/NAME` where the environment names a
+//! command directory with `bin`), a file of the merged home tree (`home/`, then
 //! `home.NAME/` of each layer), or an entry of the merged `[files]` table,
 //! a tree expanded to its files. Which layer supplies a key is the kernel's
 //! grouped form of `layer::winners` (docs/spec/machines.md). A hook's interpreter is read
@@ -30,7 +31,8 @@ use std::collections::{BTreeMap, BTreeSet};
 /// under `~`. A layer's own is `home.NAME`.
 pub const HOME_TREE: &str = "home";
 
-/// The directory every command is linked into (docs/spec/env.md).
+/// The directory commands are linked into unless an environment names
+/// another with `bin` (docs/spec/env.md).
 pub const COMMANDS: &str = "~/.local/bin";
 
 /// What the listing found at a path: a regular file or a link. Directories
@@ -175,7 +177,9 @@ pub struct DestinationPlan {
     pub mode: Mode,
     /// From what.
     pub content: Content,
-    /// A command of a tool: its link resolves through `current/bin/`.
+    /// A command of a tool. In `~/.local/bin` its link resolves through
+    /// `current/bin/`; in a command directory, like an explicit entry at
+    /// that path.
     pub command: bool,
     /// The layer that supplies the content; `None` is the default.
     pub layer: Option<EnvName>,
@@ -246,6 +250,8 @@ pub struct HomePlan {
     pub tools: Vec<ResolvedTool>,
     /// The environment's commands and where each program is.
     pub commands: Map<CommandName, StorePath>,
+    /// The command directory when it is not `~/.local/bin` (1.1, #610).
+    pub bin: Option<Destination>,
     /// The environment's variables, for the session files.
     pub vars: Map<VarName, EnvValue>,
     /// The download mirrors, ascending by upstream prefix.
@@ -1058,10 +1064,14 @@ fn resolved_home_plan(
     declared: resolve::ResolvedEnv,
 ) -> Result<HomePlan, Report> {
     let (mut destinations, mut diagnostics) = file_destinations(m, env, listing);
-    // Every command of every tool of the environment.
+    // Every command of every tool of the environment, in its directory.
+    let bin = layers::bin(m, env)
+        .map(|(directory, _)| directory.value)
+        .filter(|directory| directory.as_str() != COMMANDS);
+    let directory = bin.as_ref().map_or(COMMANDS, Destination::as_str);
     let supplying = layers::tools(m, env);
     for (command, program) in declared.commands.iter() {
-        let Ok(destination) = Destination::new(&format!("{COMMANDS}/{command}")) else {
+        let Ok(destination) = Destination::new(&format!("{directory}/{command}")) else {
             continue;
         };
         let supplied = supplying
@@ -1113,6 +1123,7 @@ fn resolved_home_plan(
         hooks,
         tools,
         commands: declared.commands,
+        bin,
         vars: declared.vars,
         mirrors: layers::mirrors(m, env)
             .into_iter()

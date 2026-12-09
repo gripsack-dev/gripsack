@@ -76,7 +76,7 @@ error[E0102]: unknown key `keep` in `[home]`
 6 | keep = 20
   | ^^^^
   |
-  = help: `[home]` takes `keep_generations` and `exclude`
+  = help: `[home]` takes `keep_generations`, `exclude` and `bin`
 """
 
 

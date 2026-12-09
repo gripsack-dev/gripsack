@@ -180,6 +180,44 @@ def _external_served(dots: Dots) -> None:
     assert os.readlink(os.readlink(link)) == EXTERNAL
 
 
+# #610: a command directory. A 1.0.x manifest reader refuses the key (E0102);
+# a generation with one has `bin`, `commands/` and its commands as plain link
+# slots (docs/spec/deploy.md, "Commands in another directory"): read, kept by
+# gc, and served again by a rollback, with `doctor` finding it whole.
+BIN_DECLARED = (
+    '[tools]\nscripts = { path = "tools", bin = ["hello"] }\n\n'
+    '[environments.remote]\nbin = "~/opt/bin"\n'
+)
+
+
+def bin_directory(sandbox: Path) -> Dots:
+    dots = Dots(sandbox, BIN_DECLARED)
+    dots.write("tools/bin/hello", "#!/bin/sh\necho hello\n", 0o755)
+    for env in ("remote", "default"):
+        result = grip("apply", env, cwd=dots.root)
+        assert result.returncode == 0, result.stderr
+    assert (dots.state / "generations/1/commands/hello").is_symlink()
+    assert (sandbox / ".local/bin/hello").is_symlink()
+    assert not (sandbox / "opt/bin/hello").is_symlink()
+    return dots
+
+
+def _bin_key_removed(dots: Dots) -> None:
+    dots.manifest(BIN_DECLARED.replace('bin = "~/opt/bin"\n', ""))
+
+
+def _bin_generation_kept(dots: Dots) -> None:
+    assert (dots.state / "generations/1/commands/hello").is_symlink(), "gc removed the generation"
+
+
+def _bin_served(dots: Dots) -> None:
+    assert dots.current() == 1
+    link = dots.home / "opt/bin/hello"
+    assert os.readlink(link) == str(dots.state / "current/home/opt/bin/hello")
+    assert subprocess.run([str(link)], capture_output=True, text=True, check=True).stdout == "hello\n"
+    assert not (dots.home / ".local/bin/hello").is_symlink()
+
+
 CASES = (
     Case("reads-1.0-state", 726, plain_home, (
         Step(("status",)),
@@ -210,6 +248,19 @@ CASES = (
         Step(("doctor",)),
         Step(("gc",), changes=True, after=_external_kept),
         Step(("rollback",), changes=True, after=_external_served),
+    )),
+    Case("bin-directory", 610, bin_directory, (
+        Step(("check",), exit=2, code="E0102"),
+        Step(("plan",), exit=2, code="E0102"),
+        Step(("apply", "--yes"), exit=2, code="E0102"),
+        Step(("gc",), exit=2, code="E0102"),
+        Step(("status",), before=_bin_key_removed),
+        Step(("plan", "--check")),
+        Step(("doctor",)),
+        Step(("gc",), changes=True, after=_bin_generation_kept),
+        Step(("rollback",), changes=True, after=_bin_served),
+        Step(("status",)),
+        Step(("doctor",)),
     )),
 )
 

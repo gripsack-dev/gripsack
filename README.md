@@ -95,7 +95,7 @@ Everything under `home/` in the home workspace is linked into `~` file by file. 
 | `"copy"` | A real file. Later edits are detected and kept | Files the application rewrites |
 | `"block"` | One section of a file, between markers | Shared files such as `~/.bashrc` |
 
-Every command of every tool becomes a link in `~/.local/bin` that resolves to the pinned executable. Gripsack writes a destination only when it is absent or still holds what Gripsack last put there; a file it did not write is refused unless you pass `--take-over`.
+Every command of every tool becomes a link in `~/.local/bin` (or the directory an environment names with `bin`) that resolves to the pinned executable. Gripsack writes a destination only when it is absent or still holds what Gripsack last put there; a file it did not write is refused unless you pass `--take-over`.
 
 ### The lock
 

@@ -456,3 +456,47 @@ fn mode_is_written_once() {
         "{help}"
     );
 }
+
+/// The command directory (#610): the last layer that states `bin` wins,
+/// `[home] bin` being the default layer's; no statement is `None`.
+// claim: MACH-13
+#[test]
+fn bin_directory_last_wins() {
+    let text = r#"
+[home]
+bin = "~/bin"
+
+[environments.work]
+bin = "/usr/local/bin"
+
+[environments.wsl]
+
+[environments.laptop]
+extends = ["work", "wsl"]
+
+[environments.desk]
+extends = ["work"]
+bin = "~/.local/bin"
+"#;
+    let m = must_read(text);
+    let stated = |name: Option<&str>| {
+        layers::bin(&m, name.map(env).as_ref())
+            .map(|(directory, layer)| (directory.value.to_string(), layer.map(|l| l.to_string())))
+    };
+    assert_eq!(stated(None), Some(("~/bin".into(), None)));
+    // `wsl` states nothing: the default's holds.
+    assert_eq!(stated(Some("wsl")), Some(("~/bin".into(), None)));
+    // `laptop` states nothing; `work` is the last layer that does.
+    assert_eq!(
+        stated(Some("laptop")),
+        Some(("/usr/local/bin".into(), Some("work".into())))
+    );
+    // The environment itself is the last layer, even naming the default.
+    assert_eq!(
+        stated(Some("desk")),
+        Some(("~/.local/bin".into(), Some("desk".into())))
+    );
+    // Nothing stated anywhere.
+    assert_eq!(layers::bin(&must_read(HOMES), Some(&env("laptop"))), None);
+    assert_eq!(layers::bin(&must_read(HOMES), None), None);
+}

@@ -108,7 +108,8 @@ impl Slot {
     }
 }
 
-/// `bin/NAME` for a command, `home/P` for `~/P`, `root/P` for `/P`.
+/// `bin/NAME` for a command, `home/P` for `~/P`, `root/P` for `/P`. A
+/// command in a command directory is not a `command` slot (#610).
 pub fn served(destination: &str, command: bool) -> Option<String> {
     if command {
         let name = destination.rsplit('/').next()?;
@@ -159,12 +160,19 @@ pub struct Generation {
     pub vars: Vec<(String, String, bool)>,
     #[serde(default)]
     pub hooks: Vec<Hook>,
+    /// The command directory when it is not `~/.local/bin` (1.1, #610).
+    /// Absent in a 1.0 generation and whenever it is the default, so that
+    /// such a generation is 1.0's byte for byte. Its commands are plain
+    /// link slots, which a 1.0 reader serves where they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bin: Option<String>,
     /// Ascending by destination.
     pub slots: Vec<Slot>,
 }
 
 impl Generation {
     /// Everything but the destinations, as one digest.
+    /// Without a command directory it is 1.0's digest.
     pub fn rest(&self) -> Sha256 {
         let rest = (
             &self.env,
@@ -173,7 +181,11 @@ impl Generation {
             &self.vars,
             &self.hooks,
         );
-        Sha256::of(&serde_json::to_vec(&rest).unwrap_or_default())
+        let bytes = match &self.bin {
+            None => serde_json::to_vec(&rest),
+            Some(bin) => serde_json::to_vec(&(rest, bin)),
+        };
+        Sha256::of(&bytes.unwrap_or_default())
     }
 
     pub fn encode(&self) -> Vec<u8> {

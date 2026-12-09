@@ -6,6 +6,7 @@ the generation resolves into the tool's tree in the store.
 """
 import os
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -160,3 +161,107 @@ def test_external_symlink_restores_a_dangling_original(sandbox):
     assert grip("apply", cwd=dots.root).returncode == 0
     assert os.readlink(link) == str(sandbox / "nowhere/tool")
     assert not (sandbox / "nowhere").exists() and not (sandbox / "vendor").exists()
+
+
+# claim: CLI-12
+def test_bin_directory(sandbox):
+    """An environment's command directory (#610) with the real binary: the
+    commands move there and back, a client whose PATH holds only that
+    directory finds them, hooks find them through their generation, and what
+    else stands there is the user's."""
+    from conftest import grip
+
+    manifest = (
+        '[tools]\nscripts = { path = "tools", bin = ["hello"] }\n\n'
+        '[hooks]\nprobe = "probe.sh"\n\n'
+        '[environments.remote]\nbin = "~/opt/bin"\n\n'
+        '[environments.alias]\nbin = "~/alias/bin"\n'
+    )
+    dots = Dots(sandbox, manifest)
+    dots.write("tools/bin/hello", "#!/bin/sh\necho hello one\n", 0o755)
+    dots.write("probe.sh", '#!/bin/sh -e\nhello >> "$HOME/ran.log"\n'
+               'echo "${PATH%%:*}" >> "$HOME/path.log"\n')
+    local, opt = sandbox / ".local/bin", sandbox / "opt/bin"
+    opt.mkdir(parents=True)
+    mine = opt / "mine"
+    mine.write_text("#!/bin/sh\necho mine\n")
+    mine.chmod(0o755)
+
+    def client(directory: Path) -> str:
+        """A non-interactive shell whose PATH is only `directory`."""
+        done = subprocess.run(["/bin/sh", "-c", "hello"], env={"PATH": str(directory), "HOME": str(sandbox)},
+                              capture_output=True, text=True, check=False)
+        return done.stdout
+
+    def apply(*args: str) -> subprocess.CompletedProcess:
+        return grip("apply", *args, cwd=dots.root)
+
+    def lines(name: str) -> list[str]:
+        return (sandbox / name).read_text().splitlines()
+
+    # The default: `~/.local/bin`, as 1.0.
+    result = apply()
+    assert result.returncode == 0, result.stderr
+    assert os.readlink(local / "hello") == str(dots.state / "current/bin/hello")
+    assert lines("path.log") == [str(local)]
+    assert not (dots.state / "generations/1/commands").exists()
+
+    # `remote`: the command moves; the hook runs again and finds it through
+    # its generation's `commands/`; the user's program stays.
+    result = apply("remote")
+    assert result.returncode == 0, result.stderr
+    assert not (local / "hello").exists() and not (local / "hello").is_symlink()
+    assert os.readlink(opt / "hello") == str(dots.state / "current/home/opt/bin/hello")
+    assert client(opt) == "hello one\n"
+    assert lines("ran.log") == ["hello one", "hello one"]
+    assert lines("path.log")[-1] == str(dots.state / "generations/2/commands")
+    assert mine.read_text() == "#!/bin/sh\necho mine\n"
+    assert grip("plan", "--check", cwd=dots.root).returncode == 0
+    assert grip("status", cwd=dots.root).returncode == 0
+    assert grip("doctor", cwd=dots.root).returncode == 0
+
+    # An update keeps the public link: one inode, the new program.
+    inode = (opt / "hello").lstat().st_ino
+    dots.write("tools/bin/hello", "#!/bin/sh\necho hello two\n", 0o755)
+    result = apply("remote")
+    assert result.returncode == 0, result.stderr
+    assert (opt / "hello").lstat().st_ino == inode
+    assert client(opt) == "hello two\n"
+
+    # Back to the default, then a rollback puts it in `~/opt/bin` again.
+    result = apply("default")
+    assert result.returncode == 0, result.stderr
+    assert not (opt / "hello").is_symlink() and client(local) == "hello two\n"
+    result = grip("rollback", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
+    assert client(opt) == "hello two\n" and not (local / "hello").is_symlink()
+    assert mine.is_file()
+
+    # A foreign program at the command's path is drift: refused, kept.
+    assert apply("default").returncode == 0
+    theirs = opt / "hello"
+    theirs.write_text("#!/bin/sh\necho theirs\n")
+    theirs.chmod(0o755)
+    result = apply("remote")
+    assert result.returncode == 2 and "[E0501]" in result.stderr, result.stderr
+    assert theirs.read_text() == "#!/bin/sh\necho theirs\n"
+    theirs.unlink()
+
+    # A command directory that is a link into the workspace: `E0507`.
+    (sandbox / "alias").symlink_to(dots.root)
+    (dots.root / "bin").mkdir()
+    result = apply("alias")
+    assert result.returncode == 2 and "[E0507]" in result.stderr, result.stderr
+    assert list((dots.root / "bin").iterdir()) == []
+
+    # An unwritable parent, where permissions bind (not as root).
+    if os.geteuid() != 0:
+        locked = sandbox / "opt"
+        locked.chmod(0o555)
+        (opt).chmod(0o555)
+        try:
+            result = apply("remote")
+            assert result.returncode == 2, result.stderr
+        finally:
+            opt.chmod(0o755)
+            locked.chmod(0o755)

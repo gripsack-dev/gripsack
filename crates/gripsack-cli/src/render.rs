@@ -271,7 +271,7 @@ mod tests {
                     "5 | keep = 1",
                     "  | ^^^^",
                     "  |",
-                    "  = help: `[home]` takes `keep_generations` and `exclude`",
+                    "  = help: `[home]` takes `keep_generations`, `exclude` and `bin`",
                 ]),
             ]
         );

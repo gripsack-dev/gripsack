@@ -1,17 +1,18 @@
 //! Spec: docs/spec/manifest.md
 //!
-//! `[home]`: `keep_generations` and `exclude`.
+//! `[home]`: `keep_generations`, `exclude` and `bin`.
 
 use super::{Lower, invalid};
 use crate::diag::{Code, Diagnostic, Spanned};
 use crate::model::HomeSettings;
-use crate::names::Glob;
+use crate::names::{Destination, Glob};
 use crate::syntax::{Node, Value};
 
 pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> HomeSettings {
     let mut home = HomeSettings {
         keep_generations: None,
         exclude: Vec::new(),
+        bin: None,
     };
     let Some(mut table) = node.and_then(|node| l.table(node, "`home`")) else {
         return home;
@@ -45,7 +46,10 @@ pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> HomeSettings {
     if let Some(entry) = table.take("exclude") {
         home.exclude = globs(l, entry.value, "`exclude`");
     }
-    l.unknown(table, "`[home]`", "`keep_generations` and `exclude`");
+    if let Some(entry) = table.take("bin") {
+        home.bin = bin(l, entry.value);
+    }
+    l.unknown(table, "`[home]`", "`keep_generations`, `exclude` and `bin`");
     home
 }
 
@@ -59,4 +63,19 @@ pub(super) fn globs(l: &mut Lower, node: Node, what: &str) -> Vec<Spanned<Glob>>
         }
     }
     globs
+}
+
+/// `bin`: the directory a layer links the commands into, a `Destination`
+/// that names a directory (docs/spec/manifest.md, "The command directory").
+pub(super) fn bin(l: &mut Lower, node: Node) -> Option<Spanned<Destination>> {
+    let text = l.string(node, "`bin`")?;
+    match Destination::new(&text.value) {
+        Ok(directory) => Some(Spanned::new(directory, text.span)),
+        Err(why) => {
+            l.report(invalid(Code::InvalidPath, "command directory", &text, why).help(
+                "write the directory as `\"~/PATH\"` or as an absolute path, as in `bin = \"/usr/local/bin\"`",
+            ));
+            None
+        }
+    }
 }

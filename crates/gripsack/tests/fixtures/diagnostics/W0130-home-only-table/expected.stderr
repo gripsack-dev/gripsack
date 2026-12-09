@@ -13,3 +13,11 @@ warning[W0130]: `[home]` is not deployed from a project
   |                    ^
   |
   = help: it takes effect in the home workspace; `grip init --home` makes this directory the home workspace
+
+warning[W0130]: `bin` of `[environments.remote]` is not deployed from a project
+  --> gripsack.toml:12:7
+   |
+12 | bin = "/usr/local/bin"
+   |       ^^^^^^^^^^^^^^^^
+   |
+   = help: it takes effect in the home workspace; `grip init --home` makes this directory the home workspace
