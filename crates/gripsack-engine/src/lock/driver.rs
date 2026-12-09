@@ -113,6 +113,9 @@ pub struct Line {
     pub commands: Vec<CommandName>,
     /// Changes inside the solve, when a previous Conda pin existed.
     pub packages: PackageChanges,
+    /// The parts whose bytes moved, for a `url:` tool made of parts that
+    /// was locked before (#633), in ascending order of path.
+    pub parts: Vec<PartChange>,
     /// What locking the tool noted and did not refuse: `W0308`.
     pub warnings: Vec<Diagnostic>,
 }
@@ -129,6 +132,39 @@ pub enum PackageChange {
     Added(lockfile::Package),
     Removed(lockfile::Package),
     Changed(lockfile::Package, lockfile::Package),
+}
+
+/// A part of a tool made of parts whose bytes moved: its path, and its
+/// digest before and after; `None` on the side where it is not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PartChange {
+    pub path: RelPath,
+    pub old: Option<names::Sha256>,
+    pub new: Option<names::Sha256>,
+}
+
+/// The parts whose digest differs between two pins, by path.
+fn changed_parts(old: &[lockfile::Part], new: &[lockfile::Part]) -> Vec<PartChange> {
+    let mut paths: Vec<&RelPath> = old.iter().chain(new).map(|part| &part.path).collect();
+    paths.sort();
+    paths.dedup();
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let digest = |parts: &[lockfile::Part]| {
+                parts
+                    .iter()
+                    .find(|part| &part.path == path)
+                    .map(|part| part.sha256)
+            };
+            let (old, new) = (digest(old), digest(new));
+            (old != new).then(|| PartChange {
+                path: path.clone(),
+                old,
+                new,
+            })
+        })
+        .collect()
 }
 
 fn changed_packages(old: &[lockfile::Package], new: &[lockfile::Package]) -> PackageChanges {
@@ -578,6 +614,13 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
                                 &tool.platform.packages,
                             );
                         }
+                        if let Some(previous) = held
+                            && matches!(previous.source, Source::UrlParts(_))
+                            && matches!(tool.source, Source::UrlParts(_))
+                        {
+                            line.parts =
+                                changed_parts(&previous.platform.parts, &tool.platform.parts);
+                        }
                         if let (Action::Move, Some(held)) = (action, held) {
                             line.moved_from = Some(held.version.clone());
                             // Resolved to what the lock had: the block stays
@@ -682,6 +725,7 @@ enum Remote<'a> {
 
 enum Input<'a> {
     Asset(Remote<'a>),
+    Parts(&'a model::Map<RelPath, HttpsUrl>),
     Git(&'a str),
     Path(&'a RelPath),
     Conda(&'a str),
@@ -709,6 +753,7 @@ enum Pending<'s, D> {
     Git(&'s str),
     Path(&'s RelPath),
     Conda(&'s str),
+    Parts(&'s model::Map<RelPath, HttpsUrl>),
 }
 
 struct Pinning<'a, F: Fs, N, P> {
@@ -833,6 +878,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 Input::Asset(Remote::Github(repository, worker))
             }
             Source::Url(url) => Input::Asset(Remote::Url(url)),
+            Source::UrlParts(parts) => Input::Parts(parts),
             Source::Git { url } => Input::Git(url.as_str()),
             Source::Path(path) => Input::Path(path),
             Source::Conda { package } => Input::Conda(package.as_str()),
@@ -849,6 +895,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             Input::Git(url) => return Pending::Git(url),
             Input::Path(path) => return Pending::Path(path),
             Input::Conda(package) => return Pending::Conda(package),
+            Input::Parts(parts) => return Pending::Parts(parts),
             Input::Asset(remote) => remote,
         };
         let caps = FetchCaps {
@@ -917,6 +964,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 return self.task().during("inspect", || self.path(path)).map(Some);
             }
             Pending::Conda(package) => return self.conda(package).map(Some),
+            Pending::Parts(parts) => return self.url_parts(parts, refusals),
         };
         for (phase, time) in times {
             self.caps.progress.report(Event::Elapsed {
@@ -1062,6 +1110,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             glibc: needed_glibc(&done.needs),
             host_libraries: done.needs.libraries.clone(),
             packages: Vec::new(),
+            parts: Vec::new(),
         }
     }
 
@@ -1073,6 +1122,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             detail: detail.into(),
             commands: bin.keys().cloned().collect(),
             packages: PackageChanges::default(),
+            parts: Vec::new(),
             warnings: Vec::new(),
         }
     }
@@ -1557,6 +1607,199 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     }
 
     // ---- git: and path: ---------------------------------------------------
+
+    /// A `url:` tool made of parts (#633; docs/spec/select.md): each part
+    /// pinned as a download, the placements decided by the kernel's
+    /// `parts::assemble`, the parts renamed into one tree, and that tree
+    /// published as any other. No command is inferred: only `bin` exposes
+    /// any. Under earlier refusals nothing is published.
+    fn url_parts(
+        &self,
+        parts: &model::Map<RelPath, HttpsUrl>,
+        refusals: usize,
+    ) -> Result<Option<(LockedTool, Line)>, Diagnostic> {
+        let caps = self.caps;
+        let home = caps.state.home();
+        let pin = Pinning {
+            caps: FetchCaps {
+                fs: caps.fs,
+                net: caps.net,
+                spool: caps.spool,
+                home,
+                mirrors: caps.mirrors,
+                time: caps.time,
+                limits: caps.limits,
+            },
+            path: caps.state.path(),
+            manifest: self.manifest,
+            name: self.name,
+            tool: self.tool,
+            progress: caps.progress,
+        };
+        let abandon = |staged: Vec<(&RelPath, &HttpsUrl, Staged<F::Dir>)>| {
+            staged
+                .into_iter()
+                .for_each(|(_, _, part)| object::abandon(part.staged, home, caps.fs));
+        };
+        let mut staged = Vec::new();
+        for (path, url) in parts.iter() {
+            let asked = Asked {
+                upstream: url.as_str(),
+                url: mirrors::routed(caps.mirrors, url.as_str()),
+                via: mirrors::via(caps.mirrors, url.as_str()),
+                bytes: false,
+                host: None,
+                expected: None,
+            };
+            match pin.download(&asked) {
+                Ok(part) => staged.push((path, url, part)),
+                Err(diagnostic) => {
+                    abandon(staged);
+                    return Err(diagnostic);
+                }
+            }
+        }
+        // Each part's entries below its root after `strip`; a bare file is
+        // one entry, at the part's path itself.
+        let mut decided = Vec::new();
+        let mut relative: Vec<Vec<Option<Entry>>> = Vec::new();
+        let mut trees = Vec::new();
+        let mut pinned = Vec::new();
+        let mut unpinned = false;
+        for (path, url, part) in staged {
+            let components: Vec<Vec<u8>> = path
+                .as_str()
+                .split('/')
+                .map(|component| component.as_bytes().to_vec())
+                .collect();
+            let entries: Vec<Option<Entry>> = match part.payload {
+                Payload::Bare => part
+                    .entries
+                    .into_iter()
+                    .take(1)
+                    .map(|entry| {
+                        Some(Entry {
+                            path: Vec::new(),
+                            kind: entry.kind,
+                        })
+                    })
+                    .collect(),
+                Payload::Archive => part
+                    .entries
+                    .into_iter()
+                    .filter_map(|entry| {
+                        let below: Vec<Vec<u8>> = entry.path.into_iter().skip(part.strip).collect();
+                        (!below.is_empty()).then_some(Some(Entry {
+                            path: below,
+                            kind: entry.kind,
+                        }))
+                    })
+                    .collect(),
+            };
+            decided.push(gripsack_kernel::parts::Part {
+                path: components,
+                entries: entries.len(),
+            });
+            relative.push(entries);
+            let names: Result<Vec<Name>, _> = path.as_str().split('/').map(Name::new).collect();
+            match names {
+                Ok(names) => trees.push(object::PartTree {
+                    staged: part.staged,
+                    path: names,
+                    bare: matches!(part.payload, Payload::Bare),
+                }),
+                Err(_) => object::abandon(part.staged, home, caps.fs),
+            }
+            // A download always records its digest; strip is 0 or 1.
+            match (part.sha256, u32::try_from(part.strip)) {
+                (Some(sha256), Ok(strip)) => pinned.push(lockfile::Part {
+                    path: path.clone(),
+                    url: url.clone(),
+                    sha256: manifest_digest(sha256),
+                    strip,
+                }),
+                (None, _) | (_, Err(_)) => unpinned = true,
+            }
+        }
+        let placements = match gripsack_kernel::parts::assemble(&decided) {
+            gripsack_kernel::parts::Assembled::Tree(placements) => placements,
+            gripsack_kernel::parts::Assembled::Clash(i, j) => {
+                trees
+                    .into_iter()
+                    .for_each(|tree| object::abandon(tree.staged, home, caps.fs));
+                let path = |index: usize| {
+                    pinned
+                        .get(index)
+                        .map(|part| part.path.as_str().to_owned())
+                        .unwrap_or_default()
+                };
+                return Err(self
+                    .refuse(
+                        Code::DestinationClash,
+                        format!(
+                            "the parts `{}` and `{}` cannot share one tree",
+                            path(i),
+                            path(j)
+                        ),
+                    )
+                    .help("give each part a path of its own, beside the others"));
+            }
+        };
+        if unpinned || trees.len() != pinned.len() {
+            trees
+                .into_iter()
+                .for_each(|tree| object::abandon(tree.staged, home, caps.fs));
+            return Err(self.state_refusal(&StoreError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "a part path cannot be named in the store",
+            ))));
+        }
+        // Entry `k` of part `i` lies at part `i`'s path followed by its own.
+        let mut entries = Vec::new();
+        for (i, k) in placements {
+            let (Some(part), Some(slot)) = (
+                decided.get(i),
+                relative.get_mut(i).and_then(|part| part.get_mut(k)),
+            ) else {
+                continue;
+            };
+            if let Some(entry) = slot.take() {
+                let mut path = part.path.clone();
+                path.extend(entry.path);
+                entries.push(Entry {
+                    path,
+                    kind: entry.kind,
+                });
+            }
+        }
+        let assembled = object::assemble(trees, home, caps.fs)
+            .map_err(|error| self.state_refusal(&StoreError::Io(error)))?;
+        let staged = Staged {
+            staged: assembled,
+            entries,
+            strip: 0,
+            payload: Payload::Archive,
+            sha256: None,
+        };
+        let done = if plan::publish_pin(refusals) {
+            self.publish(staged)?
+        } else {
+            let exposed = self.exposed(&staged);
+            object::abandon(staged.staged, home, caps.fs);
+            exposed?;
+            return Ok(None);
+        };
+        let mut platform = self.platform(None, None, &done);
+        platform.parts = pinned;
+        let detail = match parts.len() {
+            1 => "1 part".to_owned(),
+            many => format!("{many} parts"),
+        };
+        let line = self.line("", detail, &done.bin);
+        let mut inferred = vec![Fact::Strip];
+        inferred.extend(Self::tree_facts(&done.needs));
+        Ok(Some((self.locked(String::new(), inferred, platform), line)))
+    }
 
     fn git(&self, url: &str) -> Result<(LockedTool, Line), Diagnostic> {
         let caps = self.caps;

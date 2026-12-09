@@ -200,3 +200,55 @@ pub mod deploy;
 pub mod env;
 pub mod gc;
 pub mod world;
+
+/// The parts of the tests of a tool made of parts (#633): a bare font
+/// and an archive, at their paths.
+pub const FONT_URL: &str = "https://h.example/v2/Regular.ttf";
+pub const PACKAGE_URL: &str = "https://h.example/pkg-1.0.tar";
+
+pub fn font() -> Vec<u8> {
+    b"\x00\x01\x00\x00 a font, not a program".to_vec()
+}
+
+pub fn package() -> Vec<u8> {
+    tarball(&[
+        Item::File("lib.typ", b"#let a = 1\n", 0o644),
+        Item::File("doc/README", b"read me\n", 0o600),
+    ])
+}
+
+pub fn part(path: &str, url: &str, body: &[u8]) -> gripsack_engine::fetch::parts::PartFetch {
+    gripsack_engine::fetch::parts::PartFetch {
+        path: path.split('/').map(name).collect(),
+        fetch: Fetch::direct(url, Sha256::of(body)),
+        strip: 0,
+    }
+}
+
+/// The two parts, in the order given.
+pub fn parts() -> Vec<gripsack_engine::fetch::parts::PartFetch> {
+    vec![
+        part("fonts/Regular.ttf", FONT_URL, &font()),
+        part("packages/pkg", PACKAGE_URL, &package()),
+    ]
+}
+
+/// One fetch of a tool made of parts with the fakes and the default limits.
+pub fn parts_in(
+    fs: &MemFs,
+    net: &MemNet,
+    home: &Home<MemDir>,
+    parts: &[gripsack_engine::fetch::parts::PartFetch],
+    tree: Option<&Sha256>,
+) -> Result<Sha256, StoreError> {
+    let caps = FetchCaps {
+        fs,
+        net,
+        spool: &MemSpool::new(),
+        home,
+        limits: FetchLimits::default(),
+        time: Duration::from_secs(60),
+        mirrors: &[],
+    };
+    gripsack_engine::fetch::parts::fetch_parts(parts, tree, &caps, Default::default())
+}

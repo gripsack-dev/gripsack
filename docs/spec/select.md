@@ -6,7 +6,7 @@ When a download is locked, choose how many directories to strip and which files 
 
 ## Code
 
-`gripsack-kernel`: `select.rs`, `glob.rs`, `tree.rs`. Driver: `gripsack-engine::lock::infer` (lists the release, reads the archive and ELF headers, calls the kernel).
+`gripsack-kernel`: `select.rs`, `glob.rs`, `tree.rs`, `parts.rs`. Driver: `gripsack-engine::lock::infer` (lists the release, reads the archive and ELF headers, calls the kernel).
 
 ## Interface
 
@@ -84,6 +84,14 @@ The preference is a strict partial order, not a total one. It has to be partial:
 - **A bare download** (not an archive) has no mode, so its bytes decide: it is a `Program` or a `Script` by the tests above without the executable bit, and `Other` otherwise. A `Program` or `Script` is stored executable and is one command named after the tool. Anything else, a font or a data file, is stored as a plain file and is no command, so it needs no `bin = []`. In the tree the file keeps the last segment of its URL as its name ([store.md](store.md)).
 - A stated `bin` replaces `commands` entirely.
 
+## A tool made of parts
+
+A `url:` tool with a table of parts (1.1, #633) has one tree. Each part is downloaded and unpacked by the rule above: an archive is stripped and becomes a directory at the part's path; a bare file is stored at exactly that path, its name the key's and not the URL's, executable when its bytes say so. `parts::assemble` decides, over the part paths and how many entries each part unpacked to:
+
+- **Clash.** Two paths clash when one is the other or a directory above it, ASCII case ignored (`clash`). The first clashing pair, in the order given, refuses the tree. The reader refuses the same pairs first (`E0129`).
+- **Placements.** Otherwise the tree is every `(part, entry)`, part by part and entry by entry; the engine places entry `k` of part `i` at part `i`'s path followed by the entry's path.
+- **No commands are inferred**: only `bin` exposes any.
+
 ## Claims
 
 `names`, `p`, `g` range over all inputs. `cand` is the candidate set of step 3.
@@ -108,6 +116,9 @@ The preference is a strict partial order, not a total one. It has to be partial:
 | `TREE-3` | All commands come from the first non-empty tier of `bin/`, root, `usr/bin/`, and the result does not depend on entry order | lean | `Gripsack.Kernel.Tree.commands_one_tier`, `Gripsack.Kernel.Tree.commands_perm` |
 | `TREE-4` | Conformance: on the 27 archive listings the rule gives the pinned strip and commands for 25, adds `flashfetch` for fastfetch and gives none for flyline | test | `crates/gripsack-kernel/tests/corpus.rs::trees` |
 | `TREE-5` | A bare download is stored executable and exposed as one command exactly when its bytes are an ELF executable or start with `#!`; any other file is stored plain and exposes none | test | `crates/gripsack-engine/tests/infer.rs::bare_download_kind` |
+| `TREE-6` | When `assemble` gives a tree, it is every entry of every part, each once, part by part in the order given | lean | `Gripsack.Kernel.Parts.assemble_tree`, `Gripsack.Kernel.Parts.placements_mem`, `Gripsack.Kernel.Parts.placements_nodup` |
+| `TREE-7` | For the same parts in another order, `assemble` refuses exactly when it refused, and the placed (path, entry) pairs are a permutation of the first; placements of two parts whose paths do not clash are never one path, case ignored | lean | `Gripsack.Kernel.Parts.assemble_perm`, `Gripsack.Kernel.Parts.placed_disjoint`, `Gripsack.Kernel.Parts.assemble_tree`, `Gripsack.Kernel.Parts.placed_eq`, `Gripsack.Kernel.Parts.assemble_clash_iff`, `Gripsack.Kernel.Parts.clean_iff` |
+| `TREE-8` | `assemble` refuses exactly when two part paths clash: one is the other or a directory above it, ASCII case ignored; the pair it names is the first such | lean | `Gripsack.Kernel.Parts.assemble_clash_iff` |
 
 The corpora are `tests/corpus/assets/` and `tests/corpus/trees/`, taken from `research/492-package-sources`. A prototype of exactly this rule gives the same result as the research script on all 244 releases it was built against; releases appended since are recorded by the rule itself.
 

@@ -213,6 +213,10 @@ pub enum Source {
     },
     /// `url = "URL"`: a download over `https`.
     Url(HttpsUrl),
+    /// `url = { PATH = "URL", … }`: one tree made of several downloads over
+    /// `https`, each placed at its path (#633). Never empty, and no two
+    /// paths clash (`gripsack_kernel::parts::clash`).
+    UrlParts(Map<RelPath, HttpsUrl>),
     /// `path = "PATH"`: a directory or file of the workspace.
     Path(RelPath),
 }

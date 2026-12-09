@@ -10,6 +10,7 @@
 # manifest.md
 
 # lock.md
+LOCK-22 #726
 
 # store.md
 

@@ -286,3 +286,106 @@ fn a_failed_effect_leaves_no_object_or_a_complete_one() {
         assert_eq!(objects(&fs), [digest.to_string()]);
     }
 }
+
+/// The two parts served as the lock pinned them.
+fn serving_parts() -> MemNet {
+    MemNet::new()
+        .serve(support::FONT_URL, support::font())
+        .serve(support::PACKAGE_URL, support::package())
+}
+
+#[test]
+fn parts_become_one_tree_at_their_paths() {
+    let fs = MemFs::new();
+    let home = home(&fs).unwrap();
+    let digest = support::parts_in(&fs, &serving_parts(), &home, &support::parts(), None).unwrap();
+    assert_eq!(objects(&fs), [digest.to_string()]);
+    assert!(staged(&fs).is_empty());
+    finished(&fs).unwrap();
+    assert!(object::verify(&digest, Area::Shared, &home, &fs).unwrap());
+    // The bare font at its path, plain; the archive as the directory there.
+    assert_eq!(mode(&fs, &format!("{digest}/fonts/Regular.ttf")), 0o444);
+    assert_eq!(mode(&fs, &format!("{digest}/fonts")), 0o555);
+    assert_eq!(mode(&fs, &format!("{digest}/packages/pkg/lib.typ")), 0o444);
+    assert_eq!(
+        mode(&fs, &format!("{digest}/packages/pkg/doc/README")),
+        0o444
+    );
+    // The order the parts are given in does not reach the tree.
+    let again = MemFs::new();
+    let mut reversed = support::parts();
+    reversed.reverse();
+    assert_eq!(
+        support::parts_in(
+            &again,
+            &serving_parts(),
+            &support::home(&again).unwrap(),
+            &reversed,
+            None
+        )
+        .unwrap(),
+        digest
+    );
+    // A tree the store holds is not requested again.
+    let net = serving_parts();
+    assert_eq!(
+        support::parts_in(&fs, &net, &home, &support::parts(), Some(&digest)).unwrap(),
+        digest
+    );
+    assert!(net.requests().is_empty());
+}
+
+// claim: STORE-17
+#[test]
+fn part_with_wrong_bytes_is_refused() {
+    let clean = MemFs::new();
+    let digest = support::parts_in(
+        &clean,
+        &serving_parts(),
+        &home(&clean).unwrap(),
+        &support::parts(),
+        None,
+    )
+    .unwrap();
+    // Upstream serves other bytes for the second part: it is refused
+    // before it is unpacked, and no object of the tool is published, also
+    // with the first part already unpacked.
+    let net = MemNet::new()
+        .serve(support::FONT_URL, support::font())
+        .serve(support::PACKAGE_URL, b"other bytes");
+    for tree in [Some(&digest), None] {
+        let fs = MemFs::new();
+        let home = home(&fs).unwrap();
+        refused(
+            support::parts_in(&fs, &net, &home, &support::parts(), tree),
+            "E0301",
+            &fs,
+        );
+    }
+    // Parts that are each right but assemble to another tree than the lock
+    // names are not published either.
+    let fs = MemFs::new();
+    let home = support::home(&fs).unwrap();
+    refused(
+        support::parts_in(
+            &fs,
+            &serving_parts(),
+            &home,
+            &support::parts(),
+            Some(&Sha256::of(b"x")),
+        ),
+        "E0302",
+        &fs,
+    );
+    // Paths that clash are refused before anything is requested.
+    let fs = MemFs::new();
+    let home = support::home(&fs).unwrap();
+    let net = serving_parts();
+    let clash = vec![
+        support::part("Fonts", support::FONT_URL, &support::font()),
+        support::part("fonts/x", support::PACKAGE_URL, &support::package()),
+    ];
+    assert!(support::parts_in(&fs, &net, &home, &clash, None).is_err());
+    assert!(net.requests().is_empty());
+    assert!(objects(&fs).is_empty());
+}

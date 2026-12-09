@@ -5,7 +5,7 @@
 //! path (`LOCK-6`). A tool that still has the block it was read from is
 //! written from those bytes (`LOCK-7`, `LOCK-8`).
 
-use super::model::{Lock, LockedTool, PLATFORM, Package, Platform};
+use super::model::{Lock, LockedTool, PLATFORM, Package, Part, Platform};
 use crate::model::Source;
 
 const HEADER: &str = "# gripsack.lock. Written by grip; do not edit.\nversion = 1\n";
@@ -85,6 +85,8 @@ pub(super) fn source(tool: &LockedTool) -> String {
         Source::Conda { package } => format!("conda:{package}"),
         Source::Git { url } => format!("git:{url}"),
         Source::Url(url) => format!("url:{url}"),
+        // The parts are in the platform table.
+        Source::UrlParts(_) => "url:".to_owned(),
         Source::Path(path) => format!("path:{path}"),
     };
     match &tool.requirement {
@@ -109,7 +111,7 @@ fn block(out: &mut String, tool: &LockedTool) {
         Source::Github { .. } | Source::Conda { .. } => {
             entry(out, "version", &quoted(&tool.version));
         }
-        Source::Url(_) | Source::Path(_) => {
+        Source::Url(_) | Source::UrlParts(_) | Source::Path(_) => {
             if !tool.version.is_empty() {
                 entry(out, "version", &quoted(&tool.version));
             }
@@ -169,6 +171,17 @@ fn platform(out: &mut String, platform: &Platform, solved: bool) {
             line(out, &format!("  {},", self::package(package)));
         });
         line(out, "]");
+    }
+    // In ascending order of path, whatever order they were fetched in.
+    let mut parts: Vec<&Part> = platform.parts.iter().collect();
+    parts.sort_by(|a, b| a.path.cmp(&b.path));
+    for part in parts {
+        out.push('\n');
+        line(out, &format!("[[tool.{PLATFORM}.part]]"));
+        entry(out, "path", &quoted(part.path.as_str()));
+        entry(out, "url", &quoted(part.url.as_str()));
+        entry(out, "sha256", &quoted(&part.sha256.to_string()));
+        entry(out, "strip", &part.strip.to_string());
     }
 }
 

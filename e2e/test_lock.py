@@ -10,7 +10,7 @@ import tomllib
 
 import pytest
 from conftest import grip
-from github import API, ENTERPRISE, Github, Release
+from github import API, ENTERPRISE, FILES, Github, Release
 
 HELLO = "acme/hello"
 EXTRA = "acme/extra"
@@ -347,3 +347,89 @@ def test_shared_release_cooldown(sandbox, github, status, headers):
     assert sorted(path.split("/")[3] for host, path, _, _ in github.requests if host == API) == admitted
     assert any(host == ENTERPRISE and "/assets/" in path for host, path, _, _ in github.requests)
     assert lock.read_bytes() == before and not (directory / "gripsack.lock.tmp").exists()
+
+
+def tar_gz(top: str, files: dict[str, bytes]) -> bytes:
+    """A gzipped tar of `files` under one top-level directory `top`."""
+    import io
+    import tarfile
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w:gz") as tar:
+        for path, content in files.items():
+            info = tarfile.TarInfo(f"{top}/{path}")
+            info.size, info.mode, info.mtime = len(content), 0o644, 0
+            tar.addfile(info, io.BytesIO(content))
+    return archive.getvalue()
+
+
+# claim: CLI-11
+def test_url_parts(sandbox, github):
+    regular = github.serve(FILES, "/mono/v2/MartianMono-Regular.ttf", b"regular weight")
+    bold = github.serve(FILES, "/mono/v2/MartianMono-Bold.ttf", b"bold weight")
+    package = github.serve(FILES, "/preview/cetz-0.3.4.tar.gz",
+                           tar_gz("cetz", {"lib.typ": b"#let a = 1\n", "typst.toml": b"[package]\n"}))
+    tool = (
+        "[tools.assets.url]\n"
+        f'"fonts/Regular.ttf" = "{regular}"\n'
+        f'"cetz/0.3.4" = "{package}"\n'
+        f'"fonts/Bold.ttf" = "{bold}"\n'
+    )
+    dots = sandbox / "dots"
+    dots.mkdir()
+    (dots / "gripsack.toml").write_text(
+        tool + '\n[files]\n"~/.local/share/assets" = { tool = "assets" }\n')
+
+    # Three parts, sorted by path, and the same bytes on every run.
+    result = github.run("lock", cwd=dots)
+    assert result.returncode == 0, result.stderr
+    text = (dots / "gripsack.lock").read_text()
+    locked = lock_of(dots)["tool"][0]
+    assert locked["source"] == "url:"
+    platform = locked["linux-x86_64"]
+    assert [part["path"] for part in platform["part"]] == ["cetz/0.3.4", "fonts/Bold.ttf", "fonts/Regular.ttf"]
+    assert [part["strip"] for part in platform["part"]] == [1, 0, 0]
+    assert "url" not in platform and "sha256" not in platform and platform["bin"] == {}
+    (dots / "gripsack.lock").unlink()
+    assert github.run("lock", cwd=dots).returncode == 0
+    assert (dots / "gripsack.lock").read_text() == text
+
+    # One `{ tool = "NAME" }` line deploys the whole tree.
+    for args in (("init", "--home"), ("apply",)):
+        result = github.run(*args, cwd=dots)
+        assert result.returncode == 0, (args, result.stderr)
+    deployed = sandbox / ".local/share/assets"
+    assert (deployed / "fonts/Regular.ttf").read_bytes() == b"regular weight"
+    assert (deployed / "fonts/Bold.ttf").read_bytes() == b"bold weight"
+    assert (deployed / "cetz/0.3.4/lib.typ").read_bytes() == b"#let a = 1\n"
+
+    # Another machine, with an empty store, assembles the tree the lock names.
+    result = github.run("--locked", "sync", cwd=dots, env={"GRIPSACK_HOME": str(sandbox / "second")})
+    assert result.returncode == 0, result.stderr
+    assert (sandbox / "second/store" / platform["tree"]).is_dir()
+
+    # Upstream moves one part: a machine without the tree refuses it, and
+    # publishes nothing.
+    github.serve(FILES, "/mono/v2/MartianMono-Bold.ttf", b"bold weight, moved")
+    fresh = {"GRIPSACK_HOME": str(sandbox / "other-state")}
+    result = github.run("--locked", "sync", cwd=dots, env=fresh)
+    assert result.returncode != 0 and "E0301" in result.stderr, result.stderr
+    store = sandbox / "other-state/store"
+    assert not store.exists() or not any(store.iterdir())
+
+    # `update` re-pins only that part, and says so.
+    old = {part["path"]: part["sha256"] for part in platform["part"]}
+    result = github.run("update", "assets", cwd=dots)
+    assert result.returncode == 0, result.stderr
+    moved = {part["path"]: part["sha256"] for part in lock_of(dots)["tool"][0]["linux-x86_64"]["part"]}
+    assert [path for path in moved if moved[path] != old[path]] == ["fonts/Bold.ttf"]
+    assert result.stderr.startswith("     Updated assets\n"), result.stderr
+    assert f"fonts/Bold.ttf: {old['fonts/Bold.ttf'][:12]} → {moved['fonts/Bold.ttf'][:12]}\n" in result.stderr
+    assert "Regular" not in result.stderr and "cetz" not in result.stderr
+
+    # Overlapping paths, and paths equal but for case: `check` refuses both.
+    for first, second in (("fonts", "fonts/Bold.ttf"), ("Fonts/Bold.ttf", "fonts/bold.ttf")):
+        (dots / "gripsack.toml").write_text(
+            f'[tools.assets.url]\n"{first}" = "{regular}"\n"{second}" = "{bold}"\n')
+        result = github.run("check", cwd=dots)
+        assert result.returncode == 2 and "error[E0129]" in result.stderr, result.stderr
+

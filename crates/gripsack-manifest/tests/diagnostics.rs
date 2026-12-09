@@ -467,6 +467,58 @@ fn e0129_destination_given_twice_in_two_cases() {
     );
 }
 
+// claim: MAN-12
+#[test]
+fn url_parts() {
+    let tool = |table: &str| format!("[tools]\nf = {{ url = {{ {table} }} }}\n");
+    // Case-equal paths, and one inside another, cannot share one tree.
+    let diagnostic = refused(
+        &tool("\"Fonts\" = \"https://h.example/a\", \"fonts\" = \"https://h.example/b\""),
+        Code::DestinationClash,
+        "\"fonts\"",
+    );
+    assert_eq!(
+        diagnostic.help.as_deref(),
+        Some("give each part a path of its own, beside the others")
+    );
+    refused(
+        &tool("\"fonts\" = \"https://h.example/a\", \"FONTS/x.ttf\" = \"https://h.example/b\""),
+        Code::DestinationClash,
+        "\"FONTS/x.ttf\"",
+    );
+    // An empty table, a path that is not one, a URL that is not `https`.
+    refused("[tools]\nf = { url = {} }\n", Code::WrongType, "{}");
+    refused(
+        &tool("\"../a\" = \"https://h.example/a\""),
+        Code::InvalidPath,
+        "\"../a\"",
+    );
+    refused(
+        &tool("\"a\" = \"http://h.example/a\""),
+        Code::UnknownSource,
+        "\"http://h.example/a\"",
+    );
+    // `asset` has no place on a `url:` tool, made of parts or not.
+    refused(
+        "[tools]\nf = { url = { a = \"https://h.example/a\" }, asset = \"a\" }\n",
+        Code::KeyNotForSource,
+        "asset",
+    );
+    // Siblings, a name that only starts like another, `bin` and `glibc`.
+    assert!(
+        codes(&tool(
+            "\"fonts\" = \"https://h.example/a\", \"fonts-extra\" = \"https://h.example/b\", \"x/a\" = \"https://h.example/c\", \"x/b\" = \"https://h.example/d\""
+        ))
+        .is_empty()
+    );
+    assert!(
+        codes(
+            "[tools]\nf = { url = { a = \"https://h.example/a\" }, bin = [], glibc = \"2.28\" }\n"
+        )
+        .is_empty()
+    );
+}
+
 #[test]
 fn every_error_is_collected_and_sorted_by_position() {
     let text = "[home]\nkeep = 1\n[tools]\nA = \"conda:a\"\nb = \"npm:b\"\n[env]\nPATH = \"x\"\n";

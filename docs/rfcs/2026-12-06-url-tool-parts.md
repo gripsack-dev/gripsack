@@ -2,10 +2,10 @@
 rfc: "2026-12-06-url-tool-parts"
 title: "One url: tool made of several downloads"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [Claude Opus 5.5]
 created: 2026-12-06
-updated: 2026-12-06
+updated: 2026-12-09
 issue: https://github.com/gripsack-dev/gripsack/issues/633
 milestone: "1.1: authoring comfort"
 supersedes: []
@@ -71,3 +71,12 @@ After approval, use a fixture server with two bare files and one `.tar.gz`. `gri
 2026-12-06: Proposed for owner review in 1.1, from the 1.0.0 porting feedback (item 15). No decision or implementation.
 
 2026-12-06: **Accepted by the owner** for 1.1, as written. Users of the 1.0.0 port asked for it repeatedly; the design keeps the lock version, the kernel decision tables and the store unchanged. Implementation tracked in #633.
+
+2026-12-09: **Implemented** (#729, #730, #731, #732). As built:
+
+- The kernel's `parts::assemble` takes each part's path and the number of its entries, and returns placements `(part, entry)` in part order, or the first clashing pair. The engine joins each placement's part path with that entry's own path. Lean: the placements are exactly every entry of every part, once (`placements_mem`, `placements_nodup`); the placed paths are pairwise disjoint (`placed_disjoint`); a clash is reported exactly when two paths are equal or nested with ASCII case folded (`assemble_clash_iff`); and whether the parts clash, and the multiset of placed paths, do not depend on the order of the parts (`assemble_perm`). Four mutants are killed: dropping the last part, accepting a prefix, a later part overwriting, case-sensitive comparison.
+- Case is folded for ASCII only, as `Destination` does for `E0129`. The reader and the lock reader both call the kernel's `clash`, so the lock refuses clashing parts that a hand-edited file might hold (`E0202`, the block cannot be used).
+- A part inherits the tree rule: `strip` is inferred per part and written per part. A bare part is renamed to its path's last component; the URL's last segment plays no part.
+- `inferred = ["strip"]` (plus `abi` when found) is written for a tool with parts, `version` is empty, and `update` prints `PATH: OLD → NEW` with the first 12 hex digits of each `sha256`, `-` for a part added or removed.
+- Parts are fetched one after another in `sync`/`apply` and `lock`. Parallel fetching of parts is left to #635.
+- `LOCK-22` (a 1.0 reader refuses a block with parts as `E0202`) is pending on the old-reader harness of #726.

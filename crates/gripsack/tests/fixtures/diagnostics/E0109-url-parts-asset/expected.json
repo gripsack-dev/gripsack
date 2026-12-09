@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0109","severity":"error","message":"`asset` is not valid for a `url` tool","file":"gripsack.toml","start":133,"end":138,"line":2,"column":126,"notes":[],"help":"remove it; `asset` belongs to `github` tools"}]}

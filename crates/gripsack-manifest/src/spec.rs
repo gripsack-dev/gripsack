@@ -85,6 +85,15 @@ pub fn digest(m: &Manifest, name: &ToolName, tool: &Tool) -> SpecDigest {
         Source::Git { url } => frame.field(3, url.as_str()),
         Source::Url(url) => frame.field(4, url.as_str()),
         Source::Path(path) => frame.field(5, path.as_str()),
+        // The pairs in ascending order of path (the map's own order), so
+        // the order of the table does not enter.
+        Source::UrlParts(parts) => {
+            frame.count(6, parts.len());
+            for (path, url) in parts.iter() {
+                frame.field(6, path.as_str());
+                frame.field(6, url.as_str());
+            }
+        }
     }
     frame.optional(tool.version.as_ref().map(|version| version.as_str()));
     frame.optional(tool.asset.as_ref().map(|asset| asset.as_str()));
@@ -134,6 +143,7 @@ pub fn digest(m: &Manifest, name: &ToolName, tool: &Tool) -> SpecDigest {
         | Source::Conda { .. }
         | Source::Git { .. }
         | Source::Url(_)
+        | Source::UrlParts(_)
         | Source::Path(_) => {
             frame.absent();
             frame.absent();

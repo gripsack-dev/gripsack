@@ -123,6 +123,23 @@ pub struct Platform {
     pub host_libraries: Vec<String>,
     /// Every package of a Conda solve.
     pub packages: Vec<Package>,
+    /// The parts of a `url:` tool made of parts (#633), in ascending order
+    /// of path; empty for every other tool.
+    pub parts: Vec<Part>,
+}
+
+/// One part of a `url:` tool made of parts: a download placed at `path` in
+/// the tool's tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Part {
+    /// Where the part is placed in the tree.
+    pub path: RelPath,
+    /// Upstream's URL of the download, never a mirror's.
+    pub url: HttpsUrl,
+    /// Of the download.
+    pub sha256: Sha256,
+    /// How many leading directories of the archive are dropped.
+    pub strip: u32,
 }
 
 /// One package of a Conda solve.

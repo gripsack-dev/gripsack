@@ -91,9 +91,11 @@ pub(super) fn visit<'a, F: Fs, N: Net, P>(
                         });
                         worker.map_or(Pending::Serial, Pending::Download)
                     }
-                    Bring::Download(..) | Bring::Git { .. } | Bring::Conda(_) | Bring::Nothing => {
-                        Pending::Serial
-                    }
+                    Bring::Download(..)
+                    | Bring::Git { .. }
+                    | Bring::Conda(_)
+                    | Bring::Parts(..)
+                    | Bring::Nothing => Pending::Serial,
                 })
                 .collect();
             let mut result = Ok(());

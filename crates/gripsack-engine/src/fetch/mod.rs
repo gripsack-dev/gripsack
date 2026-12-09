@@ -12,6 +12,7 @@ pub mod elf;
 pub mod git;
 pub mod limits;
 pub mod mirrors;
+pub mod parts;
 pub mod platform;
 pub mod unpack;
 pub(crate) mod workers;

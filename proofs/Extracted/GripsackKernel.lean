@@ -5434,6 +5434,301 @@ def mirror.sent
                     then ok token
                     else ok none
 
+/-- [gripsack_kernel::parts::Part]
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 19:0-22:1
+    Visibility: public -/
+structure parts.Part where
+  path : alloc.vec.Vec (alloc.vec.Vec Std.U8)
+  entries : Std.Usize
+
+/-- [gripsack_kernel::parts::Assembled]
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 26:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive parts.Assembled where
+| Tree : alloc.vec.Vec (Std.Usize × Std.Usize) → parts.Assembled
+| Clash : Std.Usize → Std.Usize → parts.Assembled
+
+/-- [gripsack_kernel::parts::between]:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 41:0-43:1 -/
+def parts.between
+  (byte : Std.U8) (low : Std.U8) (high : Std.U8) : Result Bool := do
+  if byte >= low
+  then ok (byte <= high)
+  else ok false
+
+/-- [gripsack_kernel::parts::fold]:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 32:0-38:1
+    Visibility: public -/
+def parts.fold (byte : Std.U8) : Result Std.U8 := do
+  let b ← parts.between byte 65#u8 90#u8
+  if b
+  then byte + 32#u8
+  else ok byte
+
+/-- [gripsack_kernel::parts::same_folded]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 51:4-58:1
+    Visibility: public -/
+@[rust_loop_body]
+def parts.same_folded_loop.body
+  (a : Slice Std.U8) (b : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len a
+  if i < i1
+  then
+    let i2 ← Slice.index_usize a i
+    let i3 ← parts.fold i2
+    let i4 ← Slice.index_usize b i
+    let i5 ← parts.fold i4
+    if i3 != i5
+    then ok (done false)
+    else let i6 ← i + 1#usize
+         ok (cont i6)
+  else ok (done true)
+
+/-- [gripsack_kernel::parts::same_folded]: loop 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 51:4-58:1
+    Visibility: public -/
+@[rust_loop]
+def parts.same_folded_loop
+  (a : Slice Std.U8) (b : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => parts.same_folded_loop.body a b i1)
+    i
+
+/-- [gripsack_kernel::parts::same_folded]:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 46:0-58:1
+    Visibility: public -/
+def parts.same_folded (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
+  let i := Slice.len a
+  let i1 := Slice.len b
+  if i != i1
+  then ok false
+  else parts.same_folded_loop a b 0#usize
+
+/-- [gripsack_kernel::parts::leads]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 67:4-74:1
+    Visibility: public -/
+@[rust_loop_body]
+def parts.leads_loop.body
+  (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len a
+  if i < i1
+  then
+    let v ← Slice.index_usize a i
+    let s := alloc.vec.Vec.deref v
+    let v1 ← Slice.index_usize b i
+    let s1 := alloc.vec.Vec.deref v1
+    let b1 ← parts.same_folded s s1
+    if b1
+    then let i2 ← i + 1#usize
+         ok (cont i2)
+    else ok (done false)
+  else ok (done true)
+
+/-- [gripsack_kernel::parts::leads]: loop 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 67:4-74:1
+    Visibility: public -/
+@[rust_loop]
+def parts.leads_loop
+  (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => parts.leads_loop.body a b i1)
+    i
+
+/-- [gripsack_kernel::parts::leads]:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 62:0-74:1
+    Visibility: public -/
+def parts.leads
+  (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8)) :
+  Result Bool
+  := do
+  let i := Slice.len a
+  let i1 := Slice.len b
+  if i > i1
+  then ok false
+  else parts.leads_loop a b 0#usize
+
+/-- [gripsack_kernel::parts::clash]:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 78:0-80:1
+    Visibility: public -/
+def parts.clash
+  (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8)) :
+  Result Bool
+  := do
+  let b1 ← parts.leads a b
+  if b1
+  then ok true
+  else parts.leads b a
+
+/-- [gripsack_kernel::parts::clashing_after]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 85:4-92:1 -/
+@[rust_loop_body]
+def parts.clashing_after_loop.body
+  (items : Slice parts.Part) (i : Std.Usize) (j : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.Usize))
+  := do
+  let i1 := Slice.len items
+  if j < i1
+  then
+    let p ← Slice.index_usize items i
+    let s := alloc.vec.Vec.deref p.path
+    let p1 ← Slice.index_usize items j
+    let s1 := alloc.vec.Vec.deref p1.path
+    let b ← parts.clash s s1
+    if b
+    then ok (done (some j))
+    else let j1 ← j + 1#usize
+         ok (cont j1)
+  else ok (done none)
+
+/-- [gripsack_kernel::parts::clashing_after]: loop 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 85:4-92:1 -/
+@[rust_loop]
+def parts.clashing_after_loop
+  (items : Slice parts.Part) (i : Std.Usize) (j : Std.Usize) :
+  Result (Option Std.Usize)
+  := do
+  loop
+    (fun j1 => parts.clashing_after_loop.body items i j1)
+    j
+
+/-- [gripsack_kernel::parts::clashing_after]:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 83:0-92:1 -/
+def parts.clashing_after
+  (items : Slice parts.Part) (i : Std.Usize) : Result (Option Std.Usize) := do
+  let j ← i + 1#usize
+  parts.clashing_after_loop items i j
+
+/-- [gripsack_kernel::parts::clashing]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 97:4-104:1
+    Visibility: public -/
+@[rust_loop_body]
+def parts.clashing_loop.body
+  (items : Slice parts.Part) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option (Std.Usize × Std.Usize)))
+  := do
+  let i1 := Slice.len items
+  if i < i1
+  then
+    let o ← parts.clashing_after items i
+    match o with
+    | none => let i2 ← i + 1#usize
+              ok (cont i2)
+    | some j => ok (done (some (i, j)))
+  else ok (done none)
+
+/-- [gripsack_kernel::parts::clashing]: loop 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 97:4-104:1
+    Visibility: public -/
+@[rust_loop]
+def parts.clashing_loop
+  (items : Slice parts.Part) (i : Std.Usize) :
+  Result (Option (Std.Usize × Std.Usize))
+  := do
+  loop
+    (fun i1 => parts.clashing_loop.body items i1)
+    i
+
+/-- [gripsack_kernel::parts::clashing]:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 95:0-104:1
+    Visibility: public -/
+@[reducible]
+def parts.clashing
+  (items : Slice parts.Part) : Result (Option (Std.Usize × Std.Usize)) := do
+  parts.clashing_loop items 0#usize
+
+/-- [gripsack_kernel::parts::place]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 109:4-112:5 -/
+@[rust_loop_body]
+def parts.place_loop.body
+  (i : Std.Usize) (entries : Std.Usize)
+  (out : alloc.vec.Vec (Std.Usize × Std.Usize)) (k : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.Usize × Std.Usize)) × Std.Usize)
+    (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  if k < entries
+  then
+    let out1 ← alloc.vec.Vec.push out (i, k)
+    let k1 ← k + 1#usize
+    ok (cont (out1, k1))
+  else ok (done out)
+
+/-- [gripsack_kernel::parts::place]: loop 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 109:4-112:5 -/
+@[rust_loop]
+def parts.place_loop
+  (out : alloc.vec.Vec (Std.Usize × Std.Usize)) (i : Std.Usize)
+  (entries : Std.Usize) (k : Std.Usize) :
+  Result (alloc.vec.Vec (Std.Usize × Std.Usize))
+  := do
+  loop
+    (fun (out1, k1) => parts.place_loop.body i entries out1 k1)
+    (out, k)
+
+/-- [gripsack_kernel::parts::place]:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 107:0-113:1 -/
+@[reducible]
+def parts.place
+  (out : alloc.vec.Vec (Std.Usize × Std.Usize)) (i : Std.Usize)
+  (entries : Std.Usize) :
+  Result (alloc.vec.Vec (Std.Usize × Std.Usize))
+  := do
+  parts.place_loop out i entries 0#usize
+
+/-- [gripsack_kernel::parts::assemble]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 123:4-126:5
+    Visibility: public -/
+@[rust_loop_body]
+def parts.assemble_loop.body
+  (items : Slice parts.Part) (out : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (Std.Usize × Std.Usize)) × Std.Usize)
+    (alloc.vec.Vec (Std.Usize × Std.Usize)))
+  := do
+  let i1 := Slice.len items
+  if i < i1
+  then
+    let p ← Slice.index_usize items i
+    let out1 ← parts.place out i p.entries
+    let i2 ← i + 1#usize
+    ok (cont (out1, i2))
+  else ok (done out)
+
+/-- [gripsack_kernel::parts::assemble]: loop 0:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 123:4-126:5
+    Visibility: public -/
+@[rust_loop]
+def parts.assemble_loop
+  (items : Slice parts.Part) (out : alloc.vec.Vec (Std.Usize × Std.Usize))
+  (i : Std.Usize) :
+  Result (alloc.vec.Vec (Std.Usize × Std.Usize))
+  := do
+  loop
+    (fun (out1, i1) => parts.assemble_loop.body items out1 i1)
+    (out, i)
+
+/-- [gripsack_kernel::parts::assemble]:
+    Source: 'crates/gripsack-kernel/src/parts.rs', lines 117:0-128:1
+    Visibility: public -/
+def parts.assemble (items : Slice parts.Part) : Result parts.Assembled := do
+  let o ← parts.clashing items
+  match o with
+  | none =>
+    let out ←
+      parts.assemble_loop items (alloc.vec.Vec.new (Std.Usize × Std.Usize))
+        0#usize
+    ok (parts.Assembled.Tree out)
+  | some p => let (i, j) := p
+              ok (parts.Assembled.Clash i j)
+
 /-- [gripsack_kernel::prefix::Arrival]
     Source: 'crates/gripsack-kernel/src/prefix.rs', lines 9:0-16:1
     Visibility: public -/

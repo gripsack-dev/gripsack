@@ -161,9 +161,11 @@ pub(crate) fn object_of(locked: &LockedTool) -> Option<Sha256> {
                 .iter()
                 .map(|package| &package.sha256),
         )),
-        Source::Github { .. } | Source::Git { .. } | Source::Url(_) | Source::Path(_) => {
-            locked.platform.tree
-        }
+        Source::Github { .. }
+        | Source::Git { .. }
+        | Source::Url(_)
+        | Source::UrlParts(_)
+        | Source::Path(_) => locked.platform.tree,
     }
 }
 
