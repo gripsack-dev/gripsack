@@ -115,3 +115,9 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [Deploy a link to an unmanaged absolute path](2026-12-05-external-symlink.md) | accepted | not-started | [#613](https://github.com/gripsack-dev/gripsack/issues/613) |
 | — | [State the glibc of the machines that apply an environment](2026-12-06-environment-glibc.md) | accepted | not-started | [#632](https://github.com/gripsack-dev/gripsack/issues/632) |
 | — | [One url: tool made of several downloads](2026-12-06-url-tool-parts.md) | accepted | not-started | [#633](https://github.com/gripsack-dev/gripsack/issues/633) |
+| — | [grip add and grip remove edit the file as you would have typed it](2026-12-09-add-and-remove.md) | draft | not-started | [#486](https://github.com/gripsack-dev/gripsack/issues/486) |
+| — | [grip adopt copies a home file into the workspace and leaves the apply to you](2026-12-09-adopt-into-home.md) | draft | not-started | [#487](https://github.com/gripsack-dev/gripsack/issues/487) |
+| — | [A Conda prefix records its own tree, and doctor checks it](2026-12-09-conda-prefix-record.md) | draft | not-started | [#709](https://github.com/gripsack-dev/gripsack/issues/709) |
+| — | [An [env] value can name a path inside a tool](2026-12-09-env-tool-paths.md) | draft | not-started | [#539](https://github.com/gripsack-dev/gripsack/issues/539) |
+| — | [One exclude list for every [files] tree](2026-12-09-shared-exclude.md) | draft | not-started | [#713](https://github.com/gripsack-dev/gripsack/issues/713) |
+| — | [A [files] entry can copy out of a tool's tree](2026-12-09-tool-copy.md) | draft | not-started | [#711](https://github.com/gripsack-dev/gripsack/issues/711) |
