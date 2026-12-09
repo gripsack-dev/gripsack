@@ -24,6 +24,8 @@ pub type GlibcProbe = fn() -> Option<(u32, u32)>;
 
 #[derive(Debug, Clone, Default)]
 pub struct Host {
+    /// Whether the invoking process has effective UID zero. Not a user setting.
+    pub running_as_root: bool,
     variables: BTreeMap<String, OsString>,
     hooks: HookVariables,
     /// Empty until the version is known.
@@ -111,6 +113,7 @@ impl Host {
             }
         }
         Self {
+            running_as_root: false,
             variables: machine,
             hooks,
             glibc: OnceLock::new(),

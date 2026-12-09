@@ -126,6 +126,7 @@ def test_another_user_reads_links_only():
         assert result.returncode == 0, result.stderr
         result = grip("apply", "--locked", "--take-over", str(home / ".gitconfig"), cwd=dots)
         assert result.returncode == 0, result.stderr
+        assert "W0515" not in result.stderr, "a real non-root apply is not warned"
         generation = state / "generations/1"
         deployed = home / ".bashrc"
         command = home / ".local/bin/hello"

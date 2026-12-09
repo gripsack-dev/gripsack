@@ -73,6 +73,19 @@ pub fn fetch_stripped<F: Fs, N: Net, P: Spool>(
     {
         return Ok(*tree);
     }
+    let sealed = fresh_tree(request, strip, tree, caps, task)?;
+    object::publish(sealed, Area::Shared, caps.home, caps.fs)
+}
+
+/// Fetch and verify fresh bytes without treating an existing published name
+/// as a cache hit. Publication (or repair by exchange) belongs to the caller.
+pub(crate) fn fresh_tree<F: Fs, N: Net, P: Spool>(
+    request: &Fetch,
+    strip: u32,
+    tree: Option<&Sha256>,
+    caps: &FetchCaps<'_, F, N, P>,
+    task: crate::progress::Task<'_>,
+) -> Result<object::Sealed<F::Dir>, StoreError> {
     let bounds = NetLimits {
         bytes: caps.limits.download_bytes.get(),
         time: caps.time,
@@ -80,18 +93,30 @@ pub fn fetch_stripped<F: Fs, N: Net, P: Spool>(
     let body = task.during("download", || {
         download::download(caps.net, request, caps.mirrors, bounds)
     })?;
-    admit_body(body, request, strip, tree, caps, task)
+    seal_body(body, request, strip, tree, caps, task)
 }
 
 /// Admit the verified body returned by `download::download` in plan order.
 pub(crate) fn admit_body<F: Fs, N: Net, P: Spool>(
-    mut body: N::Body,
+    body: N::Body,
     request: &Fetch,
     strip: u32,
     tree: Option<&Sha256>,
     caps: &FetchCaps<'_, F, N, P>,
     task: crate::progress::Task<'_>,
 ) -> Result<Sha256, StoreError> {
+    let sealed = seal_body(body, request, strip, tree, caps, task)?;
+    object::publish(sealed, Area::Shared, caps.home, caps.fs)
+}
+
+fn seal_body<F: Fs, N: Net, P: Spool>(
+    mut body: N::Body,
+    request: &Fetch,
+    strip: u32,
+    tree: Option<&Sha256>,
+    caps: &FetchCaps<'_, F, N, P>,
+    task: crate::progress::Task<'_>,
+) -> Result<object::Sealed<F::Dir>, StoreError> {
     let staged = object::stage(caps.home, caps.fs)?;
     let name = request.name();
     let limits = caps.limits;
@@ -113,7 +138,5 @@ pub(crate) fn admit_body<F: Fs, N: Net, P: Spool>(
             .into());
         }
     };
-    let sealed = object::seal(staged, tree, caps.home, caps.fs)
-        .map_err(|error| error.through(request.via()))?;
-    object::publish(sealed, Area::Shared, caps.home, caps.fs)
+    object::seal(staged, tree, caps.home, caps.fs).map_err(|error| error.through(request.via()))
 }

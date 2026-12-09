@@ -1093,6 +1093,16 @@ fn take<F: Fs>(
 
 /// Publish an object of one entry.
 fn put<F: Fs>(fs: &F, home: &Home<F::Dir>, publish: &Publish) -> Result<Sha256, DeployError> {
+    let sealed = seal_source(fs, home, publish)?;
+    Ok(object::publish(sealed, publish.area, home, fs)?)
+}
+
+/// Stage and seal the workspace payload, leaving its published name alone.
+pub fn seal_source<F: Fs>(
+    fs: &F,
+    home: &Home<F::Dir>,
+    publish: &Publish,
+) -> Result<object::Sealed<F::Dir>, DeployError> {
     let staged = object::stage_beside(home, Area::Private, fs)?;
     let written = match &publish.body {
         Body::Link { target } => fs.symlink(staged.root(), &publish.name, target),
@@ -1107,8 +1117,7 @@ fn put<F: Fs>(fs: &F, home: &Home<F::Dir>, publish: &Publish) -> Result<Sha256, 
         object::abandon(staged, home, fs);
         return Err(error.into());
     }
-    let sealed = object::seal(staged, None, home, fs)?;
-    Ok(object::publish(sealed, publish.area, home, fs)?)
+    Ok(object::seal(staged, None, home, fs)?)
 }
 
 /// Every object `generation` names is in the store: a rollback restores

@@ -5796,6 +5796,30 @@ def publication.decide_commit
   then ok publication.Commit.Vacuous
   else publication.admit_publication facts
 
+/-- [gripsack_kernel::repair::Decision]
+    Source: 'crates/gripsack-kernel/src/repair.rs', lines 7:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive repair.Decision where
+| Unavailable : repair.Decision
+| WrongTree : repair.Decision
+| Exchange : repair.Decision
+
+/-- [gripsack_kernel::repair::decide]:
+    Source: 'crates/gripsack-kernel/src/repair.rs', lines 15:0-26:1
+    Visibility: public -/
+def repair.decide
+  (expected : ids.Digest) (candidate : Option ids.Digest) :
+  Result repair.Decision
+  := do
+  match candidate with
+  | none => ok repair.Decision.Unavailable
+  | some tree =>
+    let b ← ids.Digest.same expected tree
+    if b
+    then ok repair.Decision.Exchange
+    else ok repair.Decision.WrongTree
+
 /-- [gripsack_kernel::retention::Pins]
     Source: 'crates/gripsack-kernel/src/retention.rs', lines 25:0-32:1
     Visibility: public -/

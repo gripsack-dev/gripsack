@@ -52,6 +52,8 @@ pub enum Finding {
     Manifest { generation: u64, why: String },
     /// `E0508`: a generation names an object the store does not hold.
     Missing { generation: u64, object: Sha256 },
+    /// A `path:` slot points outside the store to a live workspace source.
+    MissingSource { generation: u64, path: PathBuf },
     /// `E0508`: a record of `roots/displaced/` names an object the store does
     /// not hold: the file it kept is lost.
     Lost { destination: String, object: Sha256 },
@@ -115,6 +117,7 @@ impl Checkup {
                 Finding::Mode { .. }
                 | Finding::Manifest { .. }
                 | Finding::Missing { .. }
+                | Finding::MissingSource { .. }
                 | Finding::Lost { .. }
                 | Finding::Root { .. } => None,
             })
@@ -141,6 +144,8 @@ pub struct Repaired {
     pub checkup: Checkup,
     /// The corrupt objects removed.
     pub removed: Vec<(Sha256, Area)>,
+    /// Deployed tree names replaced by a verified candidate, without a gap.
+    pub replaced: Vec<(Sha256, Area)>,
     /// The corrupt objects kept, and why.
     pub kept: Vec<(Sha256, Area, Kept)>,
     /// What stopped processes had left under `staging/` and beside the
@@ -328,11 +333,8 @@ fn generations<F: FsRead>(
                 continue;
             }
         };
-        if let Some(object) = stage::missing(fs, &opened.path, &generation)? {
-            checkup.findings.push(Finding::Missing {
-                generation: number,
-                object,
-            });
+        if let Some(finding) = missing(fs, &opened.path, number, &generation)? {
+            checkup.findings.push(finding);
         }
         if visited.contains(&Some(number)) {
             beside(fs, &opened.path, home, &generation, &mut checkup.left)?;
@@ -340,6 +342,33 @@ fn generations<F: FsRead>(
         read.push((number, generation));
     }
     Ok(read)
+}
+
+fn missing<F: FsRead>(
+    fs: &F,
+    state: &Path,
+    number: u64,
+    generation: &Generation,
+) -> io::Result<Option<Finding>> {
+    let Some(object) = stage::missing(fs, state, generation)? else {
+        return Ok(None);
+    };
+    for slot in generation.slots.iter().filter(|slot| slot.object == object) {
+        if let Some(path) = slot.source.as_deref().map(Path::new)
+            && path.is_absolute()
+            && !path.starts_with(state)
+            && !stage::there(fs, path)?
+        {
+            return Ok(Some(Finding::MissingSource {
+                generation: number,
+                path: path.to_owned(),
+            }));
+        }
+    }
+    Ok(Some(Finding::Missing {
+        generation: number,
+        object,
+    }))
 }
 
 /// A temporary that stands beside a destination of `generation`.
@@ -641,10 +670,9 @@ pub fn verify<F: FsRead, L: Locks>(
 /// `grip doctor --repair`: under the lifecycle and store locks held
 /// exclusively, check everything with `--store`, then remove each corrupt
 /// object as `gc` removes one: renamed into `staging/`, then swept with
-/// what stopped processes left. An object that is the only copy of a file
-/// of the user's, or that a destination of the current generation needs
-/// and no command would stage again, is kept and reported ([`Kept`]). A
-/// tool's tree goes: the next `sync` or `apply` fetches it again.
+/// what stopped processes left. A deployed tree is exchanged only when
+/// `candidate` supplies verified bytes, otherwise kept and reported
+/// ([`Kept`]). Displaced originals stay put.
 ///
 /// # Errors
 ///
@@ -655,13 +683,14 @@ pub fn repair<F: Fs, L: Locks>(
     state: &State<F::Dir>,
     home: &Path,
     locks: &L,
+    mut candidate: impl FnMut(&Generation, Sha256, Area) -> Option<object::Sealed<F::Dir>>,
 ) -> Result<Repaired, DeployError> {
     let _lifecycle = deploy::lifecycle(locks)?;
-    let _store = locks.exclusive(&name(STORE_LOCK)?)?;
+    let store = object::repair_guard(locks)?;
     let Some(opened) = open(fs, state.path())? else {
         return Ok(Repaired::default());
     };
-    let (checkup, generations, records) = examine(fs, &opened, home, true)?;
+    let (mut checkup, generations, records) = examine(fs, &opened, home, true)?;
     let mut theirs: BTreeSet<Sha256> = records.iter().map(|record| record.object).collect();
     for (_, generation) in &generations {
         theirs.extend(
@@ -675,24 +704,32 @@ pub fn repair<F: Fs, L: Locks>(
         Phase::Settled { current } => current.into_iter().collect(),
         Phase::Converging { from, to } => vec![to, from],
     };
-    let mut deployed: BTreeMap<Sha256, u64> = BTreeMap::new();
+    // Without the active manifests we cannot classify any tree as unused.
+    for number in visited.iter().copied().filter(|n| *n != 0) {
+        if !generations.iter().any(|(known, _)| *known == number) {
+            if !checkup
+                .findings
+                .iter()
+                .any(|f| matches!(f, Finding::Manifest { generation, .. } if *generation == number))
+            {
+                checkup.findings.push(Finding::Manifest {
+                    generation: number,
+                    why: "it is missing".into(),
+                });
+            }
+            return Ok(Repaired {
+                checkup,
+                ..Repaired::default()
+            });
+        }
+    }
+    let mut deployed = BTreeMap::new();
     for (number, generation) in generations
         .iter()
         .filter(|(number, _)| visited.contains(number))
     {
-        let tools: BTreeSet<Sha256> = generation
-            .tools
-            .iter()
-            .filter_map(|(_, tree)| *tree)
-            .collect();
-        for slot in &generation.slots {
-            let mut named = vec![slot.object];
-            if let Some(source) = &slot.source {
-                named.extend(inventory::named_in(source));
-            }
-            for object in named.into_iter().filter(|object| !tools.contains(object)) {
-                deployed.entry(object).or_insert(*number);
-            }
+        for object in inventory::pins(generation).0 {
+            deployed.entry(object).or_insert((*number, generation));
         }
     }
     let mut repaired = Repaired {
@@ -700,16 +737,26 @@ pub fn repair<F: Fs, L: Locks>(
         ..Repaired::default()
     };
     for (object, area) in repaired.checkup.corrupt() {
-        if theirs.contains(&object) {
+        if area == Area::Private && theirs.contains(&object) {
             repaired.kept.push((object, area, Kept::Theirs));
-        } else if let Some(number) = deployed.get(&object) {
-            repaired.kept.push((object, area, Kept::Deployed(*number)));
+        } else if let Some(&(number, generation)) = deployed.get(&object) {
+            if store.replace(
+                object,
+                candidate(generation, object, area),
+                area,
+                state.home(),
+                fs,
+            )? {
+                repaired.replaced.push((object, area));
+            } else {
+                repaired.kept.push((object, area, Kept::Deployed(number)));
+            }
         } else {
             sweep::retire(fs, state.home(), state.home().root(area), &object.name()?)?;
             repaired.removed.push((object, area));
         }
     }
-    if !repaired.removed.is_empty() {
+    if !repaired.removed.is_empty() || !repaired.replaced.is_empty() {
         let layout = deploy::layout(fs, state)?;
         object::sweep(state.home(), fs, &[&layout.generations, state.envs()])?;
         repaired.checkup.left.retain(|left| match left {
@@ -719,6 +766,23 @@ pub fn repair<F: Fs, L: Locks>(
             }
             Left::Unfinished(_) | Left::Beside { .. } | Left::Retained { .. } => true,
         });
+    }
+    // A missing deployed leaf may have been restored by exchanging its
+    // parent tree. Only revisit generations that were already incomplete.
+    if !repaired.replaced.is_empty() {
+        let mut findings = Vec::new();
+        for finding in repaired.checkup.findings {
+            if let Finding::Missing {
+                generation: number, ..
+            } = &finding
+                && let Some((_, generation)) = generations.iter().find(|(n, _)| n == number)
+            {
+                findings.extend(missing(fs, state.path(), *number, generation)?);
+            } else {
+                findings.push(finding);
+            }
+        }
+        repaired.checkup.findings = findings;
     }
     Ok(repaired)
 }

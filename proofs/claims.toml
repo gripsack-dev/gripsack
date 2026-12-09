@@ -366,6 +366,16 @@ mutants = ["publication-overwrites-published", "publication-below-floor", "publi
 
 [[claim]]
 crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/repair.rs"
+function = "decide"
+lean = "gripsack_kernel.repair.decide"
+theorems = ["Gripsack.Kernel.Repair.decide_spec"]
+total = "Gripsack.Kernel.Repair.decide_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["repair-wrong-tree-exchanged"]
+
+[[claim]]
+crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/retention.rs"
 function = "newest"
 lean = "gripsack_kernel.retention.newest"

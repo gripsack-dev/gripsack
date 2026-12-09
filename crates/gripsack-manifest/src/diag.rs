@@ -193,6 +193,8 @@ pub enum Code {
     NoInterpreter = 513,
     /// `E0514`: 1.0 state layout entries remain without a format marker.
     DamagedState = 514,
+    /// `W0515`: read-only store modes do not prevent writes by root.
+    RunningAsRoot = 515,
     /// `E0601`: a store object does not match its digest (`doctor --store`).
     CorruptObject = 601,
     /// `E0602`: a generation's manifest is missing or cannot be read; `gc` deleted nothing.
@@ -268,6 +270,7 @@ impl Code {
         Code::KeptDisplaced,
         Code::NoInterpreter,
         Code::DamagedState,
+        Code::RunningAsRoot,
         Code::CorruptObject,
         Code::UnreadableManifest,
         Code::UnreadableRoot,
@@ -321,7 +324,8 @@ impl Code {
             | Code::CondaScripts
             | Code::KeptUnexpected
             | Code::NoAtomicExchange
-            | Code::KeptDisplaced => Severity::Warning,
+            | Code::KeptDisplaced
+            | Code::RunningAsRoot => Severity::Warning,
             Code::TomlSyntax
             | Code::UnknownKey
             | Code::WrongType
