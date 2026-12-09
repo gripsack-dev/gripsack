@@ -93,6 +93,7 @@ const SCENES: &[(&str, Set)] = &[
         home_workspace(scene);
     }),
     ("E0126-files-source", home_workspace),
+    ("E0516-external-target", home_workspace),
     ("E0211-ambiguous-asset", |scene| {
         scene.serve_file(world::RELEASES, "releases.json");
     }),
@@ -307,6 +308,42 @@ const SCENES: &[(&str, Set)] = &[
                 &world::dir(&scene.fs, STATE),
                 &Name::new("current").unwrap(),
                 Path::new("generations/2"),
+            )
+            .unwrap();
+    }),
+    // The current generation links `~/.local/bin/clangd` to a path that
+    // is not there (#613): an advisory, and the only thing doctor says.
+    ("W0517-dangling-target", |scene| {
+        home_workspace(scene);
+        gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();
+        let target = "/opt/corp/bin/clangd";
+        let descriptor = gripsack_engine::deploy::stage::external_descriptor(target);
+        for (leaf, bytes) in [
+            ("kind", &b"external-link-v1"[..]),
+            ("target", target.as_bytes()),
+        ] {
+            world::file(
+                &scene.fs,
+                &format!("{STATE}/store/{descriptor}/{leaf}"),
+                bytes,
+                0o444,
+            );
+        }
+        let manifest = format!(
+            r#"{{"format": 1, "env": null, "slots": [{{"destination": "~/.local/bin/clangd", "mode": "link", "object": "{descriptor}", "exec": false, "private": false, "source": "{STATE}/store/{descriptor}", "external_target": "{target}"}}]}}"#
+        );
+        world::file(
+            &scene.fs,
+            &format!("{STATE}/generations/1/manifest"),
+            manifest.as_bytes(),
+            0o600,
+        );
+        scene
+            .fs
+            .symlink(
+                &world::dir(&scene.fs, STATE),
+                &Name::new("current").unwrap(),
+                Path::new("generations/1"),
             )
             .unwrap();
     }),

@@ -908,3 +908,435 @@ fn state_another_release_wrote_is_refused_and_left_as_it_was() {
         open_state(&fs, Path::new(STATE)).unwrap();
     }
 }
+
+// ---- external links (#613) -------------------------------------------------
+
+mod external {
+    use super::support::deploy::*;
+    use gripsack_engine::deploy::stage::{self, Planned};
+    use gripsack_engine::deploy::{self, Applied, Consent, DeployCaps, DeployError, lifecycle};
+    use gripsack_engine::env::open_state;
+    use gripsack_engine::gc::{self, GcCaps};
+    use gripsack_engine::port::{
+        Fs, FsRead, MemDir, MemFile, MemFs, MemLocks, MemSpawn, Metadata, Name, Permissions,
+    };
+    use gripsack_manifest::diag::Sources;
+    use gripsack_manifest::home::{WorkspaceListing, home_plan};
+    use std::io;
+    use std::path::{Path, PathBuf};
+    use std::sync::Mutex;
+
+    /// The components of the targets: no command may ask the port about
+    /// one of them, so none follows or reads a target.
+    const SENTINELS: [&str; 3] = ["sentinel-dir", "never-read-tool", "never-read-other"];
+    pub const TARGET: &str = "/opt/sentinel-dir/never-read-tool";
+    pub const OTHER: &str = "/opt/sentinel-dir/never-read-other";
+
+    /// `MemFs`, with every name it is asked about written down.
+    pub struct Watched<'a> {
+        pub fs: &'a MemFs,
+        pub asked: Mutex<Vec<(&'static str, String)>>,
+    }
+
+    impl<'a> Watched<'a> {
+        pub fn new(fs: &'a MemFs) -> Self {
+            Self {
+                fs,
+                asked: Mutex::new(Vec::new()),
+            }
+        }
+
+        fn note(&self, op: &'static str, name: &Name) {
+            let text = name.as_os_str().to_string_lossy().into_owned();
+            if SENTINELS.contains(&text.as_str()) {
+                self.asked.lock().unwrap().push((op, text));
+            }
+        }
+
+        /// What was asked about a target, by operation.
+        pub fn asked(&self) -> Vec<(&'static str, String)> {
+            self.asked.lock().unwrap().clone()
+        }
+    }
+
+    impl FsRead for Watched<'_> {
+        type Dir = MemDir;
+        type File = MemFile;
+        fn root(&self) -> io::Result<MemDir> {
+            self.fs.root()
+        }
+        fn open_dir(&self, parent: &MemDir, name: &Name) -> io::Result<MemDir> {
+            self.note("open_dir", name);
+            self.fs.open_dir(parent, name)
+        }
+        fn open_file_with_metadata(
+            &self,
+            parent: &MemDir,
+            name: &Name,
+        ) -> io::Result<(MemFile, Metadata)> {
+            self.note("open_file", name);
+            self.fs.open_file_with_metadata(parent, name)
+        }
+        fn read_file(&self, file: &MemFile) -> io::Result<Vec<u8>> {
+            self.fs.read_file(file)
+        }
+        fn read_link(&self, parent: &MemDir, name: &Name) -> io::Result<PathBuf> {
+            self.note("read_link", name);
+            self.fs.read_link(parent, name)
+        }
+        fn metadata(&self, parent: &MemDir, name: &Name) -> io::Result<Metadata> {
+            self.note("metadata", name);
+            self.fs.metadata(parent, name)
+        }
+        fn read_dir(&self, dir: &MemDir) -> io::Result<Vec<Name>> {
+            self.fs.read_dir(dir)
+        }
+    }
+
+    impl Fs for Watched<'_> {
+        fn scratch_nonce(&self) -> io::Result<u64> {
+            self.fs.scratch_nonce()
+        }
+        fn create_dir(&self, parent: &MemDir, name: &Name, mode: Permissions) -> io::Result<()> {
+            self.note("create_dir", name);
+            self.fs.create_dir(parent, name, mode)
+        }
+        fn remove_dir(&self, parent: &MemDir, name: &Name) -> io::Result<()> {
+            self.note("remove_dir", name);
+            self.fs.remove_dir(parent, name)
+        }
+        fn create_file(
+            &self,
+            parent: &MemDir,
+            name: &Name,
+            mode: Permissions,
+        ) -> io::Result<MemFile> {
+            self.note("create_file", name);
+            self.fs.create_file(parent, name, mode)
+        }
+        fn write(&self, file: &mut MemFile, bytes: &[u8]) -> io::Result<()> {
+            self.fs.write(file, bytes)
+        }
+        fn set_mode(&self, file: &MemFile, mode: Permissions) -> io::Result<()> {
+            self.fs.set_mode(file, mode)
+        }
+        fn set_dir_mode(&self, dir: &MemDir, mode: Permissions) -> io::Result<()> {
+            self.fs.set_dir_mode(dir, mode)
+        }
+        fn sync_file(&self, file: &MemFile) -> io::Result<()> {
+            self.fs.sync_file(file)
+        }
+        fn sync_dir(&self, dir: &MemDir) -> io::Result<()> {
+            self.fs.sync_dir(dir)
+        }
+        fn rename(&self, a: &MemDir, from: &Name, b: &MemDir, to: &Name) -> io::Result<()> {
+            self.note("rename", from);
+            self.note("rename", to);
+            self.fs.rename(a, from, b, to)
+        }
+        fn rename_noreplace(
+            &self,
+            a: &MemDir,
+            from: &Name,
+            b: &MemDir,
+            to: &Name,
+        ) -> io::Result<()> {
+            self.note("rename", from);
+            self.note("rename", to);
+            self.fs.rename_noreplace(a, from, b, to)
+        }
+        fn exchange(&self, a: &MemDir, first: &Name, b: &MemDir, second: &Name) -> io::Result<()> {
+            self.note("exchange", first);
+            self.note("exchange", second);
+            self.fs.exchange(a, first, b, second)
+        }
+        fn unlink(&self, parent: &MemDir, name: &Name) -> io::Result<()> {
+            self.note("unlink", name);
+            self.fs.unlink(parent, name)
+        }
+        fn symlink(&self, parent: &MemDir, name: &Name, target: &Path) -> io::Result<()> {
+            self.note("symlink", name);
+            self.fs.symlink(parent, name, target)
+        }
+        fn hard_link(&self, a: &MemDir, from: &Name, b: &MemDir, to: &Name) -> io::Result<()> {
+            self.note("hard_link", from);
+            self.note("hard_link", to);
+            self.fs.hard_link(a, from, b, to)
+        }
+    }
+
+    /// What `planned` gives for `[files]` with one external link.
+    pub fn planned<F: FsRead>(
+        fs: &F,
+        destination: &str,
+        target: &str,
+    ) -> Result<Planned, DeployError> {
+        let text = format!("[files]\n\"{destination}\" = {{ symlink = \"{target}\" }}\n");
+        let mut sources = Sources::new();
+        let m = gripsack_manifest::read(sources.add("gripsack.toml", &text), &text).unwrap();
+        let lock_text = "version = 1\n";
+        let lock =
+            gripsack_manifest::lock::read(sources.add("gripsack.lock", lock_text), lock_text)
+                .unwrap();
+        let plan = home_plan(&m, &lock, None, &WorkspaceListing::new()).unwrap();
+        stage::planned(
+            fs,
+            &plan,
+            Path::new(STATE),
+            Path::new(HOME),
+            Path::new(WORKSPACE),
+        )
+    }
+
+    pub fn with_caps<F: Fs<Dir = MemDir>, T>(
+        fs: &F,
+        run: impl FnOnce(&DeployCaps<'_, F, MemSpawn>) -> T,
+    ) -> T {
+        let state = open_state(fs, Path::new(STATE)).unwrap();
+        let host = host();
+        let spawn = MemSpawn::new();
+        let caps = DeployCaps {
+            fs,
+            spawn: &spawn,
+            state: &state,
+            host: &host,
+            home: Path::new(HOME),
+            workspace: Path::new(WORKSPACE),
+        };
+        run(&caps)
+    }
+
+    pub fn applied<F: Fs<Dir = MemDir>>(
+        fs: &F,
+        planned: Planned,
+        consent: &Consent,
+    ) -> Result<Applied, DeployError> {
+        with_caps(fs, |caps| {
+            let locks = MemLocks::new();
+            let held = lifecycle(&locks)?;
+            let (settled, _) = deploy::recover(&held, &locks, caps)?;
+            deploy::apply(&settled, planned, consent, caps)
+        })
+    }
+
+    pub fn rolled_back<F: Fs<Dir = MemDir>>(fs: &F, to: Option<u64>) -> Result<(), DeployError> {
+        with_caps(fs, |caps| {
+            let locks = MemLocks::new();
+            let held = lifecycle(&locks)?;
+            let (settled, _) = deploy::recover(&held, &locks, caps)?;
+            let converging = deploy::rollback(&settled, to, caps)?;
+            deploy::converge(converging, caps).map(|_| ())
+        })
+    }
+
+    pub fn collected<F: Fs<Dir = MemDir>>(fs: &F) {
+        with_caps(fs, |caps| {
+            let locks = MemLocks::new();
+            let held = lifecycle(&locks).unwrap();
+            let (settled, _) = deploy::recover(&held, &locks, caps).unwrap();
+            drop(held);
+            gc::collect(
+                &settled,
+                0,
+                &GcCaps {
+                    fs,
+                    state: caps.state,
+                    locks: &locks,
+                    roots: &MemLocks::new(),
+                },
+            )
+            .unwrap();
+        });
+    }
+
+    /// The two hops: `~/REST` to the generation, the generation to its
+    /// target, as text.
+    pub fn hops(fs: &MemFs, rest: &str) -> (Found, Found) {
+        let Found::Link(current) = found(fs, &format!("{STATE}/current")) else {
+            panic!("no current");
+        };
+        (
+            found(fs, &home(rest)),
+            found(fs, &format!("{STATE}/{}/home/{rest}", current.display())),
+        )
+    }
+}
+
+use external::*;
+use gripsack_engine::deploy::stage::{self, Planned};
+use gripsack_engine::port::{MemFs, MemLocks};
+use gripsack_engine::store::verify;
+use std::path::{Path, PathBuf};
+/// `check`, `plan`, `apply`, an equal `apply`, a retarget, `rollback`,
+/// recovery and `gc` with a dangling target: none asks the port about
+/// a component of a target, so none reads or follows one.
+// claim: DEP-33
+#[test]
+fn external_link_never_reads_target() {
+    let fs = world();
+    let watched = Watched::new(&fs);
+    let first = planned(&watched, "~/.local/bin/clangd", TARGET).unwrap();
+    let preview = stage::preview(&watched, Path::new(STATE), Path::new(HOME), &first).unwrap();
+    assert!(!preview.nothing());
+    applied(&watched, first.clone(), &Consent::default()).unwrap();
+    assert_eq!(
+        hops(&fs, ".local/bin/clangd"),
+        (
+            stable(".local/bin/clangd"),
+            Found::Link(PathBuf::from(TARGET))
+        )
+    );
+    let inode = |fs: &MemFs| {
+        fs.metadata(&dir(fs, &home(".local/bin")).unwrap(), &name("clangd"))
+            .unwrap()
+            .object
+    };
+    let public = inode(&fs);
+    // Equal: nothing to do, and the preview says so.
+    let preview = stage::preview(&watched, Path::new(STATE), Path::new(HOME), &first).unwrap();
+    assert!(preview.nothing(), "{preview:?}");
+    assert!(matches!(
+        applied(&watched, first, &Consent::default()).unwrap(),
+        Applied::Unchanged(_)
+    ));
+    // Another target: the public link is the same inode (T4); the
+    // generation's link is the new text.
+    let second = planned(&watched, "~/.local/bin/clangd", OTHER).unwrap();
+    applied(&watched, second, &Consent::default()).unwrap();
+    assert_eq!(inode(&fs), public);
+    assert_eq!(
+        hops(&fs, ".local/bin/clangd").1,
+        Found::Link(PathBuf::from(OTHER))
+    );
+    // Back to the first spelling, both targets missing.
+    rolled_back(&watched, Some(1)).unwrap();
+    assert_eq!(
+        hops(&fs, ".local/bin/clangd").1,
+        Found::Link(PathBuf::from(TARGET))
+    );
+    assert_eq!(inode(&fs), public);
+    collected(&watched);
+    assert_eq!(watched.asked(), Vec::new());
+    // `doctor` looks the target up, by metadata alone.
+    let checked = verify::verify(
+        &watched,
+        Path::new(STATE),
+        Path::new(HOME),
+        false,
+        &MemLocks::new(),
+    )
+    .unwrap()
+    .unwrap();
+    assert!(checked.findings.is_empty(), "{checked:?}");
+    assert_eq!(
+        checked.dangling,
+        vec![verify::Dangling {
+            destination: "~/.local/bin/clangd".into(),
+            target: TARGET.into(),
+            why: verify::Dangles::Absent,
+        }]
+    );
+    assert!(
+        watched
+            .asked()
+            .iter()
+            .all(|(op, _)| matches!(*op, "metadata" | "open_dir" | "read_link")),
+        "{:?}",
+        watched.asked()
+    );
+}
+
+/// Only the exact stable link is Gripsack's: a link made straight to
+/// the target, which resolves to the same bytes, is drift.
+// claim: DEP-34
+#[test]
+fn a_direct_link_to_the_target_is_foreign() {
+    let fs = world();
+    write(&fs, "/opt/vendor/clangd", b"#!/bin/sh\n", 0o755);
+    let symlink_at = |rest: &str, target: &str| {
+        let (parent, leaf) = rest.rsplit_once('/').unwrap();
+        write(&fs, &home(&format!("{parent}/.keep")), b"", 0o644);
+        let parent = dir(&fs, &home(parent)).unwrap();
+        let _ = fs.unlink(&parent, &name(leaf));
+        fs.symlink(&parent, &name(leaf), Path::new(target)).unwrap();
+    };
+    symlink_at(".local/bin/clangd", "/opt/vendor/clangd");
+    let plan = planned(&fs, "~/.local/bin/clangd", "/opt/vendor/clangd").unwrap();
+    // Before any generation: foreign, refused without consent.
+    assert!(matches!(
+        applied(&fs, plan.clone(), &Consent::default()).unwrap(),
+        Applied::Refused(_)
+    ));
+    // With consent, the link is taken over as a link and kept.
+    let consent = Consent {
+        all: true,
+        paths: Vec::new(),
+    };
+    applied(&fs, plan.clone(), &consent).unwrap();
+    assert_eq!(
+        found(&fs, &home(".local/bin/clangd")),
+        stable(".local/bin/clangd")
+    );
+    // Replaced by hand with the original direct link: that is what the
+    // entry displaced, not the stable link, though both name the same
+    // bytes.
+    symlink_at(".local/bin/clangd", "/opt/vendor/clangd");
+    let action = |plan: &Planned| {
+        stage::preview(&fs, Path::new(STATE), Path::new(HOME), plan)
+            .unwrap()
+            .decided
+            .into_iter()
+            .map(|decided| decided.action)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        action(&plan),
+        vec![gripsack_kernel::deploy::Action::Displace]
+    );
+    // A destination that displaced nothing: the direct link is drift.
+    let fresh = planned(&fs, "~/.local/bin/clangd-fresh", "/opt/vendor/clangd").unwrap();
+    applied(&fs, fresh.clone(), &Consent::default()).unwrap();
+    symlink_at(".local/bin/clangd-fresh", "/opt/vendor/clangd");
+    assert_eq!(action(&fresh), vec![gripsack_kernel::deploy::Action::Drift]);
+    assert_eq!(
+        found(&fs, "/opt/vendor/clangd"),
+        Found::File(b"#!/bin/sh\n".to_vec(), 0o755)
+    );
+}
+
+/// A target that is the link itself, or inside the state directory,
+/// is `E0516` before anything is written.
+#[test]
+fn a_target_in_the_state_directory_or_at_itself_is_refused() {
+    let fs = world();
+    for target in [format!("{HOME}/.tool"), format!("{STATE}/store/x/bin/tool")] {
+        let error = planned(&fs, "~/.tool", &target).unwrap_err();
+        assert_eq!(error.code(), "E0516", "{error}");
+    }
+}
+
+/// A descriptor that disagrees with its record is never served: the
+/// generation is not written and `current` does not move.
+#[test]
+fn a_mismatched_descriptor_is_refused_before_switching() {
+    let fs = world();
+    let plan = planned(&fs, "~/.tool", TARGET).unwrap();
+    let object = plan.generation.slots[0].object;
+    // Another's object under the descriptor's name.
+    write(
+        &fs,
+        &format!("{STATE}/store/{object}/kind"),
+        b"external-link-v1",
+        0o444,
+    );
+    write(
+        &fs,
+        &format!("{STATE}/store/{object}/target"),
+        b"/elsewhere",
+        0o444,
+    );
+    let error = applied(&fs, plan, &Consent::default()).unwrap_err();
+    assert_eq!(error.code(), "E0509", "{error}");
+    assert_eq!(found(&fs, &format!("{STATE}/current")), Found::Nothing);
+    assert_eq!(found(&fs, &home(".tool")), Found::Nothing);
+}

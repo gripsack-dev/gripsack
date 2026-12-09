@@ -7,8 +7,8 @@
 
 use crate::diag::{Span, Spanned};
 use crate::names::{
-    Channel, CommandName, Destination, EnvName, GitUrl, GithubHost, Glob, HookName, HttpsUrl,
-    MatchSpec, Owner, PackageName, RelPath, Repo, ToolName, UrlPrefix, VarName, Version,
+    Channel, CommandName, Destination, EnvName, ExternalTarget, GitUrl, GithubHost, Glob, HookName,
+    HttpsUrl, MatchSpec, Owner, PackageName, RelPath, Repo, ToolName, UrlPrefix, VarName, Version,
     VersionReq,
 };
 use std::collections::BTreeMap;
@@ -275,6 +275,10 @@ pub enum FileRule {
         /// `path`: the glob that picks one entry of the tool's tree, or `None` for the whole tree.
         path: Option<Glob>,
     },
+    /// `{ symlink = "/PATH" }` (1.1, #613): the destination is a link that
+    /// names an absolute path Gripsack does not manage; the target is never
+    /// read.
+    Symlink(ExternalTarget),
 }
 
 /// Where a file's content comes from.

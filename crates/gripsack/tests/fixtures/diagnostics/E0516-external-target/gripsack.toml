@@ -1,0 +1,2 @@
+[files]
+"~/.tool" = { symlink = "/home/u/.tool" }

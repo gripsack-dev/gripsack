@@ -84,6 +84,9 @@ pub(super) fn failure(error: &DeployError) -> Report {
         DeployError::NoInterpreter { .. } => {
             "install the interpreter, or change the first line of the hook"
         }
+        DeployError::ExternalTarget { .. } => {
+            "name a path outside the state directory that is not the destination; for a tool of the store use `{ tool = \"NAME\" }`"
+        }
         DeployError::State(StoreError::DamagedState) => DAMAGED_HELP,
         DeployError::State(StoreError::Predates { .. }) => PREDATES_HELP,
         DeployError::State(state) if state.chmod().is_some() => {
@@ -614,9 +617,18 @@ fn action_word(action: &Action) -> &'static str {
     }
 }
 
-/// What the workspace deploys at a destination: its kind, its source and
-/// the tool it is in, as `plan --json` names them.
-fn deployed(at: &home::DestinationPlan) -> (&'static str, String, Option<String>) {
+/// What the workspace deploys at a destination, as `plan --json` names it.
+struct Deployed {
+    kind: &'static str,
+    source: Option<String>,
+    tool: Option<String>,
+    /// An external link's target (#613); the key is left out otherwise.
+    target: Option<String>,
+}
+
+/// What the workspace deploys at a destination: its kind, its source, the
+/// tool it is in and an external link's target.
+fn deployed(at: &home::DestinationPlan) -> Deployed {
     match &at.content {
         home::Content::File { path, leaf } => {
             let kind = match leaf {
@@ -624,7 +636,12 @@ fn deployed(at: &home::DestinationPlan) -> (&'static str, String, Option<String>
                 home::Leaf::File { executable: true } => "executable",
                 home::Leaf::Link => "symlink",
             };
-            (kind, path.as_str().to_owned(), None)
+            Deployed {
+                kind,
+                source: Some(path.as_str().to_owned()),
+                tool: None,
+                target: None,
+            }
         }
         home::Content::Tool { tool, path } => {
             let inside = match path {
@@ -632,8 +649,19 @@ fn deployed(at: &home::DestinationPlan) -> (&'static str, String, Option<String>
                 home::ToolPath::Path(path) => path.as_str().to_owned(),
                 home::ToolPath::Glob(glob) => glob.to_string(),
             };
-            ("tool", inside, Some(tool.to_string()))
+            Deployed {
+                kind: "tool",
+                source: Some(inside),
+                tool: Some(tool.to_string()),
+                target: None,
+            }
         }
+        home::Content::External { target } => Deployed {
+            kind: "external-link",
+            source: None,
+            tool: None,
+            target: Some(target.as_str().to_owned()),
+        },
     }
 }
 
@@ -652,12 +680,15 @@ fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
                 .destinations
                 .iter()
                 .find(|at| at.destination.as_str() == decided.destination);
-            let (kind, source, tool) = match at.map(deployed) {
-                Some((kind, source, tool)) => (Some(kind), Some(source), tool),
-                None => (None, None, None),
+            let (kind, source, tool, target) = match at.map(deployed) {
+                Some(found) => (Some(found.kind), found.source, found.tool, found.target),
+                None => (None, None, None, None),
             };
+            let target = target
+                .map(|target| format!(",\"target\":{}", render::quoted(&target)))
+                .unwrap_or_default();
             format!(
-                "{{\"destination\":{},\"action\":\"{}\",\"mode\":\"{}\",\"kind\":{},\"source\":{},\"tool\":{},\"takes_over\":{},\"unprobed\":{}}}",
+                "{{\"destination\":{},\"action\":\"{}\",\"mode\":\"{}\",\"kind\":{},\"source\":{},\"tool\":{}{target},\"takes_over\":{},\"unprobed\":{}}}",
                 render::quoted(&decided.destination),
                 action_word(&decided.action),
                 decided.mode.word(),

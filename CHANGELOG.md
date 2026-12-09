@@ -6,6 +6,23 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+**A `[files]` link to a path Gripsack does not manage.** Porters kept
+`ln -sfn /opt/vendor/bin/clangd ~/.local/bin/clangd` in a hook, outside
+generations. Now:
+
+```toml
+[files]
+"~/.local/bin/clangd" = { symlink = "/opt/vendor/bin/clangd" }
+```
+
+The link is deployed, taken over and rolled back like any destination; its
+target is never read, so it may be missing. `plan --json` shows it as
+`kind: "external-link"` with its `target`. `grip doctor` warns (`W0517`, exit
+0) when the target of a current link is not there; `E0516` refuses a target
+that is the link itself or inside the state directory. A file that uses the
+key needs Gripsack 1.1, and the state it writes is read by 1.0.x as an
+ordinary link (#613).
+
 ## [1.0.4] — Fixes from real deployments
 
 Upgrade from 1.0.3. No format changes: the file, lock and state written by

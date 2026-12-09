@@ -597,6 +597,7 @@ mod commands {
                 displaced: None,
                 command: false,
                 source,
+                external_target: None,
             });
             publish.push(file);
         }
@@ -891,6 +892,7 @@ mod installed {
                 displaced: None,
                 command: false,
                 source,
+                external_target: None,
             });
             publish.push(file);
         }

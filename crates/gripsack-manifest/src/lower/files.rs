@@ -6,11 +6,11 @@
 use super::{Lower, home, invalid};
 use crate::diag::{Code, Diagnostic, Span, Spanned};
 use crate::model::{FileRule, Map, Origin};
-use crate::names::{Destination, Glob, RelPath, ToolName};
+use crate::names::{Destination, ExternalTarget, Glob, RelPath, ToolName};
 use crate::syntax::{Table, Value};
 use std::collections::BTreeMap;
 
-const FORMS: &str = "write \"link\", \"copy\" or \"block\", or a table: `{ link = \"PATH\" }`, `{ copy = \"PATH\" }`, `{ block = \"PATH\" }` or `{ tool = \"NAME\" }`";
+const FORMS: &str = "write \"link\", \"copy\" or \"block\", or a table: `{ link = \"PATH\" }`, `{ copy = \"PATH\" }`, `{ block = \"PATH\" }`, `{ tool = \"NAME\" }` or `{ symlink = \"/PATH\" }`";
 
 pub(super) fn lower(
     l: &mut Lower,
@@ -98,9 +98,10 @@ fn destination(
     Some(destination)
 }
 
-/// `{ link | copy | block = "path", exclude = […] }` or `{ tool = "NAME", path = "glob" }`.
+/// `{ link | copy | block = "path", exclude = […] }`, `{ tool = "NAME", path = "glob" }`
+/// or `{ symlink = "/PATH" }`.
 fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> {
-    let mut modes: Vec<_> = ["link", "copy", "block", "tool"]
+    let mut modes: Vec<_> = ["link", "copy", "block", "tool", "symlink"]
         .iter()
         .filter_map(|mode| Some((*mode, table.take(mode)?)))
         .collect();
@@ -112,7 +113,7 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
             l.report(
                 Diagnostic::new(
                     Code::WrongType,
-                    format!("the entry of `{destination}` has none of `link`, `copy`, `block` and `tool`"),
+                    format!("the entry of `{destination}` has none of `link`, `copy`, `block`, `tool` and `symlink`"),
                 )
                 .at(table.span)
                 .help(FORMS),
@@ -132,6 +133,18 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
         }
     };
     let text = l.string(entry.value, &format!("`{mode}`"));
+    if mode == "symlink" {
+        l.unknown(table, &format!("the entry of `{destination}`"), "`symlink`");
+        let text = text?;
+        return ExternalTarget::new(&text.value)
+            .map_err(|why| {
+                l.report(invalid(Code::InvalidPath, "link target", &text, why).help(
+                    "write the absolute path the link names, such as `\"/opt/vendor/bin/clangd\"`",
+                ))
+            })
+            .ok()
+            .map(FileRule::Symlink);
+    }
     let rule = if mode == "tool" {
         let path = table
             .take("path")

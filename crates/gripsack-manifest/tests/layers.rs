@@ -261,6 +261,7 @@ fn rows(plan: &HomePlan) -> Vec<(String, Mode, String, Option<String>)> {
             let from = match &d.content {
                 Content::File { path, .. } => path.to_string(),
                 Content::Tool { tool, .. } => format!("tool:{tool}"),
+                Content::External { target } => format!("symlink:{target}"),
             };
             (
                 d.destination.to_string(),

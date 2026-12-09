@@ -210,6 +210,42 @@ impl RelPath {
     }
 }
 
+text_newtype!(
+    /// The target of an external link (`{ symlink = "/PATH" }`, #613): an
+    /// absolute normalized path, kept as text and never read. No `~`,
+    /// variable or glob is expanded, so none is written.
+    ExternalTarget
+);
+
+impl ExternalTarget {
+    /// Accepts the target of an external link.
+    ///
+    /// # Errors
+    ///
+    /// `text` is not absolute, is `/` alone, ends with `/`, has an empty, `.` or `..` component, a NUL, `~`, `$` or a glob character.
+    pub fn new(text: &str) -> Checked<Self> {
+        let Some(rest) = text.strip_prefix('/') else {
+            return Err(Invalid(
+                "the target of a link is an absolute path, from `/`",
+            ));
+        };
+        if rest.is_empty() {
+            return Err(Invalid("`/` alone is not a target"));
+        }
+        if rest.ends_with('/') {
+            return Err(Invalid("it ends with `/`"));
+        }
+        if text.contains('~') || text.contains('$') {
+            return Err(Invalid("`~` and `$` are not expanded: write the path"));
+        }
+        if text.contains(['*', '?', '[']) {
+            return Err(Invalid("a glob is not expanded: write one path"));
+        }
+        rest.split('/').try_for_each(component)?;
+        Ok(ExternalTarget(text.to_owned()))
+    }
+}
+
 /// Where a file is deployed: `~/` and a relative path, or an absolute
 /// normalized path.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

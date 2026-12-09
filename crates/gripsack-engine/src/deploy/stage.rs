@@ -190,11 +190,23 @@ fn located<F: FsRead>(fs: &F, path: &Path) -> io::Result<Option<(F::Dir, Name, O
 
 // ---- the generation a plan asks for ----------------------------------------
 
-/// The content of an object of one entry.
+/// The content of an object of one entry, or an external link's
+/// descriptor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Body {
-    File { bytes: Vec<u8>, executable: bool },
-    Link { target: PathBuf },
+    File {
+        bytes: Vec<u8>,
+        executable: bool,
+    },
+    Link {
+        target: PathBuf,
+    },
+    /// The descriptor of an external link (#613): a tree of two regular
+    /// files, `kind` holding [`EXTERNAL_KIND`] and `target` the target's
+    /// text, never a link and never a byte of the target.
+    External {
+        target: String,
+    },
 }
 
 impl Body {
@@ -207,8 +219,31 @@ impl Body {
             Body::Link { target } => Node::Link {
                 target: target.as_os_str().as_encoded_bytes().to_vec(),
             },
+            Body::External { target } => Node::File {
+                executable: false,
+                content: Sha256::of(target.as_bytes()),
+            },
         }
     }
+}
+
+/// The `kind` of an external link's descriptor.
+pub const EXTERNAL_KIND: &[u8] = b"external-link-v1";
+
+/// The digest of the descriptor of an external link to `target`: two
+/// entries, which no object of one entry has (#613).
+pub fn external_descriptor(target: &str) -> Sha256 {
+    let file = |path: &str, bytes: &[u8]| crate::store::tree::Entry {
+        path: path.as_bytes().to_vec(),
+        node: Node::File {
+            executable: false,
+            content: Sha256::of(bytes),
+        },
+    };
+    crate::store::tree::digest_of(vec![
+        file("kind", EXTERNAL_KIND),
+        file("target", target.as_bytes()),
+    ])
 }
 
 /// An object stage publishes: the tree of one entry `name`.
@@ -221,7 +256,10 @@ pub struct Publish {
 
 impl Publish {
     pub fn digest(&self) -> Sha256 {
-        one(&self.name, self.body.node())
+        match &self.body {
+            Body::External { target } => external_descriptor(target),
+            Body::File { .. } | Body::Link { .. } => one(&self.name, self.body.node()),
+        }
     }
 
     /// Where it is, below the state directory.
@@ -234,6 +272,9 @@ impl Publish {
             Area::Shared => "store",
             Area::Private => "private",
         };
+        if matches!(self.body, Body::External { .. }) {
+            return format!("{root}/{tree}");
+        }
         format!("{root}/{tree}/{}", self.name.as_os_str().to_string_lossy())
     }
 }
@@ -431,6 +472,7 @@ fn destination<F: FsRead>(
     plan: &HomePlan,
     at: &DestinationPlan,
     state: &Path,
+    home: &Path,
     workspace: &Path,
 ) -> Result<(Slot, Option<Publish>), DeployError> {
     let text = at.destination.as_str();
@@ -440,10 +482,6 @@ fn destination<F: FsRead>(
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, text.to_owned()))?;
     let name = Name::new(final_name).map_err(io::Error::from)?;
     let mode = mode(at.mode);
-    let source_path = match &at.content {
-        Content::File { path, .. } => workspace.join(path.as_str()),
-        Content::Tool { tool, path } => tool_path(fs, plan, tool, path, state, workspace)?,
-    };
     let mut slot = Slot {
         destination: text.to_owned(),
         mode,
@@ -453,6 +491,25 @@ fn destination<F: FsRead>(
         displaced: None,
         command: at.command,
         source: None,
+        external_target: None,
+    };
+    let source_path = match &at.content {
+        Content::File { path, .. } => workspace.join(path.as_str()),
+        Content::Tool { tool, path } => tool_path(fs, plan, tool, path, state, workspace)?,
+        Content::External { target } => {
+            external(&at.destination, target.as_str(), home, state)?;
+            let publish = Publish {
+                area: Area::Shared,
+                name,
+                body: Body::External {
+                    target: target.as_str().to_owned(),
+                },
+            };
+            slot.object = publish.digest();
+            slot.source = Some(state.join(publish.path()).to_string_lossy().into_owned());
+            slot.external_target = Some(target.as_str().to_owned());
+            return Ok((slot, Some(publish)));
+        }
     };
     let tool_link = matches!(at.content, Content::Tool { .. }) && mode == Mode::Link;
     if tool_link {
@@ -519,6 +576,37 @@ fn destination<F: FsRead>(
     Ok((slot, Some(publish)))
 }
 
+/// `E0516`: an external link's target that is its own destination, or a
+/// path under the state directory, as written: an external link is not a
+/// store pin. Nothing is resolved (#613).
+fn external(
+    destination: &gripsack_manifest::names::Destination,
+    target: &str,
+    home: &Path,
+    state: &Path,
+) -> Result<(), DeployError> {
+    let at = match destination.under_home() {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(destination.as_str()),
+    };
+    let target_path = Path::new(target);
+    if target_path == at {
+        return Err(DeployError::ExternalTarget {
+            destination: destination.to_string(),
+            target: target.to_owned(),
+            why: "it is the link itself",
+        });
+    }
+    if target_path.starts_with(state) {
+        return Err(DeployError::ExternalTarget {
+            destination: destination.to_string(),
+            target: target.to_owned(),
+            why: "it is inside the state directory, which Gripsack manages",
+        });
+    }
+    Ok(())
+}
+
 /// Whether `path` is an executable file of this machine, following links.
 fn executable<F: FsRead>(fs: &F, path: &Path) -> io::Result<bool> {
     let mut path = path.to_path_buf();
@@ -565,7 +653,7 @@ pub fn planned<F: FsRead>(
     let mut slots = Vec::new();
     let mut publish = Vec::new();
     for at in &plan.destinations {
-        let (slot, object) = destination(fs, plan, at, state, workspace)?;
+        let (slot, object) = destination(fs, plan, at, state, home, workspace)?;
         slots.push(slot);
         publish.extend(object);
     }
@@ -1105,6 +1193,14 @@ pub fn seal_source<F: Fs>(
 ) -> Result<object::Sealed<F::Dir>, DeployError> {
     let staged = object::stage_beside(home, Area::Private, fs)?;
     let written = match &publish.body {
+        Body::External { target } => {
+            let write = |name: &str, bytes: &[u8]| -> io::Result<()> {
+                let mut file = fs.create_file(staged.root(), &Name::new(name)?, FILE)?;
+                fs.write(&mut file, bytes)?;
+                fs.set_mode(&file, FILE)
+            };
+            write("kind", EXTERNAL_KIND).and_then(|()| write("target", target.as_bytes()))
+        }
         Body::Link { target } => fs.symlink(staged.root(), &publish.name, target),
         Body::File { bytes, executable } => fs
             .create_file(staged.root(), &publish.name, FILE)
@@ -1204,6 +1300,46 @@ pub fn missing<F: FsRead>(
     Ok(None)
 }
 
+/// The descriptor of an external link is in the store, is the object the
+/// slot names, and holds exactly `target`: a generation is never served
+/// from a digest read as a path, nor from a descriptor that disagrees with
+/// its record (#613). Only the descriptor is read, never the target.
+///
+/// # Errors
+///
+/// `InvalidData` for a descriptor that is missing, corrupt or another's.
+pub fn described<F: FsRead>(fs: &F, state: &Path, slot: &Slot, target: &str) -> io::Result<()> {
+    let refused = |why: &str| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "the link of `{}` to `{target}` is not served: {why}",
+                slot.destination
+            ),
+        )
+    };
+    let expected = state.join("store").join(slot.object.to_string());
+    if slot.source.as_deref() != Some(expected.to_string_lossy().as_ref())
+        || external_descriptor(target) != slot.object
+    {
+        return Err(refused("its record does not name its descriptor"));
+    }
+    let mut reached = workspace::reach(fs, &expected)
+        .map_err(|_| refused("its descriptor is not in the store"))?;
+    let dir = reached
+        .dirs
+        .pop()
+        .ok_or_else(|| refused("its descriptor is not in the store"))?;
+    let read = |name: &str| -> io::Result<Vec<u8>> { fs.read(&dir, &Name::new(name)?) };
+    if crate::store::tree::digest(fs, &dir)? != slot.object
+        || read("kind")? != EXTERNAL_KIND
+        || read("target")? != target.as_bytes()
+    {
+        return Err(refused("its descriptor is corrupt"));
+    }
+    Ok(())
+}
+
 /// Write `generations/N`: built under `staging/`, given its modes, synced,
 /// and renamed into place, so one that exists is complete.
 fn write_generation<F: Fs>(
@@ -1230,6 +1366,15 @@ fn write_generation<F: Fs>(
             let (Mode::Link, Some(source), Some(served)) = (slot.mode, &slot.source, slot.served())
             else {
                 continue;
+            };
+            // An external link names its target as written, once the
+            // descriptor it is published as says the same (#613).
+            let source = match &slot.external_target {
+                Some(target) => {
+                    described(fs, state.path(), slot, target)?;
+                    target
+                }
+                None => source,
             };
             let mut parts: Vec<&str> = served.split('/').collect();
             let Some(leaf) = parts.pop() else {

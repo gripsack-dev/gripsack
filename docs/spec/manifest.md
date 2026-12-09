@@ -26,7 +26,7 @@ pub struct Manifest {
 pub struct Tool { pub source: Source, pub version: Option<VersionReq>, pub asset: Option<Glob>,
                   pub bin: Option<Vec<Bin>>, pub with: Vec<MatchSpec>, pub channels: Vec<Channel>, pub glibc: Option<Version> }
 pub enum Source { Github { host: Option<GithubHost>, owner: Owner, repo: Repo }, Conda { package: PackageName }, Git { url: GitUrl }, Url(HttpsUrl), Path(RelPath) }
-pub enum FileRule { Link(Origin), Copy(Origin), Block(Origin), Tool { tool: ToolName, path: Option<Glob> } }
+pub enum FileRule { Link(Origin), Copy(Origin), Block(Origin), Tool { tool: ToolName, path: Option<Glob> }, Symlink(ExternalTarget) }
 pub enum Origin { Mirror, Workspace { path: RelPath, exclude: Vec<Glob> } }   // "link" is Link(Mirror)
 
 pub fn resolve(m: &Manifest, lock: &Lock, env: Option<&EnvName>, host: &HostFacts) -> Result<ResolvedEnv, Report>;
@@ -39,7 +39,7 @@ pub struct HomePlan { pub env: Option<EnvName>, pub destinations: Vec<Destinatio
                       pub mirrors: Vec<(UrlPrefix, UrlPrefix)>, pub warnings: Vec<Diagnostic> }
 pub struct DestinationPlan { pub destination: Destination, pub mode: Mode, pub content: Content, pub command: bool,
                              pub layer: Option<EnvName>, pub span: Option<Span> }
-pub enum Content { File { path: RelPath, leaf: Leaf }, Tool { tool: ToolName, path: ToolPath } }   // a file of the workspace, or a tool's tree or an entry of it
+pub enum Content { File { path: RelPath, leaf: Leaf }, Tool { tool: ToolName, path: ToolPath }, External { target: ExternalTarget } }   // a file of the workspace, a tool's tree or an entry of it, or an external link's target
 pub enum ToolPath { Root, Path(RelPath), Glob(Glob) }                        // the engine finds a glob's one match in the tree (E0126)
 pub struct HookPlan { pub name: HookName, pub script: RelPath, pub interpreter: Interpreter, pub env: Vec<(VarName, HookVar)>, pub layer: Option<EnvName> }
 pub enum Interpreter { Environment { tool: ToolName, path: RelPath }, Machine { program: String, argument: Option<String> } }
@@ -72,6 +72,15 @@ PATH = "~/bin"
 **Another GitHub.** `{ github = "OWNER/REPO", host = "ghe.corp.example" }` names a repository on a GitHub Enterprise Server. The host is part of the source, so it is in the spec digest and in the lock. It is a name and nothing else: a scheme, a port, a path or a user is `E0111`, and so is `github.com`, which is what no `host` means. A token is never written here ([store.md](store.md), Credentials). `host` on any other source is `E0109`.
 
 **`[defaults]`.** `libc = "musl" | "gnu"` is the preference of [select.md](select.md). `glibc = "2.28"` is the glibc the lock is made for, on whatever machine it is made ([lock.md](lock.md)): the default of a tool's own `glibc`, which a `conda:` tool solves for and a `github:` or `url:` tool may not exceed. A tool's `glibc` on a `git:` or `path:` source is `E0109`.
+
+**An external link** (1.1, #613, [RFC](../rfcs/2026-12-05-external-symlink.md)). `{ symlink = "/PATH" }` deploys a link to a path Gripsack does not manage, such as a vendor's program or a script of another checkout:
+
+```toml
+[files]
+"~/.local/bin/clangd" = { symlink = "/opt/corp/bin/clangd" }
+```
+
+The value is an `ExternalTarget`: an absolute normalized path, kept as written and never read, which may not exist yet. A relative path, `~`, `$`, a glob character (`*`, `?`, `[`), an empty, `.` or `..` component, a trailing `/`, a NUL and `/` alone are `E0106`. The table takes no other key (`exclude` is `E0102`; `link`, `copy`, `block` or `tool` beside it is `E0103`). The destination follows every rule of other `[files]` keys, the hidden-file and clash checks included. The target is not in `wanted`: the engine lists nothing for it. That it is the destination itself, or under the state directory, is found when the plan is staged (`E0516`, [deploy.md](deploy.md)); nothing resolves it.
 
 **No tombstones.** A key of an earlier candidate schema (`schema_version`, `[packages]`, `[profiles]`, `layout`, …) is an unknown key like any other (`E0102`). Nothing was released with those keys, so no code knows about them.
 
@@ -111,6 +120,7 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 | `MAN-6` | The RFC's three example files read, and every diagnostic code of this component has a fixture with its exact rendering | test | `crates/gripsack-manifest/tests/fixtures.rs::rfc_examples` |
 | `MAN-7` | `read` returns on every input without panicking | test | `fuzz/fuzz_targets/manifest.rs` and `crates/gripsack-manifest/tests/total.rs::arbitrary_bytes` |
 | `MAN-8` | `resolve` takes every fact about a tool from the lock; a tool missing from the lock is an error, never a default | test | `crates/gripsack-manifest/tests/resolve.rs::no_guessing` |
+| `MAN-11` | `{ symlink = "/PATH" }` lowers to an external link of that exact text, which `wanted` does not list; every other spelling of the target is `E0106`, and another key beside it is refused | test | `crates/gripsack-manifest/tests/home.rs::an_external_link_names_one_absolute_path` |
 
 ## Errors
 
