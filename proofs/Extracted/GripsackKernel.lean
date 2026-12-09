@@ -4387,7 +4387,7 @@ def deploy.same_slot (a : deploy.Slot) (b : deploy.Slot) : Result Bool := do
   else ok false
 
 /-- [gripsack_kernel::deploy::same]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 567:4-574:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 568:4-575:1
     Visibility: public -/
 @[rust_loop_body]
 def deploy.same_loop.body
@@ -4412,7 +4412,7 @@ def deploy.same_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::deploy::same]: loop 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 567:4-574:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 568:4-575:1
     Visibility: public -/
 @[rust_loop]
 def deploy.same_loop
@@ -4425,7 +4425,7 @@ def deploy.same_loop
     i
 
 /-- [gripsack_kernel::deploy::same]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 562:0-574:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 563:0-575:1
     Visibility: public -/
 def deploy.same (a : deploy.Manifest) (b : deploy.Manifest) : Result Bool := do
   if a.vacant != b.vacant

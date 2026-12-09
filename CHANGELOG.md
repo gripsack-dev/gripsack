@@ -30,6 +30,21 @@ target is never read, so it may be missing. `plan --json` shows it as
 that is the link itself or inside the state directory. A file that uses the
 key needs Gripsack 1.1, and the state it writes is read by 1.0.x as an
 ordinary link (#613).
+**A hook can watch the workspace files it reads.** A hook ran again only when
+its script, variables or tools changed, so a hook that merges
+`inputs/settings.json` into an application's own settings went stale when you
+edited the JSON. Name its inputs:
+
+```toml
+[hooks]
+merge-settings = { run = "scripts/merge", watch = ["inputs/settings.json", "inputs/fragments/**"] }
+```
+
+The bytes of the matched files are part of the hook's digest: editing,
+adding, renaming or removing one makes the hook due, and `grip plan --check`
+says so. A touch, a mode change or an unrelated file does not. Globs are
+relative to the workspace root, and `.git` is never searched. A watched link is
+refused (`E0509`). A file with `watch` needs Gripsack 1.1 to read it (#608).
 
 **Commands in another directory.** An environment can link its commands
 somewhere other than `~/.local/bin`, for a machine whose non-interactive

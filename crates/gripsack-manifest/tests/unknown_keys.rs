@@ -74,10 +74,13 @@ const TABLES: &[(&str, &[&str])] = &[
         "[environments.e.files]\n\"/x\" = { copy = \"x\", % = 1 }\n",
         &["link", "copy", "block", "tool", "exclude"],
     ),
-    ("[hooks]\nh = { run = \"h.sh\", % = 1 }\n", &["run", "env"]),
+    (
+        "[hooks]\nh = { run = \"h.sh\", % = 1 }\n",
+        &["run", "env", "watch"],
+    ),
     (
         "[environments.e.hooks]\nh = { run = \"h.sh\", % = 1 }\n",
-        &["run", "env"],
+        &["run", "env", "watch"],
     ),
     (
         "[tools]\nt = \"conda:t\"\n[hooks]\nh = { run = \"h.sh\", env = { A = { tool = \"t\", % = 1 } } }\n",

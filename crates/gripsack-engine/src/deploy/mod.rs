@@ -16,6 +16,7 @@ pub mod interpret;
 pub mod observe;
 pub mod retained;
 pub mod stage;
+pub mod watch;
 
 use crate::env::State;
 use crate::port::{Fs, FsRead, Host, Locks, Name, Spawn};

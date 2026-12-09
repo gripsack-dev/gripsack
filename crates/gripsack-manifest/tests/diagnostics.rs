@@ -490,6 +490,56 @@ fn every_error_is_collected_and_sorted_by_position() {
     assert!(starts.is_sorted());
 }
 
+/// `watch` (#608): workspace-relative globs, never into `.git`.
+#[test]
+fn hook_watch_globs() {
+    assert!(
+        codes(
+            "[hooks]\nh = { run = \"h.sh\", watch = [\"inputs/*.json\", \"frag/**\", \".env\"] }\n"
+        )
+        .is_empty()
+    );
+    assert!(codes("[hooks]\nh = { run = \"h.sh\", watch = [] }\n").is_empty());
+    assert!(codes("[environments.e.hooks]\nh = { run = \"h.sh\", watch = [\"x\"] }\n").is_empty());
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", watch = [\"/etc/app.json\"] }\n",
+        Code::InvalidGlob,
+        "\"/etc/app.json\"",
+    );
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", watch = [\"~/app.json\"] }\n",
+        Code::InvalidGlob,
+        "\"~/app.json\"",
+    );
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", watch = [\"a/../b\"] }\n",
+        Code::InvalidGlob,
+        "\"a/../b\"",
+    );
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", watch = [\"\"] }\n",
+        Code::InvalidGlob,
+        "\"\"",
+    );
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", watch = [\".git/HEAD\"] }\n",
+        Code::InvalidGlob,
+        "\".git/HEAD\"",
+    );
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", watch = [\"a**/b\"] }\n",
+        Code::InvalidGlob,
+        "\"a**/b\"",
+    );
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", watch = [1] }\n",
+        Code::WrongType,
+        "1",
+    );
+    // A `.git` below a wildcard is not reached either, and is not an error.
+    assert!(codes("[hooks]\nh = { run = \"h.sh\", watch = [\"*/.git/x\"] }\n").is_empty());
+}
+
 #[test]
 fn codes_are_stable_numbers() {
     let numbers: Vec<u16> = Code::ALL.iter().map(|code| code.number()).collect();

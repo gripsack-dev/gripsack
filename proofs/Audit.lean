@@ -143,6 +143,7 @@ def claims : List Name := [
   ``Gripsack.Kernel.Version.choose_greatest,
   ``Gripsack.Kernel.Version.admits_iff_le,
   ``Gripsack.Kernel.Deploy.decide_writes_only,
+  ``Gripsack.Kernel.Deploy.same_spec,
   ``Gripsack.Kernel.Deploy.decide_idempotent,
   ``Gripsack.Kernel.Deploy.decide_bits_are_identity,
   ``Gripsack.Kernel.Deploy.decide_ignores_other_bits,

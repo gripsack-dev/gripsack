@@ -1,13 +1,13 @@
 //! Spec: docs/spec/manifest.md
 //!
 //! `[hooks]` and `[environments.NAME.hooks]`: `name = "script"`, or
-//! `{ run = "script", env = { … } }`.
+//! `{ run = "script", env = { … }, watch = ["glob", …] }`.
 
-use super::{Lower, env, files, invalid};
+use super::{Lower, env, files, home, invalid};
 use crate::diag::{Code, Diagnostic, Spanned};
 use crate::model::{Hook, HookValue, Map};
 use crate::names::{Glob, HookName, RelPath};
-use crate::syntax::{Table, Value};
+use crate::syntax::{Node, Table, Value};
 
 pub(super) fn lower(l: &mut Lower, table: Table, place: &str) -> Map<HookName, Spanned<Hook>> {
     let mut map = Map::new();
@@ -21,6 +21,7 @@ pub(super) fn lower(l: &mut Lower, table: Table, place: &str) -> Map<HookName, S
             Value::String(text) => script(l, &Spanned::new(text, span)).map(|run| Hook {
                 run,
                 env: Map::new(),
+                watch: Vec::new(),
             }),
             Value::Table(table) => long(l, table, &entry.key.value, place),
             Value::Integer(_)
@@ -59,7 +60,15 @@ fn long(l: &mut Lower, mut table: Table, hook: &str, place: &str) -> Option<Hook
     let span = table.span;
     let run = table.take("run");
     let variables = table.take("env");
-    l.unknown(table, &format!("the hook `{hook}`"), "`run` and `env`");
+    let watch = table
+        .take("watch")
+        .map(|entry| watched(l, entry.value))
+        .unwrap_or_default();
+    l.unknown(
+        table,
+        &format!("the hook `{hook}`"),
+        "`run`, `env` and `watch`",
+    );
     let mut map = Map::new();
     if let Some(variables) = variables.and_then(|entry| l.table(entry.value, "`env`")) {
         for entry in variables.into_entries() {
@@ -100,7 +109,35 @@ fn long(l: &mut Lower, mut table: Table, hook: &str, place: &str) -> Option<Hook
     Some(Hook {
         run: script(l, &run)?,
         env: map,
+        watch,
     })
+}
+
+/// `watch`: globs over the workspace. The walk never enters a `.git`
+/// directory, so a pattern whose literal part names one could never match.
+fn watched(l: &mut Lower, node: Node) -> Vec<Spanned<Glob>> {
+    let mut kept = Vec::new();
+    for glob in home::globs(l, node, "`watch`") {
+        let through_git = glob
+            .value
+            .as_str()
+            .split('/')
+            .take_while(|part| !part.contains(['*', '?']))
+            .any(|part| part == ".git");
+        if through_git {
+            l.report(
+                Diagnostic::new(
+                    Code::InvalidGlob,
+                    format!("the glob `{}` reaches into a `.git` directory", glob.value),
+                )
+                .at(glob.span)
+                .help("watch the files of the workspace that the hook reads; `.git` is never searched"),
+            );
+        } else {
+            kept.push(glob);
+        }
+    }
+    kept
 }
 
 /// `{ tool = "NAME", path = "…" }` as a hook variable.

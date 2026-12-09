@@ -2,10 +2,10 @@
 rfc: "2026-12-05-hook-watch"
 title: "Rerun a home hook when its workspace inputs change"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [OpenAI Codex]
 created: 2026-12-05
-updated: 2026-12-06
+updated: 2026-12-09
 issue: https://github.com/gripsack-dev/gripsack/issues/608
 milestone: "1.1: authoring comfort"
 supersedes: []
@@ -48,3 +48,5 @@ After owner acceptance, require a scratch-home binary fixture: apply twice, edit
 2026-12-05: Proposed for owner review ([format notice](https://github.com/gripsack-dev/gripsack/issues/608#issuecomment-7445436467)). Not accepted; no change to the [1.0 product decision](2026-12-04-gripsack-0-7.md).
 
 2026-12-06: **Accepted by the owner** for 1.1, as written. Requested repeatedly by the rc.1 and 1.0.0 porters; #608 is their top workaround. Implementation tracked in #608.
+
+2026-12-09: **Implemented** for 1.1 (#608), as written. As built: `deploy/watch.rs` computes the digest inside `stage::planned`, so `plan` and `apply` each observe; `kernel::deploy::same` is proved to compare the rest (`DEP-28`, mutant `same-ignores-rest`); the binary fixture is `DEP-29`. The refusals are `E0509`, the code of an unreadable source, and a bad glob is `E0107`, so no new code. A change detected during a read is the opened inode or its length differing from a fresh `lstat` after the read. Not claimed: a snapshot of a live checkout, or any proof of the walk, which is tested on `MemFs` (`crates/gripsack-engine/tests/watch.rs`) and through the binary.

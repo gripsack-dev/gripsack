@@ -304,6 +304,9 @@ pub struct Hook {
     pub run: RelPath,
     /// `[hooks.NAME.env]`: the variables the script sees.
     pub env: Map<VarName, Spanned<HookValue>>,
+    /// `watch`: globs over workspace files whose bytes are part of the
+    /// hook's digest, so an edit makes it due (#608). Empty when absent.
+    pub watch: Vec<Spanned<Glob>>,
 }
 
 /// The value of a variable of a hook.

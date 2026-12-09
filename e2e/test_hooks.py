@@ -2,6 +2,7 @@
 in name order, at least once for the home they are applied to, again until
 they succeed, with the interpreter the first line names.
 """
+import json
 import os
 from pathlib import Path
 
@@ -199,3 +200,81 @@ def test_hook_launch_environment(sandbox, monkeypatch):
     assert apply().returncode == 0
     assert ran(sandbox) == ["ran"]
     assert dots.generations() == [1]
+
+
+WATCHING = (
+    '[tools]\n\n[hooks]\nmerge = { run = "hooks/merge.sh", '
+    'watch = ["inputs/settings.json", "inputs/fragments/**"] }\n'
+)
+
+
+# claim: DEP-29
+def test_a_hook_is_due_when_a_watched_input_changes(sandbox):
+    dots = Dots(sandbox, WATCHING)
+    dots.write("home/.bashrc", "x\n")
+    dots.write(
+        "hooks/merge.sh",
+        '#!/bin/sh\necho merge >> "$HOME/ran.log"\ntest ! -e "$HOME/broken"\n',
+    )
+    dots.write("inputs/settings.json", "{}\n")
+    dots.write("inputs/fragments/a.json", "a\n")
+    dots.write("notes.md", "unrelated\n")
+    assert apply().returncode == 0
+    assert apply().returncode == 0
+    assert ran(sandbox) == ["merge"]
+    assert plan_check().returncode == 0
+    generations = dots.generations()
+
+    # Unwatched edits, and a watched file rewritten with the same bytes and
+    # another mode, change nothing.
+    dots.write("notes.md", "changed\n")
+    dots.write("inputs/other.txt", "x\n")
+    dots.write("inputs/settings.json", "{}\n", 0o600)
+    assert plan_check().returncode == 0
+    assert apply().returncode == 0
+    assert ran(sandbox) == ["merge"] and dots.generations() == generations
+
+    # An edit to a watched file: due, runs once, then settled.
+    dots.write("inputs/settings.json", '{"a": 1}\n')
+    assert plan_check().returncode == 1
+    plan = json.loads(grip("plan", "--json").stdout)["plan"]
+    assert plan["nothing"] is False and "merge" in json.dumps(plan["hooks"])
+    assert apply().returncode == 0
+    assert ran(sandbox) == ["merge"] * 2
+    assert apply().returncode == 0 and plan_check().returncode == 0
+    assert ran(sandbox) == ["merge"] * 2
+
+    # Adding, renaming and removing a fragment each make it due.
+    fragment = dots.write("inputs/fragments/deeper/b.json", "b\n")
+    assert plan_check().returncode == 1 and apply().returncode == 0
+    fragment.rename(fragment.with_name("c.json"))
+    assert plan_check().returncode == 1 and apply().returncode == 0
+    (fragment.with_name("c.json")).unlink()
+    assert plan_check().returncode == 1 and apply().returncode == 0
+    assert ran(sandbox) == ["merge"] * 5
+    assert plan_check().returncode == 0
+
+    # It fails once: the generation stands and the next apply retries.
+    (sandbox / "broken").write_text("")
+    dots.write("inputs/fragments/a.json", "a2\n")
+    result = apply()
+    assert result.returncode == 3 and "E0505" in result.stderr, result.stderr
+    assert plan_check().returncode == 1
+    (sandbox / "broken").unlink()
+    assert apply().returncode == 0 and plan_check().returncode == 0
+    assert ran(sandbox) == ["merge"] * 7
+
+    # Rollback uses the retained hook: the inputs need not be there.
+    (dots.root / "inputs").rename(dots.root / "inputs.aside")
+    result = grip("rollback")
+    assert result.returncode == 0, result.stderr
+    (dots.root / "inputs.aside").rename(dots.root / "inputs")
+
+    # A watched path that is a link is refused before anything changes.
+    (dots.root / "inputs/settings.json").unlink()
+    (dots.root / "inputs/settings.json").symlink_to("other.txt")
+    current = dots.current()
+    result = apply()
+    assert result.returncode != 0 and "E0509" in result.stderr, result.stderr
+    assert "`inputs/settings.json` is a link" in result.stderr
+    assert dots.current() == current
