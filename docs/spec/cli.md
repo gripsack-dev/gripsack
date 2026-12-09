@@ -105,8 +105,9 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 | `destination` | As the manifest writes it: `~/P` or `/P` |
 | `action` | The kernel's decision: `nothing`, `install`, `displace` (what stands is kept under `private/` and the entry put there), `remove`, `restore`, `unrestored` (what was displaced cannot go back and is kept), `drift` (`apply` refuses without `--take-over`) |
 | `mode` | `link`, `copy` or `block` |
-| `kind` | What the workspace deploys there: `file`, `executable`, `symlink` or `tool`; `null` for a destination only the current generation has |
-| `source` | The path in the workspace, or in the tool's tree (`""` for the whole tree); `null` as for `kind` |
+| `kind` | What the workspace deploys there: `file`, `executable`, `symlink`, `tool` or (1.1) `external-link`; `null` for a destination only the current generation has |
+| `source` | The path in the workspace, or in the tool's tree (`""` for the whole tree); `null` as for `kind`, and for an external link |
+| `target` | (1.1) Only for `kind: "external-link"`: the path its link names, as written. Absent on every other destination |
 | `tool` | The tool, for a `{ tool }` entry and a command; else `null` |
 | `takes_over` | The action displaces what stands there: a take-over the generation records, which `apply` performs without asking again |
 | `unprobed` (of a destination) | The action depends on whether the directory keeps permission bits, which `plan` cannot tell: it is the action `apply` takes where none are kept, files compared by their bytes, and `nothing` is then false |
@@ -171,7 +172,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `E02xx` | Lock and inference | `E0201` · `E0202` · `E0211` to `E0215` · `E0220` to `E0224` ([lock.md](lock.md), [select.md](select.md)) |
 | `E03xx` | Fetch and integrity | `E0301` to `E0307`, `W0308` ([store.md](store.md)): on a solve, scripts of named Conda packages or new dependencies; after a transitive archive change, warn unless the scripts are known to be unchanged. If the old Package was collected, warn. A settled lock does not read the store for this warning |
 | `E04xx` | Environments and workspaces | `E0401` to `E0404` ([env.md](env.md)) · `E0405` `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write |
-| `E05xx` | Deployment | `E0501` to `E0509`, `W0510` to `W0512`, `E0513` to `E0514`, `W0515` (one line per `apply` with effective UID zero: read-only store modes do not protect it from root writes; [store.md](store.md#running-as-root)) ([deploy.md](deploy.md)) |
+| `E05xx` | Deployment | `E0501` to `E0509`, `W0510` to `W0512`, `E0513` to `E0514`, `W0515` (one line per `apply` with effective UID zero: read-only store modes do not protect it from root writes; [store.md](store.md#running-as-root)), `E0516` an external link names itself or the state directory, `W0517` (`doctor`) an external link's target is not found ([deploy.md](deploy.md)) |
 | `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
 | `E07xx` | Command line | `E0701` reserved command, with the release that brings it; in a release candidate or a build from source also a command of its release that it does not have yet, with what to do until then |
 | `E09xx` | Internal | `E0901` an invariant failed; this is a bug in grip |
@@ -189,6 +190,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `CLI-7` | `grip plan --check` exits 0 exactly when an `apply` at that moment would create no generation, write nothing and run no hook, and it writes nothing itself | test | `e2e/test_plan_check.py::agrees_with_apply` |
 | `CLI-8` | Discovery lists no directory: a workspace is found below a directory the user may search and not read | test | `crates/gripsack-engine/tests/discover.rs::a_workspace_below_a_directory_that_cannot_be_listed_is_found`; the adapter in `crates/gripsack-host/src/fs/real.rs::a_directory_that_is_searchable_and_not_readable_is_passed_through`; the real binary as another user in `e2e/test_discovery.py::a_workspace_below_a_directory_another_user_cannot_list` |
 | `CLI-9` | While a later tool is blocked, `lock` and `apply` flush each completed tool to stderr, plain in a pipe; only `--verbose` reports elapsed time around actual phases, and timing never changes the lock | test | `e2e/test_progress.py::progress_precedes_completion` |
+| `CLI-10` | An external link (`{ symlink = "/PATH" }`) is `kind: "external-link"` with its `target` in `plan --json`; with the real binary it starts dangling, changes nothing of `plan --check` while its target appears, changes and goes, keeps its public inode across a change of target and a rollback, is drift when replaced by a direct link and is taken over and restored as a link; `doctor` warns `W0517` with exit 0, and `gc` and `doctor --repair` leave the target as it was | test | `e2e/test_links.py::test_external_symlink`, `e2e/test_links.py::test_external_symlink_restores_a_dangling_original` |
 
 ## Errors
 

@@ -2,7 +2,7 @@
 rfc: "2026-12-05-external-symlink"
 title: "Deploy a link to an unmanaged absolute path"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [OpenAI Codex]
 created: 2026-12-05
 updated: 2026-12-06
@@ -52,3 +52,5 @@ Acceptance witness after approval: sandbox state and an absolute path **inside t
 2026-12-05: Proposed for owner review in 1.1 ([format notice](https://github.com/gripsack-dev/gripsack/issues/613#issuecomment-7445437969)). No decision or implementation.
 
 2026-12-06: **Accepted by the owner** for 1.1, as written. Requested repeatedly by the rc.1 and 1.0.0 porters; #608 is their top workaround. Implementation tracked in #613.
+
+2026-12-09: **Implemented** for 1.1 (#613, #733, #734, #735), as written. As built: `FileRule::Symlink(ExternalTarget)` and `Content::External`; the slot's `external_target`, its descriptor published as a two-file tree under `store/`, and `stage::described`, which `write_generation` calls before it makes the generation's link from the slot's text. No kernel change: `decide` sees a `link` entry whose object no live node equals, so DEP-1/2/4/7, T1 to T3 and DEP-27 hold over the unchanged translation. Codes: `E0516` (a target that is the destination or under the state directory), `W0517` (`doctor`'s advisory). Claims: `MAN-11`, `DEP-33` to `DEP-35`, `GC-12`, `CLI-10`. Readings of points the RFC leaves open, the conservative one each time: `~`, `$` and every glob character (`*`, `?`, `[`) are refused in a target rather than taken literally; the self and state-directory checks compare the written text, resolving nothing; `doctor` warns for a lookup that fails for another reason too (`could not be checked`), separate from a missing target or a loop; the take-over wording waits for #660 (1.0.5). Not yet exercised: the 1.0.4 reader on a retained 1.1 generation, which waits for the old-reader harness (#726); deploy.md states what it is expected to do.

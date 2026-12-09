@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0516","severity":"error","message":"`~/.tool` cannot be a link to `/home/u/.tool`: it is the link itself","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"name a path outside the state directory that is not the destination; for a tool of the store use `{ tool = \"NAME\" }`"}]}

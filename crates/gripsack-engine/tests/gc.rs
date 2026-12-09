@@ -619,3 +619,25 @@ fn an_environment_no_live_root_names_goes() {
     assert_eq!(prepared(), sorted(vec![named, "notes".into()]));
     assert!(collect_env(&world, 0).environments.is_empty());
 }
+
+/// An external link's target is text, never a root (#613): a target that
+/// spells `store/HEX` keeps nothing, while the link's own descriptor stays
+/// as long as a generation names it.
+// claim: GC-12
+#[test]
+fn external_target_is_not_a_root() {
+    let fs = world();
+    let unrooted = publish(&fs, Area::Shared, "tool", b"#!/bin/sh\n");
+    let target = format!("/elsewhere/store/{unrooted}/tool");
+    apply(&fs, &Plan::new().external("~/.local/bin/tool", &target)).unwrap();
+    let mut descriptor = generation_objects(&fs, 1);
+    descriptor.dedup();
+    assert_eq!(descriptor.len(), 1, "{descriptor:?}");
+    collect(&fs, 0).unwrap();
+    assert!(!held(&fs, &unrooted), "a target pinned {unrooted}");
+    assert!(held(&fs, &descriptor[0]), "the descriptor was collected");
+    assert_eq!(
+        found(&fs, &home(".local/bin/tool")),
+        stable(".local/bin/tool")
+    );
+}

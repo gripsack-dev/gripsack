@@ -84,6 +84,7 @@ fn rows(plan: &HomePlan) -> Vec<(String, Mode, String)> {
                     ToolPath::Path(path) => format!("tool:{tool}/{path}"),
                     ToolPath::Glob(glob) => format!("tool:{tool}/{glob}"),
                 },
+                Content::External { target } => format!("symlink:{target}"),
             };
             (d.destination.to_string(), d.mode, from)
         })
@@ -302,7 +303,7 @@ fn the_single_layer_rule() {
             .find(|p| p.destination.as_str() == d)
             .map(|p| match &p.content {
                 Content::File { leaf, .. } => *leaf,
-                Content::Tool { .. } => panic!("{d} is a tool's"),
+                Content::Tool { .. } | Content::External { .. } => panic!("{d} is not a file"),
             })
             .unwrap()
     };
@@ -442,4 +443,64 @@ fn path_globs() {
             "{pattern} on {path}"
         );
     }
+}
+
+/// `{ symlink = "/PATH" }` (#613): an absolute normalized path, kept as
+/// written; every other spelling is `E0106`, and it takes no other key.
+// claim: MAN-11
+#[test]
+fn an_external_link_names_one_absolute_path() {
+    let m = must_read(
+        "[files]\n\"~/.local/bin/clangd\" = { symlink = \"/opt/corp/bin/clangd\" }\n\"/etc/x\" = { symlink = \"/srv/other checkout/run.sh\" }\n",
+    );
+    let lock = {
+        let text = "version = 1\n";
+        let mut sources = Sources::new();
+        lock::read(sources.add("gripsack.lock", text), text).unwrap()
+    };
+    let plan = home_plan(&m, &lock, None, &WorkspaceListing::new()).unwrap();
+    assert_eq!(
+        rows(&plan),
+        vec![
+            (
+                "/etc/x".to_owned(),
+                Mode::Link,
+                "symlink:/srv/other checkout/run.sh".to_owned()
+            ),
+            (
+                "~/.local/bin/clangd".to_owned(),
+                Mode::Link,
+                "symlink:/opt/corp/bin/clangd".to_owned()
+            ),
+        ]
+    );
+    // Not in what the engine lists: the target is never read.
+    assert!(gripsack_manifest::home::wanted(&m).trees.is_empty());
+    for target in [
+        "relative/path",
+        "~/bin/tool",
+        "/opt/$VERSION/tool",
+        "/opt/*/tool",
+        "/opt/tool?",
+        "/opt/[ab]/tool",
+        "/opt/./tool",
+        "/opt/../tool",
+        "/opt//tool",
+        "/opt/tool/",
+        "/",
+        "",
+    ] {
+        let text = format!("[files]\n\"~/t\" = {{ symlink = \"{target}\" }}\n");
+        support::refused(&text, Code::InvalidPath, &format!("\"{target}\""));
+    }
+    support::refused(
+        "[files]\n\"~/t\" = { symlink = \"/opt/t\", link = \"x\" }\n",
+        Code::WrongType,
+        "link",
+    );
+    support::refused(
+        "[files]\n\"~/t\" = { symlink = \"/opt/t\", exclude = [\"x\"] }\n",
+        Code::UnknownKey,
+        "exclude",
+    );
 }

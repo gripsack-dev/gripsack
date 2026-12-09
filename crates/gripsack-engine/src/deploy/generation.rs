@@ -77,6 +77,13 @@ pub struct Slot {
     /// `private/OBJECT/NAME`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
+    /// An external link (#613): the path the generation's link names, as
+    /// written. `object` is then the descriptor (`external-link-v1`) whose
+    /// `target` holds the same text, and `source` that object in `store/`;
+    /// the target itself is never read. A generation written before 1.1
+    /// has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub external_target: Option<String>,
 }
 
 impl Slot {

@@ -1089,3 +1089,146 @@ fn hooks_run_after_recovery_not_before() {
     assert_eq!(ran.failed.len(), 1);
     assert_eq!(phase(&fs), Phase::Settled { current: Some(2) });
 }
+
+// ---- an external link that takes over a link of the user's (#613) ---------
+
+const ORIGINAL: &str = "/usr/old/clangd";
+const VENDOR: &str = "/opt/vendor/clangd";
+
+fn link_at(fs: &MemFs, rest: &str, target: &str) {
+    let (parent, leaf) = rest.rsplit_once('/').unwrap();
+    write(fs, &home(&format!("{parent}/.keep")), b"", 0o644);
+    fs.symlink(
+        &dir(fs, &home(parent)).unwrap(),
+        &name(leaf),
+        Path::new(target),
+    )
+    .unwrap();
+}
+
+fn external_first() -> Plan {
+    Plan::new().link("~/.a", b"a1\n")
+}
+
+fn external_second() -> Plan {
+    Plan::new()
+        .link("~/.a", b"a1\n")
+        .external("~/.local/bin/clangd", VENDOR)
+}
+
+/// Generation 1 applied, and the user's own link where generation 2 puts
+/// an external one; neither target exists.
+fn external_initial() -> MemFs {
+    let fs = world();
+    link_at(&fs, ".local/bin/clangd", ORIGINAL);
+    apply(&fs, &external_first()).unwrap();
+    fs.settled()
+}
+
+/// Whether `private/` keeps the user's link, as a link.
+fn kept_link(fs: &MemFs, target: &str) -> bool {
+    names(fs, &format!("{STATE}/private")).iter().any(|digest| {
+        found(fs, &format!("{STATE}/private/{digest}/clangd")) == Found::Link(PathBuf::from(target))
+    })
+}
+
+/// The generation's link of `~/REST`, as text.
+fn served(fs: &MemFs, rest: &str) -> Found {
+    let Found::Link(current) = found(fs, &format!("{STATE}/current")) else {
+        return Found::Nothing;
+    };
+    found(fs, &format!("{STATE}/{}/home/{rest}", current.display()))
+}
+
+/// Killed at every effect of a take-over by an external link, the next
+/// command finds the user's link where it was or kept as a link, and the
+/// stable link through a generation that names the target as written; a
+/// rollback then puts the user's link back, records nothing new and reads
+/// neither target.
+// claim: DEP-35
+#[test]
+fn every_cut_of_an_external_take_over() {
+    let initial = external_initial();
+    let explored = explore(
+        &initial,
+        CrashKinds::Kill,
+        PendingBound::default(),
+        |fs| {
+            take_over(fs, &external_second())
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
+        },
+        |image, _| {
+            recovered(&image).map_err(|error| error.to_string())?;
+            let at = found(&image, &home(".local/bin/clangd"));
+            if at == stable(".local/bin/clangd") {
+                ensure(
+                    served(&image, ".local/bin/clangd") == Found::Link(VENDOR.into()),
+                    || format!("served {:?}", served(&image, ".local/bin/clangd")),
+                )?;
+                ensure(kept_link(&image, ORIGINAL), || {
+                    "the user's link is lost".into()
+                })?;
+            } else {
+                ensure(at == Found::Link(ORIGINAL.into()), || {
+                    format!("~ holds {at:?}")
+                })?;
+            }
+            let before = records(&image).len();
+            take_over(&image, &external_second()).map_err(|error| error.to_string())?;
+            rollback(&image, Some(1)).map_err(|error| error.to_string())?;
+            ensure(
+                found(&image, &home(".local/bin/clangd")) == Found::Link(ORIGINAL.into()),
+                || {
+                    format!(
+                        "after rollback: {:?}",
+                        found(&image, &home(".local/bin/clangd"))
+                    )
+                },
+            )?;
+            ensure(records(&image).len() == before, || {
+                "a rollback recaptured".into()
+            })?;
+            ensure(
+                found(&image, ORIGINAL) == Found::Nothing
+                    && found(&image, VENDOR) == Found::Nothing,
+                || "a target was made".into(),
+            )
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.cuts > 10, "{explored:?}");
+}
+
+/// A file written over the destination between the check and the
+/// exchange comes out and is kept; the user's link stays kept as a link.
+// claim: DEP-35
+#[test]
+fn a_retarget_that_races_an_external_take_over_is_kept() {
+    let initial = external_initial();
+    let at = operation(&initial, Boundary::Exchange, "clangd", |fs| {
+        take_over(fs, &external_second()).unwrap();
+    });
+    let fs = initial.snapshot();
+    fs.inject(
+        at,
+        ExternalWrite {
+            dir: dir(&fs, &home(".local/bin")).unwrap(),
+            name: name("clangd"),
+            bytes: b"edited\n".to_vec(),
+            permissions: Permissions::new(0o755),
+            inside: None,
+        },
+    );
+    take_over(&fs, &external_second()).unwrap();
+    assert!(kept(&fs, b"edited\n"), "the racing write is lost");
+    assert!(kept_link(&fs, ORIGINAL), "the user's link is lost");
+    assert_eq!(
+        found(&fs, &home(".local/bin/clangd")),
+        stable(".local/bin/clangd")
+    );
+    assert_eq!(served(&fs, ".local/bin/clangd"), Found::Link(VENDOR.into()));
+    let before = records(&fs).len();
+    recovered(&fs).unwrap();
+    assert_eq!(records(&fs).len(), before);
+}

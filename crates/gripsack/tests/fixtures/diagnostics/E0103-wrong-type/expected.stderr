@@ -44,7 +44,7 @@ error[E0103]: `symlink` is not a file mode
 15 | "~/.bashrc" = "symlink"
    |               ^^^^^^^^^
    |
-   = help: write "link", "copy" or "block", or a table: `{ link = "PATH" }`, `{ copy = "PATH" }`, `{ block = "PATH" }` or `{ tool = "NAME" }`
+   = help: write "link", "copy" or "block", or a table: `{ link = "PATH" }`, `{ copy = "PATH" }`, `{ block = "PATH" }`, `{ tool = "NAME" }` or `{ symlink = "/PATH" }`
 
 error[E0103]: the entry of `~/.profile` must be a string or a table, found a boolean
   --> gripsack.toml:16:16
@@ -52,13 +52,13 @@ error[E0103]: the entry of `~/.profile` must be a string or a table, found a boo
 16 | "~/.profile" = true
    |                ^^^^
 
-error[E0103]: the entry of `~/.vimrc` has none of `link`, `copy`, `block` and `tool`
+error[E0103]: the entry of `~/.vimrc` has none of `link`, `copy`, `block`, `tool` and `symlink`
   --> gripsack.toml:17:14
    |
 17 | "~/.vimrc" = {}
    |              ^^
    |
-   = help: write "link", "copy" or "block", or a table: `{ link = "PATH" }`, `{ copy = "PATH" }`, `{ block = "PATH" }` or `{ tool = "NAME" }`
+   = help: write "link", "copy" or "block", or a table: `{ link = "PATH" }`, `{ copy = "PATH" }`, `{ block = "PATH" }`, `{ tool = "NAME" }` or `{ symlink = "/PATH" }`
 
 error[E0103]: the entry of `~/.zshrc` has both `copy` and `block`
   --> gripsack.toml:18:36

@@ -14,12 +14,12 @@ error[E0103]: `exclude` must be an array of strings, found a string
  --> 12:11..12:18 `"*.bak"`
 error[E0103]: `symlink` is not a file mode
  --> 15:15..15:24 `"symlink"`
-  = help: write "link", "copy" or "block", or a table: `{ link = "PATH" }`, `{ copy = "PATH" }`, `{ block = "PATH" }` or `{ tool = "NAME" }`
+  = help: write "link", "copy" or "block", or a table: `{ link = "PATH" }`, `{ copy = "PATH" }`, `{ block = "PATH" }`, `{ tool = "NAME" }` or `{ symlink = "/PATH" }`
 error[E0103]: the entry of `~/.profile` must be a string or a table, found a boolean
  --> 16:16..16:20 `true`
-error[E0103]: the entry of `~/.vimrc` has none of `link`, `copy`, `block` and `tool`
+error[E0103]: the entry of `~/.vimrc` has none of `link`, `copy`, `block`, `tool` and `symlink`
  --> 17:14..17:16 `{}`
-  = help: write "link", "copy" or "block", or a table: `{ link = "PATH" }`, `{ copy = "PATH" }`, `{ block = "PATH" }` or `{ tool = "NAME" }`
+  = help: write "link", "copy" or "block", or a table: `{ link = "PATH" }`, `{ copy = "PATH" }`, `{ block = "PATH" }`, `{ tool = "NAME" }` or `{ symlink = "/PATH" }`
 error[E0103]: the entry of `~/.zshrc` has both `copy` and `block`
  --> 18:36..18:41 `block`
   = help: a destination has one source: keep one of the two

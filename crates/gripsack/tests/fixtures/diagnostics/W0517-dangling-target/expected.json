@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"W0517","severity":"warning","message":"`~/.local/bin/clangd` links to `/opt/corp/bin/clangd`, which is not there","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"install or restore it; the link follows it once it is there, and nothing needs applying"}]}

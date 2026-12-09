@@ -82,6 +82,67 @@ pub enum Left {
     Retained { path: PathBuf, detail: String },
 }
 
+/// Why the target of a current external link was not found (#613).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Dangles {
+    /// A component of the path is missing or is not a directory.
+    Absent,
+    /// More links than any real path has.
+    Loop,
+    /// It could not be looked up, so it may or may not be there.
+    Unverifiable(String),
+}
+
+/// `W0517`: an external link of the current generation whose target is
+/// not found. An advisory: it is no finding, fails nothing and `--repair`
+/// does nothing about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Dangling {
+    pub destination: String,
+    pub target: String,
+    pub why: Dangles,
+}
+
+/// What a metadata lookup of `path` finds, every link followed: `None` when
+/// something is there. Nothing is opened for reading, listed or run: only
+/// the directories on the way are entered and the links read.
+pub fn lookup<F: FsRead>(fs: &F, path: &Path) -> Option<Dangles> {
+    let mut path = path.to_path_buf();
+    for _ in 0..=40 {
+        let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+            // `/` itself.
+            return None;
+        };
+        let found = workspace::reach(fs, parent).and_then(|mut reached| {
+            let spelled = reached.path();
+            let dir = reached
+                .dirs
+                .pop()
+                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+            let name = Name::new(name)?;
+            let meta = fs.metadata(&dir, &name)?;
+            match meta.kind {
+                ObjectKind::Symlink => Ok(Some(spelled.join(fs.read_link(&dir, &name)?))),
+                ObjectKind::Dir | ObjectKind::File | ObjectKind::Other => Ok(None),
+            }
+        });
+        match found {
+            Ok(None) => return None,
+            Ok(Some(next)) => path = next,
+            Err(error) => {
+                return Some(match error.kind() {
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory => Dangles::Absent,
+                    io::ErrorKind::InvalidInput if error.to_string().contains("too many links") => {
+                        Dangles::Loop
+                    }
+                    _ => Dangles::Unverifiable(error.to_string()),
+                });
+            }
+        }
+    }
+    Some(Dangles::Loop)
+}
+
 /// A root file that names objects the store does not hold.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Unheld {
@@ -105,6 +166,9 @@ pub struct Checkup {
     pub hashed: usize,
     /// Conda prefixes, which are not hashed themselves.
     pub prefixes: usize,
+    /// External links of the current generation whose target is not found
+    /// (`W0517`, #613).
+    pub dangling: Vec<Dangling>,
 }
 
 impl Checkup {
@@ -338,6 +402,20 @@ fn generations<F: FsRead>(
         }
         if visited.contains(&Some(number)) {
             beside(fs, &opened.path, home, &generation, &mut checkup.left)?;
+        }
+        if visited.first() == Some(&Some(number)) {
+            for slot in &generation.slots {
+                let Some(target) = &slot.external_target else {
+                    continue;
+                };
+                if let Some(why) = lookup(fs, Path::new(target)) {
+                    checkup.dangling.push(Dangling {
+                        destination: slot.destination.clone(),
+                        target: target.clone(),
+                        why,
+                    });
+                }
+            }
         }
         read.push((number, generation));
     }

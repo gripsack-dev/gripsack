@@ -159,6 +159,7 @@ impl Plan {
             displaced: None,
             command: false,
             source: None,
+            external_target: None,
         }
     }
 
@@ -173,6 +174,24 @@ impl Plan {
         };
         let mut slot = Self::slot(destination, Mode::Link, publish.digest(), false);
         slot.source = Some(format!("{STATE}/{}", publish.path()));
+        self.slots.push(slot);
+        self.publish.push(publish);
+        self
+    }
+
+    /// An external link (#613): the slot and descriptor `planned` gives
+    /// for `{ symlink = "TARGET" }`.
+    pub fn external(mut self, destination: &str, target: &str) -> Self {
+        let publish = Publish {
+            area: Area::Shared,
+            name: leaf_of(destination),
+            body: Body::External {
+                target: target.to_owned(),
+            },
+        };
+        let mut slot = Self::slot(destination, Mode::Link, publish.digest(), false);
+        slot.source = Some(format!("{STATE}/{}", publish.path()));
+        slot.external_target = Some(target.to_owned());
         self.slots.push(slot);
         self.publish.push(publish);
         self

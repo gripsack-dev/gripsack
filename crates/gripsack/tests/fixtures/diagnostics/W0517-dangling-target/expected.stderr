@@ -1,0 +1,4 @@
+warning[W0517]: `~/.local/bin/clangd` links to `/opt/corp/bin/clangd`, which is not there
+ |
+ = help: install or restore it; the link follows it once it is there, and nothing needs applying
+Checked /state: 1 generation, 0 records

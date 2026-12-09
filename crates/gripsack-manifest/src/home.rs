@@ -18,7 +18,8 @@ use crate::layers;
 use crate::lock::Lock;
 use crate::model::{EnvValue, FileRule, Hook, HookValue, Manifest, Map, Origin};
 use crate::names::{
-    CommandName, Destination, EnvName, Glob, HookName, RelPath, ToolName, UrlPrefix, VarName,
+    CommandName, Destination, EnvName, ExternalTarget, Glob, HookName, RelPath, ToolName,
+    UrlPrefix, VarName,
 };
 use crate::resolve::{self, ResolvedTool, StorePath};
 use gripsack_kernel::glob;
@@ -103,7 +104,7 @@ pub fn wanted(m: &Manifest) -> Wanted {
                     Origin::Mirror => None,
                 }
             }
-            FileRule::Tool { .. } => None,
+            FileRule::Tool { .. } | FileRule::Symlink(_) => None,
         })
         .collect();
     trees.sort();
@@ -156,6 +157,12 @@ pub enum Content {
         tool: ToolName,
         /// The part of its tree.
         path: ToolPath,
+    },
+    /// `{ symlink = "/PATH" }`: the path the generation's link names,
+    /// outside the workspace and the store; it is never read (#613).
+    External {
+        /// The target, as written.
+        target: ExternalTarget,
     },
 }
 
@@ -486,6 +493,20 @@ fn ruled(
                         content: Some(Content::Tool {
                             tool: tool.value.clone(),
                             path: tool_path(path.as_ref()),
+                        }),
+                        layer,
+                        span,
+                    },
+                ));
+                continue;
+            }
+            FileRule::Symlink(target) => {
+                entries.push((
+                    destination.clone(),
+                    Ruled {
+                        mode: Mode::Link,
+                        content: Some(Content::External {
+                            target: target.clone(),
                         }),
                         layer,
                         span,

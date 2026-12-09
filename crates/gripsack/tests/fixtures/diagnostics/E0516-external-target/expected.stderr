@@ -1,0 +1,3 @@
+error[E0516]: `~/.tool` cannot be a link to `/home/u/.tool`: it is the link itself
+ |
+ = help: name a path outside the state directory that is not the destination; for a tool of the store use `{ tool = "NAME" }`

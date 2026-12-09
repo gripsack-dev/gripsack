@@ -195,6 +195,10 @@ pub enum Code {
     DamagedState = 514,
     /// `W0515`: read-only store modes do not prevent writes by root.
     RunningAsRoot = 515,
+    /// `E0516`: an external link's target is its own destination or inside the state directory.
+    ExternalTarget = 516,
+    /// `W0517`: the target of a current external link is missing, loops or cannot be checked.
+    DanglingTarget = 517,
     /// `E0601`: a store object does not match its digest (`doctor --store`).
     CorruptObject = 601,
     /// `E0602`: a generation's manifest is missing or cannot be read; `gc` deleted nothing.
@@ -271,6 +275,8 @@ impl Code {
         Code::NoInterpreter,
         Code::DamagedState,
         Code::RunningAsRoot,
+        Code::ExternalTarget,
+        Code::DanglingTarget,
         Code::CorruptObject,
         Code::UnreadableManifest,
         Code::UnreadableRoot,
@@ -325,7 +331,8 @@ impl Code {
             | Code::KeptUnexpected
             | Code::NoAtomicExchange
             | Code::KeptDisplaced
-            | Code::RunningAsRoot => Severity::Warning,
+            | Code::RunningAsRoot
+            | Code::DanglingTarget => Severity::Warning,
             Code::TomlSyntax
             | Code::UnknownKey
             | Code::WrongType
@@ -378,6 +385,7 @@ impl Code {
             | Code::DestinationInside
             | Code::MissingObject
             | Code::DamagedState
+            | Code::ExternalTarget
             | Code::NoInterpreter
             | Code::CorruptObject
             | Code::UnreadableManifest

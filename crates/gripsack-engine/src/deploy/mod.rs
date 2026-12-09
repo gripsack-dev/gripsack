@@ -70,6 +70,12 @@ pub enum DeployError {
     MissingObject { generation: u64, object: Sha256 },
     /// `E0513`: a hook's program is not an executable file of this machine.
     NoInterpreter { hook: String, program: String },
+    /// `E0516`: an external link names itself or the state directory.
+    ExternalTarget {
+        destination: String,
+        target: String,
+        why: &'static str,
+    },
     /// `E0509`.
     State(StoreError),
     /// Converge stopped: `pending` stands and the next command recovers.
@@ -87,6 +93,7 @@ impl DeployError {
             Self::Inside(_) => "E0507",
             Self::MissingObject { .. } => "E0508",
             Self::NoInterpreter { .. } => "E0513",
+            Self::ExternalTarget { .. } => "E0516",
             Self::State(error) => error.code().unwrap_or("E0509"),
             Self::Halted(_) | Self::Io(_) => "E0509",
         }
@@ -130,6 +137,11 @@ impl fmt::Display for DeployError {
                 f,
                 "hook `{hook}` runs `{program}`, and this machine has no executable file there"
             ),
+            Self::ExternalTarget {
+                destination,
+                target,
+                why,
+            } => write!(f, "`{destination}` cannot be a link to `{target}`: {why}"),
             Self::State(error) => error.fmt(f),
             Self::Halted(why) => write!(f, "converge stopped: {why}"),
             Self::Io(error) => write!(f, "io: {error}"),

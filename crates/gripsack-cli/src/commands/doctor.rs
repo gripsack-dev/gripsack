@@ -22,7 +22,7 @@ use crate::output::Output;
 use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::store::Area;
-use gripsack_engine::store::verify::{self, Checkup, Finding, Kept, Left};
+use gripsack_engine::store::verify::{self, Checkup, Dangles, Finding, Kept, Left};
 use gripsack_manifest::diag::{Code, Diagnostic, Report};
 use std::path::Path;
 
@@ -124,8 +124,45 @@ fn left(left: &Left) -> String {
     }
 }
 
+/// `W0517`, one per external link of the current generation whose target
+/// is not found: an advisory, which no `--repair` changes (#613).
+fn dangling(checkup: &Checkup) -> Vec<Diagnostic> {
+    checkup
+        .dangling
+        .iter()
+        .map(|found| {
+            let (what, help) = match &found.why {
+                Dangles::Absent => (
+                    "is not there".to_owned(),
+                    "install or restore it; the link follows it once it is there, and nothing needs applying",
+                ),
+                Dangles::Loop => (
+                    "is a loop of links".to_owned(),
+                    "fix the links on its path; Gripsack manages the link, not what it names",
+                ),
+                Dangles::Unverifiable(why) => (
+                    format!("could not be checked: {why}"),
+                    "it may be there; check its directories' permissions",
+                ),
+            };
+            Diagnostic::new(
+                Code::DanglingTarget,
+                format!(
+                    "`{}` links to `{}`, which {what}",
+                    found.destination, found.target
+                ),
+            )
+            .help(help)
+        })
+        .collect()
+}
+
 /// What `doctor` says besides its diagnostics.
 fn said(checkup: &Checkup, store: bool, out: &mut Output<'_>) {
+    let advisories = dangling(checkup);
+    if !advisories.is_empty() {
+        out.diagnostics(&advisories);
+    }
     let count = |number: usize, word: &str| {
         let s = if number == 1 { "" } else { "s" };
         format!("{number} {word}{s}")
