@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "fuzz"]
 
 [workspace.package]
-version = "1.0.4"
+version = "1.0.5"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/gripsack-dev/gripsack"
@@ -134,8 +134,8 @@ toml = "0.9"
 clap = { version = "4", features = ["derive"] }
 owo-colors = "4"
 annotate-snippets = "0.12"
-gripsack-kernel = { version = "1.0.4", path = "crates/gripsack-kernel" }
-gripsack-manifest = { version = "1.0.4", path = "crates/gripsack-manifest" }
-gripsack-engine = { version = "1.0.4", path = "crates/gripsack-engine" }
-gripsack-cli = { version = "1.0.4", path = "crates/gripsack-cli" }
-gripsack-host = { version = "1.0.4", path = "crates/gripsack-host" }
+gripsack-kernel = { version = "1.0.5", path = "crates/gripsack-kernel" }
+gripsack-manifest = { version = "1.0.5", path = "crates/gripsack-manifest" }
+gripsack-engine = { version = "1.0.5", path = "crates/gripsack-engine" }
+gripsack-cli = { version = "1.0.5", path = "crates/gripsack-cli" }
+gripsack-host = { version = "1.0.5", path = "crates/gripsack-host" }

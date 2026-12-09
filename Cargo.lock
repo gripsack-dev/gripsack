@@ -334,7 +334,7 @@ dependencies = [
 
 [[package]]
 name = "gripsack"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "clap",
  "flate2",
@@ -349,7 +349,7 @@ dependencies = [
 
 [[package]]
 name = "gripsack-cli"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "annotate-snippets",
  "clap",
@@ -361,7 +361,7 @@ dependencies = [
 
 [[package]]
 name = "gripsack-engine"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "bzip2",
  "crc32fast",
@@ -394,7 +394,7 @@ dependencies = [
 
 [[package]]
 name = "gripsack-host"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "gripsack-engine",
  "gripsack-kernel",
@@ -414,11 +414,11 @@ dependencies = [
 
 [[package]]
 name = "gripsack-kernel"
-version = "1.0.4"
+version = "1.0.5"
 
 [[package]]
 name = "gripsack-manifest"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "gripsack-kernel",
  "sha2",

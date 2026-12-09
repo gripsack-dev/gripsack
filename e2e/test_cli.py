@@ -22,7 +22,7 @@ def test_help_lists_the_0_7_0_command_set(sandbox):
 def test_version_names_the_development_build(sandbox):
     result = grip("--version")
     assert result.returncode == 0, result.stderr
-    assert result.stdout.split()[:2] == ["grip", "1.0.4"]
+    assert result.stdout.split()[:2] == ["grip", "1.0.5"]
 
 
 def test_the_state_commands_answer_without_a_state_directory(sandbox):

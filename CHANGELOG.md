@@ -22,6 +22,22 @@ target is never read, so it may be missing. `plan --json` shows it as
 that is the link itself or inside the state directory. A file that uses the
 key needs Gripsack 1.1, and the state it writes is read by 1.0.x as an
 ordinary link (#613).
+## [1.0.5] — Correctness and diagnostics
+
+Upgrade from 1.0.4. No format changes: the file, lock and state written by
+1.0.x are read as they are.
+
+**Glibc is found without `ldd`.** On a system that has `getconf` but no
+`ldd`, glibc checks work again. If neither probe gives a version, `E0401`
+now says the version could not be determined, and what to restore, instead
+of claiming glibc is absent (#598).
+
+**The first locked apply from a fresh dotfiles clone just works.**
+`grip apply --locked --yes` in a new clone registers it as the home
+workspace; no separate `grip init --home` and no `E0404` (#588).
+
+**Assets named `64-bit` are read as x86_64.** A release such as vale's
+`vale_3.30.0_Linux_64-bit.tar.gz` is now chosen without `asset = "…"` (#631).
 
 ## [1.0.4] — Fixes from real deployments
 
@@ -57,8 +73,6 @@ new build directory (#689).
 **`W0308` no longer repeats on every lock.** A package with activation scripts
 is named when you declared it, or when a dependency's scripts are new or can't
 be compared; a settled lock stays quiet (#691).
-- Systems with `getconf` no longer need `ldd` for glibc checks. If neither probe establishes the version, `E0401` explains what to restore (#598).
-- The first `apply --locked --yes` from a dotfiles clone registers it as the home workspace; no separate `init --home` is needed (#588).
 
 - Apply and rollback exit 3 when the generation stands but a hook failed. A refused apply still exits 2 (#714).
 - Hooks can find vendor tools on the caller's `PATH`. Deployed commands and system directories still take precedence (#712).
