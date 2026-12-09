@@ -167,6 +167,17 @@ RUN printf 'uv==%s --hash=sha256:f7d6248ad9f2d282fea795f248da8fa666ab382df50d838
     && pip install --no-cache-dir --no-deps --require-hashes -r /tmp/uv.req \
     && uv --version \
     && rm -f /tmp/uv.req
+# The previous release, for e2e/test_old_reader.py (D-0103): its published
+# archive, pinned by SHA-256 (the `.sha256` sidecar of core-v1.0.4). Fetched
+# here, so the suite itself stays offline.
+ARG GRIPSACK_OLD_VERSION=1.0.4
+ARG GRIPSACK_OLD_SHA256=86366dec823aaa60f2aff42d94fc6a06d4dfe6d3b89c7b2701930f205abf8e25
+ADD --checksum=sha256:${GRIPSACK_OLD_SHA256} https://github.com/gripsack-dev/gripsack/releases/download/core-v${GRIPSACK_OLD_VERSION}/gripsack-${GRIPSACK_OLD_VERSION}-x86_64-unknown-linux-musl.tar.gz /tmp/grip-old.tgz
+RUN mkdir -p /opt/grip-old \
+    && tar -xzf /tmp/grip-old.tgz -C /opt/grip-old --strip-components=1 \
+    && rm /tmp/grip-old.tgz \
+    && /opt/grip-old/grip --version | grep -q "^grip ${GRIPSACK_OLD_VERSION}\b"
+ENV GRIPSACK_OLD_BINARY=/opt/grip-old/grip
 COPY --from=bin /app/e2e-bin/grip /usr/local/bin/grip
 COPY --from=bin /app/e2e-bin/gripsack-conda /usr/local/libexec/gripsack-conda
 COPY e2e/pyproject.toml e2e/uv.lock ./e2e/
