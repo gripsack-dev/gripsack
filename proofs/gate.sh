@@ -14,7 +14,17 @@ cd "$(dirname "$0")/.."
 started="$(date +%s)"
 stamp() { echo "[$(( $(date +%s) - started ))s] $*"; }
 result() { printf 'TAUTEN-PROOFS {"stage":"%s","status":"ok"}\n' "$1"; }
+# The tools' identities, so `--level ship` may reuse a calibration only
+# under the same ones (tauten docs/ADOPTING.md, "An existing proof gate").
+tool() { printf 'TAUTEN-PROOFS {"tool":"%s","identity":"%s"}\n' "$1" "$(printf '%s' "$2" | tr -d '"\\' | tr '\n' ' ' | sed 's/ *$//')"; }
+tool charon "$(charon version)"
+tool aeneas "$(aeneas -version)"
+tool lean "$(cd proofs && lake env lean --version)"
 result tools
+# `[gate] try` (proofs/run.sh): one argument, the mutants to calibrate,
+# comma-separated; empty calibrates none. Without it, every mutant.
+only=""
+if [ "$#" -gt 0 ]; then only="$(printf '%s' "$1" | tr ',' ' ')"; selected=1; else selected=0; fi
 
 stamp "extract: charon $(charon version) / aeneas $(aeneas -version)"
 rm -rf /tmp/gate-extract
@@ -46,7 +56,12 @@ python3 scripts/proof_claims.py lines /tmp/gate-audit.txt
 result audit
 
 stamp "mutant calibration"
-python3 proofs/mutants.py
+if [ "$selected" -eq 0 ]; then
+    python3 proofs/mutants.py
+elif [ -n "$only" ]; then
+    # shellcheck disable=SC2086 # names have no spaces; one argument each
+    python3 proofs/mutants.py $only
+fi
 result mutants
 
 # Occasionally (PROOF_MUTANT_SELFCHECK=1): the scratch builds above cover only

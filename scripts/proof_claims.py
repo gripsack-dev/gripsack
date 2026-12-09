@@ -67,6 +67,9 @@ version = 2
 
 [gate]
 command = ["sh", "proofs/run.sh"]
+# `cargo tauten proofs --level ship` and `proofs try`: the same gate, which
+# then calibrates only the mutants tauten appends (comma-separated).
+try = ["sh", "proofs/run.sh"]
 crates = ["{CRATE_DIR}"]
 code = ["scripts/proof_claims.py"]
 """
