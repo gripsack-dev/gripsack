@@ -24,8 +24,6 @@ Nothing here publishes.
 from __future__ import annotations
 
 import argparse
-import hashlib
-import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -59,31 +57,17 @@ def closed_issues() -> int:
         return subprocess.run([sys.executable, "scripts/check_spec.py", "--issues", closed.name], cwd=ROOT).returncode
 
 
-def tauten_binary(directory: Path) -> Path:
-    """The pinned cargo-tauten, copied out of the Dockerfile's `tauten` stage
-    (no cargo step in it, so seconds) and hash-checked against TAUTEN_BIN_SHA256."""
-    pinned = re.search(r"^ARG TAUTEN_BIN_SHA256=([0-9a-f]{64})$", (ROOT / "Dockerfile").read_text(), re.M)
-    if not pinned:
-        raise SystemExit("Dockerfile: no TAUTEN_BIN_SHA256")
-    image = "gripsack-tauten:local"
-    subprocess.run(["docker", "build", "--quiet", "--target", "tauten", "--tag", image, "."], cwd=ROOT, check=True,
-                   stdout=subprocess.DEVNULL)
-    container = subprocess.run(["docker", "create", image], check=True, capture_output=True, text=True).stdout.strip()
-    try:
-        binary = directory / "cargo-tauten"
-        subprocess.run(["docker", "cp", f"{container}:/usr/local/bin/cargo-tauten", str(binary)], check=True)
-    finally:
-        subprocess.run(["docker", "rm", container], check=True, capture_output=True)
-    if hashlib.sha256(binary.read_bytes()).hexdigest() != pinned.group(1):
-        raise SystemExit("cargo-tauten from the test image does not match TAUTEN_BIN_SHA256")
-    return binary
-
-
 def proof_record() -> int:
-    """`cargo tauten proofs --check-record`: the committed record answers this commit."""
-    with tempfile.TemporaryDirectory() as directory:
-        binary = tauten_binary(Path(directory))
-        return subprocess.run([str(binary), "tauten", "proofs", "--check-record"], cwd=ROOT).returncode
+    """`cargo tauten proofs --check-record` in the Dockerfile's `tauten` stage,
+    which pins and hash-checks the binary and has the `cargo` that tauten runs
+    (a Buildbot worker has none): read-only, offline, seconds."""
+    image = "gripsack-tauten:local"
+    built = subprocess.run(["docker", "build", "--quiet", "--target", "tauten", "--tag", image, "."], cwd=ROOT,
+                           stdout=subprocess.DEVNULL)
+    if built.returncode:
+        return built.returncode
+    return subprocess.run(["docker", "run", "--rm", "--network", "none", "-v", f"{ROOT}:/src:ro", "-w", "/src",
+                           image, "cargo", "tauten", "proofs", "--check-record"]).returncode
 
 
 GATES = {
