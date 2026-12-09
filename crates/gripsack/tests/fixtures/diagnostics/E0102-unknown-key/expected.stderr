@@ -84,7 +84,7 @@ error[E0102]: unknown key `trigger` in the hook `fonts`
 26 | fonts = { run = "hooks/fonts.sh", trigger = "post_link" }
    |                                   ^^^^^^^
    |
-   = help: the hook `fonts` takes `run` and `env`
+   = help: the hook `fonts` takes `run`, `env` and `watch`
 
 error[E0102]: unknown key `bin` in the variable `RG`
   --> gripsack.toml:27:68

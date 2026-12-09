@@ -232,6 +232,9 @@ pub struct HookPlan {
     pub interpreter: Interpreter,
     /// Its own variables, ascending by name.
     pub env: Vec<(VarName, HookVar)>,
+    /// `watch`, as written: the workspace files whose bytes enter its
+    /// digest. Empty is the 1.0 identity.
+    pub watch: Vec<Glob>,
     /// The layer that supplies it; `None` is the default.
     pub layer: Option<EnvName>,
 }
@@ -845,6 +848,12 @@ fn hooks(
             script: script.clone(),
             interpreter,
             env: variables,
+            watch: hook
+                .value
+                .watch
+                .iter()
+                .map(|glob| glob.value.clone())
+                .collect(),
             layer: supplied.layer,
         });
     }

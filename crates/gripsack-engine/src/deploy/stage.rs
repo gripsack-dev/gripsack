@@ -22,7 +22,7 @@
 use super::generation::{self, Displaced, Generation, Hook, Mode, Slot};
 use super::observe::{self, Bits, Directories, Place, block_digest, one};
 use super::{
-    DeployCaps, DeployError, Layout, Settled, Staged, commit, hooks, layout, read_generation,
+    DeployCaps, DeployError, Layout, Settled, Staged, commit, hooks, layout, read_generation, watch,
 };
 use crate::env::State;
 use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
@@ -726,6 +726,13 @@ pub fn planned<F: FsRead>(
             Some(bin) => serde_json::to_vec(&(identity, bin.as_str())),
         };
         let digest = Sha256::of(&identity.unwrap_or_default());
+        let digest =
+            watch::digest(fs, workspace, state, &hook.watch, &digest).map_err(|error| {
+                DeployError::Io(io::Error::new(
+                    error.kind(),
+                    format!("hook `{}`: {error}", hook.name),
+                ))
+            })?;
         hooks.push(Hook {
             name: hook.name.to_string(),
             digest,

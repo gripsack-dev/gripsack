@@ -127,7 +127,8 @@ pub fn served(destination: &str, command: bool) -> Option<String> {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hook {
     pub name: String,
-    /// Over its script, its program, its variables and the tools it names.
+    /// Over its script, its program, its variables and the tools it names,
+    /// and then the files it watches (`deploy::watch`).
     pub digest: Sha256,
     /// The script's object, `private/DIGEST/NAME` below the state directory.
     pub script: String,
