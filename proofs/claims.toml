@@ -189,6 +189,16 @@ mutants = ["carry-drops-displaced"]
 
 [[claim]]
 crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/deploy.rs"
+function = "same"
+lean = "gripsack_kernel.deploy.same"
+theorems = ["Gripsack.Kernel.Deploy.same_spec"]
+total = "Gripsack.Kernel.Deploy.same_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["same-ignores-rest"]
+
+[[claim]]
+crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/generation.rs"
 function = "strictly_ascending"
 lean = "gripsack_kernel.generation.strictly_ascending"

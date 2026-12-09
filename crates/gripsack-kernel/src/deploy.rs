@@ -557,6 +557,7 @@ fn same_slot(a: &Slot, b: &Slot) -> bool {
     a.dest.same(b.dest) && a.entry.same(&b.entry)
 }
 
+/// claim: DEP-28
 /// Two manifests ask for the same generation: every destination and entry,
 /// and the rest. An equal manifest creates no generation (`T7`).
 pub fn same(a: &Manifest, b: &Manifest) -> bool {

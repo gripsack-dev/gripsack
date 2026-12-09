@@ -486,6 +486,11 @@ MUTANTS = (
            "            if ours && exactly(wrote, &out) {",
            "            if ours {",
            ("Gripsack.Kernel.Converge.step_discards_only_known",)),
+    # DEP-28: a manifest that differs only in its rest (a hook) is the same
+    Mutant("same-ignores-rest", "deploy.rs",
+           "    if a.vacant != b.vacant || !a.rest.same(&b.rest) || a.slots.len() != b.slots.len() {",
+           "    if a.vacant != b.vacant || a.slots.len() != b.slots.len() {",
+           ("Gripsack.Kernel.Deploy.same_spec",)),
     # DEP-7, second sentence. Lifecycle-forsake-unrecorded: Unrestored is
     # reported and what `from` displaced has no record
     Mutant("forsake-unrecorded", "converge.rs",

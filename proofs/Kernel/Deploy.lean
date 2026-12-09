@@ -1001,4 +1001,97 @@ theorem worklist_removes_first (f t : deploy.Manifest)
   exact ⟨Removed f t, hout, fun d hd => (mem_removed f t d).mp hd,
     fun d hd hn => (mem_removed f t d).mpr ⟨hd, hn⟩⟩
 
+/-! ## Equal manifests
+
+`same` decides that an apply makes no generation (`T7`). A change that touches
+no destination, such as a hook whose watched inputs changed (#608), changes
+only the generation's `rest`, so `same` must compare it. -/
+
+@[step]
+theorem same_mode_total (a b : deploy.Mode) : deploy.same_mode a b ⦃ _ => True ⦄ := by
+  unfold deploy.same_mode
+  cases a <;> cases b <;> simp
+
+@[step]
+theorem same_displaced_total (a b : Option deploy.Kept) :
+    deploy.same_displaced a b ⦃ _ => True ⦄ := by
+  unfold deploy.same_displaced
+  cases a <;> cases b <;> step*
+
+@[step]
+theorem Entry.same_total (a b : deploy.Entry) : deploy.Entry.same a b ⦃ _ => True ⦄ := by
+  unfold deploy.Entry.same
+  step*
+
+theorem same_slot_total (a b : deploy.Slot) : deploy.same_slot a b ⦃ _ => True ⦄ := by
+  unfold deploy.same_slot
+  step*
+
+/-- `same_slot` returns, and the spec names what it returned. -/
+@[step]
+theorem same_slot_spec (a b : deploy.Slot) :
+    deploy.same_slot a b ⦃ r => deploy.same_slot a b = ok r ⦄ := by
+  obtain ⟨r, hr, _⟩ := spec_exists_ok (same_slot_total a b)
+  rw [hr]
+  simp
+
+/-- The slots of two manifests agree one for one, as `same_slot` judges them. -/
+def SameSlots (a b : List deploy.Slot) : Prop :=
+  a.length = b.length ∧
+    ∀ j (ha : j < a.length) (hb : j < b.length), deploy.same_slot a[j] b[j] = ok true
+
+theorem same_loop_spec (a b : alloc.vec.Vec deploy.Slot) (i : Usize)
+    (hlen : a.val.length = b.val.length) (hi : i.val ≤ a.val.length)
+    (hprefix : ∀ j (ha : j < a.val.length) (hb : j < b.val.length), j < i.val →
+      deploy.same_slot a.val[j] b.val[j] = ok true) :
+    deploy.same_loop a b i ⦃ r => r = true → SameSlots a.val b.val ⦄ := by
+  unfold deploy.same_loop
+  apply loop.spec_decr_nat (fun i : Usize => a.val.length - i.val)
+    (fun i : Usize => i.val ≤ a.val.length ∧
+      ∀ j (ha : j < a.val.length) (hb : j < b.val.length), j < i.val →
+        deploy.same_slot a.val[j] b.val[j] = ok true)
+  · intro i ⟨hi, hprefix⟩
+    unfold deploy.same_loop.body
+    dsimp only
+    by_cases hlt : i < alloc.vec.Vec.len a
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : i.val < a.val.length := by scalar_tac
+      have hltb : i.val < b.val.length := by omega
+      step as ⟨ s, hs ⟩
+      step as ⟨ s1, hs1 ⟩
+      step as ⟨ c, hc ⟩
+      by_cases hct : c = true
+      · simp only [hct, ↓reduceIte]
+        step as ⟨ i2, hi2 ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        intro j ha hb hj
+        by_cases hlt'' : j < i.val
+        · exact hprefix j ha hb hlt''
+        · have : j = i.val := by scalar_tac
+          subst this
+          simp_all
+      · simp [hct]
+    · simp only [hlt, ↓reduceIte, WP.spec_ok]
+      intro _
+      exact ⟨hlen, fun j ha hb => hprefix j ha hb (by scalar_tac)⟩
+  · exact ⟨hi, hprefix⟩
+
+/-- Two manifests are the same only when both or neither is vacant, their
+`rest` is equal, and their slots agree one for one. -/
+theorem same_spec (a b : deploy.Manifest) :
+    deploy.same a b ⦃ r => r = true →
+      a.vacant = b.vacant ∧ a.rest = b.rest ∧ SameSlots a.slots.val b.slots.val ⦄ := by
+  unfold deploy.same
+  split_ifs with hv
+  · simp
+  · step as ⟨ c, hc ⟩
+    split_ifs with hrest hl
+    · simp
+    · have hlen : a.slots.val.length = b.slots.val.length := by scalar_tac
+      refine WP.spec_mono (same_loop_spec a.slots b.slots 0#usize hlen (by simp)
+        (by intro j _ _ hj; simp at hj)) ?_
+      intro r hr ht
+      exact ⟨by simpa using hv, by simp_all, hr ht⟩
+    · simp
+
 end Gripsack.Kernel.Deploy
