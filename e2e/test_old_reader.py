@@ -242,6 +242,25 @@ def _ran_again(dots: Dots) -> None:
     assert (dots.home / "ran.log").read_text().split() == ["merge", "merge"]
 
 
+# #632: an environment's `glibc`. A 1.0.x manifest reader refuses the key
+# (E0102) and changes nothing; with it removed, a file with no `conda:` tool
+# has the same lock and generation as before (docs/spec/manifest.md,
+# `[environments.NAME] glibc`).
+ENV_GLIBC = '[tools]\n\n[files]\n"~/.x" = "link"\n\n[environments.laptop]\nglibc = "2.39"\n'
+
+
+def environment_glibc(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    dots.manifest(ENV_GLIBC)
+    result = grip("apply", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
+    return dots
+
+
+def _env_glibc_removed(dots: Dots) -> None:
+    dots.manifest('[tools]\n\n[files]\n"~/.x" = "link"\n\n[environments.laptop]\n')
+
+
 CASES = (
     Case("reads-1.0-state", 726, plain_home, (
         Step(("status",)),
@@ -294,6 +313,14 @@ CASES = (
         Step(("plan", "--check"), exit=1),
         Step(("apply", "--yes"), changes=True, after=_ran_again),
         Step(("plan", "--check")),
+    )),
+    Case("environment-glibc", 632, environment_glibc, (
+        Step(("check",), exit=2, code="E0102"),
+        Step(("plan",), exit=2, code="E0102"),
+        Step(("apply", "--yes"), exit=2, code="E0102"),
+        Step(("status",), before=_env_glibc_removed),
+        Step(("plan", "--check")),
+        Step(("check",)),
     )),
 )
 
