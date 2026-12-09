@@ -45,7 +45,7 @@ fn show(names: &[String], pick: &Pick) -> String {
 fn assets() {
     let corpus = corpus("assets");
     let rows = rows(&corpus);
-    assert_eq!(rows.len(), 244);
+    assert_eq!(rows.len(), 245);
     let mut wrong = Vec::new();
     for row in &rows {
         let (release, result, pin, asset) = (&row[0], &row[3], &row[4], &row[5]);

@@ -6823,7 +6823,7 @@ def select.linux (body : Slice (alloc.vec.Vec Std.U8)) : Result Bool := do
   else ok false
 
 /-- [gripsack_kernel::select::x64]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 229:0-231:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 230:0-235:1 -/
 def select.x64 (body : Slice (alloc.vec.Vec Std.U8)) : Result Bool := do
   let s ←
     lift (Array.to_slice
@@ -6841,10 +6841,17 @@ def select.x64 (body : Slice (alloc.vec.Vec Std.U8)) : Result Bool := do
       let s2 ←
         lift (Array.to_slice (Array.make 3#usize [ 120#u8, 56#u8, 54#u8 ]))
       let s3 ← lift (Array.to_slice (Array.make 2#usize [ 54#u8, 52#u8 ]))
-      select.adjacent body s2 s3
+      let b2 ← select.adjacent body s2 s3
+      if b2
+      then ok true
+      else
+        let s4 ← lift (Array.to_slice (Array.make 2#usize [ 54#u8, 52#u8 ]))
+        let s5 ←
+          lift (Array.to_slice (Array.make 3#usize [ 98#u8, 105#u8, 116#u8 ]))
+        select.adjacent body s4 s5
 
 /-- [gripsack_kernel::select::libc]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 234:0-242:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 238:0-246:1 -/
 def select.libc
   (body : Slice (alloc.vec.Vec Std.U8)) : Result select.Linkage := do
   let s ←
@@ -6876,7 +6883,7 @@ def select.libc
         else ok select.Linkage.Unknown
 
 /-- [gripsack_kernel::select::classify]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 245:0-257:1
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 249:0-261:1
     Visibility: public -/
 def select.classify («name» : Slice Std.U8) : Result select.Facts := do
   let tokens ← select.tokens «name»
@@ -6896,7 +6903,7 @@ def select.classify («name» : Slice Std.U8) : Result select.Facts := do
   ok { format, body, linux := b, x64 := b1, junk := b2, libc := l }
 
 /-- [gripsack_kernel::select::candidate]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 260:0-262:1
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 264:0-266:1
     Visibility: public -/
 def select.candidate (facts : select.Facts) : Result Bool := do
   if facts.linux
@@ -6906,7 +6913,7 @@ def select.candidate (facts : select.Facts) : Result Bool := do
   else ok false
 
 /-- [gripsack_kernel::select::preferred]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 265:0-273:1
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 269:0-277:1
     Visibility: public -/
 def select.preferred
   (libc : select.Linkage) (preference : select.Libc) : Result Bool := do
@@ -6925,7 +6932,7 @@ def select.preferred
     | select.Libc.Gnu => ok false
 
 /-- [gripsack_kernel::select::rank]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 277:0-285:1
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 281:0-289:1
     Visibility: public -/
 def select.rank
   (facts : select.Facts) (preference : select.Libc) : Result Std.U8 := do
@@ -6939,7 +6946,7 @@ def select.rank
   libc + bare
 
 /-- [gripsack_kernel::select::version]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 296:0-304:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 300:0-308:1 -/
 def select.version (token : Slice Std.U8) : Result Bool := do
   let b ← core.slice.Slice.is_empty token
   if b
@@ -6961,18 +6968,18 @@ def select.version (token : Slice Std.U8) : Result Bool := do
       else ok false
 
 /-- [gripsack_kernel::select::word]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 288:0-293:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 292:0-297:1 -/
 def select.word (token : Slice Std.U8) : Result Bool := do
   let s ←
     lift (Array.to_slice
-      (Array.make 55#usize [
+      (Array.make 59#usize [
         108#u8, 105#u8, 110#u8, 117#u8, 120#u8, 32#u8, 117#u8, 110#u8, 107#u8,
         110#u8, 111#u8, 119#u8, 110#u8, 32#u8, 120#u8, 56#u8, 54#u8, 32#u8,
         54#u8, 52#u8, 32#u8, 97#u8, 109#u8, 100#u8, 54#u8, 52#u8, 32#u8,
-        120#u8, 54#u8, 52#u8, 32#u8, 109#u8, 117#u8, 115#u8, 108#u8, 32#u8,
-        103#u8, 110#u8, 117#u8, 32#u8, 103#u8, 108#u8, 105#u8, 98#u8, 99#u8,
-        32#u8, 115#u8, 116#u8, 97#u8, 116#u8, 105#u8, 99#u8, 32#u8, 112#u8,
-        99#u8
+        120#u8, 54#u8, 52#u8, 32#u8, 98#u8, 105#u8, 116#u8, 32#u8, 109#u8,
+        117#u8, 115#u8, 108#u8, 32#u8, 103#u8, 110#u8, 117#u8, 32#u8, 103#u8,
+        108#u8, 105#u8, 98#u8, 99#u8, 32#u8, 115#u8, 116#u8, 97#u8, 116#u8,
+        105#u8, 99#u8, 32#u8, 112#u8, 99#u8
         ]))
   let b ← select.listed s token
   if b
@@ -6981,7 +6988,7 @@ def select.word (token : Slice Std.U8) : Result Bool := do
        ok (¬ b1)
 
 /-- [gripsack_kernel::select::stray]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 307:0-309:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 311:0-313:1 -/
 def select.stray
   (token : Slice Std.U8) (b : Slice (alloc.vec.Vec Std.U8)) : Result Bool := do
   let b1 ← select.word token
@@ -6991,7 +6998,7 @@ def select.stray
   else ok false
 
 /-- [gripsack_kernel::select::within]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 314:4-321:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 318:4-325:1 -/
 @[rust_loop_body]
 def select.within_loop.body
   (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8))
@@ -7011,7 +7018,7 @@ def select.within_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::select::within]: loop 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 314:4-321:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 318:4-325:1 -/
 @[rust_loop]
 def select.within_loop
   (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8))
@@ -7023,7 +7030,7 @@ def select.within_loop
     i
 
 /-- [gripsack_kernel::select::within]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 312:0-321:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 316:0-325:1 -/
 @[reducible]
 def select.within
   (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8)) :
@@ -7032,7 +7039,7 @@ def select.within
   select.within_loop a b 0#usize
 
 /-- [gripsack_kernel::select::same_tokens]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 329:4-336:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 333:4-340:1 -/
 @[rust_loop_body]
 def select.same_tokens_loop.body
   (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8))
@@ -7054,7 +7061,7 @@ def select.same_tokens_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::select::same_tokens]: loop 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 329:4-336:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 333:4-340:1 -/
 @[rust_loop]
 def select.same_tokens_loop
   (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8))
@@ -7066,7 +7073,7 @@ def select.same_tokens_loop
     i
 
 /-- [gripsack_kernel::select::same_tokens]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 324:0-336:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 328:0-340:1 -/
 def select.same_tokens
   (a : Slice (alloc.vec.Vec Std.U8)) (b : Slice (alloc.vec.Vec Std.U8)) :
   Result Bool
@@ -7078,7 +7085,7 @@ def select.same_tokens
   else select.same_tokens_loop a b 0#usize
 
 /-- [gripsack_kernel::select::beats]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 339:0-349:1
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 343:0-353:1
     Visibility: public -/
 def select.beats
   (a : select.Facts) (b : select.Facts) (preference : select.Libc) :
@@ -7120,7 +7127,7 @@ def select.beats
       else ok false
 
 /-- [gripsack_kernel::select::classify_all]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 354:4-357:5 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 358:4-361:5 -/
 @[rust_loop_body]
 def select.classify_all_loop.body
   (names : Slice (alloc.vec.Vec Std.U8)) (out : alloc.vec.Vec select.Facts)
@@ -7140,7 +7147,7 @@ def select.classify_all_loop.body
   else ok (done out)
 
 /-- [gripsack_kernel::select::classify_all]: loop 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 354:4-357:5 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 358:4-361:5 -/
 @[rust_loop]
 def select.classify_all_loop
   (names : Slice (alloc.vec.Vec Std.U8)) (out : alloc.vec.Vec select.Facts)
@@ -7152,7 +7159,7 @@ def select.classify_all_loop
     (out, i)
 
 /-- [gripsack_kernel::select::classify_all]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 351:0-359:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 355:0-363:1 -/
 @[reducible]
 def select.classify_all
   (names : Slice (alloc.vec.Vec Std.U8)) :
@@ -7161,7 +7168,7 @@ def select.classify_all
   select.classify_all_loop names (alloc.vec.Vec.new select.Facts) 0#usize
 
 /-- [gripsack_kernel::select::outranks]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 362:0-364:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 366:0-368:1 -/
 def select.outranks
   (facts : Slice select.Facts) (preference : select.Libc) (j : Std.Usize)
   (i : Std.Usize) :
@@ -7178,7 +7185,7 @@ def select.outranks
   else ok false
 
 /-- [gripsack_kernel::select::unanswered]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 367:0-369:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 371:0-373:1 -/
 def select.unanswered
   (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize)
   (j : Std.Usize) :
@@ -7197,7 +7204,7 @@ def select.unanswered
   else ok false
 
 /-- [gripsack_kernel::select::beats_every]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 374:4-381:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 378:4-385:1 -/
 @[rust_loop_body]
 def select.beats_every_loop.body
   (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize)
@@ -7215,7 +7222,7 @@ def select.beats_every_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::select::beats_every]: loop 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 374:4-381:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 378:4-385:1 -/
 @[rust_loop]
 def select.beats_every_loop
   (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize)
@@ -7227,7 +7234,7 @@ def select.beats_every_loop
     j
 
 /-- [gripsack_kernel::select::beats_every]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 372:0-381:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 376:0-385:1 -/
 @[reducible]
 def select.beats_every
   (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize) :
@@ -7236,7 +7243,7 @@ def select.beats_every
   select.beats_every_loop facts preference i 0#usize
 
 /-- [gripsack_kernel::select::beaten]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 386:4-393:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 390:4-397:1 -/
 @[rust_loop_body]
 def select.beaten_loop.body
   (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize)
@@ -7254,7 +7261,7 @@ def select.beaten_loop.body
   else ok (done false)
 
 /-- [gripsack_kernel::select::beaten]: loop 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 386:4-393:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 390:4-397:1 -/
 @[rust_loop]
 def select.beaten_loop
   (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize)
@@ -7266,7 +7273,7 @@ def select.beaten_loop
     j
 
 /-- [gripsack_kernel::select::beaten]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 384:0-393:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 388:0-397:1 -/
 @[reducible]
 def select.beaten
   (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize) :
@@ -7275,7 +7282,7 @@ def select.beaten
   select.beaten_loop facts preference i 0#usize
 
 /-- [gripsack_kernel::select::open]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 396:0-398:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 400:0-402:1 -/
 def select.open
   (facts : Slice select.Facts) (preference : select.Libc) (i : Std.Usize) :
   Result Bool
@@ -7288,7 +7295,7 @@ def select.open
   else ok false
 
 /-- [gripsack_kernel::select::unbeaten]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 404:4-409:5 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 408:4-413:5 -/
 @[rust_loop_body]
 def select.unbeaten_loop.body
   (facts : Slice select.Facts) (preference : select.Libc)
@@ -7308,7 +7315,7 @@ def select.unbeaten_loop.body
   else ok (done out)
 
 /-- [gripsack_kernel::select::unbeaten]: loop 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 404:4-409:5 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 408:4-413:5 -/
 @[rust_loop]
 def select.unbeaten_loop
   (facts : Slice select.Facts) (preference : select.Libc)
@@ -7320,7 +7327,7 @@ def select.unbeaten_loop
     (out, i)
 
 /-- [gripsack_kernel::select::unbeaten]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 401:0-411:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 405:0-415:1 -/
 @[reducible]
 def select.unbeaten
   (facts : Slice select.Facts) (preference : select.Libc) :
@@ -7329,7 +7336,7 @@ def select.unbeaten
   select.unbeaten_loop facts preference (alloc.vec.Vec.new Std.Usize) 0#usize
 
 /-- [gripsack_kernel::select::matching]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 417:4-422:5 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 421:4-426:5 -/
 @[rust_loop_body]
 def select.matching_loop.body
   (names : Slice (alloc.vec.Vec Std.U8)) (asset : glob.Glob)
@@ -7352,7 +7359,7 @@ def select.matching_loop.body
   else ok (done out)
 
 /-- [gripsack_kernel::select::matching]: loop 0:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 417:4-422:5 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 421:4-426:5 -/
 @[rust_loop]
 def select.matching_loop
   (names : Slice (alloc.vec.Vec Std.U8)) (asset : glob.Glob)
@@ -7364,7 +7371,7 @@ def select.matching_loop
     (out, i)
 
 /-- [gripsack_kernel::select::matching]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 414:0-424:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 418:0-428:1 -/
 @[reducible]
 def select.matching
   (names : Slice (alloc.vec.Vec Std.U8)) (asset : glob.Glob) :
@@ -7373,7 +7380,7 @@ def select.matching
   select.matching_loop names asset (alloc.vec.Vec.new Std.Usize) 0#usize
 
 /-- [gripsack_kernel::select::settle]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 427:0-435:1 -/
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 431:0-439:1 -/
 def select.settle (found : alloc.vec.Vec Std.Usize) : Result select.Pick := do
   let i := alloc.vec.Vec.len found
   if i = 1#usize
@@ -7389,7 +7396,7 @@ def select.settle (found : alloc.vec.Vec Std.Usize) : Result select.Pick := do
     else ok (select.Pick.Many found)
 
 /-- [gripsack_kernel::select::select]:
-    Source: 'crates/gripsack-kernel/src/select.rs', lines 439:0-452:1
+    Source: 'crates/gripsack-kernel/src/select.rs', lines 443:0-456:1
     Visibility: public -/
 def select.select
   (names : Slice (alloc.vec.Vec Std.U8)) (request : select.Request) :

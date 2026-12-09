@@ -35,10 +35,10 @@ pub fn commands(entries: &[Entry], strip: usize) -> Vec<usize>;
 | `format` | From the last tokens: `tar gz` or `tgz` = 0, `tar xz` or `txz` = 1, `tar zst` = 2, `tar bz2`, `tbz` or `tbz2` = 3, `zip` = 4; otherwise `Bare`. An archive is any format but `Bare` |
 | `body` | The tokens before the format suffix |
 | `linux` | `body` has `linux` and has no `android` |
-| `x64` | `body` has `amd64` or `x64`, or `x86` directly followed by `64` |
+| `x64` | `body` has `amd64` or `x64`; or `x86` directly followed by `64` (`x86_64`); or `64` directly followed by `bit` (`64-bit`). The joined `64bit` is not a name for it: `ory/hydra` was recorded as `NONE` with only `64bit` builds, and adding it would change that pick (`SEL-9`) |
 | `junk` | `Bare` and the last token is a checksum, signature, provenance, text or package extension (`sha256 sha256sum sha512 sha512sum sha1 md5`, `sig asc pem crt cert minisig`, `sbom spdx cdx intoto jsonl json`, `txt`, `deb rpm apk appimage zsync msi exe dmg pkg`); or `body` has one of `sbom debug debuginfo dbg dsym`; or an archive whose `body` ends in `pkg` (`.pkg.tar.zst`) |
 | `libc` | `Musl` if `body` has `musl` or `static`; else `Gnu` if it has `gnu` or `glibc`; else `Unknown` |
-| `words` | The set of `body` tokens that are not platform words (`linux unknown x86 64 amd64 x64 musl gnu glibc static pc`) and not version-like (first byte a digit, or `v` then a digit) |
+| `words` | The set of `body` tokens that are not platform words (`linux unknown x86 64 amd64 x64 bit musl gnu glibc static pc`) and not version-like (first byte a digit, or `v` then a digit) |
 
 Source archives and checksum lists need no vocabulary: they have no `linux` and `x64` tokens.
 
@@ -72,6 +72,7 @@ The preference is a strict partial order, not a total one. It has to be partial:
 | eza | `eza_x86_64-unknown-linux-musl.tar.gz` and `.zip`, gnu variants | musl `.tar.gz` (P1, P2) |
 | atuin | `atuin-…-musl.tar.gz`, `atuin-server-…-musl.tar.gz` | `atuin` (P3: `{atuin}` ⊂ `{atuin, server}`) |
 | gh-dash | `gh-dash_v4.27.0_linux-amd64` | the bare binary |
+| vale | `vale_3.30.0_Linux_64-bit.tar.gz`, `…_Linux_arm64.tar.gz` (not x64) | the `64-bit` archive |
 | merman | `merman-cli-…`, `merman-lsp-…` | `Many`: neither word set contains the other |
 | flyline | gnu, `gnu_pre_bash_4_4`, musl, android | musl. Wrong for a library bash loads, so the manifest names the asset |
 
@@ -108,7 +109,7 @@ The preference is a strict partial order, not a total one. It has to be partial:
 | `TREE-4` | Conformance: on the 27 archive listings the rule gives the pinned strip and commands for 25, adds `flashfetch` for fastfetch and gives none for flyline | test | `crates/gripsack-kernel/tests/corpus.rs::trees` |
 | `TREE-5` | A bare download is stored executable and exposed as one command exactly when its bytes are an ELF executable or start with `#!`; any other file is stored plain and exposes none | test | `crates/gripsack-engine/tests/infer.rs::bare_download_kind` |
 
-The corpora are `tests/corpus/assets/` and `tests/corpus/trees/`, taken from `research/492-package-sources`. A prototype of exactly this rule gives the same result as the research script on all 244 releases.
+The corpora are `tests/corpus/assets/` and `tests/corpus/trees/`, taken from `research/492-package-sources`. A prototype of exactly this rule gives the same result as the research script on all 244 releases it was built against; releases appended since are recorded by the rule itself.
 
 ## Errors
 
