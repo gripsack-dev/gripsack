@@ -19,7 +19,7 @@ fn tool(defaults: &str, declaration: &str) -> (Tool, SpecDigest) {
         .unwrap()
         .value
         .clone();
-    let spec = digest(&tool, manifest.defaults());
+    let spec = digest(&manifest, &ToolName::new("t").unwrap(), &tool);
     (tool, spec)
 }
 

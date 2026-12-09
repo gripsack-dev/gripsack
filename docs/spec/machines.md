@@ -74,7 +74,7 @@ The environment's name and its download mirrors are part of the generation manif
 
 ## The lock
 
-One `gripsack.lock` per workspace, for all machines. `lock::plan` takes as `declared` every tool of the file, in every environment. The lock names no environment and the spec digest does not include one, so moving a tool between layers changes no byte of the lock. `sync` and `apply` fetch only the tools of the environment in use. `grip check` resolves and plans every environment, so an error only the VM would hit is reported on the laptop. Its plans read the workspace and no state directory; with a lock that does not answer the file, `grip lock` comes first.
+One `gripsack.lock` per workspace, for all machines. `lock::plan` takes as `declared` every tool of the file, in every environment. The lock names no environment and the spec digest does not include one, so moving a tool between layers changes no byte of the lock, unless an environment states its own `glibc`: then moving a `conda:` tool between layers with different values changes the glibc it is held to, and so its spec digest and solve. That is intended: the tool now runs on other machines (#632). `sync` and `apply` fetch only the tools of the environment in use. `grip check` resolves and plans every environment, so an error only the VM would hit is reported on the laptop. Its plans read the workspace and no state directory; with a lock that does not answer the file, `grip lock` comes first.
 
 Workspace file sources are an exception: `check` reports each missing entry once across environments without waiting for a lock. A shorthand `link` or `copy` gets its source from that environment's merged home tree (D-0091).
 
@@ -118,6 +118,7 @@ Workspace file sources are an exception: `check` reports each missing entry once
 | `MACH-9` | Switching the applied environment and switching back leaves `$HOME` as it was, with one block per file | test | `e2e/test_machines.py::switch_and_back` |
 | `MACH-10` | `grip check` reports an error of any environment, whichever is applied; missing link and copy sources need no lock | test | `e2e/test_machines.py::check_covers_every_environment`, `e2e/test_check.py::sources_without_a_lock` |
 | `MACH-11` | From an empty state directory and a home with foreign files, `grip apply NAME --locked --yes --take-over` asks nothing, requests only URLs of the lock, and a second run does nothing | test | `e2e/test_machines.py::new_machine` |
+| `MACH-12` | The glibc a tool is held to is its own; else the least glibc of the environments that contain it, including one that only extends its layer, ignoring those that state none; else none | test | `crates/gripsack-manifest/tests/layers.rs::stated_glibc_is_the_least_of_the_environments_that_contain_the_tool` |
 | `MACH-13` | The command directory of an environment is the `bin` of the last of its layers that states one, `[home] bin` being the default layer's; none is `~/.local/bin` | test | `crates/gripsack-manifest/tests/layers.rs::bin_directory_last_wins` |
 
 ## Errors

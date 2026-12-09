@@ -51,7 +51,7 @@ const TABLES: &[(&str, &[&str])] = &[
     (
         "[environments.e]\n% = 1\n",
         &[
-            "extends", "tools", "env", "files", "hooks", "mirrors", "bin",
+            "extends", "glibc", "tools", "env", "files", "hooks", "mirrors", "bin",
         ],
     ),
     (

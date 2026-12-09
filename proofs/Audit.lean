@@ -142,6 +142,8 @@ def claims : List Name := [
   ``Gripsack.Kernel.Lock.unknown_spec,
   ``Gripsack.Kernel.Version.choose_greatest,
   ``Gripsack.Kernel.Version.admits_iff_le,
+  ``Gripsack.Kernel.Version.admits_under_least,
+  ``Gripsack.Kernel.Version.admits_least_all,
   ``Gripsack.Kernel.Deploy.decide_writes_only,
   ``Gripsack.Kernel.Deploy.same_spec,
   ``Gripsack.Kernel.Deploy.decide_idempotent,

@@ -6,7 +6,7 @@
 //! answer for is refused, never guessed. Nothing here has a port (`ENV-1`).
 
 use crate::diag::{Code, Diagnostic, Report, Spanned};
-use crate::layers;
+use crate::layers::{self, Bound};
 use crate::lock::{Lock, LockedTool};
 use crate::model::{EnvValue, Manifest, Map, Source, Tool};
 use crate::names::{CommandName, EnvName, RelPath, Sha256, ToolName, VarName, Version};
@@ -237,7 +237,7 @@ pub(crate) fn answer<'l>(
         .help("run `grip lock` and commit `gripsack.lock`")
     };
     let locked = lock.tool(name).ok_or_else(|| stale("not in the lock"))?;
-    if locked.spec == spec::digest(&tool.value, m.defaults()) {
+    if locked.spec == spec::digest(m, name, &tool.value) {
         Ok(locked)
     } else {
         Err(stale("changed since it was locked"))
@@ -296,8 +296,9 @@ fn host_check(
 }
 
 /// `E0224` when the lock records for `name` a glibc greater than the one
-/// the file states for it: its own `glibc`, else `[defaults] glibc`
-/// (docs/spec/lock.md, "A stated glibc is checked again by `resolve`").
+/// the file states for it: its own `glibc`, else the least of the
+/// environments that contain it (`layers::stated_glibc`; docs/spec/lock.md,
+/// "A stated glibc is checked again by `resolve`").
 /// The same on every machine, and offline: no glibc of the host enters it.
 fn stated_glibc(
     m: &Manifest,
@@ -306,13 +307,8 @@ fn stated_glibc(
     locked: &LockedTool,
 ) -> Option<Diagnostic> {
     let needs = locked.platform.glibc?;
-    let (stated, defaults) = match tool.value.glibc {
-        Some(own) => (own, None),
-        None => {
-            let stated = m.defaults().glibc.as_ref()?;
-            (stated.value, Some(stated.span))
-        }
-    };
+    let held = layers::stated_glibc(m, name)?;
+    let stated = held.version;
     let parts = |version: Version| [u64::from(version.major()), u64::from(version.minor())];
     if version::admits(&parts(stated), &parts(needs)) {
         return None;
@@ -321,13 +317,21 @@ fn stated_glibc(
         Code::GlibcTooNew,
         format!("`{name}` is locked for glibc {needs}, and the file states glibc {stated} for it"),
     )
-    .at(tool.span)
-    .help(format!(
-        "`grip update {name}` locks a build for glibc {stated} or older; or raise the stated `glibc`"
+    .at(tool.span);
+    let raise = match &held.bound {
+        Bound::Environment(env, _) => format!("raise `glibc` in `[environments.{env}]`"),
+        Bound::Tool | Bound::Defaults(_) => "raise the stated `glibc`".to_owned(),
+    };
+    let diagnostic = diagnostic.help(format!(
+        "`grip update {name}` locks a build for glibc {stated} or older; or {raise}"
     ));
-    Some(match defaults {
-        Some(span) => diagnostic.label(span, "the glibc stated for every tool"),
-        None => diagnostic,
+    Some(match held.bound {
+        Bound::Tool => diagnostic,
+        Bound::Defaults(span) => diagnostic.label(span, "the glibc stated for every tool"),
+        Bound::Environment(env, span) => diagnostic.label(
+            span,
+            format!("the glibc of `{env}`, which contains `{name}`"),
+        ),
     })
 }
 

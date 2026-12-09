@@ -36,6 +36,7 @@ use gripsack_kernel::select::{self, Libc, Pick};
 use gripsack_kernel::tree::{self, Entry};
 use gripsack_kernel::version;
 use gripsack_manifest::diag::{Code, Diagnostic, Report, Severity, Sources, Span, Spanned};
+use gripsack_manifest::layers;
 use gripsack_manifest::lock::{self as lockfile, Fact, Lock, LockedTool, Platform};
 use gripsack_manifest::model::{self, Manifest, Source, Tool};
 use gripsack_manifest::names::{
@@ -1017,7 +1018,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             name: self.name.clone(),
             source: self.tool.value.source.clone(),
             requirement: self.tool.value.version.clone(),
-            spec: spec::digest(&self.tool.value, self.manifest.defaults()),
+            spec: spec::digest(self.manifest, self.name, &self.tool.value),
             version,
             inferred,
             channels: Vec::new(),
@@ -1479,13 +1480,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     /// that locks (`E0223`, `E0224`).
     fn runnable(&self, needs: &Needs) -> Result<(), Diagnostic> {
         let host = self.caps.host;
-        let stated = self.tool.value.glibc.or_else(|| {
-            self.manifest
-                .defaults()
-                .glibc
-                .as_ref()
-                .map(|glibc| glibc.value)
-        });
+        let stated = layers::stated_glibc(self.manifest, self.name).map(|glibc| glibc.version);
         let cannot = |why: String| {
             self.refuse(
                 Code::AssetCannotRun,
@@ -1702,10 +1697,8 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     fn conda(&self, package: &str) -> Result<(LockedTool, Line), Diagnostic> {
         let caps = self.caps;
         let tool = &self.tool.value;
-        let glibc = tool
-            .glibc
-            .or_else(|| self.manifest.defaults().glibc.as_ref().map(|glibc| glibc.value))
-            .map(|stated| (stated.major(), stated.minor()))
+        let glibc = layers::stated_glibc(self.manifest, self.name)
+            .map(|stated| (stated.version.major(), stated.version.minor()))
             .or_else(|| caps.host.glibc())
             .ok_or_else(|| {
                 self.refuse(

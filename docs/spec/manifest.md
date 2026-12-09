@@ -17,7 +17,7 @@ pub struct Manifest {
     pub defaults: Defaults,                         // [defaults] libc, glibc
     pub tools: Map<ToolName, Spanned<Tool>>,        // the default environment
     pub env: Map<VarName, Spanned<EnvValue>>,
-    pub environments: Map<EnvName, Environment>,    // extends, tools, env, and for home: files, hooks, mirrors, bin (1.1)
+    pub environments: Map<EnvName, Environment>,    // extends, glibc (1.1), tools, env, and for home: files, hooks, mirrors, bin (1.1)
     pub files: Map<Destination, Spanned<FileRule>>,
     pub mirrors: Map<UrlPrefix, Spanned<UrlPrefix>>,   // home only: where to fetch from (store.md)
     pub hooks: Map<HookName, Spanned<Hook>>,
@@ -75,14 +75,7 @@ PATH = "~/bin"
 
 **`[defaults]`.** `libc = "musl" | "gnu"` is the preference of [select.md](select.md). `glibc = "2.28"` is the glibc the lock is made for, on whatever machine it is made ([lock.md](lock.md)): the default of a tool's own `glibc`, which a `conda:` tool solves for and a `github:` or `url:` tool may not exceed. A tool's `glibc` on a `git:` or `path:` source is `E0109`.
 
-**An external link** (1.1, #613, [RFC](../rfcs/2026-12-05-external-symlink.md)). `{ symlink = "/PATH" }` deploys a link to a path Gripsack does not manage, such as a vendor's program or a script of another checkout:
-
-```toml
-[files]
-"~/.local/bin/clangd" = { symlink = "/opt/corp/bin/clangd" }
-```
-
-The value is an `ExternalTarget`: an absolute normalized path, kept as written and never read, which may not exist yet. A relative path, `~`, `$`, a glob character (`*`, `?`, `[`), an empty, `.` or `..` component, a trailing `/`, a NUL and `/` alone are `E0106`. The table takes no other key (`exclude` is `E0102`; `link`, `copy`, `block` or `tool` beside it is `E0103`). The destination follows every rule of other `[files]` keys, the hidden-file and clash checks included. The target is not in `wanted`: the engine lists nothing for it. That it is the destination itself, or under the state directory, is found when the plan is staged (`E0516`, [deploy.md](deploy.md)); nothing resolves it.
+**`[environments.NAME] glibc`** (1.1, #632) is the glibc of the machines that apply that environment, in the same grammar. The glibc of an environment is the latest of its layers that states one, the default layer's being `[defaults] glibc`. The glibc a tool is **held to** (`layers::stated_glibc`) is its own `glibc`; else the least glibc of the environments that contain it (an environment contains a tool when the layer that declares it is one of its layers), `default` first and then by name, the first of equal values winning; else none, the locking machine's. With no environment `glibc`, that is `[defaults] glibc`, as in 1.0 ([RFC](../rfcs/2026-12-06-environment-glibc.md)).
 
 **The command directory** (1.1, #610, [RFC](../rfcs/2026-12-05-environment-bin-directory.md)). `[home] bin = "DIR"` and `[environments.NAME] bin = "DIR"` name the one directory a home environment's commands are linked into, instead of `~/.local/bin`:
 
@@ -117,7 +110,7 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 
 ## The spec digest
 
-`spec` in the lock is the first 8 bytes of SHA-256 over a framed encoding of what the user declared for one tool: the source, then `version`, `asset`, `bin`, `with`, `channels`, `glibc`, each as a tag byte, a length and the bytes, absent fields as a zero tag; for a `github:` tool without `asset`, the effective `[defaults] libc` as well; for a `conda:` tool without `glibc`, the effective `[defaults] glibc`. The source of a `github:` tool includes its `host`. Whitespace, key order, comments and the choice of short or table form do not enter it.
+`spec` in the lock is the first 8 bytes of SHA-256 over a framed encoding of what the user declared for one tool: the source, then `version`, `asset`, `bin`, `with`, `channels`, `glibc`, each as a tag byte, a length and the bytes, absent fields as a zero tag; for a `github:` tool without `asset`, the effective `[defaults] libc` as well; for a `conda:` tool without `glibc`, the glibc it is held to (`[defaults] glibc` unless an environment that contains it states one). The source of a `github:` tool includes its `host`. Whitespace, key order, comments and the choice of short or table form do not enter it.
 
 ## Claims
 
@@ -131,6 +124,7 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 | `MAN-6` | The RFC's three example files read, and every diagnostic code of this component has a fixture with its exact rendering | test | `crates/gripsack-manifest/tests/fixtures.rs::rfc_examples` |
 | `MAN-7` | `read` returns on every input without panicking | test | `fuzz/fuzz_targets/manifest.rs` and `crates/gripsack-manifest/tests/total.rs::arbitrary_bytes` |
 | `MAN-8` | `resolve` takes every fact about a tool from the lock; a tool missing from the lock is an error, never a default | test | `crates/gripsack-manifest/tests/resolve.rs::no_guessing` |
+| `MAN-9` | An environment's `glibc` changes the spec digest of a `conda:` tool exactly when it changes the glibc the tool is held to; without one, every digest is 1.0's, and a download's digest never carries it | test | `crates/gripsack-manifest/tests/spec.rs::an_environment_glibc_changes_only_the_conda_digests_it_holds` |
 | `MAN-11` | `{ symlink = "/PATH" }` lowers to an external link of that exact text, which `wanted` does not list; every other spelling of the target is `E0106`, and another key beside it is refused | test | `crates/gripsack-manifest/tests/home.rs::an_external_link_names_one_absolute_path` |
 | `MAN-13` | `[home] bin` and `[environments.NAME] bin` lower to a `Destination` naming a directory; `/`, `~`, a trailing `/`, `.`, `..`, an empty component and a value that is not a string are refused with the value's span; the commands of the environment are planned in that directory, still as commands, and `~/.local/bin` stated is the default | test | `crates/gripsack-manifest/tests/diagnostics.rs::bin_directory_is_a_destination`, `crates/gripsack-manifest/tests/home.rs::bin_directory_moves_the_commands` |
 

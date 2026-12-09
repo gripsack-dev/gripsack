@@ -1,10 +1,10 @@
 //! Spec: docs/spec/manifest.md
 //!
-//! `[environments.NAME]`: `extends`, `tools`, `env`, and for home `files`,
-//! `hooks`, `mirrors` and `bin`; and the checks on `extends`
+//! `[environments.NAME]`: `extends`, `glibc`, `tools`, `env`, and for home
+//! `files`, `hooks`, `mirrors` and `bin`; and the checks on `extends`
 //! (docs/spec/machines.md).
 
-use super::{Lower, env, files, home, hooks, invalid, mirrors, tools};
+use super::{Lower, defaults, env, files, home, hooks, invalid, mirrors, tools};
 use crate::diag::{Code, Diagnostic, Span, Spanned};
 use crate::model::{Environment, Map};
 use crate::names::EnvName;
@@ -40,9 +40,13 @@ pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> Map<EnvName, Environme
                 .collect::<Vec<_>>()
         });
         let part = |key: &str| format!("`[environments.{}.{key}]`", entry.key.value);
+        let glibc = table
+            .take("glibc")
+            .and_then(|entry| defaults::glibc(l, entry.value));
         let environment = Environment {
             span: entry.key.span,
             extends: extends.clone().unwrap_or_default(),
+            glibc,
             tools: match table
                 .take("tools")
                 .and_then(|e| l.table(e.value, "`tools`"))
@@ -82,7 +86,7 @@ pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> Map<EnvName, Environme
         l.unknown(
             table,
             &place,
-            "`extends`, `tools`, `env`, `files`, `hooks`, `mirrors` and `bin`",
+            "`extends`, `glibc`, `tools`, `env`, `files`, `hooks`, `mirrors` and `bin`",
         );
         written.insert(entry.key.value.clone(), (entry.key.span, extends));
         if let (Some(name), true) = (name, l.clean_since(mark)) {

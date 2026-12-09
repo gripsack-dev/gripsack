@@ -500,3 +500,83 @@ bin = "~/.local/bin"
     assert_eq!(layers::bin(&must_read(HOMES), Some(&env("laptop"))), None);
     assert_eq!(layers::bin(&must_read(HOMES), None), None);
 }
+
+/// Environments with and without a glibc of their own (#632).
+const GLIBCS: &str = r#"
+[defaults]
+glibc = "2.28"
+
+[tools]
+rg = "github:a/rg"
+
+[environments.common.tools]
+fmt = "github:a/fmt"
+
+[environments.laptop]
+glibc = "2.39"
+extends = ["common"]
+
+[environments.laptop.tools]
+typst = "github:a/typst"
+own = { github = "a/own", glibc = "2.40" }
+
+[environments.old]
+glibc = "2.17"
+extends = ["common"]
+
+[environments.newer]
+glibc = "2.40"
+
+[environments.newer.tools]
+x = "github:a/x"
+"#;
+
+fn held(m: &gripsack_manifest::model::Manifest, tool: &str) -> Option<(String, String)> {
+    let stated = layers::stated_glibc(m, &gripsack_manifest::names::ToolName::new(tool).unwrap())?;
+    let bound = match stated.bound {
+        layers::Bound::Tool => "tool".to_owned(),
+        layers::Bound::Defaults(_) => "defaults".to_owned(),
+        layers::Bound::Environment(env, _) => env.to_string(),
+    };
+    Some((stated.version.to_string(), bound))
+}
+
+// claim: MACH-12
+#[test]
+fn stated_glibc_is_the_least_of_the_environments_that_contain_the_tool() {
+    let m = must_read(GLIBCS);
+    let pair = |version: &str, bound: &str| Some((version.to_owned(), bound.to_owned()));
+    // Its own wins, even above every environment's.
+    assert_eq!(held(&m, "own"), pair("2.40", "tool"));
+    // Only `laptop` contains it.
+    assert_eq!(held(&m, "typst"), pair("2.39", "laptop"));
+    assert_eq!(held(&m, "x"), pair("2.40", "newer"));
+    // Declared in `common`, which states none: held to `old`, which extends
+    // it, and not to the declaring layer's (the defaults').
+    assert_eq!(held(&m, "fmt"), pair("2.17", "old"));
+    // Top level: every environment contains it; the least is `old`'s.
+    assert_eq!(held(&m, "rg"), pair("2.17", "old"));
+    // The glibc of an environment is its latest layer's.
+    let of = |env: Option<&str>| {
+        layers::environment_glibc(&m, env.map(|e| EnvName::new(e).unwrap()).as_ref())
+            .map(|stated| stated.version.to_string())
+    };
+    assert_eq!(of(None).as_deref(), Some("2.28"));
+    assert_eq!(of(Some("common")).as_deref(), Some("2.28"));
+    assert_eq!(of(Some("laptop")).as_deref(), Some("2.39"));
+
+    // Environments that state none are ignored; with no `[defaults] glibc`
+    // a top-level tool is held to the one environment that states one.
+    let m = must_read(
+        "[tools]\nrg = \"github:a/rg\"\n[environments.laptop]\nglibc = \"2.39\"\n[environments.bare]\n",
+    );
+    assert_eq!(held(&m, "rg"), pair("2.39", "laptop"));
+    // None at all: the locking machine's, as in 1.0.
+    let m = must_read("[tools]\nrg = \"github:a/rg\"\n[environments.bare]\n");
+    assert_eq!(held(&m, "rg"), None);
+    // Equal values: the default, then environments by name, keep 1.0's bound.
+    let m = must_read(
+        "[defaults]\nglibc = \"2.28\"\n[tools]\nrg = \"github:a/rg\"\n[environments.a]\nglibc = \"2.28\"\n",
+    );
+    assert_eq!(held(&m, "rg"), pair("2.28", "defaults"));
+}

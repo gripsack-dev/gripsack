@@ -24,7 +24,7 @@ pub fn declared(manifest: &Manifest) -> Vec<(&ToolName, SpecDigest)> {
     manifest
         .declared()
         .into_iter()
-        .map(|(name, tool)| (name, spec::digest(&tool.value, manifest.defaults())))
+        .map(|(name, tool)| (name, spec::digest(manifest, name, &tool.value)))
         .collect()
 }
 
