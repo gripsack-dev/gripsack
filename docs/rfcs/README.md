@@ -115,3 +115,4 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [Deploy a link to an unmanaged absolute path](2026-12-05-external-symlink.md) | accepted | not-started | [#613](https://github.com/gripsack-dev/gripsack/issues/613) |
 | — | [State the glibc of the machines that apply an environment](2026-12-06-environment-glibc.md) | accepted | not-started | [#632](https://github.com/gripsack-dev/gripsack/issues/632) |
 | — | [One url: tool made of several downloads](2026-12-06-url-tool-parts.md) | accepted | not-started | [#633](https://github.com/gripsack-dev/gripsack/issues/633) |
+| — | [Name tool trees from project files and environments](2026-12-07-project-tool-paths.md) | draft | not-started | [#687](https://github.com/gripsack-dev/gripsack/issues/687) |
