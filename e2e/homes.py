@@ -40,6 +40,12 @@ class Dots:
         return int(os.readlink(link).rsplit("/", 1)[-1]) if link.is_symlink() else None
 
 
+def root_warning() -> str:
+    if os.geteuid() != 0:
+        return ""
+    return "warning[W0515]: running as root: read-only modes do not protect the store from root writes\n"
+
+
 def apply(*args: str):
     return grip("apply", *args)
 

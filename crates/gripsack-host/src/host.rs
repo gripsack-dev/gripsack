@@ -19,7 +19,9 @@ use std::time::Duration;
 /// Take the snapshot. Call it once, in `main`. The glibc version is asked
 /// of `ldd` when it is first needed.
 pub fn host_facts() -> Host {
-    Host::deferred(std::env::vars_os(), glibc, library_directories())
+    let mut host = Host::deferred(std::env::vars_os(), glibc, library_directories());
+    host.running_as_root = rustix::process::geteuid().is_root();
+    host
 }
 
 fn library_directories() -> Vec<PathBuf> {

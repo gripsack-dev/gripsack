@@ -163,6 +163,22 @@ fn checkout<F: Fs, N, P, L, S: Spawn>(
     if object::present(tree, Area::Shared, home, caps.fs).map_err(|error| refused(error.into()))? {
         return Ok(*tree);
     }
+    let sealed = checkout_sealed(tool, url, rev, tree, caps)?;
+    object::publish(sealed, Area::Shared, home, caps.fs).map_err(refused)
+}
+
+fn checkout_sealed<F: Fs, N, P, L, S: Spawn>(
+    tool: &ResolvedTool,
+    url: &str,
+    rev: &str,
+    tree: &Sha256,
+    caps: &SyncCaps<'_, F, N, P, L, S>,
+) -> Result<object::Sealed<F::Dir>, EnvError> {
+    let refused = |source| EnvError::Fetch {
+        tool: tool.name.to_string(),
+        source: Box::new(source),
+        help: None,
+    };
     // The checkout goes through the mirrors like a download; the tree it
     // must seal to is the lock's.
     let via = mirrors::via(caps.mirrors, url);
@@ -188,9 +204,48 @@ fn checkout<F: Fs, N, P, L, S: Spawn>(
             },
             TreeError::Io(error) => refused(error.into()),
         })?;
-    object::seal(staged, Some(tree), home, caps.fs)
-        .and_then(|sealed| object::publish(sealed, Area::Shared, home, caps.fs))
+    object::seal(staged, Some(tree), caps.state.home(), caps.fs)
         .map_err(|error| refused(error.through(via.as_ref())))
+}
+
+/// Build a fresh candidate for a deployed tool. Conda prefixes have no
+/// recorded tree to verify and path tools are live references, not objects.
+pub fn replacement<F: Fs, N: Net, P: Spool, L, S: Spawn>(
+    tool: &ResolvedTool,
+    caps: &SyncCaps<'_, F, N, P, L, S>,
+) -> Result<Option<object::Sealed<F::Dir>>, EnvError> {
+    match bring(tool, caps.mirrors)? {
+        Bring::Download(request, strip, tree, host) => {
+            let fetch = FetchCaps {
+                fs: caps.fs,
+                net: caps.net,
+                spool: caps.spool,
+                home: caps.state.home(),
+                limits: caps.limits,
+                time: caps.time,
+                mirrors: caps.mirrors,
+            };
+            crate::fetch::fresh_tree(
+                &request,
+                strip,
+                Some(&tree),
+                &fetch,
+                caps.progress.task(tool.name.as_str()),
+            )
+            .map(Some)
+            .map_err(|source| EnvError::Fetch {
+                tool: tool.name.to_string(),
+                help: if let StoreError::Download { url, source, .. } = &source {
+                    token_help(caps.net, url, host.map(GithubHost::as_str), source)
+                } else {
+                    None
+                },
+                source: Box::new(source),
+            })
+        }
+        Bring::Git { url, rev, tree } => checkout_sealed(tool, url, rev, &tree, caps).map(Some),
+        Bring::Conda(_) | Bring::Nothing => Ok(None),
+    }
 }
 
 /// Each `path:` tool of `env` with the directory it names in `workspace`,

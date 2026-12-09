@@ -468,3 +468,7 @@ In #637, downloads dominated a cold apply with an empty store. For adjacent GitH
 ### D-0100 Advise reconfiguration, do not retain superseded project toolchains (2026-12-07)
 
 [Owner decision, #689](https://github.com/gripsack-dev/gripsack/issues/689): a cached build that silently continues to use the old compiler risks an ABI mix. A successful project update names the environments whose identity changed and advises configuring again; it deletes nothing. Keep K4, the inventory, root rotation and process leases unchanged. A previous-environment grace period and explicit build roots remain review alternatives, not 1.0.x behavior.
+
+### D-0101 Repair a deployed tree without vacating its name (2026-12-08)
+
+[#708](https://github.com/gripsack-dev/gripsack/issues/708): root can write through a linked directory into a sealed tree. Deleting the corrupt tree before fetching its successor would break live links, including on a network failure. Keep the lifecycle and store locks, stage independently, and exchange verified bytes with the old tree in one directory. Sync that directory before dismantling the displaced inode, including on restart. Do not hash on every apply, grant new meaning to Conda prefix identities or follow a deployed link to write its bytes in place.

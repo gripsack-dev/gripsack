@@ -2,7 +2,7 @@
 at that moment would create no generation, write nothing and run no hook.
 """
 from conftest import grip
-from homes import Dots, apply, plan_check
+from homes import Dots, apply, plan_check, root_warning
 
 
 def snapshot(root):
@@ -41,7 +41,7 @@ def test_agrees_with_apply(sandbox):
         assert result.returncode == 0, result.stderr
         if checked.returncode == 0:
             assert dots.generations() == generations
-            assert result.stderr == ""
+            assert result.stderr == root_warning()
             assert snapshot(sandbox) == before, "plan --check said 0, and apply wrote"
         else:
             assert snapshot(sandbox) != before, "plan --check said 1, and apply wrote nothing"

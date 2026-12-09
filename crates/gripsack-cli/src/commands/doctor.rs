@@ -6,17 +6,20 @@
 //! the check cannot change what it checks. `--store` hashes every object
 //! again (`E0601`). `--repair` is the one form that writes: it hashes every
 //! object and removes the corrupt ones as `gc` removes an object
-//! (`store::verify::repair`), keeping what is the only copy of a file of the
+//! (`store::verify::repair`), replacing deployed trees only from verified bytes,
+//! keeping what is the only copy of a file of the
 //! user's. Each finding is a diagnostic; what a killed process left and the
 //! roots that name what the store lacks are said on stderr, as `gc` says
 //! what it did.
+
+mod source;
 
 use super::Caps;
 use super::deploy::{failure, home_of, no_state};
 use super::opened;
 use crate::exit::Outcome;
 use crate::output::Output;
-use gripsack_engine::port::{Fs, FsRead, Host, Locks};
+use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::store::Area;
 use gripsack_engine::store::verify::{self, Checkup, Finding, Kept, Left};
@@ -68,6 +71,10 @@ fn diagnostic(finding: &Finding, state: &Path) -> Diagnostic {
             ),
         )
         .help("a rollback to it is refused; `grip apply` stages the object again while the workspace has it"),
+        Finding::MissingSource { generation, path } => Diagnostic::new(
+            Code::MissingObject,
+            format!("generation {generation} uses a `path:` tool whose source is missing: `{}`", path.display()),
+        ).help("restore the workspace source; a `path:` tool has no store object to re-fetch"),
         Finding::Lost {
             destination,
             object,
@@ -94,7 +101,7 @@ fn diagnostic(finding: &Finding, state: &Path) -> Diagnostic {
                 object_path(object, *area)
             ),
         )
-        .help("`grip doctor --repair` removes it unless it is the only copy of a file of yours or the current generation deploys it; `grip sync` fetches a tool again"),
+        .help("run `grip doctor --repair`; a deployed tree is replaced only with verified bytes, and the only copy of a displaced file is kept"),
     }
 }
 
@@ -196,7 +203,7 @@ fn check<F: FsRead, L: Locks>(
 ///
 /// Every finding: `E0509`, `E0508`, `E0602`, `E0603` and, with `--store`,
 /// `E0601`; `E0502` for state another release wrote.
-pub(super) fn doctor<F: Fs, N, P, S, L: Locks>(
+pub(super) fn doctor<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     caps: &Caps<'_, F, N, P, S, L>,
     store: bool,
     repair: bool,
@@ -225,9 +232,29 @@ pub(super) fn doctor<F: Fs, N, P, S, L: Locks>(
     }
     let state =
         gripsack_engine::env::open_state(caps.fs, &location).map_err(|error| opened(&error))?;
-    let repaired = verify::repair(caps.fs, &state, &home, state_locks.locks)
-        .map_err(|error| failure(&error))?;
+    let repaired = verify::repair(
+        caps.fs,
+        &state,
+        &home,
+        state_locks.locks,
+        |generation, object, area| match source::candidate(
+            caps, &state, generation, object, area, out,
+        ) {
+            Ok(sealed) => sealed,
+            Err(report) => {
+                out.diagnostics(report.diagnostics());
+                None
+            }
+        },
+    )
+    .map_err(|error| failure(&error))?;
     said(&repaired.checkup, true, out);
+    for (object, area) in &repaired.replaced {
+        out.say(&format!(
+            "Repaired {} (verified replacement)\n",
+            object_path(object, *area)
+        ));
+    }
     for (object, area) in &repaired.removed {
         out.say(&format!(
             "{} {} (corrupt)\n",
@@ -245,9 +272,9 @@ pub(super) fn doctor<F: Fs, N, P, S, L: Locks>(
     for (object, area, why) in &repaired.kept {
         let why = match why {
             Kept::Theirs => String::from("it is the only copy of a file of yours"),
-            Kept::Deployed(number) => format!(
-                "generation {number} deploys it, and an apply of the same workspace would not stage it again"
-            ),
+            Kept::Deployed(number) => {
+                format!("generation {number} deploys it and no verified replacement was available")
+            }
         };
         out.say(&format!("Kept {}: {why}\n", object_path(object, *area)));
     }
@@ -256,10 +283,14 @@ pub(super) fn doctor<F: Fs, N, P, S, L: Locks>(
         .findings
         .iter()
         .filter(|finding| match finding {
-            Finding::Corrupt { object, area, .. } => !repaired.removed.contains(&(*object, *area)),
+            Finding::Corrupt { object, area, .. } => {
+                !repaired.removed.contains(&(*object, *area))
+                    && !repaired.replaced.contains(&(*object, *area))
+            }
             Finding::Mode { .. }
             | Finding::Manifest { .. }
             | Finding::Missing { .. }
+            | Finding::MissingSource { .. }
             | Finding::Lost { .. }
             | Finding::Root { .. } => true,
         })
