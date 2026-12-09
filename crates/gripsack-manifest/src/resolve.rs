@@ -21,7 +21,7 @@ use std::fmt;
 /// name or machine identifier, so none can select anything (`MACH-6`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HostFacts {
-    /// The glibc of the host as `(major, minor)`; none on a host without one.
+    /// The glibc of the host as `(major, minor)`; none if the version could not be determined.
     pub glibc: Option<(u32, u32)>,
     /// The sonames the host provides, among those the lock asks of a host.
     pub libraries: BTreeSet<String>,
@@ -272,9 +272,9 @@ fn host_check(
             None => {
                 return Some(
                     refuse(format!(
-                        "it needs glibc {needs}, and this machine has no glibc"
+                        "it needs glibc {needs}, and this machine's glibc version could not be determined"
                     ))
-                    .help("`libc = \"musl\"` under `[defaults]` prefers a static build"),
+                    .help("restore the system's `getconf` or `ldd` in /usr/bin or /bin; on a machine without glibc, `libc = \"musl\"` under `[defaults]` prefers a static build"),
                 );
             }
         }

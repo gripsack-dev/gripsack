@@ -236,12 +236,17 @@ fn a_tool_the_host_cannot_run_is_refused() {
         "this machine cannot run `ripgrep`: it needs glibc 2.38, and this machine has 2.9"
     );
 
-    let musl = HostFacts {
+    let unknown = HostFacts {
         glibc: None,
         ..all.clone()
     };
-    let found = refused(&m, &lock, None, &musl);
-    assert!(found[0].message.ends_with("this machine has no glibc"));
+    let found = refused(&m, &lock, None, &unknown);
+    assert_eq!(found[0].code, Code::HostCannotRun);
+    assert!(
+        found[0]
+            .message
+            .ends_with("this machine's glibc version could not be determined")
+    );
 
     let found = refused(&m, &lock, None, &host());
     assert_eq!(found[0].code, Code::HostCannotRun);
