@@ -225,9 +225,13 @@ fn linux(body: &[Vec<u8>]) -> bool {
     contains_bytes(body, b"linux") && !contains_bytes(body, b"android")
 }
 
-/// x86_64 under any of its names.
+/// x86_64 under any of its names: `64-bit` is how GoReleaser's title case
+/// spells it (vale, #631).
 fn x64(body: &[Vec<u8>]) -> bool {
-    contains_bytes(body, b"amd64") || contains_bytes(body, b"x64") || adjacent(body, b"x86", b"64")
+    contains_bytes(body, b"amd64")
+        || contains_bytes(body, b"x64")
+        || adjacent(body, b"x86", b"64")
+        || adjacent(body, b"64", b"bit")
 }
 
 /// The libc the name states. A static build runs wherever musl does.
@@ -287,7 +291,7 @@ pub fn rank(facts: &Facts, preference: &Libc) -> u8 {
 /// A token that names the tool: not a platform word and not version-like.
 fn word(token: &[u8]) -> bool {
     !listed(
-        b"linux unknown x86 64 amd64 x64 musl gnu glibc static pc",
+        b"linux unknown x86 64 amd64 x64 bit musl gnu glibc static pc",
         token,
     ) && !version(token)
 }

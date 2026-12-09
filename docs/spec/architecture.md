@@ -164,7 +164,7 @@ One row per thing a user relies on. "0.63" is what the proofs covered before the
 
 | Property | 0.63 | 1.0.0 | Later |
 |---|---|---|---|
-| The asset choice is deterministic, sound, and refuses when ambiguous ([SEL](select.md)) | hand-written per package | **proved** + 244-release corpus | |
+| The asset choice is deterministic, sound, and refuses when ambiguous ([SEL](select.md)) | hand-written per package | **proved** + 245-release corpus | |
 | Archive root and commands ([TREE](select.md)) | hand-written | **proved** | |
 | Version choice; which pins a command may move ([LOCK](lock.md)) | proved survey accounting only | **proved** | |
 | `--locked` and `--check` never write or fetch | tested | by type | |
