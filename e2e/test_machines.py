@@ -2,9 +2,11 @@
 machine, built from layers, and switching between them.
 """
 import shutil
+import subprocess
 
+from conda import Channel, HELPER, Package
 from conftest import grip
-from github import Github, Release
+from github import CONDA, Github, Release, Site
 from homes import Dots, apply
 
 LAYERS = """[tools]
@@ -115,6 +117,44 @@ hello = "github:acme/hello"
 [environments.laptop]
 extends = ["work"]
 """
+
+
+def test_unregistered_clone(sandbox):
+    # Dots calls init --home. Here the first command in the clone must register it.
+    origin = sandbox / "origin"
+    tree = origin / "home"
+    tree.mkdir(parents=True)
+    (tree / ".setting").write_text("from the clone\n")
+    github = Github(sandbox / "github")
+    try:
+        github.publish(Release("acme/hello", "hello", "1.2.0"))
+        channel = Channel(Site(github, CONDA), [Package("greet", "1.0", {
+            "bin/greet": (b"#!/bin/sh\necho greetings\n", 0o755)})])
+        (origin / "gripsack.toml").write_text(
+            '[defaults]\nglibc = "2.28"\n[tools]\nhello = "github:acme/hello"\n'
+            f'greet = {{ conda = "greet", channels = ["{channel.url}"] }}\n[environments.inside]\n')
+        env = {"GRIPSACK_CONDA_HELPER": HELPER}
+        locked = github.run("lock", cwd=origin, env=env | {"GRIPSACK_HOME": str(sandbox / "builder")})
+        assert locked.returncode == 0, locked.stderr
+        for args in [("init", "-q"), ("add", "home", "gripsack.toml", "gripsack.lock"),
+                     ("-c", "user.name=test", "-c", "user.email=test@example.org", "commit", "-qm", "fixture")]:
+            subprocess.run(["git", *args], cwd=origin, check=True)
+        clone = sandbox / "dots"
+        subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+        link = sandbox / ".config/gripsack"
+        args = ("apply", "inside", "--locked", "--take-over")
+        for flags in [(), ("--home", "--yes")]:
+            refused = github.run(*args, *flags, cwd=clone, env=env)
+            assert refused.returncode == 2 and "E0404" in refused.stderr
+            assert not link.is_symlink() and not (sandbox / ".setting").exists()
+        for start in [clone, origin]:
+            applied = github.run(*args, "--yes", cwd=start, env=env)
+            assert applied.returncode == 0, applied.stderr
+            assert link.is_symlink() and link.resolve() == clone
+            assert (sandbox / ".setting").read_text() == "from the clone\n"
+            assert (clone / "gripsack.lock").read_bytes() == (origin / "gripsack.lock").read_bytes()
+    finally:
+        github.stop()
 
 
 # claim: MACH-11

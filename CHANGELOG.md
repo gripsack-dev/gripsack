@@ -41,6 +41,7 @@ new build directory (#689).
 is named when you declared it, or when a dependency's scripts are new or can't
 be compared; a settled lock stays quiet (#691).
 - Systems with `getconf` no longer need `ldd` for glibc checks. If neither probe establishes the version, `E0401` explains what to restore (#598).
+- The first `apply --locked --yes` from a dotfiles clone registers it as the home workspace; no separate `init --home` is needed (#588).
 
 - Apply and rollback exit 3 when the generation stands but a hook failed. A refused apply still exits 2 (#714).
 - Hooks can find vendor tools on the caller's `PATH`. Deployed commands and system directories still take precedence (#712).

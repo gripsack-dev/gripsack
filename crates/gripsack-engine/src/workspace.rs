@@ -45,6 +45,8 @@ pub enum Scope {
     /// `plan`, `apply`, `rollback`, `generations`, `status`, and every
     /// command with `--home`: the home workspace, whatever the directory.
     Home,
+    /// `apply --yes`: an existing registration first, otherwise the nearest clone.
+    HomeOrProject,
 }
 
 /// What discovery saw.
@@ -83,11 +85,16 @@ pub fn choose(scope: Scope, seen: &Seen) -> Choice {
     };
     match scope {
         Scope::Home => home,
-        Scope::ProjectOrHome => match seen.ancestors.iter().position(|holds| *holds) {
-            Some(nearest) if seen.home_at == Some(nearest) => Choice::Ancestor(nearest, Kind::Home),
-            Some(nearest) => Choice::Ancestor(nearest, Kind::Project),
-            None => home,
-        },
+        Scope::HomeOrProject if seen.home => home,
+        Scope::ProjectOrHome | Scope::HomeOrProject => {
+            match seen.ancestors.iter().position(|holds| *holds) {
+                Some(nearest) if seen.home_at == Some(nearest) => {
+                    Choice::Ancestor(nearest, Kind::Home)
+                }
+                Some(nearest) => Choice::Ancestor(nearest, Kind::Project),
+                None => home,
+            }
+        }
     }
 }
 
@@ -323,7 +330,8 @@ pub fn discover<F: FsRead>(
     // A home command does not look at the start at all.
     let mut started = match scope {
         Scope::Home => None,
-        Scope::ProjectOrHome => {
+        Scope::HomeOrProject if home.is_some() || missing_home.is_some() => None,
+        Scope::HomeOrProject | Scope::ProjectOrHome => {
             let reached = workspace_dir(fs, start).map_err(|(error, link)| match link {
                 Some(link) => through_link(
                     start,
@@ -370,7 +378,9 @@ pub fn discover<F: FsRead>(
         |location| format!("there is no home workspace at `{}`", location.display()),
     );
     Err(match scope {
-        Scope::Home => no_workspace(format!("no workspace found: {place}"), HOW_TO_START_HOME),
+        Scope::Home | Scope::HomeOrProject => {
+            no_workspace(format!("no workspace found: {place}"), HOW_TO_START_HOME)
+        }
         Scope::ProjectOrHome => no_workspace(
             format!(
                 "no workspace found: there is no `{MANIFEST}` in `{}` or in a directory above it, and {place}",
