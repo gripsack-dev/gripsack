@@ -1322,3 +1322,46 @@ fn a_retarget_that_races_an_external_take_over_is_kept() {
     recovered(&fs).unwrap();
     assert_eq!(records(&fs).len(), before);
 }
+
+/// A command moved to a command directory (#610): killed anywhere, the
+/// home after recovery is the old layout or the new one, never a command
+/// in both directories or in neither.
+// claim: DEP-37
+#[test]
+fn moved_command_every_cut() {
+    const PROGRAM: &[u8] = b"#!/bin/sh\n";
+    let old = || first().command("~/.local/bin/tool", PROGRAM);
+    let new = || first().command("~/bin/tool", PROGRAM).bin("~/bin");
+    let initial = {
+        let fs = world();
+        write(&fs, &home(".taken"), THEIRS, 0o640);
+        write(&fs, &home(".profile"), USER.as_bytes(), 0o644);
+        write(&fs, &home("bin/theirs"), PROGRAM, 0o755);
+        apply(&fs, &old()).unwrap();
+        fs.settled()
+    };
+    let references = references(&initial, &new());
+    let explored = explore(
+        &initial,
+        CrashKinds::Kill,
+        PendingBound::default(),
+        |fs| {
+            take_over(fs, &new())
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
+        },
+        |image, _| {
+            let current = old_or_new(&image, &references)?;
+            let (here, there) = (
+                found(&image, &home(".local/bin/tool")),
+                found(&image, &home("bin/tool")),
+            );
+            ensure(
+                (here == Found::Nothing) != (there == Found::Nothing),
+                || format!("generation {current}: {here:?} and {there:?}"),
+            )
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.cuts > 20, "{explored:?}");
+}

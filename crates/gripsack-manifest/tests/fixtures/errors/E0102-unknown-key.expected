@@ -16,9 +16,9 @@ error[E0102]: unknown key `profiles` in the file
 error[E0102]: unknown key `arch` in `[defaults]`
  --> 15:1..15:5 `arch`
   = help: `[defaults]` takes `libc` and `glibc`
-error[E0102]: unknown key `bin` in `[home]`
- --> 18:1..18:4 `bin`
-  = help: `[home]` takes `keep_generations` and `exclude`
+error[E0102]: unknown key `shell` in `[home]`
+ --> 18:1..18:6 `shell`
+  = help: `[home]` takes `keep_generations`, `exclude` and `bin`
 error[E0102]: unknown key `exclude` in the entry of `~/.bashrc`
  --> 21:41..21:48 `exclude`
   = help: a block comes from one file; `exclude` is for a tree that is linked or copied
@@ -36,4 +36,4 @@ error[E0102]: unknown key `bin` in the variable `RG`
   = help: the variable `RG` takes `tool` and `path`
 error[E0102]: unknown key `target` in `[environments.cpp]`
  --> 30:1..30:7 `target`
-  = help: `[environments.cpp]` takes `extends`, `tools`, `env`, `files`, `hooks` and `mirrors`
+  = help: `[environments.cpp]` takes `extends`, `tools`, `env`, `files`, `hooks`, `mirrors` and `bin`

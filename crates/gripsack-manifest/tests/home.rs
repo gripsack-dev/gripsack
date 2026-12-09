@@ -250,6 +250,46 @@ env = { FONTS = "~/.fonts", JQ = { tool = "jq", path = "share/*.json" }, PY = { 
     );
 }
 
+/// A command directory moves the commands, which stay commands; one that
+/// names `~/.local/bin` is the default (#610).
+// claim: MAN-13
+#[test]
+fn bin_directory_moves_the_commands() {
+    let text = r#"
+[tools]
+jq = "url:https://example.org/dist/jq"
+
+[environments.remote]
+bin = "/usr/local/bin"
+
+[environments.local]
+bin = "~/.local/bin"
+"#;
+    let m = must_read(text);
+    let lock = lock_of(&[block(&m, "jq", 'b', r#"{ jq = "jq" }"#)]);
+    let listing = WorkspaceListing::new();
+    let remote = EnvName::new("remote").unwrap();
+    let plan = home_plan(&m, &lock, Some(&remote), &listing).unwrap();
+    assert_eq!(
+        rows(&plan),
+        [(
+            "/usr/local/bin/jq".to_owned(),
+            Mode::Link,
+            "tool:jq/jq".to_owned()
+        )]
+    );
+    assert!(plan.destinations[0].command);
+    assert_eq!(
+        plan.bin.as_ref().map(|d| d.as_str()),
+        Some("/usr/local/bin")
+    );
+    for env in [None, Some(EnvName::new("local").unwrap())] {
+        let plan = home_plan(&m, &lock, env.as_ref(), &listing).unwrap();
+        assert_eq!(rows(&plan)[0].0, "~/.local/bin/jq");
+        assert_eq!(plan.bin, None);
+    }
+}
+
 const RULES: &str = r#"
 [home]
 exclude = ["README.md", "**/*.bak", ".cache"]

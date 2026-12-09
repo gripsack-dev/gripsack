@@ -257,6 +257,8 @@ pub struct Environment {
     pub hooks: Map<HookName, Spanned<Hook>>,
     /// `[environments.NAME.mirrors]`: the mirror rules this environment adds.
     pub mirrors: Map<UrlPrefix, Spanned<UrlPrefix>>,
+    /// `bin`: the directory this layer links the commands into (1.1, #610).
+    pub bin: Option<Spanned<Destination>>,
 }
 
 /// A `[files]` entry: what the destination is.
@@ -325,6 +327,9 @@ pub struct HomeSettings {
     pub keep_generations: Option<Spanned<u32>>,
     /// Globs under `home/` that are not deployed.
     pub exclude: Vec<Spanned<Glob>>,
+    /// `bin`: the directory the default layer links the commands into
+    /// (1.1, #610); `None` is `~/.local/bin`.
+    pub bin: Option<Spanned<Destination>>,
 }
 
 impl HomeSettings {

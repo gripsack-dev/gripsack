@@ -28,7 +28,7 @@ fn e0102_unknown_key() {
     let diagnostic = refused("[home]\nkeep = 3\n", Code::UnknownKey, "keep");
     assert_eq!(
         diagnostic.help.as_deref(),
-        Some("`[home]` takes `keep_generations` and `exclude`")
+        Some("`[home]` takes `keep_generations`, `exclude` and `bin`")
     );
     refused("[packages]\n", Code::UnknownKey, "packages");
     refused("schema_version = 1\n", Code::UnknownKey, "schema_version");
@@ -506,5 +506,27 @@ fn codes_are_stable_numbers() {
         assert!(Code::ALL.contains(code));
         assert_eq!(code.severity(), Severity::Error);
         assert!((101..=129).contains(&code.number()));
+    }
+}
+
+/// `bin` names a directory: a destination, so what is not one is `E0106`
+/// and what is not a string `E0103`, in `[home]` and in an environment.
+// claim: MAN-13
+#[test]
+fn bin_directory_is_a_destination() {
+    for table in ["[home]", "[environments.remote]"] {
+        for good in ["~/bin", "/usr/local/bin", "~/.local/bin"] {
+            assert_eq!(codes(&format!("{table}\nbin = \"{good}\"\n")), [], "{good}");
+        }
+        for bad in ["bin", "~", "/", "~/bin/", "/a/../b", "~/./b", "~//b", ""] {
+            let text = format!("{table}\nbin = \"{bad}\"\n");
+            refused(&text, Code::InvalidPath, &format!("\"{bad}\""));
+        }
+        refused(&format!("{table}\nbin = 1\n"), Code::WrongType, "1");
+        refused(
+            &format!("{table}\nbin = [\"~/bin\"]\n"),
+            Code::WrongType,
+            "[\"~/bin\"]",
+        );
     }
 }

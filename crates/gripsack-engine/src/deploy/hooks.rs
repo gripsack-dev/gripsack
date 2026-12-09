@@ -53,11 +53,26 @@ pub fn due<F: FsRead>(fs: &F, dir: &F::Dir, generation: &Generation) -> io::Resu
 }
 
 /// What a hook is started with: its program, the argument of its first
-/// line, its script; `$HOME`, a `PATH` that has the linked commands, the
+/// line, its script; `$HOME`, a `PATH` that has the linked commands (the
+/// generation's own `commands/` when it has a command directory, #610), the
 /// caller's hook variables, then the session's variables and its own.
-fn launch<F: Fs, S>(caps: &DeployCaps<'_, F, S>, generation: &Generation, hook: &Hook) -> Launch {
+fn launch<F: Fs, S>(
+    caps: &DeployCaps<'_, F, S>,
+    number: u64,
+    generation: &Generation,
+    hook: &Hook,
+) -> Launch {
     let home = caps.home.as_os_str().to_owned();
-    let mut path = caps.home.join(".local/bin").into_os_string();
+    let mut path = match generation.bin {
+        None => caps.home.join(".local/bin").into_os_string(),
+        Some(_) => caps
+            .state
+            .path()
+            .join("generations")
+            .join(number.to_string())
+            .join("commands")
+            .into_os_string(),
+    };
     path.push(":/usr/local/bin:/usr/bin:/bin");
     if let Some(caller) = caps.host.var("PATH").filter(|value| !value.is_empty()) {
         path.push(":");
@@ -140,9 +155,9 @@ pub fn run_due_observed<F: Fs, S: Spawn>(
             Err(error) => return Err(error.into()),
         }
         fs.sync_dir(&layout.hooks)?;
-        let outcome = progress
-            .task(hook.name.as_str())
-            .during("hook", || caps.spawn.run(&launch(caps, &generation, hook)));
+        let outcome = progress.task(hook.name.as_str()).during("hook", || {
+            caps.spawn.run(&launch(caps, number, &generation, hook))
+        });
         match outcome {
             Ok(status) if status.success() => {
                 commit::replace(

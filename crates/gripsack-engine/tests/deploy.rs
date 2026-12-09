@@ -1391,3 +1391,295 @@ fn a_mismatched_descriptor_is_refused_before_switching() {
     assert_eq!(found(&fs, &format!("{STATE}/current")), Found::Nothing);
     assert_eq!(found(&fs, &home(".tool")), Found::Nothing);
 }
+
+/// A command directory other than `~/.local/bin` (#610).
+mod bin_directory {
+    use super::converged;
+    use super::support::deploy::*;
+    use gripsack_engine::deploy::generation::Generation;
+    use gripsack_engine::deploy::{Applied, Consent};
+    use gripsack_engine::port::{Boundary, FsRead, MemFs, MemSpawn, ObjectId, Status};
+    use std::path::PathBuf;
+    use std::sync::{Arc, Mutex};
+
+    const PROGRAM: &[u8] = b"#!/bin/sh\necho tool\n";
+
+    fn default_dir() -> Plan {
+        Plan::new()
+            .link("~/.bashrc", b"a\n")
+            .command("~/.local/bin/tool", PROGRAM)
+    }
+
+    fn in_bin() -> Plan {
+        Plan::new()
+            .link("~/.bashrc", b"a\n")
+            .command("~/bin/tool", PROGRAM)
+            .bin("~/bin")
+    }
+
+    fn object(fs: &MemFs, parent: &str, leaf: &str) -> ObjectId {
+        fs.metadata(&dir(fs, parent).unwrap(), &name(leaf))
+            .unwrap()
+            .object
+    }
+
+    fn generation(fs: &MemFs, number: u64) -> Generation {
+        let Found::File(bytes, _) = found(fs, &format!("{STATE}/generations/{number}/manifest"))
+        else {
+            panic!("no generation {number}");
+        };
+        Generation::decode(&bytes).unwrap()
+    }
+
+    /// A program of the user's in the directory, which no plan declares.
+    fn world_with_bin() -> MemFs {
+        let fs = world();
+        write(&fs, &home("bin/theirs"), b"#!/bin/sh\n", 0o755);
+        fs.settled()
+    }
+
+    // claim: DEP-37
+    #[test]
+    fn moved_command_is_remove_then_add() {
+        let fs = world_with_bin();
+        converged(apply(&fs, &default_dir()).unwrap());
+        assert_eq!(
+            found(&fs, &home(".local/bin/tool")),
+            Found::Link(PathBuf::from(format!("{STATE}/current/bin/tool")))
+        );
+        let old = object(&fs, &home(".local"), "bin");
+        let new = object(&fs, HOME, "bin");
+        let before = fs.trace().len();
+        converged(apply(&fs, &in_bin()).unwrap());
+        let trace = fs.trace();
+        let effects: Vec<_> = trace[before..]
+            .iter()
+            .enumerate()
+            .filter(|(_, event)| event.boundary != Boundary::DirSync)
+            .collect();
+        let last_old = effects
+            .iter()
+            .filter(|(_, event)| event.object == old)
+            .map(|(at, _)| *at)
+            .max()
+            .expect("the old command was not removed");
+        let first_new = effects
+            .iter()
+            .filter(|(_, event)| event.object == new)
+            .map(|(at, _)| *at)
+            .min()
+            .expect("the new command was not installed");
+        assert!(last_old < first_new, "{:#?}", &fs.trace()[before..]);
+        assert_eq!(found(&fs, &home(".local/bin/tool")), Found::Nothing);
+        // Like an explicit entry at its path: `current/home/bin/tool`.
+        assert_eq!(found(&fs, &home("bin/tool")), stable("bin/tool"));
+        assert_eq!(resolve(&fs, "bin/tool").as_deref(), Some(PROGRAM));
+        // Nothing of the default layout is populated as a side effect.
+        assert_eq!(
+            names(&fs, &format!("{STATE}/generations/2/bin")),
+            Vec::<String>::new()
+        );
+    }
+
+    // claim: DEP-37
+    #[test]
+    fn bin_directory_owns_only_its_commands() {
+        let fs = world_with_bin();
+        converged(apply(&fs, &in_bin()).unwrap());
+        // A repeated apply writes nothing.
+        let before = fs.effects();
+        assert!(matches!(
+            apply(&fs, &in_bin()).unwrap(),
+            Applied::Unchanged(_)
+        ));
+        assert_eq!(fs.effects(), before, "an equal apply wrote");
+        // Switching back moves the links; the directory and the user's
+        // program stay.
+        converged(apply(&fs, &default_dir()).unwrap());
+        assert_eq!(found(&fs, &home("bin/tool")), Found::Nothing);
+        assert_eq!(
+            found(&fs, &home(".local/bin/tool")),
+            Found::Link(PathBuf::from(format!("{STATE}/current/bin/tool")))
+        );
+        // Rollback puts the command back in its directory, from the
+        // generation alone.
+        rollback(&fs, Some(1)).unwrap();
+        assert_eq!(found(&fs, &home("bin/tool")), stable("bin/tool"));
+        assert_eq!(found(&fs, &home(".local/bin/tool")), Found::Nothing);
+        assert_eq!(generation(&fs, 1).bin.as_deref(), Some("~/bin"));
+        assert_eq!(
+            found(&fs, &home("bin/theirs")),
+            Found::File(b"#!/bin/sh\n".to_vec(), 0o755)
+        );
+        // A foreign program at a command's path is drift: the apply is
+        // refused and the program stays.
+        let fs = world_with_bin();
+        write(&fs, &home("bin/tool"), b"#!/bin/sh\necho mine\n", 0o755);
+        assert!(matches!(
+            apply(&fs, &in_bin()).unwrap(),
+            Applied::Refused(_)
+        ));
+        assert_eq!(
+            found(&fs, &home("bin/tool")),
+            Found::File(b"#!/bin/sh\necho mine\n".to_vec(), 0o755)
+        );
+    }
+
+    /// A command directory that is a link into the workspace or the state
+    /// directory is refused like any destination there (`E0507`), and
+    /// nothing changes.
+    // claim: DEP-37
+    #[test]
+    fn bin_directory_alias_into_the_workspace_is_refused() {
+        use gripsack_engine::deploy::DeployError;
+        use gripsack_engine::port::Fs;
+        for into in [WORKSPACE, STATE] {
+            let fs = world();
+            let home_dir = dir(&fs, HOME).unwrap();
+            fs.symlink(&home_dir, &name("bin"), std::path::Path::new(into))
+                .unwrap();
+            let refused = apply(&fs, &in_bin());
+            assert!(
+                matches!(refused, Err(DeployError::Inside(_))),
+                "{refused:?}"
+            );
+            assert_eq!(
+                phase(&fs),
+                gripsack_engine::deploy::Phase::Settled { current: None }
+            );
+            assert!(temporaries(&fs).is_empty());
+        }
+    }
+
+    // claim: DEP-38
+    #[test]
+    fn bin_directory_does_not_move_what_was_displaced() {
+        let fs = world_with_bin();
+        write(
+            &fs,
+            &home(".local/bin/tool"),
+            b"#!/bin/sh\necho old\n",
+            0o755,
+        );
+        converged(take_over(&fs, &default_dir()).unwrap());
+        assert!(
+            generation(&fs, 1)
+                .slot("~/.local/bin/tool")
+                .unwrap()
+                .displaced
+                .is_some()
+        );
+        converged(apply(&fs, &in_bin()).unwrap());
+        // What was displaced at the old path is back there; the new path
+        // carries nothing of it.
+        assert_eq!(
+            found(&fs, &home(".local/bin/tool")),
+            Found::File(b"#!/bin/sh\necho old\n".to_vec(), 0o755)
+        );
+        assert!(
+            generation(&fs, 2)
+                .slot("~/bin/tool")
+                .unwrap()
+                .displaced
+                .is_none()
+        );
+        assert_eq!(found(&fs, &home("bin/tool")), stable("bin/tool"));
+    }
+
+    // claim: DEP-39
+    #[test]
+    fn hook_sees_commands_of_its_generation() {
+        let fs = world_with_bin();
+        let paths = Arc::new(Mutex::new(Vec::new()));
+        let seen = Arc::clone(&paths);
+        let spawn = MemSpawn::new().program("/bin/sh", move |launch| {
+            let path = launch
+                .env
+                .iter()
+                .find(|(name, _)| name == "PATH")
+                .map(|(_, value)| value.to_string_lossy().into_owned());
+            seen.lock().unwrap().extend(path);
+            Status::exited(0)
+        });
+        let plan = in_bin().hook("setup", b"tool\n");
+        apply_with(&fs, &spawn, &plan, &Consent::default()).unwrap();
+        let path = paths.lock().unwrap().pop().expect("the hook did not run");
+        let commands = format!("{STATE}/generations/1/commands");
+        assert!(path.starts_with(&format!("{commands}:")), "{path}");
+        assert!(!path.contains(&format!("{HOME}/.local/bin")), "{path}");
+        assert_eq!(
+            found(&fs, &format!("{commands}/tool")),
+            Found::Link(PathBuf::from(
+                generation(&fs, 1)
+                    .slot("~/bin/tool")
+                    .unwrap()
+                    .source
+                    .clone()
+                    .unwrap()
+            ))
+        );
+        // Without a command directory the hook gets `~/.local/bin`, and the
+        // generation has no `commands/`.
+        let fs = world();
+        let plan = default_dir().hook("setup", b"tool\n");
+        apply_with(&fs, &spawn, &plan, &Consent::default()).unwrap();
+        let path = paths.lock().unwrap().pop().expect("the hook did not run");
+        assert!(path.starts_with(&format!("{HOME}/.local/bin:")), "{path}");
+        assert_eq!(
+            found(&fs, &format!("{STATE}/generations/1/commands")),
+            Found::Nothing
+        );
+    }
+
+    // claim: DEP-40
+    #[test]
+    fn bin_directory_absent_is_the_1_0_layout() {
+        let fs = world();
+        converged(apply(&fs, &default_dir().hook("setup", b"tool\n")).unwrap());
+        let Found::File(bytes, _) = found(&fs, &format!("{STATE}/generations/1/manifest")) else {
+            panic!("no manifest");
+        };
+        let text = String::from_utf8(bytes.clone()).unwrap();
+        assert!(!text.contains("\"bin\""), "{text}");
+        let decoded = Generation::decode(&bytes).unwrap();
+        assert_eq!(decoded.bin, None);
+        // `rest` is 1.0's formula over the same five parts.
+        let rest = (
+            &decoded.env,
+            &decoded.mirrors,
+            &decoded.tools,
+            &decoded.vars,
+            &decoded.hooks,
+        );
+        assert_eq!(
+            decoded.rest(),
+            gripsack_engine::store::Sha256::of(&serde_json::to_vec(&rest).unwrap())
+        );
+        // A 1.0 manifest, without the field, decodes; one with it differs
+        // in `rest`.
+        let mut with = decoded.clone();
+        with.bin = Some("~/bin".into());
+        assert_ne!(with.rest(), decoded.rest());
+        assert_eq!(
+            Generation::decode(&with.encode()).unwrap().bin.as_deref(),
+            Some("~/bin")
+        );
+
+        // With a command directory a command is a plain link slot: 1.0's
+        // `served` finds it where the generation's link is.
+        let fs = world();
+        converged(apply(&fs, &in_bin()).unwrap());
+        let slot = generation(&fs, 1).slot("~/bin/tool").unwrap().clone();
+        assert!(!slot.command);
+        let served = slot.served().unwrap();
+        assert_eq!(served, "home/bin/tool");
+        assert!(matches!(
+            found(&fs, &format!("{STATE}/generations/1/{served}")),
+            Found::Link(_)
+        ));
+        assert_eq!(
+            found(&fs, &format!("{STATE}/generations/1/bin/tool")),
+            Found::Nothing
+        );
+    }
+}

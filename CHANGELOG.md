@@ -31,6 +31,23 @@ that is the link itself or inside the state directory. A file that uses the
 key needs Gripsack 1.1, and the state it writes is read by 1.0.x as an
 ordinary link (#613).
 
+**Commands in another directory.** An environment can link its commands
+somewhere other than `~/.local/bin`, for a machine whose non-interactive
+`PATH` does not have it:
+
+```toml
+[environments.remote]
+bin = "/usr/local/bin"
+```
+
+`[home] bin` sets it for every environment. The commands move there instead
+of `~/.local/bin`, nothing else in that directory is touched, and a program
+of yours at a command's path is refused until `--take-over`. Switching
+environments moves the links, and a rollback moves them back. Hooks find the
+commands of their own generation first on `PATH`. A file that uses the key
+needs Gripsack 1.1; a generation it writes is read, kept and rolled back to by
+1.0.x (#610).
+
 ## [1.0.4] — Fixes from real deployments
 
 Upgrade from 1.0.3. No format changes: the file, lock and state written by

@@ -2,10 +2,10 @@
 rfc: "2026-12-05-environment-bin-directory"
 title: "Select a home environment's public command directory"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [OpenAI Codex]
 created: 2026-12-05
-updated: 2026-12-06
+updated: 2026-12-09
 issue: https://github.com/gripsack-dev/gripsack/issues/610
 milestone: "1.1: authoring comfort"
 supersedes: []
@@ -50,3 +50,5 @@ Required evidence after acceptance: actual binary in a sandbox, two user-writabl
 2026-12-05: Proposed for 1.1 ([format notice](https://github.com/gripsack-dev/gripsack/issues/610#issuecomment-7445436877)); owner to accept or reject replacement-directory semantics. No 1.0 defaults are amended.
 
 2026-12-06: **Accepted by the owner** for 1.1, as written. Requested repeatedly by the rc.1 and 1.0.0 porters; #608 is their top workaround. Implementation tracked in #610.
+
+2026-12-09: **Implemented** for 1.1 (#610, #740, #741, #742, #743), as written. As built: `[home] bin` and `[environments.NAME] bin` lower to a `Destination` (`E0106`; `E0103` for a value that is not a string), folded by `layers::bin` through `layer::winners`; `HomePlan.bin` is set only when the directory is not `~/.local/bin`, so the default stated explicitly is 1.0's layout. The generation's optional `bin` field joins `rest` only when present, and so joins every hook's identity: a change of directory makes hooks due. Hooks of such a generation get `generations/N/commands` first on `PATH`. No kernel change: a moved command is two `DestId`s through the unchanged `worklist` and `decide`. The two mutants the RFC names were already in `proofs/mutants.py` and fail as required: `layer-earliest-layer` and `layer-first-claim-seen` (first wins in the fold, `MACH-2`/`MACH-3`) and `worklist-installs-first` (additions before removals, `DEP-11`); no proof or translation changed, so the `proofs` gate was not rerun. Codes: none new; `W0130` names `[home] bin` and an environment's `bin` in a project. Claims: `MAN-13`, `MACH-13`, `DEP-37` to `DEP-40`, `CLI-12`. Readings of points the RFC leaves open, the conservative one each time: in the generation a command in a command directory is a plain `link` slot (`command` false), served at `home/P` or `root/P`, so 1.0.4 reads, keeps and rolls back to such a generation correctly (`e2e/test_old_reader.py`, case `bin-directory`), instead of serving it at `bin/NAME`, where the generation has nothing; `generations/N/commands/` holds every link of the generation directly in the directory, entries included, as `~/.local/bin` on a 1.0 hook's `PATH` does; parents and aliases are checked by the existing per-destination checks (`E0507` for a directory that resolves into the workspace or the state directory, the deployment protocol's refusals for one that cannot be written), with no new code.

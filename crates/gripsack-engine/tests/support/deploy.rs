@@ -138,6 +138,7 @@ pub struct Plan {
     publish: Vec<Publish>,
     hooks: Vec<generation::Hook>,
     env: Option<String>,
+    bin: Option<String>,
 }
 
 fn leaf_of(destination: &str) -> Name {
@@ -256,8 +257,39 @@ impl Plan {
         self
     }
 
+    /// A command of a tool at `destination`, a link to a program with
+    /// these bytes; in `~/.local/bin` or the command directory.
+    pub fn command(mut self, destination: &str, bytes: &[u8]) -> Self {
+        let publish = Publish {
+            area: Area::Shared,
+            name: leaf_of(destination),
+            body: Body::File {
+                bytes: bytes.to_vec(),
+                executable: true,
+            },
+        };
+        let mut slot = Self::slot(destination, Mode::Link, publish.digest(), false);
+        slot.source = Some(format!("{STATE}/{}", publish.path()));
+        slot.command = true;
+        self.slots.push(slot);
+        self.publish.push(publish);
+        self
+    }
+
+    /// The command directory the generation records (#610).
+    pub fn bin(mut self, directory: &str) -> Self {
+        self.bin = Some(directory.to_owned());
+        self
+    }
+
     pub fn planned(&self) -> Planned {
         let mut slots = self.slots.clone();
+        // In a command directory a command is a plain link slot (#610).
+        if self.bin.is_some() {
+            for slot in &mut slots {
+                slot.command = false;
+            }
+        }
         slots.sort_by(|a, b| a.destination.cmp(&b.destination));
         let mut hooks = self.hooks.clone();
         hooks.sort_by(|a, b| a.name.cmp(&b.name));
@@ -269,6 +301,7 @@ impl Plan {
                 tools: Vec::new(),
                 vars: Vec::new(),
                 hooks,
+                bin: self.bin.clone(),
                 slots,
             },
             publish: self.publish.clone(),

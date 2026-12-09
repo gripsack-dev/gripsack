@@ -26,7 +26,7 @@ const TABLES: &[(&str, &[&str])] = &[
         ],
     ),
     ("[defaults]\n% = 1\n", &["libc", "glibc"]),
-    ("[home]\n% = 1\n", &["keep_generations", "exclude"]),
+    ("[home]\n% = 1\n", &["keep_generations", "exclude", "bin"]),
     (
         "[tools]\nt = { conda = \"t\", % = 1 }\n",
         &[
@@ -50,7 +50,9 @@ const TABLES: &[(&str, &[&str])] = &[
     ),
     (
         "[environments.e]\n% = 1\n",
-        &["extends", "tools", "env", "files", "hooks", "mirrors"],
+        &[
+            "extends", "tools", "env", "files", "hooks", "mirrors", "bin",
+        ],
     ),
     (
         "[files]\n\"~/.x\" = { link = \"x\", % = 1 }\n",

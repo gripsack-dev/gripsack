@@ -17,11 +17,11 @@ pub struct Manifest {
     pub defaults: Defaults,                         // [defaults] libc, glibc
     pub tools: Map<ToolName, Spanned<Tool>>,        // the default environment
     pub env: Map<VarName, Spanned<EnvValue>>,
-    pub environments: Map<EnvName, Environment>,    // extends, tools, env, and for home: files, hooks, mirrors
+    pub environments: Map<EnvName, Environment>,    // extends, tools, env, and for home: files, hooks, mirrors, bin (1.1)
     pub files: Map<Destination, Spanned<FileRule>>,
     pub mirrors: Map<UrlPrefix, Spanned<UrlPrefix>>,   // home only: where to fetch from (store.md)
     pub hooks: Map<HookName, Spanned<Hook>>,
-    pub home: HomeSettings,                         // keep_generations (5), exclude
+    pub home: HomeSettings,                         // keep_generations (5), exclude, bin (1.1)
 }
 pub struct Tool { pub source: Source, pub version: Option<VersionReq>, pub asset: Option<Glob>,
                   pub bin: Option<Vec<Bin>>, pub with: Vec<MatchSpec>, pub channels: Vec<Channel>, pub glibc: Option<Version> }
@@ -82,6 +82,15 @@ PATH = "~/bin"
 
 The value is an `ExternalTarget`: an absolute normalized path, kept as written and never read, which may not exist yet. A relative path, `~`, `$`, a glob character (`*`, `?`, `[`), an empty, `.` or `..` component, a trailing `/`, a NUL and `/` alone are `E0106`. The table takes no other key (`exclude` is `E0102`; `link`, `copy`, `block` or `tool` beside it is `E0103`). The destination follows every rule of other `[files]` keys, the hidden-file and clash checks included. The target is not in `wanted`: the engine lists nothing for it. That it is the destination itself, or under the state directory, is found when the plan is staged (`E0516`, [deploy.md](deploy.md)); nothing resolves it.
 
+**The command directory** (1.1, #610, [RFC](../rfcs/2026-12-05-environment-bin-directory.md)). `[home] bin = "DIR"` and `[environments.NAME] bin = "DIR"` name the one directory a home environment's commands are linked into, instead of `~/.local/bin`:
+
+```toml
+[environments.remote]
+bin = "/usr/local/bin"
+```
+
+The value is a `Destination` that names a directory: `~/P` or `/P` with normal components, so `/`, `~`, a trailing `/`, an empty, `.` or `..` component and a NUL are `E0106`, and a value that is not a string is `E0103`. This `bin` is a directory, not a tool's `bin` table or `PATH`. Which layer's value holds is [machines.md](machines.md)'s fold: the last layer that states one. `~/.local/bin` stated explicitly is the default, and gives what 1.0 gives. In a project the key is not deployed and `check` says so (`W0130`), like `[files]`.
+
 **No tombstones.** A key of an earlier candidate schema (`schema_version`, `[packages]`, `[profiles]`, `layout`, …) is an unknown key like any other (`E0102`). Nothing was released with those keys, so no code knows about them.
 
 **Collecting.** `lower` keeps going after an error in one entry and reports all of them, sorted by position. It never guesses a value to continue.
@@ -121,6 +130,7 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 | `MAN-7` | `read` returns on every input without panicking | test | `fuzz/fuzz_targets/manifest.rs` and `crates/gripsack-manifest/tests/total.rs::arbitrary_bytes` |
 | `MAN-8` | `resolve` takes every fact about a tool from the lock; a tool missing from the lock is an error, never a default | test | `crates/gripsack-manifest/tests/resolve.rs::no_guessing` |
 | `MAN-11` | `{ symlink = "/PATH" }` lowers to an external link of that exact text, which `wanted` does not list; every other spelling of the target is `E0106`, and another key beside it is refused | test | `crates/gripsack-manifest/tests/home.rs::an_external_link_names_one_absolute_path` |
+| `MAN-13` | `[home] bin` and `[environments.NAME] bin` lower to a `Destination` naming a directory; `/`, `~`, a trailing `/`, `.`, `..`, an empty component and a value that is not a string are refused with the value's span; the commands of the environment are planned in that directory, still as commands, and `~/.local/bin` stated is the default | test | `crates/gripsack-manifest/tests/diagnostics.rs::bin_directory_is_a_destination`, `crates/gripsack-manifest/tests/home.rs::bin_directory_moves_the_commands` |
 
 ## Errors
 

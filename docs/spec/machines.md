@@ -118,6 +118,7 @@ Workspace file sources are an exception: `check` reports each missing entry once
 | `MACH-9` | Switching the applied environment and switching back leaves `$HOME` as it was, with one block per file | test | `e2e/test_machines.py::switch_and_back` |
 | `MACH-10` | `grip check` reports an error of any environment, whichever is applied; missing link and copy sources need no lock | test | `e2e/test_machines.py::check_covers_every_environment`, `e2e/test_check.py::sources_without_a_lock` |
 | `MACH-11` | From an empty state directory and a home with foreign files, `grip apply NAME --locked --yes --take-over` asks nothing, requests only URLs of the lock, and a second run does nothing | test | `e2e/test_machines.py::new_machine` |
+| `MACH-13` | The command directory of an environment is the `bin` of the last of its layers that states one, `[home] bin` being the default layer's; none is `~/.local/bin` | test | `crates/gripsack-manifest/tests/layers.rs::bin_directory_last_wins` |
 
 ## Errors
 

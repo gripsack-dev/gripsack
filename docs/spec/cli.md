@@ -102,7 +102,7 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 | `hooks` | The hooks that are due, in the order they run |
 | `unprobed` | The directories in which a file reads `0777`, as on a filesystem that keeps no permission bits: `apply` probes them, `plan` writes nothing and cannot (deploy.md, Order) |
 | `destinations` | Every destination of the plan and of the current generation, sorted, also those with nothing to do |
-| `destination` | As the manifest writes it: `~/P` or `/P` |
+| `destination` | As the manifest writes it: `~/P` or `/P`. A command is `~/.local/bin/NAME`, or (1.1) `DIR/NAME` in the environment's command directory (manifest.md): `plan` and `status` show a moved command as a removal at the old path and an addition at the new one, and no member is added (#610) |
 | `action` | The kernel's decision: `nothing`, `install`, `displace` (what stands is kept under `private/` and the entry put there), `remove`, `restore`, `unrestored` (what was displaced cannot go back and is kept), `drift` (`apply` refuses without `--take-over`) |
 | `mode` | `link`, `copy` or `block` |
 | `kind` | What the workspace deploys there: `file`, `executable`, `symlink`, `tool` or (1.1) `external-link`; `null` for a destination only the current generation has |
@@ -191,6 +191,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `CLI-8` | Discovery lists no directory: a workspace is found below a directory the user may search and not read | test | `crates/gripsack-engine/tests/discover.rs::a_workspace_below_a_directory_that_cannot_be_listed_is_found`; the adapter in `crates/gripsack-host/src/fs/real.rs::a_directory_that_is_searchable_and_not_readable_is_passed_through`; the real binary as another user in `e2e/test_discovery.py::a_workspace_below_a_directory_another_user_cannot_list` |
 | `CLI-9` | While a later tool is blocked, `lock` and `apply` flush each completed tool to stderr, plain in a pipe; only `--verbose` reports elapsed time around actual phases, and timing never changes the lock | test | `e2e/test_progress.py::progress_precedes_completion` |
 | `CLI-10` | An external link (`{ symlink = "/PATH" }`) is `kind: "external-link"` with its `target` in `plan --json`; with the real binary it starts dangling, changes nothing of `plan --check` while its target appears, changes and goes, keeps its public inode across a change of target and a rollback, is drift when replaced by a direct link and is taken over and restored as a link; `doctor` warns `W0517` with exit 0, and `gc` and `doctor --repair` leave the target as it was | test | `e2e/test_links.py::test_external_symlink`, `e2e/test_links.py::test_external_symlink_restores_a_dangling_original` |
+| `CLI-12` | With the real binary, an environment's command directory (`bin`, #610) receives the commands instead of `~/.local/bin`: a client whose `PATH` is only that directory runs them, a hook runs them through its generation, the user's program there is untouched, a foreign one at a command's path is `E0501`, an update keeps the link's inode, switching environments and a rollback move the links, and a directory that is a link into the workspace is `E0507` | test | `e2e/test_links.py::test_bin_directory` |
 
 ## Errors
 
