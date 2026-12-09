@@ -544,6 +544,7 @@ fn a_filesystem_without_permission_bits_compares_bytes() {
         Mount {
             modes: false,
             exchange: false,
+            noreplace: true,
         },
     );
     let plan = Plan::new().copy("/mnt/c/app.ini", b"a=1\n", false);
@@ -631,6 +632,56 @@ fn a_filesystem_without_permission_bits_compares_bytes() {
     assert_eq!(
         found(&fs, "/mnt/c/app.ini"),
         Found::File(b"edited\n".to_vec(), 0o777)
+    );
+}
+
+/// WSL drvfs has no `RENAME_NOREPLACE` (`EINVAL`, #589). A copy, a link and
+/// a block onto an absent destination are created there by an exclusive
+/// `linkat` or `symlinkat`, the temporary goes, and an object that stands
+/// at the destination is never replaced.
+// claim: DEP-36
+#[test]
+fn without_noreplace_an_absent_destination_is_created_exclusively() {
+    let fs = world();
+    write(&fs, "/mnt/c/.keep", b"", 0o644);
+    fs.mount(
+        &dir(&fs, "/mnt/c").unwrap(),
+        Mount {
+            noreplace: false,
+            ..Mount::default()
+        },
+    );
+    let plan = Plan::new()
+        .copy("/mnt/c/app.ini", b"a=1\n", false)
+        .link("/mnt/c/tool.conf", b"t=1\n")
+        .block("/mnt/c/profile", b"x1\n");
+    converged(apply(&fs, &plan).unwrap());
+    assert_eq!(
+        found(&fs, "/mnt/c/app.ini"),
+        Found::File(b"a=1\n".to_vec(), 0o644)
+    );
+    assert!(matches!(found(&fs, "/mnt/c/tool.conf"), Found::Link(_)));
+    let Found::File(profile, _) = found(&fs, "/mnt/c/profile") else {
+        panic!("no profile");
+    };
+    assert!(String::from_utf8(profile).unwrap().contains("x1\n"));
+    assert_eq!(
+        names(&fs, "/mnt/c"),
+        [".keep", "app.ini", "profile", "tool.conf"]
+    );
+    assert!(matches!(apply(&fs, &plan).unwrap(), Applied::Unchanged(_)));
+
+    // Someone else's file where a new copy goes stays, and is drift.
+    write(&fs, "/mnt/c/new.ini", b"theirs\n", 0o644);
+    let more = Plan::new()
+        .copy("/mnt/c/app.ini", b"a=1\n", false)
+        .link("/mnt/c/tool.conf", b"t=1\n")
+        .block("/mnt/c/profile", b"x1\n")
+        .copy("/mnt/c/new.ini", b"ours\n", false);
+    let _ = apply(&fs, &more);
+    assert_eq!(
+        found(&fs, "/mnt/c/new.ini"),
+        Found::File(b"theirs\n".to_vec(), 0o644)
     );
 }
 

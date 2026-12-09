@@ -6,6 +6,14 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+**A first copy onto a Windows drive works from WSL.** On a `drvfs` mount
+(`/mnt/c/...`), `apply` no longer fails with `E0509: Invalid argument` when a
+copy, link or block goes where nothing stands yet: drvfs has no
+`RENAME_NOREPLACE`, so Gripsack creates the destination with an exclusive
+hard link or symlink instead, which still never replaces a file that appears
+there meanwhile. Removing a managed file from such a mount still needs that
+rename and fails as before (#589).
+
 **A `[files]` link to a path Gripsack does not manage.** Porters kept
 `ln -sfn /opt/vendor/bin/clangd ~/.local/bin/clangd` in a hook, outside
 generations. Now:
