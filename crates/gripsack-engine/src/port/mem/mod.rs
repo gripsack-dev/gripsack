@@ -45,7 +45,8 @@
 //! created below it is on it, a rename or an exchange between it and another
 //! filesystem fails with `EXDEV` (A1 holds within one filesystem only), and
 //! it may keep no permission bits (WSL `drvfs`: every file reads `0777` and
-//! `chmod` changes nothing) or have no atomic exchange (`EINVAL`).
+//! `chmod` changes nothing), have no atomic exchange (`EINVAL`) or no
+//! `RENAME_NOREPLACE` (`EINVAL`, also drvfs: #589).
 //!
 //! S5 (external writers): every call, observation or effect, is numbered as
 //! an [`Operation`]. [`MemFs::inject`] arms one [`ExternalWrite`] — another
@@ -167,6 +168,8 @@ pub struct Mount {
     pub modes: bool,
     /// It has `RENAME_EXCHANGE`.
     pub exchange: bool,
+    /// It has `RENAME_NOREPLACE`.
+    pub noreplace: bool,
 }
 
 impl Default for Mount {
@@ -174,6 +177,7 @@ impl Default for Mount {
         Self {
             modes: true,
             exchange: true,
+            noreplace: true,
         }
     }
 }
@@ -393,6 +397,9 @@ impl State {
         let source = self.lookup(from_dir, from)?;
         self.live_dir(to_dir)?;
         self.same_device(from_dir, to_dir)?;
+        if !replace && !self.mount_of(to_dir).noreplace {
+            return Err(Errno::INVAL.into());
+        }
         let source_is_dir = matches!(self.node(source), Node::Dir { .. });
         let replaced = self.volatile.lookup(to_dir, to);
         if let Some(existing) = replaced {

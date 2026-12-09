@@ -141,7 +141,7 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 
 | | Assumption | Relied on by |
 |---|---|---|
-| A1 | `rename`, `renameat2(NOREPLACE)` and `renameat2(EXCHANGE)` are atomic within one filesystem | `Fs::rename`, `rename_noreplace`, `exchange` |
+| A1 | `rename`, `renameat2(NOREPLACE)` and `renameat2(EXCHANGE)` are atomic within one filesystem; where a filesystem lacks one of the two flags (`EINVAL`, WSL drvfs) only deployment's `Exchange` and `Create` have a fallback ([deploy.md](deploy.md), "Order"), and an exclusive `linkat` or `symlinkat` is atomic | `Fs::rename`, `rename_noreplace`, `exchange`, `hard_link`, `symlink` |
 | A2 | Data is durable after `fsync` of the file and of its directory | `Fs::sync_file`, `sync_dir` |
 | A3 | One lifecycle writer at a time | `Locks::exclusive(Lifecycle)` |
 | A4 | SHA-256 has no collisions | every digest comparison |

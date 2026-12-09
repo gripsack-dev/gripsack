@@ -697,14 +697,77 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         let (dir, _) = self.ensure(self.turn(dest)?)?;
         self.fill(&dir, &place, fill)?;
         self.wrote(&parent, &dir);
+        self.publish_new(&dir, &place)
+    }
+
+    /// The temporary becomes the absent destination, never replacing what
+    /// stands there: `rename_noreplace`. A filesystem without it (WSL
+    /// drvfs: `EINVAL`, #589) gets the same refusal of an existing name from
+    /// an exclusive `linkat` of a file or `symlinkat` of a link at the
+    /// destination, after which the temporary's name is removed only while
+    /// it is still that object. Nothing is renamed over anything, so an
+    /// object that appears at the destination meanwhile is `Exists`, as with
+    /// the rename; a crash between the two steps leaves the temporary as a
+    /// second name of the destination's object, which recovery observes as
+    /// any temporary.
+    fn publish_new(&self, dir: &F::Dir, place: &Place) -> io::Result<Event> {
         match self
             .fs
-            .rename_noreplace(&dir, &place.temporary, &dir, &place.name)
+            .rename_noreplace(dir, &place.temporary, dir, &place.name)
         {
             Ok(()) => Ok(Event::Created),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(Event::Exists),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported
+                ) =>
+            {
+                self.link_new(dir, place, error)
+            }
             Err(error) => Err(error),
         }
+    }
+
+    /// `publish_new` without `RENAME_NOREPLACE`. `refused` is the rename's
+    /// error, returned for a temporary that is neither a file nor a link.
+    fn link_new(&self, dir: &F::Dir, place: &Place, refused: io::Error) -> io::Result<Event> {
+        let meta = self.fs.metadata(dir, &place.temporary)?;
+        let target = match meta.kind {
+            ObjectKind::File => match self.fs.hard_link(dir, &place.temporary, dir, &place.name) {
+                Ok(()) => None,
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                    return Ok(Event::Exists);
+                }
+                Err(error) => return Err(error),
+            },
+            ObjectKind::Symlink => {
+                let target = self.fs.read_link(dir, &place.temporary)?;
+                match self.fs.symlink(dir, &place.name, &target) {
+                    Ok(()) => Some(target),
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                        return Ok(Event::Exists);
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            ObjectKind::Dir | ObjectKind::Other => return Err(refused),
+        };
+        let still = match self.fs.metadata(dir, &place.temporary) {
+            Ok(now) => match &target {
+                None => now.kind == ObjectKind::File && now.object == meta.object,
+                Some(target) => {
+                    now.kind == ObjectKind::Symlink
+                        && self.fs.read_link(dir, &place.temporary)? == *target
+                }
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+            Err(error) => return Err(error),
+        };
+        if still {
+            self.fs.unlink(dir, &place.temporary)?;
+        }
+        Ok(Event::Created)
     }
 
     /// What came out, now in the temporary.
@@ -858,16 +921,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
                 Cut::Upsert => {
                     let bytes = upsert(b"", 0o644)?;
                     self.write_temporary(&dir, &place, &bytes, 0o644)?;
-                    match self
-                        .fs
-                        .rename_noreplace(&dir, &place.temporary, &dir, &place.name)
-                    {
-                        Ok(()) => Ok(Event::Created),
-                        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                            Ok(Event::Exists)
-                        }
-                        Err(error) => Err(error),
-                    }
+                    self.publish_new(&dir, &place)
                 }
             };
         };

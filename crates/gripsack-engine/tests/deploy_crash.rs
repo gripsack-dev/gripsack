@@ -12,8 +12,8 @@ mod support;
 
 use gripsack_engine::deploy::{self, Applied, Consent, Phase};
 use gripsack_engine::port::{
-    Boundary, CrashKinds, ExternalWrite, Fs, FsRead, MemFs, MemLocks, MemSpawn, PendingBound,
-    Permissions, explore,
+    Boundary, CrashKinds, ExternalWrite, Fs, FsRead, MemFs, MemLocks, MemSpawn, Mount,
+    PendingBound, Permissions, explore,
 };
 use gripsack_engine::store::verify::{self, Left};
 use std::collections::BTreeMap;
@@ -336,6 +336,96 @@ fn recovery_is_idempotent() {
         },
     )
     .unwrap_or_else(|error| panic!("{error}"));
+}
+
+/// Generation 1 as in `initial`, in a home on a filesystem without
+/// `RENAME_NOREPLACE` (WSL drvfs, #589): every absent destination is
+/// created by an exclusive `linkat` or `symlinkat` and its temporary
+/// removed.
+fn initial_without_noreplace() -> MemFs {
+    let fs = world();
+    fs.mount(
+        &dir(&fs, HOME).unwrap(),
+        Mount {
+            noreplace: false,
+            ..Mount::default()
+        },
+    );
+    write(&fs, &home(".taken"), THEIRS, 0o640);
+    write(&fs, &home(".profile"), USER.as_bytes(), 0o644);
+    apply(&fs, &first()).unwrap();
+    fs.settled()
+}
+
+/// `second` without the removal of `~/.b`: Withdraw keeps
+/// `RENAME_NOREPLACE` alone and fails where it is missing (#589).
+fn grown() -> Plan {
+    Plan::new()
+        .link("~/.a", b"a2\n")
+        .copy("~/.b", b"b1\n", false)
+        .copy("~/.c", b"c2\n", true)
+        .link("~/.d", b"d2\n")
+        .copy("~/.taken", b"ours\n", false)
+        .block("~/.profile", b"x2\n")
+}
+
+// claim: DEP-36
+#[test]
+fn without_noreplace_every_cut_is_old_or_new() {
+    let initial = initial_without_noreplace();
+    assert_eq!(temporaries(&initial), Vec::<String>::new());
+    assert_eq!(file(&initial, ".b").unwrap(), b"b1\n");
+    let references = references(&initial, &grown());
+    let explored = explore(
+        &initial,
+        CrashKinds::Kill,
+        PendingBound::default(),
+        |fs| {
+            take_over(fs, &grown())
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
+        },
+        |image, _| {
+            // A public slot the kill interrupted stays and is reported (T2).
+            let before = slots(&image);
+            old_or_new(&image, &references)?;
+            // The apply that was cut short finishes, and leaves no
+            // temporary of its own beside a destination.
+            take_over(&image, &grown()).map_err(|error| error.to_string())?;
+            let [_, wanted] = &references;
+            let mut got = view(&image);
+            got.retain(|(path, _, _)| !before.contains_key(path));
+            ensure(got == *wanted, || {
+                format!("finished: {got:?}\nwanted {wanted:?}")
+            })?;
+            let left: Vec<String> = temporaries(&image)
+                .into_iter()
+                .filter(|path| !before.contains_key(path))
+                .collect();
+            ensure(left.is_empty(), || format!("left {left:?}"))
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.cuts > 50, "{explored:?}");
+}
+
+/// Without `RENAME_NOREPLACE` an object that appears at an absent
+/// destination just before the exclusive link is never replaced (#589).
+// claim: DEP-36
+#[test]
+fn without_noreplace_a_racing_create_is_not_replaced() {
+    let initial = initial_without_noreplace();
+    let racing = edit(&initial, ".c", b"edited\n");
+    let at = operation(&initial, Boundary::Link, ".c", |fs| {
+        take_over(fs, &grown()).unwrap();
+    });
+    let fs = initial.snapshot();
+    fs.inject(at, racing);
+    let _ = take_over(&fs, &grown());
+    assert!(
+        file(&fs, ".c").as_deref() == Some(b"edited\n".as_slice()) || kept(&fs, b"edited\n"),
+        "the racing file is lost"
+    );
 }
 
 /// The operation at which `boundary` first touches `leaf`, on a dry run.
