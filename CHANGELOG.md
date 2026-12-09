@@ -6,11 +6,40 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
-- When adopting or taking over a copy, `apply` clears write access for others and takes execution from the source. A group-writable `0664` remains group-writable. `plan` reports the observed mode without diagnosing the filesystem from `0777` alone (#710).
+## [1.0.4] — Fixes from real deployments
 
-- `doctor --repair` can replace a corrupt deployed tree without breaking its links or changing generation. If it cannot verify replacement bytes it leaves the tree in place. `apply` warns when run as root, which can write through a link into the read-only store (#708).
-- Apply and rollback exit 3 when the generation stands but a hook failed. A refused apply still exits 2 (#714).
-- Hooks can find vendor tools on the caller's `PATH`. Deployed commands and system directories still take precedence (#712).
+Upgrade from 1.0.3. No format changes: the file, lock and state written by
+1.0.x are read as they are. Fixes from the porter's second round of field
+feedback (#707) and from porting C++ projects to per-project environments.
+
+**`grip doctor --repair` repairs a corrupt deployed tree.** As root, a tool can
+write through a `[files]` link into the read-only store (fontconfig's
+`fc-cache` did). `doctor --repair` now re-fetches or re-admits such a tree and
+replaces it without breaking its links or changing the generation; if it can't
+verify the replacement bytes, it leaves the tree in place. `apply` warns when it
+runs as root (#708).
+
+**Adopting or taking over a copy never leaves it writable by others.** The
+execute bit comes from the source; a group-writable `0664` stays as your umask
+made it. `plan` reports the observed and wanted modes instead of guessing that
+the filesystem keeps no permission bits (#710).
+
+**Hooks find tools on your `PATH`.** A hook searches the environment's commands
+and the system directories first, then the caller's `PATH`, so a vendor `git`
+in `/opt/…/bin` works (#712).
+
+**A failed hook exits 3, not 2.** `apply` and `rollback` exit 3 when the new
+generation stands but a hook failed; a refused apply still exits 2 (#714).
+
+**`grip update` says when a project's build directories need reconfiguring.**
+It names each project environment whose toolchain changed: a CMake build
+directory configured against it keeps the old compiler's store path, which
+`grip gc` may remove. Configure it again (`cmake -B build --fresh`) or use a
+new build directory (#689).
+
+**`W0308` no longer repeats on every lock.** A package with activation scripts
+is named when you declared it, or when a dependency's scripts are new or can't
+be compared; a settled lock stays quiet (#691).
 
 ## [1.0.3] — Faster cold locks, plans, GC and launches
 
