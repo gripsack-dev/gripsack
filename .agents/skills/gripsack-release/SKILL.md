@@ -31,8 +31,10 @@ no npm/crates.io publication.
    ```
    [`.ci/pilot.json`](../../../.ci/pilot.json) defines the required gates and
    their order. `python3 scripts/local_ci.py test` runs both the Rust container
-   checks and the Python script tests. `proofs` checks translation drift, Lean,
-   axioms and mutants; `smoke` runs `scripts/release.py verify` on the packaged
+   checks and the Python script tests. `proofs` checks that the committed
+   `proofs/claims.json` is fresh for the commit and proves every claim (seconds;
+   the change that touched the kernel or `proofs/` ran the real gate and
+   committed that record); `smoke` runs `scripts/release.py verify` on the packaged
    artifacts (static binary, SBOM, versions, checksums, installer). A failed required gate blocks publication.
 3. On the host, post the candidate's status, merge the PR normally (preserving
    the qualified commit on `origin/main`), then publish with your `gh` login:
