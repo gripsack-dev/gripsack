@@ -1,8 +1,8 @@
 //! Spec: docs/spec/architecture.md
 //!
 //! The `Host` snapshot of this machine: the environment of this process, the
-//! loader's directories that exist, and the glibc version `ldd` reports. `ldd`
-//! is a process, so it is run when a command first asks for the version and
+//! loader's directories that exist, and the glibc version. Its probe
+//! starts a process, so it is run when a command first asks for the version and
 //! not when the snapshot is taken: `check`, `init`, `--version` and a `lock`
 //! that already answers start nothing (#548).
 
@@ -17,7 +17,7 @@ use std::process::Command;
 use std::time::Duration;
 
 /// Take the snapshot. Call it once, in `main`. The glibc version is asked
-/// of `ldd` when it is first needed.
+/// of the system when it is first needed.
 pub fn host_facts() -> Host {
     let mut host = Host::deferred(std::env::vars_os(), glibc, library_directories());
     host.running_as_root = rustix::process::geteuid().is_root();
@@ -32,16 +32,20 @@ fn library_directories() -> Vec<PathBuf> {
         .collect()
 }
 
-/// The first line of `ldd --version` carries the version. `ldd` is taken
-/// from fixed system locations, never from `PATH`: a shadow in the user's
-/// `PATH` must not run whenever `grip` starts. musl's `ldd` prints no such
-/// line, so a musl host has no glibc version.
+/// Never run a probe from the caller's PATH or with its loader environment.
 fn glibc() -> Option<(u32, u32)> {
-    let ldd = ["/usr/bin/ldd", "/bin/ldd"]
-        .into_iter()
-        .find(|path| Path::new(path).is_file())?;
-    let mut command = Command::new(ldd);
-    command.arg("--version").env_clear();
+    probe(
+        ["/usr/bin/getconf", "/bin/getconf"],
+        "GNU_LIBC_VERSION",
+        |line| version(line.strip_prefix("glibc ")?),
+    )
+    .or_else(|| probe(["/usr/bin/ldd", "/bin/ldd"], "--version", parse_ldd_line))
+}
+
+fn probe(paths: [&str; 2], arg: &str, parse: fn(&str) -> Option<(u32, u32)>) -> Option<(u32, u32)> {
+    let path = paths.into_iter().find(|path| Path::new(path).is_file())?;
+    let mut command = Command::new(path);
+    command.arg(arg).env_clear();
     let limits = Limits {
         timeout: Duration::from_secs(10),
         operation_deadline: None,
@@ -53,14 +57,15 @@ fn glibc() -> Option<(u32, u32)> {
     };
     let mut first = None;
     let outcome = crate::proc::run(&mut command, &[], limits, |line| {
-        first = Some(parse_ldd_line(&String::from_utf8_lossy(line)));
+        first = parse(&String::from_utf8_lossy(line));
         Control::Response
     })
     .ok()?;
-    matches!(outcome.reason, StopReason::Exited)
-        .then_some(first)
-        .flatten()
-        .flatten()
+    if matches!(outcome.reason, StopReason::Exited) && outcome.status?.success() {
+        first
+    } else {
+        None
+    }
 }
 
 /// `ldd (Ubuntu GLIBC 2.39-0ubuntu8) 2.39` is `(2, 39)`: the last word, when
@@ -69,7 +74,11 @@ fn parse_ldd_line(line: &str) -> Option<(u32, u32)> {
     if !line.contains("GLIBC") && !line.contains("GNU libc") {
         return None;
     }
-    let (major, minor) = line.split_whitespace().next_back()?.split_once('.')?;
+    version(line.split_whitespace().next_back()?)
+}
+
+fn version(text: &str) -> Option<(u32, u32)> {
+    let (major, minor) = text.split_once('.')?;
     Some((major.parse().ok()?, minor.parse().ok()?))
 }
 

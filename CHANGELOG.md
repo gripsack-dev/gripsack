@@ -40,6 +40,10 @@ new build directory (#689).
 **`W0308` no longer repeats on every lock.** A package with activation scripts
 is named when you declared it, or when a dependency's scripts are new or can't
 be compared; a settled lock stays quiet (#691).
+- Systems with `getconf` no longer need `ldd` for glibc checks. If neither probe establishes the version, `E0401` explains what to restore (#598).
+
+- Apply and rollback exit 3 when the generation stands but a hook failed. A refused apply still exits 2 (#714).
+- Hooks can find vendor tools on the caller's `PATH`. Deployed commands and system directories still take precedence (#712).
 
 ## [1.0.3] — Faster cold locks, plans, GC and launches
 
