@@ -220,6 +220,8 @@ A hook's `watch` globs ([manifest.md](manifest.md)) name workspace files whose b
 The changed digest changes the generation's rest, so a changed input makes a new generation, as a changed script does: `same` compares the rest (`DEP-28`). `rollback` and recovery run the retained hook by its retained digest and never open the workspace. `watch` is invalidation, not input: the hook reads the files itself, and nothing makes its effects reproducible.
 
 **The launch environment.** The hook starts in the home directory with `HOME`, `GRIP_ENV` and `PATH` (in order: the deployed commands in `$HOME/.local/bin`, or for a generation with a command directory its own `generations/N/commands`, the system directories `/usr/local/bin:/usr/bin:/bin`, then the caller's `PATH` if nonempty). It receives these variables from the process running `grip`, only if set:
+**A 1.0.x reader** refuses `watch` as an unknown key (`E0102`) and changes nothing. With the key removed, the hook's recorded digest (which included the watched files) differs from the one 1.0.x computes, so the hook is due once, runs, and is settled (`e2e/test_old_reader.py`, case `hook-watch`).
+
 
 - `USER`, `LOGNAME`, `LANG`, `LC_*` (a nonempty suffix of ASCII letters, digits or underscores), `TERM`, `SSH_AUTH_SOCK`;
 - `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lower-case spellings;

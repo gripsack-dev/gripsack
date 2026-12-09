@@ -216,6 +216,30 @@ def _bin_served(dots: Dots) -> None:
     assert os.readlink(link) == str(dots.state / "current/home/opt/bin/hello")
     assert subprocess.run([str(link)], capture_output=True, text=True, check=True).stdout == "hello\n"
     assert not (dots.home / ".local/bin/hello").is_symlink()
+# #608: a hook's `watch`. A 1.0.x manifest reader refuses the key (E0102)
+# and changes nothing. With the key removed, the hook's recorded identity
+# (which included the watched files' digest) differs from 1.0.x's, so the
+# hook is due once, runs, and is settled (docs/spec/deploy.md, "Watched
+# inputs").
+WATCH_HOOK = '[tools]\n\n[hooks]\nmerge = { run = "hooks/merge.sh", watch = ["inputs/**"] }\n'
+
+
+def watched_hook(sandbox: Path) -> Dots:
+    dots = Dots(sandbox, WATCH_HOOK)
+    dots.write("home/.x", "x\n")
+    dots.write("hooks/merge.sh", '#!/bin/sh\necho merge >> "$HOME/ran.log"\n')
+    dots.write("inputs/a.json", "{}\n")
+    result = grip("apply", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
+    return dots
+
+
+def _watch_removed(dots: Dots) -> None:
+    dots.manifest('[tools]\n\n[hooks]\nmerge = { run = "hooks/merge.sh" }\n')
+
+
+def _ran_again(dots: Dots) -> None:
+    assert (dots.home / "ran.log").read_text().split() == ["merge", "merge"]
 
 
 CASES = (
@@ -261,6 +285,15 @@ CASES = (
         Step(("rollback",), changes=True, after=_bin_served),
         Step(("status",)),
         Step(("doctor",)),
+    )),
+    Case("hook-watch", 608, watched_hook, (
+        Step(("check",), exit=2, code="E0102"),
+        Step(("plan",), exit=2, code="E0102"),
+        Step(("apply", "--yes"), exit=2, code="E0102"),
+        Step(("status",), before=_watch_removed),
+        Step(("plan", "--check"), exit=1),
+        Step(("apply", "--yes"), changes=True, after=_ran_again),
+        Step(("plan", "--check")),
     )),
 )
 
