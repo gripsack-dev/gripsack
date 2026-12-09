@@ -12,12 +12,20 @@ Nothing here publishes.
     package   release.py prepare: core tarball, Conda helper (pin-checked), installer
     smoke     release.py verify: static binary, embedded SBOM, versions, checksums, helper
               manifest and the installer
-    proofs    compose `proofs` (plan/0056 §7): Lean proofs, drift check, axiom audit, mutants
+    proofs    the committed proof record (proofs/claims.json) is conserved, fresh for this
+              commit's kernel, proofs/ and gate inputs, and proves every claim:
+              `cargo tauten proofs --check-record`, read-only, seconds. The record is
+              written by the real gate (`cargo tauten proofs [--level ship]`) in the
+              change that touches the kernel or proofs/; a stale record fails here.
+    proofs-full  compose `proofs` (plan/0056 §7): Lean proofs, drift check, axiom audit,
+              every mutant, without recording (~40 min)
     model     compose `model` (D-0014): TLC over models/*.tla; every models/mutants/*.cfg is rejected
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -51,13 +59,41 @@ def closed_issues() -> int:
         return subprocess.run([sys.executable, "scripts/check_spec.py", "--issues", closed.name], cwd=ROOT).returncode
 
 
+def tauten_binary(directory: Path) -> Path:
+    """The pinned cargo-tauten, copied out of the Dockerfile's `tauten` stage
+    (no cargo step in it, so seconds) and hash-checked against TAUTEN_BIN_SHA256."""
+    pinned = re.search(r"^ARG TAUTEN_BIN_SHA256=([0-9a-f]{64})$", (ROOT / "Dockerfile").read_text(), re.M)
+    if not pinned:
+        raise SystemExit("Dockerfile: no TAUTEN_BIN_SHA256")
+    image = "gripsack-tauten:local"
+    subprocess.run(["docker", "build", "--quiet", "--target", "tauten", "--tag", image, "."], cwd=ROOT, check=True,
+                   stdout=subprocess.DEVNULL)
+    container = subprocess.run(["docker", "create", image], check=True, capture_output=True, text=True).stdout.strip()
+    try:
+        binary = directory / "cargo-tauten"
+        subprocess.run(["docker", "cp", f"{container}:/usr/local/bin/cargo-tauten", str(binary)], check=True)
+    finally:
+        subprocess.run(["docker", "rm", container], check=True, capture_output=True)
+    if hashlib.sha256(binary.read_bytes()).hexdigest() != pinned.group(1):
+        raise SystemExit("cargo-tauten from the test image does not match TAUTEN_BIN_SHA256")
+    return binary
+
+
+def proof_record() -> int:
+    """`cargo tauten proofs --check-record`: the committed record answers this commit."""
+    with tempfile.TemporaryDirectory() as directory:
+        binary = tauten_binary(Path(directory))
+        return subprocess.run([str(binary), "tauten", "proofs", "--check-record"], cwd=ROOT).returncode
+
+
 GATES = {
     "test": compose("test") + [[sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"], closed_issues],
     "e2e": compose("e2e"),
     "audit": compose("audit"),
     "package": [[sys.executable, "scripts/release.py", "prepare"]],
     "smoke": [[sys.executable, "scripts/release.py", "verify"]],
-    "proofs": compose("proofs"),
+    "proofs": [proof_record],
+    "proofs-full": compose("proofs"),
     "model": compose("model"),
 }
 

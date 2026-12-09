@@ -57,18 +57,10 @@ COPY crates ./crates
 # Fuzzing shares Cargo.lock with production, including decoder dependencies.
 COPY fuzz ./fuzz
 
-# Cargo fingerprints local crates by source mtime. The target directories are
-# shared cache mounts (plan/0057 D1) and BuildKit reuses COPY layers with their
-# original mtimes, so another branch's newer build of the same crate could
-# look fresh. Every cached cargo step first touches the local sources: our
-# crates always rebuild; only registry dependencies come from the cache.
-# The target mounts are `sharing=locked`: two gates (or two branches) building
-# at once used to write the same target directory concurrently, which produced
-# spurious failures and could let a gate run another build's binaries. Locked
-# mounts serialize the cargo steps instead (and cap peak memory at one cargo).
-FROM builder AS test
-COPY tools/conda-helper ./tools/conda-helper
-RUN apk add --no-cache python3 build-base cmake perl linux-headers xz-dev bzip2-dev zstd-dev
+# `test` copies Tauten from here; `scripts/local_ci.py proofs` builds only this
+# stage (the builder's cached layers and the source copies, no cargo step) to
+# check the proof record.
+FROM builder AS tauten
 # Tauten, the strictness checker (D-0012; docs/spec/architecture.md, "Checks
 # that keep this true"). The release tarball and the binary inside it are both
 # pinned by SHA-256 (gripsack-dev/gripsack#498); a new version is a deliberate
@@ -82,6 +74,21 @@ RUN tar -xzf /tmp/tauten.tgz -C /usr/local/bin cargo-tauten \
     && echo "${TAUTEN_BIN_SHA256}  /usr/local/bin/cargo-tauten" | sha256sum -c - \
     && rm /tmp/tauten.tgz \
     && cargo tauten --version
+
+# Cargo fingerprints local crates by source mtime. The target directories are
+# shared cache mounts (plan/0057 D1) and BuildKit reuses COPY layers with their
+# original mtimes, so another branch's newer build of the same crate could
+# look fresh. Every cached cargo step first touches the local sources: our
+# crates always rebuild; only registry dependencies come from the cache.
+# The target mounts are `sharing=locked`: two gates (or two branches) building
+# at once used to write the same target directory concurrently, which produced
+# spurious failures and could let a gate run another build's binaries. Locked
+# mounts serialize the cargo steps instead (and cap peak memory at one cargo).
+FROM builder AS test
+COPY tools/conda-helper ./tools/conda-helper
+RUN apk add --no-cache python3 build-base cmake perl linux-headers xz-dev bzip2-dev zstd-dev
+# Tauten from the `tauten` stage (pinned there).
+COPY --from=tauten /usr/local/bin/cargo-tauten /usr/local/bin/cargo-tauten
 # The recorded corpora the kernel's conformance tests read (SEL-8, TREE-4).
 COPY tests ./tests
 # The only findings Tauten may pass over: the file-level clippy allowance of
