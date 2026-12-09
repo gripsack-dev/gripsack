@@ -70,6 +70,11 @@ pub(super) enum Pending {
         from: u64,
         to: u64,
         captures: Vec<super::retained::Request>,
+        #[serde(
+            default,
+            skip_serializing_if = "super::generation::Admissions::is_empty"
+        )]
+        admissions: super::generation::Admissions,
     },
 }
 
@@ -210,7 +215,7 @@ pub fn commit<F: Fs>(
     fs: &F,
     layout: &Layout<F::Dir>,
 ) -> Result<Converging, DeployError> {
-    if staged.captures.is_empty() {
+    if staged.captures.is_empty() && staged.admissions.is_empty() {
         return switch(fs, layout, staged.from, staged.to);
     }
     let from = staged.from.unwrap_or(0);
@@ -219,6 +224,7 @@ pub fn commit<F: Fs>(
         from,
         to,
         captures: staged.captures,
+        admissions: staged.admissions,
     };
     replace(
         fs,

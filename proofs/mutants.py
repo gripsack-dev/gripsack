@@ -414,6 +414,18 @@ MUTANTS = (
            ("Gripsack.Kernel.Deploy.private_spec",)),
     # DEP-9: others get the group's bits; Lifecycle-install-keeps-bits: a
     # copy lands with whatever private bit stands there
+    Mutant("adoption-treats-managed-as-new", "deploy.rs",
+           "first && same_bytes &&", "same_bytes &&",
+           ("Gripsack.Kernel.Deploy.copy_admission_spec",)),
+    Mutant("adoption-skips-preimage-check", "deploy.rs",
+           "&& taken(entry, live)", "&& true",
+           ("Gripsack.Kernel.Converge.switch_action_spec",)),
+    Mutant("adoption-skips-mode-base", "deploy.rs",
+           "Some(perm) if to.admitting => Some(adoption_base(perm))", "Some(perm) if to.admitting => Some(perm)",
+           ("Gripsack.Kernel.Deploy.copy_base_spec",)),
+    Mutant("adoption-keeps-other-write", "deploy.rs",
+           "perm - (perm / 2 % 2) * 2", "perm",
+           ("Gripsack.Kernel.Deploy.adoption_base_spec",)),
     Mutant("landing-widens", "deploy.rs",
            "            let others = class(perm % 8, exec);",
            "            let others = class(perm / 8 % 8, exec);",
@@ -424,8 +436,8 @@ MUTANTS = (
            ("Gripsack.Kernel.Deploy.written_is_the_entry",)),
     # DEP-4: a path that stays managed forgets what it displaced
     Mutant("carry-drops-displaced", "deploy.rs",
-           "            displaced: from.displaced,\n        },\n        None => to,",
-           "            displaced: to.displaced,\n        },\n        None => to,",
+           "            displaced: from.displaced,",
+           "            displaced: to.displaced,",
            ("Gripsack.Kernel.Deploy.carry_keeps_displaced",)),
     # DEP-5, Lifecycle-worklist-skips-links: a destination in both generations is left out
     Mutant("worklist-skips-links", "deploy.rs",
@@ -535,7 +547,7 @@ MUTANTS = (
            ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
     # DEP-9, DEP-12: a copy over a standing file lands as into absence
     Mutant("install-forgets-standing-bits", "converge.rs",
-           "            let perm = written(to, standing(live));",
+           "            let perm = written(to, copy_base(to, standing(live)));",
            "            let perm = written(to, None);",
            ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
     # Drift is written over

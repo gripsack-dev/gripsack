@@ -186,6 +186,7 @@ pub struct Staged {
     from: Option<u64>,
     to: u64,
     captures: Vec<retained::Request>,
+    admissions: generation::Admissions,
 }
 
 impl Staged {

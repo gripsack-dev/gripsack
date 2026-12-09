@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- When adopting or taking over a copy, `apply` clears write access for others and takes execution from the source. A group-writable `0664` remains group-writable. `plan` reports the observed mode without diagnosing the filesystem from `0777` alone (#710).
+
 - `doctor --repair` can replace a corrupt deployed tree without breaking its links or changing generation. If it cannot verify replacement bytes it leaves the tree in place. `apply` warns when run as root, which can write through a link into the read-only store (#708).
 - Apply and rollback exit 3 when the generation stands but a hook failed. A refused apply still exits 2 (#714).
 - Hooks can find vendor tools on the caller's `PATH`. Deployed commands and system directories still take precedence (#712).

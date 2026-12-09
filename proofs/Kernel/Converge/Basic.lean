@@ -162,6 +162,29 @@ theorem decide_spec (f t : Option deploy.Entry) (l : deploy.Live) :
   rw [ha]
   exact (WP.spec_ok _).mpr ⟨rfl, hp⟩
 
+@[step]
+theorem switch_action_spec (f t : Option deploy.Entry) (l : deploy.Live) :
+    deploy.switch_action f t l ⦃ a =>
+      deploy.switch_action f t l = ok a ∧
+      (∀ k, a = .Restore k ∨ a = .Unrestored k →
+        t = none ∧ ∃ e, f = some e ∧ e.displaced = some k) ∧
+      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.displaced ≠ some k) ∧
+      ((∃ e, t = some e ∧ e.admitting = true ∧ Taken e l) → a = .Displace) ∧
+      (¬ (∃ e, t = some e ∧ e.admitting = true ∧ Taken e l) → deploy.decide f t l = ok a) ⦄ := by
+  have h : deploy.switch_action f t l ⦃ a =>
+      (∀ k, a = .Restore k ∨ a = .Unrestored k →
+        t = none ∧ ∃ e, f = some e ∧ e.displaced = some k) ∧
+      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.displaced ≠ some k) ∧
+      ((∃ e, t = some e ∧ e.admitting = true ∧ Taken e l) → a = .Displace) ∧
+      (¬ (∃ e, t = some e ∧ e.admitting = true ∧ Taken e l) → deploy.decide f t l = ok a) ⦄ := by
+    unfold deploy.switch_action
+    cases t with
+    | none => step* <;> simp_all
+    | some e => cases h : e.admitting <;> simp [h] <;> step* <;> simp_all
+  obtain ⟨a, ha, hp⟩ := spec_exists_ok h
+  rw [ha]
+  exact (WP.spec_ok _).mpr ⟨rfl, hp⟩
+
 /-- The permission bits of the file that stands at the destination. -/
 def Standing : deploy.Live → Option U16
   | .Node _ p => some p

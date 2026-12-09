@@ -53,6 +53,9 @@ pub struct Displaced {
     pub perm: u16,
 }
 
+/// Exact preimages admitted by this switch, never a part of the generation.
+pub(super) type Admissions = std::collections::BTreeMap<String, Displaced>;
+
 /// One destination of a generation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Slot {
@@ -83,6 +86,7 @@ impl Slot {
             object: digest(&self.object),
             exec: self.exec,
             private: self.private,
+            admitting: false,
             displaced: self.displaced.map(|kept| Kept {
                 object: digest(&kept.object),
                 perm: kept.perm,
@@ -255,6 +259,14 @@ impl Interned {
     /// `InvalidData` when a destination is not interned or the slots do not
     /// ascend.
     pub fn manifest(&self, generation: Option<&Generation>) -> io::Result<Manifest> {
+        self.admitted_manifest(generation, &Admissions::new())
+    }
+
+    pub(super) fn admitted_manifest(
+        &self,
+        generation: Option<&Generation>,
+        admissions: &Admissions,
+    ) -> io::Result<Manifest> {
         let Some(generation) = generation else {
             return Ok(Manifest::vacant());
         };
@@ -262,11 +274,16 @@ impl Interned {
             .slots
             .iter()
             .map(|slot| {
+                let mut entry = slot.entry();
+                if let Some(preimage) = admissions.get(&slot.destination) {
+                    entry.admitting = true;
+                    entry.displaced = Some(Kept {
+                        object: digest(&preimage.object),
+                        perm: preimage.perm,
+                    });
+                }
                 self.id(&slot.destination)
-                    .map(|dest| KernelSlot {
-                        dest,
-                        entry: slot.entry(),
-                    })
+                    .map(|dest| KernelSlot { dest, entry })
                     .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))
             })
             .collect::<io::Result<Vec<_>>>()?;

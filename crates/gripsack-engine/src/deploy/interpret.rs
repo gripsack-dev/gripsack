@@ -199,13 +199,22 @@ pub fn run<F: Fs, S: Spawn>(
     entering: u64,
     task: Task<'_>,
 ) -> Result<ConvergeReport, DeployError> {
-    let mut requests: BTreeMap<_, _> = match super::commit::operation(caps.fs, &layout.dir)? {
-        Some(super::commit::Pending::Capture { to, captures, .. }) if to == entering => captures
-            .into_iter()
-            .map(|r| (r.archive.destination.clone(), r))
-            .collect(),
-        _ => BTreeMap::new(),
-    };
+    let (mut requests, admissions): (BTreeMap<_, _>, _) =
+        match super::commit::operation(caps.fs, &layout.dir)? {
+            Some(super::commit::Pending::Capture {
+                to,
+                captures,
+                admissions,
+                ..
+            }) if to == entering => (
+                captures
+                    .into_iter()
+                    .map(|r| (r.archive.destination.clone(), r))
+                    .collect(),
+                admissions,
+            ),
+            _ => (BTreeMap::new(), generation::Admissions::new()),
+        };
     let interned = Interned::new(from.into_iter().chain(Some(to)));
     let mut turns = Vec::new();
     let mut index = 0u32;
@@ -224,7 +233,7 @@ pub fn run<F: Fs, S: Spawn>(
         index = index.saturating_add(1);
     }
     let from_manifest = interned.manifest(from)?;
-    let to_manifest = interned.manifest(Some(to))?;
+    let to_manifest = interned.admitted_manifest(Some(to), &admissions)?;
     let mut interpreter = Interpreter {
         fs: caps.fs,
         layout,

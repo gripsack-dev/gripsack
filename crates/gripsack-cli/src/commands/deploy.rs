@@ -225,13 +225,21 @@ fn line(decided: &Decided) -> Option<String> {
         Mode::Copy => "copy",
         Mode::Block => "block",
     };
+    let difference = decided.modes.map_or_else(String::new, |(reads, wants)| {
+        format!("; reads {reads:04o}; the entry wants {wants:04o}")
+    });
     let unprobed = if decided.unprobed {
-        " [if the filesystem keeps no permission bits]"
+        "; apply checks whether the mode is kept"
     } else {
         ""
     };
+    let verb = if decided.unprobed && decided.modes.is_some() {
+        "check mode of"
+    } else {
+        verb
+    };
     Some(format!(
-        "  {verb} {} ({mode}){unprobed}\n",
+        "  {verb} {} ({mode}){difference}{unprobed}\n",
         decided.destination
     ))
 }
@@ -689,12 +697,6 @@ fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
 /// What `plan` says: each destination that needs something, the hooks that
 /// are due, or that nothing would change.
 fn planned_text(preview: &stage::Preview, out: &mut Output<'_>) {
-    for dir in &preview.unprobed {
-        out.say(&format!(
-            "note: a file in `{}` reads 0777, as on a filesystem that keeps no permission bits; `plan` writes nothing, so it cannot probe it: `apply` does, and where no bits are kept it compares files by their bytes\n",
-            dir.display()
-        ));
-    }
     if preview.nothing() {
         out.say("Nothing to do\n");
         return;
