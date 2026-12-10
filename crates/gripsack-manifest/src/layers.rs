@@ -5,9 +5,9 @@
 //! is the kernel's `layer::winners` (`MACH-1` to `MACH-3`); `fold` interns the
 //! keys for it.
 
-use crate::diag::Spanned;
+use crate::diag::{Span, Spanned};
 use crate::model::{EnvValue, FileRule, Hook, Manifest, Map, Tool};
-use crate::names::{Destination, EnvName, HookName, ToolName, UrlPrefix, VarName};
+use crate::names::{Destination, EnvName, HookName, ToolName, UrlPrefix, VarName, Version};
 use gripsack_kernel::layer::{Claim, winners};
 
 /// The layers of `env`, first to last: the default (`None`), each environment
@@ -216,4 +216,83 @@ pub fn bin(m: &Manifest, env: Option<&EnvName>) -> Option<(Spanned<Destination>,
     };
     let (layer, stated) = layers.get(usize::try_from(winner.layer).ok()?)?;
     Some(((*stated)?.clone(), layer.clone()))
+}
+
+/// Where the glibc a tool is held to is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Bound {
+    /// The tool's own `glibc`.
+    Tool,
+    /// `[environments.NAME] glibc`, at its span.
+    Environment(EnvName, Span),
+    /// `[defaults] glibc`, at its span.
+    Defaults(Span),
+}
+
+/// The glibc a tool is held to, and the line that says so.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stated {
+    pub version: Version,
+    pub bound: Bound,
+}
+
+/// The glibc of `env`: the latest of its layers that states one, the
+/// default layer's being `[defaults] glibc` (docs/spec/machines.md, Fold).
+pub fn environment_glibc(m: &Manifest, env: Option<&EnvName>) -> Option<Stated> {
+    order(m, env).iter().rev().find_map(|layer| match layer {
+        None => m.defaults().glibc.as_ref().map(|glibc| Stated {
+            version: glibc.value,
+            bound: Bound::Defaults(glibc.span),
+        }),
+        Some(name) => m
+            .environments()
+            .get(name)
+            .and_then(|e| e.glibc.as_ref())
+            .map(|glibc| Stated {
+                version: glibc.value,
+                bound: Bound::Environment(name.clone(), glibc.span),
+            }),
+    })
+}
+
+/// The glibc `name` is held to (#632): its own `glibc`; else the least
+/// glibc of the environments that contain it, `default` first and then by
+/// name, the first of equals winning; else `None`, which is the locking
+/// machine's. An environment contains a tool when the layer that declares it
+/// is one of its layers. Pure: no host fact enters it, so `check` gives the
+/// same answer on every machine.
+pub fn stated_glibc(m: &Manifest, name: &ToolName) -> Option<Stated> {
+    let (declared, tool) = declaring(m, name)?;
+    if let Some(own) = tool.value.glibc {
+        return Some(Stated {
+            version: own,
+            bound: Bound::Tool,
+        });
+    }
+    let environments = std::iter::once(None).chain(m.environments().keys().map(Some));
+    let mut least: Option<Stated> = None;
+    for env in environments {
+        if !order(m, env).contains(&declared) {
+            continue;
+        }
+        if let Some(glibc) = environment_glibc(m, env)
+            && least
+                .as_ref()
+                .is_none_or(|held| glibc.version < held.version)
+        {
+            least = Some(glibc);
+        }
+    }
+    least
+}
+
+/// The layer that declares `name`, and its declaration. Tool names are
+/// unique in the file.
+fn declaring<'m>(m: &'m Manifest, name: &ToolName) -> Option<(Option<EnvName>, &'m Spanned<Tool>)> {
+    if let Some(tool) = m.tools().get(name) {
+        return Some((None, tool));
+    }
+    m.environments()
+        .iter()
+        .find_map(|(env, e)| e.tools.get(name).map(|tool| (Some(env.clone()), tool)))
 }

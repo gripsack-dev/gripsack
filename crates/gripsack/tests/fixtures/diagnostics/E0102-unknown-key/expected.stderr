@@ -100,4 +100,4 @@ error[E0102]: unknown key `target` in `[environments.cpp]`
 30 | target = "linux-x64"
    | ^^^^^^
    |
-   = help: `[environments.cpp]` takes `extends`, `tools`, `env`, `files`, `hooks`, `mirrors` and `bin`
+   = help: `[environments.cpp]` takes `extends`, `glibc`, `tools`, `env`, `files`, `hooks`, `mirrors` and `bin`

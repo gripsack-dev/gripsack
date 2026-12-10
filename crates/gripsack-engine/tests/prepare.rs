@@ -181,7 +181,11 @@ fn a_conda_tool_whose_helper_cannot_be_had_is_e0307_and_publishes_nothing() {
     let python = m
         .tool(&gripsack_manifest::names::ToolName::new("python").unwrap())
         .unwrap();
-    let spec = gripsack_manifest::spec::digest(&python.value, m.defaults());
+    let spec = gripsack_manifest::spec::digest(
+        &m,
+        &gripsack_manifest::names::ToolName::new("python").unwrap(),
+        &python.value,
+    );
     let conda = format!(
         r#"
 [[tool]]

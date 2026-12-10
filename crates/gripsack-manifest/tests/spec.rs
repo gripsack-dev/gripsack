@@ -18,7 +18,7 @@ fn in_file(text: &str, name: &str) -> (Tool, SpecDigest) {
         .unwrap()
         .value
         .clone();
-    let spec = digest(&tool, manifest.defaults());
+    let spec = digest(&manifest, &ToolName::new(name).unwrap(), &tool);
     (tool, spec)
 }
 
@@ -249,7 +249,10 @@ fn digests_are_equal_exactly_when_declarations_are() {
             .as_ref()
             .map(|glibc| glibc.value.to_string());
         let key = declared(tool, manifest.defaults().effective_libc(), glibc.as_deref());
-        match by_digest.insert(digest(tool, manifest.defaults()), key.clone()) {
+        match by_digest.insert(
+            digest(&manifest, &ToolName::new("t").unwrap(), tool),
+            key.clone(),
+        ) {
             Some(earlier) => {
                 assert_eq!(earlier, key, "two declarations with one digest");
                 equal += 1;
@@ -280,4 +283,26 @@ fn the_digest_is_sixteen_hexadecimal_digits() {
         text.bytes()
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
     );
+}
+
+// claim: MAN-9
+// An environment's `glibc` enters the spec digest of a `conda:` tool exactly
+// when it changes the glibc that tool is held to (#632); a file that states
+// none on an environment digests as in 1.0, and a download never changes.
+#[test]
+fn an_environment_glibc_changes_only_the_conda_digests_it_holds() {
+    let base = "[defaults]\nglibc = \"2.28\"\n[environments.py.tools]\npython = \"conda:python\"\nrg = \"github:a/rg\"\n";
+    let digest_of = |text: &str, name: &str| in_file(text, name).1;
+    let plain = digest_of(base, "python");
+    // An environment that does not contain `python` changes nothing.
+    let other = format!("{base}[environments.other]\nglibc = \"2.17\"\n");
+    assert_eq!(digest_of(&other, "python"), plain);
+    // The same value as `[defaults]` on `py` is the same digest.
+    let same = format!("{base}[environments.py]\nglibc = \"2.28\"\n");
+    assert_eq!(digest_of(&same, "python"), plain);
+    // Another value on `py` is another solve, so another digest.
+    let newer = format!("{base}[environments.py]\nglibc = \"2.35\"\n");
+    assert_ne!(digest_of(&newer, "python"), plain);
+    // A download's digest does not carry the stated glibc.
+    assert_eq!(digest_of(&newer, "rg"), digest_of(base, "rg"));
 }

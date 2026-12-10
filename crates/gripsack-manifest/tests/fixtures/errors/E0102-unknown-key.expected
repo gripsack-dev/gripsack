@@ -36,4 +36,4 @@ error[E0102]: unknown key `bin` in the variable `RG`
   = help: the variable `RG` takes `tool` and `path`
 error[E0102]: unknown key `target` in `[environments.cpp]`
  --> 30:1..30:7 `target`
-  = help: `[environments.cpp]` takes `extends`, `tools`, `env`, `files`, `hooks`, `mirrors` and `bin`
+  = help: `[environments.cpp]` takes `extends`, `glibc`, `tools`, `env`, `files`, `hooks`, `mirrors` and `bin`

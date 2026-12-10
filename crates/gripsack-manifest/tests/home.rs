@@ -22,7 +22,7 @@ const FILE: Leaf = Leaf::File { executable: false };
 
 fn block(m: &Manifest, name: &str, digit: char, bin: &str) -> String {
     let tool = m.tool(&ToolName::new(name).unwrap()).unwrap();
-    let spec = spec::digest(&tool.value, m.defaults());
+    let spec = spec::digest(m, &ToolName::new(name).unwrap(), &tool.value);
     let tree: String = std::iter::repeat_n(digit, 64).collect();
     format!(
         r#"

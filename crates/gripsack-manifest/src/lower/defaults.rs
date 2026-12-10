@@ -36,18 +36,24 @@ pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> Defaults {
             ),
         }
     }
-    if let Some(text) = table
-        .take("glibc")
-        .and_then(|entry| l.string(entry.value, "`glibc`"))
-    {
-        match Version::new(&text.value) {
-            Ok(version) => defaults.glibc = Some(Spanned::new(version, text.span)),
-            Err(why) => l.report(
-                invalid(Code::InvalidVersion, "glibc version", &text, why)
-                    .help("write the glibc the lock is made for, as in `glibc = \"2.28\"`"),
-            ),
-        }
+    if let Some(entry) = table.take("glibc") {
+        defaults.glibc = glibc(l, entry.value);
     }
     l.unknown(table, "`[defaults]`", "`libc` and `glibc`");
     defaults
+}
+
+/// A `glibc` value: of `[defaults]` or of an environment.
+pub(super) fn glibc(l: &mut Lower, node: Node) -> Option<Spanned<Version>> {
+    let text = l.string(node, "`glibc`")?;
+    match Version::new(&text.value) {
+        Ok(version) => Some(Spanned::new(version, text.span)),
+        Err(why) => {
+            l.report(
+                invalid(Code::InvalidVersion, "glibc version", &text, why)
+                    .help("write the glibc the lock is made for, as in `glibc = \"2.28\"`"),
+            );
+            None
+        }
+    }
 }

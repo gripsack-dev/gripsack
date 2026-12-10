@@ -366,4 +366,26 @@ theorem admits_iff_le (target needs : Slice U64) :
   rw [← not_lt]
   exact not_congr (by simpa using hb)
 
+/-- `LOCK-19` (#632): what a tool is locked for under the least glibc stated
+for it is admitted under every glibc at or above that one. So a lock checked
+against the least of the environments that contain a tool runs, as far as
+glibc goes, on every one of them. -/
+theorem admits_under_least (least target needs : Slice U64)
+    (hle : nums least.val ≤ nums target.val)
+    (h : version.admits least needs = ok true) :
+    version.admits target needs = ok true := by
+  obtain ⟨r, hr, hp⟩ := spec_exists_ok (admits_iff_le least needs)
+  rw [h] at hr
+  have hrt : r = true := by simpa using hr.symm
+  subst hrt
+  obtain ⟨r', hr', hp'⟩ := spec_exists_ok (admits_iff_le target needs)
+  rw [hr', hp'.mpr (le_trans (hp.mp rfl) hle)]
+
+/-- `LOCK-19`, over a set: under the least of the stated glibcs, under all. -/
+theorem admits_least_all (least needs : Slice U64) (stated : List (Slice U64))
+    (hleast : ∀ s ∈ stated, nums least.val ≤ nums s.val)
+    (h : version.admits least needs = ok true) :
+    ∀ s ∈ stated, version.admits s needs = ok true :=
+  fun s hs => admits_under_least least s needs (hleast s hs) h
+
 end Gripsack.Kernel.Version

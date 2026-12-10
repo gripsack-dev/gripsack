@@ -35,7 +35,7 @@ CC = "gcc"
 /// times `digit`, and the commands are `bin`.
 fn block(m: &Manifest, name: &str, digit: char, bin: &str, more: &str) -> String {
     let tool = m.tool(&ToolName::new(name).unwrap()).unwrap();
-    let spec = spec::digest(&tool.value, m.defaults());
+    let spec = spec::digest(m, &ToolName::new(name).unwrap(), &tool.value);
     let tree: String = std::iter::repeat_n(digit, 64).collect();
     format!(
         r#"
@@ -368,4 +368,91 @@ fn the_digest_names_commands_and_variables_and_nothing_else() {
     // A literal `~x` is not a path under the home.
     let literal = must_read(&DOTFILES.replace("~/.cache/tools", ".cache/tools"));
     assert_ne!(changed(&literal, &lock), default.digest);
+}
+
+// An environment's `glibc` holds the tools it contains, and no other (#632):
+// lowering `space`'s glibc under a settled lock refuses exactly the tools
+// `space` contains, the same in every environment and on every machine, and
+// the help names the line to edit.
+// claim: LOCK-20
+#[test]
+fn an_environment_glibc_holds_only_the_tools_it_contains() {
+    let file = |space: &str| {
+        format!(
+            r#"
+[defaults]
+glibc = "2.28"
+
+[tools]
+jq = "url:https://example.org/dist/jq"
+
+[environments.common.tools]
+fmt = "url:https://example.org/dist/fmt"
+
+[environments.laptop]
+glibc = "2.39"
+extends = ["common"]
+
+[environments.laptop.tools]
+typst = "url:https://example.org/dist/typst"
+
+[environments.space]
+glibc = "{space}"
+extends = ["common"]
+"#
+        )
+    };
+    let settled = |m: &Manifest| {
+        lock_of(&[
+            block(m, "fmt", 'a', r#"{ fmt = "fmt" }"#, "glibc = \"2.28\"\n"),
+            block(m, "jq", 'b', r#"{ jq = "jq" }"#, "glibc = \"2.17\"\n"),
+            block(
+                m,
+                "typst",
+                'c',
+                r#"{ typst = "typst" }"#,
+                "glibc = \"2.39\"\n",
+            ),
+        ])
+    };
+    // laptop-only `typst` needs 2.39 and passes; nothing is refused.
+    let m = must_read(&file("2.28"));
+    let lock = settled(&m);
+    for name in [None, Some(env("laptop")), Some(env("space"))] {
+        resolve(&m, &lock, name.as_ref(), &host()).unwrap();
+    }
+    // `space` lowered to 2.17 under the same lock: `fmt` (in `common`, which
+    // `space` extends) is now too new for it, in every environment that
+    // contains it, since the lock is one; `jq` (2.17) and `typst` (laptop
+    // only) are not refused, and `default` does not contain `fmt`.
+    let lowered = must_read(&file("2.17"));
+    resolve(&lowered, &lock, None, &host()).unwrap();
+    for glibc in [Some((2, 39)), Some((2, 17)), None] {
+        let facts = HostFacts {
+            glibc,
+            ..HostFacts::default()
+        };
+        for name in [Some(env("laptop")), Some(env("space"))] {
+            let found: Vec<Diagnostic> = refused(&lowered, &lock, name.as_ref(), &facts)
+                .into_iter()
+                .filter(|diagnostic| diagnostic.code == Code::GlibcTooNew)
+                .collect();
+            assert_eq!(found.len(), 1, "{glibc:?} {name:?}: {found:#?}");
+            assert_eq!(
+                found[0].message,
+                "`fmt` is locked for glibc 2.28, and the file states glibc 2.17 for it"
+            );
+            assert_eq!(
+                found[0].help.as_deref(),
+                Some(
+                    "`grip update fmt` locks a build for glibc 2.17 or older; or raise `glibc` in `[environments.space]`"
+                )
+            );
+            assert_eq!(found[0].labels.len(), 1);
+            assert_eq!(
+                found[0].labels[0].1,
+                "the glibc of `space`, which contains `fmt`"
+            );
+        }
+    }
 }

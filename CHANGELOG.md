@@ -62,6 +62,21 @@ environments moves the links, and a rollback moves them back. Hooks find the
 commands of their own generation first on `PATH`. A file that uses the key
 needs Gripsack 1.1; a generation it writes is read, kept and rolled back to by
 1.0.x (#610).
+**An environment can state the glibc of its machines.** With an old VM and a
+new laptop, `[defaults] glibc = "2.28"` held every laptop-only tool to 2.28,
+and each had to repeat `glibc = "2.39"` in table form. Now:
+
+```toml
+[environments.laptop]
+glibc = "2.39"
+```
+
+A tool is held to its own `glibc`, else the least of the environments that
+contain it, so `grip check` still catches a tool the old machine would run.
+Lowering an environment's `glibc` makes `check` name exactly the tools it
+holds, and the help names `[environments.NAME]`. Without the key nothing
+changes: the lock and every spec digest are 1.0's. A file that uses it needs
+Gripsack 1.1 (#632).
 
 ## [1.0.4] — Fixes from real deployments
 

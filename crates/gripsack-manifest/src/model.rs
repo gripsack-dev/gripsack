@@ -184,7 +184,8 @@ pub struct Tool {
     pub with: Vec<MatchSpec>,
     /// Empty: `conda-forge`.
     pub channels: Vec<Channel>,
-    /// `glibc`: the glibc the tool is made for, or `None` for `[defaults] glibc`.
+    /// `glibc`: the glibc the tool is made for, or `None` for the one the
+    /// environments that contain it state (`layers::stated_glibc`).
     pub glibc: Option<Version>,
 }
 
@@ -247,6 +248,9 @@ pub struct Environment {
     pub span: Span,
     /// `extends`: the other environments whose tools, files and variables this one also has, in the order written.
     pub extends: Vec<Spanned<EnvName>>,
+    /// `glibc`: the glibc of the machines that apply this environment (1.1,
+    /// #632). The tools it contains are held to it (`layers::stated_glibc`).
+    pub glibc: Option<Spanned<Version>>,
     /// `[environments.NAME.tools]`: the tools this environment adds.
     pub tools: Map<ToolName, Spanned<Tool>>,
     /// `[environments.NAME.env]`: the variables this environment sets.

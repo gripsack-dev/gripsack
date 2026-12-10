@@ -2,7 +2,7 @@
 rfc: "2026-12-06-environment-glibc"
 title: "State the glibc of the machines that apply an environment"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [Claude Opus 5.5]
 created: 2026-12-06
 updated: 2026-12-06
@@ -72,3 +72,5 @@ After approval, use the porting fixture: two environments, `[defaults] glibc = "
 2026-12-06: Proposed for owner review in 1.1, from the 1.0.0 porting feedback (item 13). It would amend D-0029's rejection of a per-environment glibc. The lock stays free of environment names. No decision or implementation.
 
 2026-12-06: **Accepted by the owner** for 1.1, as written. Users of the 1.0.0 port asked for it repeatedly; the design keeps the lock version, the kernel decision tables and the store unchanged. Implementation tracked in #632.
+
+2026-12-09: **Implemented** for 1.1 (#632, #727, #728), as written. As built: `layers::stated_glibc` in `gripsack-manifest` is the one function `resolve`, the lock driver (download check and Conda `__glibc`) and the spec digest call; of equal values the default, then environments by name, win, so a file without an environment `glibc` gives 1.0's bound, labels and help byte for byte. Claims: `LOCK-19` (Lean, `admits_under_least`), `LOCK-20`, `MACH-12`, `MAN-9`. The lock-time `E0224` help is unchanged; the `resolve` one names `[environments.NAME]`.

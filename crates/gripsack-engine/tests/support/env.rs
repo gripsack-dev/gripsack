@@ -75,7 +75,7 @@ pub fn manifest(text: &str) -> Manifest {
 /// The block `grip lock` writes for the download `name` of `m`.
 pub fn block(m: &Manifest, name: &str, sha256: Sha256, tree: Sha256) -> String {
     let tool = m.tool(&ToolName::new(name).unwrap()).unwrap();
-    let spec = spec::digest(&tool.value, m.defaults());
+    let spec = spec::digest(m, &ToolName::new(name).unwrap(), &tool.value);
     let url = url(name);
     format!(
         r#"
