@@ -215,6 +215,15 @@ pub trait FsRead {
     /// The file's whole content, from offset zero.
     fn read_file(&self, file: &Self::File) -> io::Result<Vec<u8>>;
 
+    /// The file's content from offset zero, handed to `each` in order, a
+    /// bounded chunk at a time: what [`FsRead::read_file`] returns, without
+    /// holding all of it (#676). The default reads the file whole and hands
+    /// it over at once; an adapter over real files bounds the chunk.
+    fn read_chunks(&self, file: &Self::File, each: &mut dyn FnMut(&[u8])) -> io::Result<()> {
+        each(&self.read_file(file)?);
+        Ok(())
+    }
+
     /// Open, read whole, close.
     fn read(&self, parent: &Self::Dir, name: &Name) -> io::Result<Vec<u8>> {
         let file = self.open_file(parent, name)?;

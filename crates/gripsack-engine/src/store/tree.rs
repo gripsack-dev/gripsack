@@ -98,7 +98,7 @@ fn walk<F: FsRead>(fs: &F, dir: &F::Dir, prefix: &[u8], found: &mut Vec<Entry>) 
                 let (file, meta) = fs.open_file_with_metadata(dir, &name)?;
                 Node::File {
                     executable: meta.permissions.bits() & 0o111 != 0,
-                    content: Sha256::of(&fs.read_file(&file)?),
+                    content: Sha256::of_file(fs, &file)?,
                 }
             }
             ObjectKind::Symlink => Node::Link {

@@ -38,6 +38,9 @@ impl RealFs {
     }
 }
 
+/// The most bytes [`FsRead::read_chunks`] holds at once.
+const READ_CHUNK: usize = 64 * 1024;
+
 const DIR_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
     .union(OFlags::CLOEXEC);
@@ -123,11 +126,21 @@ impl FsRead for RealFs {
 
     fn read_file(&self, file: &RealFile) -> io::Result<Vec<u8>> {
         let mut out = Vec::new();
-        let mut chunk = [0u8; 8192];
+        self.read_chunks(file, &mut |chunk| out.extend_from_slice(chunk))?;
+        Ok(out)
+    }
+
+    fn read_chunks(&self, file: &RealFile, each: &mut dyn FnMut(&[u8])) -> io::Result<()> {
+        let mut chunk = vec![0u8; READ_CHUNK];
+        let mut offset = 0u64;
         loop {
-            match rustix::io::pread(&file.0, &mut chunk, out.len() as u64) {
-                Ok(0) => return Ok(out),
-                Ok(n) => out.extend_from_slice(&chunk[..n]),
+            match rustix::io::pread(&file.0, &mut chunk, offset) {
+                Ok(0) => return Ok(()),
+                Ok(n) => {
+                    let read = chunk.get(..n).ok_or(Errno::IO)?;
+                    each(read);
+                    offset += n as u64;
+                }
                 Err(Errno::INTR) => {}
                 Err(error) => return Err(error.into()),
             }

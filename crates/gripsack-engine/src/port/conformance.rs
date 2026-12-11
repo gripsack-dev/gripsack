@@ -45,6 +45,29 @@ pub fn fs<S: Fs>(fs: &S) {
     fs.write(&mut file, b"ta").unwrap();
     fs.set_mode(&file, Permissions::new(0o640)).unwrap();
     assert_eq!(fs.read_file(&file).unwrap(), b"beta");
+
+    // chunked reads hand over exactly the bytes `read_file` returns, in
+    // order, past any chunk size and for an empty file (#676)
+    let long: Vec<u8> = (0..300_007u32).map(|i| (i % 251) as u8).collect();
+    fs.create_dir(&root, &name("r"), Permissions::new(0o755))
+        .unwrap();
+    let r = fs.open_dir(&root, &name("r")).unwrap();
+    write_file(fs, &r, "long", &long);
+    write_file(fs, &r, "empty", b"");
+    write_file(fs, &r, "short", b"beta");
+    for (file, wanted) in [
+        ("long", long.as_slice()),
+        ("empty", b"".as_slice()),
+        ("short", b"beta"),
+    ] {
+        let file = fs.open_file(&r, &name(file)).unwrap();
+        let mut read = Vec::new();
+        fs.read_chunks(&file, &mut |chunk| read.extend_from_slice(chunk))
+            .unwrap();
+        assert_eq!(read, wanted);
+        assert_eq!(fs.read_file(&file).unwrap(), wanted);
+    }
+    fs.remove_tree(&root, &name("r")).unwrap();
     let meta = fs.metadata(&d, &name("b")).unwrap();
     assert_eq!(meta.kind, ObjectKind::File);
     assert_eq!(meta.len, 4);
