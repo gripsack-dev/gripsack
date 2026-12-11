@@ -1365,3 +1365,111 @@ fn moved_command_every_cut() {
     .unwrap_or_else(|error| panic!("{error}"));
     assert!(explored.cuts > 20, "{explored:?}");
 }
+
+/// Links in nested directories, so the generation has directories within
+/// directories under `home/` (#646).
+fn nested() -> Plan {
+    Plan::new()
+        .link("~/.config/a/one", b"1\n")
+        .link("~/.config/a/two", b"2\n")
+        .link("~/.config/b/three", b"3\n")
+        .link("~/.top", b"t\n")
+}
+
+/// Every directory of `path`, the directory itself first.
+fn directories(fs: &MemFs, path: &str) -> Vec<(String, u64)> {
+    let held = dir(fs, path).unwrap();
+    let mut found = Vec::new();
+    for name in fs.read_dir(&held).unwrap() {
+        let meta = fs.metadata(&held, &name).unwrap();
+        if meta.kind == gripsack_engine::port::ObjectKind::Dir {
+            found.extend(directories(
+                fs,
+                &format!("{path}/{}", name.as_os_str().display()),
+            ));
+        }
+    }
+    let parent = Path::new(path).parent().unwrap().to_str().unwrap();
+    let leaf = Path::new(path).file_name().unwrap();
+    let meta = fs
+        .metadata(
+            &dir(fs, parent).unwrap(),
+            &gripsack_engine::port::Name::new(leaf).unwrap(),
+        )
+        .unwrap();
+    found.insert(0, (path.to_owned(), meta.object.inode));
+    found
+}
+
+/// Writing a generation syncs each of its directories once, after its
+/// children and the root last, and its files once each (#646).
+// claim: DEP-41
+#[test]
+fn a_generation_syncs_each_directory_once() {
+    let fs = world();
+    apply(&fs, &nested()).unwrap();
+    let generation = format!("{STATE}/generations/1");
+    let dirs = directories(&fs, &generation);
+    assert!(dirs.len() >= 6, "{dirs:?}");
+    let syncs: Vec<u64> = fs
+        .trace()
+        .iter()
+        .filter(|event| event.boundary == Boundary::DirSync)
+        .map(|event| event.object.inode)
+        .collect();
+    for (path, inode) in &dirs {
+        let count = syncs.iter().filter(|synced| *synced == inode).count();
+        assert_eq!(count, 1, "{path} synced {count} times");
+    }
+    // Children before their parent, the generation's root after them all.
+    let at = |inode: u64| syncs.iter().position(|synced| *synced == inode).unwrap();
+    for (path, inode) in &dirs {
+        for (other, child) in &dirs {
+            if other.starts_with(&format!("{path}/")) {
+                assert!(at(*child) < at(*inode), "{other} after {path}");
+            }
+        }
+    }
+}
+
+/// Under every power loss while a generation with nested directories is
+/// written: a generation that `current` names is whole, and the home is old
+/// or new (#646).
+// claim: DEP-41
+#[test]
+fn nested_generation_power_loss() {
+    let initial = initial();
+    let references = references(&initial, &nested());
+    let explored = explore(
+        &initial,
+        CrashKinds::PowerLoss,
+        PendingBound(16),
+        |fs| {
+            take_over(fs, &nested())
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
+        },
+        |image, _| {
+            if let Found::Link(target) = found(&image, &format!("{STATE}/current"))
+                && target.ends_with("2")
+            {
+                let generation = format!("{STATE}/{}", target.display());
+                for leaf in [
+                    "manifest",
+                    "home/.config/a/one",
+                    "home/.config/a/two",
+                    "home/.config/b/three",
+                    "home/.top",
+                ] {
+                    let path = format!("{generation}/{leaf}");
+                    ensure(!matches!(found(&image, &path), Found::Nothing), || {
+                        format!("{path} is missing")
+                    })?;
+                }
+            }
+            old_or_new(&image, &references).map(|_| ())
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.images > explored.cuts, "{explored:?}");
+}

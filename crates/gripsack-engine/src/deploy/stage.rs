@@ -28,7 +28,7 @@ use crate::env::State;
 use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
 use crate::progress::Task;
 use crate::store::tree::Node;
-use crate::store::{self, Area, Home, Sha256, object};
+use crate::store::{Area, Home, Sha256, object};
 use crate::workspace;
 use gripsack_kernel::GenerationId;
 use gripsack_kernel::deploy::{self as kernel, Action, Entry, Kept, Live};
@@ -1359,7 +1359,10 @@ pub fn described<F: FsRead>(fs: &F, state: &Path, slot: &Slot, target: &str) -> 
 }
 
 /// Write `generations/N`: built under `staging/`, given its modes, synced,
-/// and renamed into place, so one that exists is complete.
+/// and renamed into place, so one that exists is complete. Each file is
+/// synced once when written and each directory once when the build leaves
+/// it, after everything in it and before its parent; the root is synced
+/// last (#646, `DEP-41`).
 fn write_generation<F: Fs>(
     fs: &F,
     state: &State<F::Dir>,
@@ -1376,10 +1379,9 @@ fn write_generation<F: Fs>(
         fs.write(&mut file, &generation.encode())?;
         fs.set_mode(&file, FILE)?;
         fs.sync_file(&file)?;
-        let mut made: Vec<F::Dir> = Vec::new();
-        for top in ["home", "root", "bin"] {
-            made.push(store::shared_dir(fs, root, &name(top)?)?);
-        }
+        // The links in order of their path, so that what one directory
+        // holds is written in one run and the directory is synced once.
+        let mut links: Vec<(String, &String)> = Vec::new();
         for slot in &generation.slots {
             let (Mode::Link, Some(source), Some(served)) = (slot.mode, &slot.source, slot.served())
             else {
@@ -1394,27 +1396,39 @@ fn write_generation<F: Fs>(
                 }
                 None => source,
             };
+            links.push((served, source));
+        }
+        links.sort();
+        let mut open = Open::default();
+        for (served, source) in &links {
             let mut parts: Vec<&str> = served.split('/').collect();
             let Some(leaf) = parts.pop() else {
                 continue;
             };
-            let mut dir: Option<F::Dir> = None;
-            for part in parts {
-                dir = Some(store::shared_dir(
-                    fs,
-                    dir.as_ref().unwrap_or(root),
-                    &name(part)?,
-                )?);
+            let dir = open.enter(fs, root, &parts)?;
+            fs.symlink(
+                dir.unwrap_or(root),
+                &name(leaf)?,
+                Path::new(source.as_str()),
+            )?;
+        }
+        open.enter(fs, root, &[])?;
+        // The trees no link was written in are there, empty.
+        for top in ["home", "root", "bin"] {
+            let top = name(top)?;
+            match fs.metadata(root, &top) {
+                Ok(_) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    fs.sync_dir(&building(fs, root, &top, SHARED)?)?;
+                }
+                Err(error) => return Err(error.into()),
             }
-            let dir = dir.as_ref().unwrap_or(root);
-            fs.symlink(dir, &name(leaf)?, Path::new(source))?;
-            fs.sync_dir(dir)?;
         }
         // With a command directory, the view its hooks find commands
         // through (#610): each link of the generation directly in that
         // directory, to what the link reaches.
         if let Some(bin) = &generation.bin {
-            let commands = store::shared_dir(fs, root, &name("commands")?)?;
+            let commands = building(fs, root, &name("commands")?, SHARED)?;
             for slot in &generation.slots {
                 let leaf = slot
                     .destination
@@ -1429,7 +1443,7 @@ fn write_generation<F: Fs>(
             }
             fs.sync_dir(&commands)?;
         }
-        let session = store::private_dir(fs, root, &name("session")?)?;
+        let session = building(fs, root, &name("session")?, PRIVATE)?;
         let vars: Vec<(String, EnvValue)> = generation
             .vars
             .iter()
@@ -1451,9 +1465,6 @@ fn write_generation<F: Fs>(
             fs.sync_file(&file)?;
         }
         fs.sync_dir(&session)?;
-        for dir in &made {
-            fs.sync_dir(dir)?;
-        }
         fs.set_dir_mode(root, SHARED)?;
         fs.sync_dir(root)?;
         Ok(())
@@ -1472,6 +1483,67 @@ fn write_generation<F: Fs>(
     fs.sync_dir(&layout.generations)?;
     fs.sync_dir(home.staging())?;
     Ok(())
+}
+
+/// The directory `name` of `parent` in a tree being built under `staging/`,
+/// made with `mode` when it is not there yet. No barrier here: nobody else
+/// sees the tree before it is renamed, and the build syncs each directory
+/// once, when it is done with it.
+fn building<F: Fs>(fs: &F, parent: &F::Dir, name: &Name, mode: Permissions) -> io::Result<F::Dir> {
+    match fs.create_dir(parent, name, mode) {
+        Ok(()) => {
+            let made = fs.open_dir(parent, name)?;
+            // The umask has no say.
+            fs.set_dir_mode(&made, mode)?;
+            Ok(made)
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => fs.open_dir(parent, name),
+        Err(error) => Err(error),
+    }
+}
+
+/// The directories a generation's build is in, outermost first, each with
+/// the path that reached it: entering another path syncs and leaves those
+/// that are not on it, innermost first, so a directory is synced after
+/// everything written in it and before its parent (#646).
+struct Open<D> {
+    held: Vec<(String, D)>,
+}
+
+impl<D> Default for Open<D> {
+    fn default() -> Self {
+        Self { held: Vec::new() }
+    }
+}
+
+impl<D> Open<D> {
+    /// Be in the directory `parts` below `root`, made `SHARED` where it is
+    /// not there yet. `None` is `root` itself.
+    fn enter<F: Fs<Dir = D>>(
+        &mut self,
+        fs: &F,
+        root: &D,
+        parts: &[&str],
+    ) -> io::Result<Option<&D>> {
+        let mut kept = 0;
+        for ((held, _), part) in self.held.iter().zip(parts) {
+            if held != part {
+                break;
+            }
+            kept += 1;
+        }
+        while self.held.len() > kept {
+            if let Some((_, dir)) = self.held.pop() {
+                fs.sync_dir(&dir)?;
+            }
+        }
+        for part in parts.iter().skip(kept) {
+            let parent = self.held.last().map_or(root, |(_, dir)| dir);
+            let made = building(fs, parent, &Name::new(*part)?, SHARED)?;
+            self.held.push(((*part).to_owned(), made));
+        }
+        Ok(self.held.last().map(|(_, dir)| dir))
+    }
 }
 
 /// Stage the generation `planned` asks for.
