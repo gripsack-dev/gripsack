@@ -478,20 +478,36 @@ fn sealed<F: Fs>(root: &F::Dir, expected: Option<&Sha256>, fs: &F) -> Result<Sha
     Ok(actual)
 }
 
+/// Files whose barriers [`harden`] takes together: a bound on the
+/// descriptors it holds open.
+const SYNC_BATCH: usize = 256;
+
 /// Exact modes, then the barrier, children first: a mode is on disk before
-/// the object has its name.
+/// the object has its name. The files' barriers are taken in batches
+/// ([`Fs::sync_files`], #770), each before `harden` returns, so before the
+/// caller's barrier of the root and before the rename.
 fn harden<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<()> {
+    let mut batch = Vec::new();
+    harden_into(fs, dir, &mut batch)?;
+    fs.sync_files(&batch)
+}
+
+fn harden_into<F: Fs>(fs: &F, dir: &F::Dir, batch: &mut Vec<F::File>) -> io::Result<()> {
     for name in fs.read_dir(dir)? {
         match fs.metadata(dir, &name)?.kind {
             ObjectKind::File => {
                 let (file, meta) = fs.open_file_with_metadata(dir, &name)?;
                 let executable = meta.permissions.bits() & 0o111 != 0;
                 fs.set_mode(&file, if executable { EXECUTABLE } else { FILE })?;
-                fs.sync_file(&file)?;
+                batch.push(file);
+                if batch.len() >= SYNC_BATCH {
+                    fs.sync_files(batch)?;
+                    batch.clear();
+                }
             }
             ObjectKind::Dir => {
                 let child = fs.open_dir(dir, &name)?;
-                harden(fs, &child)?;
+                harden_into(fs, &child, batch)?;
                 close(fs, &child)?;
             }
             // A link has no mode of its own; `tree::digest` refused the rest.

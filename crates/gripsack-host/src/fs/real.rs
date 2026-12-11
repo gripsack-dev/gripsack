@@ -41,6 +41,9 @@ impl RealFs {
 /// The most bytes [`FsRead::read_chunks`] holds at once.
 const READ_CHUNK: usize = 64 * 1024;
 
+/// Threads [`RealFs::sync_files`] spreads its barriers over.
+const SYNC_WORKERS: usize = 8;
+
 const DIR_FLAGS: OFlags = OFlags::RDONLY
     .union(OFlags::DIRECTORY)
     .union(OFlags::CLOEXEC);
@@ -255,6 +258,36 @@ impl Fs for RealFs {
     fn sync_file(&self, file: &RealFile) -> io::Result<()> {
         // assume: A2
         Ok(rustix::fs::fsync(&file.0)?)
+    }
+
+    fn sync_files(&self, files: &[RealFile]) -> io::Result<()> {
+        // assume: A2. Concurrent fsyncs share journal commits: on WSL2 ext4,
+        // 2,000 small files took 3.83 s one after another, 0.92 s eight at a
+        // time (#770).
+        if files.len() < 2 {
+            return files.iter().try_for_each(|file| self.sync_file(file));
+        }
+        let width = SYNC_WORKERS.min(files.len());
+        let part = files.len().div_ceil(width);
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = files
+                .chunks(part)
+                .map(|chunk| {
+                    scope
+                        .spawn(move || chunk.iter().try_for_each(|file| rustix::fs::fsync(&file.0)))
+                })
+                .collect();
+            let mut result = Ok(());
+            for worker in workers {
+                let synced = worker
+                    .join()
+                    .map_err(|_| io::Error::other("a sync worker panicked"))?;
+                if result.is_ok() {
+                    result = synced.map_err(io::Error::from);
+                }
+            }
+            result
+        })
     }
 
     fn sync_dir(&self, dir: &RealDir) -> io::Result<()> {

@@ -68,6 +68,29 @@ pub fn fs<S: Fs>(fs: &S) {
         assert_eq!(fs.read_file(&file).unwrap(), wanted);
     }
     fs.remove_tree(&root, &name("r")).unwrap();
+
+    // several files' barriers at once, none, one and more than one worker's
+    // share, leave every file as it was written (#770)
+    fs.create_dir(&root, &name("s"), Permissions::new(0o755))
+        .unwrap();
+    let s = fs.open_dir(&root, &name("s")).unwrap();
+    for count in [0usize, 1, 37] {
+        let files: Vec<_> = (0..count)
+            .map(|i| {
+                let leaf = format!("f{count}-{i}");
+                write_file(fs, &s, &leaf, leaf.as_bytes());
+                fs.open_file(&s, &name(&leaf)).unwrap()
+            })
+            .collect();
+        fs.sync_files(&files).unwrap();
+        for (i, file) in files.iter().enumerate() {
+            assert_eq!(
+                fs.read_file(file).unwrap(),
+                format!("f{count}-{i}").as_bytes()
+            );
+        }
+    }
+    fs.remove_tree(&root, &name("s")).unwrap();
     let meta = fs.metadata(&d, &name("b")).unwrap();
     assert_eq!(meta.kind, ObjectKind::File);
     assert_eq!(meta.len, 4);

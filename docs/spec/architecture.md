@@ -91,7 +91,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | Port | Methods (abridged) | Given to |
 |---|---|---|
 | `FsRead` | `open_dir`, `read`, `read_link`, `metadata`, `read_dir`; one name relative to a held directory, never a path | everything |
-| `Fs: FsRead` | `create_file`, `write`, `set_mode`, `set_dir_mode`, `symlink`, `hard_link`, `rename`, `rename_noreplace`, `exchange`, `unlink`, `sync_file`, `sync_dir` | lock (to write), sync, apply, rollback, gc |
+| `Fs: FsRead` | `create_file`, `write`, `set_mode`, `set_dir_mode`, `symlink`, `hard_link`, `rename`, `rename_noreplace`, `exchange`, `unlink`, `sync_file`, `sync_files`, `sync_dir` | lock (to write), sync, apply, rollback, gc |
 | `Net` | Shareable across workers; completed bodies can move to the coordinator. `get(url, token, limits) -> Body`, and `get_bytes`, the same request asking for the resource's bytes (`Accept: application/octet-stream`), which is how a GitHub API serves an asset; bounded in bytes and time, HTTPS only. The body is whole when `get` returns and can be read and sought. `tokens()`: the URL prefixes the adapter holds a token for, never a token; `token` is an index into them. `credentials()`: the name of the variable each of those tokens came from and what `GH_HOST` holds (unset, not a host name, or the host), which is what a refused request says about its token (`NET-6`); names only, so the engine still cannot hold a token ([store.md](store.md), Credentials) | lock, update, sync |
 | `Spawn` | `run(launch) -> Status`: bounded, with the output captured. `exec(launch) -> !`. A `Launch` is the program, its arguments, its variables and its directory. For `run` they are the whole environment and nothing is inherited; `exec` is the user's own command, which keeps the environment of the process with the launch's variables set over it ([env.md](env.md)) | run, shell, hooks, the Conda helper, `git` when locking or fetching a `git:` tool |
 | `Locks` | `shared(name)`, `exclusive(name)`: wait, then a guard that releases when dropped. `held(name)`: whether anyone holds it; never waits. `pass_on(guard)`: the lock stays with the program this process `exec`s and with its heirs, until the last of them exits | see Locks below |
@@ -142,7 +142,7 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 | | Assumption | Relied on by |
 |---|---|---|
 | A1 | `rename`, `renameat2(NOREPLACE)` and `renameat2(EXCHANGE)` are atomic within one filesystem; where a filesystem lacks one of the two flags (`EINVAL`, WSL drvfs) only deployment's `Exchange` and `Create` have a fallback ([deploy.md](deploy.md), "Order"), and an exclusive `linkat` or `symlinkat` is atomic | `Fs::rename`, `rename_noreplace`, `exchange`, `hard_link`, `symlink` |
-| A2 | Data is durable after `fsync` of the file and of its directory | `Fs::sync_file`, `sync_dir` |
+| A2 | Data is durable after `fsync` of the file and of its directory | `Fs::sync_file`, `sync_files`, `sync_dir` |
 | A3 | One lifecycle writer at a time | `Locks::exclusive(Lifecycle)` |
 | A4 | SHA-256 has no collisions | every digest comparison |
 | A5 | Only Gripsack writes under the state directory | store, generations, roots |
