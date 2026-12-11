@@ -1683,3 +1683,53 @@ mod bin_directory {
         );
     }
 }
+
+/// How many objects were staged beside the store's roots in the trace
+/// from `from` on.
+fn staged_since(fs: &gripsack_engine::port::MemFs, from: usize) -> usize {
+    fs.trace()
+        .iter()
+        .skip(from)
+        .filter(|event| {
+            event.boundary == gripsack_engine::port::Boundary::Mkdir
+                && event
+                    .name
+                    .as_ref()
+                    .is_some_and(|name| name.as_os_str().to_string_lossy().starts_with(".staged-"))
+        })
+        .count()
+}
+
+/// An apply that changes one file of several stages one object: the
+/// objects the store already holds are looked up and named, not staged
+/// again (#650, `STORE-20`), and the home is what the new plan asks for.
+#[test]
+fn an_edit_stages_only_the_object_that_changed() {
+    let fs = world();
+    let before = Plan::new()
+        .link("~/.a", b"a\n")
+        .link("~/.b", b"b\n")
+        .copy("~/.c", b"c\n", false)
+        .link("~/.d", b"d\n");
+    let from = fs.trace().len();
+    apply(&fs, &before).unwrap();
+    assert_eq!(staged_since(&fs, from), 4);
+    let after = Plan::new()
+        .link("~/.a", b"a\n")
+        .link("~/.b", b"b changed\n")
+        .copy("~/.c", b"c\n", false)
+        .link("~/.d", b"d\n");
+    let target = |generation: u32, leaf: &str| match found(
+        &fs,
+        &format!("{STATE}/generations/{generation}/home/{leaf}"),
+    ) {
+        Found::Link(target) => target,
+        other => panic!("{leaf} is not a link: {other:?}"),
+    };
+    let from = fs.trace().len();
+    apply(&fs, &after).unwrap();
+    assert_eq!(staged_since(&fs, from), 1);
+    assert_eq!(target(2, ".a"), target(1, ".a"));
+    assert_eq!(target(2, ".d"), target(1, ".d"));
+    assert_ne!(target(2, ".b"), target(1, ".b"));
+}

@@ -20,6 +20,87 @@ set_option maxRecDepth 2048
 
 namespace gripsack_kernel
 
+/-- [gripsack_kernel::ids::Digest]
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 50:0-52:1
+    Visibility: public -/
+structure ids.Digest where
+  bytes : Array Std.U8 32#usize
+
+/-- [gripsack_kernel::admission::Lookup]
+    Source: 'crates/gripsack-kernel/src/admission.rs', lines 10:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive admission.Lookup where
+| Miss : admission.Lookup
+| Held : Bool → ids.Digest → admission.Lookup
+
+/-- [gripsack_kernel::admission::Admit]
+    Source: 'crates/gripsack-kernel/src/admission.rs', lines 17:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive admission.Admit where
+| Reuse : admission.Admit
+| Stage : admission.Admit
+
+/-- [gripsack_kernel::ids::DIGEST_BYTES]
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 46:0-46:35
+    Visibility: public -/
+@[global_simps, irreducible] def ids.DIGEST_BYTES : Std.Usize := 32#usize
+
+/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 66:8-73:5
+    Visibility: public -/
+@[rust_loop_body]
+def ids.Digest.same_loop.body
+  (self : ids.Digest) (other : ids.Digest) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if i < ids.DIGEST_BYTES
+  then
+    let i1 ← Array.index_usize self.bytes i
+    let i2 ← Array.index_usize other.bytes i
+    if i1 != i2
+    then ok (done false)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done true)
+
+/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]: loop 0:
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 66:8-73:5
+    Visibility: public -/
+@[rust_loop]
+def ids.Digest.same_loop
+  (self : ids.Digest) (other : ids.Digest) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => ids.Digest.same_loop.body self other i1)
+    i
+
+/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]:
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 64:4-73:5
+    Visibility: public -/
+@[reducible]
+def ids.Digest.same
+  (self : ids.Digest) (other : ids.Digest) : Result Bool := do
+  ids.Digest.same_loop self other 0#usize
+
+/-- [gripsack_kernel::admission::decide]:
+    Source: 'crates/gripsack-kernel/src/admission.rs', lines 27:0-41:1
+    Visibility: public -/
+def admission.decide
+  («private» : Bool) (digest : ids.Digest) (found : admission.Lookup) :
+  Result admission.Admit
+  := do
+  match found with
+  | admission.Lookup.Miss => ok admission.Admit.Stage
+  | admission.Lookup.Held held tree =>
+    if held = «private»
+    then
+      let b ← ids.Digest.same digest tree
+      if b
+      then ok admission.Admit.Reuse
+      else ok admission.Admit.Stage
+    else ok admission.Admit.Stage
+
 /-- [gripsack_kernel::block::OPEN_KEY]
     Source: 'crates/gripsack-kernel/src/block.rs', lines 61:0-61:52 -/
 @[global_simps, irreducible]
@@ -1703,12 +1784,6 @@ def block.push_style_end
     else ok out
   block.push_newline out1 newline
 
-/-- [gripsack_kernel::ids::Digest]
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 50:0-52:1
-    Visibility: public -/
-structure ids.Digest where
-  bytes : Array Std.U8 32#usize
-
 /-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::as_bytes]:
     Source: 'crates/gripsack-kernel/src/ids.rs', lines 59:4-61:5
     Visibility: public -/
@@ -2369,47 +2444,6 @@ def block.BlockDecision.writes (self : block.BlockDecision) : Result Bool := do
   | block.BlockDecision.Keep => ok false
   | block.BlockDecision.Absent => ok false
   | block.BlockDecision.Refuse _ => ok false
-
-/-- [gripsack_kernel::ids::DIGEST_BYTES]
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 46:0-46:35
-    Visibility: public -/
-@[global_simps, irreducible] def ids.DIGEST_BYTES : Std.Usize := 32#usize
-
-/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 66:8-73:5
-    Visibility: public -/
-@[rust_loop_body]
-def ids.Digest.same_loop.body
-  (self : ids.Digest) (other : ids.Digest) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  if i < ids.DIGEST_BYTES
-  then
-    let i1 ← Array.index_usize self.bytes i
-    let i2 ← Array.index_usize other.bytes i
-    if i1 != i2
-    then ok (done false)
-    else let i3 ← i + 1#usize
-         ok (cont i3)
-  else ok (done true)
-
-/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]: loop 0:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 66:8-73:5
-    Visibility: public -/
-@[rust_loop]
-def ids.Digest.same_loop
-  (self : ids.Digest) (other : ids.Digest) (i : Std.Usize) : Result Bool := do
-  loop
-    (fun i1 => ids.Digest.same_loop.body self other i1)
-    i
-
-/-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 64:4-73:5
-    Visibility: public -/
-@[reducible]
-def ids.Digest.same
-  (self : ids.Digest) (other : ids.Digest) : Result Bool := do
-  ids.Digest.same_loop self other 0#usize
 
 /-- [gripsack_kernel::block::same_digest]:
     Source: 'crates/gripsack-kernel/src/block.rs', lines 991:0-996:1 -/

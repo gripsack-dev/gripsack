@@ -30,6 +30,7 @@ pub mod retention;
 pub mod selection;
 
 // New in 1.0; each lands with its theorems (docs/spec).
+pub mod admission;
 pub mod capture;
 pub mod converge;
 pub mod cooldown;
