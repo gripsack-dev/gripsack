@@ -6,7 +6,7 @@
     "version": "0.10.0",
     "revision": "0d2586d27f11"
   },
-  "level": "full",
+  "level": "ship",
   "claims": [
     {
       "crate": "gripsack-kernel",
@@ -953,7 +953,7 @@
           "broken": [
             "Gripsack.Kernel.Admission.decide_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -962,7 +962,7 @@
           "broken": [
             "Gripsack.Kernel.Admission.decide_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -1079,7 +1079,7 @@
           "broken": [
             "Gripsack.Kernel.Capture.step_authority"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -1088,7 +1088,7 @@
           "broken": [
             "Gripsack.Kernel.Capture.step_authority"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -1097,7 +1097,7 @@
           "broken": [
             "Gripsack.Kernel.Capture.step_spent"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -1106,7 +1106,7 @@
           "broken": [
             "Gripsack.Kernel.Capture.step_spent"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -2027,7 +2027,7 @@
           "broken": [
             "Gripsack.Kernel.Converge.record_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -2956,7 +2956,7 @@
           "broken": [
             "Gripsack.Kernel.Converge.step_records_before_leaving"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -2965,7 +2965,7 @@
           "broken": [
             "Gripsack.Kernel.Converge.step_records_before_leaving"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -3062,7 +3062,7 @@
           "broken": [
             "Gripsack.Kernel.Cooldown.replace_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -3977,7 +3977,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.area_shared_iff_link"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -4892,7 +4892,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.private_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -5807,7 +5807,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.landing_never_widens"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -6722,7 +6722,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.written_is_the_entry"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -7637,7 +7637,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.adoption_base_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -8552,7 +8552,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.copy_admission_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -9467,7 +9467,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.copy_base_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -10382,7 +10382,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.identical_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -11297,7 +11297,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.exactly_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -12220,7 +12220,7 @@
             "Gripsack.Kernel.Deploy.decide_bits_are_identity",
             "Gripsack.Kernel.Deploy.decide_writes_only"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -12229,7 +12229,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.decide_idempotent"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -13150,7 +13150,7 @@
           "broken": [
             "Gripsack.Kernel.Converge.switch_action_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -14065,7 +14065,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.known_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -14980,7 +14980,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.carry_keeps_displaced"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -15899,7 +15899,7 @@
           "broken": [
             "Gripsack.Kernel.Deploy.same_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -16129,7 +16129,7 @@
           "broken": [
             "Gripsack.Kernel.strictly_ascending_loop_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -16240,7 +16240,7 @@
           "broken": [
             "Gripsack.Kernel.Glob.matches_total"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -16372,7 +16372,7 @@
           "broken": [
             "Gripsack.Kernel.Layer.grouped_loop_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -16551,7 +16551,7 @@
           "broken": [
             "Gripsack.Kernel.Layer.later_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -16740,7 +16740,7 @@
           "broken": [
             "Gripsack.Kernel.Lock.publish_pin_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -16934,7 +16934,7 @@
           "broken": [
             "Gripsack.Kernel.Lock.moves_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -16943,7 +16943,7 @@
           "broken": [
             "Gripsack.Kernel.Lock.moves_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -17888,7 +17888,7 @@
           "broken": [
             "Gripsack.Kernel.Lock.decide_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -18078,7 +18078,7 @@
           "broken": [
             "Gripsack.Kernel.Lock.settled_loop_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -18269,7 +18269,7 @@
             "Gripsack.Kernel.Lock.unknown_loop_spec",
             "Gripsack.Kernel.Lock.unknown_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -18781,7 +18781,7 @@
           "broken": [
             "Gripsack.Kernel.Mirror.starts_loop_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -19267,7 +19267,7 @@
           "broken": [
             "Gripsack.Kernel.Mirror.sent_never_gains"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -19276,7 +19276,7 @@
           "broken": [
             "Gripsack.Kernel.Mirror.sent_never_gains"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -19467,7 +19467,7 @@
           "broken": [
             "Gripsack.Kernel.Parts.same_folded_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -19658,7 +19658,7 @@
           "broken": [
             "Gripsack.Kernel.Parts.leads_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -19773,7 +19773,7 @@
             "Gripsack.Kernel.Prefix.files_spec",
             "Gripsack.Kernel.Prefix.skip_iff"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -19886,7 +19886,7 @@
           "broken": [
             "Gripsack.Kernel.Prefix.directories_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -20183,7 +20183,7 @@
           "broken": [
             "Gripsack.Kernel.Prefix.plan_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -20332,7 +20332,7 @@
           "broken": [
             "Gripsack.Kernel.Publication.allocate_exceeds_floor"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -20481,7 +20481,7 @@
           "broken": [
             "Gripsack.Kernel.Publication.floor_never_lowers"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -20630,7 +20630,7 @@
           "broken": [
             "Gripsack.Kernel.Publication.vacuous_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -20789,7 +20789,7 @@
           "broken": [
             "Gripsack.Kernel.Publication.admit_publication_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -20798,7 +20798,7 @@
           "broken": [
             "Gripsack.Kernel.Publication.admit_publication_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -20807,7 +20807,7 @@
           "broken": [
             "Gripsack.Kernel.Publication.admit_publication_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -21752,7 +21752,7 @@
           "broken": [
             "Gripsack.Kernel.Repair.decide_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -21982,7 +21982,7 @@
           "broken": [
             "Gripsack.Kernel.Retention.newest_loop_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -22211,7 +22211,7 @@
           "broken": [
             "Gripsack.Kernel.Retention.retained_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -22441,7 +22441,7 @@
           "broken": [
             "Gripsack.Kernel.Retention.pinned_loop_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -22670,7 +22670,7 @@
           "broken": [
             "Gripsack.Kernel.Retention.live_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -22901,7 +22901,7 @@
             "Gripsack.Kernel.Retention.unreferenced_loop_spec",
             "Gripsack.Kernel.Retention.unreferenced_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -23846,7 +23846,7 @@
           "broken": [
             "Gripsack.Kernel.ScriptNotice.decide_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -24643,7 +24643,7 @@
           "broken": [
             "Gripsack.Kernel.Select.lower_total"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -25440,7 +25440,7 @@
           "broken": [
             "Gripsack.Kernel.Select.candidate_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -26237,7 +26237,7 @@
           "broken": [
             "Gripsack.Kernel.Select.rank_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -27036,7 +27036,7 @@
             "Gripsack.Kernel.Select.within_spec",
             "Gripsack.Kernel.Select.within_total"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -27834,7 +27834,7 @@
           "broken": [
             "Gripsack.Kernel.Select.beats_eq"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -28631,7 +28631,7 @@
           "broken": [
             "Gripsack.Kernel.Select.unbeaten_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -29428,7 +29428,7 @@
           "broken": [
             "Gripsack.Kernel.Select.matching_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -30230,7 +30230,7 @@
           "broken": [
             "Gripsack.Kernel.Select.settle_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -30239,7 +30239,7 @@
           "broken": [
             "Gripsack.Kernel.Select.settle_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -31042,7 +31042,7 @@
           "broken": [
             "Gripsack.Kernel.Select.select_infer_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -31962,7 +31962,7 @@
           "broken": [
             "Gripsack.Kernel.TransactionId.same_loop_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -32077,7 +32077,7 @@
           "broken": [
             "Gripsack.Kernel.fresh_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -33024,7 +33024,7 @@
           "broken": [
             "Gripsack.Kernel.Tree.executable_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -33287,7 +33287,7 @@
           "broken": [
             "Gripsack.Kernel.Tree.commands_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -33460,7 +33460,7 @@
             "Gripsack.Kernel.Version.greater_loop_spec",
             "Gripsack.Kernel.Version.greater_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -33972,7 +33972,7 @@
           "broken": [
             "Gripsack.Kernel.Version.starts_loop_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -34148,7 +34148,7 @@
           "broken": [
             "Gripsack.Kernel.Version.eligible_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         },
         {
@@ -34157,7 +34157,7 @@
           "broken": [
             "Gripsack.Kernel.Version.eligible_spec"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
@@ -34328,11 +34328,11 @@
           "broken": [
             "Gripsack.Kernel.Version.admits_iff_le"
           ],
-          "source": "observed",
+          "source": "carried",
           "observed_at": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
         }
       ]
     }
   ],
-  "commit": "d2cb7f8a216fd1de01f8b51d14561bf04d65dc78"
+  "commit": "47f643c6eb918a7d7e4185fc155e23ed5a653c31"
 }

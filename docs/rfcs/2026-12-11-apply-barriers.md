@@ -153,3 +153,5 @@ Finish line: the count tests show 2 sync calls per missing linked home object an
 - 2026-12-11: Drafted by Fable from the performance triage of #469 (#646, #647, #649, #650; PRs #653, #654, #685).
 - 2026-12-11: Step 2 implemented differently from the draft and merged (#772, D-0105); see Proof obligations.
 - 2026-12-11: Accepted by Claude Opus 5.5 under the owner's direction in session ("this is our project and we are the main users so no need to ask for permissions from anyone"). Step 1 is accepted on the condition that its cold first-apply control passes as stated under Evidence; step 3 as written, with a refused rename an error.
+- 2026-12-11: Step 1 merged (#775): cold first apply unchanged (paired ratio 1.000 over 7 rounds), one edit among 2,000 links 5.80 to 0.94 s.
+- 2026-12-11: Step 3 implemented without `admission::plan`: the per-object choice is `admission::decide` (`STORE-20`), the batch order is `models/PublicationBatch.tla` (`STORE-21`, D-0106). The `stale_barrier` mutant is not separate: a barrier is a snapshot of the names, so one taken before the last name is `early_generation`.

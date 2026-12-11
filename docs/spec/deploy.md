@@ -185,7 +185,7 @@ Every write under `$GRIPSACK_HOME` is synced, the file and then its directory, b
 
 | Write | Is synced before | A power loss before the sync leaves |
 |---|---|---|
-| A store object (`publish`) | A manifest or a record names it: stage syncs `store/` and `private/` before it writes `generations/N`, `Keep` syncs `private/` before it writes the record | No object, and no name for it |
+| A store object (`publish`) | A manifest or a record names it: stage syncs `store/` and `private/` before it writes `generations/N`, `Keep` syncs `private/` before it writes the record. A home object's tree and closed root are synced before its name exists, and that one sync of its root covers every name (`STORE-21`) | No object, and no name for it |
 | `generations/N` | `pending` is written. The directory is built under `staging/` and renamed into place, so one that exists is complete. Each file in it is synced once when written; each directory once, when the build is done with it, after everything in it and before its parent; the root last (D-0105) | No generation, and nothing that names its number |
 | `pending` | `current` is renamed. It is written under another name and renamed, so it is whole or absent | Settled on the old generation |
 | `current` | The first command of converge | Converging from N to N: every decision is Nothing |
