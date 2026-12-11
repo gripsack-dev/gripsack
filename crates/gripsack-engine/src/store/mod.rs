@@ -12,7 +12,7 @@ pub mod verify;
 
 use crate::fetch::mirrors::{Through, Via};
 use crate::fetch::unpack::UnpackError;
-use crate::port::{Fs, Name, NetError, Permissions};
+use crate::port::{Fs, FsRead, Name, NetError, Permissions};
 use sha2::Digest as _;
 use std::fmt;
 use std::io;
@@ -33,6 +33,14 @@ impl Sha256 {
 
     pub fn of(bytes: &[u8]) -> Self {
         Self(sha2::Sha256::digest(bytes).into())
+    }
+
+    /// The digest of an open file's content, read a bounded chunk at a time:
+    /// `of` the bytes `read_file` would return, without holding them (#676).
+    pub fn of_file<F: FsRead>(fs: &F, file: &F::File) -> io::Result<Self> {
+        let mut hasher = sha2::Sha256::new();
+        fs.read_chunks(file, &mut |chunk| hasher.update(chunk))?;
+        Ok(Self(hasher.finalize().into()))
     }
 
     /// From the 64 lowercase hexadecimal digits a lock holds.
