@@ -347,7 +347,9 @@ pub fn leftovers<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<bool> {
 /// also an object's, or an entry's of one of `kept` (`generations/` and
 /// `envs/`), is that object, generation or environment and is left alone:
 /// a power loss can keep both names of a rename between two directories,
-/// `generations/N` or `envs/DIGEST` being made or `gc` moving one out.
+/// `generations/N` or `envs/DIGEST` being made or `gc` moving one out. So
+/// is a `.staged-N` name that is also an object's: a tree staged beside
+/// `private/` and published to `store/` (#769).
 /// Recovery and `gc` both empty `staging/` with this.
 ///
 /// # Errors
@@ -360,6 +362,15 @@ pub fn sweep<F: Fs>(home: &Home<F::Dir>, fs: &F, kept: &[&F::Dir]) -> io::Result
         .chain(kept.iter().copied())
     {
         for name in fs.read_dir(root)? {
+            // A staged name is not an object; the object it may also be
+            // is found under its own name.
+            if name
+                .as_os_str()
+                .as_encoded_bytes()
+                .starts_with(BESIDE.as_bytes())
+            {
+                continue;
+            }
             objects.insert(fs.metadata(root, &name)?.object);
         }
     }
@@ -374,7 +385,7 @@ pub fn sweep<F: Fs>(home: &Home<F::Dir>, fs: &F, kept: &[&F::Dir]) -> io::Result
             fs.sync_dir(dir)?;
         }
         let meta = fs.metadata(dir, &name)?;
-        if area.is_none() && objects.contains(&meta.object) {
+        if objects.contains(&meta.object) {
             continue;
         }
         if meta.kind == ObjectKind::Dir {
