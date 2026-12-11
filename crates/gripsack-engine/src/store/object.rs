@@ -670,6 +670,35 @@ fn place<F: Fs>(
     Ok(())
 }
 
+/// What the root of `area` holds under the name `digest`, for
+/// `admission::decide` (#650): a directory there is that object, nothing is
+/// a miss, and anything else is an error. Nothing is changed.
+///
+/// # Errors
+///
+/// What the port refuses, and `InvalidData` for a name that is not a
+/// directory.
+pub fn lookup<F: Fs>(
+    digest: &Sha256,
+    area: Area,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> io::Result<gripsack_kernel::admission::Lookup> {
+    use gripsack_kernel::admission::Lookup;
+    match fs.metadata(home.root(area), &digest.name()?) {
+        Ok(found) if found.kind == ObjectKind::Dir => Ok(Lookup::Held {
+            private: area == Area::Private,
+            digest: gripsack_kernel::Digest::from_bytes(*digest.as_bytes()),
+        }),
+        Ok(_) => Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{digest} in the store is not a directory"),
+        )),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Lookup::Miss),
+        Err(error) => Err(error),
+    }
+}
+
 /// Whether the root of `area` holds `digest`. An object whose root a crash
 /// left writable, between its rename and its `0555`, gets it here.
 pub fn present<F: Fs>(

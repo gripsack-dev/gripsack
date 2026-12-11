@@ -31,6 +31,7 @@ use crate::store::tree::Node;
 use crate::store::{Area, Home, Sha256, object};
 use crate::workspace;
 use gripsack_kernel::GenerationId;
+use gripsack_kernel::admission::{self, Admit};
 use gripsack_kernel::deploy::{self as kernel, Action, Entry, Kept, Live};
 use gripsack_kernel::publication::{self, Allocation};
 use gripsack_manifest::home::{
@@ -1197,8 +1198,17 @@ fn take<F: Fs>(
     })
 }
 
-/// Publish an object of one entry.
+/// Publish an object of one entry, unless the store already holds it: its
+/// digest, from the bytes the planner read, is looked up first, and a held
+/// object is named without staging it again (#650, `STORE-20`).
 fn put<F: Fs>(fs: &F, home: &Home<F::Dir>, publish: &Publish) -> Result<Sha256, DeployError> {
+    let digest = publish.digest();
+    let found = object::lookup(&digest, publish.area, home, fs)?;
+    let private = publish.area == Area::Private;
+    if let Admit::Reuse = admission::decide(private, &generation::digest(&digest), &found) {
+        object::present(&digest, publish.area, home, fs)?;
+        return Ok(digest);
+    }
     let sealed = seal_source(fs, home, publish)?;
     Ok(object::publish(sealed, publish.area, home, fs)?)
 }
