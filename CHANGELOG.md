@@ -6,13 +6,12 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
-**A first copy onto a Windows drive works from WSL.** On a `drvfs` mount
-(`/mnt/c/...`), `apply` no longer fails with `E0509: Invalid argument` when a
-copy, link or block goes where nothing stands yet: drvfs has no
-`RENAME_NOREPLACE`, so Gripsack creates the destination with an exclusive
-hard link or symlink instead, which still never replaces a file that appears
-there meanwhile. Removing a managed file from such a mount still needs that
-rename and fails as before (#589).
+## [1.1.0] — Building on the 1.0 foundation
+
+Upgrade from 1.0.4. Every file, lock and state written by 1.0.x is read as it
+is, and a file that uses none of the new keys locks to the same bytes. A file
+that uses a new key needs Gripsack 1.1: 1.0.4 refuses it and changes nothing,
+which the old-reader tests check for each addition.
 
 **A `[files]` link to a path Gripsack does not manage.** Porters kept
 `ln -sfn /opt/vendor/bin/clangd ~/.local/bin/clangd` in a hook, outside
@@ -30,6 +29,7 @@ target is never read, so it may be missing. `plan --json` shows it as
 that is the link itself or inside the state directory. A file that uses the
 key needs Gripsack 1.1, and the state it writes is read by 1.0.x as an
 ordinary link (#613).
+
 **A hook can watch the workspace files it reads.** A hook ran again only when
 its script, variables or tools changed, so a hook that merges
 `inputs/settings.json` into an application's own settings went stale when you
@@ -62,6 +62,7 @@ environments moves the links, and a rollback moves them back. Hooks find the
 commands of their own generation first on `PATH`. A file that uses the key
 needs Gripsack 1.1; a generation it writes is read, kept and rolled back to by
 1.0.x (#610).
+
 **An environment can state the glibc of its machines.** With an old VM and a
 new laptop, `[defaults] glibc = "2.28"` held every laptop-only tool to 2.28,
 and each had to repeat `glibc = "2.39"` in table form. Now:
@@ -77,6 +78,7 @@ Lowering an environment's `glibc` makes `check` name exactly the tools it
 holds, and the help names `[environments.NAME]`. Without the key nothing
 changes: the lock and every spec digest are 1.0's. A file that uses it needs
 Gripsack 1.1 (#632).
+
 **One `url:` tool made of several downloads.** `url` also takes a table
 from a path in the tool's tree to an `https` URL: a bare file is stored at
 its path, an archive is unpacked and stripped under it. Eight font weights
@@ -87,6 +89,28 @@ verified before it is unpacked, and the assembled tree is the tool's
 refused (`E0129`); commands are not inferred, only `bin` names them.
 `grip update NAME` prints one `PATH: OLD → NEW` line per part whose bytes
 moved. A string `url` is unchanged in every byte (#633).
+
+### Fixes
+
+**A first copy onto a Windows drive works from WSL.** On a `drvfs` mount
+(`/mnt/c/...`), `apply` no longer fails with `E0509: Invalid argument` when a
+copy, link or block goes where nothing stands yet: drvfs has no
+`RENAME_NOREPLACE`, so Gripsack creates the destination with an exclusive
+hard link or symlink instead, which still never replaces a file that appears
+there meanwhile. Removing a managed file from such a mount still needs that
+rename and fails as before (#589).
+
+**Glibc is found without `ldd`.** On a system that has `getconf` but no
+`ldd`, glibc checks work again. If neither probe gives a version, `E0401`
+now says the version could not be determined, and what to restore, instead
+of claiming glibc is absent (#598).
+
+**The first locked apply from a fresh dotfiles clone just works.**
+`grip apply --locked --yes` in a new clone registers it as the home
+workspace; no separate `grip init --home` and no `E0404` (#588).
+
+**Assets named `64-bit` are read as x86_64.** A release such as vale's
+`vale_3.30.0_Linux_64-bit.tar.gz` is now chosen without `asset = "…"` (#631).
 
 ## [1.0.4] — Fixes from real deployments
 
@@ -122,8 +146,6 @@ new build directory (#689).
 **`W0308` no longer repeats on every lock.** A package with activation scripts
 is named when you declared it, or when a dependency's scripts are new or can't
 be compared; a settled lock stays quiet (#691).
-- Systems with `getconf` no longer need `ldd` for glibc checks. If neither probe establishes the version, `E0401` explains what to restore (#598).
-- The first `apply --locked --yes` from a dotfiles clone registers it as the home workspace; no separate `init --home` is needed (#588).
 
 - Apply and rollback exit 3 when the generation stands but a hook failed. A refused apply still exits 2 (#714).
 - Hooks can find vendor tools on the caller's `PATH`. Deployed commands and system directories still take precedence (#712).
