@@ -5,11 +5,11 @@
 //! it does not know is not an error: it stays in the block's `raw` text, in
 //! `keys` or in `foreign`, and the writer puts it back.
 
-use super::model::{Fact, Lock, LockedTool, PLATFORM, Package, Platform, RawBlock};
+use super::model::{Fact, Lock, LockedTool, PLATFORM, Package, Part, Platform, RawBlock};
 use super::raw;
 use crate::diag::{Code, Diagnostic, FileId, Report, Span, Spanned};
 use crate::lower::git_ref;
-use crate::model::Source;
+use crate::model::{Map, Source};
 use crate::names::{
     Channel, CommandName, GitUrl, GithubHost, HttpsUrl, Invalid, Owner, PackageName, RelPath, Repo,
     Sha256, ToolName, Version, VersionKind, VersionReq,
@@ -373,6 +373,8 @@ fn source(text: &str) -> Result<(Source, Option<VersionReq>), Invalid> {
             let version = version.map(|text| (VersionKind::GitRef, text));
             (Source::Git { url }, version)
         }
+        // A tool made of parts: its parts are in its platform table.
+        "url" if rest.is_empty() => (Source::UrlParts(Map::new()), None),
         "url" => (Source::Url(HttpsUrl::new(rest)?), None),
         "path" => (Source::Path(RelPath::new(rest)?), None),
         _ => return Err(SHAPE),
@@ -432,7 +434,7 @@ fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spanned<Locked
     let pinned = match &source {
         Source::Git { .. } => block.required(&mut table, "rev"),
         Source::Github { .. } | Source::Conda { .. } => block.required(&mut table, "version"),
-        Source::Url(_) | Source::Path(_) => {
+        Source::Url(_) | Source::UrlParts(_) | Source::Path(_) => {
             let mark = block.reader.out.len();
             let stated = block.string(&mut table, "version");
             if block.reader.out.len() == mark {
@@ -445,8 +447,22 @@ fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spanned<Locked
     let another_github = host.is_some();
     match (&mut source, host) {
         (Source::Github { host: place, .. }, host) => *place = host,
-        (Source::Conda { .. } | Source::Git { .. } | Source::Url(_) | Source::Path(_), None) => {}
-        (Source::Conda { .. } | Source::Git { .. } | Source::Url(_) | Source::Path(_), Some(_)) => {
+        (
+            Source::Conda { .. }
+            | Source::Git { .. }
+            | Source::Url(_)
+            | Source::UrlParts(_)
+            | Source::Path(_),
+            None,
+        ) => {}
+        (
+            Source::Conda { .. }
+            | Source::Git { .. }
+            | Source::Url(_)
+            | Source::UrlParts(_)
+            | Source::Path(_),
+            Some(_),
+        ) => {
             block.refuse(
                 format!(
                     "the lock entry of `{}` has a `host`, which only a `github:` tool has",
@@ -483,6 +499,7 @@ fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spanned<Locked
             &["url", "asset_id", "sha256", "tree", "strip", "bin"]
         }
         Source::Github { .. } | Source::Url(_) => &["url", "sha256", "tree", "strip", "bin"],
+        Source::UrlParts(_) => &["tree", "bin", "part"],
         Source::Conda { .. } => &["bin", "packages"],
         Source::Git { .. } => &["tree", "bin"],
         Source::Path(_) => &["bin"],
@@ -490,6 +507,15 @@ fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spanned<Locked
     for key in needs {
         if !present.contains(key) {
             block.missing(key);
+        }
+    }
+    // A tool made of parts is its parts: the source the file declared is
+    // rebuilt from them, so it compares with the manifest's.
+    if let Source::UrlParts(declared) = &mut source {
+        if platform.parts.is_empty() {
+            // `missing("part")` above said so.
+        } else if let Some(map) = parts_source(&mut block, &platform.parts, span) {
+            *declared = map;
         }
     }
     // A fact the block says was inferred is in the block (`E0202`). A fact
@@ -504,6 +530,8 @@ fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spanned<Locked
         };
         let key = match fact {
             Fact::Asset => Some("url"),
+            // A tool made of parts strips each part.
+            Fact::Strip if matches!(source, Source::UrlParts(_)) => Some("part"),
             Fact::Strip => Some("strip"),
             Fact::Bin => Some("bin"),
             Fact::Abi => None,
@@ -538,7 +566,7 @@ fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spanned<Locked
 }
 
 /// The keys of a platform table.
-const FACTS: [&str; 9] = [
+const FACTS: [&str; 10] = [
     "url",
     "asset_id",
     "sha256",
@@ -548,6 +576,7 @@ const FACTS: [&str; 9] = [
     "glibc",
     "host_libraries",
     "packages",
+    "part",
 ];
 
 fn platform(block: &mut Block, mut table: Table) -> Platform {
@@ -581,6 +610,7 @@ fn platform(block: &mut Block, mut table: Table) -> Platform {
         .map(|library| library.value)
         .collect();
     let packages = packages(block, &mut table);
+    let parts = parts(block, &mut table);
     Platform {
         url,
         asset_id,
@@ -591,6 +621,7 @@ fn platform(block: &mut Block, mut table: Table) -> Platform {
         glibc,
         host_libraries,
         packages,
+        parts,
     }
 }
 
@@ -661,4 +692,106 @@ fn packages(block: &mut Block, table: &mut Table) -> Vec<Package> {
         }
     }
     packages
+}
+
+/// `[[tool.linux-x86_64.part]]`: `path`, `url`, `sha256`, `strip`, in
+/// ascending order of path whatever order they were written in.
+fn parts(block: &mut Block, table: &mut Table) -> Vec<Part> {
+    let Some(node) = table.take("part").map(|entry| entry.value) else {
+        return Vec::new();
+    };
+    let Value::Array(items) = node.value else {
+        block.wrong_type(&node, "part", "an array of tables");
+        return Vec::new();
+    };
+    let mut parts = Vec::new();
+    for item in items {
+        let span = item.span;
+        let Value::Table(mut part) = item.value else {
+            block.wrong_type(&item, "part", "an array of tables");
+            continue;
+        };
+        let missing = |block: &mut Block, key: &str| {
+            block.refuse(
+                format!(
+                    "a part in the lock entry of `{}` has no `{key}`",
+                    block.name
+                ),
+                span,
+            );
+        };
+        let mut field = |block: &mut Block, key: &str| {
+            let mark = block.reader.out.len();
+            let found = block.string(&mut part, key);
+            if found.is_none() && block.reader.out.len() == mark {
+                missing(block, key);
+            }
+            found
+        };
+        let path = field(block, "path");
+        let url = field(block, "url");
+        let sha256 = field(block, "sha256");
+        let path = block.checked(path, "part path", RelPath::new);
+        let url = block.checked(url, "download URL", HttpsUrl::new);
+        let sha256 = block.checked(sha256, "SHA-256", Sha256::new);
+        let mark = block.reader.out.len();
+        let strip = block.number(&mut part, "strip");
+        if strip.is_none() && block.reader.out.len() == mark {
+            missing(block, "strip");
+        }
+        let strip = strip.and_then(|strip| {
+            let levels = u32::try_from(strip.value).ok();
+            if levels.is_none() {
+                block.refuse(
+                    format!(
+                        "`strip` of a part in the lock entry of `{}` is not a number of directory levels",
+                        block.name
+                    ),
+                    strip.span,
+                );
+            }
+            levels
+        });
+        if let (Some(path), Some(url), Some(sha256), Some(strip)) = (path, url, sha256, strip) {
+            parts.push(Part {
+                path,
+                url,
+                sha256,
+                strip,
+            });
+        }
+    }
+    parts.sort_by(|a, b| a.path.cmp(&b.path));
+    parts
+}
+
+/// The declared source of a tool made of parts, from its parts; a block
+/// whose part paths clash cannot be used (`E0202`).
+fn parts_source(block: &mut Block, parts: &[Part], span: Span) -> Option<Map<RelPath, HttpsUrl>> {
+    let mut map = Map::new();
+    let mut placed: Vec<Vec<Vec<u8>>> = Vec::new();
+    for part in parts {
+        let components: Vec<Vec<u8>> = part
+            .path
+            .as_str()
+            .split('/')
+            .map(|component| component.as_bytes().to_vec())
+            .collect();
+        if placed
+            .iter()
+            .any(|other| gripsack_kernel::parts::clash(other, &components))
+        {
+            block.refuse(
+                format!(
+                    "the lock entry of `{}` has parts whose paths clash at `{}`",
+                    block.name, part.path
+                ),
+                span,
+            );
+            return None;
+        }
+        placed.push(components);
+        map.insert(part.path.clone(), part.url.clone());
+    }
+    Some(map)
 }

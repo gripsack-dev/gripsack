@@ -9,7 +9,7 @@ mod raw;
 pub mod read;
 pub mod write;
 
-pub use model::{Fact, Lock, LockedTool, PLATFORM, Package, Platform, RawBlock};
+pub use model::{Fact, Lock, LockedTool, PLATFORM, Package, Part, Platform, RawBlock};
 pub use read::read;
 pub use write::write;
 

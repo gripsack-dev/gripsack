@@ -1,0 +1,24 @@
+# gripsack.lock. Written by grip; do not edit.
+version = 1
+
+[[tool]]
+name = "typst-packages"
+source = "url:"
+spec = "89abcdef01234567"
+inferred = ["strip"]
+
+[tool.linux-x86_64]
+tree = "2d1f0a6c9e3b4a5d8c7f6e5d4c3b2a1f0e9d8c7b6a5f4e3d2c1b0a9f8e7d6c5b"
+bin = {}
+
+[[tool.linux-x86_64.part]]
+path = "cetz/0.3.4"
+url = "https://packages.typst.org/preview/cetz-0.3.4.tar.gz"
+sha256 = "a3f1c2e4b5d6a7f8e9d0c1b2a3f4e5d6c7b8a9f0e1d2c3b4a5f6e7d8c9b0a1f2"
+strip = 0
+
+[[tool.linux-x86_64.part]]
+path = "tablex/0.0.9"
+url = "https://packages.typst.org/preview/tablex-0.0.9.tar.gz"
+sha256 = "b4e2d3f5c6e7b8a9f0e1d2c3b4a5f6e7d8c9b0a1f2e3d4c5b6a7f8e9d0c1b2a3"
+strip = 0

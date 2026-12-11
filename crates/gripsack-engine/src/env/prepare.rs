@@ -21,6 +21,7 @@ use crate::fetch::conda::records::LockedPackage;
 use crate::fetch::conda::tool::{CondaCaps, ensure_prefix};
 use crate::fetch::download::Fetch;
 use crate::fetch::mirrors;
+use crate::fetch::parts::PartFetch;
 use crate::lock::git::{Git, TreeError};
 use crate::lock::github::Repository;
 use crate::port::{Fs, Name, Net, Permissions, Spawn, Spool};
@@ -81,6 +82,9 @@ enum Bring<'a> {
     },
     /// A `conda:` tool: its packages, from which its prefix is built.
     Conda(&'a [Package]),
+    /// A `url:` tool made of parts: each part's download, and the tree
+    /// they assemble to (#633).
+    Parts(Vec<PartFetch>, Sha256),
     /// A `path:` tool: its tree is the workspace's own, so nothing is
     /// brought.
     Nothing,
@@ -95,6 +99,32 @@ fn bring<'t>(tool: &'t ResolvedTool, mirrors: &[Rule]) -> Result<Bring<'t>, EnvE
         .map(|tree| Sha256::from_bytes(*tree.as_bytes()));
     let another = match &tool.locked.source {
         Source::Github { host: None, .. } | Source::Url(_) => None,
+        Source::UrlParts(_) => {
+            let tree = tree.ok_or_else(|| not_built(tool, "locked without a tree"))?;
+            if platform.parts.is_empty() {
+                return Err(not_built(tool, "locked without parts"));
+            }
+            let parts = platform
+                .parts
+                .iter()
+                .map(|part| {
+                    let path = part
+                        .path
+                        .as_str()
+                        .split('/')
+                        .map(Name::new)
+                        .collect::<Result<Vec<Name>, _>>()
+                        .map_err(|_| not_built(tool, "locked with a part path it cannot name"))?;
+                    let sha256 = Sha256::from_bytes(*part.sha256.as_bytes());
+                    Ok(PartFetch {
+                        path,
+                        fetch: Fetch::direct(part.url.as_str(), sha256).through(mirrors),
+                        strip: part.strip,
+                    })
+                })
+                .collect::<Result<Vec<_>, EnvError>>()?;
+            return Ok(Bring::Parts(parts, tree));
+        }
         Source::Github {
             host: Some(host),
             owner,
@@ -244,6 +274,29 @@ pub fn replacement<F: Fs, N: Net, P: Spool, L, S: Spawn>(
             })
         }
         Bring::Git { url, rev, tree } => checkout_sealed(tool, url, rev, &tree, caps).map(Some),
+        Bring::Parts(parts, tree) => {
+            let fetch = FetchCaps {
+                fs: caps.fs,
+                net: caps.net,
+                spool: caps.spool,
+                home: caps.state.home(),
+                limits: caps.limits,
+                time: caps.time,
+                mirrors: caps.mirrors,
+            };
+            crate::fetch::parts::fresh_parts(
+                &parts,
+                Some(&tree),
+                &fetch,
+                caps.progress.task(tool.name.as_str()),
+            )
+            .map(Some)
+            .map_err(|source| EnvError::Fetch {
+                tool: tool.name.to_string(),
+                help: None,
+                source: Box::new(source),
+            })
+        }
         Bring::Conda(_) | Bring::Nothing => Ok(None),
     }
 }
@@ -256,9 +309,11 @@ fn working_trees<'e>(env: &'e ResolvedEnv, workspace: &Path) -> Vec<(&'e ToolNam
         .iter()
         .filter_map(|tool| match &tool.locked.source {
             Source::Path(path) => Some((&tool.name, workspace.join(path.as_str()))),
-            Source::Github { .. } | Source::Conda { .. } | Source::Git { .. } | Source::Url(_) => {
-                None
-            }
+            Source::Github { .. }
+            | Source::Conda { .. }
+            | Source::Git { .. }
+            | Source::Url(_)
+            | Source::UrlParts(_) => None,
         })
         .collect();
     trees.sort();
@@ -463,6 +518,15 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
             }
             Bring::Git { url, rev, tree } => {
                 objects.push(checkout(tool, url, rev, tree, caps)?);
+            }
+            Bring::Parts(parts, tree) => {
+                let digest = crate::fetch::parts::fetch_parts(parts, Some(tree), &fetch_caps, task)
+                    .map_err(|source| EnvError::Fetch {
+                        tool: tool.name.to_string(),
+                        help: None,
+                        source: Box::new(source),
+                    })?;
+                objects.push(digest);
             }
             Bring::Conda(packages) => {
                 let locked: Vec<LockedPackage> = packages

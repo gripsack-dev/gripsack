@@ -4,6 +4,7 @@
 
 mod support;
 
+use gripsack_engine::fetch::parts::PartFetch;
 use gripsack_engine::port::{CrashKinds, MemFs, MemNet, PendingBound, explore};
 use gripsack_engine::store::{Sha256, StoreError};
 use std::io;
@@ -66,4 +67,59 @@ fn every_cut() {
     ]);
     explored(&small, true, CrashKinds::Both);
     explored(b"#!/bin/sh\necho bare\n", false, CrashKinds::Both);
+}
+
+/// Explore one fetch of a tool made of `parts`: whatever the crash, no
+/// object or the whole tree, and the next fetch publishes the whole tree.
+fn explored_parts(net: &MemNet, parts: &[PartFetch], known: bool, kinds: CrashKinds, bound: usize) {
+    let fetched = |fs: &MemFs, tree: Option<&Sha256>| -> io::Result<Sha256> {
+        home(fs)
+            .and_then(|home| support::parts_in(fs, net, &home, parts, tree))
+            .map_err(|error| match error {
+                StoreError::Io(error) => error,
+                other => io::Error::other(other),
+            })
+    };
+    let digest = fetched(&MemFs::new(), None).unwrap();
+    let tree = known.then_some(&digest);
+    let exploration = explore(
+        &MemFs::new(),
+        kinds,
+        PendingBound(bound),
+        |fs| fetched(fs, tree).map(drop),
+        |fs, point| {
+            complete(&fs)?;
+            let held = objects(&fs);
+            if point.completed && held != [digest.to_string()] {
+                return Err("the fetch returned and its object is not durable".into());
+            }
+            if !held.is_empty() && held != [digest.to_string()] {
+                return Err(format!("an object that is not the tree: {held:?}"));
+            }
+            let again = fetched(&fs, tree).map_err(|error| error.to_string())?;
+            if again != digest || objects(&fs) != [digest.to_string()] {
+                return Err(format!("the next fetch gave {again}: {:?}", objects(&fs)));
+            }
+            finished(&fs)
+        },
+    )
+    .unwrap_or_else(|violation| panic!("{violation}"));
+    assert!(exploration.cuts > 20, "{exploration:?}");
+}
+
+// claim: STORE-18
+#[test]
+fn parts_assembly_crash() {
+    // Killed: a bare part and an archive, with and without the lock's tree.
+    let net = MemNet::new()
+        .serve(support::FONT_URL, support::font())
+        .serve(support::PACKAGE_URL, support::package());
+    explored_parts(&net, &support::parts(), true, CrashKinds::Kill, 20);
+    explored_parts(&net, &support::parts(), false, CrashKinds::Kill, 20);
+    // Powered off: one bare part below a directory of its own, every
+    // subset of what was not synced lost.
+    let a = b"first".to_vec();
+    let net = MemNet::new().serve(support::FONT_URL, a.clone());
+    let small = [support::part("d/a", support::FONT_URL, &a)];
+    explored_parts(&net, &small, true, CrashKinds::Both, 16);
 }

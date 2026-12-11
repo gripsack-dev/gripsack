@@ -677,3 +677,81 @@ fn arbitrary_text_reads_or_is_refused() {
         total(&noise);
     }
 }
+
+// claim: LOCK-21
+#[test]
+fn parts_round_trip() {
+    // The writer's own layout is a fixed point, and a tool made of parts
+    // reads back with its source rebuilt from its parts.
+    let canonical = fixture("url-parts.lock");
+    let lock = must_read(&canonical);
+    let [tool] = lock.tools.as_slice() else {
+        panic!("{lock:#?}")
+    };
+    let Source::UrlParts(parts) = &tool.source else {
+        panic!("{:?}", tool.source)
+    };
+    let pairs: Vec<(&str, &str)> = parts
+        .iter()
+        .map(|(path, url)| (path.as_str(), url.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            (
+                "cetz/0.3.4",
+                "https://packages.typst.org/preview/cetz-0.3.4.tar.gz"
+            ),
+            (
+                "tablex/0.0.9",
+                "https://packages.typst.org/preview/tablex-0.0.9.tar.gz"
+            ),
+        ]
+    );
+    assert_eq!(tool.platform.parts.len(), 2);
+    assert_eq!(lock::write(&resolved_again(lock.clone())), canonical);
+    assert_eq!(lock::write(&must_read(&lock::write(&lock))), canonical);
+    // Parts in another order, as a fetch may finish them: the same bytes.
+    let mut shuffled = resolved_again(lock);
+    shuffled.tools[0].platform.parts.reverse();
+    assert_eq!(lock::write(&shuffled), canonical);
+    let swapped = {
+        let (head, parts) =
+            canonical.split_at(canonical.find("\n[[tool.linux-x86_64.part]]").unwrap());
+        let mut blocks: Vec<&str> = parts.split_inclusive("strip = 0\n").collect();
+        blocks.reverse();
+        format!("{head}{}", blocks.concat())
+    };
+    assert_ne!(swapped, canonical);
+    assert_eq!(lock::write(&resolved_again(must_read(&swapped))), canonical);
+
+    // What a tool made of parts cannot do without is `E0202`.
+    let without = |key: &str| {
+        canonical
+            .lines()
+            .filter(|line| !line.starts_with(&format!("{key} =")))
+            .map(|line| format!("{line}\n"))
+            .collect::<String>()
+    };
+    for key in ["tree", "bin", "path", "url", "sha256", "strip"] {
+        let report = read(&without(key)).unwrap_err();
+        assert!(
+            report
+                .diagnostics()
+                .iter()
+                .all(|diagnostic| diagnostic.code == Code::IncompleteLockEntry),
+            "{key}: {report:?}"
+        );
+    }
+    let no_parts: String = canonical
+        .split("\n[[tool.linux-x86_64.part]]")
+        .next()
+        .unwrap()
+        .to_owned();
+    let report = read(&format!("{no_parts}\n")).unwrap_err();
+    assert_eq!(report.diagnostics()[0].code, Code::IncompleteLockEntry);
+    // Part paths that clash, case ignored, are a block that cannot be used.
+    let clash = canonical.replace("path = \"tablex/0.0.9\"", "path = \"CETZ/0.3.4/x\"");
+    let report = read(&clash).unwrap_err();
+    assert_eq!(report.diagnostics()[0].code, Code::IncompleteLockEntry);
+}

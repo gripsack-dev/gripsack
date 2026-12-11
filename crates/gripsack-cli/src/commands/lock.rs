@@ -74,11 +74,15 @@ pub(crate) fn line(resolved: &Line, palette: Palette, would: bool) -> Option<Str
     let version = short(&resolved.version);
     let mut text = match &resolved.moved_from {
         Some(old) if old == &resolved.version => {
-            if resolved.packages.rows.is_empty() {
+            if resolved.packages.rows.is_empty() && resolved.parts.is_empty() {
                 return None;
             }
             let word = if would { "Would update" } else { "Updated" };
-            format!("{} {name} {version}\n", verb(palette, word))
+            if version.is_empty() {
+                format!("{} {name}\n", verb(palette, word))
+            } else {
+                format!("{} {name} {version}\n", verb(palette, word))
+            }
         }
         Some(old) => {
             let word = if would { "Would update" } else { "Updated" };
@@ -123,6 +127,21 @@ pub(crate) fn line(resolved: &Line, palette: Palette, would: bool) -> Option<Str
             ),
         };
         text.push_str(&format!("             {row}\n"));
+    }
+    // A tool made of parts: each part whose bytes moved, by its digest.
+    for change in &resolved.parts {
+        let digest = |sha256: &Option<gripsack_manifest::names::Sha256>| {
+            sha256.map_or_else(
+                || "-".to_owned(),
+                |sha256| sha256.to_string().get(..12).unwrap_or_default().to_owned(),
+            )
+        };
+        text.push_str(&format!(
+            "             {}: {} → {}\n",
+            change.path,
+            digest(&change.old),
+            digest(&change.new)
+        ));
     }
     let more = resolved.packages.omitted;
     if more != 0 {

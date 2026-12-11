@@ -306,3 +306,36 @@ fn an_environment_glibc_changes_only_the_conda_digests_it_holds() {
     // A download's digest does not carry the stated glibc.
     assert_eq!(digest_of(&newer, "rg"), digest_of(base, "rg"));
 }
+
+// claim: MAN-10
+#[test]
+fn parts_digest() {
+    let parts = |pairs: &[(&str, &str)]| {
+        let table: Vec<String> = pairs
+            .iter()
+            .map(|(path, url)| format!("\"{path}\" = \"https://h.example/{url}\""))
+            .collect();
+        spec("", &format!("{{ url = {{ {} }} }}", table.join(", ")))
+    };
+    let two = parts(&[("a.ttf", "a.ttf"), ("b/c", "c.tar.gz")]);
+    // The order of the table does not enter.
+    assert_eq!(two, parts(&[("b/c", "c.tar.gz"), ("a.ttf", "a.ttf")]));
+    // Any path or URL, or one part more or fewer, does.
+    for other in [
+        parts(&[("a.ttf", "A.ttf"), ("b/c", "c.tar.gz")]),
+        parts(&[("a2.ttf", "a.ttf"), ("b/c", "c.tar.gz")]),
+        parts(&[("a.ttf", "a.ttf")]),
+        parts(&[("a.ttf", "a.ttf"), ("b/c", "c.tar.gz"), ("d", "d")]),
+    ] {
+        assert_ne!(two, other);
+    }
+    // One part is not the string form of its URL, which keeps its digest.
+    assert_ne!(
+        parts(&[("a", "a")]),
+        spec("", "{ url = \"https://h.example/a\" }")
+    );
+    assert_eq!(
+        spec("", "{ url = \"https://h.example/a\" }"),
+        spec("", "\"url:https://h.example/a\"")
+    );
+}

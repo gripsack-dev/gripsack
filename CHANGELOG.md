@@ -77,6 +77,16 @@ Lowering an environment's `glibc` makes `check` name exactly the tools it
 holds, and the help names `[environments.NAME]`. Without the key nothing
 changes: the lock and every spec digest are 1.0's. A file that uses it needs
 Gripsack 1.1 (#632).
+**One `url:` tool made of several downloads.** `url` also takes a table
+from a path in the tool's tree to an `https` URL: a bare file is stored at
+its path, an archive is unpacked and stripped under it. Eight font weights
+or seven Typst packages become one tool and one `[files]` line. Each part
+is pinned with its own `sha256` in a `[[tool.linux-x86_64.part]]` table,
+verified before it is unpacked, and the assembled tree is the tool's
+`tree`. Paths that are equal, nested or equal with case ignored are
+refused (`E0129`); commands are not inferred, only `bin` names them.
+`grip update NAME` prints one `PATH: OLD → NEW` line per part whose bytes
+moved. A string `url` is unchanged in every byte (#633).
 
 ## [1.0.4] — Fixes from real deployments
 

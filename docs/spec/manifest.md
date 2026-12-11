@@ -25,7 +25,7 @@ pub struct Manifest {
 }
 pub struct Tool { pub source: Source, pub version: Option<VersionReq>, pub asset: Option<Glob>,
                   pub bin: Option<Vec<Bin>>, pub with: Vec<MatchSpec>, pub channels: Vec<Channel>, pub glibc: Option<Version> }
-pub enum Source { Github { host: Option<GithubHost>, owner: Owner, repo: Repo }, Conda { package: PackageName }, Git { url: GitUrl }, Url(HttpsUrl), Path(RelPath) }
+pub enum Source { Github { host: Option<GithubHost>, owner: Owner, repo: Repo }, Conda { package: PackageName }, Git { url: GitUrl }, Url(HttpsUrl), UrlParts(Map<RelPath, HttpsUrl>), Path(RelPath) }
 pub enum FileRule { Link(Origin), Copy(Origin), Block(Origin), Tool { tool: ToolName, path: Option<Glob> }, Symlink(ExternalTarget) }
 pub enum Origin { Mirror, Workspace { path: RelPath, exclude: Vec<Glob> } }   // "link" is Link(Mirror)
 pub struct Hook { pub run: RelPath, pub env: Map<VarName, Spanned<HookValue>>, pub watch: Vec<Spanned<Glob>> }   // watch: 1.1, #608
@@ -73,6 +73,8 @@ PATH = "~/bin"
 
 **Another GitHub.** `{ github = "OWNER/REPO", host = "ghe.corp.example" }` names a repository on a GitHub Enterprise Server. The host is part of the source, so it is in the spec digest and in the lock. It is a name and nothing else: a scheme, a port, a path or a user is `E0111`, and so is `github.com`, which is what no `host` means. A token is never written here ([store.md](store.md), Credentials). `host` on any other source is `E0109`.
 
+**A tool made of parts** (1.1, #633, [RFC](../rfcs/2026-12-06-url-tool-parts.md)). `url` takes a string or a table. A string is the single-file tool, unchanged in every byte of the manifest, spec and lock. A table maps a path in the tool's tree to an `https` URL, `{ "MartianMono-Regular.ttf" = "https://…/MartianMono-Regular.ttf", "cetz/0.3.4" = "https://…/cetz-0.3.4.tar.gz" }`, and lowers to `Source::UrlParts`; it has no short form. Each path is a `RelPath` (`E0106` otherwise). Two paths where one is the other or a directory above it, ASCII case ignored, cannot share one tree and are `E0129`, at the second, as for destinations: the file is written on one filesystem and unpacked on another (`gripsack_kernel::parts::clash`, the decision the store uses). An empty table is `E0103`. `asset` is `E0109`, as on any `url:` tool; `bin` and `glibc` keep their meaning. No command is inferred for such a tool: it exposes only what `bin` names.
+
 **`[defaults]`.** `libc = "musl" | "gnu"` is the preference of [select.md](select.md). `glibc = "2.28"` is the glibc the lock is made for, on whatever machine it is made ([lock.md](lock.md)): the default of a tool's own `glibc`, which a `conda:` tool solves for and a `github:` or `url:` tool may not exceed. A tool's `glibc` on a `git:` or `path:` source is `E0109`.
 
 **`[environments.NAME] glibc`** (1.1, #632) is the glibc of the machines that apply that environment, in the same grammar. The glibc of an environment is the latest of its layers that states one, the default layer's being `[defaults] glibc`. The glibc a tool is **held to** (`layers::stated_glibc`) is its own `glibc`; else the least glibc of the environments that contain it (an environment contains a tool when the layer that declares it is one of its layers), `default` first and then by name, the first of equal values winning; else none, the locking machine's. A 1.0.x reader refuses the key (`E0102`) and changes nothing (`e2e/test_old_reader.py`, case `environment-glibc`). With no environment `glibc`, that is `[defaults] glibc`, as in 1.0 ([RFC](../rfcs/2026-12-06-environment-glibc.md)).
@@ -119,7 +121,7 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 
 ## The spec digest
 
-`spec` in the lock is the first 8 bytes of SHA-256 over a framed encoding of what the user declared for one tool: the source, then `version`, `asset`, `bin`, `with`, `channels`, `glibc`, each as a tag byte, a length and the bytes, absent fields as a zero tag; for a `github:` tool without `asset`, the effective `[defaults] libc` as well; for a `conda:` tool without `glibc`, the glibc it is held to (`[defaults] glibc` unless an environment that contains it states one). The source of a `github:` tool includes its `host`. Whitespace, key order, comments and the choice of short or table form do not enter it.
+`spec` in the lock is the first 8 bytes of SHA-256 over a framed encoding of what the user declared for one tool: the source, then `version`, `asset`, `bin`, `with`, `channels`, `glibc`, each as a tag byte, a length and the bytes, absent fields as a zero tag; for a `github:` tool without `asset`, the effective `[defaults] libc` as well; for a `conda:` tool without `glibc`, the glibc it is held to (`[defaults] glibc` unless an environment that contains it states one). The source of a `github:` tool includes its `host`. The source of a tool made of parts is its (path, URL) pairs in ascending order of path, so reordering the table changes nothing and changing any path or URL changes the digest; a string `url` digests as before. Whitespace, key order, comments and the choice of short or table form do not enter it.
 
 ## Claims
 
@@ -134,7 +136,9 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 | `MAN-7` | `read` returns on every input without panicking | test | `fuzz/fuzz_targets/manifest.rs` and `crates/gripsack-manifest/tests/total.rs::arbitrary_bytes` |
 | `MAN-8` | `resolve` takes every fact about a tool from the lock; a tool missing from the lock is an error, never a default | test | `crates/gripsack-manifest/tests/resolve.rs::no_guessing` |
 | `MAN-9` | An environment's `glibc` changes the spec digest of a `conda:` tool exactly when it changes the glibc the tool is held to; without one, every digest is 1.0's, and a download's digest never carries it | test | `crates/gripsack-manifest/tests/spec.rs::an_environment_glibc_changes_only_the_conda_digests_it_holds` |
+| `MAN-10` | The spec digest of a tool made of parts does not depend on the order of its table and changes when any of its paths or URLs changes; a string `url` keeps 1.0's digest | test | `crates/gripsack-manifest/tests/spec.rs::parts_digest` |
 | `MAN-11` | `{ symlink = "/PATH" }` lowers to an external link of that exact text, which `wanted` does not list; every other spelling of the target is `E0106`, and another key beside it is refused | test | `crates/gripsack-manifest/tests/home.rs::an_external_link_names_one_absolute_path` |
+| `MAN-12` | A `url` table with two paths where one is the other or lies inside it, ASCII case ignored, is `E0129`; an empty one is `E0103`; `asset` beside one is `E0109` | test | `crates/gripsack-manifest/tests/diagnostics.rs::url_parts` |
 | `MAN-13` | `[home] bin` and `[environments.NAME] bin` lower to a `Destination` naming a directory; `/`, `~`, a trailing `/`, `.`, `..`, an empty component and a value that is not a string are refused with the value's span; the commands of the environment are planned in that directory, still as commands, and `~/.local/bin` stated is the default | test | `crates/gripsack-manifest/tests/diagnostics.rs::bin_directory_is_a_destination`, `crates/gripsack-manifest/tests/home.rs::bin_directory_moves_the_commands` |
 
 ## Errors

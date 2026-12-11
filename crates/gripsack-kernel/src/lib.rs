@@ -38,6 +38,7 @@ pub mod glob;
 pub mod layer;
 pub mod lock;
 pub mod mirror;
+pub mod parts;
 pub mod prefix;
 pub mod repair;
 pub mod script_notice;

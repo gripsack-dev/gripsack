@@ -308,9 +308,18 @@ fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> {
             return None;
         }
     };
-    let source = l
-        .string(entry.value, &format!("`{}`", kind.name()))
-        .and_then(|text| source(l, kind, &text.value, text.span));
+    let source = match (kind, entry.value.value) {
+        (Kind::Url, Value::Table(parts)) => self::parts(l, parts),
+        (_, value) => l
+            .string(
+                Node {
+                    value,
+                    span: entry.value.span,
+                },
+                &format!("`{}`", kind.name()),
+            )
+            .and_then(|text| source(l, kind, &text.value, text.span)),
+    };
 
     let (mut version_req, mut asset, mut commands, mut glibc) = (None, None, None, None);
     let (mut with, mut channels) = (Vec::new(), Vec::new());
@@ -407,9 +416,11 @@ fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> {
     // `host` is only taken for a `github` tool, so it is `None` for the others.
     let source = match source? {
         Source::Github { owner, repo, .. } => Source::Github { host, owner, repo },
-        other @ (Source::Conda { .. } | Source::Git { .. } | Source::Url(_) | Source::Path(_)) => {
-            other
-        }
+        other @ (Source::Conda { .. }
+        | Source::Git { .. }
+        | Source::Url(_)
+        | Source::UrlParts(_)
+        | Source::Path(_)) => other,
     };
     Some(Tool {
         source,
@@ -420,6 +431,88 @@ fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> {
         channels,
         glibc,
     })
+}
+
+/// `url = { PATH = "URL", … }`: a tool made of parts (#633). Each path is a
+/// `RelPath` (`E0106`) and each URL an `https` one (`E0104`); two paths
+/// where one is the other or lies inside it, ASCII case ignored, cannot
+/// share one tree (`E0129`, at the second, by the kernel's `parts::clash`,
+/// the decision the store makes); an empty table is `E0103`.
+fn parts(l: &mut Lower, table: Table) -> Option<Source> {
+    let span = table.span;
+    let entries = table.into_entries();
+    if entries.is_empty() {
+        l.report(
+            Diagnostic::new(Code::WrongType, "`url` names no part")
+                .at(span)
+                .help("map each path in the tool's tree to its URL, as in `url = { \"font.ttf\" = \"https://HOST/font.ttf\" }`, or write one URL as a string"),
+        );
+        return None;
+    }
+    let mut parts = Map::new();
+    let mut placed: Vec<(Vec<Vec<u8>>, String, Span)> = Vec::new();
+    let mut clean = true;
+    for entry in entries {
+        let path = match RelPath::new(&entry.key.value) {
+            Ok(path) => Some(path),
+            Err(why) => {
+                l.report(
+                    invalid(Code::InvalidPath, "part path", &entry.key, why)
+                        .help("write a path inside the tool's tree, as in \"fonts/Regular.ttf\""),
+                );
+                None
+            }
+        };
+        let url = l
+            .string(entry.value, &format!("the URL of `{}`", entry.key.value))
+            .and_then(|text| match HttpsUrl::new(&text.value) {
+                Ok(url) => Some(url),
+                Err(why) => {
+                    l.report(
+                        invalid(Code::UnknownSource, "download URL", &text, why)
+                            .help("write `https://HOST/PATH`"),
+                    );
+                    None
+                }
+            });
+        let Some(path) = path else {
+            clean = false;
+            continue;
+        };
+        let components: Vec<Vec<u8>> = path
+            .as_str()
+            .split('/')
+            .map(|component| component.as_bytes().to_vec())
+            .collect();
+        if let Some((_, first, first_span)) = placed
+            .iter()
+            .find(|(other, _, _)| gripsack_kernel::parts::clash(other, &components))
+        {
+            l.report(
+                Diagnostic::new(
+                    Code::DestinationClash,
+                    format!(
+                        "the parts `{first}` and `{}` cannot share one tree",
+                        entry.key.value
+                    ),
+                )
+                .at(entry.key.span)
+                .label(*first_span, "the other part")
+                .note("one is the other or lies inside it, with case ignored: the tree is written on one filesystem and unpacked on another, which may fold case")
+                .help("give each part a path of its own, beside the others"),
+            );
+            clean = false;
+            continue;
+        }
+        placed.push((components, entry.key.value.clone(), entry.key.span));
+        match url {
+            Some(url) => {
+                parts.insert(path, url);
+            }
+            None => clean = false,
+        }
+    }
+    clean.then_some(Source::UrlParts(parts))
 }
 
 /// `host`: the name of a GitHub Enterprise Server (`E0111`).

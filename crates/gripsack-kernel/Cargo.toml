@@ -44,4 +44,5 @@ start_from = [
     "gripsack_kernel::cooldown",
     "gripsack_kernel::repair",
     "gripsack_kernel::script_notice",
+    "gripsack_kernel::parts",
 ]

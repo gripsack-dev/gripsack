@@ -1,0 +1,7 @@
+error[E0109]: `asset` is not valid for a `url` tool
+ --> gripsack.toml:2:126
+  |
+2 | fonts = { url = { "Regular.ttf" = "https://github.com/evilmartians/mono/releases/download/v2.1.0/MartianMono-Regular.ttf" }, asset = ...
+  |                                                                                                                              ^^^^^
+  |
+  = help: remove it; `asset` belongs to `github` tools

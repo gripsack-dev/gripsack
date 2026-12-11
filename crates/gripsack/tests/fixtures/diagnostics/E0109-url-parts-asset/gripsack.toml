@@ -1,0 +1,2 @@
+[tools]
+fonts = { url = { "Regular.ttf" = "https://github.com/evilmartians/mono/releases/download/v2.1.0/MartianMono-Regular.ttf" }, asset = "*.ttf" }

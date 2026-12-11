@@ -114,4 +114,4 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [Deploy a workspace directory as one read-only link](2026-12-05-whole-directory-links.md) | accepted | not-started | [#612](https://github.com/gripsack-dev/gripsack/issues/612) |
 | — | [Deploy a link to an unmanaged absolute path](2026-12-05-external-symlink.md) | accepted | complete | [#613](https://github.com/gripsack-dev/gripsack/issues/613) |
 | — | [State the glibc of the machines that apply an environment](2026-12-06-environment-glibc.md) | accepted | complete | [#632](https://github.com/gripsack-dev/gripsack/issues/632) |
-| — | [One url: tool made of several downloads](2026-12-06-url-tool-parts.md) | accepted | not-started | [#633](https://github.com/gripsack-dev/gripsack/issues/633) |
+| — | [One url: tool made of several downloads](2026-12-06-url-tool-parts.md) | accepted | complete | [#633](https://github.com/gripsack-dev/gripsack/issues/633) |

@@ -377,12 +377,14 @@ fn tool_root(tool: &ResolvedTool, state: &Path, workspace: &Path) -> io::Result<
     }
     match &tool.locked.source {
         Source::Path(path) => Ok(workspace.join(path.as_str())),
-        Source::Github { .. } | Source::Conda { .. } | Source::Git { .. } | Source::Url(_) => {
-            Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("tool `{}` has no tree", tool.name),
-            ))
-        }
+        Source::Github { .. }
+        | Source::Conda { .. }
+        | Source::Git { .. }
+        | Source::Url(_)
+        | Source::UrlParts(_) => Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("tool `{}` has no tree", tool.name),
+        )),
     }
 }
 
