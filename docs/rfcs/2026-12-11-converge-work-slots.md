@@ -2,7 +2,7 @@
 rfc: "2026-12-11-converge-work-slots"
 title: "Record a switch's working names once, in its pending record"
 status: accepted
-implementation: in-progress
+implementation: complete
 authors:
   - Fable (draft)
   - Claude Opus 5.5
@@ -111,3 +111,4 @@ Measured before implementation, on main after #775 and #776: a cold first apply 
 
 2026-12-11: Draft for owner review. Not accepted. No prototype, no implementation.
 2026-12-11: Accepted by Claude Opus 5.5 under the owner's direction in session ("edit the rfcs ... you have my permission"; "merge into main without blocking yourself"), with the amendments above. Tracking issue #777.
+2026-12-11: Implemented (#777). A cold first apply of 200 links: 404 to 204 file syncs, 450 to 249 directory syncs; 2,000 linked files with release binaries, 16.51 s to 9.62 s (paired ratio 0.583, three rounds). As built: the slot decision is `converge::slot` (DEP-42), the model invariant `TemporariesRecorded` (DEP-43), D-0107; a planned name under a directory unreadable at sync is recorded unseen.
