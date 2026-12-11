@@ -96,6 +96,23 @@ pub(super) fn fresh<F: Fs>(
     ))
 }
 
+/// The working name a switch plans for `destination` (D-0107): the first
+/// sixteen hex digits of the SHA-256 of the nonce's text, a zero byte and the
+/// destination's path, in today's `gripsack-kept-TO-HEX` form.
+pub fn planned(work: &str, to: u64, destination: &str) -> io::Result<Name> {
+    let mut bytes = work.as_bytes().to_vec();
+    bytes.push(0);
+    bytes.extend_from_slice(destination.as_bytes());
+    let digest = Sha256::of(&bytes).to_string();
+    let head = digest.get(..16).ok_or(io::ErrorKind::InvalidData)?;
+    Ok(Name::new(format!("gripsack-kept-{to}-{head}"))?)
+}
+
+/// The receipt of a working path: one key for the path, whoever saves it.
+pub(super) fn work_key(aside: &Path) -> String {
+    format!("work-{}", Sha256::of(aside.as_os_str().as_encoded_bytes()))
+}
+
 /// Reported to the user when an operation must not be repeated.
 #[derive(Debug, thiserror::Error)]
 #[error("capture at `{}` was not retried; inspect the source and the planned path `{}` before moving anything by hand", source_path.display(), aside.display())]
@@ -179,9 +196,10 @@ pub fn paths<F: FsRead>(
         beside(fs, home, state, generation, &mut out)?;
     }
     let (root, _) = workspace::directory(fs, state)?;
+    let pending = commit::operation(fs, &root)?;
     if !generations.is_empty()
-        && let Some(from) = commit::operation(fs, &root)?.map(|p| match p {
-            commit::Pending::Number(n) | commit::Pending::Capture { from: n, .. } => n,
+        && let Some(from) = pending.as_ref().map(|p| match p {
+            commit::Pending::Number(n) | commit::Pending::Capture { from: n, .. } => *n,
         })
         && from != 0
     {
@@ -189,9 +207,51 @@ pub fn paths<F: FsRead>(
         let previous = super::read_generation(fs, &dir, from).map_err(io::Error::other)?;
         beside(fs, home, state, &previous, &mut out)?;
     }
+    let mut named = BTreeMap::new();
+    if let Some(commit::Pending::Capture {
+        from,
+        to,
+        work: Some(work),
+        ..
+    }) = &pending
+    {
+        let dir = fs.open_dir(&root, &Name::new("generations")?)?;
+        let mut work_list = vec![super::read_generation(fs, &dir, *to).map_err(io::Error::other)?];
+        if *from != 0 {
+            work_list.push(super::read_generation(fs, &dir, *from).map_err(io::Error::other)?);
+        }
+        for generation in &work_list {
+            for slot in &generation.slots {
+                let Some(served) = slot.served() else {
+                    continue;
+                };
+                let place = Place::new(home, state, &slot.destination, &served)?;
+                let leaf = planned(work, *to, &slot.destination)?;
+                let (reached, parent) = match dirs.reach(fs, &place.parent) {
+                    Ok(Some(found)) => found,
+                    Ok(None) => continue,
+                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                        named.insert(
+                            place.parent.join(leaf.as_path()),
+                            format!(
+                                "Cannot inspect working path beside {}; inspect by hand",
+                                slot.destination
+                            ),
+                        );
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
+                if present(fs, &reached, &leaf)? {
+                    named.insert(parent.join(leaf.as_path()), working_text(&slot.destination));
+                }
+            }
+        }
+    }
     for destination in out.values_mut() {
         *destination = format!("Unverified sibling beside {destination}; inspect by hand");
     }
+    out.extend(named);
     let receipts = match fs.open_dir(&root, &Name::new(DIRECTORY)?) {
         Ok(dir) => dir,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(out),
@@ -207,7 +267,7 @@ pub fn paths<F: FsRead>(
                 let leaf = Name::new(aside.file_name().ok_or(io::ErrorKind::InvalidData)?)?;
                 match dirs.reach(fs, parent) {
                     Ok(Some((dir, _))) if present(fs, &dir, &leaf)? => {
-                        out.insert(aside, format!("Working path beside {destination}; inspect by hand. A private archive, if recorded, may differ"));
+                        out.insert(aside, working_text(&destination));
                     }
                     Ok(_) => (),
                     Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
@@ -239,4 +299,10 @@ pub fn paths<F: FsRead>(
         }
     }
     Ok(out)
+}
+
+fn working_text(destination: &str) -> String {
+    format!(
+        "Working path beside {destination}; inspect by hand. A private archive, if recorded, may differ"
+    )
 }

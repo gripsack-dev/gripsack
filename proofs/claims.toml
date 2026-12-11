@@ -40,6 +40,16 @@ mutants = ["capture-before-intent-sync", "capture-without-consent", "capture-rep
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/converge.rs"
+function = "slot"
+lean = "gripsack_kernel.converge.slot"
+theorems = ["Gripsack.Kernel.Converge.slot_spec"]
+total = "Gripsack.Kernel.Converge.slot_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["slot-reuses-occupied"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/converge.rs"
 function = "record"
 lean = "gripsack_kernel.converge.record"
 theorems = ["Gripsack.Kernel.Converge.record_spec"]

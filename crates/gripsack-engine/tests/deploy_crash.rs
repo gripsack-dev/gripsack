@@ -1300,10 +1300,14 @@ fn a_retarget_that_races_an_external_take_over_is_kept() {
         take_over(fs, &external_second()).unwrap();
     });
     let fs = initial.snapshot();
+    // Opening the directory is an operation the dry run did not make: count
+    // it, so that the write lands right before the exchange of the dry run.
+    let bin = dir(&fs, &home(".local/bin")).unwrap();
+    let at = at + fs.operations().len() - initial.operations().len();
     fs.inject(
         at,
         ExternalWrite {
-            dir: dir(&fs, &home(".local/bin")).unwrap(),
+            dir: bin,
             name: name("clangd"),
             bytes: b"edited\n".to_vec(),
             permissions: Permissions::new(0o755),
@@ -1472,4 +1476,211 @@ fn nested_generation_power_loss() {
     )
     .unwrap_or_else(|error| panic!("{error}"));
     assert!(explored.images > explored.cuts, "{explored:?}");
+}
+
+/// What `pending` says of a switch: its target and its nonce for working
+/// names, when it is the JSON form that carries one (D-0107).
+fn nonce(fs: &MemFs) -> Option<(u64, String)> {
+    let Found::File(bytes, _) = found(fs, &format!("{STATE}/pending")) else {
+        return None;
+    };
+    let text = String::from_utf8(bytes).ok()?;
+    let after = |key: &str| text.split_once(key).map(|(_, rest)| rest.to_owned());
+    let to = after("\"to\":")?
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>()
+        .parse()
+        .ok()?;
+    let work = after("\"work\":\"")?.chars().take(16).collect();
+    Some((to, work))
+}
+
+/// The paths a switch planned for its working slots: one per destination of
+/// the generation `current` names, which is the switch's target.
+fn planned_paths(fs: &MemFs) -> Vec<String> {
+    let Some((to, work)) = nonce(fs) else {
+        return Vec::new();
+    };
+    let state = Path::new(STATE);
+    let Some((number, generation)) = deploy::current(fs, state).unwrap() else {
+        return Vec::new();
+    };
+    if number != to {
+        return Vec::new();
+    }
+    generation
+        .slots
+        .iter()
+        .map(|slot| {
+            let leaf = deploy::retained::planned(&work, to, &slot.destination).unwrap();
+            let at = home(slot.destination.strip_prefix("~/").unwrap());
+            let (parent, _) = at.rsplit_once('/').unwrap();
+            format!("{parent}/{}", leaf.as_os_str().to_string_lossy())
+        })
+        .collect()
+}
+
+/// Under a kill and under every power loss, from the first apply and from
+/// a second generation that exchanges, creates and withdraws: recovery
+/// settles on the old or the new home, each slot a cut left is unchanged and
+/// reported by `status` and `doctor`, and a first apply cut anywhere between
+/// the sync of `pending` and its first command recovers forward (D-0107).
+// claim: DEP-43
+#[test]
+fn planned_names_survive_every_cut() {
+    let initial = initial();
+    let references = references(&initial, &second());
+    let explored = explore(
+        &initial,
+        CrashKinds::Both,
+        PendingBound(14),
+        |fs| {
+            take_over(fs, &second())
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
+        },
+        |image, _| old_or_new(&image, &references).map(|_| ()),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.images > explored.cuts, "{explored:?}");
+
+    let empty = world();
+    let new = empty.snapshot();
+    apply(&new, &first()).unwrap();
+    let references = [view(&empty), view(&new)];
+    let explored = explore(
+        &empty,
+        CrashKinds::Both,
+        PendingBound(14),
+        |fs| {
+            apply(fs, &first())
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
+        },
+        |image, _| {
+            let had = nonce(&image).is_some();
+            let (settled, _) = recovered(&image).map_err(|error| format!("recovery: {error}"))?;
+            let index = usize::from(settled.current().is_some());
+            ensure(!had || index == 1, || {
+                "a pending that was written did not recover forward".into()
+            })?;
+            let mut got = view(&image);
+            got.retain(|(path, _, _)| !temporaries(&image).contains(path));
+            ensure(Some(&got) == references.get(index), || {
+                format!("settled on {:?}: {got:?}", settled.current())
+            })?;
+            ensure(matches!(phase(&image), Phase::Settled { .. }), || {
+                "not settled".into()
+            })
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.images > explored.cuts, "{explored:?}");
+}
+
+/// A planned name that something stands under is never used, cleared or
+/// moved: whatever is put there between the commit and the recovery is
+/// there afterwards, reported, and the destination still converges.
+// claim: DEP-43
+#[test]
+fn an_occupied_planned_name_is_left_alone() {
+    let initial = initial();
+    let stranger: &[u8] = b"not ours\n";
+    let mut met = 0;
+    explore(
+        &initial,
+        CrashKinds::Kill,
+        PendingBound::default(),
+        |fs| {
+            take_over(fs, &second())
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
+        },
+        |image, _| {
+            let planned = planned_paths(&image);
+            let before = slots(&image);
+            for path in &planned {
+                if found(&image, path) == Found::Nothing {
+                    write(&image, path, stranger, 0o600);
+                }
+            }
+            let (settled, _) = recovered(&image).map_err(|error| format!("recovery: {error}"))?;
+            if planned.is_empty() {
+                return Ok(());
+            }
+            met += 1;
+            ensure(settled.current() == Some(2), || {
+                format!("settled on {:?}", settled.current())
+            })?;
+            matches_generation(&image, 2)?;
+            for path in &planned {
+                let at = found(&image, path);
+                ensure(
+                    before.contains_key(path)
+                        || at == Found::File(stranger.to_vec(), 0o600)
+                        || at == Found::Nothing,
+                    || format!("{path} holds {at:?}"),
+                )?;
+            }
+            let (status, doctor) = reports(&image);
+            for path in &planned {
+                if found(&image, path) != Found::Nothing {
+                    for report in [&status, &doctor] {
+                        ensure(report.contains_key(Path::new(path)), || {
+                            format!("{path} was not reported: {report:?}")
+                        })?;
+                    }
+                }
+            }
+            Ok(())
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(met > 5, "{met} cuts had a planned name");
+}
+
+/// An exchange the crashed run finished leaves its old content under the
+/// planned name of a destination that recovery does not visit again. When
+/// recovery completes, that path has a receipt of its own, so that `status`
+/// names it as a working path after `pending` is gone.
+// claim: DEP-43
+#[test]
+fn a_temporary_of_a_finished_destination_is_recorded_before_pending_goes() {
+    let initial = initial();
+    let update = Plan::new()
+        .link("~/.a", b"a1\n")
+        .copy("~/.b", b"b2\n", false)
+        .block("~/.profile", b"x1\n");
+    let mut left = 0;
+    explore(
+        &initial,
+        CrashKinds::Both,
+        PendingBound(14),
+        |fs| {
+            apply(fs, &update)
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
+        },
+        |image, _| {
+            let before = temporaries(&image);
+            recovered(&image).map_err(|error| format!("recovery: {error}"))?;
+            ensure(matches!(phase(&image), Phase::Settled { .. }), || {
+                "not settled".into()
+            })?;
+            let (status, _) = reports(&image);
+            for path in temporaries(&image) {
+                if before.contains(&path) {
+                    left += 1;
+                    let text = status.get(Path::new(&path)).cloned().unwrap_or_default();
+                    ensure(text.starts_with("Working path"), || {
+                        format!("{path} is not recorded by a receipt: {text:?}")
+                    })?;
+                }
+            }
+            Ok(())
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(left > 0, "no cut left a temporary behind");
 }

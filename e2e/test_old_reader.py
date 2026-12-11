@@ -313,6 +313,32 @@ def url_parts_lock(sandbox: Path) -> Dots:
     return dots
 
 
+# #777: working names planned in `pending`. An apply killed in converge leaves
+# `pending` in its JSON form with `work`, and what an exchange took out under a
+# planned name beside its destination. A 1.0.4 reader sees a capture form with no
+# captures and ignores `work` (an untagged enum, no `deny_unknown_fields`): its
+# `status` and `doctor` read the state without changing it, and its `apply`
+# recovers and removes `pending` (docs/spec/deploy.md, "Working names", D-0107).
+WORK_NONCE = "0123456789abcdef"
+
+
+def planned_work(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    name = hashlib.sha256(WORK_NONCE.encode() + b"\0" + b"~/.x").hexdigest()[:16]
+    leftover = dots.home / f"gripsack-kept-1-{name}"
+    leftover.write_text("what the exchange took out\n")
+    pending = dots.state / "pending"
+    pending.write_text(f'{{"from":0,"to":1,"captures":[],"work":"{WORK_NONCE}"}}')
+    pending.chmod(0o600)
+    return dots
+
+
+def _recovered(dots: Dots) -> None:
+    assert not (dots.state / "pending").exists(), "the old binary did not recover"
+    assert (dots.home / ".x").is_symlink()
+    assert any(path.name.startswith("gripsack-kept-1-") for path in dots.home.iterdir()), "the leftover was removed"
+
+
 # claim: LOCK-22
 CASES = (
     Case("reads-1.0-state", 726, plain_home, (
@@ -374,6 +400,12 @@ CASES = (
         Step(("status",), before=_env_glibc_removed),
         Step(("plan", "--check")),
         Step(("check",)),
+    )),
+    Case("planned-work-names", 777, planned_work, (
+        Step(("status",)),
+        Step(("doctor",)),
+        Step(("apply", "--yes"), changes=True, after=_recovered),
+        Step(("plan", "--check")),
     )),
     Case("url-parts-manifest", 633, url_parts_table, tuple(
         Step(args, exit=2, code="E0103") for args in (("check",), ("plan",), ("apply", "--yes"))

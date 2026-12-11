@@ -36,6 +36,25 @@ use crate::deploy::{
 use crate::ids::{DestId, Digest};
 use alloc::vec::Vec;
 
+/// Where a destination's temporary goes.
+pub enum Slot {
+    /// The name the switch planned for this destination, recorded in `pending`.
+    Planned,
+    /// A fresh name, with a receipt of its own.
+    Fresh,
+}
+
+/// claim: DEP-42
+/// The planned name is used exactly when the switch planned one and nothing
+/// stands under it; an occupied name is never used.
+pub fn slot(planned: bool, vacant: bool) -> Slot {
+    if planned && vacant {
+        Slot::Planned
+    } else {
+        Slot::Fresh
+    }
+}
+
 /// How often a destination is observed again after `Exists` or `Missing`.
 pub const RETRIES: u8 = 3;
 

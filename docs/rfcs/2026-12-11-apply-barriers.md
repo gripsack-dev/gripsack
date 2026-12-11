@@ -2,7 +2,7 @@
 rfc: "2026-12-11-apply-barriers"
 title: "Fewer barriers in a changed apply: look up before staging, sync each directory once, seal before naming"
 status: accepted
-implementation: in-progress
+implementation: complete
 authors:
   - Fable (draft)
   - Claude Opus 5.5
@@ -12,8 +12,7 @@ issue: "https://github.com/gripsack-dev/gripsack/issues/649"
 milestone: "Performance: latency after 1.0"
 supersedes: []
 superseded_by: []
-blocked_on:
-  - "Step 1 ships only after the cold first-apply control, re-run as described under Evidence"
+blocked_on: []
 ---
 
 # RFC: Fewer barriers in a changed apply: look up before staging, sync each directory once, seal before naming
@@ -155,3 +154,4 @@ Finish line: the count tests show 2 sync calls per missing linked home object an
 - 2026-12-11: Accepted by Claude Opus 5.5 under the owner's direction in session ("this is our project and we are the main users so no need to ask for permissions from anyone"). Step 1 is accepted on the condition that its cold first-apply control passes as stated under Evidence; step 3 as written, with a refused rename an error.
 - 2026-12-11: Step 1 merged (#775): cold first apply unchanged (paired ratio 1.000 over 7 rounds), one edit among 2,000 links 5.80 to 0.94 s.
 - 2026-12-11: Step 3 implemented without `admission::plan`: the per-object choice is `admission::decide` (`STORE-20`), the batch order is `models/PublicationBatch.tla` (`STORE-21`, D-0106). The `stale_barrier` mutant is not separate: a barrier is a snapshot of the names, so one taken before the last name is `early_generation`.
+- 2026-12-11: Step 3 merged (#776): cold first apply 20.37 s to 17.12 s on 2,000 links (paired ratio 0.873, three rounds). All three steps are in; implementation complete. The remaining receipt barriers are RFC 2026-12-11-converge-work-slots (#777).
