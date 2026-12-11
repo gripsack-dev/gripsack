@@ -9,12 +9,19 @@ mod support;
 
 use gripsack_engine::fetch::download::Fetch;
 use gripsack_engine::lock::driver::{Mode, Request};
-use gripsack_engine::port::{MemFs, MemNet, MemSpawn, NetError, Status};
+use gripsack_engine::lock::github::{ListError, Repository};
+use gripsack_engine::port::{
+    Credentials, MemFs, MemNet, MemSpawn, Net, NetError, NetLimits, Status,
+};
 use gripsack_engine::store::Sha256;
 use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::diag::{Code, FileId};
 use gripsack_manifest::lock::{self, Fact, Lock};
+use gripsack_manifest::names::{Owner, Repo};
+use std::io::Cursor;
 use std::sync::Arc;
+use std::sync::Mutex;
+use std::time::Duration;
 use support::world::{
     Listed, RELEASES, World, asset_url, codes, elf, file, gnu, gz, host, releases,
 };
@@ -1282,4 +1289,205 @@ fn an_environment_is_prepared_from_a_lock_with_strip() {
     assert_eq!(other, tree);
     assert_eq!(net.asked_for_bytes(), [route]);
     assert_eq!(net.authorized(), [(route.to_owned(), 0)]);
+}
+
+/// A `MemNet` whose answer to page `n` of `o/r` arrives after `delay(n)`, so
+/// the pages answer in an order the test chooses.
+struct Paced<F: Fn(usize) -> Duration + Sync> {
+    inner: MemNet,
+    delay: F,
+    asked: Mutex<Vec<usize>>,
+}
+
+impl<F: Fn(usize) -> Duration + Sync> Net for Paced<F> {
+    type Body = Cursor<Vec<u8>>;
+
+    fn get(
+        &self,
+        url: &str,
+        token: Option<usize>,
+        mirrors: &[Rule],
+        limits: NetLimits,
+    ) -> Result<Self::Body, NetError> {
+        let page = url
+            .rsplit_once("page=")
+            .and_then(|(_, n)| n.parse::<usize>().ok())
+            .unwrap_or(0);
+        self.asked.lock().unwrap().push(page);
+        std::thread::sleep((self.delay)(page));
+        self.inner.get(url, token, mirrors, limits)
+    }
+
+    fn get_bytes(
+        &self,
+        url: &str,
+        token: Option<usize>,
+        mirrors: &[Rule],
+        limits: NetLimits,
+    ) -> Result<Self::Body, NetError> {
+        self.inner.get_bytes(url, token, mirrors, limits)
+    }
+
+    fn tokens(&self) -> &[String] {
+        self.inner.tokens()
+    }
+
+    fn credentials(&self) -> &Credentials {
+        self.inner.credentials()
+    }
+}
+
+fn page_url(page: usize) -> String {
+    format!("https://api.github.com/repos/o/r/releases?per_page=100&page={page}")
+}
+
+/// The tags `r{first}` to `r{first + count - 1}` as one page's answer.
+fn page_of(first: usize, count: usize) -> String {
+    let tags: Vec<String> = (first..first + count).map(|n| format!("r{n}")).collect();
+    let listed: Vec<Listed<'_>> = tags
+        .iter()
+        .map(|tag| Listed {
+            tag,
+            prerelease: false,
+            assets: &[],
+        })
+        .collect();
+    releases(&listed)
+}
+
+/// `full` full pages and one of `last` releases, newest first, answered by
+/// page `n` after `delay(n)`. `changes` replaces answers: a status or a body.
+fn history<F: Fn(usize) -> Duration + Sync>(
+    full: usize,
+    last: usize,
+    delay: F,
+    changes: &[(usize, Result<&str, u16>)],
+) -> Paced<F> {
+    let mut inner = MemNet::new();
+    for page in 1..=full {
+        inner = inner.serve(&page_url(page), page_of((page - 1) * 100, 100));
+    }
+    inner = inner.serve(&page_url(full + 1), page_of(full * 100, last));
+    for (page, change) in changes {
+        inner = match change {
+            Ok(body) => inner.serve(&page_url(*page), *body),
+            Err(code) => inner.status(&page_url(*page), *code),
+        };
+    }
+    Paced {
+        inner,
+        delay,
+        asked: Mutex::new(Vec::new()),
+    }
+}
+
+fn listing<N: Net>(net: &N, width: usize) -> Result<Vec<String>, ListError> {
+    let (owner, repo) = (Owner::new("o").unwrap(), Repo::new("r").unwrap());
+    let repository = Repository {
+        host: None,
+        owner: &owner,
+        repo: &repo,
+    };
+    let limits = NetLimits {
+        bytes: 1 << 20,
+        time: Duration::from_secs(5),
+    };
+    repository
+        .list(net, &[], limits, width)
+        .map(|found| found.into_iter().map(|release| release.tag).collect())
+}
+
+fn ms(n: u64) -> Duration {
+    Duration::from_millis(n)
+}
+
+// claim: LOCK-23
+#[test]
+fn pages_answered_out_of_order_list_the_releases_the_serial_reading_lists() {
+    let expected: Vec<String> = (0..407).map(|n| format!("r{n}")).collect();
+    // Later pages answer first.
+    let net = history(4, 7, |page| ms(60 / page as u64), &[]);
+    for width in [1, 2, 3, 4, 9] {
+        assert_eq!(listing(&net, width).unwrap(), expected, "width {width}");
+    }
+    // Earlier pages answer first.
+    let net = history(4, 7, |page| ms(3 * page as u64), &[]);
+    assert_eq!(listing(&net, 4).unwrap(), expected);
+}
+
+// claim: LOCK-23
+#[test]
+fn the_last_page_is_listed_whatever_the_width() {
+    // A last page of one release, and a history of whole pages, which ends
+    // on an empty page.
+    let one = history(2, 1, |_| Duration::ZERO, &[]);
+    let whole = history(3, 0, |_| Duration::ZERO, &[]);
+    for width in [1, 2, 3, 4, 8] {
+        let tags = listing(&one, width).unwrap();
+        assert_eq!(tags.len(), 201, "width {width}");
+        assert_eq!(tags.last().map(String::as_str), Some("r200"));
+        assert_eq!(listing(&whole, width).unwrap().len(), 300, "width {width}");
+    }
+}
+
+// claim: LOCK-23
+#[test]
+fn a_history_is_read_to_ten_pages_and_no_further() {
+    let net = history(12, 0, |_| Duration::ZERO, &[]);
+    for width in [1, 4, 16] {
+        net.asked.lock().unwrap().clear();
+        assert_eq!(listing(&net, width).unwrap().len(), 1000, "width {width}");
+        let mut asked = net.asked.lock().unwrap().clone();
+        asked.sort_unstable();
+        assert_eq!(asked, (1..=10).collect::<Vec<_>>(), "width {width}");
+    }
+}
+
+// claim: LOCK-23
+#[test]
+fn the_error_of_the_lowest_page_is_the_one_reported() {
+    let slow_second = |page| ms(if page == 2 { 40 } else { 0 });
+    for width in [1, 2, 4] {
+        // Page 3 fails at once, page 2 later: page 2's error is reported.
+        let net = history(5, 1, slow_second, &[(2, Err(502)), (3, Err(503))]);
+        match listing(&net, width).unwrap_err() {
+            ListError::Request { url, source, .. } => {
+                assert_eq!(url, page_url(2), "width {width}");
+                assert!(matches!(source, NetError::Status { code: 502, .. }));
+            }
+            other @ ListError::Answer { .. } => panic!("{other}"),
+        }
+        // A page that is not a list is the answer's error, in page order.
+        let net = history(5, 1, slow_second, &[(2, Ok("{}")), (4, Err(500))]);
+        match listing(&net, width).unwrap_err() {
+            ListError::Answer { url, .. } => assert_eq!(url, page_url(2), "width {width}"),
+            other @ ListError::Request { .. } => panic!("{other}"),
+        }
+    }
+    // The serial reading never asks for what follows a short page, so a
+    // failure there is not the list's failure.
+    for width in [1, 2, 4, 8] {
+        let net = history(2, 5, |_| Duration::ZERO, &[(5, Err(500))]);
+        assert_eq!(listing(&net, width).unwrap().len(), 205, "width {width}");
+    }
+}
+
+// claim: LOCK-23
+#[test]
+fn a_lookup_wastes_fewer_requests_than_its_width() {
+    for (full, last, width) in [
+        (0, 5, 4),
+        (1, 5, 4),
+        (2, 5, 4),
+        (5, 1, 3),
+        (3, 0, 2),
+        (2, 5, 1),
+    ] {
+        let net = history(full, last, |_| Duration::ZERO, &[]);
+        listing(&net, width).unwrap();
+        let asked = net.asked.lock().unwrap().len();
+        let pages = full + 1;
+        assert!(asked >= pages, "{full} {last} {width}");
+        assert!(asked < pages + width, "{full} {last} {width}: {asked}");
+    }
 }

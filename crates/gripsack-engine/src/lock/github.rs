@@ -165,39 +165,95 @@ impl Repository<'_> {
         )
     }
 
-    /// Every release of the repository, newest first, through the mirrors:
-    /// page after page until one is not full.
+    /// One page, read and parsed: the releases it lists and how many entries
+    /// it had.
+    fn page<N: Net>(
+        &self,
+        net: &N,
+        mirrors: &[Rule],
+        bounds: NetLimits,
+        page: usize,
+    ) -> Result<(Vec<Release>, usize), ListError> {
+        let upstream = self.releases(page);
+        let url = routed(mirrors, &upstream);
+        let token = bearer(url.as_bytes(), net.tokens());
+        let request = |source| ListError::Request {
+            url: url.clone(),
+            source,
+            via: via(mirrors, &upstream),
+        };
+        let mut body = net.get(&url, token, mirrors, bounds).map_err(request)?;
+        let mut bytes = Vec::new();
+        body.read_to_end(&mut bytes)
+            .map_err(|error| request(NetError::Other(error)))?;
+        parse(&bytes).map_err(|error| ListError::Answer {
+            url: url.clone(),
+            reason: error.to_string(),
+        })
+    }
+
+    /// Every release of the repository, newest first, through the mirrors.
+    ///
+    /// Page 1 is read alone; the API does not say how many pages follow, so
+    /// the rest are asked for `width` at a time, and the answers are taken in
+    /// page order exactly as one request after another would take them: the
+    /// list ends at the first page that is not full, and the error reported
+    /// is that of the lowest page the serial reading would have reached.
+    /// Answers past the first short page, and errors of such pages, are
+    /// dropped. At most `width - 1` requests are wasted, each past the last
+    /// page (which answers `[]`). `width` is the share of the command's
+    /// four-request window this lookup may use (`1` reads serially). Never
+    /// stops on a match: the API orders by creation, not by version.
     pub fn list<N: Net>(
         &self,
         net: &N,
         mirrors: &[Rule],
         limits: NetLimits,
+        width: usize,
     ) -> Result<Vec<Release>, ListError> {
         let bounds = NetLimits {
             bytes: limits.bytes.min(PAGE_BYTES),
             time: limits.time,
         };
-        let mut releases = Vec::new();
-        for page in 1..=PAGES {
-            let upstream = self.releases(page);
-            let url = routed(mirrors, &upstream);
-            let token = bearer(url.as_bytes(), net.tokens());
-            let request = |source| ListError::Request {
-                url: url.clone(),
-                source,
-                via: via(mirrors, &upstream),
+        let (mut releases, listed) = self.page(net, mirrors, bounds, 1)?;
+        if listed < PER_PAGE {
+            return Ok(releases);
+        }
+        let pages: Vec<usize> = (2..=PAGES).collect();
+        for batch in pages.chunks(width.max(1)) {
+            let answers: Vec<_> = if let [page] = batch {
+                vec![self.page(net, mirrors, bounds, *page)]
+            } else {
+                std::thread::scope(|scope| {
+                    let started: Vec<_> = batch
+                        .iter()
+                        .map(|&page| {
+                            std::thread::Builder::new()
+                                .spawn_scoped(scope, move || self.page(net, mirrors, bounds, page))
+                                .map_err(|_| page)
+                        })
+                        .collect();
+                    started
+                        .into_iter()
+                        .map(|worker| match worker {
+                            Ok(handle) => handle.join().unwrap_or_else(|_| {
+                                Err(ListError::Answer {
+                                    url: String::from("the release list"),
+                                    reason: String::from("a page worker stopped"),
+                                })
+                            }),
+                            // The OS declined a thread: read that page here.
+                            Err(page) => self.page(net, mirrors, bounds, page),
+                        })
+                        .collect()
+                })
             };
-            let mut body = net.get(&url, token, mirrors, bounds).map_err(request)?;
-            let mut bytes = Vec::new();
-            body.read_to_end(&mut bytes)
-                .map_err(|error| request(NetError::Other(error)))?;
-            let (found, listed) = parse(&bytes).map_err(|error| ListError::Answer {
-                url: url.clone(),
-                reason: error.to_string(),
-            })?;
-            releases.extend(found);
-            if listed < PER_PAGE {
-                break;
+            for answer in answers {
+                let (found, listed) = answer?;
+                releases.extend(found);
+                if listed < PER_PAGE {
+                    return Ok(releases);
+                }
             }
         }
         Ok(releases)
