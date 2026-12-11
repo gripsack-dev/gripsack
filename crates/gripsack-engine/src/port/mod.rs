@@ -283,6 +283,15 @@ pub trait Fs: FsRead + Sync {
     /// S2 file barrier: the file's bytes and mode are durable.
     fn sync_file(&self, file: &Self::File) -> io::Result<()>;
 
+    /// S2 file barrier for several files: each one's bytes and mode are
+    /// durable when this returns, as if [`Fs::sync_file`] had been called on
+    /// each in turn, and none is ordered before another (#770). The default
+    /// does exactly that; an adapter over a real disk may overlap them, so
+    /// that one journal commit carries many.
+    fn sync_files(&self, files: &[Self::File]) -> io::Result<()> {
+        files.iter().try_for_each(|file| self.sync_file(file))
+    }
+
     /// S2 namespace barrier: this directory's entries and mode are durable.
     fn sync_dir(&self, dir: &Self::Dir) -> io::Result<()>;
 

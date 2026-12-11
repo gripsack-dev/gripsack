@@ -238,3 +238,46 @@ fn a_taken_name_keeps_the_object_there() {
     assert!(!object::leftovers(&home, &fs).unwrap());
     finished(&fs).unwrap();
 }
+
+/// A tree of more files than one batch of barriers (#770): every file is
+/// synced, at its final mode, before the tree has its name.
+#[test]
+fn every_file_of_a_large_tree_is_synced_before_its_name() {
+    use gripsack_engine::port::{Boundary, Fs, FsRead, Name, Permissions};
+    use gripsack_engine::store::{Area, object};
+    let fs = MemFs::new();
+    let home = home(&fs).unwrap();
+    let staged = object::stage_beside(&home, Area::Shared, &fs).unwrap();
+    let sub = Name::new("sub").unwrap();
+    fs.create_dir(staged.root(), &sub, Permissions::new(0o700))
+        .unwrap();
+    let inner = fs.open_dir(staged.root(), &sub).unwrap();
+    for i in 0..600 {
+        let dir = if i % 2 == 0 { staged.root() } else { &inner };
+        let mut file = fs
+            .create_file(
+                dir,
+                &Name::new(format!("f{i}")).unwrap(),
+                Permissions::new(0o600),
+            )
+            .unwrap();
+        fs.write(&mut file, format!("{i}\n").as_bytes()).unwrap();
+    }
+    let from = fs.trace().len();
+    let sealed = object::seal_closed(staged, &home, &fs).unwrap();
+    object::name_beside(sealed, Area::Shared, &home, &fs).unwrap();
+    let trace = fs.trace();
+    let named = trace
+        .iter()
+        .skip(from)
+        .position(|event| event.boundary == Boundary::TreePublish)
+        .unwrap();
+    let synced = trace
+        .iter()
+        .skip(from)
+        .take(named)
+        .filter(|event| event.boundary == Boundary::FileSync)
+        .count();
+    assert_eq!(synced, 600);
+    finished(&fs).unwrap();
+}
