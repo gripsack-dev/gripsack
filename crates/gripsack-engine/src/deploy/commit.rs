@@ -1,8 +1,9 @@
 //! Spec: docs/spec/deploy.md
 //!
 //! The phase on disk and the commit. `pending` holds the number of the
-//! generation being left (`0` for none) and is written under another name
-//! and renamed, so it is whole or absent; `current` is a link to
+//! generation being left (`0` for none), or for an apply the JSON that also
+//! carries its consents, admissions and nonce for working names, and is
+//! written under another name and renamed, so it is whole or absent; `current` is a link to
 //! `generations/N`, replaced by rename. Each is synced, with the state
 //! directory, before the step that relies on it (Durability): `pending`
 //! before `current` is renamed, `current` before converge's first command.
@@ -75,6 +76,11 @@ pub(super) enum Pending {
             skip_serializing_if = "super::generation::Admissions::is_empty"
         )]
         admissions: super::generation::Admissions,
+        /// The switch's nonce, 16 hex digits: it names the working slot of
+        /// every destination (`retained::planned`). An apply draws one;
+        /// rollback, repair and records written before it have none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        work: Option<String>,
     },
 }
 
@@ -149,6 +155,17 @@ pub fn floor<F: FsRead>(fs: &F, generations: &F::Dir) -> io::Result<Option<u64>>
 ///
 /// What the port refuses.
 pub fn replace<F: Fs>(fs: &F, dir: &F::Dir, target: &str, bytes: &[u8]) -> io::Result<()> {
+    put(fs, dir, target, bytes)?;
+    fs.sync_dir(dir)
+}
+
+/// [`replace`] without the sync of the directory: the caller syncs it once
+/// after the last file it put there.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn put<F: Fs>(fs: &F, dir: &F::Dir, target: &str, bytes: &[u8]) -> io::Result<()> {
     let fresh = name(&format!("{target}.new"))?;
     match fs.unlink(dir, &fresh) {
         Ok(()) => {}
@@ -159,8 +176,7 @@ pub fn replace<F: Fs>(fs: &F, dir: &F::Dir, target: &str, bytes: &[u8]) -> io::R
     fs.write(&mut file, bytes)?;
     fs.set_mode(&file, FILE)?;
     fs.sync_file(&file)?;
-    fs.rename(dir, &fresh, dir, &name(target)?)?;
-    fs.sync_dir(dir)
+    fs.rename(dir, &fresh, dir, &name(target)?)
 }
 
 /// Write `pending` as `number`, whole, and sync it.
@@ -215,9 +231,7 @@ pub fn commit<F: Fs>(
     fs: &F,
     layout: &Layout<F::Dir>,
 ) -> Result<Converging, DeployError> {
-    if staged.captures.is_empty() && staged.admissions.is_empty() {
-        return switch(fs, layout, staged.from, staged.to);
-    }
+    let work = format!("{:016x}", fs.scratch_nonce()?);
     let from = staged.from.unwrap_or(0);
     let to = staged.to;
     let pending = Pending::Capture {
@@ -225,6 +239,7 @@ pub fn commit<F: Fs>(
         to,
         captures: staged.captures,
         admissions: staged.admissions,
+        work: Some(work),
     };
     replace(
         fs,

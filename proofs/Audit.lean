@@ -171,6 +171,7 @@ def claims : List Name := [
   ``Gripsack.Kernel.Converge.step_records_before_leaving,
   ``Gripsack.Kernel.Converge.step_clears_after_sync,
   ``Gripsack.Kernel.Converge.step_writes_as_decided,
+  ``Gripsack.Kernel.Converge.slot_spec,
   ``Gripsack.Kernel.Cooldown.replace_spec,
   ``Gripsack.Kernel.Prefix.skip_iff,
   ``Gripsack.Kernel.Prefix.files_spec,

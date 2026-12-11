@@ -181,6 +181,8 @@ struct Interpreter<'a, 'g, F: Fs> {
     /// A directory return must never be moved or removed by Keep.
     directory_return: Cell<bool>,
     work: Vec<(String, Name, Rc<F::Dir>)>,
+    /// The switch's nonce: the name of every destination's working slot.
+    nonce: Option<String>,
     report: RefCell<ConvergeReport>,
 }
 
@@ -199,12 +201,13 @@ pub fn run<F: Fs, S: Spawn>(
     entering: u64,
     task: Task<'_>,
 ) -> Result<ConvergeReport, DeployError> {
-    let (mut requests, admissions): (BTreeMap<_, _>, _) =
+    let (mut requests, admissions, nonce): (BTreeMap<_, _>, _, _) =
         match super::commit::operation(caps.fs, &layout.dir)? {
             Some(super::commit::Pending::Capture {
                 to,
                 captures,
                 admissions,
+                work,
                 ..
             }) if to == entering => (
                 captures
@@ -212,8 +215,9 @@ pub fn run<F: Fs, S: Spawn>(
                     .map(|r| (r.archive.destination.clone(), r))
                     .collect(),
                 admissions,
+                work,
             ),
-            _ => (BTreeMap::new(), generation::Admissions::new()),
+            _ => (BTreeMap::new(), generation::Admissions::new(), None),
         };
     let interned = Interned::new(from.into_iter().chain(Some(to)));
     let mut turns = Vec::new();
@@ -245,6 +249,7 @@ pub fn run<F: Fs, S: Spawn>(
         spliced: Cell::new(None),
         directory_return: Cell::new(false),
         work: Vec::new(),
+        nonce,
         report: RefCell::new(ConvergeReport::default()),
     };
     let (mut machine, mut command) = converge::start(from_manifest, to_manifest);
@@ -365,24 +370,40 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         let Some((dir, parent)) = self.dirs.reach(self.fs, &turn.place.parent)? else {
             return Ok(());
         };
-        let name = retained::fresh(self.fs, &dir, self.entering, &turn.place.name)?;
-        let aside = parent.join(name.as_path());
-        let key = format!("work-{}", Sha256::of(aside.as_os_str().as_encoded_bytes()));
-        retained::save(
-            self.fs,
-            &self.layout.captures,
-            &key,
-            &Receipt::Work {
-                destination: turn.destination().to_owned(),
-                aside,
-            },
-        )?;
+        let planned = match &self.nonce {
+            Some(nonce) => Some(retained::planned(nonce, self.entering, turn.destination())?)
+                .filter(|name| *name != turn.place.name),
+            None => None,
+        };
+        let vacant = match &planned {
+            Some(name) => !retained::present(self.fs, &dir, name)?,
+            None => false,
+        };
+        let name = match (converge::slot(planned.is_some(), vacant), planned) {
+            // Recorded in `pending` before `current` moved: no receipt.
+            (converge::Slot::Planned, Some(name)) => name,
+            (converge::Slot::Planned | converge::Slot::Fresh, _) => {
+                let name = retained::fresh(self.fs, &dir, self.entering, &turn.place.name)?;
+                let aside = parent.join(name.as_path());
+                let key = retained::work_key(&aside);
+                retained::save(
+                    self.fs,
+                    &self.layout.captures,
+                    &key,
+                    &Receipt::Work {
+                        destination: turn.destination().to_owned(),
+                        aside,
+                    },
+                )?;
+                self.work.push((key, name.clone(), Rc::clone(&dir)));
+                name
+            }
+        };
         self.turns
             .get_mut(usize::try_from(dest.value()).map_err(io::Error::other)?)
             .ok_or(io::ErrorKind::InvalidData)?
             .place
-            .temporary = name.clone();
-        self.work.push((key, name, dir));
+            .temporary = name;
         Ok(())
     }
 
@@ -1023,7 +1044,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
                 .reach(self.fs, &place.parent)?
                 .ok_or(io::ErrorKind::NotFound)?;
             let aside = parent.join(place.temporary.as_path());
-            let key = format!("work-{}", Sha256::of(aside.as_os_str().as_encoded_bytes()));
+            let key = retained::work_key(&aside);
             let archived = record.copy(&self.layout.path);
             retained::save(
                 self.fs,
@@ -1052,14 +1073,48 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         }
         // Unoccupied work slots from this invocation need no further report.
         // The public parent barrier above precedes dropping its private receipt.
-        let mut removed = false;
+        let mut changed = false;
         for (key, name, dir) in &self.work {
             if !retained::present(self.fs, dir, name)? {
                 self.fs.unlink(&self.layout.captures, &Name::new(key)?)?;
-                removed = true;
+                changed = true;
             }
         }
-        if removed {
+        // A planned name that is still there is recorded before `pending` goes
+        // (D-0107). Every destination of the work list is looked at, not only
+        // those this run touched: a crashed run's temporary may sit under the
+        // planned name of a destination recovery does not revisit.
+        if let Some(nonce) = &self.nonce {
+            for turn in &self.turns {
+                let leaf = retained::planned(nonce, self.entering, turn.destination())?;
+                let (dir, parent) = match self.dirs.reach(self.fs, &turn.place.parent) {
+                    Ok(Some(found)) => found,
+                    Ok(None) => continue,
+                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
+                    Err(error) => return Err(error),
+                };
+                if !retained::present(self.fs, &dir, &leaf)? {
+                    continue;
+                }
+                let aside = parent.join(leaf.as_path());
+                let key = retained::work_key(&aside);
+                if retained::read(self.fs, &self.layout.captures, &Name::new(&key)?)?.is_some() {
+                    continue;
+                }
+                super::commit::put(
+                    self.fs,
+                    &self.layout.captures,
+                    &key,
+                    &serde_json::to_vec(&Receipt::Work {
+                        destination: turn.destination().to_owned(),
+                        aside,
+                    })
+                    .map_err(io::Error::other)?,
+                )?;
+                changed = true;
+            }
+        }
+        if changed {
             self.fs.sync_dir(&self.layout.captures)?;
         }
         Ok(Event::Synced)

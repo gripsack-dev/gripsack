@@ -482,6 +482,11 @@ MUTANTS = (
            "    if block(from) || block(to) {\n        return false;\n    }\n",
            "",
            ("Gripsack.Kernel.Deploy.known_spec",)),
+    # DEP-42: a name that is planned is used although something stands under it
+    Mutant("slot-reuses-occupied", "converge.rs",
+           "    if planned && vacant {",
+           "    if planned {",
+           ("Gripsack.Kernel.Converge.slot_spec",)),
     # --- the converge machine. DEP-7, first sentence.
     # Lifecycle-exchange-unexamined: what an exchange returns is discarded unexamined
     Mutant("exchange-unexamined", "converge.rs",

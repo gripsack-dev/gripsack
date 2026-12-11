@@ -1733,3 +1733,29 @@ fn an_edit_stages_only_the_object_that_changed() {
     assert_eq!(target(2, ".d"), target(1, ".d"));
     assert_ne!(target(2, ".b"), target(1, ".b"));
 }
+
+/// A first apply plans its working names in `pending` (D-0107): no file is
+/// written under `captures/`, and no temporary is left.
+// claim: DEP-43
+#[test]
+fn a_cold_first_apply_writes_no_receipt() {
+    let fs = world();
+    let mut plan = Plan::new();
+    for index in 0..20 {
+        plan = plan.link(&format!("~/.d{}/f{index}", index % 4), b"x\n");
+    }
+    let from = fs.trace().len();
+    converged(apply(&fs, &plan).unwrap());
+    let receipts = fs.trace()[from..]
+        .iter()
+        .filter(|event| {
+            event
+                .name
+                .as_ref()
+                .is_some_and(|name| name.as_os_str().to_string_lossy().starts_with("work-"))
+        })
+        .count();
+    assert_eq!(receipts, 0, "{:#?}", &fs.trace()[from..]);
+    assert!(names(&fs, &format!("{STATE}/captures")).is_empty());
+    assert!(temporaries(&fs).is_empty());
+}
