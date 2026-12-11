@@ -579,9 +579,13 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     // One window counts tools from lookup through ordered consumption. Do
     // not burst a second window of connections ahead of the pin workers.
     std::thread::scope(|scope| {
-        let mut jobs = jobs
-            .iter()
-            .map(|(job, held, action)| (job, *held, *action, job.start(scope, jobs.len() > 1)));
+        // Each tool in the window has one request in flight at a time, so a
+        // lookup may fan its pages out over what the others leave of the
+        // window: one tool four pages, two tools two each, more serially.
+        let width = workers::WINDOW / jobs.len().clamp(1, workers::WINDOW);
+        let mut jobs = jobs.iter().map(|(job, held, action)| {
+            (job, *held, *action, job.start(scope, jobs.len() > 1, width))
+        });
         let mut window: VecDeque<_> = jobs.by_ref().take(workers::WINDOW).collect();
         while !window.is_empty() {
             let mut batch = Vec::new();
@@ -719,6 +723,8 @@ enum Remote<'a> {
     Github(
         Repository<'a>,
         Option<ScopedJoinHandle<'a, (Listing, Option<Duration>)>>,
+        // The pages of the release list one lookup may ask for at once.
+        usize,
     ),
     Url(&'a HttpsUrl),
 }
@@ -852,6 +858,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         &'env self,
         scope: &'scope Scope<'scope, 'env>,
         parallel: bool,
+        width: usize,
     ) -> Input<'scope> {
         match &self.tool.value.source {
             Source::Github { host, owner, repo } => {
@@ -868,14 +875,14 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                     std::thread::Builder::new()
                         .spawn_scoped(scope, move || {
                             let start = clock.map(|c| (c, c.now()));
-                            let listing = repository.list(net, mirrors, bounds);
+                            let listing = repository.list(net, mirrors, bounds, width);
                             (listing, start.map(|(c, t)| c.now().saturating_sub(t)))
                         })
                         .ok()
                 } else {
                     None
                 };
-                Input::Asset(Remote::Github(repository, worker))
+                Input::Asset(Remote::Github(repository, worker, width))
             }
             Source::Url(url) => Input::Asset(Remote::Url(url)),
             Source::UrlParts(parts) => Input::Parts(parts),
@@ -930,7 +937,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 progress: Progress::new(&observe, clock),
             };
             let staged = match remote {
-                Remote::Github(repo, worker) => pin.stage_listed(repo, worker),
+                Remote::Github(repo, worker, width) => pin.stage_listed(repo, worker, width),
                 Remote::Url(url) => pin.url(url),
             };
             (times.into_inner(), staged)
@@ -1036,6 +1043,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
         &self,
         repository: Repository<'_>,
         worker: Option<ScopedJoinHandle<'_, (Listing, Option<Duration>)>>,
+        width: usize,
     ) -> Result<PreparedPin<F::Dir>, Diagnostic> {
         let releases = match worker {
             Some(worker) => {
@@ -1053,7 +1061,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
                 listing
             }
             None => self.task().during("lookup", || {
-                repository.list(self.caps.net, self.caps.mirrors, self.bounds())
+                repository.list(self.caps.net, self.caps.mirrors, self.bounds(), width)
             }),
         };
         self.github(repository, releases)
