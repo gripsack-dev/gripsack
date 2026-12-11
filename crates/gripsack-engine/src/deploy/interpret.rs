@@ -1087,15 +1087,22 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         if let Some(nonce) = &self.nonce {
             for turn in &self.turns {
                 let leaf = retained::planned(nonce, self.entering, turn.destination())?;
-                let (dir, parent) = match self.dirs.reach(self.fs, &turn.place.parent) {
-                    Ok(Some(found)) => found,
+                // A directory that cannot be read now may still hold the
+                // temporary: it is recorded unseen, since a report checks
+                // that the path exists before it names it.
+                let parent = match self.dirs.reach(self.fs, &turn.place.parent) {
+                    Ok(Some((dir, parent))) => {
+                        if !retained::present(self.fs, &dir, &leaf)? {
+                            continue;
+                        }
+                        parent
+                    }
                     Ok(None) => continue,
-                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => continue,
+                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                        turn.place.parent.clone()
+                    }
                     Err(error) => return Err(error),
                 };
-                if !retained::present(self.fs, &dir, &leaf)? {
-                    continue;
-                }
                 let aside = parent.join(leaf.as_path());
                 let key = retained::work_key(&aside);
                 if retained::read(self.fs, &self.layout.captures, &Name::new(&key)?)?.is_some() {
