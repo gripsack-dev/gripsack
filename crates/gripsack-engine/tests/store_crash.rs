@@ -123,3 +123,46 @@ fn parts_assembly_crash() {
     let small = [support::part("d/a", support::FONT_URL, &a)];
     explored_parts(&net, &small, true, CrashKinds::Both, 16);
 }
+
+/// A tree staged beside `private/` and published as an object of `store/`,
+/// as a home file's object is (#769): a rename between two directories,
+/// whose two names a power loss may both keep. Whatever is lost, the sweep
+/// that recovery runs leaves every object of the store whole.
+// claim: STORE-19
+#[test]
+fn a_tree_staged_beside_another_area_survives_the_sweep() {
+    use gripsack_engine::port::{Fs, Name, Permissions};
+    use gripsack_engine::store::{Area, object};
+    let initial = MemFs::new();
+    home(&initial).unwrap();
+    let initial = initial.settled();
+    let exploration = explore(
+        &initial,
+        CrashKinds::PowerLoss,
+        PendingBound(14),
+        |fs| {
+            let home = home(fs).map_err(store_io)?;
+            let staged = object::stage_beside(&home, Area::Private, fs)?;
+            let mut file =
+                fs.create_file(staged.root(), &Name::new("conf")?, Permissions::new(0o600))?;
+            fs.write(&mut file, b"setting = 1\n")?;
+            let sealed = object::seal(staged, None, &home, fs).map_err(store_io)?;
+            object::publish(sealed, Area::Shared, &home, fs).map_err(store_io)?;
+            Ok(())
+        },
+        |fs, _| {
+            let home = home(&fs).map_err(|error| error.to_string())?;
+            object::sweep(&home, &fs, &[]).map_err(|error| error.to_string())?;
+            complete(&fs)
+        },
+    )
+    .unwrap_or_else(|violation| panic!("{violation}"));
+    assert!(exploration.images > exploration.cuts, "{exploration:?}");
+}
+
+fn store_io(error: StoreError) -> io::Error {
+    match error {
+        StoreError::Io(error) => error,
+        other => io::Error::other(other),
+    }
+}
