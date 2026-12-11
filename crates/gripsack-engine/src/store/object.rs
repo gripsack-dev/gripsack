@@ -506,6 +506,68 @@ fn close<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<()> {
     fs.sync_dir(dir)
 }
 
+/// Seal a tree staged beside the root it will be named in, its own root
+/// included: every mode exact and synced, the root `0555`, then one sync of
+/// the root (RFC 2026-12-11-apply-barriers, step 3; #649). The tree is
+/// complete and closed on disk before it has its name.
+///
+/// # Errors
+///
+/// What the port refuses; the staged tree is removed.
+pub fn seal_closed<F: Fs>(
+    staged: Staged<F::Dir>,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<Sealed<F::Dir>, StoreError> {
+    let result = (|| -> Result<Sha256, StoreError> {
+        let digest = tree::digest(fs, &staged.root)?;
+        harden(fs, &staged.root)?;
+        close(fs, &staged.root)?;
+        Ok(digest)
+    })();
+    finish_seal(staged, result, home, fs)
+}
+
+/// Name a tree [`seal_closed`] sealed beside the root of `area`: one rename
+/// within that root, with no barrier. The caller syncs the root once after
+/// its last name and before anything names the object (#649). When the
+/// name is taken, the staged copy is removed and the object there is
+/// [`present`]'s.
+///
+/// # Errors
+///
+/// What the port refuses, and `InvalidInput` for a tree not staged beside
+/// `area`.
+pub fn name_beside<F: Fs>(
+    sealed: Sealed<F::Dir>,
+    area: Area,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<Sha256, StoreError> {
+    let Sealed { staged, digest } = sealed;
+    if staged.beside != Some(area) {
+        // Reopened for its owner so that it can be removed.
+        fs.set_dir_mode(&staged.root, PRIVATE)?;
+        abandon(staged, home, fs);
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "a tree is named only in the root it was staged beside",
+        )
+        .into());
+    }
+    let root = home.root(area);
+    match fs.rename_noreplace(root, &staged.name, root, &digest.name()?) {
+        Ok(()) => Ok(digest),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            fs.set_dir_mode(&staged.root, PRIVATE)?;
+            abandon(staged, home, fs);
+            present(&digest, area, home, fs)?;
+            Ok(digest)
+        }
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// Give the sealed tree its name, `DIGEST` under the root of `area`, in one
 /// rename. When the name is taken, someone published the same object:
 /// theirs is kept as it is and the staged copy is removed.

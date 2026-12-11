@@ -166,3 +166,75 @@ fn store_io(error: StoreError) -> io::Error {
         other => io::Error::other(other),
     }
 }
+
+/// A home object sealed beside the root it is named in, its root closed
+/// before the rename, and named with no barrier of its own (#649): under
+/// every power loss, with the barrier the caller then takes and the sweep
+/// recovery runs, every object of the store is whole and closed, and the
+/// object is either named or absent.
+// claim: STORE-21
+#[test]
+fn a_home_object_sealed_before_its_name_is_whole_or_absent() {
+    use gripsack_engine::port::{Fs, Name, Permissions};
+    use gripsack_engine::store::{Area, object};
+    let initial = MemFs::new();
+    home(&initial).unwrap();
+    let initial = initial.settled();
+    let exploration = explore(
+        &initial,
+        CrashKinds::Both,
+        PendingBound(14),
+        |fs| {
+            let home = home(fs).map_err(store_io)?;
+            for (leaf, bytes) in [("conf", b"setting = 1\n".as_slice()), ("rc", b"rc\n")] {
+                let staged = object::stage_beside(&home, Area::Shared, fs)?;
+                let mut file =
+                    fs.create_file(staged.root(), &Name::new(leaf)?, Permissions::new(0o600))?;
+                fs.write(&mut file, bytes)?;
+                let sealed = object::seal_closed(staged, &home, fs).map_err(store_io)?;
+                object::name_beside(sealed, Area::Shared, &home, fs).map_err(store_io)?;
+            }
+            fs.sync_dir(home.store())?;
+            Ok(())
+        },
+        |fs, point| {
+            let home = home(&fs).map_err(|error| error.to_string())?;
+            object::sweep(&home, &fs, &[]).map_err(|error| error.to_string())?;
+            if point.completed && objects(&fs).len() != 2 {
+                return Err(format!("returned with {:?}", objects(&fs)));
+            }
+            finished(&fs)
+        },
+    )
+    .unwrap_or_else(|violation| panic!("{violation}"));
+    assert!(exploration.images > exploration.cuts, "{exploration:?}");
+}
+
+/// Two publishers of the same home object: the second finds the name
+/// taken, removes its closed staged copy and keeps the first (#649).
+// claim: STORE-21
+#[test]
+fn a_taken_name_keeps_the_object_there() {
+    use gripsack_engine::port::{Fs, Name, Permissions};
+    use gripsack_engine::store::{Area, object};
+    let fs = MemFs::new();
+    let home = home(&fs).unwrap();
+    let mut digests = Vec::new();
+    for _ in 0..2 {
+        let staged = object::stage_beside(&home, Area::Shared, &fs).unwrap();
+        let mut file = fs
+            .create_file(
+                staged.root(),
+                &Name::new("conf").unwrap(),
+                Permissions::new(0o600),
+            )
+            .unwrap();
+        fs.write(&mut file, b"same\n").unwrap();
+        let sealed = object::seal_closed(staged, &home, &fs).unwrap();
+        digests.push(object::name_beside(sealed, Area::Shared, &home, &fs).unwrap());
+    }
+    assert_eq!(digests[0], digests[1]);
+    assert_eq!(objects(&fs), [digests[0].to_string()]);
+    assert!(!object::leftovers(&home, &fs).unwrap());
+    finished(&fs).unwrap();
+}

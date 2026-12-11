@@ -1209,8 +1209,9 @@ fn put<F: Fs>(fs: &F, home: &Home<F::Dir>, publish: &Publish) -> Result<Sha256, 
         object::present(&digest, publish.area, home, fs)?;
         return Ok(digest);
     }
-    let sealed = seal_source(fs, home, publish)?;
-    Ok(object::publish(sealed, publish.area, home, fs)?)
+    let staged = write_source(fs, home, publish)?;
+    let sealed = object::seal_closed(staged, home, fs)?;
+    Ok(object::name_beside(sealed, publish.area, home, fs)?)
 }
 
 /// Stage and seal the workspace payload, leaving its published name alone.
@@ -1219,7 +1220,18 @@ pub fn seal_source<F: Fs>(
     home: &Home<F::Dir>,
     publish: &Publish,
 ) -> Result<object::Sealed<F::Dir>, DeployError> {
-    let staged = object::stage_beside(home, Area::Private, fs)?;
+    let staged = write_source(fs, home, publish)?;
+    Ok(object::seal(staged, None, home, fs)?)
+}
+
+/// Write the workspace payload into a tree staged beside the root of its
+/// area, where it will be named (#649).
+fn write_source<F: Fs>(
+    fs: &F,
+    home: &Home<F::Dir>,
+    publish: &Publish,
+) -> Result<object::Staged<F::Dir>, DeployError> {
+    let staged = object::stage_beside(home, publish.area, fs)?;
     let written = match &publish.body {
         Body::External { target } => {
             let write = |name: &str, bytes: &[u8]| -> io::Result<()> {
@@ -1241,7 +1253,7 @@ pub fn seal_source<F: Fs>(
         object::abandon(staged, home, fs);
         return Err(error.into());
     }
-    Ok(object::seal(staged, None, home, fs)?)
+    Ok(staged)
 }
 
 /// Every object `generation` names is in the store: a rollback restores
