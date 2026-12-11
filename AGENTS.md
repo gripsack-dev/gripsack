@@ -187,12 +187,18 @@ the host nor ambient authority.
   Only the owner accepts or rejects proposals. Keep the issue, RFC and registry
   in sync; name the tracking issue in implementation PRs.
 
-- `main` is protected and requires the `local-practical-qualification`
-  status. Qualify the exact source on the owner's local Buildbot
+- **Merging — standing owner authorization (`MERGE-2026-12-11`).** Agents may
+  merge their own PRs into `main` without asking, once the change's gates pass
+  (`local_ci.py test`, and for a change under `proofs/` or the kernel a fresh
+  `cargo tauten proofs` record committed with it). Git keeps every state, so a
+  bad merge is reverted, not feared. `main` requires no status check. The
+  merge authorization does not extend to accepting RFCs, adding a tauten
+  baseline entry or weakening claims, which stay the owner's.
+- Qualify a release candidate on the owner's local Buildbot
   (`cd ~/workspace/ci-infra && python3 -m ci_infra qualify <clean checkout>`,
-  see `~/workspace/SHARED-BUILDBOT-CI-PLAN.md` §15), then post the status with
-  `python3 scripts/release.py status <candidate_id>`. `ci-infra` and the
-  shared plan serve several projects — don't edit them from here.
+  see `~/workspace/SHARED-BUILDBOT-CI-PLAN.md` §15); `python3
+  scripts/release.py status <candidate_id>` posts its status. `ci-infra` and
+  the shared plan serve several projects — don't edit them from here.
 - Hosted workflows (`audit`, `upstream-watch`, `fuzz`) are diagnostics or
   maintenance and never gate anything.
 - Releases: `python3 scripts/release.py publish <candidate_id> --notes N.md
