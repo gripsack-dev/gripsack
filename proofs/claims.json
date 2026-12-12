@@ -6,7 +6,7 @@
     "version": "0.10.0",
     "revision": "0d2586d27f11"
   },
-  "level": "ship",
+  "level": "full",
   "claims": [
     {
       "crate": "gripsack-kernel",
@@ -27,7 +27,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:admission-ignores-area": "fnv1a64:cf823141457ca59c",
         "exact:admission-ignores-digest": "fnv1a64:cf823141457ca59c",
@@ -902,7 +902,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:admission-ignores-area": "fnv1a64:64b1fb417517f833",
         "mutant:admission-ignores-digest": "fnv1a64:af7818ea1478197f",
@@ -957,8 +957,8 @@
           "broken": [
             "Gripsack.Kernel.Admission.decide_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "admission-ignores-digest",
@@ -966,8 +966,8 @@
           "broken": [
             "Gripsack.Kernel.Admission.decide_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -993,7 +993,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:capture-before-intent-sync": "fnv1a64:cf823141457ca59c",
         "exact:capture-replan-after-collision": "fnv1a64:cf823141457ca59c",
@@ -1033,7 +1033,7 @@
         "lean:capture.Command": "fnv1a64:968e219ecdc72f8a",
         "lean:capture.Phase": "fnv1a64:30e3cf5fdacf751e",
         "lean:capture.step": "fnv1a64:c71f69fed9415731",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:capture-before-intent-sync": "fnv1a64:49d6ff44c8d5bc8d",
         "mutant:capture-replan-after-collision": "fnv1a64:dae762b7ff07cf5e",
@@ -1083,8 +1083,8 @@
           "broken": [
             "Gripsack.Kernel.Capture.step_authority"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "capture-without-consent",
@@ -1092,8 +1092,8 @@
           "broken": [
             "Gripsack.Kernel.Capture.step_authority"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "capture-replan-after-collision",
@@ -1101,8 +1101,8 @@
           "broken": [
             "Gripsack.Kernel.Capture.step_spent"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "capture-resume-occupied",
@@ -1110,8 +1110,8 @@
           "broken": [
             "Gripsack.Kernel.Capture.step_spent"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -1133,7 +1133,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:slot-reuses-occupied": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -1989,7 +1989,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:slot-reuses-occupied": "fnv1a64:7fc27cbfdb43fa2d",
         "proof:Kernel/Converge/Basic.lean": "fnv1a64:fbf767a350a4b5a3",
@@ -2039,8 +2039,8 @@
           "broken": [
             "Gripsack.Kernel.Converge.slot_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -2062,7 +2062,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:record-unacknowledged": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -2915,7 +2915,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:record-unacknowledged": "fnv1a64:b07823270b3cdc4f",
         "proof:Kernel/Converge/Basic.lean": "fnv1a64:fbf767a350a4b5a3",
@@ -2964,8 +2964,8 @@
           "broken": [
             "Gripsack.Kernel.Converge.record_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -2989,7 +2989,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:block-cut-unrecorded": "fnv1a64:cf823141457ca59c",
         "exact:forsake-unrecorded": "fnv1a64:cf823141457ca59c",
@@ -3846,7 +3846,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:block-cut-unrecorded": "fnv1a64:5cb434fb07e0c11a",
         "mutant:forsake-unrecorded": "fnv1a64:e3ff8ae7b6de78d4",
@@ -3897,8 +3897,8 @@
           "broken": [
             "Gripsack.Kernel.Converge.step_records_before_leaving"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "block-cut-unrecorded",
@@ -3906,8 +3906,8 @@
           "broken": [
             "Gripsack.Kernel.Converge.step_records_before_leaving"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -3929,7 +3929,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:cooldown-relaxes-unknown": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -3956,7 +3956,7 @@
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
         "lean:cooldown.replace": "fnv1a64:0612d57f0ca4dcdb",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:cooldown-relaxes-unknown": "fnv1a64:87def24155fbfb2d",
         "proof:Kernel/Cooldown.lean": "fnv1a64:652f11acbceccea5",
@@ -4003,8 +4003,8 @@
           "broken": [
             "Gripsack.Kernel.Cooldown.replace_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -4026,7 +4026,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:area-copy-shared": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -4874,7 +4874,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:area-copy-shared": "fnv1a64:bc9432a82d62ab27",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -4922,8 +4922,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.area_shared_iff_link"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -4945,7 +4945,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:private-reads-one-class": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -5793,7 +5793,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:private-reads-one-class": "fnv1a64:763c8dbe6c2e8295",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -5841,8 +5841,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.private_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -5864,7 +5864,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:landing-widens": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -6712,7 +6712,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:landing-widens": "fnv1a64:06493d801772d549",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -6760,8 +6760,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.landing_never_widens"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -6783,7 +6783,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:install-keeps-bits": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -7631,7 +7631,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:install-keeps-bits": "fnv1a64:849264c05583829d",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -7679,8 +7679,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.written_is_the_entry"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -7702,7 +7702,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:adoption-keeps-other-write": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -8550,7 +8550,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:adoption-keeps-other-write": "fnv1a64:62e7115964b10505",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -8598,8 +8598,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.adoption_base_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -8621,7 +8621,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:adoption-treats-managed-as-new": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -9469,7 +9469,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:adoption-treats-managed-as-new": "fnv1a64:82e67ffdb97ca449",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -9517,8 +9517,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.copy_admission_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -9540,7 +9540,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:adoption-skips-mode-base": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -10388,7 +10388,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:adoption-skips-mode-base": "fnv1a64:673b66b355df186d",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -10436,8 +10436,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.copy_base_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -10459,7 +10459,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:examine-ignores-bits": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -11307,7 +11307,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:examine-ignores-bits": "fnv1a64:7911872f73f31bdc",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -11355,8 +11355,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.identical_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -11378,7 +11378,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:exactly-ignores-bits": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -12226,7 +12226,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:exactly-ignores-bits": "fnv1a64:c5d0d722da323e9b",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -12274,8 +12274,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.exactly_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -12300,7 +12300,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:decide-drift-installs": "fnv1a64:cf823141457ca59c",
         "exact:restored-unrecognized": "fnv1a64:cf823141457ca59c",
@@ -13151,7 +13151,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:decide-drift-installs": "fnv1a64:77bad5a5dd293d65",
         "mutant:restored-unrecognized": "fnv1a64:53d891e89146333c",
@@ -13201,8 +13201,8 @@
             "Gripsack.Kernel.Deploy.decide_bits_are_identity",
             "Gripsack.Kernel.Deploy.decide_writes_only"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "restored-unrecognized",
@@ -13210,8 +13210,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.decide_idempotent"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -13233,7 +13233,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:adoption-skips-preimage-check": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -14086,7 +14086,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:adoption-skips-preimage-check": "fnv1a64:1e36f34a7606f85c",
         "proof:Kernel/Converge/Basic.lean": "fnv1a64:fbf767a350a4b5a3",
@@ -14135,8 +14135,8 @@
           "broken": [
             "Gripsack.Kernel.Converge.switch_action_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -14158,7 +14158,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:known-at-a-block": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -15006,7 +15006,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:known-at-a-block": "fnv1a64:1ffa4f1afd4db3fd",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -15054,8 +15054,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.known_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -15077,7 +15077,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:carry-drops-displaced": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -15925,7 +15925,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:carry-drops-displaced": "fnv1a64:4e6da1ca021f30ea",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -15973,8 +15973,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.carry_keeps_displaced"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -15996,7 +15996,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:same-ignores-rest": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -16847,7 +16847,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:same-ignores-rest": "fnv1a64:adaae83ce3508749",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -16896,8 +16896,8 @@
           "broken": [
             "Gripsack.Kernel.Deploy.same_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -16920,7 +16920,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:generation-duplicate": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -17077,7 +17077,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:generation-duplicate": "fnv1a64:10a4984c0f66ea6a",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -17126,8 +17126,8 @@
           "broken": [
             "Gripsack.Kernel.strictly_ascending_loop_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -17149,7 +17149,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:glob-star-stalls": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -17190,7 +17190,7 @@
         "lean:glob.only_stars_loop": "fnv1a64:008117767486bd96",
         "lean:glob.only_stars_loop.body": "fnv1a64:2fca3a52cf7b028a",
         "lean:glob.step": "fnv1a64:28cfa40df489c55b",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:glob-star-stalls": "fnv1a64:bf45324aaf7d53b3",
         "proof:Kernel/Glob.lean": "fnv1a64:fae01da9657589d6",
@@ -17237,8 +17237,8 @@
           "broken": [
             "Gripsack.Kernel.Glob.matches_total"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -17261,7 +17261,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:layer-crosses-group-boundary": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -17320,7 +17320,7 @@
         "lean:layer.winners": "fnv1a64:3fd4c3d7f17855b2",
         "lean:layer.winners_loop": "fnv1a64:0e7cd9312f3d7062",
         "lean:layer.winners_loop.body": "fnv1a64:ae5b4145e5e958ec",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:layer-crosses-group-boundary": "fnv1a64:29e0853d10999316",
         "proof:Kernel/Grouped.lean": "fnv1a64:34195e49bb2700c1",
@@ -17369,8 +17369,8 @@
           "broken": [
             "Gripsack.Kernel.Layer.grouped_loop_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -17392,7 +17392,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:layer-earliest-layer": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -17498,7 +17498,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:layer-earliest-layer": "fnv1a64:3a3dce9b35d49079",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -17548,8 +17548,8 @@
           "broken": [
             "Gripsack.Kernel.Layer.later_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -17571,7 +17571,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:pin-publishes-after-first-refusal": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -17688,7 +17688,7 @@
         "lean:lock.unknown": "fnv1a64:d7a0005ff687c5a6",
         "lean:lock.unknown_loop": "fnv1a64:87fe4793ba5fa20e",
         "lean:lock.unknown_loop.body": "fnv1a64:f4c7246e52a56309",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:pin-publishes-after-first-refusal": "fnv1a64:bab08fa00cbf774e",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -17737,8 +17737,8 @@
           "broken": [
             "Gripsack.Kernel.Lock.publish_pin_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -17761,7 +17761,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:lock-complete-moves": "fnv1a64:cf823141457ca59c",
         "exact:lock-update-moves-unnamed": "fnv1a64:cf823141457ca59c",
@@ -17881,7 +17881,7 @@
         "lean:lock.unknown": "fnv1a64:d7a0005ff687c5a6",
         "lean:lock.unknown_loop": "fnv1a64:87fe4793ba5fa20e",
         "lean:lock.unknown_loop.body": "fnv1a64:f4c7246e52a56309",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:lock-complete-moves": "fnv1a64:9034c910b1d849ee",
         "mutant:lock-update-moves-unnamed": "fnv1a64:35d48803112dab5a",
@@ -17931,8 +17931,8 @@
           "broken": [
             "Gripsack.Kernel.Lock.moves_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "lock-complete-moves",
@@ -17940,8 +17940,8 @@
           "broken": [
             "Gripsack.Kernel.Lock.moves_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -17963,7 +17963,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:lock-keeps-a-changed-spec": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -18835,7 +18835,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:lock-keeps-a-changed-spec": "fnv1a64:647d1757945702f1",
         "proof:Kernel/Admission.lean": "fnv1a64:ae80fa37b56f4a98",
@@ -18889,8 +18889,8 @@
           "broken": [
             "Gripsack.Kernel.Lock.decide_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -18913,7 +18913,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:lock-drop-is-settled": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -19030,7 +19030,7 @@
         "lean:lock.unknown": "fnv1a64:d7a0005ff687c5a6",
         "lean:lock.unknown_loop": "fnv1a64:87fe4793ba5fa20e",
         "lean:lock.unknown_loop.body": "fnv1a64:f4c7246e52a56309",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:lock-drop-is-settled": "fnv1a64:d56966a7f98053fd",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -19079,8 +19079,8 @@
           "broken": [
             "Gripsack.Kernel.Lock.settled_loop_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -19103,7 +19103,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:lock-unknown-reports-declared": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -19220,7 +19220,7 @@
         "lean:lock.unknown": "fnv1a64:d7a0005ff687c5a6",
         "lean:lock.unknown_loop": "fnv1a64:87fe4793ba5fa20e",
         "lean:lock.unknown_loop.body": "fnv1a64:f4c7246e52a56309",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:lock-unknown-reports-declared": "fnv1a64:d856127edb8ce771",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -19270,8 +19270,8 @@
             "Gripsack.Kernel.Lock.unknown_loop_spec",
             "Gripsack.Kernel.Lock.unknown_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -19294,7 +19294,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:mirror-prefix-short-by-one": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -19729,7 +19729,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:mirror-prefix-short-by-one": "fnv1a64:ba697ec54c642d37",
         "proof:Kernel/Block.lean": "fnv1a64:333e2c2ea28ea19e",
@@ -19782,8 +19782,8 @@
           "broken": [
             "Gripsack.Kernel.Mirror.starts_loop_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -19806,7 +19806,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:sent-gains-a-token": "fnv1a64:cf823141457ca59c",
         "exact:sent-keeps-a-token": "fnv1a64:cf823141457ca59c",
@@ -20216,7 +20216,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:sent-gains-a-token": "fnv1a64:f6e89faa0b81edca",
         "mutant:sent-keeps-a-token": "fnv1a64:e313d4bddfb8af1d",
@@ -20268,8 +20268,8 @@
           "broken": [
             "Gripsack.Kernel.Mirror.sent_never_gains"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "sent-keeps-a-token",
@@ -20277,8 +20277,8 @@
           "broken": [
             "Gripsack.Kernel.Mirror.sent_never_gains"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -20300,7 +20300,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:parts-case-sensitive": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -20419,7 +20419,7 @@
         "lean:parts.same_folded": "fnv1a64:686d5d7b9d202bd9",
         "lean:parts.same_folded_loop": "fnv1a64:e53905d00885daa3",
         "lean:parts.same_folded_loop.body": "fnv1a64:be650e748402c198",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:parts-case-sensitive": "fnv1a64:5dab620a6e98039e",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -20468,8 +20468,8 @@
           "broken": [
             "Gripsack.Kernel.Parts.same_folded_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -20491,7 +20491,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:parts-prefix-accepted": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -20610,7 +20610,7 @@
         "lean:parts.same_folded": "fnv1a64:686d5d7b9d202bd9",
         "lean:parts.same_folded_loop": "fnv1a64:e53905d00885daa3",
         "lean:parts.same_folded_loop.body": "fnv1a64:be650e748402c198",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:parts-prefix-accepted": "fnv1a64:6324ee4228781f84",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -20659,8 +20659,8 @@
           "broken": [
             "Gripsack.Kernel.Parts.leads_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -20683,7 +20683,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:prefix-skip-rewritten": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -20726,7 +20726,7 @@
         "lean:prefix.needs_own_sync": "fnv1a64:931aea00d6ffd801",
         "lean:prefix.plan": "fnv1a64:675e1154e6325997",
         "lean:prefix.then": "fnv1a64:3a1df1d112093ccc",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:prefix-skip-rewritten": "fnv1a64:40bb81e207ea3240",
         "proof:Kernel/Prefix.lean": "fnv1a64:0929a9997c430711",
@@ -20774,8 +20774,8 @@
             "Gripsack.Kernel.Prefix.files_spec",
             "Gripsack.Kernel.Prefix.skip_iff"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -20797,7 +20797,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:prefix-drop-empty-child": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -20840,7 +20840,7 @@
         "lean:prefix.needs_own_sync": "fnv1a64:931aea00d6ffd801",
         "lean:prefix.plan": "fnv1a64:675e1154e6325997",
         "lean:prefix.then": "fnv1a64:3a1df1d112093ccc",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:prefix-drop-empty-child": "fnv1a64:539405dd982e4b5c",
         "proof:Kernel/Prefix.lean": "fnv1a64:0929a9997c430711",
@@ -20887,8 +20887,8 @@
           "broken": [
             "Gripsack.Kernel.Prefix.directories_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -20910,7 +20910,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:prefix-publish-before-dirs": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -21132,7 +21132,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:prefix-publish-before-dirs": "fnv1a64:6269891acc05b553",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -21184,8 +21184,8 @@
           "broken": [
             "Gripsack.Kernel.Prefix.plan_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -21207,7 +21207,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:publication-allocate-ignores-floor": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -21285,7 +21285,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:publication-allocate-ignores-floor": "fnv1a64:148ed87ba820eab9",
         "proof:Kernel/Publication.lean": "fnv1a64:3837a2f6da884fca",
@@ -21333,8 +21333,8 @@
           "broken": [
             "Gripsack.Kernel.Publication.allocate_exceeds_floor"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -21356,7 +21356,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:publication-floor-lowered": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -21434,7 +21434,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:publication-floor-lowered": "fnv1a64:e32676ddc9f38670",
         "proof:Kernel/Publication.lean": "fnv1a64:3837a2f6da884fca",
@@ -21482,8 +21482,8 @@
           "broken": [
             "Gripsack.Kernel.Publication.floor_never_lowers"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -21505,7 +21505,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:publication-vacuous-touched": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -21583,7 +21583,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:publication-vacuous-touched": "fnv1a64:f820c21449d1256e",
         "proof:Kernel/Publication.lean": "fnv1a64:3837a2f6da884fca",
@@ -21631,8 +21631,8 @@
           "broken": [
             "Gripsack.Kernel.Publication.vacuous_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -21656,7 +21656,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:publication-below-floor": "fnv1a64:cf823141457ca59c",
         "exact:publication-overwrites-published": "fnv1a64:cf823141457ca59c",
@@ -21740,7 +21740,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:publication-below-floor": "fnv1a64:669a548a1604f470",
         "mutant:publication-overwrites-published": "fnv1a64:5bb3223cb0658a14",
@@ -21790,8 +21790,8 @@
           "broken": [
             "Gripsack.Kernel.Publication.admit_publication_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "publication-below-floor",
@@ -21799,8 +21799,8 @@
           "broken": [
             "Gripsack.Kernel.Publication.admit_publication_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "publication-unchecked-transaction",
@@ -21808,8 +21808,8 @@
           "broken": [
             "Gripsack.Kernel.Publication.admit_publication_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -21831,7 +21831,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:repair-wrong-tree-exchanged": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -22703,7 +22703,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:repair-wrong-tree-exchanged": "fnv1a64:770574f3ccc49a33",
         "proof:Kernel/Admission.lean": "fnv1a64:ae80fa37b56f4a98",
@@ -22757,8 +22757,8 @@
           "broken": [
             "Gripsack.Kernel.Repair.decide_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -22781,7 +22781,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:gc-prunes-newest": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -22938,7 +22938,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:gc-prunes-newest": "fnv1a64:ff80931e99bb7ff5",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -22987,8 +22987,8 @@
           "broken": [
             "Gripsack.Kernel.Retention.newest_loop_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -23010,7 +23010,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:gc-prunes-pending": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -23167,7 +23167,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:gc-prunes-pending": "fnv1a64:3d83c6718cc0c9ab",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -23216,8 +23216,8 @@
           "broken": [
             "Gripsack.Kernel.Retention.retained_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -23240,7 +23240,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:gc-displaced-not-live": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -23397,7 +23397,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:gc-displaced-not-live": "fnv1a64:0847edca11eb5b4c",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -23446,8 +23446,8 @@
           "broken": [
             "Gripsack.Kernel.Retention.pinned_loop_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -23469,7 +23469,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:gc-roots-ignored": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -23626,7 +23626,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:gc-roots-ignored": "fnv1a64:535e9f8cd7dbc772",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -23675,8 +23675,8 @@
           "broken": [
             "Gripsack.Kernel.Retention.live_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -23699,7 +23699,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:gc-deletes-outside-inventory": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -23856,7 +23856,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:gc-deletes-outside-inventory": "fnv1a64:60a39011dc7801bf",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -23906,8 +23906,8 @@
             "Gripsack.Kernel.Retention.unreferenced_loop_spec",
             "Gripsack.Kernel.Retention.unreferenced_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -23929,7 +23929,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:unknown-script-silenced": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -24801,7 +24801,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:unknown-script-silenced": "fnv1a64:74f619d2643d08d5",
         "proof:Kernel/Admission.lean": "fnv1a64:ae80fa37b56f4a98",
@@ -24855,8 +24855,8 @@
           "broken": [
             "Gripsack.Kernel.ScriptNotice.decide_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -24878,7 +24878,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:select-lowercase-overflows": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -25599,7 +25599,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:select-lowercase-overflows": "fnv1a64:9394d46d255d5876",
         "proof:Kernel/Block.lean": "fnv1a64:333e2c2ea28ea19e",
@@ -25652,8 +25652,8 @@
           "broken": [
             "Gripsack.Kernel.Select.lower_total"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -25675,7 +25675,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:select-admits-junk": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -26396,7 +26396,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:select-admits-junk": "fnv1a64:06272c019e289013",
         "proof:Kernel/Block.lean": "fnv1a64:333e2c2ea28ea19e",
@@ -26449,8 +26449,8 @@
           "broken": [
             "Gripsack.Kernel.Select.candidate_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -26472,7 +26472,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:select-libc-ignored": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -27193,7 +27193,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:select-libc-ignored": "fnv1a64:430472a29a5e04e1",
         "proof:Kernel/Block.lean": "fnv1a64:333e2c2ea28ea19e",
@@ -27246,8 +27246,8 @@
           "broken": [
             "Gripsack.Kernel.Select.rank_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -27270,7 +27270,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:select-within-skips-last": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -27991,7 +27991,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:select-within-skips-last": "fnv1a64:f936eab398158cd8",
         "proof:Kernel/Block.lean": "fnv1a64:333e2c2ea28ea19e",
@@ -28045,8 +28045,8 @@
             "Gripsack.Kernel.Select.within_spec",
             "Gripsack.Kernel.Select.within_total"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -28069,7 +28069,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:select-subset-not-strict": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -28790,7 +28790,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:select-subset-not-strict": "fnv1a64:b44d7a64aa3edacc",
         "proof:Kernel/Block.lean": "fnv1a64:333e2c2ea28ea19e",
@@ -28843,8 +28843,8 @@
           "broken": [
             "Gripsack.Kernel.Select.beats_eq"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -28866,7 +28866,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:select-unbeaten-skips-last": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -29587,7 +29587,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:select-unbeaten-skips-last": "fnv1a64:ecbc269ae86dfed2",
         "proof:Kernel/Block.lean": "fnv1a64:333e2c2ea28ea19e",
@@ -29640,8 +29640,8 @@
           "broken": [
             "Gripsack.Kernel.Select.unbeaten_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -29663,7 +29663,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:select-named-skips-last": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -30384,7 +30384,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:select-named-skips-last": "fnv1a64:e5836ed7041cfc16",
         "proof:Kernel/Block.lean": "fnv1a64:333e2c2ea28ea19e",
@@ -30437,8 +30437,8 @@
           "broken": [
             "Gripsack.Kernel.Select.matching_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -30461,7 +30461,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:select-first-of-several": "fnv1a64:cf823141457ca59c",
         "exact:select-many-empty": "fnv1a64:cf823141457ca59c",
@@ -31185,7 +31185,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:select-first-of-several": "fnv1a64:64cf51c41c65787f",
         "mutant:select-many-empty": "fnv1a64:c14d65791aa1ec4c",
@@ -31239,8 +31239,8 @@
           "broken": [
             "Gripsack.Kernel.Select.settle_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "select-many-empty",
@@ -31248,8 +31248,8 @@
           "broken": [
             "Gripsack.Kernel.Select.settle_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -31277,7 +31277,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:select-lone-unbeaten-wins": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -31998,7 +31998,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:select-lone-unbeaten-wins": "fnv1a64:423cf88dba9ac598",
         "proof:Kernel/Block.lean": "fnv1a64:333e2c2ea28ea19e",
@@ -32051,8 +32051,8 @@
           "broken": [
             "Gripsack.Kernel.Select.select_infer_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -32075,7 +32075,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:transaction-identity-prefix": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -32926,7 +32926,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:transaction-identity-prefix": "fnv1a64:6b1caf6530948a76",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -32975,8 +32975,8 @@
           "broken": [
             "Gripsack.Kernel.TransactionId.same_loop_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -32998,7 +32998,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:flip-reused-transaction": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -33043,7 +33043,7 @@
         "lean:selection.TransactionId.same_loop": "fnv1a64:d2386b2658cd1ac1",
         "lean:selection.TransactionId.same_loop.body": "fnv1a64:2efd2a15ba3f130b",
         "lean:selection.fresh": "fnv1a64:1528234e89dbb915",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:flip-reused-transaction": "fnv1a64:0857587aec13e6d1",
         "proof:Kernel/Selection.lean": "fnv1a64:b6c67d05e989a4f4",
@@ -33090,8 +33090,8 @@
           "broken": [
             "Gripsack.Kernel.fresh_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -33113,7 +33113,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:tree-library-is-command": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -33989,7 +33989,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:tree-library-is-command": "fnv1a64:9d3af435c677545d",
         "proof:Kernel/Deploy.lean": "fnv1a64:6ff38e69eb952132",
@@ -34041,8 +34041,8 @@
           "broken": [
             "Gripsack.Kernel.Tree.executable_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -34066,7 +34066,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:tree-bin-tier-skipped": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -34253,7 +34253,7 @@
         "lean:tree.tier": "fnv1a64:6081c98cbf9324a4",
         "lean:tree.tier_loop": "fnv1a64:e7d4ec1d5f0688a3",
         "lean:tree.tier_loop.body": "fnv1a64:c688378f384025cf",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:tree-bin-tier-skipped": "fnv1a64:7bad80142f1d76cb",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -34304,8 +34304,8 @@
           "broken": [
             "Gripsack.Kernel.Tree.commands_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -34328,7 +34328,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:version-compares-first-part-only": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -34427,7 +34427,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:version-compares-first-part-only": "fnv1a64:015d6a5b24dfb687",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -34477,8 +34477,8 @@
             "Gripsack.Kernel.Version.greater_loop_spec",
             "Gripsack.Kernel.Version.greater_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -34501,7 +34501,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:version-requirement-short-by-one": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -34936,7 +34936,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:version-requirement-short-by-one": "fnv1a64:b2dbefcd1a9b18f7",
         "proof:Kernel/Block.lean": "fnv1a64:333e2c2ea28ea19e",
@@ -34989,8 +34989,8 @@
           "broken": [
             "Gripsack.Kernel.Version.starts_loop_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -35013,7 +35013,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:version-accepts-a-non-version": "fnv1a64:cf823141457ca59c",
         "exact:version-accepts-prerelease": "fnv1a64:cf823141457ca59c",
@@ -35115,7 +35115,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:version-accepts-a-non-version": "fnv1a64:8a5f5f245efd3585",
         "mutant:version-accepts-prerelease": "fnv1a64:ea1ed60b62533ec7",
@@ -35165,8 +35165,8 @@
           "broken": [
             "Gripsack.Kernel.Version.eligible_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         },
         {
           "mutant": "version-accepts-a-non-version",
@@ -35174,8 +35174,8 @@
           "broken": [
             "Gripsack.Kernel.Version.eligible_spec"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     },
@@ -35197,7 +35197,7 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:70a29617a1036be9",
+      "fingerprint": "fnv1a64:fa696c8f58999db2",
       "inputs": {
         "exact:version-admits-reversed": "fnv1a64:cf823141457ca59c",
         "gate:scripts/proof_claims.py": "fnv1a64:fb8177aa82bcbf28",
@@ -35296,7 +35296,7 @@
         "lean:version.starts": "fnv1a64:99b67f0d6f2a3125",
         "lean:version.starts_loop": "fnv1a64:93fc26d1bfa26dd5",
         "lean:version.starts_loop.body": "fnv1a64:6c335b0d9b283ae8",
-        "manifest:Cargo.toml": "fnv1a64:04598ed142ad7198",
+        "manifest:Cargo.toml": "fnv1a64:dca475e369287641",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:61d387ce717ae9ad",
         "mutant:version-admits-reversed": "fnv1a64:1d531a13ce02275f",
         "proof:Kernel/Ids.lean": "fnv1a64:27a19fd22045ebac",
@@ -35345,11 +35345,11 @@
           "broken": [
             "Gripsack.Kernel.Version.admits_iff_le"
           ],
-          "source": "carried",
-          "observed_at": "3447b7fc8a2d1f154e0b8ac42401684aa938d3b9"
+          "source": "observed",
+          "observed_at": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
         }
       ]
     }
   ],
-  "commit": "474a4b0d8a388db43149fc101742ec2c7b695c18"
+  "commit": "3385a29f2a876a7a20bbdec0fcb05d96d61166ec"
 }
