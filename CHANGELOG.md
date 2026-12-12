@@ -6,6 +6,38 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.1.1] — Faster first applies and Conda locks
+
+Upgrade from 1.1.0 or 1.0.x. Nothing to change in your files: every
+manifest, lock and state is read as it is, and 1.1.0 and 1.0.4 read the
+state 1.1.1 writes (the old-reader tests check it). Measured on WSL2 ext4.
+
+**A first apply of 2,000 linked home files takes about half as long**
+(19.3 s on 1.1.0, 9.6 s now). An apply used to wait on four disk barriers
+per new file and two more for a recovery receipt; now a new file in the
+store is sealed before it is named and the store is synced once per apply
+(#649), each generation directory is synced once (#646), and the temporary
+names a switch plans are recorded once in its `pending` record instead of
+one receipt each (#777). Crash safety is unchanged and checked the same way:
+a TLA+ model and power-loss tests at every cut. One recovery outcome moves:
+a first apply cut between writing `pending` and switching `current` now
+finishes on the next command instead of stopping with `E0509`.
+
+**Editing one home file no longer copies the others again.** An apply looks
+an object up in the store before staging it, so changing one of 2,000 files
+takes 0.94 s instead of 5.80 s (#650).
+
+**A Conda lock spends a third of the time unpacking.** Sealing a tree into
+the store now takes its files' disk barriers eight at a time. A fresh lock
+of `conda:python@3.13` (22 packages, about 11,000 files) went from 22.2 s to
+7.1 s (#770). The same applies to every GitHub and URL tree.
+
+**Also:** `grip lock` reads the later pages of a long GitHub release list
+concurrently (#657); hashing a large file reads it a bounded chunk at a
+time (#676); a crash during a home apply could leave a store name pointing
+at an empty tree that the next sweep removed (#769, found by the crash
+explorer, not seen in the field).
+
 ## [1.1.0] — Building on the 1.0 foundation
 
 Upgrade from 1.0.4. Every file, lock and state written by 1.0.x is read as it
