@@ -7,10 +7,9 @@
 //! of the layout is opened by `store::open_home`, `env::open_state` and
 //! `deploy::layout`.
 //!
-//! [`read`] is what `grip generations` and `grip status` show: the
-//! generations with their phase and whether a rollback reaches each, and the
-//! records of `roots/displaced/`. It takes `FsRead` and no other port that
-//! writes, so neither command can change the state it reports.
+//! [`read`] lists each generation and whether a rollback reaches it.
+//! [`status`] needs only the current manifest. Both observe the phase and
+//! `roots/displaced/` through `FsRead` under the shared lifecycle lock.
 
 use crate::deploy::generation::Generation;
 use crate::deploy::interpret::{self, Record};
@@ -141,8 +140,10 @@ pub struct Overview {
     pub path: PathBuf,
     /// Where it is between two generations.
     pub phase: Phase,
-    /// Every generation, ascending.
+    /// Every generation, ascending, for [`read`]; empty for [`status`].
     pub generations: Vec<Listed>,
+    /// Modification time of the current manifest, where available.
+    pub current_made: Option<i64>,
     /// The manifest of the generation `current` names, when it can be read.
     pub current: Option<(u64, Generation)>,
     /// The records of `roots/displaced/`, in the order of their names.
@@ -184,6 +185,35 @@ pub fn read<F: FsRead, L: Locks>(
     location: &Path,
     locks: &L,
 ) -> Result<Option<Overview>, DeployError> {
+    snapshot(fs, location, locks, View::Generations)
+}
+
+/// The current generation and displaced records, without the history or
+/// rollback checks. The phase may name a target before `current` exists.
+///
+/// # Errors
+///
+/// As for [`read`], for the directories and phase that status observes.
+pub fn status<F: FsRead, L: Locks>(
+    fs: &F,
+    location: &Path,
+    locks: &L,
+) -> Result<Option<Overview>, DeployError> {
+    snapshot(fs, location, locks, View::Status)
+}
+
+#[derive(Clone, Copy)]
+enum View {
+    Generations,
+    Status,
+}
+
+fn snapshot<F: FsRead, L: Locks>(
+    fs: &F,
+    location: &Path,
+    locks: &L,
+    view: View,
+) -> Result<Option<Overview>, DeployError> {
     let (dir, path) = match workspace::reach(fs, location) {
         Ok(mut reached) => match reached.dirs.pop() {
             Some(dir) => (dir, reached.path()),
@@ -203,8 +233,13 @@ pub fn read<F: FsRead, L: Locks>(
     };
     let mut generations = Vec::new();
     let mut manifest = None;
+    let mut current_made = None;
     if let Some(dir) = optional(fs, &dir, "generations")? {
-        for number in deploy::commit::numbers(fs, &dir)? {
+        let numbers = match view {
+            View::Generations => deploy::commit::numbers(fs, &dir)?,
+            View::Status => current.into_iter().collect(),
+        };
+        for number in numbers {
             let made = Name::new(number.to_string())
                 .map_err(io::Error::from)
                 .and_then(|name| fs.open_dir(&dir, &name))
@@ -216,28 +251,33 @@ pub fn read<F: FsRead, L: Locks>(
                 })
                 .ok()
                 .and_then(|meta| meta.modified);
-            let (env, reach) = match deploy::read_generation(fs, &dir, number) {
-                Ok(generation) => {
-                    let reach = match stage::missing(fs, &path, &generation)? {
-                        None => Reach::Whole,
-                        Some(object) => Reach::Missing(object),
-                    };
-                    let env = generation.env.clone();
-                    if current == Some(number) {
-                        manifest = Some((number, generation));
+            let decoded = deploy::read_generation(fs, &dir, number);
+            if let View::Generations = view {
+                let (env, reach) = match &decoded {
+                    Ok(generation) => {
+                        let reach = match stage::missing(fs, &path, generation)? {
+                            None => Reach::Whole,
+                            Some(object) => Reach::Missing(object),
+                        };
+                        (generation.env.clone(), reach)
                     }
-                    (env, reach)
-                }
-                Err(error) => (None, Reach::Unreadable(error.to_string())),
-            };
-            generations.push(Listed {
-                number,
-                env,
-                made,
-                current: current == Some(number),
-                left: left.is_some_and(|from| from == number),
-                reach,
-            });
+                    Err(error) => (None, Reach::Unreadable(error.to_string())),
+                };
+                generations.push(Listed {
+                    number,
+                    env,
+                    made,
+                    current: current == Some(number),
+                    left: left.is_some_and(|from| from == number),
+                    reach,
+                });
+            }
+            if current == Some(number)
+                && let Ok(generation) = decoded
+            {
+                current_made = made;
+                manifest = Some((number, generation));
+            }
         }
     }
     let records = match optional(fs, &dir, "roots")? {
@@ -252,6 +292,7 @@ pub fn read<F: FsRead, L: Locks>(
         phase,
         generations,
         current: manifest,
+        current_made,
         records,
     }))
 }
