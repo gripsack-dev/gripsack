@@ -145,6 +145,28 @@ pub(crate) fn reach<F: FsRead>(fs: &F, path: &Path) -> io::Result<Reached<F::Dir
     walk(fs, path, &mut None)
 }
 
+/// Reach sibling directories through one pinned chain. A link can lead
+/// anywhere (including back up the chain), so only retain a parent when
+/// no link was followed and the next walk has its full link budget.
+pub(crate) fn reach_sibling<F: FsRead>(
+    fs: &F,
+    path: &Path,
+    previous: &mut Option<Reached<F::Dir>>,
+) -> io::Result<Option<F::Dir>> {
+    let mut link = None;
+    let mut reached = match (previous.take(), path.parent(), path.file_name()) {
+        (Some(parent), Some(base), Some(child)) if parent.path() == base => {
+            follow(fs, parent, VecDeque::from([child.to_owned()]), &mut link)?
+        }
+        _ => walk(fs, path, &mut link)?,
+    };
+    let dir = reached.dirs.pop();
+    if link.is_none() && reached.names.pop().is_some() {
+        *previous = Some(reached);
+    }
+    Ok(dir)
+}
+
 fn walk<F: FsRead>(
     fs: &F,
     path: &Path,
@@ -156,11 +178,19 @@ fn walk<F: FsRead>(
             "the path does not start at the root",
         ));
     }
-    let mut pending: VecDeque<OsString> = parts(path).into();
-    let mut reached = Reached {
+    let reached = Reached {
         dirs: vec![fs.root()?],
         names: Vec::new(),
     };
+    follow(fs, reached, parts(path).into(), after_first_link)
+}
+
+fn follow<F: FsRead>(
+    fs: &F,
+    mut reached: Reached<F::Dir>,
+    mut pending: VecDeque<OsString>,
+    after_first_link: &mut Option<usize>,
+) -> io::Result<Reached<F::Dir>> {
     let mut links = 0usize;
     while let Some(part) = pending.pop_front() {
         match Path::new(&part).components().next() {

@@ -344,6 +344,125 @@ fn only_the_bits_differ_at_a_link() {
     assert_eq!(found(&fs, &home(".bashrc")), stable(".bashrc"));
 }
 
+// claim: DEP-45
+#[test]
+fn missing_checks_each_store_leaf() {
+    use gripsack_engine::deploy::stage::missing;
+    use std::path::Path;
+
+    let fs = world();
+    let generation = Plan::new()
+        .link("~/a", b"a")
+        .link("~/b", b"b")
+        .link("~/sub/b", b"b")
+        .planned()
+        .generation;
+    let state = Path::new(STATE);
+    let a = &generation.slots[0];
+    let b = &generation.slots[1];
+    write(&fs, a.source.as_ref().unwrap(), b"a", 0o644);
+    let object = format!("{STATE}/store/{}", b.object);
+    write(&fs, &format!("{object}/other"), b"b", 0o644);
+    assert_eq!(missing(&fs, state, &generation).unwrap(), Some(b.object));
+
+    // A dangling final link is present. Even two slots naming the same
+    // object must each look up the directory and its leaf.
+    fs.symlink(&dir(&fs, &object).unwrap(), &name("b"), Path::new("gone"))
+        .unwrap();
+    let start = fs.operations().len();
+    assert_eq!(missing(&fs, state, &generation).unwrap(), None);
+    let operations = fs.operations();
+    let scan = &operations[start..];
+    assert!(scan.iter().all(|op| op.boundary.is_none()));
+    let lookups = |text: &str| scan.iter().filter(|op| op.name == Some(name(text))).count();
+    assert_eq!(lookups("store"), 2); // metadata and open_dir, once
+    assert_eq!(lookups(&b.object.to_string()), 4);
+    assert_eq!(lookups("b"), 2);
+}
+
+// claim: DEP-45
+#[test]
+fn missing_follows_parent_links_in_order() {
+    use gripsack_engine::deploy::stage::missing;
+    use std::path::Path;
+
+    let fs = world();
+    let mut generation = Plan::new()
+        .link("~/a", b"a")
+        .link("~/b", b"b")
+        .link("~/c", b"c")
+        .planned()
+        .generation;
+    let state = Path::new(STATE);
+    write(
+        &fs,
+        generation.slots[0].source.as_ref().unwrap(),
+        b"a",
+        0o644,
+    );
+    let store = dir(&fs, "/state/store").unwrap();
+    let b = generation.slots[1].object;
+    let c = generation.slots[2].object;
+    fs.symlink(&store, &b.name().unwrap(), Path::new("../../ws"))
+        .unwrap();
+    fs.symlink(&store, &c.name().unwrap(), Path::new(&c.to_string()))
+        .unwrap();
+    assert_eq!(missing(&fs, state, &generation).unwrap(), Some(b));
+    write(&fs, "/ws/b", b"b", 0o644);
+    assert_eq!(
+        missing(&fs, state, &generation).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+
+    // Use the actual source, not a path inferred from the slot digest.
+    for source in ["/ws/b", "../ws/b", "store/../store/.././../ws/b"] {
+        generation.slots[2].source = Some(source.into());
+        assert_eq!(missing(&fs, state, &generation).unwrap(), None);
+    }
+}
+
+// claim: DEP-45
+#[test]
+fn missing_counts_links_above_the_digest() {
+    use gripsack_engine::deploy::stage::missing;
+    use std::path::Path;
+
+    let fs = world();
+    let generation = Plan::new()
+        .link("~/a", b"a")
+        .link("~/b", b"b")
+        .planned()
+        .generation;
+    write(
+        &fs,
+        generation.slots[0].source.as_ref().unwrap(),
+        b"a",
+        0o644,
+    );
+    let store = dir(&fs, "/state/store").unwrap();
+    let state = dir(&fs, STATE).unwrap();
+    fs.rename(&state, &name("store"), &state, &name("real"))
+        .unwrap();
+    fs.symlink(&state, &name("store"), Path::new("real"))
+        .unwrap();
+    // The first source used one link to reach the store. The second
+    // would succeed if its digest got a fresh budget of 40 links there.
+    let mut child = generation.slots[1].object.name().unwrap();
+    for index in 1..40 {
+        let next = name(&format!("link-{index}"));
+        fs.symlink(&store, &child, next.as_path()).unwrap();
+        child = next;
+    }
+    fs.symlink(&store, &child, Path::new("/ws")).unwrap();
+    write(&fs, "/ws/b", b"b", 0o644);
+    assert_eq!(
+        missing(&fs, Path::new(STATE), &generation)
+            .unwrap_err()
+            .kind(),
+        std::io::ErrorKind::InvalidInput
+    );
+}
+
 /// `E0508`: a rollback to a generation whose objects under `private/` are
 /// gone, a copy's source or what it displaced, is refused before the
 /// switch, and the home is left byte for byte.
