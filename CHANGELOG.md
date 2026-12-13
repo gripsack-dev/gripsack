@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.1.3] — Faster status and generation checks
+
 `grip status` and `grip status PATH` read the active generation instead of
 checking whether every saved generation can be rolled back to. A broken
 store link in an older generation no longer prevents an ownership lookup.
@@ -18,6 +20,9 @@ from 433 ms to 89 ms, and `doctor` from 485 ms to 139 ms. These are
 medians of nine interleaved runs of native release builds against 1.1.2
 on WSL2/ext4, with other builds running. The ownership lookup made 100
 `openat` calls instead of 100,113.
+
+No changes to manifests, lock files or stored generations. Upgrade with
+`grip self-update`.
 
 ## [1.1.2] — Faster plans and unchanged applies
 
