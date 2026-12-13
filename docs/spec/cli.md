@@ -53,7 +53,7 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `plan` | home | `home_plan`, `deploy::preview` (observes and decides; performs nothing). With `--check`, exits 1 unless `apply` would do nothing | — | lifecycle shared |
 | `apply` | home | `recover`, `stage`, `commit`, `converge` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, lifecycle, store shared |
 | `rollback` | home | `recover`, `rollback`, `converge` | `Fs`, `Spawn` | lifecycle |
-| `generations`, `status` | home | `state::read`; `status` also `lock::driver::pending` and `deploy::preview` | — | lifecycle shared |
+| `generations`, `status` | home | `state::read` or `state::status` respectively; `status` also `lock::driver::pending` and `deploy::preview` | — | lifecycle shared |
 | `gc` | — | `gc::collect`; `gc::preview` with `--dry-run` | `Fs` | lifecycle, store |
 | `doctor` | — | `store::verify::verify`; with `--repair`, `store::verify::repair`: `gc`-style removal of corrupt objects | `Fs` with `--repair` | lifecycle, store; shared without `--repair` |
 | `self-update` | — | `update::self_update`, `update::replace_binary` | `Fs`, `Net`, `Spawn`, `Clock`, `Locks` | its own, beside the binary |

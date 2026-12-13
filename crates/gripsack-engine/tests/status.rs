@@ -1,6 +1,6 @@
 //! Spec: docs/spec/deploy.md
 //!
-//! `state::read`, what `grip generations` and `grip status` show, on a
+//! `state::read` and `state::status`, the two views of state on a
 //! `MemFs`: every generation with its phase, whether a rollback reaches it
 //! (exactly when `rollback` does not refuse with `E0508`), the records of
 //! `roots/displaced/` that converge wrote, and no effect at all.
@@ -127,6 +127,38 @@ fn a_generation_is_reachable_exactly_when_a_rollback_to_it_starts() {
     ));
 }
 
+// claim: DEP-46
+#[test]
+fn status_reads_only_the_active_manifest() {
+    let fs = world();
+    apply(&fs, &Plan::new().link("~/.bashrc", b"one\n")).unwrap();
+    apply(&fs, &Plan::new().link("~/.bashrc", b"two\n")).unwrap();
+    let check = || {
+        let full = read(&fs).unwrap();
+        let start = fs.operations().len();
+        let effects = fs.effects();
+        let status = state::status(&fs, Path::new(STATE), &MemLocks::new())
+            .unwrap()
+            .unwrap();
+        assert_eq!(fs.effects(), effects);
+        assert_eq!(status.phase, full.phase);
+        assert_eq!(status.current, full.current);
+        assert_eq!(status.current_made, full.current_made);
+        assert_eq!(status.records, full.records);
+        assert!(status.generations.is_empty());
+        for op in &fs.operations()[start..] {
+            for skipped in ["1", "store", "private"] {
+                assert_ne!(op.name.as_ref(), Some(&name(skipped)));
+            }
+        }
+    };
+    check();
+    write(&fs, &format!("{STATE}/pending"), b"1\n", 0o600);
+    check();
+    write(&fs, &format!("{STATE}/generations/2/manifest"), b"{", 0o600);
+    check();
+}
+
 // claim: DEP-22
 #[test]
 fn the_records_converge_wrote_are_listed() {
@@ -139,6 +171,10 @@ fn the_records_converge_wrote_are_listed() {
     apply(&fs, &Plan::new().link("~/.bashrc", b"one\n")).unwrap();
     let overview = read(&fs).unwrap();
     assert_eq!(overview.records, records(&fs));
+    let status = state::status(&fs, Path::new(STATE), &MemLocks::new())
+        .unwrap()
+        .unwrap();
+    assert_eq!(status.records, overview.records);
     let [record] = overview.records.as_slice() else {
         panic!("{:?}", overview.records);
     };

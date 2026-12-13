@@ -2,7 +2,7 @@
 //!
 //! `grip generations` and `grip status [PATH]`, always on the home
 //! workspace (docs/spec/cli.md). Both read the state directory through
-//! `state::read`, which takes `FsRead` and no port that writes: neither can
+//! `state::read` or `state::status` using `FsRead`: neither can
 //! change what it reports. What they show is a result, on stdout.
 //!
 //! - `generations`: each generation with its number, when it was made, its
@@ -35,16 +35,9 @@ use gripsack_manifest::diag::{Report, Sources};
 use gripsack_manifest::resolve;
 use std::path::{Component, Path, PathBuf};
 
-/// The state directory, read; `None` when there is none yet.
-fn overview<F: FsRead, L: Locks>(
-    fs: &F,
-    host: &Host,
-    locks: Option<&L>,
-) -> Result<Option<Overview>, Report> {
-    let (Some(location), Some(locks)) = (state::location(host), locks) else {
-        return Err(no_state());
-    };
-    state::read(fs, &location, locks).map_err(|error| failure(&error))
+/// The state directory and its locks, for either view.
+fn location<'a, L: Locks>(host: &Host, locks: Option<&'a L>) -> Result<(PathBuf, &'a L), Report> {
+    state::location(host).zip(locks).ok_or_else(no_state)
 }
 
 /// `YYYY-MM-DD HH:MM UTC` for a time in seconds since the epoch.
@@ -116,7 +109,8 @@ pub(super) fn generations<F: FsRead, L: Locks>(
     locks: Option<&L>,
     out: &mut Output<'_>,
 ) -> Result<Outcome, Report> {
-    let overview = overview(fs, host, locks)?;
+    let (location, locks) = location(host, locks)?;
+    let overview = state::read(fs, &location, locks).map_err(|error| failure(&error))?;
     let listed = overview
         .as_ref()
         .map(|overview| overview.generations.as_slice())
@@ -419,10 +413,12 @@ pub(super) fn status<F: FsRead, L: Locks>(
     path: Option<&Path>,
     out: &mut Output<'_>,
 ) -> Result<Outcome, Report> {
-    let overview = overview(fs, host, locks)?;
+    let (location, locks) = location(host, locks)?;
+    let overview = state::status(fs, &location, locks).map_err(|error| failure(&error))?;
     if let Some(asked) = path {
         let overview = overview.unwrap_or_else(|| Overview {
-            path: state::location(host).unwrap_or_default(),
+            path: location,
+            current_made: None,
             phase: Phase::Settled { current: None },
             generations: Vec::new(),
             current: None,
@@ -437,8 +433,7 @@ pub(super) fn status<F: FsRead, L: Locks>(
         Some((number, generation)) => {
             let made = overview
                 .as_ref()
-                .and_then(|overview| overview.listed(*number))
-                .and_then(|listed| listed.made)
+                .and_then(|overview| overview.current_made)
                 .and_then(when)
                 .map(|time| format!(", made {time}"))
                 .unwrap_or_default();
@@ -480,8 +475,7 @@ pub(super) fn status<F: FsRead, L: Locks>(
     }
     let found = workspace::discover(fs, host, &told.start, Scope::Home).ok();
     out.line(&format!("{}\n", lock_line(fs, found.as_ref(), &told.start)));
-    if let (Some(found), Some(location), Some(locks)) =
-        (found.as_ref(), state::location(host), locks)
+    if let Some(found) = found.as_ref()
         && !(overview
             .as_ref()
             .is_some_and(|o| matches!(o.phase, Phase::Converging { .. }))
