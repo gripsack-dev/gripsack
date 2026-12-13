@@ -6,6 +6,10 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+`grip generations`, `grip status` and `grip doctor` check large generations
+faster. For consecutive linked home files they walk to the store once,
+while still checking every file each generation names (#469).
+
 ## [1.1.2] — Faster plans and unchanged applies
 
 `grip plan` and `grip apply` now walk to a source directory once for

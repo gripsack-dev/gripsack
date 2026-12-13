@@ -173,35 +173,41 @@ fn locate<F: FsRead>(
     path: &Path,
     previous: Option<(PathBuf, F::Dir)>,
 ) -> io::Result<Option<(F::Dir, Name, ObjectKind)>> {
+    lookup(fs, path, |parent| {
+        match previous.filter(|(path, _)| path == parent) {
+            Some((_, dir)) => Ok(Some(dir)),
+            None => workspace::reach(fs, parent).map(|mut reached| reached.dirs.pop()),
+        }
+    })
+}
+
+/// Follow the parent, but never the leaf. A non-directory on the way
+/// means the path is absent; an error looking up the leaf is not hidden.
+fn lookup<F: FsRead>(
+    fs: &F,
+    path: &Path,
+    open: impl FnOnce(&Path) -> io::Result<Option<F::Dir>>,
+) -> io::Result<Option<(F::Dir, Name, ObjectKind)>> {
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return Ok(None);
     };
-    let dir = match previous.filter(|(path, _)| path == parent) {
-        Some((_, dir)) => dir,
-        None => match directory(fs, parent)? {
-            Some(dir) => dir,
-            None => return Ok(None),
-        },
-    };
-    let name = Name::new(name)?;
-    match fs.metadata(&dir, &name) {
-        Ok(meta) => Ok(Some((dir, name, meta.kind))),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-fn directory<F: FsRead>(fs: &F, parent: &Path) -> io::Result<Option<F::Dir>> {
-    match workspace::reach(fs, parent) {
-        Ok(mut reached) => Ok(reached.dirs.pop()),
+    let dir = match open(parent) {
+        Ok(Some(dir)) => dir,
+        Ok(None) => return Ok(None),
         Err(error)
             if matches!(
                 error.kind(),
                 io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
             ) =>
         {
-            Ok(None)
+            return Ok(None);
         }
+        Err(error) => return Err(error),
+    };
+    let name = Name::new(name)?;
+    match fs.metadata(&dir, &name) {
+        Ok(meta) => Ok(Some((dir, name, meta.kind))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -1349,22 +1355,44 @@ pub fn missing<F: FsRead>(
         }
         Ok(false)
     };
+    let store = state.join("store");
+    let mut previous = None;
     for slot in &generation.slots {
-        let there = match (slot.mode, &slot.source) {
-            (Mode::Copy, _) => held(&slot.object)?,
-            (Mode::Link | Mode::Block, Some(source)) => located(fs, &state.join(source))?.is_some(),
-            (Mode::Link | Mode::Block, None) => false,
+        let found = if let Some(path) = store_link(&store, slot) {
+            lookup(fs, path, |parent| {
+                workspace::reach_sibling(fs, parent, &mut previous)
+            })?
+            .is_some()
+        } else {
+            previous = None;
+            match (slot.mode, &slot.source) {
+                (Mode::Copy, _) => held(&slot.object)?,
+                (Mode::Link | Mode::Block, Some(source)) => there(fs, &state.join(source))?,
+                (Mode::Link | Mode::Block, None) => false,
+            }
         };
-        if !there {
+        if !found {
             return Ok(Some(slot.object));
         }
-        if let Some(kept) = slot.displaced
-            && !held(&kept.object)?
-        {
-            return Ok(Some(kept.object));
+        if let Some(kept) = slot.displaced {
+            previous = None;
+            if !held(&kept.object)? {
+                return Ok(Some(kept.object));
+            }
         }
     }
     Ok(None)
+}
+
+/// Only the exact absolute spelling of a one-entry source can share
+/// the store walk. Never substitute an inferred path for the recorded one.
+fn store_link<'a>(store: &Path, slot: &'a Slot) -> Option<&'a Path> {
+    let path = Path::new(slot.source.as_deref()?);
+    if slot.mode != Mode::Link || !path.is_absolute() {
+        return None;
+    }
+    let expected = store.join(slot.object.to_string()).join(path.file_name()?);
+    (path.as_os_str() == expected.as_os_str()).then_some(path)
 }
 
 /// The descriptor of an external link is in the store, is the object the
