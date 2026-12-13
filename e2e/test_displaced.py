@@ -121,6 +121,33 @@ def test_generations_say_which_a_rollback_reaches(sandbox):
     assert refused.returncode == 2 and "E0508" in refused.stderr
 
 
+# claim: DEP-46
+def test_status_does_not_probe_an_old_generations_store(sandbox):
+    dots = Dots(sandbox)
+    dots.write("home/.bashrc", "one\n")
+    assert apply().returncode == 0
+    (old,) = (dots.state / "store").iterdir()
+    dots.write("home/.bashrc", "two\n")
+    assert apply().returncode == 0
+    # A loop in the old generation's source still stops a rollback scan,
+    # but it is not part of either question about the current generation.
+    saved = old.rename(old.with_name("saved"))
+    old.symlink_to(old.name)
+    try:
+        before = snapshot(dots.state)
+        assert grip("generations").returncode == 2
+        status = grip("status")
+        assert status.returncode == 0, status.stderr
+        assert "Home: `grip apply` would change nothing" in status.stdout
+        owner = grip("status", "~/.bashrc")
+        assert owner.returncode == 0, owner.stderr
+        assert "~/.bashrc is a destination of generation 2: link" in owner.stdout
+        assert snapshot(dots.state) == before
+    finally:
+        old.unlink()
+        saved.rename(old)
+
+
 def test_doctor_finds_a_changed_object_and_repair_removes_it(sandbox):
     dots = Dots(sandbox)
     dots.write("home/.bashrc", "one\n")
