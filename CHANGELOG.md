@@ -6,6 +6,11 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+`grip plan` and `grip apply` open a source directory once for consecutive
+files in it instead of walking from `/` for each file. This helps most on
+deep workspaces with many files per directory (#675). `grip plan --json`
+also matches destinations to their sources in one pass (#469).
+
 ## [1.1.1] — Faster first applies and Conda locks
 
 Upgrade from 1.1.0 or 1.0.x. Nothing to change in your files: every

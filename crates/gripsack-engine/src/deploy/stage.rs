@@ -163,28 +163,45 @@ pub fn there<F: FsRead>(fs: &F, path: &Path) -> io::Result<bool> {
 /// The directory holding `path`, its name and its kind, following links
 /// above it; `None` when it is not there.
 fn located<F: FsRead>(fs: &F, path: &Path) -> io::Result<Option<(F::Dir, Name, ObjectKind)>> {
+    locate(fs, path, None)
+}
+
+/// A sibling may use the preceding source's pinned parent. Drop a miss
+/// before opening the next chain; never retain an ancestor per source.
+fn locate<F: FsRead>(
+    fs: &F,
+    path: &Path,
+    previous: Option<(PathBuf, F::Dir)>,
+) -> io::Result<Option<(F::Dir, Name, ObjectKind)>> {
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
         return Ok(None);
     };
-    let dir = match workspace::reach(fs, parent) {
-        Ok(mut reached) => match reached.dirs.pop() {
+    let dir = match previous.filter(|(path, _)| path == parent) {
+        Some((_, dir)) => dir,
+        None => match directory(fs, parent)? {
             Some(dir) => dir,
             None => return Ok(None),
         },
+    };
+    let name = Name::new(name)?;
+    match fs.metadata(&dir, &name) {
+        Ok(meta) => Ok(Some((dir, name, meta.kind))),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn directory<F: FsRead>(fs: &F, parent: &Path) -> io::Result<Option<F::Dir>> {
+    match workspace::reach(fs, parent) {
+        Ok(mut reached) => Ok(reached.dirs.pop()),
         Err(error)
             if matches!(
                 error.kind(),
                 io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
             ) =>
         {
-            return Ok(None);
+            Ok(None)
         }
-        Err(error) => return Err(error),
-    };
-    let name = Name::new(name)?;
-    match fs.metadata(&dir, &name) {
-        Ok(meta) => Ok(Some((dir, name, meta.kind))),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error),
     }
 }
@@ -345,14 +362,18 @@ fn admission(
 }
 
 /// The content of the file or link at `path`.
-fn body<F: FsRead>(fs: &F, path: &Path) -> io::Result<Body> {
-    let Some((dir, name, kind)) = located(fs, path)? else {
+fn body<F: FsRead>(
+    fs: &F,
+    path: &Path,
+    previous: &mut Option<(PathBuf, F::Dir)>,
+) -> io::Result<Body> {
+    let Some((dir, name, kind)) = locate(fs, path, previous.take())? else {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             format!("{} is not there", path.display()),
         ));
     };
-    match kind {
+    let body = match kind {
         ObjectKind::Symlink => Ok(Body::Link {
             target: fs.read_link(&dir, &name)?,
         }),
@@ -367,7 +388,9 @@ fn body<F: FsRead>(fs: &F, path: &Path) -> io::Result<Body> {
             io::ErrorKind::InvalidInput,
             format!("{} is not a file", path.display()),
         )),
-    }
+    }?;
+    *previous = path.parent().map(|parent| (parent.to_owned(), dir));
+    Ok(body)
 }
 
 /// Where a tool's tree is: its object in the store, or a `path:` tool's
@@ -474,6 +497,7 @@ fn destination<F: FsRead>(
     fs: &F,
     plan: &HomePlan,
     at: &DestinationPlan,
+    previous: &mut Option<(PathBuf, F::Dir)>,
     state: &Path,
     home: &Path,
     workspace: &Path,
@@ -522,7 +546,7 @@ fn destination<F: FsRead>(
         slot.source = Some(source_path.to_string_lossy().into_owned());
         return Ok((slot, None));
     }
-    let body = body(fs, &source_path)?;
+    let body = body(fs, &source_path, previous)?;
     let publish = match mode {
         Mode::Link | Mode::Copy => {
             let publish = Publish {
@@ -657,16 +681,19 @@ pub fn planned<F: FsRead>(
 ) -> Result<Planned, DeployError> {
     let mut slots = Vec::new();
     let mut publish = Vec::new();
-    for at in &plan.destinations {
-        let (slot, object) = destination(fs, plan, at, state, home, workspace)?;
-        slots.push(slot);
-        publish.extend(object);
+    {
+        let mut previous = None;
+        for at in &plan.destinations {
+            let (slot, object) = destination(fs, plan, at, &mut previous, state, home, workspace)?;
+            slots.push(slot);
+            publish.extend(object);
+        }
     }
     slots.sort_by(|a, b| a.destination.cmp(&b.destination));
     let mut hooks = Vec::new();
     for hook in &plan.hooks {
         let script_path = workspace.join(hook.script.as_str());
-        let Body::File { bytes, .. } = body(fs, &script_path)? else {
+        let Body::File { bytes, .. } = body(fs, &script_path, &mut None)? else {
             return Err(DeployError::Io(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("the script of hook `{}` is a link", hook.name),
