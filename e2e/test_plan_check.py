@@ -84,3 +84,15 @@ def test_plan_json_is_the_plan(sandbox):
     assert plan["nothing"] is True and plan["new_generation"] is False
     assert {entry["action"] for entry in plan["destinations"]} == {"nothing"}
     assert len(plan["destinations"]) == 4
+
+    # A removal between two planned sources must not consume the next source.
+    (dots.root / "home/.bashrc").unlink()
+    result = grip("plan", "--json")
+    assert result.returncode == 0, result.stderr
+    rows = json.loads(result.stdout)["plan"]["destinations"]
+    assert [(row["destination"], row["kind"], row["source"]) for row in rows] == [
+        ("~/.app", "file", "home/.app"),
+        ("~/.bashrc", None, None),
+        ("~/.profile", "file", "home/.profile"),
+        ("~/bin/run", "executable", "home/bin/run"),
+    ]

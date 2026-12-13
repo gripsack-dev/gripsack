@@ -676,14 +676,14 @@ fn nullable(text: Option<&str>) -> String {
 
 /// The plan under `--json`, format 1 (docs/spec/cli.md, "`plan --json`").
 fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
+    // Both lists ascend by destination. The preview also includes paths
+    // only the current generation has; those leave the next source in place.
+    let mut sources = plan.destinations.iter().peekable();
     let destinations: Vec<String> = preview
         .decided
         .iter()
         .map(|decided| {
-            let at = plan
-                .destinations
-                .iter()
-                .find(|at| at.destination.as_str() == decided.destination);
+            let at = sources.next_if(|at| at.destination.as_str() == decided.destination);
             let (kind, source, tool, target) = match at.map(deployed) {
                 Some(found) => (Some(found.kind), found.source, found.tool, found.target),
                 None => (None, None, None, None),

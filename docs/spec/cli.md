@@ -83,7 +83,7 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 
 **`plan --check`** is the read-only question "is this home what the workspace says": it exits 0 when the manifest equals the current generation's, every destination is `met`, no hook is due and no convergence is pending ([deploy.md](deploy.md), T7), and 1 otherwise. Per-destination drift in `status` is 1.3.0 (#325).
 
-**`plan --json`** writes the plan itself as the member `plan` of the one object, beside `diagnostics`. It is a contract from 1.0.0, versioned by `format`: a member is added under the same `format`, and one that changes or goes raises it.
+**`plan --json`** writes the plan itself as the member `plan` of the one object, beside `diagnostics`. It is a contract from 1.0.0, versioned by `format`: a member is added under the same `format`, and one that changes or goes raises it. The renderer walks the sorted source list once alongside the sorted decisions. A destination only in the current generation consumes no source, so its `kind`, `source` and `tool` are null.
 
 ```json
 {"diagnostics": [],
