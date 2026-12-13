@@ -6,10 +6,22 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
-`grip plan` and `grip apply` open a source directory once for consecutive
-files in it instead of walking from `/` for each file. This helps most on
-deep workspaces with many files per directory (#675). `grip plan --json`
-also matches destinations to their sources in one pass (#469).
+## [1.1.2] — Faster plans and unchanged applies
+
+`grip plan` and `grip apply` now walk to a source directory once for
+consecutive files in it, rather than starting at `/` for every file (#675).
+`grip plan --json` also matches destinations to their sources in one pass
+instead of searching the plan for each destination (#469).
+
+On a settled home with 2,000 linked files in 20 directories, `plan --check`
+went from 91 ms to 30 ms, `plan --json` from 102 ms to 33 ms, and an
+unchanged `--locked apply` from 98 ms to 35 ms. With the workspace eight
+directories deeper, that apply went from 139 ms to 34 ms. These are
+medians of 11 interleaved runs of native release builds on WSL2/ext4
+against 1.1.1, with no hooks.
+
+No changes to manifests, locks or stored generations. Upgrade with
+`grip self-update`.
 
 ## [1.1.1] — Faster first applies and Conda locks
 
