@@ -50,10 +50,10 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `lock`, `update` | project or home | `lock::driver::ensure`; `pending` first, so a lock that answers ends there. `lock --check` is `pending` alone and `--locked` is `ensure_locked` | `Fs`, `Net`, `Spawn`; optional phase observer for `lock --verbose`; none with `--locked` and with `--check` on `lock` | workspace, then shared store while resolving |
 | `sync` | project or home | `lock::driver::ensure` unless `--locked`, `resolve`, `env::sync` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
 | `run`, `shell` | project or home | `resolve`, `env::run` (`prepare`, `roots::pin`, `launch`) | the same | the same, then the process root |
-| `plan` | home | `home_plan`, `deploy::preview` (observes and decides; performs nothing). With `--check`, exits 1 unless `apply` would do nothing | — | lifecycle shared |
+| `plan` | home | `home_plan`, `stage::preview_plan`, `PreviewPlan::preview` (observes and decides; performs nothing). With `--check`, exits 1 unless `apply` would do nothing | — | lifecycle shared |
 | `apply` | home | `recover`, `stage`, `commit`, `converge` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, lifecycle, store shared |
 | `rollback` | home | `recover`, `rollback`, `converge` | `Fs`, `Spawn` | lifecycle |
-| `generations`, `status` | home | `state::read` or `state::status` respectively; `status` also `lock::driver::pending` and `deploy::preview` | — | lifecycle shared |
+| `generations`, `status` | home | `state::read` or `state::status` respectively; `status` also `lock::driver::pending` and `PreviewPlan::preview` | — | lifecycle shared |
 | `gc` | — | `gc::collect`; `gc::preview` with `--dry-run` | `Fs` | lifecycle, store |
 | `doctor` | — | `store::verify::verify`; with `--repair`, `store::verify::repair`: `gc`-style removal of corrupt objects | `Fs` with `--repair` | lifecycle, store; shared without `--repair` |
 | `self-update` | — | `update::self_update`, `update::replace_binary` | `Fs`, `Net`, `Spawn`, `Clock`, `Locks` | its own, beside the binary |
@@ -75,7 +75,7 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 
 **`grip generations`** lists every generation, newest first, as a result on stdout: its number, when its manifest was written (the file's time; a filesystem without one says so), its environment, `current`, the one a convergence that is not finished is leaving, and whether a rollback can reach it: every object it names is in the store, which is what `rollback` asks before the switch (`E0508`).
 
-**`grip status`** shows on stdout the current generation, a convergence that is not finished, whether the lock answers the file (`lock --check`'s question), and whether `apply` would change anything (one call of `deploy::preview`, the call `plan --check` makes; the destinations are `plan`'s to list). It reads and writes nothing else, and its exit status is 0 whatever it shows.
+**`grip status`** shows on stdout the current generation, a convergence that is not finished, whether the lock answers the file (`lock --check`'s question), and whether `apply` would change anything (one call of `PreviewPlan::preview`, the call `plan --check` makes; the destinations are `plan`'s to list). It reads and writes nothing else, and its exit status is 0 whatever it shows.
 
 **Who owns a path.** `grip status PATH` says whether a path is a destination of the current generation, and then its mode, the layer that supplies it and what it displaced. Without a path it also lists the records of `roots/displaced/`: each file that converge displaced without a manifest naming it, or could not put back, with its destination and the path `private/DIGEST/NAME` to copy it from (`DEP-22`). It is what `why-owns` was. Its `--json` comes with 1.3.0 (#327); until then a script reads the managed destinations from `grip plan --json`, which lists every destination of the plan with its action, also those with nothing to do.
 

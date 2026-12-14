@@ -1,7 +1,8 @@
 //! Spec: docs/spec/deploy.md
 //!
 //! Replace a source directory and a leaf between sibling reads, at the
-//! same point on the fake and a real filesystem. No timing assumptions.
+//! same point on the fake and a real filesystem. Check which reads stream
+//! and how a partial read fails. No timing assumptions.
 
 use gripsack_engine::deploy::stage::{self, Body};
 use gripsack_engine::port::{Fs, FsRead, MemFs, Metadata, Name, Permissions};
@@ -20,6 +21,9 @@ struct Racing<F> {
     fs: F,
     replace: Cell<bool>,
     walks: Cell<usize>,
+    whole: Cell<usize>,
+    streams: Cell<usize>,
+    fail_stream: Cell<bool>,
 }
 
 impl<F: Fs> FsRead for Racing<F> {
@@ -54,7 +58,17 @@ impl<F: Fs> FsRead for Racing<F> {
     }
 
     fn read_file(&self, file: &F::File) -> io::Result<Vec<u8>> {
+        self.whole.set(self.whole.get() + 1);
         self.fs.read_file(file)
+    }
+
+    fn read_chunks(&self, file: &F::File, each: &mut dyn FnMut(&[u8])) -> io::Result<()> {
+        self.streams.set(self.streams.get() + 1);
+        if self.fail_stream.get() {
+            each(b"partial");
+            return Err(io::Error::other("interrupted source"));
+        }
+        self.fs.read_chunks(file, each)
     }
 
     fn read_link(&self, dir: &F::Dir, child: &Name) -> io::Result<PathBuf> {
@@ -99,6 +113,9 @@ fn race(fs: impl Fs) {
         fs,
         replace: Cell::new(true),
         walks: Cell::new(0),
+        whole: Cell::new(0),
+        streams: Cell::new(0),
+        fail_stream: Cell::new(false),
     };
     let scan = || {
         let result = stage::planned(
@@ -146,4 +163,64 @@ fn siblings_share_only_the_parent() {
     race(MemFs::new());
     let root = tempfile::tempdir().unwrap();
     race(RealFs::new(root.path()));
+}
+
+fn streamed(fs: impl Fs) {
+    let root = fs.root().unwrap();
+    let bytes = vec![0x9d; 160_003];
+    for (parent, leaves, mode) in [("home", "ab", 0o755), ("user", "b", 0o600)] {
+        let parent = name(parent);
+        fs.create_dir(&root, &parent, Permissions::new(0o700))
+            .unwrap();
+        let dir = fs.open_dir(&root, &parent).unwrap();
+        for leaf in leaves.chars() {
+            let mut file = fs
+                .create_file(&dir, &name(&leaf.to_string()), Permissions::new(mode))
+                .unwrap();
+            fs.write(&mut file, &bytes).unwrap();
+            fs.set_mode(&file, Permissions::new(mode)).unwrap();
+        }
+    }
+    let mut sources = Sources::new();
+    let text = "[files]\n\"~/b\" = \"copy\"\n";
+    let manifest = gripsack_manifest::read(sources.add("gripsack.toml", text), text).unwrap();
+    let text = "version = 1\n";
+    let lock = gripsack_manifest::lock::read(sources.add("gripsack.lock", text), text).unwrap();
+    let mut listing = WorkspaceListing::new();
+    for path in ["home/a", "home/b"] {
+        listing.leaf(path, Leaf::File { executable: true });
+    }
+    let plan = home_plan(&manifest, &lock, None, &listing).unwrap();
+    let (state, home, workspace) = (Path::new("/state"), Path::new("/user"), Path::new("/"));
+    let captured = stage::planned(&fs, &plan, state, home, workspace).unwrap();
+    let expected = stage::preview(&fs, state, home, &captured).unwrap();
+    let reader = Racing {
+        fs,
+        replace: Cell::new(false),
+        walks: Cell::new(0),
+        whole: Cell::new(0),
+        streams: Cell::new(0),
+        fail_stream: Cell::new(false),
+    };
+    let scan = || stage::preview_plan(&reader, &plan, state, home, workspace);
+    let summary = scan().unwrap();
+    assert_eq!(reader.streams.get(), 2, "one stream per source");
+    assert_eq!(summary.preview(&reader, state, home).unwrap(), expected);
+    assert_eq!(
+        reader.streams.get(),
+        3,
+        "one live copy, opposite executable bit"
+    );
+    assert_eq!(reader.whole.get(), 0, "preview read a full body");
+    reader.fail_stream.set(true);
+    assert!(scan().is_err());
+    assert!(summary.preview(&reader, state, home).is_err());
+}
+
+// claim: DEP-47
+#[test]
+fn preview_streams_regular_files() {
+    streamed(MemFs::new());
+    let root = tempfile::tempdir().unwrap();
+    streamed(RealFs::new(root.path()));
 }

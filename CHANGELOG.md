@@ -6,6 +6,17 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+`grip plan` and the home preview in `grip status` now hash regular link
+and copy sources in chunks instead of keeping all their bytes. On a settled
+128 MiB copy, `plan --check` used 7 MiB of peak memory instead of 263 MiB
+and took 124 ms instead of 308 ms. With sixteen 8 MiB links it used 7 MiB
+instead of 135 MiB. These are medians of seven interleaved runs against
+1.1.3 on WSL2/ext4 with native release builds (#676).
+
+`grip apply` still captures the bytes it installs. It streams comparisons
+with existing files and avoids hashing the same captured bytes twice during
+admission. It still independently verifies each newly staged tree (#469).
+
 ## [1.1.3] — Faster status and generation checks
 
 `grip status` and `grip status PATH` read the active generation instead of
