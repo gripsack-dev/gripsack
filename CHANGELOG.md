@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.1.4] — Lower memory use for large home files
+
 `grip plan` and the home preview in `grip status` now hash regular link
 and copy sources in chunks instead of keeping all their bytes. On a settled
 128 MiB copy, `plan --check` used 7 MiB of peak memory instead of 263 MiB
@@ -16,6 +18,9 @@ instead of 135 MiB. These are medians of seven interleaved runs against
 `grip apply` still captures the bytes it installs. It streams comparisons
 with existing files and avoids hashing the same captured bytes twice during
 admission. It still independently verifies each newly staged tree (#469).
+
+No changes to manifests, lock files or stored generations. Upgrade with
+`grip self-update`.
 
 ## [1.1.3] — Faster status and generation checks
 
