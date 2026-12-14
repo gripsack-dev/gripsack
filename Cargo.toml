@@ -130,7 +130,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 sha2 = "0.11"
-toml = "0.9"
+toml = "1.2"
 clap = { version = "4", features = ["derive"] }
 owo-colors = "4"
 annotate-snippets = "0.12"
