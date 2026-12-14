@@ -508,3 +508,7 @@ In #637, downloads dominated a cold apply with an empty store. For adjacent GitH
 ### D-0110 Reuse the walk to the store while checking a generation (2026-12-13)
 
 **Context.** `generations` and `doctor` walked from `/` to `store/` for every linked home file (#469). **Decision.** Under the lifecycle lock, keep one link-free chain through `store/` for consecutive canonical sources. Resume the same walker for each digest: the chain lets a relative link climb back up, and a walk that followed any link is never reused. Drop it before checking another kind of path. **Rejected.** A directory listing or a cache of digests would not tell whether each named leaf exists. Starting a fresh link budget below a symlink could turn a failing walk into a success.
+
+### D-0111 Keep identities, not publication bodies, for preview (2026-12-14)
+
+**Context.** `plan` and `status` held every planned file until after comparing the home, though neither can publish it (#676). **Decision.** Share one generation builder and one comparison with `apply`. For a preview, stream regular link and copy sources through `FsRead::read_chunks`, retaining only identities, including the alternative executable bit used for first adoption. Keep the preview type separate from a plan accepted by stage. Observe live regular nodes by the same bounded read. **Rejected.** Dropping bytes from an apply and reopening each name at publication would let an edit change what gets installed. Streaming block normalization separately would duplicate the kernel's rule.

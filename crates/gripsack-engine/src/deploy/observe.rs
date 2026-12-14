@@ -169,7 +169,7 @@ pub fn node<F: FsRead>(
         }
         ObjectKind::File => {
             let (file, meta) = fs.open_file_with_metadata(dir, name)?;
-            let bytes = fs.read_file(&file)?;
+            let content = Sha256::of_file(fs, &file)?;
             let (executable, perm) = match bits {
                 Bits::Kept => (meta.permissions.bits() & 0o111 != 0, twelve(&meta)),
                 Bits::Entry { exec, private } => (exec, deploy::bits(exec, private)),
@@ -179,7 +179,7 @@ pub fn node<F: FsRead>(
                     named,
                     Node::File {
                         executable,
-                        content: Sha256::of(&bytes),
+                        content,
                     },
                 )),
                 perm,

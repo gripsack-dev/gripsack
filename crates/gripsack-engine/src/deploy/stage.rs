@@ -9,8 +9,8 @@
 //! - [`planned`] turns the plan into a generation: each destination's
 //!   object (a one-entry tree named by the destination, the digest of a
 //!   block's content, or a tool's path), each hook's script, program and
-//!   digest. It reads and never writes, so `plan` uses it; a hook whose
-//!   program is the machine's and is missing is `E0513` here.
+//!   digest. [`preview_plan`] builds the same generation without keeping
+//!   publishable bodies. A missing machine interpreter is `E0513` here.
 //! - [`preview`] observes and decides, and performs nothing (`grip plan`).
 //! - [`stage`] observes every destination, spends the consent of
 //!   `--take-over` by storing what stands and recording it as the entry's
@@ -299,8 +299,12 @@ impl Publish {
         if matches!(self.body, Body::External { .. }) {
             return format!("{root}/{tree}");
         }
-        format!("{root}/{tree}/{}", self.name.as_os_str().to_string_lossy())
+        entry_path(root, tree, &self.name)
     }
+}
+
+fn entry_path(root: &str, tree: Sha256, name: &Name) -> String {
+    format!("{root}/{tree}/{}", name.as_os_str().to_string_lossy())
 }
 
 /// The generation a plan asks for, before anything is observed: a copy's
@@ -315,6 +319,33 @@ pub struct Planned {
 /// keys come from one source payload; compare them to one live observation.
 type CopyAliases = std::collections::BTreeMap<Sha256, Sha256>;
 
+/// Read-only inputs to the same comparison as a full plan. No stage can
+/// accept this in place of a `Planned` with captured publication bodies.
+pub struct PreviewPlan {
+    generation: Generation,
+    aliases: CopyAliases,
+}
+
+enum Payloads<'a> {
+    Capture(&'a mut Vec<Publish>),
+    Preview(&'a mut CopyAliases),
+}
+
+struct Scan<'a, D> {
+    previous: Option<(PathBuf, D)>,
+    payloads: Payloads<'a>,
+}
+
+fn file_tree(name: &Name, content: Sha256, executable: bool) -> Sha256 {
+    one(
+        name,
+        Node::File {
+            executable,
+            content,
+        },
+    )
+}
+
 fn copy_aliases(planned: &Planned) -> CopyAliases {
     planned
         .publish
@@ -327,15 +358,7 @@ fn copy_aliases(planned: &Planned) -> CopyAliases {
                 return None;
             }
             let content = Sha256::of(bytes);
-            let tree = |executable| {
-                one(
-                    &p.name,
-                    Node::File {
-                        executable,
-                        content,
-                    },
-                )
-            };
+            let tree = |executable| file_tree(&p.name, content, executable);
             Some((tree(*executable), tree(!executable)))
         })
         .collect()
@@ -367,12 +390,17 @@ fn admission(
     ))
 }
 
-/// The content of the file or link at `path`.
-fn body<F: FsRead>(
+enum Opened<T> {
+    File { file: T, executable: bool },
+    Link(PathBuf),
+}
+
+/// Open once, whether the caller needs the bytes or just their digest.
+fn open_source<F: FsRead>(
     fs: &F,
     path: &Path,
     previous: &mut Option<(PathBuf, F::Dir)>,
-) -> io::Result<Body> {
+) -> io::Result<Opened<F::File>> {
     let Some((dir, name, kind)) = locate(fs, path, previous.take())? else {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -380,13 +408,11 @@ fn body<F: FsRead>(
         ));
     };
     let body = match kind {
-        ObjectKind::Symlink => Ok(Body::Link {
-            target: fs.read_link(&dir, &name)?,
-        }),
+        ObjectKind::Symlink => Ok(Opened::Link(fs.read_link(&dir, &name)?)),
         ObjectKind::File => {
             let (file, meta) = fs.open_file_with_metadata(&dir, &name)?;
-            Ok(Body::File {
-                bytes: fs.read_file(&file)?,
+            Ok(Opened::File {
+                file,
                 executable: meta.permissions.bits() & 0o111 != 0,
             })
         }
@@ -498,12 +524,43 @@ fn mode(mode: home::Mode) -> Mode {
     }
 }
 
+/// Identify a link or copy from one open source. Only a publishing plan
+/// needs the bytes; a preview needs the opposite executable bit for copies.
+fn entry<F: FsRead>(
+    fs: &F,
+    opened: Opened<F::File>,
+    name: &Name,
+    slot: &mut Slot,
+    payloads: &mut Payloads<'_>,
+) -> io::Result<Option<Body>> {
+    let body = match opened {
+        Opened::Link(target) => Body::Link { target },
+        Opened::File { file, executable } => {
+            slot.exec = executable;
+            if let Payloads::Preview(aliases) = payloads {
+                let content = Sha256::of_file(fs, &file)?;
+                slot.object = file_tree(name, content, executable);
+                if slot.mode == Mode::Copy {
+                    aliases.insert(slot.object, file_tree(name, content, !executable));
+                }
+                return Ok(None);
+            }
+            Body::File {
+                bytes: fs.read_file(&file)?,
+                executable,
+            }
+        }
+    };
+    slot.object = one(name, body.node());
+    Ok(Some(body))
+}
+
 /// One destination of the plan, and what it publishes.
 fn destination<F: FsRead>(
     fs: &F,
     plan: &HomePlan,
     at: &DestinationPlan,
-    previous: &mut Option<(PathBuf, F::Dir)>,
+    scan: &mut Scan<'_, F::Dir>,
     state: &Path,
     home: &Path,
     workspace: &Path,
@@ -541,7 +598,12 @@ fn destination<F: FsRead>(
                 },
             };
             slot.object = publish.digest();
-            slot.source = Some(state.join(publish.path()).to_string_lossy().into_owned());
+            slot.source = Some(
+                state
+                    .join(publish.path_with_tree(slot.object))
+                    .to_string_lossy()
+                    .into_owned(),
+            );
             slot.external_target = Some(target.as_str().to_owned());
             return Ok((slot, Some(publish)));
         }
@@ -552,10 +614,22 @@ fn destination<F: FsRead>(
         slot.source = Some(source_path.to_string_lossy().into_owned());
         return Ok((slot, None));
     }
-    let body = body(fs, &source_path, previous)?;
+    let opened = open_source(fs, &source_path, &mut scan.previous)?;
     let publish = match mode {
         Mode::Link | Mode::Copy => {
-            let publish = Publish {
+            let body = entry(fs, opened, &name, &mut slot, &mut scan.payloads)?;
+            if mode == Mode::Link {
+                slot.source = Some(
+                    state
+                        .join(entry_path("store", slot.object, &name))
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+            }
+            let Some(body) = body else {
+                return Ok((slot, None));
+            };
+            Publish {
                 area: if mode == Mode::Link {
                     Area::Shared
                 } else {
@@ -563,33 +637,16 @@ fn destination<F: FsRead>(
                 },
                 name,
                 body,
-            };
-            let tree = publish.digest();
-            slot.object = tree;
-            slot.exec = matches!(
-                publish.body,
-                Body::File {
-                    executable: true,
-                    ..
-                }
-            );
-            if mode == Mode::Link {
-                slot.source = Some(
-                    state
-                        .join(publish.path_with_tree(tree))
-                        .to_string_lossy()
-                        .into_owned(),
-                );
             }
-            publish
         }
         Mode::Block => {
-            let Body::File { bytes, .. } = body else {
+            let Opened::File { file, .. } = opened else {
                 return Err(DeployError::Io(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     format!("the block of `{text}` comes from a link"),
                 )));
             };
+            let bytes = fs.read_file(&file)?;
             slot.object = block_digest(&bytes);
             let publish = Publish {
                 area: Area::Private,
@@ -685,26 +742,81 @@ pub fn planned<F: FsRead>(
     home: &Path,
     workspace: &Path,
 ) -> Result<Planned, DeployError> {
-    let mut slots = Vec::new();
     let mut publish = Vec::new();
-    {
-        let mut previous = None;
-        for at in &plan.destinations {
-            let (slot, object) = destination(fs, plan, at, &mut previous, state, home, workspace)?;
-            slots.push(slot);
+    let generation = build(
+        fs,
+        plan,
+        state,
+        home,
+        workspace,
+        Payloads::Capture(&mut publish),
+    )?;
+    Ok(Planned {
+        generation,
+        publish,
+    })
+}
+
+/// Build the inputs for a read-only comparison, not publication.
+///
+/// # Errors
+///
+/// The same source and interpreter errors as [`planned`].
+pub fn preview_plan<F: FsRead>(
+    fs: &F,
+    plan: &HomePlan,
+    state: &Path,
+    home: &Path,
+    workspace: &Path,
+) -> Result<PreviewPlan, DeployError> {
+    let mut aliases = CopyAliases::new();
+    let generation = build(
+        fs,
+        plan,
+        state,
+        home,
+        workspace,
+        Payloads::Preview(&mut aliases),
+    )?;
+    Ok(PreviewPlan {
+        generation,
+        aliases,
+    })
+}
+
+fn build<F: FsRead>(
+    fs: &F,
+    plan: &HomePlan,
+    state: &Path,
+    home: &Path,
+    workspace: &Path,
+    payloads: Payloads<'_>,
+) -> Result<Generation, DeployError> {
+    let mut slots = Vec::new();
+    let mut scan = Scan {
+        previous: None,
+        payloads,
+    };
+    for at in &plan.destinations {
+        let (slot, object) = destination(fs, plan, at, &mut scan, state, home, workspace)?;
+        slots.push(slot);
+        if let Payloads::Capture(publish) = &mut scan.payloads {
             publish.extend(object);
         }
     }
+    drop(scan.previous);
     slots.sort_by(|a, b| a.destination.cmp(&b.destination));
     let mut hooks = Vec::new();
     for hook in &plan.hooks {
         let script_path = workspace.join(hook.script.as_str());
-        let Body::File { bytes, .. } = body(fs, &script_path, &mut None)? else {
+        let Opened::File { file, .. } = open_source(fs, &script_path, &mut None)? else {
             return Err(DeployError::Io(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("the script of hook `{}` is a link", hook.name),
             )));
         };
+        let bytes = fs.read_file(&file)?;
+        drop(file);
         let script_name = Name::new(
             script_path
                 .file_name()
@@ -754,7 +866,8 @@ pub fn planned<F: FsRead>(
             };
             env.push((name.to_string(), text));
         }
-        let identity = (script.digest(), &program, &argument, &env);
+        let tree = script.digest();
+        let identity = (tree, &program, &argument, &env);
         // A hook finds commands through the generation's view when there
         // is a command directory, so a change of it makes the hook due.
         let identity = match &plan.bin {
@@ -772,16 +885,18 @@ pub fn planned<F: FsRead>(
         hooks.push(Hook {
             name: hook.name.to_string(),
             digest,
-            script: script.path(),
+            script: script.path_with_tree(tree),
             program,
             argument,
             machine,
             env,
         });
-        publish.push(script);
+        if let Payloads::Capture(publish) = &mut scan.payloads {
+            publish.push(script);
+        }
     }
     hooks.sort_by(|a, b| a.name.cmp(&b.name));
-    let generation = Generation {
+    Ok(Generation {
         format: generation::FORMAT,
         env: plan.env.as_ref().map(ToString::to_string),
         mirrors: plan
@@ -810,10 +925,6 @@ pub fn planned<F: FsRead>(
         hooks,
         bin: plan.bin.as_ref().map(ToString::to_string),
         slots,
-    };
-    Ok(Planned {
-        generation,
-        publish,
     })
 }
 
@@ -1031,6 +1142,32 @@ pub fn preview<F: FsRead>(
     home: &Path,
     planned: &Planned,
 ) -> Result<Preview, DeployError> {
+    compare(fs, state, home, &planned.generation, &copy_aliases(planned))
+}
+
+impl PreviewPlan {
+    /// Compare the planned generation with the home without publishing it.
+    ///
+    /// # Errors
+    ///
+    /// The same observation failures as [`preview`].
+    pub fn preview<F: FsRead>(
+        &self,
+        fs: &F,
+        state: &Path,
+        home: &Path,
+    ) -> Result<Preview, DeployError> {
+        compare(fs, state, home, &self.generation, &self.aliases)
+    }
+}
+
+fn compare<F: FsRead>(
+    fs: &F,
+    state: &Path,
+    home: &Path,
+    to: &Generation,
+    aliases: &CopyAliases,
+) -> Result<Preview, DeployError> {
     let dirs = Directories::new(false);
     let (current, pending, generations, hooks_dir) = match workspace::reach(fs, state) {
         Ok(mut reached) => match reached.dirs.pop() {
@@ -1058,8 +1195,6 @@ pub fn preview<F: FsRead>(
         (Some(number), Some(generations)) => Some(read_generation(fs, generations, number)?),
         _ => None,
     };
-    let aliases = copy_aliases(planned);
-    let to = &planned.generation;
     let mut decided = Vec::new();
     let mut slots: Vec<Slot> = Vec::new();
     let mut unprobed: Vec<PathBuf> = Vec::new();
@@ -1075,7 +1210,7 @@ pub fn preview<F: FsRead>(
         let from_entry = from.map(Slot::entry);
         let place = place(slot, home, state)?;
         let (live, modeless) = seen_read(fs, &dirs, &place, slot)?;
-        let (mut action, mut staged) = previewed(slot, from_entry.as_ref(), &live, &aliases);
+        let (mut action, mut staged) = previewed(slot, from_entry.as_ref(), &live, aliases);
         let modes = match live {
             Live::Node { perm, .. } if !matches!(action, Action::Nothing) => {
                 let wants = kernel::bits(slot.exec, staged.private);
@@ -1086,7 +1221,7 @@ pub fn preview<F: FsRead>(
         let mut differs = false;
         if let Some((modeless, resolved)) = modeless {
             doubt(resolved);
-            let (other, other_slot) = previewed(slot, from_entry.as_ref(), &modeless, &aliases);
+            let (other, other_slot) = previewed(slot, from_entry.as_ref(), &modeless, aliases);
             differs = other != action;
             (action, staged) = (other, other_slot);
         }
@@ -1226,7 +1361,7 @@ fn take<F: Fs>(
         .into());
     }
     Ok(Kept {
-        object: generation::digest(&put(fs, home, &publish)?),
+        object: generation::digest(&put(fs, home, &publish, publish.digest())?),
         perm,
     })
 }
@@ -1234,8 +1369,12 @@ fn take<F: Fs>(
 /// Publish an object of one entry, unless the store already holds it: its
 /// digest, from the bytes the planner read, is looked up first, and a held
 /// object is named without staging it again (#650, `STORE-20`).
-fn put<F: Fs>(fs: &F, home: &Home<F::Dir>, publish: &Publish) -> Result<Sha256, DeployError> {
-    let digest = publish.digest();
+fn put<F: Fs>(
+    fs: &F,
+    home: &Home<F::Dir>,
+    publish: &Publish,
+    digest: Sha256,
+) -> Result<Sha256, DeployError> {
     let found = object::lookup(&digest, publish.area, home, fs)?;
     let private = publish.area == Area::Private;
     if let Admit::Reuse = admission::decide(private, &generation::digest(&digest), &found) {
@@ -1800,8 +1939,11 @@ pub fn stage_observed<F: Fs, S>(
     let home = caps.state.home();
     let mut admitted = task.tally();
     for (unit, object) in (0u32..).zip(&planned.publish) {
-        let digest = admitted.during("deploy admit", Some(unit), || put(fs, home, object))?;
-        if digest != object.digest() {
+        let (digest, expected) = admitted.during("deploy admit", Some(unit), || {
+            let expected = object.digest();
+            put(fs, home, object, expected).map(|digest| (digest, expected))
+        })?;
+        if digest != expected {
             return Err(DeployError::Io(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "an object changed while it was staged",

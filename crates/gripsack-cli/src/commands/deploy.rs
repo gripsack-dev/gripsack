@@ -419,14 +419,14 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             } else {
                 None
             };
-            let planned = engine(stage::planned(
+            let planned = engine(stage::preview_plan(
                 caps.fs,
                 &plan,
                 &location,
                 &home,
                 &found.path,
             ))?;
-            let preview = engine(stage::preview(caps.fs, &location, &home, &planned))?;
+            let preview = engine(planned.preview(caps.fs, &location, &home))?;
             drop(held);
             if out.json() {
                 out.member("plan", plan_json(&preview, &plan));

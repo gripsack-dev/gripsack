@@ -11,7 +11,7 @@
 //!   the store; otherwise `rollback` refuses with `E0508`).
 //! - `status`: the current generation, a convergence that is not finished,
 //!   whether the lock answers the file (`lock --check`'s question), whether
-//!   `apply` would change anything (one call of `deploy::preview`, the same
+//!   `apply` would change anything (one call of `PreviewPlan::preview`, the same
 //!   as `plan --check`; the destinations themselves are `plan`'s, and drift
 //!   per destination comes with 1.3.0, #325), and every record of
 //!   `roots/displaced/` with the path to copy the file from (`DEP-22`).
@@ -200,7 +200,7 @@ fn lock_line<F: FsRead>(
     }
 }
 
-/// Whether `apply` would change anything: one call of `deploy::preview`,
+/// Whether `apply` would change anything: one call of `PreviewPlan::preview`,
 /// as `plan --check` makes it.
 fn home_line<F: FsRead, L: Locks>(
     fs: &F,
@@ -234,12 +234,14 @@ fn home_line<F: FsRead, L: Locks>(
     } else {
         None
     };
-    let Ok(planned) = stage::planned(fs, &plan, location, &home, &found.path) else {
+    let Ok(planned) = stage::preview_plan(fs, &plan, location, &home, &found.path) else {
         return Ok(String::from(
             "Home: the workspace cannot be planned; `grip plan` says why",
         ));
     };
-    let preview = stage::preview(fs, location, &home, &planned).map_err(|error| failure(&error))?;
+    let preview = planned
+        .preview(fs, location, &home)
+        .map_err(|error| failure(&error))?;
     if preview.nothing() {
         return Ok(String::from("Home: `grip apply` would change nothing"));
     }
