@@ -200,3 +200,5 @@ None that blocks acceptance. Left to the implementation: the final claim, decisi
 ## Decision log
 
 2026-12-25: **Accepted in advance by the owner.** The owner read the 1.1.4 field report, approved its proposal that a hook declares its inputs, said that it is the better form of an earlier idea to rerun hooks when variables change, and authorized the RFC that came out of it to be recorded as accepted. The body was drafted by Claude Fable after that approval. Where it is narrower than the proposal, the tracking issue says so: the declaration is the existing `watch` key and not a new one, a variable is the manifest's and never the caller's, and no caller variable is passed through. Absorbs the unfiled draft `2026-12-18-hook-watch-destinations`.
+
+2026-12-25: The owner confirmed, after the RFC was written, that a watched variable is the manifest's and never the caller's.
