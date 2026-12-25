@@ -117,3 +117,5 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [One url: tool made of several downloads](2026-12-06-url-tool-parts.md) | accepted | complete | [#633](https://github.com/gripsack-dev/gripsack/issues/633) |
 | — | [Fewer barriers in a changed apply: look up before staging, sync each directory once, seal before naming](2026-12-11-apply-barriers.md) | accepted | complete | [#649](https://github.com/gripsack-dev/gripsack/issues/649), [#650](https://github.com/gripsack-dev/gripsack/issues/650), [#646](https://github.com/gripsack-dev/gripsack/issues/646) |
 | — | [Record a switch's working names once, in its pending record](2026-12-11-converge-work-slots.md) | accepted | complete | [#777](https://github.com/gripsack-dev/gripsack/issues/777) |
+| — | [A hook declares what it reads: destinations and variables in watch](2026-12-25-hook-inputs.md) | accepted | not-started | [#795](https://github.com/gripsack-dev/gripsack/issues/795) |
+| — | [Stop carrying what a destination displaced, and keep it as a record](2026-12-25-apply-no-restore.md) | draft | not-started | [#715](https://github.com/gripsack-dev/gripsack/issues/715) |
