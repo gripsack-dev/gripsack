@@ -1,8 +1,8 @@
 ---
 rfc: "2026-12-25-apply-no-restore"
 title: "Stop carrying what a destination displaced, and keep it as a record"
-status: draft
-implementation: not-started
+status: rejected
+implementation: n/a
 authors: [Claude Fable]
 created: 2026-12-25
 updated: 2026-12-25
@@ -10,13 +10,12 @@ issue: https://github.com/gripsack-dev/gripsack/issues/715
 milestone: null
 supersedes: []
 superseded_by: []
-blocked_on:
-  - "Owner: is #715 wanted, and may the 1.0 RFC's command table and 'take-over is reversible' be amended for it"
+blocked_on: []
 ---
 
 # RFC: Stop carrying what a destination displaced, and keep it as a record
 
-Draft for owner review. Nothing here is accepted. The owner's approval of 2026-12-25 covered the hook proposal of the same field report, and this document amends two things the 1.0 RFC fixes, so it is not recorded as accepted under that approval. Claim and code numbers are provisional.
+Rejected by the owner on 2026-12-25; kept as a record. The contract stands: what a take-over replaced comes back when the path stops being managed.
 
 ## Summary and motivation
 
@@ -97,4 +96,6 @@ Order: spec (`deploy.md`, `cli.md`, a decision record), kernel with its proof an
 
 ## Decision log
 
-2026-12-25: Drafted by Claude Fable from the 1.1.4 field report and #715. Not accepted.
+2026-12-25: Drafted by Claude Fable from the 1.1.4 field report and #715.
+
+2026-12-25: **Rejected by the owner.** The option complicates things for what it gives. The 1.0 contract is unchanged; the migration page (#630) says how to remove 0.x links first, and `apply` is to say what it put back (#817).
