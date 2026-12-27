@@ -18,12 +18,13 @@ pub mod sweep;
 
 use crate::deploy::{self, DeployError, Settled};
 use crate::env::{STORE_LOCK, State};
-use crate::port::{Fs, FsRead, Locks, Name, ObjectKind};
+use crate::port::{Fs, FsRead, Locks, Name, ObjectId, ObjectKind};
 use crate::store::{Area, Sha256, StoreError};
 use crate::workspace;
 use gripsack_kernel::GenerationId;
 use gripsack_kernel::retention::{self, Inventory, Plan};
 use inventory::{Dirs, Found};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -106,12 +107,32 @@ impl From<StoreError> for GcError {
     }
 }
 
-/// One object of the plan, where it is and its size.
+/// One object of the plan, where it is and its logical byte total.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Deleted {
     pub object: Sha256,
     pub area: Area,
-    pub bytes: u64,
+    /// Sum of entry sizes (`lstat.st_size`) inside this object's tree.
+    pub logical_bytes: u64,
+}
+
+/// Estimated allocated disk space reclaimable by deleting the scheduled
+/// objects (#791).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AllocationEstimate {
+    /// Sum of filesystem allocation (`st_blocks * 512`) counted once per
+    /// unique `(filesystem, inode)` whose hard links all lie inside the
+    /// deletion set.
+    Bytes(u64),
+    /// Link-count or allocation metadata was unavailable for at least one
+    /// scheduled regular file.
+    Unknown,
+}
+
+impl Default for AllocationEstimate {
+    fn default() -> Self {
+        Self::Bytes(0)
+    }
 }
 
 /// What a collection removed, or a preview would remove.
@@ -127,12 +148,18 @@ pub struct GcReport {
     pub forgotten: usize,
     /// The prepared environments under `envs/` that no live root names.
     pub environments: Vec<Sha256>,
+    /// Estimated allocated bytes reclaimable by deleting [`Self::deleted`].
+    pub reclaimable_bytes: AllocationEstimate,
 }
 
 impl GcReport {
-    /// What the objects took.
-    pub fn bytes(&self) -> u64 {
-        self.deleted.iter().map(|deleted| deleted.bytes).sum()
+    /// Sum of logical entry sizes across [`Self::deleted`] (`store/` and
+    /// `private/`).
+    pub fn logical_bytes(&self) -> u64 {
+        self.deleted
+            .iter()
+            .map(|deleted| deleted.logical_bytes)
+            .sum()
     }
 }
 
@@ -149,14 +176,73 @@ pub struct GcCaps<'a, F: Fs, L> {
     pub roots: &'a L,
 }
 
-/// What every file below `dir` holds, in bytes.
-fn size<F: FsRead>(fs: &F, dir: &F::Dir) -> io::Result<u64> {
+/// Per-inode accounting across the scheduled deletion set (#791).
+struct SeenInode {
+    /// Directory entries inside the deletion set that point to this inode.
+    seen_links: u64,
+    /// Total hard-link count of the inode (`st_nlink`).
+    total_links: u64,
+    /// Filesystem allocation in bytes (`st_blocks * 512`).
+    allocated: u64,
+}
+
+#[derive(Default)]
+struct SpaceTracker {
+    inodes: BTreeMap<ObjectId, SeenInode>,
+    unknown: bool,
+}
+
+impl SpaceTracker {
+    fn observe_file(&mut self, object: ObjectId, links: Option<u64>, allocated: Option<u64>) {
+        let (Some(total_links), Some(allocated)) = (links, allocated) else {
+            self.unknown = true;
+            return;
+        };
+        if total_links == 0 {
+            self.unknown = true;
+            return;
+        }
+        self.inodes
+            .entry(object)
+            .and_modify(|seen| {
+                seen.seen_links = seen.seen_links.saturating_add(1);
+                seen.total_links = seen.total_links.max(total_links);
+            })
+            .or_insert(SeenInode {
+                seen_links: 1,
+                total_links,
+                allocated,
+            });
+    }
+
+    fn estimate(&self) -> AllocationEstimate {
+        if self.unknown {
+            return AllocationEstimate::Unknown;
+        }
+        let mut total = 0u64;
+        for seen in self.inodes.values() {
+            if seen.seen_links >= seen.total_links {
+                total = total.saturating_add(seen.allocated);
+            }
+        }
+        AllocationEstimate::Bytes(total)
+    }
+}
+
+/// Logical bytes below `dir`, recording every regular file's inode into
+/// `space` so hard-linked files are counted once and only when every link is
+/// scheduled to go.
+fn measure<F: FsRead>(fs: &F, dir: &F::Dir, space: &mut SpaceTracker) -> io::Result<u64> {
     let mut total = 0u64;
     for entry in fs.read_dir(dir)? {
         let meta = fs.metadata(dir, &entry)?;
         total = total.saturating_add(match meta.kind {
-            ObjectKind::Dir => size(fs, &fs.open_dir(dir, &entry)?)?,
-            ObjectKind::File | ObjectKind::Symlink | ObjectKind::Other => meta.len,
+            ObjectKind::Dir => measure(fs, &fs.open_dir(dir, &entry)?, space)?,
+            ObjectKind::File => {
+                space.observe_file(meta.object, meta.links, meta.allocated);
+                meta.len
+            }
+            ObjectKind::Symlink | ObjectKind::Other => meta.len,
         });
     }
     Ok(total)
@@ -180,20 +266,21 @@ fn report<F: FsRead>(
     plan: &Plan,
 ) -> io::Result<GcReport> {
     let mut deleted = Vec::new();
+    let mut space = SpaceTracker::default();
     for digest in &plan.delete {
         let object = inventory::sha(digest);
         for area in found.areas.get(&object).into_iter().flatten() {
             let Some(root) = dirs.root(*area) else {
                 continue;
             };
-            let bytes = match fs.metadata(root, &object.name()?)?.kind {
-                ObjectKind::Dir => size(fs, &fs.open_dir(root, &object.name()?)?)?,
+            let logical_bytes = match fs.metadata(root, &object.name()?)?.kind {
+                ObjectKind::Dir => measure(fs, &fs.open_dir(root, &object.name()?)?, &mut space)?,
                 ObjectKind::File | ObjectKind::Symlink | ObjectKind::Other => 0,
             };
             deleted.push(Deleted {
                 object,
                 area: *area,
-                bytes,
+                logical_bytes,
             });
         }
     }
@@ -203,6 +290,7 @@ fn report<F: FsRead>(
         ended: found.ended.len(),
         forgotten: found.forgotten.len(),
         environments: environments(found),
+        reclaimable_bytes: space.estimate(),
     })
 }
 

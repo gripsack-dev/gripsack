@@ -641,3 +641,89 @@ fn external_target_is_not_a_root() {
         stable(".local/bin/tool")
     );
 }
+
+#[test]
+fn space_reporting_distinguishes_logical_and_reclaimable_bytes() {
+    use gripsack_engine::gc::AllocationEstimate;
+    use gripsack_engine::port::FsRead;
+
+    let fs = world();
+    apply(&fs, &Plan::new()).unwrap();
+    let payload = vec![b'x'; 64 * 1024];
+    let payload_len = payload.len() as u64;
+
+    // Two disposable objects sharing one file inode by hard link.
+    let first = Sha256::of(b"shared-object-1");
+    let second = Sha256::of(b"shared-object-2");
+    let store_dir = dir(&fs, &format!("{STATE}/store")).unwrap();
+    fs.create_dir(&store_dir, &first.name().unwrap(), Permissions::new(0o755))
+        .unwrap();
+    fs.create_dir(&store_dir, &second.name().unwrap(), Permissions::new(0o755))
+        .unwrap();
+    let d1 = fs.open_dir(&store_dir, &first.name().unwrap()).unwrap();
+    let d2 = fs.open_dir(&store_dir, &second.name().unwrap()).unwrap();
+    let mut f1 = fs
+        .create_file(&d1, &name("blob"), Permissions::new(0o444))
+        .unwrap();
+    fs.write(&mut f1, &payload).unwrap();
+    fs.hard_link(&d1, &name("blob"), &d2, &name("blob"))
+        .unwrap();
+
+    // Keep the first rooted: deleting the second reclaims nothing.
+    write(
+        &fs,
+        &format!("{STATE}/roots/environments/keep"),
+        format!("{first}\n").as_bytes(),
+        0o600,
+    );
+    let one = preview(&fs, 1).unwrap();
+    assert_eq!(one.deleted.len(), 1);
+    assert_eq!(one.deleted[0].object, second);
+    assert_eq!(one.logical_bytes(), payload_len);
+    assert_eq!(one.reclaimable_bytes, AllocationEstimate::Bytes(0));
+
+    // Drop the root so both objects are scheduled: logical is 2x, reclaimable is 1x.
+    remove(&fs, &format!("{STATE}/roots/environments/keep"));
+    let both = preview(&fs, 1).unwrap();
+    assert_eq!(both.deleted.len(), 2);
+    assert_eq!(both.logical_bytes(), 2 * payload_len);
+    assert_eq!(
+        both.reclaimable_bytes,
+        AllocationEstimate::Bytes(payload_len)
+    );
+
+    // With unavailable allocation metadata, deletion set is identical and
+    // reclaimable is reported as unknown.
+    fs.hide_allocation_metadata(true);
+    let unknown = preview(&fs, 1).unwrap();
+    assert_eq!(unknown.deleted, both.deleted);
+    assert_eq!(unknown.logical_bytes(), 2 * payload_len);
+    assert_eq!(unknown.reclaimable_bytes, AllocationEstimate::Unknown);
+    fs.hide_allocation_metadata(false);
+
+    // An external hard link outside the deletion set keeps the inode alive.
+    let home_dir = dir(&fs, HOME).unwrap();
+    fs.hard_link(&d1, &name("blob"), &home_dir, &name("outside-link"))
+        .unwrap();
+    let pinned_outside = preview(&fs, 1).unwrap();
+    assert_eq!(pinned_outside.deleted.len(), 2);
+    assert_eq!(pinned_outside.logical_bytes(), 2 * payload_len);
+    assert_eq!(
+        pinned_outside.reclaimable_bytes,
+        AllocationEstimate::Bytes(0)
+    );
+    fs.unlink(&home_dir, &name("outside-link")).unwrap();
+
+    // Independent copies of equal bytes count both allocations.
+    let copy_a = publish(&fs, Area::Private, "a", &payload);
+    let copy_b = publish(&fs, Area::Private, "b", &payload);
+    let all = preview(&fs, 1).unwrap();
+    assert_eq!(all.deleted.len(), 4);
+    assert!(all.deleted.iter().any(|d| d.object == copy_a));
+    assert!(all.deleted.iter().any(|d| d.object == copy_b));
+    assert_eq!(all.logical_bytes(), 4 * payload_len);
+    assert_eq!(
+        all.reclaimable_bytes,
+        AllocationEstimate::Bytes(3 * payload_len)
+    );
+}

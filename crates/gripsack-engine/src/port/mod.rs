@@ -174,6 +174,12 @@ pub struct Metadata {
     /// where the filesystem keeps no time (`MemFs`). Only what is shown is
     /// read from it, never a decision.
     pub modified: Option<i64>,
+    /// Hard-link count (`st_nlink`) of the inode, when available. Used only
+    /// for reporting (never a retention or deployment decision).
+    pub links: Option<u64>,
+    /// Filesystem allocation (`st_blocks * 512`) in bytes, when available.
+    /// Used only for reporting (never a retention or deployment decision).
+    pub allocated: Option<u64>,
 }
 
 /// The read half of the filesystem port, inode-based: handles pin inodes,

@@ -13,7 +13,7 @@ use super::{Caps, Told, load, opened};
 use crate::exit::Outcome;
 use crate::output::Output;
 use gripsack_engine::deploy::{self, DeployCaps, DeployError, stage};
-use gripsack_engine::gc::{self, GcCaps, GcError, GcReport};
+use gripsack_engine::gc::{self, AllocationEstimate, GcCaps, GcError, GcReport};
 use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
 use gripsack_engine::store::{Area, DAMAGED_HELP, PREDATES_HELP, StoreError};
 use gripsack_engine::workspace::{self, Scope};
@@ -88,7 +88,7 @@ pub(super) fn said_pruned(pruned: &[u64], dry_run: bool, out: &mut Output<'_>) {
 }
 
 /// What a collection says: the generations, each object and environment
-/// under `--dry-run`, and the space.
+/// under `--dry-run`, and the logical plus estimated reclaimable space (#791).
 fn said_report(report: &GcReport, dry_run: bool, out: &mut Output<'_>) {
     said_pruned(&report.pruned, dry_run, out);
     if dry_run {
@@ -98,10 +98,10 @@ fn said_report(report: &GcReport, dry_run: bool, out: &mut Output<'_>) {
                 Area::Private => "private",
             };
             out.say(&format!(
-                "{} {root}/{} ({})\n",
+                "{} {root}/{} ({} logical)\n",
                 out.palette().bold("Would delete"),
                 deleted.object,
-                size(deleted.bytes)
+                size(deleted.logical_bytes)
             ));
         }
         for env in &report.environments {
@@ -112,24 +112,34 @@ fn said_report(report: &GcReport, dry_run: bool, out: &mut Output<'_>) {
         }
     }
     let objects = report.deleted.len();
+    let object_word = if objects == 1 { "object" } else { "objects" };
     let environments = match report.environments.len() {
         0 => String::new(),
         1 => " and 1 environment".to_owned(),
         many => format!(" and {many} environments"),
     };
+    let space = match report.reclaimable_bytes {
+        AllocationEstimate::Bytes(bytes) => format!(
+            "{} logical, estimated reclaimable {}",
+            size(report.logical_bytes()),
+            size(bytes)
+        ),
+        AllocationEstimate::Unknown => format!(
+            "{} logical, estimated reclaimable unknown",
+            size(report.logical_bytes())
+        ),
+    };
     if report.pruned.is_empty() && objects == 0 && report.environments.is_empty() {
         out.say("Nothing to delete\n");
     } else if dry_run {
         out.say(&format!(
-            "{} {objects} objects{environments}, {}\n",
-            out.palette().bold("Would free"),
-            size(report.bytes())
+            "{} {objects} {object_word}{environments} ({space})\n",
+            out.palette().bold("Would delete"),
         ));
     } else {
         out.say(&format!(
-            "{} {objects} objects{environments}, {}\n",
+            "{} {objects} {object_word}{environments} ({space})\n",
             out.palette().good("Deleted"),
-            size(report.bytes())
         ));
     }
 }

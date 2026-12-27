@@ -198,6 +198,7 @@ struct State {
     /// The filesystems [`MemFs::mount`] added, by number.
     mounts: std::collections::BTreeMap<u64, Mount>,
     prefix_admitted: bool,
+    hide_allocation_metadata: bool,
 }
 
 impl State {
@@ -332,6 +333,16 @@ impl State {
                 Permissions::new(0o777),
             ),
         };
+        let (links, allocated) = if self.hide_allocation_metadata {
+            (None, None)
+        } else {
+            let links = self.volatile.links(ino);
+            let allocated = match kind {
+                ObjectKind::File => len,
+                ObjectKind::Dir | ObjectKind::Symlink | ObjectKind::Other => 0,
+            };
+            (Some(links), Some(allocated))
+        };
         Metadata {
             kind,
             len,
@@ -341,6 +352,8 @@ impl State {
                 inode: ino,
             },
             modified: None,
+            links,
+            allocated,
         }
     }
 
@@ -550,6 +563,7 @@ impl MemFs {
             devices: Default::default(),
             mounts: Default::default(),
             prefix_admitted: false,
+            hide_allocation_metadata: false,
         })
     }
 
@@ -577,6 +591,12 @@ impl MemFs {
     /// Select the admitted world for prefix crash/conformance tests only.
     pub fn model_prefix_admission(&self, admitted: bool) {
         self.lock().prefix_admitted = admitted;
+    }
+
+    /// Omit link-count and allocation metadata from [`Metadata`] to model a
+    /// filesystem where those fields are unavailable (#791).
+    pub fn hide_allocation_metadata(&self, hide: bool) {
+        self.lock().hide_allocation_metadata = hide;
     }
 
     /// Whether `error` is the injected crash.
@@ -646,6 +666,7 @@ impl MemFs {
             devices: state.devices.clone(),
             mounts: state.mounts.clone(),
             prefix_admitted: state.prefix_admitted,
+            hide_allocation_metadata: state.hide_allocation_metadata,
         };
         (Self::from_state(next), lost)
     }
