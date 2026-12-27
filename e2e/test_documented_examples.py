@@ -123,3 +123,62 @@ def test_the_documents_have_examples():
     assert any(example.where.startswith("README.md") and example.whole for example in found)
     assert any(example.where.startswith("docs/rfcs/") for example in found)
     assert any(example.fails for example in found), "no example is marked to fail"
+
+
+# claim: CLI-6
+@pytest.mark.parametrize(
+    "session_env",
+    [
+        {"XDG_RUNTIME_DIR": "runtime"},
+        {"DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus"},
+        {},
+    ],
+    ids=["xdg_runtime_dir", "dbus_session_bus", "no_session"],
+)
+def test_systemd_user_timer_recipe(sandbox, monkeypatch, session_env):
+    """The documented timer recipe (`enable-timers.sh`) runs `systemctl --user`
+    under `grip apply` when either session transport variable is set (#818)."""
+    dots = Dots(
+        sandbox,
+        '[tools]\n'
+        'systemctl = { path = "stub-bin", bin = ["systemctl"] }\n\n'
+        '[files]\n'
+        '"~/.config/systemd/user/backup.service" = "copy"\n'
+        '"~/.config/systemd/user/backup.timer" = "copy"\n\n'
+        '[hooks]\n'
+        'timers = "hooks/enable-timers.sh"\n',
+    )
+    dots.write("home/.config/systemd/user/backup.service", "[Service]\nExecStart=/bin/true\n")
+    dots.write("home/.config/systemd/user/backup.timer", "[Timer]\nOnCalendar=daily\n")
+    dots.write(
+        "hooks/enable-timers.sh",
+        "#!/bin/sh\nsystemctl --user daemon-reload\nsystemctl --user enable --now backup.timer\n",
+        0o755,
+    )
+    dots.write(
+        "stub-bin/systemctl",
+        '#!/bin/sh\n'
+        'if [ -z "$XDG_RUNTIME_DIR" ] && [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then\n'
+        '  echo "Failed to connect to user scope bus via local transport" >&2\n'
+        '  exit 1\n'
+        'fi\n'
+        'printf "%s\\n" "$*" >> "$HOME/systemctl.log"\n',
+        0o755,
+    )
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    monkeypatch.delenv("DBUS_SESSION_BUS_ADDRESS", raising=False)
+    for name, value in session_env.items():
+        monkeypatch.setenv(name, str(sandbox / value) if name == "XDG_RUNTIME_DIR" else value)
+
+    result = grip("apply")
+    if session_env:
+        assert result.returncode == 0, result.stderr
+        assert (sandbox / "systemctl.log").read_text().splitlines() == [
+            "--user daemon-reload",
+            "--user enable --now backup.timer",
+        ]
+    else:
+        assert result.returncode == 3, result.stderr
+        assert "E0505" in result.stderr
+        assert "Failed to connect to user scope bus" in result.stderr
+        assert not (sandbox / "systemctl.log").exists()

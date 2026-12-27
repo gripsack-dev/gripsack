@@ -235,7 +235,7 @@ The changed digest changes the generation's rest, so a changed input makes a new
 **A 1.0.x reader** refuses `watch` as an unknown key (`E0102`) and changes nothing. With the key removed, the hook's recorded digest (which included the watched files) differs from the one 1.0.x computes, so the hook is due once, runs, and is settled (`e2e/test_old_reader.py`, case `hook-watch`).
 
 
-- `USER`, `LOGNAME`, `LANG`, `LC_*` (a nonempty suffix of ASCII letters, digits or underscores), `TERM`, `SSH_AUTH_SOCK`;
+- `USER`, `LOGNAME`, `LANG`, `LC_*` (a nonempty suffix of ASCII letters, digits or underscores), `TERM`, `SSH_AUTH_SOCK`, `XDG_RUNTIME_DIR`, `DBUS_SESSION_BUS_ADDRESS`;
 - `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lower-case spellings;
 - `SSL_CERT_FILE` and `SSL_CERT_DIR`.
 

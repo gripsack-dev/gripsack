@@ -157,6 +157,8 @@ def test_hook_launch_environment(sandbox, monkeypatch):
         "USER": "caller-user", "LOGNAME": "caller-login", "TERM": "caller-term",
         "LANG": "C", "LC_MESSAGES": "C", "LC_TIME": "POSIX",
         "SSH_AUTH_SOCK": str(sandbox / "first-agent.sock"),
+        "XDG_RUNTIME_DIR": str(sandbox / "first-runtime"),
+        "DBUS_SESSION_BUS_ADDRESS": f"unix:path={sandbox}/first-bus",
         "HTTPS_PROXY": "http://user:proxy-canary@corp.example:8080",
         "https_proxy": "http://corp.example:8081", "ALL_PROXY": "http://corp.example:8082",
         "all_proxy": "http://corp.example:8083", "NO_PROXY": "upper.example", "no_proxy": "lower.example",
@@ -185,7 +187,7 @@ def test_hook_launch_environment(sandbox, monkeypatch):
     }
     assert expected.items() <= observed.items()
     assert not observed.keys() & {*excluded, "GRIPSACK_HOME"}
-    markers = (b"proxy-canary", b"excluded-canary", b"first-agent.sock")
+    markers = (b"proxy-canary", b"excluded-canary", b"first-agent.sock", b"first-runtime", b"first-bus")
     output = (result.stdout + result.stderr).encode()
     assert not any(marker in output for marker in markers)
     for root in (dots.root, dots.state):
@@ -195,6 +197,8 @@ def test_hook_launch_environment(sandbox, monkeypatch):
                 assert not any(marker in content for marker in markers), path
 
     monkeypatch.setenv("SSH_AUTH_SOCK", str(sandbox / "another-agent.sock"))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(sandbox / "another-runtime"))
+    monkeypatch.setenv("DBUS_SESSION_BUS_ADDRESS", f"unix:path={sandbox}/another-bus")
     monkeypatch.delenv("HTTPS_PROXY")
     assert plan_check().returncode == 0
     assert apply().returncode == 0
