@@ -15,10 +15,10 @@
 
 Gripsack pins tools from GitHub releases, Git and Conda, runs commands in named environments, and owns the files it places in your home directory. `grip plan` shows every change before it happens. `grip apply` makes a generation you can roll back to.
 
-One static Rust binary. No daemon, no root. **Alpha · Linux x86_64 and WSL2.**
+One static Rust binary. No daemon, no root. **Linux x86_64 and WSL2.**
 
 > [!NOTE]
-> **Gripsack 1.0 is in development**, and this README describes it. The current release, 0.63.0, is configured with `gripsack.ts` and does not read `gripsack.toml`. 1.0 does not read the configuration or state of earlier releases: it is a fresh start. [Scope and progress of 1.0](https://github.com/gripsack-dev/gripsack/issues/455) · [Coming from 0.6x](https://github.com/gripsack-dev/gripsack/wiki/Migrating-to-1.0)
+> Gripsack 1.x uses `gripsack.toml` and does not read pre-1.0 (`gripsack.ts`) configuration or state. [Coming from 0.6x](https://github.com/gripsack-dev/gripsack/wiki/Migrating-to-1.0)
 
 ## One file
 

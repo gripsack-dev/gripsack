@@ -1,17 +1,14 @@
 # AGENTS.md — working agreements for gripsack
 
-Your tools, environments and dotfiles in one TOML file. Gripsack 1.0 reads
+Your tools, environments and dotfiles in one TOML file. Gripsack reads
 `gripsack.toml`, pins every input in `gripsack.lock`, runs commands in named
 environments (`grip run`, `grip shell`) and deploys a home workspace as
-generations in a hash-addressed store, with rollback. It is a rewrite in place
-([#497](https://github.com/gripsack-dev/gripsack/issues/497)): this branch,
-`release/1.0.0`, holds six crates and only what earns its place; `main` stays
-0.63 until 1.0 replaces it. The development build lists the 1.0.0 commands and
-implements `self-update`, `init` and `check` (workspace discovery, the
-`gripsack.toml` reader and the `gripsack.lock` reader), and `sync`, `run` and
-`shell` (downloads, `git:` and `path:` tools), `plan`, `apply`, `rollback`,
-`generations`, `status`, `gc` and `doctor`; the reserved names answer `E0701`
-with the release that brings them.
+generations in a hash-addressed store, with rollback. Since the 1.0 rewrite
+([#497](https://github.com/gripsack-dev/gripsack/issues/497)), `main` holds
+six crates and only what earns its place. `grip` implements `init`, `check`,
+`lock`, `update`, `sync`, `run`, `shell`, `plan`, `apply`, `rollback`,
+`generations`, `status`, `gc`, `doctor` and `self-update`; the reserved names
+(`add`, `remove`, `adopt`, `env`, `hook`) answer `E0701`.
 
 Every decision is a pure function over data and every effect is a small command
 that something else interprets. Decisions live in the kernel and are proved;
