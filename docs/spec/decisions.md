@@ -512,3 +512,7 @@ In #637, downloads dominated a cold apply with an empty store. For adjacent GitH
 ### D-0111 Keep identities, not publication bodies, for preview (2026-12-14)
 
 **Context.** `plan` and `status` held every planned file until after comparing the home, though neither can publish it (#676). **Decision.** Share one generation builder and one comparison with `apply`. For a preview, stream regular link and copy sources through `FsRead::read_chunks`, retaining only identities, including the alternative executable bit used for first adoption. Keep the preview type separate from a plan accepted by stage. Observe live regular nodes by the same bounded read. **Rejected.** Dropping bytes from an apply and reopening each name at publication would let an edit change what gets installed. Streaming block normalization separately would duplicate the kernel's rule.
+
+### D-0112 Pin Tauten 0.10.1 as both writer and checker of the proof record (2026-12-27)
+
+**Context.** #808: `Dockerfile` pinned `cargo-tauten` 0.9.1 while the committed `proofs/claims.json` was written by an unpinned 0.10.0 binary. **Decision.** Amends D-0095. Pin `cargo-tauten` 0.10.1 (tarball and binary SHA-256) in `Dockerfile`'s `tauten` stage, re-record `proofs/claims.json` under that exact binary, and check in `scripts/local_ci.py proofs` that `proofs/claims.json`'s `tool.version` matches `Dockerfile`'s `ARG TAUTEN_VERSION`. **Rejected.** Allowing writer and checker versions to diverge (the writer stops being a pinned input of the release).
