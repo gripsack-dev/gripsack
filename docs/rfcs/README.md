@@ -121,4 +121,6 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [Refuse a command the environment does not declare](2026-12-18-run-declared.md) | accepted | not-started | [#798](https://github.com/gripsack-dev/gripsack/issues/798) |
 | — | [A hook declares what it reads: destinations and variables in watch](2026-12-25-hook-inputs.md) | accepted | not-started | [#795](https://github.com/gripsack-dev/gripsack/issues/795) |
 | — | [Stop carrying what a destination displaced, and keep it as a record](2026-12-25-apply-no-restore.md) | rejected | n/a | [#715](https://github.com/gripsack-dev/gripsack/issues/715) |
-| — | [Consolidate Ring 0 into composable overlay and capability-FS barrier calculi](2026-12-27-ring0-calculi.md) | draft | not-started | [#826](https://github.com/gripsack-dev/gripsack/issues/826) |
+| — | [Consolidate Ring 0 into composable overlay and capability-FS barrier calculi](2026-12-27-ring0-calculi.md) | accepted | not-started | [#826](https://github.com/gripsack-dev/gripsack/issues/826) |
+| — | [Verification boundary architecture across Rings 0–4: Lean 4, TLA+, surgical Kani, fuzzing, and Tauten](2026-12-27-verification-boundaries.md) | draft | not-started | [#825](https://github.com/gripsack-dev/gripsack/issues/825) |
+| — | [Generalized hook inputs over the Ring 0 overlay calculus](2026-12-27-generalized-hook-inputs.md) | draft | not-started | [#795](https://github.com/gripsack-dev/gripsack/issues/795) |
