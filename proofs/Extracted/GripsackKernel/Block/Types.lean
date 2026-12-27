@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::block::LineKind]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 285:0-299:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 278:0-292:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.LineKind where
@@ -36,7 +36,7 @@ inductive block.LineKind where
 | Malformed : block.LineKind
 
 /-- [gripsack_kernel::block::Malformation]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 401:0-412:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 394:0-405:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.Malformation where
@@ -47,41 +47,11 @@ inductive block.Malformation where
 | Unclosed : block.Malformation
 
 /-- [gripsack_kernel::block::Newline]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 581:0-584:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 574:0-577:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.Newline where
 | Lf : block.Newline
 | CrLf : block.Newline
-
-/-- [gripsack_kernel::block::Host]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 904:0-912:1
-    Visibility: public -/
-@[discriminant isize]
-inductive block.Host where
-| Absent : block.Host
-| File : Std.U32 → block.Host
-| Foreign : block.Host
-
-/-- [gripsack_kernel::block::BlockRefusal]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 952:0-957:1
-    Visibility: public -/
-@[discriminant isize]
-inductive block.BlockRefusal where
-| Foreign : block.BlockRefusal
-| Unrestorable : block.BlockRefusal
-
-/-- [gripsack_kernel::block::BlockDecision]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 960:0-974:1
-    Visibility: public -/
-@[discriminant isize]
-inductive block.BlockDecision where
-| Write : block.BlockDecision
-| Satisfied : block.BlockDecision
-| Preserve : block.BlockDecision
-| Remove : block.BlockDecision
-| Keep : block.BlockDecision
-| Absent : block.BlockDecision
-| Refuse : block.BlockRefusal → block.BlockDecision
 
 end gripsack_kernel

@@ -409,26 +409,6 @@ mutants = ["publication-floor-lowered"]
 
 [[claim]]
 crate = "gripsack-kernel"
-file = "crates/gripsack-kernel/src/publication.rs"
-function = "vacuous"
-lean = "gripsack_kernel.publication.vacuous"
-theorems = ["Gripsack.Kernel.Publication.vacuous_spec"]
-total = "Gripsack.Kernel.Publication.vacuous_spec"
-subsumes = ["TAU-N001", "TAU-P003"]
-mutants = ["publication-vacuous-touched"]
-
-[[claim]]
-crate = "gripsack-kernel"
-file = "crates/gripsack-kernel/src/publication.rs"
-function = "admit_publication"
-lean = "gripsack_kernel.publication.admit_publication"
-theorems = ["Gripsack.Kernel.Publication.admit_publication_spec"]
-total = "Gripsack.Kernel.Publication.admit_publication_spec"
-subsumes = ["TAU-N001", "TAU-P003"]
-mutants = ["publication-overwrites-published", "publication-below-floor", "publication-unchecked-transaction"]
-
-[[claim]]
-crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/repair.rs"
 function = "decide"
 lean = "gripsack_kernel.repair.decide"
@@ -589,26 +569,6 @@ mutants = ["select-lone-unbeaten-wins"]
 
 [[claim]]
 crate = "gripsack-kernel"
-file = "crates/gripsack-kernel/src/selection.rs"
-function = "TransactionId::same"
-lean = "gripsack_kernel.selection.TransactionId.same"
-theorems = ["Gripsack.Kernel.TransactionId.same_spec", "Gripsack.Kernel.TransactionId.same_loop_spec"]
-total = "Gripsack.Kernel.TransactionId.same_spec"
-subsumes = ["TAU-N001", "TAU-P003"]
-mutants = ["transaction-identity-prefix"]
-
-[[claim]]
-crate = "gripsack-kernel"
-file = "crates/gripsack-kernel/src/selection.rs"
-function = "fresh"
-lean = "gripsack_kernel.selection.fresh"
-theorems = ["Gripsack.Kernel.fresh_spec"]
-total = "Gripsack.Kernel.fresh_spec"
-subsumes = ["TAU-N001", "TAU-P003"]
-mutants = ["flip-reused-transaction"]
-
-[[claim]]
-crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/tree.rs"
 function = "executable"
 lean = "gripsack_kernel.tree.executable"
@@ -666,3 +626,80 @@ theorems = ["Gripsack.Kernel.Version.admits_iff_le"]
 total = "Gripsack.Kernel.Version.admits_iff_le"
 subsumes = ["TAU-N001", "TAU-P003"]
 mutants = ["version-admits-reversed"]
+
+[[amend]]
+file = "crates/gripsack-kernel/src/publication.rs"
+function = "vacuous"
+kind = "theorem"
+name = "Gripsack.Kernel.Publication.vacuous_spec"
+reason = "Retired unused 0.63 commit-admission code (#823, D-0114); 1.0 unchanged-manifest settling is proved in deploy::same and deploy::settle (DEP-28, DEP-48)."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/publication.rs"
+function = "vacuous"
+kind = "mutant"
+name = "publication-vacuous-touched"
+reason = "Retired unused 0.63 commit-admission code (#823, D-0114); 1.0 unchanged-manifest settling is proved in deploy::same and deploy::settle (DEP-28, DEP-48)."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/publication.rs"
+function = "admit_publication"
+kind = "theorem"
+name = "Gripsack.Kernel.Publication.admit_publication_spec"
+reason = "Retired unused 0.63 commit-admission code (#823, D-0114); 1.0 generation numbering and floor monotonicity stay proved in publication::{allocate, floor_action} (DEP-6)."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/publication.rs"
+function = "admit_publication"
+kind = "mutant"
+name = "publication-overwrites-published"
+reason = "Retired unused 0.63 commit-admission code (#823, D-0114); 1.0 generation numbering and floor monotonicity stay proved in publication::{allocate, floor_action} (DEP-6)."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/publication.rs"
+function = "admit_publication"
+kind = "mutant"
+name = "publication-below-floor"
+reason = "Retired unused 0.63 commit-admission code (#823, D-0114); 1.0 generation numbering and floor monotonicity stay proved in publication::{allocate, floor_action} (DEP-6)."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/publication.rs"
+function = "admit_publication"
+kind = "mutant"
+name = "publication-unchecked-transaction"
+reason = "Retired unused 0.63 commit-admission code (#823, D-0114); 1.0 uses current and pending without 0.63 transaction IDs."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/selection.rs"
+function = "TransactionId::same"
+kind = "theorem"
+name = "Gripsack.Kernel.TransactionId.same_spec"
+reason = "Retired unused 0.63 selection.rs (#823, D-0114); 1.0 uses current and pending without transaction IDs."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/selection.rs"
+function = "TransactionId::same"
+kind = "theorem"
+name = "Gripsack.Kernel.TransactionId.same_loop_spec"
+reason = "Retired unused 0.63 selection.rs (#823, D-0114); 1.0 uses current and pending without transaction IDs."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/selection.rs"
+function = "TransactionId::same"
+kind = "mutant"
+name = "transaction-identity-prefix"
+reason = "Retired unused 0.63 selection.rs (#823, D-0114); 1.0 uses current and pending without transaction IDs."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/selection.rs"
+function = "fresh"
+kind = "theorem"
+name = "Gripsack.Kernel.fresh_spec"
+reason = "Retired unused 0.63 selection.rs (#823, D-0114); 1.0 uses current and pending without transaction IDs."
+
+[[amend]]
+file = "crates/gripsack-kernel/src/selection.rs"
+function = "fresh"
+kind = "mutant"
+name = "flip-reused-transaction"
+reason = "Retired unused 0.63 selection.rs (#823, D-0114); 1.0 uses current and pending without transaction IDs."

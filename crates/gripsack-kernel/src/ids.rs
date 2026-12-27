@@ -5,21 +5,17 @@
 //! content to [`Digest`]s and numbers outstanding commands with [`CmdId`]s;
 //! the kernel only compares them.
 //!
-//! Generation and transaction identities already exist with their proved
-//! decisions: [`GenId`] is [`GenerationId`] and [`TxId`] is
-//! [`TransactionId`]. The aliases name them as the plan's interface does
-//! without a second type.
+//! [`GenId`] aliases [`GenerationId`] as the plan's interface names it
+//! without introducing a second type.
 //!
-//! Under proof since F2 step 2: the recover machine (`recover.rs`) carries
-//! [`DestId`] and [`Digest`], so the translation reaches them from there.
-//! [`CmdId`] is not used yet: a machine has one command outstanding and
-//! checks each event against its phase instead.
-use crate::{GenerationId, selection::TransactionId};
+//! Under proof since F2 step 2: the converge machine carries [`DestId`] and
+//! [`Digest`], so the translation reaches them from there. [`CmdId`] is not
+//! used yet: a machine has one command outstanding and checks each event
+//! against its phase instead.
+use crate::GenerationId;
 
 /// `GenId` of the plan's interface: one generation number.
 pub type GenId = GenerationId;
-/// `TxId` of the plan's interface: one never-reused transaction identity.
-pub type TxId = TransactionId;
 
 /// One admitted destination, interned by the host. The kernel never sees
 /// the path; equal IDs mean the host's key equivalence judged the paths

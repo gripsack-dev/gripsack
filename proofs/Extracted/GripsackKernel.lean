@@ -23,7 +23,6 @@ public import Extracted.GripsackKernel.Parts.Types
 public import Extracted.GripsackKernel.Prefix
 public import Extracted.GripsackKernel.Prefix.Types
 public import Extracted.GripsackKernel.Publication
-public import Extracted.GripsackKernel.Publication.Types
 public import Extracted.GripsackKernel.Repair
 public import Extracted.GripsackKernel.Repair.Types
 public import Extracted.GripsackKernel.Retention
@@ -31,7 +30,6 @@ public import Extracted.GripsackKernel.ScriptNotice
 public import Extracted.GripsackKernel.ScriptNotice.Types
 public import Extracted.GripsackKernel.Select
 public import Extracted.GripsackKernel.Select.Types
-public import Extracted.GripsackKernel.Selection
 public import Extracted.GripsackKernel.Tree
 public import Extracted.GripsackKernel.Tree.Types
 public import Extracted.GripsackKernel.Types

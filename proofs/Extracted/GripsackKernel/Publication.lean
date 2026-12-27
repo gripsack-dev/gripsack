@@ -3,8 +3,6 @@
 module
 public import Aeneas
 public import Extracted.GripsackKernel.Generation
-public import Extracted.GripsackKernel.Publication.Types
-public import Extracted.GripsackKernel.Selection
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
@@ -24,7 +22,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::publication::Allocation]
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 29:0-36:1
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 20:0-27:1
     Visibility: public -/
 structure publication.Allocation where
   current : Option generation.GenerationId
@@ -32,7 +30,7 @@ structure publication.Allocation where
   floor : Option generation.GenerationId
 
 /-- [gripsack_kernel::publication::later]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 39:0-52:1
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 30:0-43:1
     Visibility: public -/
 def publication.later
   (a : Option generation.GenerationId) (b : Option generation.GenerationId) :
@@ -52,22 +50,8 @@ def publication.later
       then ok b
       else ok a
 
-/-- [gripsack_kernel::publication::above]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 57:0-62:1
-    Visibility: public -/
-def publication.above
-  (number : generation.GenerationId) (floor : Option generation.GenerationId) :
-  Result Bool
-  := do
-  match floor with
-  | none => ok true
-  | some floor1 =>
-    let i ← generation.GenerationId.value floor1
-    let i1 ← generation.GenerationId.value number
-    ok (i < i1)
-
 /-- [gripsack_kernel::publication::allocate]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 66:0-71:1
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 47:0-52:1
     Visibility: public -/
 def publication.allocate
   (observed : publication.Allocation) :
@@ -81,7 +65,7 @@ def publication.allocate
   | some top => generation.GenerationId.checked_next top
 
 /-- [gripsack_kernel::publication::FloorAction]
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 74:0-82:1
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 55:0-63:1
     Visibility: public -/
 @[discriminant isize]
 inductive publication.FloorAction where
@@ -90,7 +74,7 @@ inductive publication.FloorAction where
 | Raise : generation.GenerationId → publication.FloorAction
 
 /-- [gripsack_kernel::publication::floor_action]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 87:0-101:1
+    Source: 'crates/gripsack-kernel/src/publication.rs', lines 68:0-82:1
     Visibility: public -/
 def publication.floor_action
   (observed : Option generation.GenerationId)
@@ -108,59 +92,5 @@ def publication.floor_action
       if b
       then ok publication.FloorAction.Seal
       else ok (publication.FloorAction.Raise floor)
-
-/-- [gripsack_kernel::publication::CommitFacts]
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 104:0-119:1
-    Visibility: public -/
-structure publication.CommitFacts where
-  previous : Option selection.SelectionIdentity
-  reserved : selection.SelectionIdentity
-  allocated : generation.GenerationId
-  floor : Option generation.GenerationId
-  unchanged : Bool
-  touched : Bool
-  «exists» : Bool
-
-/-- [gripsack_kernel::publication::vacuous]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 151:0-156:1
-    Visibility: public -/
-def publication.vacuous (facts : publication.CommitFacts) : Result Bool := do
-  match facts.previous with
-  | none => ok false
-  | some _ => if facts.unchanged
-              then ok (¬ facts.touched)
-              else ok false
-
-/-- [gripsack_kernel::publication::admit_publication]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 160:0-172:1
-    Visibility: public -/
-def publication.admit_publication
-  (facts : publication.CommitFacts) : Result publication.Commit := do
-  let b ← selection.fresh facts.reserved facts.previous
-  if b
-  then
-    let gi ← selection.SelectionIdentity.generation facts.reserved
-    let b1 ← generation.GenerationId.same gi facts.allocated
-    if b1
-    then
-      let b2 ← publication.above facts.allocated facts.floor
-      if b2
-      then
-        if facts.exists
-        then ok (publication.Commit.Refuse publication.CommitRefusal.Exists)
-        else ok publication.Commit.Publish
-      else ok (publication.Commit.Refuse publication.CommitRefusal.BelowFloor)
-    else ok (publication.Commit.Refuse publication.CommitRefusal.Misbound)
-  else ok (publication.Commit.Refuse publication.CommitRefusal.Reused)
-
-/-- [gripsack_kernel::publication::decide_commit]:
-    Source: 'crates/gripsack-kernel/src/publication.rs', lines 141:0-147:1
-    Visibility: public -/
-def publication.decide_commit
-  (facts : publication.CommitFacts) : Result publication.Commit := do
-  let b ← publication.vacuous facts
-  if b
-  then ok publication.Commit.Vacuous
-  else publication.admit_publication facts
 
 end gripsack_kernel

@@ -89,22 +89,14 @@ New in 1.0:
   it deletes only objects of the inventory, and prunes nothing when `keep`
   covers every generation. -/
 def claims : List Name := [
-  ``Gripsack.Kernel.TransactionId.same_spec,
-  ``Gripsack.Kernel.fresh_spec,
   ``Gripsack.Kernel.strictly_ascending_spec,
   ``Gripsack.Kernel.Block.splice_ok,
   ``Gripsack.Kernel.Block.upsert_preserves_outside,
   ``Gripsack.Kernel.Block.remove_preserves_outside,
   ``Gripsack.Kernel.Block.upsert_idempotent,
   ``Gripsack.Kernel.Block.upsert_round_trip,
-  ``Gripsack.Kernel.Block.decide_block_remove_intact,
-  ``Gripsack.Kernel.Block.decide_block_foreign_untouched,
-  ``Gripsack.Kernel.Block.decide_block_mode_evidence_preserves,
-  ``Gripsack.Kernel.Block.decide_block_restore_exact,
   ``Gripsack.Kernel.Publication.allocate_exceeds_floor,
   ``Gripsack.Kernel.Publication.floor_never_lowers,
-  ``Gripsack.Kernel.Publication.publish_admitted,
-  ``Gripsack.Kernel.Publication.vacuous_iff,
   ``Gripsack.Kernel.Glob.matches_total,
   ``Gripsack.Kernel.Select.classify_total,
   ``Gripsack.Kernel.Select.beats_asymm,

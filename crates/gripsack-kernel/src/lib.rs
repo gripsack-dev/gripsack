@@ -27,7 +27,6 @@ pub mod generation;
 pub mod ids;
 pub mod publication;
 pub mod retention;
-pub mod selection;
 
 // New in 1.0; each lands with its theorems (docs/spec).
 pub mod admission;
@@ -48,4 +47,4 @@ pub mod tree;
 pub mod version;
 
 pub use generation::{GenerationId, GenerationList};
-pub use ids::{CmdId, DestId, Digest, GenId, TxId};
+pub use ids::{CmdId, DestId, Digest, GenId};
