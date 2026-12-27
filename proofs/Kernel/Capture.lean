@@ -1,4 +1,5 @@
-import Extracted.GripsackKernel
+import Extracted.GripsackKernel.Capture
+import Extracted.GripsackKernel.Types
 
 /-!
 # Authority of visible directory capture (DEP-27)

@@ -161,7 +161,7 @@ def rust_name(path: str, file: str) -> str:
 def functions() -> dict[str, Function]:
     """Every extracted Rust function, by its path, with its Lean definitions."""
     found: dict[str, Function] = {}
-    for lean_file in sorted(EXTRACTED.glob("*.lean")):
+    for lean_file in sorted(EXTRACTED.rglob("*.lean")):
         lines = lean_file.read_text().splitlines()
         pending: tuple[str, bool] | None = None
         source = None

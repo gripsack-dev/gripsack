@@ -1,4 +1,4 @@
-import Extracted.GripsackKernel
+import Extracted.GripsackKernel.Version
 import Kernel.Ids
 import Kernel.Scan
 

@@ -1,4 +1,4 @@
-import Extracted.GripsackKernel
+import Extracted.GripsackKernel.Ids
 
 /-!
 # Identities

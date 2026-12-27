@@ -1,4 +1,5 @@
-import Extracted.GripsackKernel
+import Extracted.GripsackKernel.Lock
+import Extracted.GripsackKernel.Types
 import Kernel.Ids
 import Kernel.Scan
 

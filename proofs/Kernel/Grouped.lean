@@ -1,3 +1,4 @@
+import Extracted.GripsackKernel.Layer
 import Kernel.Layer
 
 /-! Equivalence of the home-plan scan and `winners` for a key-sorted

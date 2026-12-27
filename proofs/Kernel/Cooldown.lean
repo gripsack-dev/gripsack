@@ -1,4 +1,4 @@
-import Extracted.GripsackKernel
+import Extracted.GripsackKernel.Cooldown
 
 open Aeneas Aeneas.Std Result
 open gripsack_kernel

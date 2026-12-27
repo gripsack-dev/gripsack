@@ -1,4 +1,4 @@
-import Extracted.GripsackKernel
+import Extracted.GripsackKernel.Glob
 
 /-!
 # The `asset` glob (docs/spec/select.md)
