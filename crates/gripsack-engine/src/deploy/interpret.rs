@@ -11,7 +11,9 @@
 use super::generation::{self, Generation, Interned, Slot, sha};
 use super::observe::{self, Bits, Directories, Place, block_digest};
 use super::retained::{self, Receipt, Request};
-use super::{ConvergeReport, DeployCaps, DeployError, Layout, Left, Warning};
+use super::{
+    ConvergeReport, DeployCaps, DeployError, Layout, Left, Restored, RestoredKind, Warning,
+};
 use crate::port::{Fs, Name, ObjectId, ObjectKind, Permissions, Spawn};
 use crate::progress::Task;
 use crate::store::tree::Node;
@@ -687,20 +689,26 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
     }
 
     /// Give the temporary what `fill` says: the stable link, or an object
-    /// with its kind and bits.
-    fn fill(&self, dir: &F::Dir, place: &Place, fill: Fill) -> io::Result<()> {
+    /// with its kind and bits. Returns the object's kind for `Fill::Node`,
+    /// reading a link's target from the kept object without resolving it.
+    fn fill(&self, dir: &F::Dir, place: &Place, fill: Fill) -> io::Result<Option<RestoredKind>> {
         match fill {
-            Fill::Link => self.fs.symlink(dir, &place.temporary, &place.stable),
+            Fill::Link => {
+                self.fs.symlink(dir, &place.temporary, &place.stable)?;
+                Ok(None)
+            }
             Fill::Node { object, perm } => {
                 let (source, kind) = self.source(&sha(&object), &place.name)?;
                 match kind {
                     ObjectKind::Symlink => {
                         let target = self.fs.read_link(&source, &place.name)?;
-                        self.fs.symlink(dir, &place.temporary, &target)
+                        self.fs.symlink(dir, &place.temporary, &target)?;
+                        Ok(Some(RestoredKind::Link(target)))
                     }
                     ObjectKind::File => {
                         let bytes = self.fs.read(&source, &place.name)?;
-                        self.write_temporary(dir, place, &bytes, perm).map(|_| ())
+                        self.write_temporary(dir, place, &bytes, perm)?;
+                        Ok(Some(RestoredKind::File))
                     }
                     ObjectKind::Dir | ObjectKind::Other => Err(io::Error::new(
                         io::ErrorKind::InvalidData,
@@ -713,12 +721,24 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
 
     fn create(&self, dest: DestId, fill: Fill) -> io::Result<Event> {
         let turn = self.turn(dest)?;
+        let restoring = turn.to.is_none();
+        let destination = turn.destination().to_owned();
         let parent = turn.place.parent.clone();
         let place = turn.place.clone();
         let (dir, _) = self.ensure(self.turn(dest)?)?;
-        self.fill(&dir, &place, fill)?;
+        let kind = self.fill(&dir, &place, fill)?;
         self.wrote(&parent, &dir);
-        self.publish_new(&dir, &place)
+        let event = self.publish_new(&dir, &place)?;
+        if restoring
+            && matches!(event, Event::Created)
+            && let Some(kind) = kind
+        {
+            self.report
+                .borrow_mut()
+                .restored
+                .push(Restored { destination, kind });
+        }
+        Ok(event)
     }
 
     /// The temporary becomes the absent destination, never replacing what
@@ -800,30 +820,40 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
 
     fn exchange(&self, dest: DestId, fill: Fill) -> io::Result<Event> {
         let turn = self.turn(dest)?;
+        let restoring = turn.to.is_none();
         let place = turn.place.clone();
         let destination = turn.destination().to_owned();
         let Some((dir, bits)) = self.directory(turn)? else {
             return Ok(Event::Missing);
         };
-        self.fill(&dir, &place, fill)?;
+        let kind = self.fill(&dir, &place, fill)?;
         self.wrote(&place.parent, &dir);
-        match self.fs.exchange(&dir, &place.temporary, &dir, &place.name) {
-            Ok(()) => Ok(Event::Exchanged(self.out(&dir, &place, bits)?)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Event::Missing),
+        let event = match self.fs.exchange(&dir, &place.temporary, &dir, &place.name) {
+            Ok(()) => Event::Exchanged(self.out(&dir, &place, bits)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Event::Missing,
             Err(error)
                 if matches!(
                     error.kind(),
                     io::ErrorKind::InvalidInput | io::ErrorKind::Unsupported
                 ) =>
             {
-                self.report
-                    .borrow_mut()
-                    .warnings
-                    .push(Warning::NoExchange { destination });
-                self.check_then_rename(&dir, &place, bits)
+                self.report.borrow_mut().warnings.push(Warning::NoExchange {
+                    destination: destination.clone(),
+                });
+                self.check_then_rename(&dir, &place, bits)?
             }
-            Err(error) => Err(error),
+            Err(error) => return Err(error),
+        };
+        if restoring
+            && matches!(event, Event::Exchanged(_))
+            && let Some(kind) = kind
+        {
+            self.report
+                .borrow_mut()
+                .restored
+                .push(Restored { destination, kind });
         }
+        Ok(event)
     }
 
     /// `Exchange` where the filesystem has none (A1 does not hold): what
