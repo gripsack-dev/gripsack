@@ -100,21 +100,12 @@ class CommandTable(unittest.TestCase):
         reserved = re.search(r"Reserved in 1\.0\.0[^:]*: ([^.]+)\.", SPEC.read_text()).group(1)
         self.assertEqual(re.findall(r"`([a-z-]+)`", reserved), later)
 
-    def test_e0701_names_the_release_of_the_rfc(self):
-        """A reserved or unbuilt command's `E0701` names the release the RFC's table gives it."""
-        table = rows(RFC.read_text(), "\n## Commands\n")
-        release = {}
-        for synopses, _, first in table:
-            for synopsis in re.findall(r"`grip ([^`]+)`", synopses):
-                release[synopsis.split()[0]] = first
+    def test_e0701_covers_every_reserved_command(self):
+        """Every reserved command of the RFC's table answers `E0701` without naming a release."""
+        _, later = rfc_commands()
         code = COMMANDS.read_text()
-        this = re.search(r'const THIS_RELEASE: &str = "([^"]+)";', code).group(1)
-        said = dict(re.findall(r'reserved\("([a-z-]+)", "([^"]+)"', code))
-        said.update((name, this) for name in re.findall(r'unbuilt\("([a-z-]+)"\)', code))
-        self.assertTrue(said)
-        for name, version in said.items():
-            with self.subTest(command=name):
-                self.assertEqual(version, release[name])
+        said = re.findall(r'reserved\("([a-z-]+)",', code)
+        self.assertEqual(said, later)
         # Every command of this release is built: only `self-update`, which
         # the binary runs before `run` is reached, keeps an `unbuilt` arm.
         self.assertEqual(set(re.findall(r'unbuilt\("([a-z-]+)"\)', code)), {"self-update"})

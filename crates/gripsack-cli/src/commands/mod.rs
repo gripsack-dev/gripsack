@@ -5,8 +5,7 @@
 //! workspace and read it through the filesystem port; `lock` and `update` are in [`lock`]; `sync`, `run` and
 //! `shell` are in [`env`]; `plan`, `apply` and `rollback` are in [`deploy`];
 //! `gc` is in [`gc`]; `generations` and `status` are in [`state`] and
-//! `doctor` in [`doctor`]. The reserved commands answer `E0701` with the
-//! release that brings them.
+//! `doctor` in [`doctor`]. The reserved commands answer `E0701`.
 
 mod deploy;
 mod doctor;
@@ -33,41 +32,34 @@ use gripsack_manifest::resolve::{self, HostFacts};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// The release that brings the commands this build lists and does not have
-/// yet: a release candidate or a build from source of it.
-const THIS_RELEASE: &str = "1.0.0";
-
-/// A command whose name is taken and that this build cannot run: its name,
-/// the release that brings it, and what to do until then.
+/// A command whose name is taken and that this build cannot run: its name
+/// and what to do meanwhile.
 struct Later {
     name: &'static str,
-    release: &'static str,
     /// Reserved for a later release, and not merely unbuilt in this one.
     reserved: bool,
     until: &'static str,
 }
 
-const EDIT: &str = "until then, edit `[tools]` in `gripsack.toml` and run `grip lock`";
-const ADOPT: &str = "until then, copy the file into `home/` and run `grip apply --take-over PATH`";
-const LAUNCH: &str = "until then, `grip run -- COMMAND` and `grip shell` use the environment";
+const EDIT: &str = "edit `[tools]` in `gripsack.toml` and run `grip lock`";
+const ADOPT: &str = "copy the file into `home/` and run `grip apply --take-over PATH`";
+const LAUNCH: &str = "`grip run -- COMMAND` and `grip shell` use the environment";
 const UNRELEASED: &str =
     "a release candidate or a build from source can lack a command of its release";
 
 /// A name reserved in 1.0.0 (docs/spec/cli.md).
-fn reserved(name: &'static str, release: &'static str, until: &'static str) -> Later {
+fn reserved(name: &'static str, until: &'static str) -> Later {
     Later {
         name,
-        release,
         reserved: true,
         until,
     }
 }
 
-/// A command of 1.0.0 that this build lacks, and what to use until then.
+/// A command of this release that this build lacks.
 fn unbuilt(name: &'static str) -> Later {
     Later {
         name,
-        release: THIS_RELEASE,
         reserved: false,
         until: UNRELEASED,
     }
@@ -76,15 +68,9 @@ fn unbuilt(name: &'static str) -> Later {
 /// `E0701` for a command this build cannot run.
 fn not_here(later: &Later) -> Report {
     let message = if later.reserved {
-        format!(
-            "`grip {}` is reserved and arrives in {}",
-            later.name, later.release
-        )
+        format!("`grip {}` is reserved and not in this release", later.name)
     } else {
-        format!(
-            "`grip {}` is not in this build and arrives in {}",
-            later.name, later.release
-        )
+        format!("`grip {}` is not in this build", later.name)
     };
     Report::one(Diagnostic::new(Code::ReservedCommand, message).help(later.until))
 }
@@ -265,11 +251,11 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             let selected = selected.env.as_deref();
             return env::environment(caps, told, selected, env::Action::Run(command), out);
         }
-        Command::Add(_) => reserved("add", "1.1.0", EDIT),
-        Command::Remove(_) => reserved("remove", "1.1.0", EDIT),
-        Command::Adopt(_) => reserved("adopt", "1.1.0", ADOPT),
-        Command::Env(_) => reserved("env", "1.2.0", LAUNCH),
-        Command::Hook(_) => reserved("hook", "1.2.0", LAUNCH),
+        Command::Add(_) => reserved("add", EDIT),
+        Command::Remove(_) => reserved("remove", EDIT),
+        Command::Adopt(_) => reserved("adopt", ADOPT),
+        Command::Env(_) => reserved("env", LAUNCH),
+        Command::Hook(_) => reserved("hook", LAUNCH),
         Command::Plan { env, check, json } => {
             out.set_json(json);
             return deploy::deploy(caps, told, deploy::Asked::Plan { env, check }, out);

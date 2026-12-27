@@ -91,7 +91,7 @@ fn reserved_names_are_not_listed() {
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert!(
             stderr.starts_with(&format!(
-                "error[E0701]: `grip {name}` is reserved and arrives in 1."
+                "error[E0701]: `grip {name}` is reserved and not in this release\n"
             )),
             "{stderr}"
         );

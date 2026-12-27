@@ -205,7 +205,7 @@ pub enum Code {
     UnreadableManifest = 602,
     /// `E0603`: a root file cannot be read; `gc` deleted nothing.
     UnreadableRoot = 603,
-    /// `E0701`: a command that is reserved for a later release, with that release.
+    /// `E0701`: a command that is reserved and not in this release.
     ReservedCommand = 701,
 }
 
