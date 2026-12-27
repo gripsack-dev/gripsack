@@ -5,7 +5,7 @@ from conftest import grip
 # docs/spec/cli.md and the RFC's command table, in order.
 COMMANDS = ["init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply",
             "rollback", "generations", "status", "gc", "doctor", "self-update"]
-RESERVED = {"add": "1.1.0", "remove": "1.1.0", "adopt": "1.1.0", "env": "1.2.0", "hook": "1.2.0"}
+RESERVED = ["add", "remove", "adopt", "env", "hook"]
 
 
 def listed(help_text: str) -> list[str]:
@@ -54,14 +54,14 @@ def test_run_takes_a_command(sandbox):
     assert result.stderr.startswith("error[E0404]: no workspace found")
 
 
-@pytest.mark.parametrize("command, release", RESERVED.items())
-def test_reserved_commands_name_their_release(sandbox, command, release):
+@pytest.mark.parametrize("command", RESERVED)
+def test_reserved_commands_answer_e0701(sandbox, command):
     # Whatever follows the name: the arguments it will take, or none.
     for args in ([], ["x", "-e", "cpp"], ["--help-me"]):
         result = grip(command, *args)
         assert result.returncode == 2
         assert result.stdout == ""
-        assert result.stderr.startswith(f"error[E0701]: `grip {command}` is reserved and arrives in {release}\n |\n = help: ")
+        assert result.stderr.startswith(f"error[E0701]: `grip {command}` is reserved and not in this release\n |\n = help: ")
     assert command not in listed(grip("--help").stdout)
 
 
