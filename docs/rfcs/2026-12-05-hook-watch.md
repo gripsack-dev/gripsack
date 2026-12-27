@@ -1,15 +1,16 @@
 ---
 rfc: "2026-12-05-hook-watch"
 title: "Rerun a home hook when its workspace inputs change"
-status: accepted
+status: superseded
 implementation: complete
 authors: [OpenAI Codex]
 created: 2026-12-05
-updated: 2026-12-09
+updated: 2026-12-27
 issue: https://github.com/gripsack-dev/gripsack/issues/608
 milestone: "1.1: authoring comfort"
 supersedes: []
-superseded_by: []
+superseded_by:
+  - "2026-12-27-generalized-hook-inputs"
 blocked_on: []
 ---
 

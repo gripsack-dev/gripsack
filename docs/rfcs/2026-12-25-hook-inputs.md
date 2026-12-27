@@ -1,15 +1,16 @@
 ---
 rfc: "2026-12-25-hook-inputs"
 title: "A hook declares what it reads: destinations and variables in watch"
-status: accepted
+status: superseded
 implementation: not-started
 authors: [Claude Fable]
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-27
 issue: https://github.com/gripsack-dev/gripsack/issues/795
-milestone: "1.3: authoring comfort"
+milestone: "1.3: generalized hook inputs"
 supersedes: []
-superseded_by: []
+superseded_by:
+  - "2026-12-27-generalized-hook-inputs"
 blocked_on: []
 ---
 

@@ -1,7 +1,7 @@
 ---
 rfc: "2026-12-27-verification-boundaries"
 title: "Verification boundary architecture across Rings 0–4: Lean 4, TLA+, surgical Kani, fuzzing, and Tauten"
-status: draft
+status: accepted
 implementation: not-started
 authors:
   - tknawara
@@ -12,8 +12,7 @@ issue: "https://github.com/gripsack-dev/gripsack/issues/825"
 milestone: "1.2: Ring 0 calculi core & proved foundation"
 supersedes: []
 superseded_by: []
-blocked_on:
-  - "Owner decision on surgical Kani harnesses for Ring 1–3 parsers/boundaries and the narrow AGENTS.md 'One proof language' clarification"
+blocked_on: []
 ---
 
 # RFC: Verification boundary architecture across Rings 0–4: Lean 4, TLA+, surgical Kani, fuzzing, and Tauten
@@ -137,4 +136,5 @@ Sequenced in Milestone **`1.2: Ring 0 calculi core & proved foundation`** (`#48`
 
 ## Decision log
 
-- **2026-12-27 (Draft filed):** Drafted for `#825` in Milestone `1.2: Ring 0 calculi core & proved foundation` (`#48`) to tie Lean 4 (`Aeneas` + `Tauten.Machine` + `FsSemantics.lean`), TLC (`Launch.tla`), surgical Kani, Loom evaluation, `MemFs::explore`, libFuzzer, OS conformance, and Tauten into one non-overlapping verification architecture across Rings 0–4. Awaiting owner sign-off on the surgical Kani slice and narrow `AGENTS.md` clarification.
+- **2026-12-27 (Draft filed):** Drafted for `#825` in Milestone `1.2: Ring 0 calculi core & proved foundation` (`#48`) to tie Lean 4 (`Aeneas` + `Tauten.Machine` + `FsSemantics.lean`), TLC (`Launch.tla`), surgical Kani, Loom evaluation, `MemFs::explore`, libFuzzer, OS conformance, and Tauten into one non-overlapping verification architecture across Rings 0–4.
+- **2026-12-27 (Accepted by owner):** Owner accepted the Rings 0–4 verification boundary matrix, surgical `#[cfg(kani)]` harnesses on Ring 1–3 parsers and capability/FFI boundaries, Loom rejection with trigger criteria, and the narrow `AGENTS.md` clarification keeping Lean 4 sole for Ring 0 decisions and crash semantics.

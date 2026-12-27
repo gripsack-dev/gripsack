@@ -1,7 +1,7 @@
 ---
 rfc: "2026-12-27-generalized-hook-inputs"
 title: "Generalized hook inputs over the Ring 0 overlay calculus"
-status: draft
+status: accepted
 implementation: not-started
 authors:
   - tknawara
@@ -10,11 +10,12 @@ created: 2026-12-27
 updated: 2026-12-27
 issue: "https://github.com/gripsack-dev/gripsack/issues/795"
 milestone: "1.3: generalized hook inputs"
-supersedes: []
+supersedes:
+  - "2026-12-25-hook-inputs"
+  - "2026-12-05-hook-watch"
 superseded_by: []
 blocked_on:
   - "https://github.com/gripsack-dev/gripsack/issues/826"
-  - "https://github.com/gripsack-dev/gripsack/issues/805"
 ---
 
 # RFC: Generalized hook inputs over the Ring 0 overlay calculus
@@ -330,9 +331,11 @@ Sequenced in Milestone **`1.3: generalized hook inputs` (#64)** immediately afte
 
 ## Unresolved questions
 
-1. **Key rename confirmation:** This draft renames `watch` → `inputs` (refusing `watch` with `E0102` and a pasteable help line) so the key accurately reflects input-addressed dependencies (`destination`, `workspace`, `env`, `tool`, `hook`) rather than a filesystem daemon. Confirm `inputs` (vs keeping the key spelled `watch` over the same unified algebra).
-2. **`{ tool = "NAME", path = "GLOB" }` zero-match policy in `hook.inputs` vs `hook.env`:** In `hook.env`, `{ tool = "NAME", path = "GLOB" }` must resolve to a concrete single path to bind `$VAR` (`E0126`, as in `[files]`). In `hook.inputs`, should `path = "GLOB"` allow matching zero-or-more entries of the tool's tree (like destination and workspace globs in `inputs`), or require at least one match? **Proposed:** zero-or-more in `hook.inputs` (uniform with destination and workspace globs in `inputs`), exact single entry in `hook.env` (uniform with `[files]`).
+None. Both open questions from drafting were resolved upon acceptance on 2026-12-27:
+1. Key rename `watch` → `inputs` accepted (refusing `watch` with `E0102` and a help line pointing to `inputs`).
+2. `{ tool = "NAME", path = "GLOB" }` matches zero-or-more entries in `hook.inputs` (uniform with destination/workspace globs) and an exact single entry in `hook.env` (`E0126`, uniform with `[files]`).
 
 ## Decision log
 
 - **2026-12-27 (Draft filed):** Drafted per owner direction to generalize `#795` (`2026-12-25-hook-inputs.md`) as Priority 2 (`1.3: generalized hook inputs`, Milestone #64) immediately after `1.2: Ring 0 calculi core & proved foundation` (#48 / #826), without 1.1 backward-compatibility constraints and with full deletion of legacy `watch.rs` / multi-layer `D1` digest plumbing.
+- **2026-12-27 (Accepted by owner):** Owner accepted the generalized 5-namespace `inputs` + `env` design, `gripsack-hook-v2` canonical framing, `{ hook = "NAME" }` DAG scheduling/failure gating, `watch` → `inputs` rename, and deletion of legacy `watch.rs`. Supersedes `2026-12-25-hook-inputs` and `2026-12-05-hook-watch`.

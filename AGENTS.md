@@ -166,9 +166,14 @@ the host nor ambient authority.
   every driver runs against the in-memory fakes with faults injected. A
   decision found above ring 0 is a defect in the design: move it into the
   kernel and prove it.
-- **One proof language.** Don't add TLAPS proofs or hand-mirrored Rust "model"
-  explorers. Never close a theorem with `sorry` or an axiom that assumes the
-  claim; the axiom audit rejects it.
+- **One proof language for decisions and models.** Every Ring 0 decision and
+  crash-semantics theorem is proved in Lean 4 over the shipped Rust (no TLAPS,
+  Verus, or hand-mirrored Rust shadow models); outside Ring 0, TLC checks
+  cross-process OS lock protocols (`models/`) and surgical `#[cfg(kani)]`
+  harnesses check bounded bit-precise safety of Ring 1–3 parsers and
+  capability/FFI boundaries (RFC `2026-12-27-verification-boundaries`, #825).
+  Never close a theorem with `sorry` or an axiom that assumes the claim; the
+  axiom audit rejects it.
 - **The survival rule.** An artifact stays only if it is a machine-checked
   proof, a test guarding user-visible behaviour, or a counterexample finder
   that caught a real bug. No committed logs, receipts, evidence indexes,

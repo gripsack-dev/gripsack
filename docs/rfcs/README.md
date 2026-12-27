@@ -108,7 +108,7 @@ Creation order; new proposals use `—` in the Legacy column.
 | <a id="legacy-0059"></a>0059 | [Simplify approval, workspace syntax and everyday commands](2026-11-09-front-door.md) | superseded | partial | [#310](https://github.com/gripsack-dev/gripsack/issues/310) |
 | — | [Syntax-check bash hook and check bodies before the generation flips](2026-12-02-shell-body-syntax-check.md) | accepted | complete | [#445](https://github.com/gripsack-dev/gripsack/issues/445) |
 | — | [Gripsack 1.0: one small file for project shells and the home directory](2026-12-04-gripsack-0-7.md) | accepted | in-progress | [#470](https://github.com/gripsack-dev/gripsack/issues/470) |
-| — | [Rerun a home hook when its workspace inputs change](2026-12-05-hook-watch.md) | accepted | complete | [#608](https://github.com/gripsack-dev/gripsack/issues/608) |
+| — | [Rerun a home hook when its workspace inputs change](2026-12-05-hook-watch.md) | superseded | complete | [#608](https://github.com/gripsack-dev/gripsack/issues/608) |
 | — | [Select a home environment's public command directory](2026-12-05-environment-bin-directory.md) | accepted | complete | [#610](https://github.com/gripsack-dev/gripsack/issues/610) |
 | — | [Expose a tool command with a fixed argument vector](2026-12-05-command-launchers.md) | accepted | not-started | [#611](https://github.com/gripsack-dev/gripsack/issues/611) |
 | — | [Deploy a workspace directory as one read-only link](2026-12-05-whole-directory-links.md) | accepted | not-started | [#612](https://github.com/gripsack-dev/gripsack/issues/612) |
@@ -119,8 +119,8 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [Record a switch's working names once, in its pending record](2026-12-11-converge-work-slots.md) | accepted | complete | [#777](https://github.com/gripsack-dev/gripsack/issues/777) |
 | — | [Plan says why: reasons for a generation, content behind links, and a rollback preview](2026-12-18-plan-reasons-and-rollback-preview.md) | accepted | not-started | [#793](https://github.com/gripsack-dev/gripsack/issues/793), [#794](https://github.com/gripsack-dev/gripsack/issues/794) |
 | — | [Refuse a command the environment does not declare](2026-12-18-run-declared.md) | accepted | not-started | [#798](https://github.com/gripsack-dev/gripsack/issues/798) |
-| — | [A hook declares what it reads: destinations and variables in watch](2026-12-25-hook-inputs.md) | accepted | not-started | [#795](https://github.com/gripsack-dev/gripsack/issues/795) |
+| — | [A hook declares what it reads: destinations and variables in watch](2026-12-25-hook-inputs.md) | superseded | not-started | [#795](https://github.com/gripsack-dev/gripsack/issues/795) |
 | — | [Stop carrying what a destination displaced, and keep it as a record](2026-12-25-apply-no-restore.md) | rejected | n/a | [#715](https://github.com/gripsack-dev/gripsack/issues/715) |
 | — | [Consolidate Ring 0 into composable overlay and capability-FS barrier calculi](2026-12-27-ring0-calculi.md) | accepted | not-started | [#826](https://github.com/gripsack-dev/gripsack/issues/826) |
-| — | [Verification boundary architecture across Rings 0–4: Lean 4, TLA+, surgical Kani, fuzzing, and Tauten](2026-12-27-verification-boundaries.md) | draft | not-started | [#825](https://github.com/gripsack-dev/gripsack/issues/825) |
-| — | [Generalized hook inputs over the Ring 0 overlay calculus](2026-12-27-generalized-hook-inputs.md) | draft | not-started | [#795](https://github.com/gripsack-dev/gripsack/issues/795) |
+| — | [Verification boundary architecture across Rings 0–4: Lean 4, TLA+, surgical Kani, fuzzing, and Tauten](2026-12-27-verification-boundaries.md) | accepted | not-started | [#825](https://github.com/gripsack-dev/gripsack/issues/825) |
+| — | [Generalized hook inputs over the Ring 0 overlay calculus](2026-12-27-generalized-hook-inputs.md) | accepted | not-started | [#795](https://github.com/gripsack-dev/gripsack/issues/795) |
