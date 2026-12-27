@@ -1,4 +1,6 @@
-import Extracted.GripsackKernel
+import Extracted.GripsackKernel.Generation
+import Extracted.GripsackKernel.Publication
+import Extracted.GripsackKernel.Selection
 import Kernel.Selection
 
 /-!

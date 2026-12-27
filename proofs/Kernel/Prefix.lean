@@ -1,4 +1,6 @@
-import Extracted.GripsackKernel
+import Extracted.GripsackKernel.Prefix
+import Extracted.GripsackKernel.Prefix.Types
+import Extracted.GripsackKernel.Types
 
 open Aeneas Aeneas.Std Result
 open gripsack_kernel

@@ -26,6 +26,9 @@ result tools
 only=""
 if [ "$#" -gt 0 ]; then only="$(printf '%s' "$1" | tr ',' ' ')"; selected=1; else selected=0; fi
 
+stamp "split self-test"
+python3 proofs/split.py --self-test
+
 stamp "extract: charon $(charon version) / aeneas $(aeneas -version)"
 rm -rf /tmp/gate-extract
 sh proofs/extract.sh crates/gripsack-kernel /tmp/gate-extract

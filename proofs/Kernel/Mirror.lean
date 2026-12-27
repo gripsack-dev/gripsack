@@ -1,4 +1,5 @@
-import Extracted.GripsackKernel
+import Extracted.GripsackKernel.Ids
+import Extracted.GripsackKernel.Mirror
 import Kernel.Ids
 import Kernel.Block
 

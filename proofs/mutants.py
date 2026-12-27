@@ -2,34 +2,17 @@
 """Mutant calibration for the `proofs` gate.
 
 Every moved kernel function gets at least one semantic mutation of its Rust
-source. For each: copy the crate, apply the mutation, translate it exactly as
-the gate does (proofs/extract.sh), build the theorems against the mutated
-translation in a scratch copy of the lake project, and require the build to
-FAIL inside the named theorem(s) — no other theorem may fail, and the
-translation itself must still type-check. Interpreted barrier mutants instead
-use the checked-in translation and must also exhibit the specified crash cut.
+source. For each: copy the crate, apply the mutation, translate and split it
+per kernel module (`proofs/extract.sh` + `proofs/split.py`, #810), copy the
+passing `.lake/build` into a scratch lake project, and run `lake build` so Lake
+re-elaborates only the mutated module(s) and the theorem files in their import
+cone. The build must FAIL inside the named theorem(s) — no other theorem may
+fail, and the mutated translation itself must still type-check.
 
-A scratch build covers the theorem files that can tell the mutant from the
-committed kernel, plus the files declaring the mutant's named theorems, which
-are always built. proofs/Depends.lean reads, from the gate's own full build,
-which constants of the translation each theorem file reaches (through types,
-values, constructors, recursor rules and auxiliary constants, transitively
-over the translation and the theorem files), and from each translation a
-fingerprint of every constant's whole declaration (binder names and kinds,
-universe parameters, metadata, reducibility hints included). A constant also
-counts as changed when the attributes the generated source gives it differ.
-A theorem file that reaches no changed constant keeps every proof term the
-full build checked, over the same definitions, so it is not built again.
-Every file is built when the analysis cannot bound what changed: the
-translation's frame (imports, options, namespaces) differs, it gains a
-constant other than an auxiliary of a changed one, or a changed constant is
-in an attribute set tactics consult by name (`global_simps`). Theorem files
-with commands that declare nothing (`example`, `#eval`) are always built.
-
-PROOF_MUTANT_FULL=1 builds every file for every mutant. `mutants.py
---self-check [names]` runs mutants (default: the first of each kernel source
-file) both ways and requires the same verdicts; gate.sh runs it when
-PROOF_MUTANT_SELFCHECK=1.
+PROOF_MUTANT_FULL=1 builds from scratch (without copying `.lake/build`) for
+every mutant. `mutants.py --self-check [names]` runs mutants (default: the
+first of each kernel source file) both ways and requires identical verdicts;
+`gate.sh` runs it when `PROOF_MUTANT_SELFCHECK=1`.
 """
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -704,77 +687,11 @@ class Slots:
         return Held()
 
 
-# A command of the translation at column 0 that declares a constant; anything
-# else at column 0 (bar comments, attributes and constructor lines) is part of
-# its frame: imports, options, namespaces.
-DECLARES = re.compile(r"^(?:(?:private|protected|noncomputable|partial|unsafe)\s+)*"
-                      r"(?:def|theorem|abbrev|opaque|axiom|instance|inductive|structure|class)\s+(?P<name>[^\s:(]+)")
-ATTRIBUTE = re.compile(r"^@\[[^\]]*\]\s*")
-# Commands that elaborate without declaring a constant: Depends.lean cannot
-# see what they use, so a theorem file with one is always built.
-UNNAMED = re.compile(r"^(?:example\b|#[a-z_]+\b|run_cmd\b|run_tac\b|run_elab\b|run_meta\b)", re.M)
-
-
-@dataclass(frozen=True)
-class Surface:
-    """What the translation's source gives the environment besides constants:
-    its frame, and the attributes each declaration carries."""
-    frame: tuple[str, ...]
-    attributes: dict[str, str]    # constant -> its attribute lines
-
-
-def surface(extracted: Path) -> Surface:
-    frame: list[str] = []
-    attributes: dict[str, str] = {}
-    for path in sorted(extracted.rglob("*.lean")):
-        frame.append(f"file {path.relative_to(extracted)}")
-        scopes: list[list[str]] = []   # namespace components each open scope adds
-        pending: list[str] = []
-        comment = False
-        for line in path.read_text().splitlines():
-            if comment:
-                comment = "-/" not in line
-                continue
-            if not line or line[0].isspace() or line.startswith("--") or line.startswith("|"):
-                continue
-            if line.startswith("/-"):
-                comment = "-/" not in line
-                continue
-            while match := ATTRIBUTE.match(line):
-                pending.append(match.group(0).strip())
-                line = line[match.end():]
-            if not line:
-                continue
-            if match := DECLARES.match(line):
-                attributes[".".join([*sum(scopes, []), match.group("name")])] = " ".join(pending)
-            else:
-                frame.append(" ".join([*pending, line]))
-                words = line.split()
-                if words[0] == "namespace":
-                    scopes.append(words[1].split("."))
-                elif "section" in words:
-                    scopes.append([])
-                elif words[0] == "end" and scopes:
-                    scopes.pop()
-            pending = []
-    return Surface(tuple(frame), attributes)
-
-
-# A constant in one of these attribute sets is reached by every theorem file:
-# Aeneas's tactics may consult the set by its name, so a member can shape a
-# proof without the proof term naming it.
-GLOBAL_SETS = ("global_simps",)
-
-
 @dataclass(frozen=True)
 class Baseline:
-    """What the full build of the committed kernel says about the theorem files."""
-    prints: dict[str, str]        # constant of the translation -> fingerprint of its declaration
-    reach: dict[str, frozenset]   # theorem file (module) -> constants of the translation it refers to
-    surface: Surface              # the committed translation's frame and attributes
-    always: frozenset             # theorem files with commands that declare nothing
+    """What the passing build of the committed kernel checks before mutants run."""
     homes: dict[str, str]         # theorem -> the theorem file (module) declaring it
-    builds: "Slots"               # theorem files being built, over all mutants
+    builds: "Slots"               # concurrent lake builds bounded across mutant workers
 
 
 def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -790,84 +707,39 @@ class Calibration(Exception):
         self.log = log
 
 
-def depends(mode: str, project: Path) -> list[list[str]]:
-    """The lines of proofs/Depends.lean over the `.olean` files `project` has built."""
-    result = subprocess.run(["lean", "--run", "Depends.lean", mode, str(project / ".lake" / "build" / "lib" / "lean")],
-                            cwd=project, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=600)
-    if result.returncode != 0 or not result.stdout:
-        raise Calibration(f"FAIL: Depends.lean {mode} in {project}", result.stdout + result.stderr)
-    return [line.split(" ") for line in result.stdout.splitlines()]
-
-
-def fingerprints(project: Path) -> dict[str, str]:
-    return {name: digest for _, digest, name in depends("fingerprint", project)}
-
-
 def module(path: Path) -> str:
     return ".".join(path.relative_to(PROOFS).with_suffix("").parts)
 
 
 def baseline() -> Baseline:
-    """Read the committed kernel's build; `lake build` first, so it is whole and current."""
+    """Ensure the committed kernel's build is whole and current so mutants can
+    reuse `.lake/build` (#810)."""
     build = run(["lake", "build", "Extracted", "Kernel"], PROOFS)
     if build.returncode != 0:
         raise SystemExit(build.stdout + "\nFAIL: the unmutated proofs do not build")
-    reach: dict[str, set] = {}
-    for line in depends("reach", PROOFS):
-        reach.setdefault(line[1], set())
-        if line[0] == "R":
-            reach[line[1]].add(line[2])
-    prints = fingerprints(PROOFS)
-    unknown = set().union(*reach.values()) - set(prints)
-    if unknown:
-        raise SystemExit(f"FAIL: theorem files refer to constants the translation does not have: {sorted(unknown)}")
-    committed = surface(PROOFS / "Extracted")
-    if not set(committed.attributes) <= set(prints):
-        raise SystemExit("FAIL: the translation's source declares constants its build does not have: "
-                         f"{sorted(set(committed.attributes) - set(prints))[:10]}")
     files = sorted((PROOFS / "Kernel").rglob("*.lean"))
-    always = frozenset(module(path) for path in files if UNNAMED.search(path.read_text()))
     homes = {name: module(path) for path in files for _, name in declarations(path)}
     cores = os.cpu_count() or 4
-    return Baseline(prints, {name: frozenset(names) for name, names in reach.items()}, committed,
-                    always, homes, Slots(max(4, cores // 2)))
+    return Baseline(homes, Slots(max(4, cores // 2)))
 
 
-def affected(mutant: Mutant, project: Path, base: Baseline) -> list[str] | None:
-    """The theorem files that can tell the mutated translation from the
-    committed one, or None when all can.
-
-    A constant changed if its declaration differs (or is gone), or its
-    attributes do. A theorem file can tell only if it reaches a changed
-    constant; a changed member of a global attribute set is reached by all.
-    A constant the mutation adds can be found by name or dot notation from
-    any file, so unless it extends the name of a changed constant (`f.match_1`
-    of a changed `f`) every file is built; so too if the frame changed.
-    """
-    translation = run(["lake", "build", "Extracted"], project)
-    if translation.returncode != 0:
-        raise Calibration(f"FAIL {mutant.name}: errors outside the theorem files: the mutated translation does not build",
-                          translation.stdout)
-    mutated = fingerprints(project)
-    shape = surface(project / "Extracted")
-    if shape.frame != base.surface.frame:
-        return None
-    changed = {name for name, digest in base.prints.items() if mutated.get(name) != digest}
-    changed |= {name for name in set(base.surface.attributes) | set(shape.attributes)
-                if base.surface.attributes.get(name) != shape.attributes.get(name)}
-    added = set(mutated) - set(base.prints)
-    if any(not any(prefix in changed for prefix in prefixes(name)) for name in added):
-        return None
-    members = {name for attributes in (base.surface.attributes, shape.attributes)
-               for name, line in attributes.items() if any(s in line for s in GLOBAL_SETS)}
-    if changed & members:
-        return None
-    return sorted(name for name, names in base.reach.items() if names & changed)
+def changed_files(mutated: Path, committed: Path) -> list[str]:
+    """Paths under `Extracted/` whose bytes differ from the committed translation."""
+    mut_files = {p.relative_to(mutated).as_posix(): p for p in mutated.rglob("*.lean")}
+    com_files = {p.relative_to(committed).as_posix(): p for p in committed.rglob("*.lean")}
+    changed = []
+    for rel in sorted(set(mut_files) | set(com_files)):
+        mp, cp = mut_files.get(rel), com_files.get(rel)
+        if mp is None or cp is None or mp.read_bytes() != cp.read_bytes():
+            changed.append(f"Extracted/{rel}")
+    return changed
 
 
-def prefixes(name: str) -> list[str]:
-    parts = name.split(".")
-    return [".".join(parts[:i]) for i in range(1, len(parts))]
+def traces(project: Path) -> dict[str, bytes]:
+    root = project / ".lake" / "build" / "lib" / "lean"
+    if not root.is_dir():
+        return {}
+    return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*.trace")}
 
 
 def apply_mutation(mutant: Mutant, source: Path) -> None:
@@ -879,43 +751,50 @@ def apply_mutation(mutant: Mutant, source: Path) -> None:
 
 def calibrate(mutant: Mutant, scratch: Path, base: Baseline, whole: bool) -> str:
     """Return the calibration line, or raise `Calibration` with the evidence."""
-    project = scratch / "proofs"
-    project.mkdir()
-    for name in ("lakefile.toml", "lean-toolchain", "lake-manifest.json", "Kernel.lean", "Audit.lean", "Depends.lean"):
-        shutil.copy2(PROOFS / name, project / name)
-    shutil.copytree(PROOFS / "Kernel", project / "Kernel")
-    (project / ".lake").mkdir()
-    os.symlink(PROOFS / ".lake" / "packages", project / ".lake" / "packages")
+    homes = {base.homes.get(name) for name in mutant.fails}
+    if None in homes:
+        raise Calibration(f"FAIL {mutant.name}: no theorem file declares {sorted(n for n in mutant.fails if n not in base.homes)}")
 
     started = time.monotonic()
     crate = scratch / "crate"
     shutil.copytree(KERNEL, crate, ignore=shutil.ignore_patterns("target"))
     apply_mutation(mutant, crate / "src" / mutant.file)
-    extraction = run(["sh", str(PROOFS / "extract.sh"), str(crate), str(project / "Extracted")], ROOT)
+    extracted_dir = scratch / "Extracted"
+    extraction = run(["sh", str(PROOFS / "extract.sh"), str(crate), str(extracted_dir)], ROOT)
     if extraction.returncode != 0:
         raise Calibration(f"FAIL {mutant.name}: the mutated kernel did not translate", extraction.stdout)
-
-    # Rust source mutants face every theorem file that can tell the mutated
-    # translation from the committed one, and the files declaring the named
-    # theorems whatever the analysis says, as far as their imports still
-    # build: the files that can fail in the ordinary full gate.
-    homes = {base.homes.get(name) for name in mutant.fails}
-    if None in homes:
-        raise Calibration(f"FAIL {mutant.name}: no theorem file declares {sorted(n for n in mutant.fails if n not in base.homes)}")
     extracted = time.monotonic()
-    targets = None if whole else affected(mutant, project, base)
-    analysed = time.monotonic()
-    if targets is None:
-        command, weight = ["lake", "build"], len(base.reach)
+
+    changed = changed_files(extracted_dir, PROOFS / "Extracted")
+    project = scratch / "proofs"
+    project.mkdir()
+    for name in ("lakefile.toml", "lean-toolchain", "lake-manifest.json", "Kernel.lean", "Audit.lean"):
+        shutil.copy2(PROOFS / name, project / name)
+    shutil.copytree(PROOFS / "Kernel", project / "Kernel")
+    shutil.copytree(extracted_dir, project / "Extracted")
+    (project / ".lake").mkdir()
+    os.symlink(PROOFS / ".lake" / "packages", project / ".lake" / "packages")
+    if not whole and (PROOFS / ".lake" / "build").is_dir():
+        # Copy the passing build's outputs (#810): Lake re-elaborates only the
+        # split module(s) whose bytes changed and the theorem files importing them.
+        shutil.copytree(PROOFS / ".lake" / "build", project / ".lake" / "build", symlinks=True)
+
+    changed_modules = [path.removesuffix(".lean").replace("/", ".") for path in changed
+                       if (project / path).is_file()]
+    if whole:
+        command, weight = ["lake", "build", "Extracted", "Kernel"], max(4, len(homes))
     else:
-        targets = sorted(set(targets) | homes | base.always)
-        command, weight = ["lake", "build", *targets], len(targets)
+        command, weight = ["lake", "build", "Kernel", *changed_modules], max(1, len(changed_modules) + len(homes))
+
+    before = traces(project)
     with base.builds.take(weight):
         building = time.monotonic()
         build = run(command, project)
-    scope = (f"translated in {extracted - started:.0f}s, analysed in {analysed - extracted:.0f}s, "
-             f"built {'every theorem file' if targets is None else ', '.join(targets)} "
-             f"in {time.monotonic() - building:.0f}s (waited {building - analysed:.0f}s)")
+    after = traces(project)
+    rebuilt = sorted(path.removesuffix(".trace") for path, digest in after.items() if before.get(path) != digest)
+    scope = (f"translated in {extracted - started:.0f}s, "
+             f"changed {len(changed)} file(s), rebuilt {len(rebuilt)} module(s) "
+             f"in {time.monotonic() - building:.0f}s (waited {building - extracted:.0f}s)")
     if build.returncode == 0:
         raise Calibration(f"FAIL {mutant.name}: the proofs still build after mutation")
     failures, unattributed = failing_theorems(build.stdout, project)

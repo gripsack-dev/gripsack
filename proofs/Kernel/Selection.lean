@@ -1,4 +1,5 @@
-import Extracted.GripsackKernel
+import Extracted.GripsackKernel.Generation
+import Extracted.GripsackKernel.Selection
 
 /-!
 # Selection identity (K6)

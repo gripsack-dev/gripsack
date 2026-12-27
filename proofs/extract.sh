@@ -43,4 +43,7 @@ mkdir -p "$dest"
 # (about 285 s against 14 s for this crate) and is slower even alone; the
 # translation is the same byte for byte, which the gate's drift check holds.
 aeneas -backend lean -no-progress-bar -abort-on-error -sequential -dest "$dest" "$work/gripsack_kernel.llbc"
-echo "extracted: $(ls "$dest" | tr '\n' ' ')"
+# One Lean module per kernel module (#810), so a mutant rebuilds only the
+# theorems that can reach it; split.py checks it kept every declaration.
+python3 "$root/proofs/split.py" "$dest"
+echo "extracted: $(cd "$dest" && find . -name '*.lean' | wc -l) Lean files"

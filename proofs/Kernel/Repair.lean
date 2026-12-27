@@ -1,3 +1,5 @@
+import Extracted.GripsackKernel.Ids
+import Extracted.GripsackKernel.Repair
 import Kernel.Ids
 
 open Aeneas Aeneas.Std Result

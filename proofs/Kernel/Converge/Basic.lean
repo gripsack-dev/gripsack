@@ -1,4 +1,7 @@
-import Extracted.GripsackKernel
+import Extracted.GripsackKernel.Converge
+import Extracted.GripsackKernel.Converge.Types
+import Extracted.GripsackKernel.Deploy
+import Extracted.GripsackKernel.Ids
 import Kernel.Ids
 import Kernel.Deploy
 
