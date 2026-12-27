@@ -22,6 +22,7 @@ def ran(home: Path) -> list[str]:
 
 
 # claim: DEP-16
+# claim: DEP-49
 def test_repair_runs_every_hook(sandbox):
     dots = Dots(sandbox, HOOKS)
     dots.write("home/.config/app.toml", "a = 1\n")
@@ -35,15 +36,108 @@ def test_repair_runs_every_hook(sandbox):
     assert ran(sandbox) == ["first", "second"], "nothing to do runs no hook"
 
     # One deployed copy removed: the repair is a convergence from no
-    # generation, and every hook runs once.
+    # generation, and both `plan` (text and JSON) and `apply` agree that every
+    # hook runs again (#789), without `plan` mutating home or hook receipts.
     (sandbox / ".config/app.toml").unlink()
+    hooks_before = {
+        path.name: path.read_bytes() for path in (dots.state / "hooks").iterdir()
+    }
+    plan_json = json.loads(grip("plan", "--json").stdout)["plan"]
+    assert plan_json["new_generation"] is False
+    assert plan_json["nothing"] is False
+    assert plan_json["hooks"] == ["first", "second"], plan_json
+    plan_text = grip("plan")
+    assert plan_text.returncode == 0, plan_text.stderr
+    assert "  run hook first\n" in plan_text.stderr
+    assert "  run hook second\n" in plan_text.stderr
+    assert not (sandbox / ".config/app.toml").exists()
+    assert {
+        path.name: path.read_bytes() for path in (dots.state / "hooks").iterdir()
+    } == hooks_before
     assert plan_check().returncode == 1
     result = apply()
     assert result.returncode == 0, result.stderr
+    assert "Applied generation 1 again" in result.stderr
     assert (sandbox / ".config/app.toml").read_text() == "a = 1\n"
     assert ran(sandbox) == ["first", "second", "first", "second"]
     assert dots.generations() == [1], "a repair makes no generation"
     assert plan_check().returncode == 0
+    final_plan = json.loads(grip("plan", "--json").stdout)["plan"]
+    assert final_plan["nothing"] is True and final_plan["hooks"] == []
+
+
+# claim: DEP-50
+def test_an_edited_copy_runs_no_hook(sandbox):
+    """#805: an edited copy on an unchanged manifest is drift, not a repair.
+    `apply` reports the drift without writing `pending`, printing
+    `Applied generation N again`, forgetting hook records or running hooks;
+    a drifted copy plus a missing copy is still a repair."""
+    manifest = (
+        '[tools]\n\n[files]\n'
+        '"~/.config/app.toml" = "copy"\n'
+        '"~/.config/other.toml" = "copy"\n\n'
+        '[hooks]\n'
+        'first = "hooks/first.sh"\n'
+        'second = "hooks/second.sh"\n'
+    )
+    dots = Dots(sandbox, manifest)
+    dots.write("home/.config/app.toml", "a = 1\n")
+    dots.write("home/.config/other.toml", "b = 1\n")
+    counting(dots, "first")
+    counting(dots, "second")
+    assert apply().returncode == 0
+    assert ran(sandbox) == ["first", "second"]
+    assert apply().returncode == 0
+    assert ran(sandbox) == ["first", "second"]
+
+    # Edit one copy: `plan` shows drift and no due hooks, `plan --check` exits 1,
+    # and repeated applies report E0501 without repairing or running any hook.
+    (sandbox / ".config/app.toml").write_text("a = 2 # mine\n")
+    hooks_before = {
+        path.name: path.read_bytes() for path in (dots.state / "hooks").iterdir()
+    }
+    plan_json = json.loads(grip("plan", "--json").stdout)["plan"]
+    assert plan_json["new_generation"] is False
+    assert plan_json["nothing"] is False
+    assert plan_json["hooks"] == [], plan_json
+    assert plan_check().returncode == 1
+
+    for _ in range(2):
+        result = apply()
+        assert result.returncode == 0, result.stderr
+        assert "E0501" in result.stderr
+        assert "Applied generation 1 again" not in result.stderr
+        assert "Ran hook" not in result.stderr
+        assert ran(sandbox) == ["first", "second"]
+        assert dots.current() == 1 and dots.generations() == [1]
+        assert not (dots.state / "pending").exists()
+        assert {
+            path.name: path.read_bytes() for path in (dots.state / "hooks").iterdir()
+        } == hooks_before
+
+    # Contrast: a single previously-failed hook on an unchanged drifted home
+    # retries only that hook, not both.
+    (dots.state / "hooks/second").unlink()
+    retry_plan = json.loads(grip("plan", "--json").stdout)["plan"]
+    assert retry_plan["hooks"] == ["second"], retry_plan
+    retried = apply()
+    assert retried.returncode == 0, retried.stderr
+    assert "Applied generation 1 again" not in retried.stderr
+    assert ran(sandbox) == ["first", "second", "second"]
+
+    # A drifted copy plus a removed copy IS a repair: `plan` lists both hooks,
+    # `apply` puts back the missing copy, keeps the drifted copy and runs both hooks.
+    (sandbox / ".config/other.toml").unlink()
+    repair_plan = json.loads(grip("plan", "--json").stdout)["plan"]
+    assert repair_plan["new_generation"] is False
+    assert repair_plan["hooks"] == ["first", "second"], repair_plan
+    repaired = apply()
+    assert repaired.returncode == 0, repaired.stderr
+    assert "E0501" in repaired.stderr
+    assert "Applied generation 1 again" in repaired.stderr
+    assert (sandbox / ".config/app.toml").read_text() == "a = 2 # mine\n"
+    assert (sandbox / ".config/other.toml").read_text() == "b = 1\n"
+    assert ran(sandbox) == ["first", "second", "second", "first", "second"]
 
 
 def test_a_rebuilt_home_runs_every_hook_once(sandbox):

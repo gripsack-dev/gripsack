@@ -1266,9 +1266,16 @@ fn compare<F: FsRead>(
         ..to.clone()
     };
     let same = current.as_ref().is_some_and(|current| *current == staged);
-    let due = match &hooks_dir {
-        Some(dir) => hooks::due(fs, dir, &staged)?,
-        None => staged.hooks.iter().map(|hook| hook.name.clone()).collect(),
+    let actions: Vec<Action> = decided.iter().map(|item| item.action.clone()).collect();
+    let due = if same && kernel::settle(&actions) == kernel::Settle::Repair {
+        // Repair converges from no generation and forgets prior hook records,
+        // so every hook of the generation runs again (#789, D-0113).
+        staged.hooks.iter().map(|hook| hook.name.clone()).collect()
+    } else {
+        match &hooks_dir {
+            Some(dir) => hooks::due(fs, dir, &staged)?,
+            None => staged.hooks.iter().map(|hook| hook.name.clone()).collect(),
+        }
     };
     Ok(Preview {
         env: to.env.clone(),
@@ -1285,8 +1292,15 @@ fn compare<F: FsRead>(
 pub enum StageOutcome {
     /// The manifest equals the current one and every destination is `met`.
     Unchanged(Settled),
-    /// The manifest equals the current one and some destination is not
-    /// `met`: `pending` is `0`, and converge runs as from no generation.
+    /// The manifest equals the current one, no destination writes, and at
+    /// least one destination is drifted: stay settled, report the drift, and
+    /// run only hooks that are already due (#805, D-0113).
+    Drifted {
+        settled: Settled,
+        left: Vec<super::Left>,
+    },
+    /// The manifest equals the current one and some destination writes:
+    /// `pending` is `0`, and converge runs as from no generation.
     Repair(super::Converging),
     Staged(Staged),
     /// Foreign objects stand where nothing consented; nothing was written
@@ -1924,14 +1938,21 @@ pub fn stage_observed<F: Fs, S>(
         && *current == generation
     {
         // Every destination of an equal manifest is on the list: none is
-        // only `from`'s. What drifted there converge reports.
-        if actions
-            .iter()
-            .all(|action| matches!(action, Action::Nothing))
-        {
-            return Ok(StageOutcome::Unchanged(*settled));
-        }
-        return Ok(StageOutcome::Repair(commit::repair(fs, &layout, number)?));
+        // only `from`'s. `deploy::settle` decides whether anything writes
+        // (Repair), only drift stands (Drifted), or nothing changed (#805).
+        return match kernel::settle(&actions) {
+            kernel::Settle::Unchanged => Ok(StageOutcome::Unchanged(*settled)),
+            kernel::Settle::Drifted => Ok(StageOutcome::Drifted {
+                settled: *settled,
+                left: drifted
+                    .into_iter()
+                    .map(|item| super::Left::Drift(item.destination))
+                    .collect(),
+            }),
+            kernel::Settle::Repair => {
+                Ok(StageOutcome::Repair(commit::repair(fs, &layout, number)?))
+            }
+        };
     }
     if !drifted.is_empty() {
         return Ok(StageOutcome::Refused(drifted));

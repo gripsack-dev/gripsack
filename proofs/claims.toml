@@ -210,6 +210,16 @@ mutants = ["carry-drops-displaced"]
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/deploy.rs"
+function = "settle"
+lean = "gripsack_kernel.deploy.settle"
+theorems = ["Gripsack.Kernel.Deploy.settle_spec", "Gripsack.Kernel.Deploy.settle_loop_spec"]
+total = "Gripsack.Kernel.Deploy.settle_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["settle-drift-repairs"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/deploy.rs"
 function = "same"
 lean = "gripsack_kernel.deploy.same"
 theorems = ["Gripsack.Kernel.Deploy.same_spec"]

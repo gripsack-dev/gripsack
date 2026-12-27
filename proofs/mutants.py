@@ -519,6 +519,11 @@ MUTANTS = (
            "    if a.vacant != b.vacant || !a.rest.same(&b.rest) || a.slots.len() != b.slots.len() {",
            "    if a.vacant != b.vacant || a.slots.len() != b.slots.len() {",
            ("Gripsack.Kernel.Deploy.same_spec",)),
+    # DEP-48: Drift alone triggers a repair and forgets hook records (#805)
+    Mutant("settle-drift-repairs", "deploy.rs",
+           "            Action::Drift | Action::Unrestored(_) => {\n                drifted = true;\n            }",
+           "            Action::Drift => return Settle::Repair,\n            Action::Unrestored(_) => {\n                drifted = true;\n            }",
+           ("Gripsack.Kernel.Deploy.settle_loop_spec",)),
     # DEP-7, second sentence. Lifecycle-forsake-unrecorded: Unrestored is
     # reported and what `from` displaced has no record
     Mutant("forsake-unrecorded", "converge.rs",

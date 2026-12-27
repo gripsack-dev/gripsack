@@ -1094,4 +1094,116 @@ theorem same_spec (a b : deploy.Manifest) :
       exact ⟨by simpa using hv, by simp_all, hr ht⟩
     · simp
 
+/-- `DEP-48`: `settle` classifies an equal manifest's observed actions. -/
+def ActionWrites : deploy.Action → Prop
+  | .Install | .Displace | .Remove | .Restore _ => True
+  | .Nothing | .Drift | .Unrestored _ => False
+
+def ActionDrifted : deploy.Action → Prop
+  | .Drift | .Unrestored _ => True
+  | .Nothing | .Install | .Displace | .Remove | .Restore _ => False
+
+def SettleSpec (xs : List deploy.Action) (r : deploy.Settle) : Prop :=
+  (r = .Repair ↔ ∃ a ∈ xs, ActionWrites a) ∧
+  (r = .Drifted ↔ (∀ a ∈ xs, ¬ ActionWrites a) ∧ ∃ a ∈ xs, ActionDrifted a) ∧
+  (r = .Unchanged ↔ ∀ a ∈ xs, a = .Nothing)
+
+private theorem action_cases (a : deploy.Action) :
+    ActionWrites a ∨ ActionDrifted a ∨ a = .Nothing := by
+  cases a <;> simp [ActionWrites, ActionDrifted]
+
+theorem settle_loop_spec (actions : Slice deploy.Action) (i : Usize) (drifted : Bool)
+    (hi : i.val ≤ actions.val.length)
+    (hnowrite : ∀ a ∈ actions.val.take i.val, ¬ ActionWrites a)
+    (hdrift : drifted = true ↔ ∃ a ∈ actions.val.take i.val, ActionDrifted a) :
+    deploy.settle_loop i actions drifted ⦃ r => SettleSpec actions.val r ⦄ := by
+  unfold deploy.settle_loop
+  apply loop.spec_decr_nat
+    (fun s : Usize × Bool => actions.val.length - s.1.val)
+    (fun s => s.1.val ≤ actions.val.length ∧
+      (∀ a ∈ actions.val.take s.1.val, ¬ ActionWrites a) ∧
+      (s.2 = true ↔ ∃ a ∈ actions.val.take s.1.val, ActionDrifted a))
+  · rintro ⟨i, drifted⟩ ⟨hi, hnw, hd⟩
+    dsimp only at hi hnw hd
+    unfold deploy.settle_loop.body
+    simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
+    by_cases h : i.val < actions.val.length
+    · rw [List.getElem?_eq_getElem h]
+      have hmem : actions.val[i.val] ∈ actions.val := List.getElem_mem h
+      have htake : actions.val.take (i.val + 1) = actions.val.take i.val ++ [actions.val[i.val]] := by
+        rw [List.take_add_one, List.getElem?_eq_getElem h]; rfl
+      have inc : (core.num.Usize.saturating_add i 1#usize).val = i.val + 1 := by
+        have bound := actions.property
+        have room : i.val + 1 ≤ Usize.max := by scalar_tac
+        change (BitVec.ofNat UScalarTy.Usize.numBits
+          (min (UScalar.max .Usize) (i.val + (1#usize).val))).toNat = _
+        rw [UScalar.max_USize_eq]
+        simp only [UScalar.ofNatCore_val_eq] at *
+        rw [min_eq_right room, BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
+        rw [← UScalar.max_USize_eq, UScalar.max] at room
+        omega
+      cases ha : actions.val[i.val] with
+      | Install | Displace | Remove | Restore _ =>
+        have hw : ∃ a ∈ actions.val, ActionWrites a := ⟨actions.val[i.val], hmem, by simp [ha, ActionWrites]⟩
+        simp [SettleSpec, hw]
+        exact ⟨actions.val[i.val], hmem, by simp [ha]⟩
+      | Nothing =>
+        simp [lift, inc]
+        refine ⟨by omega, ?_, ?_, by omega⟩
+        · intro a ha'
+          rw [htake, List.mem_append, List.mem_singleton] at ha'
+          rcases ha' with ha' | rfl
+          · exact hnw a ha'
+          · simp [ha, ActionWrites]
+        · constructor
+          · intro ht
+            obtain ⟨b, hb, hdb⟩ := hd.mp ht
+            exact ⟨b, by rw [htake, List.mem_append]; exact Or.inl hb, hdb⟩
+          · rintro ⟨b, hb, hdb⟩
+            rw [htake, List.mem_append, List.mem_singleton] at hb
+            rcases hb with hb | rfl
+            · exact hd.mpr ⟨b, hb, hdb⟩
+            · simp [ha, ActionDrifted] at hdb
+      | Drift | Unrestored _ =>
+        simp [lift, inc]
+        refine ⟨by omega, ?_, ?_, by omega⟩
+        · intro a ha'
+          rw [htake, List.mem_append, List.mem_singleton] at ha'
+          rcases ha' with ha' | rfl
+          · exact hnw a ha'
+          · simp [ha, ActionWrites]
+        · exact ⟨actions.val[i.val], by rw [htake, List.mem_append]; exact Or.inr List.mem_cons_self,
+            by simp [ha, ActionDrifted]⟩
+    · have he : i.val = actions.val.length := by omega
+      have hnone : actions.val[i.val]? = none := List.getElem?_eq_none (by omega)
+      rw [hnone]
+      have hall : actions.val.take i.val = actions.val := by rw [he, List.take_length]
+      rw [hall] at hnw hd
+      cases drifted with
+      | true =>
+        have hde : ∃ a ∈ actions.val, ActionDrifted a := hd.mp rfl
+        obtain ⟨a, ha, hda⟩ := hde
+        simp [SettleSpec]
+        refine ⟨hnw, ⟨a, ha, hda⟩, a, ha, ?_⟩
+        cases a <;> simp [ActionDrifted] at hda ⊢
+      | false =>
+        have hnd : ∀ a ∈ actions.val, ¬ ActionDrifted a := fun a ha hda => by
+          have := hd.mpr ⟨a, ha, hda⟩; cases this
+        simp [SettleSpec]
+        refine ⟨?_, ?_, ?_⟩
+        · rintro a ha hwa; exact absurd hwa (hnw a ha)
+        · rintro _ a ha hda; exact absurd hda (hnd a ha)
+        · intro a ha
+          rcases action_cases a with hwa | hda | h0
+          · exact absurd hwa (hnw a ha)
+          · exact absurd hda (hnd a ha)
+          · exact h0
+  · exact ⟨hi, hnowrite, hdrift⟩
+
+/-- claim: DEP-48 -/
+theorem settle_spec (actions : Slice deploy.Action) :
+    deploy.settle actions ⦃ r => SettleSpec actions.val r ⦄ := by
+  unfold deploy.settle
+  exact settle_loop_spec actions 0#usize false (by simp) (by simp) (by simp)
+
 end Gripsack.Kernel.Deploy

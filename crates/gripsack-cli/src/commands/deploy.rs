@@ -545,6 +545,10 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             let settled = match applied {
                 Applied::Refused(drifted) => return Err(refused(&drifted)),
                 Applied::Unchanged(settled) => settled,
+                Applied::Drifted { settled, report } => {
+                    said(&report, out);
+                    settled
+                }
                 Applied::Converged {
                     settled,
                     report,
