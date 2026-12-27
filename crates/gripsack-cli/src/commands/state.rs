@@ -25,6 +25,7 @@ use crate::exit::Outcome;
 use crate::output::Output;
 use gripsack_engine::deploy::generation::Generation;
 use gripsack_engine::deploy::interpret::{Kind, Record};
+use gripsack_engine::deploy::retained::{self, Captured};
 use gripsack_engine::deploy::{self, DeployError, Phase, stage};
 use gripsack_engine::lock::driver::{self, Request};
 use gripsack_engine::port::{FsRead, Host, Locks, Name};
@@ -169,9 +170,32 @@ fn copy_from(record: &Record, state: &Path) -> String {
     )
 }
 
-/// A record as `status` lists it: its destination, and where to copy from.
-fn kept(record: &Record, state: &Path) -> String {
-    format!("{}: {}", record.destination, copy_from(record, state))
+/// A record as `status` lists it: a completed `--take-over` directory is one
+/// concise `destination → visible copy (taken over, generation N)` line, with
+/// its private archive and caveat under `--verbose` (#660); other records keep
+/// their archive path and reason.
+fn kept(record: &Record, state: &Path, captured: &[Captured], verbose: bool) -> String {
+    let archive = record.copy(state);
+    if let Some(taken) = captured.iter().find(|item| item.archive == archive) {
+        if verbose {
+            format!(
+                "{} → {} (taken over, generation {}; private archive {}; the archived and captured occupants may differ; inspect by hand)",
+                record.destination,
+                taken.aside.display(),
+                record.generation,
+                taken.archive.display()
+            )
+        } else {
+            format!(
+                "{} → {} (taken over, generation {})",
+                record.destination,
+                taken.aside.display(),
+                record.generation
+            )
+        }
+    } else {
+        format!("{}: {}", record.destination, copy_from(record, state))
+    }
 }
 
 /// What the lock of the home workspace says, and the workspace, when there
@@ -305,16 +329,39 @@ fn owner<F: FsRead>(
     host: &Host,
     told: &Told,
     overview: &Overview,
+    captured: &[Captured],
     asked: &Path,
     out: &mut Output<'_>,
 ) -> Result<Outcome, Report> {
     let home = home_of(host)?;
     let destination = destination(asked, &told.start, &home);
+    let verbose = out.is_verbose();
     let records: Vec<&Record> = overview
         .records
         .iter()
         .filter(|record| record.destination == destination)
         .collect();
+    let format_record = |record: &Record| {
+        let archive = record.copy(&overview.path);
+        if let Some(taken) = captured.iter().find(|item| item.archive == archive) {
+            if verbose {
+                format!(
+                    "{} (taken over, generation {}; private archive {}; the archived and captured occupants may differ; inspect by hand)",
+                    taken.aside.display(),
+                    record.generation,
+                    taken.archive.display()
+                )
+            } else {
+                format!(
+                    "{} (taken over, generation {})",
+                    taken.aside.display(),
+                    record.generation
+                )
+            }
+        } else {
+            copy_from(record, &overview.path)
+        }
+    };
     let Some((number, generation)) = &overview.current else {
         out.line(&format!(
             "{destination} is not managed: there is no generation\n"
@@ -322,7 +369,7 @@ fn owner<F: FsRead>(
         for record in records {
             out.line(&format!(
                 "  gripsack kept what stood there: {}\n",
-                copy_from(record, &overview.path)
+                format_record(record)
             ));
         }
         return Ok(Outcome::Done);
@@ -334,7 +381,7 @@ fn owner<F: FsRead>(
         for record in records {
             out.line(&format!(
                 "  gripsack kept what stood there: {}\n",
-                copy_from(record, &overview.path)
+                format_record(record)
             ));
         }
         return Ok(Outcome::Done);
@@ -361,7 +408,7 @@ fn owner<F: FsRead>(
     for record in records {
         out.line(&format!(
             "  gripsack kept what stood there: {}\n",
-            copy_from(record, &overview.path)
+            format_record(record)
         ));
     }
     Ok(Outcome::Done)
@@ -418,6 +465,18 @@ pub(super) fn status<F: FsRead, L: Locks>(
     let (location, locks) = location(host, locks)?;
     let overview = state::status(fs, &location, locks).map_err(|error| failure(&error))?;
     if let Some(asked) = path {
+        let retained = match &overview {
+            Some(overview) => {
+                let generations = overview
+                    .current
+                    .iter()
+                    .map(|(_, generation)| generation)
+                    .collect::<Vec<_>>();
+                retained::status_paths(fs, &home_of(host)?, &overview.path, &generations)
+                    .map_err(|error| failure(&DeployError::Io(error)))?
+            }
+            None => retained::StatusPaths::default(),
+        };
         let overview = overview.unwrap_or_else(|| Overview {
             path: location,
             current_made: None,
@@ -426,7 +485,7 @@ pub(super) fn status<F: FsRead, L: Locks>(
             current: None,
             records: Vec::new(),
         });
-        return owner(fs, host, told, &overview, asked, out);
+        return owner(fs, host, told, &overview, &retained.captured, asked, out);
     }
     match overview
         .as_ref()
@@ -453,17 +512,17 @@ pub(super) fn status<F: FsRead, L: Locks>(
                 .iter()
                 .map(|(_, generation)| generation)
                 .collect::<Vec<_>>();
-            deploy::retained::paths(fs, &home_of(host)?, &overview.path, &generations)
+            retained::status_paths(fs, &home_of(host)?, &overview.path, &generations)
                 .map_err(|error| failure(&DeployError::Io(error)))?
         }
-        None => Default::default(),
+        None => retained::StatusPaths::default(),
     };
     if let Some(Phase::Converging { from, to }) = overview.as_ref().map(|overview| overview.phase) {
         let left = match from {
             0 => String::from("no generation"),
             number => format!("generation {number}"),
         };
-        let next = if retained.is_empty() {
+        let next = if retained.other.is_empty() {
             "the next `grip apply`, `grip rollback` or `grip gc` finishes it"
         } else {
             "inspect the paths below before retrying"
@@ -472,7 +531,7 @@ pub(super) fn status<F: FsRead, L: Locks>(
             "Converging from {left} to generation {to}: {next}\n"
         ));
     }
-    for (path, detail) in &retained {
+    for (path, detail) in &retained.other {
         out.line(&format!("{detail}: {}\n", path.display()));
     }
     let found = workspace::discover(fs, host, &told.start, Scope::Home).ok();
@@ -481,7 +540,7 @@ pub(super) fn status<F: FsRead, L: Locks>(
         && !(overview
             .as_ref()
             .is_some_and(|o| matches!(o.phase, Phase::Converging { .. }))
-            && !retained.is_empty())
+            && !retained.other.is_empty())
     {
         let line = home_line(fs, host, found, told, &location, locks)?;
         out.line(&format!("{line}\n"));
@@ -494,14 +553,27 @@ pub(super) fn status<F: FsRead, L: Locks>(
         && !records.is_empty()
     {
         let count = records.len();
-        let s = if count == 1 { "" } else { "s" };
-        out.line(&format!("Kept by gripsack: {count} file{s} of yours\n"));
+        let any_captured = records.iter().any(|record| {
+            let archive = record.copy(&overview.path);
+            retained.captured.iter().any(|item| item.archive == archive)
+        });
+        let noun = match (any_captured, count) {
+            (true, 1) => "item",
+            (true, _) => "items",
+            (false, 1) => "file",
+            (false, _) => "files",
+        };
+        out.line(&format!("Kept by gripsack: {count} {noun} of yours\n"));
         let mut sorted: Vec<&Record> = records.iter().collect();
         sorted.sort_by(|a, b| {
             (a.destination.as_str(), a.generation).cmp(&(b.destination.as_str(), b.generation))
         });
+        let verbose = out.is_verbose();
         for record in sorted {
-            out.line(&format!("  {}\n", kept(record, &overview.path)));
+            out.line(&format!(
+                "  {}\n",
+                kept(record, &overview.path, &retained.captured, verbose)
+            ));
         }
     }
     Ok(Outcome::Done)

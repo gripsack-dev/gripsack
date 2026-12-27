@@ -265,8 +265,16 @@ def directory_takeover_flow(sandbox, mount):
     assert os.readlink(archive / "relative") == "notes/mine"
 
     def reported():
-        for command in ("status", "doctor"):
-            result = grip(command)
+        plain = grip("status")
+        assert plain.returncode == 0, plain.stderr
+        for path in (target, aside):
+            exact_path(plain.stdout, path)
+        assert "taken over" in plain.stdout, plain.stdout
+        assert "unexpectedly" not in plain.stdout, plain.stdout
+        assert str(archive) not in plain.stdout, plain.stdout
+
+        for command in (("status", "--verbose"), ("doctor",)):
+            result = grip(*command)
             assert result.returncode == 0, result.stderr
             report = result.stdout + result.stderr
             for path in (target, archive, aside):
@@ -299,3 +307,40 @@ def test_directory_takeover_keeps_visible_original(sandbox):
 def test_directory_takeover_on_another_filesystem(sandbox, second_mount):
     assert second_mount.stat().st_dev != sandbox.stat().st_dev
     directory_takeover_flow(sandbox, second_mount)
+
+
+def test_status_prints_one_line_per_taken_over_directory(sandbox):
+    """#660: after taking over two directories, `status` prints one line per
+    kept directory with 'taken over' (never 'unexpectedly') and hides the
+    private archive path and caveat behind `--verbose`."""
+    dots = Dots(sandbox)
+    first = sandbox / "alpha"
+    second = sandbox / "beta"
+    user_tree(first)
+    user_tree(second)
+    dots.manifest(
+        '[tools]\n\n[files]\n'
+        '"~/alpha" = { copy = "alpha.conf" }\n'
+        '"~/beta" = { copy = "beta.conf" }\n'
+    )
+    dots.write("alpha.conf", "a\n")
+    dots.write("beta.conf", "b\n")
+    result = apply("--take-over")
+    assert result.returncode == 0, result.stderr
+
+    status = grip("status")
+    assert status.returncode == 0, status.stderr
+    lines = status.stdout.splitlines()
+    kept_index = lines.index("Kept by gripsack: 2 items of yours")
+    kept_lines = lines[kept_index + 1:]
+    assert len(kept_lines) == 2, status.stdout
+    assert all("→" in line and "taken over" in line for line in kept_lines), kept_lines
+    assert "~/alpha" in kept_lines[0] and "~/beta" in kept_lines[1], kept_lines
+    assert "unexpectedly" not in status.stdout, status.stdout
+    assert "Visible backup path" not in status.stdout, status.stdout
+    assert "private/" not in status.stdout, status.stdout
+
+    verbose = grip("status", "--verbose")
+    assert verbose.returncode == 0, verbose.stderr
+    assert verbose.stdout.count("private archive") == 2, verbose.stdout
+    assert verbose.stdout.count("may differ") == 2, verbose.stdout
