@@ -47,8 +47,16 @@ impl std::fmt::Debug for HookVariables {
 }
 
 fn hook_variable(name: &str) -> bool {
-    matches!(name, "USER" | "LOGNAME" | "LANG" | "TERM" | "SSH_AUTH_SOCK")
-        || super::net::carries(name)
+    matches!(
+        name,
+        "USER"
+            | "LOGNAME"
+            | "LANG"
+            | "TERM"
+            | "SSH_AUTH_SOCK"
+            | "XDG_RUNTIME_DIR"
+            | "DBUS_SESSION_BUS_ADDRESS"
+    ) || super::net::carries(name)
         || name.strip_prefix("LC_").is_some_and(|suffix| {
             !suffix.is_empty()
                 && suffix
@@ -106,8 +114,9 @@ impl Host {
         for (name, value) in variables {
             if let Ok(name) = name.into_string() {
                 if admits(&name) {
-                    machine.insert(name, value);
-                } else if hook_variable(&name) {
+                    machine.insert(name.clone(), value.clone());
+                }
+                if hook_variable(&name) {
                     hooks.0.insert(name, value);
                 }
             }
@@ -204,6 +213,46 @@ mod tests {
         assert_eq!(host.var("USER"), None);
         assert_eq!(host.glibc(), Some((2, 39)));
         assert_eq!(host.library_directories(), [PathBuf::from("/lib64")]);
+        check(&host).unwrap();
+    }
+
+    #[test]
+    fn hook_variables_include_session_transports_and_exclude_secrets() {
+        let host = Host::new(
+            [
+                ("HOME", "/home/u"),
+                ("XDG_CONFIG_HOME", "/home/u/.config"),
+                ("XDG_RUNTIME_DIR", "/run/user/1000"),
+                ("DBUS_SESSION_BUS_ADDRESS", "unix:path=/run/user/1000/bus"),
+                ("SSH_AUTH_SOCK", "/run/user/1000/agent.sock"),
+                ("USER", "u"),
+                ("LC_MESSAGES", "C"),
+                ("GH_TOKEN", "secret"),
+                ("LD_LIBRARY_PATH", "/evil"),
+            ]
+            .map(|(name, value)| (name.into(), value.into())),
+            None,
+            [],
+        );
+        let hooks: Vec<(&str, &OsStr)> = host.hook_variables().collect();
+        assert_eq!(
+            hooks,
+            [
+                (
+                    "DBUS_SESSION_BUS_ADDRESS",
+                    OsStr::new("unix:path=/run/user/1000/bus")
+                ),
+                ("LC_MESSAGES", OsStr::new("C")),
+                ("SSH_AUTH_SOCK", OsStr::new("/run/user/1000/agent.sock")),
+                ("USER", OsStr::new("u")),
+                ("XDG_RUNTIME_DIR", OsStr::new("/run/user/1000")),
+            ]
+        );
+        assert_eq!(
+            host.var("XDG_RUNTIME_DIR"),
+            Some(OsStr::new("/run/user/1000"))
+        );
+        assert_eq!(host.var("DBUS_SESSION_BUS_ADDRESS"), None);
         check(&host).unwrap();
     }
 
