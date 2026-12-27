@@ -146,6 +146,11 @@ impl<'a> Output<'a> {
         )
     }
 
+    /// Whether `--verbose` is active on this output sink.
+    pub fn is_verbose(&self) -> bool {
+        self.verbose
+    }
+
     /// The colours of stderr: on when it is a terminal and colour is wanted.
     pub fn palette(&self) -> Palette {
         Palette::new(self.terminal.stderr && self.terminal.colour)

@@ -178,6 +178,24 @@ pub(crate) fn beside<F: FsRead>(
     Ok(())
 }
 
+/// A completed directory takeover (`Receipt::Retained`) as `status` displays
+/// it (#660).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Captured {
+    pub source: PathBuf,
+    pub aside: PathBuf,
+    pub archive: PathBuf,
+}
+
+/// Retained paths split for `grip status` (#660): unfinished or unverified
+/// siblings in `other`, and completed directory takeovers in `captured` so
+/// they fold into one line under "Kept by gripsack".
+#[derive(Debug, Default)]
+pub struct StatusPaths {
+    pub other: BTreeMap<PathBuf, String>,
+    pub captured: Vec<Captured>,
+}
+
 /// Exact public paths that status and doctor name for manual inspection.
 /// No traversal of the retained object, mode change, move, or cleanup.
 ///
@@ -190,6 +208,32 @@ pub fn paths<F: FsRead>(
     state: &Path,
     generations: &[&Generation],
 ) -> io::Result<BTreeMap<PathBuf, String>> {
+    let mut split = status_paths(fs, home, state, generations)?;
+    for captured in split.captured {
+        split.other.insert(
+            captured.aside,
+            format!(
+                "Visible backup path from {}; private archive {}; the archived and captured occupants may differ. Inspect by hand",
+                captured.source.display(),
+                captured.archive.display()
+            ),
+        );
+    }
+    Ok(split.other)
+}
+
+/// Like [`paths`], keeping completed directory takeovers (`Receipt::Retained`)
+/// separate so `grip status` can render each kept directory on one line (#660).
+///
+/// # Errors
+///
+/// An unreadable state directory, receipt or public parent.
+pub fn status_paths<F: FsRead>(
+    fs: &F,
+    home: &Path,
+    state: &Path,
+    generations: &[&Generation],
+) -> io::Result<StatusPaths> {
     let mut out = BTreeMap::new();
     let dirs = Directories::new(false);
     for generation in generations {
@@ -252,9 +296,15 @@ pub fn paths<F: FsRead>(
         *destination = format!("Unverified sibling beside {destination}; inspect by hand");
     }
     out.extend(named);
+    let mut captured = Vec::new();
     let receipts = match fs.open_dir(&root, &Name::new(DIRECTORY)?) {
         Ok(dir) => dir,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(out),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(StatusPaths {
+                other: out,
+                captured,
+            });
+        }
         Err(error) => return Err(error),
     };
     for name in fs.read_dir(&receipts)? {
@@ -293,12 +343,22 @@ pub fn paths<F: FsRead>(
                 aside,
                 archive,
             }) => {
-                out.insert(aside, format!("Visible backup path from {}; private archive {}; the archived and captured occupants may differ. Inspect by hand", source.display(), archive.display()));
+                // Remove any "Unverified sibling" entry from the sibling scan
+                // above: this aside is accounted for by the completed takeover.
+                out.remove(&aside);
+                captured.push(Captured {
+                    source,
+                    aside,
+                    archive,
+                });
             }
             None => (),
         }
     }
-    Ok(out)
+    Ok(StatusPaths {
+        other: out,
+        captured,
+    })
 }
 
 fn working_text(destination: &str) -> String {
