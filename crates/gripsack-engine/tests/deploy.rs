@@ -1878,3 +1878,90 @@ fn a_cold_first_apply_writes_no_receipt() {
     assert!(names(&fs, &format!("{STATE}/captures")).is_empty());
     assert!(temporaries(&fs).is_empty());
 }
+
+#[test]
+fn converge_reports_what_it_put_back_including_on_recovery() {
+    use gripsack_engine::deploy::{self, Restored, RestoredKind};
+    use std::path::PathBuf;
+
+    let fs = world();
+    write(&fs, &home(".gitconfig"), b"user = old\n", 0o644);
+    let bin = dir(&fs, HOME).unwrap();
+    fs.create_dir(&bin, &name(".local"), Permissions::new(0o755))
+        .unwrap();
+    let local = fs.open_dir(&bin, &name(".local")).unwrap();
+    fs.create_dir(&local, &name("bin"), Permissions::new(0o755))
+        .unwrap();
+    let local_bin = fs.open_dir(&local, &name("bin")).unwrap();
+    fs.symlink(
+        &local_bin,
+        &name("dolt"),
+        Path::new("/missing/0.x/store/output"),
+    )
+    .unwrap();
+
+    // Take over both: neither is a restore.
+    let taken = converged(
+        take_over(
+            &fs,
+            &Plan::new()
+                .copy("~/.gitconfig", b"user = new\n", false)
+                .link("~/.local/bin/dolt", b"new-dolt\n"),
+        )
+        .unwrap(),
+    );
+    assert!(taken.restored.is_empty(), "{taken:?}");
+
+    // Removing both entries restores them and reports each kind, reading the
+    // link target from the kept object without resolving it.
+    let removed = converged(apply(&fs, &Plan::new()).unwrap());
+    assert_eq!(
+        removed.restored,
+        vec![
+            Restored {
+                destination: "~/.gitconfig".to_owned(),
+                kind: RestoredKind::File,
+            },
+            Restored {
+                destination: "~/.local/bin/dolt".to_owned(),
+                kind: RestoredKind::Link(PathBuf::from("/missing/0.x/store/output")),
+            },
+        ]
+    );
+
+    // An interrupted convergence whose restore happens during recovery reports
+    // the restored destination from recovery.
+    let fs = world();
+    write(&fs, &home(".gitconfig"), b"user = old\n", 0o644);
+    converged(
+        take_over(
+            &fs,
+            &Plan::new().copy("~/.gitconfig", b"user = new\n", false),
+        )
+        .unwrap(),
+    );
+    let st = state(&fs).unwrap();
+    let host = host();
+    let spawn = MemSpawn::new();
+    let caps = caps(&fs, &spawn, &st, &host);
+    let locks = MemLocks::new();
+    let held = deploy::lifecycle(&locks).unwrap();
+    let (settled, _) = deploy::recover(&held, &locks, &caps).unwrap();
+    let staged =
+        match deploy::stage(&settled, Plan::new().planned(), &Consent::default(), &caps).unwrap() {
+            deploy::StageOutcome::Staged(staged) => staged,
+            other => panic!("expected staged generation, got {other:?}"),
+        };
+    let layout = deploy::layout(&fs, &st).unwrap();
+    let _converging = deploy::commit::commit(staged, &fs, &layout).unwrap();
+    drop(held);
+    let crashed = fs.kill();
+    let (_, recovered_report) = recovered(&crashed).unwrap();
+    assert_eq!(
+        recovered_report.restored,
+        vec![Restored {
+            destination: "~/.gitconfig".to_owned(),
+            kind: RestoredKind::File,
+        }]
+    );
+}

@@ -15,8 +15,8 @@ use gripsack_engine::deploy::generation::Mode;
 use gripsack_engine::deploy::hooks::{self, Ran};
 use gripsack_engine::deploy::stage::{self, Decided, Planned};
 use gripsack_engine::deploy::{
-    self, Applied, Consent, ConvergeReport, DeployCaps, DeployError, Drifted, Left, Settled,
-    Warning,
+    self, Applied, Consent, ConvergeReport, DeployCaps, DeployError, Drifted, Left, RestoredKind,
+    Settled, Warning,
 };
 use gripsack_engine::env::{self, SyncCaps};
 use gripsack_engine::fetch::limits::FetchLimits;
@@ -314,8 +314,25 @@ fn notes(report: &ConvergeReport, out: &mut Output<'_>) {
     }
 }
 
+/// One line for each destination where converge put back what had been
+/// displaced (#817).
+fn restored(report: &ConvergeReport, out: &mut Output<'_>) {
+    for item in &report.restored {
+        let verb = out.palette().good("Put back");
+        match &item.kind {
+            RestoredKind::File => out.say(&format!("{verb} {} (file)\n", item.destination)),
+            RestoredKind::Link(target) => out.say(&format!(
+                "{verb} {} (link to {})\n",
+                item.destination,
+                target.display()
+            )),
+        }
+    }
+}
+
 /// Everything a convergence has to say.
 pub(super) fn said(report: &ConvergeReport, out: &mut Output<'_>) {
+    restored(report, out);
     notes(report, out);
     out.diagnostics(&reported(report));
 }

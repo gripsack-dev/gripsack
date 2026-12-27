@@ -242,11 +242,28 @@ pub enum Left {
     Raced(String),
 }
 
+/// What kind of object converge put back at a destination (#817).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RestoredKind {
+    /// A regular file.
+    File,
+    /// A symbolic link, with its target as text from the kept object.
+    Link(PathBuf),
+}
+
+/// One destination where converge put back what had been displaced (#817).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Restored {
+    pub destination: String,
+    pub kind: RestoredKind,
+}
+
 /// What a convergence did that the user is told.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConvergeReport {
     pub warnings: Vec<Warning>,
     pub left: Vec<Left>,
+    pub restored: Vec<Restored>,
 }
 
 /// The state directory as deployment uses it, opened.
