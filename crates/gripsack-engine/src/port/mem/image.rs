@@ -69,6 +69,21 @@ impl Image {
             _ => unreachable!("updates name only directory inodes as parents"),
         }
     }
+
+    /// Number of live directory entries naming `target` in this image.
+    pub(super) fn links(&self, target: Ino) -> u64 {
+        self.nodes
+            .values()
+            .filter_map(|node| match node {
+                Node::Dir {
+                    entries,
+                    removed: false,
+                    ..
+                } => Some(entries.values().filter(|&&ino| ino == target).count() as u64),
+                _ => None,
+            })
+            .sum()
+    }
 }
 
 /// One update that reaches the durable image only through a barrier (S2)

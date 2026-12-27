@@ -162,3 +162,106 @@ def test_gc_keeps_what_is_live(sandbox, host):
     assert not project_root.exists()
     assert not link.resolve().exists()
     assert not (state / "envs" / env).exists()
+
+
+def test_gc_distinguishes_logical_and_reclaimable_space(sandbox):
+    """#791: `gc` and `gc --dry-run` distinguish logical bytes from estimated
+    reclaimable allocation across hard links, independent copies, sparse files
+    and links outside the deletion set."""
+    dots = Dots(sandbox)
+    assert apply().returncode == 0
+    state = dots.state
+    payload = b"a" * (256 * 1024)
+
+    def make_object(hex_char: str) -> tuple[str, os.PathLike]:
+        digest = hex_char * 64
+        directory = state / "store" / digest
+        directory.mkdir(mode=0o755)
+        return digest, directory
+
+    def alloc_bytes(path) -> int:
+        return os.lstat(path).st_blocks * 512
+
+    def fmt_size(n: int) -> str:
+        if n < 1024:
+            return f"{n} B"
+        value = n
+        unit = "B"
+        tenths = 0
+        for next_unit in ("KiB", "MiB", "GiB", "TiB"):
+            if value < 1024:
+                break
+            tenths = ((value % 1024) * 10) // 1024
+            value //= 1024
+            unit = next_unit
+        return f"{value}.{tenths} {unit}"
+
+    # 1. Two objects sharing one 256 KiB inode; one rooted, one scheduled to go.
+    d1, dir1 = make_object("1")
+    d2, dir2 = make_object("2")
+    (dir1 / "blob").write_bytes(payload)
+    os.link(dir1 / "blob", dir2 / "blob")
+    one_alloc = alloc_bytes(dir1 / "blob")
+    (state / "roots/environments").mkdir(mode=0o700, exist_ok=True)
+    keep_root = state / "roots/environments/keep"
+    keep_root.write_text(f"{d1}\n")
+    keep_root.chmod(0o600)
+
+    dry = grip("gc", "--dry-run", "--keep", "1")
+    assert dry.returncode == 0, dry.stderr
+    assert f"Would delete store/{d2} (256.0 KiB logical)" in dry.stderr, dry.stderr
+    assert "Would delete 1 object (256.0 KiB logical, estimated reclaimable 0 B)" in dry.stderr, dry.stderr
+    assert "Would free" not in dry.stderr
+
+    # 2. Drop the root so both objects are scheduled: logical is 512 KiB, reclaimable is 1x allocation.
+    keep_root.unlink()
+    dry = grip("gc", "--dry-run", "--keep", "1")
+    assert dry.returncode == 0, dry.stderr
+    assert (
+        f"Would delete 2 objects (512.0 KiB logical, estimated reclaimable {fmt_size(one_alloc)})"
+        in dry.stderr
+    ), dry.stderr
+
+    # 3. A link outside the deletion set drops reclaimable back to 0 B.
+    outside = sandbox / "outside-hardlink"
+    os.link(dir1 / "blob", outside)
+    dry = grip("gc", "--dry-run", "--keep", "1")
+    assert dry.returncode == 0, dry.stderr
+    assert "Would delete 2 objects (512.0 KiB logical, estimated reclaimable 0 B)" in dry.stderr, dry.stderr
+    outside.unlink()
+
+    # Delete the shared pair, then test independent copies and a sparse file.
+    real = grip("gc", "--keep", "1")
+    assert real.returncode == 0, real.stderr
+    assert (
+        f"Deleted 2 objects (512.0 KiB logical, estimated reclaimable {fmt_size(one_alloc)})"
+        in real.stderr
+    ), real.stderr
+
+    # 4. Two independent 256 KiB copies: both allocations are reclaimable.
+    _, dir3 = make_object("3")
+    _, dir4 = make_object("4")
+    (dir3 / "blob").write_bytes(payload)
+    (dir4 / "blob").write_bytes(payload)
+    both_alloc = alloc_bytes(dir3 / "blob") + alloc_bytes(dir4 / "blob")
+    dry = grip("gc", "--dry-run", "--keep", "1")
+    assert dry.returncode == 0, dry.stderr
+    assert (
+        f"Would delete 2 objects (512.0 KiB logical, estimated reclaimable {fmt_size(both_alloc)})"
+        in dry.stderr
+    ), dry.stderr
+    assert grip("gc", "--keep", "1").returncode == 0
+
+    # 5. A 4 MiB sparse file: logical is 4.0 MiB, allocation is 0 B.
+    _, dir5 = make_object("5")
+    sparse = dir5 / "sparse"
+    with open(sparse, "wb") as handle:
+        handle.truncate(4 * 1024 * 1024)
+    sparse_alloc = alloc_bytes(sparse)
+    dry = grip("gc", "--dry-run", "--keep", "1")
+    assert dry.returncode == 0, dry.stderr
+    assert (
+        f"Would delete 1 object (4.0 MiB logical, estimated reclaimable {fmt_size(sparse_alloc)})"
+        in dry.stderr
+    ), dry.stderr
+    assert sparse_alloc < 4 * 1024 * 1024

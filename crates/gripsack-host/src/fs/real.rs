@@ -72,6 +72,10 @@ fn metadata(stat: rustix::fs::Stat) -> Metadata {
             inode: stat.st_ino,
         },
         modified: Some(stat.st_mtime),
+        links: Some(stat.st_nlink),
+        allocated: u64::try_from(stat.st_blocks)
+            .ok()
+            .map(|blocks| blocks.saturating_mul(512)),
     }
 }
 
