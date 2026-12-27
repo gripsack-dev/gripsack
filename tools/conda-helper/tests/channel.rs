@@ -374,7 +374,12 @@ fn a_download_writes_one_file_per_archive_named_by_its_digest() {
         max_bytes: 1024,
     });
     let done = run(&request, true, directory.path());
-    assert!(done.success);
+    assert!(
+        done.success,
+        "{:?}; requests: {:?}",
+        done.response,
+        channel.asked()
+    );
     let Response::Downloaded(done) = done.response else {
         panic!("{:?}", done.response);
     };

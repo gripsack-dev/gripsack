@@ -2,13 +2,23 @@
 
 use super::*;
 
+/// Generous wall-clock bound for pressure tests that assert byte/frame caps
+/// rather than deadline expiry, so heavy host CPU load never triggers a
+/// spurious `StopReason::Deadline` (#761).
+fn pressure_limits() -> Limits {
+    Limits {
+        timeout: Duration::from_secs(30),
+        ..limits()
+    }
+}
+
 #[test]
 fn simultaneous_input_and_output_pressure() {
     // More than any ordinary pipe capacity in each direction. The background
     // stderr writer must finish before the leader exits (otherwise killed).
     let body = "(dd if=/dev/zero bs=8192 count=64 >&2 2>/dev/null) & p=$!; cat; wait $p";
     let input = vec![b'x'; 512 * 1024];
-    let (o, lines) = peer(body, &input, limits());
+    let (o, lines) = peer(body, &input, pressure_limits());
     assert!(matches!(o.reason, StopReason::Exited), "{o:?}");
     assert!(o.status.unwrap().success());
     assert_eq!(lines, [input]);
@@ -47,7 +57,7 @@ fn huge_unterminated_line_is_stopped_incrementally() {
         b"",
         Limits {
             line_bytes: crate::proc::FrameByteLimit::new(16384),
-            ..limits()
+            ..pressure_limits()
         },
     );
     assert!(
@@ -65,7 +75,7 @@ fn stdout_and_stderr_floods_are_cumulative() {
         b"",
         Limits {
             stdout_bytes: crate::proc::StdoutByteLimit::new(32768),
-            ..limits()
+            ..pressure_limits()
         },
     );
     assert!(
@@ -78,7 +88,7 @@ fn stdout_and_stderr_floods_are_cumulative() {
         Limits {
             stderr_bytes: crate::proc::StderrByteLimit::new(32768),
             retained_stderr_bytes: crate::proc::RetainedStderrLimit::new(1024),
-            ..limits()
+            ..pressure_limits()
         },
     );
     assert!(
@@ -95,7 +105,7 @@ fn response_does_not_disable_any_output_bound() {
             "printf 'ok\n'; exec yes x",
             Limits {
                 stdout_bytes: crate::proc::StdoutByteLimit::new(32768),
-                ..limits()
+                ..pressure_limits()
             },
             0,
         ),
@@ -103,7 +113,7 @@ fn response_does_not_disable_any_output_bound() {
             "printf 'ok\n'; exec yes x >&2",
             Limits {
                 stderr_bytes: crate::proc::StderrByteLimit::new(32768),
-                ..limits()
+                ..pressure_limits()
             },
             1,
         ),
@@ -111,7 +121,7 @@ fn response_does_not_disable_any_output_bound() {
             "printf 'ok\n'; exec dd if=/dev/zero bs=8192 count=100 2>/dev/null",
             Limits {
                 line_bytes: crate::proc::FrameByteLimit::new(16384),
-                ..limits()
+                ..pressure_limits()
             },
             2,
         ),
@@ -141,7 +151,7 @@ fn response_still_sends_input_and_preserves_exit_failure() {
     let o = run(
         &mut command("printf 'ok\n'; cat >/dev/null; printf 'ignored\n'; exit 7"),
         &vec![b'x'; 512 * 1024],
-        limits(),
+        pressure_limits(),
         |_| {
             calls += 1;
             Control::Response
@@ -158,7 +168,7 @@ fn early_stdin_close_is_not_an_io_error() {
     let (o, lines) = peer(
         "exec 0<&-; printf 'closed\n'; sleep 0.1",
         &vec![b'x'; 512 * 1024],
-        limits(),
+        pressure_limits(),
     );
     assert!(matches!(o.reason, StopReason::Exited), "{o:?}");
     assert_eq!(lines, [b"closed".to_vec()]);
@@ -175,7 +185,7 @@ fn binary_stderr_tail_is_exact_across_pipe_chunks() {
             &input,
             Limits {
                 retained_stderr_bytes: crate::proc::RetainedStderrLimit::new(retained),
-                ..limits()
+                ..pressure_limits()
             },
         );
         assert!(matches!(outcome.reason, StopReason::Exited), "{outcome:?}");

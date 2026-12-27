@@ -17,7 +17,6 @@
 proofs/Model/ #490
 
 # env.md
-ENV-8 #476
 ENV-9 #326
 
 # machines.md
