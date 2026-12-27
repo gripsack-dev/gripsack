@@ -6,6 +6,16 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.1.5] — Says what it does
+
+- **`E0701` reserved commands no longer name a future release** (#806): `grip add`, `remove`, `adopt`, `env` and `hook` now answer that the command is reserved and not in this release, with what to do meanwhile.
+- **`systemctl --user` works in hooks** (#818): hooks now inherit `XDG_RUNTIME_DIR` and `DBUS_SESSION_BUS_ADDRESS` when set (overridden by `[env]` and the hook's own `env`, never saved and outside the hook digest), so the documented systemd user-timer recipe works under `grip apply`, `rollback` and recovery.
+- **`apply`, `rollback` and recovery say what they put back** (#817): each destination restored during convergence prints `Put back PATH (file)` or `Put back PATH (link to TARGET)` before `Applied generation N` / `Rolled back to generation N`, reading link targets from the kept object without resolving them.
+- **`gc` and `gc --dry-run` distinguish logical bytes from estimated reclaimable space** (#791): summaries now report logical entry bytes separately from an inode- and link-count-aware allocation estimate (`estimated reclaimable …`, or `unknown` when allocation metadata is unavailable), instead of calling logical totals `Would free`.
+- **`status` prints one line per taken-over directory** (#660): directories displaced by `apply --take-over` fold into `destination → visible copy (taken over, generation N)` under `Kept by gripsack:` instead of appearing twice and saying `it came out unexpectedly`; the private archive path and caveat move behind `status --verbose` (and remain in `doctor`).
+
+No changes to manifests, lock files or stored generations: 1.1.4 and 1.1.5 read each other's state. Upgrade with `grip self-update`.
+
 ## [1.1.4] — Lower memory use for large home files
 
 `grip plan` and the home preview in `grip status` now hash regular link
