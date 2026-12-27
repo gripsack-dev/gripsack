@@ -24,7 +24,9 @@ Nothing here publishes.
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -57,10 +59,31 @@ def closed_issues() -> int:
         return subprocess.run([sys.executable, "scripts/check_spec.py", "--issues", closed.name], cwd=ROOT).returncode
 
 
+def check_proof_record_tool_version(dockerfile: Path, record: Path) -> str | None:
+    """Return an error message if `claims.json`'s `tool.version` differs from
+    `Dockerfile`'s pinned `ARG TAUTEN_VERSION` (#808)."""
+    match = re.search(r"^ARG\s+TAUTEN_VERSION=(\S+)\s*$", dockerfile.read_text(), re.M)
+    if not match:
+        return f"{dockerfile}: missing ARG TAUTEN_VERSION"
+    pinned = match.group(1)
+    data = json.loads(record.read_text())
+    recorded = data.get("tool", {}).get("version")
+    if recorded != pinned:
+        return (
+            f"{record}: recorded by cargo-tauten {recorded!r}, "
+            f"but Dockerfile pins {pinned!r} (#808)"
+        )
+    return None
+
+
 def proof_record() -> int:
     """`cargo tauten proofs --check-record` in the Dockerfile's `tauten` stage,
     which pins and hash-checks the binary and has the `cargo` that tauten runs
     (a Buildbot worker has none): read-only, offline, seconds."""
+    mismatch = check_proof_record_tool_version(ROOT / "Dockerfile", ROOT / "proofs/claims.json")
+    if mismatch:
+        print(f"error: {mismatch}", file=sys.stderr, flush=True)
+        return 1
     image = "gripsack-tauten:local"
     built = subprocess.run(["docker", "build", "--quiet", "--target", "tauten", "--tag", image, "."], cwd=ROOT,
                            stdout=subprocess.DEVNULL)

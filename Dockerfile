@@ -65,10 +65,10 @@ FROM builder AS tauten
 # that keep this true"). The release tarball and the binary inside it are both
 # pinned by SHA-256 (gripsack-dev/gripsack#498); a new version is a deliberate
 # edit of these three lines. Built from source it is
-# `cargo +1.98.0 install --locked --version 0.9.1 cargo-tauten`.
-ARG TAUTEN_VERSION=0.9.1
-ARG TAUTEN_SHA256=e26f98c5368d5e43aac13afc3947e7cf12b3c4e564ea892257f8f33396ce46a2
-ARG TAUTEN_BIN_SHA256=705d4a25c7853b6e73b33ba929c5a0990c323d643f95851443ad5d9f76b2c2c4
+# `cargo +1.98.0 install --locked --version 0.10.1 cargo-tauten`.
+ARG TAUTEN_VERSION=0.10.1
+ARG TAUTEN_SHA256=f7cc92d017881ddef838172557421cbcc0b600d58b14d91af8a00dc1a0a259ca
+ARG TAUTEN_BIN_SHA256=9c789f831c416bae2f0d4c6ac6fee0b9c0633b417426348c5890fd4c1a013322
 ADD --checksum=sha256:${TAUTEN_SHA256} https://github.com/tauten-dev/tauten/releases/download/v${TAUTEN_VERSION}/cargo-tauten-${TAUTEN_VERSION}-x86_64-unknown-linux-musl.tar.gz /tmp/tauten.tgz
 RUN tar -xzf /tmp/tauten.tgz -C /usr/local/bin cargo-tauten \
     && echo "${TAUTEN_BIN_SHA256}  /usr/local/bin/cargo-tauten" | sha256sum -c - \
