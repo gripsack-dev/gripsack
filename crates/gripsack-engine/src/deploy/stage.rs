@@ -1266,7 +1266,7 @@ fn compare<F: FsRead>(
         ..to.clone()
     };
     let same = current.as_ref().is_some_and(|current| *current == staged);
-    let actions: Vec<Action> = decided.iter().map(|item| item.action.clone()).collect();
+    let actions: Vec<Action> = decided.iter().map(|item| item.action).collect();
     let due = if same && kernel::settle(&actions) == kernel::Settle::Repair {
         // Repair converges from no generation and forgets prior hook records,
         // so every hook of the generation runs again (#789, D-0113).
