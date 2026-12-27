@@ -372,7 +372,9 @@ pub fn apply_with(
     let (settled, _) = recover(&held, &locks, &caps)?;
     let applied = deploy::apply(&settled, plan.planned(), consent, &caps)?;
     let settled = match &applied {
-        Applied::Unchanged(settled) | Applied::Converged { settled, .. } => *settled,
+        Applied::Unchanged(settled)
+        | Applied::Drifted { settled, .. }
+        | Applied::Converged { settled, .. } => *settled,
         Applied::Refused(_) => settled,
     };
     let ran = hooks::run_due(&settled, &caps)?;

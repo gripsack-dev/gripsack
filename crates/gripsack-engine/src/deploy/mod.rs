@@ -451,6 +451,13 @@ pub enum Applied {
     /// The manifest equals the current one and every destination is `met`:
     /// nothing was written (`T7`).
     Unchanged(Settled),
+    /// The manifest equals the current one, no destination writes, and at
+    /// least one is drifted: nothing was written, no hook records were
+    /// forgotten, and the drift is reported (#805, D-0113).
+    Drifted {
+        settled: Settled,
+        report: ConvergeReport,
+    },
     /// A generation was staged and entered, or an equal one repaired.
     Converged {
         settled: Settled,
@@ -494,6 +501,13 @@ pub fn apply_observed<F: Fs, S: Spawn>(
 ) -> Result<Applied, DeployError> {
     match stage_observed(settled, planned, consent, caps, task)? {
         StageOutcome::Unchanged(settled) => Ok(Applied::Unchanged(settled)),
+        StageOutcome::Drifted { settled, left } => Ok(Applied::Drifted {
+            settled,
+            report: ConvergeReport {
+                left,
+                ..ConvergeReport::default()
+            },
+        }),
         StageOutcome::Refused(drifted) => Ok(Applied::Refused(drifted)),
         StageOutcome::Repair(converging) => {
             let (settled, report) = converge_observed(converging, caps, task)?;

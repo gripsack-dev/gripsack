@@ -34,3 +34,18 @@ fn interface_identities_compare_by_value() {
     assert_eq!(CmdId::new(u32::MAX).checked_next(), None);
     assert_eq!(CmdId::new(1).checked_next(), Some(CmdId::new(2)));
 }
+
+#[test]
+fn cooldown_replace_distinguishes_unknown_and_known_resets() {
+    use gripsack_kernel::cooldown::replace;
+    // #753: an unknown new reset replaces a known deadline; an existing unknown
+    // reset is preserved; a known deadline is extended only when later.
+    assert!(replace(true, false, false));
+    assert!(replace(true, false, true));
+    assert!(!replace(false, false, false));
+    assert!(!replace(false, false, true));
+    assert!(!replace(false, true, false));
+    assert!(!replace(false, true, true));
+    assert!(replace(true, true, true));
+    assert!(!replace(true, true, false));
+}

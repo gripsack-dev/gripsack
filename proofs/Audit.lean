@@ -153,6 +153,7 @@ def claims : List Name := [
   ``Gripsack.Kernel.Version.admits_under_least,
   ``Gripsack.Kernel.Version.admits_least_all,
   ``Gripsack.Kernel.Deploy.decide_writes_only,
+  ``Gripsack.Kernel.Deploy.settle_spec,
   ``Gripsack.Kernel.Deploy.same_spec,
   ``Gripsack.Kernel.Deploy.decide_idempotent,
   ``Gripsack.Kernel.Deploy.decide_bits_are_identity,

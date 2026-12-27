@@ -55,8 +55,10 @@ pub struct Kept { pub object: Digest, pub perm: u16 }                      // wh
 pub struct Entry { pub mode: Mode, pub object: Digest, pub exec: bool, pub private: bool, pub displaced: Option<Kept> }
 pub enum Live { Absent, Stable, Node { object: Digest, perm: u16 }, Span { digest: Digest }, Other }
 pub enum Action { Nothing, Install, Displace, Remove, Restore(Kept), Unrestored(Kept), Drift }
+pub enum Settle { Unchanged, Repair, Drifted }
 
 pub fn decide(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> Action;
+pub fn settle(actions: &[Action]) -> Settle;                               // how an equal manifest settles: Repair iff any writes, Drifted iff only drift/unrestored, else Unchanged
 pub fn known(from: Option<&Entry>, to: Option<&Entry>, out: &Live) -> bool;  // may be discarded: own, same, or exactly what either displaced
 pub fn dropped(from: Option<&Entry>, to: Option<&Entry>) -> Option<Kept>;   // what `from` displaced and an entry of `to` does not carry
 pub fn private(perm: u16) -> bool;                                         // no bit for group or others
@@ -137,8 +139,9 @@ With neither `from` nor `to`, the action is Nothing. The column for `to` present
 
 | Phase | Event | Next | Durable effect |
 |---|---|---|---|
-| Settled | `stage`, manifest `same` as current, every destination `met` | Settled | None (T7), then the hooks that are due |
-| Settled | `stage`, manifest `same` as current, some destination not `met` | Converging | No generation. Write `pending` as `0`, sync: converge runs as from the empty manifest. It repairs what is absent or `own`, displaces what stands exactly as the generation recorded it displaced, and reports the rest as Drift. Every hook runs after it ([Hooks](#hooks)) |
+| Settled | `stage`, manifest `same` as current, every destination `met` (`settle == Unchanged`) | Settled | None (T7), then the hooks that are due |
+| Settled | `stage`, manifest `same` as current, some destination writes (`Install`, `Displace`, `Remove` or `Restore`; `settle == Repair`) | Converging | No generation. Write `pending` as `0`, sync: converge runs as from the empty manifest. It repairs what is absent or `own`, displaces what stands exactly as the generation recorded it displaced, and reports the rest as Drift. Every hook runs after it ([Hooks](#hooks)); `preview` uses the same `settle` so `plan` lists every hook when repairing (#789) |
+| Settled | `stage`, manifest `same` as current, no destination writes and some is `Drift` or `Unrestored` (`settle == Drifted`) | Settled | None: no `pending`, no converge, no hook record forgotten; report the drift, then run only the hooks that are already due (#805, D-0113) |
 | Settled | `stage`, another manifest, some destination is Drift without consent | Settled | None outside the state directory; refused |
 | Settled | `stage`, otherwise | Staged(N) | Store filled, displaced objects stored, `generations/N` written and synced. Consent ends here, as the `displaced` of an entry. Consent for a drifted destination of an equal manifest is this row: the displaced digest makes the manifest differ |
 | Staged(N) | `commit` | Converging | Write `pending` in its JSON form with a fresh nonce `work`, sync; rename `current`, sync ([Durability](#durability)). A first apply cut between the two recovers forward to its complete, durable target ([State](#state), D-0107) |
@@ -307,6 +310,9 @@ A rollback and a recovery do not ask again whether the machine has the program: 
 | `DEP-45` | Checking a generation shares the walk to `store/` for consecutive canonical links, not the object or leaf lookup; a link above the leaf is followed, a link at it is not, and a missing object or lookup error stops the scan in slot order | test | `crates/gripsack-engine/tests/deploy.rs::missing_checks_each_store_leaf`, `crates/gripsack-engine/tests/deploy.rs::missing_follows_parent_links_in_order`, `crates/gripsack-engine/tests/deploy.rs::missing_counts_links_above_the_digest` |
 | `DEP-46` | The status snapshot agrees with the listing on current, phase, time and displaced records without opening prior generations or probing store objects | test | `crates/gripsack-engine/tests/status.rs::status_reads_only_the_active_manifest`, `e2e/test_displaced.py::status_does_not_probe_an_old_generations_store` |
 | `DEP-47` | Read-only preview streams regular link and copy sources and live nodes without a whole-file read, preserves the captured plan's copy permission comparisons and propagates a mid-read failure | test | `crates/gripsack/tests/source_scan.rs::preview_streams_regular_files` |
+| `DEP-48` | `settle` returns `Repair` iff some action writes (`Install`, `Displace`, `Remove` or `Restore`), `Drifted` iff none writes and some is `Drift` or `Unrestored`, and `Unchanged` iff every action is `Nothing` | lean | `Gripsack.Kernel.Deploy.settle_spec` |
+| `DEP-49` | On an unchanged generation with a missing deployed file, `plan` (text and `--json`) uses `settle` to list every hook that repair will run without mutating the home or hook receipts, matching `apply`'s hook executions | test | `e2e/test_hooks.py::test_repair_runs_every_hook` |
+| `DEP-50` | On an unchanged generation whose only non-`met` destination is an edited copy, `apply` reports the drift without writing `pending`, printing `Applied generation N again`, forgetting hook records or running hooks | test | `e2e/test_hooks.py::test_an_edited_copy_runs_no_hook` |
 | `T7` | Applying a manifest equal to the current one creates no generation. When every destination is `met` and no hook is due it performs no write; otherwise it writes only what converge decides for the destinations that are not, and the records of the hooks it runs | test | `crates/gripsack-engine/tests/deploy.rs::equal_manifest_is_a_no_op`, `crates/gripsack-engine/tests/deploy.rs::equal_manifest_repairs` |
 
 `T5` is in [gc.md](gc.md). From 1.4.0, `T1` to `T4` and `T7` become `lean`: the machine is `Tauten.Machine.RMachine` over the extracted `converge::step`, the world interprets its commands on the storage model and adds `edit` and `crash` as adversary steps, and each theorem is an invariant proved with `rsys_inv_of_step`. Relies on A1, A2, A3, A5.

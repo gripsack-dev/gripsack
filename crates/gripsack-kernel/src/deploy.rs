@@ -83,6 +83,18 @@ pub enum Action {
     Drift,
 }
 
+/// How an apply of a manifest equal to the current one settles (#805, #789).
+pub enum Settle {
+    /// Every destination is `Nothing`: no converge, no hooks forgotten.
+    Unchanged,
+    /// At least one destination writes (`Install`, `Displace`, `Remove` or
+    /// `Restore`): converge repairs and every hook runs again.
+    Repair,
+    /// No destination writes, and at least one is `Drift` or `Unrestored`:
+    /// report the drift without converging or forgetting hook records.
+    Drifted,
+}
+
 /// The two roots of the store (store.md, "Shared and private").
 pub enum Area {
     /// `store/`: what a link in `$HOME` resolves to.
@@ -555,6 +567,32 @@ impl Entry {
 
 fn same_slot(a: &Slot, b: &Slot) -> bool {
     a.dest.same(b.dest) && a.entry.same(&b.entry)
+}
+
+/// claim: DEP-48
+/// Classify the actions observed for an equal manifest: `Repair` iff some
+/// action writes (`Install`, `Displace`, `Remove` or `Restore`), `Drifted` iff
+/// none writes and some is `Drift` or `Unrestored`, else `Unchanged`.
+pub fn settle(actions: &[Action]) -> Settle {
+    let mut drifted = false;
+    let mut i = 0usize;
+    while let Some(action) = actions.get(i) {
+        match action {
+            Action::Install | Action::Displace | Action::Remove | Action::Restore(_) => {
+                return Settle::Repair;
+            }
+            Action::Drift | Action::Unrestored(_) => {
+                drifted = true;
+            }
+            Action::Nothing => {}
+        }
+        i = i.saturating_add(1);
+    }
+    if drifted {
+        Settle::Drifted
+    } else {
+        Settle::Unchanged
+    }
 }
 
 /// claim: DEP-28

@@ -12,7 +12,7 @@ use crate::{
         Block, BlockDecision, BlockRefusal, Malformation, Newline, ScanFailure, SpliceRefusal,
     },
     converge::{Command, Cut, End, Fill, Note, Phase, Then, Turn},
-    deploy::{Action, Area, Entry, Kept, Live, Mode},
+    deploy::{Action, Area, Entry, Kept, Live, Mode, Settle},
     ids::{CmdId, DestId, Digest},
     layer::Claim,
     mirror::{Fetch, Rule},
@@ -514,6 +514,37 @@ impl fmt::Debug for Live {
             Live::Node { object, perm } => write!(f, "Node({object:?}, {perm:04o})"),
             Live::Span { digest } => write!(f, "Span({digest:?})"),
             Live::Other => f.write_str("Other"),
+        }
+    }
+}
+
+impl Clone for Settle {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl Copy for Settle {}
+
+impl PartialEq for Settle {
+    fn eq(&self, other: &Self) -> bool {
+        matches!(
+            (self, other),
+            (Settle::Unchanged, Settle::Unchanged)
+                | (Settle::Repair, Settle::Repair)
+                | (Settle::Drifted, Settle::Drifted)
+        )
+    }
+}
+
+impl Eq for Settle {}
+
+impl fmt::Debug for Settle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Settle::Unchanged => f.write_str("Unchanged"),
+            Settle::Repair => f.write_str("Repair"),
+            Settle::Drifted => f.write_str("Drifted"),
         }
     }
 }

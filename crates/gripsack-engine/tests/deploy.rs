@@ -744,9 +744,12 @@ fn a_filesystem_without_permission_bits_compares_bytes() {
         found(&fs, "/mnt/c/app.ini"),
         Found::File(b"a=2\n".to_vec(), 0o777)
     );
-    // Other bytes are still drift.
+    // Other bytes are still drift (and drift alone on an equal manifest
+    // reports without converging, #805).
     write(&fs, "/mnt/c/app.ini", b"edited\n", 0o644);
-    let report = converged(apply(&fs, &next).unwrap());
+    let Applied::Drifted { report, .. } = apply(&fs, &next).unwrap() else {
+        panic!("expected Applied::Drifted");
+    };
     assert_eq!(report.left, [Left::Drift("/mnt/c/app.ini".to_owned())]);
     assert_eq!(
         found(&fs, "/mnt/c/app.ini"),
