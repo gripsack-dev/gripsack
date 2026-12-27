@@ -6,6 +6,15 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.1.6] — Plan and apply agree
+
+- **An edited `copy` no longer makes every `apply` run every hook** (#805, D-0113): a new Lean-proved kernel decision (`deploy::settle`, `DEP-48`) separates real repairs (where at least one destination writes) from drift-only observations. On an unchanged manifest whose only differences are drift, `grip apply` reports the drift (`E0501`) and runs only hooks that are already due, without writing `pending`, converging, forgetting hook receipts, or printing `Applied generation N again`.
+- **`grip plan` lists every hook a repair will run** (#789): `plan` (text and `--json`) calls the same `deploy::settle` decision as `apply`, so a missing deployed file on an unchanged generation lists every hook that repair will re-execute without mutating the home or hook receipts. `plan --check` continues to exit 1 when any destination is drifted.
+- **Pinned proof-record tooling** (#808, D-0112): `cargo-tauten` 0.10.1 is now pinned as both writer and checker of `proofs/claims.json`, enforced in `scripts/local_ci.py proofs`.
+- **Kernel cooldown tests** (#753): added full truth-table unit tests for `cooldown::replace`.
+
+No changes to manifests, lock files or stored generations: 1.1.5 and 1.1.6 read each other's state. Upgrade with `grip self-update`.
+
 ## [1.1.5] — Says what it does
 
 - **`E0701` reserved commands no longer name a future release** (#806): `grip add`, `remove`, `adopt`, `env` and `hook` now answer that the command is reserved and not in this release, with what to do meanwhile.
