@@ -338,6 +338,33 @@ impl Glob {
         }
         Ok(Glob(text.to_owned()))
     }
+
+    /// A glob over deployed destinations (`~/…` or `/…`).
+    ///
+    /// # Errors
+    ///
+    /// `text` does not start with `~/` or `/`, names only a directory, has an
+    /// invalid path component, or has a component that holds `**` and is not `**`.
+    pub fn destination(text: &str) -> Checked<Self> {
+        let rest = if let Some(rest) = text.strip_prefix("~/") {
+            rest
+        } else if let Some(rest) = text.strip_prefix('/') {
+            rest
+        } else {
+            return Err(Invalid("a destination glob starts with `~/` or `/`"));
+        };
+        if rest.is_empty() {
+            return Err(Invalid("it names a directory, not a destination inside it"));
+        }
+        rest.split('/').try_for_each(component)?;
+        if rest
+            .split('/')
+            .any(|part| part.contains("**") && part != "**")
+        {
+            return Err(Invalid("`**` must be a whole component, as in `**/NAME`"));
+        }
+        Ok(Glob(text.to_owned()))
+    }
 }
 
 text_newtype!(

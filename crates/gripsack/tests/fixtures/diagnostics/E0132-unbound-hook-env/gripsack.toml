@@ -1,0 +1,2 @@
+[hooks]
+setup = { run = "hooks/setup.sh", inputs = [{ env = "EDITOR" }] }

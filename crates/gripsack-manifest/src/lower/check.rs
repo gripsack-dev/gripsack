@@ -8,7 +8,8 @@
 use super::Lower;
 use crate::diag::{Code, Diagnostic, Span};
 use crate::layers;
-use crate::model::Manifest;
+use crate::model::{InputSelector, Manifest};
+use crate::names::VarName;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `E0121`: a reference to a tool the file does not declare, in any
@@ -69,6 +70,39 @@ pub(super) fn destinations(l: &mut Lower, manifest: &Manifest) {
                 None => {
                     spellings.insert(destination.folded(), (destination.as_str(), written));
                 }
+            }
+        }
+    }
+}
+
+/// `E0132`: a `{ env = "NAME" }` hook input naming a variable never set in any
+/// `[env]`, `[environments.*.env]`, or that hook's own `env` table (`#795`).
+pub(super) fn hook_env_inputs(l: &mut Lower, manifest: &Manifest) {
+    let mut file_vars: BTreeSet<&VarName> = manifest.env.keys().collect();
+    for env in manifest.environments.values() {
+        file_vars.extend(env.env.keys());
+    }
+    let hooks = std::iter::once(&manifest.hooks)
+        .chain(manifest.environments.values().map(|e| &e.hooks))
+        .flat_map(|table| table.iter());
+    for (hook_name, hook) in hooks {
+        for selector in &hook.value.inputs {
+            if let InputSelector::Variable(var) = &selector.value
+                && !file_vars.contains(var)
+                && !hook.value.env.contains_key(var)
+            {
+                l.report(
+                    Diagnostic::new(
+                        Code::UnboundHookInput,
+                        format!(
+                            "hook `{hook_name}` watches variable `{var}`, which is not set in `[env]` or this hook's `env`"
+                        ),
+                    )
+                    .at(selector.span)
+                    .help(format!(
+                        "set `{var}` under `[env]`, `[environments.NAME.env]`, or `[hooks.{hook_name}.env]`"
+                    )),
+                );
             }
         }
     }

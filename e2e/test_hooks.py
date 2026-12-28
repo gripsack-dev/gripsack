@@ -48,8 +48,8 @@ def test_repair_runs_every_hook(sandbox):
     assert plan_json["hooks"] == ["first", "second"], plan_json
     plan_text = grip("plan")
     assert plan_text.returncode == 0, plan_text.stderr
-    assert "  run hook first\n" in plan_text.stderr
-    assert "  run hook second\n" in plan_text.stderr
+    assert "  run hook first (repair)\n" in plan_text.stderr
+    assert "  run hook second (repair)\n" in plan_text.stderr
     assert not (sandbox / ".config/app.toml").exists()
     assert {
         path.name: path.read_bytes() for path in (dots.state / "hooks").iterdir()
@@ -302,7 +302,7 @@ def test_hook_launch_environment(sandbox, monkeypatch):
 
 WATCHING = (
     '[tools]\n\n[hooks]\nmerge = { run = "hooks/merge.sh", '
-    'watch = ["inputs/settings.json", "inputs/fragments/**"] }\n'
+    'inputs = ["inputs/settings.json", "inputs/fragments/**"] }\n'
 )
 
 
@@ -332,11 +332,16 @@ def test_a_hook_is_due_when_a_watched_input_changes(sandbox):
     assert apply().returncode == 0
     assert ran(sandbox) == ["merge"] and dots.generations() == generations
 
-    # An edit to a watched file: due, runs once, then settled.
+    # An edit to a watched file: due with exact workspace reason, runs once, then settled.
     dots.write("inputs/settings.json", '{"a": 1}\n')
     assert plan_check().returncode == 1
     plan = json.loads(grip("plan", "--json").stdout)["plan"]
-    assert plan["nothing"] is False and "merge" in json.dumps(plan["hooks"])
+    assert plan["nothing"] is False and plan["hooks"] == ["merge"]
+    assert plan["hook_reasons"] == [{
+        "name": "merge",
+        "reason": "changed",
+        "inputs": [{"kind": "workspace", "key": "inputs/settings.json", "op": "modified"}],
+    }], plan
     assert apply().returncode == 0
     assert ran(sandbox) == ["merge"] * 2
     assert apply().returncode == 0 and plan_check().returncode == 0
@@ -376,3 +381,196 @@ def test_a_hook_is_due_when_a_watched_input_changes(sandbox):
     assert result.returncode != 0 and "E0509" in result.stderr, result.stderr
     assert "`inputs/settings.json` is a link" in result.stderr
     assert dots.current() == current
+
+
+def test_generalized_hook_inputs_dag_and_reasons(sandbox, monkeypatch):
+    """RFC 2026-12-27-generalized-hook-inputs (#795, #814, #815):
+    overlay destinations (layer isolation & drift isolation), `{ dest }` in
+    hook.env, `{ tool }` (including live `path:` edits & custom `bin`),
+    manifest `[env]` (never leaking values or reading caller env), 3-hook DAG
+    with transitive invalidation, predecessor failure gating (independent hook
+    still runs, exit 3), per-input `plan` reasons, and offline rollback."""
+    manifest = (
+        '[tools]\n'
+        'data = { path = "tools/app-data", bin = [] }\n'
+        'helper = { path = "tools/helper", bin = ["helper"] }\n\n'
+        '[files]\n'
+        '"~/.config/app/fragments/base.json" = { copy = "configs/base.json" }\n\n'
+        '[env]\n'
+        'EDITOR = "hx"\n'
+        'SECRET_TOKEN = "super-secret-value-1"\n\n'
+        '[environments.work]\n'
+        'bin = "~/opt/bin"\n\n'
+        '[environments.work.env]\n'
+        'EDITOR = "nvim"\n\n'
+        '[hooks]\n'
+        'reload-units = {\n'
+        '  run = "hooks/reload.sh",\n'
+        '  inputs = ["~/.config/systemd/user/backup.*"],\n'
+        '}\n'
+        'merge-settings = {\n'
+        '  run = "hooks/merge.sh",\n'
+        '  env = {\n'
+        '    DATA_DIR = { tool = "data", path = "fragments" },\n'
+        '    BASE_FILE = { dest = "~/.config/app/fragments/base.json" },\n'
+        '  },\n'
+        '  inputs = ["~/.config/app/fragments/**"],\n'
+        '}\n'
+        'editor-config = {\n'
+        '  run = "hooks/editor.sh",\n'
+        '  inputs = [{ env = "EDITOR" }, { env = "SECRET_TOKEN" }, { tool = "helper" }],\n'
+        '}\n'
+        'verify-app = {\n'
+        '  run = "hooks/verify.sh",\n'
+        '  inputs = [{ hook = "merge-settings" }, { hook = "editor-config" }],\n'
+        '}\n'
+    )
+    dots = Dots(sandbox, manifest)
+    dots.write("tools/app-data/fragments/a.json", '{"frag": 1}\n')
+    dots.write("tools/helper/bin/helper", "#!/bin/sh\necho v1\n", 0o755)
+    dots.write("configs/base.json", '{"v": 1}\n')
+    dots.write("home/.config/systemd/user/backup.timer", "base-timer\n")
+    dots.write("home.work/.config/systemd/user/backup.timer", "work-timer\n")
+    dots.write(
+        "hooks/reload.sh",
+        '#!/bin/sh\necho reload-units >> "$HOME/ran.log"\n',
+    )
+    dots.write(
+        "hooks/merge.sh",
+        '#!/bin/sh\n'
+        'test -f "$BASE_FILE"\n'
+        'test -d "$DATA_DIR"\n'
+        'echo "merge-settings:$BASE_FILE" >> "$HOME/ran.log"\n'
+        'test ! -e "$HOME/fail-merge"\n',
+    )
+    dots.write(
+        "hooks/editor.sh",
+        '#!/bin/sh\necho editor-config >> "$HOME/ran.log"\n',
+    )
+    dots.write(
+        "hooks/verify.sh",
+        '#!/bin/sh\necho verify-app >> "$HOME/ran.log"\n',
+    )
+
+    # First apply: topological order with lexicographic tie-breaking:
+    # editor-config, merge-settings, reload-units, verify-app.
+    res = apply()
+    assert res.returncode == 0, res.stderr
+    assert ran(sandbox) == [
+        "editor-config",
+        f"merge-settings:{sandbox}/.config/app/fragments/base.json",
+        "reload-units",
+        "verify-app",
+    ]
+    assert plan_check().returncode == 0
+    # Receipt is format 2 JSON with atoms and never stores variable values.
+    receipt = json.loads((dots.state / "hooks/editor-config").read_text())
+    assert receipt["format"] == 2
+    assert "super-secret-value-1" not in (dots.state / "hooks/editor-config").read_text()
+
+    # 1. Editing deployed copy in $HOME is drift (#805), NOT an overlay change: no hook due.
+    (sandbox / ".config/app/fragments/base.json").write_text('{"drifted": true}\n')
+    drift_plan = json.loads(grip("plan", "--json").stdout)["plan"]
+    assert drift_plan["hooks"] == [], drift_plan
+    (sandbox / ".config/app/fragments/base.json").write_text('{"v": 1}\n')
+    assert plan_check().returncode == 0
+
+    # 2. Editing `configs/base.json` changes BOTH `env BASE_FILE` and `destination ~/.config/app/fragments/base.json`
+    # on `merge-settings`, which transitively invalidates `verify-app` via `hook merge-settings`.
+    dots.write("configs/base.json", '{"v": 2}\n')
+    plan_txt = grip("plan")
+    assert plan_txt.returncode == 0, plan_txt.stderr
+    assert "run hook merge-settings (env BASE_FILE, destination ~/.config/app/fragments/base.json)" in plan_txt.stderr, plan_txt.stderr
+    assert "run hook verify-app (hook merge-settings)" in plan_txt.stderr, plan_txt.stderr
+    plan_js = json.loads(grip("plan", "--json").stdout)["plan"]
+    assert plan_js["hooks"] == ["merge-settings", "verify-app"], plan_js
+    assert [r["name"] for r in plan_js["hook_reasons"]] == ["merge-settings", "verify-app"]
+
+    # 3. Predecessor failure gating: make `merge-settings` fail AND change `backup.timer`
+    # so `reload-units` (independent) is also due.
+    (sandbox / "fail-merge").write_text("")
+    dots.write("home/.config/systemd/user/backup.timer", "base-timer-v2\n")
+    (sandbox / "ran.log").unlink()
+    failed = apply()
+    assert failed.returncode == 3, failed.stderr
+    assert "E0505" in failed.stderr and "merge-settings" in failed.stderr
+    assert "Blocked hook verify-app (predecessor `merge-settings` failed)" in failed.stderr
+    # `merge-settings` ran and failed, `reload-units` (independent!) ran and succeeded,
+    # `verify-app` was blocked and did NOT run!
+    assert ran(sandbox) == [
+        f"merge-settings:{sandbox}/.config/app/fragments/base.json",
+        "reload-units",
+    ]
+    # Next apply after healing runs `merge-settings` then `verify-app` (not `reload-units`).
+    (sandbox / "fail-merge").unlink()
+    (sandbox / "ran.log").unlink()
+    healed = apply()
+    assert healed.returncode == 0, healed.stderr
+    assert ran(sandbox) == [
+        f"merge-settings:{sandbox}/.config/app/fragments/base.json",
+        "verify-app",
+    ]
+    assert plan_check().returncode == 0
+
+    # 4. Live `path:` tool edit invalidates `merge-settings` (via DATA_DIR) and `verify-app`.
+    dots.write("tools/app-data/fragments/a.json", '{"frag": 2}\n')
+    (sandbox / "ran.log").unlink()
+    tool_plan = json.loads(grip("plan", "--json").stdout)["plan"]
+    assert tool_plan["hooks"] == ["merge-settings", "verify-app"], tool_plan
+    assert tool_plan["hook_reasons"][0]["inputs"] == [
+        {"kind": "env", "key": "DATA_DIR", "op": "modified"}
+    ]
+    assert apply().returncode == 0
+    assert ran(sandbox) == [
+        f"merge-settings:{sandbox}/.config/app/fragments/base.json",
+        "verify-app",
+    ]
+
+    # 5. Caller env change is ignored; manifest `[env]` change invalidates `editor-config`
+    # and `verify-app` WITHOUT ever printing the variable's value!
+    monkeypatch.setenv("EDITOR", "caller-override")
+    assert plan_check().returncode == 0
+    dots.manifest(manifest.replace('SECRET_TOKEN = "super-secret-value-1"', 'SECRET_TOKEN = "super-secret-value-2"'))
+    secret_txt = grip("plan")
+    assert secret_txt.returncode == 0, secret_txt.stderr
+    assert "run hook editor-config (variable SECRET_TOKEN)" in secret_txt.stderr
+    assert "super-secret-value" not in secret_txt.stderr
+    secret_js = grip("plan", "--json")
+    assert "super-secret-value" not in secret_js.stdout
+    (sandbox / "ran.log").unlink()
+    assert apply().returncode == 0
+    assert ran(sandbox) == ["editor-config", "verify-app"]
+
+    # 6. Switch to `work` environment (custom `bin = "~/opt/bin"` and `home.work/` shadowing):
+    # `home/.config/systemd/user/backup.timer` is now shadowed by `home.work/`.
+    assert apply("work").returncode == 0
+    assert plan_check().returncode == 0
+    # Editing the SHADOWED base-layer file does NOT invalidate `reload-units` under `work`!
+    dots.write("home/.config/systemd/user/backup.timer", "shadowed-edit\n")
+    assert plan_check().returncode == 0
+    # Editing `tools/helper/bin/helper` DOES invalidate `editor-config` even under custom `bin`!
+    dots.write("tools/helper/bin/helper", "#!/bin/sh\necho v2\n", 0o755)
+    (sandbox / "ran.log").unlink()
+    assert apply().returncode == 0
+    assert ran(sandbox) == ["editor-config", "verify-app"]
+
+    # 7. Offline rollback runs retained hook scripts without reading workspace `hooks/` or `configs/`.
+    (sandbox / "ran.log").unlink()
+    (dots.root / "hooks").rename(sandbox / "hooks.aside")
+    (dots.root / "configs").rename(sandbox / "configs.aside")
+    try:
+        rb = grip("rollback", cwd=sandbox)
+        assert rb.returncode == 0, rb.stderr
+        assert ran(sandbox) == ["editor-config", "verify-app"]
+    finally:
+        (sandbox / "hooks.aside").rename(dots.root / "hooks")
+        (sandbox / "configs.aside").rename(dots.root / "configs")
+
+
+def test_legacy_watch_key_is_refused(sandbox):
+    dots = Dots(sandbox, '[hooks]\nh = { run = "h.sh", watch = ["x"] }\n')
+    dots.write("h.sh", "#!/bin/sh\ntrue\n")
+    result = grip("check")
+    assert result.returncode == 2
+    assert "E0102" in result.stderr
+    assert "inputs" in result.stderr

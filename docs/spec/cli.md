@@ -99,7 +99,8 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 | `new_generation` | `apply` would write a generation: the manifest is not the current one's |
 | `pending` | A convergence was interrupted and `apply` finishes it first |
 | `nothing` | `apply` would do nothing: what `plan --check` answers with 0 |
-| `hooks` | The hooks that are due, in scheduled execution order (from 1.3, with per-input `(kind, key)` reasons and never variable values: #795, #815) |
+| `hooks` | The names of the hooks that are due, in scheduled execution order |
+| `hook_reasons` | (1.3, #795, #815) One object per due hook in scheduled execution order: `{"name": "…", "reason": "repair" \| "unrecorded" \| "changed", "inputs": [{"kind": "…", "key": "…", "op": "added" \| "removed" \| "modified"}]}` (never variable values) |
 | `unprobed` | The directories in which a file reads `0777`, as on a filesystem that keeps no permission bits: `apply` probes them, `plan` writes nothing and cannot (deploy.md, Order) |
 | `destinations` | Every destination of the plan and of the current generation, sorted, also those with nothing to do |
 | `destination` | As the manifest writes it: `~/P` or `/P`. A command is `~/.local/bin/NAME`, or (1.1) `DIR/NAME` in the environment's command directory (manifest.md): `plan` and `status` show a moved command as a removal at the old path and an addition at the new one, and no member is added (#610) |

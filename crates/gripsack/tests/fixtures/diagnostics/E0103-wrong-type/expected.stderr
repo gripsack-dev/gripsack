@@ -82,19 +82,19 @@ error[E0103]: the hook `cache` has no `run`
    |
    = help: name its script, as in `{ run = "hooks/NAME.sh" }`
 
-error[E0103]: the variable `A` must be a string or a `{ tool = "NAME", path = "…" }` table, found an integer
+error[E0103]: the variable `A` must be a string, a `{ tool = "NAME", path = "…" }` table, or a `{ dest = "~/…" }` table, found an integer
   --> gripsack.toml:23:47
    |
 23 | shell = { run = "hooks/shell.sh", env = { A = 1, B = { path = "bin" } } }
    |                                               ^
 
-error[E0103]: the variable `B` names no `tool`
+error[E0103]: the variable `B` names neither `tool` nor `dest`
   --> gripsack.toml:23:54
    |
 23 | shell = { run = "hooks/shell.sh", env = { A = 1, B = { path = "bin" } } }
    |                                                      ^^^^^^^^^^^^^^^^
    |
-   = help: write a string, or `{ tool = "NAME", path = "…" }`
+   = help: write a string, `{ tool = "NAME", path = "…" }`, or `{ dest = "~/…" }`
 
 error[E0103]: `bin` must be an array of names and `{ name = "path" }` tables, found a string
   --> gripsack.toml:26:30

@@ -20,9 +20,11 @@
 //!   roots, and writes `generations/N` under `staging/` and renames it into
 //!   place.
 use super::generation::{self, Displaced, Generation, Hook, Mode, Slot};
+use super::hooks::{DueHook, HookDueReason};
+use super::inputs::{self, HookBuildContext, ToolCache, WorkspaceCache};
 use super::observe::{self, Bits, Directories, Place, block_digest, one};
 use super::{
-    DeployCaps, DeployError, Layout, Settled, Staged, commit, hooks, layout, read_generation, watch,
+    DeployCaps, DeployError, Layout, Settled, Staged, commit, hooks, layout, read_generation,
 };
 use crate::env::State;
 use crate::fs_exec::{self, Slots};
@@ -37,13 +39,13 @@ use gripsack_kernel::deploy::{self as kernel, Action, Entry, Kept, Live};
 use gripsack_kernel::fs_plan;
 use gripsack_kernel::publication::{self, Allocation};
 use gripsack_manifest::home::{
-    self, Content, DestinationPlan, HomePlan, HookVar, Interpreter, Leaf, ToolPath,
-    WorkspaceListing,
+    self, Content, DestinationPlan, HomePlan, Interpreter, Leaf, ToolPath, WorkspaceListing,
 };
 use gripsack_manifest::model::{EnvValue, Manifest, Source};
 use gripsack_manifest::resolve::ResolvedTool;
+use std::collections::BTreeMap;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// The manifest's name in a generation.
 pub const MANIFEST: &str = "manifest";
@@ -724,13 +726,6 @@ fn executable<F: FsRead>(fs: &F, path: &Path) -> io::Result<bool> {
     Ok(false)
 }
 
-fn value(value: &EnvValue, home: &Path) -> String {
-    match value {
-        EnvValue::Literal(text) => text.clone(),
-        EnvValue::UnderHome(rest) => home.join(rest).to_string_lossy().into_owned(),
-    }
-}
-
 /// The generation `plan` asks for, read from the workspace and the store.
 ///
 /// # Errors
@@ -808,7 +803,18 @@ fn build<F: FsRead>(
     }
     drop(scan.previous);
     slots.sort_by(|a, b| a.destination.cmp(&b.destination));
-    let mut hooks = Vec::new();
+    let workspace_cache = WorkspaceCache::scan(fs, workspace, state, &plan.hooks)?;
+    let mut hook_ctx = HookBuildContext {
+        plan,
+        slots: &slots,
+        state,
+        home,
+        workspace,
+        workspace_cache: &workspace_cache,
+        tool_cache: ToolCache::default(),
+        hook_digests: BTreeMap::new(),
+    };
+    let mut hooks = Vec::with_capacity(plan.hooks.len());
     for hook in &plan.hooks {
         let script_path = workspace.join(hook.script.as_str());
         let Opened::File { file, .. } = open_source(fs, &script_path, &mut None)? else {
@@ -835,16 +841,19 @@ fn build<F: FsRead>(
         };
         let (program, argument, machine) = match &hook.interpreter {
             Interpreter::Environment { tool, path } => (
-                tool_path(
-                    fs,
-                    plan,
-                    tool,
-                    &ToolPath::Path(path.clone()),
-                    state,
-                    workspace,
-                )?
-                .to_string_lossy()
-                .into_owned(),
+                hook_ctx
+                    .tool_cache
+                    .resolve_one(
+                        fs,
+                        plan,
+                        tool,
+                        &ToolPath::Path(path.clone()),
+                        state,
+                        workspace,
+                    )?
+                    .host_path
+                    .to_string_lossy()
+                    .into_owned(),
                 None,
                 false,
             ),
@@ -858,46 +867,28 @@ fn build<F: FsRead>(
                 (program.clone(), argument.clone(), true)
             }
         };
-        let mut env = Vec::new();
-        for (name, var) in &hook.env {
-            let text = match var {
-                HookVar::Literal(literal) => value(literal, home),
-                HookVar::Tool { tool, path } => tool_path(fs, plan, tool, path, state, workspace)?
-                    .to_string_lossy()
-                    .into_owned(),
-            };
-            env.push((name.to_string(), text));
-        }
         let tree = script.digest();
-        let identity = (tree, &program, &argument, &env);
-        // A hook finds commands through the generation's view when there
-        // is a command directory, so a change of it makes the hook due.
-        let identity = match &plan.bin {
-            None => serde_json::to_vec(&identity),
-            Some(bin) => serde_json::to_vec(&(identity, bin.as_str())),
-        };
-        let digest = Sha256::of(&identity.unwrap_or_default());
-        let digest =
-            watch::digest(fs, workspace, state, &hook.watch, &digest).map_err(|error| {
-                DeployError::Io(io::Error::new(
-                    error.kind(),
-                    format!("hook `{}`: {error}", hook.name),
-                ))
-            })?;
+        let computed = inputs::compute_hook(fs, &mut hook_ctx, hook, tree).map_err(|error| {
+            DeployError::Io(io::Error::new(
+                error.kind(),
+                format!("hook `{}`: {error}", hook.name),
+            ))
+        })?;
         hooks.push(Hook {
             name: hook.name.to_string(),
-            digest,
+            digest: computed.digest,
+            atoms: computed.atoms,
+            after: hook.predecessors.iter().map(ToString::to_string).collect(),
             script: script.path_with_tree(tree),
             program,
             argument,
             machine,
-            env,
+            env: computed.env,
         });
         if let Payloads::Capture(publish) = &mut scan.payloads {
             publish.push(script);
         }
     }
-    hooks.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Generation {
         format: generation::FORMAT,
         env: plan.env.as_ref().map(ToString::to_string),
@@ -985,7 +976,7 @@ pub struct Preview {
     pub pending: bool,
     /// The current generation lacks at least one deployable store object (`#575`).
     pub missing_objects: bool,
-    pub due: Vec<String>,
+    pub due: Vec<DueHook>,
     /// The directories where a file reads `0777`, as on a filesystem that
     /// keeps no permission bits: `apply` probes them, `plan` cannot.
     pub unprobed: Vec<PathBuf>,
@@ -1284,11 +1275,25 @@ fn compare<F: FsRead>(
     let due = if same && kernel::settle(&actions, missing_objects) == kernel::Settle::Repair {
         // Repair converges from no generation and forgets prior hook records,
         // so every hook of the generation runs again (#789, D-0113).
-        staged.hooks.iter().map(|hook| hook.name.clone()).collect()
+        staged
+            .hooks
+            .iter()
+            .map(|hook| DueHook {
+                name: hook.name.clone(),
+                reason: HookDueReason::Repair,
+            })
+            .collect()
     } else {
         match &hooks_dir {
             Some(dir) => hooks::due(fs, dir, &staged)?,
-            None => staged.hooks.iter().map(|hook| hook.name.clone()).collect(),
+            None => staged
+                .hooks
+                .iter()
+                .map(|hook| DueHook {
+                    name: hook.name.clone(),
+                    reason: HookDueReason::Unrecorded,
+                })
+                .collect(),
         }
     };
     Ok(Preview {
@@ -1457,6 +1462,42 @@ fn write_source<F: Fs>(
     Ok(staged)
 }
 
+/// Extract store/private object digests referenced by a path (such as
+/// `private/HEX/NAME` or `<state>/store/HEX/...`).
+fn store_digests_in(path: &str) -> Vec<Sha256> {
+    let parts: Vec<&str> = Path::new(path)
+        .components()
+        .filter_map(|component| match component {
+            Component::Normal(part) => part.to_str(),
+            Component::RootDir
+            | Component::CurDir
+            | Component::ParentDir
+            | Component::Prefix(_) => None,
+        })
+        .collect();
+    parts
+        .windows(2)
+        .filter_map(|pair| match pair {
+            [root, hex] if *root == "store" || *root == "private" => Sha256::from_hex(hex),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Digests referenced under `state` by a hook's store-backed program and env.
+fn hook_store_digests(state: &Path, hook: &Hook) -> Vec<Sha256> {
+    let mut out = Vec::new();
+    if !hook.machine && Path::new(&hook.program).starts_with(state) {
+        out.extend(store_digests_in(&hook.program));
+    }
+    for (_, value) in &hook.env {
+        if Path::new(value).starts_with(state) {
+            out.extend(store_digests_in(value));
+        }
+    }
+    out
+}
+
 /// Every object `generation` names is in the store: a rollback restores
 /// exactly or does not start.
 ///
@@ -1496,6 +1537,20 @@ pub fn present<F: Fs>(
             && !held(&kept.object)?
         {
             return Err(missing(kept.object));
+        }
+    }
+    for hook in &generation.hooks {
+        if located(fs, &state.path().join(&hook.script))?.is_none() {
+            let object = store_digests_in(&hook.script)
+                .into_iter()
+                .next()
+                .unwrap_or(hook.digest);
+            return Err(missing(object));
+        }
+        for digest in hook_store_digests(state.path(), hook) {
+            if !held(&digest)? {
+                return Err(missing(digest));
+            }
         }
     }
     Ok(())
@@ -1549,12 +1604,27 @@ pub fn missing<F: FsRead>(
             }
         }
     }
+    for hook in &generation.hooks {
+        if !there(fs, &state.join(&hook.script))? {
+            let object = store_digests_in(&hook.script)
+                .into_iter()
+                .next()
+                .unwrap_or(hook.digest);
+            return Ok(Some(object));
+        }
+        for digest in hook_store_digests(state, hook) {
+            if !held(&digest)? {
+                return Ok(Some(digest));
+            }
+        }
+    }
     Ok(None)
 }
 
-/// Whether any deployable store object of `generation` (its slots' objects and
-/// tool trees, excluding `slot.displaced` user originals that `apply` cannot
-/// regenerate) is absent from `store/` or `private/` (`#575`).
+/// Whether any deployable store object of `generation` (its slots' objects,
+/// tool trees, and hook scripts/store objects, excluding `slot.displaced` user
+/// originals that `apply` cannot regenerate) is absent from `store/` or
+/// `private/` (`#575`).
 pub(crate) fn missing_deployable<F: FsRead>(
     fs: &F,
     state: &Path,
@@ -1593,6 +1663,16 @@ pub(crate) fn missing_deployable<F: FsRead>(
             && located(fs, &store.join(digest.to_string()))?.is_none()
         {
             return Ok(true);
+        }
+    }
+    for hook in &generation.hooks {
+        if !there(fs, &state.join(&hook.script))? {
+            return Ok(true);
+        }
+        for digest in hook_store_digests(state, hook) {
+            if !held(&digest)? {
+                return Ok(true);
+            }
         }
     }
     Ok(false)

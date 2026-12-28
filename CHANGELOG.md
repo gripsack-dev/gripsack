@@ -6,6 +6,12 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Generalized hook inputs, DAG scheduling, and per-input `grip plan` reasons** (#795, #812–#815, RFC `2026-12-27-generalized-hook-inputs`):
+  - Replaced legacy `watch` on hooks (`E0102`) with `inputs = […]` covering all five closed namespaces: deployed overlay destinations (`"~/…"`, `"/…"`), workspace globs (`"rel/…"`), manifest `[env]` variables (`{ env = "NAME" }`), resolved tools and subtrees (`{ tool = "NAME" [, path = "GLOB"] }`, hashing live `path:` tool contents and independent of custom `bin` directories), and predecessor hooks (`{ hook = "NAME" }`).
+  - Added `{ dest = "~/…" | "/…" }` in `hook.env`, statically checked against resolved `kernel::overlay` destinations (`E0132`).
+  - Added Ring 0 Lean-proved path globbing (`glob::{path, can_enter_below, requires_literal_dir}`, `HOOK-4`) and hook input selection/canonicalization/diffing/topological scheduling/disposition (`kernel::inputs`, `HOOK-3`, `HOOK-5`–`HOOK-8`). Cycles across `{ hook }` dependencies are refused with `E0133`; failed predecessors block transitive dependents (exit 3, receipt untouched) while independent hooks still run.
+  - Replaced multi-layer `v1` hook hashing and `deploy/watch.rs` with single-pass workspace observation (`deploy/inputs.rs`), host-path-independent `gripsack-hook-v2` Merkle digests, and `format: 2` per-atom hook receipts in `hooks/NAME` and `generations/N/manifest` (seamlessly upgrading legacy 64-hex receipts). `grip plan` (text and `--json` `hook_reasons`) now states which inputs made each hook due without ever exposing variable values.
+
 ## [1.1.6] — Plan and apply agree
 
 - **An edited `copy` no longer makes every `apply` run every hook** (#805, D-0113): a new Lean-proved kernel decision (`deploy::settle`, `DEP-48`) separates real repairs (where at least one destination writes) from drift-only observations. On an unchanged manifest whose only differences are drift, `grip apply` reports the drift (`E0501`) and runs only hooks that are already due, without writing `pending`, converging, forgetting hook receipts, or printing `Applied generation N again`.

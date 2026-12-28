@@ -451,6 +451,8 @@ fn home_plans<F: FsRead>(
                     | Code::FilesSource
                     | Code::HiddenHomeFile
                     | Code::DestinationClash
+                    | Code::UnboundHookInput
+                    | Code::HookCycle
             );
             if home && !findings.contains(diagnostic) {
                 findings.push(diagnostic.clone());

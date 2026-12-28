@@ -76,15 +76,31 @@ const TABLES: &[(&str, &[&str])] = &[
     ),
     (
         "[hooks]\nh = { run = \"h.sh\", % = 1 }\n",
-        &["run", "env", "watch"],
+        &["run", "env", "inputs"],
     ),
     (
         "[environments.e.hooks]\nh = { run = \"h.sh\", % = 1 }\n",
-        &["run", "env", "watch"],
+        &["run", "env", "inputs"],
     ),
     (
         "[tools]\nt = \"conda:t\"\n[hooks]\nh = { run = \"h.sh\", env = { A = { tool = \"t\", % = 1 } } }\n",
-        &["tool", "path"],
+        &["tool", "path", "dest"],
+    ),
+    (
+        "[hooks]\nh = { run = \"h.sh\", env = { A = { dest = \"~/.x\", % = 1 } } }\n",
+        &["tool", "dest"],
+    ),
+    (
+        "[env]\nA = \"1\"\n[hooks]\nh = { run = \"h.sh\", inputs = [{ env = \"A\", % = 1 }] }\n",
+        &["env", "tool", "hook"],
+    ),
+    (
+        "[tools]\nt = \"conda:t\"\n[hooks]\nh = { run = \"h.sh\", inputs = [{ tool = \"t\", % = 1 }] }\n",
+        &["env", "tool", "hook", "path"],
+    ),
+    (
+        "[hooks]\nh = { run = \"h.sh\", inputs = [{ hook = \"h\", % = 1 }] }\n",
+        &["env", "tool", "hook"],
     ),
 ];
 
@@ -108,6 +124,7 @@ const STRANGERS: &[&str] = &[
     "marker",
     "include",
     "trigger",
+    "watch",
     "interpreter",
     "body_file",
     "settings",

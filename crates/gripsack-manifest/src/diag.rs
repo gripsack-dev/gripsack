@@ -115,6 +115,10 @@ pub enum Code {
     HomeOnlyTable = 130,
     /// `W0131`: a `home.NAME/` directory matches no environment.
     UnmatchedHomeDirectory = 131,
+    /// `E0132`: an unbound hook input reference (`{ env }`, `{ hook }`, or `{ dest }` in `hook.env`).
+    UnboundHookInput = 132,
+    /// `E0133`: a cycle across `{ hook = "NAME" }` dependencies.
+    HookCycle = 133,
     /// `E0201`: the lock's `version` is missing or is not the one this `grip` reads.
     UnsupportedLockVersion = 201,
     /// `E0202`: a `[[tool]]` block cannot be used, or lacks a fact it says was inferred.
@@ -235,6 +239,8 @@ impl Code {
         Code::DestinationClash,
         Code::HomeOnlyTable,
         Code::UnmatchedHomeDirectory,
+        Code::UnboundHookInput,
+        Code::HookCycle,
         Code::UnsupportedLockVersion,
         Code::IncompleteLockEntry,
         Code::AmbiguousAsset,
@@ -311,6 +317,7 @@ impl Code {
         Code::UnsupportedSchema,
         Code::InvalidExtends,
         Code::DestinationClash,
+        Code::UnboundHookInput,
     ];
 
     /// The number of the code, without its letter: 102 for `E0102`.
@@ -354,6 +361,8 @@ impl Code {
             | Code::InvalidExtends
             | Code::HiddenHomeFile
             | Code::DestinationClash
+            | Code::UnboundHookInput
+            | Code::HookCycle
             | Code::UnsupportedLockVersion
             | Code::IncompleteLockEntry
             | Code::AmbiguousAsset

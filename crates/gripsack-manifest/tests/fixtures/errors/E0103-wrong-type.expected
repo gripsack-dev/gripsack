@@ -28,11 +28,11 @@ error[E0103]: the hook `fonts` must be a script path or a `{ run = "script" }` t
 error[E0103]: the hook `cache` has no `run`
  --> 22:9..22:30 `{ env = { A = "b" } }`
   = help: name its script, as in `{ run = "hooks/NAME.sh" }`
-error[E0103]: the variable `A` must be a string or a `{ tool = "NAME", path = "…" }` table, found an integer
+error[E0103]: the variable `A` must be a string, a `{ tool = "NAME", path = "…" }` table, or a `{ dest = "~/…" }` table, found an integer
  --> 23:47..23:48 `1`
-error[E0103]: the variable `B` names no `tool`
+error[E0103]: the variable `B` names neither `tool` nor `dest`
  --> 23:54..23:70 `{ path = "bin" }`
-  = help: write a string, or `{ tool = "NAME", path = "…" }`
+  = help: write a string, `{ tool = "NAME", path = "…" }`, or `{ dest = "~/…" }`
 error[E0103]: `bin` must be an array of names and `{ name = "path" }` tables, found a string
  --> 26:30..26:35 `"gcc"`
 error[E0103]: an entry of `bin` must be a name or a `{ name = "path" }` table, found an integer

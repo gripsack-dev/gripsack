@@ -305,16 +305,36 @@ pub enum Origin {
     },
 }
 
-/// A hook: a script of the workspace and its own variables.
+/// A hook: a script of the workspace, its projected variables and its declared inputs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hook {
     /// `run`: the script of the workspace that the hook runs.
     pub run: RelPath,
     /// `[hooks.NAME.env]`: the variables the script sees.
     pub env: Map<VarName, Spanned<HookValue>>,
-    /// `watch`: globs over workspace files whose bytes are part of the
-    /// hook's digest, so an edit makes it due (#608). Empty when absent.
-    pub watch: Vec<Spanned<Glob>>,
+    /// `inputs`: declared inputs across the five closed namespaces (`#795`).
+    /// Empty when absent.
+    pub inputs: Vec<Spanned<InputSelector>>,
+}
+
+/// One declared input selector of a hook (`#795`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InputSelector {
+    /// A glob over workspace files (`rel/…`).
+    Workspace(Glob),
+    /// A glob over resolved overlay destinations (`~/…` or `/…`).
+    Destination(Glob),
+    /// A manifest `[env]` variable (`{ env = "NAME" }`).
+    Variable(VarName),
+    /// A tool or matching entries in its tree (`{ tool = "NAME" [, path = "GLOB"] }`).
+    Tool {
+        /// The tool whose tree or matched entries enter the hook's digest.
+        tool: Spanned<ToolName>,
+        /// Optional glob over entries of the tool's tree (`None` for the whole tree).
+        path: Option<Glob>,
+    },
+    /// A predecessor hook (`{ hook = "NAME" }`): orders execution and folds its digest.
+    Hook(HookName),
 }
 
 /// The value of a variable of a hook.
@@ -329,6 +349,8 @@ pub enum HookValue {
         /// `path`: the glob that picks one entry of the tool's tree, or `None` for the whole tree.
         path: Option<Glob>,
     },
+    /// A deployed overlay destination (`{ dest = "~/…" | "/…" }`, `#795`).
+    Destination(Spanned<Destination>),
 }
 
 /// `[home]`.

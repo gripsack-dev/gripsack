@@ -1,0 +1,9 @@
+error[E0133]: hook dependency cycle: `a` -> `b` -> `a`
+ --> gripsack.toml:2:37
+  |
+2 | a = { run = "hooks/a.sh", inputs = [{ hook = "b" }] }
+  |                                     ^^^^^^^^^^^^^^
+3 | b = { run = "hooks/b.sh", inputs = [{ hook = "a" }] }
+  |                                     -------------- `b` depends on `a`
+  |
+  = help: remove one `{ hook = "NAME" }` dependency to break the cycle

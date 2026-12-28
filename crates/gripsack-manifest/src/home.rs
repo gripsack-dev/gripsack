@@ -19,13 +19,14 @@
 use crate::diag::{Code, Diagnostic, Report, Span, Spanned};
 use crate::layers;
 use crate::lock::Lock;
-use crate::model::{EnvValue, FileRule, Hook, HookValue, Manifest, Map, Origin};
+use crate::model::{EnvValue, FileRule, Hook, HookValue, InputSelector, Manifest, Map, Origin};
 use crate::names::{
     CommandName, Destination, EnvName, ExternalTarget, Glob, HookName, RelPath, ToolName,
     UrlPrefix, VarName,
 };
 use crate::resolve::{self, ResolvedTool, StorePath};
 use gripsack_kernel::glob;
+use gripsack_kernel::inputs;
 use gripsack_kernel::overlay::{EntryKind, OverlayClaim, OverlayError, resolve_overlay};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -94,6 +95,8 @@ pub struct Wanted {
     pub trees: Vec<RelPath>,
     /// The script of each hook of any layer.
     pub scripts: Vec<RelPath>,
+    /// Workspace globs named in `inputs` by any hook of any layer (`#795`).
+    pub hook_globs: Vec<Glob>,
 }
 
 /// The paths of the workspace the plan of any environment reads.
@@ -114,13 +117,25 @@ pub fn wanted(m: &Manifest) -> Wanted {
     trees.sort();
     trees.dedup();
     let hooks = std::iter::once(m.hooks()).chain(m.environments().values().map(|e| &e.hooks));
-    let mut scripts: Vec<RelPath> = hooks
-        .flat_map(Map::values)
-        .map(|hook| hook.value.run.clone())
-        .collect();
+    let mut scripts = Vec::new();
+    let mut hook_globs = Vec::new();
+    for hook in hooks.flat_map(Map::values) {
+        scripts.push(hook.value.run.clone());
+        for selector in &hook.value.inputs {
+            if let InputSelector::Workspace(glob) = &selector.value {
+                hook_globs.push(glob.clone());
+            }
+        }
+    }
     scripts.sort();
     scripts.dedup();
-    Wanted { trees, scripts }
+    hook_globs.sort();
+    hook_globs.dedup();
+    Wanted {
+        trees,
+        scripts,
+        hook_globs,
+    }
 }
 
 /// How an entry reaches its destination.
@@ -221,12 +236,39 @@ pub enum HookVar {
         /// The part of its tree.
         path: ToolPath,
     },
+    /// A deployed overlay destination (`{ dest = "~/…" | "/…" }`, `#795`).
+    Destination(Destination),
+}
+
+/// One resolved input of a hook (`#795`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResolvedHookInput {
+    /// One resolved overlay destination matched by a destination glob.
+    Destination(Destination),
+    /// A workspace glob observed in Ring 2's single-pass confined walk.
+    Workspace(Glob),
+    /// A manifest `[env]` variable (`hook.env` overrides folded `[env]`; `None` if unset in this environment).
+    Variable {
+        /// The variable name.
+        name: VarName,
+        /// Its effective value in this environment, or `None` when unset.
+        value: Option<HookVar>,
+    },
+    /// A resolved tool (whole tree or glob over entries).
+    Tool {
+        /// The tool, one of [`HomePlan::tools`].
+        tool: ToolName,
+        /// Optional glob over entries of the tool's tree (`None` for the whole tree).
+        path: Option<Glob>,
+    },
+    /// A predecessor hook that executes earlier in [`HomePlan::hooks`].
+    Hook(HookName),
 }
 
 /// One hook of the plan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookPlan {
-    /// Its name; hooks run in name order.
+    /// Its name; [`HomePlan::hooks`] is emitted in scheduled topological order.
     pub name: HookName,
     /// Its script, from the workspace's root.
     pub script: RelPath,
@@ -234,9 +276,10 @@ pub struct HookPlan {
     pub interpreter: Interpreter,
     /// Its own variables, ascending by name.
     pub env: Vec<(VarName, HookVar)>,
-    /// `watch`, as written: the workspace files whose bytes enter its
-    /// digest. Empty is the 1.0 identity.
-    pub watch: Vec<Glob>,
+    /// Resolved inputs across all five namespaces (`#795`).
+    pub inputs: Vec<ResolvedHookInput>,
+    /// Direct predecessor hooks (`{ hook = "NAME" }`), ascending.
+    pub predecessors: Vec<HookName>,
     /// The layer that supplies it; `None` is the default.
     pub layer: Option<EnvName>,
 }
@@ -248,7 +291,7 @@ pub struct HomePlan {
     pub env: Option<EnvName>,
     /// Every destination, ascending.
     pub destinations: Vec<DestinationPlan>,
-    /// Every hook, ascending by name.
+    /// Every hook, in scheduled topological order (`kernel::inputs::schedule_hooks`).
     pub hooks: Vec<HookPlan>,
     /// Every tool the plan refers to, ascending by name: the environment's
     /// and those a `[files]` entry or a hook names.
@@ -822,16 +865,175 @@ fn interpreter(
     }
 }
 
-/// The hooks of the environment, each with its interpreter.
+fn split_components(path: &str) -> Vec<Vec<u8>> {
+    path.split('/')
+        .map(|part| part.as_bytes().to_vec())
+        .collect()
+}
+
+/// Extract one concrete dependency cycle `(dependent, predecessor)` chain from
+/// the vertices left unscheduled by `kernel::inputs::schedule_hooks`.
+fn find_cycle(cycle_ids: &[u32], edges: &[(u32, u32)]) -> Vec<(u32, u32)> {
+    // Follow `dependent -> predecessor` edges (opposite of execution order)
+    // inside `cycle_ids`: every unscheduled vertex has at least one unscheduled
+    // predecessor, so walking backwards from the lowest cycle vertex always
+    // revisits a vertex in at most `cycle_ids.len()` steps.
+    let in_cycle = |id: u32| cycle_ids.contains(&id);
+    let Some(&start) = cycle_ids.first() else {
+        return Vec::new();
+    };
+    let mut visited: Vec<u32> = Vec::new();
+    let mut current = start;
+    loop {
+        if let Some(pos) = visited.iter().position(|&id| id == current) {
+            let mut chain = Vec::new();
+            let ring = visited.get(pos..).unwrap_or_default();
+            for (idx, &node) in ring.iter().enumerate() {
+                let next = ring.get(idx.saturating_add(1)).copied().unwrap_or(current);
+                chain.push((node, next));
+            }
+            return chain;
+        }
+        visited.push(current);
+        // `edges` stores `(predecessor, dependent)`: find a predecessor of `current` in `cycle_ids`.
+        let next = edges
+            .iter()
+            .filter(|&&(pred, dep)| dep == current && in_cycle(pred))
+            .map(|&(pred, _)| pred)
+            .min();
+        let Some(pred) = next else {
+            return Vec::new();
+        };
+        current = pred;
+    }
+}
+
+/// The hooks of the environment, each with its interpreter, validated inputs,
+/// and scheduled in topological order via `kernel::inputs::schedule_hooks`.
 fn hooks(
     m: &Manifest,
     env: &resolve::ResolvedEnv,
+    destinations: &[DestinationPlan],
     listing: &WorkspaceListing,
     diagnostics: &mut Vec<Diagnostic>,
 ) -> Vec<HookPlan> {
-    let mut plans = Vec::new();
-    for supplied in layers::hooks(m, env.name.as_ref()) {
+    let active = layers::hooks(m, env.name.as_ref());
+    let name_to_id: BTreeMap<HookName, u32> = active
+        .iter()
+        .enumerate()
+        .filter_map(|(idx, supplied)| Some((supplied.key.clone(), u32::try_from(idx).ok()?)))
+        .collect();
+    let id_to_name: Vec<&HookName> = active.iter().map(|supplied| supplied.key).collect();
+    let dest_set: BTreeSet<&Destination> =
+        destinations.iter().map(|plan| &plan.destination).collect();
+    let dest_candidates: Vec<Vec<Vec<u8>>> = destinations
+        .iter()
+        .map(|plan| split_components(plan.destination.as_str()))
+        .collect();
+
+    let mut edges: Vec<(u32, u32)> = Vec::new();
+    let mut edge_spans: BTreeMap<(u32, u32), Span> = BTreeMap::new();
+    let mut built: Vec<Option<HookPlan>> = Vec::with_capacity(active.len());
+
+    for (idx, supplied) in active.iter().enumerate() {
         let (name, hook): (&HookName, &Spanned<Hook>) = (supplied.key, supplied.value);
+        let cur_id = u32::try_from(idx).unwrap_or(u32::MAX);
+
+        // Validate `hook.env` including `{ dest = "…" }` against resolved overlay.
+        let mut variables: Vec<(VarName, HookVar)> = Vec::new();
+        let mut env_by_name: BTreeMap<&VarName, HookVar> = BTreeMap::new();
+        for (variable, value) in hook.value.env.iter() {
+            let lowered = match &value.value {
+                HookValue::Literal(value) => HookVar::Literal(value.clone()),
+                HookValue::Tool { tool, path } => HookVar::Tool {
+                    tool: tool.value.clone(),
+                    path: tool_path(path.as_ref()),
+                },
+                HookValue::Destination(dest) => {
+                    if !dest_set.contains(&dest.value) {
+                        diagnostics.push(
+                            Diagnostic::new(
+                                Code::UnboundHookInput,
+                                format!(
+                                    "hook `{name}` variable `{variable}` references destination `{}`, which environment `{}` does not deploy",
+                                    dest.value,
+                                    env.label()
+                                ),
+                            )
+                            .at(dest.span)
+                            .help("name a destination deployed by `home/`, `[files]`, or a tool command of this environment"),
+                        );
+                    }
+                    HookVar::Destination(dest.value.clone())
+                }
+            };
+            env_by_name.insert(variable, lowered.clone());
+            variables.push((variable.clone(), lowered));
+        }
+
+        // Validate and lower `hook.inputs`.
+        let mut dest_patterns: Vec<Vec<Vec<u8>>> = Vec::new();
+        let mut resolved_inputs: Vec<ResolvedHookInput> = Vec::new();
+        let mut predecessors: BTreeSet<HookName> = BTreeSet::new();
+        for selector in &hook.value.inputs {
+            match &selector.value {
+                InputSelector::Destination(glob) => {
+                    dest_patterns.push(split_components(glob.as_str()));
+                }
+                InputSelector::Workspace(glob) => {
+                    resolved_inputs.push(ResolvedHookInput::Workspace(glob.clone()));
+                }
+                InputSelector::Variable(var) => {
+                    let effective = env_by_name
+                        .get(var)
+                        .cloned()
+                        .or_else(|| env.vars.get(var).cloned().map(HookVar::Literal));
+                    resolved_inputs.push(ResolvedHookInput::Variable {
+                        name: var.clone(),
+                        value: effective,
+                    });
+                }
+                InputSelector::Tool { tool, path } => {
+                    resolved_inputs.push(ResolvedHookInput::Tool {
+                        tool: tool.value.clone(),
+                        path: path.clone(),
+                    });
+                }
+                InputSelector::Hook(pred) => match name_to_id.get(pred) {
+                    Some(&pred_id) => {
+                        let edge = (pred_id, cur_id);
+                        if !edges.contains(&edge) {
+                            edges.push(edge);
+                        }
+                        edge_spans.entry(edge).or_insert(selector.span);
+                        if predecessors.insert(pred.clone()) {
+                            resolved_inputs.push(ResolvedHookInput::Hook(pred.clone()));
+                        }
+                    }
+                    None => {
+                        diagnostics.push(
+                            Diagnostic::new(
+                                Code::UnboundHookInput,
+                                format!(
+                                    "hook `{name}` depends on hook `{pred}`, which is not active in environment `{}`",
+                                    env.label()
+                                ),
+                            )
+                            .at(selector.span)
+                            .help("declare the hook under `[hooks]` or `[environments.NAME.hooks]` for this environment"),
+                        );
+                    }
+                },
+            }
+        }
+        if !dest_patterns.is_empty() {
+            for matched_idx in inputs::select_paths(&dest_patterns, &dest_candidates) {
+                if let Some(plan) = destinations.get(matched_idx) {
+                    resolved_inputs.push(ResolvedHookInput::Destination(plan.destination.clone()));
+                }
+            }
+        }
+
         let script = &hook.value.run;
         let Some(line) = listing.scripts.get(script.as_str()) else {
             diagnostics.push(
@@ -842,45 +1044,75 @@ fn hooks(
                 .at(hook.span)
                 .help("name a script of the workspace, from its root"),
             );
+            built.push(None);
             continue;
         };
         let interpreter = match interpreter(env, name, hook.span, line) {
             Ok(interpreter) => interpreter,
             Err(diagnostic) => {
                 diagnostics.push(diagnostic);
+                built.push(None);
                 continue;
             }
         };
-        let variables = hook
-            .value
-            .env
-            .iter()
-            .map(|(variable, value)| {
-                let value = match &value.value {
-                    HookValue::Literal(value) => HookVar::Literal(value.clone()),
-                    HookValue::Tool { tool, path } => HookVar::Tool {
-                        tool: tool.value.clone(),
-                        path: tool_path(path.as_ref()),
-                    },
-                };
-                (variable.clone(), value)
-            })
-            .collect();
-        plans.push(HookPlan {
+        built.push(Some(HookPlan {
             name: name.clone(),
             script: script.clone(),
             interpreter,
             env: variables,
-            watch: hook
-                .value
-                .watch
-                .iter()
-                .map(|glob| glob.value.clone())
-                .collect(),
-            layer: supplied.layer,
-        });
+            inputs: resolved_inputs,
+            predecessors: predecessors.into_iter().collect(),
+            layer: supplied.layer.clone(),
+        }));
     }
-    plans
+
+    match inputs::schedule_hooks(active.len(), &edges) {
+        Ok(order) => order
+            .into_iter()
+            .filter_map(|id| {
+                usize::try_from(id)
+                    .ok()
+                    .and_then(|idx| built.get_mut(idx))
+                    .and_then(Option::take)
+            })
+            .collect(),
+        Err(cycle_ids) => {
+            let chain = find_cycle(&cycle_ids, &edges);
+            let mut names: Vec<String> = chain
+                .iter()
+                .filter_map(|&(dep, _)| {
+                    usize::try_from(dep)
+                        .ok()
+                        .and_then(|i| id_to_name.get(i))
+                        .map(|n| format!("`{n}`"))
+                })
+                .collect();
+            if let Some(first) = names.first().cloned() {
+                names.push(first);
+            }
+            let summary = if names.is_empty() {
+                String::from("hooks form a dependency cycle")
+            } else {
+                format!("hook dependency cycle: {}", names.join(" -> "))
+            };
+            let mut diag = Diagnostic::new(Code::HookCycle, summary)
+                .help("remove one `{ hook = \"NAME\" }` dependency to break the cycle");
+            for (step, &(dep, pred)) in chain.iter().enumerate() {
+                if let Some(&span) = edge_spans.get(&(pred, dep)) {
+                    if step == 0 {
+                        diag = diag.at(span);
+                    } else if let (Some(dep_name), Some(pred_name)) = (
+                        usize::try_from(dep).ok().and_then(|i| id_to_name.get(i)),
+                        usize::try_from(pred).ok().and_then(|i| id_to_name.get(i)),
+                    ) {
+                        diag = diag.label(span, format!("`{dep_name}` depends on `{pred_name}`"));
+                    }
+                }
+            }
+            diagnostics.push(diag);
+            Vec::new()
+        }
+    }
 }
 
 /// Every tool the plan refers to, with the block of the lock that answers
@@ -907,6 +1139,21 @@ fn tools(
         for (_, value) in &hook.env {
             if let HookVar::Tool { tool, .. } = value {
                 named.insert(tool);
+            }
+        }
+        for input in &hook.inputs {
+            match input {
+                ResolvedHookInput::Tool { tool, .. }
+                | ResolvedHookInput::Variable {
+                    value: Some(HookVar::Tool { tool, .. }),
+                    ..
+                } => {
+                    named.insert(tool);
+                }
+                ResolvedHookInput::Destination(_)
+                | ResolvedHookInput::Workspace(_)
+                | ResolvedHookInput::Variable { .. }
+                | ResolvedHookInput::Hook(_) => {}
             }
         }
     }
@@ -1308,7 +1555,7 @@ fn resolved_home_plan(
     }
     let destinations = resolve_candidates(&layers, &mut interner, candidates, &mut diagnostics);
 
-    let hooks = hooks(m, &declared, listing, &mut diagnostics);
+    let hooks = hooks(m, &declared, &destinations, listing, &mut diagnostics);
     let tools = tools(m, lock, &declared, &destinations, &hooks, &mut diagnostics);
     if let Some(report) = Report::new(diagnostics) {
         return Err(report);
