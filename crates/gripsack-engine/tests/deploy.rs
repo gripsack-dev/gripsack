@@ -375,8 +375,8 @@ fn missing_checks_each_store_leaf() {
     let scan = &operations[start..];
     assert!(scan.iter().all(|op| op.boundary.is_none()));
     let lookups = |text: &str| scan.iter().filter(|op| op.name == Some(name(text))).count();
-    assert_eq!(lookups("store"), 2); // metadata and open_dir, once
-    assert_eq!(lookups(&b.object.to_string()), 4);
+    assert_eq!(lookups("store"), 1); // single open_dir, once (#864)
+    assert_eq!(lookups(&b.object.to_string()), 2);
     assert_eq!(lookups("b"), 2);
 }
 

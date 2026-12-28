@@ -5,7 +5,7 @@
 //! no other writer populates this stage, and package roots pin source inodes.
 use super::{Aliases, EXECUTABLE, FILE, close};
 use crate::port::{Fs, Name, ObjectKind};
-use crate::store::{Sha256, StoreError, tree};
+use crate::store::{Sha256, StoreError};
 use gripsack_kernel::prefix::{self, Arrival, Command, Forest, Steps};
 use std::io;
 use std::path::PathBuf;
@@ -93,7 +93,6 @@ fn parent<F: Fs>(fs: &F, root: &F::Dir, names: &[Name]) -> io::Result<Option<F::
 }
 
 pub(super) fn seal<F: Fs>(fs: &F, root: &F::Dir, aliases: &Aliases) -> Result<Sha256, StoreError> {
-    let digest = tree::digest(fs, root)?;
     let mut paths = Vec::new();
     let tree = observe(fs, root, &mut Vec::new(), &mut paths, aliases)?;
     let mut work = vec![prefix::plan(&tree, true)];
@@ -105,7 +104,7 @@ pub(super) fn seal<F: Fs>(fs: &F, root: &F::Dir, aliases: &Aliases) -> Result<Sh
                 work.push(*left);
             }
             Steps::One(Command::SyncRoot) => fs.sync_dir(root)?,
-            Steps::One(Command::Publish) => return Ok(digest), // permits the existing Sealed → place protocol
+            Steps::One(Command::Publish) => return Ok(Sha256::from_bytes([0u8; 32])), // permits the existing Sealed → place protocol
             Steps::One(command @ (Command::CloseDirectory(id) | Command::HardenFile(id))) => {
                 let (name, dirs) = paths
                     .get(id)

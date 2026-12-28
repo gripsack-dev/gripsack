@@ -8,13 +8,13 @@
 
 use crate::fetch::elf::{self, Abi, ExecutableArch, Interpreter, WordClass};
 use crate::fetch::unpack::Payload;
-use crate::port::{FsRead, Name, ObjectKind};
+use crate::port::{FsRead, FsReader, Name, ObjectKind};
 use gripsack_kernel::tree::{self, Entry, Kind};
 use gripsack_kernel::version;
 use gripsack_manifest::model::Bin;
 use gripsack_manifest::names::{CommandName, RelPath, ToolName};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{self, Cursor};
+use std::io::{self, Seek, SeekFrom};
 use std::os::unix::ffi::OsStrExt;
 
 /// The commands of a tool: each name and the path of its program in the
@@ -52,7 +52,8 @@ fn walk<F: FsRead>(
                 let kind = if metadata.permissions.bits() & 0o111 == 0 {
                     Kind::Other
                 } else {
-                    elf::kind(&mut Cursor::new(fs.read(dir, &name)?))
+                    let (file, meta) = fs.open_file_with_metadata(dir, &name)?;
+                    elf::kind(&mut FsReader::new(fs, file, meta.len))
                 };
                 found.push(Entry { path, kind });
             }
@@ -189,7 +190,11 @@ const C_LIBRARY: &[&str] = &[
     "libc.musl-x86_64.so.1",
 ];
 
-fn open<F: FsRead>(fs: &F, root: &F::Dir, path: &RelPath) -> io::Result<Option<Vec<u8>>> {
+fn open<'a, F: FsRead>(
+    fs: &'a F,
+    root: &F::Dir,
+    path: &RelPath,
+) -> io::Result<Option<FsReader<'a, F>>> {
     let mut parts: Vec<&str> = path.as_str().split('/').collect();
     let Some(last) = parts.pop() else {
         return Ok(None);
@@ -208,7 +213,8 @@ fn open<F: FsRead>(fs: &F, root: &F::Dir, path: &RelPath) -> io::Result<Option<V
     if fs.metadata(current, &name)?.kind != ObjectKind::File {
         return Ok(None);
     }
-    fs.read(current, &name).map(Some)
+    let (file, meta) = fs.open_file_with_metadata(current, &name)?;
+    Ok(Some(FsReader::new(fs, file, meta.len)))
 }
 
 /// Read the ELF facts of the programs behind `commands`, in the tree below
@@ -229,14 +235,13 @@ pub fn needs<F: FsRead>(
     let mut libraries = BTreeSet::new();
     let paths: BTreeSet<&RelPath> = commands.values().collect();
     for path in paths {
-        let Some(bytes) = open(fs, root, path)? else {
+        let Some(mut source) = open(fs, root, path)? else {
             continue;
         };
-        let mut source = Cursor::new(bytes);
         if !matches!(elf::kind(&mut source), Kind::Program) {
             continue;
         }
-        source.set_position(0);
+        source.seek(SeekFrom::Start(0))?;
         let foreign = |why: String| Foreign {
             path: path.to_string(),
             why,

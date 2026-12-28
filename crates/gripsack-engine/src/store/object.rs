@@ -439,18 +439,24 @@ pub fn seal<F: Fs>(
     finish_seal(staged, result, home, fs)
 }
 
-/// No admitted link: keep the original full seal (including operation order).
-/// Otherwise interpret the proved plan over the final stage.
+/// No admitted link: harden without hashing the entire multi-GiB prefix tree
+/// (whose digest `publish_prefix` discards; `#864`). Otherwise interpret the
+/// proved prefix barrier plan over the final stage.
 pub(crate) fn seal_prefix<F: Fs>(
     staged: Staged<F::Dir>,
     aliases: &Aliases,
     home: &Home<F::Dir>,
     fs: &F,
 ) -> Result<Sealed<F::Dir>, StoreError> {
-    if aliases.is_empty() {
-        return seal(staged, None, home, fs);
-    }
-    let result = prefix::seal(fs, &staged.root, aliases);
+    let result = if aliases.is_empty() {
+        (|| -> Result<Sha256, StoreError> {
+            harden(fs, &staged.root)?;
+            fs.sync_dir(&staged.root)?;
+            Ok(Sha256::from_bytes([0u8; 32]))
+        })()
+    } else {
+        prefix::seal(fs, &staged.root, aliases)
+    };
     finish_seal(staged, result, home, fs)
 }
 

@@ -61,6 +61,12 @@ pub fn kind(source: &mut (impl Read + Seek)) -> Kind {
     }
 }
 
+/// Read the greatest `GLIBC_MAJOR.MINOR` symbol version defined in `DT_VERDEF`
+/// of an ELF shared object (such as `libc.so.6`) (`#864`).
+pub fn max_glibc_verdef(source: &mut (impl Read + Seek)) -> Option<(u32, u32)> {
+    dynamic::max_glibc_verdef(source)
+}
+
 /// The parts of the greatest `GLIBC_x.y` among the symbol versions an
 /// object needs, `[2, 34]` for `GLIBC_2.34`; empty when it needs none. A
 /// name that is not `GLIBC_` and numbers, such as `GLIBC_PRIVATE`, is not a

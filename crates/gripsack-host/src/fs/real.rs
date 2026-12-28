@@ -139,13 +139,18 @@ impl FsRead for RealFs {
     }
 
     fn read_file(&self, file: &RealFile) -> io::Result<Vec<u8>> {
-        let mut out = Vec::new();
+        const MAX_PREALLOC: usize = 64 * 1024 * 1024;
+        let capacity = rustix::fs::fstat(&file.0)
+            .ok()
+            .and_then(|stat| usize::try_from(stat.st_size).ok())
+            .map_or(0, |len| len.min(MAX_PREALLOC));
+        let mut out = Vec::with_capacity(capacity);
         self.read_chunks(file, &mut |chunk| out.extend_from_slice(chunk))?;
         Ok(out)
     }
 
     fn read_chunks(&self, file: &RealFile, each: &mut dyn FnMut(&[u8])) -> io::Result<()> {
-        let mut chunk = vec![0u8; READ_CHUNK];
+        let mut chunk = [0u8; READ_CHUNK];
         let mut offset = 0u64;
         loop {
             match rustix::io::pread(&file.0, &mut chunk, offset) {
@@ -153,8 +158,18 @@ impl FsRead for RealFs {
                 Ok(n) => {
                     let read = chunk.get(..n).ok_or(Errno::IO)?;
                     each(read);
-                    offset += n as u64;
+                    offset = offset.saturating_add(n as u64);
                 }
+                Err(Errno::INTR) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    fn read_at(&self, file: &RealFile, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            match rustix::io::pread(&file.0, &mut *buf, offset) {
+                Ok(n) => return Ok(n),
                 Err(Errno::INTR) => {}
                 Err(error) => return Err(error.into()),
             }

@@ -447,6 +447,51 @@ fn build<F: Fs, N, P, L, S>(
     }
 }
 
+/// Whether every object of `env` and its `envs/DIGEST` directory are already
+/// present in `state`, so a warm launch needs no network, no mirrors, and no
+/// staging writes (#864).
+pub fn is_warm<F: Fs>(
+    env: &ResolvedEnv,
+    state: &super::State<F::Dir>,
+    fs: &F,
+    workspace: &Path,
+) -> bool {
+    let trees = working_trees(env, workspace);
+    let digest = env.digest.with_trees(
+        trees
+            .iter()
+            .map(|(tool, directory)| (*tool, directory.as_os_str().as_encoded_bytes())),
+    );
+    let Ok(name) = Name::new(digest.to_string()) else {
+        return false;
+    };
+    if fs.metadata(state.envs(), &name).is_err() {
+        return false;
+    }
+    let home = state.home();
+    for tool in &env.tools {
+        match &tool.locked.source {
+            Source::Path(_) => {}
+            Source::Conda { .. } if tool.locked.platform.packages.is_empty() => return false,
+            Source::UrlParts(_) if tool.locked.platform.parts.is_empty() => return false,
+            Source::Github { .. }
+            | Source::Conda { .. }
+            | Source::Git { .. }
+            | Source::Url(_)
+            | Source::UrlParts(_) => {
+                let Some(tree) = tool.tree else {
+                    return false;
+                };
+                let sha = Sha256::from_bytes(*tree.as_bytes());
+                if !object::present(&sha, Area::Shared, home, fs).unwrap_or(false) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Bring every object of `env` into the store, verified against the lock,
 /// and make its `envs/DIGEST`. With a filled store and a directory that is
 /// there, nothing is requested, no program is started and nothing is
@@ -466,6 +511,69 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
     env: &ResolvedEnv,
     caps: &SyncCaps<'_, F, N, P, L, S>,
 ) -> Result<Prepared, EnvError> {
+    // Warm fast-path (#864): when `envs/DIGEST` and every tool's store tree are
+    // already present under the shared store lock, skip `bring`/`prefetch` and
+    // `prefix_digest` recomputation entirely.
+    let trees = working_trees(env, caps.workspace);
+    let digest = env.digest.with_trees(
+        trees
+            .iter()
+            .map(|(tool, directory)| (*tool, directory.as_os_str().as_encoded_bytes())),
+    );
+    let env_name = Name::new(digest.to_string())?;
+    let all_present = caps.fs.metadata(caps.state.envs(), &env_name).is_ok()
+        && env.tools.iter().all(|tool| match &tool.locked.source {
+            Source::Path(_) => true,
+            Source::Conda { .. } if tool.locked.platform.packages.is_empty() => false,
+            Source::UrlParts(_) if tool.locked.platform.parts.is_empty() => false,
+            Source::Github { .. }
+            | Source::Conda { .. }
+            | Source::Git { .. }
+            | Source::Url(_)
+            | Source::UrlParts(_) => tool.tree.is_some_and(|tree| {
+                let sha = Sha256::from_bytes(*tree.as_bytes());
+                object::present(&sha, Area::Shared, caps.state.home(), caps.fs).unwrap_or(false)
+            }),
+        });
+    if all_present {
+        let mut objects = Vec::new();
+        for tool in &env.tools {
+            if let Some(tree) = tool.tree {
+                objects.push(Sha256::from_bytes(*tree.as_bytes()));
+            }
+            if matches!(tool.locked.source, Source::Conda { .. }) {
+                objects.extend(
+                    tool.locked
+                        .platform
+                        .packages
+                        .iter()
+                        .map(|pkg| Sha256::from_bytes(*pkg.sha256.as_bytes())),
+                );
+            }
+            caps.progress
+                .report(crate::progress::Event::Ready(tool.name.as_str()));
+        }
+        objects.sort();
+        objects.dedup();
+        let vars: Vec<(String, EnvValue)> = env
+            .vars
+            .iter()
+            .map(|(name, value)| (name.as_str().to_owned(), value.clone()))
+            .collect();
+        return Ok(Prepared {
+            name: env.label().to_owned(),
+            digest,
+            bin: caps
+                .state
+                .path()
+                .join("envs")
+                .join(env_name.as_path())
+                .join(BIN),
+            vars,
+            objects,
+        });
+    }
+
     let fetch_caps = FetchCaps {
         fs: caps.fs,
         net: caps.net,

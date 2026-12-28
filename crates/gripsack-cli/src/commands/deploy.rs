@@ -22,6 +22,7 @@ use gripsack_engine::env::{self, SyncCaps};
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::fetch::mirrors;
 use gripsack_engine::gc;
+use gripsack_engine::lock::driver::{self, Request};
 use gripsack_engine::port::{Clock, Fs, FsRead, Host, Locks, Name, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::store::{DAMAGED_HELP, PREDATES_HELP, StoreError};
@@ -29,9 +30,11 @@ use gripsack_engine::workspace::{self, Scope, Workspace};
 use gripsack_kernel::deploy::Action;
 use gripsack_kernel::inputs::DiffOp;
 use gripsack_kernel::mirror::Rule;
-use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
+use gripsack_manifest::diag::{Code, Diagnostic, Report};
 use gripsack_manifest::home::{self, HomePlan};
 use gripsack_manifest::layers;
+use gripsack_manifest::lock::Lock;
+use gripsack_manifest::model::Manifest;
 use gripsack_manifest::resolve::{self, ResolvedEnv};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -140,9 +143,32 @@ fn unreadable() -> Report {
     ))
 }
 
+/// Plan an already-loaded `(Manifest, Lock)` without reopening either file or
+/// re-reading the current generation manifest (#864).
+pub(super) fn home_plan_loaded<F: FsRead>(
+    fs: &F,
+    host: &Host,
+    found: &Workspace<F::Dir>,
+    manifest: &Manifest,
+    lock: &Lock,
+    named: Option<&str>,
+    out: &mut Output<'_>,
+) -> Result<(HomePlan, ResolvedEnv, usize), Report> {
+    let environment = selected(named).map_err(Report::one)?;
+    let listing = engine(stage::listing(fs, &found.path, manifest).map_err(DeployError::Io))?;
+    let plan = home::home_plan(manifest, lock, environment.as_ref(), &listing)?;
+    let facts = env::host_facts_for(fs, host, manifest, lock, environment.as_ref());
+    let mut resolved = resolve::resolve(manifest, lock, environment.as_ref(), &facts)?;
+    // The tools a `[files]` entry or a hook names are fetched too.
+    resolved.tools.clone_from(&plan.tools);
+    out.diagnostics(&plan.warnings);
+    let keep = usize::try_from(manifest.home().effective_keep_generations()).unwrap_or(usize::MAX);
+    Ok((plan, resolved, keep))
+}
+
 /// The home workspace's plan for the environment named, or the current
 /// generation's, and the environment `resolve` gives for its tools. It reads
-/// and writes nothing: `status` asks it too.
+/// and writes nothing.
 pub(super) fn home_plan<F: FsRead>(
     fs: &F,
     host: &Host,
@@ -163,53 +189,38 @@ pub(super) fn home_plan<F: FsRead>(
         return Err(Report::one(diagnostic));
     }
     // With no name, the environment of the current generation.
-    let current = engine(deploy::current(fs, state))?;
-    let named = match named {
-        Some(text) => Some(text.to_owned()),
-        None => current.and_then(|(_, generation)| generation.env),
+    let current_env = if named.is_none() {
+        engine(deploy::current(fs, state))?.and_then(|(_, generation)| generation.env)
+    } else {
+        None
     };
-    let environment = selected(named.as_deref()).map_err(Report::one)?;
-    let listing = engine(stage::listing(fs, &found.path, &manifest).map_err(DeployError::Io))?;
-    let plan = home::home_plan(&manifest, &lock, environment.as_ref(), &listing)?;
-    let facts = env::host_facts(fs, host, &lock);
-    let mut resolved = resolve::resolve(&manifest, &lock, environment.as_ref(), &facts)?;
-    // The tools a `[files]` entry or a hook names are fetched too.
-    resolved.tools.clone_from(&plan.tools);
-    out.diagnostics(&plan.warnings);
-    let keep = usize::try_from(manifest.home().effective_keep_generations()).unwrap_or(usize::MAX);
-    Ok((plan, resolved, keep))
+    home_plan_loaded(
+        fs,
+        host,
+        found,
+        &manifest,
+        &lock,
+        named.or(current_env.as_deref()),
+        out,
+    )
 }
 
-/// The download mirrors of the environment `apply` applies: the one named,
-/// else the current generation's. The file is read with texts of its own,
-/// and one that cannot be read gives none: the lock driver reads it again
-/// and reports what is wrong with it.
-///
-/// # Errors
-///
-/// `E0509` when the current generation cannot be read.
-fn applied_mirrors<F: Fs>(
-    fs: &F,
-    found: &Workspace<F::Dir>,
-    told: &Told,
+/// The download mirrors of the environment `apply` applies, derived from an
+/// already-loaded manifest without reopening the workspace (#864).
+fn applied_mirrors(
+    manifest: &Manifest,
     named: Option<&str>,
-    state: &Path,
-) -> Result<Vec<Rule>, Report> {
-    let (Some(manifest), _) = load(fs, found, &told.start, &mut Sources::new(), &mut Vec::new())
-    else {
-        return Ok(Vec::new());
+    current_env: Option<&str>,
+) -> Vec<Rule> {
+    let Ok(environment) = selected(named.or(current_env)) else {
+        return Vec::new();
     };
-    let named = match named {
-        Some(text) => Some(text.to_owned()),
-        None => engine(deploy::current(fs, state))?.and_then(|(_, generation)| generation.env),
-    };
-    let Ok(environment) = selected(named.as_deref()) else {
-        return Ok(Vec::new());
-    };
-    let folded = layers::mirrors(&manifest, environment.as_ref());
-    Ok(mirrors::rules(folded.iter().map(|supplied| {
-        (supplied.key.as_str(), supplied.value.value.as_str())
-    })))
+    let folded = layers::mirrors(manifest, environment.as_ref());
+    mirrors::rules(
+        folded
+            .iter()
+            .map(|supplied| (supplied.key.as_str(), supplied.value.value.as_str())),
+    )
 }
 
 /// What one destination needs, as `plan` says it.
@@ -394,22 +405,6 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         return Err(no_state());
     };
     let home = home_of(caps.host)?;
-    let found = |out: &mut Output<'_>| -> Result<Workspace<F::Dir>, Report> {
-        let mut found = workspace::discover(caps.fs, caps.host, &told.start, told.scope)?;
-        if found.kind == workspace::Kind::Project {
-            super::init(caps.fs, caps.host, &found.path, true, out)?;
-            found.kind = workspace::Kind::Home;
-        }
-        if !told.locked
-            && let Asked::Apply { ref env, .. } = asked
-        {
-            // `apply` fetches through the mirrors of the environment it
-            // applies (docs/spec/store.md, "Download mirrors").
-            let mirrors = applied_mirrors(caps.fs, &found, told, env.as_deref(), &location)?;
-            lock::complete(caps, &found, &told.start, Some(&mirrors), out)?;
-        }
-        Ok(found)
-    };
     match asked {
         Asked::Plan { ref env, check } => {
             let found = workspace::discover(caps.fs, caps.host, &told.start, Scope::Home)?;
@@ -460,14 +455,57 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             ref env,
             ref take_over,
         } => {
-            let found = found(out)?;
-            let (plan, resolved, keep) = home_plan(
+            let mut found = workspace::discover(caps.fs, caps.host, &told.start, told.scope)?;
+            if found.kind == workspace::Kind::Project {
+                super::init(caps.fs, caps.host, &found.path, true, out)?;
+                found.kind = workspace::Kind::Home;
+            }
+            // Read the current generation environment once, only when `env` is omitted (#864).
+            let current_env = if env.is_none() {
+                engine(deploy::current(caps.fs, &location))?
+                    .and_then(|(_, generation)| generation.env)
+            } else {
+                None
+            };
+            // Load `(Manifest, Lock)` once on a settled apply; only run `lock::complete`
+            // when `!told.locked` and the lock is not already settled (#864).
+            let (manifest, lock) = if told.locked {
+                let mut diagnostics = Vec::new();
+                let (manifest, lock) = load(
+                    caps.fs,
+                    &found,
+                    &told.start,
+                    out.sources(),
+                    &mut diagnostics,
+                );
+                let (Some(manifest), Some(lock)) = (manifest, lock) else {
+                    return Err(Report::in_order(diagnostics).unwrap_or_else(unreadable));
+                };
+                if let Some(diagnostic) = not_settled(&manifest, &lock) {
+                    return Err(Report::one(diagnostic));
+                }
+                (manifest, lock)
+            } else {
+                let loaded = driver::load(caps.fs, &found, &told.start, out.sources())?;
+                if driver::pending_in(&loaded, &Request::Complete)?.is_empty() {
+                    out.diagnostics(&loaded.warnings);
+                    (loaded.manifest, loaded.lock)
+                } else {
+                    // `apply` fetches through the mirrors of the environment it
+                    // applies (docs/spec/store.md, "Download mirrors").
+                    let mirrors =
+                        applied_mirrors(&loaded.manifest, env.as_deref(), current_env.as_deref());
+                    let completed = lock::complete(caps, &found, &told.start, Some(&mirrors), out)?;
+                    (completed.manifest, completed.lock)
+                }
+            };
+            let (plan, resolved, keep) = home_plan_loaded(
                 caps.fs,
                 caps.host,
                 &found,
-                told,
-                env.as_deref(),
-                &location,
+                &manifest,
+                &lock,
+                env.as_deref().or(current_env.as_deref()),
                 out,
             )?;
             let state = env::open_state(caps.fs, &location).map_err(|error| opened(&error))?;

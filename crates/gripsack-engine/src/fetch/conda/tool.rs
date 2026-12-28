@@ -139,14 +139,27 @@ pub fn solve<F: Fs, N: Net, P: Spool>(
         specs: helper::specs(wanted.package, wanted.version, wanted.with.iter().copied()),
         virtual_packages: virtual_packages(wanted.glibc),
     };
-    let solved = caps
-        .task
-        .during("lookup", || helper.solve(1, &request, caps.state))?;
+    let cache_dir = prepare_repodata_cache(caps.fetch.fs, caps.state);
+    let solved = caps.task.during("lookup", || {
+        helper.solve_with_cache(1, &request, caps.state, cache_dir.as_deref())
+    })?;
     let packages = records::locked(&wanted.channels, &solved, wanted.package)?;
     Ok(Solved {
         packages,
         helper: program,
     })
+}
+
+/// Ensure `$GRIPSACK_HOME/cache/conda-repodata` exists with mode `0700` (#864).
+/// Strictly advisory: if the state directory is not reachable, returns `None`
+/// and the helper falls back to a temporary directory.
+fn prepare_repodata_cache<F: Fs>(fs: &F, state: &Path) -> Option<PathBuf> {
+    let mut reached = crate::workspace::reach(fs, state).ok()?;
+    let root = reached.dirs.pop()?;
+    let cache = crate::store::private_dir(fs, &root, &Name::new("cache").ok()?).ok()?;
+    let _repodata =
+        crate::store::private_dir(fs, &cache, &Name::new("conda-repodata").ok()?).ok()?;
+    Some(state.join("cache").join("conda-repodata"))
 }
 
 /// The `X.Y` of the solve's `python`, for `noarch: python` packages.

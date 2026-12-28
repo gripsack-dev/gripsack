@@ -270,28 +270,73 @@ pub fn open_state<F: Fs>(fs: &F, location: &Path) -> Result<State<F::Dir>, EnvEr
 /// What `resolve` is told about this machine: its glibc, and which of the
 /// libraries `lock` asks of a host one of the loader's directories holds.
 /// A directory that cannot be read holds none.
+///
+/// Lazy (#864): skips opening `GNU_LIBRARY_DIRECTORIES` when no tool declares
+/// `host_libraries`. Use [`host_facts_for`] to also skip probing `host.glibc()`
+/// when the selected environment's tools declare no glibc floor.
 pub fn host_facts<F: FsRead>(fs: &F, host: &Host, lock: &Lock) -> HostFacts {
-    let directories: Vec<F::Dir> = host
-        .library_directories()
-        .iter()
-        .filter_map(|directory| reach(fs, directory).ok()?.dirs.pop())
-        .collect();
-    let present = |library: &String| {
-        Name::new(library.as_str()).is_ok_and(|name| {
-            directories
-                .iter()
-                .any(|directory| fs.metadata(directory, &name).is_ok())
-        })
-    };
-    HostFacts {
-        glibc: host.glibc(),
-        libraries: lock
-            .tools
+    host_facts_filtered(fs, host, lock.tools.iter(), true)
+}
+
+/// [`host_facts`] scoped to the tools of one environment (`#864`), so a warm
+/// `grip run` in an environment with only musl/static tools never probes glibc
+/// or scans host library directories for tools belonging to other environments.
+pub fn host_facts_for<F: FsRead>(
+    fs: &F,
+    host: &Host,
+    manifest: &gripsack_manifest::model::Manifest,
+    lock: &Lock,
+    env: Option<&gripsack_manifest::names::EnvName>,
+) -> HostFacts {
+    let selected: std::collections::BTreeSet<&gripsack_manifest::names::ToolName> =
+        gripsack_manifest::layers::tools(manifest, env)
+            .into_iter()
+            .map(|supplied| supplied.key)
+            .collect();
+    host_facts_filtered(
+        fs,
+        host,
+        lock.tools
             .iter()
+            .filter(|tool| selected.contains(&tool.name)),
+        false,
+    )
+}
+
+fn host_facts_filtered<'a, F: FsRead>(
+    fs: &F,
+    host: &Host,
+    tools: impl Iterator<Item = &'a gripsack_manifest::lock::LockedTool> + Clone,
+    always_glibc: bool,
+) -> HostFacts {
+    let needs_glibc = always_glibc || tools.clone().any(|tool| tool.platform.glibc.is_some());
+    let needs_libs = tools
+        .clone()
+        .any(|tool| !tool.platform.host_libraries.is_empty());
+    let libraries = if needs_libs {
+        let directories: Vec<F::Dir> = host
+            .library_directories()
+            .iter()
+            .filter_map(|directory| reach(fs, directory).ok()?.dirs.pop())
+            .collect();
+        let present = |library: &String| {
+            Name::new(library.as_str()).is_ok_and(|name| {
+                directories
+                    .iter()
+                    .any(|directory| fs.metadata(directory, &name).is_ok())
+            })
+        };
+        tools
             .flat_map(|tool| &tool.platform.host_libraries)
             .filter(|library| present(library))
             .cloned()
-            .collect(),
+            .collect()
+    } else {
+        std::collections::BTreeSet::new()
+    };
+    HostFacts {
+        glibc: if needs_glibc { host.glibc() } else { None },
+        libraries,
     }
 }
 

@@ -193,14 +193,22 @@ async fn solve(request: SolveRequest) -> HResult<Vec<SolvedPackage>> {
         );
     }
 
-    // The repodata cache lives as long as this process and is then removed.
-    let cache = tempfile::Builder::new()
-        .prefix("gripsack-conda-")
-        .tempdir()
-        .map_err(|error| format!("cannot make a cache directory: {error}"))?;
+    // Reuse the caller-supplied persistent repodata cache when present (`#864`),
+    // falling back to a process-private temporary directory otherwise.
+    let _temp_cache;
+    let cache_path = match &request.cache_dir {
+        Some(path) => std::path::PathBuf::from(path),
+        None => {
+            _temp_cache = tempfile::Builder::new()
+                .prefix("gripsack-conda-")
+                .tempdir()
+                .map_err(|error| format!("cannot make a cache directory: {error}"))?;
+            _temp_cache.path().to_path_buf()
+        }
+    };
     let gateway = Gateway::builder()
         .with_client(LazyClient::from(client()?))
-        .with_cache_dir(cache.path())
+        .with_cache_dir(&cache_path)
         .finish();
     // The solve needs candidates for the whole dependency graph, so the
     // query follows dependencies.
@@ -407,8 +415,6 @@ async fn fetch(
         file.write_all(&part)
             .map_err(|error| format!("{}: {error}", path.display()))?;
     }
-    file.sync_all()
-        .map_err(|error| format!("{}: {error}", path.display()))?;
     let actual = hex(&digest.finalize());
     if actual != archive.sha256 {
         return Err(format!(

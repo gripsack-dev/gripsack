@@ -155,11 +155,36 @@ fn statements(text: &str) -> Vec<(Statement, usize, usize)> {
 
 /// The first key a statement names, and whether it makes that key an array:
 /// `tool` and `true` for `[[tool]]`, `tool` and `false` for `[tool.linux-x86_64]`.
+/// Fast byte scanner for the standard bare-key cases; falls back to the TOML
+/// parser only for quoted keys.
 fn first_key(statement: &str) -> Option<(String, bool)> {
-    let table = syntax::parse(FileId(0), statement).ok()?;
-    let entry = table.into_entries().into_iter().next()?;
-    let array = matches!(entry.value.value, Value::Array(_));
-    Some((entry.key.value, array))
+    let trimmed = statement.trim_start_matches([' ', '\t']);
+    let (rest, array) = if let Some(rest) = trimmed.strip_prefix("[[") {
+        (rest.trim_start_matches([' ', '\t']), true)
+    } else if let Some(rest) = trimmed.strip_prefix('[') {
+        (rest.trim_start_matches([' ', '\t']), false)
+    } else {
+        (trimmed, false)
+    };
+    let first = rest.as_bytes().first().copied()?;
+    if first == b'"' || first == b'\'' {
+        let table = syntax::parse(FileId(0), statement).ok()?;
+        let entry = table.into_entries().into_iter().next()?;
+        let is_array = matches!(entry.value.value, Value::Array(_));
+        return Some((entry.key.value, is_array));
+    }
+    let end = rest
+        .bytes()
+        .position(|b| !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+        .unwrap_or(rest.len());
+    if end == 0 {
+        return None;
+    }
+    let key = rest.get(..end)?;
+    let after = rest.get(end..)?.trim_start_matches([' ', '\t']);
+    // `[[tool.linux-x86_64.part]]` makes `part` an array, while `tool` itself is a table.
+    let is_array = array && after.starts_with("]]");
+    Some((key.to_owned(), is_array))
 }
 
 enum Owner {
@@ -183,16 +208,19 @@ pub(super) fn split(text: &str) -> Pieces {
         }
     };
     for (statement, start, end) in statements(text) {
-        let written = text.get(start..end).unwrap_or_default();
-        let key = first_key(written);
         match statement {
-            Statement::KeyValue if open.is_none() => match key {
-                Some((key, _)) if key == "version" => {}
-                Some((key, _)) if key == "tool" => pieces.loose_tools = true,
-                Some(_) | None => pieces.keys.push(written.trim_end().to_owned()),
-            },
-            Statement::KeyValue => {}
+            Statement::KeyValue if open.is_some() => {}
+            Statement::KeyValue => {
+                let written = text.get(start..end).unwrap_or_default();
+                match first_key(written) {
+                    Some((key, _)) if key == "version" => {}
+                    Some((key, _)) if key == "tool" => pieces.loose_tools = true,
+                    Some(_) | None => pieces.keys.push(written.trim_end().to_owned()),
+                }
+            }
             Statement::Header => {
+                let written = text.get(start..end).unwrap_or_default();
+                let key = first_key(written);
                 let owner = match (key, &open) {
                     (Some((key, true)), _) if key == "tool" => Owner::Tool,
                     // `[tool.linux-x86_64]` belongs to the block above it.

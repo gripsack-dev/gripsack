@@ -59,7 +59,14 @@ fn system(roots: &mut rustls::RootCertStore) {
         .iter()
         .map(std::path::Path::new)
         .find(|path| path.is_file());
-    append(roots, file, None);
+    if let Some(bundle) = file {
+        append(roots, Some(bundle), None);
+        // A populated system bundle already contains the distribution roots;
+        // scanning `/etc/ssl/certs` re-opens and re-parses ~140 duplicate PEMs (#864).
+        if !roots.is_empty() {
+            return;
+        }
+    }
     for directory in [
         "/etc/ssl/certs",
         "/etc/pki/tls/certs",

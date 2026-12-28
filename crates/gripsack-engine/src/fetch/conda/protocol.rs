@@ -67,6 +67,9 @@ pub struct SolveRequest {
     /// The Conda subdirectory, `linux-64`.
     pub platform: String,
     pub virtual_packages: Vec<VirtualPackage>,
+    /// Optional persistent repodata cache directory (advisory, mode `0700`; `#864`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_dir: Option<String>,
 }
 
 /// One archive to download: where to ask, and what the answer must hash to.
@@ -244,6 +247,7 @@ mod tests {
                 version: "2.28".into(),
                 build: "0".into(),
             }],
+            cache_dir: None,
         })
     }
 
