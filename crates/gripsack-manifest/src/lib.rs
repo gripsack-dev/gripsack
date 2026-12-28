@@ -27,6 +27,7 @@ use model::Manifest;
 /// # Errors
 ///
 /// Every problem found in `text`, as a report: a TOML syntax error, an unknown key, a value of the wrong type or an invalid value, or a failed cross-check between tables.
+#[tauten::pure]
 pub fn read(file: FileId, text: &str) -> Result<Manifest, Report> {
     let failed = |diagnostics| match Report::new(diagnostics) {
         Some(report) => report,

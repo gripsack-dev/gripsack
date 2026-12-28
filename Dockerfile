@@ -62,9 +62,9 @@ COPY fuzz ./fuzz
 # (pure-ring effect budgets, inward component boundaries, JoinHandle drops,
 # panicking extern "C" exports) and runs `tests/tauten-planted/` to prove the
 # gate is live. Pinned by immutable GHCR image digest.
-FROM ghcr.io/tauten-dev/tauten-cli:v2.0.1@sha256:946ce159108d86795ed5e78284ef707f7860b271e200bb359a9ff0bca5105431 AS tauten
+FROM ghcr.io/tauten-dev/tauten-cli:v2.0.3@sha256:2bce52a86e7335f6cb2769316603dff5201d0f771327d10d05dca20efd93ff79 AS tauten
 WORKDIR /app
-COPY Cargo.toml Cargo.lock tauten.v2.toml ./
+COPY Cargo.toml Cargo.lock tauten.v2.toml tauten-persisted.lock ./
 COPY crates ./crates
 COPY fuzz ./fuzz
 COPY tests/tauten-planted ./tests/tauten-planted

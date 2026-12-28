@@ -864,9 +864,15 @@ pub fn repair<F: Fs, L: Locks>(
         };
         match classify(&facts) {
             RepairDisposition::KeepTheirs => {
+                if let Some(sealed) = sealed {
+                    object::abandon(sealed.into_staged(), state.home(), fs);
+                }
                 repaired.kept.push((object, area, Kept::Theirs));
             }
             RepairDisposition::DeferHeldRoot => {
+                if let Some(sealed) = sealed {
+                    object::abandon(sealed.into_staged(), state.home(), fs);
+                }
                 repaired.kept.push((object, area, Kept::DeferredHeldRoot));
             }
             RepairDisposition::ExchangeVerified => {
@@ -889,6 +895,9 @@ pub fn repair<F: Fs, L: Locks>(
                 ));
             }
             RepairDisposition::Retire => {
+                if let Some(sealed) = sealed {
+                    object::abandon(sealed.into_staged(), state.home(), fs);
+                }
                 sweep::retire(fs, state.home(), state.home().root(area), &object.name()?)?;
                 repaired.removed.push((object, area));
             }

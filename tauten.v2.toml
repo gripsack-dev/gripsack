@@ -1,7 +1,7 @@
-# Tauten 2.0 configuration for Gripsack (docs/spec/architecture.md, #853).
+# Tauten 2.0 configuration for Gripsack (docs/spec/architecture.md, #853, #856).
 #
 # Enforced by compiler-backed MIR/HIR analysis (`cargo tauten check`,
-# `ghcr.io/tauten-dev/tauten-cli:v2.0.1`).
+# `ghcr.io/tauten-dev/tauten-cli:v2.0.3`).
 #
 # Rings 0, 1, 2 and 4 (`gripsack-kernel`, `gripsack-manifest`,
 # `gripsack-engine`, `gripsack-cli`) are locked to `effects = []`: zero
@@ -36,7 +36,7 @@ allowed_deps = ["gripsack_kernel", "gripsack_manifest", "gripsack_engine"]
 
 [components.grip]
 match = ["grip"]
-effects = ["clock", "env"]
+effects = ["fs.read", "clock", "env"]
 allowed_deps = [
     "gripsack_kernel",
     "gripsack_manifest",
@@ -58,12 +58,27 @@ allow_unsafe = true
 allowed_deps = ["gripsack_fuzz", "gripsack_manifest", "gripsack_engine", "gripsack_host"]
 
 [protocol]
+must_finish = ["gripsack_engine::store::object::Sealed"]
 deny_join_handle_drop = true
 deny_extern_c_unwind = true
+
+[startup]
+enabled = true
+entry = ["grip::main"]
+deny_test_mocks_in_prod = true
+
+[persisted]
+types = [
+    "gripsack_engine::deploy::generation::Generation",
+    "gripsack_engine::deploy::commit::Pending",
+    "gripsack_engine::deploy::retained::Receipt",
+]
+lock_file = "tauten-persisted.lock"
 
 [modules]
 # Heuristic warning only (TAU-M001): `gripsack_engine` currently has a
 # 33/76-module cycle across deploy/state/store::verify/gc; tracked for cleanup
-# in Milestone 1.2 (#843, #842).
+# in Milestone 1.2 (#842).
 cycle_warn_lines = 10000
 cycle_warn_share = 0.50
+require_component_coverage = true

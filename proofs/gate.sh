@@ -4,7 +4,7 @@
 # and single-session in-Lean Tauten.Calibrate calibration (in Audit.lean).
 #
 # Invoked by `cargo-tauten proofs` inside `proofs/Dockerfile`
-# (`ghcr.io/tauten-dev/tauten-lean:v2.0.1`).
+# (`ghcr.io/tauten-dev/tauten-lean:v2.0.3`).
 #   proofs/gate.sh [--update]
 set -euo pipefail
 
@@ -33,7 +33,7 @@ else
     fi
 fi
 
-stamp "lake build (Extracted, Kernel, Model, Tauten, Audit + Tauten.Calibrate)"
+stamp "lake build (Extracted, Kernel, Model, Audit + TautenMachine.Calibrate)"
 # Bound Lean worker concurrency on high-core hosts so parallel mathlib/Aeneas
 # olean loads stay well inside container RAM without swap thrash.
 (

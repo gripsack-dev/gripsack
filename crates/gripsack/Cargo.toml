@@ -20,6 +20,7 @@ gripsack-engine.workspace = true
 gripsack-host.workspace = true
 gripsack-cli.workspace = true
 clap.workspace = true
+tauten.workspace = true
 
 # The diagnostics fixtures build archives; `exit.rs` works in a scratch directory.
 [dev-dependencies]

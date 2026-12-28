@@ -19,7 +19,41 @@ fn real_fs_meets_the_suite() {
 
 #[test]
 fn monotonic_clock_meets_the_suite() {
-    conformance::clock(&MonotonicClock::start());
+    conformance::clock(&MonotonicClock::from_cap(
+        tauten::cap::MonotonicClock::system(),
+    ));
+}
+
+#[test]
+fn tauten_durable_publish_and_shared_clock_conform() {
+    use std::time::Duration;
+    use tauten::durable::{FailPoint, FakeFs, PublishStorage, SharedManualClock, publish_atomic};
+
+    let clock = SharedManualClock::at_secs(1_700_000_000);
+    let borrowed = &clock;
+    let t0 = borrowed.now();
+    clock.advance(Duration::from_secs(42));
+    assert_eq!(
+        borrowed.now().duration_since(t0).unwrap(),
+        Duration::from_secs(42)
+    );
+
+    let fs = FakeFs::new();
+    publish_atomic(&fs, "manifest.tmp", "manifest", b"{\"format\":1}").unwrap();
+    assert_eq!(fs.verify_publish_conformance(true), Ok(()));
+    assert_eq!(fs.read("manifest").unwrap(), b"{\"format\":1}");
+
+    for point in [
+        FailPoint::WriteTemp,
+        FailPoint::SyncTemp,
+        FailPoint::Rename,
+        FailPoint::SyncDir,
+    ] {
+        let faulty = FakeFs::new();
+        faulty.fail_next(point);
+        assert!(publish_atomic(&faulty, "a.tmp", "a", b"bytes").is_err());
+        assert_eq!(faulty.verify_publish_conformance(false), Ok(()));
+    }
 }
 
 #[test]

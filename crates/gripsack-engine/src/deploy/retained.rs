@@ -23,6 +23,7 @@ pub(super) struct Request {
     pub archive: Record,
 }
 
+#[tauten::persisted]
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "phase", rename_all = "lowercase")]
 pub(super) enum Receipt {

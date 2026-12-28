@@ -54,12 +54,27 @@ fn terminal() -> Terminal {
     }
 }
 
+#[tauten::startup]
 fn main() -> ExitCode {
     let cli = Cli::parse();
     // The one place that names the streams of the process: every command
     // writes to the `Output` over them.
     let (mut stdout, mut stderr) = (std::io::stdout(), std::io::stderr());
     let mut out = Output::new(&mut stdout, &mut stderr, terminal());
+    // Mint narrow startup capabilities here only (`TAU-S050`, #856).
+    let root_cap = match tauten::cap::ReadDir::open("/") {
+        Ok(cap) => cap,
+        Err(error) => {
+            out.diagnostics(&[Diagnostic::new(
+                Code::NoWorkspace,
+                format!("the filesystem root cannot be opened: {error}"),
+            )
+            .help("ensure `/` is readable and searchable before running `grip`")]);
+            out.finish();
+            return exit::code(exit::FAILURE);
+        }
+    };
+    let clock_cap = tauten::cap::MonotonicClock::system();
     // The adapters: the filesystem from its root, the snapshot of this
     // machine, and where `grip` was started.
     let cwd = match std::env::current_dir() {
@@ -93,7 +108,7 @@ fn main() -> ExitCode {
     // Taken before any request: Linux names the file this process runs.
     let exe = std::env::current_exe().ok();
     let caps = Caps {
-        fs: &RealFs::new("/"),
+        fs: &RealFs::from_root_cap(root_cap),
         host: &host,
         cwd: &cwd,
         net: &RealNet::from_env(&network),
@@ -104,7 +119,7 @@ fn main() -> ExitCode {
         state: state
             .as_ref()
             .map(|(locks, roots)| StateLocks { locks, roots }),
-        clock: &MonotonicClock::start(),
+        clock: &MonotonicClock::from_cap(clock_cap),
         locks_at: &|dir: &Path| FlockLocks::new(dir),
         exe: exe.as_deref(),
         probe: &RealSpawn { limits: probe() },

@@ -31,6 +31,13 @@ pub struct RealDir(OwnedFd);
 pub struct RealFile(OwnedFd);
 
 impl RealFs {
+    /// Build from a startup-minted [`tauten::cap::ReadDir`] root capability (`#856`).
+    pub fn from_root_cap(cap: tauten::cap::ReadDir) -> Self {
+        Self {
+            root: cap.root().to_path_buf(),
+        }
+    }
+
     /// Ambient authority lives here only: the root is resolved once, every
     /// later operation is relative to a descriptor.
     pub fn new(root: impl Into<PathBuf>) -> Self {

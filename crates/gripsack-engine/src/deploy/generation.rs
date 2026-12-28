@@ -16,8 +16,13 @@ use gripsack_kernel::{DestId, Digest};
 use serde::{Deserialize, Serialize};
 use std::io;
 
+/// Refined generation manifest format version (`#856`): only format `1` is
+/// admitted on deserialization, with compile-time checked `FORMAT`.
+#[tauten::refined(value == 1, serde)]
+pub struct GenerationFormat(u32);
+
 /// The only format a generation is written in.
-pub const FORMAT: u32 = 1;
+pub const FORMAT: GenerationFormat = GenerationFormat::lit::<1>();
 
 /// How an entry reaches its destination, as the manifest spells it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,9 +149,10 @@ pub struct Hook {
 }
 
 /// A generation's manifest.
+#[tauten::persisted]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Generation {
-    pub format: u32,
+    pub format: GenerationFormat,
     /// The environment; `None` is the default.
     pub env: Option<String>,
     /// The download mirrors, ascending.
@@ -199,15 +205,8 @@ impl Generation {
     ///
     /// `InvalidData` for a manifest that is not one of this format.
     pub fn decode(bytes: &[u8]) -> io::Result<Self> {
-        let generation: Generation = serde_json::from_slice(bytes)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        if generation.format != FORMAT {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!("a generation of format {}", generation.format),
-            ));
-        }
-        Ok(generation)
+        serde_json::from_slice(bytes)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
 
     pub fn slot(&self, destination: &str) -> Option<&Slot> {

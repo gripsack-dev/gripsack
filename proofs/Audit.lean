@@ -1,7 +1,7 @@
 import Lean
 import Kernel
 import Model
-import Tauten.Calibrate
+import TautenMachine.Calibrate
 
 /-!
 # Axiom Audit & Single-Session In-Lean Calibration
@@ -365,7 +365,7 @@ def calibrationSpecs : List ClaimSpec := [
   { fn := `gripsack_kernel.prefix.needs_own_sync,
     theorems := [``Gripsack.Kernel.Prefix.skip_iff, ``Gripsack.Kernel.Prefix.files_spec],
     total := some ``Gripsack.Kernel.Prefix.skip_iff },
-  { fn := `gripsack_kernel.prefix.then,
+  { fn := `gripsack_kernel.prefix.directories,
     theorems := [``Gripsack.Kernel.Prefix.directories_spec] },
   { fn := `gripsack_kernel.prefix.plan,
     theorems := [``Gripsack.Kernel.Prefix.plan_spec],
@@ -459,5 +459,4 @@ def modelCalibrationSpecs : List ClaimSpec := [
     ] },
 ]
 
-run_cmd runCalibration `Extracted `Kernel calibrationSpecs
-run_cmd runCalibration `Extracted `Model modelCalibrationSpecs
+run_cmd runCalibrationMulti `Extracted [`Kernel, `Model] (calibrationSpecs ++ modelCalibrationSpecs)

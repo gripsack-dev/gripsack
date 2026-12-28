@@ -14,6 +14,13 @@ use std::collections::BTreeMap;
 /// The one platform of 1.0. Another platform adds a sibling table.
 pub const PLATFORM: &str = "linux-x86_64";
 
+/// Refined `gripsack.lock` schema version (`#856`): only version `1` is valid.
+#[tauten::refined(value == 1)]
+pub struct LockFormatVersion(u32);
+
+/// The only lock schema version spoken.
+pub const FORMAT_VERSION: LockFormatVersion = LockFormatVersion::lit::<1>();
+
 /// A piece of the file as it was written: a `[[tool]]` block with its
 /// tables, an unknown top-level table, or an unknown top-level key. Only
 /// [`read`](super::read) makes one, so it is always text that parsed.
