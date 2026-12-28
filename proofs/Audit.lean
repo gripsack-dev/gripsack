@@ -1,5 +1,6 @@
 import Lean
 import Kernel
+import Model
 import Tauten.Total
 
 /-!
@@ -89,7 +90,12 @@ New in 1.0:
   nothing a retained manifest names, as an entry or as displaced, and nothing
   a root names; it prunes none of `current`, `pending` and the newest `keep`;
   it deletes only objects of the inventory, and prunes nothing when `keep`
-  covers every generation. -/
+  covers every generation.
+* `T1` to `T4`, `T7`, `DEP-14`, `DEP-19` and `DEP-43`, the closed deployment
+  model (`proofs/Model/`, #490): `Tauten.Machine.RMachine` over the extracted
+  `converge::step`, `deploy::{same,settle}`, `publication::allocate` and
+  `retention::plan` against `deployWorld` (concurrent user edits, crashes,
+  and partial power-loss writebacks under A1–A6), retiring `models/Lifecycle.tla`. -/
 def claims : List Name := [
   ``Gripsack.Kernel.strictly_ascending_spec,
   ``Gripsack.Kernel.Block.splice_ok,
@@ -187,7 +193,17 @@ def claims : List Name := [
   ``Gripsack.Kernel.Converge.record_spec,
   ``Gripsack.Kernel.Retention.plan_deletes_nothing_live,
   ``Gripsack.Kernel.Retention.plan_prunes_only_old,
-  ``Gripsack.Kernel.Retention.plan_within_inventory
+  ``Gripsack.Kernel.Retention.plan_within_inventory,
+  ``Gripsack.Model.old_or_new,
+  ``Gripsack.Model.recovery_converges,
+  ``Gripsack.Model.repeat_changes_nothing,
+  ``Gripsack.Model.nothing_lost,
+  ``Gripsack.Model.all_kept_reported,
+  ``Gripsack.Model.atomic_link_switch,
+  ``Gripsack.Model.equal_manifest_no_gen,
+  ``Gripsack.Model.restored_exact,
+  ``Gripsack.Model.retained_across_power_loss,
+  ``Gripsack.Model.temporaries_recorded
 ]
 
 /-- Every Gripsack theorem, including transitive use of the upstream library. -/
