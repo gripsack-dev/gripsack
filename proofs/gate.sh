@@ -24,7 +24,14 @@ result tools
 # `[gate] try` (proofs/run.sh): one argument, the mutants to calibrate,
 # comma-separated; empty calibrates none. Without it, every mutant.
 only=""
-if [ "$#" -gt 0 ]; then only="$(printf '%s' "$1" | tr ',' ' ')"; selected=1; else selected=0; fi
+only_csv=""
+if [ "$#" -gt 0 ]; then
+    only_csv="$1"
+    only="$(printf '%s' "$1" | tr ',' ' ')"
+    selected=1
+else
+    selected=0
+fi
 
 stamp "split self-test"
 python3 proofs/split.py --self-test
@@ -58,12 +65,23 @@ python3 scripts/proof_claims.py check /tmp/gate-audit.txt
 python3 scripts/proof_claims.py lines /tmp/gate-audit.txt
 result audit
 
-stamp "mutant calibration"
-if [ "$selected" -eq 0 ]; then
-    python3 proofs/mutants.py
-elif [ -n "$only" ]; then
-    # shellcheck disable=SC2086 # names have no spaces; one argument each
-    python3 proofs/mutants.py $only
+cal_mode="${TAUTEN_CALIBRATE:-lean}"
+if [ "$cal_mode" = "lean" ]; then
+    stamp "in-Lean calibration ($cal_mode)"
+    if [ "$selected" -eq 0 ]; then
+        python3 proofs/calibrate.py --proofs-dir proofs --proof-lib Kernel --cal-mod Tauten.Calibrate --self-test
+        python3 proofs/calibrate.py --proofs-dir proofs --proof-lib Kernel --cal-mod Tauten.Calibrate
+    elif [ -n "$only_csv" ]; then
+        python3 proofs/calibrate.py --proofs-dir proofs --proof-lib Kernel --cal-mod Tauten.Calibrate --only-mutants "$only_csv"
+    fi
+else
+    stamp "mutant calibration (legacy Rust replay)"
+    if [ "$selected" -eq 0 ]; then
+        python3 proofs/mutants.py
+    elif [ -n "$only" ]; then
+        # shellcheck disable=SC2086 # names have no spaces; one argument each
+        python3 proofs/mutants.py $only
+    fi
 fi
 result mutants
 

@@ -57,7 +57,7 @@ mutants = ["m"]
             path.read_text.return_value = claims
             lines = proof_claims.result_lines(proof_claims.read_audit(AUDIT))
         self.assertEqual(lines, [
-            'TAUTEN-PROOFS {"theorem": "Gripsack.Kernel.Glob.matches_total", "status": "ok"}',
+            'TAUTEN-PROOFS {"theorem": "Gripsack.Kernel.Glob.matches_total", "status": "ok", "axioms": ["propext"]}',
             'TAUTEN-PROOFS {"total": "Gripsack.Kernel.Glob.matches_total", "function": "gripsack_kernel.glob.matches"}',
         ])
 

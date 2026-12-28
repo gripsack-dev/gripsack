@@ -94,16 +94,12 @@ COPY proofs ./proofs
 COPY scripts/proof_claims.py ./scripts/proof_claims.py
 RUN sh proofs/extract.sh crates/gripsack-kernel /tmp/warm && rm -rf /tmp/warm
 
-# Only Tauten's generic reachability library is part of the proof toolchain.
-# Fetch the reviewed v0.0.5 source at image build, after warming dependencies;
-# neither the offline gate nor its scratch mutant projects resolve a package.
-ARG TAUTEN_COMMIT=c167c367b8ca2c9d24df07eb47c9e1f7c2782f21
-ADD --checksum=sha256:dab5259bada03ab2a035b4e8f6e4830c8e51884001131948b6efc6e52170db4e https://raw.githubusercontent.com/tauten-dev/tauten/${TAUTEN_COMMIT}/proofs/Tauten/Machine.lean /opt/tauten/proofs/Tauten/Machine.lean
+# Tauten's proof libraries from the pinned v0.12.0 tag (#804): Machine, Total
+# and in-Lean Calibrate. Fetched by immutable source digest at image build so
+# neither the offline gate nor scratch builds need network access.
+ARG TAUTEN_COMMIT=c2c08a861e7776fc9554cc2871c6d3fcbf634842
+ADD --checksum=sha256:abcafb7dfc13e9292b584ae6742ef838823ecc077297916e443aec78ddd0abf1 https://raw.githubusercontent.com/tauten-dev/tauten/${TAUTEN_COMMIT}/lean/tauten-machine/TautenMachine/Machine.lean /opt/tauten/proofs/Tauten/Machine.lean
+ADD --checksum=sha256:7c1b7b7be383976b1f47e1506d7ff51a78c74e160ca537e0d739e98bf73a010d https://raw.githubusercontent.com/tauten-dev/tauten/${TAUTEN_COMMIT}/lean/tauten-machine/TautenMachine/Total.lean /opt/tauten/proofs/Tauten/Total.lean
+ADD --checksum=sha256:2b000398a7232c6d3fd2ec3bd0ba00284ac9cce326b4a451727b3f797d5fc85a https://raw.githubusercontent.com/tauten-dev/tauten/${TAUTEN_COMMIT}/lean/tauten-machine/TautenMachine/Calibrate.lean /opt/tauten/proofs/Tauten/Calibrate.lean
 ADD --checksum=sha256:bb23cea06c1a4f205b5f6e2d4ecc5ff1c1ebf15829706f1fe366424d0919e9be https://raw.githubusercontent.com/tauten-dev/tauten/${TAUTEN_COMMIT}/LICENSE /opt/tauten/LICENSE
-# Tauten.Total from the 0.8.0 release (tauten-dev/tauten#118): the shape
-# check that says which theorem states a function never fails for every
-# input. Audit.lean prints its verdicts; scripts/proof_claims.py turns them
-# into proofs/claims.toml and the result lines `cargo tauten proofs` reads.
-ARG TAUTEN_TOTAL_COMMIT=0200db375e81dd1bb048baad8f832740c9ca4fae
-ADD --checksum=sha256:7c1b7b7be383976b1f47e1506d7ff51a78c74e160ca537e0d739e98bf73a010d https://raw.githubusercontent.com/tauten-dev/tauten/${TAUTEN_TOTAL_COMMIT}/crates/cargo-tauten/templates/proofs/Proofs/TautenTotal.lean /opt/tauten/proofs/Tauten/Total.lean
 CMD ["sh", "proofs/gate.sh"]
