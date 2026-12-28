@@ -23,6 +23,7 @@ use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::store::Area;
 use gripsack_engine::store::verify::{self, Checkup, Dangles, Finding, Kept, Left};
+use gripsack_kernel::repair::ExchangeRefusal;
 use gripsack_manifest::diag::{Code, Diagnostic, Report};
 use std::path::Path;
 
@@ -36,7 +37,8 @@ fn object_path(object: &impl std::fmt::Display, area: Area) -> String {
 }
 
 /// One finding as the user reads it.
-fn diagnostic(finding: &Finding, state: &Path) -> Diagnostic {
+fn diagnostic(finding: &Finding, checkup: &Checkup) -> Diagnostic {
+    let state: &Path = &checkup.path;
     match finding {
         Finding::Mode { dir, mode, shared } => {
             let named = if dir.as_os_str().is_empty() {
@@ -64,13 +66,30 @@ fn diagnostic(finding: &Finding, state: &Path) -> Diagnostic {
             format!("the manifest of generation {generation} cannot be read: {why}"),
         )
         .help("roll back or apply so that the generation is not needed, then move its directory out of `generations/`"),
-        Finding::Missing { generation, object } => Diagnostic::new(
-            Code::MissingObject,
-            format!(
-                "generation {generation} names the object {object}, which the store does not hold"
-            ),
-        )
-        .help("a rollback to it is refused; `grip apply` stages the object again while the workspace has it"),
+        Finding::Missing { generation, object } => {
+            let help = if checkup.current_generation == Some(*generation) {
+                String::from(
+                    "run `grip apply` to restore the missing object from the workspace, or `grip rollback` to an intact generation",
+                )
+            } else {
+                let newer = checkup
+                    .generation_numbers
+                    .iter()
+                    .filter(|&&n| n > *generation)
+                    .count()
+                    .max(1);
+                format!(
+                    "a rollback to it is refused; run `grip gc --keep {newer}` to drop generation {generation} if you no longer need it"
+                )
+            };
+            Diagnostic::new(
+                Code::MissingObject,
+                format!(
+                    "generation {generation} names the object {object}, which the store does not hold"
+                ),
+            )
+            .help(help)
+        }
         Finding::MissingSource { generation, path } => Diagnostic::new(
             Code::MissingObject,
             format!("generation {generation} uses a `path:` tool whose source is missing: `{}`", path.display()),
@@ -198,10 +217,10 @@ fn said(checkup: &Checkup, store: bool, out: &mut Output<'_>) {
 }
 
 /// The findings as the outcome: a report when there is one.
-fn outcome(findings: &[Finding], state: &Path) -> Result<Outcome, Report> {
+fn outcome(findings: &[Finding], checkup: &Checkup) -> Result<Outcome, Report> {
     let diagnostics = findings
         .iter()
-        .map(|finding| diagnostic(finding, state))
+        .map(|finding| diagnostic(finding, checkup))
         .collect();
     match Report::in_order(diagnostics) {
         Some(report) => Err(report),
@@ -231,7 +250,7 @@ fn check<F: FsRead, L: Locks>(
         return Ok(Outcome::Done);
     };
     said(&checkup, store, out);
-    outcome(&checkup.findings, &checkup.path)
+    outcome(&checkup.findings, &checkup)
 }
 
 /// `grip doctor [--store] [--repair]`.
@@ -274,6 +293,7 @@ pub(super) fn doctor<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         &state,
         &home,
         state_locks.locks,
+        state_locks.roots,
         |generation, object, area| match source::candidate(
             caps, &state, generation, object, area, out,
         ) {
@@ -309,8 +329,24 @@ pub(super) fn doctor<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     for (object, area, why) in &repaired.kept {
         let why = match why {
             Kept::Theirs => String::from("it is the only copy of a file of yours"),
-            Kept::Deployed(number) => {
-                format!("generation {number} deploys it and no verified replacement was available")
+            Kept::DeferredHeldRoot => {
+                String::from("a running process holds a root for it; retry once it exits")
+            }
+            Kept::CannotExchange {
+                generation,
+                reason: ExchangeRefusal::Unavailable,
+            } => {
+                format!(
+                    "generation {generation} deploys it and no verified replacement was available"
+                )
+            }
+            Kept::CannotExchange {
+                generation,
+                reason: ExchangeRefusal::WrongTree,
+            } => {
+                format!(
+                    "generation {generation} deploys it and the replacement tree did not match its expected digest"
+                )
             }
         };
         out.say(&format!("Kept {}: {why}\n", object_path(object, *area)));
@@ -333,5 +369,5 @@ pub(super) fn doctor<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         })
         .cloned()
         .collect();
-    outcome(&left, &repaired.checkup.path)
+    outcome(&left, &repaired.checkup)
 }

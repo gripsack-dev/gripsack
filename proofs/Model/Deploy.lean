@@ -645,15 +645,15 @@ private theorem inv_stage (w w' : WorldState) (m : deploy.Manifest) (obs : publi
     }
 
 private theorem inv_equal_apply (w w' : WorldState) (cur cand : deploy.Manifest)
-    (actions : Slice deploy.Action) (eq : Bool) (how : deploy.Settle)
+    (actions : Slice deploy.Action) (missing : Bool) (eq : Bool) (how : deploy.Settle)
     (hinv : DeployInv (none, w))
-    (hdel : deliver w (.equalApply cur cand actions))
+    (hdel : deliver w (.equalApply cur cand actions missing))
     (hsame : deploy.same cur cand = ok eq)
-    (hset : deploy.settle actions = ok how)
+    (hset : deploy.settle actions missing = ok how)
     (hint : interpret w (.equalApplied eq how) w') :
     DeployInv (none, w') := by
   have _ := Kernel.Deploy.same_spec cur cand
-  have _ := Kernel.Deploy.settle_spec actions
+  have _ := Kernel.Deploy.settle_spec actions missing
   rcases hint with ⟨hgens, hhigh, hstg, hpr, hkept, hrep, hhome, hdisk, hlimbo, haside,
     hrec, hmine, hdm, howed, hrex, hq, hsy, hann, hfoc, hcur, hodc, h1, h2, h3, h4⟩
   cases eq with
@@ -3394,13 +3394,13 @@ theorem deploy_inv_reachable : ∀ x, Reachable x → DeployInv x := by
         simp only [ha, bind_ok, Result.ok.injEq, Prod.mk.injEq] at hstep
         rcases hstep with ⟨rfl, rfl⟩
         exact inv_stage w w' m obs g hinv hdel ha hint
-      | equalApply cur cand actions =>
+      | equalApply cur cand actions missing =>
         simp only [deployMachine] at hstep
         obtain ⟨eq, hs, _⟩ := Kernel.spec_exists_ok (Kernel.Deploy.same_spec cur cand)
-        obtain ⟨how, ht, _⟩ := Kernel.spec_exists_ok (Kernel.Deploy.settle_spec actions)
+        obtain ⟨how, ht, _⟩ := Kernel.spec_exists_ok (Kernel.Deploy.settle_spec actions missing)
         simp only [hs, ht, bind_ok, Result.ok.injEq, Prod.mk.injEq] at hstep
         rcases hstep with ⟨rfl, rfl⟩
-        exact inv_equal_apply w w' cur cand actions eq how hinv hdel hs ht hint
+        exact inv_equal_apply w w' cur cand actions missing eq how hinv hdel hs ht hint
       | rollback g =>
         simp only [deployMachine, Result.ok.injEq, Prod.mk.injEq] at hstep
         rcases hstep with ⟨rfl, rfl⟩
@@ -3448,7 +3448,7 @@ theorem deploy_inv_reachable : ∀ x, Reachable x → DeployInv x := by
         rcases hstep with ⟨rfl, rfl⟩
         exact inv_crash st w w' hinv hint
       | stage _ _ => simp [deployMachine] at hstep
-      | equalApply _ _ _ => simp [deployMachine] at hstep
+      | equalApply _ _ _ _ => simp [deployMachine] at hstep
       | rollback _ => simp [deployMachine] at hstep
       | commit _ _ => simp [deployMachine] at hstep
       | recover _ _ => simp [deployMachine] at hstep
@@ -3539,20 +3539,22 @@ theorem atomic_link_switch (x : MachineState × WorldState) (hr : Reachable x) :
     generation, never changes `highest`, `gens`, `current`, or `staged`, and
     decides equality and settlement via `deploy.same` and `deploy.settle`. -/
 theorem equal_manifest_no_gen (x : MachineState × WorldState) (hr : Reachable x)
-    (cur cand : deploy.Manifest) (actions : Slice deploy.Action)
+    (cur cand : deploy.Manifest) (actions : Slice deploy.Action) (missing : Bool)
     (eq : Bool) (how : deploy.Settle) (w' : WorldState)
     (hsame : deploy.same cur cand = ok eq)
-    (hsettle : deploy.settle actions = ok how)
+    (hsettle : deploy.settle actions missing = ok how)
     (hint : interpret x.2 (.equalApplied eq how) w') :
     w'.highest = x.2.highest ∧ w'.gens = x.2.gens ∧
     w'.current = x.2.current ∧ w'.staged = x.2.staged ∧
-    (how = .Unchanged ↔ ∀ a ∈ actions.val, a = .Nothing) := by
+    (how = .Unchanged ↔ missing = false ∧ ∀ a ∈ actions.val, a = .Nothing) ∧
+    (missing = true → how = .Repair) := by
   have _ := deploy_inv_reachable x hr
   have hs := Kernel.Deploy.same_spec cur cand
   rw [hsame, WP.spec_ok] at hs
-  have ht := Kernel.Deploy.settle_spec actions
+  have ht := Kernel.Deploy.settle_spec actions missing
   rw [hsettle, WP.spec_ok] at ht
-  exact ⟨hint.2.1, hint.1, hint.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hint.2.2.1, ht.2.2⟩
+  exact ⟨hint.2.1, hint.1, hint.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hint.2.2.1,
+    ht.2.2, fun hm => ht.1.mpr (Or.inl hm)⟩
 
 /-- `DEP-14`: Every restored file written back to a destination matches the
     exact object digest and all twelve permission bits that `from` displaced. -/

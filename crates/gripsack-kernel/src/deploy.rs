@@ -570,10 +570,14 @@ fn same_slot(a: &Slot, b: &Slot) -> bool {
 }
 
 /// claim: DEP-48
-/// Classify the actions observed for an equal manifest: `Repair` iff some
-/// action writes (`Install`, `Displace`, `Remove` or `Restore`), `Drifted` iff
-/// none writes and some is `Drift` or `Unrestored`, else `Unchanged`.
-pub fn settle(actions: &[Action]) -> Settle {
+/// Classify the actions observed for an equal manifest: `Repair` when any
+/// object of the current generation is missing (`#575`) or when some action
+/// writes (`Install`, `Displace`, `Remove` or `Restore`), `Drifted` iff none
+/// writes and some is `Drift` or `Unrestored`, else `Unchanged`.
+pub fn settle(actions: &[Action], missing_current_objects: bool) -> Settle {
+    if missing_current_objects {
+        return Settle::Repair;
+    }
     let mut drifted = false;
     let mut i = 0usize;
     while let Some(action) = actions.get(i) {

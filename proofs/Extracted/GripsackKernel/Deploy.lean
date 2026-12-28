@@ -781,7 +781,7 @@ def deploy.same_slot (a : deploy.Slot) (b : deploy.Slot) : Result Bool := do
   else ok false
 
 /-- [gripsack_kernel::deploy::settle]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 579:4-596:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 583:4-600:1
     Visibility: public -/
 @[rust_loop_body]
 def deploy.settle_loop.body
@@ -813,7 +813,7 @@ def deploy.settle_loop.body
       ok (cont (i1, true))
 
 /-- [gripsack_kernel::deploy::settle]: loop 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 579:4-596:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 583:4-600:1
     Visibility: public -/
 @[rust_loop]
 def deploy.settle_loop
@@ -825,14 +825,18 @@ def deploy.settle_loop
     (i, drifted)
 
 /-- [gripsack_kernel::deploy::settle]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 576:0-596:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 577:0-600:1
     Visibility: public -/
-@[reducible]
-def deploy.settle (actions : Slice deploy.Action) : Result deploy.Settle := do
-  deploy.settle_loop 0#usize actions false
+def deploy.settle
+  (actions : Slice deploy.Action) (missing_current_objects : Bool) :
+  Result deploy.Settle
+  := do
+  if missing_current_objects
+  then ok deploy.Settle.Repair
+  else deploy.settle_loop 0#usize actions false
 
 /-- [gripsack_kernel::deploy::same]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 606:4-613:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 610:4-617:1
     Visibility: public -/
 @[rust_loop_body]
 def deploy.same_loop.body
@@ -857,7 +861,7 @@ def deploy.same_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::deploy::same]: loop 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 606:4-613:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 610:4-617:1
     Visibility: public -/
 @[rust_loop]
 def deploy.same_loop
@@ -870,7 +874,7 @@ def deploy.same_loop
     i
 
 /-- [gripsack_kernel::deploy::same]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 601:0-613:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 605:0-617:1
     Visibility: public -/
 def deploy.same (a : deploy.Manifest) (b : deploy.Manifest) : Result Bool := do
   if a.vacant != b.vacant

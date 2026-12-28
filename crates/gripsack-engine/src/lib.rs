@@ -5,6 +5,7 @@
 pub mod deploy;
 pub mod env;
 pub mod fetch;
+pub mod fs_exec;
 pub mod gc;
 pub mod lock;
 pub mod port;

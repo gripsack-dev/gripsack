@@ -108,6 +108,8 @@ def claims : List Name := [
   ``Gripsack.Kernel.Prefix.directories_spec,
   ``Gripsack.Kernel.Prefix.plan_spec,
   ``Gripsack.Kernel.Repair.decide_spec,
+  ``Gripsack.Kernel.Repair.classify_spec,
+  ``Gripsack.Kernel.Repair.repair_never_retires_protected,
   ``Gripsack.Kernel.Admission.decide_spec,
   ``Gripsack.Kernel.ScriptNotice.decide_spec,
   ``Gripsack.Kernel.Capture.step_authority,
@@ -128,6 +130,15 @@ def claims : List Name := [
   ``Gripsack.Kernel.EnvAdmit.admits_spec,
   ``Gripsack.Kernel.Discover.choose_spec,
   ``Gripsack.Kernel.Discover.home_never_picks_project,
+  ``Gripsack.Kernel.FsPlan.check_barriers_total,
+  ``Gripsack.Kernel.FsPlan.publish_beside_plan_wf,
+  ``Gripsack.Kernel.FsPlan.publish_cross_dir_plan_wf,
+  ``Gripsack.Kernel.FsPlan.conda_prefix_plan_wf,
+  ``Gripsack.Kernel.FsPlan.repair_exchange_plan_wf,
+  ``Gripsack.Kernel.FsPlan.sweep_retire_plan_wf,
+  ``Gripsack.Kernel.FsPlan.capture_turn_plan_wf,
+  ``Gripsack.Model.FsSemantics.well_formed_never_exposes_partial,
+  ``Gripsack.Model.FsSemantics.well_formed_preserves_durable_records,
   ``Gripsack.Model.old_or_new,
   ``Gripsack.Model.recovery_converges,
   ``Gripsack.Model.repeat_changes_nothing,
@@ -362,6 +373,12 @@ def calibrationSpecs : List ClaimSpec := [
   { fn := `gripsack_kernel.repair.decide,
     theorems := [``Gripsack.Kernel.Repair.decide_spec],
     total := some ``Gripsack.Kernel.Repair.decide_spec },
+  { fn := `gripsack_kernel.repair.classify,
+    theorems := [
+      ``Gripsack.Kernel.Repair.classify_spec,
+      ``Gripsack.Kernel.Repair.repair_never_retires_protected
+    ],
+    total := some ``Gripsack.Kernel.Repair.classify_spec },
   { fn := `gripsack_kernel.admission.decide,
     theorems := [``Gripsack.Kernel.Admission.decide_spec],
     total := some ``Gripsack.Kernel.Admission.decide_spec },
@@ -395,6 +412,27 @@ def calibrationSpecs : List ClaimSpec := [
       ``Gripsack.Kernel.Discover.home_never_picks_project
     ],
     total := some ``Gripsack.Kernel.Discover.choose_spec },
+  { fn := `gripsack_kernel.fs_plan.check_barriers,
+    theorems := [``Gripsack.Kernel.FsPlan.check_barriers_total],
+    total := some ``Gripsack.Kernel.FsPlan.check_barriers_total },
+  { fn := `gripsack_kernel.fs_plan.publish_beside_plan,
+    theorems := [``Gripsack.Kernel.FsPlan.publish_beside_plan_wf],
+    total := some ``Gripsack.Kernel.FsPlan.publish_beside_plan_wf },
+  { fn := `gripsack_kernel.fs_plan.publish_cross_dir_plan,
+    theorems := [``Gripsack.Kernel.FsPlan.publish_cross_dir_plan_wf],
+    total := some ``Gripsack.Kernel.FsPlan.publish_cross_dir_plan_wf },
+  { fn := `gripsack_kernel.fs_plan.conda_prefix_plan,
+    theorems := [``Gripsack.Kernel.FsPlan.conda_prefix_plan_wf],
+    total := some ``Gripsack.Kernel.FsPlan.conda_prefix_plan_wf },
+  { fn := `gripsack_kernel.fs_plan.repair_exchange_plan,
+    theorems := [``Gripsack.Kernel.FsPlan.repair_exchange_plan_wf],
+    total := some ``Gripsack.Kernel.FsPlan.repair_exchange_plan_wf },
+  { fn := `gripsack_kernel.fs_plan.sweep_retire_plan,
+    theorems := [``Gripsack.Kernel.FsPlan.sweep_retire_plan_wf],
+    total := some ``Gripsack.Kernel.FsPlan.sweep_retire_plan_wf },
+  { fn := `gripsack_kernel.fs_plan.capture_turn_plan,
+    theorems := [``Gripsack.Kernel.FsPlan.capture_turn_plan_wf],
+    total := some ``Gripsack.Kernel.FsPlan.capture_turn_plan_wf },
 ]
 
 /-- Closed-deployment model claims calibrated against the extracted kernel
@@ -414,6 +452,11 @@ def modelCalibrationSpecs : List ClaimSpec := [
     ] },
   { fn := `gripsack_kernel.deploy.same,
     theorems := [``Gripsack.Model.equal_manifest_no_gen] },
+  { fn := `gripsack_kernel.fs_plan.check_barriers,
+    theorems := [
+      ``Gripsack.Model.FsSemantics.well_formed_never_exposes_partial,
+      ``Gripsack.Model.FsSemantics.well_formed_preserves_durable_records
+    ] },
 ]
 
 run_cmd runCalibration `Extracted `Kernel calibrationSpecs

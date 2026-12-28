@@ -34,6 +34,8 @@ use crate::fetch::conda::prefix::RECORD;
 use crate::gc::{inventory, sweep};
 use crate::port::{Fs, FsRead, Locks, Name, ObjectKind, Permissions};
 use crate::workspace;
+use gripsack_kernel::ids::Digest;
+use gripsack_kernel::repair::{ExchangeRefusal, RepairDisposition, RepairFacts, classify};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -161,6 +163,10 @@ pub struct Checkup {
     /// store lacks: the next `sync` of the workspace fetches them again.
     pub unheld: Vec<Unheld>,
     pub generations: usize,
+    /// Generation numbers present under `generations/`, ascending (`#489`).
+    pub generation_numbers: Vec<u64>,
+    /// The current generation number, if settled or converging (`#489`).
+    pub current_generation: Option<u64>,
     pub records: usize,
     /// Objects hashed again (`--store`).
     pub hashed: usize,
@@ -189,16 +195,21 @@ impl Checkup {
     }
 }
 
-/// Why `doctor --repair` kept a corrupt object.
+/// Why `doctor --repair` kept a corrupt object (`STORE-15`, `STORE-22`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kept {
     /// A record or a generation's `displaced` names it: it is the only copy
-    /// of a file of the user's.
+    /// of a file of the user's (`RepairDisposition::KeepTheirs`).
     Theirs,
-    /// A destination of the generation `current` or `pending` names, other
-    /// than a tool's tree: an apply of an equal manifest stages nothing, so
-    /// no command would put it back.
-    Deployed(u64),
+    /// A live process root holds a lock naming this object (`#790`,
+    /// `RepairDisposition::DeferHeldRoot`).
+    DeferredHeldRoot,
+    /// A destination of the active generation `generation` names it, and no
+    /// verified replacement could be exchanged (`RepairDisposition::CannotExchange`).
+    CannotExchange {
+        generation: u64,
+        reason: ExchangeRefusal,
+    },
 }
 
 /// What `doctor --repair` did.
@@ -377,11 +388,18 @@ fn generations<F: FsRead>(
         return Ok(read);
     };
     let visited = match deploy::phase(fs, &opened.dir)? {
-        Phase::Settled { current } => vec![current],
-        Phase::Converging { from, to } => vec![Some(to), Some(from)],
+        Phase::Settled { current } => {
+            checkup.current_generation = current;
+            vec![current]
+        }
+        Phase::Converging { from, to } => {
+            checkup.current_generation = Some(to);
+            vec![Some(to), Some(from)]
+        }
     };
     for number in deploy::commit::numbers(fs, &dir)? {
         checkup.generations = checkup.generations.saturating_add(1);
+        checkup.generation_numbers.push(number);
         let generation = match deploy::read_generation(fs, &dir, number) {
             Ok(generation) => generation,
             Err(error) => {
@@ -763,6 +781,7 @@ pub fn repair<F: Fs, L: Locks>(
     state: &State<F::Dir>,
     home: &Path,
     locks: &L,
+    processes: &L,
     mut candidate: impl FnMut(&Generation, Sha256, Area) -> Option<object::Sealed<F::Dir>>,
 ) -> Result<Repaired, DeployError> {
     let _lifecycle = deploy::lifecycle(locks)?;
@@ -803,6 +822,10 @@ pub fn repair<F: Fs, L: Locks>(
             });
         }
     }
+    let dirs = inventory::Dirs::open(fs, &opened.dir, &opened.path)?;
+    let leased = inventory::leased_by_processes(fs, &dirs, processes)
+        .ok()
+        .flatten();
     let mut deployed = BTreeMap::new();
     for (number, generation) in generations
         .iter()
@@ -816,24 +839,59 @@ pub fn repair<F: Fs, L: Locks>(
         checkup,
         ..Repaired::default()
     };
+    let to_digest = |sha: Sha256| Digest::from_bytes(*sha.as_bytes());
     for (object, area) in repaired.checkup.corrupt() {
-        if area == Area::Private && theirs.contains(&object) {
-            repaired.kept.push((object, area, Kept::Theirs));
-        } else if let Some(&(number, generation)) = deployed.get(&object) {
-            if store.replace(
-                object,
-                candidate(generation, object, area),
-                area,
-                state.home(),
-                fs,
-            )? {
-                repaired.replaced.push((object, area));
-            } else {
-                repaired.kept.push((object, area, Kept::Deployed(number)));
-            }
+        let is_private = area == Area::Private;
+        let is_theirs = theirs.contains(&object);
+        let is_leased = match &leased {
+            Some(set) => set.contains(&object),
+            None => true,
+        };
+        let deployed_entry = deployed.get(&object).copied();
+        let is_deployed = deployed_entry.is_some();
+        let sealed = if !(is_private && is_theirs) && !is_leased {
+            deployed_entry.and_then(|(_, generation)| candidate(generation, object, area))
         } else {
-            sweep::retire(fs, state.home(), state.home().root(area), &object.name()?)?;
-            repaired.removed.push((object, area));
+            None
+        };
+        let facts = RepairFacts {
+            is_private,
+            is_theirs,
+            is_leased,
+            is_deployed,
+            expected: to_digest(object),
+            candidate: sealed.as_ref().map(|tree| to_digest(tree.digest())),
+        };
+        match classify(&facts) {
+            RepairDisposition::KeepTheirs => {
+                repaired.kept.push((object, area, Kept::Theirs));
+            }
+            RepairDisposition::DeferHeldRoot => {
+                repaired.kept.push((object, area, Kept::DeferredHeldRoot));
+            }
+            RepairDisposition::ExchangeVerified => {
+                if store.replace(object, sealed, area, state.home(), fs)? {
+                    repaired.replaced.push((object, area));
+                }
+            }
+            RepairDisposition::CannotExchange(reason) => {
+                if let Some(sealed) = sealed {
+                    object::abandon(sealed.into_staged(), state.home(), fs);
+                }
+                let number = deployed_entry.map_or(0, |(n, _)| n);
+                repaired.kept.push((
+                    object,
+                    area,
+                    Kept::CannotExchange {
+                        generation: number,
+                        reason,
+                    },
+                ));
+            }
+            RepairDisposition::Retire => {
+                sweep::retire(fs, state.home(), state.home().root(area), &object.name()?)?;
+                repaired.removed.push((object, area));
+            }
         }
     }
     if !repaired.removed.is_empty() || !repaired.replaced.is_empty() {

@@ -21,12 +21,31 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::repair::Decision]
-    Source: 'crates/gripsack-kernel/src/repair.rs', lines 7:0-11:1
+    Source: 'crates/gripsack-kernel/src/repair.rs', lines 13:0-17:1
     Visibility: public -/
 @[discriminant isize]
 inductive repair.Decision where
 | Unavailable : repair.Decision
 | WrongTree : repair.Decision
 | Exchange : repair.Decision
+
+/-- [gripsack_kernel::repair::ExchangeRefusal]
+    Source: 'crates/gripsack-kernel/src/repair.rs', lines 20:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive repair.ExchangeRefusal where
+| Unavailable : repair.ExchangeRefusal
+| WrongTree : repair.ExchangeRefusal
+
+/-- [gripsack_kernel::repair::RepairDisposition]
+    Source: 'crates/gripsack-kernel/src/repair.rs', lines 26:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive repair.RepairDisposition where
+| KeepTheirs : repair.RepairDisposition
+| DeferHeldRoot : repair.RepairDisposition
+| ExchangeVerified : repair.RepairDisposition
+| CannotExchange : repair.ExchangeRefusal → repair.RepairDisposition
+| Retire : repair.RepairDisposition
 
 end gripsack_kernel

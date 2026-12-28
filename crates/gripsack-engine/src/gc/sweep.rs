@@ -9,15 +9,13 @@
 //! What is under `staging/` then goes by `store::object::sweep`, the one
 //! recovery runs (D-0076), so the two agree on what `staging/` may lose.
 use crate::deploy::commit;
-use crate::port::{Fs, Name, Permissions};
+use crate::fs_exec::{self, Slots};
+use crate::port::{Fs, Name};
 use crate::store::{Home, object};
 use gripsack_kernel::GenerationId;
+use gripsack_kernel::fs_plan;
 use gripsack_kernel::publication::{self, FloorAction};
 use std::io;
-
-/// The owner may write and enter, nobody else: what a tree needs to be
-/// moved and emptied.
-const OPEN: Permissions = Permissions::new(0o700);
 
 /// Rename `dir/name` to a free name of `staging/`, and make both renames
 /// durable. Returns the name it has under `staging/`.
@@ -44,15 +42,25 @@ pub(super) fn retire_next<F: Fs>(
             .ok_or_else(|| io::Error::other("staging/ has no free name"))
     };
     let mut number = next()?;
-    fs.set_dir_mode(&fs.open_dir(dir, name)?, OPEN)?;
+    let target_dir = fs.open_dir(dir, name)?;
     loop {
         let to = Name::new(format!("gc-{number}"))?;
-        match fs.rename_noreplace(dir, name, home.staging(), &to) {
-            Ok(()) => {
-                fs.sync_dir(dir)?;
-                fs.sync_dir(home.staging())?;
-                return Ok(to);
-            }
+        let mut slots = Slots::new();
+        let root_slot = slots.push_dir(dir)?;
+        let target_slot = slots.push_dir(&target_dir)?;
+        let staging_slot = slots.push_dir(home.staging())?;
+        let target_name = slots.push_name(name.clone())?;
+        let staging_name = slots.push_name(to.clone())?;
+        let ops = fs_plan::sweep_retire_plan(
+            root_slot,
+            target_slot,
+            target_name,
+            staging_slot,
+            staging_name,
+            false,
+        );
+        match fs_exec::run(fs, &ops, &[root_slot], &mut slots) {
+            Ok(()) => return Ok(to),
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => number = next()?,
             Err(error) => return Err(error),
         }
@@ -96,7 +104,9 @@ pub fn keep_floor<F: Fs>(fs: &F, generations: &F::Dir, newest: Option<u64>) -> i
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::port::{FsRead, MemFs};
+    use crate::port::{FsRead, MemFs, Permissions};
+
+    const OPEN: Permissions = Permissions::new(0o700);
 
     #[test]
     fn collision_then_last_name_then_exhaustion() {

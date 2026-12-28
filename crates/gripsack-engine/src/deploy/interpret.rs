@@ -14,6 +14,7 @@ use super::retained::{self, Receipt, Request};
 use super::{
     ConvergeReport, DeployCaps, DeployError, Layout, Left, Restored, RestoredKind, Warning,
 };
+use crate::fs_exec::{self, Slots};
 use crate::port::{Fs, Name, ObjectId, ObjectKind, Permissions, Spawn};
 use crate::progress::Task;
 use crate::store::tree::Node;
@@ -23,6 +24,7 @@ use gripsack_kernel::block::{self, Style};
 use gripsack_kernel::capture;
 use gripsack_kernel::converge::{self, Command, Cut, End, Event, Fill, Note};
 use gripsack_kernel::deploy::{Kept, Live, Mode};
+use gripsack_kernel::fs_plan;
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -576,12 +578,21 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
                         .as_deref()
                         .and_then(Path::file_name)
                         .ok_or(io::ErrorKind::InvalidData)?;
-                    match self
-                        .fs
-                        .rename_noreplace(dir, &place.name, dir, &Name::new(leaf)?)
-                    {
+                    let mut slots = Slots::new();
+                    let home_slot = slots.push_dir(dir)?;
+                    let live_slot = slots.push_name(place.name.clone())?;
+                    let aside_slot = slots.push_name(Name::new(leaf)?)?;
+                    let ops = [
+                        fs_plan::Op::RenameNoReplace {
+                            src_dir: home_slot,
+                            src_name: live_slot,
+                            dst_dir: home_slot,
+                            dst_name: aside_slot,
+                        },
+                        fs_plan::Op::SyncDir { dir: home_slot },
+                    ];
+                    match fs_exec::run(self.fs, &ops, &[home_slot], &mut slots) {
                         Ok(()) => {
-                            self.fs.sync_dir(dir)?;
                             phase = P::MovedAndSynced;
                         }
                         Err(error)

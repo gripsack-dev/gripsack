@@ -1105,10 +1105,10 @@ def ActionDrifted : deploy.Action → Prop
   | .Drift | .Unrestored _ => True
   | .Nothing | .Install | .Displace | .Remove | .Restore _ => False
 
-def SettleSpec (xs : List deploy.Action) (r : deploy.Settle) : Prop :=
-  (r = .Repair ↔ ∃ a ∈ xs, ActionWrites a) ∧
-  (r = .Drifted ↔ (∀ a ∈ xs, ¬ ActionWrites a) ∧ ∃ a ∈ xs, ActionDrifted a) ∧
-  (r = .Unchanged ↔ ∀ a ∈ xs, a = .Nothing)
+def SettleSpec (xs : List deploy.Action) (missing : Bool) (r : deploy.Settle) : Prop :=
+  (r = .Repair ↔ missing = true ∨ ∃ a ∈ xs, ActionWrites a) ∧
+  (r = .Drifted ↔ missing = false ∧ (∀ a ∈ xs, ¬ ActionWrites a) ∧ ∃ a ∈ xs, ActionDrifted a) ∧
+  (r = .Unchanged ↔ missing = false ∧ ∀ a ∈ xs, a = .Nothing)
 
 private theorem action_cases (a : deploy.Action) :
     ActionWrites a ∨ ActionDrifted a ∨ a = .Nothing := by
@@ -1118,7 +1118,7 @@ theorem settle_loop_spec (actions : Slice deploy.Action) (i : Usize) (drifted : 
     (hi : i.val ≤ actions.val.length)
     (hnowrite : ∀ a ∈ actions.val.take i.val, ¬ ActionWrites a)
     (hdrift : drifted = true ↔ ∃ a ∈ actions.val.take i.val, ActionDrifted a) :
-    deploy.settle_loop i actions drifted ⦃ r => SettleSpec actions.val r ⦄ := by
+    deploy.settle_loop i actions drifted ⦃ r => SettleSpec actions.val false r ⦄ := by
   unfold deploy.settle_loop
   apply loop.spec_decr_nat
     (fun s : Usize × Bool => actions.val.length - s.1.val)
@@ -1203,9 +1203,13 @@ theorem settle_loop_spec (actions : Slice deploy.Action) (i : Usize) (drifted : 
   · exact ⟨hi, hnowrite, hdrift⟩
 
 /-- claim: DEP-48 -/
-theorem settle_spec (actions : Slice deploy.Action) :
-    deploy.settle actions ⦃ r => SettleSpec actions.val r ⦄ := by
+theorem settle_spec (actions : Slice deploy.Action) (missing_current_objects : Bool) :
+    deploy.settle actions missing_current_objects ⦃ r => SettleSpec actions.val missing_current_objects r ⦄ := by
   unfold deploy.settle
-  exact settle_loop_spec actions 0#usize false (by simp) (by simp) (by simp)
+  cases missing_current_objects with
+  | true => simp [SettleSpec]
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    exact settle_loop_spec actions 0#usize false (by simp) (by simp) (by simp)
 
 end Gripsack.Kernel.Deploy
