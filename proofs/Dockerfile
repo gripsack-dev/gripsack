@@ -19,7 +19,7 @@ COPY crates/gripsack-kernel ./crates/gripsack-kernel
 COPY proofs ./proofs
 # Reuse the prebuilt mathlib/Aeneas packages from /work/proofs/.lake/packages
 # so `lake build` inside the gate runs completely offline.
-RUN mkdir -p /work/repo/proofs/.lake \
+RUN mkdir -p /work/repo/proofs/.lake/build \
     && ln -s /work/proofs/.lake/packages /work/repo/proofs/.lake/packages
 
 CMD ["cargo-tauten", "proofs"]

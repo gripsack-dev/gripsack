@@ -52,6 +52,8 @@ RUN set -e; \
     mv /tmp/ca/*/cargo-auditable /usr/local/bin/cargo-auditable; \
     rm -rf /tmp/ca /tmp/ca.tar.xz
 WORKDIR /app
+COPY scripts/touch_changed.sh /usr/local/bin/touch-changed
+RUN chmod +x /usr/local/bin/touch-changed
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 # Fuzzing shares Cargo.lock with production, including decoder dependencies.
@@ -64,23 +66,30 @@ COPY fuzz ./fuzz
 # gate is live. Pinned by immutable GHCR image digest.
 FROM ghcr.io/tauten-dev/tauten-cli:v2.0.3@sha256:2bce52a86e7335f6cb2769316603dff5201d0f771327d10d05dca20efd93ff79 AS tauten
 WORKDIR /app
+COPY scripts/touch_changed.sh /usr/local/bin/touch-changed
+RUN chmod +x /usr/local/bin/touch-changed
 COPY Cargo.toml Cargo.lock tauten.v2.toml tauten-persisted.lock ./
 COPY crates ./crates
 COPY fuzz ./fuzz
 COPY tests/tauten-planted ./tests/tauten-planted
 RUN --mount=type=cache,id=gripsack-tauten-cargo-registry,target=/root/.cargo/registry \
     --mount=type=cache,id=gripsack-tauten-v2-target,target=/app/target/tauten-v2,sharing=locked \
-    find crates fuzz -type f -exec touch {} + \
+    touch-changed --prepare /app/target/tauten-v2/.src-hashes \
+        --trigger Cargo.toml --trigger Cargo.lock --trigger tauten.v2.toml --trigger tauten-persisted.lock \
+        -- crates fuzz \
     && cargo-tauten check --target-dir /app/target/tauten-v2 \
+    && touch-changed --commit /app/target/tauten-v2/.src-hashes \
     && touch /tmp/tauten-ok
 RUN --mount=type=cache,id=gripsack-tauten-planted-target,target=/app/target/tauten-planted,sharing=locked \
-    sh -c 'cd /app/tests/tauten-planted && find . -name "*.rs" -exec touch {} + && status=0; cargo-tauten check --json --target-dir /app/target/tauten-planted > /tmp/planted.json || status=$?; printf "%s\n" "$status" > /tmp/planted.status'
+    sh -c 'cd /app/tests/tauten-planted && touch-changed --prepare /app/target/tauten-planted/.src-hashes -- . && status=0; cargo-tauten check --json --target-dir /app/target/tauten-planted > /tmp/planted.json || status=$?; touch-changed --commit /app/target/tauten-planted/.src-hashes; printf "%s\n" "$status" > /tmp/planted.status'
 
 # Cargo fingerprints local crates by source mtime. The target directories are
 # shared cache mounts (plan/0057 D1) and BuildKit reuses COPY layers with their
 # original mtimes, so another branch's newer build of the same crate could
-# look fresh. Every cached cargo step first touches the local sources: our
-# crates always rebuild; only registry dependencies come from the cache.
+# look fresh. `touch-changed` (#865) hashes local sources against a stamp in
+# the target cache mount and bumps mtimes only for added/changed/deleted files,
+# so unchanged crates reuse cached artifacts across edits and `test` -> `bin`
+# while branch switches never reuse stale builds.
 # The target mounts are `sharing=locked`: two gates (or two branches) building
 # at once used to write the same target directory concurrently, which produced
 # spurious failures and could let a gate run another build's binaries. Locked
@@ -94,17 +103,21 @@ COPY tests ./tests
 COPY --from=tauten /tmp/tauten-ok /tmp/planted.json /tmp/planted.status /tmp/tauten/
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
-    find crates -type f -exec touch {} + \
+    touch-changed --prepare /app/target/.src-hashes-test \
+        --trigger Cargo.toml --trigger Cargo.lock -- crates \
     && cargo fmt --check \
     && cargo clippy --locked --workspace --all-targets -- -D warnings \
-    && cargo test --locked
+    && cargo test --locked \
+    && touch-changed --commit /app/target/.src-hashes-test /app/target/.src-hashes-bin
 # The optional installer has its own dependency lock, but not an optional gate.
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
-    find crates tools/conda-helper -type f -exec touch {} + \
+    touch-changed --prepare /app/target/.src-hashes-conda-test \
+        --trigger crates/gripsack-engine/src/fetch/conda/protocol.rs -- tools/conda-helper \
     && cargo fmt --manifest-path tools/conda-helper/Cargo.toml --all --check \
     && CARGO_TARGET_DIR=/app/target cargo clippy --locked --manifest-path tools/conda-helper/Cargo.toml --all-targets -- -D warnings \
-    && CARGO_TARGET_DIR=/app/target cargo test --locked --manifest-path tools/conda-helper/Cargo.toml --all-targets
+    && CARGO_TARGET_DIR=/app/target cargo test --locked --manifest-path tools/conda-helper/Cargo.toml --all-targets \
+    && touch-changed --commit /app/target/.src-hashes-conda-test /app/target/.src-hashes-conda-bin
 # CI-only script and spec changes must not invalidate Rust compilation layers.
 # check_architecture.py reads each crate's third-party list from architecture.md
 # and verifies `tauten.v2.toml`.
@@ -136,9 +149,14 @@ RUN apk add --no-cache binutils build-base cmake perl linux-headers xz-dev bzip2
 COPY tools/conda-helper ./tools/conda-helper
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
-    find crates tools/conda-helper -type f -exec touch {} + \
+    touch-changed --prepare /app/target/.src-hashes-bin \
+        --trigger Cargo.toml --trigger Cargo.lock -- crates \
+    && touch-changed --prepare /app/target/.src-hashes-conda-bin \
+        --trigger crates/gripsack-engine/src/fetch/conda/protocol.rs -- tools/conda-helper \
     && cargo build --locked -p gripsack \
     && CARGO_TARGET_DIR=/app/target cargo build --locked --manifest-path tools/conda-helper/Cargo.toml \
+    && touch-changed --commit /app/target/.src-hashes-bin \
+    && touch-changed --commit /app/target/.src-hashes-conda-bin \
     && mkdir -p /app/e2e-bin \
     && objcopy --strip-debug /app/target/debug/grip /app/e2e-bin/grip \
     && objcopy --strip-debug /app/target/debug/gripsack-conda /app/e2e-bin/gripsack-conda
@@ -228,8 +246,10 @@ FROM builder AS release
 # and the binary is copied out of the mount so the image carries it.
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-release,target=/app/target,sharing=locked \
-    find crates -type f -exec touch {} + \
+    touch-changed --prepare /app/target/.src-hashes-release \
+        --trigger Cargo.toml --trigger Cargo.lock -- crates \
     && cargo auditable build --release --locked -p gripsack \
+    && touch-changed --commit /app/target/.src-hashes-release \
     && strip target/release/grip \
     && mkdir -p /app/release-bin \
     && cp target/release/grip /app/release-bin/grip
