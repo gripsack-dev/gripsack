@@ -27,10 +27,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:admission-ignores-area": "fnv1a64:aa0e076899a0362e",
-        "exact:admission-ignores-digest": "fnv1a64:aa0e076899a0362e",
+        "exact:admission-ignores-area": "fnv1a64:d5a751afe6103a4b",
+        "exact:admission-ignores-digest": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -464,8 +464,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:85ed3b4fe6438598",
-        "exact:admission-ignores-area": "fnv1a64:aa0e076899a0362e",
-        "exact:admission-ignores-digest": "fnv1a64:aa0e076899a0362e",
+        "exact:admission-ignores-area": "fnv1a64:d5a751afe6103a4b",
+        "exact:admission-ignores-digest": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -892,7 +892,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -929,7 +929,7 @@
             "Gripsack.Kernel.Admission.decide_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         },
         {
           "mutant": "admission-ignores-digest",
@@ -938,7 +938,7 @@
             "Gripsack.Kernel.Admission.decide_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -964,12 +964,12 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:capture-before-intent-sync": "fnv1a64:aa0e076899a0362e",
-        "exact:capture-replan-after-collision": "fnv1a64:aa0e076899a0362e",
-        "exact:capture-resume-occupied": "fnv1a64:aa0e076899a0362e",
-        "exact:capture-without-consent": "fnv1a64:aa0e076899a0362e",
+        "exact:capture-before-intent-sync": "fnv1a64:d5a751afe6103a4b",
+        "exact:capture-replan-after-collision": "fnv1a64:d5a751afe6103a4b",
+        "exact:capture-resume-occupied": "fnv1a64:d5a751afe6103a4b",
+        "exact:capture-without-consent": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:capture.Command": "fnv1a64:968e219ecdc72f8a",
         "lean:capture.Phase": "fnv1a64:30e3cf5fdacf751e",
@@ -996,10 +996,10 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:d62a4c23a06e806b",
-        "exact:capture-before-intent-sync": "fnv1a64:aa0e076899a0362e",
-        "exact:capture-replan-after-collision": "fnv1a64:aa0e076899a0362e",
-        "exact:capture-resume-occupied": "fnv1a64:aa0e076899a0362e",
-        "exact:capture-without-consent": "fnv1a64:aa0e076899a0362e",
+        "exact:capture-before-intent-sync": "fnv1a64:d5a751afe6103a4b",
+        "exact:capture-replan-after-collision": "fnv1a64:d5a751afe6103a4b",
+        "exact:capture-resume-occupied": "fnv1a64:d5a751afe6103a4b",
+        "exact:capture-without-consent": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:capture.Command": "fnv1a64:968e219ecdc72f8a",
@@ -1019,7 +1019,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -1056,7 +1056,7 @@
             "Gripsack.Kernel.Capture.step_authority"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         },
         {
           "mutant": "capture-without-consent",
@@ -1065,7 +1065,7 @@
             "Gripsack.Kernel.Capture.step_authority"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         },
         {
           "mutant": "capture-replan-after-collision",
@@ -1074,7 +1074,7 @@
             "Gripsack.Kernel.Capture.step_spent"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         },
         {
           "mutant": "capture-resume-occupied",
@@ -1083,7 +1083,7 @@
             "Gripsack.Kernel.Capture.step_spent"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -1105,9 +1105,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:slot-reuses-occupied": "fnv1a64:aa0e076899a0362e",
+        "exact:slot-reuses-occupied": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -1529,7 +1529,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:78ae5c0f5f9ae19b",
-        "exact:slot-reuses-occupied": "fnv1a64:aa0e076899a0362e",
+        "exact:slot-reuses-occupied": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -1944,7 +1944,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -1981,7 +1981,7 @@
             "Gripsack.Kernel.Converge.slot_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -2004,9 +2004,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:clear-before-sync": "fnv1a64:aa0e076899a0362e",
+        "exact:clear-before-sync": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -2439,7 +2439,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:27536af417c47efc",
-        "exact:clear-before-sync": "fnv1a64:aa0e076899a0362e",
+        "exact:clear-before-sync": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -2865,7 +2865,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -2902,7 +2902,7 @@
             "Gripsack.Kernel.Converge.step_clears_after_sync"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -2924,9 +2924,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:record-unacknowledged": "fnv1a64:aa0e076899a0362e",
+        "exact:record-unacknowledged": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -3347,7 +3347,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:9b3c67cc825a6258",
-        "exact:record-unacknowledged": "fnv1a64:aa0e076899a0362e",
+        "exact:record-unacknowledged": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -3761,7 +3761,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -3798,7 +3798,7 @@
             "Gripsack.Kernel.Converge.record_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -3822,10 +3822,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:block-cut-unrecorded": "fnv1a64:aa0e076899a0362e",
-        "exact:forsake-unrecorded": "fnv1a64:aa0e076899a0362e",
+        "exact:block-cut-unrecorded": "fnv1a64:d5a751afe6103a4b",
+        "exact:forsake-unrecorded": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -4248,8 +4248,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:7008beb259e75f15",
-        "exact:block-cut-unrecorded": "fnv1a64:aa0e076899a0362e",
-        "exact:forsake-unrecorded": "fnv1a64:aa0e076899a0362e",
+        "exact:block-cut-unrecorded": "fnv1a64:d5a751afe6103a4b",
+        "exact:forsake-unrecorded": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -4665,7 +4665,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -4702,7 +4702,7 @@
             "Gripsack.Kernel.Converge.step_records_before_leaving"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         },
         {
           "mutant": "block-cut-unrecorded",
@@ -4711,7 +4711,7 @@
             "Gripsack.Kernel.Converge.step_records_before_leaving"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -4733,9 +4733,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:cooldown-relaxes-unknown": "fnv1a64:aa0e076899a0362e",
+        "exact:cooldown-relaxes-unknown": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:cooldown.replace": "fnv1a64:0612d57f0ca4dcdb",
         "mutant:cooldown-relaxes-unknown": "fnv1a64:3b1421d3f287344c",
@@ -4757,7 +4757,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:ee5e801db7e10ea7",
-        "exact:cooldown-relaxes-unknown": "fnv1a64:aa0e076899a0362e",
+        "exact:cooldown-relaxes-unknown": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:cooldown.replace": "fnv1a64:0612d57f0ca4dcdb",
@@ -4772,7 +4772,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -4809,7 +4809,7 @@
             "Gripsack.Kernel.Cooldown.replace_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -4831,9 +4831,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:area-copy-shared": "fnv1a64:aa0e076899a0362e",
+        "exact:area-copy-shared": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -5251,7 +5251,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:671227e7d0932df1",
-        "exact:area-copy-shared": "fnv1a64:aa0e076899a0362e",
+        "exact:area-copy-shared": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -5662,7 +5662,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -5699,7 +5699,7 @@
             "Gripsack.Kernel.Deploy.area_shared_iff_link"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -5721,9 +5721,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:private-reads-one-class": "fnv1a64:aa0e076899a0362e",
+        "exact:private-reads-one-class": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -6141,7 +6141,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:54ef5966ee24dbee",
-        "exact:private-reads-one-class": "fnv1a64:aa0e076899a0362e",
+        "exact:private-reads-one-class": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -6552,7 +6552,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -6589,7 +6589,7 @@
             "Gripsack.Kernel.Deploy.private_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -6611,9 +6611,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:landing-widens": "fnv1a64:aa0e076899a0362e",
+        "exact:landing-widens": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -7031,7 +7031,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:93196285d9b9f626",
-        "exact:landing-widens": "fnv1a64:aa0e076899a0362e",
+        "exact:landing-widens": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -7442,7 +7442,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -7479,7 +7479,7 @@
             "Gripsack.Kernel.Deploy.landing_never_widens"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -7501,9 +7501,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:install-keeps-bits": "fnv1a64:aa0e076899a0362e",
+        "exact:install-keeps-bits": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -7921,7 +7921,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:41ce2498f68cb0f1",
-        "exact:install-keeps-bits": "fnv1a64:aa0e076899a0362e",
+        "exact:install-keeps-bits": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -8332,7 +8332,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -8369,7 +8369,7 @@
             "Gripsack.Kernel.Deploy.written_is_the_entry"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -8391,9 +8391,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:adoption-keeps-other-write": "fnv1a64:aa0e076899a0362e",
+        "exact:adoption-keeps-other-write": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -8811,7 +8811,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:0ba711d53e079054",
-        "exact:adoption-keeps-other-write": "fnv1a64:aa0e076899a0362e",
+        "exact:adoption-keeps-other-write": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -9222,7 +9222,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -9259,7 +9259,7 @@
             "Gripsack.Kernel.Deploy.adoption_base_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -9281,9 +9281,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:adoption-treats-managed-as-new": "fnv1a64:aa0e076899a0362e",
+        "exact:adoption-treats-managed-as-new": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -9701,7 +9701,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:3f076d3408271e22",
-        "exact:adoption-treats-managed-as-new": "fnv1a64:aa0e076899a0362e",
+        "exact:adoption-treats-managed-as-new": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -10112,7 +10112,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -10149,7 +10149,7 @@
             "Gripsack.Kernel.Deploy.copy_admission_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -10171,9 +10171,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:adoption-skips-mode-base": "fnv1a64:aa0e076899a0362e",
+        "exact:adoption-skips-mode-base": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -10591,7 +10591,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:71ce2d9055682397",
-        "exact:adoption-skips-mode-base": "fnv1a64:aa0e076899a0362e",
+        "exact:adoption-skips-mode-base": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -11002,7 +11002,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -11039,7 +11039,7 @@
             "Gripsack.Kernel.Deploy.copy_base_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -11061,9 +11061,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:examine-ignores-bits": "fnv1a64:aa0e076899a0362e",
+        "exact:examine-ignores-bits": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -11481,7 +11481,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:6f7f7d13f119b75e",
-        "exact:examine-ignores-bits": "fnv1a64:aa0e076899a0362e",
+        "exact:examine-ignores-bits": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -11892,7 +11892,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -11929,7 +11929,7 @@
             "Gripsack.Kernel.Deploy.identical_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -11951,9 +11951,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:exactly-ignores-bits": "fnv1a64:aa0e076899a0362e",
+        "exact:exactly-ignores-bits": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -12371,7 +12371,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:7e8326f7dbcc1407",
-        "exact:exactly-ignores-bits": "fnv1a64:aa0e076899a0362e",
+        "exact:exactly-ignores-bits": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -12782,7 +12782,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -12819,7 +12819,7 @@
             "Gripsack.Kernel.Deploy.exactly_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -12844,10 +12844,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:decide-drift-installs": "fnv1a64:aa0e076899a0362e",
-        "exact:restored-unrecognized": "fnv1a64:aa0e076899a0362e",
+        "exact:decide-drift-installs": "fnv1a64:d5a751afe6103a4b",
+        "exact:restored-unrecognized": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -13266,8 +13266,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:0b24cf29db3851de",
-        "exact:decide-drift-installs": "fnv1a64:aa0e076899a0362e",
-        "exact:restored-unrecognized": "fnv1a64:aa0e076899a0362e",
+        "exact:decide-drift-installs": "fnv1a64:d5a751afe6103a4b",
+        "exact:restored-unrecognized": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -13679,7 +13679,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -13717,7 +13717,7 @@
             "Gripsack.Kernel.Deploy.decide_writes_only"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         },
         {
           "mutant": "restored-unrecognized",
@@ -13726,7 +13726,7 @@
             "Gripsack.Kernel.Deploy.decide_idempotent"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -13748,9 +13748,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:adoption-skips-preimage-check": "fnv1a64:aa0e076899a0362e",
+        "exact:adoption-skips-preimage-check": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -14171,7 +14171,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:9ca1769893f6bb9c",
-        "exact:adoption-skips-preimage-check": "fnv1a64:aa0e076899a0362e",
+        "exact:adoption-skips-preimage-check": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -14585,7 +14585,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -14622,7 +14622,7 @@
             "Gripsack.Kernel.Converge.switch_action_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -14644,9 +14644,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:known-at-a-block": "fnv1a64:aa0e076899a0362e",
+        "exact:known-at-a-block": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -15064,7 +15064,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:c5d5609f8a052cf1",
-        "exact:known-at-a-block": "fnv1a64:aa0e076899a0362e",
+        "exact:known-at-a-block": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -15475,7 +15475,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -15512,7 +15512,7 @@
             "Gripsack.Kernel.Deploy.known_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -15534,9 +15534,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:carry-drops-displaced": "fnv1a64:aa0e076899a0362e",
+        "exact:carry-drops-displaced": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -15954,7 +15954,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:8f0e2dbc8d04d3ef",
-        "exact:carry-drops-displaced": "fnv1a64:aa0e076899a0362e",
+        "exact:carry-drops-displaced": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -16365,7 +16365,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -16402,7 +16402,7 @@
             "Gripsack.Kernel.Deploy.carry_keeps_displaced"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -16425,9 +16425,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:settle-drift-repairs": "fnv1a64:aa0e076899a0362e",
+        "exact:settle-drift-repairs": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -16860,7 +16860,7 @@
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Deploy.lean": "fnv1a64:1393e574abdf575d",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -16882,7 +16882,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:85380a2816bb96da",
-        "exact:settle-drift-repairs": "fnv1a64:aa0e076899a0362e",
+        "exact:settle-drift-repairs": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -17318,7 +17318,7 @@
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Deploy.lean": "fnv1a64:1393e574abdf575d",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -17330,7 +17330,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -17367,7 +17367,7 @@
             "Gripsack.Kernel.Deploy.settle_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -17389,9 +17389,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:same-ignores-rest": "fnv1a64:aa0e076899a0362e",
+        "exact:same-ignores-rest": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -17810,7 +17810,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:864a8d96a36cdb10",
-        "exact:same-ignores-rest": "fnv1a64:aa0e076899a0362e",
+        "exact:same-ignores-rest": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -18222,7 +18222,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -18259,7 +18259,7 @@
             "Gripsack.Kernel.Deploy.same_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -18282,9 +18282,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:generation-duplicate": "fnv1a64:aa0e076899a0362e",
+        "exact:generation-duplicate": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -18363,7 +18363,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:f10f789da0ac682a",
-        "exact:generation-duplicate": "fnv1a64:aa0e076899a0362e",
+        "exact:generation-duplicate": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -18435,7 +18435,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -18472,31 +18472,31 @@
             "Gripsack.Kernel.strictly_ascending_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
     {
       "crate": "gripsack-kernel",
       "file": "crates/gripsack-kernel/src/glob.rs",
-      "function": "matches",
-      "lean": "gripsack_kernel.glob.matches",
+      "function": "step",
+      "lean": "gripsack_kernel.glob.step",
       "theorems": [
-        "Gripsack.Kernel.Glob.matches_total"
+        "Gripsack.Kernel.Glob.step_spec"
       ],
-      "total": "Gripsack.Kernel.Glob.matches_total",
+      "total": "Gripsack.Kernel.Glob.step_spec",
       "subsumes": [
         "TAU-N001",
         "TAU-P003"
       ],
       "mutants": [
-        "glob-star-stalls"
+        "glob-qmark-literal"
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:glob-star-stalls": "fnv1a64:aa0e076899a0362e",
+        "exact:glob-qmark-literal": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:glob.Step": "fnv1a64:201e7a8813eb2d5b",
         "lean:glob.matches": "fnv1a64:1ef827923c0b616e",
@@ -18506,8 +18506,8 @@
         "lean:glob.only_stars_loop": "fnv1a64:008117767486bd96",
         "lean:glob.only_stars_loop.body": "fnv1a64:2fca3a52cf7b028a",
         "lean:glob.step": "fnv1a64:28cfa40df489c55b",
-        "mutant:glob-star-stalls": "fnv1a64:5de5cb4a50d3fbae",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "mutant:glob-qmark-literal": "fnv1a64:7524a2fe314db23f",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
         "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
         "proofs:proofs/extract.sh": "fnv1a64:2a1c33dd4f555f7b",
@@ -18524,8 +18524,8 @@
         "toolchain": "fnv1a64:13cab1cff7dcab7d"
       },
       "check_inputs": {
-        "claim": "fnv1a64:134dbeccceeea3cd",
-        "exact:glob-star-stalls": "fnv1a64:aa0e076899a0362e",
+        "claim": "fnv1a64:2c0760e414ae6001",
+        "exact:glob-qmark-literal": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:glob.Step": "fnv1a64:201e7a8813eb2d5b",
@@ -18538,8 +18538,8 @@
         "lean:glob.step": "fnv1a64:28cfa40df489c55b",
         "manifest:Cargo.toml": "fnv1a64:5838f6a706b9e1fe",
         "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:3204713fa062b7d1",
-        "mutant:glob-star-stalls": "fnv1a64:5de5cb4a50d3fbae",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "mutant:glob-qmark-literal": "fnv1a64:7524a2fe314db23f",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
         "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
         "proofs:proofs/extract.sh": "fnv1a64:2a1c33dd4f555f7b",
@@ -18547,7 +18547,125 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
+        "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
+        "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
+        "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
+        "rust:crates/gripsack-kernel/src/admission.rs": "fnv1a64:49cebdeaff285adf",
+        "rust:crates/gripsack-kernel/src/block.rs": "fnv1a64:34eefbbe72d5595e",
+        "rust:crates/gripsack-kernel/src/capture.rs": "fnv1a64:195cf8643f0c98ff",
+        "rust:crates/gripsack-kernel/src/convenience.rs": "fnv1a64:6a5f57b22699a93f",
+        "rust:crates/gripsack-kernel/src/converge.rs": "fnv1a64:99b90ab5e45b1a94",
+        "rust:crates/gripsack-kernel/src/cooldown.rs": "fnv1a64:387bd82113f16936",
+        "rust:crates/gripsack-kernel/src/deploy.rs": "fnv1a64:76149867c94610d6",
+        "rust:crates/gripsack-kernel/src/generation.rs": "fnv1a64:2c78e80ba25c89d8",
+        "rust:crates/gripsack-kernel/src/glob.rs": "fnv1a64:6fe7cc6f1969fd00",
+        "rust:crates/gripsack-kernel/src/ids.rs": "fnv1a64:1ffafce24d8b88dd",
+        "rust:crates/gripsack-kernel/src/layer.rs": "fnv1a64:939662838e8aac5e",
+        "rust:crates/gripsack-kernel/src/lib.rs": "fnv1a64:3d3bf73e36d885bc",
+        "rust:crates/gripsack-kernel/src/lock.rs": "fnv1a64:7b3a424db4dcc562",
+        "rust:crates/gripsack-kernel/src/mirror.rs": "fnv1a64:3e60031f2d62428a",
+        "rust:crates/gripsack-kernel/src/parts.rs": "fnv1a64:860f373e42e8fd4f",
+        "rust:crates/gripsack-kernel/src/prefix.rs": "fnv1a64:ab4a6e17fc9d3f24",
+        "rust:crates/gripsack-kernel/src/publication.rs": "fnv1a64:95fe1c45dc570386",
+        "rust:crates/gripsack-kernel/src/repair.rs": "fnv1a64:b19fae3d6ef46a5f",
+        "rust:crates/gripsack-kernel/src/retention.rs": "fnv1a64:6f60cabb354c800b",
+        "rust:crates/gripsack-kernel/src/script_notice.rs": "fnv1a64:425d7dc0ae551df5",
+        "rust:crates/gripsack-kernel/src/select.rs": "fnv1a64:2f87ea71fa6f2c25",
+        "rust:crates/gripsack-kernel/src/tree.rs": "fnv1a64:d1945f70475426ad",
+        "rust:crates/gripsack-kernel/src/version.rs": "fnv1a64:8d483038152a53cf",
+        "toolchain": "fnv1a64:13cab1cff7dcab7d"
+      },
+      "mutant_results": [
+        {
+          "mutant": "glob-qmark-literal",
+          "status": "killed",
+          "broken": [
+            "Gripsack.Kernel.Glob.step_spec"
+          ],
+          "source": "observed",
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
+        }
+      ]
+    },
+    {
+      "crate": "gripsack-kernel",
+      "file": "crates/gripsack-kernel/src/glob.rs",
+      "function": "matches",
+      "lean": "gripsack_kernel.glob.matches",
+      "theorems": [
+        "Gripsack.Kernel.Glob.matches_iff",
+        "Gripsack.Kernel.Glob.matches_total"
+      ],
+      "total": "Gripsack.Kernel.Glob.matches_iff",
+      "subsumes": [
+        "TAU-N001",
+        "TAU-P003"
+      ],
+      "mutants": [
+        "glob-star-stalls",
+        "glob-star-no-backtrack"
+      ],
+      "outcome": "proved",
+      "badge": "proved",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
+      "inputs": {
+        "exact:glob-star-no-backtrack": "fnv1a64:d5a751afe6103a4b",
+        "exact:glob-star-stalls": "fnv1a64:d5a751afe6103a4b",
+        "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
+        "lean:glob.Step": "fnv1a64:201e7a8813eb2d5b",
+        "lean:glob.matches": "fnv1a64:1ef827923c0b616e",
+        "lean:glob.matches_loop": "fnv1a64:23d4421342c31c72",
+        "lean:glob.matches_loop.body": "fnv1a64:e609cf7e3416ac5c",
+        "lean:glob.only_stars": "fnv1a64:e471d2b8b046fa91",
+        "lean:glob.only_stars_loop": "fnv1a64:008117767486bd96",
+        "lean:glob.only_stars_loop.body": "fnv1a64:2fca3a52cf7b028a",
+        "lean:glob.step": "fnv1a64:28cfa40df489c55b",
+        "mutant:glob-star-no-backtrack": "fnv1a64:30d35deed2b09e49",
+        "mutant:glob-star-stalls": "fnv1a64:840e9346fa07d13f",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
+        "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
+        "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
+        "proofs:proofs/extract.sh": "fnv1a64:2a1c33dd4f555f7b",
+        "proofs:proofs/gate.sh": "fnv1a64:2654dafbdb0ea2c1",
+        "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
+        "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
+        "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
+        "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
+        "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
+        "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
+        "tool:aeneas": "aeneas nightly-2026.11.07-c5eb4a2",
+        "tool:charon": "0.1.313 (8cae8fd1905946de61147a65ecdd7122cc6b491b)",
+        "tool:lean": "Lean (version 4.35.0, x86_64-unknown-linux-gnu, commit eb6cafb7290e8bd5f2937522d8d804f58f02bafc, Release)",
+        "toolchain": "fnv1a64:13cab1cff7dcab7d"
+      },
+      "check_inputs": {
+        "claim": "fnv1a64:292dd0509fd7fa94",
+        "exact:glob-star-no-backtrack": "fnv1a64:d5a751afe6103a4b",
+        "exact:glob-star-stalls": "fnv1a64:d5a751afe6103a4b",
+        "gate": "fnv1a64:2e889af6926a01aa",
+        "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
+        "lean:glob.Step": "fnv1a64:201e7a8813eb2d5b",
+        "lean:glob.matches": "fnv1a64:1ef827923c0b616e",
+        "lean:glob.matches_loop": "fnv1a64:23d4421342c31c72",
+        "lean:glob.matches_loop.body": "fnv1a64:e609cf7e3416ac5c",
+        "lean:glob.only_stars": "fnv1a64:e471d2b8b046fa91",
+        "lean:glob.only_stars_loop": "fnv1a64:008117767486bd96",
+        "lean:glob.only_stars_loop.body": "fnv1a64:2fca3a52cf7b028a",
+        "lean:glob.step": "fnv1a64:28cfa40df489c55b",
+        "manifest:Cargo.toml": "fnv1a64:5838f6a706b9e1fe",
+        "manifest:crates/gripsack-kernel/Cargo.toml": "fnv1a64:3204713fa062b7d1",
+        "mutant:glob-star-no-backtrack": "fnv1a64:30d35deed2b09e49",
+        "mutant:glob-star-stalls": "fnv1a64:840e9346fa07d13f",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
+        "proofs:proofs/Dockerfile": "fnv1a64:469edf33d82cb4a5",
+        "proofs:proofs/claims.sh": "fnv1a64:6eab22f985de7067",
+        "proofs:proofs/extract.sh": "fnv1a64:2a1c33dd4f555f7b",
+        "proofs:proofs/gate.sh": "fnv1a64:2654dafbdb0ea2c1",
+        "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
+        "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
+        "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -18581,10 +18699,19 @@
           "mutant": "glob-star-stalls",
           "status": "killed",
           "broken": [
-            "Gripsack.Kernel.Glob.matches_total"
+            "Gripsack.Kernel.Glob.matches_iff"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
+        },
+        {
+          "mutant": "glob-star-no-backtrack",
+          "status": "killed",
+          "broken": [
+            "Gripsack.Kernel.Glob.matches_iff"
+          ],
+          "source": "observed",
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -18607,9 +18734,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:layer-crosses-group-boundary": "fnv1a64:aa0e076899a0362e",
+        "exact:layer-crosses-group-boundary": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:ids.DIGEST_BYTES": "fnv1a64:35fc7756bc2f9986",
         "lean:ids.Digest": "fnv1a64:6a80d0ff8d0f85bc",
@@ -18648,7 +18775,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:b0f829cff98f0320",
-        "exact:layer-crosses-group-boundary": "fnv1a64:aa0e076899a0362e",
+        "exact:layer-crosses-group-boundary": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:ids.DIGEST_BYTES": "fnv1a64:35fc7756bc2f9986",
@@ -18680,7 +18807,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -18717,7 +18844,7 @@
             "Gripsack.Kernel.Layer.grouped_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -18739,9 +18866,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:layer-earliest-layer": "fnv1a64:aa0e076899a0362e",
+        "exact:layer-earliest-layer": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
         "lean:generation.GenerationId.checked_next": "fnv1a64:7b4bc745c43d0b5b",
@@ -18788,7 +18915,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:b2e744f804227e4d",
-        "exact:layer-earliest-layer": "fnv1a64:aa0e076899a0362e",
+        "exact:layer-earliest-layer": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
@@ -18828,7 +18955,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -18865,7 +18992,7 @@
             "Gripsack.Kernel.Layer.later_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -18887,9 +19014,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:pin-publishes-after-first-refusal": "fnv1a64:aa0e076899a0362e",
+        "exact:pin-publishes-after-first-refusal": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -18957,7 +19084,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:dee67d41bedd47e5",
-        "exact:pin-publishes-after-first-refusal": "fnv1a64:aa0e076899a0362e",
+        "exact:pin-publishes-after-first-refusal": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -19018,7 +19145,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -19055,7 +19182,7 @@
             "Gripsack.Kernel.Lock.publish_pin_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -19078,10 +19205,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:lock-complete-moves": "fnv1a64:aa0e076899a0362e",
-        "exact:lock-update-moves-unnamed": "fnv1a64:aa0e076899a0362e",
+        "exact:lock-complete-moves": "fnv1a64:d5a751afe6103a4b",
+        "exact:lock-update-moves-unnamed": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -19150,8 +19277,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:85c43e56e0f4148c",
-        "exact:lock-complete-moves": "fnv1a64:aa0e076899a0362e",
-        "exact:lock-update-moves-unnamed": "fnv1a64:aa0e076899a0362e",
+        "exact:lock-complete-moves": "fnv1a64:d5a751afe6103a4b",
+        "exact:lock-update-moves-unnamed": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -19213,7 +19340,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -19250,7 +19377,7 @@
             "Gripsack.Kernel.Lock.moves_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         },
         {
           "mutant": "lock-complete-moves",
@@ -19259,7 +19386,7 @@
             "Gripsack.Kernel.Lock.moves_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -19281,9 +19408,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:lock-keeps-a-changed-spec": "fnv1a64:aa0e076899a0362e",
+        "exact:lock-keeps-a-changed-spec": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -19716,7 +19843,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:06f0d675eb630f20",
-        "exact:lock-keeps-a-changed-spec": "fnv1a64:aa0e076899a0362e",
+        "exact:lock-keeps-a-changed-spec": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -20142,7 +20269,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -20179,7 +20306,7 @@
             "Gripsack.Kernel.Lock.decide_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -20202,9 +20329,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:lock-drop-is-settled": "fnv1a64:aa0e076899a0362e",
+        "exact:lock-drop-is-settled": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -20272,7 +20399,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:a8a113be9f3a63d9",
-        "exact:lock-drop-is-settled": "fnv1a64:aa0e076899a0362e",
+        "exact:lock-drop-is-settled": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -20333,7 +20460,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -20370,7 +20497,7 @@
             "Gripsack.Kernel.Lock.settled_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -20393,9 +20520,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:lock-unknown-reports-declared": "fnv1a64:aa0e076899a0362e",
+        "exact:lock-unknown-reports-declared": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -20463,7 +20590,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:0941aac1c6f506fc",
-        "exact:lock-unknown-reports-declared": "fnv1a64:aa0e076899a0362e",
+        "exact:lock-unknown-reports-declared": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -20524,7 +20651,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -20562,7 +20689,7 @@
             "Gripsack.Kernel.Lock.unknown_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -20585,9 +20712,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:mirror-prefix-short-by-one": "fnv1a64:aa0e076899a0362e",
+        "exact:mirror-prefix-short-by-one": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.CLOSE_END": "fnv1a64:aeb7cef7662161fe",
@@ -20792,7 +20919,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:8b7a06001783546c",
-        "exact:mirror-prefix-short-by-one": "fnv1a64:aa0e076899a0362e",
+        "exact:mirror-prefix-short-by-one": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -20990,7 +21117,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -21027,7 +21154,7 @@
             "Gripsack.Kernel.Mirror.starts_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -21050,10 +21177,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:sent-gains-a-token": "fnv1a64:aa0e076899a0362e",
-        "exact:sent-keeps-a-token": "fnv1a64:aa0e076899a0362e",
+        "exact:sent-gains-a-token": "fnv1a64:d5a751afe6103a4b",
+        "exact:sent-keeps-a-token": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.CLOSE_END": "fnv1a64:aeb7cef7662161fe",
@@ -21244,8 +21371,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:d0f681f8b8a7fd65",
-        "exact:sent-gains-a-token": "fnv1a64:aa0e076899a0362e",
-        "exact:sent-keeps-a-token": "fnv1a64:aa0e076899a0362e",
+        "exact:sent-gains-a-token": "fnv1a64:d5a751afe6103a4b",
+        "exact:sent-keeps-a-token": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -21429,7 +21556,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -21466,7 +21593,7 @@
             "Gripsack.Kernel.Mirror.sent_never_gains"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         },
         {
           "mutant": "sent-keeps-a-token",
@@ -21475,7 +21602,7 @@
             "Gripsack.Kernel.Mirror.sent_never_gains"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -21497,9 +21624,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:parts-case-sensitive": "fnv1a64:aa0e076899a0362e",
+        "exact:parts-case-sensitive": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -21568,7 +21695,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:6be7bb9dfb0b7456",
-        "exact:parts-case-sensitive": "fnv1a64:aa0e076899a0362e",
+        "exact:parts-case-sensitive": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -21630,7 +21757,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -21667,7 +21794,7 @@
             "Gripsack.Kernel.Parts.same_folded_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -21689,9 +21816,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:parts-prefix-accepted": "fnv1a64:aa0e076899a0362e",
+        "exact:parts-prefix-accepted": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -21760,7 +21887,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:8bc21d4fac5efd8a",
-        "exact:parts-prefix-accepted": "fnv1a64:aa0e076899a0362e",
+        "exact:parts-prefix-accepted": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -21822,7 +21949,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -21859,7 +21986,7 @@
             "Gripsack.Kernel.Parts.leads_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -21882,9 +22009,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:prefix-skip-rewritten": "fnv1a64:aa0e076899a0362e",
+        "exact:prefix-skip-rewritten": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:prefix.Arrival": "fnv1a64:b3e4cf0b53f323e5",
         "lean:prefix.Command": "fnv1a64:db824561733bc97a",
@@ -21914,7 +22041,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:efd03dd7137759e0",
-        "exact:prefix-skip-rewritten": "fnv1a64:aa0e076899a0362e",
+        "exact:prefix-skip-rewritten": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:prefix.Arrival": "fnv1a64:b3e4cf0b53f323e5",
@@ -21937,7 +22064,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -21975,7 +22102,7 @@
             "Gripsack.Kernel.Prefix.skip_iff"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -21997,9 +22124,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:prefix-drop-empty-child": "fnv1a64:aa0e076899a0362e",
+        "exact:prefix-drop-empty-child": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:prefix.Arrival": "fnv1a64:b3e4cf0b53f323e5",
         "lean:prefix.Command": "fnv1a64:db824561733bc97a",
@@ -22029,7 +22156,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:5d16a6c688eb0a06",
-        "exact:prefix-drop-empty-child": "fnv1a64:aa0e076899a0362e",
+        "exact:prefix-drop-empty-child": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:prefix.Arrival": "fnv1a64:b3e4cf0b53f323e5",
@@ -22052,7 +22179,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -22089,7 +22216,7 @@
             "Gripsack.Kernel.Prefix.directories_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -22111,9 +22238,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:prefix-publish-before-dirs": "fnv1a64:aa0e076899a0362e",
+        "exact:prefix-publish-before-dirs": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -22226,7 +22353,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:ce44dfb39fd96e59",
-        "exact:prefix-publish-before-dirs": "fnv1a64:aa0e076899a0362e",
+        "exact:prefix-publish-before-dirs": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -22332,7 +22459,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -22369,7 +22496,7 @@
             "Gripsack.Kernel.Prefix.plan_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -22391,9 +22518,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:publication-allocate-ignores-floor": "fnv1a64:aa0e076899a0362e",
+        "exact:publication-allocate-ignores-floor": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
         "lean:generation.GenerationId.checked_next": "fnv1a64:7b4bc745c43d0b5b",
@@ -22425,7 +22552,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:6134e864398566d5",
-        "exact:publication-allocate-ignores-floor": "fnv1a64:aa0e076899a0362e",
+        "exact:publication-allocate-ignores-floor": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
@@ -22450,7 +22577,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -22487,7 +22614,7 @@
             "Gripsack.Kernel.Publication.allocate_exceeds_floor"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -22509,9 +22636,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:publication-floor-lowered": "fnv1a64:aa0e076899a0362e",
+        "exact:publication-floor-lowered": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
         "lean:generation.GenerationId.checked_next": "fnv1a64:7b4bc745c43d0b5b",
@@ -22543,7 +22670,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:538348c0ad7957ad",
-        "exact:publication-floor-lowered": "fnv1a64:aa0e076899a0362e",
+        "exact:publication-floor-lowered": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:generation.GenerationId": "fnv1a64:f34c983e3ae0b14f",
@@ -22568,7 +22695,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -22605,7 +22732,7 @@
             "Gripsack.Kernel.Publication.floor_never_lowers"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -22627,9 +22754,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:repair-wrong-tree-exchanged": "fnv1a64:aa0e076899a0362e",
+        "exact:repair-wrong-tree-exchanged": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -23062,7 +23189,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:f02f3eea3c553f33",
-        "exact:repair-wrong-tree-exchanged": "fnv1a64:aa0e076899a0362e",
+        "exact:repair-wrong-tree-exchanged": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -23488,7 +23615,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -23525,7 +23652,7 @@
             "Gripsack.Kernel.Repair.decide_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -23548,9 +23675,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:gc-prunes-newest": "fnv1a64:aa0e076899a0362e",
+        "exact:gc-prunes-newest": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -23629,7 +23756,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:8ae15f8f97398400",
-        "exact:gc-prunes-newest": "fnv1a64:aa0e076899a0362e",
+        "exact:gc-prunes-newest": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -23701,7 +23828,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -23738,7 +23865,7 @@
             "Gripsack.Kernel.Retention.newest_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -23760,9 +23887,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:gc-prunes-pending": "fnv1a64:aa0e076899a0362e",
+        "exact:gc-prunes-pending": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -23841,7 +23968,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:f3e875764b23dc25",
-        "exact:gc-prunes-pending": "fnv1a64:aa0e076899a0362e",
+        "exact:gc-prunes-pending": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -23913,7 +24040,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -23950,7 +24077,7 @@
             "Gripsack.Kernel.Retention.retained_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -23973,9 +24100,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:gc-displaced-not-live": "fnv1a64:aa0e076899a0362e",
+        "exact:gc-displaced-not-live": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -24054,7 +24181,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:08272cea4d666ddb",
-        "exact:gc-displaced-not-live": "fnv1a64:aa0e076899a0362e",
+        "exact:gc-displaced-not-live": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -24126,7 +24253,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -24163,7 +24290,7 @@
             "Gripsack.Kernel.Retention.pinned_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -24185,9 +24312,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:gc-roots-ignored": "fnv1a64:aa0e076899a0362e",
+        "exact:gc-roots-ignored": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -24266,7 +24393,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:f7fc2c062982b5ab",
-        "exact:gc-roots-ignored": "fnv1a64:aa0e076899a0362e",
+        "exact:gc-roots-ignored": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -24338,7 +24465,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -24375,7 +24502,7 @@
             "Gripsack.Kernel.Retention.live_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -24398,9 +24525,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:gc-deletes-outside-inventory": "fnv1a64:aa0e076899a0362e",
+        "exact:gc-deletes-outside-inventory": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -24479,7 +24606,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:46222a982573add7",
-        "exact:gc-deletes-outside-inventory": "fnv1a64:aa0e076899a0362e",
+        "exact:gc-deletes-outside-inventory": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -24551,7 +24678,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -24589,7 +24716,7 @@
             "Gripsack.Kernel.Retention.unreferenced_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -24611,9 +24738,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:unknown-script-silenced": "fnv1a64:aa0e076899a0362e",
+        "exact:unknown-script-silenced": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -25046,7 +25173,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:92f155015cf081a7",
-        "exact:unknown-script-silenced": "fnv1a64:aa0e076899a0362e",
+        "exact:unknown-script-silenced": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -25472,7 +25599,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -25509,7 +25636,7 @@
             "Gripsack.Kernel.ScriptNotice.decide_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -25531,9 +25658,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:select-lowercase-overflows": "fnv1a64:aa0e076899a0362e",
+        "exact:select-lowercase-overflows": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.CLOSE_END": "fnv1a64:aeb7cef7662161fe",
@@ -25863,7 +25990,7 @@
         "mutant:select-lowercase-overflows": "fnv1a64:66b97abb23a0f2ef",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -25885,7 +26012,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:4e0f4e18b28ac444",
-        "exact:select-lowercase-overflows": "fnv1a64:aa0e076899a0362e",
+        "exact:select-lowercase-overflows": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -26218,7 +26345,7 @@
         "mutant:select-lowercase-overflows": "fnv1a64:66b97abb23a0f2ef",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -26230,7 +26357,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -26267,7 +26394,7 @@
             "Gripsack.Kernel.Select.lower_total"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -26289,9 +26416,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:select-admits-junk": "fnv1a64:aa0e076899a0362e",
+        "exact:select-admits-junk": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.CLOSE_END": "fnv1a64:aeb7cef7662161fe",
@@ -26621,7 +26748,7 @@
         "mutant:select-admits-junk": "fnv1a64:f351b31e3f856c92",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -26643,7 +26770,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:2294665f9cc62c54",
-        "exact:select-admits-junk": "fnv1a64:aa0e076899a0362e",
+        "exact:select-admits-junk": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -26976,7 +27103,7 @@
         "mutant:select-admits-junk": "fnv1a64:f351b31e3f856c92",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -26988,7 +27115,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -27025,7 +27152,7 @@
             "Gripsack.Kernel.Select.candidate_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -27047,9 +27174,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:select-libc-ignored": "fnv1a64:aa0e076899a0362e",
+        "exact:select-libc-ignored": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.CLOSE_END": "fnv1a64:aeb7cef7662161fe",
@@ -27379,7 +27506,7 @@
         "mutant:select-libc-ignored": "fnv1a64:7c72a42140062b25",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -27401,7 +27528,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:eb3d34c8bf1f2c1b",
-        "exact:select-libc-ignored": "fnv1a64:aa0e076899a0362e",
+        "exact:select-libc-ignored": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -27734,7 +27861,7 @@
         "mutant:select-libc-ignored": "fnv1a64:7c72a42140062b25",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -27746,7 +27873,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -27783,7 +27910,7 @@
             "Gripsack.Kernel.Select.rank_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -27806,9 +27933,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:select-within-skips-last": "fnv1a64:aa0e076899a0362e",
+        "exact:select-within-skips-last": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.CLOSE_END": "fnv1a64:aeb7cef7662161fe",
@@ -28138,7 +28265,7 @@
         "mutant:select-within-skips-last": "fnv1a64:280e83a5f23e489a",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -28160,7 +28287,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:06f8645327d7c869",
-        "exact:select-within-skips-last": "fnv1a64:aa0e076899a0362e",
+        "exact:select-within-skips-last": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -28493,7 +28620,7 @@
         "mutant:select-within-skips-last": "fnv1a64:280e83a5f23e489a",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -28505,7 +28632,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -28543,7 +28670,7 @@
             "Gripsack.Kernel.Select.within_total"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -28566,9 +28693,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:select-subset-not-strict": "fnv1a64:aa0e076899a0362e",
+        "exact:select-subset-not-strict": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.CLOSE_END": "fnv1a64:aeb7cef7662161fe",
@@ -28898,7 +29025,7 @@
         "mutant:select-subset-not-strict": "fnv1a64:bbe2747028ccb96d",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -28920,7 +29047,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:ec914d4c1de70e26",
-        "exact:select-subset-not-strict": "fnv1a64:aa0e076899a0362e",
+        "exact:select-subset-not-strict": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -29253,7 +29380,7 @@
         "mutant:select-subset-not-strict": "fnv1a64:bbe2747028ccb96d",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -29265,7 +29392,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -29302,7 +29429,7 @@
             "Gripsack.Kernel.Select.beats_eq"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -29324,9 +29451,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:select-unbeaten-skips-last": "fnv1a64:aa0e076899a0362e",
+        "exact:select-unbeaten-skips-last": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.CLOSE_END": "fnv1a64:aeb7cef7662161fe",
@@ -29656,7 +29783,7 @@
         "mutant:select-unbeaten-skips-last": "fnv1a64:8a95503e604e7b80",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -29678,7 +29805,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:d33f586438638843",
-        "exact:select-unbeaten-skips-last": "fnv1a64:aa0e076899a0362e",
+        "exact:select-unbeaten-skips-last": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -30011,7 +30138,7 @@
         "mutant:select-unbeaten-skips-last": "fnv1a64:8a95503e604e7b80",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -30023,7 +30150,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -30060,7 +30187,7 @@
             "Gripsack.Kernel.Select.unbeaten_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -30082,9 +30209,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:select-named-skips-last": "fnv1a64:aa0e076899a0362e",
+        "exact:select-named-skips-last": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.CLOSE_END": "fnv1a64:aeb7cef7662161fe",
@@ -30414,7 +30541,7 @@
         "mutant:select-named-skips-last": "fnv1a64:9950f3e48fcd8d02",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -30436,7 +30563,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:555950d5f2dbdff1",
-        "exact:select-named-skips-last": "fnv1a64:aa0e076899a0362e",
+        "exact:select-named-skips-last": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -30769,7 +30896,7 @@
         "mutant:select-named-skips-last": "fnv1a64:9950f3e48fcd8d02",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -30781,7 +30908,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -30818,7 +30945,7 @@
             "Gripsack.Kernel.Select.matching_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -30841,10 +30968,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:select-first-of-several": "fnv1a64:aa0e076899a0362e",
-        "exact:select-many-empty": "fnv1a64:aa0e076899a0362e",
+        "exact:select-first-of-several": "fnv1a64:d5a751afe6103a4b",
+        "exact:select-many-empty": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -31278,7 +31405,7 @@
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Deploy.lean": "fnv1a64:1393e574abdf575d",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -31300,8 +31427,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:03aef26165d6a9b3",
-        "exact:select-first-of-several": "fnv1a64:aa0e076899a0362e",
-        "exact:select-many-empty": "fnv1a64:aa0e076899a0362e",
+        "exact:select-first-of-several": "fnv1a64:d5a751afe6103a4b",
+        "exact:select-many-empty": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -31738,7 +31865,7 @@
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Deploy.lean": "fnv1a64:1393e574abdf575d",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -31750,7 +31877,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -31787,7 +31914,7 @@
             "Gripsack.Kernel.Select.settle_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         },
         {
           "mutant": "select-many-empty",
@@ -31796,7 +31923,7 @@
             "Gripsack.Kernel.Select.settle_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -31824,9 +31951,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:select-lone-unbeaten-wins": "fnv1a64:aa0e076899a0362e",
+        "exact:select-lone-unbeaten-wins": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.CLOSE_END": "fnv1a64:aeb7cef7662161fe",
@@ -32156,7 +32283,7 @@
         "mutant:select-lone-unbeaten-wins": "fnv1a64:596817a9060cba76",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -32178,7 +32305,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:19a07372fc421a04",
-        "exact:select-lone-unbeaten-wins": "fnv1a64:aa0e076899a0362e",
+        "exact:select-lone-unbeaten-wins": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -32511,7 +32638,7 @@
         "mutant:select-lone-unbeaten-wins": "fnv1a64:596817a9060cba76",
         "proof:Kernel/Block.lean": "fnv1a64:e22c506c2ec52516",
         "proof:Kernel/Generation.lean": "fnv1a64:8945799a3f34bbb8",
-        "proof:Kernel/Glob.lean": "fnv1a64:b66cb9e1522a0431",
+        "proof:Kernel/Glob.lean": "fnv1a64:47e52c480ba612ca",
         "proof:Kernel/Ids.lean": "fnv1a64:f6534976bd2f64e0",
         "proof:Kernel/Retention.lean": "fnv1a64:ee327a1ba81140fe",
         "proof:Kernel/Scan.lean": "fnv1a64:6eebaf5d41fc28e0",
@@ -32523,7 +32650,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -32560,7 +32687,7 @@
             "Gripsack.Kernel.Select.select_infer_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -32582,9 +32709,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:tree-library-is-command": "fnv1a64:aa0e076899a0362e",
+        "exact:tree-library-is-command": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
         "lean:admission.Lookup": "fnv1a64:fa744b7a4c10d077",
@@ -33017,7 +33144,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:43a6ba12484f6b3c",
-        "exact:tree-library-is-command": "fnv1a64:aa0e076899a0362e",
+        "exact:tree-library-is-command": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:admission.Admit": "fnv1a64:8db278b013cf89e5",
@@ -33443,7 +33570,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -33480,7 +33607,7 @@
             "Gripsack.Kernel.Tree.executable_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -33504,9 +33631,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:tree-bin-tier-skipped": "fnv1a64:aa0e076899a0362e",
+        "exact:tree-bin-tier-skipped": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -33601,7 +33728,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:6eef19d9dc60c509",
-        "exact:tree-bin-tier-skipped": "fnv1a64:aa0e076899a0362e",
+        "exact:tree-bin-tier-skipped": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -33689,7 +33816,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -33726,7 +33853,7 @@
             "Gripsack.Kernel.Tree.commands_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -33749,9 +33876,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:version-compares-first-part-only": "fnv1a64:aa0e076899a0362e",
+        "exact:version-compares-first-part-only": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -33810,7 +33937,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:2fc08c632e23e1ed",
-        "exact:version-compares-first-part-only": "fnv1a64:aa0e076899a0362e",
+        "exact:version-compares-first-part-only": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -33862,7 +33989,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -33900,7 +34027,7 @@
             "Gripsack.Kernel.Version.greater_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -33923,9 +34050,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:version-requirement-short-by-one": "fnv1a64:aa0e076899a0362e",
+        "exact:version-requirement-short-by-one": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
         "lean:block.CLOSE_END": "fnv1a64:aeb7cef7662161fe",
@@ -34130,7 +34257,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:c0833b14e143702a",
-        "exact:version-requirement-short-by-one": "fnv1a64:aa0e076899a0362e",
+        "exact:version-requirement-short-by-one": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:block.Block": "fnv1a64:b5af4463c31f198f",
@@ -34328,7 +34455,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -34365,7 +34492,7 @@
             "Gripsack.Kernel.Version.starts_loop_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -34388,10 +34515,10 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:version-accepts-a-non-version": "fnv1a64:aa0e076899a0362e",
-        "exact:version-accepts-prerelease": "fnv1a64:aa0e076899a0362e",
+        "exact:version-accepts-a-non-version": "fnv1a64:d5a751afe6103a4b",
+        "exact:version-accepts-prerelease": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -34451,8 +34578,8 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:fe9ad360c5ecf1c8",
-        "exact:version-accepts-a-non-version": "fnv1a64:aa0e076899a0362e",
-        "exact:version-accepts-prerelease": "fnv1a64:aa0e076899a0362e",
+        "exact:version-accepts-a-non-version": "fnv1a64:d5a751afe6103a4b",
+        "exact:version-accepts-prerelease": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -34505,7 +34632,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -34542,7 +34669,7 @@
             "Gripsack.Kernel.Version.eligible_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         },
         {
           "mutant": "version-accepts-a-non-version",
@@ -34551,7 +34678,7 @@
             "Gripsack.Kernel.Version.eligible_spec"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     },
@@ -34573,9 +34700,9 @@
       ],
       "outcome": "proved",
       "badge": "proved",
-      "fingerprint": "fnv1a64:df5eb747cec24d39",
+      "fingerprint": "fnv1a64:a52682cd707ce70c",
       "inputs": {
-        "exact:version-admits-reversed": "fnv1a64:aa0e076899a0362e",
+        "exact:version-admits-reversed": "fnv1a64:d5a751afe6103a4b",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
         "lean:deploy.Kept": "fnv1a64:9f730d7f71503334",
@@ -34634,7 +34761,7 @@
       },
       "check_inputs": {
         "claim": "fnv1a64:091927ac015db843",
-        "exact:version-admits-reversed": "fnv1a64:aa0e076899a0362e",
+        "exact:version-admits-reversed": "fnv1a64:d5a751afe6103a4b",
         "gate": "fnv1a64:2e889af6926a01aa",
         "gate:scripts/proof_claims.py": "fnv1a64:094be41aa6b43ccf",
         "lean:deploy.Entry": "fnv1a64:fe4d2869ddf1bc74",
@@ -34686,7 +34813,7 @@
         "proofs:proofs/lake-manifest.json": "fnv1a64:f22c84c4a7e4992d",
         "proofs:proofs/lakefile.toml": "fnv1a64:1d50fcc1d0fa11f4",
         "proofs:proofs/lean-toolchain": "fnv1a64:dfd64b45df854c81",
-        "proofs:proofs/mutants.py": "fnv1a64:3403df1800352d20",
+        "proofs:proofs/mutants.py": "fnv1a64:ddacaf4d8a2c9f8b",
         "proofs:proofs/refresh.sh": "fnv1a64:8cba056c18b9621d",
         "proofs:proofs/run.sh": "fnv1a64:86402cb9cd6dd9ba",
         "proofs:proofs/split.py": "fnv1a64:2046cf90d33efecd",
@@ -34723,10 +34850,10 @@
             "Gripsack.Kernel.Version.admits_iff_le"
           ],
           "source": "observed",
-          "observed_at": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+          "observed_at": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
         }
       ]
     }
   ],
-  "commit": "4a8874742d8d46ab37beab98a16ed08b5412c41a"
+  "commit": "b0c7ce6e75f1d3b532d7e04f90df9994d0eb7f55"
 }
