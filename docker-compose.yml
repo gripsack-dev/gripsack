@@ -201,3 +201,11 @@ services:
       context: .
       dockerfile: proofs/Dockerfile
       target: gate
+    # Persist Lake's `.lake/build` per compose project so local `local_ci.py proofs`
+    # runs reuse unchanged `.olean` artifacts incrementally (#865), while fresh
+    # qualification checkouts get their own clean compose-scoped volume.
+    volumes:
+      - proofs-lake-build:/work/repo/proofs/.lake/build
+
+volumes:
+  proofs-lake-build:

@@ -34,10 +34,25 @@ else
 fi
 
 stamp "lake build (Extracted, Kernel, Model, Audit + TautenMachine.Calibrate)"
-# Bound Lean worker concurrency on high-core hosts so parallel mathlib/Aeneas
-# olean loads stay well inside container RAM without swap thrash.
+# Invalidate the persisted Lake build volume (#865) whenever the Lean toolchain
+# or lakefile changes, or when GRIPSACK_PROOFS_CLEAN=1 is requested.
 (
     cd proofs
+    env_stamp=".lake/build/.gripsack-env-stamp"
+    want_stamp="$(
+        lean --version
+        sha256sum lakefile.toml lean-toolchain
+    )"
+    if [[ "${GRIPSACK_PROOFS_CLEAN:-0}" == "1" ]] \
+        || [[ ! -f "$env_stamp" ]] \
+        || [[ "$(cat "$env_stamp")" != "$want_stamp" ]]; then
+        stamp "resetting Lake build cache (clean or toolchain/lakefile change)"
+        find .lake/build -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null || true
+        mkdir -p .lake/build
+        printf '%s\n' "$want_stamp" > "$env_stamp"
+    fi
+    # Bound Lean worker concurrency on high-core hosts so parallel mathlib/Aeneas
+    # olean loads stay well inside container RAM without swap thrash.
     cpus="$(nproc 2>/dev/null || echo 4)"
     if [[ "$cpus" -gt 6 ]] && command -v taskset >/dev/null 2>&1; then
         taskset -c 0-5 lake build
