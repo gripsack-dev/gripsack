@@ -1,0 +1,21 @@
+# Tauten 2.0 configuration for tests/tauten-planted/ (#498, #853).
+# Mirrors Gripsack's pure rings and inward dependency rules.
+
+[components.planted_kernel]
+match = ["planted_kernel"]
+effects = []
+allowed_deps = []
+
+[components.planted_model]
+match = ["planted_model"]
+effects = []
+allowed_deps = ["planted_kernel"]
+
+[components.planted_engine]
+match = ["planted_engine"]
+effects = []
+allowed_deps = ["planted_kernel", "planted_model"]
+
+[protocol]
+deny_join_handle_drop = true
+deny_extern_c_unwind = true

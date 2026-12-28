@@ -4,11 +4,6 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
-[package.metadata.tauten]
-tier = "core"
-layer = "model"
-allowed-deps = []
-
-# Planted TAU-T004: the model layer depends on the later engine layer.
+# Planted TAU-M002: planted_model depends on planted_engine, outside allowed_deps.
 [dependencies]
 planted-engine = { path = "../engine" }

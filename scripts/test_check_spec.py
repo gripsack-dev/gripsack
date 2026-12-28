@@ -68,15 +68,30 @@ class Parsers(unittest.TestCase):
             })
             self.assertEqual(reach["Gripsack.Kernel.Top.alone"], {"Gripsack.Kernel.Top.alone"})
 
-    def test_mutants_are_read_without_running_them(self):
+    def test_calibrations_are_read_from_audit_lean(self):
         with tempfile.TemporaryDirectory() as scratch:
             root = Path(scratch)
             (root / "proofs").mkdir()
-            (root / "proofs" / "mutants.py").write_text(
-                "import sys\nMUTANTS = (\n    Mutant('a', 'x.rs', 'b' 'c', 'd', ('T.one', 'T.two')),\n"
-                "    Mutant(name='e', file='x.rs', before='', after='', fails=('T.three',)),\n)\n"
+            (root / "proofs" / "Audit.lean").write_text(
+                "def calibrationSpecs : List ClaimSpec := [\n"
+                "  { fn := `gripsack_kernel.a.f,\n"
+                "    theorems := [``T.one, ``T.two] },\n"
+                "]\n"
+                "def modelCalibrationSpecs : List ClaimSpec := [\n"
+                "  { fn := `gripsack_kernel.a.g,\n"
+                "    theorems := [``T.three] },\n"
+                "]\n"
             )
-            self.assertEqual(check_spec.read_mutants(root), ({"a": ("T.one", "T.two"), "e": ("T.three",)}, []))
+            self.assertEqual(
+                check_spec.read_calibrations(root),
+                (
+                    {
+                        "calibrationSpecs:gripsack_kernel.a.f": ("T.one", "T.two"),
+                        "modelCalibrationSpecs:gripsack_kernel.a.g": ("T.three",),
+                    },
+                    [],
+                ),
+            )
 
     def test_the_code_table_expands_ranges(self):
         text = "## Codes\n\n| `E05xx` | `E0501` to `E0503`, `W0510` · `E0513` |\n\n## Claims\n`E0999`\n"

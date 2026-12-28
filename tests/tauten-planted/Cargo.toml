@@ -1,20 +1,15 @@
-# Planted violations (gripsack-dev/gripsack#498): a workspace of its own with
-# the layers and tiers of the real one (the root Cargo.toml and
-# docs/spec/architecture.md), and one violation each of the rules the `test`
-# gate stands on. scripts/tauten_planted.py runs the pinned `cargo tauten
-# check` here and fails unless every one is reported; so a gate that stopped
-# looking would be seen.
+# Planted violations for Tauten 2.0 (gripsack-dev/gripsack#498, #853):
+# a standalone workspace with this repo's ring boundaries and one planted
+# violation of each v2.0 rule the `test` gate stands on.
+# scripts/tauten_planted.py runs `cargo-tauten check --json` here and fails
+# unless every planted finding is reported and the exit status is 1.
 #
-# - engine/src/lib.rs: `std::fs::read` (TAU-A001), `unsafe` (TAU-U001), a
-#   wildcard arm over a kernel enum (TAU-M001);
-# - model/src/lib.rs: `unwrap` (TAU-P001);
-# - model/Cargo.toml: the model layer depends on the engine layer (TAU-T004).
+# - engine/src/lib.rs: `std::fs::read` (TAU-E001), `unsafe` (TAU-E001),
+#   silently dropped `JoinHandle` (TAU-A020), panicking `extern "C"` (TAU-U003);
+# - model/src/lib.rs: calling `planted_engine` violates `allowed_deps` (TAU-M002).
 [workspace]
 resolver = "3"
 members = ["kernel", "model", "engine"]
-
-[workspace.metadata.tauten]
-layers = ["kernel", "model", "engine", "host", "cli", "main"]
 
 [profile.release]
 overflow-checks = true

@@ -7,13 +7,6 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 
-[package.metadata.tauten]
-tier = "edge"
-layer = "main"
-# Closed (TAU-T003). The row of this crate in docs/spec/architecture.md,
-# "Third-party dependencies"; scripts/check_architecture.py holds the two equal.
-allowed-deps = ["clap"]
-
 [[bin]]
 name = "grip"
 path = "src/main.rs"

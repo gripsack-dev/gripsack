@@ -1,16 +1,6 @@
-//! The model of the planted workspace, with one planted violation.
+//! The model of the planted workspace, with a planted component boundary violation.
 
-/// Planted TAU-P001: `unwrap` on a fallible value.
-///
-/// # Panics
-///
-/// When `text` is not a number below 256.
-#[must_use]
-pub fn parse(text: &str) -> u8 {
-    text.parse().unwrap()
-}
-
-/// What the engine says, so the dependency is used.
+/// Planted TAU-M002: `planted_model` calls `planted_engine`, outside `allowed_deps`.
 #[must_use]
 pub fn ambient() -> usize {
     planted_engine::ambient()

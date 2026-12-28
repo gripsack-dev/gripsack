@@ -57,23 +57,24 @@ COPY crates ./crates
 # Fuzzing shares Cargo.lock with production, including decoder dependencies.
 COPY fuzz ./fuzz
 
-# `test` copies Tauten from here; `scripts/local_ci.py proofs` builds only this
-# stage (the builder's cached layers and the source copies, no cargo step) to
-# check the proof record.
-FROM builder AS tauten
-# Tauten, the strictness checker (D-0012; docs/spec/architecture.md, "Checks
-# that keep this true"). The release tarball and the binary inside it are both
-# pinned by SHA-256 (gripsack-dev/gripsack#498, #804); a new version is a
-# deliberate edit of these three lines. Built from source it is
-# `cargo +1.98.0 install --locked --git https://github.com/tauten-dev/tauten --tag v0.12.0 cargo-tauten`.
-ARG TAUTEN_VERSION=0.12.0
-ARG TAUTEN_SHA256=c24199734053a302c1a13cbfbe7daa47da9bd8dcfddfdb0b6157e7d70fc5ae2a
-ARG TAUTEN_BIN_SHA256=268dd5b8ddce315a10138e6c953ec94bc24f379c7bdff18e0def5fe224657812
-ADD --checksum=sha256:${TAUTEN_SHA256} https://github.com/tauten-dev/tauten/releases/download/v${TAUTEN_VERSION}/cargo-tauten-${TAUTEN_VERSION}-x86_64-unknown-linux-musl.tar.gz /tmp/tauten.tgz
-RUN tar -xzf /tmp/tauten.tgz -C /usr/local/bin cargo-tauten \
-    && echo "${TAUTEN_BIN_SHA256}  /usr/local/bin/cargo-tauten" | sha256sum -c - \
-    && rm /tmp/tauten.tgz \
-    && cargo tauten --version
+# Tauten 2.0 compiler-backed MIR/HIR gate (D-0012; docs/spec/architecture.md,
+# #498, #804, #853): checks every workspace crate against `tauten.v2.toml`
+# (pure-ring effect budgets, inward component boundaries, JoinHandle drops,
+# panicking extern "C" exports) and runs `tests/tauten-planted/` to prove the
+# gate is live. Pinned by immutable GHCR image digest.
+FROM ghcr.io/tauten-dev/tauten-cli:v2.0.1@sha256:946ce159108d86795ed5e78284ef707f7860b271e200bb359a9ff0bca5105431 AS tauten
+WORKDIR /app
+COPY Cargo.toml Cargo.lock tauten.v2.toml ./
+COPY crates ./crates
+COPY fuzz ./fuzz
+COPY tests/tauten-planted ./tests/tauten-planted
+RUN --mount=type=cache,id=gripsack-tauten-cargo-registry,target=/root/.cargo/registry \
+    --mount=type=cache,id=gripsack-tauten-v2-target,target=/app/target/tauten-v2,sharing=locked \
+    find crates fuzz -type f -exec touch {} + \
+    && cargo-tauten check --target-dir /app/target/tauten-v2 \
+    && touch /tmp/tauten-ok
+RUN --mount=type=cache,id=gripsack-tauten-planted-target,target=/app/target/tauten-planted,sharing=locked \
+    sh -c 'cd /app/tests/tauten-planted && find . -name "*.rs" -exec touch {} + && status=0; cargo-tauten check --json --target-dir /app/target/tauten-planted > /tmp/planted.json || status=$?; printf "%s\n" "$status" > /tmp/planted.status'
 
 # Cargo fingerprints local crates by source mtime. The target directories are
 # shared cache mounts (plan/0057 D1) and BuildKit reuses COPY layers with their
@@ -87,32 +88,16 @@ RUN tar -xzf /tmp/tauten.tgz -C /usr/local/bin cargo-tauten \
 FROM builder AS test
 COPY tools/conda-helper ./tools/conda-helper
 RUN apk add --no-cache python3 build-base cmake perl linux-headers xz-dev bzip2-dev zstd-dev
-# Tauten from the `tauten` stage (pinned there).
-COPY --from=tauten /usr/local/bin/cargo-tauten /usr/local/bin/cargo-tauten
 # The recorded corpora the kernel's conformance tests read (SEL-8, TREE-4).
 COPY tests ./tests
-# The only findings Tauten may pass over: the file-level clippy allowance of
-# the kept kernel module `block.rs`.
-COPY tauten-baseline.json ./
-# `cargo tauten check` runs last, in the step that has the target cache. The
-# whole profile holds for the manifest crate, the CLI and the binary. The
-# kernel, the engine, the host and the fuzz crate still have findings (#498
-# lists them with their issues) and get no baseline for them: until they are
-# clean they are held to the rules Tauten decides without clippy, the closed
-# dependency lists and the layers among them. A crate that becomes clean moves
-# to the first command; when all have, the two are one `cargo tauten check`.
-# Both runs read the one baseline: from 0.8.0 a partial run judges only the
-# entries it visited (tauten-dev/tauten#120).
+# Tauten 2.0 MIR/HIR gate stamps from the `tauten` stage above.
+COPY --from=tauten /tmp/tauten-ok /tmp/planted.json /tmp/planted.status /tmp/tauten/
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
     find crates -type f -exec touch {} + \
     && cargo fmt --check \
     && cargo clippy --locked --workspace --all-targets -- -D warnings \
-    && cargo test --locked \
-    && cargo tauten check --package gripsack-manifest \
-        --package gripsack-cli --package gripsack \
-    && cargo tauten check --structure-only --package gripsack-kernel \
-        --package gripsack-engine --package gripsack-host --package gripsack-fuzz
+    && cargo test --locked
 # The optional installer has its own dependency lock, but not an optional gate.
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
@@ -121,16 +106,17 @@ RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/regist
     && CARGO_TARGET_DIR=/app/target cargo clippy --locked --manifest-path tools/conda-helper/Cargo.toml --all-targets -- -D warnings \
     && CARGO_TARGET_DIR=/app/target cargo test --locked --manifest-path tools/conda-helper/Cargo.toml --all-targets
 # CI-only script and spec changes must not invalidate Rust compilation layers.
-# check_architecture.py reads each crate's third-party list from architecture.md.
+# check_architecture.py reads each crate's third-party list from architecture.md
+# and verifies `tauten.v2.toml`.
+COPY tauten.v2.toml ./
 COPY scripts ./scripts
 COPY docs/spec ./docs/spec
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \
     python3 scripts/check_architecture.py --self-check --resolved-manifest tools/conda-helper/Cargo.toml
-# The Tauten gate is live: in a workspace with this one's layers and tiers,
-# one planted violation of each rule it stands on (TAU-A001, P001, M001, T004,
-# U001) must be reported, and nothing else (#498).
-RUN --mount=type=cache,id=gripsack-target-dev,target=/app/target,sharing=locked \
-    CARGO_TARGET_DIR=/app/target/tauten-planted python3 scripts/tauten_planted.py
+# The Tauten 2.0 gate is live: `tests/tauten-planted/` plants violations of
+# TAU-E001 (direct + transitive), TAU-M002, TAU-A020 and TAU-U003, and the
+# pinned `cargo-tauten` in the `tauten` stage must have reported exactly those.
+RUN python3 scripts/tauten_planted.py --from-result /tmp/tauten/planted.json /tmp/tauten/planted.status
 # Specs, claims, proofs, tests and module headers agree (docs/spec/README.md).
 COPY proofs ./proofs
 COPY e2e ./e2e

@@ -2,10 +2,11 @@
 #![no_std]
 
 /// Two kinds, as the real kernel has many.
+#[repr(u8)]
 #[derive(Clone, Copy)]
 pub enum Kind {
     /// The first.
-    First,
+    First = 1,
     /// The second.
-    Second,
+    Second = 2,
 }

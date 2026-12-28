@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""The Tauten gate is live (gripsack-dev/gripsack#498).
+"""The Tauten 2.0 gate is live (gripsack-dev/gripsack#498, #853).
 
-`tests/tauten-planted/` is a workspace with the layers and tiers of this one
-and one planted violation of each rule the `test` gate stands on. This runs
-the pinned `cargo tauten check --format json` there and fails unless it
+`tests/tauten-planted/` is a standalone workspace with this repo's ring
+boundaries (`tauten.v2.toml`) and one planted violation of each v2.0 rule
+the `test` gate stands on (`TAU-E001` direct & transitive, `TAU-M002`,
+`TAU-A020`, `TAU-U003`). This verifies that `cargo-tauten check --json`
 reports exactly those findings, each where it was planted, and exits 1. A
-Tauten that stopped seeing a rule, or a configuration that stopped reaching
+checker that stopped seeing a rule, or a configuration that stopped reaching
 it, fails here instead of passing quietly on the real workspace.
 
-Run by the `test` stage of the Dockerfile, where the pinned binary is.
+Invoked either directly (spawning `cargo-tauten check --json`) or via
+`--from-result JSON STATUS` when the `tauten` Dockerfile stage captured the
+result for the `test` stage.
 """
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -20,35 +24,39 @@ from pathlib import Path
 
 PLANTED = Path(__file__).resolve().parent.parent / "tests" / "tauten-planted"
 
-# (rule, crate, file): what was planted, and nothing else.
+# (rule, item, file): what was planted, and nothing else.
 EXPECTED = {
-    ("TAU-A001", "planted-engine", "engine/src/lib.rs"),
-    ("TAU-U001", "planted-engine", "engine/src/lib.rs"),
-    ("TAU-M001", "planted-engine", "engine/src/lib.rs"),
-    ("TAU-P001", "planted-model", "model/src/lib.rs"),
-    ("TAU-T004", "planted-model", "model/Cargo.toml"),
+    ("TAU-A020", "planted_engine::detached", "engine/src/lib.rs"),
+    ("TAU-E001", "planted_engine::ambient", "engine/src/lib.rs"),
+    ("TAU-E001", "planted_engine::first", "engine/src/lib.rs"),
+    ("TAU-E001", "planted_model::ambient", "model/src/lib.rs"),
+    ("TAU-M002", "planted_model", "model/src/lib.rs"),
+    ("TAU-U003", "planted_engine::abi_panic", "engine/src/lib.rs"),
 }
 
 
-def findings(lines: str) -> set[tuple[str, str, str]]:
-    """The findings of `--format json`, one object a line; a line that is no
-    finding (the summary of what did not run) is skipped."""
+def findings(payload: str) -> set[tuple[str, str, str]]:
+    """The error diagnostics of `cargo-tauten check --json`."""
+    # `cargo check` may print progress lines before the JSON report on stdout
+    # if stderr was merged; locate the JSON object cleanly.
+    start = payload.find("{")
+    if start < 0:
+        return set()
+    report = json.loads(payload[start:])
     found = set()
-    for line in lines.splitlines():
-        line = line.strip()
-        if not line.startswith("{"):
+    for diag in report.get("diagnostics", []):
+        if diag.get("severity") != "error":
             continue
-        record = json.loads(line)
-        if "id" in record:
-            found.add((record["id"], record.get("crate", ""), record.get("file", "")))
+        span = diag.get("span") or {}
+        found.add((diag.get("rule", ""), diag.get("item", ""), span.get("file", "")))
     return found
 
 
 def verdict(status: int, found: set[tuple[str, str, str]]) -> list[str]:
-    """What is wrong with a run: empty when it is the planted one."""
+    """What is wrong with a run: empty when it matches the planted defects."""
     problems = []
     if status != 1:
-        problems.append(f"cargo tauten check exited {status}, not 1 (findings)")
+        problems.append(f"cargo-tauten check exited {status}, not 1 (findings)")
     for missing in sorted(EXPECTED - found):
         problems.append("not reported: {} in {} ({})".format(*missing))
     for extra in sorted(found - EXPECTED):
@@ -56,20 +64,40 @@ def verdict(status: int, found: set[tuple[str, str, str]]) -> list[str]:
     return problems
 
 
-def main() -> int:
-    environment = dict(os.environ)
-    environment.setdefault("CARGO_TARGET_DIR", str(PLANTED / "target"))
-    done = subprocess.run(
-        ["cargo", "tauten", "check", "--format", "json"],
-        cwd=PLANTED, env=environment, capture_output=True, text=True, check=False,
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--from-result",
+        nargs=2,
+        metavar=("JSON", "STATUS"),
+        help="verify a captured JSON output and exit-status file from the tauten stage",
     )
-    problems = verdict(done.returncode, findings(done.stdout))
+    args = parser.parse_args(argv)
+    if args.from_result:
+        json_path, status_path = Path(args.from_result[0]), Path(args.from_result[1])
+        status = int(status_path.read_text().strip())
+        stdout = json_path.read_text()
+        stderr = ""
+    else:
+        environment = dict(os.environ)
+        target_dir = environment.get("CARGO_TARGET_DIR", str(PLANTED / "target" / "tauten-v2"))
+        done = subprocess.run(
+            ["cargo-tauten", "check", "--json", "--target-dir", target_dir],
+            cwd=PLANTED,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        status, stdout, stderr = done.returncode, done.stdout, done.stderr
+    problems = verdict(status, findings(stdout))
     if problems:
-        sys.stderr.write(done.stderr[-4000:])
+        if stderr:
+            sys.stderr.write(stderr[-4000:])
         for problem in problems:
             print(f"tauten-planted: {problem}", file=sys.stderr)
         return 1
-    print(f"ok: cargo tauten check reports each planted violation ({len(EXPECTED)})")
+    print(f"ok: cargo-tauten check reports each planted violation ({len(EXPECTED)})")
     return 0
 
 
