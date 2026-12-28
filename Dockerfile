@@ -63,12 +63,12 @@ COPY fuzz ./fuzz
 FROM builder AS tauten
 # Tauten, the strictness checker (D-0012; docs/spec/architecture.md, "Checks
 # that keep this true"). The release tarball and the binary inside it are both
-# pinned by SHA-256 (gripsack-dev/gripsack#498); a new version is a deliberate
-# edit of these three lines. Built from source it is
-# `cargo +1.98.0 install --locked --version 0.10.1 cargo-tauten`.
-ARG TAUTEN_VERSION=0.10.1
-ARG TAUTEN_SHA256=f7cc92d017881ddef838172557421cbcc0b600d58b14d91af8a00dc1a0a259ca
-ARG TAUTEN_BIN_SHA256=9c789f831c416bae2f0d4c6ac6fee0b9c0633b417426348c5890fd4c1a013322
+# pinned by SHA-256 (gripsack-dev/gripsack#498, #804); a new version is a
+# deliberate edit of these three lines. Built from source it is
+# `cargo +1.98.0 install --locked --git https://github.com/tauten-dev/tauten --tag v0.12.0 cargo-tauten`.
+ARG TAUTEN_VERSION=0.12.0
+ARG TAUTEN_SHA256=c24199734053a302c1a13cbfbe7daa47da9bd8dcfddfdb0b6157e7d70fc5ae2a
+ARG TAUTEN_BIN_SHA256=268dd5b8ddce315a10138e6c953ec94bc24f379c7bdff18e0def5fe224657812
 ADD --checksum=sha256:${TAUTEN_SHA256} https://github.com/tauten-dev/tauten/releases/download/v${TAUTEN_VERSION}/cargo-tauten-${TAUTEN_VERSION}-x86_64-unknown-linux-musl.tar.gz /tmp/tauten.tgz
 RUN tar -xzf /tmp/tauten.tgz -C /usr/local/bin cargo-tauten \
     && echo "${TAUTEN_BIN_SHA256}  /usr/local/bin/cargo-tauten" | sha256sum -c - \

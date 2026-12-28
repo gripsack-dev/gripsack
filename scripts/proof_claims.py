@@ -75,7 +75,7 @@ code = ["scripts/proof_claims.py"]
 """
 
 AUDIT_OK = re.compile(r"AXIOM_AUDIT ok:")
-AXIOMS = re.compile(r"AXIOMS (\S+):")
+AXIOMS = re.compile(r"AXIOMS (\S+): \[([^\]]*)\]", re.S)
 SUBJECT = re.compile(r"\bSUBJECT (\S+) (\S+)\s*$", re.M)
 TOTAL = re.compile(r"\bTOTAL (\S+) (\S+)\s*$", re.M)
 REQUIRED = re.compile(r"^def claims : List Name := \[(?P<body>.*?)^\]", re.M | re.S)
@@ -98,6 +98,7 @@ class Function:
 @dataclass(frozen=True)
 class Audit:
     audited: frozenset[str]
+    axioms: dict[str, list[str]]
     subject: dict[str, str]
     total: dict[str, str]
 
@@ -107,7 +108,11 @@ def read_audit(text: str) -> Audit:
         raise SystemExit("proof_claims: the audit output has no `AXIOM_AUDIT ok` line")
     subject = {m.group(1): m.group(2) for m in SUBJECT.finditer(text)}
     total = {m.group(1): m.group(2) for m in TOTAL.finditer(text)}
-    return Audit(frozenset(m.group(1) for m in AXIOMS.finditer(text)), subject, total)
+    axioms = {
+        m.group(1): sorted({a.strip() for a in m.group(2).split(",") if a.strip()})
+        for m in AXIOMS.finditer(text)
+    }
+    return Audit(frozenset(axioms), axioms, subject, total)
 
 
 def required_claims() -> list[str]:
@@ -303,7 +308,11 @@ def result_lines(audit: Audit) -> list[str]:
         for theorem in claim["theorems"]:
             if theorem in audit.audited and theorem not in seen:
                 seen.add(theorem)
-                lines.append(json.dumps({"theorem": theorem, "status": "ok"}))
+                lines.append(
+                    json.dumps(
+                        {"theorem": theorem, "status": "ok", "axioms": audit.axioms[theorem]}
+                    )
+                )
         total = claim.get("total")
         if total and audit.total.get(total) == claim["lean"]:
             lines.append(json.dumps({"total": total, "function": claim["lean"]}))
