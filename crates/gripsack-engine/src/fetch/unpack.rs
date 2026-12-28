@@ -21,11 +21,13 @@ mod zip;
 use super::elf;
 use super::limits::{FetchLimits, Limited};
 use crate::port::{Fs, Permissions, Spool};
+use crate::store::{Hasher, tree::Entry as TreeEntry};
 use gripsack_kernel::tree::Kind;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 pub(crate) use links::{LinkNode, validate_prefix_symlink};
+pub(crate) use paths::strip_one;
 
 #[derive(Debug, thiserror::Error)]
 pub enum UnpackError {
@@ -83,8 +85,24 @@ pub fn unpack<S: Fs, P: Spool, R: Read + Seek>(
     bare_name: &str,
     limits: FetchLimits,
 ) -> Result<Payload, UnpackError> {
+    unpack_recorded(storage, dest, spool, source, bare_name, limits).map(|(payload, _)| payload)
+}
+
+/// [`unpack`], returning the in-flight recorded tree entries so sealing can
+/// compute `tree::digest_of` without re-reading every extracted file from disk
+/// (`#860`).
+pub(crate) fn unpack_recorded<S: Fs, P: Spool, R: Read + Seek>(
+    storage: &S,
+    dest: &S::Dir,
+    spool: &P,
+    source: &mut R,
+    bare_name: &str,
+    limits: FetchLimits,
+) -> Result<(Payload, Vec<TreeEntry>), UnpackError> {
     let root = paths::Root::new(storage, dest);
-    extract(&root, spool, source, bare_name, limits)
+    let mut recorder = paths::TreeRecorder::default();
+    let payload = extract(&root, spool, source, bare_name, limits, &mut recorder)?;
+    Ok((payload, recorder.into_entries()))
 }
 
 /// Unpack `source`, a verified Conda archive, into `dest`. `file_name` says
@@ -97,9 +115,23 @@ pub fn unpack_conda<S: Fs, P: Spool, R: Read + Seek>(
     file_name: &str,
     limits: FetchLimits,
 ) -> Result<(), UnpackError> {
+    unpack_conda_recorded(storage, dest, spool, source, file_name, limits).map(drop)
+}
+
+/// [`unpack_conda`], returning the in-flight recorded tree entries (`#860`).
+pub(crate) fn unpack_conda_recorded<S: Fs, P: Spool, R: Read + Seek>(
+    storage: &S,
+    dest: &S::Dir,
+    spool: &P,
+    source: &mut R,
+    file_name: &str,
+    limits: FetchLimits,
+) -> Result<Vec<TreeEntry>, UnpackError> {
     source.seek(SeekFrom::Start(0))?;
     let root = paths::Root::new(storage, dest);
-    conda::extract(&root, spool, source, file_name, limits)
+    let mut recorder = paths::TreeRecorder::default();
+    conda::extract(&root, spool, source, file_name, limits, &mut recorder)?;
+    Ok(recorder.into_entries())
 }
 
 fn expanded<P: Spool>(spool: &P, reader: impl Read, limit: u64) -> Result<P::File, UnpackError> {
@@ -115,6 +147,7 @@ fn extract<S: Fs, P: Spool, R: Read + Seek>(
     file: &mut R,
     bare_name: &str,
     limits: FetchLimits,
+    recorder: &mut paths::TreeRecorder,
 ) -> Result<Payload, UnpackError> {
     file.seek(SeekFrom::Start(0))?;
     let mut magic = [0; 6];
@@ -122,7 +155,7 @@ fn extract<S: Fs, P: Spool, R: Read + Seek>(
     file.seek(SeekFrom::Start(0))?;
     let magic = magic.get(..read).unwrap_or_default();
     if magic.starts_with(b"PK\x03\x04") || magic.starts_with(b"PK\x05\x06") {
-        zip::extract(root, file, limits)?;
+        zip::extract(root, file, limits, recorder)?;
         return Ok(Payload::Archive);
     }
     if magic.starts_with(b"\xfd7zXZ\x00") {
@@ -138,6 +171,7 @@ fn extract<S: Fs, P: Spool, R: Read + Seek>(
             &mut out,
             bare_name.strip_suffix(".xz").unwrap_or(bare_name),
             limits,
+            recorder,
         );
     }
     if magic.starts_with(&[0x1f, 0x8b]) {
@@ -154,9 +188,10 @@ fn extract<S: Fs, P: Spool, R: Read + Seek>(
             &mut out,
             bare_name.strip_suffix(".gz").unwrap_or(bare_name),
             limits,
+            recorder,
         );
     }
-    plain(root, file, bare_name, limits)
+    plain(root, file, bare_name, limits, recorder)
 }
 
 fn plain<S: Fs, R: Read + Seek>(
@@ -164,6 +199,7 @@ fn plain<S: Fs, R: Read + Seek>(
     file: &mut R,
     bare_name: &str,
     limits: FetchLimits,
+    recorder: &mut paths::TreeRecorder,
 ) -> Result<Payload, UnpackError> {
     file.seek(SeekFrom::Start(0))?;
     let mut buffer = [0; 512];
@@ -189,6 +225,7 @@ fn plain<S: Fs, R: Read + Seek>(
             std::slice::from_mut(file),
             limits,
             links::Scope::Complete,
+            recorder,
         )?;
         return Ok(Payload::Archive);
     }
@@ -200,7 +237,9 @@ fn plain<S: Fs, R: Read + Seek>(
         ));
     }
     let mut output = root.file(&relative)?;
+    let mut hasher = Hasher::new();
     budget::Budget::new(limits).copy(&mut *file, |part| {
+        hasher.update(part);
         root.storage().write(&mut output, part).map_err(Into::into)
     })?;
     // A bare download has no mode: it is executable exactly when its bytes
@@ -210,5 +249,6 @@ fn plain<S: Fs, R: Read + Seek>(
         Kind::Dir | Kind::Library | Kind::Other => 0o644,
     };
     root.storage().set_mode(&output, Permissions::new(mode))?;
+    recorder.record_file(&relative, mode & 0o111 != 0, hasher.finalize());
     Ok(Payload::Bare)
 }

@@ -97,39 +97,34 @@ pub(crate) fn fresh_tree<F: Fs, N: Net, P: Spool>(
     seal_body(body, request, strip, tree, caps, task)
 }
 
-/// Admit the verified body returned by `download::download` in plan order.
-pub(crate) fn admit_body<F: Fs, N: Net, P: Spool>(
-    body: N::Body,
-    request: &Fetch,
-    strip: u32,
-    tree: Option<&Sha256>,
-    caps: &FetchCaps<'_, F, N, P>,
-    task: crate::progress::Task<'_>,
-) -> Result<Sha256, StoreError> {
-    let sealed = seal_body(body, request, strip, tree, caps, task)?;
-    object::publish(sealed, Area::Shared, caps.home, caps.fs)
-}
-
-fn seal_body<F: Fs, N: Net, P: Spool>(
+/// Unpack, hoist, hash in-flight, verify against `tree`, and harden `body`
+/// into a staged tree without yet publishing it into `store/` (`#860`).
+pub(crate) fn prepare_body<F: Fs, N: Net, P: Spool>(
     mut body: N::Body,
     request: &Fetch,
     strip: u32,
     tree: Option<&Sha256>,
     caps: &FetchCaps<'_, F, N, P>,
     task: crate::progress::Task<'_>,
-) -> Result<object::Sealed<F::Dir>, StoreError> {
+) -> Result<(object::Staged<F::Dir>, Sha256), StoreError> {
     let staged = object::stage(caps.home, caps.fs)?;
     let name = request.name();
     let limits = caps.limits;
-    if let Err(error) = task.during("unpack", || {
-        unpack::unpack(caps.fs, staged.root(), caps.spool, &mut body, name, limits)
+    let recorded = match task.during("unpack", || {
+        unpack::unpack_recorded(caps.fs, staged.root(), caps.spool, &mut body, name, limits)
     }) {
-        object::abandon(staged, caps.home, caps.fs);
-        return Err(error.into());
-    }
-    let staged = match strip {
-        0 => staged,
-        1 => object::hoist(staged, caps.home, caps.fs)?,
+        Ok((_, entries)) => entries,
+        Err(error) => {
+            object::abandon(staged, caps.home, caps.fs);
+            return Err(error.into());
+        }
+    };
+    let (staged, recorded) = match strip {
+        0 => (staged, Some(recorded)),
+        1 => (
+            object::hoist(staged, caps.home, caps.fs)?,
+            unpack::strip_one(recorded),
+        ),
         more => {
             object::abandon(staged, caps.home, caps.fs);
             return Err(io::Error::new(
@@ -139,5 +134,28 @@ fn seal_body<F: Fs, N: Net, P: Spool>(
             .into());
         }
     };
-    object::seal(staged, tree, caps.home, caps.fs).map_err(|error| error.through(request.via()))
+    let digest = match recorded {
+        Some(entries) => crate::store::tree::digest_of(entries),
+        None => match crate::store::tree::digest(caps.fs, staged.root()) {
+            Ok(digest) => digest,
+            Err(error) => {
+                object::abandon(staged, caps.home, caps.fs);
+                return Err(error.into());
+            }
+        },
+    };
+    object::harden_staged(staged, digest, tree, caps.home, caps.fs)
+        .map_err(|error| error.through(request.via()))
+}
+
+fn seal_body<F: Fs, N: Net, P: Spool>(
+    body: N::Body,
+    request: &Fetch,
+    strip: u32,
+    tree: Option<&Sha256>,
+    caps: &FetchCaps<'_, F, N, P>,
+    task: crate::progress::Task<'_>,
+) -> Result<object::Sealed<F::Dir>, StoreError> {
+    let (staged, digest) = prepare_body(body, request, strip, tree, caps, task)?;
+    Ok(object::seal_hardened(staged, digest))
 }

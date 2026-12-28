@@ -864,6 +864,10 @@ impl FsRead for MemFs {
 }
 
 impl Fs for MemFs {
+    fn sync_batch_limit(&self) -> usize {
+        2
+    }
+
     fn prefix_link_admitted(&self, stage: &MemDir, source: &MemDir, destination: &MemDir) -> bool {
         let state = self.lock();
         state.prefix_admitted

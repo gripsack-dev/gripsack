@@ -328,23 +328,40 @@ pub fn collect<F: Fs, L: Locks>(
         let numbers = inventory::numbers(fs, Some(&layout.generations))?;
         sweep::keep_floor(fs, &layout.generations, numbers.last().copied())?;
     }
-    let mut numbers = 0..=u64::MAX;
-    for generation in &plan.prune {
-        let name = Name::new(generation.value().to_string())?;
-        sweep::retire_next(fs, home, &layout.generations, &name, &mut numbers)?;
+    let mut targets: Vec<(&F::Dir, Name)> =
+        Vec::with_capacity(plan.prune.len() + report.deleted.len() + report.environments.len());
+    let mut sync_roots: Vec<&F::Dir> = Vec::new();
+    if !plan.prune.is_empty() {
+        sync_roots.push(&layout.generations);
+        for generation in &plan.prune {
+            targets.push((
+                &layout.generations,
+                Name::new(generation.value().to_string())?,
+            ));
+        }
     }
+    let mut touched_shared = false;
+    let mut touched_private = false;
     for deleted in &report.deleted {
-        sweep::retire_next(
-            fs,
-            home,
-            home.root(deleted.area),
-            &deleted.object.name()?,
-            &mut numbers,
-        )?;
+        match deleted.area {
+            Area::Shared => touched_shared = true,
+            Area::Private => touched_private = true,
+        }
+        targets.push((home.root(deleted.area), deleted.object.name()?));
     }
-    for env in &report.environments {
-        sweep::retire_next(fs, home, state.envs(), &env.name()?, &mut numbers)?;
+    if touched_shared {
+        sync_roots.push(home.store());
     }
+    if touched_private {
+        sync_roots.push(home.private());
+    }
+    if !report.environments.is_empty() {
+        sync_roots.push(state.envs());
+        for env in &report.environments {
+            targets.push((state.envs(), env.name()?));
+        }
+    }
+    sweep::retire_batch(fs, home, &targets, &sync_roots)?;
     for ended in &found.ended {
         match fs.unlink(state.roots(), ended) {
             Ok(()) => {}
@@ -352,7 +369,6 @@ pub fn collect<F: Fs, L: Locks>(
             Err(error) => return Err(error.into()),
         }
     }
-    fs.sync_dir(state.roots())?;
     for forgotten in &found.forgotten {
         match fs.unlink(state.projects(), forgotten) {
             Ok(()) => {}
@@ -360,7 +376,7 @@ pub fn collect<F: Fs, L: Locks>(
             Err(error) => return Err(error.into()),
         }
     }
-    fs.sync_dir(state.projects())?;
+    fs.sync_dirs(&[state.roots(), state.projects()])?;
     crate::store::object::sweep(home, fs, &[&layout.generations, state.envs()])?;
     drop(held);
     Ok(report)
@@ -437,12 +453,22 @@ pub fn prune<F: Fs>(
     if !plan.prune.is_empty() {
         sweep::keep_floor(fs, &layout.generations, numbers.last().copied())?;
     }
-    let mut pruned = Vec::new();
+    let mut pruned = Vec::with_capacity(plan.prune.len());
+    let mut targets = Vec::with_capacity(plan.prune.len());
     for generation in &plan.prune {
-        let name = Name::new(generation.value().to_string())?;
-        let moved = sweep::retire(fs, home, &layout.generations, &name)?;
-        sweep::discard(fs, home, &moved)?;
+        targets.push((
+            &layout.generations,
+            Name::new(generation.value().to_string())?,
+        ));
         pruned.push(generation.value());
+    }
+    let moved = sweep::retire_batch(fs, home, &targets, &[&layout.generations])?;
+    if !moved.is_empty() {
+        for name in &moved {
+            crate::store::object::unseal(fs, &fs.open_dir(home.staging(), name)?)?;
+            fs.remove_tree(home.staging(), name)?;
+        }
+        fs.sync_dir(home.staging())?;
     }
     Ok(pruned)
 }

@@ -397,6 +397,24 @@ pub trait Fs: FsRead + Sync {
     /// S2 namespace barrier: this directory's entries and mode are durable.
     fn sync_dir(&self, dir: &Self::Dir) -> io::Result<()>;
 
+    /// S2 namespace barrier for several directories: each directory's entries
+    /// and mode are durable when this returns, as if [`Fs::sync_dir`] had been
+    /// called on each in turn, and none is ordered before another (`#860`).
+    /// The default does that serially; an adapter over a real disk may overlap
+    /// them so one journal commit carries many.
+    fn sync_dirs(&self, dirs: &[&Self::Dir]) -> io::Result<()> {
+        dirs.iter().try_for_each(|dir| self.sync_dir(dir))
+    }
+
+    /// Maximum independent staged objects or interior directories accumulated
+    /// before flushing a batched barrier (`#860`). Real adapters batch up to
+    /// 256 entries to amortize journal commits; `MemFs` uses a smaller batch
+    /// (>= 2) so exhaustive `2^pending` power-loss exploration exercises every
+    /// multi-entry batch plan without exploding combinatorially.
+    fn sync_batch_limit(&self) -> usize {
+        256
+    }
+
     /// Atomic replacing rename (S1). Across two directories each side's
     /// entry needs its own directory barrier.
     fn rename(

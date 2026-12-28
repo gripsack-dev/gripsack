@@ -219,7 +219,11 @@ pub fn switch<F: Fs>(
     let from = from.unwrap_or(0);
     write_pending(fs, &layout.dir, from)?;
     point(fs, &layout.dir, to)?;
-    Ok(Converging { from, to })
+    Ok(Converging {
+        from,
+        to,
+        recovered: false,
+    })
 }
 
 /// `Staged(N)` → Converging: `pending`, then `current`.
@@ -249,7 +253,11 @@ pub fn commit<F: Fs>(
         &serde_json::to_vec(&pending).map_err(io::Error::other)?,
     )?;
     point(fs, &layout.dir, to)?;
-    Ok(Converging { from, to })
+    Ok(Converging {
+        from,
+        to,
+        recovered: false,
+    })
 }
 
 /// The repair of an equal manifest: `pending` as `0`, so converge runs as
@@ -267,5 +275,6 @@ pub fn repair<F: Fs>(
     Ok(Converging {
         from: 0,
         to: current,
+        recovered: false,
     })
 }

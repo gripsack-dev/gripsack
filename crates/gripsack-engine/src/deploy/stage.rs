@@ -1784,13 +1784,16 @@ fn write_generation<F: Fs>(
             )?;
         }
         open.enter(fs, root, &[])?;
-        // The trees no link was written in are there, empty.
+        open.flush(fs)?;
+        // The trees no link was written in are there, empty, synced together
+        // with `commands` and `session` in one depth-1 `sync_dirs` round (#860).
+        let mut depth1_dirs = Vec::new();
         for top in ["home", "root", "bin"] {
             let top = name(top)?;
             match fs.metadata(root, &top) {
                 Ok(_) => {}
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                    fs.sync_dir(&building(fs, root, &top, SHARED)?)?;
+                    depth1_dirs.push(building(fs, root, &top, SHARED)?);
                 }
                 Err(error) => return Err(error.into()),
             }
@@ -1812,7 +1815,14 @@ fn write_generation<F: Fs>(
                 };
                 fs.symlink(&commands, &name(leaf)?, Path::new(reaches))?;
             }
-            fs.sync_dir(&commands)?;
+            depth1_dirs.push(commands);
+        }
+        if !depth1_dirs.is_empty()
+            && (fs.sync_batch_limit() <= 2 || depth1_dirs.len() >= fs.sync_batch_limit())
+        {
+            let depth1_refs: Vec<&F::Dir> = depth1_dirs.iter().collect();
+            fs.sync_dirs(&depth1_refs)?;
+            depth1_dirs.clear();
         }
         let session = building(fs, root, &name("session")?, PRIVATE)?;
         let vars: Vec<(String, EnvValue)> = generation
@@ -1829,13 +1839,28 @@ fn write_generation<F: Fs>(
                 )
             })
             .collect();
+        let file_batch = if fs.sync_batch_limit() <= 2 {
+            1
+        } else {
+            fs.sync_batch_limit()
+        };
+        let mut session_files = Vec::new();
         for (file_name, text) in crate::env::prepare::session(&vars) {
             let mut file = fs.create_file(&session, &name(file_name)?, FILE)?;
             fs.write(&mut file, text.as_bytes())?;
             fs.set_mode(&file, FILE)?;
-            fs.sync_file(&file)?;
+            session_files.push(file);
+            if session_files.len() >= file_batch {
+                fs.sync_files(&session_files)?;
+                session_files.clear();
+            }
         }
-        fs.sync_dir(&session)?;
+        if !session_files.is_empty() {
+            fs.sync_files(&session_files)?;
+        }
+        depth1_dirs.push(session);
+        let depth1_refs: Vec<&F::Dir> = depth1_dirs.iter().collect();
+        fs.sync_dirs(&depth1_refs)?;
         Ok(())
     })();
     if let Err(error) = built {
@@ -1888,16 +1913,25 @@ fn building<F: Fs>(fs: &F, parent: &F::Dir, name: &Name, mode: Permissions) -> i
 }
 
 /// The directories a generation's build is in, outermost first, each with
-/// the path that reached it: entering another path syncs and leaves those
-/// that are not on it, innermost first, so a directory is synced after
-/// everything written in it and before its parent (#646).
+/// the path that reached it. Directories left behind are bucketed by depth and
+/// synced deepest-first in batches via `Fs::sync_dirs` (`#646`, `#860`), so
+/// every child is still durable strictly before its parent (`DEP-41`) while
+/// sibling directories share journal commits.
 struct Open<D> {
     held: Vec<(String, D)>,
+    deferred: Vec<Vec<D>>,
+    deferred_count: usize,
 }
+
+const GENERATION_DIR_SYNC_BATCH: usize = 256;
 
 impl<D> Default for Open<D> {
     fn default() -> Self {
-        Self { held: Vec::new() }
+        Self {
+            held: Vec::new(),
+            deferred: Vec::new(),
+            deferred_count: 0,
+        }
     }
 }
 
@@ -1918,9 +1952,19 @@ impl<D> Open<D> {
             kept += 1;
         }
         while self.held.len() > kept {
+            let depth = self.held.len().saturating_sub(1);
             if let Some((_, dir)) = self.held.pop() {
-                fs.sync_dir(&dir)?;
+                if self.deferred.len() <= depth {
+                    self.deferred.resize_with(depth.saturating_add(1), Vec::new);
+                }
+                if let Some(bucket) = self.deferred.get_mut(depth) {
+                    bucket.push(dir);
+                    self.deferred_count = self.deferred_count.saturating_add(1);
+                }
             }
+        }
+        if self.deferred_count >= fs.sync_batch_limit().min(GENERATION_DIR_SYNC_BATCH) {
+            self.flush(fs)?;
         }
         for part in parts.iter().skip(kept) {
             let parent = self.held.last().map_or(root, |(_, dir)| dir);
@@ -1928,6 +1972,19 @@ impl<D> Open<D> {
             self.held.push(((*part).to_owned(), made));
         }
         Ok(self.held.last().map(|(_, dir)| dir))
+    }
+
+    fn flush<F: Fs<Dir = D>>(&mut self, fs: &F) -> io::Result<()> {
+        for bucket in self.deferred.iter_mut().rev() {
+            if bucket.is_empty() {
+                continue;
+            }
+            let refs: Vec<&D> = bucket.iter().collect();
+            fs.sync_dirs(&refs)?;
+            bucket.clear();
+        }
+        self.deferred_count = 0;
+        Ok(())
     }
 }
 
@@ -2140,8 +2197,18 @@ pub fn stage_observed<F: Fs, S>(
     }))
 }
 
+/// Maximum beside-staged objects published in one batched barrier round (`#860`).
+const ADMIT_BATCH: usize = 256;
+const STORE_FILE: Permissions = Permissions::new(0o444);
+const STORE_EXEC: Permissions = Permissions::new(0o555);
+
 /// Publish every staged object of `publish` into `store/` and `private/` and
-/// sync both roots (`STORE-21`, `#575`).
+/// sync both roots (`STORE-21`, `#575`, `#860`).
+///
+/// Computes each object's digest once, skips already-present objects, stages
+/// all missing objects in bounded batches, batch-syncs their files via
+/// `Fs::sync_files`, and closes + syncs + renames + root-syncs each batch via
+/// the proved Ring 0 `fs_plan::publish_beside_batch_plan` + `Fs::sync_dirs`.
 fn admit_planned<F: Fs>(
     fs: &F,
     home: &Home<F::Dir>,
@@ -2149,23 +2216,118 @@ fn admit_planned<F: Fs>(
     task: &Task<'_>,
 ) -> Result<(), DeployError> {
     let mut admitted = task.tally();
-    for (unit, object) in (0u32..).zip(publish) {
-        let (digest, expected) = admitted.during("deploy admit", Some(unit), || {
-            let expected = object.digest();
-            put(fs, home, object, expected).map(|digest| (digest, expected))
-        })?;
-        if digest != expected {
-            return Err(DeployError::Io(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "an object changed while it was staged",
-            )));
+    let mut seen = std::collections::BTreeSet::new();
+    let mut missing: Vec<(&Publish, Sha256)> = Vec::new();
+    for (unit, item) in (0u32..).zip(publish) {
+        let maybe_missing = admitted.during(
+            "deploy admit",
+            Some(unit),
+            || -> Result<Option<Sha256>, DeployError> {
+                let digest = item.digest();
+                let private = item.area == Area::Private;
+                if !seen.insert((private, digest)) {
+                    return Ok(None);
+                }
+                let found = object::lookup(&digest, item.area, home, fs)?;
+                if let Admit::Reuse =
+                    admission::decide(private, &generation::digest(&digest), &found)
+                {
+                    object::present(&digest, item.area, home, fs)?;
+                    return Ok(None);
+                }
+                Ok(Some(digest))
+            },
+        )?;
+        if let Some(digest) = maybe_missing {
+            missing.push((item, digest));
         }
     }
-    // An object that was already there need not be durable yet.
-    admitted.during("deploy admit", None, || -> io::Result<()> {
-        fs.sync_dir(home.store())?;
-        fs.sync_dir(home.private())
-    })?;
+
+    if missing.is_empty() {
+        // An object that was already there need not be durable yet.
+        admitted.during("deploy admit", None, || -> io::Result<()> {
+            fs.sync_dirs(&[home.store(), home.private()])
+        })?;
+        admitted.finish();
+        return Ok(());
+    }
+
+    let batch_size = fs.sync_batch_limit().clamp(1, ADMIT_BATCH);
+    let chunks: Vec<&[(&Publish, Sha256)]> = missing.chunks(batch_size).collect();
+    let last_chunk = chunks.len().saturating_sub(1);
+    for (chunk_idx, chunk) in chunks.into_iter().enumerate() {
+        admitted.during("deploy admit", None, || -> Result<(), DeployError> {
+            let mut staged_batch: Vec<(object::Staged<F::Dir>, Area, Sha256)> =
+                Vec::with_capacity(chunk.len());
+            let mut files_to_sync: Vec<F::File> = Vec::with_capacity(chunk.len());
+            for &(item, digest) in chunk {
+                let staged = match object::stage_beside(home, item.area, fs) {
+                    Ok(staged) => staged,
+                    Err(error) => {
+                        for (s, _, _) in staged_batch {
+                            object::abandon(s, home, fs);
+                        }
+                        return Err(error.into());
+                    }
+                };
+                let write_res = match &item.body {
+                    Body::External { target } => {
+                        let write_one = |name: &str, bytes: &[u8]| -> io::Result<F::File> {
+                            let mut file =
+                                fs.create_file(staged.root(), &Name::new(name)?, FILE)?;
+                            fs.write(&mut file, bytes)?;
+                            fs.set_mode(&file, STORE_FILE)?;
+                            Ok(file)
+                        };
+                        write_one("kind", EXTERNAL_KIND).and_then(|f1| {
+                            write_one("target", target.as_bytes()).map(|f2| {
+                                files_to_sync.push(f1);
+                                files_to_sync.push(f2);
+                            })
+                        })
+                    }
+                    Body::Link { target } => fs.symlink(staged.root(), &item.name, target),
+                    Body::File { bytes, executable } => fs
+                        .create_file(staged.root(), &item.name, FILE)
+                        .and_then(|mut file| {
+                            fs.write(&mut file, bytes)?;
+                            fs.set_mode(&file, if *executable { STORE_EXEC } else { STORE_FILE })?;
+                            files_to_sync.push(file);
+                            Ok(())
+                        }),
+                };
+                if let Err(error) = write_res {
+                    object::abandon(staged, home, fs);
+                    for (s, _, _) in staged_batch {
+                        object::abandon(s, home, fs);
+                    }
+                    return Err(error.into());
+                }
+                if fs.sync_batch_limit() <= 2 && !files_to_sync.is_empty() {
+                    if let Err(error) = fs.sync_files(&files_to_sync) {
+                        object::abandon(staged, home, fs);
+                        for (s, _, _) in staged_batch {
+                            object::abandon(s, home, fs);
+                        }
+                        return Err(error.into());
+                    }
+                    files_to_sync.clear();
+                }
+                staged_batch.push((staged, item.area, digest));
+            }
+            if !files_to_sync.is_empty()
+                && let Err(error) = fs.sync_files(&files_to_sync)
+            {
+                for (s, _, _) in staged_batch {
+                    object::abandon(s, home, fs);
+                }
+                return Err(error.into());
+            }
+            drop(files_to_sync);
+            object::publish_beside_batch(staged_batch, home, fs, chunk_idx == last_chunk)?;
+            Ok(())
+        })?;
+    }
     admitted.finish();
     Ok(())
 }

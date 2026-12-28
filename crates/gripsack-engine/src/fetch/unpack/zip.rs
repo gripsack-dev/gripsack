@@ -4,11 +4,12 @@ use super::{
     UnpackError,
     budget::Budget,
     links::{Graph, Kind, Scope},
-    paths::{self, Root},
+    paths::{self, Root, TreeRecorder},
     tar::length,
 };
 use crate::fetch::limits::{FetchLimits, Limited};
 use crate::port::{Fs, Permissions};
+use crate::store::Hasher;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
@@ -177,6 +178,7 @@ pub(super) fn extract<S: Fs, R: Read + Seek>(
     root: &Root<'_, S>,
     file: &mut R,
     limits: FetchLimits,
+    recorder: &mut TreeRecorder,
 ) -> Result<(), UnpackError> {
     metadata_bounds(file, limits)?;
     let mut archive = ::zip::ZipArchive::new(file)?;
@@ -275,6 +277,7 @@ pub(super) fn extract<S: Fs, R: Read + Seek>(
         let relative = paths::relative(Path::new(raw.name()?.as_ref()))?;
         if raw.is_dir() {
             root.directories(&relative)?;
+            recorder.record_dir(&relative);
             continue;
         }
         if raw.is_symlink() {
@@ -282,11 +285,13 @@ pub(super) fn extract<S: Fs, R: Read + Seek>(
         }
         let expected_size = raw.size();
         let expected_crc = raw.crc32();
-        let mode = raw.unix_mode().unwrap_or(0o644);
+        let mode = raw.unix_mode().unwrap_or(0o644) & 0o777;
         let mut checksum = crc32fast::Hasher::new();
+        let mut hasher = Hasher::new();
         let mut output = root.file(&relative)?;
         let copied = budget.copy(decoded(raw, limits)?, |part| {
             checksum.update(part);
+            hasher.update(part);
             root.storage().write(&mut output, part).map_err(Into::into)
         })?;
         if copied != expected_size || checksum.finalize() != expected_crc {
@@ -296,19 +301,13 @@ pub(super) fn extract<S: Fs, R: Read + Seek>(
             ));
         }
         // Mode bits above 0o777 (setuid, setgid, sticky) are dropped.
-        root.storage()
-            .set_mode(&output, Permissions::new(mode & 0o777))?;
+        root.storage().set_mode(&output, Permissions::new(mode))?;
+        recorder.record_file(&relative, mode & 0o111 != 0, hasher.finalize());
     }
     #[cfg(unix)]
-    for index in 0..archive.len() {
-        let raw = archive.by_index_raw(index)?;
-        if raw.is_symlink() {
-            let relative = paths::relative(Path::new(raw.name()?.as_ref()))?;
-            let target = graph
-                .symlink_target(&relative)
-                .ok_or_else(|| paths::violation(&relative, "validated ZIP link was lost"))?;
-            root.symlink(&relative, target)?;
-        }
+    for (relative, target) in graph.symlinks() {
+        root.symlink(relative, target)?;
+        recorder.record_symlink(relative, target);
     }
     Ok(())
 }

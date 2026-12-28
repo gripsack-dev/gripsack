@@ -174,11 +174,28 @@ impl Graph {
         Ok(())
     }
 
-    pub(super) fn symlink_target(&self, name: &Path) -> Option<&Path> {
-        match self.nodes.get(name) {
-            Some(Kind::Symlink(target)) => Some(target),
+    pub(super) fn hard_links(&self) -> impl Iterator<Item = (&Path, &Path)> {
+        self.nodes.iter().filter_map(|(name, kind)| match kind {
+            Kind::HardLink(target) => Some((name.as_path(), target.as_path())),
             _ => None,
+        })
+    }
+
+    pub(super) fn symlinks(&self) -> impl Iterator<Item = (&Path, &Path)> {
+        self.nodes.iter().filter_map(|(name, kind)| match kind {
+            Kind::Symlink(target) => Some((name.as_path(), target.as_path())),
+            _ => None,
+        })
+    }
+
+    pub(super) fn extend_from(&mut self, other: Self) -> Result<(), UnpackError> {
+        for (path, kind) in other.nodes {
+            if matches!(kind, Kind::Directory { explicit: false }) {
+                continue;
+            }
+            self.insert(path, kind)?;
         }
+        Ok(())
     }
 }
 
