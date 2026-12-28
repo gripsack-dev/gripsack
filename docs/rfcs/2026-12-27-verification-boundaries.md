@@ -2,12 +2,12 @@
 rfc: "2026-12-27-verification-boundaries"
 title: "Verification boundary architecture across Rings 0–4: Lean 4, TLA+, surgical Kani, fuzzing, and Tauten"
 status: accepted
-implementation: not-started
+implementation: complete
 authors:
   - tknawara
   - gemini-4-carbon
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-28
 issue: "https://github.com/gripsack-dev/gripsack/issues/825"
 milestone: "1.2: Ring 0 calculi core & proved foundation"
 supersedes: []
@@ -138,3 +138,4 @@ Sequenced in Milestone **`1.2: Ring 0 calculi core & proved foundation`** (`#48`
 
 - **2026-12-27 (Draft filed):** Drafted for `#825` in Milestone `1.2: Ring 0 calculi core & proved foundation` (`#48`) to tie Lean 4 (`Aeneas` + `Tauten.Machine` + `FsSemantics.lean`), TLC (`Launch.tla`), surgical Kani, Loom evaluation, `MemFs::explore`, libFuzzer, OS conformance, and Tauten into one non-overlapping verification architecture across Rings 0–4.
 - **2026-12-27 (Accepted by owner):** Owner accepted the Rings 0–4 verification boundary matrix, surgical `#[cfg(kani)]` harnesses on Ring 1–3 parsers and capability/FFI boundaries, Loom rejection with trigger criteria, and the narrow `AGENTS.md` clarification keeping Lean 4 sole for Ring 0 decisions and crash semantics.
+- **2026-12-28 (Implemented):** Added `fuzz/fuzz_targets/{elf,relocate}.rs`, `fuzz/src/{elf,relocate}.rs`, deterministic ELF/Conda seeds in `fuzz/seeds.py`, and all 7 zero-dependency `#[cfg(kani)]` harnesses (`fetch::elf`, `conda::relocate`, `port::Name`, `gc::inventory::canonical_numbers`, `proc::exec_payload::ExecPayload`, `budget::OperationBudget`). Tauten workspace enforcement upgraded directly to `v2.0.3` (`#853`, `#856`, `tauten.v2.toml` with zero baseline debt).

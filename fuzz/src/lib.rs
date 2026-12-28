@@ -1,12 +1,14 @@
 //! Spec: docs/spec/store.md
 
 pub mod archive;
+pub mod elf;
 pub mod lock;
 pub mod manifest;
+pub mod relocate;
 mod sandbox;
 
 pub const MAX_INPUT: usize = 65_536;
-pub const TARGETS: &[&str] = &["archive", "lock", "manifest"];
+pub const TARGETS: &[&str] = &["archive", "elf", "lock", "manifest", "relocate"];
 
 /// Replay and libFuzzer enter the identical implementation.
 pub fn dispatch(target: &str, input: &[u8]) {
@@ -23,9 +25,11 @@ pub fn dispatch(target: &str, input: &[u8]) {
     let _guard = sandbox::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     match target {
         "archive" => archive::exercise(&sandbox::Sandbox::new(), input),
-        // A reader of text takes no port: there is nothing to contain.
+        // Byte/text readers take no port: there is nothing to contain.
+        "elf" => elf::exercise(input),
         "lock" => lock::exercise(input),
         "manifest" => manifest::exercise(input),
+        "relocate" => relocate::exercise(input),
         _ => unreachable!(),
     }
 }

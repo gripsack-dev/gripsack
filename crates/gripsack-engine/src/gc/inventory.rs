@@ -379,6 +379,13 @@ fn displaced<F: FsRead>(fs: &F, dirs: &Dirs<F::Dir>) -> Result<Vec<Sha256>, GcEr
     Ok(out)
 }
 
+/// Canonicalize raw generation numbers to strictly ascending, duplicate-free order.
+pub(crate) fn canonical_numbers(mut numbers: Vec<u64>) -> Vec<u64> {
+    numbers.sort_unstable();
+    numbers.dedup();
+    numbers
+}
+
 /// The generations under `generations/`, ascending, once each.
 ///
 /// # Errors
@@ -388,9 +395,7 @@ pub fn numbers<F: FsRead>(fs: &F, generations: Option<&F::Dir>) -> io::Result<Ve
     let Some(generations) = generations else {
         return Ok(Vec::new());
     };
-    let mut numbers = deploy::commit::numbers(fs, generations)?;
-    numbers.dedup();
-    Ok(numbers)
+    Ok(canonical_numbers(deploy::commit::numbers(fs, generations)?))
 }
 
 /// The generations as the kernel admits them.
@@ -707,5 +712,22 @@ mod tests {
             parse_root(&format!("{a}\nworkspace /a\nworkspace /b\n")),
             None
         );
+    }
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(9)]
+    fn kani_canonical_slots_strictly_ascending() {
+        let raw: [u64; 6] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= raw.len());
+        let canon = canonical_numbers(raw[..len].to_vec());
+        let ids: Vec<GenerationId> = canon.iter().copied().map(GenerationId::new).collect();
+        assert!(gripsack_kernel::generation::strictly_ascending(&ids));
+        assert!(generation_list(&canon).is_ok());
     }
 }

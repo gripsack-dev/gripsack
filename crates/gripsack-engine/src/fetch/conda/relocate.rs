@@ -205,6 +205,62 @@ pub fn rewrite(bytes: &[u8], rule: &Placeholder, prefix: &[u8]) -> Result<Vec<u8
     }
 }
 
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(17)]
+    fn kani_relocate_binary_preserves_offsets() {
+        let bytes: [u8; 16] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= bytes.len());
+        let slice = &bytes[..len];
+
+        let old_buf: [u8; 4] = kani::any();
+        let old_len: usize = kani::any();
+        kani::assume((1..=old_buf.len()).contains(&old_len));
+        let placeholder = old_buf[..old_len].to_vec();
+
+        let new_buf: [u8; 6] = kani::any();
+        let new_len: usize = kani::any();
+        kani::assume(new_len <= new_buf.len());
+        let prefix = &new_buf[..new_len];
+
+        let rule = Placeholder {
+            placeholder: placeholder.clone(),
+            mode: Mode::Binary,
+        };
+        let result = rewrite(slice, &rule, prefix);
+        let matched = find(slice, &placeholder, 0).is_some();
+        if matched && prefix.len() > placeholder.len() {
+            assert!(matches!(result, Err(RelocateError::TooLong { .. })));
+            return;
+        }
+        let out = result.expect("valid binary rewrite must succeed");
+        assert_eq!(out.len(), slice.len());
+        let mut touched = [false; 16];
+        let mut at = 0;
+        while let Some(start) = find(slice, &placeholder, at) {
+            let end = slice[start..]
+                .iter()
+                .position(|&byte| byte == 0)
+                .map_or(slice.len(), |n| start + n);
+            for flag in &mut touched[start..end] {
+                *flag = true;
+            }
+            at = end;
+        }
+        let mut i = 0;
+        while i < slice.len() {
+            if !touched[i] {
+                assert_eq!(out[i], slice[i]);
+            }
+            i += 1;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

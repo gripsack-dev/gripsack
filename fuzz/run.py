@@ -9,7 +9,7 @@ import tempfile
 
 from seeds import build
 
-TARGETS = ("archive", "lock", "manifest")
+TARGETS = ("archive", "elf", "lock", "manifest", "relocate")
 ROOT = Path(__file__).resolve().parent
 
 
