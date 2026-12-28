@@ -8,6 +8,7 @@
 # select.md
 
 # manifest.md
+MAN-14 #814
 
 # lock.md
 
@@ -23,4 +24,6 @@ ENV-9 #326
 # gc.md
 
 # cli.md
+E0132 #814
+E0133 #815
 E0901 #474

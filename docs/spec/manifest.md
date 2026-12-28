@@ -28,14 +28,16 @@ pub struct Tool { pub source: Source, pub version: Option<VersionReq>, pub asset
 pub enum Source { Github { host: Option<GithubHost>, owner: Owner, repo: Repo }, Conda { package: PackageName }, Git { url: GitUrl }, Url(HttpsUrl), UrlParts(Map<RelPath, HttpsUrl>), Path(RelPath) }
 pub enum FileRule { Link(Origin), Copy(Origin), Block(Origin), Tool { tool: ToolName, path: Option<Glob> }, Symlink(ExternalTarget) }
 pub enum Origin { Mirror, Workspace { path: RelPath, exclude: Vec<Glob> } }   // "link" is Link(Mirror)
-pub struct Hook { pub run: RelPath, pub env: Map<VarName, Spanned<HookValue>>, pub watch: Vec<Spanned<Glob>> }   // watch: 1.1, #608
+pub struct Hook { pub run: RelPath, pub env: Map<VarName, Spanned<HookValue>>, pub inputs: Vec<Spanned<InputSelector>> }   // inputs: 1.3, #795
+pub enum HookValue { Literal(String), UnderHome(RelPath), Tool { tool: ToolName, path: Option<Glob> }, Destination(Spanned<Destination>) }
+pub enum InputSelector { Workspace(Glob), Destination(Glob), Variable(VarName), Tool { tool: ToolName, path: Option<Glob> }, Hook(HookName) }
 
 pub fn resolve(m: &Manifest, lock: &Lock, env: Option<&EnvName>, host: &HostFacts) -> Result<ResolvedEnv, Report>;
 pub fn declared(m: &Manifest, lock: &Lock, env: Option<&EnvName>) -> Result<ResolvedEnv, Report>;   // resolve without the host check
-pub fn wanted(m: &Manifest) -> Wanted;                                       // the trees and scripts the engine lists besides home/ and home.NAME/
+pub fn wanted(m: &Manifest) -> Wanted;                                       // the trees, scripts and hook workspace globs (`hook_globs`) the engine lists
 pub fn home_plan(m: &Manifest, lock: &Lock, env: Option<&EnvName>, tree: &WorkspaceListing) -> Result<HomePlan, Report>;
 
-pub struct HomePlan { pub env: Option<EnvName>, pub destinations: Vec<DestinationPlan>, pub hooks: Vec<HookPlan>,
+pub struct HomePlan { pub env: Option<EnvName>, pub destinations: Vec<DestinationPlan>, pub hooks: Vec<HookPlan>,   // hooks in scheduled topological order
                       pub tools: Vec<ResolvedTool>, pub commands: Map<CommandName, StorePath>, pub vars: Map<VarName, EnvValue>,
                       pub mirrors: Vec<(UrlPrefix, UrlPrefix)>, pub warnings: Vec<Diagnostic> }
 pub struct DestinationPlan { pub destination: Destination, pub mode: Mode, pub content: Content, pub command: bool,
@@ -43,7 +45,7 @@ pub struct DestinationPlan { pub destination: Destination, pub mode: Mode, pub c
 pub enum Content { File { path: RelPath, leaf: Leaf }, Tool { tool: ToolName, path: ToolPath }, External { target: ExternalTarget } }   // a file of the workspace, a tool's tree or an entry of it, or an external link's target
 pub enum ToolPath { Root, Path(RelPath), Glob(Glob) }                        // the engine finds a glob's one match in the tree (E0126)
 pub struct HookPlan { pub name: HookName, pub script: RelPath, pub interpreter: Interpreter, pub env: Vec<(VarName, HookVar)>,
-                      pub watch: Vec<Glob>, pub layer: Option<EnvName> }
+                      pub inputs: Vec<ResolvedHookInput>, pub predecessors: Vec<HookName>, pub layer: Option<EnvName> }
 pub enum Interpreter { Environment { tool: ToolName, path: RelPath }, Machine { program: String, argument: Option<String> } }
 ```
 
@@ -140,6 +142,7 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 | `MAN-11` | `{ symlink = "/PATH" }` lowers to an external link of that exact text, which `wanted` does not list; every other spelling of the target is `E0106`, and another key beside it is refused | test | `crates/gripsack-manifest/tests/home.rs::an_external_link_names_one_absolute_path` |
 | `MAN-12` | A `url` table with two paths where one is the other or lies inside it, ASCII case ignored, is `E0129`; an empty one is `E0103`; `asset` beside one is `E0109` | test | `crates/gripsack-manifest/tests/diagnostics.rs::url_parts` |
 | `MAN-13` | `[home] bin` and `[environments.NAME] bin` lower to a `Destination` naming a directory; `/`, `~`, a trailing `/`, `.`, `..`, an empty component and a value that is not a string are refused with the value's span; the commands of the environment are planned in that directory, still as commands, and `~/.local/bin` stated is the default | test | `crates/gripsack-manifest/tests/diagnostics.rs::bin_directory_is_a_destination`, `crates/gripsack-manifest/tests/home.rs::bin_directory_moves_the_commands` |
+| `MAN-14` | `Hook.inputs` accepts workspace globs, destination globs, `{ env }`, `{ tool [, path] }` and `{ hook }`; `Hook.env` accepts `{ dest }` checked against resolved `kernel::overlay` destinations; legacy `watch` is refused as `E0102`; unbound `{ env }`, `{ hook }` or `{ dest }` is `E0132`; hook dependency cycles are `E0133`; `Wanted::hook_globs` collects workspace globs and `HomePlan.hooks` is emitted in scheduled topological order | test | `crates/gripsack-manifest/tests/home.rs::hook_inputs_and_schedule` |
 
 ## Errors
 
@@ -150,6 +153,6 @@ Fields are private. Nothing outside `names.rs` can build one from a string, so a
 - **Parse, don't validate**, with **hand-written lowering instead of `serde` derives**. Derived untagged enums (string or table) lose the span and report "data did not match any variant"; a lowering function knows which key it was reading. See D-0004.
 - **Newtypes with one constructor** make illegal values unrepresentable past the reader.
 - **Spans throughout**: later stages (inference, resolve, the home plan) attach their diagnostics to the line that caused them.
-- **A hook's `watch`** (1.1, #608) is a list of globs over the workspace, from its root: `*` and `?` within a component, a whole component `**` across components. Each is a relative path (`E0107` for an absolute, `~/`, empty, `.` or `..` component, or a NUL), and its literal leading components never name `.git`, which the walk does not enter (`E0107`). A layer that replaces a hook replaces its `watch` with it; lists are not merged. Absent and `[]` are the same. The engine reads the files ([deploy.md](deploy.md), Watched inputs); `home_plan` only carries the globs.
+- **A hook's `inputs` and `env`** (1.3, #795, [RFC](../rfcs/2026-12-27-generalized-hook-inputs.md)): `inputs` replaces 1.1's `watch` (`watch` is refused as `E0102`, no tombstones). Each element is a destination glob (`~/…` or `/…`), a workspace glob (`rel/…`, literal prefix never `.git`), `{ env = "NAME" }`, `{ tool = "NAME" [, path = "GLOB"] }`, or `{ hook = "NAME" }`; malformed globs are `E0107`, invalid names or `PATH` are `E0105`, unknown keys/wrong types are `E0102`/`E0103`, unknown tools are `E0121`, unbound `{ env }` (never set anywhere in the file), unbound `{ hook }` (absent from the active environment), or `{ dest = "~/…" | "/…" }` in `hook.env` absent from the environment's resolved `kernel::overlay` are `E0132`, and `{ hook }` cycles detected by `kernel::inputs::schedule_hooks` are `E0133`. A layer that replaces a hook replaces its `inputs`; lists are not merged. `wanted` exposes `hook_globs` so the engine walks workspace inputs once; `home_plan` emits `hooks` in scheduled topological order and includes `{ tool }` hook inputs in `HomePlan.tools`.
 - **Sans-IO**: `home_plan` takes a listing of `home/` and of each `home.NAME/`, and the first line of each hook's script (`E0125`; [deploy.md](deploy.md), Hooks), as data, so the plan is a pure function and `grip plan` can be tested without a filesystem. How the layers of an environment are combined is in [machines.md](machines.md).
 - `check` can run the workspace-file part of `home_plan` on its own. Source diagnostics use the same tree expansion, layer winners and entry spans, with or without a usable lock (D-0091).

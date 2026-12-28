@@ -38,6 +38,7 @@ pub mod discover;
 pub mod env_admit;
 pub mod fs_plan;
 pub mod glob;
+pub mod inputs;
 pub mod lock;
 pub mod mirror;
 pub mod overlay;

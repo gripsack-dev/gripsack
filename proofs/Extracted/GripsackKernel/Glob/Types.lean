@@ -28,4 +28,12 @@ inductive glob.Step where
 | Byte : glob.Step
 | Stuck : glob.Step
 
+/-- [gripsack_kernel::glob::PathStep]
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 90:0-97:1 -/
+@[discriminant isize]
+inductive glob.PathStep where
+| DoubleStar : glob.PathStep
+| Comp : glob.PathStep
+| Stuck : glob.PathStep
+
 end gripsack_kernel

@@ -17,6 +17,12 @@ pub enum Request { Infer(Libc), Named(Glob) }        // a tool's `asset` gives N
 pub enum Pick { One(usize), None, Many(Vec<usize>) } // indexes into `names`; Many is sorted
 pub fn select(names: &[Vec<u8>], request: &Request) -> Pick;
 
+// glob.rs
+pub fn matches(pattern: &[u8], name: &[u8]) -> bool;
+pub fn path(pattern: &[Vec<u8>], candidate: &[Vec<u8>]) -> bool;          // component-wise, `**` zero-or-more, iterative O(|P|*|C|)
+pub fn can_enter_below(pattern: &[Vec<u8>], dir: &[Vec<u8>]) -> bool;     // sound directory-pruning predicate
+pub fn requires_literal_dir(pattern: &[Vec<u8>], dir: &[Vec<u8>]) -> bool;// literal prefix continuing below `dir`
+
 // tree.rs
 pub enum Kind { Dir, Program, Script, Library, Other }   // classified by the engine: mode, `#!`, ELF header
 pub struct Entry { pub path: Vec<Vec<u8>>, pub kind: Kind }
@@ -109,6 +115,7 @@ A `url:` tool with a table of parts (1.1, #633) has one tree. Each part is downl
 | `SEL-9` | Compatibility: a recorded pick in the corpus never changes; the expected file is append-only | test | `scripts/check_spec.py::corpus_append_only` |
 | `SEL-10` | `glob::matches` agrees with its specification (`*` any run, `?` one byte, all else literal) | lean | `Gripsack.Kernel.Glob.matches_iff`; `crates/gripsack-kernel/tests/glob.rs::differential` |
 | `SEL-11` | `classify` and `glob::matches` return on every name and every pattern | lean | `Gripsack.Kernel.Select.classify_total`, `Gripsack.Kernel.Glob.matches_total` |
+| `HOOK-4` | `glob::path`, `can_enter_below` and `requires_literal_dir` are total; `glob::path` agrees with component-wise path globbing (`**` zero-or-more, `*`/`?` within a component), literal patterns match iff equal, `can_enter_below` never prunes a matching descendant, and `requires_literal_dir` holds iff `pattern` matches `dir` literally and continues below it | lean | `Gripsack.Kernel.Glob.path_iff`, `Gripsack.Kernel.Glob.path_literal_iff_eq`, `Gripsack.Kernel.Glob.path_doublestar_zero`, `Gripsack.Kernel.Glob.can_enter_below_sound`, `Gripsack.Kernel.Glob.requires_literal_dir_spec`; `crates/gripsack-kernel/tests/glob.rs::path_differential` |
 | `SEL-12` | `beats` is transitive, so with `SEL-1` it is a strict partial order | lean | `Gripsack.Kernel.Select.beats_trans` |
 | `SEL-13` | `Infer` returns `None` exactly when no name is a candidate; `Many` is never empty, under `Infer` or `Named` | lean | `Gripsack.Kernel.Select.select_none_iff_no_candidate`, `Gripsack.Kernel.Select.select_many_nonempty` |
 | `TREE-1` | `strip` is 1 exactly when all entries share one first component and one of them lies below it | lean | `Gripsack.Kernel.Tree.strip_iff` |

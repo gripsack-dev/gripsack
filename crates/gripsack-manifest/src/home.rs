@@ -268,24 +268,16 @@ pub struct HomePlan {
 /// Whether `path` matches `glob`: component by component, `*` and `?`
 /// within one, and a component `**` for any number of them.
 pub fn matches(glob: &Glob, path: &str) -> bool {
-    let pattern: Vec<&str> = glob.as_str().split('/').collect();
-    let parts: Vec<&str> = path.split('/').collect();
-    components(&pattern, &parts)
-}
-
-fn components(pattern: &[&str], parts: &[&str]) -> bool {
-    match pattern.split_first() {
-        None => parts.is_empty(),
-        Some((&"**", rest)) => {
-            components(rest, parts)
-                || parts
-                    .split_first()
-                    .is_some_and(|(_, tail)| components(pattern, tail))
-        }
-        Some((first, rest)) => parts.split_first().is_some_and(|(part, tail)| {
-            glob::matches(first.as_bytes(), part.as_bytes()) && components(rest, tail)
-        }),
-    }
+    let pattern: Vec<Vec<u8>> = glob
+        .as_str()
+        .split('/')
+        .map(|part| part.as_bytes().to_vec())
+        .collect();
+    let parts: Vec<Vec<u8>> = path
+        .split('/')
+        .map(|part| part.as_bytes().to_vec())
+        .collect();
+    glob::path(&pattern, &parts)
 }
 
 /// Whether `path` or a directory above it matches one of `globs`: what an

@@ -132,4 +132,314 @@ def glob.matches
   (pattern : Slice Std.U8) («name» : Slice Std.U8) : Result Bool := do
   glob.matches_loop pattern «name» 0#usize 0#usize 0#usize 0#usize
 
+/-- [gripsack_kernel::glob::is_doublestar]:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 85:0-87:1 -/
+def glob.is_doublestar (part : Slice Std.U8) : Result Bool := do
+  let i := Slice.len part
+  if i = 2#usize
+  then
+    let i1 ← Slice.index_usize part 0#usize
+    if i1 = 42#u8
+    then let i2 ← Slice.index_usize part 1#usize
+         ok (i2 = 42#u8)
+    else ok false
+  else ok false
+
+/-- [gripsack_kernel::glob::path_step]:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 99:0-112:1 -/
+def glob.path_step
+  (pattern : Slice (alloc.vec.Vec Std.U8)) (p : Std.Usize)
+  (comp : Slice Std.U8) :
+  Result glob.PathStep
+  := do
+  let i := Slice.len pattern
+  if p < i
+  then
+    let v ← Slice.index_usize pattern p
+    let wanted := alloc.vec.Vec.deref v
+    let b ← glob.is_doublestar wanted
+    if b
+    then ok glob.PathStep.DoubleStar
+    else
+      let b1 ← glob.matches wanted comp
+      if b1
+      then ok glob.PathStep.Comp
+      else ok glob.PathStep.Stuck
+  else ok glob.PathStep.Stuck
+
+/-- [gripsack_kernel::glob::only_doublestars]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 117:4-124:1 -/
+@[rust_loop_body]
+def glob.only_doublestars_loop.body
+  (pattern : Slice (alloc.vec.Vec Std.U8)) (p : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len pattern
+  if p < i
+  then
+    let v ← Slice.index_usize pattern p
+    let s := alloc.vec.Vec.deref v
+    let b ← glob.is_doublestar s
+    if b
+    then let p1 ← p + 1#usize
+         ok (cont p1)
+    else ok (done false)
+  else ok (done true)
+
+/-- [gripsack_kernel::glob::only_doublestars]: loop 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 117:4-124:1 -/
+@[rust_loop]
+def glob.only_doublestars_loop
+  (pattern : Slice (alloc.vec.Vec Std.U8)) (p : Std.Usize) : Result Bool := do
+  loop
+    (fun p1 => glob.only_doublestars_loop.body pattern p1)
+    p
+
+/-- [gripsack_kernel::glob::only_doublestars]:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 115:0-124:1 -/
+@[reducible]
+def glob.only_doublestars
+  (pattern : Slice (alloc.vec.Vec Std.U8)) (p : Std.Usize) : Result Bool := do
+  glob.only_doublestars_loop pattern p
+
+/-- [gripsack_kernel::glob::path]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 136:4-158:1
+    Visibility: public -/
+@[rust_loop_body]
+def glob.path_loop.body
+  (pattern : Slice (alloc.vec.Vec Std.U8))
+  (candidate : Slice (alloc.vec.Vec Std.U8)) (p : Std.Usize) (c : Std.Usize)
+  (resume : Std.Usize) (mark : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize × Std.Usize × Std.Usize) Bool)
+  := do
+  let i := Slice.len candidate
+  if c < i
+  then
+    let v ← Slice.index_usize candidate c
+    let s := alloc.vec.Vec.deref v
+    let ps ← glob.path_step pattern p s
+    match ps with
+    | glob.PathStep.DoubleStar =>
+      let p1 ← p + 1#usize
+      ok (cont (p1, c, p1, c))
+    | glob.PathStep.Comp =>
+      let p1 ← p + 1#usize
+      let c1 ← c + 1#usize
+      ok (cont (p1, c1, resume, mark))
+    | glob.PathStep.Stuck =>
+      if resume = 0#usize
+      then ok (done false)
+      else
+        let mark1 ← mark + 1#usize
+        ok (cont (resume, mark1, resume, mark1))
+  else let b ← glob.only_doublestars pattern p
+       ok (done b)
+
+/-- [gripsack_kernel::glob::path]: loop 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 136:4-158:1
+    Visibility: public -/
+@[rust_loop]
+def glob.path_loop
+  (pattern : Slice (alloc.vec.Vec Std.U8))
+  (candidate : Slice (alloc.vec.Vec Std.U8)) (p : Std.Usize) (c : Std.Usize)
+  (resume : Std.Usize) (mark : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (p1, c1, resume1, mark1) => glob.path_loop.body pattern candidate p1
+      c1 resume1 mark1)
+    (p, c, resume, mark)
+
+/-- [gripsack_kernel::glob::path]:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 131:0-158:1
+    Visibility: public -/
+@[reducible]
+def glob.path
+  (pattern : Slice (alloc.vec.Vec Std.U8))
+  (candidate : Slice (alloc.vec.Vec Std.U8)) :
+  Result Bool
+  := do
+  glob.path_loop pattern candidate 0#usize 0#usize 0#usize 0#usize
+
+/-- [gripsack_kernel::glob::can_enter_below]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 164:4-178:1
+    Visibility: public -/
+@[rust_loop_body]
+def glob.can_enter_below_loop.body
+  (pattern : Slice (alloc.vec.Vec Std.U8)) (dir : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len dir
+  if i < i1
+  then
+    let i2 := Slice.len pattern
+    if i >= i2
+    then ok (done false)
+    else
+      let v ← Slice.index_usize pattern i
+      let wanted := alloc.vec.Vec.deref v
+      let b ← glob.is_doublestar wanted
+      if b
+      then ok (done true)
+      else
+        let v1 ← Slice.index_usize dir i
+        let s := alloc.vec.Vec.deref v1
+        let b1 ← glob.matches wanted s
+        if b1
+        then let i3 ← i + 1#usize
+             ok (cont i3)
+        else ok (done false)
+  else let i2 := Slice.len pattern
+       ok (done (i < i2))
+
+/-- [gripsack_kernel::glob::can_enter_below]: loop 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 164:4-178:1
+    Visibility: public -/
+@[rust_loop]
+def glob.can_enter_below_loop
+  (pattern : Slice (alloc.vec.Vec Std.U8)) (dir : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => glob.can_enter_below_loop.body pattern dir i1)
+    i
+
+/-- [gripsack_kernel::glob::can_enter_below]:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 162:0-178:1
+    Visibility: public -/
+@[reducible]
+def glob.can_enter_below
+  (pattern : Slice (alloc.vec.Vec Std.U8)) (dir : Slice (alloc.vec.Vec Std.U8))
+  :
+  Result Bool
+  := do
+  glob.can_enter_below_loop pattern dir 0#usize
+
+/-- [gripsack_kernel::glob::has_wildcard]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 183:4-190:1 -/
+@[rust_loop_body]
+def glob.has_wildcard_loop.body
+  (part : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len part
+  if i < i1
+  then
+    let i2 ← Slice.index_usize part i
+    if i2 = 42#u8
+    then ok (done true)
+    else
+      if i2 = 63#u8
+      then ok (done true)
+      else let i3 ← i + 1#usize
+           ok (cont i3)
+  else ok (done false)
+
+/-- [gripsack_kernel::glob::has_wildcard]: loop 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 183:4-190:1 -/
+@[rust_loop]
+def glob.has_wildcard_loop
+  (part : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => glob.has_wildcard_loop.body part i1)
+    i
+
+/-- [gripsack_kernel::glob::has_wildcard]:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 181:0-190:1 -/
+@[reducible]
+def glob.has_wildcard (part : Slice Std.U8) : Result Bool := do
+  glob.has_wildcard_loop part 0#usize
+
+/-- [gripsack_kernel::glob::bytes_same]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 198:4-205:1 -/
+@[rust_loop_body]
+def glob.bytes_same_loop.body
+  (a : Slice Std.U8) (b : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len a
+  if i < i1
+  then
+    let i2 ← Slice.index_usize a i
+    let i3 ← Slice.index_usize b i
+    if i2 != i3
+    then ok (done false)
+    else let i4 ← i + 1#usize
+         ok (cont i4)
+  else ok (done true)
+
+/-- [gripsack_kernel::glob::bytes_same]: loop 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 198:4-205:1 -/
+@[rust_loop]
+def glob.bytes_same_loop
+  (a : Slice Std.U8) (b : Slice Std.U8) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => glob.bytes_same_loop.body a b i1)
+    i
+
+/-- [gripsack_kernel::glob::bytes_same]:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 193:0-205:1 -/
+def glob.bytes_same (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
+  let i := Slice.len a
+  let i1 := Slice.len b
+  if i != i1
+  then ok false
+  else glob.bytes_same_loop a b 0#usize
+
+/-- [gripsack_kernel::glob::requires_literal_dir]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 215:4-223:1
+    Visibility: public -/
+@[rust_loop_body]
+def glob.requires_literal_dir_loop.body
+  (pattern : Slice (alloc.vec.Vec Std.U8)) (dir : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len dir
+  if i < i1
+  then
+    let v ← Slice.index_usize pattern i
+    let wanted := alloc.vec.Vec.deref v
+    let b ← glob.has_wildcard wanted
+    if b
+    then ok (done false)
+    else
+      let v1 ← Slice.index_usize dir i
+      let s := alloc.vec.Vec.deref v1
+      let b1 ← glob.bytes_same wanted s
+      if b1
+      then let i2 ← i + 1#usize
+           ok (cont i2)
+      else ok (done false)
+  else ok (done true)
+
+/-- [gripsack_kernel::glob::requires_literal_dir]: loop 0:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 215:4-223:1
+    Visibility: public -/
+@[rust_loop]
+def glob.requires_literal_dir_loop
+  (pattern : Slice (alloc.vec.Vec Std.U8)) (dir : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => glob.requires_literal_dir_loop.body pattern dir i1)
+    i
+
+/-- [gripsack_kernel::glob::requires_literal_dir]:
+    Source: 'crates/gripsack-kernel/src/glob.rs', lines 210:0-223:1
+    Visibility: public -/
+def glob.requires_literal_dir
+  (pattern : Slice (alloc.vec.Vec Std.U8)) (dir : Slice (alloc.vec.Vec Std.U8))
+  :
+  Result Bool
+  := do
+  let i := Slice.len pattern
+  let i1 := Slice.len dir
+  if i <= i1
+  then ok false
+  else glob.requires_literal_dir_loop pattern dir 0#usize
+
 end gripsack_kernel
