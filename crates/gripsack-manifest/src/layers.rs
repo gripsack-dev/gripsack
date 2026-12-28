@@ -2,13 +2,13 @@
 //!
 //! Layers: the order of an environment's layers, the folds over them and the
 //! choice of the environment to apply. All pure. Which layer supplies a key
-//! is the kernel's `layer::winners` (`MACH-1` to `MACH-3`); `fold` interns the
-//! keys for it.
+//! is the kernel's `overlay::resolve_overlay` (`MACH-1` to `MACH-3`, `#840`);
+//! `fold` interns the keys for it.
 
 use crate::diag::{Span, Spanned};
 use crate::model::{EnvValue, FileRule, Hook, Manifest, Map, Tool};
 use crate::names::{Destination, EnvName, HookName, ToolName, UrlPrefix, VarName, Version};
-use gripsack_kernel::layer::{Claim, winners};
+use gripsack_kernel::overlay::{EntryKind, OverlayClaim, resolve_overlay};
 
 /// The layers of `env`, first to last: the default (`None`), each environment
 /// in its `extends` as written, then the environment itself. An environment
@@ -64,7 +64,7 @@ pub struct Supplied<'m, K, V> {
 /// the file has that layer.
 type Layers<'m, K, V> = Vec<(Option<EnvName>, Option<&'m Map<K, V>>)>;
 
-/// Gives each key to the latest layer that has it, as `layer::winners`
+/// Gives each key to the latest layer that has it, as `overlay::resolve_overlay`
 /// decides. Ascending by key.
 fn fold<'m, K: Ord, V>(layers: Layers<'m, K, V>) -> Vec<Supplied<'m, K, V>> {
     let mut keys: Vec<&K> = layers
@@ -75,25 +75,31 @@ fn fold<'m, K: Ord, V>(layers: Layers<'m, K, V>) -> Vec<Supplied<'m, K, V>> {
     keys.sort();
     keys.dedup();
     let id = |index: usize| u32::try_from(index).ok();
-    let claims: Vec<Claim> = layers
+    let claims: Vec<OverlayClaim> = layers
         .iter()
         .enumerate()
         .filter_map(|(layer, (_, map))| Some((id(layer)?, (*map)?)))
         .flat_map(|(layer, map)| {
             let keys = &keys;
             map.keys().filter_map(move |key| {
-                Some(Claim {
-                    key: id(keys.binary_search(&key).ok()?)?,
+                let key_id = id(keys.binary_search(&key).ok()?)?;
+                Some(OverlayClaim {
+                    path: vec![key_id],
+                    case_key: vec![key_id],
                     layer,
+                    kind: EntryKind::Scalar,
+                    payload: key_id,
                 })
             })
         })
         .collect();
-    winners(&claims)
-        .into_iter()
-        .filter_map(|claim| {
-            let key = keys.get(usize::try_from(claim.key).ok()?)?;
-            let (name, map) = layers.get(usize::try_from(claim.layer).ok()?)?;
+    let Ok(won) = resolve_overlay(&claims) else {
+        return Vec::new();
+    };
+    won.into_iter()
+        .filter_map(|entry| {
+            let key = keys.get(usize::try_from(entry.payload).ok()?)?;
+            let (name, map) = layers.get(usize::try_from(entry.layer).ok()?)?;
             let (key, value) = (*map)?.get_key_value(key)?;
             Some(Supplied {
                 key,
@@ -199,18 +205,24 @@ pub fn bin(m: &Manifest, env: Option<&EnvName>) -> Option<(Spanned<Destination>,
             (layer, stated)
         })
         .collect();
-    let claims: Vec<Claim> = layers
+    let claims: Vec<OverlayClaim> = layers
         .iter()
         .enumerate()
         .filter(|(_, (_, stated))| stated.is_some())
         .filter_map(|(layer, _)| {
-            Some(Claim {
-                key: 0,
-                layer: u32::try_from(layer).ok()?,
+            let layer = u32::try_from(layer).ok()?;
+            Some(OverlayClaim {
+                path: vec![0],
+                case_key: vec![0],
+                layer,
+                kind: EntryKind::Scalar,
+                payload: layer,
             })
         })
         .collect();
-    let won = winners(&claims);
+    let Ok(won) = resolve_overlay(&claims) else {
+        return None;
+    };
     let [winner] = won.as_slice() else {
         return None;
     };

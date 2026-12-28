@@ -10,9 +10,11 @@
 //! (`~/.local/bin/NAME`, or `DIR/NAME` where the environment names a
 //! command directory with `bin`), a file of the merged home tree (`home/`, then
 //! `home.NAME/` of each layer), or an entry of the merged `[files]` table,
-//! a tree expanded to its files. Which layer supplies a key is the kernel's
-//! grouped form of `layer::winners` (docs/spec/machines.md). A hook's interpreter is read
-//! from the first line of its script (docs/spec/deploy.md, Hooks).
+//! a tree expanded to its files. Layer folding, hidden-leaf refusal (`E0128`),
+//! case-folding clashes, command clashes, and prefix containment (`E0129`) are
+//! all decided by `gripsack_kernel::overlay::resolve_overlay` (`#840`). A
+//! hook's interpreter is read from the first line of its script
+//! (docs/spec/deploy.md, Hooks).
 
 use crate::diag::{Code, Diagnostic, Report, Span, Spanned};
 use crate::layers;
@@ -24,7 +26,7 @@ use crate::names::{
 };
 use crate::resolve::{self, ResolvedTool, StorePath};
 use gripsack_kernel::glob;
-use gripsack_kernel::layer::{Claim, grouped};
+use gripsack_kernel::overlay::{EntryKind, OverlayClaim, OverlayError, resolve_overlay};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The directory of a workspace whose files are deployed at the same path
@@ -365,30 +367,126 @@ struct Ruled {
     span: Span,
 }
 
-/// Assign a key to each group of equal destinations, then join each group
-/// with its kernel winner. Stable sorting preserves the original first
-/// entry (and span) when two entries have the winning layer.
-fn latest<V>(
-    rows: &mut [(Destination, V)],
-    layer: impl Fn(&V) -> u32,
-) -> BTreeMap<Destination, &V> {
-    rows.sort_by(|a, b| a.0.cmp(&b.0));
-    let groups = || rows.chunk_by(|a, b| a.0 == b.0);
-    let mut claims = Vec::with_capacity(rows.len());
-    for (index, group) in groups().enumerate() {
-        let Ok(key) = u32::try_from(index) else { break };
-        claims.extend(group.iter().map(|(_, row)| Claim {
-            key,
-            layer: layer(row),
-        }));
+/// Deterministic path-component interner for lowering destinations into
+/// `gripsack_kernel::overlay::OverlayClaim`.
+#[derive(Default)]
+struct Interner {
+    ids: BTreeMap<String, u32>,
+}
+
+impl Interner {
+    fn component(&mut self, part: &str) -> u32 {
+        if let Some(&id) = self.ids.get(part) {
+            return id;
+        }
+        let id = u32::try_from(self.ids.len()).unwrap_or(u32::MAX);
+        self.ids.insert(part.to_owned(), id);
+        id
     }
-    groups()
-        .zip(grouped(&claims))
-        .filter_map(|(group, winner)| {
-            let (destination, row) = group.iter().find(|(_, row)| layer(row) == winner.layer)?;
-            Some((destination.clone(), row))
+
+    fn path(&mut self, text: &str) -> Vec<u32> {
+        text.split('/').map(|part| self.component(part)).collect()
+    }
+}
+
+/// Fold exact-destination home tree leaves across layers via `resolve_overlay`.
+fn merge_home_tree(
+    interner: &mut Interner,
+    files: Vec<(Destination, HomeFile)>,
+) -> BTreeMap<Destination, HomeFile> {
+    let claims: Vec<OverlayClaim> = files
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (destination, file))| {
+            let exact = interner.path(destination.as_str());
+            Some(OverlayClaim {
+                path: exact.clone(),
+                case_key: exact,
+                layer: file.layer,
+                kind: EntryKind::TreeLeaf,
+                payload: u32::try_from(index).ok()?,
+            })
         })
-        .collect()
+        .collect();
+    let Ok(won) = resolve_overlay(&claims) else {
+        return BTreeMap::new();
+    };
+    let mut tree = BTreeMap::new();
+    for entry in won {
+        if let Some((destination, file)) = usize::try_from(entry.payload)
+            .ok()
+            .and_then(|i| files.get(i))
+        {
+            tree.insert(destination.clone(), file.clone());
+        }
+    }
+    tree
+}
+
+/// Fold exact-destination `[files]` rules across layers via `resolve_overlay`,
+/// surfacing same-layer duplicate destinations as `E0129`.
+fn merge_file_table(
+    interner: &mut Interner,
+    layers: &Layers,
+    entries: Vec<(Destination, Ruled)>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> BTreeMap<Destination, Ruled> {
+    let mut claims: Vec<OverlayClaim> = entries
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (destination, entry))| {
+            let exact = interner.path(destination.as_str());
+            Some(OverlayClaim {
+                path: exact.clone(),
+                case_key: exact,
+                layer: entry.layer,
+                kind: EntryKind::FileRule { whole_dir: false },
+                payload: u32::try_from(index).ok()?,
+            })
+        })
+        .collect();
+    let won = loop {
+        match resolve_overlay(&claims) {
+            Ok(won) => break won,
+            Err(OverlayError::PathClash { first, second }) => {
+                if let (Some((dest, first_entry)), Some((_, second_entry))) = (
+                    usize::try_from(first).ok().and_then(|i| entries.get(i)),
+                    usize::try_from(second).ok().and_then(|i| entries.get(i)),
+                ) {
+                    diagnostics.push(
+                        Diagnostic::new(
+                            Code::DestinationClash,
+                            format!(
+                                "`{dest}` is given twice in {}",
+                                layers.files_table(second_entry.layer)
+                            ),
+                        )
+                        .at(second_entry.span)
+                        .label(first_entry.span, "the other entry")
+                        .help(
+                            "keep one of the two, or leave the file out of the tree with `exclude`",
+                        ),
+                    );
+                }
+                let before = claims.len();
+                claims.retain(|claim| claim.payload != second);
+                if claims.len() == before {
+                    break Vec::new();
+                }
+            }
+            Err(OverlayError::HiddenLeaf { .. }) => break Vec::new(),
+        }
+    };
+    let mut table = BTreeMap::new();
+    for entry in won {
+        if let Some((destination, ruled)) = usize::try_from(entry.payload)
+            .ok()
+            .and_then(|i| entries.get(i))
+        {
+            table.insert(destination.clone(), ruled.clone());
+        }
+    }
+    table
 }
 
 fn lossy(bytes: &[u8]) -> String {
@@ -582,27 +680,7 @@ fn ruled(
             }
         }
     }
-    // One layer gives a destination once.
-    entries.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut once: Vec<(Destination, Ruled)> = Vec::new();
-    for (destination, entry) in entries {
-        match once.last() {
-            Some((last, first)) if *last == destination => diagnostics.push(
-                Diagnostic::new(
-                    Code::DestinationClash,
-                    format!(
-                        "`{destination}` is given twice in {}",
-                        layers.files_table(layer)
-                    ),
-                )
-                .at(entry.span)
-                .label(first.span, "the other entry")
-                .help("keep one of the two, or leave the file out of the tree with `exclude`"),
-            ),
-            _ => once.push((destination, entry)),
-        }
-    }
-    once
+    entries
 }
 
 /// `E0128`: a home file that an entry with its own source hides.
@@ -631,53 +709,6 @@ fn hidden(
             "write `\"{destination}\" = \"link\"` in {} to deploy it on that machine",
             layers.files_table(file.layer)
         ))
-    }
-}
-
-/// `E0129` over the whole plan: one destination inside another, and two that
-/// differ only in case.
-fn clashes(destinations: &[DestinationPlan], diagnostics: &mut Vec<Diagnostic>) {
-    let mut spellings: BTreeMap<String, &DestinationPlan> = BTreeMap::new();
-    for plan in destinations {
-        let folded = plan.destination.folded();
-        if let Some(first) = spellings.get(&folded) {
-            if first.destination != plan.destination {
-                diagnostics.push(at(
-                    Diagnostic::new(
-                        Code::DestinationClash,
-                        format!(
-                            "`{}` and `{}` differ only in case and are one destination",
-                            first.destination, plan.destination
-                        ),
-                    )
-                    .note("the file is written on one filesystem and applied on another, which may fold case")
-                    .help("rename one of the two"),
-                    plan.span.or(first.span),
-                ));
-            }
-        } else {
-            spellings.insert(folded, plan);
-        }
-    }
-    for plan in destinations {
-        let folded = plan.destination.folded();
-        let above = folded
-            .match_indices('/')
-            .filter_map(|(slash, _)| folded.get(..slash))
-            .find_map(|prefix| spellings.get(prefix));
-        if let Some(outer) = above {
-            diagnostics.push(at(
-                Diagnostic::new(
-                    Code::DestinationClash,
-                    format!(
-                        "`{}` lies inside `{}`, which is a destination itself",
-                        plan.destination, outer.destination
-                    ),
-                )
-                .help("a destination is a file or a link, never a directory with destinations below it: remove one of the two"),
-                plan.span.or(outer.span),
-            ));
-        }
     }
 }
 
@@ -956,78 +987,80 @@ pub fn home_plan(
     resolved_home_plan(m, lock, env, listing, declared)
 }
 
-/// Home-plan diagnostics for `check`. Without usable tool declarations,
-/// only the workspace-file part of the plan can establish source errors.
-pub fn check_home(
-    m: &Manifest,
-    lock: Option<&Lock>,
-    env: Option<&EnvName>,
-    listing: &WorkspaceListing,
-) -> Option<Report> {
-    if let Some(lock) = lock
-        && let Ok(declared) = resolve::declared(m, lock, env)
-    {
-        return resolved_home_plan(m, lock, env, listing, declared).err();
-    }
-    let (_, mut diagnostics) = file_destinations(m, env, listing);
-    diagnostics.retain(|diagnostic| diagnostic.code == Code::FilesSource);
-    Report::new(diagnostics)
+/// One candidate submitted to the final `resolve_overlay` pass of `home_plan`.
+struct Candidate {
+    plan: DestinationPlan,
+    source: CandidateSource,
+    layer: u32,
 }
 
-/// Expand and merge the workspace files before adding any tool commands.
-fn file_destinations(
+enum CandidateSource {
+    TreeLeaf(HomeFile),
+    FileRule(Ruled),
+    Command {
+        command: CommandName,
+        tool: ToolName,
+    },
+}
+
+/// Expand and merge workspace files into overlay candidates (before tool commands).
+fn file_candidates(
     m: &Manifest,
     env: Option<&EnvName>,
     listing: &WorkspaceListing,
-) -> (Vec<DestinationPlan>, Vec<Diagnostic>) {
+) -> (Layers, Interner, Vec<Candidate>, Vec<Diagnostic>) {
     let layers = Layers {
         order: layers::order(m, env),
     };
+    let mut interner = Interner::default();
     let mut diagnostics = Vec::new();
     let count = u32::try_from(layers.order.len()).unwrap_or(u32::MAX);
 
-    // The merged home tree: the later layer's file at each path.
-    let mut files = home_files(m, &layers, listing, &mut diagnostics);
-    let tree = latest(&mut files, |file| file.layer);
+    let files = home_files(m, &layers, listing, &mut diagnostics);
+    let tree = merge_home_tree(&mut interner, files);
 
-    // The merged table: the later layer's entry at each destination.
-    let mut entries: Vec<(Destination, Ruled)> = (0..count)
+    let entries: Vec<(Destination, Ruled)> = (0..count)
         .flat_map(|layer| ruled(m, &layers, layer, listing, &mut diagnostics))
         .collect();
-    let table = latest(&mut entries, |entry| entry.layer);
+    let table = merge_file_table(&mut interner, &layers, entries, &mut diagnostics);
 
-    let mut destinations: Vec<DestinationPlan> = Vec::new();
+    let mut candidates = Vec::new();
+    let mut consumed_by_mirror = BTreeSet::new();
     for (destination, entry) in &table {
         match &entry.content {
             Some(content) => {
-                // Its own source hides the home file of the same or a later
-                // layer, which would then be dead.
-                if let Some(file) = tree.get(destination)
-                    && file.layer >= entry.layer
-                {
-                    diagnostics.push(hidden(&layers, destination, file, entry));
-                }
-                destinations.push(DestinationPlan {
-                    destination: destination.clone(),
-                    mode: entry.mode,
-                    content: content.clone(),
-                    command: false,
-                    layer: layers.name(entry.layer),
-                    span: Some(entry.span),
+                candidates.push(Candidate {
+                    plan: DestinationPlan {
+                        destination: destination.clone(),
+                        mode: entry.mode,
+                        content: content.clone(),
+                        command: false,
+                        layer: layers.name(entry.layer),
+                        span: Some(entry.span),
+                    },
+                    source: CandidateSource::FileRule(entry.clone()),
+                    layer: entry.layer,
                 });
             }
             None => match tree.get(destination) {
-                Some(file) => destinations.push(DestinationPlan {
-                    destination: destination.clone(),
-                    mode: entry.mode,
-                    content: Content::File {
-                        path: file.path.clone(),
-                        leaf: file.leaf,
-                    },
-                    command: false,
-                    layer: layers.name(file.layer),
-                    span: Some(entry.span),
-                }),
+                Some(file) => {
+                    consumed_by_mirror.insert(destination.clone());
+                    candidates.push(Candidate {
+                        plan: DestinationPlan {
+                            destination: destination.clone(),
+                            mode: entry.mode,
+                            content: Content::File {
+                                path: file.path.clone(),
+                                leaf: file.leaf,
+                            },
+                            command: false,
+                            layer: layers.name(file.layer),
+                            span: Some(entry.span),
+                        },
+                        source: CandidateSource::TreeLeaf(file.clone()),
+                        layer: file.layer,
+                    });
+                }
                 None => {
                     let help = match destination.under_home() {
                         Some(path) => format!(
@@ -1046,23 +1079,199 @@ fn file_destinations(
             },
         }
     }
-    // Every other home file is a link.
     for (destination, file) in &tree {
-        if !table.contains_key(destination) {
-            destinations.push(DestinationPlan {
-                destination: destination.clone(),
-                mode: Mode::Link,
-                content: Content::File {
-                    path: file.path.clone(),
-                    leaf: file.leaf,
+        if !consumed_by_mirror.contains(destination) {
+            candidates.push(Candidate {
+                plan: DestinationPlan {
+                    destination: destination.clone(),
+                    mode: Mode::Link,
+                    content: Content::File {
+                        path: file.path.clone(),
+                        leaf: file.leaf,
+                    },
+                    command: false,
+                    layer: layers.name(file.layer),
+                    span: None,
                 },
-                command: false,
-                layer: layers.name(file.layer),
-                span: None,
+                source: CandidateSource::TreeLeaf(file.clone()),
+                layer: file.layer,
             });
         }
     }
-    (destinations, diagnostics)
+    (layers, interner, candidates, diagnostics)
+}
+
+/// Home-plan diagnostics for `check`. Without usable tool declarations,
+/// only the workspace-file part of the plan can establish source errors.
+pub fn check_home(
+    m: &Manifest,
+    lock: Option<&Lock>,
+    env: Option<&EnvName>,
+    listing: &WorkspaceListing,
+) -> Option<Report> {
+    if let Some(lock) = lock
+        && let Ok(declared) = resolve::declared(m, lock, env)
+    {
+        return resolved_home_plan(m, lock, env, listing, declared).err();
+    }
+    let (_, _, _, mut diagnostics) = file_candidates(m, env, listing);
+    diagnostics.retain(|diagnostic| diagnostic.code == Code::FilesSource);
+    Report::new(diagnostics)
+}
+
+/// Resolve all home destinations (workspace trees, `[files]` rules, and tool
+/// commands) through `gripsack_kernel::overlay::resolve_overlay`.
+fn resolve_candidates(
+    layers: &Layers,
+    interner: &mut Interner,
+    candidates: Vec<Candidate>,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Vec<DestinationPlan> {
+    let mut claims: Vec<OverlayClaim> = candidates
+        .iter()
+        .enumerate()
+        .filter_map(|(index, candidate)| {
+            let exact = interner.path(candidate.plan.destination.as_str());
+            let folded = interner.path(&candidate.plan.destination.folded());
+            let kind = match candidate.source {
+                CandidateSource::TreeLeaf(_) => EntryKind::TreeLeaf,
+                CandidateSource::FileRule(_) => EntryKind::FileRule { whole_dir: false },
+                CandidateSource::Command { .. } => EntryKind::Command,
+            };
+            Some(OverlayClaim {
+                path: exact,
+                case_key: folded,
+                layer: candidate.layer,
+                kind,
+                payload: u32::try_from(index).ok()?,
+            })
+        })
+        .collect();
+
+    let won = loop {
+        match resolve_overlay(&claims) {
+            Ok(won) => break won,
+            Err(OverlayError::HiddenLeaf { leaf, rule }) => {
+                if let (Some(leaf_cand), Some(rule_cand)) = (
+                    usize::try_from(leaf).ok().and_then(|i| candidates.get(i)),
+                    usize::try_from(rule).ok().and_then(|i| candidates.get(i)),
+                ) && let (CandidateSource::TreeLeaf(file), CandidateSource::FileRule(entry)) =
+                    (&leaf_cand.source, &rule_cand.source)
+                {
+                    diagnostics.push(hidden(layers, &rule_cand.plan.destination, file, entry));
+                }
+                let before = claims.len();
+                claims.retain(|claim| claim.payload != leaf);
+                if claims.len() == before {
+                    break Vec::new();
+                }
+            }
+            Err(OverlayError::PathClash { first, second }) => {
+                let drop_payload = match (
+                    usize::try_from(first).ok().and_then(|i| candidates.get(i)),
+                    usize::try_from(second).ok().and_then(|i| candidates.get(i)),
+                ) {
+                    (Some(a), Some(b)) => {
+                        let a_folded = a.plan.destination.folded();
+                        let b_folded = b.plan.destination.folded();
+                        if a.plan.destination == b.plan.destination {
+                            match (&a.source, &b.source) {
+                                (CandidateSource::Command { command, tool }, _) => {
+                                    diagnostics.push(at(
+                                        Diagnostic::new(
+                                            Code::DestinationClash,
+                                            format!(
+                                                "`{}` is given twice: it is the command `{command}` of `{tool}`",
+                                                a.plan.destination
+                                            ),
+                                        )
+                                        .help(format!(
+                                            "remove the entry, or expose the command under another name with `bin` in `{tool}`"
+                                        )),
+                                        b.plan.span,
+                                    ));
+                                    first
+                                }
+                                (_, CandidateSource::Command { command, tool }) => {
+                                    diagnostics.push(at(
+                                        Diagnostic::new(
+                                            Code::DestinationClash,
+                                            format!(
+                                                "`{}` is given twice: it is the command `{command}` of `{tool}`",
+                                                b.plan.destination
+                                            ),
+                                        )
+                                        .help(format!(
+                                            "remove the entry, or expose the command under another name with `bin` in `{tool}`"
+                                        )),
+                                        a.plan.span,
+                                    ));
+                                    second
+                                }
+                                _ => second,
+                            }
+                        } else if a_folded == b_folded {
+                            let (early, late, drop_id) = if a.plan.destination <= b.plan.destination
+                            {
+                                (a, b, second)
+                            } else {
+                                (b, a, first)
+                            };
+                            diagnostics.push(at(
+                                Diagnostic::new(
+                                    Code::DestinationClash,
+                                    format!(
+                                        "`{}` and `{}` differ only in case and are one destination",
+                                        early.plan.destination, late.plan.destination
+                                    ),
+                                )
+                                .note("the file is written on one filesystem and applied on another, which may fold case")
+                                .help("rename one of the two"),
+                                late.plan.span.or(early.plan.span),
+                            ));
+                            drop_id
+                        } else {
+                            let (outer, inner, drop_id) = if a_folded.len() <= b_folded.len() {
+                                (a, b, second)
+                            } else {
+                                (b, a, first)
+                            };
+                            diagnostics.push(at(
+                                Diagnostic::new(
+                                    Code::DestinationClash,
+                                    format!(
+                                        "`{}` lies inside `{}`, which is a destination itself",
+                                        inner.plan.destination, outer.plan.destination
+                                    ),
+                                )
+                                .help("a destination is a file or a link, never a directory with destinations below it: remove one of the two"),
+                                inner.plan.span.or(outer.plan.span),
+                            ));
+                            drop_id
+                        }
+                    }
+                    _ => second,
+                };
+                let before = claims.len();
+                claims.retain(|claim| claim.payload != drop_payload);
+                if claims.len() == before {
+                    break Vec::new();
+                }
+            }
+        }
+    };
+
+    let mut destinations: Vec<DestinationPlan> = won
+        .into_iter()
+        .filter_map(|entry| {
+            usize::try_from(entry.payload)
+                .ok()
+                .and_then(|i| candidates.get(i))
+                .map(|candidate| candidate.plan.clone())
+        })
+        .collect();
+    destinations.sort_by(|a, b| a.destination.cmp(&b.destination));
+    destinations
 }
 
 fn resolved_home_plan(
@@ -1072,7 +1281,7 @@ fn resolved_home_plan(
     listing: &WorkspaceListing,
     declared: resolve::ResolvedEnv,
 ) -> Result<HomePlan, Report> {
-    let (mut destinations, mut diagnostics) = file_destinations(m, env, listing);
+    let (layers, mut interner, mut candidates, mut diagnostics) = file_candidates(m, env, listing);
     // Every command of every tool of the environment, in its directory.
     let bin = layers::bin(m, env)
         .map(|(directory, _)| directory.value)
@@ -1086,40 +1295,26 @@ fn resolved_home_plan(
         let supplied = supplying
             .iter()
             .find(|supplied| *supplied.key == program.tool);
-        if let Some(taken) = destinations
-            .iter()
-            .find(|plan| plan.destination == destination)
-        {
-            diagnostics.push(at(
-                Diagnostic::new(
-                    Code::DestinationClash,
-                    format!(
-                        "`{destination}` is given twice: it is the command `{command}` of `{}`",
-                        program.tool
-                    ),
-                )
-                .help(format!(
-                    "remove the entry, or expose the command under another name with `bin` in `{}`",
-                    program.tool
-                )),
-                taken.span,
-            ));
-            continue;
-        }
-        destinations.push(DestinationPlan {
-            destination,
-            mode: Mode::Link,
-            content: Content::Tool {
-                tool: program.tool.clone(),
-                path: ToolPath::Path(program.path.clone()),
+        candidates.push(Candidate {
+            plan: DestinationPlan {
+                destination,
+                mode: Mode::Link,
+                content: Content::Tool {
+                    tool: program.tool.clone(),
+                    path: ToolPath::Path(program.path.clone()),
+                },
+                command: true,
+                layer: supplied.and_then(|supplied| supplied.layer.clone()),
+                span: supplied.map(|supplied| supplied.value.span),
             },
-            command: true,
-            layer: supplied.and_then(|supplied| supplied.layer.clone()),
-            span: supplied.map(|supplied| supplied.value.span),
+            source: CandidateSource::Command {
+                command: command.clone(),
+                tool: program.tool.clone(),
+            },
+            layer: 0,
         });
     }
-    destinations.sort_by(|a, b| a.destination.cmp(&b.destination));
-    clashes(&destinations, &mut diagnostics);
+    let destinations = resolve_candidates(&layers, &mut interner, candidates, &mut diagnostics);
 
     let hooks = hooks(m, &declared, listing, &mut diagnostics);
     let tools = tools(m, lock, &declared, &destinations, &hooks, &mut diagnostics);

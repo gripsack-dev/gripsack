@@ -120,6 +120,14 @@ def claims : List Name := [
   ``Gripsack.Kernel.Retention.plan_deletes_nothing_live,
   ``Gripsack.Kernel.Retention.plan_prunes_only_old,
   ``Gripsack.Kernel.Retention.plan_within_inventory,
+  ``Gripsack.Kernel.Overlay.overlay_total,
+  ``Gripsack.Kernel.Overlay.overlay_order_independent,
+  ``Gripsack.Kernel.Overlay.overlay_latest_wins,
+  ``Gripsack.Kernel.Overlay.overlay_prefix_free,
+  ``Gripsack.Kernel.Overlay.overlay_complete_refusal,
+  ``Gripsack.Kernel.EnvAdmit.admits_spec,
+  ``Gripsack.Kernel.Discover.choose_spec,
+  ``Gripsack.Kernel.Discover.home_never_picks_project,
   ``Gripsack.Model.old_or_new,
   ``Gripsack.Model.recovery_converges,
   ``Gripsack.Model.repeat_changes_nothing,
@@ -369,6 +377,24 @@ def calibrationSpecs : List ClaimSpec := [
       ``Gripsack.Kernel.Retention.plan_prunes_only_old,
       ``Gripsack.Kernel.Retention.plan_within_inventory
     ] },
+  { fn := `gripsack_kernel.overlay.resolve_overlay,
+    theorems := [
+      ``Gripsack.Kernel.Overlay.overlay_total,
+      ``Gripsack.Kernel.Overlay.overlay_order_independent,
+      ``Gripsack.Kernel.Overlay.overlay_latest_wins,
+      ``Gripsack.Kernel.Overlay.overlay_prefix_free,
+      ``Gripsack.Kernel.Overlay.overlay_complete_refusal
+    ],
+    total := some ``Gripsack.Kernel.Overlay.overlay_total },
+  { fn := `gripsack_kernel.env_admit.admits,
+    theorems := [``Gripsack.Kernel.EnvAdmit.admits_spec],
+    total := some ``Gripsack.Kernel.EnvAdmit.admits_spec },
+  { fn := `gripsack_kernel.discover.choose,
+    theorems := [
+      ``Gripsack.Kernel.Discover.choose_spec,
+      ``Gripsack.Kernel.Discover.home_never_picks_project
+    ],
+    total := some ``Gripsack.Kernel.Discover.choose_spec },
 ]
 
 /-- Closed-deployment model claims calibrated against the extracted kernel

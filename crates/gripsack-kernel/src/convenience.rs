@@ -801,9 +801,9 @@ impl PartialEq for Missing {
             (Missing::GlibcUnknown, Missing::GlibcUnknown)
             | (Missing::GlibcTooOld, Missing::GlibcTooOld) => true,
             (Missing::Libraries(a), Missing::Libraries(b)) => a == b,
-            (Missing::GlibcUnknown, _)
-            | (Missing::GlibcTooOld, _)
-            | (Missing::Libraries(_), _) => false,
+            (Missing::GlibcUnknown, _) | (Missing::GlibcTooOld, _) | (Missing::Libraries(_), _) => {
+                false
+            }
         }
     }
 }

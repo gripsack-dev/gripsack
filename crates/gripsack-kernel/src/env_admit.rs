@@ -66,16 +66,15 @@ pub fn missing_libraries(required: &[u32], available: &[u32]) -> Vec<u32> {
 
 /// Whether `host` can run a tool with `needs`.
 pub fn admits(needs: &HostNeeds, host: &HostCaps) -> Result<(), Missing> {
-    match &needs.glibc {
-        Some(req) => match &host.glibc {
+    if let Some(req) = &needs.glibc {
+        match &host.glibc {
             Some(has) => {
                 if !version::admits(has, req) {
                     return Err(Missing::GlibcTooOld);
                 }
             }
             None => return Err(Missing::GlibcUnknown),
-        },
-        None => {}
+        }
     }
     let missing = missing_libraries(&needs.libraries, &host.libraries);
     if !missing.is_empty() {

@@ -6,7 +6,7 @@ One dotfiles repository serves every machine its owner has: mostly the same, sli
 
 ## Code
 
-`gripsack-kernel`: `layer.rs`. `gripsack-manifest`: `layers.rs` (the order, the folds, the choice of environment). The reader, `resolve` and `home_plan` belong to [manifest.md](manifest.md) and [env.md](env.md) and call these. What a download mirror does is in [store.md](store.md).
+`gripsack-kernel`: `layer.rs`, `overlay.rs`. `gripsack-manifest`: `layers.rs` (the order, the folds, the choice of environment). The reader, `resolve` and `home_plan` belong to [manifest.md](manifest.md) and [env.md](env.md) and call these. What a download mirror does is in [store.md](store.md).
 
 ## Interface
 
@@ -120,6 +120,11 @@ Workspace file sources are an exception: `check` reports each missing entry once
 | `MACH-11` | From an empty state directory and a home with foreign files, `grip apply NAME --locked --yes --take-over` asks nothing, requests only URLs of the lock, and a second run does nothing | test | `e2e/test_machines.py::new_machine` |
 | `MACH-12` | The glibc a tool is held to is its own; else the least glibc of the environments that contain it, including one that only extends its layer, ignoring those that state none; else none | test | `crates/gripsack-manifest/tests/layers.rs::stated_glibc_is_the_least_of_the_environments_that_contain_the_tool` |
 | `MACH-13` | The command directory of an environment is the `bin` of the last of its layers that states one, `[home] bin` being the default layer's; none is `~/.local/bin` | test | `crates/gripsack-manifest/tests/layers.rs::bin_directory_last_wins` |
+| `OVR-1` | `overlay::resolve_overlay` is total over every claim slice | lean | `Gripsack.Kernel.Overlay.overlay_total` |
+| `OVR-2` | `overlay::resolve_overlay` is invariant under any permutation of its input claims and returns a canonical sorted overlay on `Ok` | lean | `Gripsack.Kernel.Overlay.overlay_order_independent` |
+| `OVR-3` | On `Ok`, `overlay::resolve_overlay` returns every claimed `case_key` once with its maximum `layer` | lean | `Gripsack.Kernel.Overlay.overlay_latest_wins` |
+| `OVR-4` | On `Ok`, all winning entries of `overlay::resolve_overlay` have pairwise distinct, prefix-free `case_key`s | lean | `Gripsack.Kernel.Overlay.overlay_prefix_free` |
+| `OVR-5` | `overlay::resolve_overlay` refuses every same-layer clash, case-folding clash, unique-kind (`Command`/`Part`) collision, hidden `TreeLeaf`, and strict prefix containment | lean | `Gripsack.Kernel.Overlay.overlay_complete_refusal` |
 
 ## Errors
 

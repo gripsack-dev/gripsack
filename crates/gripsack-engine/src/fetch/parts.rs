@@ -12,7 +12,8 @@ use super::download::{self, Fetch};
 use super::unpack::{self, Payload};
 use crate::port::{Fs, Name, Net, NetLimits, Spool};
 use crate::store::{Area, Sha256, StoreError, object};
-use gripsack_kernel::parts::{self, Assembled, Part};
+use gripsack_kernel::overlay::{EntryKind, OverlayClaim, resolve_overlay};
+use std::collections::BTreeMap;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 
@@ -28,20 +29,41 @@ pub struct PartFetch {
 }
 
 /// The kernel's decision over the part paths: whether they may share one
-/// tree. Each part counts as one entry here; only the clash is asked.
+/// tree (`gripsack_kernel::overlay::resolve_overlay`, `#840`).
 pub fn clash(parts: &[PartFetch]) -> bool {
-    let decided: Vec<Part> = parts
+    let mut ids: BTreeMap<Vec<u8>, u32> = BTreeMap::new();
+    let mut intern = |bytes: Vec<u8>| {
+        if let Some(&id) = ids.get(&bytes) {
+            return id;
+        }
+        let id = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+        ids.insert(bytes, id);
+        id
+    };
+    let claims: Vec<OverlayClaim> = parts
         .iter()
-        .map(|part| Part {
-            path: part
+        .enumerate()
+        .map(|(index, part)| {
+            let exact: Vec<u32> = part
                 .path
                 .iter()
-                .map(|name| name.as_os_str().as_bytes().to_vec())
-                .collect(),
-            entries: 1,
+                .map(|name| intern(name.as_os_str().as_bytes().to_vec()))
+                .collect();
+            let folded: Vec<u32> = part
+                .path
+                .iter()
+                .map(|name| intern(name.as_os_str().as_bytes().to_ascii_lowercase()))
+                .collect();
+            OverlayClaim {
+                path: exact,
+                case_key: folded,
+                layer: 0,
+                kind: EntryKind::Part,
+                payload: u32::try_from(index).unwrap_or(u32::MAX),
+            }
         })
         .collect();
-    matches!(parts::assemble(&decided), Assembled::Clash(..))
+    resolve_overlay(&claims).is_err()
 }
 
 /// Bring the tree of a tool made of parts into the store and return its

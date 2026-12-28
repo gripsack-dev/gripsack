@@ -14,6 +14,7 @@
 //! equal.
 
 use crate::port::{Fs, FsRead, Host, Name, ObjectKind, Permissions};
+pub use gripsack_kernel::discover::{Choice, Kind, Scope};
 use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
 use gripsack_manifest::lock::{self, Lock};
 use gripsack_manifest::model::Manifest;
@@ -29,26 +30,6 @@ pub const LOCK: &str = "gripsack.lock";
 /// The tree of home files in a workspace.
 pub const HOME_TREE: &str = "home";
 
-/// Which of the two a workspace is. There is exactly one home workspace.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Kind {
-    Project,
-    Home,
-}
-
-/// Which workspace a command uses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Scope {
-    /// `shell`, `run`, `sync`, `lock`, `update`, `check`: the nearest
-    /// project, else the home workspace.
-    ProjectOrHome,
-    /// `plan`, `apply`, `rollback`, `generations`, `status`, and every
-    /// command with `--home`: the home workspace, whatever the directory.
-    Home,
-    /// `apply --yes`: an existing registration first, otherwise the nearest clone.
-    HomeOrProject,
-}
-
 /// What discovery saw.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Seen {
@@ -62,40 +43,12 @@ pub struct Seen {
     pub home_at: Option<usize>,
 }
 
-/// The workspace to use.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Choice {
-    /// The directory at this position of `ancestors`.
-    Ancestor(usize, Kind),
-    /// The home workspace, wherever the start is.
-    Home,
-    /// There is none.
-    Nothing,
-}
-
 /// The workspace a command uses, from what was seen: the nearest
 /// `gripsack.toml` at or above the start, else the home workspace. Under
 /// [`Scope::Home`] the search is skipped, so a home command never uses a
-/// project. (A table test in 1.0, `CLI-5`; a kernel function with #511.)
+/// project (`CLI-5`, `gripsack_kernel::discover::choose`).
 pub fn choose(scope: Scope, seen: &Seen) -> Choice {
-    let home = if seen.home {
-        Choice::Home
-    } else {
-        Choice::Nothing
-    };
-    match scope {
-        Scope::Home => home,
-        Scope::HomeOrProject if seen.home => home,
-        Scope::ProjectOrHome | Scope::HomeOrProject => {
-            match seen.ancestors.iter().position(|holds| *holds) {
-                Some(nearest) if seen.home_at == Some(nearest) => {
-                    Choice::Ancestor(nearest, Kind::Home)
-                }
-                Some(nearest) => Choice::Ancestor(nearest, Kind::Project),
-                None => home,
-            }
-        }
-    }
+    gripsack_kernel::discover::choose(scope, &seen.ancestors, seen.home, seen.home_at)
 }
 
 /// A workspace that was found.

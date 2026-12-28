@@ -120,7 +120,7 @@ def env_admit.missing_libraries
     Std.U32) 0#usize
 
 /-- [gripsack_kernel::env_admit::admits]:
-    Source: 'crates/gripsack-kernel/src/env_admit.rs', lines 68:0-85:1
+    Source: 'crates/gripsack-kernel/src/env_admit.rs', lines 68:0-84:1
     Visibility: public -/
 def env_admit.admits
   (needs : env_admit.HostNeeds) (host : env_admit.HostCaps) :

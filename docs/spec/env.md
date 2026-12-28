@@ -6,7 +6,7 @@ An environment is the default tools and variables plus, optionally, one named en
 
 ## Code
 
-`gripsack-manifest`: `resolve.rs`. `gripsack-engine`: `env/mod.rs` (the state directory as environments use it, `sync`, `run`), `env/prepare.rs`, `env/prepare/prefetch.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs` (1.2.0). `gripsack-cli`: `commands/env.rs` (`sync`, `run`, `shell`). `gripsack-host`: `proc/` (bounded spawn and `exec`, the adapter behind `Spawn`; `proc/conda.rs` belongs to [store.md](store.md)). Model: `models/Launch.tla`.
+`gripsack-kernel`: `env_admit.rs`. `gripsack-manifest`: `resolve.rs`. `gripsack-engine`: `env/mod.rs` (the state directory as environments use it, `sync`, `run`), `env/prepare.rs`, `env/prepare/prefetch.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs` (1.2.0). `gripsack-cli`: `commands/env.rs` (`sync`, `run`, `shell`). `gripsack-host`: `proc/` (bounded spawn and `exec`, the adapter behind `Spawn`; `proc/conda.rs` belongs to [store.md](store.md)). Model: `models/Launch.tla`.
 
 ## Interface
 
@@ -101,6 +101,7 @@ Without a prompt framework, one line in `~/.bashrc` or `~/.zshrc`: `PS1="${GRIPS
 | `ENV-11` | A locked `git:` tool is published only as the tree the lock names, on any machine, by the checkout that locked it; with the object in the store `git` is not started | test | `crates/gripsack-engine/tests/prepare.rs::a_git_tool_is_checked_out_again_as_the_tree_the_lock_names`; the real binary in `e2e/test_trees.py::a_git_tool_runs_from_the_locked_tree` |
 | `ENV-12` | A `path:` tool has no store object; its commands are exactly those `bin` names, linked to the workspace's own files, and two workspaces never share a prepared directory that holds such a link | test | `crates/gripsack-engine/tests/prepare.rs::a_path_tool_links_its_commands_into_the_workspace`; the real binary in `e2e/test_trees.py::a_path_tool_runs_from_the_workspace` |
 | `ENV-13` | Independent asset transfers overlap during a cold locked apply. When an earlier tool fails, later assets and the generation stay unpublished | test | `e2e/test_parallel_prepare.py::overlap_without_out_of_order_publication` |
+| `ENV-14` | `env_admit::admits` is total and admits a tool iff the host's glibc satisfies `version::admits` whenever required and every required host library is present | lean | `Gripsack.Kernel.EnvAdmit.admits_spec` |
 
 Relies on A6.
 

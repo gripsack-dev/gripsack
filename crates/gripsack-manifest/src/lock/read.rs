@@ -769,18 +769,32 @@ fn parts(block: &mut Block, table: &mut Table) -> Vec<Part> {
 /// whose part paths clash cannot be used (`E0202`).
 fn parts_source(block: &mut Block, parts: &[Part], span: Span) -> Option<Map<RelPath, HttpsUrl>> {
     let mut map = Map::new();
-    let mut placed: Vec<Vec<Vec<u8>>> = Vec::new();
-    for part in parts {
-        let components: Vec<Vec<u8>> = part
+    let mut ids: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    let mut claims: Vec<gripsack_kernel::overlay::OverlayClaim> = Vec::new();
+    for (index, part) in parts.iter().enumerate() {
+        let mut intern = |component: &str| {
+            if let Some(&id) = ids.get(component) {
+                return id;
+            }
+            let id = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+            ids.insert(component.to_owned(), id);
+            id
+        };
+        let exact: Vec<u32> = part.path.as_str().split('/').map(&mut intern).collect();
+        let folded: Vec<u32> = part
             .path
             .as_str()
             .split('/')
-            .map(|component| component.as_bytes().to_vec())
+            .map(|component| intern(&component.to_ascii_lowercase()))
             .collect();
-        if placed
-            .iter()
-            .any(|other| gripsack_kernel::parts::clash(other, &components))
-        {
+        claims.push(gripsack_kernel::overlay::OverlayClaim {
+            path: exact,
+            case_key: folded,
+            layer: 0,
+            kind: gripsack_kernel::overlay::EntryKind::Part,
+            payload: u32::try_from(index).unwrap_or(u32::MAX),
+        });
+        if gripsack_kernel::overlay::resolve_overlay(&claims).is_err() {
             block.refuse(
                 format!(
                     "the lock entry of `{}` has parts whose paths clash at `{}`",
@@ -790,7 +804,6 @@ fn parts_source(block: &mut Block, parts: &[Part], span: Span) -> Option<Map<Rel
             );
             return None;
         }
-        placed.push(components);
         map.insert(part.path.clone(), part.url.clone());
     }
     Some(map)

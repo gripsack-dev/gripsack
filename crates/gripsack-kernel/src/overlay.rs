@@ -272,10 +272,10 @@ fn same_key_conflict(a: &OverlayClaim, b: &OverlayClaim) -> Option<OverlayError>
 fn check_same_key_after(claims: &[OverlayClaim], i: usize) -> Option<OverlayError> {
     let mut j = i + 1;
     while j < claims.len() {
-        if same_ids(&claims[i].case_key, &claims[j].case_key) {
-            if let Some(err) = same_key_conflict(&claims[i], &claims[j]) {
-                return Some(err);
-            }
+        if same_ids(&claims[i].case_key, &claims[j].case_key)
+            && let Some(err) = same_key_conflict(&claims[i], &claims[j])
+        {
+            return Some(err);
         }
         j += 1;
     }
@@ -370,13 +370,13 @@ fn check_hidden_winners(
 ) -> Option<OverlayError> {
     let mut i = 0;
     while i < winners.len() {
-        if is_tree_leaf(&winners[i].kind) {
-            if let Some(rule) = find_file_rule_for_key(claims, &winners[i].case_key) {
-                return Some(OverlayError::HiddenLeaf {
-                    leaf: winners[i].payload,
-                    rule,
-                });
-            }
+        if is_tree_leaf(&winners[i].kind)
+            && let Some(rule) = find_file_rule_for_key(claims, &winners[i].case_key)
+        {
+            return Some(OverlayError::HiddenLeaf {
+                leaf: winners[i].payload,
+                rule,
+            });
         }
         i += 1;
     }
