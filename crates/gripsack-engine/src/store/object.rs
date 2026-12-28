@@ -19,8 +19,9 @@ pub(crate) type Aliases =
 
 use super::tree;
 use super::{Area, Home, PRIVATE, Sha256, StoreError};
+use crate::fs_exec::{self, Slots};
 use crate::port::{Fs, FsRead, Locks, Name, ObjectKind, Permissions};
-use gripsack_kernel::{ids::Digest, repair};
+use gripsack_kernel::{fs_plan, ids::Digest, repair};
 use std::io;
 
 const FILE: Permissions = Permissions::new(0o444);
@@ -72,6 +73,10 @@ pub struct Sealed<D> {
 impl<D> Sealed<D> {
     pub fn digest(&self) -> Sha256 {
         self.digest
+    }
+
+    pub(crate) fn into_staged(self) -> Staged<D> {
+        self.staged
     }
 }
 
@@ -538,17 +543,17 @@ pub fn seal_closed<F: Fs>(
     let result = (|| -> Result<Sha256, StoreError> {
         let digest = tree::digest(fs, &staged.root)?;
         harden(fs, &staged.root)?;
-        close(fs, &staged.root)?;
         Ok(digest)
     })();
     finish_seal(staged, result, home, fs)
 }
 
-/// Name a tree [`seal_closed`] sealed beside the root of `area`: one rename
-/// within that root, with no barrier. The caller syncs the root once after
-/// its last name and before anything names the object (#649). When the
-/// name is taken, the staged copy is removed and the object there is
-/// [`present`]'s.
+/// Name a tree [`seal_closed`] sealed beside the root of `area`: close the
+/// staged root `0555`, sync it, and rename within that root via
+/// `fs_plan::publish_beside_plan` + `fs_exec::run` (#649, #843). The caller
+/// syncs the root once after its last name and before anything names the
+/// object. When the name is taken, the staged copy is removed and the object
+/// there is [`present`]'s.
 ///
 /// # Errors
 ///
@@ -562,8 +567,6 @@ pub fn name_beside<F: Fs>(
 ) -> Result<Sha256, StoreError> {
     let Sealed { staged, digest } = sealed;
     if staged.beside != Some(area) {
-        // Reopened for its owner so that it can be removed.
-        fs.set_dir_mode(&staged.root, PRIVATE)?;
         abandon(staged, home, fs);
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -572,7 +575,14 @@ pub fn name_beside<F: Fs>(
         .into());
     }
     let root = home.root(area);
-    match fs.rename_noreplace(root, &staged.name, root, &digest.name()?) {
+    let target = digest.name()?;
+    let mut slots = Slots::new();
+    let root_slot = slots.push_dir(root)?;
+    let staged_slot = slots.push_dir(&staged.root)?;
+    let staged_name = slots.push_name(staged.name.clone())?;
+    let target_name = slots.push_name(target)?;
+    let ops = fs_plan::publish_beside_plan(root_slot, staged_slot, staged_name, target_name, false);
+    match fs_exec::run(fs, &ops, &[root_slot], &mut slots) {
         Ok(()) => Ok(digest),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
             fs.set_dir_mode(&staged.root, PRIVATE)?;
@@ -641,10 +651,15 @@ impl<G> RepairGuard<G> {
                     fs.sync_dir(from)?;
                     reserved.name
                 };
-                close(fs, &staged.root)?;
-                fs.sync_dir(root)?;
-                fs.exchange(root, &sibling, root, &expected.name()?)?;
-                fs.sync_dir(root)?;
+                let target = expected.name()?;
+                let mut slots = Slots::new();
+                let root_slot = slots.push_dir(root)?;
+                let cand_slot = slots.push_dir(&staged.root)?;
+                let sibling_slot = slots.push_name(sibling)?;
+                let target_slot = slots.push_name(target)?;
+                let ops =
+                    fs_plan::repair_exchange_plan(root_slot, cand_slot, sibling_slot, target_slot);
+                fs_exec::run(fs, &ops, &[root_slot], &mut slots)?;
                 Ok(true)
             }
             (repair::Decision::WrongTree, Some(sealed)) => {
@@ -723,7 +738,8 @@ pub fn verify_package<F: FsRead>(
     Ok(tree::digest(fs, &root)? == *tree)
 }
 
-/// The rename that makes a staged tree the object `name`.
+/// The rename that makes a staged tree the object `name`, lowered to
+/// `fs_plan` + `fs_exec::run` (`#843`).
 fn place<F: Fs>(
     staged: Staged<F::Dir>,
     name: &Sha256,
@@ -734,18 +750,30 @@ fn place<F: Fs>(
     let digest = name;
     let root = home.root(area);
     let from = parent(&staged, home);
-    match fs.rename_noreplace(from, &staged.name, root, &digest.name()?) {
-        Ok(()) => {
-            fs.sync_dir(root)?;
-            close(fs, &staged.root)?;
-        }
+    let target = digest.name()?;
+    let mut slots = Slots::new();
+    let staged_slot = slots.push_dir(&staged.root)?;
+    let root_slot = slots.push_dir(root)?;
+    let staged_name = slots.push_name(staged.name.clone())?;
+    let target_name = slots.push_name(target)?;
+    let ops = if staged.beside == Some(area) {
+        fs_plan::publish_beside_plan(root_slot, staged_slot, staged_name, target_name, true)
+    } else {
+        let from_slot = slots.push_dir(from)?;
+        fs_plan::publish_cross_dir_plan(from_slot, staged_slot, staged_name, root_slot, target_name)
+    };
+    match fs_exec::run(fs, &ops, &[root_slot], &mut slots) {
+        Ok(()) => Ok(()),
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            if staged.beside == Some(area) {
+                fs.set_dir_mode(&staged.root, PRIVATE)?;
+            }
             abandon(staged, home, fs);
             present(digest, area, home, fs)?;
+            Ok(())
         }
-        Err(error) => return Err(error.into()),
+        Err(error) => Err(error.into()),
     }
-    Ok(())
 }
 
 /// What the root of `area` holds under the name `digest`, for

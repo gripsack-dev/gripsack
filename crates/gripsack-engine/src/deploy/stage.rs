@@ -25,6 +25,7 @@ use super::{
     DeployCaps, DeployError, Layout, Settled, Staged, commit, hooks, layout, read_generation, watch,
 };
 use crate::env::State;
+use crate::fs_exec::{self, Slots};
 use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
 use crate::progress::Task;
 use crate::store::tree::Node;
@@ -33,6 +34,7 @@ use crate::workspace;
 use gripsack_kernel::GenerationId;
 use gripsack_kernel::admission::{self, Admit};
 use gripsack_kernel::deploy::{self as kernel, Action, Entry, Kept, Live};
+use gripsack_kernel::fs_plan;
 use gripsack_kernel::publication::{self, Allocation};
 use gripsack_manifest::home::{
     self, Content, DestinationPlan, HomePlan, HookVar, Interpreter, Leaf, ToolPath,
@@ -981,6 +983,8 @@ pub struct Preview {
     pub decided: Vec<Decided>,
     pub same: bool,
     pub pending: bool,
+    /// The current generation lacks at least one deployable store object (`#575`).
+    pub missing_objects: bool,
     pub due: Vec<String>,
     /// The directories where a file reads `0777`, as on a filesystem that
     /// keeps no permission bits: `apply` probes them, `plan` cannot.
@@ -994,6 +998,7 @@ impl Preview {
     pub fn nothing(&self) -> bool {
         self.same
             && !self.pending
+            && !self.missing_objects
             && self.due.is_empty()
             && self
                 .decided
@@ -1266,8 +1271,17 @@ fn compare<F: FsRead>(
         ..to.clone()
     };
     let same = current.as_ref().is_some_and(|current| *current == staged);
+    let missing_objects = if same {
+        current
+            .as_ref()
+            .map(|current| missing_deployable(fs, state, current))
+            .transpose()?
+            .unwrap_or(false)
+    } else {
+        false
+    };
     let actions: Vec<Action> = decided.iter().map(|item| item.action).collect();
-    let due = if same && kernel::settle(&actions) == kernel::Settle::Repair {
+    let due = if same && kernel::settle(&actions, missing_objects) == kernel::Settle::Repair {
         // Repair converges from no generation and forgets prior hook records,
         // so every hook of the generation runs again (#789, D-0113).
         staged.hooks.iter().map(|hook| hook.name.clone()).collect()
@@ -1282,6 +1296,7 @@ fn compare<F: FsRead>(
         decided,
         same,
         pending,
+        missing_objects,
         due,
         unprobed,
     })
@@ -1537,6 +1552,52 @@ pub fn missing<F: FsRead>(
     Ok(None)
 }
 
+/// Whether any deployable store object of `generation` (its slots' objects and
+/// tool trees, excluding `slot.displaced` user originals that `apply` cannot
+/// regenerate) is absent from `store/` or `private/` (`#575`).
+pub(crate) fn missing_deployable<F: FsRead>(
+    fs: &F,
+    state: &Path,
+    generation: &Generation,
+) -> io::Result<bool> {
+    let held = |object: &Sha256| -> io::Result<bool> {
+        for root in ["private", "store"] {
+            if located(fs, &state.join(root).join(object.to_string()))?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    };
+    let store = state.join("store");
+    let mut previous = None;
+    for slot in &generation.slots {
+        let found = if let Some(path) = store_link(&store, slot) {
+            lookup(fs, path, |parent| {
+                workspace::reach_sibling(fs, parent, &mut previous)
+            })?
+            .is_some()
+        } else {
+            previous = None;
+            match (slot.mode, &slot.source) {
+                (Mode::Copy, _) => held(&slot.object)?,
+                (Mode::Link | Mode::Block, Some(source)) => there(fs, &state.join(source))?,
+                (Mode::Link | Mode::Block, None) => false,
+            }
+        };
+        if !found {
+            return Ok(true);
+        }
+    }
+    for (_, tree) in &generation.tools {
+        if let Some(digest) = tree
+            && located(fs, &store.join(digest.to_string()))?.is_none()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Only the exact absolute spelling of a one-entry source can share
 /// the store walk. Never substitute an inferred path for the recorded one.
 fn store_link<'a>(store: &Path, slot: &'a Slot) -> Option<&'a Path> {
@@ -1695,8 +1756,6 @@ fn write_generation<F: Fs>(
             fs.sync_file(&file)?;
         }
         fs.sync_dir(&session)?;
-        fs.set_dir_mode(root, SHARED)?;
-        fs.sync_dir(root)?;
         Ok(())
     })();
     if let Err(error) = built {
@@ -1704,14 +1763,30 @@ fn write_generation<F: Fs>(
         return Err(error);
     }
     let number_name = Name::new(number.to_string()).map_err(io::Error::from)?;
-    fs.rename_noreplace(
-        home.staging(),
-        staged.name(),
-        &layout.generations,
-        &number_name,
-    )?;
-    fs.sync_dir(&layout.generations)?;
-    fs.sync_dir(home.staging())?;
+    let mut slots = Slots::new();
+    let staging_slot = slots.push_dir(home.staging())?;
+    let staged_slot = slots.push_dir(staged.root())?;
+    let generations_slot = slots.push_dir(&layout.generations)?;
+    let staged_name = slots.push_name(staged.name().clone())?;
+    let number_slot = slots.push_name(number_name)?;
+    let ops = [
+        fs_plan::Op::SetDirMode {
+            dir: staged_slot,
+            mode: 0o711,
+        },
+        fs_plan::Op::SyncDir { dir: staged_slot },
+        fs_plan::Op::RenameNoReplace {
+            src_dir: staging_slot,
+            src_name: staged_name,
+            dst_dir: generations_slot,
+            dst_name: number_slot,
+        },
+        fs_plan::Op::SyncDir {
+            dir: generations_slot,
+        },
+        fs_plan::Op::SyncDir { dir: staging_slot },
+    ];
+    fs_exec::run(fs, &ops, &[generations_slot], &mut slots)?;
     Ok(())
 }
 
@@ -1938,9 +2013,11 @@ pub fn stage_observed<F: Fs, S>(
         && *current == generation
     {
         // Every destination of an equal manifest is on the list: none is
-        // only `from`'s. `deploy::settle` decides whether anything writes
-        // (Repair), only drift stands (Drifted), or nothing changed (#805).
-        return match kernel::settle(&actions) {
+        // only `from`'s. `deploy::settle` decides whether anything writes or
+        // a current store object is missing (`#575`: Repair), only drift
+        // stands (Drifted), or nothing changed (#805).
+        let missing_current_objects = missing_deployable(fs, caps.state.path(), current)?;
+        return match kernel::settle(&actions, missing_current_objects) {
             kernel::Settle::Unchanged => Ok(StageOutcome::Unchanged(*settled)),
             kernel::Settle::Drifted => Ok(StageOutcome::Drifted {
                 settled: *settled,
@@ -1950,6 +2027,9 @@ pub fn stage_observed<F: Fs, S>(
                     .collect(),
             }),
             kernel::Settle::Repair => {
+                if missing_current_objects {
+                    admit_planned(fs, caps.state.home(), &planned.publish, &task)?;
+                }
                 Ok(StageOutcome::Repair(commit::repair(fs, &layout, number)?))
             }
         };
@@ -1957,26 +2037,7 @@ pub fn stage_observed<F: Fs, S>(
     if !drifted.is_empty() {
         return Ok(StageOutcome::Refused(drifted));
     }
-    let home = caps.state.home();
-    let mut admitted = task.tally();
-    for (unit, object) in (0u32..).zip(&planned.publish) {
-        let (digest, expected) = admitted.during("deploy admit", Some(unit), || {
-            let expected = object.digest();
-            put(fs, home, object, expected).map(|digest| (digest, expected))
-        })?;
-        if digest != expected {
-            return Err(DeployError::Io(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "an object changed while it was staged",
-            )));
-        }
-    }
-    // An object that was already there need not be durable yet.
-    admitted.during("deploy admit", None, || -> io::Result<()> {
-        fs.sync_dir(home.store())?;
-        fs.sync_dir(home.private())
-    })?;
-    admitted.finish();
+    admit_planned(fs, caps.state.home(), &planned.publish, &task)?;
     let numbers = commit::numbers(fs, &layout.generations)?;
     let number = publication::allocate(&Allocation {
         current: settled.current.map(GenerationId::new),
@@ -1997,4 +2058,34 @@ pub fn stage_observed<F: Fs, S>(
         captures,
         admissions,
     }))
+}
+
+/// Publish every staged object of `publish` into `store/` and `private/` and
+/// sync both roots (`STORE-21`, `#575`).
+fn admit_planned<F: Fs>(
+    fs: &F,
+    home: &Home<F::Dir>,
+    publish: &[Publish],
+    task: &Task<'_>,
+) -> Result<(), DeployError> {
+    let mut admitted = task.tally();
+    for (unit, object) in (0u32..).zip(publish) {
+        let (digest, expected) = admitted.during("deploy admit", Some(unit), || {
+            let expected = object.digest();
+            put(fs, home, object, expected).map(|digest| (digest, expected))
+        })?;
+        if digest != expected {
+            return Err(DeployError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "an object changed while it was staged",
+            )));
+        }
+    }
+    // An object that was already there need not be durable yet.
+    admitted.during("deploy admit", None, || -> io::Result<()> {
+        fs.sync_dir(home.store())?;
+        fs.sync_dir(home.private())
+    })?;
+    admitted.finish();
+    Ok(())
 }

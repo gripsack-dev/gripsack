@@ -13,11 +13,13 @@ use crate::{
     deploy::{Action, Area, Entry, Kept, Live, Mode, Settle},
     discover::{Choice, Kind as WorkspaceKind, Scope},
     env_admit::{HostCaps, HostNeeds, Missing},
+    fs_plan::{Op, WellFormedError},
     ids::{CmdId, DestId, Digest},
     layer::Claim,
     mirror::{Fetch, Rule},
     overlay::{EntryKind, OverlayClaim, OverlayError, ResolvedEntry},
     publication::{Allocation, FloorAction},
+    repair::{ExchangeRefusal, RepairDisposition, RepairFacts},
     retention::{Inventory, Pins, Plan},
 };
 use alloc::vec::Vec;
@@ -815,6 +817,103 @@ impl fmt::Debug for Missing {
             Missing::GlibcUnknown => f.write_str("GlibcUnknown"),
             Missing::GlibcTooOld => f.write_str("GlibcTooOld"),
             Missing::Libraries(libs) => write!(f, "Libraries({libs:?})"),
+        }
+    }
+}
+
+copy_impls!(
+    Op,
+    WellFormedError,
+    ExchangeRefusal,
+    RepairDisposition,
+    RepairFacts
+);
+
+impl PartialEq for WellFormedError {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                WellFormedError::UnsyncedPublish { op_index: a },
+                WellFormedError::UnsyncedPublish { op_index: b },
+            )
+            | (
+                WellFormedError::CrossParentReadOnlyMove { op_index: a },
+                WellFormedError::CrossParentReadOnlyMove { op_index: b },
+            )
+            | (
+                WellFormedError::UnprotectedDelete { op_index: a },
+                WellFormedError::UnprotectedDelete { op_index: b },
+            ) => a == b,
+            (WellFormedError::UnsyncedPublish { .. }, _)
+            | (WellFormedError::CrossParentReadOnlyMove { .. }, _)
+            | (WellFormedError::UnprotectedDelete { .. }, _) => false,
+        }
+    }
+}
+impl Eq for WellFormedError {}
+
+impl fmt::Debug for WellFormedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WellFormedError::UnsyncedPublish { op_index } => {
+                write!(f, "UnsyncedPublish {{ op_index: {op_index} }}")
+            }
+            WellFormedError::CrossParentReadOnlyMove { op_index } => {
+                write!(f, "CrossParentReadOnlyMove {{ op_index: {op_index} }}")
+            }
+            WellFormedError::UnprotectedDelete { op_index } => {
+                write!(f, "UnprotectedDelete {{ op_index: {op_index} }}")
+            }
+        }
+    }
+}
+
+impl PartialEq for ExchangeRefusal {
+    fn eq(&self, other: &Self) -> bool {
+        matches!(
+            (self, other),
+            (ExchangeRefusal::Unavailable, ExchangeRefusal::Unavailable)
+                | (ExchangeRefusal::WrongTree, ExchangeRefusal::WrongTree)
+        )
+    }
+}
+impl Eq for ExchangeRefusal {}
+
+impl fmt::Debug for ExchangeRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ExchangeRefusal::Unavailable => f.write_str("Unavailable"),
+            ExchangeRefusal::WrongTree => f.write_str("WrongTree"),
+        }
+    }
+}
+
+impl PartialEq for RepairDisposition {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (RepairDisposition::KeepTheirs, RepairDisposition::KeepTheirs)
+            | (RepairDisposition::DeferHeldRoot, RepairDisposition::DeferHeldRoot)
+            | (RepairDisposition::ExchangeVerified, RepairDisposition::ExchangeVerified)
+            | (RepairDisposition::Retire, RepairDisposition::Retire) => true,
+            (RepairDisposition::CannotExchange(a), RepairDisposition::CannotExchange(b)) => a == b,
+            (RepairDisposition::KeepTheirs, _)
+            | (RepairDisposition::DeferHeldRoot, _)
+            | (RepairDisposition::ExchangeVerified, _)
+            | (RepairDisposition::CannotExchange(_), _)
+            | (RepairDisposition::Retire, _) => false,
+        }
+    }
+}
+impl Eq for RepairDisposition {}
+
+impl fmt::Debug for RepairDisposition {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RepairDisposition::KeepTheirs => f.write_str("KeepTheirs"),
+            RepairDisposition::DeferHeldRoot => f.write_str("DeferHeldRoot"),
+            RepairDisposition::ExchangeVerified => f.write_str("ExchangeVerified"),
+            RepairDisposition::CannotExchange(why) => write!(f, "CannotExchange({why:?})"),
+            RepairDisposition::Retire => f.write_str("Retire"),
         }
     }
 }

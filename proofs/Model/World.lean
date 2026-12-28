@@ -115,7 +115,7 @@ abbrev MachineState := Option converge.Converge
 /-- Events delivered to the extracted kernel machine. -/
 inductive Event where
   | stage (m : deploy.Manifest) (obs : publication.Allocation)
-  | equalApply (cur cand : deploy.Manifest) (actions : Slice deploy.Action)
+  | equalApply (cur cand : deploy.Manifest) (actions : Slice deploy.Action) (missing : Bool)
   | rollback (g : Nat)
   | commit (fromM toM : deploy.Manifest)
   | recover (fromM toM : deploy.Manifest)
@@ -142,9 +142,9 @@ def deployMachine : Tauten.Machine.RMachine MachineState Event Cmd where
     | none, .stage m obs => do
       let g ← publication.allocate obs
       ok (none, .staged g m)
-    | none, .equalApply cur cand actions => do
+    | none, .equalApply cur cand actions missing => do
       let eq ← deploy.same cur cand
-      let how ← deploy.settle actions
+      let how ← deploy.settle actions missing
       ok (none, .equalApplied eq how)
     | none, .rollback g =>
       ok (none, .rolledBack g)
@@ -263,7 +263,7 @@ def deliver (w : WorldState) : Event → Prop
       (obs.newest = none → w.highest = 0) ∧
       (∀ d k, w.owed d k → Displaced (toEntry w d) k →
         Displaced (EntryOf m d) k ∨ HasKept w d k)
-  | .equalApply cur _ _ =>
+  | .equalApply cur _ _ _ =>
       w.pending = none ∧ cur = w.gens w.current
   | .rollback g =>
       w.pending = none ∧ w.staged = none ∧ g ≤ w.highest ∧ ¬ w.pruned g

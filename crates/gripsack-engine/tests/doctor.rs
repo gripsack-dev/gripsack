@@ -13,6 +13,7 @@ mod support;
 use gripsack_engine::port::{Fs, MemFs, MemLocks, Permissions};
 use gripsack_engine::store::verify::{self, Checkup, Finding, Kept, Left};
 use gripsack_engine::store::{Area, Sha256};
+use gripsack_kernel::repair::ExchangeRefusal;
 use std::path::{Path, PathBuf};
 use support::deploy::*;
 use support::gc::{held, publish, record, root};
@@ -215,9 +216,14 @@ fn repair_removes_a_corrupt_object_and_keeps_what_nothing_would_put_back() {
     write(&fs, &format!("{STATE}/staging/7"), b"half\n", 0o600);
 
     let state = state(&fs).unwrap();
-    let repaired = verify::repair(&fs, &state, Path::new(HOME), &MemLocks::new(), |_, _, _| {
-        None
-    })
+    let repaired = verify::repair(
+        &fs,
+        &state,
+        Path::new(HOME),
+        &MemLocks::new(),
+        &MemLocks::new(),
+        |_, _, _| None,
+    )
     .unwrap();
     let mut removed = repaired.removed.clone();
     removed.sort_by_key(|(object, _)| *object);
@@ -228,7 +234,14 @@ fn repair_removes_a_corrupt_object_and_keeps_what_nothing_would_put_back() {
     kept.sort_by_key(|(object, ..)| *object);
     let mut want = vec![
         (theirs, Area::Private, Kept::Theirs),
-        (current, Area::Shared, Kept::Deployed(2)),
+        (
+            current,
+            Area::Shared,
+            Kept::CannotExchange {
+                generation: 2,
+                reason: ExchangeRefusal::Unavailable,
+            },
+        ),
     ];
     want.sort_by_key(|(object, ..)| *object);
     assert_eq!(kept, want);
@@ -271,4 +284,268 @@ fn records_of_displaced(fs: &MemFs) -> Sha256 {
         .and_then(|slot| slot.displaced)
         .unwrap()
         .object
+}
+
+/// `#790`: `doctor --repair` must defer any corrupt object leased by a live
+/// process root — including Conda packages referenced through a leased prefix's
+/// `conda-meta/gripsack-packages` — while still removing corrupt objects whose
+/// process root lock is no longer held.
+// claim: STORE-22
+#[test]
+fn repair_defers_held_process_root_and_conda_package_dependencies() {
+    use gripsack_engine::port::Locks;
+    let fs = home_with_generations();
+    let live_tool = publish(&fs, Area::Shared, "live", b"#!/bin/sh\necho live\n");
+    let pkg_tree = publish(&fs, Area::Shared, "pkg", b"package-bytes\n");
+    // Build a prefix object whose `conda-meta/gripsack-packages` pins `pkg_tree`.
+    let prefix = publish(&fs, Area::Shared, "bin", b"placeholder\n");
+    let prefix_path = format!("{STATE}/store/{prefix}");
+    fs.set_dir_mode(&dir(&fs, &prefix_path).unwrap(), Permissions::new(0o755))
+        .unwrap();
+    write(
+        &fs,
+        &format!("{prefix_path}/conda-meta/gripsack-packages"),
+        format!("{pkg_tree} {pkg_tree}\n").as_bytes(),
+        0o444,
+    );
+    fs.set_dir_mode(&dir(&fs, &prefix_path).unwrap(), Permissions::new(0o555))
+        .unwrap();
+    let stale_tool = publish(&fs, Area::Shared, "stale", b"#!/bin/sh\necho stale\n");
+
+    // Tamper with all three (live tool, leased conda package, stale tool).
+    tamper(&fs, "store", &live_tool, "live", b"corrupted\n");
+    tamper(&fs, "store", &pkg_tree, "pkg", b"corrupted\n");
+    tamper(&fs, "store", &stale_tool, "stale", b"corrupted\n");
+
+    // Write live and stale process roots.
+    root(
+        &fs,
+        "processes",
+        "live-pid",
+        &format!("{live_tool}\n{prefix}\n"),
+    );
+    root(&fs, "processes", "dead-pid", &format!("{stale_tool}\n"));
+
+    let processes = MemLocks::new();
+    let lease = processes.shared(&name("live-pid")).unwrap();
+
+    let st = state(&fs).unwrap();
+    let repaired = verify::repair(
+        &fs,
+        &st,
+        Path::new(HOME),
+        &MemLocks::new(),
+        &processes,
+        |_, _, _| None,
+    )
+    .unwrap();
+    assert_eq!(repaired.removed, vec![(stale_tool, Area::Shared)]);
+    let mut deferred: Vec<Sha256> = repaired
+        .kept
+        .iter()
+        .filter(|(_, _, why)| *why == Kept::DeferredHeldRoot)
+        .map(|(obj, _, _)| *obj)
+        .collect();
+    deferred.sort();
+    let mut want_deferred = vec![live_tool, pkg_tree];
+    want_deferred.sort();
+    assert_eq!(deferred, want_deferred, "{repaired:?}");
+    assert!(held(&fs, &live_tool) && held(&fs, &pkg_tree));
+    assert!(!held(&fs, &stale_tool));
+
+    // Once the process exits (lock released), a retry retires both corrupt trees.
+    drop(lease);
+    let retried = verify::repair(
+        &fs,
+        &st,
+        Path::new(HOME),
+        &MemLocks::new(),
+        &processes,
+        |_, _, _| None,
+    )
+    .unwrap();
+    let mut removed: Vec<Sha256> = retried.removed.iter().map(|(obj, _)| *obj).collect();
+    removed.sort();
+    assert_eq!(removed, want_deferred);
+    assert!(!held(&fs, &live_tool) && !held(&fs, &pkg_tree));
+}
+
+/// `#790`: an unreadable or malformed live process root fails closed so repair
+/// never retires an object a running process might depend on.
+#[test]
+fn repair_defers_conservatively_on_malformed_held_process_root() {
+    use gripsack_engine::port::Locks;
+    let fs = home_with_generations();
+    let loose = publish(&fs, Area::Shared, "tool", b"#!/bin/sh\n");
+    tamper(&fs, "store", &loose, "tool", b"corrupt\n");
+    root(&fs, "processes", "bad-pid", "not-a-valid-root\n");
+
+    let processes = MemLocks::new();
+    let _lease = processes.shared(&name("bad-pid")).unwrap();
+    let st = state(&fs).unwrap();
+    let repaired = verify::repair(
+        &fs,
+        &st,
+        Path::new(HOME),
+        &MemLocks::new(),
+        &processes,
+        |_, _, _| None,
+    )
+    .unwrap();
+    assert!(repaired.removed.is_empty(), "{repaired:?}");
+    assert_eq!(
+        repaired.kept,
+        vec![(loose, Area::Shared, Kept::DeferredHeldRoot)]
+    );
+    assert!(held(&fs, &loose));
+}
+
+/// `#575`: an equal-manifest `grip apply` detects missing store objects of the
+/// current generation, re-publishes them without allocating a new generation,
+/// and leaves `plan` and `doctor` clean.
+#[test]
+fn equal_manifest_apply_restores_missing_current_objects() {
+    let fs = world();
+    let plan = Plan::new()
+        .link("~/.bashrc", b"one\n")
+        .copy("~/.gitconfig", b"cfg\n", false);
+    apply(&fs, &plan).unwrap();
+    assert_eq!(check(&fs, false).generation_numbers, vec![1]);
+
+    // Delete the linked file's store object while `~/.bashrc` still points to
+    // `current/home/.bashrc`.
+    let bashrc_obj = link_object(&fs, 1);
+    let obj_dir = dir(&fs, &format!("{STATE}/store/{bashrc_obj}")).unwrap();
+    fs.set_dir_mode(&obj_dir, Permissions::new(0o755)).unwrap();
+    fs.remove_tree(
+        &dir(&fs, &format!("{STATE}/store")).unwrap(),
+        &name(&bashrc_obj.to_string()),
+    )
+    .unwrap();
+    assert!(!held(&fs, &bashrc_obj));
+
+    let preview = gripsack_engine::deploy::stage::preview(
+        &fs,
+        Path::new(STATE),
+        Path::new(HOME),
+        &plan.planned(),
+    )
+    .unwrap();
+    assert!(preview.same);
+    assert!(preview.missing_objects);
+    assert!(!preview.nothing());
+
+    // Applying the exact same manifest restores the object without creating
+    // generation 2 (`T7`, `#575`).
+    let applied = apply(&fs, &plan).unwrap();
+    assert!(
+        matches!(
+            applied,
+            gripsack_engine::deploy::Applied::Converged { staged: None, .. }
+        ),
+        "{applied:?}"
+    );
+    assert_eq!(check(&fs, false).generation_numbers, vec![1]);
+    assert!(held(&fs, &bashrc_obj));
+    assert_eq!(check(&fs, true).findings, Vec::new());
+
+    // A subsequent apply is a pure no-op again.
+    let again = apply(&fs, &plan).unwrap();
+    assert!(matches!(
+        again,
+        gripsack_engine::deploy::Applied::Unchanged(_)
+    ));
+}
+
+/// `#489`: a missing object in an older, non-current generation never blocks
+/// scoped per-object repair of corrupt current or loose objects.
+#[test]
+fn repair_is_scoped_per_object_with_non_current_missing_generation() {
+    let fs = home_with_generations();
+    // Delete generation 1's object (`Finding::Missing { generation: 1, .. }`).
+    let old = link_object(&fs, 1);
+    let old_dir = dir(&fs, &format!("{STATE}/store/{old}")).unwrap();
+    fs.set_dir_mode(&old_dir, Permissions::new(0o755)).unwrap();
+    fs.remove_tree(
+        &dir(&fs, &format!("{STATE}/store")).unwrap(),
+        &name(&old.to_string()),
+    )
+    .unwrap();
+    // Corrupt generation 2's current object and a loose tool.
+    let current = link_object(&fs, 2);
+    tamper(&fs, "store", &current, ".bashrc", b"corrupt\n");
+    let loose = publish(&fs, Area::Shared, "loose", b"loose\n");
+    tamper(&fs, "store", &loose, "loose", b"corrupt\n");
+
+    let st = state(&fs).unwrap();
+    let repaired = verify::repair(
+        &fs,
+        &st,
+        Path::new(HOME),
+        &MemLocks::new(),
+        &MemLocks::new(),
+        |_gen, expected, area| {
+            if expected == current && area == Area::Shared {
+                let staged =
+                    gripsack_engine::store::object::stage_beside(st.home(), area, &fs).unwrap();
+                let mut f = fs
+                    .create_file(staged.root(), &name(".bashrc"), Permissions::new(0o600))
+                    .unwrap();
+                fs.write(&mut f, b"two\n").unwrap();
+                Some(gripsack_engine::store::object::seal_closed(staged, st.home(), &fs).unwrap())
+            } else {
+                None
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(repaired.replaced, vec![(current, Area::Shared)]);
+    assert_eq!(repaired.removed, vec![(loose, Area::Shared)]);
+    assert_eq!(repaired.checkup.current_generation, Some(2));
+    assert_eq!(repaired.checkup.generation_numbers, vec![1, 2]);
+    assert_eq!(
+        repaired.checkup.findings,
+        vec![
+            Finding::Missing {
+                generation: 1,
+                object: old,
+            },
+            Finding::Corrupt {
+                object: current,
+                area: Area::Shared,
+                actual: repaired
+                    .checkup
+                    .findings
+                    .iter()
+                    .find_map(|f| match f {
+                        Finding::Corrupt { object, actual, .. } if *object == current =>
+                            Some(*actual),
+                        _ => None,
+                    })
+                    .unwrap(),
+            },
+            Finding::Corrupt {
+                object: loose,
+                area: Area::Shared,
+                actual: repaired
+                    .checkup
+                    .findings
+                    .iter()
+                    .find_map(|f| match f {
+                        Finding::Corrupt { object, actual, .. } if *object == loose =>
+                            Some(*actual),
+                        _ => None,
+                    })
+                    .unwrap(),
+            },
+        ]
+    );
+    // Re-checking after repair leaves only generation 1's missing object.
+    assert_eq!(
+        check(&fs, true).findings,
+        vec![Finding::Missing {
+            generation: 1,
+            object: old,
+        }]
+    );
 }

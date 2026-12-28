@@ -21,9 +21,9 @@ EXTENDS Naturals, FiniteSets
 
 CONSTANTS Launchers, Objects, Bug
 
-ASSUME Bug \in {"none", "gc_without_store_lock", "apply_store_before_lifecycle"}
+ASSUME Bug \in {"none", "gc_without_store_lock", "apply_store_before_lifecycle", "repair_ignores_root"}
 
-Procs == Launchers \cup {"sync", "apply", "gc"}
+Procs == Launchers \cup {"sync", "apply", "gc", "repair"}
 
 \* The order of architecture.md: 1 workspace, 2 lifecycle, 3 store.
 Rank == [workspace |-> 1, lifecycle |-> 2, store |-> 3]
@@ -211,12 +211,53 @@ GDone ==              \* step 5, or died at any step
     /\ UNCHANGED <<store, need, rootFile, pinned, got, staged, gen, wsX, storeS>>
 
 ---------------------------------------------------------------------------
+(* Repair: doctor --repair (#790) under exclusive (lifecycle, store) lock order. *)
+
+RepairIgnoresRoot == Bug = "repair_ignores_root"
+
+RLifecycle ==
+    /\ pc["repair"] = "idle" /\ lifeX = "none"
+    /\ lifeX' = "repair"
+    /\ pc' = [pc EXCEPT !["repair"] = "second"]
+    /\ UNCHANGED <<store, need, rootFile, pinned, got, staged, gen, doomed, wsX, storeX, storeS>>
+
+RStore ==
+    /\ pc["repair"] = "second" /\ CanOwnStore
+    /\ storeX' = "repair"
+    /\ pc' = [pc EXCEPT !["repair"] = "scanning"]
+    /\ UNCHANGED <<store, need, rootFile, pinned, got, staged, gen, doomed, wsX, lifeX, storeS>>
+
+RScan ==
+    /\ pc["repair"] = "scanning"
+    /\ doomed' = IF RepairIgnoresRoot
+                 THEN store \ gen
+                 ELSE store \ (gen \cup UNION {need[l] : l \in rootFile \cap pinned})
+    /\ pc' = [pc EXCEPT !["repair"] = "retiring"]
+    /\ UNCHANGED <<store, need, rootFile, pinned, got, staged, gen, wsX, lifeX, storeX, storeS>>
+
+RRetire ==
+    /\ pc["repair"] = "retiring"
+    /\ \E o \in doomed :
+        /\ store' = store \ {o}
+        /\ doomed' = doomed \ {o}
+    /\ UNCHANGED <<pc, need, rootFile, pinned, got, staged, gen, wsX, lifeX, storeX, storeS>>
+
+RDone ==
+    /\ pc["repair"] # "idle"
+    /\ lifeX' = IF lifeX = "repair" THEN "none" ELSE lifeX
+    /\ storeX' = IF storeX = "repair" THEN "none" ELSE storeX
+    /\ doomed' = {}
+    /\ pc' = [pc EXCEPT !["repair"] = "idle"]
+    /\ UNCHANGED <<store, need, rootFile, pinned, got, staged, gen, wsX, storeS>>
+
+---------------------------------------------------------------------------
 
 Next ==
     \/ \E l \in Launchers : LStart(l) \/ LPrepare(l) \/ LWriteRoot(l) \/ LPin(l) \/ LExec(l) \/ LDie(l)
     \/ SStart \/ SPublish \/ SDone
     \/ AWorkspace \/ ALifecycle \/ AStore \/ AStage \/ ACommit \/ ADone
     \/ GLifecycle \/ GStore \/ GPlan \/ GDelete \/ GDone
+    \/ RLifecycle \/ RStore \/ RScan \/ RRetire \/ RDone
 
 Spec == Init /\ [][Next]_vars
 
@@ -228,7 +269,7 @@ TypeOK ==
     /\ got \subseteq Objects /\ doomed \subseteq Objects
     /\ need \in [Launchers -> SUBSET Objects]
     /\ rootFile \subseteq Launchers /\ pinned \subseteq Launchers
-    /\ wsX \in {"none", "apply"} /\ lifeX \in {"none", "apply", "gc"} /\ storeX \in {"none", "gc"}
+    /\ wsX \in {"none", "apply"} /\ lifeX \in {"none", "apply", "gc", "repair"} /\ storeX \in {"none", "gc", "repair"}
     /\ storeS \subseteq Launchers \cup {"sync", "apply"}
 
 \* A launcher uses its objects from the end of `prepare` until it exits: first
@@ -256,6 +297,8 @@ Wants(p) ==
       [] p = "apply" /\ pc[p] = "third" -> IF StoreFirst THEN {"lifecycle"} ELSE {"store"}
       [] p = "gc" /\ pc[p] = "idle" -> {"lifecycle"}
       [] p = "gc" /\ pc[p] = "second" -> {"store"}
+      [] p = "repair" /\ pc[p] = "idle" -> {"lifecycle"}
+      [] p = "repair" /\ pc[p] = "second" -> {"store"}
       [] OTHER -> {}
 
 \* Locks are always taken in the order of the table.
@@ -267,7 +310,7 @@ Blocks(q, p) ==
     /\ \/ "workspace" \in Wants(p) /\ wsX = q
        \/ "lifecycle" \in Wants(p) /\ lifeX = q
        \/ "store" \in Wants(p) /\ storeX = q
-       \/ "store" \in Wants(p) /\ p = "gc" /\ q \in storeS
+       \/ "store" \in Wants(p) /\ p \in {"gc", "repair"} /\ q \in storeS
 
 \* The processes `p` waits for, directly or through others: at most Cardinality(Procs) hops.
 RECURSIVE Reach(_, _)

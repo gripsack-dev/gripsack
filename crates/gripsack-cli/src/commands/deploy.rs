@@ -765,6 +765,9 @@ fn planned_text(preview: &stage::Preview, out: &mut Output<'_>) {
     if preview.pending {
         out.say(&format!("{would} finish the apply that was interrupted\n"));
     }
+    if preview.missing_objects {
+        out.say("  restore missing objects of the current generation\n");
+    }
     for decided in &preview.decided {
         if let Some(text) = line(decided) {
             out.say(&text);

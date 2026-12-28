@@ -22,8 +22,19 @@ set_option maxRecDepth 2048
 
 namespace gripsack_kernel
 
+/-- [gripsack_kernel::repair::RepairFacts]
+    Source: 'crates/gripsack-kernel/src/repair.rs', lines 40:0-47:1
+    Visibility: public -/
+structure repair.RepairFacts where
+  is_private : Bool
+  is_theirs : Bool
+  is_leased : Bool
+  is_deployed : Bool
+  expected : ids.Digest
+  candidate : Option ids.Digest
+
 /-- [gripsack_kernel::repair::decide]:
-    Source: 'crates/gripsack-kernel/src/repair.rs', lines 15:0-26:1
+    Source: 'crates/gripsack-kernel/src/repair.rs', lines 51:0-62:1
     Visibility: public -/
 def repair.decide
   (expected : ids.Digest) (candidate : Option ids.Digest) :
@@ -36,5 +47,57 @@ def repair.decide
     if b
     then ok repair.Decision.Exchange
     else ok repair.Decision.WrongTree
+
+/-- [gripsack_kernel::repair::classify]:
+    Source: 'crates/gripsack-kernel/src/repair.rs', lines 69:0-90:1
+    Visibility: public -/
+def repair.classify
+  (facts : repair.RepairFacts) : Result repair.RepairDisposition := do
+  if facts.is_private
+  then
+    if facts.is_theirs
+    then ok repair.RepairDisposition.KeepTheirs
+    else
+      if facts.is_leased
+      then ok repair.RepairDisposition.DeferHeldRoot
+      else
+        if facts.is_deployed
+        then
+          let cand ←
+            match facts.candidate with
+            | none => ok none
+            | some _ => ok facts.candidate
+          let d ← repair.decide facts.expected cand
+          match d with
+          | repair.Decision.Unavailable =>
+            ok (repair.RepairDisposition.CannotExchange
+              repair.ExchangeRefusal.Unavailable)
+          | repair.Decision.WrongTree =>
+            ok (repair.RepairDisposition.CannotExchange
+              repair.ExchangeRefusal.WrongTree)
+          | repair.Decision.Exchange =>
+            ok repair.RepairDisposition.ExchangeVerified
+        else ok repair.RepairDisposition.Retire
+  else
+    if facts.is_leased
+    then ok repair.RepairDisposition.DeferHeldRoot
+    else
+      if facts.is_deployed
+      then
+        let cand ←
+          match facts.candidate with
+          | none => ok none
+          | some _ => ok facts.candidate
+        let d ← repair.decide facts.expected cand
+        match d with
+        | repair.Decision.Unavailable =>
+          ok (repair.RepairDisposition.CannotExchange
+            repair.ExchangeRefusal.Unavailable)
+        | repair.Decision.WrongTree =>
+          ok (repair.RepairDisposition.CannotExchange
+            repair.ExchangeRefusal.WrongTree)
+        | repair.Decision.Exchange =>
+          ok repair.RepairDisposition.ExchangeVerified
+      else ok repair.RepairDisposition.Retire
 
 end gripsack_kernel

@@ -441,6 +441,54 @@ fn declared<F: FsRead>(fs: &F, workspace: &Path) -> Result<Option<BTreeSet<Strin
     Ok(Some(names))
 }
 
+/// Objects currently leased by live process roots (`roots/processes/ID` whose
+/// flock is held), expanded through referenced `envs/` directories and Conda
+/// prefix `conda-meta/gripsack-packages` records (`#790`).
+///
+/// Fails closed: if any held process root file cannot be read or parsed, or if
+/// an `envs/` or Conda prefix dependency record cannot be read, returns
+/// `Ok(None)` so `doctor --repair` defers retirement conservatively.
+pub fn leased_by_processes<F: FsRead, L: Locks>(
+    fs: &F,
+    dirs: &Dirs<F::Dir>,
+    processes: &L,
+) -> Result<Option<BTreeSet<Sha256>>, GcError> {
+    let mut named: BTreeSet<Sha256> = BTreeSet::new();
+    let mut envs: BTreeSet<Sha256> = BTreeSet::new();
+    if let Some((dir, names)) = root_dir(fs, dirs, "processes")? {
+        for file in names {
+            if crate::env::roots::unfinished(&file) {
+                continue;
+            }
+            let at = dirs.path.join("roots/processes").join(file.as_path());
+            let live = match processes.held(&file) {
+                Ok(live) => live,
+                Err(_) => return Ok(None),
+            };
+            if !live {
+                continue;
+            }
+            let Ok(root) = read_root(fs, &dir, &file, &at) else {
+                return Ok(None);
+            };
+            named.extend(root.objects);
+            envs.extend(root.envs);
+        }
+    }
+    for env in &envs {
+        if environment(fs, dirs, env, &mut named).is_err() {
+            return Ok(None);
+        }
+    }
+    let mut all = named.clone();
+    for object in &named {
+        if dependencies(fs, dirs, object, &mut all).is_err() {
+            return Ok(None);
+        }
+    }
+    Ok(Some(all))
+}
+
 /// The roots of every kind but the generations, expanded to digests, and
 /// the environments they name.
 fn roots<F: FsRead, L: Locks>(

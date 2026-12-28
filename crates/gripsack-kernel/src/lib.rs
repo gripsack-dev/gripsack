@@ -36,6 +36,7 @@ pub mod cooldown;
 pub mod deploy;
 pub mod discover;
 pub mod env_admit;
+pub mod fs_plan;
 pub mod glob;
 pub mod layer;
 pub mod lock;
