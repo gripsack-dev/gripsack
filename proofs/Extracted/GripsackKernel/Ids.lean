@@ -21,51 +21,51 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::ids::DestId]
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 27:0-29:1
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 23:0-25:1
     Visibility: public -/
 structure ids.DestId where
   index : Std.U32
 
 /-- [gripsack_kernel::ids::{gripsack_kernel::ids::DestId}::value]:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 37:4-39:5
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 33:4-35:5
     Visibility: public -/
 def ids.DestId.value (self : ids.DestId) : Result Std.U32 := do
   ok self.index
 
 /-- [gripsack_kernel::ids::{gripsack_kernel::ids::DestId}::same]:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 41:4-43:5
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 37:4-39:5
     Visibility: public -/
 def ids.DestId.same
   (self : ids.DestId) (other : ids.DestId) : Result Bool := do
   ok (self.index = other.index)
 
 /-- [gripsack_kernel::ids::DIGEST_BYTES]
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 46:0-46:35
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 42:0-42:35
     Visibility: public -/
 @[global_simps, irreducible] def ids.DIGEST_BYTES : Std.Usize := 32#usize
 
 /-- [gripsack_kernel::ids::Digest]
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 50:0-52:1
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 46:0-48:1
     Visibility: public -/
 structure ids.Digest where
   bytes : Array Std.U8 32#usize
 
 /-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::from_bytes]:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 55:4-57:5
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 51:4-53:5
     Visibility: public -/
 def ids.Digest.from_bytes
   (bytes : Array Std.U8 32#usize) : Result ids.Digest := do
   ok { bytes }
 
 /-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::as_bytes]:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 59:4-61:5
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 55:4-57:5
     Visibility: public -/
 def ids.Digest.as_bytes
   (self : ids.Digest) : Result (Array Std.U8 32#usize) := do
   ok self.bytes
 
 /-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 66:8-73:5
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 62:8-69:5
     Visibility: public -/
 @[rust_loop_body]
 def ids.Digest.same_loop.body
@@ -83,7 +83,7 @@ def ids.Digest.same_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]: loop 0:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 66:8-73:5
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 62:8-69:5
     Visibility: public -/
 @[rust_loop]
 def ids.Digest.same_loop
@@ -93,7 +93,7 @@ def ids.Digest.same_loop
     i
 
 /-- [gripsack_kernel::ids::{gripsack_kernel::ids::Digest}::same]:
-    Source: 'crates/gripsack-kernel/src/ids.rs', lines 64:4-73:5
+    Source: 'crates/gripsack-kernel/src/ids.rs', lines 60:4-69:5
     Visibility: public -/
 @[reducible]
 def ids.Digest.same

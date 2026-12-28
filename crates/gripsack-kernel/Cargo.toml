@@ -26,7 +26,6 @@ allowed-deps = []
 [package.metadata.charon]
 start_from = [
     "gripsack_kernel::generation",
-    "gripsack_kernel::selection",
     "gripsack_kernel::retention",
     "gripsack_kernel::block",
     "gripsack_kernel::publication",

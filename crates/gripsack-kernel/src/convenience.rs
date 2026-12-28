@@ -8,17 +8,14 @@
 //! construction: both read the one `u64`.
 use crate::{
     GenerationId, GenerationList,
-    block::{
-        Block, BlockDecision, BlockRefusal, Malformation, Newline, ScanFailure, SpliceRefusal,
-    },
+    block::{Block, Malformation, Newline, ScanFailure, SpliceRefusal},
     converge::{Command, Cut, End, Fill, Note, Phase, Then, Turn},
     deploy::{Action, Area, Entry, Kept, Live, Mode, Settle},
     ids::{CmdId, DestId, Digest},
     layer::Claim,
     mirror::{Fetch, Rule},
-    publication::{Allocation, Commit, CommitFacts, CommitRefusal, FloorAction},
+    publication::{Allocation, FloorAction},
     retention::{Inventory, Pins, Plan},
-    selection::{SelectionIdentity, TransactionId},
 };
 use alloc::vec::Vec;
 use core::{cmp::Ordering, fmt, hash, ops::Deref, str::FromStr};
@@ -117,13 +114,8 @@ copy_impls!(
     DestId,
     Digest,
     CmdId,
-    TransactionId,
-    SelectionIdentity,
     Allocation,
     FloorAction,
-    CommitFacts,
-    CommitRefusal,
-    Commit,
     Mode,
     Kept,
     Entry,
@@ -157,20 +149,13 @@ same_eq!(
     DestId => |a, b| a.same(*b),
     Digest => |a, b| a.same(b),
     CmdId => |a, b| a.same(*b),
-    TransactionId => |a, b| a.same(b),
-    SelectionIdentity => |a, b| a.same(b),
     FloorAction => |a, b| match (a, b) {
         (FloorAction::Raise(a), FloorAction::Raise(b)) => a == b,
         _ => core::mem::discriminant(a) == core::mem::discriminant(b),
     },
-    CommitRefusal => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
     Claim => |a, b| a.key == b.key && a.layer == b.layer,
     Rule => |a, b| a.from == b.from && a.to == b.to,
     Fetch => |a, b| a.url == b.url && a.sha256 == b.sha256,
-    Commit => |a, b| match (a, b) {
-        (Commit::Refuse(a), Commit::Refuse(b)) => a == b,
-        _ => core::mem::discriminant(a) == core::mem::discriminant(b),
-    },
     Mode => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
     Area => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
     Kept => |a, b| a.object == b.object && a.perm == b.perm,
@@ -234,17 +219,7 @@ unit_debug!(
         Interleaved,
         Unclosed
     },
-    BlockRefusal {
-        Foreign,
-        Unrestorable
-    },
     Newline { Lf, CrLf },
-    CommitRefusal {
-        Reused,
-        Misbound,
-        BelowFloor,
-        Exists
-    },
     Mode { Link, Copy, Block },
     Area { Shared, Private },
     Cut { Upsert, Remove },
@@ -275,33 +250,6 @@ impl fmt::Debug for GenerationList {
         f.debug_struct("GenerationList")
             .field("ids", &self.as_slice())
             .finish()
-    }
-}
-
-impl fmt::Debug for TransactionId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TransactionId")
-            .field("bytes", self.as_bytes())
-            .finish()
-    }
-}
-
-impl fmt::Debug for SelectionIdentity {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Legacy { generation } => f
-                .debug_struct("Legacy")
-                .field("generation", generation)
-                .finish(),
-            Self::Transaction {
-                generation,
-                transaction,
-            } => f
-                .debug_struct("Transaction")
-                .field("generation", generation)
-                .field("transaction", transaction)
-                .finish(),
-        }
     }
 }
 
@@ -378,20 +326,6 @@ impl fmt::Debug for SpliceRefusal {
     }
 }
 
-impl fmt::Debug for BlockDecision {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            BlockDecision::Write => f.write_str("Write"),
-            BlockDecision::Satisfied => f.write_str("Satisfied"),
-            BlockDecision::Preserve => f.write_str("Preserve"),
-            BlockDecision::Remove => f.write_str("Remove"),
-            BlockDecision::Keep => f.write_str("Keep"),
-            BlockDecision::Absent => f.write_str("Absent"),
-            BlockDecision::Refuse(why) => f.debug_tuple("Refuse").field(why).finish(),
-        }
-    }
-}
-
 impl fmt::Debug for Block {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Block")
@@ -409,16 +343,6 @@ impl fmt::Debug for FloorAction {
             FloorAction::Nothing => f.write_str("Nothing"),
             FloorAction::Seal => f.write_str("Seal"),
             FloorAction::Raise(floor) => write!(f, "Raise({floor:?})"),
-        }
-    }
-}
-
-impl fmt::Debug for Commit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Commit::Vacuous => f.write_str("Vacuous"),
-            Commit::Publish => f.write_str("Publish"),
-            Commit::Refuse(why) => write!(f, "Refuse({why:?})"),
         }
     }
 }

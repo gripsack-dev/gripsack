@@ -1,6 +1,6 @@
 //! Spec: docs/spec/deploy.md
 //!
-//! Generation numbering and publication (plan/0056 K6, F2 step 5).
+//! Generation numbering and floor maintenance (plan/0056 K6).
 //!
 //! Generations are immutable history: a number names one published state
 //! forever, so a new generation must take a number no generation ever had,
@@ -9,21 +9,12 @@
 //! highest number ever allocated; the host reads it with `current` and the
 //! newest generation on disk and asks [`allocate`]. Before a generation is
 //! renamed into place (and before gc retires the newest), the floor is moved
-//! up, never down ([`floor_action`]). At the end of an apply,
-//! [`decide_commit`] decides whether the run cuts a generation at all — a
-//! vacuous run (nothing changed, nothing touched) cuts none — and admits the
-//! publication and its flip only for the allocated number, above the floor,
-//! not already published, under a reserved selection whose transaction is
-//! fresh.
+//! up, never down ([`floor_action`]).
 //!
 //! Proved (proofs/Kernel/Publication.lean): an allocated number exceeds the
 //! current generation, the newest on disk and the floor; the floor action
-//! never lowers the floor; a publication is admitted only for a fresh
-//! transaction bound to the allocated generation, above the floor and not
-//! already published; a vacuous run publishes nothing, and a run that changed
-//! the state or touched the disk is never vacuous.
+//! never lowers the floor.
 use crate::GenerationId;
-use crate::selection::{SelectionIdentity, fresh};
 
 /// What the allocator observed.
 pub struct Allocation {
@@ -48,16 +39,6 @@ pub fn later(a: Option<GenerationId>, b: Option<GenerationId>) -> Option<Generat
                 Some(a)
             }
         }
-    }
-}
-
-/// `number` is strictly above `floor` (anything is above no floor). (Not
-/// called `generation`: a local named like a module shadows it in the
-/// translation.)
-pub fn above(number: GenerationId, floor: Option<GenerationId>) -> bool {
-    match floor {
-        None => true,
-        Some(floor) => floor.value() < number.value(),
     }
 }
 
@@ -97,76 +78,5 @@ pub fn floor_action(observed: Option<GenerationId>, retained: Option<GenerationI
             }
             None => FloorAction::Raise(floor),
         },
-    }
-}
-
-/// What the end of an apply observed.
-pub struct CommitFacts {
-    /// The selection `current` names: the one the flip replaces.
-    pub previous: Option<SelectionIdentity>,
-    /// The selection this run reserved for its flip.
-    pub reserved: SelectionIdentity,
-    /// The generation number this run allocated.
-    pub allocated: GenerationId,
-    /// The durable high-water floor, read again now.
-    pub floor: Option<GenerationId>,
-    /// The new manifest's state equals the previous generation's.
-    pub unchanged: bool,
-    /// The run changed something on disk.
-    pub touched: bool,
-    /// A generation directory with the allocated number already exists.
-    pub exists: bool,
-}
-
-pub enum CommitRefusal {
-    /// The reserved selection does not carry a fresh transaction.
-    Reused,
-    /// The reserved selection names another generation.
-    Misbound,
-    /// The allocated number does not exceed the floor.
-    BelowFloor,
-    /// The allocated number is already published.
-    Exists,
-}
-
-pub enum Commit {
-    /// Nothing changed: no generation, no flip.
-    Vacuous,
-    /// Publish generation `allocated`, then flip to `reserved`.
-    Publish,
-    Refuse(CommitRefusal),
-}
-
-/// Whether and how an apply commits.
-pub fn decide_commit(facts: &CommitFacts) -> Commit {
-    if vacuous(facts) {
-        Commit::Vacuous
-    } else {
-        admit_publication(facts)
-    }
-}
-
-/// A previous generation exists, the state is unchanged and the run touched
-/// nothing on disk.
-pub fn vacuous(facts: &CommitFacts) -> bool {
-    match facts.previous {
-        Some(_) => facts.unchanged && !facts.touched,
-        None => false,
-    }
-}
-
-/// Publication is admitted only for the allocated number, above the floor,
-/// not yet published, under a fresh reserved transaction bound to it.
-pub fn admit_publication(facts: &CommitFacts) -> Commit {
-    if !fresh(&facts.reserved, &facts.previous) {
-        Commit::Refuse(CommitRefusal::Reused)
-    } else if !facts.reserved.generation().same(facts.allocated) {
-        Commit::Refuse(CommitRefusal::Misbound)
-    } else if !above(facts.allocated, facts.floor) {
-        Commit::Refuse(CommitRefusal::BelowFloor)
-    } else if facts.exists {
-        Commit::Refuse(CommitRefusal::Exists)
-    } else {
-        Commit::Publish
     }
 }

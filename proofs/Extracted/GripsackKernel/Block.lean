@@ -23,7 +23,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::block::OPEN_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 61:0-61:52 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 54:0-54:52 -/
 @[global_simps, irreducible]
 def block.OPEN_KEY : Array Std.U8 20#usize :=
   Array.make 20#usize [
@@ -32,7 +32,7 @@ def block.OPEN_KEY : Array Std.U8 20#usize :=
     ]
 
 /-- [gripsack_kernel::block::CLOSE_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 63:0-63:53 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 56:0-56:53 -/
 @[global_simps, irreducible]
 def block.CLOSE_KEY : Array Std.U8 20#usize :=
   Array.make 20#usize [
@@ -41,7 +41,7 @@ def block.CLOSE_KEY : Array Std.U8 20#usize :=
     ]
 
 /-- [gripsack_kernel::block::HEADER]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 66:0-66:100 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 59:0-59:100 -/
 @[global_simps, irreducible]
 def block.HEADER : Array Std.U8 61#usize :=
   Array.make 61#usize [
@@ -55,43 +55,43 @@ def block.HEADER : Array Std.U8 61#usize :=
     ]
 
 /-- [gripsack_kernel::block::SHA_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 67:0-67:34 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 60:0-60:34 -/
 @[global_simps, irreducible]
 def block.SHA_KEY : Array Std.U8 4#usize :=
   Array.make 4#usize [ 115#u8, 104#u8, 97#u8, 61#u8 ]
 
 /-- [gripsack_kernel::block::MODE_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 68:0-68:36 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 61:0-61:36 -/
 @[global_simps, irreducible]
 def block.MODE_KEY : Array Std.U8 5#usize :=
   Array.make 5#usize [ 109#u8, 111#u8, 100#u8, 101#u8, 61#u8 ]
 
 /-- [gripsack_kernel::block::OPEN_END]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 72:0-72:26 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 65:0-65:26 -/
 @[global_simps, irreducible] def block.OPEN_END : Std.U8 := 62#u8
 
 /-- [gripsack_kernel::block::CLOSE_END]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 73:0-73:27 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 66:0-66:27 -/
 @[global_simps, irreducible] def block.CLOSE_END : Std.U8 := 60#u8
 
 /-- [gripsack_kernel::block::HTML_END]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 74:0-74:34 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 67:0-67:34 -/
 @[global_simps, irreducible]
 def block.HTML_END : Array Std.U8 3#usize :=
   Array.make 3#usize [ 45#u8, 45#u8, 62#u8 ]
 
 /-- [gripsack_kernel::block::MARK_DIGITS]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 76:0-76:34
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 69:0-69:34
     Visibility: public -/
 @[global_simps, irreducible] def block.MARK_DIGITS : Std.Usize := 16#usize
 
 /-- [gripsack_kernel::block::MODE_MAX]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 78:0-78:31
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 71:0-71:31
     Visibility: public -/
 @[global_simps, irreducible] def block.MODE_MAX : Std.U32 := 4095#u32
 
 /-- [gripsack_kernel::block::whitespace_at]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 85:0-114:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 78:0-107:1 -/
 def block.whitespace_at
   (text : Slice Std.U8) (i : Std.Usize) («to» : Std.Usize) :
   Result Std.Usize
@@ -723,7 +723,7 @@ def block.whitespace_at
             else ok 0#usize
 
 /-- [gripsack_kernel::block::next_word]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 120:4-126:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 113:4-119:5 -/
 @[rust_loop_body]
 def block.next_word_loop0.body
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
@@ -739,7 +739,7 @@ def block.next_word_loop0.body
   else ok (done i)
 
 /-- [gripsack_kernel::block::next_word]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 120:4-126:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 113:4-119:5 -/
 @[rust_loop]
 def block.next_word_loop0
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
@@ -750,7 +750,7 @@ def block.next_word_loop0
     i
 
 /-- [gripsack_kernel::block::next_word]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 131:4-136:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 124:4-129:5 -/
 @[rust_loop_body]
 def block.next_word_loop1.body
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
@@ -766,7 +766,7 @@ def block.next_word_loop1.body
   else ok (done i)
 
 /-- [gripsack_kernel::block::next_word]: loop 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 131:4-136:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 124:4-129:5 -/
 @[rust_loop]
 def block.next_word_loop1
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
@@ -777,7 +777,7 @@ def block.next_word_loop1
     i
 
 /-- [gripsack_kernel::block::next_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 118:0-138:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 111:0-131:1 -/
 def block.next_word
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
   Result (Std.Usize × Std.Usize)
@@ -789,7 +789,7 @@ def block.next_word
        ok (i, i1)
 
 /-- [gripsack_kernel::block::trimmed]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 146:4-158:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 139:4-151:5 -/
 @[rust_loop_body]
 def block.trimmed_loop.body
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize)
@@ -812,7 +812,7 @@ def block.trimmed_loop.body
   else ok (done (start, «end»))
 
 /-- [gripsack_kernel::block::trimmed]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 146:4-158:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 139:4-151:5 -/
 @[rust_loop]
 def block.trimmed_loop
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize)
@@ -825,7 +825,7 @@ def block.trimmed_loop
     (i, start, «end», seen)
 
 /-- [gripsack_kernel::block::trimmed]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 141:0-160:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 134:0-153:1 -/
 @[reducible]
 def block.trimmed
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
@@ -834,7 +834,7 @@ def block.trimmed
   block.trimmed_loop text «to» «from» «to» «to» false
 
 /-- [gripsack_kernel::block::matches_at]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 165:4-172:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 158:4-165:1 -/
 @[rust_loop_body]
 def block.matches_at_loop.body
   (text : Slice Std.U8) («at» : Std.Usize) (key : Slice Std.U8)
@@ -854,7 +854,7 @@ def block.matches_at_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::block::matches_at]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 165:4-172:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 158:4-165:1 -/
 @[rust_loop]
 def block.matches_at_loop
   (text : Slice Std.U8) («at» : Std.Usize) (key : Slice Std.U8)
@@ -866,7 +866,7 @@ def block.matches_at_loop
     j
 
 /-- [gripsack_kernel::block::matches_at]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 163:0-172:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 156:0-165:1 -/
 @[reducible]
 def block.matches_at
   (text : Slice Std.U8) («at» : Std.Usize) (key : Slice Std.U8) :
@@ -875,7 +875,7 @@ def block.matches_at
   block.matches_at_loop text «at» key 0#usize
 
 /-- [gripsack_kernel::block::find]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 181:4-188:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 174:4-181:1 -/
 @[rust_loop_body]
 def block.find_loop.body
   (text : Slice Std.U8) (key : Slice Std.U8) (last : Std.Usize) (i : Std.Usize)
@@ -892,7 +892,7 @@ def block.find_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::block::find]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 181:4-188:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 174:4-181:1 -/
 @[rust_loop]
 def block.find_loop
   (text : Slice Std.U8) (key : Slice Std.U8) (last : Std.Usize) (i : Std.Usize)
@@ -904,7 +904,7 @@ def block.find_loop
     i
 
 /-- [gripsack_kernel::block::find]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 175:0-188:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 168:0-181:1 -/
 def block.find
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize)
   (key : Slice Std.U8) :
@@ -923,7 +923,7 @@ def block.find
       block.find_loop text key last «from»
 
 /-- [gripsack_kernel::block::is_triple]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 191:0-193:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 184:0-186:1 -/
 def block.is_triple
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (byte : Std.U8) :
@@ -947,7 +947,7 @@ def block.is_triple
   else ok false
 
 /-- [gripsack_kernel::block::push_triple]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 195:0-199:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 188:0-192:1 -/
 def block.push_triple
   (out : alloc.vec.Vec Std.U8) (byte : Std.U8) :
   Result (alloc.vec.Vec Std.U8)
@@ -957,7 +957,7 @@ def block.push_triple
   alloc.vec.Vec.push out2 byte
 
 /-- [gripsack_kernel::block::is_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 202:0-204:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 195:0-197:1 -/
 def block.is_word
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (word : Slice Std.U8) :
@@ -970,7 +970,7 @@ def block.is_word
   else ok false
 
 /-- [gripsack_kernel::block::same_range]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 212:4-219:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 205:4-212:1 -/
 @[rust_loop_body]
 def block.same_range_loop.body
   (text : Slice Std.U8) (a : Std.Usize) (a_end : Std.Usize) (b : Std.Usize)
@@ -991,7 +991,7 @@ def block.same_range_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::block::same_range]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 212:4-219:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 205:4-212:1 -/
 @[rust_loop]
 def block.same_range_loop
   (text : Slice Std.U8) (a : Std.Usize) (a_end : Std.Usize) (b : Std.Usize)
@@ -1003,7 +1003,7 @@ def block.same_range_loop
     j
 
 /-- [gripsack_kernel::block::same_range]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 207:0-219:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 200:0-212:1 -/
 def block.same_range
   (text : Slice Std.U8) (a : Std.Usize) (a_end : Std.Usize) (b : Std.Usize)
   (b_end : Std.Usize) :
@@ -1016,7 +1016,7 @@ def block.same_range
   else block.same_range_loop text a a_end b 0#usize
 
 /-- [gripsack_kernel::block::at_most_one_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 222:0-226:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 215:0-219:1 -/
 def block.at_most_one_word
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
   Result Bool
@@ -1026,7 +1026,7 @@ def block.at_most_one_word
   ok (start = «to»)
 
 /-- [gripsack_kernel::block::hex_digit]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 228:0-232:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 221:0-225:1 -/
 def block.hex_digit (byte : Std.U8) : Result Bool := do
   if byte >= 48#u8
   then
@@ -1056,7 +1056,7 @@ def block.hex_digit (byte : Std.U8) : Result Bool := do
          else ok false
 
 /-- [gripsack_kernel::block::sha_word]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 240:4-247:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 233:4-240:1 -/
 @[rust_loop_body]
 def block.sha_word_loop.body
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
@@ -1078,7 +1078,7 @@ def block.sha_word_loop.body
     ok (done (some i2))
 
 /-- [gripsack_kernel::block::sha_word]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 240:4-247:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 233:4-240:1 -/
 @[rust_loop]
 def block.sha_word_loop
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
@@ -1090,7 +1090,7 @@ def block.sha_word_loop
     i
 
 /-- [gripsack_kernel::block::sha_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 235:0-247:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 228:0-240:1 -/
 def block.sha_word
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result (Option Std.Usize)
@@ -1113,7 +1113,7 @@ def block.sha_word
     else ok none
 
 /-- [gripsack_kernel::block::octal_mode]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 257:4-269:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 250:4-262:1 -/
 @[rust_loop_body]
 def block.octal_mode_loop.body
   (text : Slice Std.U8) («end» : Std.Usize) (value : Std.U32) (i : Std.Usize)
@@ -1140,7 +1140,7 @@ def block.octal_mode_loop.body
   else ok (done (some value))
 
 /-- [gripsack_kernel::block::octal_mode]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 257:4-269:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 250:4-262:1 -/
 @[rust_loop]
 def block.octal_mode_loop
   (text : Slice Std.U8) («end» : Std.Usize) (value : Std.U32) (i : Std.Usize)
@@ -1152,7 +1152,7 @@ def block.octal_mode_loop
     (value, i)
 
 /-- [gripsack_kernel::block::octal_mode]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 251:0-269:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 244:0-262:1 -/
 def block.octal_mode
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result (Option Std.U32)
@@ -1166,7 +1166,7 @@ def block.octal_mode
     else block.octal_mode_loop text «end» 0#u32 start
 
 /-- [gripsack_kernel::block::valid_tail]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 272:0-282:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 265:0-275:1 -/
 def block.valid_tail
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
   Result Bool
@@ -1184,7 +1184,7 @@ def block.valid_tail
     else ok false
 
 /-- [gripsack_kernel::block::classify]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 303:0-360:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 296:0-353:1
     Visibility: public -/
 def block.classify
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
@@ -1292,7 +1292,7 @@ def block.classify
     else ok block.LineKind.Content
 
 /-- [gripsack_kernel::block::contains]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 363:0-368:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 356:0-361:1 -/
 def block.contains
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize)
   (key : Slice Std.U8) :
@@ -1304,7 +1304,7 @@ def block.contains
   | some _ => ok true
 
 /-- [gripsack_kernel::block::line_end]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 376:4-383:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 369:4-376:1 -/
 @[rust_loop_body]
 def block.line_end_loop.body
   (text : Slice Std.U8) (i : Std.Usize) :
@@ -1323,7 +1323,7 @@ def block.line_end_loop.body
        ok (done i2)
 
 /-- [gripsack_kernel::block::line_end]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 376:4-383:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 369:4-376:1 -/
 @[rust_loop]
 def block.line_end_loop
   (text : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
@@ -1332,14 +1332,14 @@ def block.line_end_loop
     i
 
 /-- [gripsack_kernel::block::line_end]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 374:0-383:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 367:0-376:1 -/
 @[reducible]
 def block.line_end
   (text : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
   block.line_end_loop text start
 
 /-- [gripsack_kernel::block::Block]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 390:0-397:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 383:0-390:1
     Visibility: public -/
 structure block.Block where
   start : Std.Usize
@@ -1350,14 +1350,14 @@ structure block.Block where
   mode : Option Std.U32
 
 /-- [gripsack_kernel::block::ScanFailure]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 415:0-418:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 408:0-411:1
     Visibility: public -/
 structure block.ScanFailure where
   line : Std.Usize
   malformation : block.Malformation
 
 /-- [gripsack_kernel::block::Opening]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 421:0-431:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 414:0-424:1 -/
 structure block.Opening where
   start : Std.Usize
   content_start : Std.Usize
@@ -1369,7 +1369,7 @@ structure block.Opening where
   first : Bool
 
 /-- [gripsack_kernel::block::scan]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 440:4-539:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 433:4-532:1
     Visibility: public -/
 @[rust_loop_body]
 def block.scan_loop.body
@@ -1467,7 +1467,7 @@ def block.scan_loop.body
         { line := active.line, malformation := block.Malformation.Unclosed }))
 
 /-- [gripsack_kernel::block::scan]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 440:4-539:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 433:4-532:1
     Visibility: public -/
 @[rust_loop]
 def block.scan_loop
@@ -1482,7 +1482,7 @@ def block.scan_loop
     (blocks, opening, offset, number)
 
 /-- [gripsack_kernel::block::scan]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 435:0-539:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 428:0-532:1
     Visibility: public -/
 @[reducible]
 def block.scan
@@ -1493,7 +1493,7 @@ def block.scan
     0#usize
 
 /-- [gripsack_kernel::block::normalize]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 566:12-569:13
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 559:12-562:13
     Visibility: public -/
 @[rust_loop_body]
 def block.normalize_loop0_loop0.body
@@ -1509,7 +1509,7 @@ def block.normalize_loop0_loop0.body
   else ok (done (out, returns))
 
 /-- [gripsack_kernel::block::normalize]: loop 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 566:12-569:13
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 559:12-562:13
     Visibility: public -/
 @[rust_loop]
 def block.normalize_loop0_loop0
@@ -1521,7 +1521,7 @@ def block.normalize_loop0_loop0
     (out, returns)
 
 /-- [gripsack_kernel::block::normalize]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 558:4-574:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 551:4-567:5
     Visibility: public -/
 @[rust_loop_body]
 def block.normalize_loop0.body
@@ -1554,7 +1554,7 @@ def block.normalize_loop0.body
   else ok (done (out, keep))
 
 /-- [gripsack_kernel::block::normalize]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 558:4-574:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 551:4-567:5
     Visibility: public -/
 @[rust_loop]
 def block.normalize_loop0
@@ -1568,7 +1568,7 @@ def block.normalize_loop0
     (out, returns, keep, i)
 
 /-- [gripsack_kernel::block::normalize]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 551:0-578:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 544:0-571:1
     Visibility: public -/
 def block.normalize
   (content : Slice Std.U8) : Result (alloc.vec.Vec Std.U8) := do
@@ -1582,7 +1582,7 @@ def block.normalize
     s
 
 /-- [gripsack_kernel::block::{gripsack_kernel::block::Newline}::same]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 587:4-594:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 580:4-587:5
     Visibility: public -/
 def block.Newline.same
   (self : block.Newline) (other : block.Newline) : Result Bool := do
@@ -1597,7 +1597,7 @@ def block.Newline.same
     | block.Newline.CrLf => ok true
 
 /-- [gripsack_kernel::block::newline_of]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 600:4-607:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 593:4-600:1
     Visibility: public -/
 @[rust_loop_body]
 def block.newline_of_loop.body
@@ -1619,7 +1619,7 @@ def block.newline_of_loop.body
   else ok (done block.Newline.Lf)
 
 /-- [gripsack_kernel::block::newline_of]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 600:4-607:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 593:4-600:1
     Visibility: public -/
 @[rust_loop]
 def block.newline_of_loop
@@ -1629,14 +1629,14 @@ def block.newline_of_loop
     i
 
 /-- [gripsack_kernel::block::newline_of]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 598:0-607:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 591:0-600:1
     Visibility: public -/
 @[reducible]
 def block.newline_of (text : Slice Std.U8) : Result block.Newline := do
   block.newline_of_loop text 0#usize
 
 /-- [gripsack_kernel::block::push_newline]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 609:0-615:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 602:0-608:1 -/
 def block.push_newline
   (out : alloc.vec.Vec Std.U8) (newline : block.Newline) :
   Result (alloc.vec.Vec Std.U8)
@@ -1648,14 +1648,14 @@ def block.push_newline
   alloc.vec.Vec.push out1 10#u8
 
 /-- [gripsack_kernel::block::Style]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 619:0-622:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 612:0-615:1
     Visibility: public -/
 structure block.Style where
   «prefix» : alloc.vec.Vec Std.U8
   html : Bool
 
 /-- [gripsack_kernel::block::push_style_end]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 624:0-630:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 617:0-623:1 -/
 def block.push_style_end
   (out : alloc.vec.Vec Std.U8) (style : block.Style) (newline : block.Newline)
   :
@@ -1672,7 +1672,7 @@ def block.push_style_end
   block.push_newline out1 newline
 
 /-- [gripsack_kernel::block::hex_lower]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 645:0-651:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 638:0-644:1 -/
 def block.hex_lower (nibble : Std.U8) : Result Std.U8 := do
   if nibble < 10#u8
   then 48#u8 + nibble
@@ -1680,7 +1680,7 @@ def block.hex_lower (nibble : Std.U8) : Result Std.U8 := do
        97#u8 + i
 
 /-- [gripsack_kernel::block::mark]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 637:4-641:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 630:4-634:5
     Visibility: public -/
 @[rust_loop_body]
 def block.mark_loop.body
@@ -1706,7 +1706,7 @@ def block.mark_loop.body
   else ok (done digits)
 
 /-- [gripsack_kernel::block::mark]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 637:4-641:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 630:4-634:5
     Visibility: public -/
 @[rust_loop]
 def block.mark_loop
@@ -1719,7 +1719,7 @@ def block.mark_loop
     (digits, i)
 
 /-- [gripsack_kernel::block::mark]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 633:0-643:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 626:0-636:1
     Visibility: public -/
 def block.mark (digest : ids.Digest) : Result (Array Std.U8 16#usize) := do
   let bytes ← ids.Digest.as_bytes digest
@@ -1727,7 +1727,7 @@ def block.mark (digest : ids.Digest) : Result (Array Std.U8 16#usize) := do
   block.mark_loop bytes digits 0#usize
 
 /-- [gripsack_kernel::block::lower]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 653:0-659:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 646:0-652:1 -/
 def block.lower (byte : Std.U8) : Result Std.U8 := do
   if byte >= 65#u8
   then if byte <= 90#u8
@@ -1736,7 +1736,7 @@ def block.lower (byte : Std.U8) : Result Std.U8 := do
   else ok byte
 
 /-- [gripsack_kernel::block::marks]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 666:4-673:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 659:4-666:1
     Visibility: public -/
 @[rust_loop_body]
 def block.marks_loop.body
@@ -1756,7 +1756,7 @@ def block.marks_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::block::marks]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 666:4-673:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 659:4-666:1
     Visibility: public -/
 @[rust_loop]
 def block.marks_loop
@@ -1769,7 +1769,7 @@ def block.marks_loop
     i
 
 /-- [gripsack_kernel::block::marks]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 663:0-673:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 656:0-666:1
     Visibility: public -/
 def block.marks
   (sha : Array Std.U8 16#usize) (digest : ids.Digest) : Result Bool := do
@@ -1777,7 +1777,7 @@ def block.marks
   block.marks_loop sha expected 0#usize
 
 /-- [gripsack_kernel::block::push_octal]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 680:4-683:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 673:4-676:5 -/
 @[rust_loop_body]
 def block.push_octal_loop0.body
   (digits : alloc.vec.Vec Std.U8) (rest : Std.U32) :
@@ -1795,7 +1795,7 @@ def block.push_octal_loop0.body
   else ok (done digits)
 
 /-- [gripsack_kernel::block::push_octal]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 680:4-683:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 673:4-676:5 -/
 @[rust_loop]
 def block.push_octal_loop0
   (digits : alloc.vec.Vec Std.U8) (rest : Std.U32) :
@@ -1806,7 +1806,7 @@ def block.push_octal_loop0
     (digits, rest)
 
 /-- [gripsack_kernel::block::push_octal]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 685:4-688:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 678:4-681:5 -/
 @[rust_loop_body]
 def block.push_octal_loop1.body
   (digits : alloc.vec.Vec Std.U8) (out : alloc.vec.Vec Std.U8) (i : Std.Usize)
@@ -1825,7 +1825,7 @@ def block.push_octal_loop1.body
   else ok (done out)
 
 /-- [gripsack_kernel::block::push_octal]: loop 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 685:4-688:5 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 678:4-681:5 -/
 @[rust_loop]
 def block.push_octal_loop1
   (out : alloc.vec.Vec Std.U8) (digits : alloc.vec.Vec Std.U8) (i : Std.Usize)
@@ -1837,7 +1837,7 @@ def block.push_octal_loop1
     (out, i)
 
 /-- [gripsack_kernel::block::push_octal]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 675:0-689:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 668:0-682:1 -/
 def block.push_octal
   (out : alloc.vec.Vec Std.U8) (mode : Std.U32) :
   Result (alloc.vec.Vec Std.U8)
@@ -1852,7 +1852,7 @@ def block.push_octal
   block.push_octal_loop1 out digits1 i3
 
 /-- [gripsack_kernel::block::render]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 723:4-730:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 716:4-723:5
     Visibility: public -/
 @[rust_loop_body]
 def block.render_loop.body
@@ -1883,7 +1883,7 @@ def block.render_loop.body
   else ok (done (out, start))
 
 /-- [gripsack_kernel::block::render]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 723:4-730:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 716:4-723:5
     Visibility: public -/
 @[rust_loop]
 def block.render_loop
@@ -1897,7 +1897,7 @@ def block.render_loop
     (out, start, i)
 
 /-- [gripsack_kernel::block::render]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 694:0-743:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 687:0-736:1
     Visibility: public -/
 def block.render
   (style : block.Style) (owner : Slice Std.U8) (sha : Array Std.U8 16#usize)
@@ -1956,7 +1956,7 @@ def block.render
   block.push_style_end out25 style newline
 
 /-- [gripsack_kernel::block::ordered]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 752:4-761:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 745:4-754:1
     Visibility: public -/
 @[rust_loop_body]
 def block.ordered_loop.body
@@ -1981,7 +1981,7 @@ def block.ordered_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::block::ordered]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 752:4-761:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 745:4-754:1
     Visibility: public -/
 @[rust_loop]
 def block.ordered_loop
@@ -1994,7 +1994,7 @@ def block.ordered_loop
     (cursor, i)
 
 /-- [gripsack_kernel::block::ordered]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 749:0-761:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 742:0-754:1
     Visibility: public -/
 @[reducible]
 def block.ordered
@@ -2002,7 +2002,7 @@ def block.ordered
   block.ordered_loop blocks len 0#usize 0#usize
 
 /-- [gripsack_kernel::block::splice]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 770:4-777:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 763:4-770:5
     Visibility: public -/
 @[rust_loop_body]
 def block.splice_loop.body
@@ -2029,7 +2029,7 @@ def block.splice_loop.body
   else ok (done (out, cursor))
 
 /-- [gripsack_kernel::block::splice]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 770:4-777:5
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 763:4-770:5
     Visibility: public -/
 @[rust_loop]
 def block.splice_loop
@@ -2044,7 +2044,7 @@ def block.splice_loop
     (out, cursor, i)
 
 /-- [gripsack_kernel::block::splice]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 766:0-780:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 759:0-773:1
     Visibility: public -/
 def block.splice
   (text : Slice Std.U8) (blocks : Slice block.Block)
@@ -2061,7 +2061,7 @@ def block.splice
   alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
 
 /-- [gripsack_kernel::block::append]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 784:0-792:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 777:0-785:1
     Visibility: public -/
 def block.append
   (text : Slice Std.U8) (newline : block.Newline) (rendered : Slice Std.U8) :
@@ -2085,7 +2085,7 @@ def block.append
   alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 rendered
 
 /-- [gripsack_kernel::block::SpliceRefusal]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 795:0-804:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 788:0-797:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.SpliceRefusal where
@@ -2094,7 +2094,7 @@ inductive block.SpliceRefusal where
 | Unrecognized : block.SpliceRefusal
 
 /-- [gripsack_kernel::block::holds]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 807:0-812:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 800:0-805:1 -/
 def block.holds
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (bytes : Slice Std.U8) :
@@ -2114,7 +2114,7 @@ def block.holds
   else ok false
 
 /-- [gripsack_kernel::block::remove]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 887:0-899:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 880:0-892:1
     Visibility: public -/
 def block.remove
   (text : Slice Std.U8) (owner : Slice Std.U8) :
@@ -2141,61 +2141,15 @@ def block.remove
   | core.result.Result.Err failure =>
     ok (core.result.Result.Err (block.SpliceRefusal.Malformed failure))
 
-/-- [gripsack_kernel::block::Seen]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 915:0-923:1
-    Visibility: public -/
-structure block.Seen where
-  content : ids.Digest
-  marked : Bool
-  mode : Option Std.U32
-
-/-- [gripsack_kernel::block::BlockRecord]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 926:0-933:1
-    Visibility: public -/
-structure block.BlockRecord where
-  hash : Option ids.Digest
-  mode : Option Std.U32
-  preserved : Bool
-
-/-- [gripsack_kernel::block::BlockIntent]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 936:0-949:1
-    Visibility: public -/
-@[discriminant isize]
-inductive block.BlockIntent where
-| Deploy : ids.Digest → Std.U32 → block.BlockIntent
-| Restore : ids.Digest → Option ids.Digest → Std.U32 → block.BlockIntent
-| Remove : block.BlockIntent
-
-/-- [gripsack_kernel::block::{gripsack_kernel::block::BlockDecision}::writes]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 978:4-988:5
-    Visibility: public -/
-def block.BlockDecision.writes (self : block.BlockDecision) : Result Bool := do
-  match self with
-  | block.BlockDecision.Write => ok true
-  | block.BlockDecision.Satisfied => ok false
-  | block.BlockDecision.Preserve => ok false
-  | block.BlockDecision.Remove => ok true
-  | block.BlockDecision.Keep => ok false
-  | block.BlockDecision.Absent => ok false
-  | block.BlockDecision.Refuse _ => ok false
-
-/-- [gripsack_kernel::block::same_digest]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 991:0-996:1 -/
-def block.same_digest
-  (a : Option ids.Digest) (b : ids.Digest) : Result Bool := do
-  match a with
-  | none => ok false
-  | some a1 => ids.Digest.same a1 b
-
 /-- [gripsack_kernel::block::same_mode]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 998:0-1003:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 894:0-899:1 -/
 def block.same_mode (a : Option Std.U32) (mode : Std.U32) : Result Bool := do
   match a with
   | none => ok false
   | some a1 => ok (a1 = mode)
 
 /-- [gripsack_kernel::block::settled]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 819:0-847:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 812:0-840:1 -/
 def block.settled
   (out : Slice Std.U8) (owner : Slice Std.U8) (rendered : Slice Std.U8)
   (normalized : Slice Std.U8) (newline : block.Newline)
@@ -2262,7 +2216,7 @@ def block.settled
   | core.result.Result.Err _ => ok false
 
 /-- [gripsack_kernel::block::upsert]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 854:0-883:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 847:0-876:1
     Visibility: public -/
 def block.upsert
   (text : Slice Std.U8) (owner : Slice Std.U8) (style : block.Style)
@@ -2302,196 +2256,5 @@ def block.upsert
     else ok (core.result.Result.Err block.SpliceRefusal.Unordered)
   | core.result.Result.Err failure =>
     ok (core.result.Result.Err (block.SpliceRefusal.Malformed failure))
-
-/-- [gripsack_kernel::block::other_mode]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1006:0-1011:1 -/
-def block.other_mode
-  (mode : Option Std.U32) (live : Std.U32) : Result Bool := do
-  match mode with
-  | none => ok false
-  | some mode1 => ok (mode1 != live)
-
-/-- [gripsack_kernel::block::mode_conflict]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1016:4-1035:1 -/
-@[rust_loop_body]
-def block.mode_conflict_loop.body
-  (record : Option block.BlockRecord) (blocks : Slice block.Seen)
-  (live : Std.U32) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  let i1 := Slice.len blocks
-  if i < i1
-  then
-    let s ← Slice.index_usize blocks i
-    let b ← block.other_mode s.mode live
-    if b
-    then ok (done true)
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else
-    match record with
-    | none => ok (done false)
-    | some record1 =>
-      if record1.preserved
-      then ok (done false)
-      else
-        match record1.mode with
-        | none => ok (done false)
-        | some mode => ok (done (mode != live))
-
-/-- [gripsack_kernel::block::mode_conflict]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1016:4-1035:1 -/
-@[rust_loop]
-def block.mode_conflict_loop
-  (record : Option block.BlockRecord) (blocks : Slice block.Seen)
-  (live : Std.U32) (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => block.mode_conflict_loop.body record blocks live i1)
-    i
-
-/-- [gripsack_kernel::block::mode_conflict]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1014:0-1035:1 -/
-@[reducible]
-def block.mode_conflict
-  (record : Option block.BlockRecord) (blocks : Slice block.Seen)
-  (live : Std.U32) :
-  Result Bool
-  := do
-  block.mode_conflict_loop record blocks live 0#usize
-
-/-- [gripsack_kernel::block::holds_intent]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1038:0-1044:1 -/
-def block.holds_intent
-  (blocks : Slice block.Seen) (desired : ids.Digest) (mode : Std.U32) :
-  Result Bool
-  := do
-  let i := Slice.len blocks
-  if i != 1#usize
-  then ok false
-  else
-    let «only» ← Slice.index_usize blocks 0#usize
-    if «only».marked
-    then
-      let b ← ids.Digest.same «only».content desired
-      if b
-      then block.same_mode «only».mode mode
-      else ok false
-    else ok false
-
-/-- [gripsack_kernel::block::intact]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1049:0-1066:1
-    Visibility: public -/
-def block.intact
-  (record : block.BlockRecord) (blocks : Slice block.Seen) (live : Std.U32) :
-  Result Bool
-  := do
-  if record.preserved
-  then ok false
-  else
-    let i := Slice.len blocks
-    if i != 1#usize
-    then ok false
-    else
-      let «only» ← Slice.index_usize blocks 0#usize
-      let (only1, recorded_mode) ←
-        match record.mode with
-        | none => ok («only», «only».mode)
-        | some _ => ok («only», record.mode)
-      let marker_agrees ←
-        match only1.mode with
-        | none => ok true
-        | some mode => ok (mode = live)
-      let b ← block.same_mode recorded_mode live
-      if b
-      then
-        if marker_agrees
-        then
-          let b1 ← block.same_digest record.hash only1.content
-          if b1
-          then ok only1.marked
-          else ok false
-        else ok false
-      else ok false
-
-/-- [gripsack_kernel::block::deploy]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1070:0-1090:1 -/
-def block.deploy
-  (record : Option block.BlockRecord) (host : block.Host)
-  (blocks : Slice block.Seen) (desired : ids.Digest) (mode : Std.U32) :
-  Result block.BlockDecision
-  := do
-  match host with
-  | block.Host.Absent => ok block.BlockDecision.Write
-  | block.Host.File live =>
-    let i := Slice.len blocks
-    if i > 0#usize
-    then
-      let b ← block.mode_conflict record blocks live
-      if b
-      then ok block.BlockDecision.Preserve
-      else
-        if live = mode
-        then
-          let b1 ← block.holds_intent blocks desired mode
-          if b1
-          then ok block.BlockDecision.Satisfied
-          else ok block.BlockDecision.Write
-        else ok block.BlockDecision.Write
-    else
-      if live = mode
-      then
-        let b ← block.holds_intent blocks desired mode
-        if b
-        then ok block.BlockDecision.Satisfied
-        else ok block.BlockDecision.Write
-      else ok block.BlockDecision.Write
-  | block.Host.Foreign =>
-    ok (block.BlockDecision.Refuse block.BlockRefusal.Foreign)
-
-/-- [gripsack_kernel::block::decide_block]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 1096:0-1145:1
-    Visibility: public -/
-def block.decide_block
-  (record : Option block.BlockRecord) (host : block.Host)
-  (blocks : Slice block.Seen) (intent : block.BlockIntent) :
-  Result block.BlockDecision
-  := do
-  match intent with
-  | block.BlockIntent.Deploy desired mode =>
-    block.deploy record host blocks desired mode
-  | block.BlockIntent.Restore retained recorded mode =>
-    let decision ← block.deploy record host blocks retained mode
-    let b ← block.same_digest recorded retained
-    if b
-    then ok decision
-    else
-      match decision with
-      | block.BlockDecision.Write =>
-        ok (block.BlockDecision.Refuse block.BlockRefusal.Unrestorable)
-      | block.BlockDecision.Satisfied =>
-        ok (block.BlockDecision.Refuse block.BlockRefusal.Unrestorable)
-      | block.BlockDecision.Preserve => ok block.BlockDecision.Preserve
-      | block.BlockDecision.Remove => ok block.BlockDecision.Remove
-      | block.BlockDecision.Keep => ok block.BlockDecision.Keep
-      | block.BlockDecision.Absent => ok block.BlockDecision.Absent
-      | block.BlockDecision.Refuse _ => ok decision
-  | block.BlockIntent.Remove =>
-    match host with
-    | block.Host.Absent => ok block.BlockDecision.Absent
-    | block.Host.File live =>
-      let i := Slice.len blocks
-      if i = 0#usize
-      then ok block.BlockDecision.Absent
-      else
-        match record with
-        | none => ok block.BlockDecision.Keep
-        | some record1 =>
-          let b ← block.intact record1 blocks live
-          if b
-          then ok block.BlockDecision.Remove
-          else ok block.BlockDecision.Keep
-    | block.Host.Foreign => ok block.BlockDecision.Keep
 
 end gripsack_kernel
