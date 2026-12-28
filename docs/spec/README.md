@@ -47,7 +47,7 @@ A claim is one sentence that is either true of the code or a bug. Its ID is stab
 
 | Kind | Meaning | Evidence column holds |
 |---|---|---|
-| `lean` | Proved in Lean over the Aeneas translation of the shipped function | The theorem's full name. It is in `proofs/Audit.lean` and at least one mutant in `proofs/mutants.py` must break it |
+| `lean` | Proved in Lean over the Aeneas translation of the shipped function | The theorem's full name. It is in `claims` and covered by `calibrationSpecs` / `modelCalibrationSpecs` in `proofs/Audit.lean` (`Tauten.Calibrate`) |
 | `tlc` | An invariant checked by TLC over every interleaving of a small model | `models/FILE.tla:Invariant`, listed in that model's `.cfg` |
 | `type` | A violation does not compile | The type or signature that makes it so |
 | `test` | Checked on examples: unit, property, corpus, fault injection or end to end | The test's path and name |
@@ -74,15 +74,15 @@ theorem select_one_is_least …
 | # | Condition | Checked |
 |---|---|---|
 | 1 | Two claims share an ID, a claim has no kind, more than one kind or no evidence, or a claim row stands outside a claims table | yes |
-| 2 | A `lean` claim names a theorem that is not declared under `proofs/` or is not in the `claims` list of `proofs/Audit.lean`, or has no mutant that fails in a theorem its theorems reach | yes |
-| 3 | A theorem in that list is cited by no claim, or a mutant fails in no theorem that a cited theorem reaches | yes |
+| 2 | A `lean` claim names a theorem that is not declared under `proofs/`, is not in the `claims` list of `proofs/Audit.lean`, or has no `calibrationSpec` in `proofs/Audit.lean` covering a theorem it reaches | yes |
+| 3 | A theorem in `claims` is cited by no claim, or a `calibrationSpec` in `proofs/Audit.lean` covers no theorem that a cited claim reaches | yes |
 | 4 | A `tlc` claim names a model that does not exist or an invariant that its `.cfg` does not check | yes |
 | 5 | A `test` claim names a test that does not exist or whose file does not carry the claim's marker | yes |
 | 6 | A `claim:` marker anywhere in the repository names an ID no spec defines | yes |
 | 7 | A Rust file under `crates/` does not start with `//! Spec: docs/spec/NAME.md`, names a spec that does not exist or does not list it under **Code**, or a spec lists a path that does not exist | yes |
 | 8 | A diagnostic code exists in `gripsack-manifest::diag::Code` and not in the table of [cli.md](cli.md), or the reverse, or a code has no fixture | yes |
 
-A theorem *reaches* the theorems its statement and proof name, resolved in its namespaces, and, when the proof uses the `step` tactic, every `@[step]` theorem of its file and of the files that file imports; then transitively. That over-approximates what the proof term uses and needs no Lean; the `proofs` gate builds each mutant and checks where it fails. A theorem is *cited* when a claim's evidence names it, the weaker evidence included.
+A theorem *reaches* the theorems its statement and proof name, resolved in its namespaces, and, when the proof uses the `step` tactic, every `@[step]` theorem of its file and of the files that file imports; then transitively. That over-approximates what the proof term uses and needs no Lean; the `proofs` gate runs `Tauten.Calibrate` in `Audit.lean` and checks that well-typed perturbations break every calibrated theorem. A theorem is *cited* when a claim's evidence names it, the weaker evidence included.
 
 The script also keeps the corpora of `tests/corpus/assets/` and `tests/corpus/trees/` append-only (`SEL-9`): each `sealed.txt` holds a digest over the first rows of `expected.tsv` and the lists they name, one line per addition. A row or a list that changes under a seal fails the check, and so does a row no seal covers. To add releases, append the rows and then the line `python3 scripts/check_spec.py --seal` prints.
 
@@ -95,8 +95,8 @@ The script has a `--self-check` mode that plants one violation of each checked r
 ## Changing a component
 
 1. **Spec.** Change the interface, the transition table or the claims here first. A new decision gets a record in [decisions.md](decisions.md). A change to a contract the RFC fixes (schema, lock, state, commands, the decision table, T1 to T7) needs the owner and an RFC amendment, not a spec edit.
-2. **Proof.** For decision logic: write the pure function in `gripsack-kernel`, translate it (`sh proofs/refresh.sh`), prove the claims, add the theorem to `Audit.lean` and a mutant that breaks it. Nothing calls the function yet.
+2. **Proof.** For decision logic: write the pure function in `gripsack-kernel`, translate it (`sh proofs/refresh.sh`), prove the claims, and add them to `claims` and `calibrationSpecs` in `Audit.lean`. Nothing calls the function yet.
 3. **Code.** Wire it in. Effects go through a port ([architecture.md](architecture.md)). Tests carry the claim markers.
-4. **Gates.** `test` (includes `cargo tauten check`, `check_architecture.py`, `check_spec.py`), `proofs`, `model`, `e2e`.
+4. **Gates.** `test` (includes `cargo-tauten check`, `check_architecture.py`, `check_spec.py`), `proofs` (`cargo-tauten proofs`), `model`, `e2e`.
 
 A pull request that changes behaviour and no spec is incomplete. A pull request that changes only a spec is a proposal and says so.

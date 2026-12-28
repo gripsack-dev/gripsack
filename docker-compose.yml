@@ -3,8 +3,8 @@
 # `docker builder prune` is cold, every later one reuses the dependency tree.
 #
 # Required gates and commands: .ci/pilot.json, implemented by scripts/local_ci.py.
-#   python3 scripts/local_ci.py test          # Rust compose test + Python script tests
-#   docker compose run --build --rm proofs    # extraction, Lean, axiom audit, mutants
+#   python3 scripts/local_ci.py test          # Rust compose test + tauten 2.0 check + Python script tests
+#   python3 scripts/local_ci.py proofs        # extraction, Lean, axiom audit, in-Lean Tauten.Calibrate
 #   docker compose run --build --rm model     # TLC: models/*.tla pass, models/mutants/* are rejected
 #   docker compose run --build --rm e2e       # flow tests (offline)
 #   docker compose run --build --rm audit     # cargo audit (core + helper locks)

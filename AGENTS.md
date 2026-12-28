@@ -21,15 +21,15 @@ Run the gates in containers, not on the host. The host has no toolchain
 contract; the image does. Images build with BuildKit.
 
 ```
-python3 scripts/local_ci.py test          # compose test (fmt, clippy, Rust tests, cargo tauten check, architecture and spec checks) + Python script tests
+python3 scripts/local_ci.py test          # compose test (fmt, clippy, Rust tests, cargo-tauten check, architecture and spec checks) + Python script tests
 docker compose run --build --rm model     # TLC: models/*.tla pass, each models/mutants/*.cfg is rejected
 docker compose run --build --rm e2e       # offline flow tests: the real binary and a fake release host
 docker compose run --build --rm audit     # cargo audit, core + helper locks
-docker compose run --build --rm proofs    # extraction drift, Lean, axiom audit and source mutants
+python3 scripts/local_ci.py proofs        # extraction drift, Lean 4 build, axiom audit and in-Lean Tauten.Calibrate
 python3 scripts/release.py prepare        # release assets → ./dist/
 python3 scripts/release.py verify         # artifact checks: static binary, SBOM, versions, checksums, installer
-python3 scripts/check_architecture.py     # the six crates, their rings, and that each allowed-deps is its row of architecture.md
-python3 scripts/check_spec.py             # specs, claims, proofs, mutants, codes, tests and module headers agree; --issues FILE: closed issues
+python3 scripts/check_architecture.py     # the six crates, their rings, closed third-party lists and tauten.v2.toml
+python3 scripts/check_spec.py             # specs, claims, proofs, Audit.lean calibrations, codes, tests and module headers agree; --issues FILE: closed issues
 ```
 
 The local Buildbot runs the required gates declared in [`.ci/pilot.json`](.ci/pilot.json)
@@ -96,7 +96,7 @@ permissions or preserved engine identity: verify both and run a retained image.
 **To change a component:**
 
 1. **Spec.** Edit the interface, transition table or claims in `docs/spec/`. A new design choice gets a record in `decisions.md`. A change to a contract the RFC fixes needs the owner.
-2. **Proof.** New decision logic is a pure function in `gripsack-kernel`. Translate it (`sh proofs/refresh.sh`), prove its claims in Lean, add them to `proofs/Audit.lean` and add a mutant that breaks each. Nothing calls it yet.
+2. **Proof.** New decision logic is a pure function in `gripsack-kernel`. Translate it (`sh proofs/refresh.sh`), prove its claims in Lean, and add them to `claims` and `calibrationSpecs` in `proofs/Audit.lean` so `Tauten.Calibrate` calibrates every theorem. Nothing calls it yet.
 3. **Code.** Wire it in and add the tests the claims name, each with its `claim: ID` marker.
 
 **Rules that the gates enforce.** Fix the code, never the check:
@@ -104,29 +104,29 @@ permissions or preserved engine identity: verify both and run a retained image.
 - A decision lives in `gripsack-kernel`. A driver in `gripsack-engine` observes, calls the kernel and performs the commands it returns; it has no `if` about what should happen.
 - `gripsack-kernel`, `gripsack-manifest` and `gripsack-engine` never name `std::fs`, `std::net`, `std::process`, `std::env` or a clock. Effects go through a port in `gripsack_engine::port`, passed as a parameter. A function gets only the ports it needs.
 - No `unwrap`, `expect`, `panic!`, indexing, unchecked arithmetic, wildcard arm over our own enums, `todo!` or `dbg!` outside tests. No `#[allow]`: an exception is `#[expect(lint, reason = "…")]`, and the kernel has none.
-- Never add an entry to `tauten-baseline.json`, widen a dependency allowlist, weaken or delete a claim, close a theorem with `sorry`, or regenerate an expected file to make a check pass. If a rule is wrong, change the spec in its own pull request and say why.
+- Never add a Tauten baseline or weaken `tauten.v2.toml` effect/dependency budgets, widen a dependency allowlist, weaken or delete a claim, close a theorem with `sorry`, or regenerate an expected file to make a check pass. If a rule is wrong, change the spec in its own pull request and say why.
 - When the rule cannot decide, refuse with a diagnostic that says what to write. Do not add a heuristic.
 - Every user-visible failure is a `Diagnostic` with a code from [`docs/spec/cli.md`](docs/spec/cli.md), a fixture and a help line. A new `Code` needs a directory under `crates/gripsack/tests/fixtures/diagnostics/`, or `every_code` fails.
 - A command prints nothing: it writes to the `Output` it is given (`line` for a result, `say` for what it was asked to say, `progress` for the rest) and returns `Result<Outcome, Report>`.
 
-**Gates:** `test` (includes `cargo tauten check`, `scripts/check_architecture.py`, `scripts/check_spec.py`), `proofs`, `model`, `e2e`. `cargo tauten explain TAU-XXXX` prints the repair for a finding.
+**Gates:** `test` (includes `cargo-tauten check`, `scripts/check_architecture.py`, `scripts/check_spec.py`), `proofs` (`cargo-tauten proofs`), `model`, `e2e`.
 
-**Tauten** is 0.12.0, pinned by SHA-256 in the `tauten` stage of the `Dockerfile` (#498, #546, #804, #808); the same binary is `cargo +1.98.0 install --locked --git https://github.com/tauten-dev/tauten --tag v0.12.0 cargo-tauten`. Its configuration is Cargo metadata and nothing else: a crate's tier, layer and `allowed-deps` in its `[package.metadata.tauten]`, the layers and the project's bans (`[[workspace.metadata.tauten.ban]]`, kernel and core tiers) in the root `Cargo.toml`. To add or drop a dependency, edit the crate's row in `docs/spec/architecture.md` and its `allowed-deps` together. The whole profile holds for `gripsack-manifest`, `gripsack-cli` and `gripsack`. `gripsack-kernel`, `gripsack-engine`, `gripsack-host` and `gripsack-fuzz` still have findings and get no baseline for them (`tauten-baseline.json` holds only the clippy allowance of `block.rs`): the gate holds them to the closed lists, the layers and the attribute rules, and each moves under the whole profile when it is clean (`docs/spec/architecture.md`, "Checks that keep this true"). Code you add to them is written to the profile all the same: `cargo tauten check --package gripsack-engine` shows what is left. The gate is shown live by `scripts/tauten_planted.py` (in the `test` stage): `tests/tauten-planted/` plants one violation each of TAU-A001, P001, M001, T004 and U001, and the pinned binary must report exactly those (#498). **Proof credit** (#546): `proofs/claims.toml` claims every kernel function that has a total theorem and a mutant editing it; it is generated by `scripts/proof_claims.py` from the axiom audit, the translation and `proofs/mutants.py` (`sh proofs/claims.sh`), and the `proofs` gate refuses a stale copy. `cargo tauten proofs` runs the gate (`proofs/run.sh`, single-session in-Lean calibration via `Tauten.Calibrate` by default, or `TAUTEN_CALIBRATE=rust` for legacy Rust-source replay) and writes `proofs/claims.json`; commit it. While it is fresh, `cargo tauten check` subsumes the arithmetic and indexing findings of the claimed functions. Any edit to the kernel's Rust, to a non-Lean file under `proofs/` or to the root `Cargo.toml` (versions aside) makes it stale. The kernel moves to the whole profile once every N001/P003 site is in a claimed function and its other findings are fixed.
+**Tauten** is 2.0.1 (`v2.0.1`), pinned by immutable GHCR image digests in `Dockerfile` (`ghcr.io/tauten-dev/tauten-cli:v2.0.1`) and `proofs/Dockerfile` (`ghcr.io/tauten-dev/tauten-lean:v2.0.1`) (#498, #804, #853). Its configuration lives in `tauten.v2.toml` (zero baseline debt; no `[package.metadata.tauten]` or `tauten-baseline.json`): `gripsack-kernel`, `gripsack-manifest`, `gripsack-engine` and `gripsack-cli` are locked to `effects = []` (compiler-backed MIR/HIR proof of zero ambient `fs`/`net`/`process`/`env`/`clock`/`unsafe`/`ffi` effects via Lean-proved `tauten-analyzer-kernel`), inward `allowed_deps` enforce the ring DAG (`TAU-M002`), and `[protocol]` denies dropped `JoinHandle`s (`TAU-A020`) and panicking `extern "C"` exports (`TAU-U003`). The gate is shown live by `scripts/tauten_planted.py` (in the `test` stage): `tests/tauten-planted/` plants violations of `TAU-E001` (direct & transitive), `TAU-M002`, `TAU-A020` and `TAU-U003`, and `cargo-tauten check` must report exactly those (#498, #853).
 
-**Proof runs.** A change to `crates/gripsack-kernel` or `proofs/` runs the real gate and commits its record: `cargo tauten proofs --level ship` re-calibrates only the mutants of claims whose inputs changed and reuses the other kills (`[gate] try`), `cargo tauten proofs` runs every claim. Buildbot's `proofs` gate (`scripts/local_ci.py proofs`) only checks that the committed record is fresh for the commit and proved (`--check-record`, seconds); `local_ci.py proofs-full` runs the whole gate without recording.
+**Proof runs.** A change to `crates/gripsack-kernel` or `proofs/` runs `python3 scripts/local_ci.py proofs` (which runs `cargo-tauten proofs` inside `ghcr.io/tauten-dev/tauten-lean:v2.0.1`): Charon/Aeneas extraction drift check, `lake build`, axiom audit, and single-session in-Lean `Tauten.Calibrate` directly inside `proofs/Audit.lean` (no Python `mutants.py` or committed `claims.json`).
 
 
 ## Where things are
 
-Six crates, one per ring plus the binary (Tauten layout: authority-free code is a core-tier crate, the binary holds `main` and wiring). Dependencies point down the table only;
-`cargo tauten check` (in the `test` gate) checks the tiers, that a crate
-depends on nothing outside its `allowed-deps`, and that kernel and core code
-calls no ambient authority and no banned API. `scripts/check_architecture.py`
-(same gate) checks what Tauten does not: the edges crate by crate, that each
-`allowed-deps` is the crate's row of the table in `docs/spec/architecture.md`
-(closed and exact: to add or drop a dependency, edit that table and the list),
-the dev-dependencies, the declared tiers, and that `gripsack-cli` names neither
-the host nor ambient authority.
+Six crates, one per ring plus the binary (authority-free code lives in pure components; the binary holds `main` and wiring). Dependencies point down the table only;
+`cargo-tauten check` (in the `test` gate, configured by `tauten.v2.toml`) proves
+via MIR/HIR fixed-point analysis that pure components (`gripsack-kernel`,
+`gripsack-manifest`, `gripsack-engine`, `gripsack-cli`) perform zero ambient
+effects and that every component obeys its inward `allowed_deps`.
+`scripts/check_architecture.py` (same gate) checks the Cargo manifests crate by
+crate against the closed third-party dependency table in
+`docs/spec/architecture.md`, the dev-dependencies, `tauten.v2.toml`, rustls-only
+enforcement, and that `gripsack-cli` names neither the host nor ambient authority.
 
 | Path | Ring | Contents |
 |---|---|---|
@@ -139,11 +139,11 @@ the host nor ambient authority.
 | `tools/conda-helper` | — | The separately locked, pinned Rattler helper (it solves and downloads, protocol 5; no Gripsack crate, it compiles the engine's `fetch/conda/protocol.rs`), its offline test against a local channel and its release packaging |
 | `fuzz/` | — | The fuzz targets: `archive`, `lock`, `manifest` |
 | `models/` | — | TLA+ models for TLC (D-0014): `Launch.tla` (locks, process roots, gc), `Splice.tla` (one block destination under concurrent edits), and `PublicationBatch.tla` (until `#843`), each with the cfg that must pass and `mutants/*.cfg` that must be rejected (`Lifecycle.tla` retired by `proofs/Model/`, `#490`) |
-| `proofs/` | — | Lean project: `Extracted/` (Charon + Aeneas translation split per kernel module by `split.py`, committed), `Kernel/` proofs, `Model/` closed deployment proofs over `Tauten.Machine` (`T1`–`T4`, `T7`, `DEP-14`, `DEP-19`, `DEP-43`, `#490`), `Audit.lean` (required claims, axiom audit, each theorem's subject and whether it is total), `mutants.py` (calibrations over copied `.lake/build` so Lake rebuilds only each mutant's import cone, #810), `gate.sh` (prints the `TAUTEN-PROOFS` result lines), `claims.toml` (generated) and `claims.json` (Tauten's record), `run.sh` (the gate from the host, for `cargo tauten proofs`), `claims.sh` (regenerates `claims.toml`) |
+| `proofs/` | — | Lean project (`ghcr.io/tauten-dev/tauten-lean:v2.0.1`): `Extracted/` (Charon + Aeneas translation split per kernel module by `split.py`, committed), `Kernel/` proofs, `Model/` closed deployment proofs over `Tauten.Machine` (`T1`–`T4`, `T7`, `DEP-14`, `DEP-19`, `DEP-43`, `#490`), `Audit.lean` (required claims, axiom audit, single-session in-Lean `Tauten.Calibrate` calibration over `calibrationSpecs` and `modelCalibrationSpecs`), `gate.sh` (invoked by `cargo-tauten proofs`), `extract.sh`, `refresh.sh` |
 | `tests/tauten-planted/` | — | A workspace of planted Tauten violations, one per rule the `test` gate stands on, with its own `Cargo.lock`; never a member of the real workspace |
 | `tests/corpus/` | — | Recorded inputs and results for inference: `assets/` (245 releases, the result for each) and `trees/` (27 archive listings, strip and commands). Append-only, each sealed by its `sealed.txt`, checked by `check_spec.py` (`SEL-9`) |
 | `e2e/` | — | pytest flow tests against the real binary (`test_cli`, `test_check`, `test_discovery`, `test_init`, `test_env`, `test_machines`, `test_documented_examples` (`CLI-6`), `test_trees`, `test_roots`, `test_modes`, `test_links`, `test_plan_check`, `test_credentials`, `test_proxy`, `test_mirrors`, `test_self_update`, `test_installer`, `test_displaced` (`status` and `doctor` over a real home)) with a fake release host; `envs.py` is a workspace with a hand-written lock and a loopback HTTPS host for its tools; `github.py` is GitHub, another GitHub, a file host, a git host, a Conda channel and a download mirror of them behind a `CONNECT` proxy that re-signs TLS |
-| `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_spec.py` (specs against claims, proofs, mutants, models, tests, module headers and the diagnostic codes, and the append-only corpus; planned evidence is listed in `docs/spec/pending.txt`, and `local_ci.py test` checks its issues are open), `test_command_table.py` (the help snapshots against the RFC's command table and the options of cli.md), `proof_claims.py` (the kernel's proof claims for Tauten, #546), `tauten_planted.py` (the planted violations Tauten must report, #498), `check_pins.py`, `check_models.sh` (the `model` gate), fuzz and reproducibility drivers |
+| `scripts/` | — | `local_ci.py`, `release.py`, `check_architecture.py`, `check_spec.py` (specs against claims, proofs, `Audit.lean` calibration specs, models, tests, module headers and the diagnostic codes, and the append-only corpus; planned evidence is listed in `docs/spec/pending.txt`, and `local_ci.py test` checks its issues are open), `test_command_table.py` (the help snapshots against the RFC's command table and the options of cli.md), `tauten_planted.py` (the planted v2.0 violations `cargo-tauten check` must report, #498, #853), `check_pins.py`, `check_models.sh` (the `model` gate), fuzz and reproducibility drivers |
 | `docs/rfcs/` | — | Dated design contracts and the [RFC registry](docs/rfcs/README.md). New work starts in [GitHub issues](https://github.com/gripsack-dev/gripsack/issues) |
 | `docs/spec/` | — | Living component specs (PR #496) |
 | `docs/operations/` | — | Workstation operator runbooks (storage) |
@@ -191,11 +191,11 @@ the host nor ambient authority.
 
 - **Merging — standing owner authorization (`MERGE-2026-12-11`).** Agents may
   merge their own PRs into `main` without asking, once the change's gates pass
-  (`local_ci.py test`, and for a change under `proofs/` or the kernel a fresh
-  `cargo tauten proofs` record committed with it). Git keeps every state, so a
+  (`local_ci.py test`, and for a change under `proofs/` or the kernel,
+  `local_ci.py proofs`). Git keeps every state, so a
   bad merge is reverted, not feared. `main` requires no status check. The
-  merge authorization does not extend to accepting RFCs, adding a tauten
-  baseline entry or weakening claims, which stay the owner's.
+  merge authorization does not extend to accepting RFCs, weakening
+  `tauten.v2.toml` budgets, or weakening claims, which stay the owner's.
 - Qualify a release candidate on the owner's local Buildbot
   (`cd ~/workspace/ci-infra && python3 -m ci_infra qualify <clean checkout>`,
   see `~/workspace/SHARED-BUILDBOT-CI-PLAN.md` §15); `python3

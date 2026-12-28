@@ -6,11 +6,11 @@ Standard library only. The rules, by their README row:
 
 1. Claim IDs are unique; a claim has exactly one kind (lean, tlc, type, test or
    assume) and evidence. A claim row outside a claims table is an error.
-2. A `lean` claim names theorems that are declared under `proofs/` and listed
-   in the `claims` of `proofs/Audit.lean`, and some mutant of
-   `proofs/mutants.py` fails in a theorem they reach.
-3. Every theorem of that list is cited by a claim, and every mutant fails in
-   a theorem that a cited theorem reaches.
+2. A `lean` claim names theorems that are declared under `proofs/`, listed
+   in the `claims` of `proofs/Audit.lean`, and calibrated by a `ClaimSpec`
+   in `proofs/Audit.lean` (`Tauten.Calibrate`).
+3. Every theorem of `claims` is cited by a claim, and every `ClaimSpec`
+   calibrates at least one theorem that a cited claim reaches.
 4. A `tlc` claim names a model that exists and an invariant its `.cfg` lists.
 5. A `test` claim names a file and a function that exist, and the file carries
    the marker `claim: ID`.
@@ -47,7 +47,6 @@ scripts/local_ci.py test` fetches it on the host and runs this script with it.
 from __future__ import annotations
 
 import argparse
-import ast
 import hashlib
 import re
 import sys
@@ -73,7 +72,7 @@ MARKER_SUFFIXES = {".rs", ".py", ".lean", ".tla", ".cfg", ".sh"}
 SKIPPED_DIRS = {"target", ".lake", ".venv", "__pycache__", "node_modules", "vendor", "Extracted"}
 # These two quote markers as examples and plant them in scratch trees.
 MARKER_EXEMPT = {"scripts/check_spec.py", "scripts/test_check_spec.py"}
-MUTANTS = Path("proofs/mutants.py")
+AUDIT = Path("proofs/Audit.lean")
 DIAG = Path("crates/gripsack-manifest/src/diag.rs")
 CODES_SPEC = SPEC_DIR / "cli.md"
 FIXTURES = Path("crates/gripsack/tests/fixtures/diagnostics")
@@ -325,25 +324,35 @@ def reach_map(root: Path) -> dict[str, set[str]]:
     return reach
 
 
-def read_mutants(root: Path) -> tuple[dict[str, tuple[str, ...]], list[str]]:
-    """The `MUTANTS` of proofs/mutants.py: each name with the theorems it must fail in."""
-    path = root / MUTANTS
+def read_calibrations(root: Path) -> tuple[dict[str, tuple[str, ...]], list[str]]:
+    """Every `ClaimSpec` in `proofs/Audit.lean`'s `*CalibrationSpecs` /
+    `calibrationSpecs` lists: each entry's key with the theorems it calibrates."""
+    path = root / AUDIT
     if not path.is_file():
         return {}, []
-    mutants: dict[str, tuple[str, ...]] = {}
-    for node in ast.parse(path.read_text()).body:
-        if not (isinstance(node, ast.Assign) and any(getattr(target, "id", None) == "MUTANTS" for target in node.targets)):
-            continue
-        for call in getattr(node.value, "elts", []):
-            arguments = {keyword.arg: keyword.value for keyword in getattr(call, "keywords", [])}
-            positional = getattr(call, "args", [])
-            name = positional[0] if positional else arguments.get("name")
-            fails = positional[4] if len(positional) > 4 else arguments.get("fails")
-            try:
-                mutants[ast.literal_eval(name)] = tuple(ast.literal_eval(fails))
-            except (ValueError, TypeError, SyntaxError):
-                return mutants, [f"{MUTANTS}:{call.lineno}: a mutant's name and `fails` are not literals"]
-    return mutants, []
+    text = path.read_text()
+    specs: dict[str, tuple[str, ...]] = {}
+    issues: list[str] = []
+    block_re = re.compile(r"def\s+(\w*[Cc]alibrationSpecs)\b[^\[]*\[(.*?)\n\]", re.S)
+    entry_re = re.compile(r"\{([^{}]*)\}", re.S)
+    for block in block_re.finditer(text):
+        list_name = block.group(1)
+        for index, entry in enumerate(entry_re.finditer(block.group(2)), 1):
+            body = entry.group(1)
+            fn_match = re.search(r"\bfn\s*:=\s*`+([\w.]+)", body)
+            thms_match = re.search(r"\btheorems\s*:=\s*\[(.*?)\]", body, re.S)
+            if not fn_match or not thms_match:
+                issues.append(f"{AUDIT}: {list_name}[{index}] is missing `fn` or `theorems`")
+                continue
+            thms = tuple(re.findall(r"`+([\w.]+)", thms_match.group(1)))
+            if not thms:
+                issues.append(f"{AUDIT}: {list_name}[{index}] ({fn_match.group(1)}) has no theorems")
+                continue
+            key = f"{list_name}:{fn_match.group(1)}"
+            if key in specs:
+                key = f"{key}#{index}"
+            specs[key] = thms
+    return specs, issues
 
 
 def code_table(text: str) -> set[str]:
@@ -413,10 +422,10 @@ def read_pending(root: Path) -> tuple[dict[str, str], list[str]]:
 
 @dataclass(frozen=True)
 class Proofs:
-    theorems: set[str]                  # declared under proofs/
-    audit: set[str]                     # the claims list of proofs/Audit.lean
-    reach: dict[str, set[str]]          # theorem -> the theorems it reaches
-    mutants: dict[str, tuple[str, ...]]  # mutant -> the theorems it fails in
+    theorems: set[str]                      # declared under proofs/
+    audit: set[str]                         # the claims list of proofs/Audit.lean
+    reach: dict[str, set[str]]              # theorem -> the theorems it reaches
+    calibrations: dict[str, tuple[str, ...]]  # ClaimSpec key -> theorems calibrated
 
     def reached(self, names: list[str]) -> set[str]:
         return set().union(*(self.reach.get(name, {name}) for name in names))
@@ -436,8 +445,8 @@ def missing_evidence(claim: Claim, root: Path, proofs: Proofs) -> list[str]:
             elif name not in proofs.audit:
                 missing.append(f"theorem {name} is not in the claims list of proofs/Audit.lean")
         reached = proofs.reached(cited)
-        if cited and not missing and not any(reached & set(fails) for fails in proofs.mutants.values()):
-            missing.append(f"no mutant of {MUTANTS} fails in a theorem that {', '.join(cited)} reaches")
+        if cited and not missing and not any(reached & set(thms) for thms in proofs.calibrations.values()):
+            missing.append(f"no calibrationSpec of {AUDIT} covers a theorem that {', '.join(cited)} reaches")
     elif claim.kind == "tlc":
         cited = [name for name in names if name.startswith("models/")]
         if not cited:
@@ -631,9 +640,9 @@ def check(root: Path, closed: set[str] | None = None) -> list[str]:
 
     # Rules 1, 2, 4, 5.
     claims: dict[str, Claim] = {}
-    mutants, mutant_issues = read_mutants(root)
-    issues.extend(mutant_issues)
-    proofs = Proofs(lean_theorems(root), audited(root), reach_map(root), mutants)
+    calibrations, calibration_issues = read_calibrations(root)
+    issues.extend(calibration_issues)
+    proofs = Proofs(lean_theorems(root), audited(root), reach_map(root), calibrations)
     for name, text in specs.items():
         found, table_issues = read_claims(text, str(SPEC_DIR / name))
         issues.extend(table_issues)
@@ -651,9 +660,12 @@ def check(root: Path, closed: set[str] | None = None) -> list[str]:
     for name in sorted(proofs.audit - cited):
         issues.append(f"proofs/Audit.lean: theorem {name} is in the claims list and cited by no claim of {SPEC_DIR}")
     reached = proofs.reached(sorted(cited))
-    for mutant, fails in proofs.mutants.items():
-        if not reached & set(fails):
-            issues.append(f"{MUTANTS}: mutant {mutant} fails in {', '.join(fails) or 'nothing'}, which no theorem a claim cites reaches")
+    for spec_name, thms in proofs.calibrations.items():
+        if not reached & set(thms):
+            issues.append(
+                f"{AUDIT}: calibrationSpec {spec_name} covers {', '.join(thms) or 'nothing'}, "
+                "which no theorem a claim cites reaches"
+            )
 
     # Rule 6.
     for top in MARKER_ROOTS:
@@ -749,9 +761,14 @@ pub enum Code {
     Odd = 102,
 }
 """
-SCRATCH_MUTANTS = """MUTANTS = (
-    Mutant("toy-helper", "toy.rs", "a", "b", ("Gripsack.Kernel.Toy.helper",)),
-)
+SCRATCH_AUDIT = """def claims : List Name := [
+  ``Gripsack.Kernel.Toy.holds
+]
+
+def calibrationSpecs : List ClaimSpec := [
+  { fn := `gripsack_kernel.toy.toy,
+    theorems := [``Gripsack.Kernel.Toy.helper] },
+]
 """
 # The closed issues the self-check knows of.
 SCRATCH_CLOSED = {"#2"}
@@ -777,12 +794,11 @@ SCRATCH_FILES = {
         "namespace Gripsack.Kernel.Toy\ntheorem helper : True := trivial\n"
         "theorem holds : True := by\n  exact helper\nend Gripsack.Kernel.Toy\n"
     ),
-    "proofs/mutants.py": SCRATCH_MUTANTS,
     "docs/spec/cli.md": SCRATCH_CLI,
     "crates/gripsack-manifest/src/diag.rs": SCRATCH_DIAG,
     "crates/gripsack/tests/fixtures/diagnostics/E0101-bad/args": "check\n",
     "crates/gripsack/tests/fixtures/diagnostics/W0102-odd/args": "check\n",
-    "proofs/Audit.lean": "def claims : List Name := [\n  ``Gripsack.Kernel.Toy.holds\n]\n",
+    "proofs/Audit.lean": SCRATCH_AUDIT,
     "tests/corpus/assets/tools/toy.txt": "toy-linux-x64-gnu.tar.gz\ntoy-linux-x64-musl.tar.gz\ntoy.sha256\n",
     "tests/corpus/assets/sample/a__b.txt": "b-linux-amd64\nb-cli-linux-amd64\nb-lsp-linux-amd64\n",
     "tests/corpus/assets/sample/c__d.txt": "d-darwin.zip\n",
@@ -841,9 +857,13 @@ def _remove(name: str):
     return mutate
 
 
-def _mutant(name: str, theorem: str):
-    """Another mutant, failing in `theorem`."""
-    return _replace("proofs/mutants.py", "\n)\n", f'\n    Mutant("{name}", "toy.rs", "a", "b", ("{theorem}",)),\n)\n')
+def _calibration(fn: str, theorem: str):
+    """Another ClaimSpec in proofs/Audit.lean calibrating `theorem`."""
+    return _replace(
+        "proofs/Audit.lean",
+        "\n]\n",
+        f'\n  {{ fn := `{fn}, theorems := [``{theorem}] }},\n]\n',
+    )
 
 
 def _both(first, second):
@@ -883,22 +903,24 @@ CASES = [
     ("a Code path that does not exist", _remove("crates/gripsack-kernel/src/toy.rs"), "Code path crates/gripsack-kernel/src/toy.rs"),
     ("a pending claim whose evidence exists",
      _both(_both(_replace("proofs/Kernel/Toy.lean", "theorem holds", "theorem later : True := trivial\ntheorem holds"),
-                 _replace("proofs/Audit.lean", "holds\n", "holds,\n  ``Gripsack.Kernel.Toy.later\n")),
-           _mutant("toy-later", "Gripsack.Kernel.Toy.later")),
+                 _replace("proofs/Audit.lean", "``Gripsack.Kernel.Toy.holds\n", "``Gripsack.Kernel.Toy.holds,\n  ``Gripsack.Kernel.Toy.later\n")),
+           _replace("proofs/Audit.lean", "theorems := [``Gripsack.Kernel.Toy.helper] },", "theorems := [``Gripsack.Kernel.Toy.helper] },\n  { fn := `gripsack_kernel.toy.later, theorems := [``Gripsack.Kernel.Toy.later] },")),
      "TOY-5 is listed as pending but exists"),
-    ("a lean claim whose theorems no mutant reaches", _replace("proofs/Kernel/Toy.lean", "exact helper", "trivial"),
-     "no mutant of proofs/mutants.py fails in a theorem that Gripsack.Kernel.Toy.holds reaches"),
-    ("a lean claim whose only mutant is deleted", _replace("proofs/mutants.py", '    Mutant("toy-helper"', '    # Mutant("toy-helper"'),
-     "no mutant of proofs/mutants.py fails in"),
+    ("a lean claim whose theorems no calibrationSpec reaches", _replace("proofs/Kernel/Toy.lean", "exact helper", "trivial"),
+     "no calibrationSpec of proofs/Audit.lean covers a theorem that Gripsack.Kernel.Toy.holds reaches"),
+    ("a lean claim whose only calibrationSpec is deleted",
+     _replace("proofs/Audit.lean", "  { fn := `gripsack_kernel.toy.toy,\n    theorems := [``Gripsack.Kernel.Toy.helper] },\n", ""),
+     "no calibrationSpec of proofs/Audit.lean covers"),
     ("an audited theorem no claim cites",
-     _replace("proofs/Audit.lean", "holds\n", "holds,\n  ``Gripsack.Kernel.Toy.helper\n"),
+     _replace("proofs/Audit.lean", "``Gripsack.Kernel.Toy.holds\n", "``Gripsack.Kernel.Toy.holds,\n  ``Gripsack.Kernel.Toy.helper\n"),
      "theorem Gripsack.Kernel.Toy.helper is in the claims list and cited by no claim"),
-    ("a mutant that breaks no cited theorem",
+    ("a calibrationSpec covering no cited theorem",
      _both(_replace("proofs/Kernel/Toy.lean", "theorem holds", "theorem orphan : True := trivial\ntheorem holds"),
-           _mutant("toy-orphan", "Gripsack.Kernel.Toy.orphan")),
-     "mutant toy-orphan fails in Gripsack.Kernel.Toy.orphan, which no theorem a claim cites reaches"),
-    ("a mutant whose fails are not literals", _replace("proofs/mutants.py", '("Gripsack.Kernel.Toy.helper",)', "HELPERS"),
-     "are not literals"),
+           _replace("proofs/Audit.lean", "theorems := [``Gripsack.Kernel.Toy.helper] },", "theorems := [``Gripsack.Kernel.Toy.helper] },\n  { fn := `gripsack_kernel.toy.orphan, theorems := [``Gripsack.Kernel.Toy.orphan] },")),
+     "calibrationSpec calibrationSpecs:gripsack_kernel.toy.orphan covers Gripsack.Kernel.Toy.orphan, which no theorem a claim cites reaches"),
+    ("a calibrationSpec missing theorems",
+     _replace("proofs/Audit.lean", "theorems := [``Gripsack.Kernel.Toy.helper]", "theorems := []"),
+     "has no theorems"),
     ("a Code missing from the table of codes", _replace("docs/spec/cli.md", " · `W0102` odd", ""),
      "`W0102` (`Code::Odd`) is not in the table of codes"),
     ("a code of the table that is no Code", _replace("docs/spec/cli.md", "`W0102` odd", "`W0102` odd · `E0103` to `E0104` new"),
@@ -1001,7 +1023,7 @@ def main() -> int:
     if closed is None:
         print(f"note: no --issues FILE, so no entry of {PENDING} was checked against closed issues "
               "(the gate is offline; `python3 scripts/local_ci.py test` checks it on the host)")
-    print("ok: specs, claims, proofs, mutants, codes, tests, module headers and the corpus agree")
+    print("ok: specs, claims, proofs, calibrations, codes, tests, module headers and the corpus agree")
     return 0
 
 

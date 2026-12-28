@@ -19,7 +19,7 @@ Six crates. Dependencies point down the table only, except that `gripsack-cli` n
 
 ### Third-party dependencies
 
-Each crate's list is closed and exact ([D-0023](decisions.md)). A crate's row is its `allowed-deps` in `[package.metadata.tauten]`, name for name. `cargo tauten check` fails a normal or build dependency the list does not name (TAU-T003; `[target.*]` sections count, and a renamed dependency is matched by its package). `scripts/check_architecture.py` reads this table and fails when a crate's `allowed-deps` is not its row, and when a name under **In use** or **Carried** is one the crate no longer declares. A name under **Planned** may be declared or not.
+Each crate's list is closed and exact ([D-0023](decisions.md)). `scripts/check_architecture.py` reads this table and fails when a crate declares any normal or build dependency outside its row (`[target.*]` sections and renamed dependencies included), or when a name under **In use** or **Carried** is one the crate no longer declares. A name under **Planned** may be declared or not.
 
 | Crate | In use | Planned | Carried: the issue that removes it, then the names |
 |---|---|---|---|
@@ -121,7 +121,7 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 
 ## What is proved, checked, tested, assumed
 
-**Translated to Lean (all of `gripsack-kernel`).** The proof harness is kept as it is: `proofs/extract.sh` (Charon then Aeneas), the committed `proofs/Extracted/` with the drift check, `proofs/Audit.lean` (required claims; axioms limited to Lean's three), `proofs/mutants.py`, the pinned image. Kernel code follows the recorded Aeneas shape: no derives in decision modules, equality as explicit `same` functions, owned values, `while` loops, no closures, no nested borrows, bytes instead of `str`.
+**Translated to Lean (all of `gripsack-kernel`).** The proof harness runs inside `ghcr.io/tauten-dev/tauten-lean:v2.0.1`: `proofs/extract.sh` (Charon then Aeneas, split per module by `proofs/split.py`), the committed `proofs/Extracted/` with the drift check, `proofs/Audit.lean` (required claims; axioms limited to Lean's three; single-session in-Lean `Tauten.Calibrate` calibration), driven by `cargo-tauten proofs` (`proofs/gate.sh`). Kernel code follows the recorded Aeneas shape: no derives in decision modules, equality as explicit `same` functions, owned values, `while` loops, no closures, no nested borrows, bytes instead of `str`.
 
 | Kernel module | Decides | From 0.63 | Spec |
 |---|---|---|---|
@@ -228,49 +228,12 @@ All locks are `flock` on files under `$GRIPSACK_HOME/locks/`, always taken in th
 
 | Mechanism | Enforces | Where |
 |---|---|---|
-| `cargo tauten check` (Tauten 0.10.1; the release archive and its binary are pinned by SHA-256 in the test image, Rust 1.98.0) | Tiers and layers (TAU-T001, T002, T004); no dependency outside a crate's `allowed-deps` (T003); no ambient authority in `kernel` and `core` (A001), and the project's bans there (A000, below); no `unwrap`, panics, indexing or unchecked arithmetic (P, N); no wildcard arm over a workspace enum (M001); typed errors (E002); no `unsafe` outside `edge` (U001); no stubs (S001); kernel purity and attributes (K001 to K003); every exception is an `#[expect]` with a reason and none in the kernel (X) | gate `test` |
-| No Tauten baseline outside the kept kernel modules | New code starts clean and stays clean | `tauten-baseline.json` holds four entries, all TAU-X001 in `block.rs`: its file-level clippy allowance, which is the Aeneas spelling its proofs are stated over. It only shrinks (TAU-R001). The arithmetic and indexing of the kept, proved modules join it when the kernel comes under the whole profile (next row) |
-| Which crates the whole profile holds for | Code that is not clean yet gets no baseline | Today: `gripsack-manifest`, `gripsack-cli`, `gripsack`. `gripsack-kernel`, `gripsack-engine`, `gripsack-host` and `gripsack-fuzz` are held to the rules Tauten decides without clippy (closed dependency lists, layers, the attribute rules) until their findings are fixed or decided (#498 lists them by module, with the issue that owns each). So the authority rules and the project's bans do not yet run on the engine, nor the purity lints on the kernel. The kernel's findings are mostly arithmetic and indexing in proved modules. From Tauten 0.8.0 a proof earns credit (tauten-dev/tauten#118, #546): `proofs/claims.toml`, generated from the axiom audit, the translation and the mutants (`scripts/proof_claims.py`), claims each kernel function with a theorem total over it and a mutant that edits it, and `cargo tauten proofs` records them in `proofs/claims.json`; while that record is fresh the claimed functions' TAU-N001/P003 sites are subsumed. The rest need a total theorem, a mutant or checked code before the kernel moves. A crate moves when it is clean; the end state is one `cargo tauten check` over the workspace. While the gate names crates, Tauten does not run TAU-T001, T002 and H001: the declared tiers and the inward edges are `check_architecture.py`'s meanwhile |
-| `scripts/tauten_planted.py` | The Tauten gate is live: `tests/tauten-planted/`, a workspace with this one's layers and tiers, plants one violation each of TAU-A001 (`std::fs::read` in a core crate), P001 (`unwrap`), M001 (a wildcard arm over a kernel enum), T004 (the model layer depending on the engine layer) and U001 (`unsafe` in a core crate); the pinned `cargo tauten check` must report exactly those and exit 1 (#498) | gate `test` |
-| New kernel code is written checked | `checked_*` and `get` instead of `+` and indexing, so a new kernel function needs no baseline entry. The spike of #498 (2026-12-05, not committed): `spike_pair_sum(xs: &[u64], i: usize) -> Option<u64>`, two `slice::get` and two `checked_add`, translates with the pinned Charon and Aeneas (to `core.slice.Slice.get`, `Usize.checked_add` and `U64.checked_add`, all in Aeneas's library; the definition elaborates in the `proofs` image), and Tauten 0.8.0 reports nothing for it, TAU-N001 and P003 included. So the fallback of #498, a baseline entry per proved function, is not needed for new code; the kernel's existing N001/P003 sites earn credit through the proof claims instead (#546) | review; the `proofs` gate translates what is written |
-| `scripts/check_architecture.py` | What Tauten does not: the six crates and their inward edges crate by crate (dev- and build-dependencies too), that each crate declares the tier and layer of the table above and an `allowed-deps` equal to its row of "Third-party dependencies", that a name **In use** or **Carried** is still declared, the dev-dependencies, rustls only, and that no file of `gripsack-cli` names `gripsack-host`, `std::fs`, `std::net`, `std::env` or `std::process` (but `ExitCode`). `--self-check` plants a violation of each rule | gate `test` |
-| `scripts/check_spec.py` | Spec, claim, proof, model, test and code references agree ([README](README.md)) | gate `test` |
-| `proofs/gate.sh` | Translation drift, proofs, axioms, mutants | gate `proofs` |
+| `cargo-tauten check` (Tauten 2.0.1, digest-pinned `ghcr.io/tauten-dev/tauten-cli:v2.0.1` in `Dockerfile`, configured by `tauten.v2.toml`) | Compiler-backed MIR/HIR effect inference via Lean-proved `tauten-analyzer-kernel`: `gripsack-kernel`, `gripsack-manifest`, `gripsack-engine` and `gripsack-cli` are locked to `effects = []` (`TAU-E001`: zero ambient `fs`, `net`, `process`, `env`, `clock`, `unsafe`, `ffi`); inward component boundaries (`TAU-M002`); no silently dropped `JoinHandle` (`TAU-A020`); no panicking `extern "C"` exports (`TAU-U003`); module-cycle visibility (`TAU-M001`). Zero baseline debt (no `tauten-baseline.json`) | gate `test` |
+| `scripts/tauten_planted.py` | The Tauten 2.0 gate is live: `tests/tauten-planted/` plants violations of `TAU-E001` (direct `fs.read`, `unsafe`, and transitive `fs.read` across crates), `TAU-M002` (outward component edge), `TAU-A020` (dropped `JoinHandle`) and `TAU-U003` (panicking `extern "C"`); the pinned `cargo-tauten check --json` must report exactly those and exit 1 (#498, #853) | gate `test` |
+| `scripts/check_architecture.py` | The six crates and their inward edges crate by crate (dev- and build-dependencies too), closed third-party dependency lists against the table above, dev-dependencies, `tauten.v2.toml` pure-ring locks and protocol flags, absence of legacy `[workspace/package.metadata.tauten]`, rustls only, and that no file of `gripsack-cli` names `gripsack-host`, `std::fs`, `std::net`, `std::env` or `std::process` (but `ExitCode`). `--self-check` plants a violation of each rule | gate `test` |
+| `scripts/check_spec.py` | Spec, claim, proof, `Audit.lean` calibration specs, model, test, diagnostic code and module header references agree ([README](README.md)) | gate `test` |
+| `cargo-tauten proofs` (`proofs/gate.sh` in `ghcr.io/tauten-dev/tauten-lean:v2.0.1`) | Charon/Aeneas translation drift, Lean 4 build, axiom audit, and single-session in-Lean `Tauten.Calibrate` calibration (`CALIBRATE_SUMMARY ... failures=0`) | gate `proofs` |
 | Module header `//! Spec: docs/spec/NAME.md` | Whoever opens a file is one line from its contract | `check_spec.py` row 7 |
-| `overflow-checks = true` in the release profile | An overflow stops the program instead of wrapping (TAU-H001) | `Cargo.toml` |
+| `overflow-checks = true` in the release profile | An overflow stops the program instead of wrapping | `Cargo.toml` |
 
-```toml
-# Cargo.toml (workspace)
-[workspace.metadata.tauten]
-layers = ["kernel", "model", "engine", "host", "cli", "main"]
-[profile.release]
-overflow-checks = true
-
-# The project's bans, for the kernel and core tiers (TAU-A000).
-[[workspace.metadata.tauten.ban]]
-path = "tar::Archive::unpack"
-tiers = ["kernel", "core"]
-reason = "…"
-
-# crates/gripsack-manifest/Cargo.toml
-[package.metadata.tauten]
-tier = "core"
-layer = "model"
-allowed-deps = ["toml", "sha2"]
-```
-
-**Project bans.** Tauten's own list (TAU-A001) bans the calls that reach the filesystem, the network, the environment, a process, the clock and randomness, `ureq`'s entry points among them. The workspace adds, for `kernel` and `core`:
-
-| Banned | Kind | Why |
-|---|---|---|
-| `std::fs::File`, `std::fs::OpenOptions`, `std::fs::ReadDir`, `std::fs::DirEntry` | type | The filesystem is `FsRead` and `Fs` |
-| `std::net::TcpStream`, `std::net::TcpListener`, `std::net::UdpSocket` | type | The network is `Net` |
-| `std::process::Command`, `std::process::Child` | type | A process is `Spawn` |
-| `std::time::Instant`, `std::time::SystemTime` | type | Time is `Clock`, and never a date |
-| `tar::Archive::unpack`, `tar::Entry::unpack`, `tar::Entry::unpack_in`, `zip::ZipArchive::extract`, `extract_with_options`, `extract_unwrapped_root_dir`, the stream reader's `extract` | method | They write below a path of their own; unpacking is `fetch/unpack`, confined to a held directory ([store.md](store.md), `STORE-3`) |
-
-A ban whose path no longer resolves is itself a finding, so an upgrade of `tar` or `zip` that renames one fails the gate instead of dropping the ban.
-
-Landed in Tauten 0.7.0 and adopted (#498): project bans (tauten-dev/tauten#114), closed dependency lists in every tier (tauten-dev/tauten#115) and `ureq` in the network list (tauten-dev/tauten#119). Rejected upstream: authority confined to declared modules of an edge crate (tauten-dev/tauten#116), which is why the commands are a core-tier crate ([D-0022](decisions.md)). Landed in Tauten 0.8.0 and adopted (#546): proof credit from an existing gate (tauten-dev/tauten#118; `proofs/claims.toml`, `proofs/claims.json`) and partial runs that judge only the baseline entries they visit (tauten-dev/tauten#120). Still open, with the local rule that stands in: runs and quiet progress for extracted machines (tauten-dev/tauten#117; needed in 1.4.0).
-
-Tauten is used as a checker and for one Lean module (`Tauten.Machine`). Gripsack does not depend on Tauten's runtime crates. Its own benchmark found no reduction in defects from the profile; it is adopted here for what it does establish mechanically, which is that the pure crates are pure.
+Tauten 2.0 is used as a compiler-backed MIR/HIR checker (`tauten-cli:v2.0.1`), Lean proof toolchain (`tauten-lean:v2.0.1`), and Lean library (`Tauten.Machine`, `Tauten.Total`, `Tauten.Calibrate`). Gripsack does not depend on Tauten's runtime crates.

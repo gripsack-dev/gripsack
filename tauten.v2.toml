@@ -1,0 +1,69 @@
+# Tauten 2.0 configuration for Gripsack (docs/spec/architecture.md, #853).
+#
+# Enforced by compiler-backed MIR/HIR analysis (`cargo tauten check`,
+# `ghcr.io/tauten-dev/tauten-cli:v2.0.1`).
+#
+# Rings 0, 1, 2 and 4 (`gripsack-kernel`, `gripsack-manifest`,
+# `gripsack-engine`, `gripsack-cli`) are locked to `effects = []`: zero
+# ambient filesystem, network, process, environment, clock, unsafe, or FFI
+# effects. Dependencies flow strictly inward along the ring table.
+
+[components.gripsack_kernel]
+match = ["gripsack_kernel"]
+effects = []
+allowed_deps = []
+
+[components.gripsack_manifest]
+match = ["gripsack_manifest"]
+effects = []
+allowed_deps = ["gripsack_kernel"]
+
+[components.gripsack_engine]
+match = ["gripsack_engine"]
+effects = []
+allowed_deps = ["gripsack_kernel", "gripsack_manifest"]
+
+[components.gripsack_host]
+match = ["gripsack_host"]
+effects = ["fs.read", "fs.write", "net", "clock", "env", "process", "unsafe", "ffi"]
+allow_unsafe = true
+allowed_deps = ["gripsack_kernel", "gripsack_engine"]
+
+[components.gripsack_cli]
+match = ["gripsack_cli"]
+effects = []
+allowed_deps = ["gripsack_kernel", "gripsack_manifest", "gripsack_engine"]
+
+[components.grip]
+match = ["grip"]
+effects = ["clock", "env"]
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_manifest",
+    "gripsack_engine",
+    "gripsack_host",
+    "gripsack_cli",
+]
+
+[components.gripsack_fuzz]
+match = ["gripsack_fuzz"]
+effects = ["fs.write", "env", "unsafe"]
+allow_unsafe = true
+allowed_deps = ["gripsack_manifest", "gripsack_engine", "gripsack_host"]
+
+[components.replay]
+match = ["replay"]
+effects = ["fs.read", "fs.write", "env", "unsafe"]
+allow_unsafe = true
+allowed_deps = ["gripsack_fuzz", "gripsack_manifest", "gripsack_engine", "gripsack_host"]
+
+[protocol]
+deny_join_handle_drop = true
+deny_extern_c_unwind = true
+
+[modules]
+# Heuristic warning only (TAU-M001): `gripsack_engine` currently has a
+# 33/76-module cycle across deploy/state/store::verify/gc; tracked for cleanup
+# in Milestone 1.2 (#843, #842).
+cycle_warn_lines = 10000
+cycle_warn_share = 0.50

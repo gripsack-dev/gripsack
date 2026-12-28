@@ -5,28 +5,22 @@
 fresh committed checkout; the same commands work in any developer checkout.
 Nothing here publishes.
 
-    test      fmt + clippy -D warnings + cargo test (compose `test`) + script unit tests
-              + the closed-issue rule of check_spec.py, on the host (the image is offline)
+    test      fmt + clippy -D warnings + cargo test + tauten 2.0 MIR check (compose `test`)
+              + script unit tests + the closed-issue rule of check_spec.py on the host
     e2e       flow tests against the real debug binary (compose `e2e`)
     audit     cargo audit of the core and helper lockfiles (compose `audit`)
     package   release.py prepare: core tarball, Conda helper (pin-checked), installer
     smoke     release.py verify: static binary, embedded SBOM, versions, checksums, helper
               manifest and the installer
-    proofs    the committed proof record (proofs/claims.json) is conserved, fresh for this
-              commit's kernel, proofs/ and gate inputs, and proves every claim:
-              `cargo tauten proofs --check-record`, read-only, seconds. The record is
-              written by the real gate (`cargo tauten proofs [--level ship]`) in the
-              change that touches the kernel or proofs/; a stale record fails here.
-    proofs-full  compose `proofs` (plan/0056 §7): Lean proofs, drift check, axiom audit,
-              every mutant, without recording (~40 min)
+    proofs    compose `proofs` (`ghcr.io/tauten-dev/tauten-lean:v2.0.1`): Charon/Aeneas
+              extraction drift check, Lean 4 build, axiom audit, and single-session
+              in-Lean `Tauten.Calibrate` via `cargo-tauten proofs` (#853)
     model     compose `model` (D-0014): TLC over models/*.tla; every models/mutants/*.cfg is rejected
 """
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
-import re
 import shlex
 import subprocess
 import sys
@@ -35,8 +29,12 @@ import tempfile
 ROOT = Path(__file__).resolve().parent.parent
 
 
-def compose(service):
-    return [["docker", "compose", "run", "--build", "--rm", service]]
+def compose(service: str, *, profile: str | None = None):
+    command = ["docker", "compose"]
+    if profile:
+        command.extend(["--profile", profile])
+    command.extend(["run", "--build", "--rm", service])
+    return [command]
 
 
 def closed_issues() -> int:
@@ -45,62 +43,39 @@ def closed_issues() -> int:
     The `test` image runs check_spec.py offline, so no entry of
     docs/spec/pending.txt is checked there against the state of its issue.
     """
-    command = ["gh", "issue", "list", "--state", "closed", "--limit", "10000", "--json", "number", "--jq", ".[].number"]
+    command = [
+        "gh", "issue", "list", "--state", "closed", "--limit", "10000",
+        "--json", "number", "--jq", ".[].number",
+    ]
     try:
         listed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as error:
         listed = subprocess.CompletedProcess(command, 1, "", str(error))
     if listed.returncode or not listed.stdout.strip():
-        print(f"skipped: the closed-issue rule of check_spec.py needs `gh` and the network ({listed.stderr.strip()[:200]})", flush=True)
+        print(
+            f"skipped: the closed-issue rule of check_spec.py needs `gh` and the network "
+            f"({listed.stderr.strip()[:200]})",
+            flush=True,
+        )
         return 0
     with tempfile.NamedTemporaryFile("w", suffix=".txt") as closed:
         closed.write(listed.stdout)
         closed.flush()
-        return subprocess.run([sys.executable, "scripts/check_spec.py", "--issues", closed.name], cwd=ROOT).returncode
-
-
-def check_proof_record_tool_version(dockerfile: Path, record: Path) -> str | None:
-    """Return an error message if `claims.json`'s `tool.version` differs from
-    `Dockerfile`'s pinned `ARG TAUTEN_VERSION` (#808)."""
-    match = re.search(r"^ARG\s+TAUTEN_VERSION=(\S+)\s*$", dockerfile.read_text(), re.M)
-    if not match:
-        return f"{dockerfile}: missing ARG TAUTEN_VERSION"
-    pinned = match.group(1)
-    data = json.loads(record.read_text())
-    recorded = data.get("tool", {}).get("version")
-    if recorded != pinned:
-        return (
-            f"{record}: recorded by cargo-tauten {recorded!r}, "
-            f"but Dockerfile pins {pinned!r} (#808)"
-        )
-    return None
-
-
-def proof_record() -> int:
-    """`cargo tauten proofs --check-record` in the Dockerfile's `tauten` stage,
-    which pins and hash-checks the binary and has the `cargo` that tauten runs
-    (a Buildbot worker has none): read-only, offline, seconds."""
-    mismatch = check_proof_record_tool_version(ROOT / "Dockerfile", ROOT / "proofs/claims.json")
-    if mismatch:
-        print(f"error: {mismatch}", file=sys.stderr, flush=True)
-        return 1
-    image = "gripsack-tauten:local"
-    built = subprocess.run(["docker", "build", "--quiet", "--target", "tauten", "--tag", image, "."], cwd=ROOT,
-                           stdout=subprocess.DEVNULL)
-    if built.returncode:
-        return built.returncode
-    return subprocess.run(["docker", "run", "--rm", "--network", "none", "-v", f"{ROOT}:/src:ro", "-w", "/src",
-                           image, "cargo", "tauten", "proofs", "--check-record"]).returncode
+        return subprocess.run(
+            [sys.executable, "scripts/check_spec.py", "--issues", closed.name], cwd=ROOT
+        ).returncode
 
 
 GATES = {
-    "test": compose("test") + [[sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"], closed_issues],
+    "test": compose("test") + [
+        [sys.executable, "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"],
+        closed_issues,
+    ],
     "e2e": compose("e2e"),
     "audit": compose("audit"),
     "package": [[sys.executable, "scripts/release.py", "prepare"]],
     "smoke": [[sys.executable, "scripts/release.py", "verify"]],
-    "proofs": [proof_record],
-    "proofs-full": compose("proofs"),
+    "proofs": compose("proofs", profile="proofs"),
     "model": compose("model"),
 }
 
