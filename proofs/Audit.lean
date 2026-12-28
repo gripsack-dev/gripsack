@@ -38,12 +38,14 @@ def allowedAxioms : List Name := [``propext, ``Classical.choice, ``Quot.sound]
 
 And the inference rules of 1.0 (docs/spec/select.md):
 
-* `SEL-1` to `SEL-7`, the asset choice: the preference is asymmetric, so at
+* `SEL-1` to `SEL-7`, `SEL-10` and `SEL-11`, the asset choice: the preference is asymmetric, so at
   most one candidate beats all others; `One` is returned exactly for that
   candidate; a pick is linux, x64 and not junk; it does not depend on the
   order of the names; an `asset` line picks exactly the only name it matches
   and consults nothing else; the preferred libc is honoured; a name that is
-  not a candidate changes nothing. Classification and the glob are total.
+  not a candidate changes nothing. Classification is total, and the glob is
+  total and agrees with its specification (`*` any run, `?` one byte, all else
+  literal).
 * `TREE-1` to `TREE-3`, the tree: `strip` is 1 exactly under one shared
   top-level directory; a command is a program or a script; the commands are
   the executables of the first tier that has any, whatever the entry order.
@@ -97,6 +99,7 @@ def claims : List Name := [
   ``Gripsack.Kernel.Block.upsert_round_trip,
   ``Gripsack.Kernel.Publication.allocate_exceeds_floor,
   ``Gripsack.Kernel.Publication.floor_never_lowers,
+  ``Gripsack.Kernel.Glob.matches_iff,
   ``Gripsack.Kernel.Glob.matches_total,
   ``Gripsack.Kernel.Select.classify_total,
   ``Gripsack.Kernel.Select.beats_asymm,

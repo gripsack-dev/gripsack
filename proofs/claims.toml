@@ -250,12 +250,22 @@ mutants = ["generation-duplicate"]
 [[claim]]
 crate = "gripsack-kernel"
 file = "crates/gripsack-kernel/src/glob.rs"
+function = "step"
+lean = "gripsack_kernel.glob.step"
+theorems = ["Gripsack.Kernel.Glob.step_spec"]
+total = "Gripsack.Kernel.Glob.step_spec"
+subsumes = ["TAU-N001", "TAU-P003"]
+mutants = ["glob-qmark-literal"]
+
+[[claim]]
+crate = "gripsack-kernel"
+file = "crates/gripsack-kernel/src/glob.rs"
 function = "matches"
 lean = "gripsack_kernel.glob.matches"
-theorems = ["Gripsack.Kernel.Glob.matches_total"]
-total = "Gripsack.Kernel.Glob.matches_total"
+theorems = ["Gripsack.Kernel.Glob.matches_iff", "Gripsack.Kernel.Glob.matches_total"]
+total = "Gripsack.Kernel.Glob.matches_iff"
 subsumes = ["TAU-N001", "TAU-P003"]
-mutants = ["glob-star-stalls"]
+mutants = ["glob-star-stalls", "glob-star-no-backtrack"]
 
 [[claim]]
 crate = "gripsack-kernel"
