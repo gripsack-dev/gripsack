@@ -10,21 +10,6 @@ namespace Gripsack.Kernel.Repair
 
 attribute [local step] Digest.same_spec
 
-/-- STORE-15: no candidate, or even a sealed candidate with one wrong
-    digest byte, cannot authorize replacing a deployed name. -/
-@[step]
-theorem decide_spec (expected : ids.Digest) (candidate : Option ids.Digest) :
-    repair.decide expected candidate ⦃ cmd =>
-      (cmd = .Exchange ↔ candidate = some expected) ∧
-      (cmd = .Unavailable ↔ candidate = none) ∧
-      (cmd = .WrongTree ↔ ∃ tree, candidate = some tree ∧ expected ≠ tree) ⦄ := by
-  cases candidate with
-  | none => simp [repair.decide]
-  | some tree =>
-    unfold repair.decide
-    step as ⟨ b, hb ⟩
-    cases b <;> simp_all [eq_comm]
-
 /-- STORE-15 / STORE-22: complete specification of `repair::classify` for one
     corrupt store object during `doctor --repair`. -/
 theorem classify_spec (facts : repair.RepairFacts) :
@@ -50,14 +35,18 @@ theorem classify_spec (facts : repair.RepairFacts) :
   all_goals try simp
   all_goals
     (cases hc : facts.candidate with
-     | none =>
-       simp only [hc]
-       step as ⟨ cmd, h1, h2, h3 ⟩
-       cases cmd <;> simp_all
+     | none => simp [hc]
      | some tree =>
        simp only [hc]
-       step as ⟨ cmd, h1, h2, h3 ⟩
-       cases cmd <;> simp_all)
+       step as ⟨ b, hb ⟩
+       cases b with
+       | true =>
+         have heq : facts.expected = tree := hb.mp rfl
+         subst heq
+         simp [hc]
+       | false =>
+         have hne : facts.expected ≠ tree := fun h => by cases hb.mpr h
+         simp [hc, hne, Ne.symm hne])
 
 /-- STORE-22: `repair::classify` never retires an object that is a displaced
     original in `private/`, leased by a live process root, or deployed by an

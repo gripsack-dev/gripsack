@@ -21,13 +21,10 @@ public import Extracted.GripsackKernel.Generation
 public import Extracted.GripsackKernel.Glob
 public import Extracted.GripsackKernel.Glob.Types
 public import Extracted.GripsackKernel.Ids
-public import Extracted.GripsackKernel.Layer
 public import Extracted.GripsackKernel.Lock
 public import Extracted.GripsackKernel.Mirror
 public import Extracted.GripsackKernel.Overlay
 public import Extracted.GripsackKernel.Overlay.Types
-public import Extracted.GripsackKernel.Parts
-public import Extracted.GripsackKernel.Parts.Types
 public import Extracted.GripsackKernel.Prefix
 public import Extracted.GripsackKernel.Prefix.Types
 public import Extracted.GripsackKernel.Publication

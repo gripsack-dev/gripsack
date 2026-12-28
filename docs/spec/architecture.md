@@ -79,7 +79,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | Complete or update a lock | Names and spec digests from manifest and lock | `lock::plan` | Keep, resolve, move or drop per tool |
 | Stage | Live object per destination | `deploy::decide` | Admit or refuse the apply |
 | Converge | Live object, result of each step | `converge::step` | Observe, create, exchange, withdraw, keep, restore, splice, sync, finish |
-| Compose an environment | The keys each layer claims: variables, hooks, home files, `[files]` entries, download mirrors | `layer::winners` | The one layer that supplies each key |
+| Compose an environment | The keys each layer claims: variables, hooks, home files, `[files]` entries, download mirrors, commands, URL parts | `overlay::resolve_overlay` | The winning claim per key, or a refusal |
 | Fetch | A locked URL with its digest, and the machine's mirror rules | `mirror::route` | The URL to ask and the digest to check, which is the lock's |
 | Send a token | The URL about to be requested, and the prefixes the adapter has a token for | `mirror::bearer` | The token's index, or none |
 | Lock for a stated glibc | The glibc stated for a tool and the one its ELF files need | `version::admits` | Fits, or refuse |
@@ -130,12 +130,14 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 | `deploy`, `converge` | What may be written at a destination, and with which permission bits; the converge sequence | new; replaces `ownership`, `apply`, `rollback`, `recover`, `journal*`, `activation`, `directory`, `selection`, `update_survey` | [deploy.md](deploy.md) |
 | `block` | Managed-block splice | kept with its proofs (K5) | [deploy.md](deploy.md) |
 | `retention` | Generations to prune, digests to delete | kept with its proofs (K4); restated over one inventory by #507 | [gc.md](gc.md) |
-| `layer` | Which layer of an environment supplies each variable, hook and file | new | [machines.md](machines.md) |
+| `overlay` | Unified layer fold, path prefix/case clash check, command clash check, and URL part assembly (`#840`) | new | [machines.md](machines.md) |
+| `fs_plan` | Barrier-checked filesystem mutation plans and canonical compilers (`#843`) | new | [store.md](store.md) |
+| `env_admit`, `discover` | Environment host admission and workspace discovery (`#511`) | new | [env.md](env.md) |
 | `mirror` | Which URL a download is requested from; the expected digest passes through unchanged; which request carries a token | new | [store.md](store.md) |
 | `generation`, `publication` | Numbering: the next number is above the floor and the floor never lowers | kept (K6) | [deploy.md](deploy.md) |
 | `selection`, `ids` | Transaction identity: `TransactionId` and `SelectionIdentity` with byte-exact `same`, and `fresh` (a flip binds a transaction that differs from the one it replaces); the interned `DestId`, `Digest`, `CmdId` | kept (K6); the 0.63 commit classifier is not | [deploy.md](deploy.md) |
 
-**Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Splice.tla`: one block destination against a writer and a kill (D-0048). `PublicationBatch.tla`: publication batch barriers until `proofs/Model/FsSemantics.lean` lands (`#843`). The deployment lifecycle theorems (`T1`–`T4`, `T7`, `DEP-14`, `DEP-19`, `DEP-43`) are proved directly in Lean 4 under `proofs/Model/` (`#490`), retiring `Lifecycle.tla`. The old `specs/` directory is not carried.
+**Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots, `gc`, and live-root-aware `doctor --repair` under every interleaving (`#790`). `Splice.tla`: one block destination against a writer and a kill (D-0048). The deployment lifecycle theorems (`T1`–`T4`, `T7`, `DEP-14`, `DEP-19`, `DEP-43`) and filesystem publication/delete barrier invariants (`FSP-2`, `FSP-3`, `STORE-21`) are proved directly in Lean 4 under `proofs/Model/` (`#490`, `#843`), retiring `Lifecycle.tla` and `PublicationBatch.tla` (`#842`). The old `specs/` directory is not carried.
 
 **Host assumptions, all of them.** A1 to A5 are the RFC's; A6 is added for the concurrent-launch protocol.
 

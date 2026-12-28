@@ -6,7 +6,7 @@ When a download is locked, choose how many directories to strip and which files 
 
 ## Code
 
-`gripsack-kernel`: `select.rs`, `glob.rs`, `tree.rs`, `parts.rs`. Driver: `gripsack-engine::lock::infer` (lists the release, reads the archive and ELF headers, calls the kernel).
+`gripsack-kernel`: `select.rs`, `glob.rs`, `tree.rs`. Driver: `gripsack-engine::lock::infer` (lists the release, reads the archive and ELF headers, calls the kernel). Part-path clash resolution is unified into `gripsack-kernel::overlay` ([machines.md](machines.md)).
 
 ## Interface
 
@@ -116,9 +116,9 @@ A `url:` tool with a table of parts (1.1, #633) has one tree. Each part is downl
 | `TREE-3` | All commands come from the first non-empty tier of `bin/`, root, `usr/bin/`, and the result does not depend on entry order | lean | `Gripsack.Kernel.Tree.commands_one_tier`, `Gripsack.Kernel.Tree.commands_perm` |
 | `TREE-4` | Conformance: on the 27 archive listings the rule gives the pinned strip and commands for 25, adds `flashfetch` for fastfetch and gives none for flyline | test | `crates/gripsack-kernel/tests/corpus.rs::trees` |
 | `TREE-5` | A bare download is stored executable and exposed as one command exactly when its bytes are an ELF executable or start with `#!`; any other file is stored plain and exposes none | test | `crates/gripsack-engine/tests/infer.rs::bare_download_kind` |
-| `TREE-6` | When `assemble` gives a tree, it is every entry of every part, each once, part by part in the order given | lean | `Gripsack.Kernel.Parts.assemble_tree`, `Gripsack.Kernel.Parts.placements_mem`, `Gripsack.Kernel.Parts.placements_nodup` |
-| `TREE-7` | For the same parts in another order, `assemble` refuses exactly when it refused, and the placed (path, entry) pairs are a permutation of the first; placements of two parts whose paths do not clash are never one path, case ignored | lean | `Gripsack.Kernel.Parts.assemble_perm`, `Gripsack.Kernel.Parts.placed_disjoint`, `Gripsack.Kernel.Parts.assemble_tree`, `Gripsack.Kernel.Parts.placed_eq`, `Gripsack.Kernel.Parts.assemble_clash_iff`, `Gripsack.Kernel.Parts.clean_iff` |
-| `TREE-8` | `assemble` refuses exactly when two part paths clash: one is the other or a directory above it, ASCII case ignored; the pair it names is the first such | lean | `Gripsack.Kernel.Parts.assemble_clash_iff` |
+| `TREE-6` | When `overlay::resolve_overlay` admits a set of `Part` claims, every part path appears once in canonical sorted order | lean | `Gripsack.Kernel.Overlay.overlay_total`, `Gripsack.Kernel.Overlay.overlay_prefix_free` |
+| `TREE-7` | For the same parts in another order, `overlay::resolve_overlay` refuses exactly when it refused, and returns the identical canonical set of non-overlapping part placements, case ignored | lean | `Gripsack.Kernel.Overlay.overlay_order_independent`, `Gripsack.Kernel.Overlay.overlay_prefix_free` |
+| `TREE-8` | `overlay::resolve_overlay` refuses whenever two part paths clash: one is the other or a directory above it, ASCII case ignored | lean | `Gripsack.Kernel.Overlay.overlay_complete_refusal` |
 
 The corpora are `tests/corpus/assets/` and `tests/corpus/trees/`, taken from `research/492-package-sources`. A prototype of exactly this rule gives the same result as the research script on all 244 releases it was built against; releases appended since are recorded by the rule itself.
 

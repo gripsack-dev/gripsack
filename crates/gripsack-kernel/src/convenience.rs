@@ -15,7 +15,6 @@ use crate::{
     env_admit::{HostCaps, HostNeeds, Missing},
     fs_plan::{Op, WellFormedError},
     ids::{CmdId, DestId, Digest},
-    layer::Claim,
     mirror::{Fetch, Rule},
     overlay::{EntryKind, OverlayClaim, OverlayError, ResolvedEntry},
     publication::{Allocation, FloorAction},
@@ -135,7 +134,6 @@ copy_impls!(
     Phase,
     Turn,
     Command,
-    Claim,
 );
 
 macro_rules! same_eq {
@@ -158,7 +156,6 @@ same_eq!(
         (FloorAction::Raise(a), FloorAction::Raise(b)) => a == b,
         _ => core::mem::discriminant(a) == core::mem::discriminant(b),
     },
-    Claim => |a, b| a.key == b.key && a.layer == b.layer,
     Rule => |a, b| a.from == b.from && a.to == b.to,
     Fetch => |a, b| a.url == b.url && a.sha256 == b.sha256,
     Mode => |a, b| core::mem::discriminant(a) == core::mem::discriminant(b),
@@ -349,15 +346,6 @@ impl fmt::Debug for FloorAction {
             FloorAction::Seal => f.write_str("Seal"),
             FloorAction::Raise(floor) => write!(f, "Raise({floor:?})"),
         }
-    }
-}
-
-impl fmt::Debug for Claim {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("Claim")
-            .field("key", &self.key)
-            .field("layer", &self.layer)
-            .finish()
     }
 }
 

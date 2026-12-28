@@ -2,13 +2,13 @@
 rfc: "2026-12-27-ring0-calculi"
 title: "Consolidate Ring 0 into composable overlay and capability-FS barrier calculi"
 status: accepted
-implementation: not-started
+implementation: complete
 authors:
   - tknawara
   - gemini-4-neon
   - gemini-4-carbon
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-28
 issue: "https://github.com/gripsack-dev/gripsack/issues/826"
 milestone: "1.2: Ring 0 calculi core & proved foundation"
 supersedes: []
