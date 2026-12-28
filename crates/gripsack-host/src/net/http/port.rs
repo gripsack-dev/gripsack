@@ -13,10 +13,50 @@
 use super::{Client, HttpFailureKind};
 use crate::net::{Error, NetEnv};
 use gripsack_engine::port::{Credentials, Net, NetError, NetLimits};
+use gripsack_engine::store::Hasher;
 use gripsack_kernel::mirror::Rule;
 use std::fs::File;
-use std::io::{self, Seek};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::time::Instant;
+
+/// A spooled HTTP response body paired with the SHA-256 computed in-flight
+/// while copying from the network (`#860`).
+#[derive(Debug)]
+pub struct SpooledBody {
+    file: File,
+    sha256: [u8; 32],
+}
+
+impl Read for SpooledBody {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.file.read(buf)
+    }
+}
+
+impl Seek for SpooledBody {
+    fn seek(&mut self, pos: SeekFrom) -> io::Result<u64> {
+        self.file.seek(pos)
+    }
+}
+
+struct HashingWriter<'a, W> {
+    inner: &'a mut W,
+    hasher: Hasher,
+}
+
+impl<W: Write> Write for HashingWriter<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let written = self.inner.write(buf)?;
+        if let Some(slice) = buf.get(..written) {
+            self.hasher.update(slice);
+        }
+        Ok(written)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
 
 pub struct RealNet {
     client: Client,
@@ -38,16 +78,23 @@ fn fetch(
     mirrors: &[Rule],
     limits: NetLimits,
     bytes: bool,
-) -> Result<File, NetError> {
+) -> Result<SpooledBody, NetError> {
     let deadline = Instant::now()
         .checked_add(limits.time)
         .ok_or_else(|| NetError::Other(io::ErrorKind::InvalidInput.into()))?;
     let mut file = tempfile::tempfile().map_err(NetError::Other)?;
+    let mut sha256 = [0u8; 32];
     let spool = |reader: &mut dyn io::Read| {
-        // An attempt that is retried starts the body again.
+        // An attempt that is retried starts the body and its digest again.
         file.set_len(0)?;
         file.rewind()?;
-        io::copy(reader, &mut file).map(drop)
+        let mut writer = HashingWriter {
+            inner: &mut file,
+            hasher: Hasher::new(),
+        };
+        io::copy(reader, &mut writer)?;
+        sha256 = *writer.hasher.finalize().as_bytes();
+        Ok(())
     };
     let done = if bytes {
         client.consume_bytes(url, token, mirrors, deadline, limits.bytes, spool)
@@ -56,7 +103,7 @@ fn fetch(
     };
     done.map_err(|error| refusal(error, limits))?;
     file.rewind().map_err(NetError::Other)?;
-    Ok(file)
+    Ok(SpooledBody { file, sha256 })
 }
 
 fn refusal(error: Error, limits: NetLimits) -> NetError {
@@ -81,7 +128,7 @@ fn refusal(error: Error, limits: NetLimits) -> NetError {
 }
 
 impl Net for RealNet {
-    type Body = File;
+    type Body = SpooledBody;
 
     fn get(
         &self,
@@ -89,7 +136,7 @@ impl Net for RealNet {
         token: Option<usize>,
         mirrors: &[Rule],
         limits: NetLimits,
-    ) -> Result<File, NetError> {
+    ) -> Result<SpooledBody, NetError> {
         if !url::Url::parse(url).is_ok_and(|url| url.scheme() == "https") {
             return Err(NetError::NotHttps);
         }
@@ -102,7 +149,7 @@ impl Net for RealNet {
         token: Option<usize>,
         mirrors: &[Rule],
         limits: NetLimits,
-    ) -> Result<File, NetError> {
+    ) -> Result<SpooledBody, NetError> {
         if !url::Url::parse(url).is_ok_and(|url| url.scheme() == "https") {
             return Err(NetError::NotHttps);
         }
@@ -115,6 +162,10 @@ impl Net for RealNet {
 
     fn credentials(&self) -> &Credentials {
         self.client.credentials()
+    }
+
+    fn prehashed_sha256(body: &SpooledBody) -> Option<[u8; 32]> {
+        Some(body.sha256)
     }
 }
 
@@ -137,7 +188,7 @@ mod tests {
     struct Loopback(Client);
 
     impl Net for Loopback {
-        type Body = File;
+        type Body = SpooledBody;
 
         fn get(
             &self,
@@ -145,7 +196,7 @@ mod tests {
             token: Option<usize>,
             mirrors: &[Rule],
             limits: NetLimits,
-        ) -> Result<File, NetError> {
+        ) -> Result<SpooledBody, NetError> {
             fetch(&self.0, url, token, mirrors, limits, false)
         }
 
@@ -155,7 +206,7 @@ mod tests {
             token: Option<usize>,
             mirrors: &[Rule],
             limits: NetLimits,
-        ) -> Result<File, NetError> {
+        ) -> Result<SpooledBody, NetError> {
             fetch(&self.0, url, token, mirrors, limits, true)
         }
 
@@ -165,6 +216,10 @@ mod tests {
 
         fn credentials(&self) -> &Credentials {
             self.0.credentials()
+        }
+
+        fn prehashed_sha256(body: &SpooledBody) -> Option<[u8; 32]> {
+            Some(body.sha256)
         }
     }
 

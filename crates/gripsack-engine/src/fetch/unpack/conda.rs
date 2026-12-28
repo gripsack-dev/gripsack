@@ -6,7 +6,12 @@
 //! Both go through the tar unpacker. A symlink may name another package's
 //! file; the assembled prefix checks that the target actually exists.
 
-use super::{UnpackError, expanded, links::Scope, paths, tar, zip};
+use super::{
+    UnpackError, expanded,
+    links::Scope,
+    paths::{self, TreeRecorder},
+    tar, zip,
+};
 use crate::fetch::limits::FetchLimits;
 use crate::port::{Fs, Spool};
 use std::io::{Read, Seek};
@@ -21,6 +26,7 @@ pub(super) fn extract<S: Fs, P: Spool, R: Read + Seek>(
     file: &mut R,
     file_name: &str,
     limits: FetchLimits,
+    recorder: &mut TreeRecorder,
 ) -> Result<(), UnpackError> {
     if file_name.ends_with(".tar.bz2") {
         if limits.decoder_bytes.get() < BZIP2_DECODER_BYTES {
@@ -36,10 +42,11 @@ pub(super) fn extract<S: Fs, P: Spool, R: Read + Seek>(
             std::slice::from_mut(&mut tarball),
             limits,
             Scope::CondaPackage,
+            recorder,
         );
     }
     if file_name.ends_with(".conda") {
-        return modern(root, spool, file, limits);
+        return modern(root, spool, file, limits, recorder);
     }
     Err(UnpackError::Unsupported(format!(
         "{file_name} is neither a .conda nor a .tar.bz2 archive"
@@ -51,6 +58,7 @@ fn modern<S: Fs, P: Spool, R: Read + Seek>(
     spool: &P,
     file: &mut R,
     limits: FetchLimits,
+    recorder: &mut TreeRecorder,
 ) -> Result<(), UnpackError> {
     zip::metadata_bounds(file, limits)?;
     let mut archive = ::zip::ZipArchive::new(file)?;
@@ -94,5 +102,11 @@ fn modern<S: Fs, P: Spool, R: Read + Seek>(
             "a .conda archive holds exactly one pkg- and one info- tarball",
         ));
     };
-    tar::extract(root, &mut [payload, info], limits, Scope::CondaPackage)
+    tar::extract(
+        root,
+        &mut [payload, info],
+        limits,
+        Scope::CondaPackage,
+        recorder,
+    )
 }

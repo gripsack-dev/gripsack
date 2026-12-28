@@ -146,7 +146,10 @@ pub fn download<N: Net>(
         source,
         via: fetch.via.clone().map(Box::new),
     })?;
-    let actual = sha256_of(&mut body)?;
+    let actual = match N::prehashed_sha256(&body) {
+        Some(bytes) => Sha256::from_bytes(bytes),
+        None => sha256_of(&mut body)?,
+    };
     if actual != fetch.sha256 {
         return Err(StoreError::DownloadDigest {
             url: fetch.url.clone(),

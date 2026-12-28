@@ -139,6 +139,12 @@ pub trait Net: Sync {
     /// Where those tokens came from and what `GH_HOST` holds: what a failed
     /// request says about the token it carried or did not. Never a token.
     fn credentials(&self) -> &Credentials;
+
+    /// SHA-256 computed in-flight while the adapter spooled `body` (`#860`).
+    /// `None` tells callers to hash `body` by reading it back.
+    fn prehashed_sha256(_body: &Self::Body) -> Option<[u8; 32]> {
+        None
+    }
 }
 
 /// Whether [`NetSettings`] keeps an environment variable: the proxy and the

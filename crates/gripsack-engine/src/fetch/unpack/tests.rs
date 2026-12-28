@@ -642,6 +642,7 @@ fn conda_still_requires_a_hard_link_to_name_a_local_regular_file() {
         &mut [Cursor::new(tar.into_inner().unwrap())],
         FetchLimits::default(),
         links::Scope::CondaPackage,
+        &mut paths::TreeRecorder::default(),
     );
     assert!(matches!(result, Err(UnpackError::UnsafeArchive { .. })));
     assert!(sandbox.payload_is_empty());
@@ -659,6 +660,7 @@ fn conda_admission_continues_past_an_unknown_target_component() {
             &mut [Cursor::new(tar.into_inner().unwrap()), Cursor::new(info)],
             FetchLimits::default(),
             links::Scope::CondaPackage,
+            &mut paths::TreeRecorder::default(),
         );
         assert!(
             matches!(result, Err(UnpackError::UnsafeArchive { .. })),

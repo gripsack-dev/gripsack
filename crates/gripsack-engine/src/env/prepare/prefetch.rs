@@ -1,29 +1,35 @@
 //! Spec: docs/spec/env.md
 //!
-//! Download and hash up to four independent assets. Admission, diagnostics and
-//! progress stay on the coordinator in the order of the validated plan.
+//! Download, unpack, hash, and harden up to four independent assets in
+//! parallel (`#860`). Sealing and publication into `store/`, diagnostics and
+//! progress stay on the coordinator in the exact order of the validated plan
+//! (so a failure on an earlier tool never publishes a later tool out of order).
 
 use super::{Bring, EnvError, Fetch, FetchCaps, ResolvedTool, Sha256};
-use crate::fetch::{admit_body, download, fetch_stripped, workers};
+use crate::fetch::{download, fetch_stripped, prepare_body, workers};
 use crate::port::{Fs, Net, NetLimits, Spool};
-use crate::progress::Progress;
+use crate::progress::{Event, Progress};
 use crate::store::{Area, StoreError, object};
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::io;
 use std::thread::ScopedJoinHandle;
 use std::time::Duration;
 
-type Timed<B> = (Result<B, StoreError>, Option<Duration>);
+type TimedPrepared<D> = (
+    Result<(object::Staged<D>, Sha256), StoreError>,
+    Vec<(&'static str, Duration)>,
+);
 
-pub(super) enum Pending<'a, B> {
+pub(super) enum Pending<'a, D> {
     Serial,
     Present,
     Failed(io::Error),
-    Download(ScopedJoinHandle<'a, Timed<B>>),
+    Prepared(ScopedJoinHandle<'a, TimedPrepared<D>>),
 }
 
-impl<B> Pending<'_, B> {
-    pub(super) fn admit<F: Fs, N: Net<Body = B>, P: Spool>(
+impl<D> Pending<'_, D> {
+    pub(super) fn admit<F: Fs<Dir = D>, N: Net, P: Spool>(
         self,
         request: &Fetch,
         strip: u32,
@@ -37,28 +43,30 @@ impl<B> Pending<'_, B> {
             Self::Serial => fetch_stripped(request, strip, Some(tree), caps, task),
             Self::Present => Ok(*tree),
             Self::Failed(error) => Err(error.into()),
-            Self::Download(worker) => {
-                let (body, elapsed) = worker
+            Self::Prepared(worker) => {
+                let (prepared, times) = worker
                     .join()
                     .map_err(|_| io::Error::other("download worker panicked"))?;
-                if let Some(time) = elapsed {
-                    progress.report(crate::progress::Event::Elapsed {
+                for (phase, time) in times {
+                    progress.report(Event::Elapsed {
                         subject,
-                        phase: "download",
+                        phase,
                         time,
                     });
                 }
-                admit_body(body?, request, strip, Some(tree), caps, task)
+                let (staged, digest) = prepared?;
+                let sealed = object::seal_hardened(staged, digest);
+                object::publish(sealed, Area::Shared, caps.home, caps.fs)
             }
         }
     }
 }
 
-pub(super) fn visit<'a, F: Fs, N: Net, P>(
+pub(super) fn visit<'a, F: Fs, N: Net, P: Spool>(
     plan: &[(&'a ResolvedTool, Bring<'a>)],
     caps: &FetchCaps<'_, F, N, P>,
     progress: Progress<'_>,
-    mut visit: impl FnMut(&ResolvedTool, &Bring<'_>, Pending<'_, N::Body>) -> Result<(), EnvError>,
+    mut visit: impl FnMut(&ResolvedTool, &Bring<'_>, Pending<'_, F::Dir>) -> Result<(), EnvError>,
 ) -> Result<(), EnvError> {
     // Do not start downloads across a Conda or Git step which may publish one
     // of their prerequisites. A repeated tree is consumed after its first name.
@@ -71,7 +79,7 @@ pub(super) fn visit<'a, F: Fs, N: Net, P>(
             let workers: Vec<_> = window
                 .iter()
                 .map(|(_, action)| match action {
-                    Bring::Download(request, _, tree, _)
+                    Bring::Download(request, strip, tree, _)
                         if window.len() > 1 && seen.insert(tree) =>
                     {
                         match object::present(tree, Area::Shared, caps.home, caps.fs) {
@@ -79,17 +87,30 @@ pub(super) fn visit<'a, F: Fs, N: Net, P>(
                             Err(error) => return Pending::Failed(error),
                             Ok(false) => {}
                         }
-                        let (net, mirrors, clock) = (caps.net, caps.mirrors, progress.clock());
+                        let clock = progress.clock();
+                        let strip = *strip;
                         let bounds = NetLimits {
                             bytes: caps.limits.download_bytes.get(),
                             time: caps.time,
                         };
                         let worker = workers::start(scope, move || {
-                            let start = clock.map(|c| (c, c.now()));
-                            let body = download::download(net, request, mirrors, bounds);
-                            (body, start.map(|(c, t)| c.now().saturating_sub(t)))
+                            let times = RefCell::new(Vec::new());
+                            let observe = |event: Event<'_>| {
+                                if let Event::Elapsed { phase, time, .. } = event {
+                                    times.borrow_mut().push((phase, time));
+                                }
+                            };
+                            let local = Progress::new(&observe, clock);
+                            let task = local.task("");
+                            let body = task.during("download", || {
+                                download::download(caps.net, request, caps.mirrors, bounds)
+                            });
+                            let prepared = body.and_then(|body| {
+                                prepare_body(body, request, strip, Some(tree), caps, task)
+                            });
+                            (prepared, times.into_inner())
                         });
-                        worker.map_or(Pending::Serial, Pending::Download)
+                        worker.map_or(Pending::Serial, Pending::Prepared)
                     }
                     Bring::Download(..)
                     | Bring::Git { .. }
@@ -102,9 +123,10 @@ pub(super) fn visit<'a, F: Fs, N: Net, P>(
             for ((tool, action), worker) in window.iter().zip(workers) {
                 if result.is_ok() {
                     result = visit(tool, action, worker);
-                } else if let Pending::Download(handle) = worker {
-                    // Discard its body and keep the first diagnostic.
-                    drop(handle.join());
+                } else if let Pending::Prepared(handle) = worker
+                    && let Ok((Ok((staged, _)), _)) = handle.join()
+                {
+                    object::abandon(staged, caps.home, caps.fs);
                 }
             }
             result

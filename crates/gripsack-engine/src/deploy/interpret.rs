@@ -187,6 +187,8 @@ struct Interpreter<'a, 'g, F: Fs> {
     work: Vec<(String, Name, Rc<F::Dir>)>,
     /// The switch's nonce: the name of every destination's working slot.
     nonce: Option<String>,
+    /// True when converging a recovered `pending` operation from a prior run.
+    recovered: bool,
     report: RefCell<ConvergeReport>,
 }
 
@@ -203,6 +205,7 @@ pub fn run<F: Fs, S: Spawn>(
     from: Option<&Generation>,
     to: &Generation,
     entering: u64,
+    recovered: bool,
     task: Task<'_>,
 ) -> Result<ConvergeReport, DeployError> {
     let (mut requests, admissions, nonce): (BTreeMap<_, _>, _, _) =
@@ -254,6 +257,7 @@ pub fn run<F: Fs, S: Spawn>(
         directory_return: Cell::new(false),
         work: Vec::new(),
         nonce,
+        recovered,
         report: RefCell::new(ConvergeReport::default()),
     };
     let (mut machine, mut command) = converge::start(from_manifest, to_manifest);
@@ -1109,8 +1113,10 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
     }
 
     fn sync(&self) -> io::Result<Event> {
-        for dir in self.written.borrow().values() {
-            self.fs.sync_dir(dir)?;
+        {
+            let written = self.written.borrow();
+            let dirs: Vec<&F::Dir> = written.values().map(Rc::as_ref).collect();
+            self.fs.sync_dirs(&dirs)?;
         }
         // Unoccupied work slots from this invocation need no further report.
         // The public parent barrier above precedes dropping its private receipt.
@@ -1122,11 +1128,17 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             }
         }
         // A planned name that is still there is recorded before `pending` goes
-        // (D-0107). Every destination of the work list is looked at, not only
-        // those this run touched: a crashed run's temporary may sit under the
-        // planned name of a destination recovery does not revisit.
+        // (D-0107). Under recovery, every destination of the work list is
+        // checked because a crashed run's temporary may sit under a destination
+        // recovery does not revisit. On a fresh non-recovered switch (`#860`),
+        // only parents actually written in this run could hold a temporary
+        // under the fresh nonce.
         if let Some(nonce) = &self.nonce {
+            let written = self.written.borrow();
             for turn in &self.turns {
+                if !self.recovered && !written.contains_key(&turn.place.parent) {
+                    continue;
+                }
                 let leaf = retained::planned(nonce, self.entering, turn.destination())?;
                 // A directory that cannot be read now may still hold the
                 // temporary: it is recorded unseen, since a report checks

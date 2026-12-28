@@ -544,10 +544,68 @@ pub fn publish_cross_dir_plan(
     ops
 }
 
+/// One object staged beside its root (`store/` or `private/`) for batched
+/// publication (`publish_beside_batch_plan`, `#860`).
+pub struct PublishBesideItem {
+    pub root_dir: DirSlot,
+    pub staged_dir: DirSlot,
+    pub staged_name: NameSlot,
+    pub target_name: NameSlot,
+}
+
+/// Publish a batch of home objects staged beside their roots (`store/` or
+/// `private/`): close every staged root `0o555`, sync all staged roots in one
+/// contiguous barrier run (`Fs::sync_dirs`), rename all staged roots into place
+/// within their own root, and sync `sync_roots` once (`STORE-21`, `FSP-2`, `#860`).
+pub fn publish_beside_batch_plan(items: &[PublishBesideItem], sync_roots: &[DirSlot]) -> Vec<Op> {
+    let mut ops = Vec::new();
+    let mut i = 0usize;
+    while let Some(item) = items.get(i) {
+        emit(
+            &mut ops,
+            Op::SetDirMode {
+                dir: item.staged_dir,
+                mode: 0o555,
+            },
+        );
+        i = i.saturating_add(1);
+    }
+    let mut j = 0usize;
+    while let Some(item) = items.get(j) {
+        emit(
+            &mut ops,
+            Op::SyncDir {
+                dir: item.staged_dir,
+            },
+        );
+        j = j.saturating_add(1);
+    }
+    let mut k = 0usize;
+    while let Some(item) = items.get(k) {
+        emit(
+            &mut ops,
+            Op::RenameNoReplace {
+                src_dir: item.root_dir,
+                src_name: item.staged_name,
+                dst_dir: item.root_dir,
+                dst_name: item.target_name,
+            },
+        );
+        k = k.saturating_add(1);
+    }
+    let mut r = 0usize;
+    while let Some(&root) = sync_roots.get(r) {
+        emit(&mut ops, Op::SyncDir { dir: root });
+        r = r.saturating_add(1);
+    }
+    ops
+}
+
 /// Seal and publish a Conda prefix (`D-0099` with unconditional barriers in
 /// production): close every interior directory in post-order (`subdirs`),
-/// sync the writable root (`0o700`), rename into `store_dir`, sync `store_dir`,
-/// close the root `0o555`, and sync the root.
+/// sync all interior directories and the writable root (`0o700`) in one
+/// contiguous barrier run (`Fs::sync_dirs`), rename into `store_dir`, sync
+/// `store_dir`, close the root `0o555`, and sync the root.
 pub fn conda_prefix_plan(
     staging_dir: DirSlot,
     root_dir: DirSlot,
@@ -566,8 +624,12 @@ pub fn conda_prefix_plan(
                 mode: 0o555,
             },
         );
-        emit(&mut ops, Op::SyncDir { dir: sub });
         i = i.saturating_add(1);
+    }
+    let mut j = 0usize;
+    while let Some(&sub) = subdirs.get(j) {
+        emit(&mut ops, Op::SyncDir { dir: sub });
+        j = j.saturating_add(1);
     }
     emit(&mut ops, Op::SyncDir { dir: root_dir });
     emit(
@@ -662,6 +724,61 @@ pub fn sweep_retire_plan(
         );
         emit(&mut ops, Op::SyncDir { dir: staging_dir });
     }
+    ops
+}
+
+/// One store object, generation, or environment to retire in a batch
+/// (`sweep_retire_batch_plan`, `#860`).
+pub struct SweepRetireItem {
+    pub root_dir: DirSlot,
+    pub target_dir: DirSlot,
+    pub target_name: NameSlot,
+    pub staging_name: NameSlot,
+}
+
+/// Batched phase-1 retirement of `items` into `staging_dir` (`GC-5`, `FSP-3`,
+/// `#860`): reopen every target writable (`0o700`, D-0049), rename every target
+/// out of its root into `staging_dir`, and sync every touched root plus
+/// `staging_dir` in one contiguous barrier run (`Fs::sync_dirs`). Once this
+/// plan finishes, every retired name is durably absent from `sync_roots` and
+/// durably inside `staging_dir`, ready for parallel deletion + one final
+/// `sync_dir(staging_dir)`.
+pub fn sweep_retire_batch_plan(
+    items: &[SweepRetireItem],
+    sync_roots: &[DirSlot],
+    staging_dir: DirSlot,
+) -> Vec<Op> {
+    let mut ops = Vec::new();
+    let mut i = 0usize;
+    while let Some(item) = items.get(i) {
+        emit(
+            &mut ops,
+            Op::SetDirMode {
+                dir: item.target_dir,
+                mode: 0o700,
+            },
+        );
+        i = i.saturating_add(1);
+    }
+    let mut j = 0usize;
+    while let Some(item) = items.get(j) {
+        emit(
+            &mut ops,
+            Op::RenameNoReplace {
+                src_dir: item.root_dir,
+                src_name: item.target_name,
+                dst_dir: staging_dir,
+                dst_name: item.staging_name,
+            },
+        );
+        j = j.saturating_add(1);
+    }
+    let mut r = 0usize;
+    while let Some(&root) = sync_roots.get(r) {
+        emit(&mut ops, Op::SyncDir { dir: root });
+        r = r.saturating_add(1);
+    }
+    emit(&mut ops, Op::SyncDir { dir: staging_dir });
     ops
 }
 

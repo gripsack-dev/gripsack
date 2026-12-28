@@ -1404,7 +1404,10 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
         })?;
         // Locking records the digest; when the release API reports one for
         // the asset, the two must agree.
-        let sha256 = sha256_of(&mut body)?;
+        let sha256 = match N::prehashed_sha256(&body) {
+            Some(bytes) => store::Sha256::from_bytes(bytes),
+            None => sha256_of(&mut body)?,
+        };
         if let Some(expected) = asked.expected
             && expected != sha256
         {
@@ -1649,19 +1652,110 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 .into_iter()
                 .for_each(|(_, _, part)| object::abandon(part.staged, home, caps.fs));
         };
-        let mut staged = Vec::new();
-        for (path, url) in parts.iter() {
-            let asked = Asked {
-                upstream: url.as_str(),
-                url: mirrors::routed(caps.mirrors, url.as_str()),
-                via: mirrors::via(caps.mirrors, url.as_str()),
-                bytes: false,
-                host: None,
-                expected: None,
-            };
-            match pin.download(&asked) {
-                Ok(part) => staged.push((path, url, part)),
-                Err(diagnostic) => {
+        let mut staged: Vec<(&RelPath, &HttpsUrl, Staged<F::Dir>)> = Vec::new();
+        let part_list: Vec<(&RelPath, &HttpsUrl)> = parts.iter().collect();
+        if part_list.len() < 2 {
+            for (path, url) in part_list {
+                let asked = Asked {
+                    upstream: url.as_str(),
+                    url: mirrors::routed(caps.mirrors, url.as_str()),
+                    via: mirrors::via(caps.mirrors, url.as_str()),
+                    bytes: false,
+                    host: None,
+                    expected: None,
+                };
+                match pin.download(&asked) {
+                    Ok(part) => staged.push((path, url, part)),
+                    Err(diagnostic) => {
+                        abandon(staged);
+                        return Err(diagnostic);
+                    }
+                }
+            }
+        } else {
+            let (fs, net, spool, mirrors, time, limits, state_path, manifest, name, tool) = (
+                caps.fs,
+                caps.net,
+                caps.spool,
+                caps.mirrors,
+                caps.time,
+                caps.limits,
+                caps.state.path(),
+                self.manifest,
+                self.name,
+                self.tool,
+            );
+            let mut first_err: Option<Diagnostic> = None;
+            for window in part_list.chunks(workers::WINDOW) {
+                let results: Vec<_> = std::thread::scope(|scope| {
+                    let handles: Vec<_> = window
+                        .iter()
+                        .map(|&(path, url)| {
+                            let asked = Asked {
+                                upstream: url.as_str(),
+                                url: mirrors::routed(mirrors, url.as_str()),
+                                via: mirrors::via(mirrors, url.as_str()),
+                                bytes: false,
+                                host: None,
+                                expected: None,
+                            };
+                            let worker = workers::start(scope, move || {
+                                let local_pin = Pinning {
+                                    caps: FetchCaps {
+                                        fs,
+                                        net,
+                                        spool,
+                                        home,
+                                        mirrors,
+                                        time,
+                                        limits,
+                                    },
+                                    path: state_path,
+                                    manifest,
+                                    name,
+                                    tool,
+                                    progress: Progress::default(),
+                                };
+                                local_pin.download(&asked)
+                            });
+                            (path, url, worker)
+                        })
+                        .collect();
+                    handles
+                        .into_iter()
+                        .map(|(path, url, handle)| {
+                            let res = match handle {
+                                Ok(join) => join.join().unwrap_or_else(|_| {
+                                    Err(self.refuse(
+                                        Code::DownloadFailed,
+                                        "a part download worker panicked",
+                                    ))
+                                }),
+                                Err(_) => {
+                                    let asked = Asked {
+                                        upstream: url.as_str(),
+                                        url: mirrors::routed(caps.mirrors, url.as_str()),
+                                        via: mirrors::via(caps.mirrors, url.as_str()),
+                                        bytes: false,
+                                        host: None,
+                                        expected: None,
+                                    };
+                                    pin.download(&asked)
+                                }
+                            };
+                            (path, url, res)
+                        })
+                        .collect()
+                });
+                for (path, url, res) in results {
+                    match res {
+                        Ok(part) if first_err.is_none() => staged.push((path, url, part)),
+                        Ok(part) => object::abandon(part.staged, home, caps.fs),
+                        Err(diag) if first_err.is_none() => first_err = Some(diag),
+                        Err(_) => {}
+                    }
+                }
+                if let Some(diagnostic) = first_err {
                     abandon(staged);
                     return Err(diagnostic);
                 }

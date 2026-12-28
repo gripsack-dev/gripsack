@@ -18,6 +18,25 @@ use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// Streaming SHA-256 hasher exposed so adapters (Ring 3) can tee-hash bytes
+/// without adding `sha2` to their dependency allowlist (`#860`).
+#[derive(Debug, Default, Clone)]
+pub struct Hasher(sha2::Sha256);
+
+impl Hasher {
+    pub fn new() -> Self {
+        Self(sha2::Sha256::new())
+    }
+
+    pub fn update(&mut self, bytes: &[u8]) {
+        self.0.update(bytes);
+    }
+
+    pub fn finalize(self) -> Sha256 {
+        Sha256::from_bytes(self.0.finalize().into())
+    }
+}
+
 /// A SHA-256: of a download's bytes, of a file's bytes, or a tree digest.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Sha256([u8; 32]);

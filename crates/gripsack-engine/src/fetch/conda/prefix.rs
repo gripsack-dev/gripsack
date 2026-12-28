@@ -210,6 +210,7 @@ fn layout<F: FsRead>(
 }
 
 /// Where a package's file goes in the prefix.
+#[cfg(test)]
 fn placed(path: &str, layout: &Layout) -> String {
     if let Some(lib) = &layout.python {
         if let Some(rest) = path.strip_prefix("site-packages/") {
@@ -222,45 +223,30 @@ fn placed(path: &str, layout: &Layout) -> String {
     path.to_owned()
 }
 
-/// One entry of a package below its root, `info/` left out.
-struct Item {
-    path: String,
-    kind: ObjectKind,
-}
-
-fn items<F: FsRead>(
-    fs: &F,
-    dir: &F::Dir,
-    above: &str,
-    archive: Sha256,
-    found: &mut Vec<Item>,
-) -> Result<(), PrefixError> {
-    for name in fs.read_dir(dir)? {
-        let text = name.as_os_str().to_str().ok_or_else(|| PrefixError::Path {
-            archive,
-            path: format!("{above}{}", name.as_path().display()),
-        })?;
-        let path = format!("{above}{text}");
-        if path == "info" {
-            continue;
+/// Ensure `name` is a directory under `parent`, creating it or replacing a
+/// non-directory left by an earlier package (`#860`).
+fn ensure_child_dir<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> io::Result<F::Dir> {
+    match fs.open_dir(parent, name) {
+        Ok(dir) => Ok(dir),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            fs.create_dir(parent, name, DIRECTORY)?;
+            fs.open_dir(parent, name)
         }
-        let kind = fs.metadata(dir, &name)?.kind;
-        if kind == ObjectKind::Dir {
-            let before = found.len();
-            items(
-                fs,
-                &fs.open_dir(dir, &name)?,
-                &format!("{path}/"),
-                archive,
-                found,
-            )?;
-            if found.len() != before {
-                continue;
+        Err(_) => {
+            match fs.metadata(parent, name) {
+                Ok(found) if found.kind == ObjectKind::Dir => {}
+                Ok(_) => {
+                    fs.unlink(parent, name)?;
+                    fs.create_dir(parent, name, DIRECTORY)?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    fs.create_dir(parent, name, DIRECTORY)?;
+                }
+                Err(error) => return Err(error),
             }
+            fs.open_dir(parent, name)
         }
-        found.push(Item { path, kind });
     }
-    Ok(())
 }
 
 /// The directory `parts` below `root`, made when missing. Something else in
@@ -270,27 +256,7 @@ fn made<F: Fs>(fs: &F, root: &F::Dir, parts: &[&str]) -> io::Result<Option<F::Di
     for part in parts {
         let name = Name::new(*part)?;
         let parent = dir.as_ref().unwrap_or(root);
-        match fs.metadata(parent, &name) {
-            Ok(found) if found.kind == ObjectKind::Dir => {}
-            Ok(_) => {
-                fs.unlink(parent, &name)?;
-                fs.create_dir(parent, &name, DIRECTORY)?;
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                fs.create_dir(parent, &name, DIRECTORY)?;
-            }
-            Err(error) => return Err(error),
-        }
-        let next = fs.open_dir(parent, &name)?;
-        dir = Some(next);
-    }
-    Ok(dir)
-}
-
-fn opened<F: FsRead>(fs: &F, root: &F::Dir, parts: &[&str]) -> io::Result<Option<F::Dir>> {
-    let mut dir: Option<F::Dir> = None;
-    for part in parts {
-        let next = fs.open_dir(dir.as_ref().unwrap_or(root), &Name::new(*part)?)?;
+        let next = ensure_child_dir(fs, parent, &name)?;
         dir = Some(next);
     }
     Ok(dir)
@@ -314,7 +280,14 @@ fn write_new<F: Fs>(
     bytes: &[u8],
     executable: bool,
 ) -> io::Result<()> {
-    let mut file = fs.create_file(dir, name, FILE)?;
+    let mut file = match fs.create_file(dir, name, FILE) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            vacate(fs, dir, name)?;
+            fs.create_file(dir, name, FILE)?
+        }
+        Err(error) => return Err(error),
+    };
     fs.write(&mut file, bytes)?;
     fs.set_mode(&file, if executable { EXECUTABLE } else { FILE })
 }
@@ -333,6 +306,147 @@ struct StageFacts<'a> {
     aliases: object::Aliases,
 }
 
+/// Walk `(from_dir, to_dir)` side-by-side holding open directory handles,
+/// calling `vacate` only on `AlreadyExists` (`#860`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "recursive side-by-side package-to-prefix directory walk"
+)]
+fn lay_dir<'a, F: Fs>(
+    fs: &F,
+    staged_root: &F::Dir,
+    from_dir: &F::Dir,
+    to_dir: &F::Dir,
+    from_prefix: &str,
+    to_prefix: &str,
+    layout: &Layout,
+    prefix: &[u8],
+    part: &Part<'a>,
+    facts: &mut StageFacts<'a>,
+) -> Result<(), PrefixError> {
+    let archive = part.archive;
+    for name in fs.read_dir(from_dir)? {
+        let text = name.as_os_str().to_str().ok_or_else(|| PrefixError::Path {
+            archive,
+            path: format!("{from_prefix}{}", name.as_path().display()),
+        })?;
+        let from_path = format!("{from_prefix}{text}");
+        if from_path == "info" {
+            continue;
+        }
+        let meta = fs.metadata(from_dir, &name)?;
+        match meta.kind {
+            ObjectKind::Dir => {
+                let child_from = fs.open_dir(from_dir, &name)?;
+                // Handle `noarch: python` top-level directory remapping once
+                // at depth 0, then walk every nested level directly by FD.
+                let (child_to, next_to_prefix) = if from_prefix.is_empty()
+                    && let Some(lib) = &layout.python
+                {
+                    if text == "site-packages" {
+                        let dest = format!("{lib}/site-packages");
+                        let parts: Vec<&str> = dest.split('/').collect();
+                        let dir = made(fs, staged_root, &parts)?.ok_or_else(|| {
+                            io::Error::new(io::ErrorKind::InvalidInput, "empty noarch target")
+                        })?;
+                        (dir, format!("{dest}/"))
+                    } else if text == "python-scripts" {
+                        let dir = ensure_child_dir(fs, staged_root, &Name::new("bin")?)?;
+                        (dir, String::from("bin/"))
+                    } else {
+                        let dir = ensure_child_dir(fs, to_dir, &name)?;
+                        (dir, format!("{to_prefix}{text}/"))
+                    }
+                } else {
+                    let dir = ensure_child_dir(fs, to_dir, &name)?;
+                    (dir, format!("{to_prefix}{text}/"))
+                };
+                if !facts.aliases.is_empty() {
+                    let dir_key = next_to_prefix.trim_end_matches('/');
+                    facts.aliases.remove(Path::new(dir_key));
+                }
+                lay_dir(
+                    fs,
+                    staged_root,
+                    &child_from,
+                    &child_to,
+                    &format!("{from_path}/"),
+                    &next_to_prefix,
+                    layout,
+                    prefix,
+                    part,
+                    facts,
+                )?;
+            }
+            ObjectKind::Symlink => {
+                let target = format!("{to_prefix}{text}");
+                if !facts.aliases.is_empty() {
+                    facts.aliases.remove(Path::new(&target));
+                }
+                let link_target = fs.read_link(from_dir, &name)?;
+                match fs.symlink(to_dir, &name, &link_target) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                        vacate(fs, to_dir, &name)?;
+                        fs.symlink(to_dir, &name, &link_target)?;
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+                facts.links.insert(target, part.name);
+            }
+            ObjectKind::File => {
+                let target = format!("{to_prefix}{text}");
+                if !facts.aliases.is_empty() {
+                    facts.aliases.remove(Path::new(&target));
+                }
+                let rule: Option<&Placeholder> = layout.rewrites.get(&from_path);
+                match rule {
+                    Some(rule) => {
+                        let (file, file_meta) = fs.open_file_with_metadata(from_dir, &name)?;
+                        let bytes = fs.read_file(&file)?;
+                        let rewritten = relocate::rewrite(&bytes, rule, prefix)
+                            .map_err(|source| PrefixError::Relocate { archive, source })?;
+                        let executable = file_meta.permissions.bits() & 0o111 != 0;
+                        write_new(fs, to_dir, &name, &rewritten, executable)?;
+                    }
+                    None => {
+                        let witness = if fs.prefix_link_admitted(staged_root, from_dir, to_dir) {
+                            Some((
+                                meta.object,
+                                meta.permissions,
+                                matches!(meta.permissions.bits(), 0o444 | 0o555),
+                            ))
+                        } else {
+                            None
+                        };
+                        let linked = if matches!(witness, Some((_, _, false))) {
+                            false
+                        } else {
+                            match fs.hard_link(from_dir, &name, to_dir, &name) {
+                                Ok(()) => true,
+                                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                                    vacate(fs, to_dir, &name)?;
+                                    fs.hard_link(from_dir, &name, to_dir, &name).is_ok()
+                                }
+                                Err(_) => false,
+                            }
+                        };
+                        if !linked {
+                            let (file, file_meta) = fs.open_file_with_metadata(from_dir, &name)?;
+                            let executable = file_meta.permissions.bits() & 0o111 != 0;
+                            write_new(fs, to_dir, &name, &fs.read_file(&file)?, executable)?;
+                        } else if let Some((object, mode, true)) = witness {
+                            facts.aliases.insert(target.into(), (object, mode));
+                        }
+                    }
+                }
+            }
+            ObjectKind::Other => {}
+        }
+    }
+    Ok(())
+}
+
 fn lay<'a, F: Fs>(
     caps: &PrefixCaps<'_, F>,
     staged: &F::Dir,
@@ -343,74 +457,11 @@ fn lay<'a, F: Fs>(
     facts: &mut StageFacts<'a>,
 ) -> Result<(), PrefixError> {
     let fs = caps.fs;
-    let archive = part.archive;
-    let mut found = Vec::new();
-    items(fs, package, "", archive, &mut found)?;
-    for item in found {
-        let (from_parts, from_last) = split(&item.path);
-        let target = placed(&item.path, layout);
-        let (to_parts, to_last) = split(&target);
-        let to_dir = made(fs, staged, &to_parts)?;
-        let to_dir = to_dir.as_ref().unwrap_or(staged);
-        let from_dir = opened(fs, package, &from_parts)?;
-        let from_dir = from_dir.as_ref().unwrap_or(package);
-        let (from, to) = (Name::new(from_last)?, Name::new(to_last)?);
-        facts.aliases.remove(Path::new(&target));
-        match item.kind {
-            ObjectKind::Dir => {
-                made(fs, to_dir, &[to_last])?;
-            }
-            ObjectKind::Symlink => {
-                vacate(fs, to_dir, &to)?;
-                fs.symlink(to_dir, &to, &fs.read_link(from_dir, &from)?)?;
-                facts.links.insert(target, part.name);
-            }
-            ObjectKind::File => {
-                vacate(fs, to_dir, &to)?;
-                let rule: Option<&Placeholder> = layout.rewrites.get(&item.path);
-                match rule {
-                    Some(rule) => {
-                        let (file, meta) = fs.open_file_with_metadata(from_dir, &from)?;
-                        let bytes = fs.read_file(&file)?;
-                        let rewritten = relocate::rewrite(&bytes, rule, prefix)
-                            .map_err(|source| PrefixError::Relocate { archive, source })?;
-                        let executable = meta.permissions.bits() & 0o111 != 0;
-                        write_new(fs, to_dir, &to, &rewritten, executable)?;
-                    }
-                    None => {
-                        let witness = if fs.prefix_link_admitted(staged, from_dir, to_dir) {
-                            let meta = fs.metadata(from_dir, &from)?;
-                            Some((
-                                meta.object,
-                                meta.permissions,
-                                matches!(meta.permissions.bits(), 0o444 | 0o555),
-                            ))
-                        } else {
-                            None
-                        };
-                        // Don't link an inode we would have to chmod to finish
-                        // this prefix. It becomes a private copy instead.
-                        if matches!(witness, Some((_, _, false)))
-                            || fs.hard_link(from_dir, &from, to_dir, &to).is_err()
-                        {
-                            // Another filesystem, or one without hard links:
-                            // the bytes are copied.
-                            vacate(fs, to_dir, &to)?;
-                            let (file, meta) = fs.open_file_with_metadata(from_dir, &from)?;
-                            let executable = meta.permissions.bits() & 0o111 != 0;
-                            write_new(fs, to_dir, &to, &fs.read_file(&file)?, executable)?;
-                        } else if let Some((object, mode, true)) = witness {
-                            facts.aliases.insert(target.into(), (object, mode));
-                        }
-                    }
-                }
-            }
-            ObjectKind::Other => {}
-        }
-    }
+    lay_dir(
+        fs, staged, package, staged, "", "", layout, prefix, part, facts,
+    )?;
     if layout.python.is_some() && !layout.entry_points.is_empty() {
-        let bin = made(fs, staged, &["bin"])?;
-        let bin = bin.as_ref().unwrap_or(staged);
+        let bin = ensure_child_dir(fs, staged, &Name::new("bin")?)?;
         for entry in &layout.entry_points {
             let Some((command, target)) = entry.split_once('=') else {
                 continue;
@@ -427,8 +478,7 @@ fn lay<'a, F: Fs>(
             if !facts.aliases.is_empty() {
                 facts.aliases.remove(&Path::new("bin").join(command));
             }
-            vacate(fs, bin, &name)?;
-            write_new(fs, bin, &name, script.as_bytes(), true)?;
+            write_new(fs, &bin, &name, script.as_bytes(), true)?;
         }
     }
     Ok(())
@@ -478,15 +528,50 @@ fn fill<'a, F: Fs>(
     let prefix = caps.store.join(digest.to_string());
     let prefix = prefix.as_os_str().as_encoded_bytes();
     let mut record = BTreeMap::new();
-    for part in parts {
+    let mut opened_packages = Vec::with_capacity(parts.len());
+    let mut missing_digests = Vec::new();
+    for (idx, part) in parts.iter().enumerate() {
         let package = fs.open_dir(caps.home.store(), &part.archive.name()?)?;
-        let tree = match part.tree {
-            Some(tree) => tree,
-            None => tree::digest(fs, &package)?,
-        };
-        record.insert(part.archive, tree);
-        let layout = layout(fs, &package, part.archive, python)?;
-        lay(caps, staged.root(), &package, &layout, prefix, part, facts)?;
+        if let Some(tree) = part.tree {
+            record.insert(part.archive, tree);
+        } else {
+            missing_digests.push((idx, part.archive));
+        }
+        opened_packages.push(package);
+    }
+    // Hash any uncached packages in parallel across scoped workers (#860).
+    if missing_digests.len() < 2 {
+        for (idx, archive) in missing_digests {
+            if let Some(package) = opened_packages.get(idx) {
+                record.insert(archive, tree::digest(fs, package)?);
+            }
+        }
+    } else {
+        let computed: Vec<(Sha256, io::Result<Sha256>)> = std::thread::scope(|scope| {
+            let workers: Vec<_> = missing_digests
+                .iter()
+                .filter_map(|&(idx, archive)| {
+                    let package = opened_packages.get(idx)?;
+                    Some((archive, scope.spawn(move || tree::digest(fs, package))))
+                })
+                .collect();
+            workers
+                .into_iter()
+                .map(|(archive, handle)| {
+                    let res = handle
+                        .join()
+                        .unwrap_or_else(|_| Err(io::Error::other("package hash worker panicked")));
+                    (archive, res)
+                })
+                .collect()
+        });
+        for (archive, res) in computed {
+            record.insert(archive, res?);
+        }
+    }
+    for (part, package) in parts.iter().zip(&opened_packages) {
+        let layout = layout(fs, package, part.archive, python)?;
+        lay(caps, staged.root(), package, &layout, prefix, part, facts)?;
     }
     facts.aliases.remove(Path::new(RECORD));
     let (dirs, last) = split(RECORD);
@@ -497,7 +582,6 @@ fn fill<'a, F: Fs>(
         .map(|(archive, tree)| format!("{archive} {tree}\n"))
         .collect();
     let name = Name::new(last)?;
-    vacate(fs, dir, &name)?;
     write_new(fs, dir, &name, text.as_bytes(), false)?;
     validate_links(fs, staged.root(), std::mem::take(&mut facts.links), parts)
 }

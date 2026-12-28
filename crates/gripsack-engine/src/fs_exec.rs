@@ -168,7 +168,31 @@ pub fn run<F: Fs>(
     slots: &mut Slots<'_, F::Dir>,
 ) -> io::Result<()> {
     check_barriers(ops, published_roots).map_err(barrier_error)?;
-    for op in ops {
+    let mut index = 0usize;
+    while let Some(op) = ops.get(index) {
+        if let Op::SyncDir { dir } = *op {
+            // Coalesce any maximal contiguous run of `Op::SyncDir` into one
+            // `Fs::sync_dirs` call (#860): no entry mutates between them, so
+            // overlapping their fsyncs preserves every barrier invariant.
+            let mut end = index.saturating_add(1);
+            while let Some(Op::SyncDir { .. }) = ops.get(end) {
+                end = end.saturating_add(1);
+            }
+            if end.saturating_sub(index) == 1 {
+                fs.sync_dir(slots.dir(dir)?)?;
+            } else {
+                let mut batch = Vec::with_capacity(end.saturating_sub(index));
+                for sync_op in ops.get(index..end).unwrap_or_default() {
+                    if let Op::SyncDir { dir } = *sync_op {
+                        batch.push(slots.dir(dir)?);
+                    }
+                }
+                fs.sync_dirs(&batch)?;
+            }
+            index = end;
+            continue;
+        }
+        index = index.saturating_add(1);
         match *op {
             Op::CreateDir {
                 parent,

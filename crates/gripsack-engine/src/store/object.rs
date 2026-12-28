@@ -348,6 +348,9 @@ pub fn leftovers<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<bool> {
     Ok(!left(home, fs)?.is_empty())
 }
 
+/// Worker bound for parallel `staging/` sweep removals (`#860`).
+const SWEEP_WORKERS: usize = 8;
+
 /// Remove what killed processes left under `staging/` and beside the
 /// objects, and what `gc` moved there, synced. The caller holds the store
 /// lock exclusively, so no process is staging. A name of `staging/` that is
@@ -381,31 +384,105 @@ pub fn sweep<F: Fs>(home: &Home<F::Dir>, fs: &F, kept: &[&F::Dir]) -> io::Result
             objects.insert(fs.metadata(root, &name)?.object);
         }
     }
-    for (area, name) in left(home, fs)? {
+    let found = left(home, fs)?;
+    // A killed repair may have exchanged a beside slot but not yet synced its
+    // parent. Pin each touched root once before dismantling any old inode.
+    let mut pre_sync = Vec::new();
+    if found.iter().any(|(area, _)| *area == Some(Area::Shared)) {
+        pre_sync.push(home.root(Area::Shared));
+    }
+    if found.iter().any(|(area, _)| *area == Some(Area::Private)) {
+        pre_sync.push(home.root(Area::Private));
+    }
+    if !pre_sync.is_empty() {
+        fs.sync_dirs(&pre_sync)?;
+    }
+
+    let mut unique_remove: Vec<(Option<Area>, Name, bool)> = Vec::new();
+    let mut duplicate_remove: Vec<(Option<Area>, Name, bool)> = Vec::new();
+    let mut seen_inodes = std::collections::BTreeSet::new();
+    for (area, name) in found {
         let dir = match area {
             Some(area) => home.root(area),
             None => &home.staging,
         };
-        // A killed repair may have exchanged a beside slot but not yet
-        // synced its parent. Pin that binding before dismantling the old inode.
-        if area.is_some() {
-            fs.sync_dir(dir)?;
-        }
         let meta = fs.metadata(dir, &name)?;
         if objects.contains(&meta.object) {
             continue;
         }
-        if meta.kind == ObjectKind::Dir {
-            let child = fs.open_dir(dir, &name)?;
+        let item = (area, name, meta.kind == ObjectKind::Dir);
+        if seen_inodes.insert(meta.object) {
+            unique_remove.push(item);
+        } else {
+            // A power loss during a cross-directory rename can leave two
+            // names in `staging/` pointing to the same directory inode.
+            // Dismantle duplicates sequentially after the parallel pass so
+            // two workers never race on the same directory children.
+            duplicate_remove.push(item);
+        }
+    }
+    if unique_remove.is_empty() && duplicate_remove.is_empty() {
+        return Ok(());
+    }
+
+    let remove_one = |(area, name, is_dir): &(Option<Area>, Name, bool)| -> io::Result<()> {
+        let dir = match area {
+            Some(area) => home.root(*area),
+            None => &home.staging,
+        };
+        if *is_dir {
+            let child = fs.open_dir(dir, name)?;
             fs.set_dir_mode(&child, PRIVATE)?;
             unseal(fs, &child)?;
-            fs.remove_tree(dir, &name)?;
+            fs.remove_tree(dir, name)
         } else {
-            fs.unlink(dir, &name)?;
+            fs.unlink(dir, name)
         }
-        fs.sync_dir(dir)?;
+    };
+
+    if unique_remove.len() < 2 {
+        for item in &unique_remove {
+            remove_one(item)?;
+        }
+    } else {
+        let width = SWEEP_WORKERS.min(unique_remove.len());
+        let part = unique_remove.len().div_ceil(width);
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = unique_remove
+                .chunks(part)
+                .map(|chunk| scope.spawn(move || chunk.iter().try_for_each(remove_one)))
+                .collect();
+            let mut result = Ok(());
+            for worker in workers {
+                let removed = worker
+                    .join()
+                    .map_err(|_| io::Error::other("a sweep worker panicked"))?;
+                if result.is_ok() {
+                    result = removed;
+                }
+            }
+            result
+        })?;
     }
-    Ok(())
+    for item in &duplicate_remove {
+        remove_one(item)?;
+    }
+
+    let mut all_removed = unique_remove.iter().chain(duplicate_remove.iter());
+    let mut post_sync = Vec::new();
+    if all_removed.clone().any(|(area, _, _)| area.is_none()) {
+        post_sync.push(&home.staging);
+    }
+    if all_removed
+        .clone()
+        .any(|(area, _, _)| *area == Some(Area::Shared))
+    {
+        post_sync.push(home.root(Area::Shared));
+    }
+    if all_removed.any(|(area, _, _)| *area == Some(Area::Private)) {
+        post_sync.push(home.root(Area::Private));
+    }
+    fs.sync_dirs(&post_sync)
 }
 
 /// Give the owner back the write bit of every directory below `dir`: an
@@ -437,6 +514,53 @@ pub fn seal<F: Fs>(
 ) -> Result<Sealed<F::Dir>, StoreError> {
     let result = sealed(&staged.root, expected, fs);
     finish_seal(staged, result, home, fs)
+}
+
+/// Harden a staged tree (`fchmod` + `sync_files` + `sync_dirs` + root sync)
+/// and verify its precomputed tree digest without yet constructing [`Sealed`]
+/// or publishing it (`#860`). The coordinator finishes with [`seal_hardened`]
+/// in plan order (or [`abandon`] if an earlier step failed).
+pub(crate) fn harden_staged<F: Fs>(
+    staged: Staged<F::Dir>,
+    actual: Sha256,
+    expected: Option<&Sha256>,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<(Staged<F::Dir>, Sha256), StoreError> {
+    if let Some(&expected) = expected
+        && expected != actual
+    {
+        abandon(staged, home, fs);
+        return Err(StoreError::TreeDigest {
+            expected,
+            actual,
+            via: None,
+        });
+    }
+    if let Err(error) = harden(fs, &staged.root).and_then(|()| fs.sync_dir(&staged.root)) {
+        abandon(staged, home, fs);
+        return Err(error.into());
+    }
+    Ok((staged, actual))
+}
+
+/// Promote a staged tree already hardened and digest-checked by
+/// [`harden_staged`] into a [`Sealed`] ready for immediate publication (`#860`).
+pub(crate) fn seal_hardened<D>(staged: Staged<D>, digest: Sha256) -> Sealed<D> {
+    Sealed { staged, digest }
+}
+
+/// [`seal`], using a tree digest computed in-flight while unpacking so files
+/// are not re-read from disk to hash them (`#860`).
+pub(crate) fn seal_with_digest<F: Fs>(
+    staged: Staged<F::Dir>,
+    actual: Sha256,
+    expected: Option<&Sha256>,
+    home: &Home<F::Dir>,
+    fs: &F,
+) -> Result<Sealed<F::Dir>, StoreError> {
+    let (staged, digest) = harden_staged(staged, actual, expected, home, fs)?;
+    Ok(seal_hardened(staged, digest))
 }
 
 /// No admitted link: harden without hashing the entire multi-GiB prefix tree
@@ -496,32 +620,110 @@ fn sealed<F: Fs>(root: &F::Dir, expected: Option<&Sha256>, fs: &F) -> Result<Sha
 const SYNC_BATCH: usize = 256;
 
 /// Exact modes, then the barrier, children first: a mode is on disk before
-/// the object has its name. The files' barriers are taken in batches
-/// ([`Fs::sync_files`], #770), each before `harden` returns, so before the
-/// caller's barrier of the root and before the rename.
+/// the object has its name. Both files (`Fs::sync_files`, #770) and interior
+/// directories (`Fs::sync_dirs`, #860) are synced in depth-ordered batches
+/// before `harden` returns, so before the caller's barrier of the root and
+/// before the rename.
 fn harden<F: Fs>(fs: &F, dir: &F::Dir) -> io::Result<()> {
-    let mut batch = Vec::new();
-    harden_into(fs, dir, &mut batch)?;
-    fs.sync_files(&batch)
+    let file_limit = fs.sync_batch_limit().clamp(1, SYNC_BATCH);
+    let dir_limit = if fs.sync_batch_limit() <= 2 {
+        1
+    } else {
+        fs.sync_batch_limit().min(SYNC_BATCH)
+    };
+    let mut files = Vec::new();
+    let mut dirs_by_depth: Vec<Vec<F::Dir>> = Vec::new();
+    let mut dirs_count = 0usize;
+    harden_into(
+        fs,
+        dir,
+        0,
+        file_limit,
+        dir_limit,
+        &mut files,
+        &mut dirs_by_depth,
+        &mut dirs_count,
+    )?;
+    if !files.is_empty() {
+        fs.sync_files(&files)?;
+    }
+    flush_harden_dirs(fs, &mut dirs_by_depth, &mut dirs_count)
 }
 
-fn harden_into<F: Fs>(fs: &F, dir: &F::Dir, batch: &mut Vec<F::File>) -> io::Result<()> {
+fn flush_harden_dirs<F: Fs>(
+    fs: &F,
+    dirs_by_depth: &mut [Vec<F::Dir>],
+    dirs_count: &mut usize,
+) -> io::Result<()> {
+    for bucket in dirs_by_depth.iter_mut().rev() {
+        if bucket.is_empty() {
+            continue;
+        }
+        let refs: Vec<&F::Dir> = bucket.iter().collect();
+        fs.sync_dirs(&refs)?;
+        bucket.clear();
+    }
+    *dirs_count = 0;
+    Ok(())
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "bounded recursive directory traversal passing shared file/dir sync batches"
+)]
+fn harden_into<F: Fs>(
+    fs: &F,
+    dir: &F::Dir,
+    depth: usize,
+    file_limit: usize,
+    dir_limit: usize,
+    files: &mut Vec<F::File>,
+    dirs_by_depth: &mut Vec<Vec<F::Dir>>,
+    dirs_count: &mut usize,
+) -> io::Result<()> {
     for name in fs.read_dir(dir)? {
         match fs.metadata(dir, &name)?.kind {
             ObjectKind::File => {
                 let (file, meta) = fs.open_file_with_metadata(dir, &name)?;
                 let executable = meta.permissions.bits() & 0o111 != 0;
                 fs.set_mode(&file, if executable { EXECUTABLE } else { FILE })?;
-                batch.push(file);
-                if batch.len() >= SYNC_BATCH {
-                    fs.sync_files(batch)?;
-                    batch.clear();
+                files.push(file);
+                if files.len() >= file_limit {
+                    fs.sync_files(files)?;
+                    files.clear();
                 }
             }
             ObjectKind::Dir => {
                 let child = fs.open_dir(dir, &name)?;
-                harden_into(fs, &child, batch)?;
-                close(fs, &child)?;
+                harden_into(
+                    fs,
+                    &child,
+                    depth.saturating_add(1),
+                    file_limit,
+                    dir_limit,
+                    files,
+                    dirs_by_depth,
+                    dirs_count,
+                )?;
+                fs.set_dir_mode(&child, DIRECTORY)?;
+                if dir_limit <= 1 {
+                    fs.sync_dir(&child)?;
+                } else {
+                    if dirs_by_depth.len() <= depth {
+                        dirs_by_depth.resize_with(depth.saturating_add(1), Vec::new);
+                    }
+                    if let Some(bucket) = dirs_by_depth.get_mut(depth) {
+                        bucket.push(child);
+                        *dirs_count = dirs_count.saturating_add(1);
+                    }
+                    if *dirs_count >= dir_limit {
+                        if !files.is_empty() {
+                            fs.sync_files(files)?;
+                            files.clear();
+                        }
+                        flush_harden_dirs(fs, dirs_by_depth, dirs_count)?;
+                    }
+                }
             }
             // A link has no mode of its own; `tree::digest` refused the rest.
             ObjectKind::Symlink | ObjectKind::Other => {}
@@ -599,6 +801,124 @@ pub fn name_beside<F: Fs>(
             Ok(digest)
         }
         Err(error) => Err(error.into()),
+    }
+}
+
+/// Publish a batch of beside-staged single-entry trees whose files have
+/// already been mode-fixed and synced (`#860`): closes every staged root
+/// `0o555`, syncs all staged roots in one `Fs::sync_dirs` round, renames all
+/// into `store/` / `private/`, and syncs `sync_roots` once via the proved
+/// Ring 0 `fs_plan::publish_beside_batch_plan`.
+///
+/// On a rare `AlreadyExists` race (a concurrent process published one of the
+/// same digests), finishes the remaining staged trees individually and syncs
+/// both roots.
+pub(crate) fn publish_beside_batch<F: Fs>(
+    items: Vec<(Staged<F::Dir>, Area, Sha256)>,
+    home: &Home<F::Dir>,
+    fs: &F,
+    sync_roots: bool,
+) -> Result<(), StoreError> {
+    if items.is_empty() {
+        if sync_roots {
+            fs.sync_dirs(&[home.store(), home.private()])?;
+        }
+        return Ok(());
+    }
+    for (staged, area, _) in &items {
+        if staged.beside != Some(*area) {
+            for (item, _, _) in items {
+                abandon(item, home, fs);
+            }
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "a tree is named only in the root it was staged beside",
+            )
+            .into());
+        }
+    }
+    let mut slots = Slots::new();
+    let store_slot = slots.push_dir(home.store())?;
+    let private_slot = slots.push_dir(home.private())?;
+    let mut plan_items = Vec::with_capacity(items.len());
+    for (staged, area, digest) in &items {
+        let root_slot = match area {
+            Area::Shared => store_slot,
+            Area::Private => private_slot,
+        };
+        let staged_slot = slots.push_dir(&staged.root)?;
+        let staged_name = slots.push_name(staged.name.clone())?;
+        let target_name = slots.push_name(digest.name()?)?;
+        plan_items.push(fs_plan::PublishBesideItem {
+            root_dir: root_slot,
+            staged_dir: staged_slot,
+            staged_name,
+            target_name,
+        });
+    }
+    let root_sync_slots: Vec<fs_plan::DirSlot> = if sync_roots {
+        vec![store_slot, private_slot]
+    } else {
+        Vec::new()
+    };
+    let ops = fs_plan::publish_beside_batch_plan(&plan_items, &root_sync_slots);
+    match fs_exec::run(fs, &ops, &[store_slot, private_slot], &mut slots) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            // Loop 0 (`SetDirMode 0o555`) and Loop 1 (`SyncDir`) ran before
+            // Loop 2 (`RenameNoReplace`), so every staged dir is already closed
+            // and synced. Finish any staged dir still at its `.staged-N` name.
+            let mut result: Result<(), StoreError> = Ok(());
+            for (staged, area, digest) in items {
+                let root = home.root(area);
+                if fs.metadata(root, &staged.name).is_err() {
+                    continue;
+                }
+                let target = match digest.name() {
+                    Ok(name) => name,
+                    Err(err) => {
+                        let _ = fs.set_dir_mode(&staged.root, PRIVATE);
+                        abandon(staged, home, fs);
+                        if result.is_ok() {
+                            result = Err(err.into());
+                        }
+                        continue;
+                    }
+                };
+                match fs.rename_noreplace(root, &staged.name, root, &target) {
+                    Ok(()) => {}
+                    Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                        let _ = fs.set_dir_mode(&staged.root, PRIVATE);
+                        abandon(staged, home, fs);
+                        if let Err(err) = present(&digest, area, home, fs)
+                            && result.is_ok()
+                        {
+                            result = Err(err.into());
+                        }
+                    }
+                    Err(err) => {
+                        let _ = fs.set_dir_mode(&staged.root, PRIVATE);
+                        abandon(staged, home, fs);
+                        if result.is_ok() {
+                            result = Err(err.into());
+                        }
+                    }
+                }
+            }
+            if sync_roots {
+                fs.sync_dirs(&[home.store(), home.private()])?;
+            }
+            result
+        }
+        Err(error) => {
+            for (staged, area, _) in items {
+                if fs.metadata(home.root(area), &staged.name).is_ok() {
+                    let _ = fs.set_dir_mode(&staged.root, PRIVATE);
+                    abandon(staged, home, fs);
+                }
+            }
+            Err(error.into())
+        }
     }
 }
 
@@ -721,6 +1041,12 @@ pub struct Hashed(Sha256);
 impl Hashed {
     pub fn of(bytes: &[u8]) -> Self {
         Self(Sha256::of(bytes))
+    }
+
+    /// Stream-hash an open file in bounded chunks without reading the archive
+    /// whole into RAM (`#860`).
+    pub fn of_file<F: FsRead>(fs: &F, file: &F::File) -> io::Result<Self> {
+        Ok(Self(Sha256::of_file(fs, file)?))
     }
 
     pub fn digest(&self) -> Sha256 {

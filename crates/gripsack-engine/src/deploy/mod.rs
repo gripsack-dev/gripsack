@@ -214,6 +214,8 @@ impl Staged {
 pub struct Converging {
     from: u64,
     to: u64,
+    /// True when recovered from an existing `pending` marker on disk (`#860`).
+    recovered: bool,
 }
 
 /// One warning of a convergence.
@@ -356,7 +358,14 @@ pub fn recover<F: Fs, S: Spawn, G, L: Locks>(
             if from == 0 && commit::current(caps.fs, &layout.dir)?.is_none() {
                 commit::point(caps.fs, &layout.dir, to)?;
             }
-            converge(Converging { from, to }, caps)?
+            converge(
+                Converging {
+                    from,
+                    to,
+                    recovered: true,
+                },
+                caps,
+            )?
         }
     };
     // What a killed stage or `Keep` left under `staging/`, a copy of a
@@ -403,7 +412,15 @@ pub fn converge_observed<F: Fs, S: Spawn>(
         number => Some(read_generation(caps.fs, &layout.generations, number)?),
     };
     let to = read_generation(caps.fs, &layout.generations, converging.to)?;
-    let report = interpret::run(caps, &layout, from.as_ref(), &to, converging.to, task)?;
+    let report = interpret::run(
+        caps,
+        &layout,
+        from.as_ref(),
+        &to,
+        converging.to,
+        converging.recovered,
+        task,
+    )?;
     Ok((
         Settled {
             current: Some(converging.to),

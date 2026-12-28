@@ -10,11 +10,11 @@ use super::helper::{Helper, HelperError};
 use super::records::LockedPackage;
 use crate::fetch::download::{Fetch, bare_name};
 use crate::fetch::limits::FetchLimits;
-use crate::fetch::unpack;
-use crate::port::{Fs, Name, Spawn, Spool};
+use crate::fetch::{unpack, workers};
+use crate::port::{Fs, FsReader, Name, Spawn, Spool};
 use crate::store::object::{self, Hashed, Staged};
-use crate::store::{Area, Home, Sha256, StoreError};
-use std::io::{self, Cursor};
+use crate::store::{Area, Home, Sha256, StoreError, tree};
+use std::io;
 use std::path::Path;
 
 #[derive(Debug, thiserror::Error)]
@@ -66,19 +66,16 @@ pub struct Package {
     pub tree: Sha256,
 }
 
-/// An archive whose bytes hashed to the digest the lock names. Only
-/// [`verified`] builds one.
-struct Verified {
-    hashed: Hashed,
-    bytes: Vec<u8>,
-}
-
-/// The file the helper wrote for `fetch` in `dir`, when its bytes are the
-/// ones the lock names (`E0301` otherwise).
-fn verified<F: Fs>(fs: &F, dir: &F::Dir, fetch: &Fetch) -> Result<Verified, PackageError> {
+/// Stream-verify one downloaded Conda archive via `Hashed::of_file` without
+/// reading the archive whole into RAM (`#860`).
+fn verify_one<F: Fs>(
+    fetch: &Fetch,
+    downloads: &F::Dir,
+    fs: &F,
+) -> Result<(Hashed, u64), PackageError> {
     let name = Name::new(fetch.sha256().to_string()).map_err(io::Error::from)?;
-    let bytes = match fs.read(dir, &name) {
-        Ok(bytes) => bytes,
+    let (file, meta) = match fs.open_file_with_metadata(downloads, &name) {
+        Ok(opened) => opened,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             return Err(PackageError::Missing {
                 url: fetch.url().to_owned(),
@@ -86,7 +83,7 @@ fn verified<F: Fs>(fs: &F, dir: &F::Dir, fetch: &Fetch) -> Result<Verified, Pack
         }
         Err(error) => return Err(error.into()),
     };
-    let hashed = Hashed::of(&bytes);
+    let hashed = Hashed::of_file(fs, &file)?;
     if hashed.digest() != fetch.sha256() {
         return Err(StoreError::DownloadDigest {
             url: fetch.url().to_owned(),
@@ -96,48 +93,158 @@ fn verified<F: Fs>(fs: &F, dir: &F::Dir, fetch: &Fetch) -> Result<Verified, Pack
         }
         .into());
     }
-    Ok(Verified { hashed, bytes })
+    Ok((hashed, meta.len))
 }
 
-/// Extract one verified archive into its Package object.
-fn extract<F: Fs, S: ?Sized, P: Spool>(
-    archive: Verified,
-    fetch: &Fetch,
-    caps: &PackageCaps<'_, F, S, P>,
-) -> Result<Package, PackageError> {
-    let staged = object::stage(caps.home, caps.fs)?;
-    let unpacked = unpack::unpack_conda(
-        caps.fs,
-        staged.root(),
-        caps.spool,
-        &mut Cursor::new(archive.bytes),
-        &bare_name(fetch.url()),
-        caps.limits,
-    );
-    if let Err(error) = unpacked {
-        object::abandon(staged, caps.home, caps.fs);
-        return Err(StoreError::from(error).into());
+struct ExtractCtx<'a, F: Fs, P: Spool> {
+    fs: &'a F,
+    spool: &'a P,
+    home: &'a Home<F::Dir>,
+    limits: FetchLimits,
+}
+
+impl<F: Fs, P: Spool> Clone for ExtractCtx<'_, F, P> {
+    fn clone(&self) -> Self {
+        *self
     }
-    let sealed = object::seal(staged, None, caps.home, caps.fs)?;
-    let tree = object::publish_package(sealed, &archive.hashed, caps.home, caps.fs)?;
+}
+
+impl<F: Fs, P: Spool> Copy for ExtractCtx<'_, F, P> {}
+
+/// Extract, seal (using in-flight tree digesting), and publish one already
+/// SHA-256-verified Conda archive from `downloads` (`#860`).
+fn extract_verified<F: Fs, P: Spool>(
+    fetch: &Fetch,
+    hashed: Hashed,
+    len: u64,
+    downloads: &F::Dir,
+    ctx: ExtractCtx<'_, F, P>,
+) -> Result<Package, PackageError> {
+    let name = Name::new(fetch.sha256().to_string()).map_err(io::Error::from)?;
+    let file = ctx.fs.open_file(downloads, &name)?;
+    let mut reader = FsReader::new(ctx.fs, file, len);
+    let staged = object::stage(ctx.home, ctx.fs)?;
+    let recorded = match unpack::unpack_conda_recorded(
+        ctx.fs,
+        staged.root(),
+        ctx.spool,
+        &mut reader,
+        &bare_name(fetch.url()),
+        ctx.limits,
+    ) {
+        Ok(entries) => entries,
+        Err(error) => {
+            object::abandon(staged, ctx.home, ctx.fs);
+            return Err(StoreError::from(error).into());
+        }
+    };
+    let tree_digest = tree::digest_of(recorded);
+    let sealed = object::seal_with_digest(staged, tree_digest, None, ctx.home, ctx.fs)?;
+    let published_tree = object::publish_package(sealed, &hashed, ctx.home, ctx.fs)?;
     Ok(Package {
-        archive: archive.hashed.digest(),
-        tree,
+        archive: hashed.digest(),
+        tree: published_tree,
     })
 }
 
-/// Hash what the helper wrote into `downloads`, all of it before anything
-/// is extracted, then extract each archive.
+/// Stream-hash downloaded Conda archives first, then extract and publish every
+/// verified archive before any first mismatch in bounded parallel worker
+/// windows (`STORE-8`, `#860`).
 fn admit<F: Fs, S: ?Sized, P: Spool>(
     wanted: &[Fetch],
     downloads: &Staged<F::Dir>,
     caps: &PackageCaps<'_, F, S, P>,
 ) -> Result<Vec<Package>, PackageError> {
-    let mut made = Vec::with_capacity(wanted.len());
-    for fetch in wanted {
-        // One archive in memory at a time (`FsRead` reads a file whole).
-        let archive = verified(caps.fs, downloads.root(), fetch)?;
-        made.push(extract(archive, fetch, caps)?);
+    let ctx = ExtractCtx {
+        fs: caps.fs,
+        spool: caps.spool,
+        home: caps.home,
+        limits: caps.limits,
+    };
+    let root = downloads.root();
+
+    // Phase 1: stream-verify SHA-256 of every downloaded file in parallel.
+    let mut verified_prefix: Vec<(&Fetch, Hashed, u64)> = Vec::with_capacity(wanted.len());
+    let mut first_verify_err: Option<PackageError> = None;
+    for window in wanted.chunks(workers::WINDOW) {
+        let checked: Vec<Result<(Hashed, u64), PackageError>> = if window.len() < 2 {
+            window
+                .iter()
+                .map(|fetch| verify_one(fetch, root, ctx.fs))
+                .collect()
+        } else {
+            std::thread::scope(
+                |scope| -> io::Result<Vec<Result<(Hashed, u64), PackageError>>> {
+                    let mut handles = Vec::with_capacity(window.len());
+                    for fetch in window {
+                        let worker = workers::start(scope, move || verify_one(fetch, root, ctx.fs));
+                        handles.push((fetch, worker));
+                    }
+                    let mut out = Vec::with_capacity(window.len());
+                    for (fetch, handle) in handles {
+                        let res = match handle {
+                            Ok(join) => join
+                                .join()
+                                .map_err(|_| io::Error::other("conda verify worker panicked"))?,
+                            Err(_) => verify_one(fetch, root, ctx.fs),
+                        };
+                        out.push(res);
+                    }
+                    Ok(out)
+                },
+            )?
+        };
+        for (fetch, res) in window.iter().zip(checked) {
+            match res {
+                Ok((hashed, len)) => verified_prefix.push((fetch, hashed, len)),
+                Err(error) => {
+                    first_verify_err = Some(error);
+                    break;
+                }
+            }
+        }
+        if first_verify_err.is_some() {
+            break;
+        }
+    }
+
+    // Phase 2: extract, seal, and publish the verified prefix in parallel.
+    let mut made = Vec::with_capacity(verified_prefix.len());
+    for window in verified_prefix.chunks(workers::WINDOW) {
+        let extracted: Vec<Result<Package, PackageError>> = if window.len() < 2 {
+            window
+                .iter()
+                .map(|&(fetch, hashed, len)| extract_verified(fetch, hashed, len, root, ctx))
+                .collect()
+        } else {
+            std::thread::scope(|scope| -> io::Result<Vec<Result<Package, PackageError>>> {
+                let mut handles = Vec::with_capacity(window.len());
+                for &(fetch, hashed, len) in window {
+                    let worker = workers::start(scope, move || {
+                        extract_verified(fetch, hashed, len, root, ctx)
+                    });
+                    handles.push((fetch, hashed, len, worker));
+                }
+                let mut out = Vec::with_capacity(window.len());
+                for (fetch, hashed, len, handle) in handles {
+                    let res = match handle {
+                        Ok(join) => join
+                            .join()
+                            .map_err(|_| io::Error::other("conda package worker panicked"))?,
+                        Err(_) => extract_verified(fetch, hashed, len, root, ctx),
+                    };
+                    out.push(res);
+                }
+                Ok(out)
+            })?
+        };
+        for res in extracted {
+            made.push(res?);
+        }
+    }
+
+    if let Some(error) = first_verify_err {
+        return Err(error);
     }
     Ok(made)
 }

@@ -162,6 +162,34 @@ fn prepare_repodata_cache<F: Fs>(fs: &F, state: &Path) -> Option<PathBuf> {
     Some(state.join("cache").join("conda-repodata"))
 }
 
+/// Open or create `$GRIPSACK_HOME/cache/package-trees` (`0700`) for advisory
+/// archive-sha256 -> tree-sha256 caching so repeated prefix builds skip
+/// re-hashing immutable cached Package objects (`#860`).
+fn package_tree_cache<F: Fs>(fs: &F, state: &Path) -> Option<F::Dir> {
+    let mut reached = crate::workspace::reach(fs, state).ok()?;
+    let root = reached.dirs.pop()?;
+    let cache = crate::store::private_dir(fs, &root, &Name::new("cache").ok()?).ok()?;
+    crate::store::private_dir(fs, &cache, &Name::new("package-trees").ok()?).ok()
+}
+
+fn read_cached_tree<F: FsRead>(fs: &F, cache: &F::Dir, archive: Sha256) -> Option<Sha256> {
+    let name = archive.name().ok()?;
+    let bytes = fs.read(cache, &name).ok()?;
+    let text = std::str::from_utf8(&bytes).ok()?.trim();
+    Sha256::from_hex(text)
+}
+
+fn write_cached_tree<F: Fs>(fs: &F, cache: &F::Dir, archive: Sha256, tree: Sha256) {
+    let Ok(name) = archive.name() else { return };
+    if fs.metadata(cache, &name).is_ok() {
+        return;
+    }
+    let perms = crate::port::Permissions::new(0o600);
+    if let Ok(mut file) = fs.create_file(cache, &name, perms) {
+        let _ = fs.write(&mut file, format!("{tree}\n").as_bytes());
+    }
+}
+
 /// The `X.Y` of the solve's `python`, for `noarch: python` packages.
 fn python(packages: &[LockedPackage]) -> Option<String> {
     let python = packages.iter().find(|package| package.name == "python")?;
@@ -215,15 +243,29 @@ pub fn ensure_prefix<F: Fs, N: Net, P: Spool>(
     } else {
         Vec::new()
     };
+    let tree_cache = package_tree_cache(fs, caps.state);
+    if let Some(cache) = &tree_cache {
+        for package in &made {
+            write_cached_tree(fs, cache, package.archive, package.tree);
+        }
+    }
     let parts: Vec<Part<'_>> = packages
         .iter()
-        .map(|package| Part {
-            name: &package.name,
-            archive: package.sha256,
-            tree: made
+        .map(|package| {
+            let tree = made
                 .iter()
                 .find(|made| made.archive == package.sha256)
-                .map(|made| made.tree),
+                .map(|made| made.tree)
+                .or_else(|| {
+                    tree_cache
+                        .as_ref()
+                        .and_then(|cache| read_cached_tree(fs, cache, package.sha256))
+                });
+            Part {
+                name: &package.name,
+                archive: package.sha256,
+                tree,
+            }
         })
         .collect();
     let store = caps.state.join("store");

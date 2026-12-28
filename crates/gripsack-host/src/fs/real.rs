@@ -321,6 +321,34 @@ impl Fs for RealFs {
         Ok(rustix::fs::fsync(&dir.0)?)
     }
 
+    fn sync_dirs(&self, dirs: &[&RealDir]) -> io::Result<()> {
+        // assume: A2. Concurrent directory fsyncs share journal commits (#860),
+        // mirroring RealFs::sync_files (#770).
+        if dirs.len() < 2 {
+            return dirs.iter().try_for_each(|dir| self.sync_dir(dir));
+        }
+        let width = SYNC_WORKERS.min(dirs.len());
+        let part = dirs.len().div_ceil(width);
+        std::thread::scope(|scope| {
+            let workers: Vec<_> = dirs
+                .chunks(part)
+                .map(|chunk| {
+                    scope.spawn(move || chunk.iter().try_for_each(|dir| rustix::fs::fsync(&dir.0)))
+                })
+                .collect();
+            let mut result = Ok(());
+            for worker in workers {
+                let synced = worker
+                    .join()
+                    .map_err(|_| io::Error::other("a sync worker panicked"))?;
+                if result.is_ok() {
+                    result = synced.map_err(io::Error::from);
+                }
+            }
+            result
+        })
+    }
+
     fn rename(
         &self,
         from_dir: &RealDir,
