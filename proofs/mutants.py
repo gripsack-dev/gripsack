@@ -536,6 +536,13 @@ MUTANTS = (
            "        Action::Drift => report(state, turn.dest, Note::Drift, Then::Next),",
            "        Action::Drift => splice(state, turn.dest, Cut::Upsert),",
            ("Gripsack.Kernel.Converge.step_writes_as_decided",)),
+    # DEP-51: the machine leaves a destination for the end of the list, skipping
+    # every destination after it
+    Mutant("converge-skips-a-destination", "converge.rs",
+           "        let next = state.next + 1;\n        enter(Converge { next, ..state })",
+           "        let next = state.work.len();\n        enter(Converge { next, ..state })",
+           ("Gripsack.Kernel.Converge.step_visits_each",
+            "Gripsack.Kernel.Converge.step_records_before_leaving")),
     # an object is renamed over instead of exchanged out
     Mutant("create-over-an-object", "converge.rs",
            "    if absent(live) {\n        (set(state, Phase::Creating), Command::Create(dest, fill))",
