@@ -156,13 +156,20 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         (completed.manifest, completed.lock)
     };
     let selected = selected(selected_env).map_err(Report::one)?;
-    let facts = env::host_facts(caps.fs, caps.host, &lock);
+    let facts = env::host_facts_for(caps.fs, caps.host, &manifest, &lock, selected.as_ref());
     let environment = resolve::resolve(&manifest, &lock, selected.as_ref(), &facts)?;
     let (Some(location), Some(state_locks)) = (state::location(caps.host), &caps.state) else {
         return Err(no_state());
     };
-    let mirrors = lock::machine_mirrors(caps.fs, caps.host)?;
-    let outcome = env::open_state(caps.fs, &location).and_then(|state| {
+    let state = env::open_state(caps.fs, &location).map_err(|error| failure(&error))?;
+    // Skip parsing the current home generation manifest for download mirrors
+    // when every object and `envs/DIGEST` is already present (#864).
+    let mirrors = if env::prepare::is_warm(&environment, &state, caps.fs, &found.path) {
+        Vec::new()
+    } else {
+        lock::machine_mirrors(caps.fs, caps.host)?
+    };
+    let outcome = (|| -> Result<(), EnvError> {
         let sync = SyncCaps {
             progress: Default::default(),
             fs: caps.fs,
@@ -202,7 +209,7 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         let started: Result<Infallible, EnvError> =
             env::run(&environment, command, &place, caps.host, &launch);
         started.map(|never| match never {})
-    });
+    })();
     match outcome {
         Ok(()) => Ok(Outcome::Done),
         Err(error) => Err(failure(&error)),

@@ -65,16 +65,20 @@ fn first_candidate(names: &[Name]) -> u64 {
 }
 
 /// Create the root file of a new process, exclusively, and write it.
-fn write<F: Fs>(fs: &F, roots: &F::Dir, text: &str) -> io::Result<Name> {
-    let first = first_candidate(&fs.read_dir(roots)?);
+///
+/// Process roots carry no crash-durability requirement (#864): a process root's
+/// liveness depends solely on its held kernel `flock`, which power loss
+/// terminates along with the process (and post-reboot `gc` unconditionally
+/// reaps unlocked files in `roots/processes/`). Skipping `sync_file` and
+/// `sync_dir` removes two physical disk barriers from every `grip run`.
+fn write<F: Fs>(fs: &F, roots: &F::Dir, names: &[Name], text: &str) -> io::Result<Name> {
+    let first = first_candidate(names);
     for number in first..=u64::MAX {
         let name = Name::new(number.to_string())?;
         match fs.create_file(roots, &name, FILE) {
             Ok(mut file) => {
                 fs.write(&mut file, text.as_bytes())?;
                 fs.set_mode(&file, FILE)?;
-                fs.sync_file(&file)?;
-                fs.sync_dir(roots)?;
                 return Ok(name);
             }
             // Another launcher took the number.
@@ -84,6 +88,11 @@ fn write<F: Fs>(fs: &F, roots: &F::Dir, text: &str) -> io::Result<Name> {
     }
     Err(io::Error::other("roots/processes/ has no free name"))
 }
+
+/// Opportunistically reap unlocked dead entries when `roots/processes/` grows
+/// past `REAP_THRESHOLD`, keeping directory scans O(concurrent processes)
+/// without adding extra lock probes on normal runs (#864).
+const REAP_THRESHOLD: usize = 32;
 
 /// Step 3 of the launch protocol: write the root of `prepared` and take its
 /// lock. The caller holds the store lock, shared, so `gc` is not reading the
@@ -99,7 +108,16 @@ pub fn pin<F: Fs, L: Locks>(
     fs: &F,
     locks: &L,
 ) -> io::Result<ProcessRoot<L::Guard>> {
-    let name = write(fs, state.roots(), &text(prepared))?;
+    let dir = state.roots();
+    let names = fs.read_dir(dir)?;
+    if names.len() >= REAP_THRESHOLD {
+        for stale in &names {
+            if let Ok(false) = locks.held(stale) {
+                let _ = fs.unlink(dir, stale);
+            }
+        }
+    }
+    let name = write(fs, dir, &names, &text(prepared))?;
     let guard = locks.exclusive(&name)?;
     Ok(ProcessRoot { name, guard })
 }

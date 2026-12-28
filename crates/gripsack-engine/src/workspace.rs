@@ -162,30 +162,34 @@ fn follow<F: FsRead>(
                 let Some(current) = reached.dirs.last() else {
                     return Err(not_a_directory());
                 };
-                match fs.metadata(current, &name)?.kind {
-                    ObjectKind::Dir => {
-                        let dir = fs.open_dir(current, &name)?;
+                match fs.open_dir(current, &name) {
+                    Ok(dir) => {
                         reached.dirs.push(dir);
                         reached.names.push(name);
                     }
-                    ObjectKind::Symlink => {
-                        // Before the first expansion, pending is exactly the
-                        // suffix of the supplied path after the link.
-                        after_first_link.get_or_insert(pending.len());
-                        links = links.saturating_add(1);
-                        if links > LINKS {
-                            return Err(io::Error::new(
-                                io::ErrorKind::InvalidInput,
-                                "too many links to follow",
-                            ));
+                    Err(open_err) => match fs.metadata(current, &name)?.kind {
+                        ObjectKind::Symlink => {
+                            // Before the first expansion, pending is exactly the
+                            // suffix of the supplied path after the link.
+                            after_first_link.get_or_insert(pending.len());
+                            links = links.saturating_add(1);
+                            if links > LINKS {
+                                return Err(io::Error::new(
+                                    io::ErrorKind::InvalidInput,
+                                    "too many links to follow",
+                                ));
+                            }
+                            let target = fs.read_link(current, &name)?;
+                            parts(&target)
+                                .into_iter()
+                                .rev()
+                                .for_each(|part| pending.push_front(part));
                         }
-                        let target = fs.read_link(current, &name)?;
-                        parts(&target)
-                            .into_iter()
-                            .rev()
-                            .for_each(|part| pending.push_front(part));
-                    }
-                    ObjectKind::File | ObjectKind::Other => return Err(not_a_directory()),
+                        ObjectKind::Dir => return Err(open_err),
+                        ObjectKind::File | ObjectKind::Other => {
+                            return Err(not_a_directory());
+                        }
+                    },
                 }
             }
         }

@@ -19,15 +19,15 @@
 //!   generation, its mode, the layer of the workspace that supplies it, what
 //!   it displaced, and the records kept from it.
 
-use super::deploy::{failure, home_of, home_plan, no_state};
-use super::{Told, load};
+use super::deploy::{failure, home_of, home_plan_loaded, no_state};
+use super::{Told, load, not_settled};
 use crate::exit::Outcome;
 use crate::output::Output;
 use gripsack_engine::deploy::generation::Generation;
 use gripsack_engine::deploy::interpret::{Kind, Record};
 use gripsack_engine::deploy::retained::{self, Captured};
 use gripsack_engine::deploy::{self, DeployError, Phase, stage};
-use gripsack_engine::lock::driver::{self, Request};
+use gripsack_engine::lock::driver::{self, Loaded, Request};
 use gripsack_engine::port::{FsRead, Host, Locks, Name};
 use gripsack_engine::state::{self, Listed, Overview, Reach};
 use gripsack_engine::workspace::{self, Scope};
@@ -198,17 +198,15 @@ fn kept(record: &Record, state: &Path, captured: &[Captured], verbose: bool) -> 
     }
 }
 
-/// What the lock of the home workspace says, and the workspace, when there
-/// is one.
-fn lock_line<F: FsRead>(
-    fs: &F,
-    found: Option<&workspace::Workspace<F::Dir>>,
-    start: &Path,
-) -> String {
-    let Some(found) = found else {
+/// What the lock of the home workspace says, from an already-loaded pair (#864).
+fn lock_line(loaded: Option<&Result<Loaded, Report>>) -> String {
+    let Some(loaded) = loaded else {
         return String::from("Workspace: none; `grip init --home DIR` makes one");
     };
-    match driver::pending(fs, found, start, &Request::Complete, &mut Sources::new()) {
+    let Ok(loaded) = loaded else {
+        return String::from("Lock: the workspace cannot be read; `grip check` says why");
+    };
+    match driver::pending_in(loaded, &Request::Complete) {
         Err(_) => String::from("Lock: the workspace cannot be read; `grip check` says why"),
         Ok(pending) if pending.is_empty() => String::from("Lock: it answers gripsack.toml"),
         Ok(pending) => {
@@ -225,21 +223,42 @@ fn lock_line<F: FsRead>(
 }
 
 /// Whether `apply` would change anything: one call of `PreviewPlan::preview`,
-/// as `plan --check` makes it.
+/// as `plan --check` makes it, reusing the already-loaded workspace files and
+/// current generation environment (#864).
 fn home_line<F: FsRead, L: Locks>(
     fs: &F,
     host: &Host,
     found: &workspace::Workspace<F::Dir>,
-    told: &Told,
-    location: &Path,
-    locks: &L,
+    loaded: &Result<Loaded, Report>,
+    current_env: Option<&str>,
+    locked: bool,
+    state: (&Path, &L),
 ) -> Result<String, Report> {
+    let (location, locks) = state;
     let home = home_of(host)?;
+    let Ok(loaded) = loaded else {
+        return Ok(String::from(
+            "Home: the workspace cannot be planned; `grip plan` says why",
+        ));
+    };
+    if locked && not_settled(&loaded.manifest, &loaded.lock).is_some() {
+        return Ok(String::from(
+            "Home: the workspace cannot be planned; `grip plan` says why",
+        ));
+    }
     // Its warnings are `plan`'s to say.
     let mut quiet = Vec::new();
     let mut sink = Vec::new();
     let mut out = Output::new(&mut quiet, &mut sink, crate::output::Terminal::default());
-    let Ok((plan, _, _)) = home_plan(fs, host, found, told, None, location, &mut out) else {
+    let Ok((plan, _, _)) = home_plan_loaded(
+        fs,
+        host,
+        found,
+        &loaded.manifest,
+        &loaded.lock,
+        current_env,
+        &mut out,
+    ) else {
         return Ok(String::from(
             "Home: the workspace cannot be planned; `grip plan` says why",
         ));
@@ -535,14 +554,29 @@ pub(super) fn status<F: FsRead, L: Locks>(
         out.line(&format!("{detail}: {}\n", path.display()));
     }
     let found = workspace::discover(fs, host, &told.start, Scope::Home).ok();
-    out.line(&format!("{}\n", lock_line(fs, found.as_ref(), &told.start)));
-    if let Some(found) = found.as_ref()
+    let loaded = found
+        .as_ref()
+        .map(|found| driver::load(fs, found, &told.start, &mut Sources::new()));
+    out.line(&format!("{}\n", lock_line(loaded.as_ref())));
+    if let (Some(found), Some(loaded)) = (found.as_ref(), loaded.as_ref())
         && !(overview
             .as_ref()
             .is_some_and(|o| matches!(o.phase, Phase::Converging { .. }))
             && !retained.other.is_empty())
     {
-        let line = home_line(fs, host, found, told, &location, locks)?;
+        let current_env = overview
+            .as_ref()
+            .and_then(|o| o.current.as_ref())
+            .and_then(|(_, generation)| generation.env.as_deref());
+        let line = home_line(
+            fs,
+            host,
+            found,
+            loaded,
+            current_env,
+            told.locked,
+            (&location, locks),
+        )?;
         out.line(&format!("{line}\n"));
     }
     let records = overview

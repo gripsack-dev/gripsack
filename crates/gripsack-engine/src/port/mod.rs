@@ -230,6 +230,23 @@ pub trait FsRead {
         Ok(())
     }
 
+    /// Positional read (`pread`) of up to `buf.len()` bytes starting at
+    /// `offset` (#864). Returns `0` at or past EOF.
+    fn read_at(&self, file: &Self::File, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        let all = self.read_file(file)?;
+        let Ok(start) = usize::try_from(offset) else {
+            return Ok(0);
+        };
+        let Some(slice) = all.get(start..) else {
+            return Ok(0);
+        };
+        let n = slice.len().min(buf.len());
+        if let (Some(dst), Some(src)) = (buf.get_mut(..n), slice.get(..n)) {
+            dst.copy_from_slice(src);
+        }
+        Ok(n)
+    }
+
     /// Open, read whole, close.
     fn read(&self, parent: &Self::Dir, name: &Name) -> io::Result<Vec<u8>> {
         let file = self.open_file(parent, name)?;
@@ -243,6 +260,85 @@ pub trait FsRead {
 
     /// The directory's entry names, sorted, without `.` and `..`.
     fn read_dir(&self, dir: &Self::Dir) -> io::Result<Vec<Name>>;
+}
+
+/// Buffered `Read + Seek` view over an open [`FsRead::File`] backed by
+/// [`FsRead::read_at`] (`pread`) so bounded header parsers (such as ELF
+/// classification) never read multi-hundred-MiB binaries into RAM (#864).
+pub struct FsReader<'a, F: FsRead> {
+    fs: &'a F,
+    file: F::File,
+    len: u64,
+    pos: u64,
+    buf_start: u64,
+    buf_len: usize,
+    buf: [u8; 4096],
+}
+
+impl<'a, F: FsRead> FsReader<'a, F> {
+    /// Wrap an already-opened file and its known length.
+    pub fn new(fs: &'a F, file: F::File, len: u64) -> Self {
+        Self {
+            fs,
+            file,
+            len,
+            pos: 0,
+            buf_start: 0,
+            buf_len: 0,
+            buf: [0u8; 4096],
+        }
+    }
+}
+
+impl<F: FsRead> io::Read for FsReader<'_, F> {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() || self.pos >= self.len {
+            return Ok(0);
+        }
+        let buf_end = self.buf_start.saturating_add(self.buf_len as u64);
+        if self.pos < self.buf_start || self.pos >= buf_end {
+            if out.len() >= self.buf.len() {
+                let n = self.fs.read_at(&self.file, self.pos, out)?;
+                self.pos = self.pos.saturating_add(n as u64);
+                return Ok(n);
+            }
+            let filled = self.fs.read_at(&self.file, self.pos, &mut self.buf)?;
+            self.buf_start = self.pos;
+            self.buf_len = filled;
+            if filled == 0 {
+                return Ok(0);
+            }
+        }
+        let offset = usize::try_from(self.pos.saturating_sub(self.buf_start)).unwrap_or(0);
+        let available = self.buf_len.saturating_sub(offset);
+        let n = available.min(out.len());
+        if let (Some(dst), Some(src)) = (
+            out.get_mut(..n),
+            self.buf.get(offset..offset.saturating_add(n)),
+        ) {
+            dst.copy_from_slice(src);
+        }
+        self.pos = self.pos.saturating_add(n as u64);
+        Ok(n)
+    }
+}
+
+impl<F: FsRead> io::Seek for FsReader<'_, F> {
+    fn seek(&mut self, from: io::SeekFrom) -> io::Result<u64> {
+        let next = match from {
+            io::SeekFrom::Start(offset) => Some(offset),
+            io::SeekFrom::End(delta) => self.len.checked_add_signed(delta),
+            io::SeekFrom::Current(delta) => self.pos.checked_add_signed(delta),
+        };
+        let Some(next) = next else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid seek to a negative or overflowing position",
+            ));
+        };
+        self.pos = next;
+        Ok(self.pos)
+    }
 }
 
 /// The write half of the filesystem port.

@@ -253,6 +253,7 @@ fn solve(channel: &Channel, specs: &[&str], glibc: &str) -> Request {
                 build: "0".into(),
             })
             .to_vec(),
+        cache_dir: None,
     })
 }
 
@@ -515,6 +516,7 @@ fn only_protocol_5_solve_and_download_are_served() {
         specs: vec!["tool".into()],
         platform: "osx-arm64".into(),
         virtual_packages: Vec::new(),
+        cache_dir: None,
     });
     let message = refused(run(&channel_free, true, scratch.path()));
     assert!(message.contains("only linux-64"), "{message}");

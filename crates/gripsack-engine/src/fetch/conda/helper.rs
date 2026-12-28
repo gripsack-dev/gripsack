@@ -160,12 +160,32 @@ impl<'a, S: Spawn + ?Sized> Helper<'a, S> {
         solve: &Solve,
         scratch: &Path,
     ) -> Result<Vec<SolvedPackage>, HelperError> {
+        self.solve_with_cache(attempt, solve, scratch, None)
+    }
+
+    /// [`Self::solve`] with an optional persistent repodata cache directory
+    /// (`$GRIPSACK_HOME/cache/conda-repodata`, mode `0700`; `#864`).
+    pub fn solve_with_cache(
+        &self,
+        attempt: u64,
+        solve: &Solve,
+        scratch: &Path,
+        cache_dir: Option<&Path>,
+    ) -> Result<Vec<SolvedPackage>, HelperError> {
+        let cache_dir = cache_dir
+            .map(|dir| {
+                dir.to_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| HelperError::Path(dir.to_owned()))
+            })
+            .transpose()?;
         let request = Request::Solve(SolveRequest {
             attempt,
             channels: solve.channels.clone(),
             specs: solve.specs.clone(),
             platform: PLATFORM.to_owned(),
             virtual_packages: solve.virtual_packages.clone(),
+            cache_dir,
         });
         match self.exchange(&request, scratch)? {
             Response::Solved(solved) if solved.attempt == attempt => Ok(solved.packages),

@@ -32,14 +32,33 @@ fn library_directories() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Read max `GLIBC_MAJOR.MINOR` directly from `libc.so.6`'s ELF `DT_VERDEF`
+/// (~20 µs, zero subprocess spawn; `#864`). Falls back to `/usr/bin/getconf`
+/// and `/usr/bin/ldd` when `libc.so.6` is absent or unreadable.
+fn glibc_from_libc() -> Option<(u32, u32)> {
+    for directory in GNU_LIBRARY_DIRECTORIES {
+        let candidate = Path::new(directory).join("libc.so.6");
+        let Ok(mut file) = std::fs::File::open(&candidate) else {
+            continue;
+        };
+        if let Some(version) = gripsack_engine::fetch::elf::max_glibc_verdef(&mut file) {
+            return Some(version);
+        }
+    }
+    None
+}
+
 /// Never run a probe from the caller's PATH or with its loader environment.
 fn glibc() -> Option<(u32, u32)> {
-    probe(
-        ["/usr/bin/getconf", "/bin/getconf"],
-        "GNU_LIBC_VERSION",
-        |line| version(line.strip_prefix("glibc ")?),
-    )
-    .or_else(|| probe(["/usr/bin/ldd", "/bin/ldd"], "--version", parse_ldd_line))
+    glibc_from_libc()
+        .or_else(|| {
+            probe(
+                ["/usr/bin/getconf", "/bin/getconf"],
+                "GNU_LIBC_VERSION",
+                |line| version(line.strip_prefix("glibc ")?),
+            )
+        })
+        .or_else(|| probe(["/usr/bin/ldd", "/bin/ldd"], "--version", parse_ldd_line))
 }
 
 fn probe(paths: [&str; 2], arg: &str, parse: fn(&str) -> Option<(u32, u32)>) -> Option<(u32, u32)> {
@@ -108,5 +127,18 @@ mod tests {
             host.var("PATH").map(|path| path.to_owned()),
             std::env::var_os("PATH")
         );
+    }
+
+    #[test]
+    fn elf_verdef_matches_getconf_when_both_are_present() {
+        let from_elf = glibc_from_libc();
+        let from_getconf = probe(
+            ["/usr/bin/getconf", "/bin/getconf"],
+            "GNU_LIBC_VERSION",
+            |line| version(line.strip_prefix("glibc ")?),
+        );
+        if from_elf.is_some() && from_getconf.is_some() {
+            assert_eq!(from_elf, from_getconf);
+        }
     }
 }

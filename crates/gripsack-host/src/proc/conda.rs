@@ -26,6 +26,7 @@ use std::convert::Infallible;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 /// The SHA-256 the helper of this release must have.
@@ -91,26 +92,58 @@ impl HelperSpawn {
 /// decides what may run. `unpinned` is a helper that runs whatever its
 /// bytes: the one `GRIPSACK_CONDA_HELPER` names in a development build,
 /// whose own helper was never measured. A release passes none.
-#[derive(Debug, Clone)]
+///
+/// The sealed `memfd` image is cached once per path via `OnceLock` (#864),
+/// avoiding redundant ~20 MiB reads, hashes, and `memfd` copies across multi-
+/// tool solves and downloads in one `grip` invocation.
+#[derive(Clone)]
 pub struct PinnedHelper {
     unpinned: Option<PathBuf>,
     limits: Limits,
+    cached: Arc<OnceLock<(PathBuf, HelperSpawn)>>,
+}
+
+impl std::fmt::Debug for PinnedHelper {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PinnedHelper")
+            .field("unpinned", &self.unpinned)
+            .field("limits", &self.limits)
+            .finish_non_exhaustive()
+    }
 }
 
 impl PinnedHelper {
     pub fn new(unpinned: Option<PathBuf>, limits: Limits) -> Self {
-        Self { unpinned, limits }
+        Self {
+            unpinned,
+            limits,
+            cached: Arc::new(OnceLock::new()),
+        }
     }
 }
 
 impl Spawn for PinnedHelper {
     fn run(&self, launch: &Launch) -> io::Result<Status> {
         let path = Path::new(&launch.program);
+        if let Some((cached_path, helper)) = self.cached.get()
+            && cached_path == path
+        {
+            return helper.run(launch);
+        }
         let expected = if self.unpinned.as_deref() == Some(path) {
             None
         } else {
             Some(pinned()?)
         };
+        let deadline = Instant::now() + self.limits.timeout;
+        let selected = HelperSpawn::select(path, expected, self.limits, deadline)?;
+        let _ = self.cached.set((path.to_owned(), selected));
+        if let Some((cached_path, helper)) = self.cached.get()
+            && cached_path == path
+        {
+            return helper.run(launch);
+        }
+        // Fallback if another path won the cache slot first.
         let deadline = Instant::now() + self.limits.timeout;
         HelperSpawn::select(path, expected, self.limits, deadline)?.run(launch)
     }

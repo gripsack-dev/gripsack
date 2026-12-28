@@ -813,6 +813,25 @@ impl FsRead for MemFs {
         })
     }
 
+    fn read_at(&self, file: &MemFile, offset: u64, buf: &mut [u8]) -> io::Result<usize> {
+        self.observe(None, |state| match state.node(file.ino) {
+            Node::File { data, .. } => {
+                let Ok(start) = usize::try_from(offset) else {
+                    return Ok(0);
+                };
+                let Some(slice) = data.get(start..) else {
+                    return Ok(0);
+                };
+                let n = slice.len().min(buf.len());
+                if let (Some(dst), Some(src)) = (buf.get_mut(..n), slice.get(..n)) {
+                    dst.copy_from_slice(src);
+                }
+                Ok(n)
+            }
+            _ => Err(Errno::ISDIR.into()),
+        })
+    }
+
     fn read_link(&self, parent: &MemDir, name: &Name) -> io::Result<PathBuf> {
         self.observe(Some(name), |state| {
             match state.node(state.lookup(parent.ino, name)?) {
