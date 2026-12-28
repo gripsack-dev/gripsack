@@ -635,12 +635,16 @@ impl<G> RepairGuard<G> {
         fs: &F,
     ) -> Result<bool, StoreError> {
         let digest = |sha: Sha256| Digest::from_bytes(*sha.as_bytes());
-        let measured = candidate.as_ref().map(|tree| digest(tree.digest));
-        match (
-            repair::decide(&digest(expected), measured.as_ref()),
-            candidate,
-        ) {
-            (repair::Decision::Exchange, Some(sealed)) => {
+        let facts = repair::RepairFacts {
+            is_private: false,
+            is_theirs: false,
+            is_leased: false,
+            is_deployed: true,
+            expected: digest(expected),
+            candidate: candidate.as_ref().map(|tree| digest(tree.digest)),
+        };
+        match (repair::classify(&facts), candidate) {
+            (repair::RepairDisposition::ExchangeVerified, Some(sealed)) => {
                 let root = home.root(area);
                 let staged = sealed.staged;
                 let sibling = if staged.beside == Some(area) {
@@ -664,7 +668,10 @@ impl<G> RepairGuard<G> {
                 fs_exec::run(fs, &ops, &[root_slot], &mut slots)?;
                 Ok(true)
             }
-            (repair::Decision::WrongTree, Some(sealed)) => {
+            (
+                repair::RepairDisposition::CannotExchange(repair::ExchangeRefusal::WrongTree),
+                Some(sealed),
+            ) => {
                 let actual = sealed.digest;
                 abandon(sealed.staged, home, fs);
                 Err(StoreError::TreeDigest {
@@ -673,11 +680,25 @@ impl<G> RepairGuard<G> {
                     via: None,
                 })
             }
-            (repair::Decision::Unavailable, None) => Ok(false),
-            (repair::Decision::Exchange | repair::Decision::WrongTree, None) => {
-                Err(io::Error::other("inconsistent repair decision").into())
-            }
-            (repair::Decision::Unavailable, Some(sealed)) => {
+            (
+                repair::RepairDisposition::CannotExchange(repair::ExchangeRefusal::Unavailable),
+                None,
+            ) => Ok(false),
+            (
+                repair::RepairDisposition::ExchangeVerified
+                | repair::RepairDisposition::CannotExchange(repair::ExchangeRefusal::WrongTree)
+                | repair::RepairDisposition::KeepTheirs
+                | repair::RepairDisposition::DeferHeldRoot
+                | repair::RepairDisposition::Retire,
+                None,
+            ) => Err(io::Error::other("inconsistent repair decision").into()),
+            (
+                repair::RepairDisposition::CannotExchange(repair::ExchangeRefusal::Unavailable)
+                | repair::RepairDisposition::KeepTheirs
+                | repair::RepairDisposition::DeferHeldRoot
+                | repair::RepairDisposition::Retire,
+                Some(sealed),
+            ) => {
                 abandon(sealed.into_staged(), home, fs);
                 Err(io::Error::other("inconsistent repair decision").into())
             }

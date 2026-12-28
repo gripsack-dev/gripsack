@@ -49,18 +49,6 @@ def claims : List Name := [
   ``Gripsack.Kernel.Tree.commands_executable,
   ``Gripsack.Kernel.Tree.commands_one_tier,
   ``Gripsack.Kernel.Tree.commands_perm,
-  ``Gripsack.Kernel.Parts.assemble_tree,
-  ``Gripsack.Kernel.Parts.placements_mem,
-  ``Gripsack.Kernel.Parts.placements_nodup,
-  ``Gripsack.Kernel.Parts.assemble_perm,
-  ``Gripsack.Kernel.Parts.placed_disjoint,
-  ``Gripsack.Kernel.Parts.placed_eq,
-  ``Gripsack.Kernel.Parts.clean_iff,
-  ``Gripsack.Kernel.Parts.assemble_clash_iff,
-  ``Gripsack.Kernel.Layer.winners_once,
-  ``Gripsack.Kernel.Layer.winners_latest,
-  ``Gripsack.Kernel.Layer.winners_order_free,
-  ``Gripsack.Kernel.Layer.grouped_eq_winners,
   ``Gripsack.Kernel.Mirror.choose_longest,
   ``Gripsack.Kernel.Mirror.choose_order_free,
   ``Gripsack.Kernel.Mirror.rewrite_identity,
@@ -107,7 +95,6 @@ def claims : List Name := [
   ``Gripsack.Kernel.Prefix.files_spec,
   ``Gripsack.Kernel.Prefix.directories_spec,
   ``Gripsack.Kernel.Prefix.plan_spec,
-  ``Gripsack.Kernel.Repair.decide_spec,
   ``Gripsack.Kernel.Repair.classify_spec,
   ``Gripsack.Kernel.Repair.repair_never_retires_protected,
   ``Gripsack.Kernel.Admission.decide_spec,
@@ -233,21 +220,6 @@ def calibrationSpecs : List ClaimSpec := [
       ``Gripsack.Kernel.Tree.commands_perm
     ],
     total := some ``Gripsack.Kernel.Tree.commands_executable },
-  { fn := `gripsack_kernel.parts.assemble,
-    theorems := [
-      ``Gripsack.Kernel.Parts.assemble_tree,
-      ``Gripsack.Kernel.Parts.placed_disjoint,
-      ``Gripsack.Kernel.Parts.clean_iff,
-      ``Gripsack.Kernel.Parts.assemble_clash_iff
-    ] },
-  { fn := `gripsack_kernel.layer.winners,
-    theorems := [
-      ``Gripsack.Kernel.Layer.winners_once,
-      ``Gripsack.Kernel.Layer.winners_latest,
-      ``Gripsack.Kernel.Layer.winners_order_free
-    ] },
-  { fn := `gripsack_kernel.layer.grouped,
-    theorems := [``Gripsack.Kernel.Layer.grouped_eq_winners] },
   { fn := `gripsack_kernel.mirror.choose,
     theorems := [
       ``Gripsack.Kernel.Mirror.choose_longest,
@@ -370,9 +342,6 @@ def calibrationSpecs : List ClaimSpec := [
   { fn := `gripsack_kernel.prefix.plan,
     theorems := [``Gripsack.Kernel.Prefix.plan_spec],
     total := some ``Gripsack.Kernel.Prefix.plan_spec },
-  { fn := `gripsack_kernel.repair.decide,
-    theorems := [``Gripsack.Kernel.Repair.decide_spec],
-    total := some ``Gripsack.Kernel.Repair.decide_spec },
   { fn := `gripsack_kernel.repair.classify,
     theorems := [
       ``Gripsack.Kernel.Repair.classify_spec,

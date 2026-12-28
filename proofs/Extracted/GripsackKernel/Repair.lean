@@ -23,7 +23,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::repair::RepairFacts]
-    Source: 'crates/gripsack-kernel/src/repair.rs', lines 40:0-47:1
+    Source: 'crates/gripsack-kernel/src/repair.rs', lines 33:0-40:1
     Visibility: public -/
 structure repair.RepairFacts where
   is_private : Bool
@@ -33,23 +33,8 @@ structure repair.RepairFacts where
   expected : ids.Digest
   candidate : Option ids.Digest
 
-/-- [gripsack_kernel::repair::decide]:
-    Source: 'crates/gripsack-kernel/src/repair.rs', lines 51:0-62:1
-    Visibility: public -/
-def repair.decide
-  (expected : ids.Digest) (candidate : Option ids.Digest) :
-  Result repair.Decision
-  := do
-  match candidate with
-  | none => ok repair.Decision.Unavailable
-  | some tree =>
-    let b ← ids.Digest.same expected tree
-    if b
-    then ok repair.Decision.Exchange
-    else ok repair.Decision.WrongTree
-
 /-- [gripsack_kernel::repair::classify]:
-    Source: 'crates/gripsack-kernel/src/repair.rs', lines 69:0-90:1
+    Source: 'crates/gripsack-kernel/src/repair.rs', lines 48:0-68:1
     Visibility: public -/
 def repair.classify
   (facts : repair.RepairFacts) : Result repair.RepairDisposition := do
@@ -63,20 +48,17 @@ def repair.classify
       else
         if facts.is_deployed
         then
-          let cand ←
-            match facts.candidate with
-            | none => ok none
-            | some _ => ok facts.candidate
-          let d ← repair.decide facts.expected cand
-          match d with
-          | repair.Decision.Unavailable =>
+          match facts.candidate with
+          | none =>
             ok (repair.RepairDisposition.CannotExchange
               repair.ExchangeRefusal.Unavailable)
-          | repair.Decision.WrongTree =>
-            ok (repair.RepairDisposition.CannotExchange
-              repair.ExchangeRefusal.WrongTree)
-          | repair.Decision.Exchange =>
-            ok repair.RepairDisposition.ExchangeVerified
+          | some tree =>
+            let b ← ids.Digest.same facts.expected tree
+            if b
+            then ok repair.RepairDisposition.ExchangeVerified
+            else
+              ok (repair.RepairDisposition.CannotExchange
+                repair.ExchangeRefusal.WrongTree)
         else ok repair.RepairDisposition.Retire
   else
     if facts.is_leased
@@ -84,20 +66,17 @@ def repair.classify
     else
       if facts.is_deployed
       then
-        let cand ←
-          match facts.candidate with
-          | none => ok none
-          | some _ => ok facts.candidate
-        let d ← repair.decide facts.expected cand
-        match d with
-        | repair.Decision.Unavailable =>
+        match facts.candidate with
+        | none =>
           ok (repair.RepairDisposition.CannotExchange
             repair.ExchangeRefusal.Unavailable)
-        | repair.Decision.WrongTree =>
-          ok (repair.RepairDisposition.CannotExchange
-            repair.ExchangeRefusal.WrongTree)
-        | repair.Decision.Exchange =>
-          ok repair.RepairDisposition.ExchangeVerified
+        | some tree =>
+          let b ← ids.Digest.same facts.expected tree
+          if b
+          then ok repair.RepairDisposition.ExchangeVerified
+          else
+            ok (repair.RepairDisposition.CannotExchange
+              repair.ExchangeRefusal.WrongTree)
       else ok repair.RepairDisposition.Retire
 
 end gripsack_kernel

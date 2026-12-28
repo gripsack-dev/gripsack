@@ -4,7 +4,7 @@
 //! request carries a token. A rule rewrites an upstream prefix to a mirror's;
 //! it has no field for a digest, so a mirror changes the route and never what
 //! the answer must hash to. URLs are bytes. The caller folds the rules by
-//! layer first (`layer::winners`), so `from` is unique among them.
+//! layer first (`overlay::resolve_overlay`), so `from` is unique among them.
 //!
 //! Proved (proofs/Kernel/Mirror.lean): `choose` returns a rule with the
 //! longest `from` that starts the URL, whatever the order of the rules

@@ -7,9 +7,6 @@ import Kernel.Scan
 import Kernel.Glob
 import Kernel.Select
 import Kernel.Tree
-import Kernel.Parts
-import Kernel.Layer
-import Kernel.Grouped
 import Kernel.Mirror
 import Kernel.Version
 import Kernel.Lock

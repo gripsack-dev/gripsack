@@ -9,13 +9,6 @@
 
 use crate::ids::Digest;
 
-/// Legacy exchange decision kept for direct callers of `decide`.
-pub enum Decision {
-    Unavailable,
-    WrongTree,
-    Exchange,
-}
-
 /// Why a corrupt deployed object could not be atomically exchanged.
 pub enum ExchangeRefusal {
     Unavailable,
@@ -47,25 +40,11 @@ pub struct RepairFacts {
 }
 
 /// claim: STORE-15
-/// The candidate digest comes from sealing the new tree, never from its name.
-pub fn decide(expected: &Digest, candidate: Option<&Digest>) -> Decision {
-    match candidate {
-        None => Decision::Unavailable,
-        Some(tree) => {
-            if expected.same(tree) {
-                Decision::Exchange
-            } else {
-                Decision::WrongTree
-            }
-        }
-    }
-}
-
-/// claim: STORE-15
 /// claim: STORE-22
 /// Classify one corrupt object during `doctor --repair`. Never returns
 /// `Retire` when the object is protected (`is_theirs` in `private/`, `is_leased`
-/// by a live process root, or `is_deployed` by an active generation).
+/// by a live process root, or `is_deployed` by an active generation). The
+/// candidate digest comes from sealing the new tree, never from its name.
 pub fn classify(facts: &RepairFacts) -> RepairDisposition {
     if facts.is_private && facts.is_theirs {
         return RepairDisposition::KeepTheirs;
@@ -74,16 +53,15 @@ pub fn classify(facts: &RepairFacts) -> RepairDisposition {
         return RepairDisposition::DeferHeldRoot;
     }
     if facts.is_deployed {
-        let cand = match &facts.candidate {
-            Some(d) => Some(d),
-            None => None,
-        };
-        return match decide(&facts.expected, cand) {
-            Decision::Exchange => RepairDisposition::ExchangeVerified,
-            Decision::Unavailable => {
-                RepairDisposition::CannotExchange(ExchangeRefusal::Unavailable)
+        return match &facts.candidate {
+            None => RepairDisposition::CannotExchange(ExchangeRefusal::Unavailable),
+            Some(tree) => {
+                if facts.expected.same(tree) {
+                    RepairDisposition::ExchangeVerified
+                } else {
+                    RepairDisposition::CannotExchange(ExchangeRefusal::WrongTree)
+                }
             }
-            Decision::WrongTree => RepairDisposition::CannotExchange(ExchangeRefusal::WrongTree),
         };
     }
     RepairDisposition::Retire
