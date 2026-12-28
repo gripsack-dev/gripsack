@@ -3,7 +3,7 @@
 # `aeneas` is the pinned release unpacked at /opt/aeneas (proofs/Dockerfile);
 # lake-manifest.json pins mathlib and the rest of the dependency graph.
 name = "gripsack-proofs"
-defaultTargets = ["Extracted", "Kernel", "Audit"]
+defaultTargets = ["Extracted", "Kernel", "Model", "Audit"]
 
 [[require]]
 name = "aeneas"
@@ -18,6 +18,10 @@ roots = ["Extracted.GripsackKernel"]
 # The theorems, stated over the extracted functions.
 [[lean_lib]]
 name = "Kernel"
+
+# The closed deployment model over Tauten.Machine (#490).
+[[lean_lib]]
+name = "Model"
 
 # The proof image supplies this one upstream module by immutable source digest.
 [[lean_lib]]

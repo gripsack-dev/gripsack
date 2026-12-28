@@ -14,7 +14,6 @@
 # store.md
 
 # deploy.md
-proofs/Model/ #490
 
 # env.md
 ENV-9 #326

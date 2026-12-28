@@ -743,9 +743,10 @@ def calibrate(mutant: Mutant, scratch: Path, base: Baseline, whole: bool) -> str
     changed = changed_files(extracted_dir, PROOFS / "Extracted")
     project = scratch / "proofs"
     project.mkdir()
-    for name in ("lakefile.toml", "lean-toolchain", "lake-manifest.json", "Kernel.lean", "Audit.lean"):
+    for name in ("lakefile.toml", "lean-toolchain", "lake-manifest.json", "Kernel.lean", "Model.lean", "Audit.lean"):
         shutil.copy2(PROOFS / name, project / name)
     shutil.copytree(PROOFS / "Kernel", project / "Kernel")
+    shutil.copytree(PROOFS / "Model", project / "Model")
     shutil.copytree(extracted_dir, project / "Extracted")
     (project / ".lake").mkdir()
     os.symlink(PROOFS / ".lake" / "packages", project / ".lake" / "packages")

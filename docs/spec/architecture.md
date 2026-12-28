@@ -135,7 +135,7 @@ What a signature leaves out is a guarantee: `plan`, `status`, `gc --dry-run` and
 | `generation`, `publication` | Numbering: the next number is above the floor and the floor never lowers | kept (K6) | [deploy.md](deploy.md) |
 | `selection`, `ids` | Transaction identity: `TransactionId` and `SelectionIdentity` with byte-exact `same`, and `fresh` (a flip binds a transaction that differs from the one it replaces); the interned `DestId`, `Digest`, `CmdId` | kept (K6); the 0.63 commit classifier is not | [deploy.md](deploy.md) |
 
-**Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Lifecycle.tla`: stage, commit, converge, gc's pruning, crash, power loss and user edits over copies and links, as a counterexample finder for T1 to T3 until their Lean proofs land. `Splice.tla`: one block destination against a writer and a kill (D-0048). The old `specs/` directory is not carried.
+**Model-checked (TLC, `models/`, gate `model`).** `Launch.tla`: locks, process roots and gc under every interleaving. `Splice.tla`: one block destination against a writer and a kill (D-0048). `PublicationBatch.tla`: publication batch barriers until `proofs/Model/FsSemantics.lean` lands (`#843`). The deployment lifecycle theorems (`T1`–`T4`, `T7`, `DEP-14`, `DEP-19`, `DEP-43`) are proved directly in Lean 4 under `proofs/Model/` (`#490`), retiring `Lifecycle.tla`. The old `specs/` directory is not carried.
 
 **Host assumptions, all of them.** A1 to A5 are the RFC's; A6 is added for the concurrent-launch protocol.
 
@@ -172,9 +172,9 @@ One row per thing a user relies on. "0.63" is what the proofs covered before the
 | Globs (`asset`, `path`, `exclude`) | — | tested against a reference | proved equal to the spec |
 | Reading `gripsack.toml` | — (TypeScript) | tested, fuzzed, effect-free by type | |
 | What may be written at a destination ([DEP](deploy.md)) | proved (K1) | **proved** (decision table, carry, work list) | |
-| A file is its name, kind, bytes and two permission bits, executable and private: a copy never gains a read or a write bit, a `chmod` of either is an edit, other bits are no difference, and what was displaced returns with all its bits (D-0030, D-0037) | tested in the host; `FileMode.tla` | **proved** (`landing`, `written`, the two bits in `decide`, removal before install); checked by TLC (the bits in `Lifecycle.tla`); conformance on real filesystems | |
-| Nothing of the user's is lost; old or new; recovery (T1, T2, T3) | proved for the undo journal's machines, storage level open | checked by TLC; crash cuts at every step | **proved** over the converge machine and a world with edits and crashes (1.4.0) |
-| Atomic switch, idempotent apply (T4, T7) | — | tested | **proved** (1.4.0) |
+| A file is its name, kind, bytes and two permission bits, executable and private: a copy never gains a read or a write bit, a `chmod` of either is an edit, other bits are no difference, and what was displaced returns with all its bits (D-0030, D-0037) | tested in the host; `FileMode.tla` | **proved** (`landing`, `written`, the two bits in `decide`, removal before install, `Model.restored_exact`); conformance on real filesystems | |
+| Nothing of the user's is lost; old or new; recovery (T1, T2, T3) | proved for the undo journal's machines, storage level open | **proved** (`proofs/Model/` over `Tauten.Machine`, `#490`); crash cuts at every step | |
+| Atomic switch, idempotent apply (T4, T7) | — | **proved** (`proofs/Model/`, `#490`); e2e & engine tests | |
 | Bytes outside a managed block (T6) | proved (K5) | **proved** (kept) | |
 | gc deletes nothing live, for one process (T5) | proved relative to a root inventory | **proved** including displaced files and all root kinds | |
 | gc against concurrent `run`, `shell`, `sync` | tested | checked by TLC (`Launch.tla`) | |
