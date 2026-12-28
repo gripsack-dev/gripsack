@@ -107,7 +107,7 @@ A `url:` tool with a table of parts (1.1, #633) has one tree. Each part is downl
 | `SEL-7` | Contraction: adding a name that is not a candidate does not change an inferred result | lean | `Gripsack.Kernel.Select.select_ignores_noncandidate` |
 | `SEL-8` | Conformance: on the 27-tool corpus the rule picks the pinned asset for 26 and the musl build of flyline; on the 217-package corpus it gives the recorded result for each | test | `crates/gripsack-kernel/tests/corpus.rs::assets` |
 | `SEL-9` | Compatibility: a recorded pick in the corpus never changes; the expected file is append-only | test | `scripts/check_spec.py::corpus_append_only` |
-| `SEL-10` | `glob::matches` agrees with a reference matcher (`*` any run, `?` one byte, all else literal) | test | `crates/gripsack-kernel/tests/glob.rs::differential` |
+| `SEL-10` | `glob::matches` agrees with its specification (`*` any run, `?` one byte, all else literal) | lean | `Gripsack.Kernel.Glob.matches_iff`; `crates/gripsack-kernel/tests/glob.rs::differential` |
 | `SEL-11` | `classify` and `glob::matches` return on every name and every pattern | lean | `Gripsack.Kernel.Select.classify_total`, `Gripsack.Kernel.Glob.matches_total` |
 | `SEL-12` | `beats` is transitive, so with `SEL-1` it is a strict partial order | lean | `Gripsack.Kernel.Select.beats_trans` |
 | `SEL-13` | `Infer` returns `None` exactly when no name is a candidate; `Many` is never empty, under `Infer` or `Named` | lean | `Gripsack.Kernel.Select.select_none_iff_no_candidate`, `Gripsack.Kernel.Select.select_many_nonempty` |
