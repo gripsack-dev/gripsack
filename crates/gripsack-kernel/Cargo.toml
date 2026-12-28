@@ -38,4 +38,7 @@ start_from = [
     "gripsack_kernel::admission",
     "gripsack_kernel::script_notice",
     "gripsack_kernel::parts",
+    "gripsack_kernel::overlay",
+    "gripsack_kernel::env_admit",
+    "gripsack_kernel::discover",
 ]

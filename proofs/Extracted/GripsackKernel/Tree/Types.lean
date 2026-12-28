@@ -20,17 +20,6 @@ set_option maxRecDepth 2048
 
 namespace gripsack_kernel
 
-/-- [gripsack_kernel::tree::Kind]
-    Source: 'crates/gripsack-kernel/src/tree.rs', lines 15:0-21:1
-    Visibility: public -/
-@[discriminant isize]
-inductive tree.Kind where
-| Dir : tree.Kind
-| Program : tree.Kind
-| Script : tree.Kind
-| Library : tree.Kind
-| Other : tree.Kind
-
 /-- [gripsack_kernel::tree::Tier]
     Source: 'crates/gripsack-kernel/src/tree.rs', lines 30:0-34:1
     Visibility: public -/

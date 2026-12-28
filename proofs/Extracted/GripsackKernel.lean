@@ -11,6 +11,10 @@ public import Extracted.GripsackKernel.Converge.Types
 public import Extracted.GripsackKernel.Cooldown
 public import Extracted.GripsackKernel.Deploy
 public import Extracted.GripsackKernel.Deploy.Types
+public import Extracted.GripsackKernel.Discover
+public import Extracted.GripsackKernel.Discover.Types
+public import Extracted.GripsackKernel.EnvAdmit
+public import Extracted.GripsackKernel.EnvAdmit.Types
 public import Extracted.GripsackKernel.Generation
 public import Extracted.GripsackKernel.Glob
 public import Extracted.GripsackKernel.Glob.Types
@@ -18,6 +22,8 @@ public import Extracted.GripsackKernel.Ids
 public import Extracted.GripsackKernel.Layer
 public import Extracted.GripsackKernel.Lock
 public import Extracted.GripsackKernel.Mirror
+public import Extracted.GripsackKernel.Overlay
+public import Extracted.GripsackKernel.Overlay.Types
 public import Extracted.GripsackKernel.Parts
 public import Extracted.GripsackKernel.Parts.Types
 public import Extracted.GripsackKernel.Prefix

@@ -44,6 +44,14 @@ inductive capture.Command where
 | StopAndReport : capture.Command
 | Done : capture.Command
 
+/-- [gripsack_kernel::discover::Kind]
+    Source: 'crates/gripsack-kernel/src/discover.rs', lines 14:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive discover.Kind where
+| Project : discover.Kind
+| Home : discover.Kind
+
 /-- [gripsack_kernel::lock::Request]
     Source: 'crates/gripsack-kernel/src/lock.rs', lines 33:0-40:1
     Visibility: public -/
@@ -72,5 +80,16 @@ inductive prefix.Command where
 | CloseDirectory : Std.Usize → prefix.Command
 | SyncRoot : prefix.Command
 | Publish : prefix.Command
+
+/-- [gripsack_kernel::tree::Kind]
+    Source: 'crates/gripsack-kernel/src/tree.rs', lines 15:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive tree.Kind where
+| Dir : tree.Kind
+| Program : tree.Kind
+| Script : tree.Kind
+| Library : tree.Kind
+| Other : tree.Kind
 
 end gripsack_kernel

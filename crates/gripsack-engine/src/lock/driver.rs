@@ -1669,7 +1669,10 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         }
         // Each part's entries below its root after `strip`; a bare file is
         // one entry, at the part's path itself.
-        let mut decided = Vec::new();
+        let mut part_paths: Vec<Vec<Vec<u8>>> = Vec::new();
+        let mut part_ids: std::collections::BTreeMap<Vec<u8>, u32> =
+            std::collections::BTreeMap::new();
+        let mut part_claims: Vec<gripsack_kernel::overlay::OverlayClaim> = Vec::new();
         let mut relative: Vec<Vec<Option<Entry>>> = Vec::new();
         let mut trees = Vec::new();
         let mut pinned = Vec::new();
@@ -1704,9 +1707,27 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                     })
                     .collect(),
             };
-            decided.push(gripsack_kernel::parts::Part {
-                path: components,
-                entries: entries.len(),
+            let mut intern = |bytes: Vec<u8>| {
+                if let Some(&id) = part_ids.get(&bytes) {
+                    return id;
+                }
+                let id = u32::try_from(part_ids.len()).unwrap_or(u32::MAX);
+                part_ids.insert(bytes, id);
+                id
+            };
+            let exact: Vec<u32> = components.iter().cloned().map(&mut intern).collect();
+            let folded: Vec<u32> = components
+                .iter()
+                .map(|bytes| intern(bytes.to_ascii_lowercase()))
+                .collect();
+            let payload = u32::try_from(part_paths.len()).unwrap_or(u32::MAX);
+            part_paths.push(components);
+            part_claims.push(gripsack_kernel::overlay::OverlayClaim {
+                path: exact,
+                case_key: folded,
+                layer: 0,
+                kind: gripsack_kernel::overlay::EntryKind::Part,
+                payload,
             });
             relative.push(entries);
             let names: Result<Vec<Name>, _> = path.as_str().split('/').map(Name::new).collect();
@@ -1729,30 +1750,37 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 (None, _) | (_, Err(_)) => unpinned = true,
             }
         }
-        let placements = match gripsack_kernel::parts::assemble(&decided) {
-            gripsack_kernel::parts::Assembled::Tree(placements) => placements,
-            gripsack_kernel::parts::Assembled::Clash(i, j) => {
-                trees
-                    .into_iter()
-                    .for_each(|tree| object::abandon(tree.staged, home, caps.fs));
-                let path = |index: usize| {
-                    pinned
-                        .get(index)
-                        .map(|part| part.path.as_str().to_owned())
-                        .unwrap_or_default()
-                };
-                return Err(self
-                    .refuse(
-                        Code::DestinationClash,
-                        format!(
-                            "the parts `{}` and `{}` cannot share one tree",
-                            path(i),
-                            path(j)
-                        ),
-                    )
-                    .help("give each part a path of its own, beside the others"));
-            }
-        };
+        if let Err(err) = gripsack_kernel::overlay::resolve_overlay(&part_claims) {
+            trees
+                .into_iter()
+                .for_each(|tree| object::abandon(tree.staged, home, caps.fs));
+            let (i, j) = match err {
+                gripsack_kernel::overlay::OverlayError::PathClash { first, second } => (
+                    usize::try_from(first).unwrap_or(usize::MAX),
+                    usize::try_from(second).unwrap_or(usize::MAX),
+                ),
+                gripsack_kernel::overlay::OverlayError::HiddenLeaf { leaf, rule } => (
+                    usize::try_from(rule).unwrap_or(usize::MAX),
+                    usize::try_from(leaf).unwrap_or(usize::MAX),
+                ),
+            };
+            let path = |index: usize| {
+                pinned
+                    .get(index)
+                    .map(|part| part.path.as_str().to_owned())
+                    .unwrap_or_default()
+            };
+            return Err(self
+                .refuse(
+                    Code::DestinationClash,
+                    format!(
+                        "the parts `{}` and `{}` cannot share one tree",
+                        path(i),
+                        path(j)
+                    ),
+                )
+                .help("give each part a path of its own, beside the others"));
+        }
         if unpinned || trees.len() != pinned.len() {
             trees
                 .into_iter()
@@ -1764,20 +1792,16 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         }
         // Entry `k` of part `i` lies at part `i`'s path followed by its own.
         let mut entries = Vec::new();
-        for (i, k) in placements {
-            let (Some(part), Some(slot)) = (
-                decided.get(i),
-                relative.get_mut(i).and_then(|part| part.get_mut(k)),
-            ) else {
-                continue;
-            };
-            if let Some(entry) = slot.take() {
-                let mut path = part.path.clone();
-                path.extend(entry.path);
-                entries.push(Entry {
-                    path,
-                    kind: entry.kind,
-                });
+        for (part_path, part_entries) in part_paths.iter().zip(relative.iter_mut()) {
+            for slot in part_entries.iter_mut() {
+                if let Some(entry) = slot.take() {
+                    let mut path = part_path.clone();
+                    path.extend(entry.path);
+                    entries.push(Entry {
+                        path,
+                        kind: entry.kind,
+                    });
+                }
             }
         }
         let assembled = object::assemble(trees, home, caps.fs)

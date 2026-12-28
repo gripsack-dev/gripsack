@@ -6,7 +6,7 @@
 
 ## Code
 
-`gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `commands/self_update.rs` (`update::self_update` over the ports of `Caps`), `output.rs` (`Output`, the only place a command writes), `render.rs` (diagnostics as text and JSON), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else). `gripsack-engine`: `progress.rs` (observations of tool work), `update.rs` and `update/tests.rs`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
+`gripsack-kernel`: `discover.rs`. `gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `commands/self_update.rs` (`update::self_update` over the ports of `Caps`), `output.rs` (`Output`, the only place a command writes), `render.rs` (diagnostics as text and JSON), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else). `gripsack-engine`: `progress.rs` (observations of tool work), `update.rs` and `update/tests.rs`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
 
 ## Interface
 
@@ -186,7 +186,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `CLI-2` | Every `Code` has a fixture whose rendered text and JSON are checked exactly | test | `crates/gripsack/tests/diagnostics.rs::every_code`: one directory of `tests/fixtures/diagnostics/` or more per code, the workspace as written and the command line, run whole over the in-memory ports |
 | `CLI-3` | No file of `gripsack-cli` names `gripsack-host`, `std::fs`, `std::net`, `std::env` or `std::process` (but `ExitCode`); a command touches the world only through `Caps` | test | `scripts/check_architecture.py::commands_do_not_import_host`, which `--self-check` calibrates |
 | `CLI-4` | The exit status is 1 only for a `--check` difference, 2 for every `Err(Report)` and 3 for the settled generation with failed hooks | test | `crates/gripsack/tests/exit.rs::mapping`, over every code and with the real binary |
-| `CLI-5` | Workspace discovery finds the nearest file from any depth and never leaves the home workspace for home commands | test | `crates/gripsack-engine/tests/discover.rs::table`; `e2e/test_discovery.py` with the real binary |
+| `CLI-5` | Workspace discovery finds the nearest file from any depth and never leaves the home workspace for home commands | lean | `Gripsack.Kernel.Discover.choose_spec`, `Gripsack.Kernel.Discover.home_never_picks_project` |
 | `CLI-6` | Every example on the website and in the RFC runs as written | test | `e2e/test_documented_examples.py::all` |
 | `CLI-7` | `grip plan --check` exits 0 exactly when an `apply` at that moment would create no generation, write nothing, run no hook and leave no destination drifted, and it writes nothing itself | test | `e2e/test_plan_check.py::agrees_with_apply` |
 | `CLI-8` | Discovery lists no directory: a workspace is found below a directory the user may search and not read | test | `crates/gripsack-engine/tests/discover.rs::a_workspace_below_a_directory_that_cannot_be_listed_is_found`; the adapter in `crates/gripsack-host/src/fs/real.rs::a_directory_that_is_searchable_and_not_readable_is_passed_through`; the real binary as another user in `e2e/test_discovery.py::a_workspace_below_a_directory_another_user_cannot_list` |

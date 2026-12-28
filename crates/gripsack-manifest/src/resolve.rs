@@ -11,9 +11,11 @@ use crate::lock::{Lock, LockedTool};
 use crate::model::{EnvValue, Manifest, Map, Source, Tool};
 use crate::names::{CommandName, EnvName, RelPath, Sha256, ToolName, VarName, Version};
 use crate::spec;
+use gripsack_kernel::env_admit::{self, HostCaps, HostNeeds, Missing};
+use gripsack_kernel::overlay::{EntryKind, OverlayClaim, OverlayError, resolve_overlay};
 use gripsack_kernel::version;
 use sha2::Digest as _;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 /// What `resolve` is told about the machine, as data: its glibc and which of
@@ -169,11 +171,9 @@ pub(crate) fn object_of(locked: &LockedTool) -> Option<Sha256> {
     }
 }
 
-/// Whether a host with glibc `host` runs a program that needs `needs`:
-/// `needs` is not greater, the parts compared as numbers. It becomes the
-/// kernel's `version::admits` with #523.
-fn admits(host: (u32, u32), needs: Version) -> bool {
-    (needs.major(), needs.minor()) <= host
+/// Intern a sorted slice of library names into stable `u32` IDs for `env_admit`.
+fn glibc_parts(version: Version) -> Vec<u64> {
+    vec![u64::from(version.major()), u64::from(version.minor())]
 }
 
 fn frame(hash: &mut sha2::Sha256, tag: u8, bytes: &[u8]) {
@@ -246,13 +246,39 @@ pub(crate) fn answer<'l>(
     }
 }
 
-/// `E0401` when the host cannot run what was locked for `name`.
+/// `E0401` when the host cannot run what was locked for `name`, decided by
+/// `gripsack_kernel::env_admit::admits` (`#511`).
 fn host_check(
     name: &ToolName,
     tool: &Spanned<Tool>,
     locked: &LockedTool,
     host: &HostFacts,
 ) -> Option<Diagnostic> {
+    let mut table: Vec<&str> = locked
+        .platform
+        .host_libraries
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let req_ids: Vec<u32> = (0..table.len())
+        .filter_map(|index| u32::try_from(index).ok())
+        .collect();
+    let host_ids: Vec<u32> = table
+        .iter()
+        .enumerate()
+        .filter(|(_, lib)| host.libraries.contains(**lib))
+        .filter_map(|(index, _)| u32::try_from(index).ok())
+        .collect();
+    let needs = HostNeeds {
+        glibc: locked.platform.glibc.map(glibc_parts),
+        libraries: req_ids,
+    };
+    let caps = HostCaps {
+        glibc: host
+            .glibc
+            .map(|(major, minor)| vec![u64::from(major), u64::from(minor)]),
+        libraries: host_ids,
+    };
     let refuse = |why: String| {
         Diagnostic::new(
             Code::HostCannotRun,
@@ -260,41 +286,46 @@ fn host_check(
         )
         .at(tool.span)
     };
-    if let Some(needs) = locked.platform.glibc {
-        match host.glibc {
-            Some(has) if admits(has, needs) => {}
-            Some((major, minor)) => {
-                return Some(
-                    refuse(format!("it needs glibc {needs}, and this machine has {major}.{minor}"))
-                        .help(format!(
-                            "lock for this machine: `glibc = \"{major}.{minor}\"` under `[defaults]`, then `grip update {name}`"
-                        )),
-                );
-            }
-            None => {
-                return Some(
-                    refuse(format!(
-                        "it needs glibc {needs}, and this machine's glibc version could not be determined"
-                    ))
-                    .help("restore the system's `getconf` or `ldd` in /usr/bin or /bin; on a machine without glibc, `libc = \"musl\"` under `[defaults]` prefers a static build"),
-                );
-            }
+    match env_admit::admits(&needs, &caps) {
+        Ok(()) => None,
+        Err(Missing::GlibcTooOld) => {
+            let needs_v = locked.platform.glibc?;
+            let (major, minor) = host.glibc?;
+            Some(
+                refuse(format!(
+                    "it needs glibc {needs_v}, and this machine has {major}.{minor}"
+                ))
+                .help(format!(
+                    "lock for this machine: `glibc = \"{major}.{minor}\"` under `[defaults]`, then `grip update {name}`"
+                )),
+            )
+        }
+        Err(Missing::GlibcUnknown) => {
+            let needs_v = locked.platform.glibc?;
+            Some(
+                refuse(format!(
+                    "it needs glibc {needs_v}, and this machine's glibc version could not be determined"
+                ))
+                .help("restore the system's `getconf` or `ldd` in /usr/bin or /bin; on a machine without glibc, `libc = \"musl\"` under `[defaults]` prefers a static build"),
+            )
+        }
+        Err(Missing::Libraries(missing_ids)) => {
+            let missing: Vec<&str> = missing_ids
+                .into_iter()
+                .filter_map(|id| {
+                    usize::try_from(id)
+                        .ok()
+                        .and_then(|idx| table.get(idx))
+                        .copied()
+                })
+                .collect();
+            table.clear();
+            Some(
+                refuse(format!("this machine does not have {}", missing.join(", ")))
+                    .help("install the libraries with the system's package manager"),
+            )
         }
     }
-    let missing: Vec<&str> = locked
-        .platform
-        .host_libraries
-        .iter()
-        .filter(|library| !host.libraries.contains(*library))
-        .map(String::as_str)
-        .collect();
-    if missing.is_empty() {
-        return None;
-    }
-    Some(
-        refuse(format!("this machine does not have {}", missing.join(", ")))
-            .help("install the libraries with the system's package manager"),
-    )
 }
 
 /// `E0224` when the lock records for `name` a glibc greater than the one
@@ -416,11 +447,21 @@ fn joined(
     {
         return Err(Report::one(no_such_environment(m, name)));
     }
+    struct CommandCandidate<'a> {
+        command: &'a CommandName,
+        path: &'a RelPath,
+        tool_name: &'a ToolName,
+        tool: &'a Spanned<Tool>,
+        tree: Option<Sha256>,
+    }
+
     let mut diagnostics = Vec::new();
     let mut tools = Vec::new();
-    let mut commands: Map<CommandName, StorePath> = Map::new();
-    // Who exposes a command, to name both sides of a clash.
-    let mut owners: Vec<(&CommandName, &ToolName, &Spanned<Tool>)> = Vec::new();
+    // Every command exposed by tools of this environment, resolved through
+    // `gripsack_kernel::overlay::resolve_overlay` (`ENV-2`, `#511`).
+    let mut cmd_ids: BTreeMap<&str, u32> = BTreeMap::new();
+    let mut cmd_candidates: Vec<CommandCandidate<'_>> = Vec::new();
+    let mut cmd_claims: Vec<OverlayClaim> = Vec::new();
     for supplied in layers::tools(m, env) {
         let (name, tool) = (supplied.key, supplied.value);
         let locked = match answer(m, lock, name, tool) {
@@ -432,27 +473,77 @@ fn joined(
         };
         diagnostics.extend(stated_glibc(m, name, tool, locked));
         diagnostics.extend(host.and_then(|host| host_check(name, tool, locked, host)));
+        let tree = object_of(locked);
         for (command, path) in &locked.platform.bin {
-            let owner = owners.iter().find(|(owned, _, _)| *owned == command);
-            if let Some((_, first_name, first)) = owner {
-                diagnostics.push(clash(command, path, first, first_name, tool, name));
-                continue;
-            }
-            owners.push((command, name, tool));
-            commands.insert(
-                command.clone(),
-                StorePath {
-                    tool: name.clone(),
-                    tree: object_of(locked),
-                    path: path.clone(),
-                },
-            );
+            let next_id = u32::try_from(cmd_ids.len()).unwrap_or(u32::MAX);
+            let id = *cmd_ids.entry(command.as_str()).or_insert(next_id);
+            let payload = u32::try_from(cmd_candidates.len()).unwrap_or(u32::MAX);
+            cmd_candidates.push(CommandCandidate {
+                command,
+                path,
+                tool_name: name,
+                tool,
+                tree,
+            });
+            cmd_claims.push(OverlayClaim {
+                path: vec![id],
+                case_key: vec![id],
+                layer: 0,
+                kind: EntryKind::Command,
+                payload,
+            });
         }
         tools.push(ResolvedTool {
             name: name.clone(),
-            tree: object_of(locked),
+            tree,
             locked: locked.clone(),
         });
+    }
+    let resolved_cmds = loop {
+        match resolve_overlay(&cmd_claims) {
+            Ok(entries) => break entries,
+            Err(OverlayError::PathClash { first, second }) => {
+                if let (Some(first_cand), Some(second_cand)) = (
+                    usize::try_from(first)
+                        .ok()
+                        .and_then(|i| cmd_candidates.get(i)),
+                    usize::try_from(second)
+                        .ok()
+                        .and_then(|i| cmd_candidates.get(i)),
+                ) {
+                    diagnostics.push(clash(
+                        second_cand.command,
+                        second_cand.path,
+                        first_cand.tool,
+                        first_cand.tool_name,
+                        second_cand.tool,
+                        second_cand.tool_name,
+                    ));
+                }
+                let before = cmd_claims.len();
+                cmd_claims.retain(|claim| claim.payload != second);
+                if cmd_claims.len() == before {
+                    break Vec::new();
+                }
+            }
+            Err(OverlayError::HiddenLeaf { .. }) => break Vec::new(),
+        }
+    };
+    let mut commands: Map<CommandName, StorePath> = Map::new();
+    for entry in resolved_cmds {
+        if let Some(cand) = usize::try_from(entry.payload)
+            .ok()
+            .and_then(|i| cmd_candidates.get(i))
+        {
+            commands.insert(
+                cand.command.clone(),
+                StorePath {
+                    tool: cand.tool_name.clone(),
+                    tree: cand.tree,
+                    path: cand.path.clone(),
+                },
+            );
+        }
     }
     if let Some(report) = Report::new(diagnostics) {
         return Err(report);

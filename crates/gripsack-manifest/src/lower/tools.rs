@@ -450,7 +450,9 @@ fn parts(l: &mut Lower, table: Table) -> Option<Source> {
         return None;
     }
     let mut parts = Map::new();
-    let mut placed: Vec<(Vec<Vec<u8>>, String, Span)> = Vec::new();
+    let mut ids: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    let mut placed: Vec<(String, Span)> = Vec::new();
+    let mut claims: Vec<gripsack_kernel::overlay::OverlayClaim> = Vec::new();
     let mut clean = true;
     for entry in entries {
         let path = match RelPath::new(&entry.key.value) {
@@ -479,32 +481,55 @@ fn parts(l: &mut Lower, table: Table) -> Option<Source> {
             clean = false;
             continue;
         };
-        let components: Vec<Vec<u8>> = path
+        let mut intern = |part: &str| {
+            if let Some(&id) = ids.get(part) {
+                return id;
+            }
+            let id = u32::try_from(ids.len()).unwrap_or(u32::MAX);
+            ids.insert(part.to_owned(), id);
+            id
+        };
+        let exact: Vec<u32> = path.as_str().split('/').map(&mut intern).collect();
+        let folded: Vec<u32> = path
             .as_str()
             .split('/')
-            .map(|component| component.as_bytes().to_vec())
+            .map(|component| intern(&component.to_ascii_lowercase()))
             .collect();
-        if let Some((_, first, first_span)) = placed
-            .iter()
-            .find(|(other, _, _)| gripsack_kernel::parts::clash(other, &components))
+        let payload = u32::try_from(placed.len()).unwrap_or(u32::MAX);
+        let candidate = gripsack_kernel::overlay::OverlayClaim {
+            path: exact,
+            case_key: folded,
+            layer: 0,
+            kind: gripsack_kernel::overlay::EntryKind::Part,
+            payload,
+        };
+        claims.push(candidate);
+        if let Err(gripsack_kernel::overlay::OverlayError::PathClash { first, second }) =
+            gripsack_kernel::overlay::resolve_overlay(&claims)
         {
-            l.report(
-                Diagnostic::new(
-                    Code::DestinationClash,
-                    format!(
-                        "the parts `{first}` and `{}` cannot share one tree",
-                        entry.key.value
-                    ),
-                )
-                .at(entry.key.span)
-                .label(*first_span, "the other part")
-                .note("one is the other or lies inside it, with case ignored: the tree is written on one filesystem and unpacked on another, which may fold case")
-                .help("give each part a path of its own, beside the others"),
-            );
+            claims.pop();
+            let other_id = if first == payload { second } else { first };
+            if let Some((first_name, first_span)) =
+                usize::try_from(other_id).ok().and_then(|i| placed.get(i))
+            {
+                l.report(
+                    Diagnostic::new(
+                        Code::DestinationClash,
+                        format!(
+                            "the parts `{first_name}` and `{}` cannot share one tree",
+                            entry.key.value
+                        ),
+                    )
+                    .at(entry.key.span)
+                    .label(*first_span, "the other part")
+                    .note("one is the other or lies inside it, with case ignored: the tree is written on one filesystem and unpacked on another, which may fold case")
+                    .help("give each part a path of its own, beside the others"),
+                );
+            }
             clean = false;
             continue;
         }
-        placed.push((components, entry.key.value.clone(), entry.key.span));
+        placed.push((entry.key.value.clone(), entry.key.span));
         match url {
             Some(url) => {
                 parts.insert(path, url);
