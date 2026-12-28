@@ -15,3 +15,4 @@ gripsack-engine.workspace = true
 clap.workspace = true
 owo-colors.workspace = true
 annotate-snippets.workspace = true
+tauten.workspace = true

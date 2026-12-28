@@ -1,0 +1,560 @@
+{
+  "format_version": 1,
+  "shapes": {
+    "gripsack_engine::deploy::commit::Pending": {
+      "sha256": "cc6770264e3a5245cc432260779b38a1be6dd700bb21d60af2909d2868584330",
+      "covered_adts": {
+        "gripsack_engine::deploy::commit::Pending": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Number",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u64"
+                }
+              ]
+            },
+            {
+              "name": "Capture",
+              "fields": [
+                {
+                  "name": "from",
+                  "ty": "u64"
+                },
+                {
+                  "name": "to",
+                  "ty": "u64"
+                },
+                {
+                  "name": "captures",
+                  "ty": "std::vec::Vec<deploy::retained::Request>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::retained::Request",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "admissions",
+                  "ty": "std::collections::BTreeMap<std::string::String, deploy::generation::Displaced>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::Displaced",
+                    "std::alloc::Global",
+                    "std::collections::BTreeMap",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "work",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::generation::Displaced": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Displaced",
+              "fields": [
+                {
+                  "name": "object",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                },
+                {
+                  "name": "perm",
+                  "ty": "u16"
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::interpret::Kind": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Displaced",
+              "fields": []
+            },
+            {
+              "name": "Unrestored",
+              "fields": []
+            }
+          ]
+        },
+        "gripsack_engine::deploy::interpret::Record": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Record",
+              "fields": [
+                {
+                  "name": "destination",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "object",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                },
+                {
+                  "name": "perm",
+                  "ty": "u16"
+                },
+                {
+                  "name": "generation",
+                  "ty": "u64"
+                },
+                {
+                  "name": "kind",
+                  "ty": "deploy::interpret::Kind",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::interpret::Kind"
+                  ]
+                },
+                {
+                  "name": "inside",
+                  "ty": "std::vec::Vec<(std::string::String, u16)>",
+                  "adt_paths": [
+                    "std::alloc::Global",
+                    "std::string::String",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::retained::Request": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Request",
+              "fields": [
+                {
+                  "name": "source",
+                  "ty": "std::path::PathBuf",
+                  "adt_paths": [
+                    "std::path::PathBuf"
+                  ]
+                },
+                {
+                  "name": "archive",
+                  "ty": "deploy::interpret::Record",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::interpret::Record"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::store::Sha256": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Sha256",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "[u8; 32]"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::collections::BTreeMap",
+        "std::option::Option",
+        "std::path::PathBuf",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "gripsack_engine::deploy::generation::Generation": {
+      "sha256": "976a5df0989c78198b8b83082569a0699ec9c04d7ec58a53e53575087d5abe3e",
+      "covered_adts": {
+        "gripsack_engine::deploy::generation::Displaced": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Displaced",
+              "fields": [
+                {
+                  "name": "object",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                },
+                {
+                  "name": "perm",
+                  "ty": "u16"
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::generation::Generation": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Generation",
+              "fields": [
+                {
+                  "name": "format",
+                  "ty": "deploy::generation::GenerationFormat",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::GenerationFormat"
+                  ]
+                },
+                {
+                  "name": "env",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "mirrors",
+                  "ty": "std::vec::Vec<(std::string::String, std::string::String)>",
+                  "adt_paths": [
+                    "std::alloc::Global",
+                    "std::string::String",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "tools",
+                  "ty": "std::vec::Vec<(std::string::String, std::option::Option<store::Sha256>)>",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256",
+                    "std::alloc::Global",
+                    "std::option::Option",
+                    "std::string::String",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "vars",
+                  "ty": "std::vec::Vec<(std::string::String, std::string::String, bool)>",
+                  "adt_paths": [
+                    "std::alloc::Global",
+                    "std::string::String",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "hooks",
+                  "ty": "std::vec::Vec<deploy::generation::Hook>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::Hook",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "bin",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "slots",
+                  "ty": "std::vec::Vec<deploy::generation::Slot>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::Slot",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::generation::GenerationFormat": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "GenerationFormat",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::generation::Hook": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Hook",
+              "fields": [
+                {
+                  "name": "name",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "digest",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                },
+                {
+                  "name": "script",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "program",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "argument",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "machine",
+                  "ty": "bool"
+                },
+                {
+                  "name": "env",
+                  "ty": "std::vec::Vec<(std::string::String, std::string::String)>",
+                  "adt_paths": [
+                    "std::alloc::Global",
+                    "std::string::String",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::generation::Mode": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Link",
+              "fields": []
+            },
+            {
+              "name": "Copy",
+              "fields": []
+            },
+            {
+              "name": "Block",
+              "fields": []
+            }
+          ]
+        },
+        "gripsack_engine::deploy::generation::Slot": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Slot",
+              "fields": [
+                {
+                  "name": "destination",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "mode",
+                  "ty": "deploy::generation::Mode",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::Mode"
+                  ]
+                },
+                {
+                  "name": "object",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                },
+                {
+                  "name": "exec",
+                  "ty": "bool"
+                },
+                {
+                  "name": "private",
+                  "ty": "bool"
+                },
+                {
+                  "name": "displaced",
+                  "ty": "std::option::Option<deploy::generation::Displaced>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::Displaced",
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "command",
+                  "ty": "bool"
+                },
+                {
+                  "name": "source",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "external_target",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::store::Sha256": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Sha256",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "[u8; 32]"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "gripsack_engine::deploy::retained::Receipt": {
+      "sha256": "0d48923a17b5889861e33f3ba8014f9ddcaeebe96caa96e1eec12ae10a845583",
+      "covered_adts": {
+        "gripsack_engine::deploy::retained::Receipt": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Work",
+              "fields": [
+                {
+                  "name": "destination",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "aside",
+                  "ty": "std::path::PathBuf",
+                  "adt_paths": [
+                    "std::path::PathBuf"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Planned",
+              "fields": [
+                {
+                  "name": "source",
+                  "ty": "std::path::PathBuf",
+                  "adt_paths": [
+                    "std::path::PathBuf"
+                  ]
+                },
+                {
+                  "name": "aside",
+                  "ty": "std::path::PathBuf",
+                  "adt_paths": [
+                    "std::path::PathBuf"
+                  ]
+                },
+                {
+                  "name": "archive",
+                  "ty": "std::path::PathBuf",
+                  "adt_paths": [
+                    "std::path::PathBuf"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Retained",
+              "fields": [
+                {
+                  "name": "source",
+                  "ty": "std::path::PathBuf",
+                  "adt_paths": [
+                    "std::path::PathBuf"
+                  ]
+                },
+                {
+                  "name": "aside",
+                  "ty": "std::path::PathBuf",
+                  "adt_paths": [
+                    "std::path::PathBuf"
+                  ]
+                },
+                {
+                  "name": "archive",
+                  "ty": "std::path::PathBuf",
+                  "adt_paths": [
+                    "std::path::PathBuf"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::path::PathBuf",
+        "std::string::String"
+      ]
+    }
+  }
+}

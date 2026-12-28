@@ -63,7 +63,9 @@ impl<D> Staged<D> {
 }
 
 /// A [`Staged`] whose digest was computed and whose content is read-only and
-/// durable. Only [`seal`] builds one.
+/// durable. Only [`seal`] builds one. Linear completion (`TAU-R006`, `#856`):
+/// every `Sealed` value must be published, exchanged, or explicitly abandoned.
+#[tauten::must_finish]
 #[derive(Debug)]
 pub struct Sealed<D> {
     staged: Staged<D>,
@@ -672,8 +674,11 @@ impl<G> RepairGuard<G> {
                 })
             }
             (repair::Decision::Unavailable, None) => Ok(false),
-            (repair::Decision::Exchange | repair::Decision::WrongTree, None)
-            | (repair::Decision::Unavailable, Some(_)) => {
+            (repair::Decision::Exchange | repair::Decision::WrongTree, None) => {
+                Err(io::Error::other("inconsistent repair decision").into())
+            }
+            (repair::Decision::Unavailable, Some(sealed)) => {
+                abandon(sealed.into_staged(), home, fs);
                 Err(io::Error::other("inconsistent repair decision").into())
             }
         }

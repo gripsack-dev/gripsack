@@ -142,6 +142,7 @@ pub fn dispatch<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
 }
 
 /// [`dispatch`], with the exit status as a number.
+#[tauten::pure]
 pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     cli: Cli,
     caps: &Caps<'_, F, N, P, S, L>,

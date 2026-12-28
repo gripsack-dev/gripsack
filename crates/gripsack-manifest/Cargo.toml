@@ -6,8 +6,9 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# Spec: docs/spec/architecture.md. May depend on the kernel, `toml` and `sha2`.
+# Spec: docs/spec/architecture.md. May depend on the kernel, `toml`, `sha2` and `tauten`.
 [dependencies]
 gripsack-kernel.workspace = true
 sha2.workspace = true
 toml.workspace = true
+tauten.workspace = true

@@ -63,6 +63,7 @@ pub fn current<F: FsRead>(fs: &F, dir: &F::Dir) -> io::Result<Option<u64>> {
 
 /// The old, numeric pending file remains the common case. Directory consent
 /// belongs to this particular switch, not to the reusable generation.
+#[tauten::persisted]
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]
 pub(super) enum Pending {
