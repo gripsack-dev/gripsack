@@ -4,6 +4,7 @@ module
 public import Aeneas
 public import Extracted.GripsackKernel.Retention
 public import Extracted.GripsackKernel.Tree.Types
+public import Extracted.GripsackKernel.Types
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false
