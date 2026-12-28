@@ -56,6 +56,14 @@ impl ExecPayload {
         let execution = program.executable.path.as_os_str();
         let arguments = program.leading_arguments().chain(arguments.iter().copied());
         let environment = operator.entries();
+        Self::from_parts(execution, arguments, environment)
+    }
+
+    fn from_parts<'a>(
+        execution: &OsStr,
+        arguments: impl Iterator<Item = &'a OsStr> + Clone,
+        environment: impl Iterator<Item = (&'a OsStr, &'a OsStr)> + Clone,
+    ) -> io::Result<Self> {
         let mut budget = VectorBudget {
             bytes: 2 * std::mem::size_of::<*const libc::c_char>(),
         };
@@ -132,4 +140,47 @@ fn invalid_nul() -> io::Error {
         io::ErrorKind::InvalidInput,
         "native argument or environment contains NUL",
     )
+}
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    #[kani::unwind(9)]
+    fn kani_exec_payload_vector_budget() {
+        let mut budget = VectorBudget {
+            bytes: 2 * std::mem::size_of::<*const libc::c_char>(),
+        };
+        let a: usize = kani::any();
+        let b: usize = kani::any();
+        if budget.admit(a).is_ok() {
+            assert!(budget.bytes <= EXEC_VECTOR_BYTES);
+            if budget.admit(b).is_ok() {
+                assert!(budget.bytes <= EXEC_VECTOR_BYTES);
+            }
+        }
+
+        let prog: [u8; 4] = kani::any();
+        let arg: [u8; 4] = kani::any();
+        let key: [u8; 4] = kani::any();
+        let val: [u8; 4] = kani::any();
+        let prog_os = OsStr::from_bytes(&prog);
+        let arg_os = OsStr::from_bytes(&arg);
+        let key_os = OsStr::from_bytes(&key);
+        let val_os = OsStr::from_bytes(&val);
+        let has_nul = prog.contains(&0) || arg.contains(&0) || key.contains(&0) || val.contains(&0);
+        let built = ExecPayload::from_parts(
+            prog_os,
+            std::iter::once(arg_os),
+            std::iter::once((key_os, val_os)),
+        );
+        if has_nul {
+            assert!(built.is_err());
+        } else {
+            let payload = built.expect("bounded NUL-free payload must succeed");
+            assert_eq!(payload.arguments.last().copied(), Some(std::ptr::null()));
+            assert_eq!(payload.environment.last().copied(), Some(std::ptr::null()));
+        }
+    }
 }

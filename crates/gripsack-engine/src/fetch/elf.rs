@@ -253,3 +253,49 @@ pub fn origin_paths(
     }
     Ok(paths)
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+    use std::io::Cursor;
+    use std::os::unix::ffi::OsStringExt;
+
+    #[kani::proof]
+    #[kani::unwind(17)]
+    fn kani_elf_classify_no_panic() {
+        let bytes: [u8; 128] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= bytes.len());
+        let slice = &bytes[..len];
+        let _ = kind(&mut Cursor::new(slice));
+        if let Ok(metadata) = classify(&mut Cursor::new(slice)) {
+            let _ = glibc_need(&metadata);
+            let _ = facts(&metadata);
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(17)]
+    fn kani_elf_origin_paths_confined() {
+        let raw: [u8; 16] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= raw.len());
+        let entry = OsString::from_vec(raw[..len].to_vec());
+        let entries = [entry];
+        if origin_paths(&entries, Path::new("/origin"), false).is_ok() {
+            let text = entries[0].to_str().expect("confined entry must be UTF-8");
+            for segment in text.split(':') {
+                let suffix = if segment == "$ORIGIN" || segment == "${ORIGIN}" {
+                    Some("")
+                } else {
+                    segment
+                        .strip_prefix("$ORIGIN/")
+                        .or_else(|| segment.strip_prefix("${ORIGIN}/"))
+                };
+                let suffix = suffix.expect("confined segment must start with $ORIGIN or ${ORIGIN}");
+                assert!(!segment.contains(';'));
+                assert!(!suffix.contains('$'));
+            }
+        }
+    }
+}

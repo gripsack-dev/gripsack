@@ -367,3 +367,24 @@ pub trait Fs: FsRead + Sync {
         self.remove_dir(parent, name)
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+    use std::os::unix::ffi::OsStringExt;
+
+    #[kani::proof]
+    #[kani::unwind(9)]
+    fn kani_port_name_rejects_traversal() {
+        let raw: [u8; 8] = kani::any();
+        let len: usize = kani::any();
+        kani::assume(len <= raw.len());
+        let slice = &raw[..len];
+        let expected_ok = !slice.is_empty()
+            && slice != b"."
+            && slice != b".."
+            && !slice.iter().any(|&b| b == b'/' || b == 0);
+        let result = Name::new(OsString::from_vec(slice.to_vec()));
+        assert_eq!(result.is_ok(), expected_ok);
+    }
+}

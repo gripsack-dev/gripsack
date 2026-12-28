@@ -95,3 +95,31 @@ mod tests {
         assert!(OperationBudget::new(0).observe(0).is_none());
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn kani_operation_budget_monotone() {
+        let allowance: u128 = kani::any();
+        let e1: u128 = kani::any();
+        let e2: u128 = kani::any();
+        let wait: u128 = kani::any();
+        let e3: u128 = kani::any();
+
+        let mut budget = OperationBudget::new(allowance);
+        let r1 = budget.observe(e1);
+        let r2 = budget.observe(e2);
+        match (r1, r2) {
+            (Some(a), Some(b)) => assert!(b.nanoseconds() <= a.nanoseconds()),
+            (None, Some(_)) => panic!("expired budget revived"),
+            _ => {}
+        }
+        let admitted = budget.admit_wait(e2, wait);
+        if !admitted {
+            assert!(budget.observe(e3).is_none());
+            assert!(!budget.admit_wait(e3, 0));
+        }
+    }
+}
