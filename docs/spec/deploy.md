@@ -6,7 +6,7 @@ Make `$HOME` match a generation, switch generations in one rename, and never los
 
 ## Code
 
-`gripsack-kernel`: `deploy.rs` (entries, `decide`, `carry`, `worklist`), `converge.rs` (the machine), `block.rs` (splice), `generation.rs` and `publication.rs` (numbering and floor), `ids.rs` (the interned `DestId`, `Digest` and `CmdId`; `GenId` aliases `GenerationId`). `gripsack-engine`: `deploy/mod.rs`, `deploy/stage.rs`, `deploy/commit.rs`, `deploy/interpret.rs`, `deploy/observe.rs`, `deploy/hooks.rs`, `deploy/watch.rs` (the files a hook watches, into its digest), `deploy/generation.rs` (the manifest's format: JSON, `format: 1`, slots sorted by destination; everything but the slots is the kernel's `rest` digest), `state.rs` (layout, `read` for `generations` and `status` for `status [PATH]`, through `FsRead`). `gripsack-cli`: `commands/deploy.rs` (`plan`, `apply`, `rollback`), `commands/state.rs` (`generations`, `status`). Models: `proofs/Model/` (`World.lean`, `Progress.lean`, `Deploy.lean` over `Tauten.Machine`) and `models/Splice.tla`.
+`gripsack-kernel`: `deploy.rs` (entries, `decide`, `carry`, `worklist`), `converge.rs` (the machine), `block.rs` (splice), `generation.rs` and `publication.rs` (numbering and floor), `ids.rs` (the interned `DestId`, `Digest` and `CmdId`; `GenId` aliases `GenerationId`), `inputs.rs` (`select_paths`, `canonicalize`, `diff_atoms`, `schedule_hooks`, `decide_due` for generalized hook inputs, #795/#813). `gripsack-engine`: `deploy/mod.rs`, `deploy/stage.rs`, `deploy/commit.rs`, `deploy/interpret.rs`, `deploy/observe.rs`, `deploy/hooks.rs`, `deploy/watch.rs` (retired in #814), `deploy/generation.rs` (the manifest's format: JSON, `format: 1`, slots sorted by destination; everything but the slots is the kernel's `rest` digest), `state.rs` (layout, `read` for `generations` and `status` for `status [PATH]`, through `FsRead`). `gripsack-cli`: `commands/deploy.rs` (`plan`, `apply`, `rollback`), `commands/state.rs` (`generations`, `status`). Models: `proofs/Model/` (`World.lean`, `Progress.lean`, `Deploy.lean` over `Tauten.Machine`) and `models/Splice.tla`.
 `gripsack-kernel`: `capture.rs` decides each transition of the one-shot directory takeover; `converge::slot` chooses between a planned working name and a fresh one (`DEP-42`). `gripsack-engine`: `deploy/retained.rs` stores its receipts, computes the planned working names and provides the read-only path inventory for `status` and `doctor`.
 
 ## State
@@ -68,6 +68,14 @@ pub fn worklist(from: &Manifest, to: &Manifest) -> Vec<DestId>;            // fr
 pub fn same(a: &Manifest, b: &Manifest) -> bool;
 pub enum Area { Shared, Private }                                          // the roots store/ and private/ (store.md)
 pub fn area(mode: Mode) -> Area;                                           // Shared for Link, Private for Copy and Block; what came out of a destination is always Private
+
+// gripsack-kernel::inputs — hook input selection, Merkle atoms, diffing and DAG scheduling (#795, #813)
+pub fn select_paths(patterns: &[Vec<Vec<u8>>], candidates: &[Vec<Vec<u8>>]) -> Vec<usize>;
+pub fn canonicalize(atoms: &[AtomDigest]) -> Vec<AtomDigest>;
+pub fn diff_atoms(recorded: &[AtomDigest], target: &[AtomDigest]) -> Vec<AtomDiff>;
+pub fn schedule_hooks(hook_count: usize, edges: &[(u32, u32)]) -> Result<Vec<u32>, Vec<u32>>;
+pub fn decide_due(recorded: Option<&HookRecord>, target: &HookRecord, repair: bool,
+                  required_predecessors: &[u32], failed_in_run: &[u32]) -> HookDisposition;
 
 // gripsack-kernel::converge
 pub fn start(from: Manifest, to: Manifest) -> (Converge, Command);          // no consent: it is `displaced` in `to`
@@ -222,7 +230,15 @@ A hook variable that names a `path:` tool resolves into its live workspace direc
 
 So a hook runs at least once for the home it is applied to, and again whenever it changes. The cost is stated: removing one deployed copy and applying runs every hook, which is why a hook must be harmless to repeat. With every destination `met` and every hook recorded, an apply of an equal manifest writes nothing (`T7`), and `grip plan --check` exits 0 only then ([cli.md](cli.md)). See D-0038.
 
-### Watched inputs
+### Generalized hook inputs and v2 identity (1.3, #795)
+
+Generalized hook inputs ([RFC](../rfcs/2026-12-27-generalized-hook-inputs.md)) replace 1.1's `watch` and multi-layer `D1` digest with one Ring 0 algebra (`gripsack_kernel::inputs`) and one canonical Merkle root (`gripsack-hook-v2` over sorted `gripsack-hook-atom-v2` digests):
+
+- **Five closed input namespaces** (`Script`, `Interpreter`, `CommandDir`, `HookEnv` including `{ dest }` and `path:` tool content trees, plus declared `Destination` over resolved `kernel::overlay`, `Variable` over effective folded `[env]`, `Tool` over store or live `path:` trees, `Hook` predecessor digests, and `WorkspaceFile` in a single shared confined walk using `glob::can_enter_below` and `glob::requires_literal_dir`). Zero host-path string leakage.
+- **DAG scheduling and failure gating:** `schedule_hooks` orders hooks topologically over `{ hook = "NAME" }` edges with min-ID (lexicographic) tie-breaking (`E0133` on cycles). `decide_due` blocks dependents of any hook that failed in the current run (exit 3, receipt untouched) while unrelated hooks still run.
+- **Retained receipts and availability:** `generations/N/manifest` retains each hook's `digest`, canonical `atoms`, and `after` in scheduled order; `hooks/NAME` stores `{ "format": 2, "digest": "…", "atoms": […] }` (parsing pre-1.3 64-hex receipts as empty `atoms` on upgrade). `stage::present` and `stage::missing` check hook scripts and store-backed interpreter/env objects (`E0508`).
+
+### Watched inputs (1.1, retired in #814)
 
 A hook's `watch` globs ([manifest.md](manifest.md)) name workspace files whose bytes are part of its digest, so editing one makes the hook due (RFC [hook watch](../rfcs/2026-12-05-hook-watch.md), #608). `stage::planned` computes it (`deploy::watch`), for `plan` and again for `apply`, which does not trust the preview:
 
@@ -283,6 +299,11 @@ A rollback and a recovery do not ask again whether the machine has the program: 
 | `DEP-24` | A missing `format` with `store`, `generations` or `roots` is refused as damaged (`E0514`); earlier or foreign state is refused with `E0502`. Both are left byte for byte as they were; an empty directory or one containing only initialization entries is marked | test | `crates/gripsack-engine/tests/deploy.rs::state_another_release_wrote_is_refused_and_left_as_it_was` |
 | `HOOK-1` | A hook's interpreter is a function of its first line and the environment, as the table says: `/bin/sh` without `#!`; for `env NAME` the environment's command, else the tool's `bin/NAME`, else `E0125`; for an absolute path that path and at most one argument; `E0125` for any other line. `grip check` reports it for every environment, whatever the machine has | test | `crates/gripsack-manifest/tests/home.rs::hook_interpreters` and `e2e/test_machines.py::check_covers_every_environment` |
 | `HOOK-2` | A hook with `#!/bin/bash` runs the machine's bash, and replacing that file makes no hook due. A hook whose path names no executable file on the machine refuses `plan` and `apply` with `E0513` before a generation is written, and no hook of that apply has run | test | `e2e/test_hooks.py::interpreters` |
+| `HOOK-3` | `inputs::select_paths` is total, exact, strictly ascending, and invariant under pattern permutation or duplication | lean | `Gripsack.Kernel.Inputs.select_paths_spec`; `crates/gripsack-kernel/tests/inputs.rs::select_paths_is_ascending_deduped_and_order_independent` |
+| `HOOK-5` | `inputs::canonicalize` is total, strictly ascending by `(kind, key)`, idempotent, and permutation/duplication-invariant when equal keys carry equal digests | lean | `Gripsack.Kernel.Inputs.canonicalize_spec`; `crates/gripsack-kernel/tests/inputs.rs::canonicalize_sorts_dedups_and_is_idempotent` |
+| `HOOK-6` | `inputs::diff_atoms` is total and returns empty iff two canonical atom slices are equal (so distinct canonical atoms always yield non-empty per-input reasons) | lean | `Gripsack.Kernel.Inputs.diff_atoms_empty_iff_eq`; `crates/gripsack-kernel/tests/inputs.rs::diff_atoms_reports_added_removed_modified_and_empty_iff_equal` |
+| `HOOK-7` | `inputs::schedule_hooks` is total, emits a topological permutation with min-ID tie-breaking (reducing to `[0..n)` when edgeless), and returns `Err` iff no topological ordering exists | lean | `Gripsack.Kernel.Inputs.schedule_hooks_spec`; `crates/gripsack-kernel/tests/inputs.rs::schedule_hooks_orders_dag_lexicographically_and_rejects_cycles` |
+| `HOOK-8` | `inputs::decide_due` is total, blocks any hook whose predecessor failed in the run (even under repair), and otherwise classifies repair, unrecorded, up-to-date, or changed with non-empty diffs | lean | `Gripsack.Kernel.Inputs.decide_due_spec`; `crates/gripsack-kernel/tests/inputs.rs::decide_due_blocks_failed_predecessor_even_on_repair` |
 | `T1` | Old or new: every destination holds what `from` put there, what `to` puts there, what `from` displaced and converge put back, or what an edit put there, the executable and the private bit included | lean | `Gripsack.Model.old_or_new`; `crates/gripsack-engine/tests/deploy_crash.rs::every_cut` |
 | `T2` | Recovery converges to `met` or Drift absent an ambiguous directory capture requiring inspection. A crash may leave individually reported public paths; recovery preserves them, and a repeated recovery changes nothing | lean | `Gripsack.Model.recovery_converges`, `Gripsack.Model.repeat_changes_nothing`; `crates/gripsack-engine/tests/deploy_crash.rs::recovery_is_idempotent` |
 | `T3` | Nothing silently lost: an object converge replaced or removed was `own` or `same`, so the store has its bytes and its two bits, or it still has a name with all its permission bits until it is put back: its temporary, the `displaced` of an entry in `current` or `pending`, or a record under `roots/displaced/`. Every record is reported before `pending` is removed, after a crash as well | lean | `Gripsack.Model.nothing_lost`, `Gripsack.Model.all_kept_reported`; `crates/gripsack-engine/tests/deploy_crash.rs::edit_between_check_and_exchange` |

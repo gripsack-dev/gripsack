@@ -22,3 +22,4 @@ import Kernel.Overlay
 import Kernel.EnvAdmit
 import Kernel.Discover
 import Kernel.FsPlan
+import Kernel.Inputs
