@@ -542,54 +542,108 @@ fn every_error_is_collected_and_sorted_by_position() {
     assert!(starts.is_sorted());
 }
 
-/// `watch` (#608): workspace-relative globs, never into `.git`.
+/// `inputs` (#795): workspace globs, destination globs, `{ env }`, `{ tool }`,
+/// `{ hook }`, and `{ dest }` in `hook.env`; legacy `watch` is refused as `E0102`.
 #[test]
-fn hook_watch_globs() {
+fn hook_inputs_surface() {
     assert!(
         codes(
-            "[hooks]\nh = { run = \"h.sh\", watch = [\"inputs/*.json\", \"frag/**\", \".env\"] }\n"
+            "[tools]\nbat = \"github:sharkdp/bat\"\n[env]\nEDITOR = \"hx\"\n[hooks]\na = \"a.sh\"\nb = { run = \"b.sh\", env = { F = { dest = \"~/.config/a\" } }, inputs = [\"inputs/*.json\", \"frag/**\", \".env\", \"~/.config/app/**\", \"/etc/app.conf\", { env = \"EDITOR\" }, { tool = \"bat\" }, { tool = \"bat\", path = \"share/**\" }, { hook = \"a\" }] }\n"
         )
         .is_empty()
     );
-    assert!(codes("[hooks]\nh = { run = \"h.sh\", watch = [] }\n").is_empty());
-    assert!(codes("[environments.e.hooks]\nh = { run = \"h.sh\", watch = [\"x\"] }\n").is_empty());
+    assert!(codes("[hooks]\nh = { run = \"h.sh\", inputs = [] }\n").is_empty());
+    assert!(codes("[environments.e.hooks]\nh = { run = \"h.sh\", inputs = [\"x\"] }\n").is_empty());
+    // Legacy `watch` is refused as an unknown key (`E0102`).
     refused(
-        "[hooks]\nh = { run = \"h.sh\", watch = [\"/etc/app.json\"] }\n",
+        "[hooks]\nh = { run = \"h.sh\", watch = [\"x\"] }\n",
+        Code::UnknownKey,
+        "watch",
+    );
+    // Malformed destination and workspace globs (`E0107`).
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", inputs = [\"/\"] }\n",
         Code::InvalidGlob,
-        "\"/etc/app.json\"",
+        "\"/\"",
     );
     refused(
-        "[hooks]\nh = { run = \"h.sh\", watch = [\"~/app.json\"] }\n",
+        "[hooks]\nh = { run = \"h.sh\", inputs = [\"~\"] }\n",
         Code::InvalidGlob,
-        "\"~/app.json\"",
+        "\"~\"",
     );
     refused(
-        "[hooks]\nh = { run = \"h.sh\", watch = [\"a/../b\"] }\n",
+        "[hooks]\nh = { run = \"h.sh\", inputs = [\"~/\"] }\n",
+        Code::InvalidGlob,
+        "\"~/\"",
+    );
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", inputs = [\"a/../b\"] }\n",
         Code::InvalidGlob,
         "\"a/../b\"",
     );
     refused(
-        "[hooks]\nh = { run = \"h.sh\", watch = [\"\"] }\n",
+        "[hooks]\nh = { run = \"h.sh\", inputs = [\"\"] }\n",
         Code::InvalidGlob,
         "\"\"",
     );
     refused(
-        "[hooks]\nh = { run = \"h.sh\", watch = [\".git/HEAD\"] }\n",
+        "[hooks]\nh = { run = \"h.sh\", inputs = [\".git/HEAD\"] }\n",
         Code::InvalidGlob,
         "\".git/HEAD\"",
     );
     refused(
-        "[hooks]\nh = { run = \"h.sh\", watch = [\"a**/b\"] }\n",
+        "[hooks]\nh = { run = \"h.sh\", inputs = [\"a**/b\"] }\n",
         Code::InvalidGlob,
         "\"a**/b\"",
     );
     refused(
-        "[hooks]\nh = { run = \"h.sh\", watch = [1] }\n",
+        "[hooks]\nh = { run = \"h.sh\", inputs = [\"~/.config/a**/b\"] }\n",
+        Code::InvalidGlob,
+        "\"~/.config/a**/b\"",
+    );
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", inputs = [1] }\n",
         Code::WrongType,
         "1",
     );
+    // Invalid `{ env }` name (including `PATH`) -> `E0105`; unbound `{ env }` -> `E0132`.
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", inputs = [{ env = \"PATH\" }] }\n",
+        Code::InvalidName,
+        "\"PATH\"",
+    );
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", inputs = [{ env = \"MISSING_VAR\" }] }\n",
+        Code::UnboundHookInput,
+        "{ env = \"MISSING_VAR\" }",
+    );
+    // `{ env }` bound only in another environment or in this hook's own `env` is valid.
+    assert!(
+        codes(
+            "[environments.work.env]\nMODE = \"corp\"\n[hooks]\nh = { run = \"h.sh\", inputs = [{ env = \"MODE\" }] }\n"
+        )
+        .is_empty()
+    );
+    assert!(
+        codes(
+            "[hooks]\nh = { run = \"h.sh\", env = { LOCAL = \"1\" }, inputs = [{ env = \"LOCAL\" }] }\n"
+        )
+        .is_empty()
+    );
+    // Unknown tool in `inputs` -> `E0121`.
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", inputs = [{ tool = \"nope\" }] }\n",
+        Code::UnknownTool,
+        "\"nope\"",
+    );
+    // Invalid `{ dest }` path in `hook.env` -> `E0106`.
+    refused(
+        "[hooks]\nh = { run = \"h.sh\", env = { F = { dest = \"relative/path\" } } }\n",
+        Code::InvalidPath,
+        "\"relative/path\"",
+    );
     // A `.git` below a wildcard is not reached either, and is not an error.
-    assert!(codes("[hooks]\nh = { run = \"h.sh\", watch = [\"*/.git/x\"] }\n").is_empty());
+    assert!(codes("[hooks]\nh = { run = \"h.sh\", inputs = [\"*/.git/x\"] }\n").is_empty());
 }
 
 #[test]
@@ -599,6 +653,8 @@ fn codes_are_stable_numbers() {
     assert_eq!(Code::UnknownKey.to_string(), "E0102");
     assert_eq!(Code::HomeOnlyTable.to_string(), "W0130");
     assert_eq!(Code::UnmatchedHomeDirectory.to_string(), "W0131");
+    assert_eq!(Code::UnboundHookInput.to_string(), "E0132");
+    assert_eq!(Code::HookCycle.to_string(), "E0133");
     assert_eq!(Code::ForeignObject.to_string(), "E0501");
     assert_eq!(Code::KeptUnexpected.to_string(), "W0510");
     assert_eq!(Code::NoAtomicExchange.to_string(), "W0511");
@@ -607,7 +663,7 @@ fn codes_are_stable_numbers() {
     for code in Code::READER {
         assert!(Code::ALL.contains(code));
         assert_eq!(code.severity(), Severity::Error);
-        assert!((101..=129).contains(&code.number()));
+        assert!((101..=133).contains(&code.number()));
     }
 }
 

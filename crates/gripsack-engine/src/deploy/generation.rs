@@ -12,6 +12,7 @@
 //! (`~/P` or `/P`); an object as its 64 hexadecimal digits.
 use crate::store::Sha256;
 use gripsack_kernel::deploy::{self, Entry, Kept, Manifest, Slot as KernelSlot};
+use gripsack_kernel::inputs::{AtomDigest, HookRecord, InputKind};
 use gripsack_kernel::{DestId, Digest};
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -128,13 +129,106 @@ pub fn served(destination: &str, command: bool) -> Option<String> {
         .map(|rest| format!("root/{rest}"))
 }
 
+/// Which closed namespace a hook input atom belongs to (`#795`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum AtomKind {
+    Script,
+    Interpreter,
+    CommandDir,
+    HookEnv,
+    Destination,
+    Variable,
+    Tool,
+    Hook,
+    WorkspaceFile,
+}
+
+impl AtomKind {
+    pub fn kernel(self) -> InputKind {
+        match self {
+            AtomKind::Script => InputKind::Script,
+            AtomKind::Interpreter => InputKind::Interpreter,
+            AtomKind::CommandDir => InputKind::CommandDir,
+            AtomKind::HookEnv => InputKind::HookEnv,
+            AtomKind::Destination => InputKind::Destination,
+            AtomKind::Variable => InputKind::Variable,
+            AtomKind::Tool => InputKind::Tool,
+            AtomKind::Hook => InputKind::Hook,
+            AtomKind::WorkspaceFile => InputKind::WorkspaceFile,
+        }
+    }
+
+    pub fn from_kernel(kind: InputKind) -> Self {
+        match kind {
+            InputKind::Script => AtomKind::Script,
+            InputKind::Interpreter => AtomKind::Interpreter,
+            InputKind::CommandDir => AtomKind::CommandDir,
+            InputKind::HookEnv => AtomKind::HookEnv,
+            InputKind::Destination => AtomKind::Destination,
+            InputKind::Variable => AtomKind::Variable,
+            InputKind::Tool => AtomKind::Tool,
+            InputKind::Hook => AtomKind::Hook,
+            InputKind::WorkspaceFile => AtomKind::WorkspaceFile,
+        }
+    }
+
+    pub fn word(self) -> &'static str {
+        match self {
+            AtomKind::Script => "script",
+            AtomKind::Interpreter => "interpreter",
+            AtomKind::CommandDir => "command-dir",
+            AtomKind::HookEnv => "env",
+            AtomKind::Destination => "destination",
+            AtomKind::Variable => "variable",
+            AtomKind::Tool => "tool",
+            AtomKind::Hook => "hook",
+            AtomKind::WorkspaceFile => "workspace",
+        }
+    }
+}
+
+/// One canonical input atom summary retained in `generations/N/manifest` and
+/// `hooks/NAME` (`#795`): kind, key, and 32-byte atom SHA-256 (never variable values).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AtomSummary {
+    pub kind: AtomKind,
+    pub key: String,
+    pub digest: Sha256,
+}
+
+impl AtomSummary {
+    pub fn kernel(&self) -> AtomDigest {
+        AtomDigest {
+            kind: self.kind.kernel(),
+            key: self.key.as_bytes().to_vec(),
+            digest: *self.digest.as_bytes(),
+        }
+    }
+
+    pub fn from_kernel(atom: &AtomDigest) -> Self {
+        Self {
+            kind: AtomKind::from_kernel(atom.kind),
+            key: String::from_utf8_lossy(&atom.key).into_owned(),
+            digest: Sha256::from_bytes(atom.digest),
+        }
+    }
+}
+
 /// A hook as the generation records it: everything that makes it due.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Hook {
     pub name: String,
-    /// Over its script, its program, its variables and the tools it names,
-    /// and then the files it watches (`deploy::watch`).
+    /// Canonical `gripsack-hook-v2` Merkle root over `atoms`.
     pub digest: Sha256,
+    /// Canonical input atom summaries, strictly ascending by `(kind, key)`.
+    /// Absent in pre-1.3 generations.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub atoms: Vec<AtomSummary>,
+    /// Direct predecessor hook names (`{ hook = "NAME" }`), ascending.
+    /// Absent in pre-1.3 generations.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub after: Vec<String>,
     /// The script's object, `private/DIGEST/NAME` below the state directory.
     pub script: String,
     /// The program, an absolute path.
@@ -146,6 +240,16 @@ pub struct Hook {
     /// Its own variables, resolved, ascending by name.
     #[serde(default)]
     pub env: Vec<(String, String)>,
+}
+
+impl Hook {
+    /// Convert this hook's retained digest and canonical atoms into a kernel `HookRecord`.
+    pub fn record(&self) -> HookRecord {
+        HookRecord {
+            digest: *self.digest.as_bytes(),
+            atoms: self.atoms.iter().map(AtomSummary::kernel).collect(),
+        }
+    }
 }
 
 /// A generation's manifest.

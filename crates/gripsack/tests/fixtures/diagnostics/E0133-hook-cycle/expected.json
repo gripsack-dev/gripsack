@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0133","severity":"error","message":"hook dependency cycle: `a` -> `b` -> `a`","file":"gripsack.toml","start":44,"end":58,"line":2,"column":37,"notes":[],"help":"remove one `{ hook = \"NAME\" }` dependency to break the cycle"}]}

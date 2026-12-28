@@ -242,6 +242,8 @@ impl Plan {
         self.hooks.push(generation::Hook {
             name: hook.to_owned(),
             digest: Sha256::of(&serde_json::to_vec(&(publish.digest(), "/bin/sh")).unwrap()),
+            atoms: Vec::new(),
+            after: Vec::new(),
             script: publish.path(),
             program: "/bin/sh".to_owned(),
             argument: None,

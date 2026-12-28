@@ -216,16 +216,16 @@ def _bin_served(dots: Dots) -> None:
     assert os.readlink(link) == str(dots.state / "current/home/opt/bin/hello")
     assert subprocess.run([str(link)], capture_output=True, text=True, check=True).stdout == "hello\n"
     assert not (dots.home / ".local/bin/hello").is_symlink()
-# #608: a hook's `watch`. A 1.0.x manifest reader refuses the key (E0102)
-# and changes nothing. With the key removed, the hook's recorded identity
-# (which included the watched files' digest) differs from 1.0.x's, so the
-# hook is due once, runs, and is settled (docs/spec/deploy.md, "Watched
-# inputs").
-WATCH_HOOK = '[tools]\n\n[hooks]\nmerge = { run = "hooks/merge.sh", watch = ["inputs/**"] }\n'
+# #795: generalized hook `inputs`. A 1.0.x manifest reader refuses the key
+# (E0102) and changes nothing. With the key removed, 1.0.x reads the 1.3
+# generation (ignoring `atoms` and `after`), sees the v2 digest/receipt differ
+# from 1.0.x's v1 digest, runs the hook once, and settles (docs/spec/deploy.md,
+# "Generalized hook inputs and v2 identity").
+INPUTS_HOOK = '[tools]\n\n[hooks]\nmerge = { run = "hooks/merge.sh", inputs = ["inputs/**"] }\n'
 
 
-def watched_hook(sandbox: Path) -> Dots:
-    dots = Dots(sandbox, WATCH_HOOK)
+def hook_inputs(sandbox: Path) -> Dots:
+    dots = Dots(sandbox, INPUTS_HOOK)
     dots.write("home/.x", "x\n")
     dots.write("hooks/merge.sh", '#!/bin/sh\necho merge >> "$HOME/ran.log"\n')
     dots.write("inputs/a.json", "{}\n")
@@ -234,7 +234,7 @@ def watched_hook(sandbox: Path) -> Dots:
     return dots
 
 
-def _watch_removed(dots: Dots) -> None:
+def _inputs_removed(dots: Dots) -> None:
     dots.manifest('[tools]\n\n[hooks]\nmerge = { run = "hooks/merge.sh" }\n')
 
 
@@ -384,11 +384,11 @@ CASES = (
         Step(("status",)),
         Step(("doctor",)),
     )),
-    Case("hook-watch", 608, watched_hook, (
+    Case("hook-inputs", 795, hook_inputs, (
         Step(("check",), exit=2, code="E0102"),
         Step(("plan",), exit=2, code="E0102"),
         Step(("apply", "--yes"), exit=2, code="E0102"),
-        Step(("status",), before=_watch_removed),
+        Step(("status",), before=_inputs_removed),
         Step(("plan", "--check"), exit=1),
         Step(("apply", "--yes"), changes=True, after=_ran_again),
         Step(("plan", "--check")),

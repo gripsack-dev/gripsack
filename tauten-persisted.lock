@@ -189,8 +189,80 @@
       ]
     },
     "gripsack_engine::deploy::generation::Generation": {
-      "sha256": "976a5df0989c78198b8b83082569a0699ec9c04d7ec58a53e53575087d5abe3e",
+      "sha256": "765d5bcf22b74749473f35fa36c8fe1204b3d5934c7c868330144eb75fb4f945",
       "covered_adts": {
+        "gripsack_engine::deploy::generation::AtomKind": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Script",
+              "fields": []
+            },
+            {
+              "name": "Interpreter",
+              "fields": []
+            },
+            {
+              "name": "CommandDir",
+              "fields": []
+            },
+            {
+              "name": "HookEnv",
+              "fields": []
+            },
+            {
+              "name": "Destination",
+              "fields": []
+            },
+            {
+              "name": "Variable",
+              "fields": []
+            },
+            {
+              "name": "Tool",
+              "fields": []
+            },
+            {
+              "name": "Hook",
+              "fields": []
+            },
+            {
+              "name": "WorkspaceFile",
+              "fields": []
+            }
+          ]
+        },
+        "gripsack_engine::deploy::generation::AtomSummary": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "AtomSummary",
+              "fields": [
+                {
+                  "name": "kind",
+                  "ty": "deploy::generation::AtomKind",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::AtomKind"
+                  ]
+                },
+                {
+                  "name": "key",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "digest",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
         "gripsack_engine::deploy::generation::Displaced": {
           "kind": "struct",
           "variants": [
@@ -324,6 +396,24 @@
                   "ty": "store::Sha256",
                   "adt_paths": [
                     "gripsack_engine::store::Sha256"
+                  ]
+                },
+                {
+                  "name": "atoms",
+                  "ty": "std::vec::Vec<deploy::generation::AtomSummary>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::AtomSummary",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "after",
+                  "ty": "std::vec::Vec<std::string::String>",
+                  "adt_paths": [
+                    "std::alloc::Global",
+                    "std::string::String",
+                    "std::vec::Vec"
                   ]
                 },
                 {

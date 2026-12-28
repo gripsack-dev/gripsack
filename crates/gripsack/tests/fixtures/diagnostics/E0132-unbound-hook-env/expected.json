@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0132","severity":"error","message":"hook `setup` watches variable `EDITOR`, which is not set in `[env]` or this hook's `env`","file":"gripsack.toml","start":52,"end":70,"line":2,"column":45,"notes":[],"help":"set `EDITOR` under `[env]`, `[environments.NAME.env]`, or `[hooks.setup.env]`"}]}

@@ -2,12 +2,12 @@
 rfc: "2026-12-27-generalized-hook-inputs"
 title: "Generalized hook inputs over the Ring 0 overlay calculus"
 status: accepted
-implementation: not-started
+implementation: complete
 authors:
   - tknawara
   - gemini-carbon
 created: 2026-12-27
-updated: 2026-12-27
+updated: 2026-12-28
 issue: "https://github.com/gripsack-dev/gripsack/issues/795"
 milestone: "1.3: generalized hook inputs"
 supersedes:

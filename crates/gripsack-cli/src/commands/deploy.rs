@@ -11,8 +11,8 @@ use super::{Caps, Told, load, lock, not_settled, opened, selected};
 use crate::exit::Outcome;
 use crate::output::Output;
 use crate::render;
-use gripsack_engine::deploy::generation::Mode;
-use gripsack_engine::deploy::hooks::{self, Ran};
+use gripsack_engine::deploy::generation::{AtomKind, Mode};
+use gripsack_engine::deploy::hooks::{self, AtomChange, DueHook, HookDueReason, Ran};
 use gripsack_engine::deploy::stage::{self, Decided, Planned};
 use gripsack_engine::deploy::{
     self, Applied, Consent, ConvergeReport, DeployCaps, DeployError, Drifted, Left, RestoredKind,
@@ -27,6 +27,7 @@ use gripsack_engine::state;
 use gripsack_engine::store::{DAMAGED_HELP, PREDATES_HELP, StoreError};
 use gripsack_engine::workspace::{self, Scope, Workspace};
 use gripsack_kernel::deploy::Action;
+use gripsack_kernel::inputs::DiffOp;
 use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
 use gripsack_manifest::home::{self, HomePlan};
@@ -622,6 +623,12 @@ fn finish<F: Fs, S: Spawn>(
         let done = out.palette().good("Ran");
         out.say(&format!("{done} hook {name}\n"));
     }
+    for blocked in &ran.blocked {
+        out.say(&format!(
+            "Blocked hook {} (predecessor `{}` failed)\n",
+            blocked.name, blocked.failed_predecessor
+        ));
+    }
     if ran.failed.is_empty() {
         return Ok(Outcome::Done);
     }
@@ -695,6 +702,71 @@ fn nullable(text: Option<&str>) -> String {
     text.map_or_else(|| "null".to_owned(), render::quoted)
 }
 
+fn diff_op_word(op: DiffOp) -> &'static str {
+    match op {
+        DiffOp::Added => "added",
+        DiffOp::Removed => "removed",
+        DiffOp::Modified => "modified",
+    }
+}
+
+fn change_text(change: &AtomChange) -> String {
+    match change.kind {
+        AtomKind::Script => String::from("script"),
+        AtomKind::Interpreter => String::from("interpreter"),
+        AtomKind::CommandDir => String::from("command dir"),
+        AtomKind::HookEnv => format!("env {}", change.key),
+        AtomKind::Destination => format!("destination {}", change.key),
+        AtomKind::Variable => format!("variable {}", change.key),
+        AtomKind::Tool => format!("tool {}", change.key.replace('\0', " ")),
+        AtomKind::Hook => format!("hook {}", change.key),
+        AtomKind::WorkspaceFile => format!("workspace {}", change.key),
+    }
+}
+
+fn hook_reason_text(hook: &DueHook) -> String {
+    match &hook.reason {
+        HookDueReason::Repair => String::from("repair"),
+        HookDueReason::Unrecorded => String::from("unrecorded"),
+        HookDueReason::Changed(changes) => changes
+            .iter()
+            .map(change_text)
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
+
+fn hook_reason_json(hook: &DueHook) -> String {
+    let (reason, inputs) = match &hook.reason {
+        HookDueReason::Repair => ("repair", Vec::new()),
+        HookDueReason::Unrecorded => ("unrecorded", Vec::new()),
+        HookDueReason::Changed(changes) => (
+            "changed",
+            changes
+                .iter()
+                .map(|change| {
+                    let key = if change.kind == AtomKind::Tool {
+                        change.key.replace('\0', ":")
+                    } else {
+                        change.key.clone()
+                    };
+                    format!(
+                        "{{\"kind\":{},\"key\":{},\"op\":\"{}\"}}",
+                        render::quoted(change.kind.word()),
+                        render::quoted(&key),
+                        diff_op_word(change.op),
+                    )
+                })
+                .collect(),
+        ),
+    };
+    format!(
+        "{{\"name\":{},\"reason\":\"{reason}\",\"inputs\":[{}]}}",
+        render::quoted(&hook.name),
+        inputs.join(","),
+    )
+}
+
 /// The plan under `--json`, format 1 (docs/spec/cli.md, "`plan --json`").
 fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
     // Both lists ascend by destination. The preview also includes paths
@@ -727,7 +799,7 @@ fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
         .collect();
     let list = |items: Vec<String>| items.join(",");
     format!(
-        "{{\"format\":1,\"environment\":{},\"new_generation\":{},\"pending\":{},\"nothing\":{},\"hooks\":[{}],\"unprobed\":[{}],\"destinations\":[{}]}}",
+        "{{\"format\":1,\"environment\":{},\"new_generation\":{},\"pending\":{},\"nothing\":{},\"hooks\":[{}],\"hook_reasons\":[{}],\"unprobed\":[{}],\"destinations\":[{}]}}",
         render::quoted(preview.env.as_deref().unwrap_or(resolve::DEFAULT)),
         !preview.same,
         preview.pending,
@@ -736,9 +808,10 @@ fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
             preview
                 .due
                 .iter()
-                .map(|hook| render::quoted(hook))
+                .map(|hook| render::quoted(&hook.name))
                 .collect()
         ),
+        list(preview.due.iter().map(hook_reason_json).collect()),
         list(
             preview
                 .unprobed
@@ -774,6 +847,10 @@ fn planned_text(preview: &stage::Preview, out: &mut Output<'_>) {
         }
     }
     for hook in &preview.due {
-        out.say(&format!("  run hook {hook}\n"));
+        out.say(&format!(
+            "  run hook {} ({})\n",
+            hook.name,
+            hook_reason_text(hook)
+        ));
     }
 }

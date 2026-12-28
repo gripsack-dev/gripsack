@@ -185,6 +185,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
     };
     check::references(l);
     check::destinations(l, &manifest);
+    check::hook_env_inputs(l, &manifest);
 
     if lower.out.is_empty() {
         Ok(manifest)

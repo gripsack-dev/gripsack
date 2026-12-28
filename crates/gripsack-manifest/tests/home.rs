@@ -544,3 +544,141 @@ fn an_external_link_names_one_absolute_path() {
         "exclude",
     );
 }
+
+// claim: MAN-14
+#[test]
+fn hook_inputs_and_schedule() {
+    use gripsack_manifest::home::{HookVar, ResolvedHookInput};
+    use gripsack_manifest::model::EnvValue;
+    use gripsack_manifest::names::{Destination, HookName, VarName};
+
+    let text = r#"
+[tools]
+jq = "url:https://example.org/dist/jq"
+
+[environments.extra.tools]
+bat = "url:https://example.org/dist/bat"
+
+[env]
+EDITOR = "hx"
+
+[environments.work.env]
+WORK_ONLY = "yes"
+
+[files]
+"~/.config/app/base.json" = { copy = "configs/base.json" }
+
+[hooks]
+verify = {
+  run = "hooks/verify.sh",
+  inputs = [{ hook = "merge" }, { hook = "editor" }],
+}
+merge = {
+  run = "hooks/merge.sh",
+  env = { BASE = { dest = "~/.config/app/base.json" } },
+  inputs = ["~/.config/app/**", "inputs/*.json"],
+}
+editor = {
+  run = "hooks/editor.sh",
+  inputs = [{ env = "EDITOR" }, { env = "WORK_ONLY" }, { tool = "bat", path = "share/**" }],
+}
+"#;
+    let m = must_read(text);
+    // `wanted` collects workspace globs across all hooks.
+    assert_eq!(
+        wanted(&m).hook_globs,
+        [Glob::path("inputs/*.json").unwrap()]
+    );
+
+    let lock = lock_of(&[
+        block(&m, "jq", 'a', r#"{ jq = "jq" }"#),
+        block(&m, "bat", 'b', r#"{ bat = "bat" }"#),
+    ]);
+    let mut listing = listing(&["configs/base.json", "home/.config/app/extra.json"]);
+    for script in ["hooks/verify.sh", "hooks/merge.sh", "hooks/editor.sh"] {
+        listing.script(&RelPath::new(script).unwrap(), "#!/bin/sh");
+    }
+
+    let plan = home_plan(&m, &lock, None, &listing).unwrap();
+    // Scheduled topological order with lexicographic tie-breaking: editor, merge, verify.
+    let order: Vec<&str> = plan.hooks.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(order, ["editor", "merge", "verify"]);
+
+    // `{ tool = "bat" }` in hook.inputs brings `bat` into `HomePlan.tools` even from another env.
+    let tool_names: Vec<&str> = plan.tools.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(tool_names, ["bat", "jq"]);
+
+    // `editor`: EDITOR is bound, WORK_ONLY is unset in `default`.
+    let editor = &plan.hooks[0];
+    assert!(editor.inputs.contains(&ResolvedHookInput::Variable {
+        name: VarName::new("EDITOR").unwrap(),
+        value: Some(HookVar::Literal(EnvValue::Literal("hx".to_owned()))),
+    }));
+    assert!(editor.inputs.contains(&ResolvedHookInput::Variable {
+        name: VarName::new("WORK_ONLY").unwrap(),
+        value: None,
+    }));
+
+    // `merge`: overlay destinations matched via `kernel::inputs::select_paths`.
+    let merge = &plan.hooks[1];
+    assert_eq!(
+        merge.env,
+        vec![(
+            VarName::new("BASE").unwrap(),
+            HookVar::Destination(Destination::new("~/.config/app/base.json").unwrap())
+        )]
+    );
+    assert!(merge.inputs.contains(&ResolvedHookInput::Destination(
+        Destination::new("~/.config/app/base.json").unwrap()
+    )));
+    assert!(merge.inputs.contains(&ResolvedHookInput::Destination(
+        Destination::new("~/.config/app/extra.json").unwrap()
+    )));
+    assert!(merge.inputs.contains(&ResolvedHookInput::Workspace(
+        Glob::path("inputs/*.json").unwrap()
+    )));
+
+    // `verify`: direct predecessors ascending.
+    assert_eq!(
+        plan.hooks[2].predecessors,
+        vec![
+            HookName::new("editor").unwrap(),
+            HookName::new("merge").unwrap()
+        ]
+    );
+
+    // Unbound `{ dest }` in `hook.env` -> E0132.
+    let mut bad_dest_listing = WorkspaceListing::new();
+    bad_dest_listing.script(&RelPath::new("hooks/h.sh").unwrap(), "#!/bin/sh");
+    assert_eq!(
+        refused(
+            "[hooks]\nh = { run = \"hooks/h.sh\", env = { X = { dest = \"~/.missing\" } } }\n",
+            &lock_of(&[]),
+            &bad_dest_listing
+        ),
+        [Code::UnboundHookInput]
+    );
+
+    // Unbound `{ hook }` in active environment -> E0132.
+    assert_eq!(
+        refused(
+            "[hooks]\nh = { run = \"hooks/h.sh\", inputs = [{ hook = \"missing\" }] }\n",
+            &lock_of(&[]),
+            &bad_dest_listing
+        ),
+        [Code::UnboundHookInput]
+    );
+
+    // Cycle across `{ hook }` dependencies -> E0133.
+    let mut cycle_listing = WorkspaceListing::new();
+    cycle_listing.script(&RelPath::new("hooks/a.sh").unwrap(), "#!/bin/sh");
+    cycle_listing.script(&RelPath::new("hooks/b.sh").unwrap(), "#!/bin/sh");
+    assert_eq!(
+        refused(
+            "[hooks]\na = { run = \"hooks/a.sh\", inputs = [{ hook = \"b\" }] }\nb = { run = \"hooks/b.sh\", inputs = [{ hook = \"a\" }] }\n",
+            &lock_of(&[]),
+            &cycle_listing
+        ),
+        [Code::HookCycle]
+    );
+}

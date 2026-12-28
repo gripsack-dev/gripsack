@@ -1,13 +1,16 @@
 //! Spec: docs/spec/deploy.md
 //!
-//! `deploy::watch::digest` on a `MemFs`: what changes a hook's digest and
-//! what does not, and what is refused (#608).
+//! `deploy::inputs` (`WorkspaceCache`, `hook_merkle`, `compute_hook`) on a `MemFs`:
+//! single-pass confined workspace walk, canonical Merkle digest stability,
+//! `.git` and state-directory exclusions, link/literal-dir refusals, and
+//! host-path-independent `gripsack-hook-v2` identity (`#795`, `#814`).
 
 mod support;
 
-use gripsack_engine::deploy::watch::digest;
+use gripsack_engine::deploy::inputs::{WorkspaceCache, atom_digest, hook_merkle};
 use gripsack_engine::port::{Fs, MemFs};
 use gripsack_engine::store::Sha256;
+use gripsack_kernel::inputs::InputKind;
 use gripsack_manifest::names::Glob;
 use std::path::Path;
 use support::name;
@@ -26,14 +29,35 @@ fn globs(patterns: &[&str]) -> Vec<Glob> {
         .collect()
 }
 
-fn of(fs: &MemFs, patterns: &[&str]) -> std::io::Result<Sha256> {
-    digest(
+fn split_all(patterns: &[&str]) -> Vec<Vec<Vec<u8>>> {
+    patterns
+        .iter()
+        .map(|p| p.split('/').map(|c| c.as_bytes().to_vec()).collect())
+        .collect()
+}
+
+fn digest_workspace(fs: &MemFs, state: &str, patterns: &[&str]) -> std::io::Result<Sha256> {
+    let cache = WorkspaceCache::scan_globs(
         fs,
         Path::new(WORKSPACE),
-        Path::new(STATE),
-        &globs(patterns),
-        &BASE,
-    )
+        Path::new(state),
+        &split_all(patterns),
+    )?;
+    let gs = globs(patterns);
+    let refs: Vec<&Glob> = gs.iter().collect();
+    let mut atoms = vec![atom_digest(InputKind::Script, b"", BASE.as_bytes())];
+    for (path, sha) in cache.select(&refs) {
+        atoms.push(atom_digest(
+            InputKind::WorkspaceFile,
+            path.as_bytes(),
+            sha.as_bytes(),
+        ));
+    }
+    Ok(hook_merkle(&atoms).0)
+}
+
+fn of(fs: &MemFs, patterns: &[&str]) -> std::io::Result<Sha256> {
+    digest_workspace(fs, STATE, patterns)
 }
 
 /// A workspace with settings, two fragments and an unrelated file.
@@ -50,16 +74,20 @@ fn world() -> MemFs {
 const WATCH: [&str; 2] = ["inputs/settings.json", "inputs/fragments/**"];
 
 #[test]
-fn no_watch_is_the_hook_digest() {
+fn empty_workspace_globs_produce_base_merkle_root() {
     let fs = world();
-    assert_eq!(of(&fs, &[]).unwrap(), BASE);
+    let empty = of(&fs, &[]).unwrap();
+    let no_match = of(&fs, &["config/*.toml"]).unwrap();
+    assert_eq!(empty, no_match);
+    file(&fs, &ws("config/app.toml"), b"x = 1\n", 0o644);
+    assert_ne!(of(&fs, &["config/*.toml"]).unwrap(), no_match);
 }
 
 #[test]
 fn an_edit_an_addition_a_removal_and_a_rename_change_it() {
     let fs = world();
     let before = of(&fs, &WATCH).unwrap();
-    assert_ne!(before, BASE);
+    assert_ne!(before, of(&fs, &[]).unwrap());
 
     file(&fs, &ws("inputs/settings.json"), b"{\"a\": 1}\n", 0o644);
     let edited = of(&fs, &WATCH).unwrap();
@@ -106,31 +134,12 @@ fn unrelated_files_modes_order_and_spelling_do_not() {
 }
 
 #[test]
-fn no_match_is_an_empty_set_and_the_first_match_changes_it() {
-    let fs = world();
-    let empty = of(&fs, &["config/*.toml"]).unwrap();
-    assert_ne!(empty, BASE);
-    assert_eq!(of(&fs, &["missing/deeper/**"]).unwrap(), empty);
-    file(&fs, &ws("config/app.toml"), b"x = 1\n", 0o644);
-    assert_ne!(of(&fs, &["config/*.toml"]).unwrap(), empty);
-}
-
-#[test]
 fn git_and_the_state_directory_are_never_searched() {
     let fs = MemFs::new();
     let state = ws(".state");
     dir(&fs, &state);
     file(&fs, &ws("a.txt"), b"a\n", 0o644);
-    let at = |fs: &MemFs| {
-        digest(
-            fs,
-            Path::new(WORKSPACE),
-            Path::new(&state),
-            &globs(&["**"]),
-            &BASE,
-        )
-        .unwrap()
-    };
+    let at = |fs: &MemFs| digest_workspace(fs, &state, &["**"]).unwrap();
     let before = at(&fs);
     file(&fs, &ws(".git/HEAD"), b"ref: refs/heads/main\n", 0o644);
     file(&fs, &ws(".state/hooks/setup"), b"digest\n", 0o644);
@@ -166,7 +175,7 @@ fn a_link_on_the_literal_path_is_refused_and_one_under_a_wildcard_is_skipped() {
     assert!(
         refused
             .to_string()
-            .contains("`conf` is a link, and a watched path"),
+            .contains("`conf` is a link, and a hook input path"),
         "{refused}"
     );
     let fragments = dir(&fs, &ws("inputs/fragments"));
