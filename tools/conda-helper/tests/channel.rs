@@ -521,3 +521,114 @@ fn only_protocol_5_solve_and_download_are_served() {
     let message = refused(run(&channel_free, true, scratch.path()));
     assert!(message.contains("only linux-64"), "{message}");
 }
+
+#[test]
+fn persistent_session_serves_multiple_requests_and_reuses_gateway() {
+    let channel = Channel::start();
+    let scratch = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let download_dir = tempfile::tempdir().unwrap();
+    let cert = format!("{TLS}/ca.pem");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_gripsack-conda"))
+        .arg("--session")
+        .env_clear()
+        .env("SSL_CERT_FILE", &cert)
+        .current_dir(scratch.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+
+    let mut exchange = |request: &Request| -> Response {
+        let frame = protocol::encode_request(request).unwrap();
+        stdin.write_all(&frame).unwrap();
+        stdin.flush().unwrap();
+        let mut header = [0u8; protocol::FRAME_HEADER_BYTES];
+        stdout.read_exact(&mut header).unwrap();
+        let len = usize::try_from(u64::from_le_bytes(header)).unwrap();
+        let mut resp = vec![0u8; protocol::FRAME_HEADER_BYTES + len];
+        resp[..protocol::FRAME_HEADER_BYTES].copy_from_slice(&header);
+        stdout
+            .read_exact(&mut resp[protocol::FRAME_HEADER_BYTES..])
+            .unwrap();
+        protocol::decode_response(&resp).unwrap()
+    };
+
+    let req1 = Request::Solve(SolveRequest {
+        attempt: 10,
+        channels: vec![channel.url()],
+        specs: vec!["tool".into()],
+        platform: "linux-64".into(),
+        virtual_packages: vec![VirtualPackage {
+            name: "__glibc".into(),
+            version: "2.35".into(),
+            build: "0".into(),
+        }],
+        cache_dir: Some(cache.path().to_str().unwrap().to_owned()),
+    });
+    let Response::Solved(s1) = exchange(&req1) else {
+        panic!("expected Solved for req1");
+    };
+    assert_eq!(s1.attempt, 10);
+    assert!(
+        s1.packages
+            .iter()
+            .any(|p| p.name == "tool" && p.version == "2.0")
+    );
+    let asks_after_first = channel.asked().len();
+
+    // Second solve in the same session reuses the in-memory Gateway without re-fetching repodata.
+    let req2 = Request::Solve(SolveRequest {
+        attempt: 11,
+        channels: vec![channel.url()],
+        specs: vec!["tool".into()],
+        platform: "linux-64".into(),
+        virtual_packages: vec![VirtualPackage {
+            name: "__glibc".into(),
+            version: "2.17".into(),
+            build: "0".into(),
+        }],
+        cache_dir: Some(cache.path().to_str().unwrap().to_owned()),
+    });
+    let Response::Solved(s2) = exchange(&req2) else {
+        panic!("expected Solved for req2");
+    };
+    assert_eq!(s2.attempt, 11);
+    assert!(
+        s2.packages
+            .iter()
+            .any(|p| p.name == "tool" && p.version == "1.0")
+    );
+    assert_eq!(
+        channel.asked().len(),
+        asks_after_first,
+        "second solve in persistent session should reuse in-memory repodata gateway"
+    );
+
+    // Third request in the same session downloads one archive.
+    let entry = &ENTRIES[0];
+    let expected_sha = sha256(entry.body);
+    let req3 = Request::Download(DownloadRequest {
+        attempt: 12,
+        archives: vec![Archive {
+            url: format!("{}/{}/{}", channel.url(), entry.subdir, entry.file_name),
+            sha256: expected_sha.clone(),
+        }],
+        directory: download_dir.path().to_str().unwrap().to_owned(),
+        max_bytes: 1024,
+    });
+    let Response::Downloaded(d3) = exchange(&req3) else {
+        panic!("expected Downloaded for req3");
+    };
+    assert_eq!(d3.attempt, 12);
+    assert_eq!(d3.files.len(), 1);
+    assert_eq!(d3.files[0].sha256, expected_sha);
+
+    // Closing stdin cleanly ends the session with exit code 0.
+    drop(stdin);
+    let status = child.wait().unwrap();
+    assert!(status.success(), "session exited with {status}");
+}

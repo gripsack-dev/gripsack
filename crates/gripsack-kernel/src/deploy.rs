@@ -512,12 +512,42 @@ fn lacks(slots: &[Slot], dest: DestId) -> bool {
     position(slots, dest).is_none()
 }
 
-/// claim: DEP-5
-/// claim: DEP-11
-/// Every destination of `from` or `to`, a link in both included (D-0046).
-/// What only `from` has comes first, so a path whose spelling or kind changed
-/// is withdrawn before it is installed.
-pub fn worklist(from: &Manifest, to: &Manifest) -> Vec<DestId> {
+/// Advance `j` in a strictly ascending `Slot` slice until `slots[j].dest >= target`
+/// or `j == slots.len()` (`#863`).
+pub(crate) fn advance_slot_index(slots: &[Slot], mut j: usize, target: u32) -> usize {
+    while j < slots.len() && slots[j].dest.value() < target {
+        j += 1;
+    }
+    j
+}
+
+/// O(|F| + |T|) two-pointer merge worklist for strictly ascending manifests (`#863`).
+fn worklist_sorted(from: &[Slot], to: &[Slot]) -> Vec<DestId> {
+    let mut out: Vec<DestId> = Vec::new();
+    let mut i = 0;
+    let mut j = 0;
+    while i < from.len() {
+        let dest = from[i].dest;
+        j = advance_slot_index(to, j, dest.value());
+        let absent = if j < to.len() {
+            !to[j].dest.same(dest)
+        } else {
+            true
+        };
+        if absent {
+            out.push(dest);
+        }
+        i += 1;
+    }
+    let mut k = 0;
+    while k < to.len() {
+        out.push(to[k].dest);
+        k += 1;
+    }
+    out
+}
+
+fn worklist_linear(from: &Manifest, to: &Manifest) -> Vec<DestId> {
     let mut out: Vec<DestId> = Vec::new();
     let mut i = 0;
     while i < from.slots.len() {
@@ -533,6 +563,19 @@ pub fn worklist(from: &Manifest, to: &Manifest) -> Vec<DestId> {
         j += 1;
     }
     out
+}
+
+/// claim: DEP-5
+/// claim: DEP-11
+/// Every destination of `from` or `to`, a link in both included (D-0046).
+/// What only `from` has comes first, so a path whose spelling or kind changed
+/// is withdrawn before it is installed.
+pub fn worklist(from: &Manifest, to: &Manifest) -> Vec<DestId> {
+    if ascending(&from.slots) && ascending(&to.slots) {
+        worklist_sorted(&from.slots, &to.slots)
+    } else {
+        worklist_linear(from, to)
+    }
 }
 
 fn same_mode(a: &Mode, b: &Mode) -> bool {

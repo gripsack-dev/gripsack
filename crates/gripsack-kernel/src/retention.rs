@@ -77,6 +77,103 @@ pub fn contains_digest(haystack: &[Digest], needle: &Digest) -> bool {
     false
 }
 
+/// Whether `digests` is non-decreasing under `Digest::lt` (`#863`).
+pub fn is_sorted_digests(digests: &[Digest]) -> bool {
+    let mut i = 1;
+    while i < digests.len() {
+        if digests[i].lt(&digests[i - 1]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Binary-search membership of `needle` in a `Digest::lt`-sorted slice (`#863`).
+pub fn contains_digest_sorted(haystack: &[Digest], needle: &Digest) -> bool {
+    let mut lo = 0;
+    let mut hi = haystack.len();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if haystack[mid].lt(needle) {
+            lo = mid + 1;
+        } else if needle.lt(&haystack[mid]) {
+            hi = mid;
+        } else {
+            return true;
+        }
+    }
+    false
+}
+
+fn contains_digest_fast(haystack: &[Digest], needle: &Digest, sorted: bool) -> bool {
+    if sorted {
+        contains_digest_sorted(haystack, needle)
+    } else {
+        contains_digest(haystack, needle)
+    }
+}
+
+/// Precomputed per-manifest retention & sortedness metadata so `unreferenced`
+/// checks each manifest once rather than per object (`#863`).
+struct ManifestFlags {
+    kept: bool,
+    entries_sorted: bool,
+    displaced_sorted: bool,
+}
+
+fn compute_manifest_flags(inv: &Inventory, pruned: &[GenerationId]) -> Vec<ManifestFlags> {
+    let mut flags = Vec::new();
+    let mut i = 0;
+    while i < inv.manifests.len() {
+        let pins = &inv.manifests[i];
+        let kept = !contains_generation(pruned, pins.generation);
+        let entries_sorted = if kept {
+            is_sorted_digests(&pins.entries)
+        } else {
+            false
+        };
+        let displaced_sorted = if kept {
+            is_sorted_digests(&pins.displaced)
+        } else {
+            false
+        };
+        flags.push(ManifestFlags {
+            kept,
+            entries_sorted,
+            displaced_sorted,
+        });
+        i += 1;
+    }
+    flags
+}
+
+fn pinned_fast(inv: &Inventory, flags: &[ManifestFlags], digest: &Digest) -> bool {
+    let mut i = 0;
+    while i < inv.manifests.len() && i < flags.len() {
+        let flag = &flags[i];
+        if flag.kept {
+            let pins = &inv.manifests[i];
+            if contains_digest_fast(&pins.entries, digest, flag.entries_sorted)
+                || contains_digest_fast(&pins.displaced, digest, flag.displaced_sorted)
+            {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn live_fast(
+    inv: &Inventory,
+    flags: &[ManifestFlags],
+    roots_sorted: bool,
+    digest: &Digest,
+) -> bool {
+    contains_digest_fast(&inv.roots, digest, roots_sorted) || pinned_fast(inv, flags, digest)
+}
+
 /// `candidate` stands at one of the newest `keep` positions of
 /// `generations`.
 pub fn newest(generations: &[GenerationId], keep: usize, candidate: GenerationId) -> bool {
@@ -138,11 +235,13 @@ pub fn live(inv: &Inventory, pruned: &[GenerationId], digest: &Digest) -> bool {
 
 /// Every object of the inventory that is not live, in order.
 pub fn unreferenced(inv: &Inventory, pruned: &[GenerationId]) -> Vec<Digest> {
+    let roots_sorted = is_sorted_digests(&inv.roots);
+    let flags = compute_manifest_flags(inv, pruned);
     let mut out: Vec<Digest> = Vec::new();
     let mut i = 0;
     while i < inv.objects.len() {
         let digest = inv.objects[i];
-        if !live(inv, pruned, &digest) {
+        if !live_fast(inv, &flags, roots_sorted, &digest) {
             out.push(digest);
         }
         i += 1;

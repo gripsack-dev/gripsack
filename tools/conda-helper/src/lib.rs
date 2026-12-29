@@ -46,8 +46,66 @@ const CONCURRENT_DOWNLOADS: usize = 8;
 
 type HResult<T> = Result<T, String>;
 
-/// Serve the one request on standard input.
+/// Serve requests on standard input.
+///
+/// Without `--session`, serves exactly one frame and refuses empty, truncated,
+/// or trailing bytes (`channel.rs` framing contract). With `--session` (`#863`),
+/// serves length-prefixed frames in a loop until clean EOF, reusing one Tokio
+/// runtime, one HTTP client, and one cached `Gateway` across requests.
 pub fn serve() -> ExitCode {
+    if std::env::args_os().skip(1).any(|arg| arg == "--session") {
+        return serve_session();
+    }
+    serve_once()
+}
+
+/// Cached repodata gateway keyed by optional persistent cache directory.
+struct CachedGateway {
+    cache_key: Option<PathBuf>,
+    _temp_cache: Option<tempfile::TempDir>,
+    gateway: Gateway,
+}
+
+impl CachedGateway {
+    fn get_or_build<'a>(
+        slot: &'a mut Option<Self>,
+        http: &reqwest::Client,
+        cache_dir: Option<&str>,
+    ) -> HResult<&'a Gateway> {
+        let key = cache_dir.map(PathBuf::from);
+        let reuse = slot
+            .as_ref()
+            .is_some_and(|existing| existing.cache_key == key);
+        if !reuse {
+            let (temp_cache, cache_path) = match &key {
+                Some(path) => (None, path.clone()),
+                None => {
+                    let temp = tempfile::Builder::new()
+                        .prefix("gripsack-conda-")
+                        .tempdir()
+                        .map_err(|error| format!("cannot make a cache directory: {error}"))?;
+                    let path = temp.path().to_path_buf();
+                    (Some(temp), path)
+                }
+            };
+            let gateway = Gateway::builder()
+                .with_client(LazyClient::from(http.clone()))
+                .with_cache_dir(&cache_path)
+                .finish();
+            *slot = Some(Self {
+                cache_key: key,
+                _temp_cache: temp_cache,
+                gateway,
+            });
+        }
+        slot.as_ref()
+            .map(|entry| &entry.gateway)
+            .ok_or_else(|| "gateway cache was not initialized".to_owned())
+    }
+}
+
+/// Serve one request frame on standard input.
+fn serve_once() -> ExitCode {
     let mut output = io::stdout().lock();
     // One byte more than the largest frame, so a longer input is seen.
     let limit = protocol::MAX_REQUEST_BYTES + protocol::FRAME_HEADER_BYTES as u64 + 1;
@@ -78,22 +136,143 @@ pub fn serve() -> ExitCode {
             );
         }
     };
-    let answer = runtime.block_on(async {
-        match request {
-            Request::Solve(request) => solve(request)
-                .await
-                .map(|packages| Response::Solved(SolvedResponse { attempt, packages })),
-            Request::Download(request) => download(request)
-                .await
-                .map(|files| Response::Downloaded(DownloadedResponse { attempt, files })),
-        }
-    });
+    let http = match client() {
+        Ok(http) => http,
+        Err(message) => return refuse(&mut output, Some(attempt), message),
+    };
+    let mut gateway = None;
+    let answer = handle_request(&runtime, &http, &mut gateway, request);
     match answer {
         Ok(response) => match send(&mut output, &response) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => refuse(&mut output, Some(attempt), error),
         },
         Err(message) => refuse(&mut output, Some(attempt), message),
+    }
+}
+
+/// Read one length-prefixed frame from `input`. Returns `Ok(None)` on clean
+/// EOF before the header; returns `Err` on partial or oversized frames.
+fn read_session_frame(input: &mut impl Read) -> HResult<Option<Vec<u8>>> {
+    let mut header = [0u8; protocol::FRAME_HEADER_BYTES];
+    let mut read_so_far = 0usize;
+    while read_so_far < header.len() {
+        let got = input
+            .read(&mut header[read_so_far..])
+            .map_err(|error| format!("cannot read the request: {error}"))?;
+        if got == 0 {
+            if read_so_far == 0 {
+                return Ok(None);
+            }
+            return Err(protocol::FrameError::Truncated.to_string());
+        }
+        read_so_far += got;
+    }
+    let length = u64::from_le_bytes(header);
+    if length > protocol::MAX_REQUEST_BYTES {
+        return Err(protocol::FrameError::Oversize {
+            limit: protocol::MAX_REQUEST_BYTES,
+            actual: length,
+        }
+        .to_string());
+    }
+    let body_len = usize::try_from(length).map_err(|_| {
+        protocol::FrameError::Oversize {
+            limit: protocol::MAX_REQUEST_BYTES,
+            actual: length,
+        }
+        .to_string()
+    })?;
+    let mut frame = vec![0u8; protocol::FRAME_HEADER_BYTES + body_len];
+    frame[..protocol::FRAME_HEADER_BYTES].copy_from_slice(&header);
+    input
+        .read_exact(&mut frame[protocol::FRAME_HEADER_BYTES..])
+        .map_err(|error| {
+            if error.kind() == io::ErrorKind::UnexpectedEof {
+                protocol::FrameError::Truncated.to_string()
+            } else {
+                format!("cannot read the request: {error}")
+            }
+        })?;
+    Ok(Some(frame))
+}
+
+/// Serve multiple length-prefixed protocol-5 requests until clean EOF (`#863`).
+fn serve_session() -> ExitCode {
+    let mut input = io::stdin().lock();
+    let mut output = io::stdout().lock();
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(error) => {
+            return refuse(
+                &mut output,
+                None,
+                format!("cannot start the runtime: {error}"),
+            );
+        }
+    };
+    let http = match client() {
+        Ok(http) => http,
+        Err(message) => return refuse(&mut output, None, message),
+    };
+    let mut gateway: Option<CachedGateway> = None;
+    loop {
+        let frame = match read_session_frame(&mut input) {
+            Ok(Some(frame)) => frame,
+            Ok(None) => return ExitCode::SUCCESS,
+            Err(message) => return refuse(&mut output, None, message),
+        };
+        let request = match protocol::decode_request(&frame) {
+            Ok(request) => request,
+            Err(error) => {
+                if send(
+                    &mut output,
+                    &Response::Error(ErrorResponse {
+                        attempt: None,
+                        message: error.to_string(),
+                    }),
+                )
+                .is_err()
+                {
+                    return ExitCode::FAILURE;
+                }
+                continue;
+            }
+        };
+        let attempt = request.attempt();
+        let response = match handle_request(&runtime, &http, &mut gateway, request) {
+            Ok(response) => response,
+            Err(message) => Response::Error(ErrorResponse {
+                attempt: Some(attempt),
+                message,
+            }),
+        };
+        if send(&mut output, &response).is_err() {
+            return ExitCode::FAILURE;
+        }
+    }
+}
+
+fn handle_request(
+    runtime: &tokio::runtime::Runtime,
+    http: &reqwest::Client,
+    gateway: &mut Option<CachedGateway>,
+    request: Request,
+) -> HResult<Response> {
+    let attempt = request.attempt();
+    match request {
+        Request::Solve(request) => {
+            let gw = CachedGateway::get_or_build(gateway, http, request.cache_dir.as_deref())?;
+            runtime
+                .block_on(solve(request, gw))
+                .map(|packages| Response::Solved(SolvedResponse { attempt, packages }))
+        }
+        Request::Download(request) => runtime
+            .block_on(download(request, http))
+            .map(|files| Response::Downloaded(DownloadedResponse { attempt, files })),
     }
 }
 
@@ -145,7 +324,7 @@ fn hex(bytes: &[u8]) -> String {
 // solve
 // ---------------------------------------------------------------------------
 
-async fn solve(request: SolveRequest) -> HResult<Vec<SolvedPackage>> {
+async fn solve(request: SolveRequest, gateway: &Gateway) -> HResult<Vec<SolvedPackage>> {
     if request.platform != PLATFORM {
         return Err(format!(
             "platform {:?}: only {PLATFORM} is supported",
@@ -193,23 +372,6 @@ async fn solve(request: SolveRequest) -> HResult<Vec<SolvedPackage>> {
         );
     }
 
-    // Reuse the caller-supplied persistent repodata cache when present (`#864`),
-    // falling back to a process-private temporary directory otherwise.
-    let _temp_cache;
-    let cache_path = match &request.cache_dir {
-        Some(path) => std::path::PathBuf::from(path),
-        None => {
-            _temp_cache = tempfile::Builder::new()
-                .prefix("gripsack-conda-")
-                .tempdir()
-                .map_err(|error| format!("cannot make a cache directory: {error}"))?;
-            _temp_cache.path().to_path_buf()
-        }
-    };
-    let gateway = Gateway::builder()
-        .with_client(LazyClient::from(client()?))
-        .with_cache_dir(&cache_path)
-        .finish();
     // The solve needs candidates for the whole dependency graph, so the
     // query follows dependencies.
     let repodata = gateway
@@ -308,7 +470,10 @@ fn is_sha256(text: &str) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-async fn download(request: DownloadRequest) -> HResult<Vec<DownloadedFile>> {
+async fn download(
+    request: DownloadRequest,
+    http: &reqwest::Client,
+) -> HResult<Vec<DownloadedFile>> {
     let directory = PathBuf::from(&request.directory);
     if !directory.is_absolute() {
         return Err(format!("{:?} is not an absolute path", request.directory));
@@ -334,7 +499,7 @@ async fn download(request: DownloadRequest) -> HResult<Vec<DownloadedFile>> {
         }
     }
 
-    let client = client()?;
+    let client = http.clone();
     let limit = Arc::new(tokio::sync::Semaphore::new(CONCURRENT_DOWNLOADS));
     let mut tasks = Vec::with_capacity(wanted.len());
     for (url, archive) in wanted {

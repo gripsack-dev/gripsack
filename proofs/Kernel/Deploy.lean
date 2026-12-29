@@ -897,77 +897,305 @@ theorem append_spec {α β γ : Type} (xs : List γ) (keep : γ → Bool) (g : �
         by_cases hp : keep xs[i.val] <;> simp [hp]
   · simp
 
+theorem ascending_lt {slots : List deploy.Slot} (ha : Ascending slots)
+    {i j : Nat} (hi : i < slots.length) (hj : j < slots.length) (hij : i < j) :
+    slots[i].dest.index.val < slots[j].dest.index.val := by
+  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le (Nat.succ_le_of_lt hij)
+  induction d with
+  | zero =>
+    have hstep := ha (i + 1) hj (by omega)
+    simpa using hstep
+  | succ d ih =>
+    have hprev : i + 1 + d < slots.length := by omega
+    have hstep := ha (i + 1 + d + 1) hj (by omega)
+    have heq : i + 1 + d + 1 - 1 = i + 1 + d := by omega
+    simp only [heq] at hstep
+    exact Nat.lt_trans (ih hprev (by omega)) hstep
+
+/-- Advancing an index in a slot slice past every destination strictly smaller
+    than `target`. -/
+theorem advance_slot_index_spec (slots : Slice deploy.Slot) (j : Usize) (target : U32)
+    (hj : j.val ≤ slots.val.length)
+    (hpre : ∀ k (hk : k < slots.val.length), k < j.val → slots.val[k].dest.index.val < target.val) :
+    deploy.advance_slot_index slots j target ⦃ j' =>
+      j.val ≤ j'.val ∧ j'.val ≤ slots.val.length ∧
+      (∀ k (hk : k < slots.val.length), k < j'.val → slots.val[k].dest.index.val < target.val) ∧
+      (∀ (h : j'.val < slots.val.length), target.val ≤ slots.val[j'.val].dest.index.val) ⦄ := by
+  unfold deploy.advance_slot_index deploy.advance_slot_index_loop
+  apply loop.spec_decr_nat (fun k : Usize => slots.val.length - k.val)
+    (fun k : Usize => j.val ≤ k.val ∧ k.val ≤ slots.val.length ∧
+      ∀ m (hm : m < slots.val.length), m < k.val → slots.val[m].dest.index.val < target.val)
+  · intro k ⟨hjk, hklen, hpre⟩
+    unfold deploy.advance_slot_index_loop.body
+    dsimp only
+    by_cases hlt : k < slots.len
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : k.val < slots.val.length := by scalar_tac
+      step as ⟨ s, hs ⟩
+      step as ⟨ v, hv ⟩
+      by_cases hvlt : v < target
+      · simp only [hvlt, ↓reduceIte]
+        step as ⟨ k1, hk1 ⟩
+        refine ⟨by scalar_tac, by scalar_tac, ?_, by scalar_tac⟩
+        intro m hm hmk
+        by_cases hm' : m < k.val
+        · exact hpre m hm hm'
+        · have : m = k.val := by scalar_tac
+          subst this
+          rw [← hs, ← hv]
+          scalar_tac
+      · simp only [hvlt, ↓reduceIte, WP.spec_ok]
+        refine ⟨hjk, hklen, hpre, fun _ => ?_⟩
+        rw [← hs, ← hv]
+        scalar_tac
+    · simp only [hlt, ↓reduceIte, WP.spec_ok]
+      have heq : k.val = slots.val.length := by scalar_tac
+      exact ⟨hjk, hklen, hpre, fun h => by omega⟩
+  · exact ⟨Nat.le_refl _, hj, hpre⟩
+
+/-- In a strictly ascending slot list, a destination `d` lies at the first index
+    `j` with `slots[j].dest ≥ d` iff `d` appears anywhere in `slots`. -/
+theorem ascending_mem_iff_at {slots : List deploy.Slot} (ha : Ascending slots)
+    {j : Nat} (hj : j ≤ slots.length) (d : ids.DestId)
+    (hbefore : ∀ k (hk : k < slots.length), k < j → slots[k].dest.index.val < d.index.val)
+    (hat : ∀ (h : j < slots.length), d.index.val ≤ slots[j].dest.index.val) :
+    d ∈ slots.map (·.dest) ↔ ∃ h : j < slots.length, slots[j].dest = d := by
+  constructor
+  · intro hmem
+    rw [List.mem_map] at hmem
+    obtain ⟨s, hs, rfl⟩ := hmem
+    obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hs
+    rcases Nat.lt_trichotomy k j with hlt | rfl | hgt
+    · exact absurd (hbefore k hk hlt) (Nat.lt_irrefl _)
+    · exact ⟨hk, rfl⟩
+    · have hjlt : j < slots.length := Nat.lt_trans hgt hk
+      have h1 := hat hjlt
+      have h2 := ascending_lt ha hjlt hk hgt
+      omega
+  · rintro ⟨h, rfl⟩
+    exact List.mem_map.mpr ⟨slots[j], List.getElem_mem h, rfl⟩
+
+theorem worklist_sorted_spec (f t : deploy.Manifest)
+    (hroom : f.slots.val.length + t.slots.val.length ≤ Usize.max)
+    (hf : Ascending f.slots.val) (ht : Ascending t.slots.val) :
+    deploy.worklist_sorted (alloc.vec.Vec.deref f.slots) (alloc.vec.Vec.deref t.slots) ⦃ out =>
+      out.val = Removed f t ++ Dests t ⦄ := by
+  unfold deploy.worklist_sorted
+  have h0 : deploy.worklist_sorted_loop0 (alloc.vec.Vec.deref f.slots) (alloc.vec.Vec.deref t.slots)
+      (alloc.vec.Vec.new ids.DestId) 0#usize 0#usize ⦃ out => out.val = Removed f t ⦄ := by
+    unfold deploy.worklist_sorted_loop0
+    apply loop.spec_decr_nat
+      (fun s : alloc.vec.Vec ids.DestId × Usize × Usize => f.slots.val.length - s.2.1.val)
+      (fun s : alloc.vec.Vec ids.DestId × Usize × Usize =>
+        s.2.1.val ≤ f.slots.val.length ∧ s.2.2.val ≤ t.slots.val.length ∧
+        s.1.val.length ≤ s.2.1.val ∧
+        s.1.val = ((f.slots.val.take s.2.1.val).filter (fun x => decide (x.dest ∉ Dests t))).map (·.dest) ∧
+        (∀ k (hk : k < t.slots.val.length), k < s.2.2.val →
+          ∀ (hi : s.2.1.val < f.slots.val.length), t.slots.val[k].dest.index.val < f.slots.val[s.2.1.val].dest.index.val))
+    · rintro ⟨out, i, j⟩ ⟨hi, hj, hlen, hout, hjpre⟩
+      dsimp only at hi hj hlen hout hjpre
+      unfold deploy.worklist_sorted_loop0.body
+      dsimp only
+      have hfl : (alloc.vec.Vec.deref f.slots).len.val = f.slots.val.length := by simp
+      have htl : (alloc.vec.Vec.deref t.slots).len.val = t.slots.val.length := by simp
+      by_cases hlt : i < (alloc.vec.Vec.deref f.slots).len
+      · simp only [hlt, ↓reduceIte]
+        have hlt' : i.val < f.slots.val.length := by scalar_tac
+        step as ⟨ s, hs ⟩
+        step as ⟨ v, hv ⟩
+        have hpre_i : ∀ k (hk : k < (alloc.vec.Vec.deref t.slots).val.length), k < j.val →
+            (alloc.vec.Vec.deref t.slots).val[k].dest.index.val < v.val := by
+          intro k hk hkj
+          simp only [deref_val] at hk ⊢
+          rw [hv, hs]
+          simp only [deref_val]
+          exact hjpre k hk hkj hlt'
+        apply WP.spec_bind (advance_slot_index_spec (alloc.vec.Vec.deref t.slots) j v (by simpa using hj) hpre_i)
+        intro j1 ⟨hj_le, hj1_len, hbefore1, hat1⟩
+        simp only [deref_val] at hj1_len hbefore1 hat1
+        have hbefore_d : ∀ k (hk : k < t.slots.val.length), k < j1.val →
+            t.slots.val[k].dest.index.val < s.dest.index.val := by
+          intro k hk hkj; rw [← hv]; exact hbefore1 k hk hkj
+        have hat_d : ∀ (h : j1.val < t.slots.val.length),
+            s.dest.index.val ≤ t.slots.val[j1.val].dest.index.val := by
+          intro h; rw [← hv]; exact hat1 h
+        have hmem_iff := ascending_mem_iff_at ht hj1_len s.dest hbefore_d hat_d
+        have habs_step :
+            (if j1 < (alloc.vec.Vec.deref t.slots).len then
+              do
+              let s1 ← Slice.index_usize (alloc.vec.Vec.deref t.slots) j1
+              let b ← ids.DestId.same s1.dest s.dest
+              ok (!b)
+            else ok true) ⦃ absent => absent = true ↔ s.dest ∉ Dests t ⦄ := by
+          by_cases hj1lt : j1 < (alloc.vec.Vec.deref t.slots).len
+          · simp only [hj1lt, ↓reduceIte]
+            have hj1lt' : j1.val < t.slots.val.length := by scalar_tac
+            step as ⟨ s1, hs1 ⟩
+            step as ⟨ b, hb ⟩
+            simp only [WP.spec_ok, Bool.not_eq_true', Dests]
+            rw [hmem_iff]
+            have hs1' : s1 = t.slots.val[j1.val] := by simpa [deref_val] using hs1
+            constructor
+            · rintro hbf ⟨_, hdest⟩
+              have hbtrue : b = true := hb.mpr (by rw [hs1', hdest])
+              rw [hbtrue] at hbf; cases hbf
+            · intro hnot
+              cases hbval : b with
+              | false => rfl
+              | true =>
+                exfalso
+                apply hnot
+                exact ⟨hj1lt', by rw [← hs1']; exact hb.mp hbval⟩
+          · simp only [hj1lt, ↓reduceIte, WP.spec_ok, true_iff, Dests]
+            have hge : t.slots.val.length ≤ j1.val := by scalar_tac
+            rw [hmem_iff]
+            rintro ⟨h, _⟩
+            omega
+        apply WP.spec_bind habs_step
+        intro absent habs
+        have hroom' : out.val.length < Usize.max := by scalar_tac
+        have hpush_step :
+            (if absent = true then alloc.vec.Vec.push out s.dest else ok out) ⦃ out1 =>
+              out1.val.length ≤ i.val + 1 ∧
+              out1.val = ((f.slots.val.take (i.val + 1)).filter (fun x => decide (x.dest ∉ Dests t))).map (·.dest) ⦄ := by
+          have hs' : s = f.slots.val[i.val] := by simpa [deref_val] using hs
+          by_cases ha : absent = true
+          · simp only [ha, ↓reduceIte]
+            step as ⟨ out1, hout1 ⟩
+            refine ⟨by rw [hout1]; simp; omega, ?_⟩
+            rw [hout1, hout, List.take_succ_eq_append_getElem hlt', List.filter_append, List.map_append]
+            have hnot : f.slots.val[i.val].dest ∉ Dests t := by rw [← hs']; exact habs.mp ha
+            simp [hnot, hs']
+          · simp only [ha, ↓reduceIte]
+            exact (WP.spec_ok _).mpr ⟨by omega, by
+              rw [hout, List.take_succ_eq_append_getElem hlt', List.filter_append, List.map_append]
+              have hin : f.slots.val[i.val].dest ∈ Dests t := by
+                by_contra hn
+                exact ha (habs.mpr (by rw [hs']; exact hn))
+              simp [hin]⟩
+        apply WP.spec_bind hpush_step
+        intro out1 ⟨hlen1, hout1⟩
+        step as ⟨ i4, hi4 ⟩
+        have hi4v : i4.val = i.val + 1 := by scalar_tac
+        refine ⟨by omega, hj1_len, by omega, by rw [hi4v]; exact hout1, ?_, by omega⟩
+        intro k hk hkj hi'
+        have hlt_s : f.slots.val[i.val].dest.index.val < f.slots.val[i4.val].dest.index.val :=
+          ascending_lt hf hlt' hi' (by omega)
+        have hs' : s = f.slots.val[i.val] := by simpa [deref_val] using hs
+        rw [hs'] at hbefore_d
+        exact Nat.lt_trans (hbefore_d k hk hkj) hlt_s
+      · simp only [hlt, ↓reduceIte, WP.spec_ok]
+        have heq : i.val = f.slots.val.length := by scalar_tac
+        rw [heq, List.take_length] at hout
+        simpa [Removed] using hout
+    · exact ⟨Nat.zero_le _, Nat.zero_le _, by simp, by simp, fun _ _ h _ => by simp at h⟩
+  apply WP.spec_bind h0
+  intro out hout
+  unfold deploy.worklist_sorted_loop1
+  refine WP.spec_mono (append_spec t.slots.val (fun _ => true) (·.dest) id out _ ?_) ?_
+  · intro acc k hlen
+    dsimp only
+    unfold deploy.worklist_sorted_loop1.body
+    dsimp only
+    have htl : (alloc.vec.Vec.deref t.slots).len.val = t.slots.val.length := by simp
+    by_cases hlt : k < (alloc.vec.Vec.deref t.slots).len
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : k.val < t.slots.val.length := by scalar_tac
+      step as ⟨ s, hs ⟩
+      have hs' : s = t.slots.val[k.val] := by simpa [deref_val] using hs
+      have hout_len : out.val.length ≤ f.slots.val.length := by
+        rw [hout]; simp only [Removed, List.length_map]; exact List.length_filter_le _ _
+      have hroom' : acc.val.length < Usize.max := by scalar_tac
+      step as ⟨ out1, hout1 ⟩
+      step as ⟨ k1, hk1 ⟩
+      exact Or.inr ⟨hlt', out1, k1, rfl, hk1, by simp [← hs', hout1]⟩
+    · simp only [hlt, ↓reduceIte]
+      exact (WP.spec_ok _).mpr (Or.inl ⟨by scalar_tac, rfl⟩)
+  · rintro r ⟨acc, rfl, hacc⟩
+    rw [hacc, hout]
+    simpa [Dests]
+
 set_option hygiene false in
 /-- The exact form of `worklist`: the destinations only `f` has, then every
 destination of `t`. Each theorem below proves it for itself, so a change to
 the loops is rejected by the theorem that states what the change breaks. -/
 local macro "worklist_exact" : tactic => `(tactic| (
-  unfold deploy.worklist
-  have h0 : deploy.worklist_loop0 f t (alloc.vec.Vec.new ids.DestId) 0#usize ⦃ r =>
-      r.1 = t ∧ r.2.val = Removed f t ⦄ := by
-    unfold deploy.worklist_loop0
-    refine WP.spec_mono (append_spec f.slots.val (fun s => decide (s.dest ∉ Dests t)) (·.dest)
-      (fun acc => (t, acc)) (alloc.vec.Vec.new ids.DestId) _ ?_) ?_
-    · intro acc i hlen
-      dsimp only
-      unfold deploy.worklist_loop0.body
-      dsimp only
-      by_cases hlt : i < alloc.vec.Vec.len f.slots
-      · simp only [hlt, ↓reduceIte]
-        have hlt' : i.val < f.slots.val.length := by scalar_tac
-        step as ⟨ s, hs ⟩
-        step as ⟨ b, hb ⟩
-        have hb' : b = true ↔ s.dest ∉ Dests t := by simpa [Dests] using hb
-        have hlen' : acc.val.length ≤ i.val := by simpa using hlen
-        have hroom' : acc.val.length < Usize.max := by scalar_tac
-        by_cases hbt : b = true
-        · simp only [hbt, ↓reduceIte]
+  have hlin : deploy.worklist_linear f t ⦃ out => out.val = Removed f t ++ Dests t ⦄ := by
+    unfold deploy.worklist_linear
+    have h0 : deploy.worklist_linear_loop0 f t (alloc.vec.Vec.new ids.DestId) 0#usize ⦃ r =>
+        r.1 = t ∧ r.2.val = Removed f t ⦄ := by
+      unfold deploy.worklist_linear_loop0
+      refine WP.spec_mono (append_spec f.slots.val (fun s => decide (s.dest ∉ Dests t)) (·.dest)
+        (fun acc => (t, acc)) (alloc.vec.Vec.new ids.DestId) _ ?_) ?_
+      · intro acc i hlen
+        dsimp only
+        unfold deploy.worklist_linear_loop0.body
+        dsimp only
+        by_cases hlt : i < alloc.vec.Vec.len f.slots
+        · simp only [hlt, ↓reduceIte]
+          have hlt' : i.val < f.slots.val.length := by scalar_tac
+          step as ⟨ s, hs ⟩
+          step as ⟨ b, hb ⟩
+          have hb' : b = true ↔ s.dest ∉ Dests t := by simpa [Dests] using hb
+          have hlen' : acc.val.length ≤ i.val := by simpa using hlen
+          have hroom' : acc.val.length < Usize.max := by scalar_tac
+          by_cases hbt : b = true
+          · simp only [hbt, ↓reduceIte]
+            step as ⟨ out1, hout1 ⟩
+            step as ⟨ i2, hi2 ⟩
+            refine Or.inr ⟨hlt', out1, i2, rfl, hi2, ?_⟩
+            simp [← hs, hb'.mp hbt, hout1]
+          · simp only [hbt, Bool.false_eq_true, ↓reduceIte, bind_tc_ok]
+            step as ⟨ i2, hi2 ⟩
+            refine Or.inr ⟨hlt', acc, i2, rfl, hi2, ?_⟩
+            have hin : s.dest ∈ Dests t := by
+              by_contra hn
+              exact hbt (hb'.mpr hn)
+            simp [← hs, hin]
+        · simp only [hlt, ↓reduceIte]
+          exact (WP.spec_ok _).mpr (Or.inl ⟨by scalar_tac, rfl⟩)
+      · rintro r ⟨acc, rfl, hacc⟩
+        exact ⟨rfl, by simpa [Removed] using hacc⟩
+    have h1 : ∀ out : alloc.vec.Vec ids.DestId, out.val.length ≤ f.slots.val.length →
+        deploy.worklist_linear_loop1 t out 0#usize ⦃ r => r.val = out.val ++ Dests t ⦄ := by
+      intro out hout
+      unfold deploy.worklist_linear_loop1
+      refine WP.spec_mono (append_spec t.slots.val (fun _ => true) (·.dest) id out _ ?_) ?_
+      · intro acc i hlen
+        dsimp only
+        unfold deploy.worklist_linear_loop1.body
+        dsimp only
+        by_cases hlt : i < alloc.vec.Vec.len t.slots
+        · simp only [hlt, ↓reduceIte]
+          have hlt' : i.val < t.slots.val.length := by scalar_tac
+          step as ⟨ s, hs ⟩
+          have hroom' : acc.val.length < Usize.max := by scalar_tac
           step as ⟨ out1, hout1 ⟩
-          step as ⟨ i2, hi2 ⟩
-          refine Or.inr ⟨hlt', out1, i2, rfl, hi2, ?_⟩
-          simp [← hs, hb'.mp hbt, hout1]
-        · simp only [hbt, Bool.false_eq_true, ↓reduceIte, bind_tc_ok]
-          step as ⟨ i2, hi2 ⟩
-          refine Or.inr ⟨hlt', acc, i2, rfl, hi2, ?_⟩
-          have hin : s.dest ∈ Dests t := by
-            by_contra hn
-            exact hbt (hb'.mpr hn)
-          simp [← hs, hin]
-      · simp only [hlt, ↓reduceIte]
-        exact (WP.spec_ok _).mpr (Or.inl ⟨by scalar_tac, rfl⟩)
-    · rintro r ⟨acc, rfl, hacc⟩
-      exact ⟨rfl, by simpa [Removed] using hacc⟩
-  have h1 : ∀ out : alloc.vec.Vec ids.DestId, out.val.length ≤ f.slots.val.length →
-      deploy.worklist_loop1 t out 0#usize ⦃ r => r.val = out.val ++ Dests t ⦄ := by
-    intro out hout
-    unfold deploy.worklist_loop1
-    refine WP.spec_mono (append_spec t.slots.val (fun _ => true) (·.dest) id out _ ?_) ?_
-    · intro acc i hlen
-      dsimp only
-      unfold deploy.worklist_loop1.body
-      dsimp only
-      by_cases hlt : i < alloc.vec.Vec.len t.slots
-      · simp only [hlt, ↓reduceIte]
-        have hlt' : i.val < t.slots.val.length := by scalar_tac
-        step as ⟨ s, hs ⟩
-        have hroom' : acc.val.length < Usize.max := by scalar_tac
-        step as ⟨ out1, hout1 ⟩
-        step as ⟨ j1, hj1 ⟩
-        exact Or.inr ⟨hlt', out1, j1, rfl, hj1, by simp [← hs, hout1]⟩
-      · simp only [hlt, ↓reduceIte]
-        exact (WP.spec_ok _).mpr (Or.inl ⟨by scalar_tac, rfl⟩)
-    · rintro r ⟨acc, rfl, hacc⟩
-      simpa [Dests] using hacc
-  apply WP.spec_bind h0
-  rintro ⟨to1, out⟩ ⟨hto, hout⟩
-  dsimp only at hto hout ⊢
-  subst hto
-  refine WP.spec_mono (h1 out ?_) ?_
-  · rw [hout]
-    simp only [Removed, List.length_map]
-    exact List.length_filter_le _ _
-  · intro r hr
-    rw [hr, hout]))
+          step as ⟨ j1, hj1 ⟩
+          exact Or.inr ⟨hlt', out1, j1, rfl, hj1, by simp [← hs, hout1]⟩
+        · simp only [hlt, ↓reduceIte]
+          exact (WP.spec_ok _).mpr (Or.inl ⟨by scalar_tac, rfl⟩)
+      · rintro r ⟨acc, rfl, hacc⟩
+        simpa [Dests] using hacc
+    apply WP.spec_bind h0
+    rintro ⟨to1, out⟩ ⟨hto, hout⟩
+    dsimp only at hto hout ⊢
+    subst hto
+    refine WP.spec_mono (h1 out ?_) ?_
+    · rw [hout]
+      simp only [Removed, List.length_map]
+      exact List.length_filter_le _ _
+    · intro r hr
+      rw [hr, hout]
+  unfold deploy.worklist
+  step with ascending_spec (alloc.vec.Vec.deref f.slots) as ⟨ bf, hbf ⟩
+  split_ifs with hbf_t
+  · step with ascending_spec (alloc.vec.Vec.deref t.slots) as ⟨ bt, hbt ⟩
+    split_ifs with hbt_t
+    · exact worklist_sorted_spec f t hroom (by simpa [deref_val] using hbf.mp hbf_t)
+        (by simpa [deref_val] using hbt.mp hbt_t)
+    · exact hlin
+  · exact hlin))
 
 /-- `DEP-5`: `worklist` contains every destination of `from ∪ to`, and each
 once: a destination in both, a link that does not change included. -/

@@ -12,7 +12,7 @@ use crate::model::{EnvValue, Manifest, Map, Source, Tool};
 use crate::names::{CommandName, EnvName, RelPath, Sha256, ToolName, VarName, Version};
 use crate::spec;
 use gripsack_kernel::env_admit::{self, HostCaps, HostNeeds, Missing};
-use gripsack_kernel::overlay::{EntryKind, OverlayClaim, OverlayError, resolve_overlay};
+use gripsack_kernel::overlay::{EntryKind, OverlayClaim, OverlayError, resolve_overlay_sorted};
 use gripsack_kernel::version;
 use sha2::Digest as _;
 use std::collections::{BTreeMap, BTreeSet};
@@ -499,8 +499,13 @@ fn joined(
             locked: locked.clone(),
         });
     }
+    cmd_claims.sort_by(|a, b| {
+        a.case_key
+            .cmp(&b.case_key)
+            .then_with(|| a.payload.cmp(&b.payload))
+    });
     let resolved_cmds = loop {
-        match resolve_overlay(&cmd_claims) {
+        match resolve_overlay_sorted(&cmd_claims) {
             Ok(entries) => break entries,
             Err(OverlayError::PathClash { first, second }) => {
                 if let (Some(first_cand), Some(second_cand)) = (

@@ -11,8 +11,9 @@ One dotfiles repository serves every machine its owner has: mostly the same, sli
 ## Interface
 
 ```rust
-// gripsack-kernel::overlay — unified layer/path/command/part overlay calculus (#840)
+// gripsack-kernel::overlay — unified layer/path/command/part overlay calculus (#840, #863)
 pub fn resolve_overlay(claims: &[OverlayClaim]) -> Result<Vec<ResolvedEntry>, OverlayError>;
+pub fn resolve_overlay_sorted(claims: &[OverlayClaim]) -> Result<Vec<ResolvedEntry>, OverlayError>;
 
 // gripsack-manifest::layers — pure
 pub fn order(m: &Manifest, env: Option<&EnvName>) -> Vec<Option<EnvName>>;    // None is the default; it comes first
@@ -123,6 +124,7 @@ Workspace file sources are an exception: `check` reports each missing entry once
 | `OVR-3` | On `Ok`, `overlay::resolve_overlay` returns every claimed `case_key` once with its maximum `layer` | lean | `Gripsack.Kernel.Overlay.overlay_latest_wins` |
 | `OVR-4` | On `Ok`, all winning entries of `overlay::resolve_overlay` have pairwise distinct, prefix-free `case_key`s | lean | `Gripsack.Kernel.Overlay.overlay_prefix_free` |
 | `OVR-5` | `overlay::resolve_overlay` refuses every same-layer clash, case-folding clash, unique-kind (`Command`/`Part`) collision, hidden `TreeLeaf`, and strict prefix containment | lean | `Gripsack.Kernel.Overlay.overlay_complete_refusal` |
+| `OVR-6` | `overlay::resolve_overlay_sorted` is total and agrees with `overlay::resolve_overlay` on `Ok`/`Err` and the canonical sorted entry list for every claim slice | lean | `Gripsack.Kernel.Overlay.resolve_overlay_sorted_equiv` |
 
 ## Errors
 

@@ -112,4 +112,36 @@ impl<'a> Invocation<'a> {
             on_bytes,
         )
     }
+
+    /// Spawn the selected program with piped stdin/stdout and null stderr for a
+    /// long-lived request/response session (`#863`), enforcing the exact same
+    /// sealed `memfd` executable, closed environment, working directory, and
+    /// descriptor hygiene as [`Self::run`].
+    pub fn spawn_session(&self, arguments: &[&OsStr]) -> io::Result<std::process::Child> {
+        let payload =
+            super::exec_payload::ExecPayload::new(self.program, arguments, self.environment)?;
+        let mut command = Command::new(&self.program.executable.path);
+        command
+            .env_clear()
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null());
+        let descriptors = DescriptorPolicy::admit()?;
+        let directory = self.directory.as_raw_fd();
+        let inherited = self.program.inherited();
+        let hook = move || {
+            // SAFETY: the directory owner outlives spawn, so the descriptor is live.
+            if unsafe { libc::fchdir(directory) } < 0 {
+                return Err(io::Error::last_os_error());
+            }
+            descriptors.apply(inherited)?;
+            Err(payload.execute())
+        };
+        // SAFETY: retained image/directory owners outlive spawn; the hook performs
+        // only async-signal-safe fchdir, fcntl/close_range, execve and errno reads.
+        unsafe {
+            command.pre_exec(hook);
+        }
+        command.spawn()
+    }
 }

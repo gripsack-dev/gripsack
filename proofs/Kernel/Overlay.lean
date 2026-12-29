@@ -1657,4 +1657,694 @@ theorem overlay_complete_refusal (claims : Slice overlay.OverlayClaim) :
     · exact hv.2.2 a ha b hb hsp
   · exact ⟨err, rfl⟩
 
+/-! ## Sorted fast path (`resolve_overlay_sorted`, #863) -/
+
+/-- Non-strict key order: `KeyLt a b ∨ a = b`. -/
+def KeyLe (a b : List U32) : Prop := KeyLt a b ∨ a = b
+
+theorem keyLe_refl (a : List U32) : KeyLe a a := Or.inr rfl
+
+theorem keyLe_trans {a b c : List U32} (h1 : KeyLe a b) (h2 : KeyLe b c) : KeyLe a c := by
+  rcases h1 with h1 | rfl
+  · rcases h2 with h2 | rfl
+    · exact Or.inl (keyLt_trans h1 h2)
+    · exact Or.inl h1
+  · exact h2
+
+theorem keyLt_of_le_of_lt {a b c : List U32} (h1 : KeyLe a b) (h2 : KeyLt b c) : KeyLt a c := by
+  rcases h1 with h1 | rfl
+  · exact keyLt_trans h1 h2
+  · exact h2
+
+theorem keyLt_of_lt_of_le {a b c : List U32} (h1 : KeyLt a b) (h2 : KeyLe b c) : KeyLt a c := by
+  rcases h2 with h2 | rfl
+  · exact keyLt_trans h1 h2
+  · exact h1
+
+theorem keyLe_of_not_lt {a b : List U32} (h : ¬ KeyLt b a) : KeyLe a b := by
+  rcases keyLt_trichotomy a b with h1 | h2 | h3
+  · exact Or.inl h1
+  · exact Or.inr h2
+  · exact absurd h3 h
+
+/-- Claims sorted non-decreasing by `case_key`. -/
+def SortedByKey (l : List overlay.OverlayClaim) : Prop :=
+  ∀ j (hj : j < l.length), 0 < j → KeyLe (l[j - 1]'(by omega)).case_key.val l[j].case_key.val
+
+theorem sortedByKey_le {l : List overlay.OverlayClaim} (hs : SortedByKey l)
+    {i j : Nat} (hi : i < l.length) (hj : j < l.length) (hij : i ≤ j) :
+    KeyLe l[i].case_key.val l[j].case_key.val := by
+  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le hij
+  induction d with
+  | zero => exact keyLe_refl _
+  | succ d ih =>
+    have hprev : i + d < l.length := by omega
+    have hstep := hs (i + d + 1) hj (by omega)
+    have heq : i + d + 1 - 1 = i + d := by omega
+    simp only [heq] at hstep
+    exact keyLe_trans (ih hprev (by omega)) hstep
+
+@[step]
+theorem is_sorted_by_key_spec (claims : Slice overlay.OverlayClaim) :
+    overlay.is_sorted_by_key claims ⦃ b => b = true ↔ SortedByKey claims.val ⦄ := by
+  unfold overlay.is_sorted_by_key overlay.is_sorted_by_key_loop
+  apply loop.spec_decr_nat (fun i : Usize => claims.val.length - i.val)
+    (fun i : Usize => 1 ≤ i.val ∧ ∀ j (hj : j < claims.val.length), 0 < j → j < i.val →
+      KeyLe (claims.val[j - 1]'(by omega)).case_key.val claims.val[j].case_key.val)
+  · intro i ⟨hi, hprev⟩
+    unfold overlay.is_sorted_by_key_loop.body
+    dsimp only
+    by_cases hlt : i < claims.len
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : i.val < claims.val.length := by scalar_tac
+      step as ⟨ c, hc ⟩
+      step as ⟨ i2, hi2 ⟩
+      step as ⟨ c1, hc1 ⟩
+      step as ⟨ lt, hlt_spec ⟩
+      cases hltt : lt
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        have hnot : ¬ KeyLt c.case_key.val c1.case_key.val := fun h => by
+          have := hlt_spec.mpr (by simpa using h)
+          rw [hltt] at this; cases this
+        step as ⟨ i3, hi3 ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        intro j hj hpos hji
+        by_cases hlt'' : j < i.val
+        · exact hprev j hj hpos hlt''
+        · have : j = i.val := by scalar_tac
+          subst this
+          have hle := keyLe_of_not_lt hnot
+          have hi2' : i2.val = i.val - 1 := hi2
+          rw [hc, hc1] at hle
+          simpa [hi2'] using hle
+      · simp only [↓reduceIte, WP.spec_ok, Bool.false_eq_true, false_iff]
+        intro hs
+        have hle := hs i.val hlt' (by omega)
+        have hlt_cc1 : KeyLt c.case_key.val c1.case_key.val := by
+          have := hlt_spec.mp hltt
+          simpa using this
+        have hi2' : i2.val = i.val - 1 := hi2
+        rw [hc, hc1] at hlt_cc1
+        simp only [hi2'] at hlt_cc1
+        rcases hle with h1 | h2
+        · exact lt_asymm h1 hlt_cc1
+        · rw [h2] at hlt_cc1
+          exact keyLt_irrefl _ hlt_cc1
+    · simp only [hlt, ↓reduceIte, WP.spec_ok, true_iff]
+      intro j hj hpos
+      exact hprev j hj hpos (by scalar_tac)
+  · exact ⟨by simp, fun _ _ hpos hj => by simp at hj; omega⟩
+
+theorem group_end_spec (claims : Slice overlay.OverlayClaim) (start : Usize)
+    (hstart : start.val < claims.val.length) :
+    overlay.group_end claims start ⦃ e =>
+      start.val < e.val ∧ e.val ≤ claims.val.length ∧
+      (∀ k (hk : k < claims.val.length), start.val ≤ k → k < e.val →
+        claims.val[k].case_key.val = claims.val[start.val].case_key.val) ∧
+      (∀ (he : e.val < claims.val.length),
+        claims.val[e.val].case_key.val ≠ claims.val[start.val].case_key.val) ⦄ := by
+  unfold overlay.group_end
+  step as ⟨ e0, he0 ⟩
+  unfold overlay.group_end_loop
+  apply loop.spec_decr_nat (fun e : Usize => claims.val.length - e.val)
+    (fun e : Usize => start.val < e.val ∧ e.val ≤ claims.val.length ∧
+      ∀ k (hk : k < claims.val.length), start.val ≤ k → k < e.val →
+        claims.val[k].case_key.val = claims.val[start.val].case_key.val)
+  · intro e ⟨hgt, hle, hall⟩
+    unfold overlay.group_end_loop.body
+    dsimp only
+    by_cases hlt : e < claims.len
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : e.val < claims.val.length := by scalar_tac
+      step as ⟨ cs, hcs ⟩
+      step as ⟨ ce, hce ⟩
+      step as ⟨ same, hsame ⟩
+      cases hst : same
+      · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+        refine ⟨hgt, hle, hall, fun _ heq => ?_⟩
+        have := hsame.mpr (by simpa [hcs, hce] using heq.symm)
+        rw [hst] at this; cases this
+      · simp only [↓reduceIte]
+        have heq : claims.val[e.val].case_key.val = claims.val[start.val].case_key.val := by
+          have := hsame.mp hst
+          simpa [hcs, hce] using this.symm
+        step as ⟨ e1, he1 ⟩
+        refine ⟨by scalar_tac, by scalar_tac, ?_, by scalar_tac⟩
+        intro k hk hsk hke1
+        by_cases hke : k < e.val
+        · exact hall k hk hsk hke
+        · have : k = e.val := by scalar_tac
+          subst this; exact heq
+    · simp only [hlt, ↓reduceIte, WP.spec_ok]
+      have heq : e.val = claims.val.length := by scalar_tac
+      exact ⟨hgt, hle, hall, fun h => by omega⟩
+  · refine ⟨by scalar_tac, by scalar_tac, ?_⟩
+    intro k hk hsk hke0
+    have : k = start.val := by scalar_tac
+    subst this; rfl
+
+theorem check_sorted_same_key_after_spec (claims : Slice overlay.OverlayClaim)
+    (hs : SortedByKey claims.val) (i : Usize) (hi : i.val < claims.val.length) :
+    overlay.check_sorted_same_key_after claims i ⦃ o =>
+      o = none ↔ ∀ j (hj : j < claims.val.length), i.val < j →
+        ¬ SameKeyConflict claims.val[i.val] claims.val[j] ⦄ := by
+  unfold overlay.check_sorted_same_key_after
+  step as ⟨ j0, hj0 ⟩
+  unfold overlay.check_sorted_same_key_after_loop
+  apply loop.spec_decr_nat (fun j : Usize => claims.val.length - j.val)
+    (fun j : Usize => i.val < j.val ∧ j.val ≤ claims.val.length ∧
+      ∀ k (hk : k < claims.val.length), i.val < k → k < j.val →
+        ¬ SameKeyConflict claims.val[i.val] claims.val[k])
+  · intro j ⟨hij, hjlen, hprev⟩
+    unfold overlay.check_sorted_same_key_after_loop.body
+    dsimp only
+    by_cases hlt : j < claims.len
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : j.val < claims.val.length := by scalar_tac
+      step as ⟨ ci, hci ⟩
+      step as ⟨ cj, hcj ⟩
+      step as ⟨ same, hsame ⟩
+      cases hst : same
+      · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok, true_iff]
+        have hkne : claims.val[i.val].case_key.val ≠ claims.val[j.val].case_key.val := fun h => by
+          have := hsame.mpr (by simpa [hci, hcj] using h)
+          rw [hst] at this; cases this
+        have hlt_ij : KeyLt claims.val[i.val].case_key.val claims.val[j.val].case_key.val := by
+          rcases sortedByKey_le hs hi hlt' (Nat.le_of_lt hij) with h1 | h2
+          · exact h1
+          · exact absurd h2 hkne
+        intro k hk hik hconf
+        by_cases hkj : k < j.val
+        · exact hprev k hk hik hkj hconf
+        · have hle_jk := sortedByKey_le hs hlt' hk (Nat.le_of_not_lt hkj)
+          have hlt_ik := keyLt_of_lt_of_le hlt_ij hle_jk
+          rw [hconf.1] at hlt_ik
+          exact keyLt_irrefl _ hlt_ik
+      · simp only [↓reduceIte]
+        have hkeq : ci.case_key.val = cj.case_key.val := by simpa using hsame.mp hst
+        step as ⟨ o, ho ⟩
+        cases o with
+        | none =>
+          simp only
+          have hnc : ¬ SameKeyConflict claims.val[i.val] claims.val[j.val] := by
+            rw [← hci, ← hcj]
+            exact fun h => ho.mp rfl h.2
+          step as ⟨ j1, hj1 ⟩
+          refine ⟨by scalar_tac, by scalar_tac, ?_, by scalar_tac⟩
+          intro k hk hik hkj1
+          by_cases hkj : k < j.val
+          · exact hprev k hk hik hkj
+          · have : k = j.val := by scalar_tac
+            subst this; exact hnc
+        | some err =>
+          simp only [WP.spec_ok, reduceCtorEq, false_iff, not_forall]
+          have hcb : SameKeyConflictBody ci cj := by
+            by_contra hnb
+            have := ho.mpr hnb; cases this
+          exact ⟨j.val, hlt', hij, not_not.mpr (by rw [← hci, ← hcj]; exact ⟨hkeq, hcb⟩)⟩
+    · simp only [hlt, ↓reduceIte, WP.spec_ok, true_iff]
+      have hjeq : j.val = claims.val.length := by scalar_tac
+      intro k hk hik
+      exact hprev k hk hik (by omega)
+  · exact ⟨by scalar_tac, by scalar_tac, fun _ _ h1 h2 => by scalar_tac⟩
+
+theorem check_sorted_same_key_conflicts_spec (claims : Slice overlay.OverlayClaim)
+    (hs : SortedByKey claims.val) :
+    overlay.check_sorted_same_key_conflicts claims ⦃ o =>
+      o = none ↔ claims.val.Pairwise (fun a b => ¬ SameKeyConflict a b) ⦄ := by
+  unfold overlay.check_sorted_same_key_conflicts
+  dsimp only
+  by_cases hlt2 : claims.len < 2#usize
+  · simp only [hlt2, ↓reduceIte, WP.spec_ok, true_iff]
+    rw [List.pairwise_iff_getElem]
+    intro i j hi hj hij
+    have : claims.val.length < 2 := by scalar_tac
+    omega
+  · simp only [hlt2, ↓reduceIte]
+    have hge2 : 2 ≤ claims.val.length := by scalar_tac
+    step as ⟨ limit, hlimit ⟩
+    unfold overlay.check_sorted_same_key_conflicts_loop
+    apply loop.spec_decr_nat (fun i : Usize => limit.val - i.val)
+      (fun i : Usize => i.val ≤ limit.val ∧
+        ∀ a b (ha : a < claims.val.length) (hb : b < claims.val.length), a < i.val → a < b →
+          ¬ SameKeyConflict claims.val[a] claims.val[b])
+    · intro i ⟨hi, hprev⟩
+      unfold overlay.check_sorted_same_key_conflicts_loop.body
+      by_cases hlt : i < limit
+      · simp only [hlt, ↓reduceIte]
+        have hi' : i.val < claims.val.length := by scalar_tac
+        step with check_sorted_same_key_after_spec claims hs i hi' as ⟨ o, ho ⟩
+        cases o with
+        | none =>
+          simp only
+          step as ⟨ i1, hi1 ⟩
+          refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+          intro a b ha hb hai hab
+          by_cases hlt_a : a < i.val
+          · exact hprev a b ha hb hlt_a hab
+          · have : a = i.val := by scalar_tac
+            subst this
+            exact ho.mp rfl b hb hab
+        | some err =>
+          simp only [WP.spec_ok, reduceCtorEq, false_iff]
+          intro hpw
+          have hnone : (some err : Option overlay.OverlayError) = none :=
+            ho.mpr (fun j hj hij => (List.pairwise_iff_getElem.mp hpw) i.val j hi' hj hij)
+          cases hnone
+      · simp only [hlt, ↓reduceIte, WP.spec_ok, true_iff]
+        have hieq : i.val = claims.val.length - 1 := by scalar_tac
+        rw [List.pairwise_iff_getElem]
+        intro a b ha hb hab
+        exact hprev a b ha hb (by omega) hab
+    · exact ⟨Nat.zero_le _, fun _ _ _ _ ha => by scalar_tac⟩
+
+theorem best_in_group_spec (claims : Slice overlay.OverlayClaim) (start e : Usize)
+    (hse : start.val < e.val) (he : e.val ≤ claims.val.length) :
+    overlay.best_in_group claims start e ⦃ b =>
+      start.val ≤ b.val ∧ b.val < e.val ∧
+      ∀ (hb : b.val < claims.val.length) k (hk : k < claims.val.length), start.val ≤ k → k < e.val →
+        claims.val[k].layer.val ≤ claims.val[b.val].layer.val ⦄ := by
+  unfold overlay.best_in_group
+  step as ⟨ i0, hi0 ⟩
+  unfold overlay.best_in_group_loop
+  apply loop.spec_decr_nat (fun s : Usize × Usize => e.val - s.2.val)
+    (fun s : Usize × Usize =>
+      start.val ≤ s.1.val ∧ s.1.val < s.2.val ∧ s.2.val ≤ e.val ∧
+      ∀ (hb : s.1.val < claims.val.length) k (hk : k < claims.val.length), start.val ≤ k → k < s.2.val →
+        claims.val[k].layer.val ≤ claims.val[s.1.val].layer.val)
+  · rintro ⟨best, i⟩ ⟨hstart_b, hb_i, hi_e, hmax⟩
+    dsimp only at hstart_b hb_i hi_e hmax
+    unfold overlay.best_in_group_loop.body
+    dsimp only
+    by_cases hlt : i < e
+    · simp only [hlt, ↓reduceIte]
+      have hi_lt : i.val < e.val := by scalar_tac
+      have hb_len : best.val < claims.val.length := by omega
+      have hi_len : i.val < claims.val.length := by omega
+      step as ⟨ cb, hcb ⟩
+      step as ⟨ ci, hci ⟩
+      have hbest_step :
+          (if cb.layer < ci.layer then ok i else ok best) ⦃ best1 =>
+            start.val ≤ best1.val ∧ best1.val < i.val + 1 ∧
+            ∀ (hb1 : best1.val < claims.val.length) k (hk : k < claims.val.length),
+              start.val ≤ k → k < i.val + 1 →
+              claims.val[k].layer.val ≤ claims.val[best1.val].layer.val ⦄ := by
+        by_cases hclt : cb.layer < ci.layer
+        · simp only [hclt, ↓reduceIte, WP.spec_ok]
+          refine ⟨by omega, by omega, ?_⟩
+          intro _ k hk hsk hki1
+          by_cases hki : k < i.val
+          · have h1 := hmax hb_len k hk hsk hki
+            have h2 : claims.val[best.val].layer.val < claims.val[i.val].layer.val := by
+              rw [← hcb, ← hci]; scalar_tac
+            omega
+          · have : k = i.val := by omega
+            subst this; exact Nat.le_refl _
+        · simp only [hclt, ↓reduceIte, WP.spec_ok]
+          refine ⟨hstart_b, by omega, ?_⟩
+          intro _ k hk hsk hki1
+          by_cases hki : k < i.val
+          · exact hmax hb_len k hk hsk hki
+          · have : k = i.val := by omega
+            subst this
+            rw [hcb, hci] at hclt
+            scalar_tac
+      apply WP.spec_bind hbest_step
+      intro best1 ⟨h1, h2, h3⟩
+      step as ⟨ i1, hi1 ⟩
+      have hi1v : i1.val = i.val + 1 := by scalar_tac
+      refine ⟨h1, by omega, by omega, fun hb1 k hk hsk hki1 => h3 hb1 k hk hsk (by omega), by omega⟩
+    · simp only [hlt, ↓reduceIte, WP.spec_ok]
+      have hieq : i.val = e.val := by scalar_tac
+      exact ⟨hstart_b, by omega, fun hb k hk hsk hke => hmax hb k hk hsk (by omega)⟩
+  · refine ⟨Nat.le_refl _, by scalar_tac, by scalar_tac, ?_⟩
+    intro _ k hk hsk hki0
+    have : k = start.val := by scalar_tac
+    subst this; exact Nat.le_refl _
+
+theorem find_file_rule_in_group_spec (claims : Slice overlay.OverlayClaim) (start e : Usize)
+    (hse : start.val ≤ e.val) (he : e.val ≤ claims.val.length) :
+    overlay.find_file_rule_in_group claims start e ⦃ o =>
+      o = none ↔ ∀ k (hk : k < claims.val.length), start.val ≤ k → k < e.val →
+        ¬ IsFileRule claims.val[k].kind ⦄ := by
+  unfold overlay.find_file_rule_in_group overlay.find_file_rule_in_group_loop
+  apply loop.spec_decr_nat (fun i : Usize => e.val - i.val)
+    (fun i : Usize => start.val ≤ i.val ∧ i.val ≤ e.val ∧
+      ∀ k (hk : k < claims.val.length), start.val ≤ k → k < i.val →
+        ¬ IsFileRule claims.val[k].kind)
+  · intro i ⟨hsi, hie, hprev⟩
+    unfold overlay.find_file_rule_in_group_loop.body
+    by_cases hlt : i < e
+    · simp only [hlt, ↓reduceIte]
+      have hi_lt : i.val < e.val := by scalar_tac
+      have hi_len : i.val < claims.val.length := by omega
+      step as ⟨ c, hc ⟩
+      step as ⟨ fr, hfr ⟩
+      cases hfrt : fr
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        step as ⟨ i1, hi1 ⟩
+        refine ⟨by scalar_tac, by scalar_tac, ?_, by scalar_tac⟩
+        intro k hk hsk hki1
+        by_cases hki : k < i.val
+        · exact hprev k hk hsk hki
+        · have : k = i.val := by scalar_tac
+          subst this
+          rw [← hc]
+          intro h; have := hfr.mpr h; rw [hfrt] at this; cases this
+      · simp only [↓reduceIte, WP.spec_ok, reduceCtorEq, false_iff, not_forall]
+        exact ⟨i.val, hi_len, hsi, hi_lt, not_not.mpr (by rw [← hc]; exact hfr.mp hfrt)⟩
+    · simp only [hlt, ↓reduceIte, WP.spec_ok, true_iff]
+      have hieq : i.val = e.val := by scalar_tac
+      intro k hk hsk hke
+      exact hprev k hk hsk (by omega)
+  · exact ⟨Nat.le_refl _, hse, fun _ _ h1 h2 => by omega⟩
+
+theorem resolve_group_spec (claims : Slice overlay.OverlayClaim) (start e : Usize)
+    (hse : start.val < e.val) (he : e.val ≤ claims.val.length) :
+    overlay.resolve_group claims start e ⦃ r =>
+      (∃ w, r = .Ok w ∧
+        (∃ b, ∃ hb : b < claims.val.length, start.val ≤ b ∧ b < e.val ∧ w = claimToEntry claims.val[b] ∧
+          ∀ k (hk : k < claims.val.length), start.val ≤ k → k < e.val →
+            claims.val[k].layer.val ≤ claims.val[b].layer.val) ∧
+        (IsTreeLeaf w.kind →
+          ∀ k (hk : k < claims.val.length), start.val ≤ k → k < e.val → ¬ IsFileRule claims.val[k].kind)) ∨
+      (∃ err, r = .Err err ∧
+        ∃ b, ∃ hb : b < claims.val.length, start.val ≤ b ∧ b < e.val ∧
+          IsTreeLeaf claims.val[b].kind ∧
+          (∀ k (hk : k < claims.val.length), start.val ≤ k → k < e.val →
+            claims.val[k].layer.val ≤ claims.val[b].layer.val) ∧
+          ∃ k, ∃ hk : k < claims.val.length, start.val ≤ k ∧ k < e.val ∧ IsFileRule claims.val[k].kind) ⦄ := by
+  unfold overlay.resolve_group
+  step with best_in_group_spec claims start e hse he as ⟨ best, hsb, hbe, hmax ⟩
+  have hb_len : best.val < claims.val.length := by omega
+  have hmax' := hmax hb_len
+  step as ⟨ cb, hcb ⟩
+  step as ⟨ tl, htl ⟩
+  cases htlt : tl
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    have hnot_tl : ¬ IsTreeLeaf cb.kind := fun h => by
+      have := htl.mpr h; rw [htlt] at this; cases this
+    step as ⟨ ent, hent ⟩
+    left
+    refine ⟨ent, rfl, ⟨best.val, hb_len, hsb, hbe, by rw [hent, hcb], hmax'⟩, fun h => ?_⟩
+    rw [hent] at h
+    exact absurd h hnot_tl
+  · simp only [↓reduceIte]
+    have hcb_tl : IsTreeLeaf cb.kind := htl.mp htlt
+    step with find_file_rule_in_group_spec claims start e (Nat.le_of_lt hse) he as ⟨ o, ho ⟩
+    cases o with
+    | none =>
+      simp only
+      step as ⟨ ent, hent ⟩
+      left
+      exact ⟨ent, rfl, ⟨best.val, hb_len, hsb, hbe, by rw [hent, hcb], hmax'⟩, fun _ => ho.mp rfl⟩
+    | some rule =>
+      simp only [WP.spec_ok]
+      right
+      have hex : ∃ k, ∃ hk : k < claims.val.length, start.val ≤ k ∧ k < e.val ∧
+          IsFileRule claims.val[k].kind := by
+        by_contra hno
+        have hall : ∀ k (hk : k < claims.val.length), start.val ≤ k → k < e.val →
+            ¬ IsFileRule claims.val[k].kind := fun k hk h1 h2 hfr => hno ⟨k, hk, h1, h2, hfr⟩
+        have := ho.mpr hall; cases this
+      exact ⟨_, rfl, best.val, hb_len, hsb, hbe, by rw [← hcb]; exact hcb_tl, hmax', hex⟩
+
+/-- Exact master specification of `resolve_overlay_sorted`, matching `resolve_overlay_spec`. -/
+theorem resolve_overlay_sorted_spec (claims : Slice overlay.OverlayClaim) :
+    overlay.resolve_overlay_sorted claims ⦃ r =>
+      (∃ out, r = .Ok out ∧ out.val = folded claims.val ∧ ValidOverlay claims.val) ∨
+      (∃ err, r = .Err err ∧ ¬ ValidOverlay claims.val) ⦄ := by
+  unfold overlay.resolve_overlay_sorted
+  step as ⟨ sorted, hsorted ⟩
+  cases hs : sorted
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    exact resolve_overlay_spec claims
+  · simp only [↓reduceIte]
+    have hsort : SortedByKey claims.val := hsorted.mp hs
+    step with check_sorted_same_key_conflicts_spec claims hsort as ⟨ o1, ho1 ⟩
+    cases o1 with
+    | some err =>
+      simp only [WP.spec_ok]
+      right
+      refine ⟨err, rfl, fun hv => ?_⟩
+      have := ho1.mpr hv.1; cases this
+    | none =>
+      simp only
+      have hpw : claims.val.Pairwise (fun a b => ¬ SameKeyConflict a b) := ho1.mp rfl
+      unfold overlay.resolve_overlay_sorted_loop
+      apply loop.spec_decr_nat
+        (fun s : alloc.vec.Vec overlay.ResolvedEntry × Usize => claims.val.length - s.2.val)
+        (fun s : alloc.vec.Vec overlay.ResolvedEntry × Usize =>
+          s.2.val ≤ claims.val.length ∧
+          s.1.val.length ≤ s.2.val ∧
+          (∀ k (hk : k < claims.val.length), k < s.2.val → ∀ (hs' : s.2.val < claims.val.length),
+            KeyLt claims.val[k].case_key.val claims.val[s.2.val].case_key.val) ∧
+          Latest (claims.val.take s.2.val) s.1.val ∧
+          (∀ w ∈ s.1.val, IsTreeLeaf w.kind →
+            ∀ c ∈ claims.val.take s.2.val, c.case_key.val = w.case_key.val → ¬ IsFileRule c.kind))
+      · rintro ⟨winners, start⟩ ⟨hstart_le, hlen, hbdry, hlat, hhid⟩
+        dsimp only at hstart_le hlen hbdry hlat hhid
+        unfold overlay.resolve_overlay_sorted_loop.body
+        dsimp only
+        by_cases hlt : start < claims.len
+        · simp only [hlt, ↓reduceIte]
+          have hstart_lt : start.val < claims.val.length := by scalar_tac
+          step with group_end_spec claims start hstart_lt as ⟨ e, hse, he_le, hgrp_eq, hgrp_ne ⟩
+          have hgroup_lt_after : ∀ k (hk : k < claims.val.length), e.val ≤ k →
+              KeyLt claims.val[start.val].case_key.val claims.val[k].case_key.val := by
+            intro k hk hek
+            have he_lt : e.val < claims.val.length := Nat.lt_of_le_of_lt hek hk
+            have hle_se := sortedByKey_le hsort hstart_lt he_lt (Nat.le_of_lt hse)
+            have hlt_se : KeyLt claims.val[start.val].case_key.val claims.val[e.val].case_key.val := by
+              rcases hle_se with h1 | h2
+              · exact h1
+              · exact absurd h2.symm (hgrp_ne he_lt)
+            exact keyLt_of_lt_of_le hlt_se (sortedByKey_le hsort he_lt hk hek)
+          have hgroup_gt_before : ∀ k (hk : k < claims.val.length), k < start.val →
+              KeyLt claims.val[k].case_key.val claims.val[start.val].case_key.val :=
+            fun k hk hks => hbdry k hk hks hstart_lt
+          step with resolve_group_spec claims start e hse he_le as ⟨ r, hr ⟩
+          rcases hr with ⟨w, rfl, ⟨b, hb_len, hsb, hbe, hw_eq, hmax_b⟩, hno_rule⟩ |
+                         ⟨err, rfl, b, hb_len, hsb, hbe, htl_b, hmax_b, ⟨kf, hkf_len, hskf, hkf_e, hfr_kf⟩⟩
+          · simp only [core.result.Result.Insts.CoreOpsTry.branch]
+            have hpush : winners.val.length < Usize.max := by scalar_tac
+            step as ⟨ winners1, hwinners1 ⟩
+            have hw_key : w.case_key.val = claims.val[start.val].case_key.val := by
+              rw [hw_eq]; exact hgrp_eq b hb_len hsb hbe
+            have htake_split : claims.val.take e.val =
+                claims.val.take start.val ++ (claims.val.drop start.val).take (e.val - start.val) := by
+              rw [← List.take_append_drop start.val (claims.val.take e.val), List.take_take,
+                Nat.min_eq_left (Nat.le_of_lt hse), List.drop_take]
+            have hmem_take : ∀ c, c ∈ claims.val.take e.val ↔
+                ∃ k, ∃ hk : k < claims.val.length, k < e.val ∧ claims.val[k] = c := by
+              intro c
+              constructor
+              · intro hc
+                obtain ⟨k, hk, hkeq⟩ := List.getElem_of_mem hc
+                rw [List.length_take, Nat.min_eq_left he_le] at hk
+                rw [List.getElem_take] at hkeq
+                exact ⟨k, Nat.lt_of_lt_of_le hk he_le, hk, hkeq⟩
+              · rintro ⟨k, hk, hke, rfl⟩
+                have hk' : k < (claims.val.take e.val).length := by
+                  rw [List.length_take, Nat.min_eq_left he_le]; exact hke
+                have hget : (claims.val.take e.val)[k]'hk' = claims.val[k] := List.getElem_take
+                rw [← hget]; exact List.getElem_mem hk'
+            have hmem_take_start : ∀ c, c ∈ claims.val.take start.val ↔
+                ∃ k, ∃ hk : k < claims.val.length, k < start.val ∧ claims.val[k] = c := by
+              intro c
+              constructor
+              · intro hc
+                obtain ⟨k, hk, hkeq⟩ := List.getElem_of_mem hc
+                rw [List.length_take, Nat.min_eq_left hstart_le] at hk
+                rw [List.getElem_take] at hkeq
+                exact ⟨k, Nat.lt_of_lt_of_le hk hstart_le, hk, hkeq⟩
+              · rintro ⟨k, hk, hks, rfl⟩
+                have hk' : k < (claims.val.take start.val).length := by
+                  rw [List.length_take, Nat.min_eq_left hstart_le]; exact hks
+                have hget : (claims.val.take start.val)[k]'hk' = claims.val[k] := List.getElem_take
+                rw [← hget]; exact List.getElem_mem hk'
+            refine ⟨he_le, by rw [hwinners1]; simp; omega, ?_, ?_, ?_, by omega⟩
+            · intro k hk hke he_lt
+              by_cases hks : k < start.val
+              · exact keyLt_trans (hgroup_gt_before k hk hks) (hgroup_lt_after e.val he_lt (Nat.le_refl _))
+              · have hkeq := hgrp_eq k hk (Nat.le_of_not_lt hks) hke
+                rw [hkeq]
+                exact hgroup_lt_after e.val he_lt (Nat.le_refl _)
+            · refine ⟨?_, ?_, ?_⟩
+              · rw [hwinners1]
+                refine List.pairwise_append.mpr ⟨hlat.1, List.pairwise_singleton _ _, ?_⟩
+                intro x hx y hy
+                rw [List.mem_singleton.mp hy, hw_key]
+                obtain ⟨cx, hcx, rfl⟩ := (hlat.2.1 x hx).1
+                obtain ⟨kx, hkx, hkxs, rfl⟩ := (hmem_take_start cx).mp hcx
+                exact hgroup_gt_before kx hkx hkxs
+              · intro x hx
+                rw [hwinners1, List.mem_append, List.mem_singleton] at hx
+                rcases hx with hx | rfl
+                · obtain ⟨⟨cx, hcx, rfl⟩, hle_x⟩ := hlat.2.1 x hx
+                  obtain ⟨kx, hkx, hkxs, rfl⟩ := (hmem_take_start cx).mp hcx
+                  refine ⟨⟨claims.val[kx], (hmem_take _).mpr ⟨kx, hkx, Nat.lt_trans hkxs hse, rfl⟩, rfl⟩, ?_⟩
+                  intro c hc hck
+                  obtain ⟨kc, hkc, hkce, rfl⟩ := (hmem_take c).mp hc
+                  by_cases hkcs : kc < start.val
+                  · exact hle_x claims.val[kc] ((hmem_take_start _).mpr ⟨kc, hkc, hkcs, rfl⟩) hck
+                  · exfalso
+                    have h1 := hgrp_eq kc hkc (Nat.le_of_not_lt hkcs) hkce
+                    have h2 := hgroup_gt_before kx hkx hkxs
+                    rw [← h1, hck] at h2
+                    exact keyLt_irrefl _ h2
+                · refine ⟨⟨claims.val[b], (hmem_take _).mpr ⟨b, hb_len, hbe, rfl⟩, hw_eq⟩, ?_⟩
+                  intro c hc hck
+                  obtain ⟨kc, hkc, hkce, rfl⟩ := (hmem_take c).mp hc
+                  by_cases hkcs : kc < start.val
+                  · exfalso
+                    have h2 := hgroup_gt_before kc hkc hkcs
+                    rw [hck, hw_key] at h2
+                    exact keyLt_irrefl _ h2
+                  · rw [hw_eq]
+                    exact hmax_b kc hkc (Nat.le_of_not_lt hkcs) hkce
+              · intro c hc
+                obtain ⟨kc, hkc, hkce, rfl⟩ := (hmem_take c).mp hc
+                by_cases hkcs : kc < start.val
+                · obtain ⟨x, hx, hxk⟩ := hlat.2.2 claims.val[kc] ((hmem_take_start _).mpr ⟨kc, hkc, hkcs, rfl⟩)
+                  exact ⟨x, by rw [hwinners1, List.mem_append]; exact Or.inl hx, hxk⟩
+                · refine ⟨w, by rw [hwinners1, List.mem_append]; exact Or.inr List.mem_cons_self, ?_⟩
+                  rw [hw_key]
+                  exact (hgrp_eq kc hkc (Nat.le_of_not_lt hkcs) hkce).symm
+            · intro x hx htlx c hc hck
+              obtain ⟨kc, hkc, hkce, rfl⟩ := (hmem_take c).mp hc
+              rw [hwinners1, List.mem_append, List.mem_singleton] at hx
+              rcases hx with hx | rfl
+              · obtain ⟨cx, hcx, rfl⟩ := (hlat.2.1 x hx).1
+                obtain ⟨kx, hkx, hkxs, rfl⟩ := (hmem_take_start cx).mp hcx
+                by_cases hkcs : kc < start.val
+                · exact hhid _ hx htlx claims.val[kc] ((hmem_take_start _).mpr ⟨kc, hkc, hkcs, rfl⟩) hck
+                · exfalso
+                  have h1 := hgrp_eq kc hkc (Nat.le_of_not_lt hkcs) hkce
+                  have h2 := hgroup_gt_before kx hkx hkxs
+                  rw [← h1, hck] at h2
+                  exact keyLt_irrefl _ h2
+              · by_cases hkcs : kc < start.val
+                · exfalso
+                  have h2 := hgroup_gt_before kc hkc hkcs
+                  rw [hck, hw_key] at h2
+                  exact keyLt_irrefl _ h2
+                · exact hno_rule htlx kc hkc (Nat.le_of_not_lt hkcs) hkce
+          · simp only [core.result.Result.Insts.CoreOpsTry.branch,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+              core.convert.FromSame.from, Std.bind_ok, bind_tc_ok, WP.spec_ok]
+            right
+            refine ⟨err, rfl, fun hv => ?_⟩
+            have hlat_all := latest_folded claims.val
+            obtain ⟨wf, hwf, hwfk⟩ := hlat_all.2.2 claims.val[b] (List.getElem_mem hb_len)
+            obtain ⟨⟨cw, hcw, rfl⟩, hmax_cw⟩ := hlat_all.2.1 wf hwf
+            obtain ⟨kw, hkw_len, rfl⟩ := List.getElem_of_mem hcw
+            dsimp only [claimToEntry] at hwfk hmax_cw
+            have hb_key := hgrp_eq b hb_len hsb hbe
+            have hkw_in_grp : start.val ≤ kw ∧ kw < e.val := by
+              constructor
+              · by_contra hlt_s
+                have h1 := hgroup_gt_before kw hkw_len (Nat.lt_of_not_ge hlt_s)
+                rw [hwfk, hb_key] at h1
+                exact keyLt_irrefl _ h1
+              · by_contra hge_e
+                have h1 := hgroup_lt_after kw hkw_len (Nat.le_of_not_lt hge_e)
+                rw [← hb_key, ← hwfk] at h1
+                exact keyLt_irrefl _ h1
+            have hle1 : claims.val[b].layer.val ≤ claims.val[kw].layer.val :=
+              hmax_cw claims.val[b] (List.getElem_mem hb_len) hwfk.symm
+            have hle2 : claims.val[kw].layer.val ≤ claims.val[b].layer.val :=
+              hmax_b kw hkw_len hkw_in_grp.1 hkw_in_grp.2
+            have hlayereq : claims.val[kw].layer = claims.val[b].layer :=
+              UScalar.eq_of_val_eq (Nat.le_antisymm hle2 hle1)
+            have hkw_eq_b : kw = b := by
+              by_contra hne
+              rcases Nat.lt_or_gt_of_ne hne with h1 | h2
+              · exact (List.pairwise_iff_getElem.mp hpw) kw b hkw_len hb_len h1
+                  ⟨hwfk, Or.inr (Or.inr (Or.inr (Or.inr hlayereq)))⟩
+              · exact (List.pairwise_iff_getElem.mp hpw) b kw hb_len hkw_len h2
+                  ⟨hwfk.symm, Or.inr (Or.inr (Or.inr (Or.inr hlayereq.symm)))⟩
+            subst hkw_eq_b
+            have hkf_key : claims.val[kf].case_key.val = claims.val[kw].case_key.val :=
+              (hgrp_eq kf hkf_len hskf hkf_e).trans hb_key.symm
+            exact hv.2.1 (claimToEntry claims.val[kw]) hwf htl_b claims.val[kf]
+              (List.getElem_mem hkf_len) hkf_key hfr_kf
+        · simp only [hlt, ↓reduceIte]
+          have hstart_eq : start.val = claims.val.length := by scalar_tac
+          rw [hstart_eq, List.take_length] at hlat hhid
+          have hfold_eq : winners.val = folded claims.val :=
+            latest_unique (List.Perm.refl _) hpw hlat (latest_folded claims.val)
+          step as ⟨ o3, ho3 ⟩
+          cases o3 with
+          | some err =>
+            simp only [WP.spec_ok]
+            right
+            refine ⟨err, rfl, fun hv => ?_⟩
+            have hadj : ∀ i (hi : i + 1 < (alloc.vec.Vec.deref winners).val.length),
+                ¬ StrictPrefix ((alloc.vec.Vec.deref winners).val[i]'(by omega)).case_key.val
+                  (alloc.vec.Vec.deref winners).val[i + 1].case_key.val := by
+              intro i hi hsp
+              have hw_i : (alloc.vec.Vec.deref winners).val[i]'(by omega) ∈ folded claims.val := by
+                rw [← hfold_eq, ← deref_val]; exact List.getElem_mem (by omega)
+              have hw_i1 : (alloc.vec.Vec.deref winners).val[i + 1] ∈ folded claims.val := by
+                rw [← hfold_eq, ← deref_val]; exact List.getElem_mem hi
+              obtain ⟨a, ha, hae⟩ := ((latest_folded claims.val).2.1 _ hw_i).1
+              obtain ⟨b, hb, hbe⟩ := ((latest_folded claims.val).2.1 _ hw_i1).1
+              rw [hae, hbe] at hsp
+              exact hv.2.2 a ha b hb hsp
+            have := ho3.mpr hadj; cases this
+          | none =>
+            simp only [WP.spec_ok]
+            left
+            have hadj : ∀ i (hi : i + 1 < (folded claims.val).length),
+                ¬ StrictPrefix ((folded claims.val)[i]'(by omega)).case_key.val
+                  (folded claims.val)[i + 1].case_key.val := by
+              simpa [deref_val, hfold_eq] using ho3.mp rfl
+            have hpf : ∀ a ∈ claims.val, ∀ b ∈ claims.val,
+                ¬ StrictPrefix a.case_key.val b.case_key.val := by
+              intro a ha b hb hsp
+              obtain ⟨wa, hwa, hwak⟩ := (latest_folded claims.val).2.2 a ha
+              obtain ⟨wb, hwb, hwbk⟩ := (latest_folded claims.val).2.2 b hb
+              obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hwa
+              obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hwb
+              rw [← hwak, ← hwbk] at hsp
+              obtain ⟨k, hk, hsp_adj⟩ := ascending_prefix_adjacent (latest_folded claims.val).1 hi hj hsp
+              exact hadj k hk hsp_adj
+            exact ⟨winners, rfl, hfold_eq, hpw, by rw [← hfold_eq]; exact hhid, hpf⟩
+      · exact ⟨Nat.zero_le _, by simp, fun _ _ h => by simp at h, by simp [Latest, Ascending], by simp⟩
+
+/-- Theorem 6 (`resolve_overlay_sorted_equiv`, #863): `resolve_overlay_sorted` is total,
+    agrees with `resolve_overlay` on `Ok` vs `Err` for every claim slice, and returns the
+    exact same canonical `ResolvedEntry` list on `Ok`. -/
+theorem resolve_overlay_sorted_equiv (claims : Slice overlay.OverlayClaim) :
+    overlay.resolve_overlay_sorted claims ⦃ r =>
+      ∃ r0, overlay.resolve_overlay claims = ok r0 ∧
+        ((∃ out, r = .Ok out) ↔ (∃ out0, r0 = .Ok out0)) ∧
+        (∀ out out0, r = .Ok out → r0 = .Ok out0 → out.val = out0.val) ⦄ := by
+  obtain ⟨r0, hr0, hspec0⟩ := Kernel.spec_exists_ok (resolve_overlay_spec claims)
+  refine WP.spec_mono (resolve_overlay_sorted_spec claims) ?_
+  intro r hspec
+  refine ⟨r0, hr0, ?_, ?_⟩
+  · constructor
+    · rintro ⟨out, rfl⟩
+      rcases hspec with ⟨_, _, _, hv⟩ | ⟨_, h, _⟩
+      · rcases hspec0 with ⟨out0, rfl, _, _⟩ | ⟨_, _, hnv⟩
+        · exact ⟨out0, rfl⟩
+        · exact absurd hv hnv
+      · cases h
+    · rintro ⟨out0, rfl⟩
+      rcases hspec0 with ⟨_, _, _, hv0⟩ | ⟨_, h, _⟩
+      · rcases hspec with ⟨out, rfl, _, _⟩ | ⟨_, _, hnv⟩
+        · exact ⟨out, rfl⟩
+        · exact absurd hv0 hnv
+      · cases h
+  · intro out out0 h1 h2
+    subst h1; subst h2
+    rcases hspec with ⟨_, h1, hf1, _⟩ | ⟨_, h, _⟩
+    · cases h1
+      rcases hspec0 with ⟨_, h2, hf2, _⟩ | ⟨_, h, _⟩
+      · cases h2; exact hf1.trans hf2.symm
+      · cases h
+    · cases h
+
 end Gripsack.Kernel.Overlay

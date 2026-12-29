@@ -67,6 +67,19 @@ impl Digest {
         }
         true
     }
+
+    /// Strict lexicographic byte order (`#863`), for binary search over sorted
+    /// digest slices.
+    pub fn lt(&self, other: &Digest) -> bool {
+        let mut i = 0;
+        while i < DIGEST_BYTES {
+            if self.bytes[i] != other.bytes[i] {
+                return self.bytes[i] < other.bytes[i];
+            }
+            i += 1;
+        }
+        false
+    }
 }
 
 /// One issued command. A machine has at most one effect outstanding, so the
