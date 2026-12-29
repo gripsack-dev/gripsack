@@ -1696,4 +1696,658 @@ theorem whole_overlap_sym
     exact Or.comm
   cases r1 <;> cases r2 <;> simp_all
 
+/-! ## Changed slots (`DEP-58`, #793 / #794) -/
+
+/-- `same_mode` decides `Mode` equality. -/
+private theorem same_mode_iff (a b : deploy.Mode) :
+    deploy.same_mode a b ⦃ r => r = true ↔ a = b ⦄ := by
+  unfold deploy.same_mode
+  cases a <;> cases b <;> simp
+
+/-- `same_displaced` decides `Option Kept` equality. -/
+private theorem same_displaced_iff (a b : Option deploy.Kept) :
+    deploy.same_displaced a b ⦃ r => r = true ↔ a = b ⦄ := by
+  unfold deploy.same_displaced
+  cases a with
+  | none =>
+    cases b <;> simp
+  | some ka =>
+    cases b with
+    | none => simp
+    | some kb =>
+      cases ka; cases kb
+      step as ⟨ c, hc ⟩
+      by_cases hct : c = true
+      · simp only [hct, ↓reduceIte, WP.spec_ok, Option.some.injEq, deploy.Kept.mk.injEq]
+        have := hc.mp hct
+        simp [this]
+      · simp only [hct, Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff, Option.some.injEq,
+          deploy.Kept.mk.injEq, not_and]
+        intro hobj _
+        exact hct (hc.mpr hobj)
+
+/-- `Entry.same` decides `Entry` equality. -/
+private theorem entry_same_iff (a b : deploy.Entry) :
+    deploy.Entry.same a b ⦃ r => r = true ↔ a = b ⦄ := by
+  cases a with | mk m1 o1 e1 p1 d1 a1 =>
+  cases b with | mk m2 o2 e2 p2 d2 a2 =>
+  unfold deploy.Entry.same
+  apply WP.spec_bind (same_mode_iff m1 m2)
+  intro bm hbm
+  by_cases hbmt : bm = true
+  · simp only [hbmt, ↓reduceIte]
+    step as ⟨ bo, hbo ⟩
+    by_cases hbot : bo = true
+    · simp only [hbot, ↓reduceIte]
+      by_cases hex : e1 = e2
+      · simp only [hex, ↓reduceIte]
+        by_cases hpr : p1 = p2
+        · simp only [hpr, ↓reduceIte]
+          by_cases had : a1 = a2
+          · simp only [had, ↓reduceIte]
+            apply WP.spec_mono (same_displaced_iff d1 d2)
+            intro bd hbd
+            have hm := hbm.mp hbmt
+            have ho := hbo.mp hbot
+            subst hm; subst ho; subst hex; subst hpr; subst had
+            simpa [deploy.Entry.mk.injEq] using hbd
+          · simp [had, deploy.Entry.mk.injEq]
+        · simp [hpr, deploy.Entry.mk.injEq]
+      · simp [hex, deploy.Entry.mk.injEq]
+    · simp only [hbot, Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff]
+      intro heq
+      cases heq
+      exact hbot (hbo.mpr rfl)
+  · simp only [hbmt, Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff]
+    intro heq
+    cases heq
+    exact hbmt (hbm.mpr rfl)
+
+/-- `same_slot` decides `Slot` equality. -/
+private theorem same_slot_iff (a b : deploy.Slot) :
+    deploy.same_slot a b ⦃ r => r = true ↔ a = b ⦄ := by
+  cases a; cases b
+  unfold deploy.same_slot
+  step as ⟨ bd, hbd ⟩
+  by_cases hbdt : bd = true
+  · simp only [hbdt, ↓reduceIte]
+    apply WP.spec_mono (entry_same_iff _ _)
+    intro be hbe
+    have hd := hbd.mp hbdt
+    subst hd
+    simpa [deploy.Slot.mk.injEq] using hbe
+  · simp only [hbdt, Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff]
+    intro heq
+    cases heq
+    exact hbdt (hbd.mpr rfl)
+
+private theorem same_slot_ok_true_iff (a b : deploy.Slot) :
+    deploy.same_slot a b = ok true ↔ a = b := by
+  obtain ⟨r, hr, hiff⟩ := spec_exists_ok (same_slot_iff a b)
+  rw [hr]
+  cases r
+  · simp only [ok.injEq, Bool.false_eq_true, false_iff]
+    intro hab
+    exact absurd (hiff.mpr hab) (by decide)
+  · simpa using hiff
+
+/-- Strictly ascending list of `DestId`s. -/
+def AscendingDests (xs : List ids.DestId) : Prop :=
+  ∀ i j (hi : i < xs.length) (hj : j < xs.length), i < j →
+    xs[i].index.val < xs[j].index.val
+
+/-- The slot for `d` in `slots`, if any. -/
+noncomputable def slotAt (slots : List deploy.Slot) (d : ids.DestId) : Option deploy.Slot :=
+  slots.find? (fun s => decide (s.dest = d))
+
+private theorem slotAt_none_of_lt {slots : List deploy.Slot} {d : ids.DestId}
+    (h : ∀ s ∈ slots, s.dest.index.val < d.index.val) :
+    slotAt slots d = none := by
+  unfold slotAt
+  rw [List.find?_eq_none]
+  intro s hs
+  simp only [decide_eq_true_eq]
+  intro heq
+  have := h s hs
+  rw [heq] at this
+  exact Nat.lt_irrefl _ this
+
+private theorem slotAt_none_of_gt {slots : List deploy.Slot} {d : ids.DestId}
+    (h : ∀ s ∈ slots, d.index.val < s.dest.index.val) :
+    slotAt slots d = none := by
+  unfold slotAt
+  rw [List.find?_eq_none]
+  intro s hs
+  simp only [decide_eq_true_eq]
+  intro heq
+  have := h s hs
+  rw [heq] at this
+  exact Nat.lt_irrefl _ this
+
+private theorem slotAt_append_singleton_eq {slots : List deploy.Slot} {s : deploy.Slot}
+    (h : ∀ x ∈ slots, x.dest.index.val < s.dest.index.val) :
+    slotAt (slots ++ [s]) s.dest = some s := by
+  unfold slotAt
+  rw [List.find?_append]
+  have hn : List.find? (fun x => decide (x.dest = s.dest)) slots = none := slotAt_none_of_lt h
+  rw [hn]
+  simp
+
+private theorem slotAt_append_singleton_ne {slots : List deploy.Slot} {s : deploy.Slot}
+    {d : ids.DestId} (hne : d ≠ s.dest) :
+    slotAt (slots ++ [s]) d = slotAt slots d := by
+  unfold slotAt
+  rw [List.find?_append]
+  cases h : List.find? (fun x => decide (x.dest = d)) slots with
+  | some y => simp
+  | none =>
+    simp only [Option.none_or]
+    have : (decide (s.dest = d)) = false := by
+      simp only [decide_eq_false_iff_not]
+      exact Ne.symm hne
+    simp [this]
+
+private theorem ascending_take_lt {slots : List deploy.Slot} (ha : Ascending slots)
+    {i : Nat} (hi : i < slots.length) :
+    ∀ x ∈ slots.take i, x.dest.index.val < slots[i].dest.index.val := by
+  intro x hx
+  obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hx
+  have hki : k < i := by
+    rw [List.length_take] at hk
+    omega
+  have hklen : k < slots.length := Nat.lt_trans hki hi
+  rw [List.getElem_take]
+  exact ascending_lt ha hklen hi hki
+
+private theorem ascendingDests_push {xs : List ids.DestId} {d : ids.DestId}
+    (ha : AscendingDests xs) (hlt : ∀ x ∈ xs, x.index.val < d.index.val) :
+    AscendingDests (xs ++ [d]) := by
+  intro a b ha' hb' hab
+  rw [List.length_append, List.length_singleton] at ha' hb'
+  by_cases hbl : b < xs.length
+  · have hal : a < xs.length := Nat.lt_trans hab hbl
+    rw [List.getElem_append_left hal, List.getElem_append_left hbl]
+    exact ha a b hal hbl hab
+  · have hbe : b = xs.length := by omega
+    subst hbe
+    have hal : a < xs.length := by omega
+    rw [List.getElem_append_left hal, List.getElem_append_right (Nat.le_refl _)]
+    simp only [Nat.sub_self, List.getElem_cons_zero]
+    exact hlt xs[a] (List.getElem_mem hal)
+
+private theorem same_dest_of_val_eq {a b : ids.DestId}
+    (h1 : ¬ a.index.val < b.index.val) (h2 : ¬ b.index.val < a.index.val) :
+    a = b := by
+  cases a with | mk ia =>
+  cases b with | mk ib =>
+  simp only [ids.DestId.mk.injEq]
+  apply Std.UScalar.eq_of_val_eq
+  simp only at h1 h2
+  omega
+
+private theorem slotAt_ascending_eq_list {a b : List deploy.Slot}
+    (ha : Ascending a) (hb : Ascending b)
+    (heq : ∀ d, slotAt a d = slotAt b d) :
+    a = b := by
+  induction a generalizing b with
+  | nil =>
+    cases b with
+    | nil => rfl
+    | cons sb tb =>
+      have h := heq sb.dest
+      simp [slotAt] at h
+  | cons sa ta ih =>
+    cases b with
+    | nil =>
+      have h := heq sa.dest
+      simp [slotAt] at h
+    | cons sb tb =>
+      have ha_tail : Ascending ta := by
+        intro i hi h0
+        cases i with
+        | zero => omega
+        | succ m =>
+          have := ha (m + 2) (Nat.succ_lt_succ hi) (Nat.zero_lt_succ _)
+          simpa using this
+      have hb_tail : Ascending tb := by
+        intro i hi h0
+        cases i with
+        | zero => omega
+        | succ m =>
+          have := hb (m + 2) (Nat.succ_lt_succ hi) (Nat.zero_lt_succ _)
+          simpa using this
+      have ha_gt : ∀ x ∈ ta, sa.dest.index.val < x.dest.index.val := by
+        intro x hx
+        obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hx
+        have := ascending_lt ha (Nat.zero_lt_succ _) (Nat.succ_lt_succ hk) (Nat.zero_lt_succ _)
+        simpa using this
+      have hb_gt : ∀ x ∈ tb, sb.dest.index.val < x.dest.index.val := by
+        intro x hx
+        obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hx
+        have := ascending_lt hb (Nat.zero_lt_succ _) (Nat.succ_lt_succ hk) (Nat.zero_lt_succ _)
+        simpa using this
+      have hsa_in_b : slotAt (sb :: tb) sa.dest = some sa := by
+        rw [← heq sa.dest]; simp [slotAt]
+      have hsb_in_a : slotAt (sa :: ta) sb.dest = some sb := by
+        rw [heq sb.dest]; simp [slotAt]
+      have hsa_ge : sb.dest.index.val ≤ sa.dest.index.val := by
+        unfold slotAt at hsa_in_b
+        have hmem := List.mem_of_find?_eq_some hsa_in_b
+        rcases List.mem_cons.mp hmem with rfl | htail
+        · exact Nat.le_refl _
+        · exact Nat.le_of_lt (hb_gt sa htail)
+      have hsb_ge : sa.dest.index.val ≤ sb.dest.index.val := by
+        unfold slotAt at hsb_in_a
+        have hmem := List.mem_of_find?_eq_some hsb_in_a
+        rcases List.mem_cons.mp hmem with rfl | htail
+        · exact Nat.le_refl _
+        · exact Nat.le_of_lt (ha_gt sb htail)
+      have hdest : sa.dest = sb.dest := same_dest_of_val_eq (by omega) (by omega)
+      have hslot : sa = sb := by
+        rw [hdest] at hsa_in_b
+        simp [slotAt] at hsa_in_b
+        exact hsa_in_b.symm
+      subst hslot
+      congr 1
+      apply ih ha_tail hb_tail
+      intro d
+      by_cases hd : d = sa.dest
+      · subst hd
+        rw [slotAt_none_of_gt ha_gt, slotAt_none_of_gt hb_gt]
+      · have h := heq d
+        have hne : decide (sa.dest = d) = false := by
+          simp only [decide_eq_false_iff_not]; exact Ne.symm hd
+        simpa [slotAt, hne] using h
+
+private theorem sameSlots_iff_eq (a b : List deploy.Slot) :
+    SameSlots a b ↔ a = b := by
+  constructor
+  · rintro ⟨hlen, hall⟩
+    apply List.ext_getElem hlen
+    intro j ha hb
+    exact (same_slot_ok_true_iff _ _).mp (hall j ha hb)
+  · rintro rfl
+    exact ⟨rfl, fun j ha _ => (same_slot_ok_true_iff _ _).mpr rfl⟩
+
+/-- Loop invariant shared across all three loops of `deploy.changed`. -/
+private def ChangedInv (fs ts : List deploy.Slot) (out : List ids.DestId) (i j : Nat) : Prop :=
+  i ≤ fs.length ∧
+  j ≤ ts.length ∧
+  out.length ≤ i + j ∧
+  AscendingDests out ∧
+  (∀ d ∈ out, ∀ (hi : i < fs.length), d.index.val < fs[i].dest.index.val) ∧
+  (∀ d ∈ out, ∀ (hj : j < ts.length), d.index.val < ts[j].dest.index.val) ∧
+  (∀ s ∈ fs.take i, ∀ (hj : j < ts.length), s.dest.index.val < ts[j].dest.index.val) ∧
+  (∀ s ∈ ts.take j, ∀ (hi : i < fs.length), s.dest.index.val < fs[i].dest.index.val) ∧
+  (∀ d, d ∈ out ↔ slotAt (fs.take i) d ≠ slotAt (ts.take j) d)
+
+private theorem changed_loop0_spec (f t : deploy.Manifest)
+    (hroom : f.slots.val.length + t.slots.val.length ≤ Usize.max)
+    (hf : Ascending f.slots.val) (ht : Ascending t.slots.val) :
+    deploy.changed_loop0 f t (alloc.vec.Vec.new ids.DestId) 0#usize 0#usize ⦃ res =>
+      res.1 = f.slots ∧ res.2.1 = t ∧
+      (res.2.2.2.1.val = f.slots.val.length ∨ res.2.2.2.2.val = t.slots.val.length) ∧
+      ChangedInv f.slots.val t.slots.val res.2.2.1.val res.2.2.2.1.val res.2.2.2.2.val ⦄ := by
+  unfold deploy.changed_loop0
+  apply loop.spec_decr_nat
+    (fun s : alloc.vec.Vec ids.DestId × Usize × Usize =>
+      (f.slots.val.length - s.2.1.val) + (t.slots.val.length - s.2.2.val))
+    (fun s => ChangedInv f.slots.val t.slots.val s.1.val s.2.1.val s.2.2.val)
+  · rintro ⟨out, i, j⟩ ⟨hi, hj, hlen, hasc, houtf, houtt, hft, htf, hiff⟩
+    dsimp only at hi hj hlen hasc houtf houtt hft htf hiff
+    unfold deploy.changed_loop0.body
+    dsimp only
+    by_cases hilt : i < alloc.vec.Vec.len f.slots
+    · simp only [hilt, ↓reduceIte]
+      have hilt' : i.val < f.slots.val.length := by scalar_tac
+      by_cases hjlt : j < alloc.vec.Vec.len t.slots
+      · simp only [hjlt, ↓reduceIte]
+        have hjlt' : j.val < t.slots.val.length := by scalar_tac
+        step as ⟨ sf, hsf ⟩
+        step as ⟨ st, hst ⟩
+        step as ⟨ vf, hvf ⟩
+        step as ⟨ vt, hvt ⟩
+        have hsf_eq : sf = f.slots.val[i.val] := by simpa using hsf
+        have hst_eq : st = t.slots.val[j.val] := by simpa using hst
+        have hvf_eq : vf.val = sf.dest.index.val := by rw [hvf]
+        have hvt_eq : vt.val = st.dest.index.val := by rw [hvt]
+        have htake_f : f.slots.val.take (i.val + 1) = f.slots.val.take i.val ++ [sf] := by
+          rw [List.take_add_one, List.getElem?_eq_getElem hilt', hsf_eq]; rfl
+        have htake_t : t.slots.val.take (j.val + 1) = t.slots.val.take j.val ++ [st] := by
+          rw [List.take_add_one, List.getElem?_eq_getElem hjlt', hst_eq]; rfl
+        have hf_pre : ∀ x ∈ f.slots.val.take i.val, x.dest.index.val < sf.dest.index.val := by
+          rw [hsf_eq]; exact ascending_take_lt hf hilt'
+        have ht_pre : ∀ x ∈ t.slots.val.take j.val, x.dest.index.val < st.dest.index.val := by
+          rw [hst_eq]; exact ascending_take_lt ht hjlt'
+        by_cases hlt1 : vf < vt
+        · simp only [hlt1, ↓reduceIte]
+          have hvlt : sf.dest.index.val < st.dest.index.val := by scalar_tac
+          step as ⟨ out1, hout1 ⟩
+          step as ⟨ i1, hi1 ⟩
+          refine ⟨⟨by scalar_tac, hj, by scalar_tac, ?_, ?_, ?_, ?_, ?_, ?_⟩, by scalar_tac⟩
+          · rw [hout1]
+            exact ascendingDests_push hasc (fun x hx => by rw [hsf_eq]; exact houtf x hx hilt')
+          · intro d hd hi1lt
+            rw [hout1, List.mem_append, List.mem_singleton] at hd
+            rcases hd with hd | rfl
+            · exact Nat.lt_trans (houtf d hd hilt') (ascending_lt hf hilt' hi1lt (by scalar_tac))
+            · rw [hsf_eq]; exact ascending_lt hf hilt' hi1lt (by scalar_tac)
+          · intro d hd hj'
+            rw [hout1, List.mem_append, List.mem_singleton] at hd
+            rcases hd with hd | rfl
+            · exact houtt d hd hj'
+            · rw [← hst_eq]; exact hvlt
+          · intro s hs hj'
+            have hi1eq : i1.val = i.val + 1 := by scalar_tac
+            rw [hi1eq, htake_f, List.mem_append, List.mem_singleton] at hs
+            rcases hs with hs | rfl
+            · exact hft s hs hj'
+            · rw [← hst_eq]; exact hvlt
+          · intro s hs hi1lt
+            exact Nat.lt_trans (htf s hs hilt') (ascending_lt hf hilt' hi1lt (by scalar_tac))
+          · intro d
+            have hi1eq : i1.val = i.val + 1 := by scalar_tac
+            rw [hout1, hi1eq, htake_f, List.mem_append, List.mem_singleton]
+            by_cases hd : d = sf.dest
+            · subst hd
+              have hleft : slotAt (f.slots.val.take i.val ++ [sf]) sf.dest = some sf :=
+                slotAt_append_singleton_eq hf_pre
+              have hright : slotAt (t.slots.val.take j.val) sf.dest = none :=
+                slotAt_none_of_lt (fun x hx => by rw [hsf_eq]; exact htf x hx hilt')
+              rw [hleft, hright]
+              simp
+            · rw [slotAt_append_singleton_ne hd]
+              simpa [hd] using hiff d
+        · simp only [hlt1, ↓reduceIte]
+          by_cases hlt2 : vt < vf
+          · simp only [hlt2, ↓reduceIte]
+            have hvlt : st.dest.index.val < sf.dest.index.val := by scalar_tac
+            step as ⟨ out1, hout1 ⟩
+            step as ⟨ j1, hj1 ⟩
+            refine ⟨⟨hi, by scalar_tac, by scalar_tac, ?_, ?_, ?_, ?_, ?_, ?_⟩, by scalar_tac⟩
+            · rw [hout1]
+              exact ascendingDests_push hasc (fun x hx => by rw [hst_eq]; exact houtt x hx hjlt')
+            · intro d hd hi'
+              rw [hout1, List.mem_append, List.mem_singleton] at hd
+              rcases hd with hd | rfl
+              · exact houtf d hd hi'
+              · rw [← hsf_eq]; exact hvlt
+            · intro d hd hj1lt
+              rw [hout1, List.mem_append, List.mem_singleton] at hd
+              rcases hd with hd | rfl
+              · exact Nat.lt_trans (houtt d hd hjlt') (ascending_lt ht hjlt' hj1lt (by scalar_tac))
+              · rw [hst_eq]; exact ascending_lt ht hjlt' hj1lt (by scalar_tac)
+            · intro s hs hj1lt
+              exact Nat.lt_trans (hft s hs hjlt') (ascending_lt ht hjlt' hj1lt (by scalar_tac))
+            · intro s hs hi'
+              have hj1eq : j1.val = j.val + 1 := by scalar_tac
+              rw [hj1eq, htake_t, List.mem_append, List.mem_singleton] at hs
+              rcases hs with hs | rfl
+              · exact htf s hs hi'
+              · rw [← hsf_eq]; exact hvlt
+            · intro d
+              have hj1eq : j1.val = j.val + 1 := by scalar_tac
+              rw [hout1, hj1eq, htake_t, List.mem_append, List.mem_singleton]
+              by_cases hd : d = st.dest
+              · subst hd
+                have hright : slotAt (t.slots.val.take j.val ++ [st]) st.dest = some st :=
+                  slotAt_append_singleton_eq ht_pre
+                have hleft : slotAt (f.slots.val.take i.val) st.dest = none :=
+                  slotAt_none_of_lt (fun x hx => by rw [hst_eq]; exact hft x hx hjlt')
+                rw [hleft, hright]
+                simp
+              · rw [slotAt_append_singleton_ne hd]
+                simpa [hd] using hiff d
+          · simp only [hlt2, ↓reduceIte]
+            have hdest_eq : sf.dest = st.dest :=
+              same_dest_of_val_eq (by scalar_tac) (by scalar_tac)
+            apply WP.spec_bind (same_slot_iff sf st)
+            intro b hb
+            have hpush :
+                (if b = true then ok out else alloc.vec.Vec.push out sf.dest) ⦃ out1 =>
+                  out1.val.length ≤ out.val.length + 1 ∧
+                  AscendingDests out1.val ∧
+                  (∀ d ∈ out1.val, d.index.val ≤ sf.dest.index.val) ∧
+                  (∀ d, d ∈ out1.val ↔ d ∈ out.val ∨ (d = sf.dest ∧ sf ≠ st)) ⦄ := by
+              by_cases hbt : b = true
+              · simp only [hbt, ↓reduceIte, WP.spec_ok]
+                have hss : sf = st := hb.mp hbt
+                refine ⟨by omega, hasc, ?_, ?_⟩
+                · intro d hd; exact Nat.le_of_lt (by rw [hsf_eq]; exact houtf d hd hilt')
+                · intro d; simp [hss]
+              · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
+                step as ⟨ out1, hout1 ⟩
+                have hne : sf ≠ st := fun h => hbt (hb.mpr h)
+                refine ⟨by scalar_tac, ?_, ?_, ?_⟩
+                · rw [hout1]
+                  exact ascendingDests_push hasc (fun x hx => by rw [hsf_eq]; exact houtf x hx hilt')
+                · intro d hd
+                  rw [hout1, List.mem_append, List.mem_singleton] at hd
+                  rcases hd with hd | rfl
+                  · exact Nat.le_of_lt (by rw [hsf_eq]; exact houtf d hd hilt')
+                  · exact Nat.le_refl _
+                · intro d
+                  rw [hout1, List.mem_append, List.mem_singleton]
+                  simp [hne]
+            apply WP.spec_bind hpush
+            intro out1 ⟨hlen1, hasc1, hle1, hmem1⟩
+            step as ⟨ i1, hi1 ⟩
+            step as ⟨ j1, hj1 ⟩
+            refine ⟨⟨by scalar_tac, by scalar_tac, by scalar_tac, hasc1, ?_, ?_, ?_, ?_, ?_⟩,
+              by scalar_tac⟩
+            · intro d hd hi1lt
+              have := hle1 d hd
+              have := ascending_lt hf hilt' hi1lt (by scalar_tac)
+              rw [← hsf_eq] at this
+              omega
+            · intro d hd hj1lt
+              have := hle1 d hd
+              have := ascending_lt ht hjlt' hj1lt (by scalar_tac)
+              rw [← hst_eq, ← hdest_eq] at this
+              omega
+            · intro s hs hj1lt
+              have hi1eq : i1.val = i.val + 1 := by scalar_tac
+              rw [hi1eq, htake_f, List.mem_append, List.mem_singleton] at hs
+              rcases hs with hs | rfl
+              · exact Nat.lt_trans (hft s hs hjlt') (ascending_lt ht hjlt' hj1lt (by scalar_tac))
+              · have := ascending_lt ht hjlt' hj1lt (by scalar_tac)
+                rw [← hst_eq, ← hdest_eq] at this
+                exact this
+            · intro s hs hi1lt
+              have hj1eq : j1.val = j.val + 1 := by scalar_tac
+              rw [hj1eq, htake_t, List.mem_append, List.mem_singleton] at hs
+              rcases hs with hs | rfl
+              · exact Nat.lt_trans (htf s hs hilt') (ascending_lt hf hilt' hi1lt (by scalar_tac))
+              · have := ascending_lt hf hilt' hi1lt (by scalar_tac)
+                rw [← hsf_eq, hdest_eq] at this
+                exact this
+            · intro d
+              have hi1eq : i1.val = i.val + 1 := by scalar_tac
+              have hj1eq : j1.val = j.val + 1 := by scalar_tac
+              rw [hmem1, hi1eq, hj1eq, htake_f, htake_t]
+              by_cases hd : d = sf.dest
+              · subst hd
+                have hnot : sf.dest ∉ out.val := fun hm => by
+                  have h := houtf sf.dest hm hilt'
+                  rw [← hsf_eq] at h
+                  exact Nat.lt_irrefl _ h
+                have hl : slotAt (f.slots.val.take i.val ++ [sf]) sf.dest = some sf :=
+                  slotAt_append_singleton_eq hf_pre
+                have hr : slotAt (t.slots.val.take j.val ++ [st]) sf.dest = some st := by
+                  rw [hdest_eq]; exact slotAt_append_singleton_eq ht_pre
+                rw [hl, hr]
+                simp [hnot]
+              · have hdt : d ≠ st.dest := by rw [← hdest_eq]; exact hd
+                rw [slotAt_append_singleton_ne hd, slotAt_append_singleton_ne hdt]
+                simpa [hd] using hiff d
+      · simp only [hjlt, ↓reduceIte, WP.spec_ok, true_and]
+        exact ⟨Or.inr (by scalar_tac), hi, hj, hlen, hasc, houtf, houtt, hft, htf, hiff⟩
+    · simp only [hilt, ↓reduceIte, WP.spec_ok, true_and]
+      exact ⟨Or.inl (by scalar_tac), hi, hj, hlen, hasc, houtf, houtt, hft, htf, hiff⟩
+  · refine ⟨by simp, by simp, by simp, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · intro a b ha; simp at ha
+    · intro d hd; simp at hd
+    · intro d hd; simp at hd
+    · intro s hs; simp at hs
+    · intro s hs; simp at hs
+    · intro d; simp [slotAt]
+
+private theorem changed_loop1_spec (f t : deploy.Manifest)
+    (out : alloc.vec.Vec ids.DestId) (i j : Usize)
+    (hroom : f.slots.val.length + t.slots.val.length ≤ Usize.max)
+    (hf : Ascending f.slots.val)
+    (hdone : i.val = f.slots.val.length ∨ j.val = t.slots.val.length)
+    (hinv : ChangedInv f.slots.val t.slots.val out.val i.val j.val) :
+    deploy.changed_loop1 f.slots out i ⦃ out1 =>
+      ChangedInv f.slots.val t.slots.val out1.val f.slots.val.length j.val ⦄ := by
+  unfold deploy.changed_loop1
+  apply loop.spec_decr_nat
+    (fun s : alloc.vec.Vec ids.DestId × Usize => f.slots.val.length - s.2.val)
+    (fun s => (s.2.val = f.slots.val.length ∨ j.val = t.slots.val.length) ∧
+      ChangedInv f.slots.val t.slots.val s.1.val s.2.val j.val)
+  · rintro ⟨out, i⟩ ⟨hdn, hi, hj, hlen, hasc, houtf, houtt, hft, htf, hiff⟩
+    dsimp only at hdn hi hj hlen hasc houtf houtt hft htf hiff
+    unfold deploy.changed_loop1.body
+    dsimp only
+    by_cases hilt : i < alloc.vec.Vec.len f.slots
+    · simp only [hilt, ↓reduceIte]
+      have hilt' : i.val < f.slots.val.length := by scalar_tac
+      have hjeq : j.val = t.slots.val.length := by omega
+      step as ⟨ sf, hsf ⟩
+      step as ⟨ out1, hout1 ⟩
+      step as ⟨ i1, hi1 ⟩
+      have hsf_eq : sf = f.slots.val[i.val] := by simpa using hsf
+      have htake_f : f.slots.val.take (i.val + 1) = f.slots.val.take i.val ++ [sf] := by
+        rw [List.take_add_one, List.getElem?_eq_getElem hilt', hsf_eq]; rfl
+      have hf_pre : ∀ x ∈ f.slots.val.take i.val, x.dest.index.val < sf.dest.index.val := by
+        rw [hsf_eq]; exact ascending_take_lt hf hilt'
+      refine ⟨Or.inr hjeq, ⟨by scalar_tac, hj, by scalar_tac, ?_, ?_, ?_, ?_, ?_, ?_⟩, by scalar_tac⟩
+      · rw [hout1]
+        exact ascendingDests_push hasc (fun x hx => by rw [hsf_eq]; exact houtf x hx hilt')
+      · intro d hd hi1lt
+        rw [hout1, List.mem_append, List.mem_singleton] at hd
+        rcases hd with hd | rfl
+        · exact Nat.lt_trans (houtf d hd hilt') (ascending_lt hf hilt' hi1lt (by scalar_tac))
+        · rw [hsf_eq]; exact ascending_lt hf hilt' hi1lt (by scalar_tac)
+      · intro _ _ hjlt; omega
+      · intro _ _ hjlt; omega
+      · intro s hs hi1lt
+        exact Nat.lt_trans (htf s hs hilt') (ascending_lt hf hilt' hi1lt (by scalar_tac))
+      · intro d
+        have hi1eq : i1.val = i.val + 1 := by scalar_tac
+        rw [hout1, hi1eq, htake_f, List.mem_append, List.mem_singleton]
+        by_cases hd : d = sf.dest
+        · subst hd
+          have hl : slotAt (f.slots.val.take i.val ++ [sf]) sf.dest = some sf :=
+            slotAt_append_singleton_eq hf_pre
+          have hr : slotAt (t.slots.val.take j.val) sf.dest = none :=
+            slotAt_none_of_lt (fun x hx => by rw [hsf_eq]; exact htf x hx hilt')
+          rw [hl, hr]
+          simp
+        · rw [slotAt_append_singleton_ne hd]
+          simpa [hd] using hiff d
+    · simp only [hilt, ↓reduceIte, WP.spec_ok]
+      have hieq : i.val = f.slots.val.length := by scalar_tac
+      rw [← hieq]
+      exact ⟨hi, hj, hlen, hasc, houtf, houtt, hft, htf, hiff⟩
+  · exact ⟨hdone, hinv⟩
+
+private theorem changed_loop2_spec (f t : deploy.Manifest)
+    (out : alloc.vec.Vec ids.DestId) (j : Usize)
+    (hroom : f.slots.val.length + t.slots.val.length ≤ Usize.max)
+    (ht : Ascending t.slots.val)
+    (hinv : ChangedInv f.slots.val t.slots.val out.val f.slots.val.length j.val) :
+    deploy.changed_loop2 t out j ⦃ out1 =>
+      ChangedInv f.slots.val t.slots.val out1.val f.slots.val.length t.slots.val.length ⦄ := by
+  unfold deploy.changed_loop2
+  apply loop.spec_decr_nat
+    (fun s : alloc.vec.Vec ids.DestId × Usize => t.slots.val.length - s.2.val)
+    (fun s => ChangedInv f.slots.val t.slots.val s.1.val f.slots.val.length s.2.val)
+  · rintro ⟨out, j⟩ ⟨hi, hj, hlen, hasc, houtf, houtt, hft, htf, hiff⟩
+    dsimp only at hi hj hlen hasc houtf houtt hft htf hiff
+    unfold deploy.changed_loop2.body
+    dsimp only
+    by_cases hjlt : j < alloc.vec.Vec.len t.slots
+    · simp only [hjlt, ↓reduceIte]
+      have hjlt' : j.val < t.slots.val.length := by scalar_tac
+      step as ⟨ st, hst ⟩
+      step as ⟨ out1, hout1 ⟩
+      step as ⟨ j1, hj1 ⟩
+      have hst_eq : st = t.slots.val[j.val] := by simpa using hst
+      have htake_t : t.slots.val.take (j.val + 1) = t.slots.val.take j.val ++ [st] := by
+        rw [List.take_add_one, List.getElem?_eq_getElem hjlt', hst_eq]; rfl
+      have ht_pre : ∀ x ∈ t.slots.val.take j.val, x.dest.index.val < st.dest.index.val := by
+        rw [hst_eq]; exact ascending_take_lt ht hjlt'
+      refine ⟨⟨hi, by scalar_tac, by scalar_tac, ?_, ?_, ?_, ?_, ?_, ?_⟩, by scalar_tac⟩
+      · rw [hout1]
+        exact ascendingDests_push hasc (fun x hx => by rw [hst_eq]; exact houtt x hx hjlt')
+      · intro _ _ hilt; omega
+      · intro d hd hj1lt
+        rw [hout1, List.mem_append, List.mem_singleton] at hd
+        rcases hd with hd | rfl
+        · exact Nat.lt_trans (houtt d hd hjlt') (ascending_lt ht hjlt' hj1lt (by scalar_tac))
+        · rw [hst_eq]; exact ascending_lt ht hjlt' hj1lt (by scalar_tac)
+      · intro s hs hj1lt
+        exact Nat.lt_trans (hft s hs hjlt') (ascending_lt ht hjlt' hj1lt (by scalar_tac))
+      · intro _ _ hilt; omega
+      · intro d
+        have hj1eq : j1.val = j.val + 1 := by scalar_tac
+        rw [hout1, hj1eq, htake_t, List.mem_append, List.mem_singleton]
+        by_cases hd : d = st.dest
+        · subst hd
+          have hr : slotAt (t.slots.val.take j.val ++ [st]) st.dest = some st :=
+            slotAt_append_singleton_eq ht_pre
+          have hl : slotAt (f.slots.val.take f.slots.val.length) st.dest = none :=
+            slotAt_none_of_lt (fun x hx => by rw [hst_eq]; exact hft x hx hjlt')
+          rw [hl, hr]
+          simp
+        · rw [slotAt_append_singleton_ne hd]
+          simpa [hd] using hiff d
+    · simp only [hjlt, ↓reduceIte, WP.spec_ok]
+      have hjeq : j.val = t.slots.val.length := by scalar_tac
+      rw [← hjeq]
+      exact ⟨hi, hj, hlen, hasc, houtf, houtt, hft, htf, hiff⟩
+  · exact hinv
+
+/-- `DEP-58`: `changed` returns every destination whose slot differs between
+`from` and `to` or that exists on one side only, strictly ascending, and is
+empty iff the two slot lists are equal (`same`'s slot half). -/
+theorem changed_spec (f t : deploy.Manifest)
+    (hroom : f.slots.val.length + t.slots.val.length ≤ Usize.max)
+    (hf : Ascending f.slots.val) (ht : Ascending t.slots.val) :
+    deploy.changed f t ⦃ out =>
+      AscendingDests out.val ∧
+      (∀ d, d ∈ out.val ↔ slotAt f.slots.val d ≠ slotAt t.slots.val d) ∧
+      (out.val = [] ↔ SameSlots f.slots.val t.slots.val) ⦄ := by
+  unfold deploy.changed
+  apply WP.spec_bind (changed_loop0_spec f t hroom hf ht)
+  rintro ⟨v, to1, out, i, j⟩ ⟨hv, ht1, hdone, hinv⟩
+  dsimp only at hv ht1 hdone hinv
+  rw [hv, ht1]
+  apply WP.spec_bind (changed_loop1_spec f t out i j hroom hf hdone hinv)
+  intro out1 hinv1
+  apply WP.spec_mono (changed_loop2_spec f t out1 j hroom ht hinv1)
+  intro out2 ⟨_, _, _, hasc, _, _, _, _, hiff⟩
+  have hiff' : ∀ d, d ∈ out2.val ↔ slotAt f.slots.val d ≠ slotAt t.slots.val d := by
+    intro d
+    simpa [List.take_length] using hiff d
+  refine ⟨hasc, hiff', ?_⟩
+  rw [sameSlots_iff_eq]
+  constructor
+  · intro hempty
+    apply slotAt_ascending_eq_list hf ht
+    intro d
+    by_contra hne
+    have hmem := (hiff' d).mpr hne
+    rw [hempty] at hmem
+    simp at hmem
+  · intro heq
+    cases h : out2.val with
+    | nil => rfl
+    | cons x xs =>
+      have hmem : x ∈ out2.val := by rw [h]; exact List.mem_cons_self
+      have hne := (hiff' x).mp hmem
+      rw [heq] at hne
+      exact absurd rfl hne
+
 end Gripsack.Kernel.Deploy

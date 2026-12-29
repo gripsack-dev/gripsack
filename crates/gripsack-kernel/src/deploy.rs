@@ -659,6 +659,42 @@ pub fn same(a: &Manifest, b: &Manifest) -> bool {
     true
 }
 
+/// claim: DEP-58
+/// The destinations whose slot differs between `from` and `to`, or that exist
+/// on one side only, in strictly ascending order, each once (`#793`, `#794`).
+/// Empty iff the two slot lists are equal (`same`'s slot half).
+pub fn changed(from: &Manifest, to: &Manifest) -> Vec<DestId> {
+    let mut out: Vec<DestId> = Vec::new();
+    let mut i: usize = 0;
+    let mut j: usize = 0;
+    while i < from.slots.len() && j < to.slots.len() {
+        let fd = from.slots[i].dest;
+        let td = to.slots[j].dest;
+        if fd.value() < td.value() {
+            out.push(fd);
+            i += 1;
+        } else if td.value() < fd.value() {
+            out.push(td);
+            j += 1;
+        } else {
+            if !same_slot(&from.slots[i], &to.slots[j]) {
+                out.push(fd);
+            }
+            i += 1;
+            j += 1;
+        }
+    }
+    while i < from.slots.len() {
+        out.push(from.slots[i].dest);
+        i += 1;
+    }
+    while j < to.slots.len() {
+        out.push(to.slots[j].dest);
+        j += 1;
+    }
+    out
+}
+
 /// ASCII case-fold one byte: `A..=Z` maps to `a..=z`.
 fn fold_ascii(b: u8) -> u8 {
     if b >= b'A' {

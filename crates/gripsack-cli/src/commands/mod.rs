@@ -277,9 +277,23 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         Command::Hook { shell } => {
             return env::hook_cmd(caps.host, shell, out);
         }
-        Command::Plan { env, check, json } => {
+        Command::Plan {
+            env,
+            check,
+            json,
+            rollback,
+        } => {
             out.set_json(json);
-            return deploy::deploy(caps, told, deploy::Asked::Plan { env, check }, out);
+            return deploy::deploy(
+                caps,
+                told,
+                deploy::Asked::Plan {
+                    env,
+                    check,
+                    rollback,
+                },
+                out,
+            );
         }
         Command::Apply {
             env,
