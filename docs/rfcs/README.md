@@ -110,7 +110,7 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [Gripsack 1.0: one small file for project shells and the home directory](2026-12-04-gripsack-0-7.md) | accepted | in-progress | [#470](https://github.com/gripsack-dev/gripsack/issues/470) |
 | — | [Rerun a home hook when its workspace inputs change](2026-12-05-hook-watch.md) | superseded | complete | [#608](https://github.com/gripsack-dev/gripsack/issues/608) |
 | — | [Select a home environment's public command directory](2026-12-05-environment-bin-directory.md) | accepted | complete | [#610](https://github.com/gripsack-dev/gripsack/issues/610) |
-| — | [Expose a tool command with a fixed argument vector](2026-12-05-command-launchers.md) | accepted | not-started | [#611](https://github.com/gripsack-dev/gripsack/issues/611) |
+| — | [Expose a tool command with a fixed argument vector](2026-12-05-command-launchers.md) | accepted | complete | [#611](https://github.com/gripsack-dev/gripsack/issues/611) |
 | — | [Deploy a workspace directory as one read-only link](2026-12-05-whole-directory-links.md) | accepted | not-started | [#612](https://github.com/gripsack-dev/gripsack/issues/612) |
 | — | [Deploy a link to an unmanaged absolute path](2026-12-05-external-symlink.md) | accepted | complete | [#613](https://github.com/gripsack-dev/gripsack/issues/613) |
 | — | [State the glibc of the machines that apply an environment](2026-12-06-environment-glibc.md) | accepted | complete | [#632](https://github.com/gripsack-dev/gripsack/issues/632) |

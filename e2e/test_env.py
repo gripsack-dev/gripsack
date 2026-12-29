@@ -292,3 +292,144 @@ def test_without_a_workspace_there_is_nothing_to_run(sandbox):
     result = run("run", "--", "true", cwd=sandbox)
     assert result.returncode == 2
     assert result.stderr.startswith("error[E0404]: no workspace found"), result.stderr
+
+
+# claim: CLI-13
+def test_launchers(sandbox, host):
+    """Command launchers (#611) via `grip run` and `grip sync`: scratch tool
+    and interpreter trees with a non-executable script, an argument-recording
+    executable, a sandbox Conda prefix with `-I -X pycache_prefix=...`, decoy
+    PATH, exact argv boundaries, non-zero exit propagation, and refusal on
+    non-executable programs or stale locked recipes."""
+    import subprocess
+    from pathlib import Path
+    from conda import HELPER, Channel, Package
+
+    api = sandbox / "launcher-proj"
+    (api / "tools/runtime/bin").mkdir(parents=True)
+    (api / "tools/server/lib").mkdir(parents=True)
+    (api / "tools/server/meta").mkdir(parents=True)
+
+    # Executable interpreter: records argv NUL-delimited, reads --metapath if
+    # given, and exits with $EXIT_CODE if requested.
+    node = api / "tools/runtime/bin/node"
+    node.write_text(
+        "#!/bin/sh\n"
+        "for a in \"$@\"; do printf '%s\\0' \"$a\"; done\n"
+        "if [ -n \"${EXIT_CODE-}\" ]; then exit \"$EXIT_CODE\"; fi\n"
+    )
+    node.chmod(0o755)
+
+    # Non-executable JS script (must work as an argument, never as a program).
+    script_js = api / "tools/server/lib/tsserver.js"
+    script_js.write_text("console.log('tsserver')\n")
+    script_js.chmod(0o644)
+    (api / "tools/server/meta/info.txt").write_text("meta-data\n")
+
+    # Decoy interpreter on PATH must never be executed.
+    decoy_bin = sandbox / "decoy-bin"
+    decoy_bin.mkdir()
+    decoy = decoy_bin / "node"
+    decoy.write_text("#!/bin/sh\necho DECOY; exit 99\n")
+    decoy.chmod(0o755)
+
+    extra_tools = ""
+    extra_env = {"PATH": str(decoy_bin)}
+    has_conda = os.path.exists(HELPER)
+    if has_conda:
+        py_pkg = Package(
+            "pyfake",
+            "3.13.1",
+            {
+                "bin/python3": (
+                    b"#!/bin/sh\n"
+                    b"for a in \"$@\"; do printf '%s\\0' \"$a\"; done\n",
+                    0o755,
+                )
+            },
+        )
+        channel = Channel(host, [py_pkg])
+        extra_tools = (
+            f'pyfake = {{ conda = "pyfake", channels = ["{channel.url}"], bin = ['
+            '{ py = { run = [{ path = "bin/python3" }, "-I", "-X", { home = ".cache/grip-py", prefix = "pycache_prefix=" }] } }'
+            "] }\n"
+        )
+        extra_env["GRIPSACK_CONDA_HELPER"] = HELPER
+
+    manifest_text = (
+        '[defaults]\nglibc = "2.28"\n\n'
+        "[tools]\n"
+        'runtime = { path = "tools/runtime", bin = [] }\n'
+        'server = { path = "tools/server", bin = ['
+        '{ tsserver = { run = [{ tool = "runtime", path = "bin/node" }, "--metapath", { path = "meta" }, { path = "lib/tsserver.js" }, { home = ".cache/ts", prefix = "--cache=" }] } }'
+        "] }\n"
+        f"{extra_tools}"
+    )
+    (api / "gripsack.toml").write_text(manifest_text)
+
+    lock = run("lock", cwd=api, host=host, env=extra_env)
+    assert lock.returncode == 0, lock.stderr
+    lock_text = (api / "gripsack.lock").read_text()
+    assert "[tool.linux-x86_64.launch]" in lock_text
+    assert 'tsserver = [{ tool = "runtime", path = "bin/node" }' in lock_text
+
+    # Launch via `grip run` with adversarial caller args and decoy PATH.
+    caller_args = ["", "-n", "arg with 'quotes' $HOME `id` *", "line1\nline2"]
+    res = run("run", "--", "tsserver", *caller_args, cwd=api, host=host, env=extra_env)
+    assert res.returncode == 0, res.stderr
+    parts = res.stdout.rstrip("\0").split("\0")
+    assert parts == [
+        "--metapath",
+        str(api / "tools/server/meta"),
+        str(api / "tools/server/lib/tsserver.js"),
+        f"--cache={sandbox}/.cache/ts",
+        *caller_args,
+    ]
+    # Verify --metapath points to the real data directory with our file.
+    assert (Path(parts[1]) / "info.txt").read_text() == "meta-data\n"
+
+    # Non-zero exit status propagates faithfully.
+    nonzero = run(
+        "run", "--", "tsserver", cwd=api, host=host, env={**extra_env, "EXIT_CODE": "42"}
+    )
+    assert nonzero.returncode == 42
+
+    # Sandbox Conda launcher passes `-I -X pycache_prefix=$HOME/.cache/grip-py`
+    # outside the read-only store prefix, with zero writes into the prefix.
+    if has_conda:
+        py_res = run("run", "--", "py", "script.py", cwd=api, host=host, env=extra_env)
+        assert py_res.returncode == 0, py_res.stderr
+        py_parts = py_res.stdout.rstrip("\0").split("\0")
+        assert py_parts == [
+            "-I",
+            "-X",
+            f"pycache_prefix={sandbox}/.cache/grip-py",
+            "script.py",
+        ]
+        assert str(state(sandbox) / "store") not in py_parts[2]
+
+    # Running the prepared launcher directly under an empty caller environment
+    # (only HOME + decoy PATH) still works without `grip`.
+    [prepared] = (state(sandbox) / "envs").iterdir()
+    direct = subprocess.run(
+        [str(prepared / "bin/tsserver"), "direct arg"],
+        env={"HOME": str(sandbox), "PATH": str(decoy_bin)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert direct.returncode == 0, direct.stderr
+    assert direct.stdout.rstrip("\0").split("\0")[-1] == "direct arg"
+
+    # Stale launcher recipe under `--locked` is refused before publication.
+    (api / "gripsack.toml").write_text(manifest_text.replace("--metapath", "--other"))
+    stale = run("sync", "--locked", cwd=api, host=host, env=extra_env)
+    assert stale.returncode == 2 and "E0220" in stale.stderr, stale.stderr
+
+    # Non-executable JS script as PROGRAM is refused with E0214.
+    (api / "gripsack.toml").write_text(
+        '[tools]\n'
+        'server = { path = "tools/server", bin = [{ bad = { run = [{ path = "lib/tsserver.js" }] } }] }\n'
+    )
+    bad = run("sync", cwd=api, host=host, env=extra_env)
+    assert bad.returncode == 2 and "E0214" in bad.stderr, bad.stderr
