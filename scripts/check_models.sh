@@ -37,11 +37,12 @@ launch() {
     log="$work/tlc-$id.log"
     status_file="$work/tlc-$id.status"
     metadir="$work/states-$id"
-    mkdir -p "$metadir"
+    tmpdir="$work/tmp-$id"
+    mkdir -p "$metadir" "$tmpdir"
     (
         cd "$work"
         s=0
-        java "-Xmx${heap}" -XX:+UseParallelGC -cp "$jar" tlc2.TLC \
+        TMPDIR="$tmpdir" java "-Djava.io.tmpdir=$tmpdir" "-Xmx${heap}" -XX:+UseParallelGC -cp "$jar" tlc2.TLC \
             -cleanup -workers "$workers" \
             -metadir "$metadir" -config "$cfg" "$module" >"$log" 2>&1 || s=$?
         printf '%s\n' "$s" >"$status_file"

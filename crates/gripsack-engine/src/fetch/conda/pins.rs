@@ -3,12 +3,12 @@
 //! Generated release identity: replace this table only with hashes measured
 //! from tools/conda-helper/dist.sh output before building the core release.
 use super::AssetTarget;
-pub const CONDA_VERSION: &str = "1.1.6";
+pub const CONDA_VERSION: &str = "1.4.0";
 // PLATFORM-LINUX-X64-2026-10-09: only Linux/WSL x86_64 is supported.
-// Measured in one pinned native release build (rust:alpine 1.98.0, 2026-12-27);
+// Measured in one pinned native release build (rust:alpine 1.98.0, 2026-12-29);
 // source-input SHA-256
-// 06f7c3e0c12ba7432ff30ffe2d9262ca64a069fc1f2a21692aae6e884532c2ea.
+// 50c2b7158ca747654d536508b04e80dc86827858f608ee002ae1ccf45c10fb4c.
 pub const CONDA_SHA256: &[(AssetTarget, &str)] = &[(
     AssetTarget::LinuxX86_64Musl,
-    "eea3ec6a0cd87c036ee55a233c1552363cc55c1856715a9c34d214423ae36739",
+    "6359167d6ed7a1da83d25afc5c388fb3a0082a4cb172397f0693bdd8e231f067",
 )];
