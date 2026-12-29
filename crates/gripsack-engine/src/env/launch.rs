@@ -27,12 +27,15 @@ pub const FALLBACK_SHELL: &str = "/bin/sh";
 /// What to start in the environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// `grip run -- PROGRAM ARGS…`.
+    /// `grip run [--declared] -- PROGRAM ARGS…`.
     Run {
         /// A path, or a name looked up in the launch's `PATH`.
         program: OsString,
         /// What follows the program's name.
         args: Vec<OsString>,
+        /// When true (`--declared`, `#798`), execute the exact prepared entry
+        /// under `prepared.bin` and never fall through to the caller's `PATH`.
+        declared: bool,
     },
     /// `grip shell`: the user's `$SHELL`.
     Shell,
@@ -100,7 +103,16 @@ pub fn launch_plan(
     env.push((GRIPSACK_SHELL.into(), shell_label(prepared, place)));
     env.push((GRIPSACK_ROOT.into(), place.workspace.into()));
     let (program, args) = match command {
-        Command::Run { program, args } => (program, args),
+        Command::Run {
+            program,
+            args,
+            declared: true,
+        } => (prepared.bin.join(&program).into_os_string(), args),
+        Command::Run {
+            program,
+            args,
+            declared: false,
+        } => (program, args),
         Command::Shell => (
             host.var("SHELL")
                 .filter(|shell| !shell.is_empty())

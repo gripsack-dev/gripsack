@@ -247,10 +247,20 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         }
         Command::Run {
             env: selected,
+            declared,
             command,
         } => {
             let selected = selected.env.as_deref();
-            return env::environment(caps, told, selected, env::Action::Run(command), out);
+            return env::environment(
+                caps,
+                told,
+                selected,
+                env::Action::Run {
+                    words: command,
+                    declared,
+                },
+                out,
+            );
         }
         Command::Add(_) => reserved("add", EDIT),
         Command::Remove(_) => reserved("remove", EDIT),

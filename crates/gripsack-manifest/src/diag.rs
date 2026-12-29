@@ -169,6 +169,8 @@ pub enum Code {
     NoWorkspace = 404,
     /// `E0405`: `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write.
     InitRefused = 405,
+    /// `E0406`: `grip run --declared` asked for a path or a command not declared in the selected environment.
+    NotDeclared = 406,
     /// `E0501`: a destination holds an object Gripsack did not put there.
     ForeignObject = 501,
     /// `E0502`: the state directory was written by a `grip` before 1.0.
@@ -268,6 +270,7 @@ impl Code {
         Code::CommandNotFound,
         Code::NoWorkspace,
         Code::InitRefused,
+        Code::NotDeclared,
         Code::ForeignObject,
         Code::StatePredates,
         Code::NoSuchGeneration,
@@ -406,7 +409,8 @@ impl Code {
             | Code::StateDirectory
             | Code::ReservedCommand
             | Code::NoWorkspace
-            | Code::InitRefused => Severity::Error,
+            | Code::InitRefused
+            | Code::NotDeclared => Severity::Error,
         }
     }
 }

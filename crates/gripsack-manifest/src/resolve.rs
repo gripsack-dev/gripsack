@@ -137,6 +137,12 @@ impl ResolvedEnv {
     pub fn label(&self) -> &str {
         self.name.as_ref().map_or(DEFAULT, EnvName::as_str)
     }
+
+    /// Whether `name` is declared as a command (direct export, alias, or
+    /// command launcher) of this resolved environment (`#798`, `ENV-15`).
+    pub fn has_command(&self, name: &CommandName) -> bool {
+        self.commands.contains_key(name) || self.launchers.contains_key(name)
+    }
 }
 
 /// The name of the default environment on the command line.

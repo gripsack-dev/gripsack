@@ -2,10 +2,10 @@
 rfc: "2026-12-18-run-declared"
 title: "Refuse a command the environment does not declare"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [Claude Fable]
 created: 2026-12-18
-updated: 2026-12-26
+updated: 2026-12-29
 issue: https://github.com/gripsack-dev/gripsack/issues/798
 milestone: "1.2: launchers, directory links, shell activation"
 supersedes: []

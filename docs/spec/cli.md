@@ -122,7 +122,7 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 | `lock` | `--check` |
 | `update` | `[NAME]...`, `--check` |
 | `sync` | `-e ENV` |
-| `run` | `-e ENV`, `COMMAND...` |
+| `run` | `-e ENV`, `--declared`, `COMMAND...` |
 | `shell` | `-e ENV` |
 | `plan` | `[ENV]`, `--check`, `--json` |
 | `apply` | `[ENV]`, `--take-over [PATH]...` |
@@ -173,7 +173,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `E01xx` | `gripsack.toml` | `E0101` TOML syntax or duplicate key · `E0102` unknown key · `E0103` wrong type · `E0104` unknown source or malformed tool string · `E0105` invalid name · `E0106` invalid path or destination · `E0107` invalid glob · `E0108` invalid version requirement · `E0109` key not valid for this source · `E0110` invalid download mirror (not an `https` prefix ending in `/`, or with credentials) · `E0111` invalid `host` (not a bare DNS name, or `github.com`) · `E0120` tool name used twice · `E0121` unknown tool · `E0122` unknown environment in the file · `E0123` `PATH` in `[env]` · `E0124` unsupported `schema` · `E0125` a hook's first line names no interpreter: `env NAME` that is no command or tool of the environment, or a line that is neither `#!/usr/bin/env NAME` nor an absolute path · `E0126` a `[files]` source is missing or its glob does not match exactly one entry · `E0127` invalid `extends` · `E0128` a file under `home/` or `home.NAME/` is hidden by a `[files]` entry · `E0129` one destination lies inside another or is given twice, also when the two spellings differ only in case · `W0130` home-only table in a project · `W0131` a `home.NAME/` directory matches no environment · `E0132` unbound hook input reference (`{ env }`, `{ hook }`, or `{ dest }` in `hook.env`) · `E0133` hook dependency cycle across `{ hook = "NAME" }` inputs |
 | `E02xx` | Lock and inference | `E0201` · `E0202` · `E0211` to `E0215` · `E0220` to `E0224` ([lock.md](lock.md), [select.md](select.md)) |
 | `E03xx` | Fetch and integrity | `E0301` to `E0307`, `W0308` ([store.md](store.md)): on a solve, scripts of named Conda packages or new dependencies; after a transitive archive change, warn unless the scripts are known to be unchanged. If the old Package was collected, warn. A settled lock does not read the store for this warning |
-| `E04xx` | Environments and workspaces | `E0401` to `E0404` ([env.md](env.md)) · `E0405` `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write |
+| `E04xx` | Environments and workspaces | `E0401` to `E0404` ([env.md](env.md)) · `E0405` `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write · `E0406` `grip run --declared` asked for a path or a command not declared in the selected environment ([env.md](env.md)) |
 | `E05xx` | Deployment | `E0501` to `E0509`, `W0510` to `W0512`, `E0513` to `E0514`, `W0515` (one line per `apply` with effective UID zero: read-only store modes do not protect it from root writes; [store.md](store.md#running-as-root)), `E0516` an external link names itself or the state directory, `W0517` (`doctor`) an external link's target is not found, `E0518` a whole-directory link in one generation overlaps destinations inside it in the other ([deploy.md](deploy.md)) |
 | `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
 | `E07xx` | Command line | `E0701` reserved command, or a command not in this build, with what to do meanwhile |
