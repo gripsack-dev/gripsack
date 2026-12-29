@@ -196,9 +196,10 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
         Some(table) => env::lower(l, table, "`[env]`"),
         None => Map::new(),
     };
-    let files = match root.take("files").and_then(|e| l.table(e.value, "`files`")) {
-        Some(table) => files::lower(l, table, "`[files]`"),
-        None => Map::new(),
+    let (files, files_exclude) = match root.take("files").and_then(|e| l.table(e.value, "`files`"))
+    {
+        Some(table) => files::lower_top(l, table, "`[files]`"),
+        None => (Map::new(), Vec::new()),
     };
     let hooks = match root.take("hooks").and_then(|e| l.table(e.value, "`hooks`")) {
         Some(table) => hooks::lower(l, table, "`[hooks]`"),
@@ -222,6 +223,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
         env,
         environments,
         files,
+        files_exclude,
         mirrors,
         hooks,
         home,

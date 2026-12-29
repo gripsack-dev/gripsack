@@ -715,6 +715,12 @@ fn ruled(
         let (mode, origin) = match &rule.value {
             FileRule::Link(origin) => (Mode::Link, origin),
             FileRule::WholeLink { path, exclude } => {
+                let mut combined: Vec<Glob> = m
+                    .files_exclude()
+                    .iter()
+                    .map(|glob| glob.value.clone())
+                    .collect();
+                combined.extend(exclude.iter().cloned());
                 match listing.whole_sources.get(path.as_str()) {
                     Some(WholeSource::Directory) => entries.push((
                         destination.clone(),
@@ -722,7 +728,7 @@ fn ruled(
                             mode: Mode::Link,
                             content: Some(Content::WholeTree {
                                 path: path.clone(),
-                                exclude: exclude.clone(),
+                                exclude: combined,
                             }),
                             layer,
                             span,
@@ -798,7 +804,13 @@ fn ruled(
             }
             Origin::Workspace { path, exclude } => (path, exclude),
         };
-        let found = sources(listing, path, exclude);
+        let mut combined: Vec<Glob> = m
+            .files_exclude()
+            .iter()
+            .map(|glob| glob.value.clone())
+            .collect();
+        combined.extend(exclude.iter().cloned());
+        let found = sources(listing, path, &combined);
         if found.is_empty() {
             diagnostics.push(no_source(
                 span,

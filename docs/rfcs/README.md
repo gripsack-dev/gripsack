@@ -119,7 +119,7 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [grip add and grip remove edit the file as you would have typed it](2026-12-09-add-and-remove.md) | accepted | not-started | [#486](https://github.com/gripsack-dev/gripsack/issues/486) |
 | — | [grip adopt copies a home file into the workspace and leaves the apply to you](2026-12-09-adopt-into-home.md) | accepted | not-started | [#487](https://github.com/gripsack-dev/gripsack/issues/487) |
 | — | [An [env] value can name a path inside a tool](2026-12-09-env-tool-paths.md) | accepted | not-started | [#539](https://github.com/gripsack-dev/gripsack/issues/539) |
-| — | [One exclude list for every [files] tree](2026-12-09-shared-exclude.md) | accepted | not-started | [#713](https://github.com/gripsack-dev/gripsack/issues/713) |
+| — | [One exclude list for every [files] tree](2026-12-09-shared-exclude.md) | accepted | complete | [#713](https://github.com/gripsack-dev/gripsack/issues/713) |
 | — | [A [files] entry can copy out of a tool's tree](2026-12-09-tool-copy.md) | accepted | not-started | [#711](https://github.com/gripsack-dev/gripsack/issues/711) |
 | — | [Fewer barriers in a changed apply: look up before staging, sync each directory once, seal before naming](2026-12-11-apply-barriers.md) | accepted | complete | [#649](https://github.com/gripsack-dev/gripsack/issues/649), [#650](https://github.com/gripsack-dev/gripsack/issues/650), [#646](https://github.com/gripsack-dev/gripsack/issues/646) |
 | — | [Record a switch's working names once, in its pending record](2026-12-11-converge-work-slots.md) | accepted | complete | [#777](https://github.com/gripsack-dev/gripsack/issues/777) |

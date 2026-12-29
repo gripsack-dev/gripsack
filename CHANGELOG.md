@@ -6,6 +6,10 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Shared `[files] exclude` list** (#713, RFC `2026-12-09-shared-exclude`):
+  - `[files] exclude = [GLOB…]` applies to every workspace-directory `[files]` tree (`link`, `copy`, and `{ link = "dir/", whole = true }`, across `[files]` and `[environments.NAME.files]`), unioned with each entry's own `exclude`, while leaving `[home] exclude` (for `home/` and `home.NAME/`), single-file entries, blocks, and `{ tool }` entries unchanged.
+  - `[environments.NAME.files] exclude` is refused with `E0102` pointing to `[files] exclude`.
+
 - **Did-you-mean suggestions and project `home.NAME/` warning** (#488):
   - Unknown keys (`E0102`), unknown source schemes (`E0104`), unknown tool references (`E0121`), and unknown environment names (`E0122`, `E0402`) now suggest the unique nearest valid spelling in their help line when within edit distance (restricted Damerau-Levenshtein; ties are never guessed).
   - `grip check` in a project workspace now also emits `W0130` for `home.NAME/` layer directories alongside `home/`.

@@ -481,6 +481,21 @@ def activate_in_manifest(sandbox: Path) -> Dots:
     return dots
 
 
+def shared_exclude_manifest(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    dots.write("skills/a.py", "a\n")
+    dots.write("skills/.venv/x", "x\n")
+    dots.manifest(
+        '[tools]\n\n'
+        '[files]\n'
+        'exclude = [".venv"]\n'
+        '"~/.skills" = { copy = "skills" }\n'
+    )
+    result = grip("apply", "--yes", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
+    return dots
+
+
 # claim: LOCK-22
 # claim: LOCK-24
 CASES = (
@@ -593,6 +608,11 @@ CASES = (
         Step(("check",), exit=2, code="E0102"),
         Step(("plan",), exit=2, code="E0102"),
         Step(("apply", "--yes"), exit=2, code="E0102"),
+    )),
+    Case("shared-exclude", 713, shared_exclude_manifest, (
+        Step(("check",), exit=2, code="E0106"),
+        Step(("plan",), exit=2, code="E0106"),
+        Step(("apply", "--yes"), exit=2, code="E0106"),
     )),
 )
 

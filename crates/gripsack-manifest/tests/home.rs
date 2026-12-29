@@ -852,3 +852,103 @@ fn whole_directory_link_forms_and_overlaps() {
         [Code::DestinationClash]
     );
 }
+
+// claim: MAN-17
+#[test]
+fn shared_exclude() {
+    use gripsack_manifest::home::WholeSource;
+    let mut listing = WorkspaceListing::new();
+    let f = Leaf::File { executable: false };
+    // `home/` keeps `.venv` unless `[home] exclude` lists it.
+    listing.leaf("home/.venv/keep", f);
+    listing.leaf("home/.DS_Store", f);
+    // Workspace `[files]` copy tree (with its own exclude too).
+    listing.leaf("skills/run.py", f);
+    listing.leaf("skills/.venv/bin/python", f);
+    listing.leaf("skills/__pycache__/run.pyc", f);
+    listing.leaf("skills/notes.bak", f);
+    // Workspace `[files]` link tree in an environment.
+    listing.leaf("nvim/init.lua", f);
+    listing.leaf("nvim/__pycache__/a.pyc", f);
+    listing.leaf("nvim/extra.tmp", f);
+    // Single-file entry whose name happens to match a shared exclude glob: NOT filtered.
+    listing.leaf("single/.DS_Store", f);
+    // Whole-directory link tree: receives the union of `[files] exclude` and entry `exclude`.
+    let whole_dir = RelPath::new("bundle").unwrap();
+    listing.whole_source(&whole_dir, WholeSource::Directory);
+
+    let with_shared = r#"
+[home]
+exclude = [".DS_Store"]
+
+[files]
+exclude = [".venv", "__pycache__"]
+"~/.claude/skills" = { copy = "skills", exclude = ["*.bak"] }
+"~/.single-ds" = { copy = "single/.DS_Store" }
+"~/.bundle" = { link = "bundle/", whole = true, exclude = ["*.log"] }
+
+[environments.work.files]
+"~/.config/nvim" = { link = "nvim", exclude = ["*.tmp"] }
+"#;
+    let m = must_read(with_shared);
+    let env = EnvName::new("work").unwrap();
+    let plan = home_plan(&m, &lock_of(&[]), Some(&env), &listing).expect("valid plan");
+    let dests: Vec<String> = plan
+        .destinations
+        .iter()
+        .map(|d| d.destination.as_str().to_owned())
+        .collect();
+    assert_eq!(
+        dests,
+        vec![
+            "~/.bundle",
+            "~/.claude/skills/run.py",
+            "~/.config/nvim/init.lua",
+            "~/.single-ds",
+            "~/.venv/keep",
+        ],
+        "expected shared exclude to filter copy/link trees without touching home/ or single-file entries"
+    );
+
+    // Whole-directory link carries the union of `[files] exclude` and its own `exclude`.
+    let bundle = plan
+        .destinations
+        .iter()
+        .find(|d| d.destination.as_str() == "~/.bundle")
+        .expect("bundle destination");
+    match &bundle.content {
+        Content::WholeTree { exclude, .. } => {
+            let globs: Vec<&str> = exclude.iter().map(Glob::as_str).collect();
+            assert_eq!(globs, vec![".venv", "__pycache__", "*.log"]);
+        }
+        other => panic!("expected WholeTree, got {other:?}"),
+    }
+
+    // Without `[files] exclude`, the plan is identical to 1.0 (unfiltered trees).
+    let without_shared = with_shared.replace("exclude = [\".venv\", \"__pycache__\"]\n", "");
+    let m_plain = must_read(&without_shared);
+    let plain_plan = home_plan(&m_plain, &lock_of(&[]), Some(&env), &listing).expect("plain plan");
+    let plain_dests: Vec<String> = plain_plan
+        .destinations
+        .iter()
+        .map(|d| d.destination.as_str().to_owned())
+        .collect();
+    assert!(plain_dests.contains(&"~/.claude/skills/.venv/bin/python".to_owned()));
+    assert!(plain_dests.contains(&"~/.config/nvim/__pycache__/a.pyc".to_owned()));
+
+    // `[environments.NAME.files] exclude` is refused with `E0102` naming `[files]`.
+    let mut sources = Sources::new();
+    let file = sources.add("gripsack.toml", "");
+    let err = gripsack_manifest::read(file, "[environments.work.files]\nexclude = [\".venv\"]\n")
+        .expect_err("expected E0102");
+    assert_eq!(err.diagnostics().len(), 1);
+    assert_eq!(err.diagnostics()[0].code, Code::UnknownKey);
+    assert!(
+        err.diagnostics()[0]
+            .help
+            .as_deref()
+            .is_some_and(|h| h.contains("[files]")),
+        "got: {:?}",
+        err.diagnostics()[0].help
+    );
+}

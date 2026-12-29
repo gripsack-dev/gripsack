@@ -584,7 +584,13 @@ fn home_only<F: FsRead>(fs: &F, found: &Workspace<F::Dir>, manifest: &Manifest) 
     let first = |spans: &mut dyn Iterator<Item = Span>| spans.min();
     table(
         "files".into(),
-        first(&mut manifest.files().values().map(|rule| rule.span)),
+        first(
+            &mut manifest
+                .files()
+                .values()
+                .map(|rule| rule.span)
+                .chain(manifest.files_exclude().first().map(|glob| glob.span)),
+        ),
     );
     table(
         "hooks".into(),
