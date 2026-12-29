@@ -97,6 +97,15 @@ pub enum EnvError {
         /// Why verification failed.
         why: String,
     },
+    /// `E0126`: a typed `[env]` tool path glob failed to match one entry, or a
+    /// resolved list member contains `:` (`#539`).
+    #[error("variable `{var}`: {why}")]
+    EnvValue {
+        /// The variable name.
+        var: String,
+        /// Why resolution failed.
+        why: String,
+    },
     /// `E0403`: nothing of that name in the environment or on the caller's `PATH`.
     #[error("`{program}` is not a command of the environment `{env}` and is not on `PATH`")]
     CommandNotFound {
@@ -137,6 +146,7 @@ impl EnvError {
             Self::State(source) => source.code(),
             Self::Git { .. } => Some("E0305"),
             Self::Launcher { .. } => Some("E0214"),
+            Self::EnvValue { .. } => Some("E0126"),
             Self::CommandNotFound { .. } => Some("E0403"),
             Self::NotBuilt { .. } | Self::Exec { .. } | Self::Io(_) => None,
         }

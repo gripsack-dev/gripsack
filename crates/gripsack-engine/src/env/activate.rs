@@ -6,10 +6,13 @@
 //! fetches, runs a child process, or creates a root.
 
 use super::launch::{GRIP_ENV, GRIPSACK_ENV_ID, GRIPSACK_ROOT, GRIPSACK_SHELL, Place, shell_label};
-use super::prepare::{BIN, ENV_SH, fish_quoted, sh_quoted, working_trees};
+use super::prepare::{
+    BIN, ENV_SH, ResolvedVar, fish_quoted, format_resolved, resolve_env_vars, sh_quoted,
+    working_trees,
+};
 use crate::port::{FsRead, Host, Name, ObjectKind};
 use crate::workspace::reach;
-use gripsack_manifest::model::{EnvValue, Manifest};
+use gripsack_manifest::model::Manifest;
 use gripsack_manifest::names::{Destination, EnvName};
 use gripsack_manifest::resolve::{EnvDigest, ResolvedEnv};
 use std::path::{Path, PathBuf};
@@ -59,8 +62,8 @@ pub struct Activation {
     pub root: PathBuf,
     /// Prompt label (`GRIPSACK_SHELL`).
     pub shell_label: String,
-    /// Manifest `[env]` variables, ascending by name.
-    pub vars: Vec<(String, EnvValue)>,
+    /// Manifest `[env]` variables, ascending by name, resolved for shell emission.
+    pub vars: Vec<(String, ResolvedVar)>,
     /// Declared commands (direct exports, aliases, launchers), sorted by name.
     pub commands: Vec<ActivationCommand>,
 }
@@ -121,15 +124,11 @@ pub fn activation(
     place: &Place<'_>,
     state: &Path,
     prepared: bool,
+    vars: Vec<(String, ResolvedVar)>,
 ) -> Activation {
     let digest = env_digest(env, place.workspace);
     let id = digest.id();
     let bin = state.join("envs").join(digest.to_string()).join(BIN);
-    let vars = env
-        .vars
-        .iter()
-        .map(|(name, value)| (name.as_str().to_owned(), value.clone()))
-        .collect();
     let mut commands: Vec<ActivationCommand> = env
         .commands
         .iter()
@@ -205,11 +204,18 @@ pub fn match_activate_in(
     best.map(|(_, name)| name)
 }
 
-fn format_value(value: &EnvValue, quoted: fn(&str) -> String) -> String {
-    match value {
-        EnvValue::Literal(text) => quoted(text),
-        EnvValue::UnderHome(rest) => format!("\"$HOME\"/{}", quoted(rest)),
-    }
+/// Resolve `[env]` variables for a prepared environment through `FsRead` alone (`ENV-7`).
+pub fn resolve_vars<F: FsRead>(
+    fs: &F,
+    env: &ResolvedEnv,
+    state: &Path,
+    workspace: &Path,
+) -> Result<Vec<(String, ResolvedVar)>, super::EnvError> {
+    resolve_env_vars(fs, &env.tools, &env.vars, state, workspace)
+}
+
+fn format_value(value: &ResolvedVar, quoted: fn(&str) -> String) -> String {
+    format_resolved(value, quoted)
 }
 
 /// Pure renderer for `grip env [--shell sh|fish]` (`ENV-7`): exports all

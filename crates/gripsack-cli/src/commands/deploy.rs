@@ -109,6 +109,9 @@ pub(super) fn failure(error: &DeployError) -> Report {
         DeployError::ToolCopyClash { .. } => {
             "exclude one of the two case-colliding paths with `exclude = [...]` on the tool entry"
         }
+        DeployError::EnvValue { .. } => {
+            "check the tool path glob (it must match one entry) and ensure no list member contains `:`"
+        }
         DeployError::State(StoreError::DamagedState) => DAMAGED_HELP,
         DeployError::State(StoreError::Predates { .. }) => PREDATES_HELP,
         DeployError::State(state) if state.chmod().is_some() => {

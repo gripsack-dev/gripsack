@@ -651,6 +651,7 @@ mod commands {
             },
             publish,
             tool_copies: std::collections::BTreeMap::new(),
+            tool_links: Vec::new(),
         }
     }
 
@@ -950,6 +951,7 @@ mod installed {
             },
             publish,
             tool_copies: std::collections::BTreeMap::new(),
+            tool_links: Vec::new(),
         }
     }
 

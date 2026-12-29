@@ -230,6 +230,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
     };
     check::references(l);
     check::launcher_tools(l, &manifest);
+    check::env_tools(l, &manifest);
     check::destinations(l, &manifest);
     check::activate_in_clashes(l, &manifest);
     check::hook_env_inputs(l, &manifest);

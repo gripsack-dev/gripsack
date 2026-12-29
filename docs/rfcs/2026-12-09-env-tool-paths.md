@@ -2,7 +2,7 @@
 rfc: "2026-12-09-env-tool-paths"
 title: "An [env] value can name a path inside a tool"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [Claude Fable 5.2]
 created: 2026-12-09
 updated: 2026-12-29
@@ -55,10 +55,10 @@ New claims (IDs proposed), all tests:
 
 | ID | Statement | Evidence |
 |---|---|---|
-| `MAN-9` | The reader accepts a tool reference and a list in `[env]` and `[environments.NAME.env]`, and refuses an unknown tool, an unreachable tool, an empty list and `PATH` | `crates/gripsack-manifest/tests/forms.rs::env_tool_values` |
-| `ENV-14` | Under `run` and `shell` the variable is a path inside an object the process lease names | `crates/gripsack-engine/tests/launch.rs::tool_value_is_leased`; `e2e/test_env.py::test_tool_value` |
-| `ENV-15` | An environment that uses no tool reference has the `EnvDigest` 1.0 computes for it | `crates/gripsack-manifest/tests/resolve.rs::digest_unchanged_without_references`, against digests recorded from 1.0.4 |
-| `DEP-30` | In a generation, `current/tools/NAME` resolves to the tree the generation records for NAME, for every tool an `[env]` value names | `crates/gripsack-engine/tests/deploy.rs::tool_view`; `e2e/test_env.py::test_home_tool_value_survives_apply` |
+| `MAN-19` | The reader accepts a tool reference and a list in `[env]` and `[environments.NAME.env]`, and refuses an unknown tool, an unreachable tool, an empty list and `PATH` | `crates/gripsack-manifest/tests/forms.rs::env_tool_values` |
+| `ENV-16` | Under `run` and `shell` the variable is a path inside an object the process lease names | `crates/gripsack-engine/tests/launch.rs::tool_value_is_leased`; `e2e/test_env.py::test_tool_value` |
+| `ENV-17` | An environment that uses no tool reference has the `EnvDigest` 1.0 computes for it | `crates/gripsack-manifest/tests/resolve.rs::digest_unchanged_without_references`, against digests recorded from 1.0.4 |
+| `DEP-57` | In a generation, `current/tools/NAME` resolves to the tree the generation records for NAME, for every tool an `[env]` value names | `crates/gripsack-engine/tests/deploy.rs::tool_view`; `e2e/test_env.py::test_home_tool_value_survives_apply` |
 
 ## Design and boundaries
 

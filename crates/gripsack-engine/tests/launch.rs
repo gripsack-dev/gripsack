@@ -806,3 +806,68 @@ fn declared_runs_only_environment_command() {
     assert_eq!(declared.args, vec![OsString::from("--flag")]);
     assert_eq!(seen(&declared, "PATH"), seen(&plain, "PATH"));
 }
+
+// claim: ENV-16
+#[test]
+fn tool_value_is_leased() {
+    use gripsack_manifest::diag::Sources;
+    use gripsack_manifest::lock;
+    use gripsack_manifest::resolve::{HostFacts, resolve};
+    use gripsack_manifest::spec;
+    use support::Item;
+    use support::env::{tree_of, url};
+
+    let lib_archive = support::tarball(&[Item::File("lib/libfmt.a", b"fmt-archive", 0o644)]);
+    let lib_url = url("fmt");
+    let lib_sha = gripsack_engine::store::Sha256::of(&lib_archive);
+    let lib_tree = tree_of("fmt", &lib_archive);
+    let mut world = World::new();
+    world.net = world.net.serve(&lib_url, lib_archive);
+
+    let toml = format!(
+        "[tools]\nfmt = {{ url = \"{lib_url}\", bin = [] }}\n\n[env]\nFMT_ROOT = {{ tool = \"fmt\" }}\nFMT_LIB = {{ tool = \"fmt\", path = \"lib/*.a\" }}\nPREFIXES = [{{ tool = \"fmt\" }}, \"~/local\"]\n"
+    );
+    let mut sources = Sources::new();
+    let mf = sources.add("gripsack.toml", &toml);
+    let manifest = gripsack_manifest::read(mf, &toml).unwrap();
+    let fmt_name = gripsack_manifest::names::ToolName::new("fmt").unwrap();
+    let fmt_spec = spec::digest(
+        &manifest,
+        &fmt_name,
+        &manifest.tool(&fmt_name).unwrap().value,
+    );
+    let lock_toml = format!(
+        "version = 1\n\n[[tool]]\nname = \"fmt\"\nsource = \"url:{lib_url}\"\nspec = \"{fmt_spec}\"\n\n[tool.linux-x86_64]\nurl = \"{lib_url}\"\nsha256 = \"{lib_sha}\"\ntree = \"{lib_tree}\"\nstrip = 0\nbin = {{}}\n"
+    );
+    let lf = sources.add("gripsack.lock", &lock_toml);
+    let locked = lock::read(lf, &lock_toml).unwrap();
+    let resolved = resolve(&manifest, &locked, None, &HostFacts::default()).unwrap();
+
+    let prep = prepare(&resolved, &world.sync_caps()).unwrap();
+    // The `bin = []` library tool's store tree is pinned in `prep.objects`!
+    assert!(prep.objects.contains(&lib_tree));
+    let plan = launch_plan(&prep, Command::Shell, &project(), &caller());
+    let expected_root = format!("{STATE}/store/{lib_tree}");
+    assert_eq!(seen(&plan, "FMT_ROOT"), Some(expected_root.as_str()));
+    assert_eq!(
+        seen(&plan, "FMT_LIB"),
+        Some(format!("{expected_root}/lib/libfmt.a").as_str())
+    );
+    assert_eq!(
+        seen(&plan, "PREFIXES"),
+        Some(format!("{expected_root}:/home/u/local").as_str())
+    );
+
+    // Run through `env::run` and verify the process lease file lists `lib_tree`.
+    let err = env::run(
+        &resolved,
+        Command::Shell,
+        &project(),
+        &caller(),
+        &world.launch_caps(),
+    )
+    .unwrap_err();
+    assert!(replaced(&err));
+    let lease = world.text("roots/processes", "0");
+    assert!(lease.contains(&lib_tree.to_string()), "lease:\n{lease}");
+}

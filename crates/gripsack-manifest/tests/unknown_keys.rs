@@ -96,6 +96,10 @@ const TABLES: &[(&str, &[&str])] = &[
         &["run", "env", "inputs"],
     ),
     (
+        "[tools]\nt = \"conda:t\"\n[env]\nA = { tool = \"t\", % = 1 }\n",
+        &["tool", "path"],
+    ),
+    (
         "[tools]\nt = \"conda:t\"\n[hooks]\nh = { run = \"h.sh\", env = { A = { tool = \"t\", % = 1 } } }\n",
         &["tool", "path", "dest"],
     ),

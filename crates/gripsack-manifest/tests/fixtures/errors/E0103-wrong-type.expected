@@ -2,7 +2,7 @@ error[E0103]: `schema` must be the integer 1, found a string
  --> 1:10..1:13 `"1"`
 error[E0103]: `tools` must be a table, found an array
  --> 2:9..2:20 `["ripgrep"]`
-error[E0103]: the variable `JOBS` must be a string, found an integer
+error[E0103]: the variable `JOBS` must be a string, a `{ tool = "NAME" }` table, or a list of them, found an integer
  --> 5:8..5:9 `8`
 error[E0103]: `libc` must be "musl" or "gnu", found "glibc"
  --> 8:8..8:15 `"glibc"`

@@ -6,10 +6,9 @@
 //! and replaces this process. `grip` does not stay behind.
 
 use super::EnvError;
-use super::prepare::Prepared;
+use super::prepare::{Prepared, ResolvedPart, ResolvedVar};
 use super::roots::ProcessRoot;
 use crate::port::{Host, Launch, Locks, Spawn};
-use gripsack_manifest::model::EnvValue;
 use std::convert::Infallible;
 use std::ffi::OsString;
 use std::io;
@@ -96,11 +95,26 @@ pub fn launch_plan(
         .vars
         .iter()
         .map(|(name, value)| {
-            let value = match (value, host.var("HOME")) {
-                (EnvValue::Literal(text), _) => OsString::from(text),
-                (EnvValue::UnderHome(rest), Some(home)) => Path::new(home).join(rest).into(),
-                // No home to be under: the value as it was written.
-                (EnvValue::UnderHome(rest), None) => format!("~/{rest}").into(),
+            let expand_home = |rest: &str| match host.var("HOME") {
+                Some(home) => Path::new(home).join(rest).into(),
+                None => format!("~/{rest}").into(),
+            };
+            let value: OsString = match value {
+                ResolvedVar::Literal(text) => OsString::from(text),
+                ResolvedVar::UnderHome(rest) => expand_home(rest),
+                ResolvedVar::Joined(parts) => {
+                    let mut joined = OsString::new();
+                    for (idx, part) in parts.iter().enumerate() {
+                        if idx > 0 {
+                            joined.push(":");
+                        }
+                        match part {
+                            ResolvedPart::Literal(text) => joined.push(text),
+                            ResolvedPart::UnderHome(rest) => joined.push(expand_home(rest)),
+                        }
+                    }
+                    joined
+                }
             };
             (OsString::from(name), value)
         })

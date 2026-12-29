@@ -25,7 +25,7 @@ use gripsack_kernel::inputs::{self, AtomDigest, InputKind};
 use gripsack_manifest::home::{
     HomePlan, HookPlan, HookVar, Interpreter, ResolvedHookInput, ToolPath,
 };
-use gripsack_manifest::model::{EnvValue, Source};
+use gripsack_manifest::model::{EnvPart, EnvValue, Source};
 use gripsack_manifest::names::{Destination, Glob, ToolName};
 use gripsack_manifest::resolve::ResolvedTool;
 use std::collections::BTreeMap;
@@ -560,6 +560,19 @@ fn expand_env_value(value: &EnvValue, home: &Path) -> String {
     match value {
         EnvValue::Literal(text) => text.clone(),
         EnvValue::UnderHome(rest) => home.join(rest).to_string_lossy().into_owned(),
+        // Hook-local `env` only admits literal strings, `{ tool }`, or `{ dest }`.
+        EnvValue::Tool { .. } | EnvValue::List(_) => String::new(),
+    }
+}
+
+fn tool_path_from_glob(path: Option<&Glob>) -> ToolPath {
+    match path {
+        None => ToolPath::Root,
+        Some(glob) if glob.as_str().contains(['*', '?']) => ToolPath::Glob(glob.clone()),
+        Some(glob) => match gripsack_manifest::names::RelPath::new(glob.as_str()) {
+            Ok(rel) => ToolPath::Path(rel),
+            Err(_) => ToolPath::Glob(glob.clone()),
+        },
     }
 }
 
@@ -594,6 +607,39 @@ fn hook_var_fingerprint<F: FsRead>(
         HookVar::Literal(EnvValue::UnderHome(rest)) => {
             fp.push(0x02);
             push_framed(&mut fp, rest.as_bytes());
+        }
+        HookVar::Literal(EnvValue::Tool { tool, path }) => {
+            let tp = tool_path_from_glob(path.as_ref());
+            let resolved = tools.resolve_one(fs, plan, &tool.value, &tp, state, workspace)?;
+            fp.push(0x03);
+            push_framed(&mut fp, tool.value.as_str().as_bytes());
+            fp.extend_from_slice(resolved.tree_digest.as_bytes());
+            push_framed(&mut fp, resolved.rel_path.as_bytes());
+        }
+        HookVar::Literal(EnvValue::List(parts)) => {
+            fp.push(0x05);
+            fp.extend_from_slice(&(u64::try_from(parts.len()).unwrap_or(u64::MAX)).to_le_bytes());
+            for part in parts {
+                match part {
+                    EnvPart::Literal(text) => {
+                        fp.push(0x01);
+                        push_framed(&mut fp, text.as_bytes());
+                    }
+                    EnvPart::UnderHome(rest) => {
+                        fp.push(0x02);
+                        push_framed(&mut fp, rest.as_bytes());
+                    }
+                    EnvPart::Tool { tool, path } => {
+                        let tp = tool_path_from_glob(path.as_ref());
+                        let resolved =
+                            tools.resolve_one(fs, plan, &tool.value, &tp, state, workspace)?;
+                        fp.push(0x03);
+                        push_framed(&mut fp, tool.value.as_str().as_bytes());
+                        fp.extend_from_slice(resolved.tree_digest.as_bytes());
+                        push_framed(&mut fp, resolved.rel_path.as_bytes());
+                    }
+                }
+            }
         }
         HookVar::Tool { tool, path } => {
             let resolved = tools.resolve_one(fs, plan, tool, path, state, workspace)?;

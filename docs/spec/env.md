@@ -122,6 +122,8 @@ Then write `use gripsack` (or `use gripsack cpp`) in `.envrc`. Reloads use read-
 | `ENV-13` | Independent asset transfers overlap during a cold locked apply. When an earlier tool fails, later assets and the generation stay unpublished | test | `e2e/test_parallel_prepare.py::overlap_without_out_of_order_publication` |
 | `ENV-14` | `env_admit::admits` is total and admits a tool iff the host's glibc satisfies `version::admits` whenever required and every required host library is present | lean | `Gripsack.Kernel.EnvAdmit.admits_spec` |
 | `ENV-15` | With `--declared`, `grip run` starts `COMMAND` exactly when the resolved environment declares it (direct export, alias, or launcher) and executes `envs/DIGEST/bin/COMMAND` without falling back to the caller's `PATH`; otherwise (including any path containing `/`) it refuses with `E0406` before anything is fetched, prepared, or started | test | `crates/gripsack-engine/tests/launch.rs::declared_runs_only_environment_command`, `e2e/test_env.py::test_run_declared` |
+| `ENV-16` | Under `run` and `shell`, a typed `[env]` tool path or colon-joined list resolves to concrete store/prefix/workspace paths inside objects named by the process lease (including `bin = []` tools), refusing non-unique globs and resolved `:` in list members (`E0126`) | test | `crates/gripsack-engine/tests/launch.rs::tool_value_is_leased`, `e2e/test_env.py::test_tool_value` |
+| `ENV-17` | An environment that uses no typed `[env]` tool reference or list keeps the exact 1.0 `EnvDigest` | test | `crates/gripsack-manifest/tests/resolve.rs::digest_unchanged_without_references` |
 
 Relies on A6.
 
