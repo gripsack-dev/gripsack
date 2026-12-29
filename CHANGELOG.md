@@ -6,6 +6,11 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Typed tool paths and colon-joined lists in `[env]`** (#539, RFC `2026-12-09-env-tool-paths`, D-0033):
+  - `[env]` and `[environments.NAME.env]` now accept `{ tool = "NAME" [, path = "GLOB"] }` and non-empty colon-joined lists `[...]` of strings and tool references (in both projects and home; `PATH` remains refused with `E0123`; unknown or environment-unreachable tools are `E0121`; non-unique globs and resolved `:` in list members are `E0126`).
+  - Under `grip run`, `grip shell`, and `grip env`, tool paths resolve to concrete store/prefix/workspace paths covered by the environment's process lease (including `bin = []` tools), leaving 1.0 `EnvDigest`s unchanged when unused.
+  - In home sessions (`generations/N/session/env.{sh,fish}`), tool-path variables resolve through `$GRIPSACK_HOME/current/tools/NAME` (backed by `generations/N/tools/NAME`), so already-sourced shells follow `apply` and `rollback`.
+
 - **Copy out of a tool tree (`{ tool = "NAME", as = "copy" }`)** (#711, RFC `2026-12-09-tool-copy`):
   - `[files]` tool entries now accept `as = "copy"` (or explicit `as = "link"`; other values including `as = "block"` are refused with `E0103`) and optional `exclude = [GLOB…]` on `as = "copy"` (`E0102` on `as = "link"`).
   - Expands single files or directory trees from a tool's store/path tree into ordinary managed copy slots so sibling consumer files (such as fontconfig `.uuid` files) survive `apply`, tool updates, and `rollback` (compatible with 1.0.x `status`/`rollback` at `format = 1`).

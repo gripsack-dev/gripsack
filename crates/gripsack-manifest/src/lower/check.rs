@@ -8,7 +8,7 @@
 use super::Lower;
 use crate::diag::{Code, Diagnostic, Span};
 use crate::layers;
-use crate::model::{InputSelector, Manifest};
+use crate::model::{EnvPart, EnvValue, InputSelector, Manifest};
 use crate::names::VarName;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -79,6 +79,62 @@ pub(super) fn launcher_tools(l: &mut Lower, manifest: &Manifest) {
                         .at(reference.span)
                         .help(format!(
                             "declare `{target}` in a layer included by `{env_label}`, or move `{tool_name}` into an environment that has `{target}`"
+                        )),
+                    );
+                }
+            }
+        }
+    }
+    for diagnostic in diagnostics {
+        l.report(diagnostic);
+    }
+}
+
+/// `E0121`: an `[env]` or `[environments.NAME.env]` variable references a tool
+/// that exists in the file but is not reachable in an environment that inherits
+/// that variable (`#539`).
+pub(super) fn env_tools(l: &mut Lower, manifest: &Manifest) {
+    let mut reported: BTreeSet<(Span, String)> = BTreeSet::new();
+    let mut diagnostics: Vec<Diagnostic> = Vec::new();
+    let envs = std::iter::once(None).chain(manifest.environments.keys().map(Some));
+    for env in envs {
+        let env_label = env.map_or("default", |name| name.as_str());
+        let present: BTreeSet<&str> = layers::tools(manifest, env)
+            .into_iter()
+            .map(|supplied| supplied.key.as_str())
+            .collect();
+        for supplied in layers::variables(manifest, env) {
+            let var_name = supplied.key.as_str();
+            let mut refs = Vec::new();
+            match &supplied.value.value {
+                EnvValue::Literal(_) | EnvValue::UnderHome(_) => {}
+                EnvValue::Tool { tool, .. } => refs.push(tool),
+                EnvValue::List(parts) => {
+                    for part in parts {
+                        if let EnvPart::Tool { tool, .. } = part {
+                            refs.push(tool);
+                        }
+                    }
+                }
+            }
+            for reference in refs {
+                let target = reference.value.as_str();
+                if !l.declared.contains_key(target) {
+                    continue;
+                }
+                if !present.contains(target)
+                    && reported.insert((reference.span, env_label.to_owned()))
+                {
+                    diagnostics.push(
+                        Diagnostic::new(
+                            Code::UnknownTool,
+                            format!(
+                                "variable `{var_name}` references `{target}`, which is not in environment `{env_label}`"
+                            ),
+                        )
+                        .at(reference.span)
+                        .help(format!(
+                            "declare `{target}` in a layer included by `{env_label}`, or move `{var_name}` into an environment that has `{target}`"
                         )),
                     );
                 }

@@ -79,6 +79,9 @@ pub(super) fn failure(error: &EnvError) -> Report {
         EnvError::Launcher { .. } => {
             "check that the launcher's program is an executable file and every referenced path exists inside its tool tree"
         }
+        EnvError::EnvValue { .. } => {
+            "check the tool path glob (it must match one entry) and ensure no list member contains `:`"
+        }
         EnvError::NotBuilt { .. } => "this is a development build: the release fetches it",
         EnvError::Exec { .. } => "check that the file is a program this machine can run",
         EnvError::State(state) => {
@@ -95,6 +98,7 @@ pub(super) fn failure(error: &EnvError) -> Report {
         | EnvError::Conda { .. }
         | EnvError::Git { .. }
         | EnvError::Launcher { .. }
+        | EnvError::EnvValue { .. }
         | EnvError::NotBuilt { .. }
         | EnvError::CommandNotFound { .. }
         | EnvError::State(_)
@@ -353,7 +357,12 @@ pub(super) fn env_cmd<F: FsRead>(
         name: manifest.name().map(|name| name.value.as_str()),
         dir: start,
     };
-    let act = activate::activation(&resolved, &place, &state_path, prepared);
+    let vars = if prepared {
+        activate::resolve_vars(fs, &resolved, &state_path, &found.path).map_err(|e| failure(&e))?
+    } else {
+        Vec::new()
+    };
+    let act = activate::activation(&resolved, &place, &state_path, prepared, vars);
     if json {
         out.member("environment", render::quoted(&act.environment));
         out.member("id", render::quoted(&act.id));
@@ -462,7 +471,12 @@ fn env_hook<F: FsRead>(
         name: manifest.name().map(|name| name.value.as_str()),
         dir: start,
     };
-    let act = activate::activation(&resolved, &place, &state_path, prepared);
+    let vars = if prepared {
+        activate::resolve_vars(fs, &resolved, &state_path, &found.path).map_err(|e| failure(&e))?
+    } else {
+        Vec::new()
+    };
+    let act = activate::activation(&resolved, &place, &state_path, prepared, vars);
     let script = activate::render_hook_switch(Some(&act), active_key, shell);
     if !script.is_empty() {
         out.line(&script);

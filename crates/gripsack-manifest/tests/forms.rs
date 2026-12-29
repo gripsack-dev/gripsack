@@ -551,3 +551,104 @@ inter = { path = "fonts", bin = [] }
         );
     }
 }
+
+// claim: MAN-19
+#[test]
+fn env_tool_values() {
+    use gripsack_manifest::model::{EnvPart, EnvValue};
+    use gripsack_manifest::names::VarName;
+
+    let manifest = must_read(
+        r#"
+[tools]
+jdk = { path = "jdk", bin = [] }
+fmt = { path = "fmt", bin = [] }
+
+[env]
+JAVA_HOME = { tool = "jdk" }
+JDK_LIB = { tool = "jdk", path = "lib/python3.*" }
+CMAKE_PREFIX_PATH = [{ tool = "fmt" }, "~/local", "/opt/extra"]
+
+[environments.cpp.tools]
+asio = { path = "asio", bin = [] }
+
+[environments.cpp.env]
+ASIO_INC = { tool = "asio", path = "include" }
+PREFIXES = [{ tool = "fmt" }, { tool = "asio" }]
+"#,
+    );
+    let get = |name: &str| {
+        &manifest
+            .env()
+            .get(&VarName::new(name).unwrap())
+            .unwrap()
+            .value
+    };
+    assert!(matches!(
+        get("JAVA_HOME"),
+        EnvValue::Tool { tool, path: None } if tool.value.as_str() == "jdk"
+    ));
+    assert!(matches!(
+        get("JDK_LIB"),
+        EnvValue::Tool { tool, path: Some(p) } if tool.value.as_str() == "jdk" && p.as_str() == "lib/python3.*"
+    ));
+    match get("CMAKE_PREFIX_PATH") {
+        EnvValue::List(parts) => {
+            assert_eq!(parts.len(), 3);
+            assert!(
+                matches!(&parts[0], EnvPart::Tool { tool, .. } if tool.value.as_str() == "fmt")
+            );
+            assert_eq!(parts[1], EnvPart::UnderHome("local".to_owned()));
+            assert_eq!(parts[2], EnvPart::Literal("/opt/extra".to_owned()));
+        }
+        other => panic!("expected list, got {other:?}"),
+    }
+
+    let read_err = |text: &str| {
+        let mut sources = gripsack_manifest::diag::Sources::new();
+        let file = sources.add("gripsack.toml", text);
+        gripsack_manifest::read(file, text).expect_err("expected refusal")
+    };
+    let cases: &[(&str, Code)] = &[
+        // Unknown tool in single ref
+        (
+            "[env]\nJAVA_HOME = { tool = \"ghost\" }\n",
+            Code::UnknownTool,
+        ),
+        // Unknown tool in list
+        (
+            "[tools]\nfmt = \"path:fmt\"\n[env]\nP = [{ tool = \"fmt\" }, { tool = \"ghost\" }]\n",
+            Code::UnknownTool,
+        ),
+        // Tool exists in another environment, not reachable from default
+        (
+            "[env]\nA = { tool = \"asio\" }\n[environments.cpp.tools]\nasio = \"path:asio\"\n",
+            Code::UnknownTool,
+        ),
+        // Empty list refused
+        ("[env]\nP = []\n", Code::WrongType),
+        // Table without `tool`
+        ("[env]\nP = { path = \"lib\" }\n", Code::WrongType),
+        // Unknown key inside `{ tool }`
+        (
+            "[tools]\nfmt = \"path:fmt\"\n[env]\nP = { tool = \"fmt\", extra = 1 }\n",
+            Code::UnknownKey,
+        ),
+        // `PATH` refused in table and list forms too
+        (
+            "[tools]\nfmt = \"path:fmt\"\n[env]\nPATH = { tool = \"fmt\" }\n",
+            Code::PathInEnv,
+        ),
+        (
+            "[tools]\nfmt = \"path:fmt\"\n[env]\nPATH = [{ tool = \"fmt\" }]\n",
+            Code::PathInEnv,
+        ),
+    ];
+    for (input, expected) in cases {
+        let report = read_err(input);
+        assert!(
+            report.diagnostics().iter().any(|d| d.code == *expected),
+            "expected {expected:?} for:\n{input}\ngot: {report:?}"
+        );
+    }
+}

@@ -296,14 +296,39 @@ pub enum LaunchArg {
     },
 }
 
-/// A variable's value: literal, or a path under the home directory when it
-/// was written with a leading `~/`.
+/// One element of a colon-joined `[env]` list (`#539`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EnvPart {
+    /// A literal string, used as written.
+    Literal(String),
+    /// What follows `~/`.
+    UnderHome(String),
+    /// `{ tool = "NAME" [, path = "GLOB"] }`: a path inside a tool's tree.
+    Tool {
+        /// The tool whose tree is named.
+        tool: Spanned<ToolName>,
+        /// Optional relative path or single-match glob inside the tool's tree.
+        path: Option<Glob>,
+    },
+}
+
+/// A variable's value: literal, path under `~/`, typed tool path, or
+/// colon-joined list of strings and tool paths (`#539`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnvValue {
     /// A literal string, used as written.
     Literal(String),
     /// What follows `~/`.
     UnderHome(String),
+    /// `{ tool = "NAME" [, path = "GLOB"] }`: a path inside a tool's tree (`#539`).
+    Tool {
+        /// The tool whose tree is named.
+        tool: Spanned<ToolName>,
+        /// Optional relative path or single-match glob inside the tool's tree.
+        path: Option<Glob>,
+    },
+    /// Colon-joined ordered list of strings and tool references (`#539`), never empty.
+    List(Vec<EnvPart>),
 }
 
 /// `[environments.NAME]`: what NAME has on top of the default.

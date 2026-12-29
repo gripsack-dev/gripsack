@@ -10,7 +10,7 @@ error[E0103]: `tools` must be a table, found an array
 2 | tools = ["ripgrep"]
   |         ^^^^^^^^^^^
 
-error[E0103]: the variable `JOBS` must be a string, found an integer
+error[E0103]: the variable `JOBS` must be a string, a `{ tool = "NAME" }` table, or a list of them, found an integer
  --> gripsack.toml:5:8
   |
 5 | JOBS = 8

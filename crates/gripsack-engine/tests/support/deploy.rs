@@ -349,6 +349,7 @@ impl Plan {
             },
             publish: self.publish.clone(),
             tool_copies: std::collections::BTreeMap::new(),
+            tool_links: Vec::new(),
         }
     }
 }

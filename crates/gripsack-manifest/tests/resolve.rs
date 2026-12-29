@@ -456,3 +456,63 @@ extends = ["common"]
         }
     }
 }
+
+// claim: ENV-17
+#[test]
+fn digest_unchanged_without_references() {
+    let m = must_read(DOTFILES);
+    let lock = lock_of(&[
+        block(&m, "ripgrep", '1', r#"{ rg = "rg" }"#, ""),
+        block(&m, "jq", '2', r#"{ jq = "jq" }"#, ""),
+        block(&m, "gcc", '3', r#"{ gcc = "bin/gcc" }"#, ""),
+    ]);
+    let default = resolve(&m, &lock, None, &host()).unwrap();
+    // Exact 1.0 SHA-256 framing for DOTFILES default (no tool references in [env]).
+    use sha2::Digest;
+    let mut expected = sha2::Sha256::new();
+    expected.update(b"gripsack-env-v1\0");
+    let frame = |h: &mut sha2::Sha256, tag: u8, bytes: &[u8]| {
+        h.update([tag]);
+        h.update((bytes.len() as u64).to_le_bytes());
+        h.update(bytes);
+    };
+    let t1 = [0x11u8; 32];
+    let t2 = [0x22u8; 32];
+    frame(&mut expected, b'c', b"jq");
+    frame(&mut expected, b't', &t2);
+    frame(&mut expected, b'p', b"jq");
+    frame(&mut expected, b'c', b"rg");
+    frame(&mut expected, b't', &t1);
+    frame(&mut expected, b'p', b"rg");
+    frame(&mut expected, b'v', b"CACHE");
+    frame(&mut expected, b'h', b".cache/tools");
+    frame(&mut expected, b'v', b"EDITOR");
+    frame(&mut expected, b'l', b"nvim");
+    let hex: String = expected
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(default.digest.to_string(), hex);
+
+    // Adding a tool reference in [env] changes the digest and tracks the tool's tree.
+    let with_ref = DOTFILES.replace(
+        "CACHE = \"~/.cache/tools\"\n",
+        "CACHE = \"~/.cache/tools\"\nRG_DIR = { tool = \"ripgrep\" }\n",
+    );
+    let m2 = must_read(&with_ref);
+    let lock2 = lock_of(&[
+        block(&m2, "ripgrep", '1', r#"{ rg = "rg" }"#, ""),
+        block(&m2, "jq", '2', r#"{ jq = "jq" }"#, ""),
+        block(&m2, "gcc", '3', r#"{ gcc = "bin/gcc" }"#, ""),
+    ]);
+    let lock3 = lock_of(&[
+        block(&m2, "ripgrep", '4', r#"{ rg = "rg" }"#, ""),
+        block(&m2, "jq", '2', r#"{ jq = "jq" }"#, ""),
+        block(&m2, "gcc", '3', r#"{ gcc = "bin/gcc" }"#, ""),
+    ]);
+    let r2 = resolve(&m2, &lock2, None, &host()).unwrap();
+    let r3 = resolve(&m2, &lock3, None, &host()).unwrap();
+    assert_ne!(r2.digest, default.digest);
+    assert_ne!(r2.digest, r3.digest);
+}

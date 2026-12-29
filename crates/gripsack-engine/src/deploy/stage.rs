@@ -42,7 +42,7 @@ use gripsack_manifest::home::{
     self, Content, DestinationPlan, HomePlan, Interpreter, Leaf, ToolPath, WholeSource,
     WorkspaceListing,
 };
-use gripsack_manifest::model::{EnvValue, Manifest, Source};
+use gripsack_manifest::model::{EnvPart, EnvValue, Manifest, Source};
 use gripsack_manifest::names::{Glob, RelPath};
 use gripsack_manifest::resolve::ResolvedTool;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -414,6 +414,8 @@ pub struct Planned {
     pub generation: Generation,
     pub publish: Vec<Publish>,
     pub tool_copies: BTreeMap<String, ToolCopyOrigin>,
+    /// Links written under `generations/N/tools/NAME` for `[env]` tool references (`#539`).
+    pub tool_links: Vec<(String, PathBuf)>,
 }
 
 /// Identity of the same regular payload with the other executable bit. Both
@@ -1395,6 +1397,12 @@ fn executable<F: FsRead>(fs: &F, path: &Path) -> io::Result<bool> {
 ///
 /// `E0513` for a hook whose program is the machine's and is not an
 /// executable file here; `E0509` when a source cannot be read.
+struct Built {
+    generation: Generation,
+    tool_copies: BTreeMap<String, ToolCopyOrigin>,
+    tool_links: Vec<(String, PathBuf)>,
+}
+
 pub fn planned<F: FsRead>(
     fs: &F,
     plan: &HomePlan,
@@ -1403,7 +1411,7 @@ pub fn planned<F: FsRead>(
     workspace: &Path,
 ) -> Result<Planned, DeployError> {
     let mut publish = Vec::new();
-    let (generation, tool_copies) = build(
+    let built = build(
         fs,
         plan,
         state,
@@ -1412,9 +1420,10 @@ pub fn planned<F: FsRead>(
         Payloads::Capture(&mut publish),
     )?;
     Ok(Planned {
-        generation,
+        generation: built.generation,
         publish,
-        tool_copies,
+        tool_copies: built.tool_copies,
+        tool_links: built.tool_links,
     })
 }
 
@@ -1431,7 +1440,7 @@ pub fn preview_plan<F: FsRead>(
     workspace: &Path,
 ) -> Result<PreviewPlan, DeployError> {
     let mut aliases = CopyAliases::new();
-    let (generation, tool_copies) = build(
+    let built = build(
         fs,
         plan,
         state,
@@ -1440,9 +1449,9 @@ pub fn preview_plan<F: FsRead>(
         Payloads::Preview(&mut aliases),
     )?;
     Ok(PreviewPlan {
-        generation,
+        generation: built.generation,
         aliases,
-        tool_copies,
+        tool_copies: built.tool_copies,
     })
 }
 
@@ -1453,7 +1462,7 @@ fn build<F: FsRead>(
     home: &Path,
     workspace: &Path,
     payloads: Payloads<'_>,
-) -> Result<(Generation, BTreeMap<String, ToolCopyOrigin>), DeployError> {
+) -> Result<Built, DeployError> {
     let mut slots = Vec::new();
     let mut tool_copies = BTreeMap::new();
     let mut scan = Scan {
@@ -1600,8 +1609,80 @@ fn build<F: FsRead>(
             publish.push(script);
         }
     }
-    Ok((
-        Generation {
+    let mut tool_links_map: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let current_tools = state.join("current").join("tools");
+    let mut resolved_vars: Vec<(String, String, bool)> = Vec::with_capacity(plan.vars.len());
+    for (name, value) in plan.vars.iter() {
+        let var = name.to_string();
+        match value {
+            EnvValue::Literal(text) => resolved_vars.push((var, text.clone(), false)),
+            EnvValue::UnderHome(rest) => resolved_vars.push((var, rest.clone(), true)),
+            EnvValue::Tool { tool, path } => {
+                let (tool_root, _, rel) = crate::env::prepare::resolve_tool_entry(
+                    fs,
+                    &plan.tools,
+                    &tool.value,
+                    path.as_ref(),
+                    state,
+                    workspace,
+                )
+                .map_err(|why| DeployError::EnvValue {
+                    var: var.clone(),
+                    why,
+                })?;
+                tool_links_map.insert(tool.value.to_string(), tool_root);
+                let base = current_tools.join(tool.value.as_str());
+                let full = if rel.is_empty() {
+                    base
+                } else {
+                    base.join(&rel)
+                };
+                resolved_vars.push((var, full.to_string_lossy().into_owned(), false));
+            }
+            EnvValue::List(parts) => {
+                let mut joined = Vec::with_capacity(parts.len());
+                for part in parts {
+                    let member = match part {
+                        EnvPart::Literal(text) => text.clone(),
+                        EnvPart::UnderHome(rest) => home.join(rest).to_string_lossy().into_owned(),
+                        EnvPart::Tool { tool, path } => {
+                            let (tool_root, _, rel) = crate::env::prepare::resolve_tool_entry(
+                                fs,
+                                &plan.tools,
+                                &tool.value,
+                                path.as_ref(),
+                                state,
+                                workspace,
+                            )
+                            .map_err(|why| DeployError::EnvValue {
+                                var: var.clone(),
+                                why,
+                            })?;
+                            tool_links_map.insert(tool.value.to_string(), tool_root);
+                            let base = current_tools.join(tool.value.as_str());
+                            let full = if rel.is_empty() {
+                                base
+                            } else {
+                                base.join(&rel)
+                            };
+                            full.to_string_lossy().into_owned()
+                        }
+                    };
+                    if member.contains(':') {
+                        return Err(DeployError::EnvValue {
+                            var,
+                            why: format!("resolved list member `{member}` contains `:`"),
+                        });
+                    }
+                    joined.push(member);
+                }
+                resolved_vars.push((var, joined.join(":"), false));
+            }
+        }
+    }
+    let tool_links: Vec<(String, PathBuf)> = tool_links_map.into_iter().collect();
+    Ok(Built {
+        generation: Generation {
             format: generation::FORMAT,
             env: plan.env.as_ref().map(ToString::to_string),
             mirrors: plan
@@ -1619,20 +1700,14 @@ fn build<F: FsRead>(
                     )
                 })
                 .collect(),
-            vars: plan
-                .vars
-                .iter()
-                .map(|(name, value)| match value {
-                    EnvValue::Literal(text) => (name.to_string(), text.clone(), false),
-                    EnvValue::UnderHome(rest) => (name.to_string(), rest.clone(), true),
-                })
-                .collect(),
+            vars: resolved_vars,
             hooks,
             bin: plan.bin.as_ref().map(ToString::to_string),
             slots,
         },
         tool_copies,
-    ))
+        tool_links,
+    })
 }
 
 // ---- observing and deciding ------------------------------------------------
@@ -2497,6 +2572,7 @@ fn write_generation<F: Fs>(
     state: &State<F::Dir>,
     layout: &Layout<F::Dir>,
     generation: &Generation,
+    tool_links: &[(String, PathBuf)],
     number: u64,
 ) -> Result<(), DeployError> {
     let home = state.home();
@@ -2578,6 +2654,15 @@ fn write_generation<F: Fs>(
             }
             depth1_dirs.push(commands);
         }
+        // With `[env]` tool references, write `generations/N/tools/NAME` so
+        // home sessions point through `$GRIPSACK_HOME/current/tools/NAME` (#539).
+        if !tool_links.is_empty() {
+            let tools_dir = building(fs, root, &name("tools")?, SHARED)?;
+            for (tool_name, target) in tool_links {
+                fs.symlink(&tools_dir, &name(tool_name)?, target)?;
+            }
+            depth1_dirs.push(tools_dir);
+        }
         if !depth1_dirs.is_empty()
             && (fs.sync_batch_limit() <= 2 || depth1_dirs.len() >= fs.sync_batch_limit())
         {
@@ -2586,16 +2671,16 @@ fn write_generation<F: Fs>(
             depth1_dirs.clear();
         }
         let session = building(fs, root, &name("session")?, PRIVATE)?;
-        let vars: Vec<(String, EnvValue)> = generation
+        let vars: Vec<(String, crate::env::prepare::ResolvedVar)> = generation
             .vars
             .iter()
             .map(|(name, value, under)| {
                 (
                     name.clone(),
                     if *under {
-                        EnvValue::UnderHome(value.clone())
+                        crate::env::prepare::ResolvedVar::UnderHome(value.clone())
                     } else {
-                        EnvValue::Literal(value.clone())
+                        crate::env::prepare::ResolvedVar::Literal(value.clone())
                     },
                 )
             })
@@ -2952,7 +3037,14 @@ pub fn stage_observed<F: Fs, S>(
         crate::state::upgrade_format_v2(fs, &layout.dir)?;
     }
     task.during("deploy generation", || {
-        write_generation(fs, caps.state, &layout, &generation, number)
+        write_generation(
+            fs,
+            caps.state,
+            &layout,
+            &generation,
+            &planned.tool_links,
+            number,
+        )
     })?;
     Ok(StageOutcome::Staged(Staged {
         from: settled.current,

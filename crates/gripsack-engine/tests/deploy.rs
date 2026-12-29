@@ -2330,3 +2330,91 @@ inter = { path = "tool-fonts", bin = [] }
     let clash_err = plan_of(tool_toml, &tool_lock).unwrap_err();
     assert_eq!(clash_err.code(), "E0129", "expected E0129, got {clash_err}");
 }
+
+// claim: DEP-57
+#[test]
+fn tool_view() {
+    let fs = MemFs::new();
+    write(&fs, &format!("{WORKSPACE}/jdk/lib/rt.jar"), b"jar", 0o644);
+    write(
+        &fs,
+        &format!("{WORKSPACE}/fmt/include/fmt.h"),
+        b"fmt",
+        0o644,
+    );
+
+    let toml = r#"
+[tools]
+jdk = { path = "jdk", bin = [] }
+fmt = { path = "fmt", bin = [] }
+
+[env]
+JAVA_HOME = { tool = "jdk" }
+JDK_JAR = { tool = "jdk", path = "lib/*.jar" }
+PREFIXES = [{ tool = "fmt" }, { tool = "jdk", path = "lib" }]
+"#;
+    let mut sources = gripsack_manifest::diag::Sources::new();
+    let mf = sources.add("gripsack.toml", toml);
+    let manifest = gripsack_manifest::read(mf, toml).unwrap();
+    let spec_of = |tool: &str| {
+        let name = gripsack_manifest::names::ToolName::new(tool).unwrap();
+        gripsack_manifest::spec::digest(&manifest, &name, &manifest.tool(&name).unwrap().value)
+    };
+    let lock_toml = format!(
+        "version = 1\n\n[[tool]]\nname = \"fmt\"\nsource = \"path:fmt\"\nspec = \"{}\"\n\n[tool.linux-x86_64]\nbin = {{}}\n\n[[tool]]\nname = \"jdk\"\nsource = \"path:jdk\"\nspec = \"{}\"\n\n[tool.linux-x86_64]\nbin = {{}}\n",
+        spec_of("fmt"),
+        spec_of("jdk")
+    );
+    let lf = sources.add("gripsack.lock", &lock_toml);
+    let lock = gripsack_manifest::lock::read(lf, &lock_toml).unwrap();
+    let listing = stage::listing(&fs, Path::new(WORKSPACE), &manifest).unwrap();
+    let home_plan = gripsack_manifest::home::home_plan(&manifest, &lock, None, &listing).unwrap();
+    let planned = stage::planned(
+        &fs,
+        &home_plan,
+        Path::new(STATE),
+        Path::new(HOME),
+        Path::new(WORKSPACE),
+    )
+    .unwrap();
+    use gripsack_engine::deploy;
+    let st = state(&fs).unwrap();
+    let h = host();
+    let spawn = MemSpawn::new();
+    let c = caps(&fs, &spawn, &st, &h);
+    let locks = MemLocks::new();
+    let held = deploy::lifecycle(&locks).unwrap();
+    let (settled, _) = deploy::recover(&held, &locks, &c).unwrap();
+    converged(deploy::apply(&settled, planned, &Consent::default(), &c).unwrap());
+
+    // Generation 1 has `tools/jdk` and `tools/fmt` pointing to their tool trees.
+    assert_eq!(
+        found(&fs, &format!("{STATE}/generations/1/tools/jdk")),
+        Found::Link(PathBuf::from(format!("{WORKSPACE}/jdk")))
+    );
+    assert_eq!(
+        found(&fs, &format!("{STATE}/generations/1/tools/fmt")),
+        Found::Link(PathBuf::from(format!("{WORKSPACE}/fmt")))
+    );
+    // Session files route through `$GRIPSACK_HOME/current/tools/NAME`.
+    let Found::File(bytes, _) = found(&fs, &format!("{STATE}/generations/1/session/env.sh")) else {
+        panic!("missing env.sh");
+    };
+    let env_sh = String::from_utf8(bytes).unwrap();
+    assert!(
+        env_sh.contains(&format!("export JAVA_HOME='{STATE}/current/tools/jdk'\n")),
+        "{env_sh}"
+    );
+    assert!(
+        env_sh.contains(&format!(
+            "export JDK_JAR='{STATE}/current/tools/jdk/lib/rt.jar'\n"
+        )),
+        "{env_sh}"
+    );
+    assert!(
+        env_sh.contains(&format!(
+            "export PREFIXES='{STATE}/current/tools/fmt:{STATE}/current/tools/jdk/lib'\n"
+        )),
+        "{env_sh}"
+    );
+}

@@ -100,6 +100,9 @@ pub enum DeployError {
         first: String,
         second: String,
     },
+    /// `E0126`: a typed `[env]` tool path glob failed to match one entry, or a
+    /// resolved list member contains `:` (`#539`).
+    EnvValue { var: String, why: String },
     /// `E0509`.
     State(StoreError),
     /// Converge stopped: `pending` stands and the next command recovers.
@@ -122,7 +125,7 @@ impl DeployError {
             Self::UnsafeWholeTree { .. } => "E0303",
             Self::InvalidWholePath { .. } => "E0106",
             Self::Launcher { .. } => "E0214",
-            Self::ToolCopySource { .. } => "E0126",
+            Self::ToolCopySource { .. } | Self::EnvValue { .. } => "E0126",
             Self::ToolCopyClash { .. } => "E0129",
             Self::State(error) => error.code().unwrap_or("E0509"),
             Self::Halted(_) | Self::Io(_) => "E0509",
@@ -200,6 +203,7 @@ impl fmt::Display for DeployError {
             }
             Self::Launcher { command, why } => write!(f, "launcher `{command}`: {why}"),
             Self::ToolCopySource { tool, why } => write!(f, "tool `{tool}` copy source: {why}"),
+            Self::EnvValue { var, why } => write!(f, "variable `{var}`: {why}"),
             Self::ToolCopyClash {
                 tool,
                 first,

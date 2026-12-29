@@ -8,7 +8,7 @@
 use crate::diag::{Code, Diagnostic, Report, Spanned};
 use crate::layers::{self, Bound};
 use crate::lock::{Lock, LockedLaunch, LockedLaunchArg, LockedTool};
-use crate::model::{EnvValue, Manifest, Map, Source, Tool};
+use crate::model::{EnvPart, EnvValue, Manifest, Map, Source, Tool};
 use crate::names::{CommandName, EnvName, RelPath, Sha256, ToolName, VarName, Version};
 use crate::spec;
 use gripsack_kernel::env_admit::{self, HostCaps, HostNeeds, Missing};
@@ -216,10 +216,27 @@ fn frame(hash: &mut sha2::Sha256, tag: u8, bytes: &[u8]) {
     hash.update(bytes);
 }
 
+fn frame_tool_ref(
+    hash: &mut sha2::Sha256,
+    tool: &ToolName,
+    path: Option<&crate::names::Glob>,
+    tool_trees: &BTreeMap<&ToolName, Option<Sha256>>,
+) {
+    frame(hash, b'T', tool.as_str().as_bytes());
+    match tool_trees.get(tool).copied().flatten() {
+        Some(tree) => frame(hash, b't', tree.as_bytes()),
+        None => frame(hash, b'n', tool.as_str().as_bytes()),
+    }
+    if let Some(glob) = path {
+        frame(hash, b'p', glob.as_str().as_bytes());
+    }
+}
+
 fn digest(
     commands: &Map<CommandName, StorePath>,
     launchers: &Map<CommandName, ResolvedLauncher>,
     vars: &Map<VarName, EnvValue>,
+    tool_trees: &BTreeMap<&ToolName, Option<Sha256>>,
 ) -> EnvDigest {
     let mut hash = sha2::Sha256::new();
     hash.update(TAG);
@@ -236,6 +253,22 @@ fn digest(
         match value {
             EnvValue::Literal(text) => frame(&mut hash, b'l', text.as_bytes()),
             EnvValue::UnderHome(rest) => frame(&mut hash, b'h', rest.as_bytes()),
+            EnvValue::Tool { tool, path } => {
+                frame_tool_ref(&mut hash, &tool.value, path.as_ref(), tool_trees);
+            }
+            EnvValue::List(parts) => {
+                let count = u64::try_from(parts.len()).unwrap_or(u64::MAX).to_le_bytes();
+                frame(&mut hash, b'A', &count);
+                for part in parts {
+                    match part {
+                        EnvPart::Literal(text) => frame(&mut hash, b'l', text.as_bytes()),
+                        EnvPart::UnderHome(rest) => frame(&mut hash, b'h', rest.as_bytes()),
+                        EnvPart::Tool { tool, path } => {
+                            frame_tool_ref(&mut hash, &tool.value, path.as_ref(), tool_trees);
+                        }
+                    }
+                }
+            }
         }
     }
     // Hash launchers ONLY when present so environments without launchers keep
@@ -729,7 +762,7 @@ fn joined(
     for supplied in layers::variables(m, env) {
         vars.insert(supplied.key.clone(), supplied.value.value.clone());
     }
-    let digest = digest(&commands, &launchers, &vars);
+    let digest = digest(&commands, &launchers, &vars, &tool_trees);
     Ok(ResolvedEnv {
         name: env.cloned(),
         tools,

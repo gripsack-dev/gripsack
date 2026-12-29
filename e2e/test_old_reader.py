@@ -522,6 +522,28 @@ def _tool_copy_rolled_back(dots: Dots) -> None:
     assert (dots.home / ".x").read_text() == "x\n"
 
 
+def env_tool_paths_manifest(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    dots.write("jdk/version.txt", "v1\n")
+    dots.manifest(
+        '[tools]\n'
+        'jdk = { path = "jdk", bin = [] }\n\n'
+        '[env]\n'
+        'JAVA_HOME = { tool = "jdk" }\n\n'
+        '[files]\n'
+        '"~/.x" = "link"\n'
+    )
+    assert grip("lock", cwd=dots.root).returncode == 0
+    result = grip("apply", "--yes", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
+    assert (dots.state / "current/tools/jdk/version.txt").read_text() == "v1\n"
+    return dots
+
+
+def _env_tool_removed(dots: Dots) -> None:
+    dots.manifest('[tools]\n\n[files]\n"~/.x" = "link"\n')
+
+
 # claim: LOCK-22
 # claim: LOCK-24
 CASES = (
@@ -649,6 +671,16 @@ CASES = (
         Step(("status",), before=_tool_copy_removed),
         Step(("doctor",)),
         Step(("rollback",), changes=True, after=_tool_copy_rolled_back),
+    )),
+    Case("env-tool-paths", 539, env_tool_paths_manifest, (
+        Step(("check",), exit=2, code="E0103"),
+        Step(("plan",), exit=2, code="E0103"),
+        Step(("apply", "--yes"), exit=2, code="E0103"),
+        # Retained generation with `tools/` directory is format 1: 1.0.4 reads
+        # status, runs doctor, and rolls back cleanly.
+        Step(("status",), before=_env_tool_removed),
+        Step(("doctor",)),
+        Step(("rollback",), changes=True),
     )),
 )
 

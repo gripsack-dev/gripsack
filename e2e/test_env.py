@@ -602,3 +602,130 @@ def test_env_id(sandbox, host):
         ids.append(query(cwd=ws))
     assert ids[0] != ids[1]
 
+
+# claim: ENV-16
+def test_tool_value(sandbox, tmp_path):
+    """Typed `[env]` tool paths and colon-joined lists under `run`, `shell`,
+    and `env`, including `bin = []` library tools and glob refusal (`E0126`, #539)."""
+    import io
+    import tarfile
+
+    def tar_bytes(entries: dict[str, bytes]) -> bytes:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            for rel, data in entries.items():
+                info = tarfile.TarInfo(rel)
+                info.size = len(data)
+                info.mode = 0o644
+                tf.addfile(info, io.BytesIO(data))
+        return buf.getvalue()
+
+    host = ReleaseHost(tmp_path / "host")
+    host.served["/fmt.tar"] = tar_bytes({"fmt/include/fmt/core.h": b"// fmt\n"})
+    host.served["/asio.tar"] = tar_bytes({"asio/include/asio.hpp": b"// asio\n", "asio/lib/python3.13/site.py": b"# py\n"})
+    try:
+        api = sandbox / "cpp-app"
+        api.mkdir()
+        (api / "gripsack.toml").write_text(
+            "[tools]\n"
+            f'fmt = {{ url = "{host.base}/fmt.tar", bin = [] }}\n'
+            f'asio = {{ url = "{host.base}/asio.tar", bin = [] }}\n\n'
+            "[env]\n"
+            'FMT_HOME = { tool = "fmt" }\n'
+            'PY_LIB = { tool = "asio", path = "lib/python3.*" }\n'
+            'CMAKE_PREFIX_PATH = [{ tool = "fmt" }, { tool = "asio" }, "~/extra"]\n'
+        )
+        res = run(
+            "run", "--", "sh", "-c",
+            'printf "%s|%s|%s\\n" "$FMT_HOME" "$PY_LIB" "$CMAKE_PREFIX_PATH"',
+            cwd=api, host=host,
+        )
+        assert res.returncode == 0, res.stderr
+        fmt_home, py_lib, cmake_prefix = res.stdout.strip().split("|")
+        assert (Path(fmt_home) / "include/fmt/core.h").read_text() == "// fmt\n"
+        assert (Path(py_lib) / "site.py").read_text() == "# py\n"
+        parts = cmake_prefix.split(":")
+        assert len(parts) == 3
+        assert parts[0] == fmt_home
+        assert (Path(parts[1]) / "include/asio.hpp").read_text() == "// asio\n"
+        assert parts[2] == str(sandbox / "extra")
+
+        # Read-only `grip env` emits the exact same resolved exports!
+        env_out = run("env", cwd=api, host=host)
+        assert env_out.returncode == 0, env_out.stderr
+        assert f"export FMT_HOME='{fmt_home}'" in env_out.stdout
+        assert f"export PY_LIB='{py_lib}'" in env_out.stdout
+
+        # Non-unique glob (`E0126`) and colon in list member (`E0126`) are refused.
+        (api / "gripsack.toml").write_text(
+            "[tools]\n"
+            f'fmt = {{ url = "{host.base}/fmt.tar", bin = [] }}\n\n'
+            "[env]\n"
+            'BAD = { tool = "fmt", path = "missing/*.h" }\n'
+        )
+        bad_glob = run("sync", cwd=api, host=host)
+        assert bad_glob.returncode == 2 and "[E0126]" in bad_glob.stderr, bad_glob.stderr
+
+        (api / "gripsack.toml").write_text(
+            "[tools]\n"
+            f'fmt = {{ url = "{host.base}/fmt.tar", bin = [] }}\n\n'
+            "[env]\n"
+            'BAD = [{ tool = "fmt" }, "a:b"]\n'
+        )
+        bad_colon = run("sync", cwd=api, host=host)
+        assert bad_colon.returncode == 2 and "[E0126]" in bad_colon.stderr, bad_colon.stderr
+    finally:
+        host.stop()
+
+
+# claim: DEP-57
+def test_home_tool_value_survives_apply(sandbox, tmp_path):
+    """Home `[env]` tool path routes through `$GRIPSACK_HOME/current/tools/NAME`
+    so an already-sourced shell follows `apply` and `rollback` (#539)."""
+    import io
+    import subprocess
+    import tarfile
+    from homes import Dots
+
+    def tar_bytes(content: bytes) -> bytes:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            info = tarfile.TarInfo("jdk/version.txt")
+            info.size = len(content)
+            info.mode = 0o644
+            tf.addfile(info, io.BytesIO(content))
+        return buf.getvalue()
+
+    host = ReleaseHost(tmp_path / "host")
+    host.served["/jdk.tar"] = tar_bytes(b"v1\n")
+    try:
+        dots = Dots(
+            sandbox,
+            "[tools]\n"
+            f'jdk = {{ url = "{host.base}/jdk.tar", bin = [] }}\n\n'
+            "[env]\n"
+            'JAVA_HOME = { tool = "jdk" }\n',
+        )
+        assert run("apply", cwd=dots.root, host=host).returncode == 0
+        session = dots.state / "current/session/env.sh"
+        java_home = subprocess.run(
+            ["/bin/sh", "-c", f'. "{session}" && printf "%s" "$JAVA_HOME"'],
+            env={"HOME": str(sandbox)},
+            capture_output=True, text=True, check=True,
+        ).stdout
+        assert java_home == str(dots.state / "current/tools/jdk")
+        assert (Path(java_home) / "version.txt").read_text() == "v1\n"
+
+        # Update jdk to v2 and apply generation 2: the ALREADY-CAPTURED JAVA_HOME resolves to v2!
+        host.served["/jdk.tar"] = tar_bytes(b"v2\n")
+        assert run("update", "jdk", cwd=dots.root, host=host).returncode == 0
+        assert run("apply", cwd=dots.root, host=host).returncode == 0
+        assert (Path(java_home) / "version.txt").read_text() == "v2\n"
+
+        # Rollback to generation 1: the SAME JAVA_HOME resolves back to v1!
+        assert run("rollback", cwd=dots.root, host=host).returncode == 0
+        assert (Path(java_home) / "version.txt").read_text() == "v1\n"
+    finally:
+        host.stop()
+
+
