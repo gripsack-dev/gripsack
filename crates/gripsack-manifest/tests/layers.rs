@@ -262,6 +262,7 @@ fn rows(plan: &HomePlan) -> Vec<(String, Mode, String, Option<String>)> {
                 Content::File { path, .. } => path.to_string(),
                 Content::Tool { tool, .. } => format!("tool:{tool}"),
                 Content::External { target } => format!("symlink:{target}"),
+                Content::Launcher { owner, command, .. } => format!("launcher:{owner}:{command}"),
             };
             (
                 d.destination.to_string(),

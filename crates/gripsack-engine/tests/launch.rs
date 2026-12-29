@@ -448,3 +448,304 @@ fn a_launch_that_fails_holds_nothing() {
     );
     assert_eq!(error.code(), None);
 }
+
+// claim: STORE-23
+#[test]
+fn launcher_argv_is_exact() {
+    use gripsack_engine::env::launcher::{RenderedWord, build_script, render};
+    use gripsack_engine::port::{Fs, FsRead, MemFs, Name, Permissions};
+    use gripsack_manifest::diag::Sources;
+    use gripsack_manifest::lock::{
+        Lock, LockedLaunch, LockedLaunchArg, LockedLaunchProgram, LockedTool, Platform,
+    };
+    use gripsack_manifest::model::Source;
+    use gripsack_manifest::names::{CommandName, RelPath, ToolName};
+    use gripsack_manifest::resolve::{HostFacts, resolve};
+    use gripsack_manifest::spec;
+    use std::collections::BTreeMap;
+    use std::os::unix::fs::PermissionsExt as _;
+    use std::process::Command as HostCommand;
+
+    let tmp = std::env::temp_dir().join(format!("gripsack-launcher-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    std::fs::create_dir_all(&tmp).unwrap();
+
+    // Real POSIX argv recorder: prints each argv element NUL-delimited.
+    let recorder = tmp.join("record-argv");
+    std::fs::write(
+        &recorder,
+        "#!/bin/sh\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&recorder, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    // A decoy recorder earlier on PATH must never be invoked.
+    let decoy_dir = tmp.join("decoy");
+    std::fs::create_dir_all(&decoy_dir).unwrap();
+    let decoy = decoy_dir.join("record-argv");
+    std::fs::write(&decoy, "#!/bin/sh\necho DECOY; exit 99\n").unwrap();
+    std::fs::set_permissions(&decoy, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let run_script = |script: &[u8], home: Option<&str>, caller_args: &[&str]| {
+        let path = tmp.join("launcher.sh");
+        std::fs::write(&path, script).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut cmd = HostCommand::new("/bin/sh");
+        cmd.arg(&path).args(caller_args).env_clear();
+        cmd.env("PATH", decoy_dir.as_os_str());
+        if let Some(home) = home {
+            cmd.env("HOME", home);
+        }
+        cmd.output().unwrap()
+    };
+
+    let split_nul = |bytes: &[u8]| -> Vec<Vec<u8>> {
+        if bytes.is_empty() {
+            return Vec::new();
+        }
+        assert_eq!(bytes.last(), Some(&0), "expected trailing NUL");
+        bytes[..bytes.len() - 1]
+            .split(|&b| b == 0)
+            .map(|s| s.to_vec())
+            .collect()
+    };
+
+    // 1. Adversarial boundary characters: spaces, empty strings, quotes, $,
+    //    backticks, globs, leading `-`, backslashes, newlines, tabs, UTF-8.
+    let adversarial: Vec<&str> = vec![
+        "",
+        " ",
+        "two words",
+        "'single'",
+        "\"double\"",
+        "it's a $HOME $(echo pwn) `id` test",
+        "-n",
+        "-e",
+        "--",
+        "*",
+        "?",
+        "[a-z]",
+        "line1\nline2\ttab\\slash",
+        "café",
+    ];
+    let home_dir = tmp.join("my home '$dir'");
+    std::fs::create_dir_all(&home_dir).unwrap();
+    let home_str = home_dir.to_str().unwrap();
+
+    let mut fixed: Vec<RenderedWord> = adversarial
+        .iter()
+        .map(|s| RenderedWord::Literal(s.as_bytes().to_vec()))
+        .collect();
+    fixed.push(RenderedWord::Home {
+        prefix: b"pycache_prefix=".to_vec(),
+        rel: b".cache/grip-py".to_vec(),
+    });
+    fixed.push(RenderedWord::Home {
+        prefix: Vec::new(),
+        rel: b"dir with spaces/sub".to_vec(),
+    });
+    let caller: Vec<&str> = vec!["", "-n", "caller 'arg' $HOME *", "a\nb"];
+    let script = render(recorder.as_os_str().as_encoded_bytes(), &fixed);
+    let out = run_script(&script, Some(home_str), &caller);
+    assert!(
+        out.status.success(),
+        "launcher failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut expected: Vec<Vec<u8>> = adversarial.iter().map(|s| s.as_bytes().to_vec()).collect();
+    expected.push(format!("pycache_prefix={home_str}/.cache/grip-py").into_bytes());
+    expected.push(format!("{home_str}/dir with spaces/sub").into_bytes());
+    expected.extend(caller.iter().map(|s| s.as_bytes().to_vec()));
+    assert_eq!(split_nul(&out.stdout), expected);
+
+    // 2. Deterministic PRNG property sweep over arbitrary non-NUL bytes.
+    let alphabet: &[u8] = b"abcXYZ019 '\"$\\`*?[]-=\n\t/#;&|<>()";
+    let mut state: u64 = 0x5707_2301_u64;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1);
+        state >> 33
+    };
+    for _ in 0..40 {
+        let count = (next() % 6) as usize;
+        let mut words = Vec::with_capacity(count);
+        let mut exp = Vec::with_capacity(count + 2);
+        for _ in 0..count {
+            let len = (next() % 24) as usize;
+            let bytes: Vec<u8> = (0..len)
+                .map(|_| alphabet[(next() as usize) % alphabet.len()])
+                .collect();
+            exp.push(bytes.clone());
+            words.push(RenderedWord::Literal(bytes));
+        }
+        let c1 = "caller 1 'x' $PATH";
+        let c2 = "";
+        exp.push(c1.as_bytes().to_vec());
+        exp.push(c2.as_bytes().to_vec());
+        let rendered = render(recorder.as_os_str().as_encoded_bytes(), &words);
+        let output = run_script(&rendered, Some(home_str), &[c1, c2]);
+        assert!(
+            output.status.success(),
+            "PRNG case failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(split_nul(&output.stdout), exp);
+    }
+
+    // 3. `{ home }` fails closed on absent, empty, or relative HOME without
+    //    creating the referenced path.
+    let home_only = render(
+        recorder.as_os_str().as_encoded_bytes(),
+        &[RenderedWord::Home {
+            prefix: b"--cache=".to_vec(),
+            rel: b".cache/never-created".to_vec(),
+        }],
+    );
+    for bad_home in [None, Some(""), Some("relative/home")] {
+        let out = run_script(&home_only, bad_home, &[]);
+        assert!(
+            !out.status.success(),
+            "expected failure for HOME={bad_home:?}"
+        );
+    }
+    assert!(!home_dir.join(".cache/never-created").exists());
+
+    // 4. Deterministic derived tree digest & in-tree verification (non-executable
+    //    program refused, escaping symlink refused, valid internal link accepted).
+    let fs = MemFs::new();
+    let ws_root = std::path::Path::new("/ws");
+    let state_root = std::path::Path::new("/state");
+    let root_dir = fs.root().unwrap();
+    fs.create_dir(
+        &root_dir,
+        &Name::new("ws").unwrap(),
+        Permissions::new(0o755),
+    )
+    .unwrap();
+    let ws_dir = fs.open_dir(&root_dir, &Name::new("ws").unwrap()).unwrap();
+    fs.create_dir(&ws_dir, &Name::new("rt").unwrap(), Permissions::new(0o755))
+        .unwrap();
+    let rt_dir = fs.open_dir(&ws_dir, &Name::new("rt").unwrap()).unwrap();
+    fs.create_dir(&rt_dir, &Name::new("bin").unwrap(), Permissions::new(0o755))
+        .unwrap();
+    let rt_bin = fs.open_dir(&rt_dir, &Name::new("bin").unwrap()).unwrap();
+    let mut exe = fs
+        .create_file(
+            &rt_bin,
+            &Name::new("node").unwrap(),
+            Permissions::new(0o755),
+        )
+        .unwrap();
+    fs.write(&mut exe, b"#!/bin/sh\n").unwrap();
+    let mut non_exe = fs
+        .create_file(
+            &rt_bin,
+            &Name::new("script.js").unwrap(),
+            Permissions::new(0o644),
+        )
+        .unwrap();
+    fs.write(&mut non_exe, b"console.log(1)\n").unwrap();
+    // Valid internal symlink & escaping symlink
+    fs.symlink(
+        &rt_bin,
+        &Name::new("node-link").unwrap(),
+        std::path::Path::new("node"),
+    )
+    .unwrap();
+    fs.symlink(
+        &rt_bin,
+        &Name::new("escape").unwrap(),
+        std::path::Path::new("../../../etc/passwd"),
+    )
+    .unwrap();
+
+    let toml = r#"
+[tools]
+rt = { path = "rt", bin = [{ srv = { run = [{ path = "bin/node-link" }, { path = "bin/script.js" }] } }] }
+"#;
+    let mut sources = Sources::new();
+    let m = gripsack_manifest::read(sources.add("gripsack.toml", toml), toml).unwrap();
+    let rt_name = ToolName::new("rt").unwrap();
+    let srv_cmd = CommandName::new("srv").unwrap();
+    let mut launch_map = BTreeMap::new();
+    launch_map.insert(
+        srv_cmd.clone(),
+        LockedLaunch {
+            program: LockedLaunchProgram {
+                tool: rt_name.clone(),
+                path: RelPath::new("bin/node-link").unwrap(),
+            },
+            args: vec![LockedLaunchArg::Path {
+                tool: rt_name.clone(),
+                path: RelPath::new("bin/script.js").unwrap(),
+                prefix: None,
+            }],
+        },
+    );
+    let lock = Lock {
+        tools: vec![LockedTool {
+            name: rt_name.clone(),
+            source: Source::Path(RelPath::new("rt").unwrap()),
+            requirement: None,
+            spec: spec::digest(&m, &rt_name, &m.tool(&rt_name).unwrap().value),
+            version: String::new(),
+            inferred: Vec::new(),
+            channels: Vec::new(),
+            platform: Platform {
+                launch: launch_map,
+                ..Platform::default()
+            },
+            raw: None,
+        }],
+        ..Lock::default()
+    };
+    let env = resolve(&m, &lock, None, &HostFacts::default()).unwrap();
+    let resolved_launcher = env.launchers.get(&srv_cmd).unwrap();
+    let (b1, d1) = build_script(
+        &fs,
+        &srv_cmd,
+        resolved_launcher,
+        &env.tools,
+        state_root,
+        ws_root,
+        true,
+    )
+    .unwrap();
+    let (b2, d2) = build_script(
+        &fs,
+        &srv_cmd,
+        resolved_launcher,
+        &env.tools,
+        state_root,
+        ws_root,
+        true,
+    )
+    .unwrap();
+    assert_eq!(b1, b2);
+    assert_eq!(d1, d2);
+
+    // Non-executable script as PROGRAM must be refused.
+    let mut bad_prog = resolved_launcher.clone();
+    bad_prog.launch.program.path = RelPath::new("bin/script.js").unwrap();
+    let err = build_script(
+        &fs, &srv_cmd, &bad_prog, &env.tools, state_root, ws_root, true,
+    )
+    .unwrap_err();
+    assert!(err.contains("not executable"), "{err}");
+
+    // Symlink escaping the tool tree must be refused.
+    let mut bad_link = resolved_launcher.clone();
+    bad_link.launch.args = vec![LockedLaunchArg::Path {
+        tool: rt_name,
+        path: RelPath::new("bin/escape").unwrap(),
+        prefix: None,
+    }];
+    let err = build_script(
+        &fs, &srv_cmd, &bad_link, &env.tools, state_root, ws_root, true,
+    )
+    .unwrap_err();
+    assert!(err.contains("escapes"), "{err}");
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

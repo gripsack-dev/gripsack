@@ -8,6 +8,7 @@
 //! release the store lock; `exec`.
 pub mod activate;
 pub mod launch;
+pub mod launcher;
 pub mod prepare;
 pub mod roots;
 
@@ -85,6 +86,17 @@ pub enum EnvError {
         /// What it is, with the issue that brings it.
         what: &'static str,
     },
+    /// `E0214`: a command launcher's program is missing/non-executable or a
+    /// referenced path is missing or escapes its tool tree (`#611`).
+    #[error("launcher `{command}` of `{tool}`: {why}")]
+    Launcher {
+        /// The tool declaring the launcher.
+        tool: String,
+        /// The launcher command name.
+        command: String,
+        /// Why verification failed.
+        why: String,
+    },
     /// `E0403`: nothing of that name in the environment or on the caller's `PATH`.
     #[error("`{program}` is not a command of the environment `{env}` and is not on `PATH`")]
     CommandNotFound {
@@ -124,6 +136,7 @@ impl EnvError {
             Self::Conda { source, .. } => source.code(),
             Self::State(source) => source.code(),
             Self::Git { .. } => Some("E0305"),
+            Self::Launcher { .. } => Some("E0214"),
             Self::CommandNotFound { .. } => Some("E0403"),
             Self::NotBuilt { .. } | Self::Exec { .. } | Self::Io(_) => None,
         }

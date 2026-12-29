@@ -183,6 +183,16 @@ pub enum Content {
         /// The target, as written.
         target: ExternalTarget,
     },
+    /// A command launcher (`#611`): materialized as a derived one-command
+    /// executable tree `store/DIGEST/COMMAND`.
+    Launcher {
+        /// The tool declaring this launcher in `bin`.
+        owner: ToolName,
+        /// The exported command name.
+        command: CommandName,
+        /// The canonical locked recipe and resolved referenced tool trees.
+        launcher: resolve::ResolvedLauncher,
+    },
 }
 
 /// One destination of the plan.
@@ -213,6 +223,15 @@ pub enum Interpreter {
         tool: ToolName,
         /// The program's path in the tool's tree.
         path: RelPath,
+    },
+    /// `env NAME`: a command launcher of the environment (`#611`).
+    Launcher {
+        /// The launcher command name.
+        command: CommandName,
+        /// The tool declaring the launcher.
+        owner: ToolName,
+        /// The canonical recipe and resolved referenced tool trees.
+        launcher: resolve::ResolvedLauncher,
     },
     /// An absolute path: a program of the machine, with at most one
     /// argument before the script.
@@ -298,6 +317,8 @@ pub struct HomePlan {
     pub tools: Vec<ResolvedTool>,
     /// The environment's commands and where each program is.
     pub commands: Map<CommandName, StorePath>,
+    /// The environment's command launchers (`#611`).
+    pub launchers: Map<CommandName, resolve::ResolvedLauncher>,
     /// The command directory when it is not `~/.local/bin` (1.1, #610).
     pub bin: Option<Destination>,
     /// The environment's variables, for the session files.
@@ -834,6 +855,17 @@ fn of_environment(env: &resolve::ResolvedEnv, name: &str) -> Option<Interpreter>
             path: program.path.clone(),
         });
     }
+    let launcher = env
+        .launchers
+        .iter()
+        .find(|(command, _)| command.as_str() == name);
+    if let Some((cmd, resolved)) = launcher {
+        return Some(Interpreter::Launcher {
+            command: cmd.clone(),
+            owner: resolved.owner.clone(),
+            launcher: resolved.clone(),
+        });
+    }
     let tool = env.tools.iter().find(|tool| tool.name.as_str() == name)?;
     Some(Interpreter::Environment {
         tool: tool.name.clone(),
@@ -1138,13 +1170,31 @@ fn tools(
 ) -> Vec<ResolvedTool> {
     let mut named: BTreeSet<&ToolName> = BTreeSet::new();
     for plan in destinations {
-        if let Content::Tool { tool, .. } = &plan.content {
-            named.insert(tool);
+        match &plan.content {
+            Content::Tool { tool, .. } => {
+                named.insert(tool);
+            }
+            Content::Launcher {
+                owner, launcher, ..
+            } => {
+                named.insert(owner);
+                named.extend(launcher.trees.keys());
+            }
+            Content::File { .. } | Content::External { .. } => {}
         }
     }
     for hook in hooks {
-        if let Interpreter::Environment { tool, .. } = &hook.interpreter {
-            named.insert(tool);
+        match &hook.interpreter {
+            Interpreter::Environment { tool, .. } => {
+                named.insert(tool);
+            }
+            Interpreter::Launcher {
+                owner, launcher, ..
+            } => {
+                named.insert(owner);
+                named.extend(launcher.trees.keys());
+            }
+            Interpreter::Machine { .. } => {}
         }
         for (_, value) in &hook.env {
             if let HookVar::Tool { tool, .. } = value {
@@ -1568,6 +1618,33 @@ fn resolved_home_plan(
             layer: 0,
         });
     }
+    for (command, launcher) in declared.launchers.iter() {
+        let Ok(destination) = Destination::new(&format!("{directory}/{command}")) else {
+            continue;
+        };
+        let supplied = supplying
+            .iter()
+            .find(|supplied| *supplied.key == launcher.owner);
+        candidates.push(Candidate {
+            plan: DestinationPlan {
+                destination,
+                mode: Mode::Link,
+                content: Content::Launcher {
+                    owner: launcher.owner.clone(),
+                    command: command.clone(),
+                    launcher: launcher.clone(),
+                },
+                command: true,
+                layer: supplied.and_then(|supplied| supplied.layer.clone()),
+                span: supplied.map(|supplied| supplied.value.span),
+            },
+            source: CandidateSource::Command {
+                command: command.clone(),
+                tool: launcher.owner.clone(),
+            },
+            layer: 0,
+        });
+    }
     let destinations = resolve_candidates(&layers, &mut interner, candidates, &mut diagnostics);
 
     let hooks = hooks(m, &declared, &destinations, listing, &mut diagnostics);
@@ -1581,6 +1658,7 @@ fn resolved_home_plan(
         hooks,
         tools,
         commands: declared.commands,
+        launchers: declared.launchers,
         bin,
         vars: declared.vars,
         mirrors: layers::mirrors(m, env)

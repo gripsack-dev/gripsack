@@ -91,6 +91,9 @@ pub(super) fn failure(error: &DeployError) -> Report {
         DeployError::ExternalTarget { .. } => {
             "name a path outside the state directory that is not the destination; for a tool of the store use `{ tool = \"NAME\" }`"
         }
+        DeployError::Launcher { .. } => {
+            "check that the launcher's program is an executable file and every referenced path exists inside its tool tree"
+        }
         DeployError::State(StoreError::DamagedState) => DAMAGED_HELP,
         DeployError::State(StoreError::Predates { .. }) => PREDATES_HELP,
         DeployError::State(state) if state.chmod().is_some() => {
@@ -731,6 +734,12 @@ fn deployed(at: &home::DestinationPlan) -> Deployed {
             source: None,
             tool: None,
             target: Some(target.as_str().to_owned()),
+        },
+        home::Content::Launcher { owner, .. } => Deployed {
+            kind: "launcher",
+            source: Some(String::new()),
+            tool: Some(owner.to_string()),
+            target: None,
         },
     }
 }

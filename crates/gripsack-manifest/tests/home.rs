@@ -85,6 +85,7 @@ fn rows(plan: &HomePlan) -> Vec<(String, Mode, String)> {
                     ToolPath::Glob(glob) => format!("tool:{tool}/{glob}"),
                 },
                 Content::External { target } => format!("symlink:{target}"),
+                Content::Launcher { owner, command, .. } => format!("launcher:{owner}:{command}"),
             };
             (d.destination.to_string(), d.mode, from)
         })
@@ -343,7 +344,9 @@ fn the_single_layer_rule() {
             .find(|p| p.destination.as_str() == d)
             .map(|p| match &p.content {
                 Content::File { leaf, .. } => *leaf,
-                Content::Tool { .. } | Content::External { .. } => panic!("{d} is not a file"),
+                Content::Tool { .. } | Content::External { .. } | Content::Launcher { .. } => {
+                    panic!("{d} is not a file")
+                }
             })
             .unwrap()
     };

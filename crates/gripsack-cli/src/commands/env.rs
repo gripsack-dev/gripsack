@@ -71,6 +71,9 @@ pub(super) fn failure(error: &EnvError) -> Report {
         EnvError::Conda { .. } => {
             "check the network, or set `GRIPSACK_CONDA_HELPER` to the `gripsack-conda` of this release; run the command again"
         }
+        EnvError::Launcher { .. } => {
+            "check that the launcher's program is an executable file and every referenced path exists inside its tool tree"
+        }
         EnvError::NotBuilt { .. } => "this is a development build: the release fetches it",
         EnvError::Exec { .. } => "check that the file is a program this machine can run",
         EnvError::State(state) => {
@@ -86,6 +89,7 @@ pub(super) fn failure(error: &EnvError) -> Report {
         EnvError::Fetch { .. }
         | EnvError::Conda { .. }
         | EnvError::Git { .. }
+        | EnvError::Launcher { .. }
         | EnvError::NotBuilt { .. }
         | EnvError::CommandNotFound { .. }
         | EnvError::State(_)

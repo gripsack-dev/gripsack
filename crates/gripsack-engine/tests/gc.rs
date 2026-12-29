@@ -727,3 +727,330 @@ fn space_reporting_distinguishes_logical_and_reclaimable_bytes() {
         AllocationEstimate::Bytes(3 * payload_len)
     );
 }
+
+// claim: GC-13
+#[test]
+fn launcher_pins_its_inputs() {
+    use gripsack_engine::deploy::generation::{FORMAT, Generation, Mode, Slot};
+    use gripsack_engine::env::launcher::materialize;
+    use gripsack_engine::port::FsRead;
+    use gripsack_engine::store::object;
+    use gripsack_manifest::lock::{
+        Lock, LockedLaunch, LockedLaunchArg, LockedLaunchProgram, LockedTool, Platform,
+    };
+    use gripsack_manifest::model::Source;
+    use gripsack_manifest::names::{CommandName, HttpsUrl, RelPath, ToolName};
+    use gripsack_manifest::resolve::{HostFacts, resolve};
+    use gripsack_manifest::spec;
+    use std::collections::BTreeMap;
+
+    let fs = MemFs::new();
+    let state = state(&fs).unwrap();
+    let home = state.home();
+    let state_path = Path::new(STATE);
+    let ws_path = Path::new("/ws");
+
+    // Publish two interpreter tool trees (`v1`, `v2`), one server tree, and
+    // one Conda prefix with a package (verifying cache prefix is outside store).
+    let publish_tree = |entries: &[(&str, &[u8], u32)]| -> Sha256 {
+        let staged = object::stage(home, &fs).unwrap();
+        for (rel, bytes, mode) in entries {
+            let parts: Vec<&str> = rel.split('/').collect();
+            let mut cur = fs.open_dir(home.staging(), staged.name()).unwrap();
+            for dir_part in &parts[..parts.len() - 1] {
+                let dname = name(dir_part);
+                if fs.metadata(&cur, &dname).is_err() {
+                    fs.create_dir(&cur, &dname, Permissions::new(0o755))
+                        .unwrap();
+                }
+                cur = fs.open_dir(&cur, &dname).unwrap();
+            }
+            let mut f = fs
+                .create_file(&cur, &name(parts[parts.len() - 1]), Permissions::new(*mode))
+                .unwrap();
+            fs.write(&mut f, bytes).unwrap();
+        }
+        let sealed = object::seal(staged, None, home, &fs).unwrap();
+        object::publish(sealed, Area::Shared, home, &fs).unwrap()
+    };
+
+    let rt_v1 = publish_tree(&[("bin/node", b"#!/bin/sh\necho node-v1\n", 0o755)]);
+    let rt_v2 = publish_tree(&[("bin/node", b"#!/bin/sh\necho node-v2\n", 0o755)]);
+    let srv_tree = publish_tree(&[("lib/tsserver.js", b"console.log('ts')\n", 0o644)]);
+    // Conda package + prefix recording it in `conda-meta/gripsack-packages`.
+    let pkg_sha = publish_tree(&[("bin/python3", b"#!/bin/sh\necho py\n", 0o755)]);
+    let pkg_record = format!("{pkg_sha} {pkg_sha}\n");
+    let py_prefix = publish_tree(&[
+        ("bin/python3", b"#!/bin/sh\necho py\n", 0o755),
+        ("conda-meta/gripsack-packages", pkg_record.as_bytes(), 0o644),
+    ]);
+
+    let manifest_text = r#"
+[tools]
+runtime = { url = "https://example.org/rt.tar.gz", bin = [] }
+server = { url = "https://example.org/srv.tar.gz", bin = [{ tsserver = { run = [{ tool = "runtime", path = "bin/node" }, { path = "lib/tsserver.js" }] } }] }
+python = { url = "https://example.org/py.tar.gz", bin = [{ py = { run = [{ path = "bin/python3" }, "-I", "-X", { home = ".cache/grip-py", prefix = "pycache_prefix=" }] } }] }
+"#;
+    let mut sources = gripsack_manifest::diag::Sources::new();
+    let manifest =
+        gripsack_manifest::read(sources.add("gripsack.toml", manifest_text), manifest_text)
+            .unwrap();
+
+    let make_env = |rt_tree: Sha256| {
+        let rt_name = ToolName::new("runtime").unwrap();
+        let srv_name = ToolName::new("server").unwrap();
+        let py_name = ToolName::new("python").unwrap();
+        let to_msha = |s: Sha256| gripsack_manifest::names::Sha256::from_bytes(*s.as_bytes());
+        let mut srv_launch = BTreeMap::new();
+        srv_launch.insert(
+            CommandName::new("tsserver").unwrap(),
+            LockedLaunch {
+                program: LockedLaunchProgram {
+                    tool: rt_name.clone(),
+                    path: RelPath::new("bin/node").unwrap(),
+                },
+                args: vec![LockedLaunchArg::Path {
+                    tool: srv_name.clone(),
+                    path: RelPath::new("lib/tsserver.js").unwrap(),
+                    prefix: None,
+                }],
+            },
+        );
+        let mut py_launch = BTreeMap::new();
+        py_launch.insert(
+            CommandName::new("py").unwrap(),
+            LockedLaunch {
+                program: LockedLaunchProgram {
+                    tool: py_name.clone(),
+                    path: RelPath::new("bin/python3").unwrap(),
+                },
+                args: vec![
+                    LockedLaunchArg::Literal("-I".to_owned()),
+                    LockedLaunchArg::Literal("-X".to_owned()),
+                    LockedLaunchArg::Home {
+                        path: RelPath::new(".cache/grip-py").unwrap(),
+                        prefix: Some("pycache_prefix=".to_owned()),
+                    },
+                ],
+            },
+        );
+        let lock = Lock {
+            tools: vec![
+                LockedTool {
+                    name: py_name.clone(),
+                    source: Source::Url(HttpsUrl::new("https://example.org/py.tar.gz").unwrap()),
+                    requirement: None,
+                    spec: spec::digest(
+                        &manifest,
+                        &py_name,
+                        &manifest.tool(&py_name).unwrap().value,
+                    ),
+                    version: String::new(),
+                    inferred: Vec::new(),
+                    channels: Vec::new(),
+                    platform: Platform {
+                        url: Some(HttpsUrl::new("https://example.org/py.tar.gz").unwrap()),
+                        sha256: Some(to_msha(py_prefix)),
+                        tree: Some(to_msha(py_prefix)),
+                        strip: Some(0),
+                        launch: py_launch,
+                        ..Platform::default()
+                    },
+                    raw: None,
+                },
+                LockedTool {
+                    name: rt_name.clone(),
+                    source: Source::Url(HttpsUrl::new("https://example.org/rt.tar.gz").unwrap()),
+                    requirement: None,
+                    spec: spec::digest(
+                        &manifest,
+                        &rt_name,
+                        &manifest.tool(&rt_name).unwrap().value,
+                    ),
+                    version: String::new(),
+                    inferred: Vec::new(),
+                    channels: Vec::new(),
+                    platform: Platform {
+                        url: Some(HttpsUrl::new("https://example.org/rt.tar.gz").unwrap()),
+                        sha256: Some(to_msha(rt_tree)),
+                        tree: Some(to_msha(rt_tree)),
+                        strip: Some(0),
+                        ..Platform::default()
+                    },
+                    raw: None,
+                },
+                LockedTool {
+                    name: srv_name.clone(),
+                    source: Source::Url(HttpsUrl::new("https://example.org/srv.tar.gz").unwrap()),
+                    requirement: None,
+                    spec: spec::digest(
+                        &manifest,
+                        &srv_name,
+                        &manifest.tool(&srv_name).unwrap().value,
+                    ),
+                    version: String::new(),
+                    inferred: Vec::new(),
+                    channels: Vec::new(),
+                    platform: Platform {
+                        url: Some(HttpsUrl::new("https://example.org/srv.tar.gz").unwrap()),
+                        sha256: Some(to_msha(srv_tree)),
+                        tree: Some(to_msha(srv_tree)),
+                        strip: Some(0),
+                        launch: srv_launch,
+                        ..Platform::default()
+                    },
+                    raw: None,
+                },
+            ],
+            ..Lock::default()
+        };
+        resolve(&manifest, &lock, None, &HostFacts::default()).unwrap()
+    };
+
+    let env1 = make_env(rt_v1);
+    let env2 = make_env(rt_v2);
+    let ts_cmd = CommandName::new("tsserver").unwrap();
+    let py_cmd = CommandName::new("py").unwrap();
+
+    let (ts_l1, ts_p1) = materialize(
+        &fs,
+        home,
+        state_path,
+        ws_path,
+        &ts_cmd,
+        env1.launchers.get(&ts_cmd).unwrap(),
+        &env1.tools,
+    )
+    .unwrap();
+    let (ts_l2, ts_p2) = materialize(
+        &fs,
+        home,
+        state_path,
+        ws_path,
+        &ts_cmd,
+        env2.launchers.get(&ts_cmd).unwrap(),
+        &env2.tools,
+    )
+    .unwrap();
+    let (py_l, py_p) = materialize(
+        &fs,
+        home,
+        state_path,
+        ws_path,
+        &py_cmd,
+        env1.launchers.get(&py_cmd).unwrap(),
+        &env1.tools,
+    )
+    .unwrap();
+    // Changing the interpreter pin produces a distinct derived launcher tree.
+    assert_ne!(ts_l1, ts_l2);
+
+    // Verify the Python launcher points its cache prefix at `$HOME/.cache/grip-py`,
+    // never inside `$GRIPSACK_HOME/store`.
+    let py_dir = fs.open_dir(home.store(), &py_l.name().unwrap()).unwrap();
+    let py_bytes = String::from_utf8(fs.read(&py_dir, &name("py")).unwrap()).unwrap();
+    assert!(
+        py_bytes.contains("'pycache_prefix='\"${HOME%/}\"'/.cache/grip-py'"),
+        "{py_bytes}"
+    );
+    assert!(
+        !py_bytes.contains("pycache_prefix=/state/store"),
+        "{py_bytes}"
+    );
+
+    // Write generations 1 (rt_v1 + ts_l1 + py_l) and 2 (rt_v2 + ts_l2 + py_l), current = 2.
+    let write_gen = |num: u64, rt: Sha256, ts_l: Sha256, ts_p: &Path| {
+        let generation = Generation {
+            format: FORMAT,
+            env: None,
+            mirrors: Vec::new(),
+            tools: vec![
+                ("python".to_owned(), Some(py_prefix)),
+                ("runtime".to_owned(), Some(rt)),
+                ("server".to_owned(), Some(srv_tree)),
+            ],
+            vars: Vec::new(),
+            hooks: Vec::new(),
+            bin: None,
+            slots: vec![
+                Slot {
+                    destination: "~/.local/bin/py".to_owned(),
+                    mode: Mode::Link,
+                    object: py_l,
+                    exec: true,
+                    private: false,
+                    displaced: None,
+                    command: true,
+                    source: Some(py_p.to_string_lossy().into_owned()),
+                    external_target: None,
+                },
+                Slot {
+                    destination: "~/.local/bin/tsserver".to_owned(),
+                    mode: Mode::Link,
+                    object: ts_l,
+                    exec: true,
+                    private: false,
+                    displaced: None,
+                    command: true,
+                    source: Some(ts_p.to_string_lossy().into_owned()),
+                    external_target: None,
+                },
+            ],
+        };
+        let gens = dir(&fs, &format!("{STATE}/generations")).unwrap();
+        fs.create_dir(&gens, &name(&num.to_string()), Permissions::new(0o711))
+            .unwrap();
+        write(
+            &fs,
+            &format!("{STATE}/generations/{num}/manifest"),
+            &generation.encode(),
+            0o600,
+        );
+    };
+    write_gen(1, rt_v1, ts_l1, &ts_p1);
+    write_gen(2, rt_v2, ts_l2, &ts_p2);
+    let state_dir = dir(&fs, STATE).unwrap();
+    fs.symlink(&state_dir, &name("current"), Path::new("generations/2"))
+        .unwrap();
+
+    // Publish an unreferenced garbage object to prove GC actually sweeps.
+    let junk = publish(&fs, Area::Shared, "junk", b"unused");
+
+    // Keep both generations: GC deletes `junk`, keeps BOTH launcher trees,
+    // BOTH interpreter pins, the server tree, the Conda prefix, AND its package!
+    let report = collect(&fs, 2).unwrap();
+    assert_eq!(report.deleted.len(), 1);
+    assert_eq!(report.deleted[0].object, junk);
+    for kept in [
+        rt_v1, rt_v2, srv_tree, py_prefix, pkg_sha, ts_l1, ts_l2, py_l,
+    ] {
+        assert!(
+            object::present(&kept, Area::Shared, home, &fs).unwrap(),
+            "GC deleted live launcher dependency {kept}"
+        );
+    }
+
+    // Generation 1's launcher still references rt_v1 in `store/` after GC.
+    let l1_dir = fs.open_dir(home.store(), &ts_l1.name().unwrap()).unwrap();
+    let l1_script = String::from_utf8(fs.read(&l1_dir, &name("tsserver")).unwrap()).unwrap();
+    assert!(l1_script.contains(&rt_v1.to_string()), "{l1_script}");
+
+    // Drop generation 1 (keep = 1): now rt_v1 and ts_l1 are collected while
+    // generation 2's launcher, rt_v2, srv_tree, py_prefix, pkg_sha, py_l stay.
+    let report2 = collect(&fs, 1).unwrap();
+    let deleted: Vec<Sha256> = report2.deleted.iter().map(|d| d.object).collect();
+    assert!(
+        deleted.contains(&rt_v1),
+        "expected rt_v1 deleted: {deleted:?}"
+    );
+    assert!(
+        deleted.contains(&ts_l1),
+        "expected ts_l1 deleted: {deleted:?}"
+    );
+    for kept in [rt_v2, srv_tree, py_prefix, pkg_sha, ts_l2, py_l] {
+        assert!(
+            object::present(&kept, Area::Shared, home, &fs).unwrap(),
+            "GC deleted live gen-2 dependency {kept}"
+        );
+    }
+}
