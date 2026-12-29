@@ -5,7 +5,7 @@ status: accepted
 implementation: not-started
 authors: [OpenAI Codex]
 created: 2026-12-05
-updated: 2026-12-06
+updated: 2026-12-29
 issue: https://github.com/gripsack-dev/gripsack/issues/612
 milestone: "1.1: authoring comfort"
 supersedes: []
@@ -38,7 +38,9 @@ By default a directory source becomes one public link per leaf: a program that r
 
 ## Compatibility, alternatives and acceptance
 
-No new lock fields, store digest algorithm or kernel mode. In a format-1 retained manifest, the **new** slot has `mode: "whole"`; in format-1 plan JSON its public deployment mode is still `link`. The closed 1.0 slot decoder must refuse the new retained variant rather than quietly treating its children as ordinary destinations. An optional flag on `mode: "link"` is insufficient: old readers would ignore the cross-generation overlap guard. Before shipping, exercise a 1.0 mutator on a scratch state with the new variant current, pending and inactive: it must never traverse the link on withdrawal or sweep live objects because it skipped an unreadable inventory. Failure blocks this design; no downgrade waiver. Old workspaces and old generations remain byte-identical and readable by 1.1. To downgrade, use 1.1 to remove the rule/apply, settle displacement and retire affected generations before running older tooling on that state.
+No new lock fields, store digest algorithm or kernel mode. In a retained manifest, the **new** slot has `mode: "whole"`; in format-1 plan JSON its public deployment mode is still `link`. The closed 1.0 slot decoder refuses `"whole"` in `plan`, `apply`, `gc`, `doctor` and `doctor --repair`, **however** empirical testing of released `grip 1.0.4` (#736) showed that `1.0.4 rollback` from a `current` `whole` generation to an earlier normal generation decodes only the target generation before calling `commit::switch`, mutating `current` and writing `pending` before failing in `converge` (`E0509`).
+
+To guarantee every older `grip` (`1.0.x`–`1.4.x`) refuses upfront without touching `$HOME` or state, writing any generation that contains a `mode: "whole"` slot atomically upgrades `$GRIPSACK_HOME/format` from `1` to `2` before the generation is written. Workspaces that never use `whole = true` remain at `format = 1` and stay byte-identical and readable by older releases. `1.5+` reads both `format = 1` and `format = 2` (and also decodes `from` before `commit::switch` in `deploy::rollback`). Under `format = 2`, `e2e/test_old_reader.py` proves released `grip 1.0.4` refuses `status`, `plan`, `apply --yes`, `rollback`, `gc`, `doctor` and `doctor --repair` upfront with `E0502` when a `whole` generation is current, pending or inactive, leaving both `$HOME` and `$GRIPSACK_HOME` byte-identical. To downgrade a state that has upgraded to `format = 2`, initialize a fresh state with the older binary after removing `whole = true` from `gripsack.toml`.
 
 `{ tool = NAME }` already links a tool tree, but adds a source/lock declaration to deploy local data. Replacing the meaning of every tree link would break users who share directories with applications or other layers. After acceptance require an actual-binary scratch fixture with a resolving script/sibling, an empty directory and internal link, change/rollback with checkout absent, manual retarget drift, overlap refusal in both directions and retained visible originals through crash/GC. A repeated `plan --check` must be clean after successful apply.
 
@@ -47,3 +49,5 @@ No new lock fields, store digest algorithm or kernel mode. In a format-1 retaine
 2026-12-05: Draft, not accepted ([format notice](https://github.com/gripsack-dev/gripsack/issues/612#issuecomment-7445437567)). Owner decision requested on the explicit whole-tree and overlap/refusal contract for 1.1 only.
 
 2026-12-06: **Accepted by the owner** for 1.1, as written. Requested repeatedly by the rc.1 and 1.0.0 porters; #608 is their top workaround. Implementation tracked in #612.
+
+2026-12-29: **Amended by the owner (#736)** for 1.5. Probing released `grip 1.0.4` on a `format = 1` state containing `"mode": "whole"` showed `plan`, `apply --yes`, `gc`, `doctor`, and `doctor --repair` refuse cleanly, but `1.0.4 rollback` from a `current` `whole` generation to an earlier normal generation writes `pending` and flips `current` before failing in `converge` (`E0509`). Owner chose Option #2: atomically upgrade `$GRIPSACK_HOME/format` to `2` before writing any generation with a `mode: "whole"` slot (leaving workspaces without `whole = true` at `format = 1`, while `1.5+` reads both `1` and `2`). Proven in `e2e/test_old_reader.py` (`whole-slot-current`, `whole-slot-pending`, `whole-slot-inactive`): `1.0.4` refuses every command upfront with `E0502` and leaves `$HOME` and `$GRIPSACK_HOME` byte-identical.
