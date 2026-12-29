@@ -9,7 +9,7 @@ defaultTargets = ["Extracted", "Kernel", "Model", "Audit"]
 name = "aeneas"
 path = "/opt/aeneas/backends/lean"
 
-# Prebuilt TautenMachine library bundled inside tauten-lean:v2.0.3 (#856).
+# Prebuilt TautenMachine library bundled inside tauten-lean:v2.1.0 (#856, #906).
 [[require]]
 name = "TautenMachine"
 path = "/opt/tauten-machine"

@@ -42,6 +42,7 @@ pub struct Entry {
 
 /// The digest of the tree with these entries, in whatever order they come.
 // claim: STORE-7
+#[tauten::pure]
 pub fn digest_of(mut entries: Vec<Entry>) -> Sha256 {
     entries.sort_by(|a, b| a.path.cmp(&b.path));
     let mut hasher = sha2::Sha256::new();
