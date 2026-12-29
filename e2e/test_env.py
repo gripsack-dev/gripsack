@@ -126,15 +126,26 @@ def test_the_shell_names_itself(sandbox, host):
     result = run("run", "-e", "cpp", "--", "sh", "-c", names, cwd=api, host=host)
     assert result.stdout.splitlines() == [f"api:cpp|{api}|cpp"]
 
+    # Top-level `name` overrides the directory name in GRIPSACK_SHELL (#690).
+    named = project(sandbox, host, name="codecrafters-interpreter-cpp")
+    (named / "gripsack.toml").write_text('name = "lc-cpp"\n' + (named / "gripsack.toml").read_text())
+    assert shell(cwd=named) == [f"lc-cpp|{named}|default"]
+    assert shell("-e", "cpp", cwd=named) == [f"lc-cpp:cpp|{named}|cpp"]
+    result = run("run", "-e", "cpp", "--", "sh", "-c", names, cwd=named, host=host)
+    assert result.stdout.splitlines() == [f"lc-cpp:cpp|{named}|cpp"]
+
     # Inside a shell, another shell replaces the names; leaving it gives the outer ones back.
     other = project(sandbox, host, name="web")
     nested = f"{names}(cd {other} && echo '{names.strip()}' | grip shell -e cpp)\n{names}"
     path = {"PATH": f"{GRIP.parent}:{os.environ['PATH']}", **sh}
     assert shell(stdin=nested, env=path) == [f"api|{api}|default", f"web:cpp|{other}|cpp", f"api|{api}|default"]
 
-    # The home workspace has no project name to show.
+    # The home workspace has no project name to show and refuses top-level `name` (#690).
     home = sandbox / ".config/gripsack"
     home.mkdir(parents=True)
+    (home / "gripsack.toml").write_text('name = "myhome"\n[environments.work.env]\nX = "1"\n')
+    bad_home = run("check", cwd=sandbox)
+    assert bad_home.returncode == 2 and "[E0134]" in bad_home.stderr, bad_home.stderr
     (home / "gripsack.toml").write_text("[environments.work.env]\nX = \"1\"\n")
     assert shell(cwd=sandbox) == [f"default|{home}|default"]
     assert shell("-e", "work", cwd=sandbox) == [f"work|{home}|work"]

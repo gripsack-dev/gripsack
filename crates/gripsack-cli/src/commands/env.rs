@@ -237,6 +237,7 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         let place = Place {
             workspace: &found.path,
             project: found.kind == Kind::Project,
+            name: manifest.name().map(|name| name.value.as_str()),
             dir: start,
         };
         let launch = LaunchCaps {

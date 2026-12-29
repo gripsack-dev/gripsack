@@ -8,8 +8,8 @@
 use crate::diag::{Span, Spanned};
 use crate::names::{
     Channel, CommandName, Destination, EnvName, ExternalTarget, GitUrl, GithubHost, Glob, HookName,
-    HttpsUrl, MatchSpec, Owner, PackageName, RelPath, Repo, ToolName, UrlPrefix, VarName, Version,
-    VersionReq,
+    HttpsUrl, MatchSpec, Owner, PackageName, ProjectName, RelPath, Repo, ToolName, UrlPrefix,
+    VarName, Version, VersionReq,
 };
 use std::collections::BTreeMap;
 
@@ -70,6 +70,7 @@ impl<K: Ord, V> Map<K, V> {
 /// A whole `gripsack.toml`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
+    pub(crate) name: Option<Spanned<ProjectName>>,
     pub(crate) defaults: Defaults,
     pub(crate) tools: Map<ToolName, Spanned<Tool>>,
     pub(crate) env: Map<VarName, Spanned<EnvValue>>,
@@ -81,6 +82,11 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// Top-level `name`: project prompt label for `GRIPSACK_SHELL` (`#690`).
+    pub fn name(&self) -> Option<&Spanned<ProjectName>> {
+        self.name.as_ref()
+    }
+
     /// `[defaults]`.
     pub fn defaults(&self) -> &Defaults {
         &self.defaults

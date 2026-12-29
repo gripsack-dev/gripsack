@@ -462,6 +462,17 @@ def _launcher_manifest_without_recipe(dots: Dots) -> None:
     dots.manifest(LAUNCHER_NO_RECIPE)
 
 
+def project_name_manifest(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    proj = sandbox / "proj"
+    proj.mkdir()
+    (proj / "gripsack.toml").write_text('name = "lc-cpp"\n\n[tools]\n')
+    result = grip("check", cwd=proj)
+    assert result.returncode == 0, result.stderr
+    dots.root = proj
+    return dots
+
+
 # claim: LOCK-22
 # claim: LOCK-24
 CASES = (
@@ -566,6 +577,9 @@ CASES = (
         Step(("gc",), exit=2, code="E0502"),
         Step(("doctor",), exit=2, code="E0502"),
         Step(("doctor", "--repair"), exit=2, code="E0502"),
+    )),
+    Case("project-name", 690, project_name_manifest, (
+        Step(("check",), exit=2, code="E0102"),
     )),
 )
 

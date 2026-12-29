@@ -6,6 +6,9 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Project prompt name (`name = "..."`)** (#690):
+  - Optional top-level `name` in a project's `gripsack.toml` overrides the project directory's name in `GRIPSACK_SHELL` (`NAME` for default, `NAME:ENV` for named environments) and affects nothing else; refused in the home workspace with `E0134` and by 1.0.x readers with `E0102`.
+
 - **Declared-only run (`grip run --declared`)** (#798, RFC `2026-12-18-run-declared`):
   - `grip run --declared [-e ENV] -- COMMAND [ARGS…]` accepts only a bare command name declared by the resolved environment (direct export, alias, or launcher, after layer folding) and executes the exact prepared entry under `envs/DIGEST/bin/COMMAND` without falling back to the caller's `PATH`.
   - Any undeclared command or path containing `/` is refused with `E0406` from the manifest and lock alone before fetching, preparing, or starting anything; default `grip run` behavior is unchanged.

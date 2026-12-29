@@ -94,6 +94,7 @@ const SCENES: &[(&str, Set)] = &[
     }),
     ("E0126-files-source", home_workspace),
     ("E0133-hook-cycle", home_workspace),
+    ("E0134-project-only-key", home_workspace),
     ("E0516-external-target", home_workspace),
     ("E0211-ambiguous-asset", |scene| {
         scene.serve_file(world::RELEASES, "releases.json");
