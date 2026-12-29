@@ -25,6 +25,7 @@ Status: adopted on 2026-12-04 with the 1.0 rewrite (#470). The specs describe th
 | [env.md](env.md) | Environments, `run`, `shell`, activation |
 | [machines.md](machines.md) | One home workspace on several machines: layers, `home.NAME/`, which environment is applied |
 | [gc.md](gc.md) | Retention and collection |
+| [authoring.md](authoring.md) | In-place workspace editing (`add`, `remove`) |
 | [cli.md](cli.md) | Commands, diagnostics and exit statuses |
 
 ## Shape of a spec

@@ -163,6 +163,24 @@ pub enum Command {
     },
     /// Replace grip with the latest release
     SelfUpdate(SelfUpdateArgs),
+    /// Add tools to `[tools]` and complete the lock
+    Add {
+        /// The environment whose tools table to edit
+        #[command(flatten)]
+        env: EnvArg,
+        /// Tool name in `gripsack.toml` (one SPEC only; required for `url:`)
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+        /// Tool specifications: `KIND:LOCATION[@VERSION]` or `OWNER/REPO[@VERSION]`
+        #[arg(required = true, value_name = "SPEC")]
+        specs: Vec<String>,
+    },
+    /// Remove tools from `[tools]` and the lock
+    Remove {
+        /// Tool names to remove
+        #[arg(required = true, value_name = "NAME")]
+        names: Vec<String>,
+    },
     /// Print the environment for eval, or inspect it as JSON
     Env {
         /// The environment to print.
@@ -185,12 +203,6 @@ pub enum Command {
     // Reserved in 1.0.0 (docs/spec/cli.md, E0701): named so that the error says
     // which release brings them, whatever follows the name. They are not
     // listed in `--help`.
-    /// Reserved: edits `[tools]` and the lock.
-    #[command(hide = true)]
-    Add(Reserved),
-    /// Reserved: edits `[tools]` and the lock.
-    #[command(hide = true)]
-    Remove(Reserved),
     /// Reserved: brings a home file into `home/`.
     #[command(hide = true)]
     Adopt(Reserved),

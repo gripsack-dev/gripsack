@@ -1,0 +1,8 @@
+error[E0706]: cannot edit `[tools]` in place: `tools` is written as an inline table
+ --> gripsack.toml:1:9
+  |
+1 | tools = { rg = "github:BurntSushi/ripgrep" }
+  |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: edit `gripsack.toml` by hand:
+          bat = "github:sharkdp/bat"

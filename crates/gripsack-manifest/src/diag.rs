@@ -217,6 +217,16 @@ pub enum Code {
     UnreadableRoot = 603,
     /// `E0701`: a command that is reserved and not in this release.
     ReservedCommand = 701,
+    /// `E0702`: an invalid tool SPEC, or no valid tool name can be derived (`grip add`).
+    InvalidToolSpec = 702,
+    /// `E0703`: the tool name is already declared in another environment or with another source (`grip add`).
+    AlreadyDeclared = 703,
+    /// `E0704`: `grip remove` names a tool the file does not declare.
+    UnknownToolToRemove = 704,
+    /// `E0705`: `grip remove` names a tool still referenced by `[files]`, `[env]`, `[hooks]` or a launcher.
+    ToolStillReferenced = 705,
+    /// `E0706`: the target table is written in a form `grip` does not edit.
+    UneditableTable = 706,
 }
 
 impl Code {
@@ -296,6 +306,11 @@ impl Code {
         Code::UnreadableManifest,
         Code::UnreadableRoot,
         Code::ReservedCommand,
+        Code::InvalidToolSpec,
+        Code::AlreadyDeclared,
+        Code::UnknownToolToRemove,
+        Code::ToolStillReferenced,
+        Code::UneditableTable,
     ];
 
     /// The codes [`lock::read`](crate::lock::read) can report, besides
@@ -412,6 +427,11 @@ impl Code {
             | Code::UnreadableRoot
             | Code::StateDirectory
             | Code::ReservedCommand
+            | Code::InvalidToolSpec
+            | Code::AlreadyDeclared
+            | Code::UnknownToolToRemove
+            | Code::ToolStillReferenced
+            | Code::UneditableTable
             | Code::NoWorkspace
             | Code::InitRefused
             | Code::NotDeclared => Severity::Error,

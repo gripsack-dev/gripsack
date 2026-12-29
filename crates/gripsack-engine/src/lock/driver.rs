@@ -35,7 +35,7 @@ use gripsack_kernel::mirror::Rule;
 use gripsack_kernel::select::{self, Libc, Pick};
 use gripsack_kernel::tree::{self, Entry};
 use gripsack_kernel::version;
-use gripsack_manifest::diag::{Code, Diagnostic, Report, Severity, Sources, Span, Spanned};
+use gripsack_manifest::diag::{Code, Diagnostic, FileId, Report, Severity, Sources, Span, Spanned};
 use gripsack_manifest::layers;
 use gripsack_manifest::lock::{self as lockfile, Fact, Lock, LockedTool, Platform};
 use gripsack_manifest::model::{self, Manifest, Source, Tool};
@@ -214,6 +214,10 @@ pub struct Outcome {
 #[derive(Debug)]
 pub struct Loaded {
     pub manifest: Manifest,
+    /// The raw text of `gripsack.toml` as read.
+    pub manifest_text: String,
+    /// The [`FileId`] under which `manifest_text` was registered in `sources`.
+    pub manifest_file: FileId,
     pub lock: Lock,
     /// The lock's text on disk, when there is one.
     pub lock_text: Option<String>,
@@ -233,13 +237,23 @@ pub fn load<F: FsRead>(
         .diagnostics
         .iter()
         .any(|diagnostic| diagnostic.severity() == Severity::Error);
-    match (files.manifest, files.lock, refused) {
-        (Some(manifest), Some(lock), false) => Ok(Loaded {
-            manifest,
-            lock,
-            lock_text: files.lock_text,
-            warnings: files.diagnostics,
-        }),
+    match (
+        files.manifest,
+        files.manifest_text,
+        files.manifest_file,
+        files.lock,
+        refused,
+    ) {
+        (Some(manifest), Some(manifest_text), Some(manifest_file), Some(lock), false) => {
+            Ok(Loaded {
+                manifest,
+                manifest_text,
+                manifest_file,
+                lock,
+                lock_text: files.lock_text,
+                warnings: files.diagnostics,
+            })
+        }
         _ => Err(Report::new(files.diagnostics).unwrap_or_else(|| {
             Report::one(Diagnostic::new(
                 Code::NoWorkspace,
@@ -474,58 +488,43 @@ fn workspace_lock(ws: &Path) -> io::Result<Name> {
     Ok(Name::new(format!("workspace-{short}"))?)
 }
 
-/// Complete or update the lock of `ws` for a command started in `start`.
-///
-/// The files are read, the kernel plans, and the tools the plan names are
-/// resolved against their sources; the rest of the lock is carried as it
-/// was read. Under [`Mode::Write`] the result is written when it differs
-/// from the file, through `gripsack.lock.tmp` and a rename, under the
-/// workspace's lock. Every tool that cannot be resolved is in the report,
-/// and then nothing is written.
-pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
-    ws: &Workspace<F::Dir>,
-    start: &Path,
-    request: &Request,
-    mode: Mode,
-    caps: &LockCaps<'_, F, N, S, P, L>,
-    sources: &mut Sources,
-) -> Result<(Outcome, Loaded), Report> {
-    match (mode, request) {
-        (Mode::Locked, _) => {
-            let loaded = ensure_locked(caps.fs, ws, start, request, sources)?;
-            return Ok((Outcome::default(), loaded));
-        }
-        (Mode::Check, Request::Complete) => {
-            let loaded = load(caps.fs, ws, start, sources)?;
-            let changed = !settled(&plan_of(&loaded, request)?);
-            return Ok((
-                Outcome {
-                    changed,
-                    ..Outcome::default()
-                },
-                loaded,
-            ));
-        }
-        (Mode::Check | Mode::Write, _) => {}
-    }
-    let _held = workspace_lock(&ws.path)
-        .and_then(|name| caps.locks.exclusive(&name))
+/// Acquire the exclusive workspace lock that serializes edits to `ws`.
+pub(crate) fn lock_workspace<L: Locks>(
+    ws: &Path,
+    state_path: &Path,
+    locks: &L,
+) -> Result<L::Guard, Report> {
+    workspace_lock(ws)
+        .and_then(|name| locks.exclusive(&name))
         .map_err(|error| {
             Report::one(
                 Diagnostic::new(
                     Code::StateDirectory,
                     format!(
                         "the workspace's lock in `{}` cannot be taken: {error}",
-                        caps.state.path().join("locks").display()
+                        state_path.join("locks").display()
                     ),
                 )
                 .help("check the state directory's mode and run the command again"),
             )
-        })?;
-    let mut loaded = load(caps.fs, ws, start, sources)?;
-    let plan = plan_of(&loaded, request)?;
+        })
+}
+
+/// Resolve an in-memory `(Manifest, Lock)` pair without writing `gripsack.lock`.
+/// Caller must hold the workspace lock.
+pub(crate) fn resolve_loaded<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
+    ws: &Workspace<F::Dir>,
+    loaded: &Loaded,
+    request: &Request,
+    caps: &LockCaps<'_, F, N, S, P, L>,
+) -> Result<(Outcome, Lock, String), Report> {
+    let plan = plan_of(loaded, request)?;
     if settled(&plan) {
-        return Ok((Outcome::default(), loaded));
+        let text = loaded
+            .lock_text
+            .clone()
+            .unwrap_or_else(|| lockfile::write(&loaded.lock));
+        return Ok((Outcome::default(), loaded.lock.clone(), text));
     }
     // Recovery and GC sweep staging under the exclusive store lock. Keep
     // the shared guard until all workers have been joined and the lock written.
@@ -657,6 +656,46 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     };
     let text = lockfile::write(&result);
     outcome.changed = loaded.lock_text.as_deref() != Some(text.as_str());
+    Ok((outcome, result, text))
+}
+
+/// Complete or update the lock of `ws` for a command started in `start`.
+///
+/// The files are read, the kernel plans, and the tools the plan names are
+/// resolved against their sources; the rest of the lock is carried as it
+/// was read. Under [`Mode::Write`] the result is written when it differs
+/// from the file, through `gripsack.lock.tmp` and a rename, under the
+/// workspace's lock. Every tool that cannot be resolved is in the report,
+/// and then nothing is written.
+pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
+    ws: &Workspace<F::Dir>,
+    start: &Path,
+    request: &Request,
+    mode: Mode,
+    caps: &LockCaps<'_, F, N, S, P, L>,
+    sources: &mut Sources,
+) -> Result<(Outcome, Loaded), Report> {
+    match (mode, request) {
+        (Mode::Locked, _) => {
+            let loaded = ensure_locked(caps.fs, ws, start, request, sources)?;
+            return Ok((Outcome::default(), loaded));
+        }
+        (Mode::Check, Request::Complete) => {
+            let loaded = load(caps.fs, ws, start, sources)?;
+            let changed = !settled(&plan_of(&loaded, request)?);
+            return Ok((
+                Outcome {
+                    changed,
+                    ..Outcome::default()
+                },
+                loaded,
+            ));
+        }
+        (Mode::Check | Mode::Write, _) => {}
+    }
+    let _held = lock_workspace(&ws.path, caps.state.path(), caps.locks)?;
+    let mut loaded = load(caps.fs, ws, start, sources)?;
+    let (mut outcome, result, text) = resolve_loaded(ws, &loaded, request, caps)?;
     if mode == Mode::Write && outcome.changed {
         write(caps.fs, &ws.dir, &text).map_err(|error| {
             Report::one(
@@ -694,7 +733,7 @@ const TEMPORARY: &str = "gripsack.lock.tmp";
 
 /// Write the lock: a temporary file beside it, synced, then renamed over
 /// it, so a reader sees the old lock or the new one and never a part.
-fn write<F: Fs>(fs: &F, dir: &F::Dir, text: &str) -> io::Result<()> {
+pub(crate) fn write<F: Fs>(fs: &F, dir: &F::Dir, text: &str) -> io::Result<()> {
     let temporary = Name::new(TEMPORARY)?;
     match fs.unlink(dir, &temporary) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),

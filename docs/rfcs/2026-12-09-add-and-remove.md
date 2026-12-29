@@ -2,7 +2,7 @@
 rfc: "2026-12-09-add-and-remove"
 title: "grip add and grip remove edit the file as you would have typed it"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [Claude Fable 5.2]
 created: 2026-12-09
 updated: 2026-12-29

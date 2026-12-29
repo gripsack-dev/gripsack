@@ -1,0 +1,5 @@
+[tools]
+bat = "github:sharkdp/bat"
+
+[env]
+BAT_DIR = { tool = "bat" }

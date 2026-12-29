@@ -83,6 +83,11 @@ impl Table {
         self.entries.iter().any(|entry| entry.key.value == key)
     }
 
+    /// The entries still in the table, in the order written.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
     /// What no one took, in the order written.
     pub fn into_entries(self) -> Vec<Entry> {
         self.entries

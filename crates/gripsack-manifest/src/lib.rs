@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod diag;
+pub mod edit;
 pub mod home;
 pub mod layers;
 pub mod lock;

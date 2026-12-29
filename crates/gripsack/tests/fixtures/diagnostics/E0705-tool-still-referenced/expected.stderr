@@ -1,0 +1,9 @@
+error[E0705]: tool `bat` is still referenced in `gripsack.toml`
+ --> gripsack.toml:5:20
+  |
+5 | BAT_DIR = { tool = "bat" }
+  |                    ^^^^^
+  |                    |
+  |                    referenced by `[env]` variable `BAT_DIR`
+  |
+  = help: remove those references first, then run `grip remove bat`

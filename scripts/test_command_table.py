@@ -34,6 +34,7 @@ def rows(text: str, heading: str) -> list[list[str]]:
 
 
 SHIPPED_RELEASES = {"1.0.0", "1.2.0"}
+SHIPPED_COMMANDS = {"add", "remove"}
 
 
 def rfc_commands() -> tuple[dict[str, str], list[str]]:
@@ -44,7 +45,7 @@ def rfc_commands() -> tuple[dict[str, str], list[str]]:
     for synopses, _, release in table:
         for synopsis in re.findall(r"`grip ([^`]+)`", synopses):
             name = synopsis.split()[0]
-            if release in SHIPPED_RELEASES:
+            if release in SHIPPED_RELEASES or name in SHIPPED_COMMANDS:
                 now[name] = synopsis
             else:
                 later.append(name)

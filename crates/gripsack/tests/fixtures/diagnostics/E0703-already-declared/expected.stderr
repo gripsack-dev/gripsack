@@ -1,0 +1,9 @@
+error[E0703]: tool `bat` is already declared in `[tools]` with a different source
+ --> gripsack.toml:2:7
+  |
+2 | bat = "github:sharkdp/bat"
+  |       ^^^^^^^^^^^^^^^^^^^^
+  |       |
+  |       already declared here
+  |
+  = help: pass `--name NAME` to add it under another name, or run `grip remove bat` first

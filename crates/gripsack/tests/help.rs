@@ -81,19 +81,18 @@ fn snapshots() {
 #[test]
 fn reserved_names_are_not_listed() {
     let commands = listed(&help(&["--help"]));
-    for name in ["add", "remove", "adopt"] {
-        assert!(!commands.iter().any(|command| command == name), "{name}");
-        let output = Command::new(env!("CARGO_BIN_EXE_grip"))
-            .args([name, "x", "-e", "y", "--anything"])
-            .output()
-            .unwrap();
-        assert_eq!(output.status.code(), Some(2), "{name}");
-        let stderr = String::from_utf8(output.stderr).unwrap();
-        assert!(
-            stderr.starts_with(&format!(
-                "error[E0701]: `grip {name}` is reserved and not in this release\n"
-            )),
-            "{stderr}"
-        );
-    }
+    let name = "adopt";
+    assert!(!commands.iter().any(|command| command == name), "{name}");
+    let output = Command::new(env!("CARGO_BIN_EXE_grip"))
+        .args([name, "x", "-e", "y", "--anything"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2), "{name}");
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.starts_with(&format!(
+            "error[E0701]: `grip {name}` is reserved and not in this release\n"
+        )),
+        "{stderr}"
+    );
 }

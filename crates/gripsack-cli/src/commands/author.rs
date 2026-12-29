@@ -1,0 +1,242 @@
+//! Spec: docs/spec/authoring.md
+//!
+//! `grip add` and `grip remove`: validate command-line arguments, check
+//! `--locked`, hand the edit and lock completion to [`gripsack_engine::author`],
+//! and format the `Added` / `Removed` lines.
+
+use super::lock::{machine_mirrors, no_state, short, verb};
+use super::{Caps, Told, selected};
+use crate::exit::Outcome;
+use crate::output::Output;
+use crate::render::Palette;
+use gripsack_engine::author;
+use gripsack_engine::env;
+use gripsack_engine::fetch::limits::FetchLimits;
+use gripsack_engine::lock::driver::{Line, LockCaps};
+use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
+use gripsack_engine::progress::Progress;
+use gripsack_engine::state;
+use gripsack_engine::workspace;
+use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_manifest::edit::{self, ParsedSpec};
+use std::time::Duration;
+
+const REQUEST_TIME: Duration = Duration::from_secs(600);
+
+/// `grip add SPEC… [-e ENV] [--name NAME]`.
+///
+/// # Errors
+///
+/// `E0220` under `--locked`, `E0402` for an invalid `-e ENV`, `E0702` for an
+/// invalid `SPEC` or `--name` with multiple specs, or whatever
+/// [`gripsack_engine::author::add`] refuses.
+pub(super) fn add<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    caps: &Caps<'_, F, N, P, S, L>,
+    told: &Told,
+    env_arg: Option<&str>,
+    explicit_name: Option<&str>,
+    raw_specs: &[String],
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    if told.locked {
+        return Err(Report::one(
+            Diagnostic::new(
+                Code::LockNotSettled,
+                "`grip add` cannot edit `gripsack.toml` and `gripsack.lock` under `--locked`",
+            )
+            .help("drop `--locked` to add the tool and complete the lock"),
+        ));
+    }
+    if explicit_name.is_some() && raw_specs.len() > 1 {
+        return Err(Report::one(
+            Diagnostic::new(
+                Code::InvalidToolSpec,
+                "`--name` can only be used with a single tool specification",
+            )
+            .help("add one tool at a time when naming it with `--name NAME`"),
+        ));
+    }
+    let env_name = selected(env_arg).map_err(Report::one)?;
+
+    let mut parsed: Vec<ParsedSpec> = Vec::with_capacity(raw_specs.len());
+    let mut spec_errors: Vec<Diagnostic> = Vec::new();
+    for raw in raw_specs {
+        match edit::parse_spec(raw, explicit_name) {
+            Ok(spec) => parsed.push(spec),
+            Err(diag) => spec_errors.push(diag),
+        }
+    }
+    if let Some(report) = Report::in_order(spec_errors) {
+        return Err(report);
+    }
+
+    let start = told.start.as_path();
+    let found = workspace::discover(caps.fs, caps.host, start, told.scope)?;
+    let (Some(location), Some(state_locks)) = (state::location(caps.host), &caps.state) else {
+        return Err(no_state(
+            &"neither `GRIPSACK_HOME` nor `HOME` is an absolute path",
+        ));
+    };
+    let opened_state = env::open_state(caps.fs, &location).map_err(|error| {
+        if let env::EnvError::State(st) = &error {
+            if let Some(report) = super::marker_report(st) {
+                return report;
+            }
+            if st.chmod().is_some() {
+                return super::opened(&error);
+            }
+        }
+        no_state(&error)
+    })?;
+    let mirrors = machine_mirrors(caps.fs, caps.host)?;
+
+    let lock_caps = LockCaps {
+        progress: Progress::default(),
+        fs: caps.fs,
+        net: caps.net,
+        spawn: caps.spawn,
+        helper: caps.helper,
+        spool: caps.spool,
+        locks: state_locks.locks,
+        host: caps.host,
+        network: caps.network,
+        state: &opened_state,
+        mirrors: &mirrors,
+        limits: FetchLimits::default(),
+        time: REQUEST_TIME,
+    };
+    let outcome = author::add(
+        &found,
+        start,
+        env_name.as_ref(),
+        &parsed,
+        &lock_caps,
+        out.sources(),
+    )?;
+
+    let palette = out.palette();
+    for (idx, resolved) in outcome.resolved.iter().enumerate() {
+        let is_repin = outcome.repinned.contains(&resolved.name);
+        let note_new_env = outcome.created_env && idx == 0;
+        out.say(&format_added_line(
+            resolved,
+            palette,
+            is_repin,
+            note_new_env,
+        ));
+    }
+    out.diagnostics(&outcome.warnings);
+    if found.kind == workspace::Kind::Home {
+        out.say("run `grip apply` to deploy\n");
+    }
+    Ok(Outcome::Done)
+}
+
+/// `grip remove NAME…`.
+///
+/// # Errors
+///
+/// `E0220` under `--locked`, or whatever [`gripsack_engine::author::remove`] refuses.
+pub(super) fn remove<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    caps: &Caps<'_, F, N, P, S, L>,
+    told: &Told,
+    names: &[String],
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    if told.locked {
+        return Err(Report::one(
+            Diagnostic::new(
+                Code::LockNotSettled,
+                "`grip remove` cannot edit `gripsack.toml` and `gripsack.lock` under `--locked`",
+            )
+            .help("drop `--locked` to remove the tool and update the lock"),
+        ));
+    }
+    let start = told.start.as_path();
+    let found = workspace::discover(caps.fs, caps.host, start, told.scope)?;
+    let (Some(location), Some(state_locks)) = (state::location(caps.host), &caps.state) else {
+        return Err(no_state(
+            &"neither `GRIPSACK_HOME` nor `HOME` is an absolute path",
+        ));
+    };
+    let opened_state = env::open_state(caps.fs, &location).map_err(|error| {
+        if let env::EnvError::State(st) = &error {
+            if let Some(report) = super::marker_report(st) {
+                return report;
+            }
+            if st.chmod().is_some() {
+                return super::opened(&error);
+            }
+        }
+        no_state(&error)
+    })?;
+    let mirrors = machine_mirrors(caps.fs, caps.host)?;
+
+    let lock_caps = LockCaps {
+        progress: Progress::default(),
+        fs: caps.fs,
+        net: caps.net,
+        spawn: caps.spawn,
+        helper: caps.helper,
+        spool: caps.spool,
+        locks: state_locks.locks,
+        host: caps.host,
+        network: caps.network,
+        state: &opened_state,
+        mirrors: &mirrors,
+        limits: FetchLimits::default(),
+        time: REQUEST_TIME,
+    };
+    let outcome = author::remove(&found, start, names, &lock_caps, out.sources())?;
+
+    let palette = out.palette();
+    for name in &outcome.removed {
+        out.say(&format!(
+            "{} {}\n",
+            verb(palette, "Removed"),
+            palette.bold(name.as_str())
+        ));
+    }
+    if found.kind == workspace::Kind::Home {
+        out.say("run `grip apply` to deploy\n");
+    }
+    Ok(Outcome::Done)
+}
+
+fn format_added_line(
+    resolved: &Line,
+    palette: Palette,
+    is_repin: bool,
+    note_new_env: bool,
+) -> String {
+    let name = palette.bold(resolved.name.as_str());
+    let version = short(&resolved.version);
+    let commands: Vec<&str> = resolved.commands.iter().map(|c| c.as_str()).collect();
+    if is_repin
+        && let Some(old) = &resolved.moved_from
+        && old != &resolved.version
+    {
+        return format!(
+            "{} {name} {} → {version}\n",
+            verb(palette, "Updated"),
+            short(old)
+        );
+    }
+    let word = if is_repin { "Updated" } else { "Added" };
+    let mut text = format!("{} {name}", verb(palette, word));
+    if !version.is_empty() {
+        text.push(' ');
+        text.push_str(version);
+    }
+    if !resolved.detail.is_empty() {
+        text.push_str(&format!(" ({})", resolved.detail));
+    }
+    if !commands.is_empty() {
+        text.push_str(&format!("   {}", commands.join(", ")));
+    }
+    if note_new_env {
+        text.push_str(" (new environment)");
+    }
+    text.push('\n');
+    text
+}

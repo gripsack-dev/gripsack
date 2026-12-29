@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0703","severity":"error","message":"tool `bat` is already declared in `[tools]` with a different source","file":"gripsack.toml","start":14,"end":34,"line":2,"column":7,"notes":[],"help":"pass `--name NAME` to add it under another name, or run `grip remove bat` first"}]}

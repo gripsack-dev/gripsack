@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0702","severity":"error","message":"`url:https://example.org/tool.tar.gz` has no derived tool name","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"pass `--name NAME` to name a `url:` tool"}]}

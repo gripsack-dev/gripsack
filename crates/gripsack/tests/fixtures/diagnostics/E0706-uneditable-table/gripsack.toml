@@ -1,0 +1,1 @@
+tools = { rg = "github:BurntSushi/ripgrep" }

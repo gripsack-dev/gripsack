@@ -6,6 +6,11 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **`grip add` and `grip remove`** (#486, #800, RFC `2026-12-09-add-and-remove`):
+  - `grip add SPEC… [-e ENV] [--name NAME]` appends short-form declarations to `[tools]` or `[environments.ENV.tools]` (creating missing tables and noting `(new environment)`), preserving comments, ordering, and `=` column alignment without re-serialising `gripsack.toml`, then completes `gripsack.lock` in memory and writes both files only after every check succeeds (`E0702`, `E0703`, `E0706`, `E0220` under `--locked`).
+  - Re-running `grip add` for a tool already declared in the same table with the same source performs an in-place re-pin (`#800`) and verifies every `{ tool, path }` reference in `[files]`, `[env]`, and `[hooks]` against the newly locked tree (`E0126` with neither file written on mismatch).
+  - `grip remove NAME…` deletes declarations (including `[tools.NAME]` sub-tables, keeping empty table headers) and drops lock blocks, refusing unknown tools with did-you-mean help (`E0704`) and tools still referenced by `[files]`, `[env]`, `[hooks]` (`env`, `inputs`, or `#!/usr/bin/env NAME`), or launchers (`E0705`).
+
 - **Opt-in stable project tool links (`tool_paths = true`)** (#687, RFC `2026-12-07-project-tool-paths`):
   - Projects may set top-level `tool_paths = true` (refused in the home workspace with `E0134`) so `sync`, `run`, and `shell` atomically maintain `.gripsack/tools/NAME` (default) and `.gripsack/environments/ENV/tools/NAME` (named environments) for every tool in the environment including `bin = []` library tools.
   - Backed by Lean-proved Ring 0 `gripsack_kernel::view::decide` (`VIEW-1`): equal identity performs zero writes, unowned/foreign `.gripsack` paths are refused (`E0501`) untouched, switching pins the union of old and new closures in `roots/projects/HASH` before renaming `$GRIPSACK_HOME/views/HASH`, and old-only pins are narrowed only after the pointer is synced.

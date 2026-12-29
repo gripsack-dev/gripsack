@@ -7,6 +7,7 @@
 //! `gc` is in [`gc`]; `generations` and `status` are in [`state`] and
 //! `doctor` in [`doctor`]. The reserved commands answer `E0701`.
 
+mod author;
 mod deploy;
 mod doctor;
 mod env;
@@ -41,7 +42,6 @@ struct Later {
     until: &'static str,
 }
 
-const EDIT: &str = "edit `[tools]` in `gripsack.toml` and run `grip lock`";
 const ADOPT: &str = "copy the file into `home/` and run `grip apply --take-over PATH`";
 const UNRELEASED: &str =
     "a release candidate or a build from source can lack a command of its release";
@@ -196,8 +196,8 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         | Command::Status { .. }
         | Command::Gc { .. }
         | Command::Doctor { .. }
-        | Command::Add(_)
-        | Command::Remove(_)
+        | Command::Add { .. }
+        | Command::Remove { .. }
         | Command::Adopt(_)
         | Command::Env { .. }
         | Command::Hook { .. }) => command,
@@ -261,8 +261,12 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                 out,
             );
         }
-        Command::Add(_) => reserved("add", EDIT),
-        Command::Remove(_) => reserved("remove", EDIT),
+        Command::Add { env, name, specs } => {
+            return author::add(caps, told, env.env.as_deref(), name.as_deref(), &specs, out);
+        }
+        Command::Remove { names } => {
+            return author::remove(caps, told, &names, out);
+        }
         Command::Adopt(_) => reserved("adopt", ADOPT),
         Command::Env {
             env: selected,
