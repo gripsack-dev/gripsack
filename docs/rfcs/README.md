@@ -60,7 +60,7 @@ Creation order; new proposals use `—` in the Legacy column.
 | <a id="legacy-0012"></a>0012 | [Core-driven linting and managed plugin executables](2026-08-26-linters-in-core.md) | accepted | removed | [#262](https://github.com/gripsack-dev/gripsack/issues/262) |
 | <a id="legacy-0013"></a>0013 | [Constrained TypeScript evaluation and explicit trust](2026-08-28-constrained-evaluation.md) | accepted | partial | [#263](https://github.com/gripsack-dev/gripsack/issues/263) |
 | <a id="legacy-0014"></a>0014 | [Content-addressed fetches and input-addressed builds](2026-08-28-content-addressed-fetches.md) | accepted | complete | [#264](https://github.com/gripsack-dev/gripsack/issues/264) |
-| <a id="legacy-0015"></a>0015 | [Reversible adoption of existing dotfiles](2026-08-29-grip-adopt.md) | accepted | complete | [#265](https://github.com/gripsack-dev/gripsack/issues/265) |
+| <a id="legacy-0015"></a>0015 | [Reversible adoption of existing dotfiles](2026-08-29-grip-adopt.md) | superseded | removed | [#265](https://github.com/gripsack-dev/gripsack/issues/265) |
 | <a id="legacy-0016"></a>0016 | [Platform selectors, floating Git pins and read-only payloads](2026-08-29-platform-facts-floating-git-readonly-store.md) | accepted | complete | [#266](https://github.com/gripsack-dev/gripsack/issues/266) |
 | <a id="legacy-0017"></a>0017 | [Repeatable hardening and fuzzing rounds](2026-09-02-hardening-fuzzing-playbook.md) | accepted | complete | [#267](https://github.com/gripsack-dev/gripsack/issues/267) |
 | <a id="legacy-0018"></a>0018 | [0.17.14 migration and runtime review response](2026-09-02-critique-response-0-17-14.md) | accepted | complete | [#268](https://github.com/gripsack-dev/gripsack/issues/268) |
@@ -115,6 +115,12 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [Deploy a link to an unmanaged absolute path](2026-12-05-external-symlink.md) | accepted | complete | [#613](https://github.com/gripsack-dev/gripsack/issues/613) |
 | — | [State the glibc of the machines that apply an environment](2026-12-06-environment-glibc.md) | accepted | complete | [#632](https://github.com/gripsack-dev/gripsack/issues/632) |
 | — | [One url: tool made of several downloads](2026-12-06-url-tool-parts.md) | accepted | complete | [#633](https://github.com/gripsack-dev/gripsack/issues/633) |
+| — | [Name tool trees from project files and environments](2026-12-07-project-tool-paths.md) | accepted | not-started | [#687](https://github.com/gripsack-dev/gripsack/issues/687) |
+| — | [grip add and grip remove edit the file as you would have typed it](2026-12-09-add-and-remove.md) | accepted | not-started | [#486](https://github.com/gripsack-dev/gripsack/issues/486) |
+| — | [grip adopt copies a home file into the workspace and leaves the apply to you](2026-12-09-adopt-into-home.md) | accepted | not-started | [#487](https://github.com/gripsack-dev/gripsack/issues/487) |
+| — | [An [env] value can name a path inside a tool](2026-12-09-env-tool-paths.md) | accepted | not-started | [#539](https://github.com/gripsack-dev/gripsack/issues/539) |
+| — | [One exclude list for every [files] tree](2026-12-09-shared-exclude.md) | accepted | not-started | [#713](https://github.com/gripsack-dev/gripsack/issues/713) |
+| — | [A [files] entry can copy out of a tool's tree](2026-12-09-tool-copy.md) | accepted | not-started | [#711](https://github.com/gripsack-dev/gripsack/issues/711) |
 | — | [Fewer barriers in a changed apply: look up before staging, sync each directory once, seal before naming](2026-12-11-apply-barriers.md) | accepted | complete | [#649](https://github.com/gripsack-dev/gripsack/issues/649), [#650](https://github.com/gripsack-dev/gripsack/issues/650), [#646](https://github.com/gripsack-dev/gripsack/issues/646) |
 | — | [Record a switch's working names once, in its pending record](2026-12-11-converge-work-slots.md) | accepted | complete | [#777](https://github.com/gripsack-dev/gripsack/issues/777) |
 | — | [Plan says why: reasons for a generation, content behind links, and a rollback preview](2026-12-18-plan-reasons-and-rollback-preview.md) | accepted | not-started | [#793](https://github.com/gripsack-dev/gripsack/issues/793), [#794](https://github.com/gripsack-dev/gripsack/issues/794) |
