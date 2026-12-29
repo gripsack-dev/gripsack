@@ -122,6 +122,22 @@ fn diagnostic(finding: &Finding, checkup: &Checkup) -> Diagnostic {
             ),
         )
         .help("run `grip doctor --repair`; a deployed tree is replaced only with verified bytes, and the only copy of a displaced file is kept"),
+        Finding::CorruptPrefix {
+            object,
+            expected,
+            actual,
+        } => {
+            let message = match expected {
+                Some(expected) => format!(
+                    "Conda prefix `store/{object}` differs from what was assembled: expected {expected}, found {actual}"
+                ),
+                None => format!(
+                    "Conda prefix `store/{object}` has an unreadable or invalid tree record (`conda-meta/gripsack-tree`); its tree is {actual}"
+                ),
+            };
+            Diagnostic::new(Code::CorruptObject, message)
+                .help("run `grip doctor --repair` to assemble it again from its packages")
+        }
     }
 }
 
@@ -195,7 +211,7 @@ fn doctor_json(
 ) -> String {
     let Some(checkup) = checkup else {
         return format!(
-            "{{\"format\":1,\"state\":{},\"exists\":{exists},\"store\":{store},\"repair\":{repair},\"generations\":0,\"records\":0,\"hashed\":0,\"prefixes\":0,\"findings\":0,\"left\":[],\"unheld\":[],\"repaired\":null}}",
+            "{{\"format\":1,\"state\":{},\"exists\":{exists},\"store\":{store},\"repair\":{repair},\"generations\":0,\"records\":0,\"hashed\":0,\"prefixes_verified\":0,\"prefixes\":0,\"findings\":0,\"left\":[],\"unheld\":[],\"repaired\":null}}",
             render::quoted(&state_path.to_string_lossy()),
         );
     };
@@ -293,11 +309,12 @@ fn doctor_json(
         }
     };
     format!(
-        "{{\"format\":1,\"state\":{},\"exists\":true,\"store\":{store},\"repair\":{repair},\"generations\":{},\"records\":{},\"hashed\":{},\"prefixes\":{},\"findings\":{},\"left\":[{}],\"unheld\":[{}],\"repaired\":{repaired_json}}}",
+        "{{\"format\":1,\"state\":{},\"exists\":true,\"store\":{store},\"repair\":{repair},\"generations\":{},\"records\":{},\"hashed\":{},\"prefixes_verified\":{},\"prefixes\":{},\"findings\":{},\"left\":[{}],\"unheld\":[{}],\"repaired\":{repaired_json}}}",
         render::quoted(&checkup.path.to_string_lossy()),
         checkup.generations,
         checkup.records,
         checkup.hashed,
+        checkup.prefixes_verified,
         checkup.prefixes,
         checkup.findings.len(),
         left.join(","),
@@ -322,11 +339,29 @@ fn said(checkup: &Checkup, store: bool, out: &mut Output<'_>) {
         count(checkup.records, "record"),
     ];
     if store {
+        let prefix_count = |n: usize| {
+            if n == 1 {
+                String::from("1 Conda prefix")
+            } else {
+                format!("{n} Conda prefixes")
+            }
+        };
         parts.push(format!("{} hashed", count(checkup.hashed, "object")));
-        if checkup.prefixes > 0 {
+        if checkup.prefixes_verified > 0 {
             parts.push(format!(
-                "{} not hashed: a prefix has no recorded tree",
-                count(checkup.prefixes, "Conda prefix")
+                "{} verified",
+                prefix_count(checkup.prefixes_verified)
+            ));
+        }
+        if checkup.prefixes > 0 {
+            let verb = if checkup.prefixes == 1 {
+                "has no record and was not hashed"
+            } else {
+                "have no record and were not hashed"
+            };
+            parts.push(format!(
+                "{} built before 1.7 {verb}",
+                prefix_count(checkup.prefixes)
             ));
         }
     }
@@ -524,6 +559,10 @@ pub(super) fn doctor<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             Finding::Corrupt { object, area, .. } => {
                 !repaired.removed.contains(&(*object, *area))
                     && !repaired.replaced.contains(&(*object, *area))
+            }
+            Finding::CorruptPrefix { object, .. } => {
+                !repaired.removed.contains(&(*object, Area::Shared))
+                    && !repaired.replaced.contains(&(*object, Area::Shared))
             }
             Finding::Mode { .. }
             | Finding::Manifest { .. }

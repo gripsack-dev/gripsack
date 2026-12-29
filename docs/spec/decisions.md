@@ -394,7 +394,7 @@ Format: **Context**, **Decision**, **Rejected** (and why), in at most ten lines.
 - **`doctor`:** each finding is a diagnostic and any finding exits 2.
   - The codes: `E0502` for the format marker, `E0509` for modes (D-0074 applied to every listed directory, generation trees and `roots/*` included), `E0602` for manifests, `E0603` for roots, `E0508` for a missing generation or record object, and, under `--store`, `E0601` for an object that no longer matches its digest.
   - Leftovers and roots naming missing objects are reported on stderr, never removed, and do not fail the command.
-  - A Conda package object is checked against the tree its prefix records; a prefix itself is not hashed.
+  - A Conda package object is checked against the tree its prefix records; a recorded Conda prefix is checked (excluding `conda-meta/gripsack-tree`) against `conda-meta/gripsack-tree` (amended 2026-12-29 by [RFC 2026-12-09-conda-prefix-record](../rfcs/2026-12-09-conda-prefix-record.md), #709); unrecorded pre-1.7 prefixes are counted without failing.
 - **`doctor --repair`:** under both locks held exclusively, it removes corrupt objects the gc way (rename into `staging/`, then sweep). It keeps, and reports, the only copy of a user's file (GC-6's principle) and any non-tool object of the current or pending generation, until `apply` can restore one ([#575](https://github.com/gripsack-dev/gripsack/issues/575)). A tool's tree is removed, because `sync` fetches it again.
 
 **Rejected.** Refusing `--repair` in 1.0.0: the RFC gives it to 1.0.0, and one corrupt object must not block repairing another (#489).

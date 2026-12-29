@@ -19,7 +19,7 @@ use super::{EnvError, SyncCaps};
 use crate::fetch::FetchCaps;
 use crate::fetch::bearer::token_help;
 use crate::fetch::conda::records::LockedPackage;
-use crate::fetch::conda::tool::{CondaCaps, ensure_prefix};
+use crate::fetch::conda::tool::{CondaCaps, ensure_prefix, rebuild_prefix};
 use crate::fetch::download::Fetch;
 use crate::fetch::mirrors;
 use crate::fetch::parts::PartFetch;
@@ -459,8 +459,8 @@ fn checkout_sealed<F: Fs, N, P, L, S: Spawn>(
         .map_err(|error| refused(error.through(via.as_ref())))
 }
 
-/// Build a fresh candidate for a deployed tool. Conda prefixes have no
-/// recorded tree to verify and path tools are live references, not objects.
+/// Build a fresh candidate for a deployed tool, including a recorded Conda
+/// prefix (`#709`). `path:` tools are live references, not store objects.
 pub fn replacement<F: Fs, N: Net, P: Spool, L, S: Spawn>(
     tool: &ResolvedTool,
     caps: &SyncCaps<'_, F, N, P, L, S>,
@@ -518,7 +518,41 @@ pub fn replacement<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                 source: Box::new(source),
             })
         }
-        Bring::Conda(_) | Bring::Nothing => Ok(None),
+        Bring::Conda(packages) => {
+            let locked: Vec<LockedPackage> = packages
+                .iter()
+                .map(|package| LockedPackage {
+                    name: package.name.clone(),
+                    version: package.version.clone(),
+                    build: package.build.clone(),
+                    url: package.url.as_str().to_owned(),
+                    sha256: Sha256::from_bytes(*package.sha256.as_bytes()),
+                })
+                .collect();
+            let conda_caps = CondaCaps {
+                task: caps.progress.task(tool.name.as_str()),
+                fetch: FetchCaps {
+                    fs: caps.fs,
+                    net: caps.net,
+                    spool: caps.spool,
+                    home: caps.state.home(),
+                    limits: caps.limits,
+                    time: caps.time,
+                    mirrors: caps.mirrors,
+                },
+                helper: caps.helper,
+                host: caps.host,
+                network: caps.network,
+                state: caps.state.path(),
+            };
+            rebuild_prefix(&locked, None, &conda_caps)
+                .map(Some)
+                .map_err(|source| EnvError::Conda {
+                    tool: tool.name.to_string(),
+                    source: Box::new(source),
+                })
+        }
+        Bring::Nothing => Ok(None),
     }
 }
 

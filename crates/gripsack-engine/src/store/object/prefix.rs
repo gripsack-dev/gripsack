@@ -146,7 +146,12 @@ fn flush_dirs<F: Fs>(fs: &F, pending: &mut Vec<F::Dir>) -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn seal<F: Fs>(fs: &F, root: &F::Dir, aliases: &Aliases) -> Result<Sha256, StoreError> {
+pub(super) fn seal<F: Fs>(
+    fs: &F,
+    root: &F::Dir,
+    tree_digest: Sha256,
+    aliases: &Aliases,
+) -> Result<Sha256, StoreError> {
     let mut paths = Vec::new();
     let tree = observe(fs, root, &mut Vec::new(), &mut paths, aliases)?;
     let batch_limit = fs.sync_batch_limit().max(1);
@@ -170,7 +175,7 @@ pub(super) fn seal<F: Fs>(fs: &F, root: &F::Dir, aliases: &Aliases) -> Result<Sh
             Steps::One(Command::Publish) => {
                 flush_files(fs, &mut pending_files)?;
                 flush_dirs(fs, &mut pending_dirs)?;
-                return Ok(Sha256::from_bytes([0u8; 32])); // permits the existing Sealed → place protocol
+                return Ok(tree_digest);
             }
             Steps::One(Command::HardenFile(id)) => {
                 flush_dirs(fs, &mut pending_dirs)?;

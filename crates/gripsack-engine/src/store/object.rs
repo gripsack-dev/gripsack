@@ -563,11 +563,13 @@ pub(crate) fn seal_with_digest<F: Fs>(
     Ok(seal_hardened(staged, digest))
 }
 
-/// No admitted link: harden without hashing the entire multi-GiB prefix tree
-/// (whose digest `publish_prefix` discards; `#864`). Otherwise interpret the
-/// proved prefix barrier plan over the final stage.
+/// Harden a staged Conda prefix whose content tree digest (excluding
+/// `conda-meta/gripsack-tree`) was computed into `tree_digest` (`#709`).
+/// When no package links are admitted, hardens directly; otherwise interprets
+/// the proved prefix barrier plan over the final stage.
 pub(crate) fn seal_prefix<F: Fs>(
     staged: Staged<F::Dir>,
+    tree_digest: Sha256,
     aliases: &Aliases,
     home: &Home<F::Dir>,
     fs: &F,
@@ -576,10 +578,10 @@ pub(crate) fn seal_prefix<F: Fs>(
         (|| -> Result<Sha256, StoreError> {
             harden(fs, &staged.root)?;
             fs.sync_dir(&staged.root)?;
-            Ok(Sha256::from_bytes([0u8; 32]))
+            Ok(tree_digest)
         })()
     } else {
-        prefix::seal(fs, &staged.root, aliases)
+        prefix::seal(fs, &staged.root, tree_digest, aliases)
     };
     finish_seal(staged, result, home, fs)
 }
@@ -960,6 +962,23 @@ impl<G> RepairGuard<G> {
         home: &Home<F::Dir>,
         fs: &F,
     ) -> Result<bool, StoreError> {
+        self.replace_named(expected, expected, candidate, area, home, fs)
+    }
+
+    /// Exchange the store entry named `target` only when `candidate`'s sealed
+    /// tree digest equals `expected` (`STORE-15`, `#709`). For content-addressed
+    /// trees `target == expected`; for an input-addressed Conda prefix `target`
+    /// is the prefix digest and `expected` is the tree digest recorded in
+    /// `conda-meta/gripsack-tree`.
+    pub fn replace_named<F: Fs>(
+        &self,
+        target: Sha256,
+        expected: Sha256,
+        candidate: Option<Sealed<F::Dir>>,
+        area: Area,
+        home: &Home<F::Dir>,
+        fs: &F,
+    ) -> Result<bool, StoreError> {
         let digest = |sha: Sha256| Digest::from_bytes(*sha.as_bytes());
         let facts = repair::RepairFacts {
             is_private: false,
@@ -983,12 +1002,12 @@ impl<G> RepairGuard<G> {
                     fs.sync_dir(from)?;
                     reserved.name
                 };
-                let target = expected.name()?;
+                let target_name = target.name()?;
                 let mut slots = Slots::new();
                 let root_slot = slots.push_dir(root)?;
                 let cand_slot = slots.push_dir(&staged.root)?;
                 let sibling_slot = slots.push_name(sibling)?;
-                let target_slot = slots.push_name(target)?;
+                let target_slot = slots.push_name(target_name)?;
                 let ops =
                     fs_plan::repair_exchange_plan(root_slot, cand_slot, sibling_slot, target_slot);
                 fs_exec::run(fs, &ops, &[root_slot], &mut slots)?;

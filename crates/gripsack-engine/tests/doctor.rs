@@ -10,7 +10,7 @@
 
 mod support;
 
-use gripsack_engine::port::{Fs, MemFs, MemLocks, Permissions};
+use gripsack_engine::port::{Fs, FsRead, MemFs, MemLocks, Permissions};
 use gripsack_engine::store::verify::{self, Checkup, Finding, Kept, Left};
 use gripsack_engine::store::{Area, Sha256};
 use gripsack_kernel::repair::ExchangeRefusal;
@@ -548,4 +548,226 @@ fn repair_is_scoped_per_object_with_non_current_missing_generation() {
             object: old,
         }]
     );
+}
+
+/// Build a real Conda prefix in `fs` from one published Package object with a
+/// relocated script and a regular data file, returning `(prefix_digest, package_archive)`.
+fn build_recorded_prefix(fs: &MemFs) -> (Sha256, Sha256) {
+    use gripsack_engine::fetch::conda::prefix::{self, Part, PrefixCaps};
+    use gripsack_engine::store::object::{self, Hashed};
+
+    let st = state(fs).unwrap();
+    let home = st.home();
+    let staged = object::stage(home, fs).unwrap();
+    fs.create_dir(staged.root(), &name("info"), Permissions::new(0o700))
+        .unwrap();
+    let info = fs.open_dir(staged.root(), &name("info")).unwrap();
+    let mut paths = fs
+        .create_file(&info, &name("paths.json"), Permissions::new(0o600))
+        .unwrap();
+    fs.write(
+        &mut paths,
+        br#"{"paths":[{"_path":"bin/hello","prefix_placeholder":"/placeholder"}]}"#,
+    )
+    .unwrap();
+    fs.create_dir(staged.root(), &name("bin"), Permissions::new(0o700))
+        .unwrap();
+    let bin = fs.open_dir(staged.root(), &name("bin")).unwrap();
+    let mut script = fs
+        .create_file(&bin, &name("hello"), Permissions::new(0o700))
+        .unwrap();
+    fs.write(&mut script, b"#!/bin/sh\necho /placeholder/data.txt\n")
+        .unwrap();
+    let mut data = fs
+        .create_file(staged.root(), &name("data.txt"), Permissions::new(0o600))
+        .unwrap();
+    fs.write(&mut data, b"hello\n").unwrap();
+    let sealed = object::seal(staged, None, home, fs).unwrap();
+    let archive = Hashed::of(b"fake-conda-archive");
+    let pkg_tree = object::publish_package(sealed, &archive, home, fs).unwrap();
+    let store_path = PathBuf::from(format!("{STATE}/store"));
+    let prefix = prefix::build(
+        &[Part {
+            name: "hello",
+            archive: archive.digest(),
+            tree: Some(pkg_tree),
+        }],
+        None,
+        &PrefixCaps {
+            fs,
+            home,
+            store: &store_path,
+        },
+    )
+    .unwrap();
+    (prefix, archive.digest())
+}
+
+// claim: STORE-24
+#[test]
+fn published_prefix_is_recorded() {
+    use gripsack_engine::fetch::conda::prefix::{RECORD, TREE_RECORD};
+    use gripsack_engine::store::tree;
+
+    let fs = home_with_generations();
+    let (prefix, _archive) = build_recorded_prefix(&fs);
+    let prefix_dir = dir(&fs, &format!("{STATE}/store/{prefix}")).unwrap();
+    let meta_dir = dir(&fs, &format!("{STATE}/store/{prefix}/conda-meta")).unwrap();
+    let tree_bytes = fs.read(&meta_dir, &name("gripsack-tree")).unwrap();
+    let recorded = Sha256::from_hex(std::str::from_utf8(&tree_bytes).unwrap().trim()).unwrap();
+    let computed = tree::digest_excluding(&fs, &prefix_dir, TREE_RECORD.as_bytes()).unwrap();
+    assert_eq!(recorded, computed);
+    assert_eq!(
+        fs.metadata(&meta_dir, &name("gripsack-tree"))
+            .unwrap()
+            .permissions
+            .bits(),
+        0o444
+    );
+    // `gripsack-tree` is not listed inside `gripsack-packages`.
+    let pkg_bytes = fs.read(&meta_dir, &name("gripsack-packages")).unwrap();
+    assert!(!String::from_utf8_lossy(&pkg_bytes).contains(TREE_RECORD));
+    assert!(RECORD.ends_with("gripsack-packages"));
+
+    let checkup = check(&fs, true);
+    assert_eq!(checkup.findings, Vec::new());
+    assert_eq!(checkup.prefixes_verified, 1);
+    assert_eq!(checkup.prefixes, 0);
+}
+
+// claim: STORE-25
+#[test]
+fn finds_every_prefix_change() {
+    let base = home_with_generations();
+    let (prefix, _archive) = build_recorded_prefix(&base);
+    let clean = check(&base, true);
+    assert_eq!(clean.findings, Vec::new());
+    assert_eq!(clean.prefixes_verified, 1);
+
+    // 1. Changed byte in a relocated prefix-owned file (`bin/hello`).
+    {
+        let fs = base.snapshot();
+        let bin = dir(&fs, &format!("{STATE}/store/{prefix}/bin")).unwrap();
+        fs.set_dir_mode(&bin, Permissions::new(0o755)).unwrap();
+        fs.unlink(&bin, &name("hello")).unwrap();
+        let mut f = fs
+            .create_file(&bin, &name("hello"), Permissions::new(0o755))
+            .unwrap();
+        fs.write(&mut f, b"#!/bin/sh\necho tampered\n").unwrap();
+        fs.set_mode(&f, Permissions::new(0o555)).unwrap();
+        fs.set_dir_mode(&bin, Permissions::new(0o555)).unwrap();
+        let findings = check(&fs, true).findings;
+        assert!(
+            matches!(
+                findings.as_slice(),
+                [Finding::CorruptPrefix { object, expected: Some(_), .. }] if *object == prefix
+            ),
+            "changed byte: {findings:?}"
+        );
+    }
+
+    // 2. Added stray file inside the prefix (e.g. `pip install`).
+    {
+        let fs = base.snapshot();
+        let root = dir(&fs, &format!("{STATE}/store/{prefix}")).unwrap();
+        fs.set_dir_mode(&root, Permissions::new(0o755)).unwrap();
+        let mut f = fs
+            .create_file(&root, &name("extra.py"), Permissions::new(0o644))
+            .unwrap();
+        fs.write(&mut f, b"print('hi')\n").unwrap();
+        fs.set_mode(&f, Permissions::new(0o444)).unwrap();
+        fs.set_dir_mode(&root, Permissions::new(0o555)).unwrap();
+        let findings = check(&fs, true).findings;
+        assert!(
+            matches!(
+                findings.as_slice(),
+                [Finding::CorruptPrefix { object, expected: Some(_), .. }] if *object == prefix
+            ),
+            "added file: {findings:?}"
+        );
+    }
+
+    // 3. Changed mode (executable -> non-executable) on a prefix-owned file.
+    {
+        let fs = base.snapshot();
+        let bin = dir(&fs, &format!("{STATE}/store/{prefix}/bin")).unwrap();
+        let file = fs.open_file(&bin, &name("hello")).unwrap();
+        fs.set_mode(&file, Permissions::new(0o444)).unwrap();
+        let findings = check(&fs, true).findings;
+        assert!(
+            matches!(
+                findings.as_slice(),
+                [Finding::CorruptPrefix { object, expected: Some(_), .. }] if *object == prefix
+            ),
+            "changed mode: {findings:?}"
+        );
+    }
+
+    // 4. Corrupted `conda-meta/gripsack-tree` itself is reported, never skipped.
+    {
+        let fs = base.snapshot();
+        let meta = dir(&fs, &format!("{STATE}/store/{prefix}/conda-meta")).unwrap();
+        fs.set_dir_mode(&meta, Permissions::new(0o755)).unwrap();
+        fs.unlink(&meta, &name("gripsack-tree")).unwrap();
+        let mut f = fs
+            .create_file(&meta, &name("gripsack-tree"), Permissions::new(0o644))
+            .unwrap();
+        fs.write(&mut f, b"not-a-digest\n").unwrap();
+        fs.set_mode(&f, Permissions::new(0o444)).unwrap();
+        fs.set_dir_mode(&meta, Permissions::new(0o555)).unwrap();
+        let findings = check(&fs, true).findings;
+        assert!(
+            matches!(
+                findings.as_slice(),
+                [Finding::CorruptPrefix { object, expected: None, .. }] if *object == prefix
+            ),
+            "malformed record: {findings:?}"
+        );
+    }
+}
+
+// claim: STORE-26
+#[test]
+fn old_prefix_is_not_blessed() {
+    let fs = home_with_generations();
+    let (prefix, _archive) = build_recorded_prefix(&fs);
+    // Simulate a legacy pre-1.7 prefix: remove `conda-meta/gripsack-tree` and
+    // add a stray file that must never be blessed.
+    let meta = dir(&fs, &format!("{STATE}/store/{prefix}/conda-meta")).unwrap();
+    fs.set_dir_mode(&meta, Permissions::new(0o755)).unwrap();
+    fs.unlink(&meta, &name("gripsack-tree")).unwrap();
+    fs.set_dir_mode(&meta, Permissions::new(0o555)).unwrap();
+    let root = dir(&fs, &format!("{STATE}/store/{prefix}")).unwrap();
+    fs.set_dir_mode(&root, Permissions::new(0o755)).unwrap();
+    write(
+        &fs,
+        &format!("{STATE}/store/{prefix}/stray.txt"),
+        b"untracked\n",
+        0o444,
+    );
+    fs.set_dir_mode(&root, Permissions::new(0o555)).unwrap();
+
+    let effects = fs.effects();
+    let checkup = check(&fs, true);
+    assert_eq!(fs.effects(), effects, "doctor --store wrote");
+    assert_eq!(checkup.findings, Vec::new());
+    assert_eq!(checkup.prefixes, 1);
+    assert_eq!(checkup.prefixes_verified, 0);
+    assert!(fs.metadata(&meta, &name("gripsack-tree")).is_err());
+
+    // `doctor --repair` also leaves unrecorded legacy prefixes unblessed.
+    let st = state(&fs).unwrap();
+    let repaired = verify::repair(
+        &fs,
+        &st,
+        Path::new(HOME),
+        &MemLocks::new(),
+        &MemLocks::new(),
+        |_, _, _| None,
+    )
+    .unwrap();
+    assert_eq!(repaired.checkup.findings, Vec::new());
+    assert_eq!(repaired.checkup.prefixes, 1);
+    assert!(repaired.removed.is_empty() && repaired.replaced.is_empty());
+    assert!(fs.metadata(&meta, &name("gripsack-tree")).is_err());
 }

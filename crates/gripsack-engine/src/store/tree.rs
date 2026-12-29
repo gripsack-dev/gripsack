@@ -78,6 +78,14 @@ pub fn digest<F: FsRead>(fs: &F, dir: &F::Dir) -> io::Result<Sha256> {
     Ok(digest_of(entries(fs, dir)?))
 }
 
+/// The digest of the tree below `dir`, leaving out `exclude` (for example
+/// `b"conda-meta/gripsack-tree"` when recording or verifying a Conda prefix, `#709`).
+pub fn digest_excluding<F: FsRead>(fs: &F, dir: &F::Dir, exclude: &[u8]) -> io::Result<Sha256> {
+    let mut found = entries(fs, dir)?;
+    found.retain(|entry| entry.path.as_slice() != exclude);
+    Ok(digest_of(found))
+}
+
 /// Every entry below `dir`. No link is followed. A socket, a device or a
 /// FIFO is not part of any tree and is an error.
 pub fn entries<F: FsRead>(fs: &F, dir: &F::Dir) -> io::Result<Vec<Entry>> {
