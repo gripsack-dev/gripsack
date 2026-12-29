@@ -21,6 +21,8 @@ pub const GRIP_ENV: &str = "GRIP_ENV";
 pub const GRIPSACK_SHELL: &str = "GRIPSACK_SHELL";
 /// The workspace's directory.
 pub const GRIPSACK_ROOT: &str = "GRIPSACK_ROOT";
+/// The opaque versioned identity of the managed environment (`#797`, D-0117).
+pub const GRIPSACK_ENV_ID: &str = "GRIPSACK_ENV_ID";
 /// The shell of a host that names none.
 pub const FALLBACK_SHELL: &str = "/bin/sh";
 
@@ -81,9 +83,9 @@ pub fn shell_label(prepared_name: &str, place: &Place<'_>) -> OsString {
 
 /// What is started and with which variables, decided before anything is.
 /// `PATH` is the environment's commands, then the caller's `PATH`. Beside
-/// the variables of the file, only `PATH`, `GRIP_ENV`, `GRIPSACK_SHELL` and
-/// `GRIPSACK_ROOT` are set; they come last, so they are what the command
-/// sees, also inside another `grip shell`.
+/// the variables of the file, only `PATH`, `GRIP_ENV`, `GRIPSACK_SHELL`,
+/// `GRIPSACK_ROOT` and `GRIPSACK_ENV_ID` are set; they come last, so they
+/// are what the command sees, also inside another `grip shell`.
 pub fn launch_plan(
     prepared: &Prepared,
     command: Command,
@@ -112,6 +114,7 @@ pub fn launch_plan(
     env.push((GRIP_ENV.into(), prepared.name.clone().into()));
     env.push((GRIPSACK_SHELL.into(), shell_label(&prepared.name, place)));
     env.push((GRIPSACK_ROOT.into(), place.workspace.into()));
+    env.push((GRIPSACK_ENV_ID.into(), prepared.digest.id().into()));
     let (program, args) = match command {
         Command::Run {
             program,

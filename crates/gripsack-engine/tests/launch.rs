@@ -6,7 +6,9 @@
 
 mod support;
 
-use gripsack_engine::env::launch::{FALLBACK_SHELL, GRIP_ENV, GRIPSACK_ROOT, GRIPSACK_SHELL};
+use gripsack_engine::env::launch::{
+    FALLBACK_SHELL, GRIP_ENV, GRIPSACK_ENV_ID, GRIPSACK_ROOT, GRIPSACK_SHELL,
+};
 use gripsack_engine::env::{
     self, Command, EnvError, Place, Prepared, STORE_LOCK, launch_plan, prepare,
 };
@@ -100,6 +102,8 @@ fn environment_is_exact() {
     // The variables of the file, the later layer's value for each, then
     // `PATH` and the three names of the environment, and nothing else. The
     // caller's own variables are not here: `exec` keeps them.
+    let cpp_id = cpp.digest.id();
+    assert_eq!(cpp_id, format!("1-{}", &cpp.digest.to_string()[..16]));
     assert_eq!(
         variables(&plan),
         [
@@ -110,6 +114,7 @@ fn environment_is_exact() {
             (GRIP_ENV, "cpp"),
             (GRIPSACK_SHELL, "api:cpp"),
             (GRIPSACK_ROOT, "/work/api"),
+            (GRIPSACK_ENV_ID, cpp_id.as_str()),
         ]
     );
 
@@ -119,6 +124,7 @@ fn environment_is_exact() {
     assert_eq!(plan.program, "/bin/zsh");
     assert!(plan.args.is_empty());
     let default_bin = format!("{STATE}/envs/{}/bin", default.digest);
+    let default_id = default.digest.id();
     assert_eq!(
         variables(&plan),
         [
@@ -131,6 +137,7 @@ fn environment_is_exact() {
             (GRIP_ENV, "default"),
             (GRIPSACK_SHELL, "api"),
             (GRIPSACK_ROOT, "/work/api"),
+            (GRIPSACK_ENV_ID, default_id.as_str()),
         ]
     );
 
