@@ -6,6 +6,12 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.4.0] — Ring 0 calculi core, generalized hook inputs, and runtime performance
+
+- **Unified Ring 0 calculi & Tauten 2.0.3 verification** (Milestone 1.2, #825, #826, #840–#843, #853, #856):
+  - Consolidated layer/path/command/part resolution into Lean-proved `gripsack-kernel::overlay` (`OVR-1`–`OVR-6`), barrier-checked filesystem mutation plans into `gripsack-kernel::fs_plan` (`FSP-1`–`FSP-3`), host admission & workspace discovery into `env_admit`/`discover`, and live-root-aware repair classification into `repair`.
+  - Upgraded to Tauten 2.0.3 with compiler-backed MIR/HIR purity locks (`tauten.v2.toml`, zero baseline debt), `#[tauten::startup]`, `#[tauten::must_finish]` on `Sealed`, `#[tauten::persisted]` locks, and single-session in-Lean `Tauten.Calibrate` (`75 claims / 0 failures`).
+
 - **Runtime performance, batched barriers, O(N log N) Ring 0 calculi, and jemalloc on musl** (#859, #864, #865, #860, #863, #811, #678, RFC `2026-12-28-runtime-performance`):
   - **Fast warm commands & zero wasted I/O** (#864): warm `grip run` / `sync` skip unnecessary `getconf` / mirror / manifest work (~1.4 ms median); direct ELF `DT_VERDEF` glibc probe; `pread` + buffered `FsReader`; byte-scanner lock splitting; single-parse `apply`/`status`; ephemeral process-root fsync removal with opportunistic reaping; persistent `$GRIPSACK_HOME/cache/conda-repodata` (`0700`); `OnceLock` sealed `PinnedHelper` caching.
   - **Batched barriers & parallel archive/prefix pipelines** (#860): Lean-proved `publish_beside_batch_plan` and `sweep_retire_batch_plan` in `gripsack-kernel::fs_plan`, 8-worker parallel `Fs::sync_dirs`, tee-hashed downloads, single-pass `tar::admit`, in-flight `TreeRecorder`, dir-FD caching across archive unpacking and Conda prefix linking (`$GRIPSACK_HOME/cache/package-trees`), and parallel multi-tool `prefetch` / multi-part `lock` downloads.
