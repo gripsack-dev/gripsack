@@ -108,7 +108,7 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 | `destination` | As the manifest writes it: `~/P` or `/P`. A command is `~/.local/bin/NAME`, or (1.1) `DIR/NAME` in the environment's command directory (manifest.md): `plan` and `status` show a moved command as a removal at the old path and an addition at the new one, and no member is added (#610) |
 | `action` | The kernel's decision: `nothing`, `install`, `displace` (what stands is kept under `private/` and the entry put there), `remove`, `restore`, `unrestored` (what was displaced cannot go back and is kept), `drift` (`apply` refuses without `--take-over`) |
 | `mode` | `link`, `copy` or `block` |
-| `kind` | What the workspace deploys there: `file`, `executable`, `symlink`, `tool`, `tree` (#612, a whole-directory link), (1.1) `external-link`, or (#611) `launcher`; `null` for a destination only the current generation has |
+| `kind` | What the workspace deploys there: `file`, `executable`, `symlink`, `tool`, `tree` (#612, a whole-directory link), (1.1) `external-link`, or (#611) `launcher`; `null` for a destination only the current generation has. A `{ tool, as = "copy" }` entry (#711) emits `mode: "copy"`, `kind` `file`, `executable` or `symlink`, `tool: "NAME"`, and `source` the path inside the tool's tree (format stays 1) |
 | `source` | The path in the workspace (canonical directory path without trailing `/` for `kind: "tree"`), or in the tool's tree (`""` for the whole tree and for a `launcher`); `null` as for `kind`, and for an external link |
 | `target` | (1.1) Only for `kind: "external-link"`: the path its link names, as written. Absent on every other destination |
 | `tool` | The tool, for a `{ tool }` entry and a command; else `null` |

@@ -103,6 +103,12 @@ pub(super) fn failure(error: &DeployError) -> Report {
         DeployError::Launcher { .. } => {
             "check that the launcher's program is an executable file and every referenced path exists inside its tool tree"
         }
+        DeployError::ToolCopySource { .. } => {
+            "check `path` and `exclude` on the tool entry; the tool's tree must be present and yield at least one file"
+        }
+        DeployError::ToolCopyClash { .. } => {
+            "exclude one of the two case-colliding paths with `exclude = [...]` on the tool entry"
+        }
         DeployError::State(StoreError::DamagedState) => DAMAGED_HELP,
         DeployError::State(StoreError::Predates { .. }) => PREDATES_HELP,
         DeployError::State(state) if state.chmod().is_some() => {
@@ -265,8 +271,12 @@ fn line(decided: &Decided) -> Option<String> {
     } else {
         verb
     };
+    let origin = match &decided.tool_copy {
+        Some(tc) => format!("{mode}, {}", tc.tool),
+        None => mode.to_owned(),
+    };
     Some(format!(
-        "  {verb} {} ({mode}){difference}{unprobed}\n",
+        "  {verb} {} ({origin}){difference}{unprobed}\n",
         decided.destination
     ))
 }
@@ -731,7 +741,7 @@ fn deployed(at: &home::DestinationPlan) -> Deployed {
             tool: None,
             target: None,
         },
-        home::Content::Tool { tool, path } => {
+        home::Content::Tool { tool, path, .. } => {
             let inside = match path {
                 home::ToolPath::Root => String::new(),
                 home::ToolPath::Path(path) => path.as_str().to_owned(),
@@ -831,17 +841,31 @@ fn hook_reason_json(hook: &DueHook) -> String {
 
 /// The plan under `--json`, format 1 (docs/spec/cli.md, "`plan --json`").
 fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
-    // Both lists ascend by destination. The preview also includes paths
-    // only the current generation has; those leave the next source in place.
-    let mut sources = plan.destinations.iter().peekable();
+    let sources: std::collections::BTreeMap<&str, &home::DestinationPlan> = plan
+        .destinations
+        .iter()
+        .map(|at| (at.destination.as_str(), at))
+        .collect();
     let destinations: Vec<String> = preview
         .decided
         .iter()
         .map(|decided| {
-            let at = sources.next_if(|at| at.destination.as_str() == decided.destination);
-            let (kind, source, tool, target) = match at.map(deployed) {
-                Some(found) => (Some(found.kind), found.source, found.tool, found.target),
-                None => (None, None, None, None),
+            let (kind, source, tool, target) = if let Some(tc) = &decided.tool_copy {
+                (
+                    Some(tc.kind.word()),
+                    Some(tc.source.clone()),
+                    Some(tc.tool.clone()),
+                    None,
+                )
+            } else {
+                match sources
+                    .get(decided.destination.as_str())
+                    .copied()
+                    .map(deployed)
+                {
+                    Some(found) => (Some(found.kind), found.source, found.tool, found.target),
+                    None => (None, None, None, None),
+                }
             };
             let target = target
                 .map(|target| format!(",\"target\":{}", render::quoted(&target)))

@@ -333,6 +333,15 @@ pub struct Environment {
     pub activate_in: Vec<Spanned<Destination>>,
 }
 
+/// How a `{ tool = "NAME" }` `[files]` entry deploys (`#711`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolMode {
+    /// Symlink into the tool's store tree (the default).
+    Link,
+    /// Copy file or expanded tree as managed copy slots.
+    Copy,
+}
+
 /// A `[files]` entry: what the destination is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileRule {
@@ -356,6 +365,10 @@ pub enum FileRule {
         tool: Spanned<ToolName>,
         /// `path`: the glob that picks one entry of the tool's tree, or `None` for the whole tree.
         path: Option<Glob>,
+        /// `as`: `"link"` (default) or `"copy"` (`#711`).
+        mode: ToolMode,
+        /// `exclude`: globs relative to the copied root, accepted only with `as = "copy"` (`#711`).
+        exclude: Vec<Glob>,
     },
     /// `{ symlink = "/PATH" }` (1.1, #613): the destination is a link that
     /// names an absolute path Gripsack does not manage; the target is never

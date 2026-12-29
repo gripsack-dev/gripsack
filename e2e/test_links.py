@@ -472,3 +472,98 @@ def test_shared_exclude(sandbox):
     assert not (sandbox / ".bundle/.venv").exists()
     assert not (sandbox / ".bundle/debug.log").exists()
 
+
+# claim: DEP-56
+def test_tool_copy_foreign_file_survives(sandbox, tmp_path):
+    """Copying out of a tool tree (`as = "copy"`, #711): `plan --json` emits
+    mode copy + kind + tool + source; a consumer file (`.uuid`) written beside
+    the copied files survives apply, tool update (changing one file and
+    removing one), and rollback."""
+    import io
+    import json
+    import tarfile
+    from envs import ReleaseHost, run
+    from homes import Dots
+
+    def archive_bytes(entries: dict[str, bytes]) -> bytes:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            for rel, data in entries.items():
+                info = tarfile.TarInfo(rel)
+                info.size = len(data)
+                info.mode = 0o644
+                tf.addfile(info, io.BytesIO(data))
+        return buf.getvalue()
+
+    v1 = archive_bytes({
+        "inter/extras/otf/Inter-Regular.otf": b"regular-v1",
+        "inter/extras/otf/Inter-Bold.otf": b"bold-v1",
+        "inter/extras/otf/README.txt": b"skip-me",
+        "inter/themes/dark.tmTheme": b"dark-theme-v1",
+    })
+    v2 = archive_bytes({
+        "inter/extras/otf/Inter-Regular.otf": b"regular-v2",
+        "inter/extras/otf/README.txt": b"skip-me",
+        "inter/themes/dark.tmTheme": b"dark-theme-v2",
+    })
+
+    host = ReleaseHost(tmp_path / "host")
+    host.served["/inter.tar"] = v1
+    try:
+        dots = Dots(
+            sandbox,
+            '[tools]\n'
+            f'inter = {{ url = "{host.base}/inter.tar", bin = [] }}\n\n'
+            '[files]\n'
+            '"~/.local/share/fonts/inter" = { tool = "inter", path = "extras/otf", as = "copy", exclude = ["*.txt"] }\n'
+            '"~/.config/bat/default.theme" = { tool = "inter", path = "themes/*.tmTheme", as = "copy" }\n',
+        )
+        assert run("lock", cwd=dots.root, host=host).returncode == 0
+        assert run("sync", cwd=dots.root, host=host).returncode == 0
+
+        # Check `plan --json` reports mode="copy", kind="file", tool="inter", source inside tree.
+        plan = run("plan", "--json", cwd=dots.root, host=host)
+        assert plan.returncode == 0, plan.stderr
+        payload = json.loads(plan.stdout)["plan"]
+        assert payload["format"] == 1
+        by_dest = {d["destination"]: d for d in payload["destinations"]}
+        assert by_dest["~/.local/share/fonts/inter/Inter-Regular.otf"]["mode"] == "copy"
+        assert by_dest["~/.local/share/fonts/inter/Inter-Regular.otf"]["kind"] == "file"
+        assert by_dest["~/.local/share/fonts/inter/Inter-Regular.otf"]["tool"] == "inter"
+        assert by_dest["~/.local/share/fonts/inter/Inter-Regular.otf"]["source"] == "extras/otf/Inter-Regular.otf"
+        assert by_dest["~/.config/bat/default.theme"]["mode"] == "copy"
+        assert by_dest["~/.config/bat/default.theme"]["tool"] == "inter"
+        assert by_dest["~/.config/bat/default.theme"]["source"] == "themes/dark.tmTheme"
+        assert "~/.local/share/fonts/inter/README.txt" not in by_dest
+
+        # Apply generation 1.
+        assert run("apply", cwd=dots.root, host=host).returncode == 0
+        fonts = sandbox / ".local/share/fonts/inter"
+        assert not fonts.is_symlink()
+        assert (fonts / "Inter-Regular.otf").read_bytes() == b"regular-v1"
+        assert (fonts / "Inter-Bold.otf").read_bytes() == b"bold-v1"
+        assert not (fonts / "README.txt").exists()
+        assert (sandbox / ".config/bat/default.theme").read_bytes() == b"dark-theme-v1"
+
+        # Consumer (fontconfig) writes `.uuid` beside copied files.
+        uuid_file = fonts / ".uuid"
+        uuid_file.write_text("consumer-uuid-1234\n")
+
+        # Update tool to v2 (updates Regular, removes Bold) and apply generation 2.
+        host.served["/inter.tar"] = v2
+        assert run("update", "inter", cwd=dots.root, host=host).returncode == 0
+        assert run("apply", cwd=dots.root, host=host).returncode == 0
+        assert (fonts / "Inter-Regular.otf").read_bytes() == b"regular-v2"
+        assert not (fonts / "Inter-Bold.otf").exists()
+        assert (sandbox / ".config/bat/default.theme").read_bytes() == b"dark-theme-v2"
+        assert uuid_file.read_text() == "consumer-uuid-1234\n"
+
+        # Rollback to generation 1 restores Bold + Regular v1 while keeping `.uuid`.
+        assert run("rollback", cwd=dots.root, host=host).returncode == 0
+        assert (fonts / "Inter-Regular.otf").read_bytes() == b"regular-v1"
+        assert (fonts / "Inter-Bold.otf").read_bytes() == b"bold-v1"
+        assert uuid_file.read_text() == "consumer-uuid-1234\n"
+    finally:
+        host.stop()
+
+

@@ -5,7 +5,7 @@
 
 use super::{Lower, home, invalid};
 use crate::diag::{Code, Diagnostic, Span, Spanned};
-use crate::model::{FileRule, Map, Origin};
+use crate::model::{FileRule, Map, Origin, ToolMode};
 use crate::names::{Destination, ExternalTarget, Glob, RelPath, ToolName};
 use crate::syntax::{Table, Value};
 use std::collections::BTreeMap;
@@ -181,14 +181,55 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
                     .map_err(|why| l.report(invalid(Code::InvalidGlob, "glob", &text, why)))
                     .ok()
             });
-        l.unknown(
-            table,
-            &format!("the entry of `{destination}`"),
-            "`tool` and `path`",
-        );
+        let tool_mode = match table.take("as") {
+            Some(entry) => match l.string(entry.value, "`as`") {
+                Some(text) => match text.value.as_str() {
+                    "link" => ToolMode::Link,
+                    "copy" => ToolMode::Copy,
+                    other => {
+                        l.report(
+                            Diagnostic::new(
+                                Code::WrongType,
+                                format!("`{other}` is not a valid `as` mode for a tool entry"),
+                            )
+                            .at(text.span)
+                            .help("write `as = \"link\"` or `as = \"copy\"`"),
+                        );
+                        ToolMode::Link
+                    }
+                },
+                None => ToolMode::Link,
+            },
+            None => ToolMode::Link,
+        };
+        let exclude = match (tool_mode, table.take("exclude")) {
+            (ToolMode::Copy, Some(entry)) => home::globs(l, entry.value, "`exclude`")
+                .into_iter()
+                .map(|glob| glob.value)
+                .collect(),
+            (ToolMode::Link, Some(entry)) => {
+                l.report(
+                    Diagnostic::new(
+                        Code::UnknownKey,
+                        format!("unknown key `exclude` in the entry of `{destination}`"),
+                    )
+                    .at(entry.key.span)
+                    .help("`exclude` is only valid on a tool entry with `as = \"copy\"`"),
+                );
+                Vec::new()
+            }
+            (_, None) => Vec::new(),
+        };
+        let takes = match tool_mode {
+            ToolMode::Copy => "`tool`, `path`, `as` and `exclude`",
+            ToolMode::Link => "`tool`, `path` and `as`",
+        };
+        l.unknown(table, &format!("the entry of `{destination}`"), takes);
         FileRule::Tool {
             tool: tool(l, &text?)?,
             path,
+            mode: tool_mode,
+            exclude,
         }
     } else {
         let exclude = match (mode, table.take("exclude")) {

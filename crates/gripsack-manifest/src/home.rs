@@ -19,7 +19,9 @@
 use crate::diag::{Code, Diagnostic, Report, Span, Spanned};
 use crate::layers;
 use crate::lock::Lock;
-use crate::model::{EnvValue, FileRule, Hook, HookValue, InputSelector, Manifest, Map, Origin};
+use crate::model::{
+    EnvValue, FileRule, Hook, HookValue, InputSelector, Manifest, Map, Origin, ToolMode,
+};
 use crate::names::{
     CommandName, Destination, EnvName, ExternalTarget, Glob, HookName, RelPath, ToolName,
     UrlPrefix, VarName,
@@ -212,6 +214,8 @@ pub enum Content {
         tool: ToolName,
         /// The part of its tree.
         path: ToolPath,
+        /// Globs relative to the copied root (empty for `Mode::Link`, `#711`).
+        exclude: Vec<Glob>,
     },
     /// `{ symlink = "/PATH" }`: the path the generation's link names,
     /// outside the workspace and the store; it is never read (#613).
@@ -378,6 +382,12 @@ pub fn matches(glob: &Glob, path: &str) -> bool {
         .map(|part| part.as_bytes().to_vec())
         .collect();
     glob::path(&pattern, &parts)
+}
+
+/// Whether `path` or a directory above it matches one of `globs`: what an
+/// `exclude` leaves out, a directory with everything below it.
+pub fn is_excluded(globs: &[Glob], path: &str) -> bool {
+    excluded(globs, path)
 }
 
 /// Whether `path` or a directory above it matches one of `globs`: what an
@@ -759,14 +769,24 @@ fn ruled(
             }
             FileRule::Copy(origin) => (Mode::Copy, origin),
             FileRule::Block(origin) => (Mode::Block, origin),
-            FileRule::Tool { tool, path } => {
+            FileRule::Tool {
+                tool,
+                path,
+                mode: tool_mode,
+                exclude,
+            } => {
+                let deploy_mode = match tool_mode {
+                    ToolMode::Link => Mode::Link,
+                    ToolMode::Copy => Mode::Copy,
+                };
                 entries.push((
                     destination.clone(),
                     Ruled {
-                        mode: Mode::Link,
+                        mode: deploy_mode,
                         content: Some(Content::Tool {
                             tool: tool.value.clone(),
                             path: tool_path(path.as_ref()),
+                            exclude: exclude.clone(),
                         }),
                         layer,
                         span,
@@ -1734,6 +1754,7 @@ fn resolved_home_plan(
                 content: Content::Tool {
                     tool: program.tool.clone(),
                     path: ToolPath::Path(program.path.clone()),
+                    exclude: Vec::new(),
                 },
                 command: true,
                 layer: supplied.and_then(|supplied| supplied.layer.clone()),

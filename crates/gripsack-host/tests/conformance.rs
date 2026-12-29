@@ -650,6 +650,7 @@ mod commands {
                 slots,
             },
             publish,
+            tool_copies: std::collections::BTreeMap::new(),
         }
     }
 
@@ -948,6 +949,7 @@ mod installed {
                 slots,
             },
             publish,
+            tool_copies: std::collections::BTreeMap::new(),
         }
     }
 

@@ -348,6 +348,7 @@ impl Plan {
                 slots,
             },
             publish: self.publish.clone(),
+            tool_copies: std::collections::BTreeMap::new(),
         }
     }
 }

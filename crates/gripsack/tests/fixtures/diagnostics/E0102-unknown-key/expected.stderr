@@ -76,7 +76,7 @@ error[E0102]: unknown key `include` in the entry of `~/.local/lib/tool`
 23 | "~/.local/lib/tool" = { tool = "ripgrep", include = ["*.so"] }
    |                                           ^^^^^^^
    |
-   = help: the entry of `~/.local/lib/tool` takes `tool` and `path`
+   = help: the entry of `~/.local/lib/tool` takes `tool`, `path` and `as`
 
 error[E0102]: unknown key `trigger` in the hook `fonts`
   --> gripsack.toml:26:35

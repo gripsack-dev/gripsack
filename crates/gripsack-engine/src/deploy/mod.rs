@@ -92,6 +92,14 @@ pub enum DeployError {
     /// `E0214`: a command launcher's program is missing/non-executable or a
     /// referenced path is missing or escapes its tool tree (`#611`).
     Launcher { command: String, why: String },
+    /// `E0126`: a `{ tool, as = "copy" }` entry has no matching source or yields no files (`#711`).
+    ToolCopySource { tool: String, why: String },
+    /// `E0129`: two paths inside a `{ tool, as = "copy" }` tree differ only in ASCII case (`#711`).
+    ToolCopyClash {
+        tool: String,
+        first: String,
+        second: String,
+    },
     /// `E0509`.
     State(StoreError),
     /// Converge stopped: `pending` stands and the next command recovers.
@@ -114,6 +122,8 @@ impl DeployError {
             Self::UnsafeWholeTree { .. } => "E0303",
             Self::InvalidWholePath { .. } => "E0106",
             Self::Launcher { .. } => "E0214",
+            Self::ToolCopySource { .. } => "E0126",
+            Self::ToolCopyClash { .. } => "E0129",
             Self::State(error) => error.code().unwrap_or("E0509"),
             Self::Halted(_) | Self::Io(_) => "E0509",
         }
@@ -189,6 +199,15 @@ impl fmt::Display for DeployError {
                 )
             }
             Self::Launcher { command, why } => write!(f, "launcher `{command}`: {why}"),
+            Self::ToolCopySource { tool, why } => write!(f, "tool `{tool}` copy source: {why}"),
+            Self::ToolCopyClash {
+                tool,
+                first,
+                second,
+            } => write!(
+                f,
+                "tool `{tool}` has `{first}` and `{second}`, which differ only in case and are one destination"
+            ),
             Self::State(error) => error.fmt(f),
             Self::Halted(why) => write!(f, "converge stopped: {why}"),
             Self::Io(error) => write!(f, "io: {error}"),

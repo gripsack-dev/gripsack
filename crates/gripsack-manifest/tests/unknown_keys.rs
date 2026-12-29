@@ -77,7 +77,11 @@ const TABLES: &[(&str, &[&str])] = &[
     ),
     (
         "[tools]\nt = \"conda:t\"\n[files]\n\"~/.x\" = { tool = \"t\", % = 1 }\n",
-        &["link", "copy", "block", "tool", "path"],
+        &["link", "copy", "block", "tool", "path", "as"],
+    ),
+    (
+        "[tools]\nt = \"conda:t\"\n[files]\n\"~/.x\" = { tool = \"t\", as = \"copy\", % = 1 }\n",
+        &["link", "copy", "block", "tool", "path", "as", "exclude"],
     ),
     (
         "[environments.e.files]\n\"/x\" = { copy = \"x\", % = 1 }\n",

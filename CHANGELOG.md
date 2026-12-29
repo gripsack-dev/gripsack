@@ -6,6 +6,11 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Copy out of a tool tree (`{ tool = "NAME", as = "copy" }`)** (#711, RFC `2026-12-09-tool-copy`):
+  - `[files]` tool entries now accept `as = "copy"` (or explicit `as = "link"`; other values including `as = "block"` are refused with `E0103`) and optional `exclude = [GLOB…]` on `as = "copy"` (`E0102` on `as = "link"`).
+  - Expands single files or directory trees from a tool's store/path tree into ordinary managed copy slots so sibling consumer files (such as fontconfig `.uuid` files) survive `apply`, tool updates, and `rollback` (compatible with 1.0.x `status`/`rollback` at `format = 1`).
+  - `plan --json` reports `mode: "copy"`, `kind` (`file`/`executable`/`symlink`), `tool: "NAME"`, and `source` relative to the tool's tree.
+
 - **Shared `[files] exclude` list** (#713, RFC `2026-12-09-shared-exclude`):
   - `[files] exclude = [GLOB…]` applies to every workspace-directory `[files]` tree (`link`, `copy`, and `{ link = "dir/", whole = true }`, across `[files]` and `[environments.NAME.files]`), unioned with each entry's own `exclude`, while leaving `[home] exclude` (for `home/` and `home.NAME/`), single-file entries, blocks, and `{ tool }` entries unchanged.
   - `[environments.NAME.files] exclude` is refused with `E0102` pointing to `[files] exclude`.
