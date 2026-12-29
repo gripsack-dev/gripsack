@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0406","severity":"error","message":"`pytest` is not a command of the environment `default`","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"add the tool that provides it to `[tools]`, or run without `--declared` to use the caller's PATH"}]}

@@ -433,3 +433,88 @@ def test_launchers(sandbox, host):
     )
     bad = run("sync", cwd=api, host=host, env=extra_env)
     assert bad.returncode == 2 and "E0214" in bad.stderr, bad.stderr
+
+
+# claim: ENV-15
+def test_run_declared(sandbox, host):
+    host.serve(HELLO)
+    host.serve(EXTRA)
+    # Caller PATH holds a host-only `pytest` AND a decoy `hello` executable.
+    caller_bin = sandbox / "caller-bin"
+    caller_bin.mkdir()
+    for name, marker in [("pytest", "host-pytest"), ("hello", "host-decoy-hello"), ("hi", "host-decoy-hi")]:
+        script = caller_bin / name
+        script.write_text(f"#!/bin/sh\necho {marker} \"$@\"\n")
+        script.chmod(0o755)
+    caller_env = {"PATH": f"{caller_bin}:{os.environ['PATH']}"}
+
+    # Project declares `hello` (default), alias `hi`, launcher `wrapped`, and layered `extra` in `cpp`.
+    api = sandbox / "decl-proj"
+    api.mkdir()
+    (api / "tools/local/bin").mkdir(parents=True)
+    local_bin = api / "tools/local/bin/greet"
+    local_bin.write_text("#!/bin/sh\necho env-local \"$@\"\n")
+    local_bin.chmod(0o755)
+    (api / "gripsack.toml").write_text(
+        '[tools]\n'
+        f'hello = "url:{host.url(HELLO)}"\n'
+        'local = { path = "tools/local", bin = ['
+        '{ hi = "bin/greet" }, '
+        '{ wrapped = { run = [{ path = "bin/greet" }, "from-launcher"] } }'
+        '] }\n\n'
+        '[environments.cpp.tools]\n'
+        f'extra = "url:{host.url(EXTRA)}"\n'
+    )
+    # Pre-write lock for `hello` and `extra` without fetching anything yet, and lock `local`.
+    lock_res = run("lock", cwd=api, host=host, env=caller_env)
+    assert lock_res.returncode == 0, lock_res.stderr
+    # Clear store and host requests so we verify `--declared` refuses BEFORE fetching or preparing!
+    if (state(sandbox) / "store").exists():
+        import shutil
+        shutil.rmtree(state(sandbox) / "store")
+    if (state(sandbox) / "envs").exists():
+        import shutil
+        shutil.rmtree(state(sandbox) / "envs")
+    host.requests.clear()
+
+    # 1. `--declared` refuses host-only `pytest` with E0406 before fetching or preparing anything.
+    refused = run("run", "--locked", "--declared", "--", "pytest", "-q", cwd=api, host=host, env=caller_env)
+    assert refused.returncode == 2
+    assert "[E0406]" in refused.stderr, refused.stderr
+    assert "`pytest` is not a command of the environment `default`" in refused.stderr
+    assert host.requests == []
+    assert not (state(sandbox) / "store").exists() or os.listdir(state(sandbox) / "store") == []
+
+    # 2. `--declared` refuses path operands (`./hello`, `/bin/sh`) with E0406 before fetching.
+    refused_path = run("run", "--locked", "--declared", "--", "./hello", cwd=api, host=host, env=caller_env)
+    assert refused_path.returncode == 2
+    assert "[E0406]" in refused_path.stderr, refused_path.stderr
+    assert host.requests == []
+
+    # 3. `--declared` refuses `extra` in default environment (only in `-e cpp`), before fetching.
+    refused_layer = run("run", "--locked", "--declared", "--", "extra", cwd=api, host=host, env=caller_env)
+    assert refused_layer.returncode == 2
+    assert "[E0406]" in refused_layer.stderr, refused_layer.stderr
+    assert host.requests == []
+
+    # 4. Without `--declared`, `grip run -- pytest` still falls back to caller's PATH (default unchanged).
+    fallback = run("run", "--locked", "--", "pytest", "-q", cwd=api, host=host, env=caller_env)
+    assert (fallback.returncode, fallback.stdout) == (0, "host-pytest -q\n"), fallback.stderr
+
+    # 5. With `--declared`, declared export (`hello`), alias (`hi`), launcher (`wrapped`),
+    #    and layered command (`-e cpp -- extra`) execute the environment's own executables (never decoys).
+    r_hello = run("run", "--locked", "--declared", "--", "hello", cwd=api, host=host, env=caller_env)
+    assert (r_hello.returncode, r_hello.stdout) == (0, "hello 1.2.3\n"), r_hello.stderr
+    r_alias = run("run", "--locked", "--declared", "--", "hi", "world", cwd=api, host=host, env=caller_env)
+    assert (r_alias.returncode, r_alias.stdout) == (0, "env-local world\n"), r_alias.stderr
+    r_launch = run("run", "--locked", "--declared", "--", "wrapped", "arg", cwd=api, host=host, env=caller_env)
+    assert (r_launch.returncode, r_launch.stdout) == (0, "env-local from-launcher arg\n"), r_launch.stderr
+    r_cpp = run("run", "--locked", "--declared", "-e", "cpp", "--", "extra", cwd=api, host=host, env=caller_env)
+    assert (r_cpp.returncode, r_cpp.stdout) == (0, "extra 9.0\n"), r_cpp.stderr
+
+    # 6. If the declared `path:` executable disappears on disk, `--declared` fails rather than
+    #    falling through to `caller_bin/hi`!
+    local_bin.unlink()
+    missing_exec = run("run", "--locked", "--declared", "--", "hi", cwd=api, host=host, env=caller_env)
+    assert missing_exec.returncode == 2
+    assert "host-decoy-hi" not in missing_exec.stdout

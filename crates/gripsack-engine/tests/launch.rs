@@ -59,6 +59,7 @@ fn tool(args: &[&str]) -> Command {
     Command::Run {
         program: "tool".into(),
         args: args.iter().map(OsString::from).collect(),
+        declared: false,
     }
 }
 
@@ -430,6 +431,7 @@ fn a_launch_that_fails_holds_nothing() {
         Command::Run {
             program: "absent".into(),
             args: Vec::new(),
+            declared: false,
         },
     );
     assert_eq!(error.code(), Some("E0403"));
@@ -748,4 +750,37 @@ rt = { path = "rt", bin = [{ srv = { run = [{ path = "bin/node-link" }, { path =
     assert!(err.contains("escapes"), "{err}");
 
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+// claim: ENV-15
+#[test]
+fn declared_runs_only_environment_command() {
+    let world = World::new();
+    let prep = prepared(&world, None);
+    let plain = launch_plan(
+        &prep,
+        Command::Run {
+            program: "hello".into(),
+            args: vec!["--flag".into()],
+            declared: false,
+        },
+        &project(),
+        &caller(),
+    );
+    assert_eq!(plain.program, OsString::from("hello"));
+    assert_eq!(plain.args, vec![OsString::from("--flag")]);
+
+    let declared = launch_plan(
+        &prep,
+        Command::Run {
+            program: "hello".into(),
+            args: vec!["--flag".into()],
+            declared: true,
+        },
+        &project(),
+        &caller(),
+    );
+    assert_eq!(declared.program, prep.bin.join("hello").into_os_string());
+    assert_eq!(declared.args, vec![OsString::from("--flag")]);
+    assert_eq!(seen(&declared, "PATH"), seen(&plain, "PATH"));
 }

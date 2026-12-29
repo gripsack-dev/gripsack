@@ -6,6 +6,10 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Declared-only run (`grip run --declared`)** (#798, RFC `2026-12-18-run-declared`):
+  - `grip run --declared [-e ENV] -- COMMAND [ARGS…]` accepts only a bare command name declared by the resolved environment (direct export, alias, or launcher, after layer folding) and executes the exact prepared entry under `envs/DIGEST/bin/COMMAND` without falling back to the caller's `PATH`.
+  - Any undeclared command or path containing `/` is refused with `E0406` from the manifest and lock alone before fetching, preparing, or starting anything; default `grip run` behavior is unchanged.
+
 - **Whole-directory links (`{ link = "dir/", whole = true }`)** (#612, #736–#739, RFC `2026-12-05-whole-directory-links`, D-0116):
   - Deploy a workspace real directory as one read-only symlink to a shared store tree (`mode: "whole"`, kernel mode `Link`, `plan --json` `mode: "link", kind: "tree", source: "dir", tool: null`), keeping sibling files, empty directories, executable bits, and safe internal relative symlinks together across updates and rollbacks even when the checkout is absent (`exclude` applied before hashing; absolute, escaping, dangling, or cyclic symlinks refused with `E0303`).
   - Added Lean-proved Ring 0 `deploy::whole_overlap` (`DEP-52`) enforcing symmetric cross-generation overlap refusal (`E0518`) on `plan`, `apply`, and `rollback` before `current` switches, alongside Ring 0 `overlay` intra-generation overlap refusal (`E0129`) and explicit `--take-over` directory archiving (`capture::step`).

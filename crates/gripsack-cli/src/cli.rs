@@ -93,6 +93,9 @@ pub enum Command {
         /// The environment to run it in.
         #[command(flatten)]
         env: EnvArg,
+        /// Refuse any command not declared by the environment (never fall back to caller PATH)
+        #[arg(long)]
+        declared: bool,
         /// The command and its arguments
         #[arg(
             trailing_var_arg = true,

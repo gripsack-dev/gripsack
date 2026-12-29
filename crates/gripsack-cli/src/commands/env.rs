@@ -14,6 +14,7 @@ use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Kind};
 use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
+use gripsack_manifest::names::CommandName;
 use gripsack_manifest::{lock::Lock, model::Manifest, resolve};
 use std::convert::Infallible;
 use std::path::Path;
@@ -26,8 +27,8 @@ const DOWNLOAD_TIME: Duration = Duration::from_secs(600);
 pub(super) enum Action {
     /// `grip sync`: nothing more.
     Sync,
-    /// `grip run -- COMMAND…`: the program and its arguments.
-    Run(Vec<String>),
+    /// `grip run [--declared] -- COMMAND…`: the program and its arguments.
+    Run { words: Vec<String>, declared: bool },
     /// `grip shell`: the user's shell.
     Shell,
 }
@@ -162,6 +163,37 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     let selected = selected(selected_env).map_err(Report::one)?;
     let facts = env::host_facts_for(caps.fs, caps.host, &manifest, &lock, selected.as_ref());
     let environment = resolve::resolve(&manifest, &lock, selected.as_ref(), &facts)?;
+    if let Action::Run {
+        words,
+        declared: true,
+    } = &action
+    {
+        let program = words.first().map(String::as_str).unwrap_or_default();
+        let env_name = environment.label();
+        if program.contains('/') {
+            return Err(Report::one(
+                Diagnostic::new(
+                    Code::NotDeclared,
+                    format!(
+                        "`{program}` is a path, not a declared command of the environment `{env_name}`"
+                    ),
+                )
+                .help("name a command declared in the environment, or run without `--declared`"),
+            ));
+        }
+        let known = CommandName::new(program)
+            .ok()
+            .is_some_and(|name| environment.has_command(&name));
+        if !known {
+            return Err(Report::one(
+                Diagnostic::new(
+                    Code::NotDeclared,
+                    format!("`{program}` is not a command of the environment `{env_name}`"),
+                )
+                .help("add the tool that provides it to `[tools]`, or run without `--declared` to use the caller's PATH"),
+            ));
+        }
+    }
     let (Some(location), Some(state_locks)) = (state::location(caps.host), &caps.state) else {
         return Err(no_state());
     };
@@ -193,11 +225,12 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         let command = match action {
             Action::Sync => return env::sync(&environment, &sync).map(|_| ()),
             Action::Shell => Command::Shell,
-            Action::Run(words) => {
+            Action::Run { words, declared } => {
                 let mut words = words.into_iter().map(Into::into);
                 Command::Run {
                     program: words.next().unwrap_or_default(),
                     args: words.collect(),
+                    declared,
                 }
             }
         };
