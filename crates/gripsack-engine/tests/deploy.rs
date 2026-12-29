@@ -667,14 +667,14 @@ fn a_filesystem_without_permission_bits_compares_bytes() {
         },
     );
     let plan = Plan::new().copy("/mnt/c/app.ini", b"a=1\n", false);
-    converged(apply(&fs, &plan).unwrap());
+    // Before any `apply` has probed `/mnt/c`, a pre-existing `0777` file
+    // leaves `plan` in doubt: `plan` writes nothing, cannot probe, and marks
+    // the destination `unprobed` (`plan --check` exits 1).
+    write(&fs, "/mnt/c/app.ini", b"a=1\n", 0o644);
     assert_eq!(
         found(&fs, "/mnt/c/app.ini"),
         Found::File(b"a=1\n".to_vec(), 0o777)
     );
-    // `plan` writes nothing, so it cannot probe: it finds a file that reads
-    // `0777`, says so, and shows what `apply` does where no bits are kept,
-    // as a difference `plan --check` cannot rule out.
     let before = fs.effects();
     let preview = gripsack_engine::deploy::stage::preview(
         &fs,
@@ -693,6 +693,40 @@ fn a_filesystem_without_permission_bits_compares_bytes() {
         "{decided:?}"
     );
     assert!(!preview.nothing());
+    // Remove the pre-existing file so the first `apply` creates it fresh in
+    // `/mnt/c` (testing that converge probes and records the verdict even on
+    // the very first apply, #578).
+    fs.unlink(
+        &dir(&fs, "/mnt/c").unwrap(),
+        &gripsack_engine::port::Name::new("app.ini").unwrap(),
+    )
+    .unwrap();
+    converged(apply(&fs, &plan).unwrap());
+    assert_eq!(
+        found(&fs, "/mnt/c/app.ini"),
+        Found::File(b"a=1\n".to_vec(), 0o777)
+    );
+    // After one `apply`, `$GRIPSACK_HOME/modeless` records `/mnt/c`, so
+    // `plan` still writes nothing and now settles cleanly (`plan --check` 0,
+    // #578).
+    let before = fs.effects();
+    let preview = gripsack_engine::deploy::stage::preview(
+        &fs,
+        std::path::Path::new(STATE),
+        std::path::Path::new(HOME),
+        &plan.planned(),
+    )
+    .unwrap();
+    assert_eq!(fs.effects(), before, "plan wrote");
+    assert!(preview.unprobed.is_empty(), "{preview:?}");
+    let [decided] = preview.decided.as_slice() else {
+        panic!("{preview:?}");
+    };
+    assert!(
+        matches!(decided.action, gripsack_kernel::deploy::Action::Nothing) && !decided.unprobed,
+        "{decided:?}"
+    );
+    assert!(preview.nothing(), "{preview:?}");
     // On a filesystem that keeps bits nothing is in doubt.
     let elsewhere = Plan::new().copy("~/.app.ini", b"a=1\n", false);
     converged(apply(&fs, &elsewhere).unwrap());

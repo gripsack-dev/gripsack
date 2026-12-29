@@ -1177,6 +1177,30 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         if changed {
             self.fs.sync_dir(&self.layout.captures)?;
         }
+        // Record any newly written directory whose filesystem keeps no
+        // permission bits before `ClearPending`, so `plan --check` settles on
+        // the very first apply (`#578`).
+        {
+            let written = self.written.borrow();
+            for turn in &self.turns {
+                let Some(slot) = turn.to else {
+                    continue;
+                };
+                if !matches!(slot.mode.kernel(), Mode::Copy | Mode::Block) {
+                    continue;
+                }
+                if !self.recovered && !written.contains_key(&turn.place.parent) {
+                    continue;
+                }
+                if let Some((dir, resolved)) = self.dirs.reach(self.fs, &turn.place.parent)?
+                    && !self.dirs.probed().contains_key(&resolved)
+                    && observe::suspect(self.fs, &dir, &[&turn.place.name])?
+                {
+                    let _ = self.dirs.modeless(self.fs, &resolved, &dir)?;
+                }
+            }
+        }
+        observe::record_modeless(self.fs, &self.layout.dir, &self.dirs.probed())?;
         Ok(Event::Synced)
     }
 

@@ -19,10 +19,14 @@ use crate::workspace;
 use gripsack_kernel::block;
 use gripsack_kernel::deploy::{self, Live, Mode};
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+
+/// The state-directory file recording canonical directories whose filesystem
+/// keeps no permission bits, one path per line (`#578`).
+pub const MODELESS: &str = "modeless";
 
 /// The owner word of every block (D-0019).
 pub const OWNER: &[u8] = b"gripsack";
@@ -368,6 +372,12 @@ impl<D> Directories<D> {
         }
     }
 
+    /// Every directory probed so far and whether its filesystem kept no
+    /// permission bits.
+    pub fn probed(&self) -> BTreeMap<PathBuf, bool> {
+        self.modeless.borrow().clone()
+    }
+
     /// The directories found to keep no permission bits.
     pub fn without_bits(&self) -> Vec<PathBuf> {
         self.modeless
@@ -377,6 +387,77 @@ impl<D> Directories<D> {
             .map(|(path, _)| path.clone())
             .collect()
     }
+}
+
+/// Read the directories previously recorded as keeping no permission bits
+/// from `$GRIPSACK_HOME/modeless` (`#578`). Returns an empty set when absent.
+///
+/// # Errors
+///
+/// What the port refuses, except `NotFound`.
+pub fn read_modeless<F: FsRead>(fs: &F, state_dir: &F::Dir) -> io::Result<BTreeSet<PathBuf>> {
+    let bytes = match fs.read(state_dir, &Name::new(MODELESS)?) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(BTreeSet::new()),
+        Err(error) => return Err(error),
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(text
+        .lines()
+        .filter(|line| line.starts_with('/'))
+        .map(PathBuf::from)
+        .collect())
+}
+
+/// Update `$GRIPSACK_HOME/modeless` with the probe verdicts observed during an
+/// `apply` (`#578`). Writes nothing when `probed` is empty or the recorded set
+/// does not change.
+///
+/// # Errors
+///
+/// What the port refuses.
+pub fn record_modeless<F: Fs>(
+    fs: &F,
+    state_dir: &F::Dir,
+    probed: &BTreeMap<PathBuf, bool>,
+) -> io::Result<()> {
+    if probed.is_empty() {
+        return Ok(());
+    }
+    let existing = read_modeless(fs, state_dir)?;
+    let mut updated = existing.clone();
+    for (path, &is_modeless) in probed {
+        let Some(text) = path.to_str() else {
+            continue;
+        };
+        if !text.starts_with('/') || text.contains('\n') || text.contains('\r') {
+            continue;
+        }
+        if is_modeless {
+            updated.insert(path.clone());
+        } else {
+            updated.remove(path);
+        }
+    }
+    if updated == existing {
+        return Ok(());
+    }
+    if updated.is_empty() {
+        match fs.unlink(state_dir, &Name::new(MODELESS)?) {
+            Ok(()) => fs.sync_dir(state_dir)?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        return Ok(());
+    }
+    let mut body = String::new();
+    for path in &updated {
+        if let Some(text) = path.to_str() {
+            body.push_str(text);
+            body.push('\n');
+        }
+    }
+    super::commit::replace(fs, state_dir, MODELESS, body.as_bytes())
 }
 
 /// The read-only half of the probe (D-0076): whether one of `names` in

@@ -1971,28 +1971,38 @@ fn compare<F: FsRead>(
     tool_copies: &BTreeMap<String, ToolCopyOrigin>,
 ) -> Result<Preview, DeployError> {
     let dirs = Directories::new(false);
-    let (current, pending, generations, hooks_dir) = match workspace::reach(fs, state) {
-        Ok(mut reached) => match reached.dirs.pop() {
-            Some(dir) => {
-                let phase = super::phase(fs, &dir)?;
-                let (current, pending) = match phase {
-                    super::Phase::Settled { current } => (current, false),
-                    super::Phase::Converging { to, .. } => (Some(to), true),
-                };
-                let open = |name: &str| -> io::Result<Option<F::Dir>> {
-                    match fs.open_dir(&dir, &Name::new(name)?) {
-                        Ok(found) => Ok(Some(found)),
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-                        Err(error) => Err(error),
-                    }
-                };
-                (current, pending, open("generations")?, open("hooks")?)
+    let (current, pending, generations, hooks_dir, recorded_modeless) =
+        match workspace::reach(fs, state) {
+            Ok(mut reached) => match reached.dirs.pop() {
+                Some(dir) => {
+                    let phase = super::phase(fs, &dir)?;
+                    let (current, pending) = match phase {
+                        super::Phase::Settled { current } => (current, false),
+                        super::Phase::Converging { to, .. } => (Some(to), true),
+                    };
+                    let open = |name: &str| -> io::Result<Option<F::Dir>> {
+                        match fs.open_dir(&dir, &Name::new(name)?) {
+                            Ok(found) => Ok(Some(found)),
+                            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+                            Err(error) => Err(error),
+                        }
+                    };
+                    let recorded = observe::read_modeless(fs, &dir)?;
+                    (
+                        current,
+                        pending,
+                        open("generations")?,
+                        open("hooks")?,
+                        recorded,
+                    )
+                }
+                None => (None, false, None, None, BTreeSet::new()),
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                (None, false, None, None, BTreeSet::new())
             }
-            None => (None, false, None, None),
-        },
-        Err(error) if error.kind() == io::ErrorKind::NotFound => (None, false, None, None),
-        Err(error) => return Err(error.into()),
-    };
+            Err(error) => return Err(error.into()),
+        };
     let current = match (current, &generations) {
         (Some(number), Some(generations)) => Some(read_generation(fs, generations, number)?),
         _ => None,
@@ -2014,7 +2024,7 @@ fn compare<F: FsRead>(
         let place = place(slot, home, state)?;
         let (live, modeless) = seen_read(fs, &dirs, &place, slot)?;
         let (mut action, mut staged) = previewed(slot, from_entry.as_ref(), &live, aliases);
-        let modes = match live {
+        let mut modes = match live {
             Live::Node { perm, .. } if !matches!(action, Action::Nothing) => {
                 let wants = kernel::bits(slot.exec, staged.private);
                 (perm != wants).then_some((perm, wants))
@@ -2023,10 +2033,21 @@ fn compare<F: FsRead>(
         };
         let mut differs = false;
         if let Some((modeless, resolved)) = modeless {
-            doubt(resolved);
-            let (other, other_slot) = previewed(slot, from_entry.as_ref(), &modeless, aliases);
-            differs = other != action;
-            (action, staged) = (other, other_slot);
+            if recorded_modeless.contains(&resolved) {
+                (action, staged) = previewed(slot, from_entry.as_ref(), &modeless, aliases);
+                modes = match modeless {
+                    Live::Node { perm, .. } if !matches!(action, Action::Nothing) => {
+                        let wants = kernel::bits(slot.exec, staged.private);
+                        (perm != wants).then_some((perm, wants))
+                    }
+                    _ => None,
+                };
+            } else {
+                doubt(resolved);
+                let (other, other_slot) = previewed(slot, from_entry.as_ref(), &modeless, aliases);
+                differs = other != action;
+                (action, staged) = (other, other_slot);
+            }
         }
         decided.push(Decided {
             destination: staged.destination.clone(),
@@ -2049,10 +2070,14 @@ fn compare<F: FsRead>(
             let mut action = kernel::decide(Some(&entry), None, &live);
             let mut differs = false;
             if let Some((modeless, resolved)) = modeless {
-                doubt(resolved);
-                let other = kernel::decide(Some(&entry), None, &modeless);
-                differs = other != action;
-                action = other;
+                if recorded_modeless.contains(&resolved) {
+                    action = kernel::decide(Some(&entry), None, &modeless);
+                } else {
+                    doubt(resolved);
+                    let other = kernel::decide(Some(&entry), None, &modeless);
+                    differs = other != action;
+                    action = other;
+                }
             }
             decided.push(Decided {
                 destination: slot.destination.clone(),
@@ -2987,6 +3012,7 @@ pub fn stage_observed<F: Fs, S>(
         })?;
     }
     observed.finish();
+    observe::record_modeless(fs, &layout.dir, &dirs.probed())?;
     let generation = Generation {
         slots,
         ..planned.generation
