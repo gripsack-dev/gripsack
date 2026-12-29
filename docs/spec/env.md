@@ -6,7 +6,7 @@ An environment is the default tools and variables plus, optionally, one named en
 
 ## Code
 
-`gripsack-kernel`: `env_admit.rs`. `gripsack-manifest`: `resolve.rs`. `gripsack-engine`: `env/mod.rs` (the state directory as environments use it, `sync`, `run`), `env/prepare.rs`, `env/prepare/prefetch.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs` (1.2.0). `gripsack-cli`: `commands/env.rs` (`sync`, `run`, `shell`). `gripsack-host`: `proc/` (bounded spawn and `exec`, the adapter behind `Spawn`; `proc/conda.rs` belongs to [store.md](store.md)). Model: `models/Launch.tla`.
+`gripsack-kernel`: `env_admit.rs`. `gripsack-manifest`: `resolve.rs`. `gripsack-engine`: `env/mod.rs` (the state directory as environments use it, `sync`, `run`), `env/prepare.rs`, `env/prepare/prefetch.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs`. `gripsack-cli`: `commands/env.rs` (`sync`, `run`, `shell`, `env`, `hook`). `gripsack-host`: `proc/` (bounded spawn and `exec`, the adapter behind `Spawn`; `proc/conda.rs` belongs to [store.md](store.md)). Model: `models/Launch.tla`.
 
 ## Interface
 
@@ -29,7 +29,9 @@ pub fn launch_plan(p: &Prepared, command: Command, place: &Place, host: &Host) -
 pub fn launch(plan: Launch, p: &Prepared, root: ProcessRoot, spawn: &impl Spawn, roots: &impl Locks) -> Result<Never, EnvError>;
 pub fn sync(env: &ResolvedEnv, caps: &SyncCaps) -> Result<Prepared, EnvError>;            // steps 2 of the protocol
 pub fn run(env: &ResolvedEnv, command: Command, place: &Place, host: &Host, caps: &LaunchCaps) -> Result<Never, EnvError>;   // steps 2 to 4
-pub fn activation(lock: &Lock, prepared: &[EnvDigest], dir: &Path) -> Activation;         // 1.2.0; pure
+pub fn activation(env: &ResolvedEnv, place: &Place, state: &Path, prepared: bool) -> Activation; // pure
+pub fn render_env(act: &Activation, shell: Shell, host: &Host) -> String;                        // pure
+pub fn render_hook_init(shell: HookShell, state: Option<&Path>) -> String;                       // pure
 ```
 
 An `EnvError` has the code of its diagnostic, as a `StoreError` has ([store.md](store.md)).
@@ -82,9 +84,24 @@ style  = "bold green"
 
 Without a prompt framework, one line in `~/.bashrc` or `~/.zshrc`: `PS1="${GRIPSACK_SHELL:+($GRIPSACK_SHELL) }$PS1"`.
 
-## Activation (1.2.0, reserved now)
+## direnv (`use gripsack`, #688)
 
-`grip env` and `grip hook` print the variables of an environment only when `envs/DIGEST` for the current lock already exists. `grip hook` appends `~/.local/bin` to `PATH` only when no entry of `PATH` is that directory; it never moves, removes or prepends an entry, so the order a profile chose stands. They take `FsRead` and `Host` only: they cannot fetch, write or run. A directory whose environment is not prepared prints a one-line note to stderr and nothing to stdout.
+Place a three-line library function in `~/.config/direnv/lib/gripsack.sh`:
+
+```sh
+use_gripsack() {
+  watch_file gripsack.toml gripsack.lock
+  eval "$(grip env ${1:+-e "$1"})"
+}
+```
+
+Then write `use gripsack` (or `use gripsack cpp`) in `.envrc`. Reloads use read-only `grip env` (`ENV-7`) with no fetch or root write; `direnv` restores previous variables on leaving.
+
+## Activation (#326, #796, #797)
+
+- **`grip env [-e ENV] [--shell sh|fish] [--json]`** prints the shell variables of the resolved environment (`PATH`, `[env]`, `GRIP_ENV`, `GRIPSACK_SHELL`, `GRIPSACK_ROOT`, `GRIPSACK_ENV_ID`) only when `envs/DIGEST` for the current lock already exists. When the environment is not prepared, it prints a one-line note to stderr and nothing to stdout. With `--json`, it prints one JSON object containing `diagnostics`, `environment`, `id` (`GRIPSACK_ENV_ID`, D-0117), `prepared` (`true` or `false`), `root`, and `commands` (each `{"name", "tool", "path"}`, `#796`) regardless of whether `envs/DIGEST` exists. It receives `FsRead` and `Host` only (`ENV-7`): it never fetches, writes, runs a child, or creates a root.
+- **`grip hook bash|zsh|fish`** prints shell code that (1) sources the home `[env]` from `$GRIPSACK_HOME/current/session/env.{sh,fish}` when present, (2) appends `~/.local/bin` to `PATH` only when no entry of `PATH` is that directory (never moving, removing or prepending it, `ENV-9`), and (3) installs a directory-change hook that activates prepared project environments or home `activate_in` directories (longest matching prefix; a project overrides `activate_in`), restores previous `PATH` and variables exactly on leaving, prints a one-line stderr note on entering an unprepared project, and performs constant work per prompt (zero subprocesses when `PWD` has not changed).
+- **Live views and collection.** `grip gc` (and `doctor --repair`) scans `/proc/*/environ` through `FsRead` and keeps every prepared view `envs/DIGEST` named on any live process's `PATH` (and the store objects its links point to), even after a project's lock moves on and `sync` replaces `roots/projects/HASH` ([gc.md](gc.md), `models/Launch.tla`).
 
 ## Claims
 

@@ -122,6 +122,35 @@ pub(super) fn destinations(l: &mut Lower, manifest: &Manifest) {
     }
 }
 
+/// `E0129`: two environments claiming the same `activate_in` directory
+/// (ASCII case ignored, `#326`).
+pub(super) fn activate_in_clashes(l: &mut Lower, manifest: &Manifest) {
+    let mut claimed: BTreeMap<String, (&str, &str, Span)> = BTreeMap::new();
+    for (env_name, env) in manifest.environments.iter() {
+        for dir in &env.activate_in {
+            let folded = dir.value.folded();
+            if let Some((first_env, first_dir, first_span)) = claimed.get(&folded) {
+                if *first_env != env_name.as_str() {
+                    l.report(
+                        Diagnostic::new(
+                            Code::DestinationClash,
+                            format!(
+                                "`activate_in` directory `{}` of environment `{env_name}` is already claimed by `{first_env}`",
+                                dir.value
+                            ),
+                        )
+                        .at(dir.span)
+                        .label(*first_span, format!("claimed as `{first_dir}` by `{first_env}` here"))
+                        .help("bind each directory to at most one environment"),
+                    );
+                }
+            } else {
+                claimed.insert(folded, (env_name.as_str(), dir.value.as_str(), dir.span));
+            }
+        }
+    }
+}
+
 /// `E0132`: a `{ env = "NAME" }` hook input naming a variable never set in any
 /// `[env]`, `[environments.*.env]`, or that hook's own `env` table (`#795`).
 pub(super) fn hook_env_inputs(l: &mut Lower, manifest: &Manifest) {

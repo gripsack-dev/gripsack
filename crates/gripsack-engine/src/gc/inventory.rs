@@ -136,6 +136,79 @@ pub fn named_in(path: &str) -> Vec<Sha256> {
         .collect()
 }
 
+/// Every prepared environment digest named as `envs/HEX` in a `PATH` value
+/// (read from `/proc/*/environ`, `#326`).
+pub fn named_envs_in_path(path_value: &str) -> Vec<Sha256> {
+    let mut found = Vec::new();
+    for entry in path_value.split(':').filter(|entry| !entry.is_empty()) {
+        let parts: Vec<&str> = Path::new(entry)
+            .components()
+            .filter_map(|component| match component {
+                Component::Normal(part) => part.to_str(),
+                Component::RootDir
+                | Component::CurDir
+                | Component::ParentDir
+                | Component::Prefix(_) => None,
+            })
+            .collect();
+        for pair in parts.windows(2) {
+            if let ["envs", hex] = pair
+                && let Some(sha) = Sha256::from_hex(hex)
+            {
+                found.push(sha);
+            }
+        }
+    }
+    found
+}
+
+/// Prepared environments (`envs/HEX`) currently present on the `PATH` of any
+/// readable live process in `/proc/*/environ` (`#326`).
+///
+/// Walks `/proc` through `FsRead` alone (zero ambient filesystem access).
+/// Missing `/proc`, unreadable processes (`EACCES`/`EPERM`), or processes that
+/// exit mid-scan (`ENOENT`/`ESRCH`) are skipped silently.
+pub fn live_proc_envs<F: FsRead>(fs: &F) -> BTreeSet<Sha256> {
+    let mut found = BTreeSet::new();
+    let Ok(root) = fs.root() else {
+        return found;
+    };
+    let Ok(proc_name) = Name::new("proc") else {
+        return found;
+    };
+    let Ok(proc_dir) = fs.open_dir(&root, &proc_name) else {
+        return found;
+    };
+    let Ok(entries) = fs.read_dir(&proc_dir) else {
+        return found;
+    };
+    let Ok(environ_name) = Name::new("environ") else {
+        return found;
+    };
+    for entry in entries {
+        let is_pid = entry
+            .as_os_str()
+            .as_encoded_bytes()
+            .iter()
+            .all(u8::is_ascii_digit);
+        if !is_pid {
+            continue;
+        }
+        let Ok(pid_dir) = fs.open_dir(&proc_dir, &entry) else {
+            continue;
+        };
+        let Ok(bytes) = fs.read(&pid_dir, &environ_name) else {
+            continue;
+        };
+        for item in bytes.split(|byte| *byte == 0) {
+            if let Some(value) = item.strip_prefix(b"PATH=") {
+                found.extend(named_envs_in_path(&String::from_utf8_lossy(value)));
+            }
+        }
+    }
+    found
+}
+
 /// What a generation names: as an entry (its objects, the sources of its
 /// links and blocks, its tools' trees, its hooks' scripts and programs and
 /// what their variables name), and as displaced.
@@ -459,7 +532,7 @@ pub fn leased_by_processes<F: FsRead, L: Locks>(
     processes: &L,
 ) -> Result<Option<BTreeSet<Sha256>>, GcError> {
     let mut named: BTreeSet<Sha256> = BTreeSet::new();
-    let mut envs: BTreeSet<Sha256> = BTreeSet::new();
+    let mut envs: BTreeSet<Sha256> = live_proc_envs(fs);
     if let Some((dir, names)) = root_dir(fs, dirs, "processes")? {
         for file in names {
             if crate::env::roots::unfinished(&file) {
@@ -504,7 +577,7 @@ fn roots<F: FsRead, L: Locks>(
     forgotten: &mut Vec<Name>,
 ) -> Result<(Vec<Digest>, BTreeSet<Sha256>), GcError> {
     let mut named: BTreeSet<Sha256> = displaced(fs, dirs)?.into_iter().collect();
-    let mut envs: BTreeSet<Sha256> = BTreeSet::new();
+    let mut envs: BTreeSet<Sha256> = live_proc_envs(fs);
     if let Some((dir, names)) = root_dir(fs, dirs, "processes")? {
         for file in names {
             let at = dirs.path.join("roots/processes").join(file.as_path());

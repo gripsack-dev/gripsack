@@ -304,7 +304,10 @@ pub fn replacement<F: Fs, N: Net, P: Spool, L, S: Spawn>(
 
 /// Each `path:` tool of `env` with the directory it names in `workspace`,
 /// ascending by tool.
-fn working_trees<'e>(env: &'e ResolvedEnv, workspace: &Path) -> Vec<(&'e ToolName, PathBuf)> {
+pub(crate) fn working_trees<'e>(
+    env: &'e ResolvedEnv,
+    workspace: &Path,
+) -> Vec<(&'e ToolName, PathBuf)> {
     let mut trees: Vec<(&ToolName, PathBuf)> = env
         .tools
         .iter()
@@ -336,12 +339,12 @@ fn program(at: &StorePath, store: &Path, trees: &[(&ToolName, PathBuf)]) -> Opti
 }
 
 /// `'text'` for a POSIX shell.
-fn sh_quoted(text: &str) -> String {
+pub(crate) fn sh_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// `'text'` for fish.
-fn fish_quoted(text: &str) -> String {
+pub(crate) fn fish_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\\', r"\\").replace('\'', r"\'"))
 }
 

@@ -322,6 +322,9 @@ pub struct Environment {
     pub mirrors: Map<UrlPrefix, Spanned<UrlPrefix>>,
     /// `bin`: the directory this layer links the commands into (1.1, #610).
     pub bin: Option<Spanned<Destination>>,
+    /// `activate_in`: directories (not projects) where `grip hook` / `grip env`
+    /// activates this home environment (#326).
+    pub activate_in: Vec<Spanned<Destination>>,
 }
 
 /// A `[files]` entry: what the destination is.

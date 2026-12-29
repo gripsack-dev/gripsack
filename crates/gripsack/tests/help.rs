@@ -81,7 +81,7 @@ fn snapshots() {
 #[test]
 fn reserved_names_are_not_listed() {
     let commands = listed(&help(&["--help"]));
-    for name in ["add", "remove", "adopt", "env", "hook"] {
+    for name in ["add", "remove", "adopt"] {
         assert!(!commands.iter().any(|command| command == name), "{name}");
         let output = Command::new(env!("CARGO_BIN_EXE_grip"))
             .args([name, "x", "-e", "y", "--anything"])

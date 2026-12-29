@@ -16,7 +16,6 @@
 # deploy.md
 
 # env.md
-ENV-9 #326
 
 # machines.md
 

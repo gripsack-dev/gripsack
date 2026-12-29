@@ -18,7 +18,7 @@ pub struct Manifest {
     pub defaults: Defaults,                         // [defaults] libc, glibc
     pub tools: Map<ToolName, Spanned<Tool>>,        // the default environment
     pub env: Map<VarName, Spanned<EnvValue>>,
-    pub environments: Map<EnvName, Environment>,    // extends, glibc (1.1), tools, env, and for home: files, hooks, mirrors, bin (1.1)
+    pub environments: Map<EnvName, Environment>,    // extends, glibc (1.1), tools, env, and for home: files, hooks, mirrors, bin (1.1), activate_in (#326)
     pub files: Map<Destination, Spanned<FileRule>>,
     pub mirrors: Map<UrlPrefix, Spanned<UrlPrefix>>,   // home only: where to fetch from (store.md)
     pub hooks: Map<HookName, Spanned<Hook>>,
@@ -119,6 +119,8 @@ bin = "/usr/local/bin"
 ```
 
 The value is a `Destination` that names a directory: `~/P` or `/P` with normal components, so `/`, `~`, a trailing `/`, an empty, `.` or `..` component and a NUL are `E0106`, and a value that is not a string is `E0103`. This `bin` is a directory, not a tool's `bin` table or `PATH`. Which layer's value holds is [machines.md](machines.md)'s fold: the last layer that states one. `~/.local/bin` stated explicitly is the default, and gives what 1.0 gives. In a project the key is not deployed and `check` says so (`W0130`), like `[files]`.
+
+**Directory activation (`activate_in`, #326).** `[environments.NAME] activate_in = ["~/workspace/cpp"]` in the home workspace binds a home environment to directories that are not projects: when `grip hook` or `grip env` runs in a matching directory (or any subdirectory beneath it) with no enclosing project `gripsack.toml`, the environment with the longest matching `activate_in` prefix is selected. Each entry is a directory `Destination` (`~/PATH` or `/PATH`; `E0106` otherwise, `E0103` when not an array of strings). Two environments claiming the same directory (ASCII case ignored) are refused with `E0129`. In a project workspace, `activate_in` is ignored and `grip check` warns `W0130`. A 1.0.x reader refuses `activate_in` with `E0102` and changes nothing (`e2e/test_old_reader.py`, case `activate-in`).
 
 **Project prompt name** (#690). Optional top-level `name = "lc-cpp"` sets the project label in `GRIPSACK_SHELL` (`NAME` for the default environment, `NAME:ENV` for a named environment; [env.md](env.md)) instead of the project directory's name, and affects nothing else. It is a `ProjectName` (`[A-Za-z0-9][A-Za-z0-9._+-]*`, at most 64 bytes; `E0105` otherwise, `E0103` when not a string). The home workspace refuses `name` with `E0134`. A 1.0.x reader refuses `name` with `E0102` and changes nothing (`e2e/test_old_reader.py`, case `project-name`).
 

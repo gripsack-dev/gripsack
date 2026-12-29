@@ -1113,3 +1113,43 @@ fn whole_link_roots_its_tree() {
     assert!(!object::present(&tree_v1, Area::Shared, st.home(), &fs).unwrap());
     assert!(object::present(&tree_v2, Area::Shared, st.home(), &fs).unwrap());
 }
+
+#[test]
+fn a_live_proc_environ_keeps_a_superseded_view() {
+    use support::env::{MANIFEST, STATE as ENV_STATE, WORKSPACE, resolved};
+    let world = support::env::World::new();
+    let manifest = format!("{WORKSPACE}/gripsack.toml");
+    write(&world.fs, &manifest, MANIFEST.as_bytes(), 0o644);
+    let both = gripsack_engine::env::sync(&resolved(Some("cpp")), &world.sync_caps()).unwrap();
+    let env_hex = both.digest.to_string();
+
+    // Remove the project manifest so the project root is forgotten; only
+    // `/proc/4242/environ` keeps `envs/<env_hex>` and its store trees alive.
+    remove(&world.fs, &manifest);
+    let environ_bytes = format!("HOME=/home/u\0PATH={ENV_STATE}/envs/{env_hex}/bin:/usr/bin\0");
+    write(
+        &world.fs,
+        "/proc/4242/environ",
+        environ_bytes.as_bytes(),
+        0o400,
+    );
+
+    let report = collect_env(&world, 0);
+    assert!(
+        report.environments.is_empty(),
+        "live /proc/4242/environ must keep envs/{env_hex}: {report:?}"
+    );
+    assert!(
+        report.deleted.is_empty(),
+        "live /proc/4242/environ must keep store trees of envs/{env_hex}: {report:?}"
+    );
+    assert!(world.names("envs").contains(&env_hex));
+
+    // Process exits -> `/proc/4242/environ` disappears -> both view and trees are collected.
+    remove(&world.fs, "/proc/4242/environ");
+    let report = collect_env(&world, 0);
+    assert_eq!(report.environments.len(), 1);
+    assert!(!report.deleted.is_empty());
+    assert!(world.names("envs").is_empty());
+    assert!(world.names("store").is_empty());
+}

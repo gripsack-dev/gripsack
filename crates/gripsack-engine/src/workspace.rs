@@ -219,6 +219,11 @@ pub(crate) fn directory<F: FsRead>(fs: &F, path: &Path) -> io::Result<(F::Dir, P
         .ok_or_else(not_a_directory)
 }
 
+/// The link-free physical path of an existing directory, read through `FsRead`.
+pub fn physical_path<F: FsRead>(fs: &F, path: &Path) -> Option<PathBuf> {
+    reach(fs, path).ok().map(|reached| reached.path())
+}
+
 /// Whether `dir` holds a `gripsack.toml`: a regular file of that name.
 fn holds<F: FsRead>(fs: &F, dir: &F::Dir) -> io::Result<bool> {
     match fs.metadata(dir, &entry(MANIFEST)?) {

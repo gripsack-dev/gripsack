@@ -473,6 +473,14 @@ def project_name_manifest(sandbox: Path) -> Dots:
     return dots
 
 
+def activate_in_manifest(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    dots.manifest('[tools]\n\n[environments.cpp]\nactivate_in = ["~/workspace/cpp"]\n')
+    result = grip("check", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
+    return dots
+
+
 # claim: LOCK-22
 # claim: LOCK-24
 CASES = (
@@ -580,6 +588,11 @@ CASES = (
     )),
     Case("project-name", 690, project_name_manifest, (
         Step(("check",), exit=2, code="E0102"),
+    )),
+    Case("activate-in", 326, activate_in_manifest, (
+        Step(("check",), exit=2, code="E0102"),
+        Step(("plan",), exit=2, code="E0102"),
+        Step(("apply", "--yes"), exit=2, code="E0102"),
     )),
 )
 
