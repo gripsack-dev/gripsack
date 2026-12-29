@@ -13,7 +13,7 @@ use crate::output::Output;
 use crate::render;
 use gripsack_engine::deploy::generation::{AtomKind, Mode};
 use gripsack_engine::deploy::hooks::{self, AtomChange, DueHook, HookDueReason, Ran};
-use gripsack_engine::deploy::stage::{self, Decided, Planned};
+use gripsack_engine::deploy::stage::{self, Decided, Planned, Reason};
 use gripsack_engine::deploy::{
     self, Applied, Consent, ConvergeReport, DeployCaps, DeployError, Drifted, Left, RestoredKind,
     Settled, Warning,
@@ -44,8 +44,12 @@ const DOWNLOAD_TIME: Duration = Duration::from_secs(600);
 
 /// What `plan`, `apply` and `rollback` are asked.
 pub(super) enum Asked {
-    /// `grip plan [ENV] [--check]`.
-    Plan { env: Option<String>, check: bool },
+    /// `grip plan [ENV] [--check] [--rollback [N]]`.
+    Plan {
+        env: Option<String>,
+        check: bool,
+        rollback: Option<Option<u64>>,
+    },
     /// `grip apply [ENV] [--take-over [PATH]...]`.
     Apply {
         env: Option<String>,
@@ -436,7 +440,39 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     };
     let home = home_of(caps.host)?;
     match asked {
-        Asked::Plan { ref env, check } => {
+        Asked::Plan {
+            ref env,
+            check,
+            rollback: Some(target),
+        } => {
+            let _ = (env, check);
+            let lifecycle = Name::new(deploy::LIFECYCLE)
+                .map_err(|error| failure(&DeployError::Io(error.into())))?;
+            let made = engine(stage::there(caps.fs, &location).map_err(DeployError::Io))?;
+            let held = if made {
+                Some(
+                    state_locks
+                        .locks
+                        .shared(&lifecycle)
+                        .map_err(|error| failure(&DeployError::Io(error)))?,
+                )
+            } else {
+                None
+            };
+            let rb = engine(stage::preview_rollback(caps.fs, &location, &home, target))?;
+            drop(held);
+            if out.json() {
+                out.member("plan", plan_json(&rb.preview, None, Some(rb.target)));
+            } else {
+                rollback_planned_text(&rb, out);
+            }
+            Ok(Outcome::Done)
+        }
+        Asked::Plan {
+            ref env,
+            check,
+            rollback: None,
+        } => {
             let found = workspace::discover(caps.fs, caps.host, &told.start, Scope::Home)?;
             let (plan, _, _) = home_plan(
                 caps.fs,
@@ -472,9 +508,9 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             let preview = engine(planned.preview(caps.fs, &location, &home))?;
             drop(held);
             if out.json() {
-                out.member("plan", plan_json(&preview, &plan));
+                out.member("plan", plan_json(&preview, Some(&plan), None));
             } else {
-                planned_text(&preview, out);
+                planned_text(&preview, Some(&plan), out);
             }
             if check && !preview.nothing() {
                 return Ok(Outcome::Difference);
@@ -997,13 +1033,41 @@ fn hook_reason_json(hook: &DueHook) -> String {
     )
 }
 
+fn reason_json(reason: &Reason) -> String {
+    match reason {
+        Reason::Content { destination, .. } => format!(
+            "{{\"kind\":\"content\",\"name\":{}}}",
+            render::quoted(destination),
+        ),
+        Reason::Command { command, tool } => format!(
+            "{{\"kind\":\"command\",\"name\":{},\"tool\":{}}}",
+            render::quoted(command),
+            render::quoted(tool),
+        ),
+        Reason::Tool(name) => format!("{{\"kind\":\"tool\",\"name\":{}}}", render::quoted(name)),
+        Reason::Hook(name) => format!("{{\"kind\":\"hook\",\"name\":{}}}", render::quoted(name)),
+        Reason::Env(name) => format!("{{\"kind\":\"env\",\"name\":{}}}", render::quoted(name)),
+        Reason::Environment { from, to } => format!(
+            "{{\"kind\":\"environment\",\"from\":{},\"to\":{}}}",
+            render::quoted(from),
+            render::quoted(to),
+        ),
+        Reason::Mirrors => String::from("{\"kind\":\"mirrors\"}"),
+        Reason::Bin => String::from("{\"kind\":\"bin\"}"),
+        Reason::Record => String::from("{\"kind\":\"record\"}"),
+    }
+}
+
 /// The plan under `--json`, format 1 (docs/spec/cli.md, "`plan --json`").
-fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
+fn plan_json(preview: &stage::Preview, plan: Option<&HomePlan>, rollback: Option<u64>) -> String {
     let sources: std::collections::BTreeMap<&str, &home::DestinationPlan> = plan
-        .destinations
-        .iter()
-        .map(|at| (at.destination.as_str(), at))
-        .collect();
+        .map(|plan| {
+            plan.destinations
+                .iter()
+                .map(|at| (at.destination.as_str(), at))
+                .collect()
+        })
+        .unwrap_or_default();
     let destinations: Vec<String> = preview
         .decided
         .iter()
@@ -1028,8 +1092,13 @@ fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
             let target = target
                 .map(|target| format!(",\"target\":{}", render::quoted(&target)))
                 .unwrap_or_default();
+            let content = if decided.content_changed {
+                ",\"content\":\"changed\""
+            } else {
+                ""
+            };
             format!(
-                "{{\"destination\":{},\"action\":\"{}\",\"mode\":\"{}\",\"kind\":{},\"source\":{},\"tool\":{}{target},\"takes_over\":{},\"unprobed\":{}}}",
+                "{{\"destination\":{},\"action\":\"{}\",\"mode\":\"{}\",\"kind\":{},\"source\":{},\"tool\":{}{target},\"takes_over\":{},\"unprobed\":{}{content}}}",
                 render::quoted(&decided.destination),
                 action_word(&decided.action),
                 decided.mode.word(),
@@ -1042,8 +1111,11 @@ fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
         })
         .collect();
     let list = |items: Vec<String>| items.join(",");
+    let rollback_field = rollback
+        .map(|n| format!(",\"rollback\":{n}"))
+        .unwrap_or_default();
     format!(
-        "{{\"format\":1,\"environment\":{},\"new_generation\":{},\"pending\":{},\"nothing\":{},\"hooks\":[{}],\"hook_reasons\":[{}],\"unprobed\":[{}],\"destinations\":[{}]}}",
+        "{{\"format\":1,\"environment\":{},\"new_generation\":{},\"pending\":{},\"nothing\":{}{rollback_field},\"hooks\":[{}],\"hook_reasons\":[{}],\"unprobed\":[{}],\"reasons\":[{}],\"destinations\":[{}]}}",
         render::quoted(preview.env.as_deref().unwrap_or(resolve::DEFAULT)),
         !preview.same,
         preview.pending,
@@ -1063,13 +1135,84 @@ fn plan_json(preview: &stage::Preview, plan: &HomePlan) -> String {
                 .map(|dir| render::quoted(&dir.to_string_lossy()))
                 .collect()
         ),
+        list(preview.reasons.iter().map(reason_json).collect()),
         list(destinations),
     )
 }
 
-/// What `plan` says: each destination that needs something, the hooks that
-/// are due, or that nothing would change.
-fn planned_text(preview: &stage::Preview, out: &mut Output<'_>) {
+/// Maximum `content` reason lines printed without `--verbose` (RFC Part 1).
+const CONTENT_REASON_CAP: usize = 20;
+
+fn write_reasons(reasons: &[Reason], plan: Option<&HomePlan>, out: &mut Output<'_>) {
+    let sources: std::collections::BTreeMap<&str, &str> = plan
+        .map(|plan| {
+            plan.destinations
+                .iter()
+                .filter_map(|at| match &at.content {
+                    home::Content::File { path, .. } | home::Content::WholeTree { path, .. } => {
+                        Some((at.destination.as_str(), path.as_str()))
+                    }
+                    home::Content::Tool { .. }
+                    | home::Content::External { .. }
+                    | home::Content::Launcher { .. } => None,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let verbose = out.is_verbose();
+    let mut content_shown = 0usize;
+    let mut content_omitted = 0usize;
+    for reason in reasons {
+        match reason {
+            Reason::Content { destination, mode } => {
+                if !verbose && content_shown >= CONTENT_REASON_CAP {
+                    content_omitted = content_omitted.saturating_add(1);
+                    continue;
+                }
+                content_shown = content_shown.saturating_add(1);
+                let detail = match sources.get(destination.as_str()) {
+                    Some(src) => format!("{}, from {src}", mode.word()),
+                    None => mode.word().to_owned(),
+                };
+                out.say(&format!("  content {destination} ({detail})\n"));
+            }
+            Reason::Command { command, tool } => {
+                out.say(&format!("  command {command} (tool {tool} changed)\n"));
+            }
+            Reason::Tool(name) => {
+                out.say(&format!("  tool    {name}\n"));
+            }
+            Reason::Hook(name) => {
+                out.say(&format!("  hook    {name}\n"));
+            }
+            Reason::Env(name) => {
+                out.say(&format!("  env     {name}\n"));
+            }
+            Reason::Environment { from, to } => {
+                out.say(&format!("  environment {from} → {to}\n"));
+            }
+            Reason::Mirrors => {
+                out.say("  mirrors\n");
+            }
+            Reason::Bin => {
+                out.say("  bin\n");
+            }
+            Reason::Record => {
+                out.say("  record\n");
+            }
+        }
+    }
+    if content_omitted > 0 {
+        out.say(&format!(
+            "  and {content_omitted} more content changes (use --verbose for all)\n"
+        ));
+    }
+}
+
+/// What `plan` says: each destination that needs something, the reasons why a
+/// new generation is proposed, the hooks that are due, or that nothing would
+/// change.
+fn planned_text(preview: &stage::Preview, plan: Option<&HomePlan>, out: &mut Output<'_>) {
     if preview.nothing() {
         out.say("Nothing to do\n");
         return;
@@ -1078,6 +1221,7 @@ fn planned_text(preview: &stage::Preview, out: &mut Output<'_>) {
     let env = preview.env.as_deref().unwrap_or(resolve::DEFAULT);
     if !preview.same {
         out.say(&format!("{would} create a generation for `{env}`\n"));
+        write_reasons(&preview.reasons, plan, out);
     }
     if preview.pending {
         out.say(&format!("{would} finish the apply that was interrupted\n"));
@@ -1095,6 +1239,51 @@ fn planned_text(preview: &stage::Preview, out: &mut Output<'_>) {
             "  run hook {} ({})\n",
             hook.name,
             hook_reason_text(hook)
+        ));
+    }
+}
+
+/// What `plan --rollback [N]` says (RFC Part 2, `#794`).
+fn rollback_planned_text(rb: &stage::RollbackPreview, out: &mut Output<'_>) {
+    let preview = &rb.preview;
+    let would = out.palette().bold("Would");
+    if preview.pending {
+        out.say(&format!("{would} finish the apply that was interrupted\n"));
+        return;
+    }
+    let env = preview.env.as_deref().unwrap_or(resolve::DEFAULT);
+    match rb.from {
+        Some(from) => out.say(&format!(
+            "{would} roll back `{env}` from generation {from} to generation {}\n",
+            rb.target
+        )),
+        None => out.say(&format!(
+            "{would} roll back `{env}` to generation {}\n",
+            rb.target
+        )),
+    }
+    write_reasons(&preview.reasons, None, out);
+    for decided in &preview.decided {
+        match &decided.action {
+            Action::Nothing if !decided.unprobed => {}
+            Action::Drift => {
+                out.say(&format!(
+                    "  drift   {} ({}; edited outside gripsack, would be left as it is)\n",
+                    decided.destination,
+                    decided.mode.word()
+                ));
+            }
+            _ => {
+                if let Some(text) = line(decided) {
+                    out.say(&text);
+                }
+            }
+        }
+    }
+    for hook in &preview.due {
+        out.say(&format!(
+            "  hook    {} (would run; a hook's earlier effects are not undone)\n",
+            hook.name
         ));
     }
 }

@@ -50,7 +50,7 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `lock`, `update` | project or home | `lock::driver::ensure`; `pending` first, so a lock that answers ends there. `lock --check` is `pending` alone and `--locked` is `ensure_locked` | `Fs`, `Net`, `Spawn`; optional phase observer for `lock --verbose`; none with `--locked` and with `--check` on `lock` | workspace, then shared store while resolving |
 | `sync` | project or home | `lock::driver::ensure` unless `--locked`, `resolve`, `env::sync` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, store shared |
 | `run`, `shell` | project or home | `resolve`, `env::run` (`prepare`, `roots::pin`, `launch`) | the same | the same, then the process root |
-| `plan` | home | `home_plan`, `stage::preview_plan`, `PreviewPlan::preview` (observes and decides; performs nothing). With `--check`, exits 1 unless `apply` would do nothing | — | lifecycle shared |
+| `plan` | home | `home_plan`, `stage::preview_plan`, `PreviewPlan::preview` (observes and decides; performs nothing; explains every new generation, `#793`). With `--rollback [N]`, `stage::preview_rollback` previews a retained generation without opening the workspace (`#794`). With `--check`, exits 1 unless `apply` would do nothing | — | lifecycle shared |
 | `apply` | home | `recover`, `stage`, `commit`, `converge` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, lifecycle, store shared |
 | `rollback` | home | `recover`, `rollback`, `converge` | `Fs`, `Spawn` | lifecycle |
 | `generations`, `status` | home | `state::read` or `state::status` respectively; `status` also `lock::driver::pending` and `PreviewPlan::preview` | — | lifecycle shared |
@@ -106,6 +106,8 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: none (al
 | `hooks` | The names of the hooks that are due, in scheduled execution order |
 | `hook_reasons` | (1.3, #795, #815) One object per due hook in scheduled execution order: `{"name": "…", "reason": "repair" \| "unrecorded" \| "changed", "inputs": [{"kind": "…", "key": "…", "op": "added" \| "removed" \| "modified"}]}` (never variable values) |
 | `unprobed` | The directories in which a file reads `0777` and no verdict has been recorded yet in `$GRIPSACK_HOME/modeless` by `apply`: `apply` probes them, `plan` writes nothing and cannot (deploy.md, Order; #578) |
+| `reasons` | (1.7, #793) Ordered reasons why a new generation is proposed (`content`, `command`, `tool`, `hook`, `env`, `environment`, `mirrors`, `bin`, `record`); empty when no generation is proposed and uncapped in JSON |
+| `rollback` | (1.7, #794) Present only under `plan --rollback [N]`: the target generation number |
 | `destinations` | Every destination of the plan and of the current generation, sorted, also those with nothing to do |
 | `destination` | As the manifest writes it: `~/P` or `/P`. A command is `~/.local/bin/NAME`, or (1.1) `DIR/NAME` in the environment's command directory (manifest.md): `plan` and `status` show a moved command as a removal at the old path and an addition at the new one, and no member is added (#610) |
 | `action` | The kernel's decision: `nothing`, `install`, `displace` (what stands is kept under `private/` and the entry put there), `remove`, `restore`, `unrestored` (what was displaced cannot go back and is kept), `drift` (`apply` refuses without `--take-over`) |
@@ -116,6 +118,7 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: none (al
 | `tool` | The tool, for a `{ tool }` entry and a command; else `null` |
 | `takes_over` | The action displaces what stands there: a take-over the generation records, which `apply` performs without asking again |
 | `unprobed` (of a destination) | The action depends on whether the directory keeps permission bits, which `plan` cannot tell: it is the action `apply` takes where none are kept, files compared by their bytes, and `nothing` is then false |
+| `content` (of a destination) | (1.7, #793) `"changed"` when the destination's action is `nothing` and its content changes behind its link; absent otherwise |
 
 **Global options:** `-C DIR`, `--home`, `--locked`, `--yes`, `--verbose`, accepted before or after the command; `--json` on `check`, `lock`, `update`, `sync`, `plan`, `apply`, `rollback`, `generations`, `status`, `gc`, `doctor` and `env`; `--check` on `lock`, `update`, `plan` and `self-update`. Every reporting command with `--json` writes one JSON object to stdout (`{"diagnostics": [...], ...}`) in both success and failure and writes no prose to stderr (#327); its command member carries `"format": 1` (members are only ever added under the same format; `check --json`, `plan --json` and `env --json` keep their existing shapes). The whole surface, which `--help` prints and the snapshots fix (`CLI-1`):
 
@@ -128,7 +131,7 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: none (al
 | `sync` | `-e ENV`, `--json` |
 | `run` | `-e ENV`, `--declared`, `COMMAND...` |
 | `shell` | `-e ENV` |
-| `plan` | `[ENV]`, `--check`, `--json` |
+| `plan` | `[ENV]`, `--check`, `--json`, `--rollback [N]` |
 | `apply` | `[ENV]`, `--take-over [PATH]...`, `--json` |
 | `rollback` | `[N]`, `--json` |
 | `generations` | `--json` |
@@ -206,6 +209,8 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `CLI-12` | With the real binary, an environment's command directory (`bin`, #610) receives the commands instead of `~/.local/bin`: a client whose `PATH` is only that directory runs them, a hook runs them through its generation, the user's program there is untouched, a foreign one at a command's path is `E0501`, an update keeps the link's inode, switching environments and a rollback move the links, and a directory that is a link into the workspace is `E0507` | test | `e2e/test_links.py::test_bin_directory` |
 | `CLI-13` | With the real binary, command launchers (`#611`) emit `mode: "link", kind: "launcher", source: ""` in `plan --json`, run across `grip run`, hooks, and deployed home command links under an empty caller environment and a decoy `PATH`, preserve exact argv boundaries and non-zero exits, keep Conda prefixes read-only with `{ home, prefix }`, and survive interpreter pin updates + `gc` + rollback offline | test | `e2e/test_env.py::test_launchers`, `e2e/test_links.py::test_home_launcher` |
 | `CLI-14` | With the real binary, `{ link = "dir/", whole = true }` (`#612`) emits `mode: "link", kind: "tree", source: "dir", tool: null` in `plan --json`, runs a script resolving a sibling inside its immutable store tree, preserves an empty directory and internal relative symlink, survives content change and rollback with the checkout absent, reports manual retarget as drift, refuses overlapping transitions both ways on `apply` and `rollback`, keeps visible originals through crash and `gc`, and exits 0 on repeated `plan --check` | test | `e2e/test_trees.py::test_whole_directory_link` |
+| `CLI-15` | A new generation is never proposed without a printed reason: `stage::diff_reasons` returns empty iff the two generation manifests are equal across generated manifest pairs (`#793`) | test | `crates/gripsack-engine/tests/deploy.rs::reasons_explain_every_new_generation` |
+| `CLI-16` | `grip plan --rollback [N]` previews a retained generation without opening the workspace or writing anything, matches what `grip rollback N` then does across link edits, copies, displaced restores, drift, external links, due hooks, missing objects (`E0508`), and pending convergence (`#794`) | test | `e2e/test_plan_reasons.py::test_plan_rollback_matches_rollback` |
 
 ## Errors
 

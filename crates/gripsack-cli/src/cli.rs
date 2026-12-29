@@ -132,6 +132,14 @@ pub enum Command {
         /// Write the plan and the diagnostics as one JSON object to stdout
         #[arg(long)]
         json: bool,
+        /// Preview rolling back to generation N (or the previous generation), without reading the workspace
+        #[arg(
+            long,
+            num_args = 0..=1,
+            value_name = "N",
+            conflicts_with_all = ["check", "env", "locked"]
+        )]
+        rollback: Option<Option<u64>>,
     },
     /// Make the change in $HOME
     Apply {

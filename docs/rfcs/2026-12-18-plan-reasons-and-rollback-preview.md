@@ -2,7 +2,7 @@
 rfc: "2026-12-18-plan-reasons-and-rollback-preview"
 title: "Plan says why: reasons for a generation, content behind links, and a rollback preview"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [Claude Fable]
 created: 2026-12-18
 updated: 2026-12-26

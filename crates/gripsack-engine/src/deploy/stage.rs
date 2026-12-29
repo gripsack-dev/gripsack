@@ -1763,10 +1763,38 @@ pub struct Decided {
     pub unprobed: bool,
     /// Present for a destination copied out of a tool tree (`#711`).
     pub tool_copy: Option<ToolCopyOrigin>,
+    /// True when `action` is `Nothing` and the object behind a stable link
+    /// differs from the current generation (`#793`).
+    pub content_changed: bool,
+}
+
+/// One reason a new generation (or rollback) differs from the current one
+/// (`docs/rfcs/2026-12-18-plan-reasons-and-rollback-preview.md`, `#793`, `#794`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reason {
+    /// A destination whose action is `nothing` and whose object differs.
+    Content { destination: String, mode: Mode },
+    /// A command link whose tool's tree differs.
+    Command { command: String, tool: String },
+    /// A tool whose tree differs and that no listed `Command` belongs to.
+    Tool(String),
+    /// A hook added, removed, or whose retained record differs.
+    Hook(String),
+    /// An environment variable added, removed, or changed (never its value).
+    Env(String),
+    /// The generation is for a different environment than the current one.
+    Environment { from: String, to: String },
+    /// The download mirror rules differ.
+    Mirrors,
+    /// The command directory differs.
+    Bin,
+    /// Something else in the generation record differs.
+    Record,
 }
 
 /// What `grip plan` shows: every destination with its action, whether the
-/// manifest equals the current one, and the hooks that are due.
+/// manifest equals the current one, the reasons for a new generation, and the
+/// hooks that are due.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Preview {
     pub env: Option<String>,
@@ -1779,6 +1807,19 @@ pub struct Preview {
     /// The directories where a file reads `0777`, as on a filesystem that
     /// keeps no permission bits: `apply` probes them, `plan` cannot.
     pub unprobed: Vec<PathBuf>,
+    /// Ordered reasons why `to` differs from the current generation (`#793`).
+    pub reasons: Vec<Reason>,
+}
+
+/// Result of `grip plan --rollback [N]` (`#794`): read-only preview against a
+/// retained generation without opening the workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RollbackPreview {
+    /// Current generation number, if settled or converging.
+    pub from: Option<u64>,
+    /// Target generation number to roll back to.
+    pub target: u64,
+    pub preview: Preview,
 }
 
 impl Preview {
@@ -2103,6 +2144,7 @@ fn compare<F: FsRead>(
             action,
             unprobed: differs,
             tool_copy: tool_copies.get(&staged.destination).cloned(),
+            content_changed: false,
         });
         slots.push(staged);
     }
@@ -2146,6 +2188,7 @@ fn compare<F: FsRead>(
                 action,
                 unprobed: differs,
                 tool_copy: None,
+                content_changed: false,
             });
         }
     }
@@ -2156,6 +2199,33 @@ fn compare<F: FsRead>(
         ..to.clone()
     };
     let same = current.as_ref().is_some_and(|current| *current == staged);
+    let non_nothing: BTreeSet<&str> = decided
+        .iter()
+        .filter(|item| !matches!(item.action, Action::Nothing))
+        .map(|item| item.destination.as_str())
+        .collect();
+    let reasons = if same {
+        Vec::new()
+    } else {
+        diff_reasons(current.as_ref(), &staged, &non_nothing)
+    };
+    let content_dests: BTreeSet<&str> = reasons
+        .iter()
+        .filter_map(|reason| match reason {
+            Reason::Content { destination, .. } => Some(destination.as_str()),
+            Reason::Command { .. }
+            | Reason::Tool(_)
+            | Reason::Hook(_)
+            | Reason::Env(_)
+            | Reason::Environment { .. }
+            | Reason::Mirrors
+            | Reason::Bin
+            | Reason::Record => None,
+        })
+        .collect();
+    for item in &mut decided {
+        item.content_changed = content_dests.contains(item.destination.as_str());
+    }
     let missing_objects = if same {
         current
             .as_ref()
@@ -2198,6 +2268,356 @@ fn compare<F: FsRead>(
         missing_objects,
         due,
         unprobed,
+        reasons,
+    })
+}
+
+/// Whether `slot` is a command link of `generation` (either under `~/.local/bin`
+/// or the environment's custom `bin` directory).
+fn is_command_slot(slot: &Slot, bin_dir: Option<&str>) -> bool {
+    if slot.command {
+        return true;
+    }
+    if let Some(dir) = bin_dir {
+        let prefix = dir.trim_end_matches('/');
+        if let Some(rest) = slot.destination.strip_prefix(prefix)
+            && let Some(leaf) = rest.strip_prefix('/')
+        {
+            return !leaf.is_empty() && !leaf.contains('/');
+        }
+    }
+    false
+}
+
+/// Compute ordered reasons explaining why `to` differs from `from`
+/// (`#793`, `#794`, `CLI-15`).
+///
+/// Uses the Lean-proved `gripsack_kernel::deploy::changed` for slot
+/// differences and destructures `Generation` exhaustively without a rest
+/// pattern so adding any new field forces adding its reason here.
+pub fn diff_reasons(
+    from: Option<&Generation>,
+    to: &Generation,
+    non_nothing: &BTreeSet<&str>,
+) -> Vec<Reason> {
+    if from.is_some_and(|prev| prev == to) {
+        return Vec::new();
+    }
+    // Exhaustive destructure of `Generation` (no `..`): adding a member fails
+    // to compile until it has a reason below.
+    let Generation {
+        format: to_format,
+        env: to_env,
+        mirrors: to_mirrors,
+        tools: to_tools,
+        vars: to_vars,
+        hooks: to_hooks,
+        bin: to_bin,
+        slots: to_slots,
+    } = to;
+    let _ = to_format;
+    let _ = to_slots;
+
+    let mut out = Vec::new();
+
+    // Map tool names to their tree digests on each side, and reverse-map
+    // store digests to tool names so changed command links attribute to tools.
+    let mut from_tools_map: BTreeMap<&str, Option<Sha256>> = BTreeMap::new();
+    let mut digest_to_tool: BTreeMap<Sha256, &str> = BTreeMap::new();
+    if let Some(prev) = from {
+        for (name, tree) in &prev.tools {
+            from_tools_map.insert(name.as_str(), *tree);
+            if let Some(sha) = tree {
+                digest_to_tool.insert(*sha, name.as_str());
+            }
+        }
+    }
+    let mut to_tools_map: BTreeMap<&str, Option<Sha256>> = BTreeMap::new();
+    for (name, tree) in to_tools {
+        to_tools_map.insert(name.as_str(), *tree);
+        if let Some(sha) = tree {
+            digest_to_tool.insert(*sha, name.as_str());
+        }
+    }
+    let mut changed_tools: BTreeSet<&str> = BTreeSet::new();
+    for name in from_tools_map
+        .keys()
+        .chain(to_tools_map.keys())
+        .copied()
+        .collect::<BTreeSet<_>>()
+    {
+        if from_tools_map.get(name) != to_tools_map.get(name) {
+            changed_tools.insert(name);
+        }
+    }
+
+    // Slot differences via proved `gripsack_kernel::deploy::changed`.
+    let gens: Vec<&Generation> = from.into_iter().chain(std::iter::once(to)).collect();
+    let interned = generation::Interned::new(gens);
+    let changed_dests: Vec<String> = match (interned.manifest(from), interned.manifest(Some(to))) {
+        (Ok(fm), Ok(tm)) => kernel::changed(&fm, &tm)
+            .into_iter()
+            .filter_map(|id| interned.path(id).map(str::to_owned))
+            .collect(),
+        _ => Vec::new(),
+    };
+
+    let mut content_reasons = Vec::new();
+    let mut command_reasons = Vec::new();
+    let mut explained_tools: BTreeSet<String> = BTreeSet::new();
+    let from_bin_dir = from.and_then(|prev| prev.bin.as_deref());
+    let to_bin_dir = to_bin.as_deref();
+
+    for dest in &changed_dests {
+        let from_slot = from.and_then(|prev| prev.slot(dest));
+        let to_slot = to.slot(dest);
+        let is_cmd = to_slot.is_some_and(|s| is_command_slot(s, to_bin_dir))
+            || from_slot.is_some_and(|s| is_command_slot(s, from_bin_dir));
+        let mut matched_tool: Option<&str> = None;
+        if is_cmd {
+            for slot in [to_slot, from_slot].into_iter().flatten() {
+                if let Some(src) = &slot.source {
+                    for sha in store_digests_in(src) {
+                        if let Some(&tool) = digest_to_tool.get(&sha)
+                            && changed_tools.contains(tool)
+                        {
+                            matched_tool = Some(tool);
+                            break;
+                        }
+                    }
+                }
+                if matched_tool.is_some() {
+                    break;
+                }
+            }
+        }
+        if let Some(tool) = matched_tool {
+            let cmd = dest.rsplit('/').next().unwrap_or(dest).to_owned();
+            explained_tools.insert(tool.to_owned());
+            command_reasons.push(Reason::Command {
+                command: cmd,
+                tool: tool.to_owned(),
+            });
+            continue;
+        }
+        if non_nothing.contains(dest.as_str()) {
+            continue;
+        }
+        if let (Some(f_slot), Some(t_slot)) = (from_slot, to_slot)
+            && f_slot.object != t_slot.object
+        {
+            content_reasons.push(Reason::Content {
+                destination: dest.clone(),
+                mode: t_slot.mode,
+            });
+        }
+    }
+
+    // Order per RFC Part 1: content, command, tool, hook, env, environment, mirrors, bin, record.
+    out.extend(content_reasons);
+    command_reasons.sort_by(|a, b| match (a, b) {
+        (
+            Reason::Command {
+                command: ca,
+                tool: ta,
+            },
+            Reason::Command {
+                command: cb,
+                tool: tb,
+            },
+        ) => (ca, ta).cmp(&(cb, tb)),
+        _ => std::cmp::Ordering::Equal,
+    });
+    command_reasons.dedup();
+    out.extend(command_reasons);
+
+    for tool in &changed_tools {
+        if !explained_tools.contains(*tool) {
+            out.push(Reason::Tool((*tool).to_owned()));
+        }
+    }
+
+    // Hooks
+    let from_hooks: BTreeMap<&str, &Hook> = from
+        .map(|prev| {
+            prev.hooks
+                .iter()
+                .map(|h| (h.name.as_str(), h))
+                .collect::<BTreeMap<_, _>>()
+        })
+        .unwrap_or_default();
+    let to_hooks_map: BTreeMap<&str, &Hook> =
+        to_hooks.iter().map(|h| (h.name.as_str(), h)).collect();
+    for name in from_hooks
+        .keys()
+        .chain(to_hooks_map.keys())
+        .copied()
+        .collect::<BTreeSet<_>>()
+    {
+        if from_hooks.get(name) != to_hooks_map.get(name) {
+            out.push(Reason::Hook(name.to_owned()));
+        }
+    }
+
+    // Variables (names only, never values)
+    let from_vars: BTreeMap<&str, (&str, bool)> = from
+        .map(|prev| {
+            prev.vars
+                .iter()
+                .map(|(k, v, uh)| (k.as_str(), (v.as_str(), *uh)))
+                .collect::<BTreeMap<_, _>>()
+        })
+        .unwrap_or_default();
+    let to_vars_map: BTreeMap<&str, (&str, bool)> = to_vars
+        .iter()
+        .map(|(k, v, uh)| (k.as_str(), (v.as_str(), *uh)))
+        .collect();
+    for name in from_vars
+        .keys()
+        .chain(to_vars_map.keys())
+        .copied()
+        .collect::<BTreeSet<_>>()
+    {
+        if from_vars.get(name) != to_vars_map.get(name) {
+            out.push(Reason::Env(name.to_owned()));
+        }
+    }
+
+    // Environment name
+    if let Some(prev) = from
+        && prev.env != *to_env
+    {
+        out.push(Reason::Environment {
+            from: prev.env.as_deref().unwrap_or("default").to_owned(),
+            to: to_env.as_deref().unwrap_or("default").to_owned(),
+        });
+    }
+
+    // Mirrors
+    let from_mirrors = from.map_or(&[][..], |prev| prev.mirrors.as_slice());
+    if from_mirrors != to_mirrors.as_slice() {
+        out.push(Reason::Mirrors);
+    }
+
+    // Command directory
+    let from_bin = from.and_then(|prev| prev.bin.as_deref());
+    if from_bin != to_bin.as_deref() {
+        out.push(Reason::Bin);
+    }
+
+    // Guarantee: a generation is never proposed without a printed reason.
+    if out.is_empty() && non_nothing.is_empty() {
+        out.push(Reason::Record);
+    }
+    out
+}
+
+/// Preview rolling back to retained generation `to` (or the one before
+/// `current` when `to` is `None`), without opening the workspace or writing
+/// anything (`#794`, `CLI-16`).
+///
+/// # Errors
+///
+/// `E0502` / `E0514` for state format; `E0503` when no target generation
+/// exists; `E0508` when an object the target names is absent from the store;
+/// `E0518` for whole-directory link overlap; `E0509` for port failures.
+pub fn preview_rollback<F: FsRead>(
+    fs: &F,
+    state: &Path,
+    home: &Path,
+    to: Option<u64>,
+) -> Result<RollbackPreview, DeployError> {
+    let dir = match workspace::reach(fs, state) {
+        Ok(mut reached) => match reached.dirs.pop() {
+            Some(dir) => dir,
+            None => {
+                return Err(match to {
+                    Some(n) => DeployError::NoSuchGeneration(n),
+                    None => DeployError::NoEarlierGeneration,
+                });
+            }
+        },
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(match to {
+                Some(n) => DeployError::NoSuchGeneration(n),
+                None => DeployError::NoEarlierGeneration,
+            });
+        }
+        Err(error) => return Err(error.into()),
+    };
+    crate::state::check(fs, &dir)?;
+    let phase = super::phase(fs, &dir)?;
+    let current = match phase {
+        super::Phase::Converging { to: pending_to, .. } => {
+            // An unfinished convergence is reported as `plan` reports it, and
+            // nothing is predicted past it.
+            return Ok(RollbackPreview {
+                from: Some(pending_to),
+                target: to.unwrap_or(pending_to),
+                preview: Preview {
+                    env: None,
+                    decided: Vec::new(),
+                    same: true,
+                    pending: true,
+                    missing_objects: false,
+                    due: Vec::new(),
+                    unprobed: Vec::new(),
+                    reasons: Vec::new(),
+                },
+            });
+        }
+        super::Phase::Settled { current } => current,
+    };
+    let generations = match fs.open_dir(&dir, &Name::new("generations").map_err(io::Error::from)?) {
+        Ok(found) => found,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(match to {
+                Some(n) => DeployError::NoSuchGeneration(n),
+                None => DeployError::NoEarlierGeneration,
+            });
+        }
+        Err(error) => return Err(error.into()),
+    };
+    let numbers = commit::numbers(fs, &generations)?;
+    let target = match to {
+        Some(number) => number,
+        None => {
+            let cur = current.unwrap_or(0);
+            numbers
+                .iter()
+                .copied()
+                .filter(|number| *number < cur)
+                .max()
+                .ok_or(DeployError::NoEarlierGeneration)?
+        }
+    };
+    if !numbers.contains(&target) {
+        return Err(DeployError::NoSuchGeneration(target));
+    }
+    let target_gen = read_generation(fs, &generations, target)?;
+    let current_gen = match current {
+        Some(number) => Some(read_generation(fs, &generations, number)?),
+        None => None,
+    };
+    check_whole_overlap(current_gen.as_ref(), &target_gen)?;
+    if let Some(object) = missing(fs, state, &target_gen)? {
+        return Err(DeployError::MissingObject {
+            generation: target,
+            object,
+        });
+    }
+    let preview = compare(
+        fs,
+        state,
+        home,
+        &target_gen,
+        &CopyAliases::default(),
+        &BTreeMap::new(),
+    )?;
+    Ok(RollbackPreview {
+        from: current,
+        target,
+        preview,
     })
 }
 

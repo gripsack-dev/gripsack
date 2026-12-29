@@ -2452,3 +2452,155 @@ PREFIXES = [{ tool = "fmt" }, { tool = "jdk", path = "lib" }]
         "{env_sh}"
     );
 }
+
+// claim: CLI-15
+#[test]
+fn reasons_explain_every_new_generation() {
+    use gripsack_engine::deploy::generation::{FORMAT, Generation, Hook, Mode, Slot};
+    use gripsack_engine::deploy::stage::{Reason, diff_reasons};
+    use gripsack_engine::store::Sha256;
+    use std::collections::BTreeSet;
+
+    let sha = |b: &[u8]| Sha256::of(b);
+    let base = Generation {
+        format: FORMAT,
+        env: None,
+        mirrors: Vec::new(),
+        tools: vec![("rg".into(), Some(sha(b"rg-v1")))],
+        vars: vec![("EDITOR".into(), "vim".into(), false)],
+        hooks: vec![Hook {
+            name: "setup".into(),
+            digest: sha(b"hook-v1"),
+            atoms: Vec::new(),
+            after: Vec::new(),
+            script: "private/a/setup.sh".into(),
+            program: "/bin/sh".into(),
+            argument: None,
+            machine: true,
+            env: Vec::new(),
+        }],
+        bin: None,
+        slots: vec![
+            Slot {
+                destination: "~/.bashrc".into(),
+                mode: Mode::Link,
+                object: sha(b"bashrc-v1"),
+                exec: false,
+                private: false,
+                displaced: None,
+                command: false,
+                source: Some("store/bashrc/a".into()),
+                external_target: None,
+            },
+            Slot {
+                destination: "~/.local/bin/rg".into(),
+                mode: Mode::Link,
+                object: sha(b"rg-cmd-v1"),
+                exec: true,
+                private: false,
+                displaced: None,
+                command: true,
+                source: Some(format!("/state/store/{}/bin/rg", sha(b"rg-v1"))),
+                external_target: None,
+            },
+        ],
+    };
+
+    let empty = BTreeSet::new();
+    // Equal manifests produce no reasons.
+    assert!(diff_reasons(Some(&base), &base, &empty).is_empty());
+
+    // Every kind of single-field or multi-field mutation produces at least one reason.
+    let mut variants = vec![base.clone()];
+    // 1. Link content change
+    let mut v = base.clone();
+    v.slots[0].object = sha(b"bashrc-v2");
+    assert_eq!(
+        diff_reasons(Some(&base), &v, &empty),
+        vec![Reason::Content {
+            destination: "~/.bashrc".into(),
+            mode: Mode::Link,
+        }]
+    );
+    variants.push(v);
+
+    // 2. Command tool change -> Command reason (and tool not duplicated)
+    let mut v = base.clone();
+    v.tools = vec![("rg".into(), Some(sha(b"rg-v2")))];
+    v.slots[1].object = sha(b"rg-cmd-v2");
+    v.slots[1].source = Some(format!("/state/store/{}/bin/rg", sha(b"rg-v2")));
+    assert_eq!(
+        diff_reasons(Some(&base), &v, &empty),
+        vec![Reason::Command {
+            command: "rg".into(),
+            tool: "rg".into(),
+        }]
+    );
+    variants.push(v);
+
+    // 3. Tool without command -> Tool reason
+    let mut v = base.clone();
+    v.tools.push(("python".into(), Some(sha(b"py-v1"))));
+    assert_eq!(
+        diff_reasons(Some(&base), &v, &empty),
+        vec![Reason::Tool("python".into())]
+    );
+    variants.push(v);
+
+    // 4. Hook change
+    let mut v = base.clone();
+    v.hooks[0].digest = sha(b"hook-v2");
+    assert_eq!(
+        diff_reasons(Some(&base), &v, &empty),
+        vec![Reason::Hook("setup".into())]
+    );
+    variants.push(v);
+
+    // 5. Env var change
+    let mut v = base.clone();
+    v.vars[0].1 = "hx".into();
+    assert_eq!(
+        diff_reasons(Some(&base), &v, &empty),
+        vec![Reason::Env("EDITOR".into())]
+    );
+    variants.push(v);
+
+    // 6. Environment switch
+    let mut v = base.clone();
+    v.env = Some("work".into());
+    assert_eq!(
+        diff_reasons(Some(&base), &v, &empty),
+        vec![Reason::Environment {
+            from: "default".into(),
+            to: "work".into(),
+        }]
+    );
+    variants.push(v);
+
+    // 7. Mirrors change
+    let mut v = base.clone();
+    v.mirrors = vec![("https://a/".into(), "https://b/".into())];
+    assert_eq!(diff_reasons(Some(&base), &v, &empty), vec![Reason::Mirrors]);
+    variants.push(v);
+
+    // 8. Bin dir change
+    let mut v = base.clone();
+    v.bin = Some("~/bin".into());
+    assert_eq!(diff_reasons(Some(&base), &v, &empty), vec![Reason::Bin]);
+    variants.push(v);
+
+    // 9. Slot metadata-only change (falls back to Record)
+    let mut v = base.clone();
+    v.slots[0].private = true;
+    assert_eq!(diff_reasons(Some(&base), &v, &empty), vec![Reason::Record]);
+    variants.push(v);
+
+    // Exhaustive pair check: reasons are empty iff `a == b`.
+    for a in &variants {
+        assert!(!diff_reasons(None, a, &empty).is_empty());
+        for b in &variants {
+            let r = diff_reasons(Some(a), b, &empty);
+            assert_eq!(r.is_empty(), a == b, "a={a:?}\nb={b:?}\nreasons={r:?}");
+        }
+    }
+}
