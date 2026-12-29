@@ -24,7 +24,7 @@ use super::{Told, load, not_settled};
 use crate::exit::Outcome;
 use crate::output::Output;
 use crate::render;
-use gripsack_engine::deploy::generation::Generation;
+use gripsack_engine::deploy::generation::{Generation, Mode};
 use gripsack_engine::deploy::interpret::{Kind, Record};
 use gripsack_engine::deploy::retained::{self, Captured};
 use gripsack_engine::deploy::{self, DeployError, Phase, stage};
@@ -278,20 +278,143 @@ fn lock_line(summary: &LockSummary) -> String {
     }
 }
 
+struct StatusDrift {
+    destination: String,
+    mode: Mode,
+    link_replaced_by_file: bool,
+    source: Option<PathBuf>,
+    live_path: PathBuf,
+}
+
+impl StatusDrift {
+    fn remedies(&self) -> Vec<String> {
+        let mut out = vec![String::from("leave it")];
+        if self.link_replaced_by_file {
+            out.push(format!(
+                "set \"{}\" = \"copy\" in [files]",
+                self.destination
+            ));
+        }
+        if self.mode == Mode::Copy {
+            if let Some(src) = &self.source {
+                out.push(format!(
+                    "grip adopt --copy {} (or cp {} {})",
+                    self.destination,
+                    self.live_path.display(),
+                    src.display()
+                ));
+            } else {
+                out.push(format!("grip adopt --copy {}", self.destination));
+            }
+        } else {
+            out.push(format!("grip adopt {}", self.destination));
+        }
+        out.push(format!("grip apply --take-over {}", self.destination));
+        out
+    }
+}
+
+struct StatusForeign {
+    destination: String,
+    mode: Mode,
+}
+
+impl StatusForeign {
+    fn remedies(&self) -> Vec<String> {
+        vec![
+            String::from("leave it"),
+            format!("grip adopt {}", self.destination),
+            format!("grip apply --take-over {}", self.destination),
+        ]
+    }
+}
+
+#[derive(Default)]
+struct HomeDetails {
+    drifted: Vec<StatusDrift>,
+    foreign: Vec<StatusForeign>,
+    best_effort: Vec<String>,
+}
+
 enum HomeSummary {
     Unreadable,
-    Settled,
+    Settled {
+        details: HomeDetails,
+    },
     Changes {
         new_generation: bool,
         pending: bool,
         changed: usize,
         hooks: usize,
+        details: HomeDetails,
     },
+}
+
+impl HomeSummary {
+    fn details(&self) -> Option<&HomeDetails> {
+        match self {
+            HomeSummary::Unreadable => None,
+            HomeSummary::Settled { details } | HomeSummary::Changes { details, .. } => {
+                Some(details)
+            }
+        }
+    }
+}
+
+fn live_destination_path(dest: &str, home: &Path) -> PathBuf {
+    match dest.strip_prefix("~/") {
+        Some(rest) => home.join(rest),
+        None => PathBuf::from(dest),
+    }
+}
+
+fn collect_details(
+    preview: &stage::Preview,
+    plan: &gripsack_manifest::home::HomePlan,
+    workspace: &Path,
+    home: &Path,
+) -> HomeDetails {
+    let sources: std::collections::BTreeMap<&str, PathBuf> = plan
+        .destinations
+        .iter()
+        .filter_map(|at| match &at.content {
+            gripsack_manifest::home::Content::File { path, .. } => {
+                Some((at.destination.as_str(), workspace.join(path.as_str())))
+            }
+            gripsack_manifest::home::Content::WholeTree { .. }
+            | gripsack_manifest::home::Content::Tool { .. }
+            | gripsack_manifest::home::Content::External { .. }
+            | gripsack_manifest::home::Content::Launcher { .. } => None,
+        })
+        .collect();
+    let mut details = HomeDetails::default();
+    for decided in &preview.decided {
+        if decided.best_effort {
+            details.best_effort.push(decided.destination.clone());
+        }
+        if matches!(decided.action, gripsack_kernel::deploy::Action::Drift) {
+            if decided.managed {
+                details.drifted.push(StatusDrift {
+                    destination: decided.destination.clone(),
+                    mode: decided.mode,
+                    link_replaced_by_file: decided.link_replaced_by_file,
+                    source: sources.get(decided.destination.as_str()).cloned(),
+                    live_path: live_destination_path(&decided.destination, home),
+                });
+            } else {
+                details.foreign.push(StatusForeign {
+                    destination: decided.destination.clone(),
+                    mode: decided.mode,
+                });
+            }
+        }
+    }
+    details
 }
 
 /// Whether `apply` would change anything: one call of `PreviewPlan::preview`,
 /// as `plan --check` makes it, reusing the already-loaded workspace files and
-/// current generation environment (#864).
+/// current generation environment (#864, #325).
 fn home_summary<F: FsRead, L: Locks>(
     fs: &F,
     host: &Host,
@@ -344,8 +467,9 @@ fn home_summary<F: FsRead, L: Locks>(
     let preview = planned
         .preview(fs, location, &home)
         .map_err(|error| failure(&error))?;
+    let details = collect_details(&preview, &plan, &found.path, &home);
     if preview.nothing() {
-        return Ok(HomeSummary::Settled);
+        return Ok(HomeSummary::Settled { details });
     }
     let changed = preview
         .decided
@@ -357,6 +481,7 @@ fn home_summary<F: FsRead, L: Locks>(
         pending: preview.pending,
         changed,
         hooks: preview.due.len(),
+        details,
     })
 }
 
@@ -365,12 +490,13 @@ fn home_line(summary: &HomeSummary) -> String {
         HomeSummary::Unreadable => {
             String::from("Home: the workspace cannot be planned; `grip plan` says why")
         }
-        HomeSummary::Settled => String::from("Home: `grip apply` would change nothing"),
+        HomeSummary::Settled { .. } => String::from("Home: `grip apply` would change nothing"),
         HomeSummary::Changes {
             new_generation,
             pending,
             changed,
             hooks,
+            ..
         } => {
             let mut parts = Vec::new();
             if *new_generation {
@@ -756,7 +882,7 @@ pub(super) fn status<F: FsRead, L: Locks>(
             Some(HomeSummary::Unreadable) => {
                 "{\"state\":\"unreadable\",\"new_generation\":false,\"pending\":false,\"changed\":0,\"hooks\":0}".to_owned()
             }
-            Some(HomeSummary::Settled) => {
+            Some(HomeSummary::Settled { .. }) => {
                 "{\"state\":\"settled\",\"new_generation\":false,\"pending\":false,\"changed\":0,\"hooks\":0}".to_owned()
             }
             Some(HomeSummary::Changes {
@@ -764,10 +890,63 @@ pub(super) fn status<F: FsRead, L: Locks>(
                 pending,
                 changed,
                 hooks,
+                ..
             }) => format!(
                 "{{\"state\":\"changes\",\"new_generation\":{new_generation},\"pending\":{pending},\"changed\":{changed},\"hooks\":{hooks}}}"
             ),
         };
+        let details = home_state.as_ref().and_then(HomeSummary::details);
+        let drifted_rows: Vec<String> = details
+            .map(|d| {
+                d.drifted
+                    .iter()
+                    .map(|item| {
+                        let remedies: Vec<String> = item
+                            .remedies()
+                            .iter()
+                            .map(|r| render::quoted(r))
+                            .collect();
+                        let source = item
+                            .source
+                            .as_ref()
+                            .map(|p| render::quoted(&p.to_string_lossy()))
+                            .unwrap_or_else(|| "null".to_owned());
+                        format!(
+                            "{{\"destination\":{},\"mode\":{},\"link_replaced_by_file\":{},\"source\":{source},\"remedies\":[{}]}}",
+                            render::quoted(&item.destination),
+                            render::quoted(item.mode.word()),
+                            item.link_replaced_by_file,
+                            remedies.join(","),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let foreign_rows: Vec<String> = details
+            .map(|d| {
+                d.foreign
+                    .iter()
+                    .map(|item| {
+                        let remedies: Vec<String> =
+                            item.remedies().iter().map(|r| render::quoted(r)).collect();
+                        format!(
+                            "{{\"destination\":{},\"mode\":{},\"remedies\":[{}]}}",
+                            render::quoted(&item.destination),
+                            render::quoted(item.mode.word()),
+                            remedies.join(","),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let best_effort_rows: Vec<String> = details
+            .map(|d| {
+                d.best_effort
+                    .iter()
+                    .map(|dest| render::quoted(dest))
+                    .collect()
+            })
+            .unwrap_or_default();
         let mut sorted_records: Vec<&Record> = records.iter().collect();
         sorted_records.sort_by(|a, b| {
             (a.destination.as_str(), a.generation).cmp(&(b.destination.as_str(), b.generation))
@@ -793,7 +972,10 @@ pub(super) fn status<F: FsRead, L: Locks>(
         out.member(
             "status",
             format!(
-                "{{\"format\":1,\"generation\":{gen_num},\"environment\":{gen_env},\"made\":{made},\"pending\":{pending},\"lock\":{lock_json},\"home\":{home_json},\"kept\":[{}],\"retained\":[{}]}}",
+                "{{\"format\":1,\"generation\":{gen_num},\"environment\":{gen_env},\"made\":{made},\"pending\":{pending},\"lock\":{lock_json},\"home\":{home_json},\"drifted\":[{}],\"foreign\":[{}],\"best_effort\":[{}],\"kept\":[{}],\"retained\":[{}]}}",
+                drifted_rows.join(","),
+                foreign_rows.join(","),
+                best_effort_rows.join(","),
                 kept_rows.join(","),
                 retained_rows.join(","),
             ),
@@ -838,6 +1020,40 @@ pub(super) fn status<F: FsRead, L: Locks>(
     out.line(&format!("{}\n", lock_line(&lock_state)));
     if let Some(home_state) = &home_state {
         out.line(&format!("{}\n", home_line(home_state)));
+        if let Some(details) = home_state.details() {
+            if !details.drifted.is_empty() {
+                out.line("Drifted:\n");
+                for item in &details.drifted {
+                    let kind = if item.link_replaced_by_file {
+                        "link replaced by a file"
+                    } else {
+                        item.mode.word()
+                    };
+                    out.line(&format!(
+                        "  {} ({kind}; {})\n",
+                        item.destination,
+                        item.remedies().join("; ")
+                    ));
+                }
+            }
+            if !details.foreign.is_empty() {
+                out.line("Foreign:\n");
+                for item in &details.foreign {
+                    out.line(&format!(
+                        "  {} ({}; {})\n",
+                        item.destination,
+                        item.mode.word(),
+                        item.remedies().join("; ")
+                    ));
+                }
+            }
+            if !details.best_effort.is_empty() {
+                out.line("Best effort:\n");
+                for dest in &details.best_effort {
+                    out.line(&format!("  {dest} (filesystem keeps no permission bits)\n"));
+                }
+            }
+        }
     }
     if let Some(overview) = &overview
         && !records.is_empty()

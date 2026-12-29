@@ -1740,12 +1740,20 @@ pub struct Drifted {
     pub bits_only: bool,
 }
 
-/// What a destination is decided to need, as `plan` shows it.
+/// What a destination is decided to need, as `plan` and `status` show it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Decided {
     pub destination: String,
     pub mode: Mode,
     pub action: Action,
+    /// Whether the current generation already manages this destination
+    /// (`false` distinguishes a foreign unmanaged occupant from drift, `#325`).
+    pub managed: bool,
+    /// A managed link whose live occupant is now a regular file (`#325`).
+    pub link_replaced_by_file: bool,
+    /// Whether the destination sits on a filesystem without permission bits
+    /// (recorded or unprobed; `#325`, `#416`).
+    pub best_effort: bool,
     /// Observed mode and entry's default mode, not a filesystem diagnosis.
     pub modes: Option<(u16, u16)>,
     /// The destination's directory may keep no permission bits and `plan`,
@@ -1820,30 +1828,54 @@ fn seen<F: Fs>(
     ))
 }
 
+struct ReadObserved {
+    live: Live,
+    modeless: Option<(Live, PathBuf)>,
+    regular_file: bool,
+}
+
 /// The same, through `FsRead` alone: as observed, and, when a file there
 /// reads `0777` (the read-only half of `apply`'s probe), also as `apply`
 /// observes it where the filesystem keeps no permission bits; and the
-/// directory, resolved, when it is in doubt.
+/// directory, resolved, when it is in doubt; plus whether the live occupant
+/// is a regular file (`#325`).
 fn seen_read<F: FsRead>(
     fs: &F,
     dirs: &Directories<F::Dir>,
     place: &Place,
     slot: &Slot,
-) -> io::Result<(Live, Option<(Live, PathBuf)>)> {
+) -> io::Result<ReadObserved> {
     let Some((dir, resolved)) = dirs.reach(fs, &place.parent)? else {
-        return Ok((Live::Absent, None));
+        return Ok(ReadObserved {
+            live: Live::Absent,
+            modeless: None,
+            regular_file: false,
+        });
+    };
+    let regular_file = match fs.metadata(&dir, &place.name) {
+        Ok(meta) => meta.kind == ObjectKind::File,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
+        Err(error) => return Err(error),
     };
     let mode = slot.mode.kernel();
     let live = observe::live(fs, &dir, place, mode, Bits::Kept)?;
     if !observe::suspect(fs, &dir, &[&place.name, &place.temporary])? {
-        return Ok((live, None));
+        return Ok(ReadObserved {
+            live,
+            modeless: None,
+            regular_file,
+        });
     }
     let bits = Bits::Entry {
         exec: slot.exec,
         private: slot.private,
     };
     let modeless = observe::live(fs, &dir, place, mode, bits)?;
-    Ok((live, Some((modeless, resolved))))
+    Ok(ReadObserved {
+        live,
+        modeless: Some((modeless, resolved)),
+        regular_file,
+    })
 }
 
 /// The action and the slot `plan` shows for one destination of the plan,
@@ -2022,7 +2054,11 @@ fn compare<F: FsRead>(
             .and_then(|generation| generation.slot(&slot.destination));
         let from_entry = from.map(Slot::entry);
         let place = place(slot, home, state)?;
-        let (live, modeless) = seen_read(fs, &dirs, &place, slot)?;
+        let ReadObserved {
+            live,
+            modeless,
+            regular_file,
+        } = seen_read(fs, &dirs, &place, slot)?;
         let (mut action, mut staged) = previewed(slot, from_entry.as_ref(), &live, aliases);
         let mut modes = match live {
             Live::Node { perm, .. } if !matches!(action, Action::Nothing) => {
@@ -2032,8 +2068,10 @@ fn compare<F: FsRead>(
             _ => None,
         };
         let mut differs = false;
+        let mut best_effort = false;
         if let Some((modeless, resolved)) = modeless {
             if recorded_modeless.contains(&resolved) {
+                best_effort = true;
                 (action, staged) = previewed(slot, from_entry.as_ref(), &modeless, aliases);
                 modes = match modeless {
                     Live::Node { perm, .. } if !matches!(action, Action::Nothing) => {
@@ -2046,12 +2084,21 @@ fn compare<F: FsRead>(
                 doubt(resolved);
                 let (other, other_slot) = previewed(slot, from_entry.as_ref(), &modeless, aliases);
                 differs = other != action;
+                best_effort = differs;
                 (action, staged) = (other, other_slot);
             }
         }
+        let managed = from.is_some();
+        let link_replaced_by_file = from
+            .is_some_and(|prev| matches!(prev.mode, Mode::Link | Mode::Whole))
+            && matches!(action, Action::Drift)
+            && regular_file;
         decided.push(Decided {
             destination: staged.destination.clone(),
             mode: staged.mode,
+            managed,
+            link_replaced_by_file,
+            best_effort,
             modes,
             action,
             unprobed: differs,
@@ -2065,23 +2112,36 @@ fn compare<F: FsRead>(
                 continue;
             }
             let place = place(slot, home, state)?;
-            let (live, modeless) = seen_read(fs, &dirs, &place, slot)?;
+            let ReadObserved {
+                live,
+                modeless,
+                regular_file,
+            } = seen_read(fs, &dirs, &place, slot)?;
             let entry = slot.entry();
             let mut action = kernel::decide(Some(&entry), None, &live);
             let mut differs = false;
+            let mut best_effort = false;
             if let Some((modeless, resolved)) = modeless {
                 if recorded_modeless.contains(&resolved) {
+                    best_effort = true;
                     action = kernel::decide(Some(&entry), None, &modeless);
                 } else {
                     doubt(resolved);
                     let other = kernel::decide(Some(&entry), None, &modeless);
                     differs = other != action;
+                    best_effort = differs;
                     action = other;
                 }
             }
+            let link_replaced_by_file = matches!(slot.mode, Mode::Link | Mode::Whole)
+                && matches!(action, Action::Drift)
+                && regular_file;
             decided.push(Decided {
                 destination: slot.destination.clone(),
                 mode: slot.mode,
+                managed: true,
+                link_replaced_by_file,
+                best_effort,
                 modes: None,
                 action,
                 unprobed: differs,

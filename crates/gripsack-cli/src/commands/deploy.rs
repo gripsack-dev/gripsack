@@ -255,6 +255,8 @@ fn line(decided: &Decided) -> Option<String> {
         Action::Remove => "remove",
         Action::Restore(_) => "put back",
         Action::Unrestored(_) => "keep what cannot go back",
+        Action::Drift if !decided.managed => "refuse: foreign object stands there",
+        Action::Drift if decided.link_replaced_by_file => "refuse: link replaced by a file",
         Action::Drift => "refuse: changed outside gripsack",
     };
     let mode = match decided.mode {
