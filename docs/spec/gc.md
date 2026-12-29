@@ -41,7 +41,7 @@ A generation is retained when it is one of the newest `keep` of the list, `curre
 | Root | Where | Live while |
 |---|---|---|
 | Retained generations | The newest `keep` generations, `current`, and `pending` | Always |
-| Their objects | Every digest in a retained manifest: entries, displaced files, tools, hooks. An external link (#613) keeps its descriptor, never its target: the target is text, also when it spells `store/HEX` | The generation is retained |
+| Their objects | Every digest in a retained manifest: entries, displaced files, tools, hooks. An external link (#613) keeps its descriptor, never its target: the target is text, also when it spells `store/HEX`. A whole-directory link (`mode: "whole"`, #612) keeps the complete shared tree digest named by its `source` under `store/` | The generation is retained |
 | Projects | `roots/projects/HASH`: written by `sync`, `run` and `shell` (and `apply`, which syncs the home workspace) under the store lock, shared: the workspace path, the environment's name, what that environment last prepared and its objects. `HASH` is the SHA-256 of the link-resolved workspace path (D-0054), a NUL and the environment's name, so each (workspace, environment) has one root, found again by name, and switching environments keeps both | A `gripsack.toml` still exists at the recorded path, `gc` can read it, and it declares the environment (`default` always). Once the file is gone every root of the workspace keeps nothing, and once the environment is not declared its root keeps nothing; `gc` removes them. A file it cannot read or that is refused is `E0603` |
 | Processes | `roots/processes/ID` | Its `flock` is held ([env.md](env.md)) |
 | Environments | `roots/environments/NAME` (written from 1.2.0) | The file exists |
@@ -110,6 +110,7 @@ A crash in step 4 leaves either the object in the store or debris in `staging/`;
 | `GC-11` | `collect` removes an `envs/DIGEST` directory exactly when no live project, process or environment root names it, `preview` says the same and removes nothing, and a name under `envs/` that is no digest stays | test | `crates/gripsack-engine/tests/gc.rs::an_environment_no_live_root_names_goes` |
 | `GC-12` | An external link's target names no root, also when it spells `store/HEX`, and its descriptor is kept while a retained generation names it | test | `crates/gripsack-engine/tests/gc.rs::external_target_is_not_a_root` |
 | `GC-13` | A command launcher pins its derived one-command tree and every concrete store tree or Conda prefix it references across retained generations, rollback, and live roots, so changing an interpreter pin and running `gc` leaves a rolled-back generation's launcher runnable offline | test | `crates/gripsack-engine/tests/gc.rs::launcher_pins_its_inputs` |
+| `GC-14` | A `mode: "whole"` slot roots the shared store tree digest named by its `source` across retained generations, so an offline rollback after `gc` still serves the complete directory tree | test | `crates/gripsack-engine/tests/gc.rs::whole_link_roots_its_tree` |
 
 `ENV-4` covers `gc` running beside `run`, `shell` and `sync`. Relies on A3, A5, A6.
 
