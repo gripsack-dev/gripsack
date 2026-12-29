@@ -107,6 +107,8 @@ pub enum DeployError {
     State(StoreError),
     /// Converge stopped: `pending` stands and the next command recovers.
     Halted(&'static str),
+    /// `E0901`: an internal invariant failed; this is a bug in grip.
+    Internal(String),
     /// `E0509`: an effect failed.
     Io(io::Error),
 }
@@ -128,6 +130,7 @@ impl DeployError {
             Self::ToolCopySource { .. } | Self::EnvValue { .. } => "E0126",
             Self::ToolCopyClash { .. } => "E0129",
             Self::State(error) => error.code().unwrap_or("E0509"),
+            Self::Internal(_) => "E0901",
             Self::Halted(_) | Self::Io(_) => "E0509",
         }
     }
@@ -214,6 +217,7 @@ impl fmt::Display for DeployError {
             ),
             Self::State(error) => error.fmt(f),
             Self::Halted(why) => write!(f, "converge stopped: {why}"),
+            Self::Internal(why) => write!(f, "internal invariant failed: {why}"),
             Self::Io(error) => write!(f, "io: {error}"),
         }
     }

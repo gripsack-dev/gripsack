@@ -3028,7 +3028,7 @@ pub fn stage_observed<F: Fs, S>(
         newest: numbers.last().copied().map(GenerationId::new),
         floor: commit::floor(fs, &layout.generations)?.map(GenerationId::new),
     })
-    .ok_or_else(|| io::Error::other("generation numbers are exhausted"))?
+    .ok_or_else(|| DeployError::Internal("generation numbers are exhausted".into()))?
     .value();
     for request in &mut captures {
         request.archive.generation = number;

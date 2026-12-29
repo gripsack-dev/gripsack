@@ -499,10 +499,11 @@ fn selected(text: Option<&str>) -> Result<Option<EnvName>, Diagnostic> {
 /// grip cannot use the directory: `E0514` for damaged 1.0 state, `E0502`
 /// for state another release wrote.
 fn marker_report(state: &gripsack_engine::store::StoreError) -> Option<Report> {
-    use gripsack_engine::store::{DAMAGED_HELP, PREDATES_HELP, StoreError};
+    use gripsack_engine::store::{DAMAGED_HELP, INTERNAL_HELP, PREDATES_HELP, StoreError};
     let (code, help) = match state {
         StoreError::DamagedState => (Code::DamagedState, DAMAGED_HELP),
         StoreError::Predates { .. } => (Code::StatePredates, PREDATES_HELP),
+        StoreError::Internal(_) => (Code::Internal, INTERNAL_HELP),
         StoreError::DownloadDigest { .. }
         | StoreError::TreeDigest { .. }
         | StoreError::Unpack(_)

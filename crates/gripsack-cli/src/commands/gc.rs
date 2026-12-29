@@ -15,7 +15,7 @@ use crate::output::Output;
 use gripsack_engine::deploy::{self, DeployCaps, DeployError, stage};
 use gripsack_engine::gc::{self, AllocationEstimate, GcCaps, GcError, GcReport};
 use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
-use gripsack_engine::store::{Area, DAMAGED_HELP, PREDATES_HELP, StoreError};
+use gripsack_engine::store::{Area, DAMAGED_HELP, INTERNAL_HELP, PREDATES_HELP, StoreError};
 use gripsack_engine::workspace::{self, Scope};
 use gripsack_manifest::diag::{Code, Diagnostic, Report};
 use gripsack_manifest::model::HomeSettings;
@@ -43,6 +43,7 @@ pub(super) fn failure(error: &GcError) -> Report {
         GcError::Deploy(error) => return deploy_failure(error),
         GcError::State(StoreError::DamagedState) => DAMAGED_HELP,
         GcError::State(StoreError::Predates { .. }) => PREDATES_HELP,
+        GcError::State(StoreError::Internal(_)) | GcError::Internal(_) => INTERNAL_HELP,
         GcError::State(state) => {
             owned = super::state_help(state);
             &owned
