@@ -871,3 +871,167 @@ fn tool_value_is_leased() {
     let lease = world.text("roots/processes", "0");
     assert!(lease.contains(&lib_tree.to_string()), "lease:\n{lease}");
 }
+
+// claim: VIEW-2
+#[test]
+fn project_tool_view_lifecycle_and_conflict() {
+    use gripsack_engine::port::{Fs, FsRead};
+    use gripsack_manifest::diag::Sources;
+    use gripsack_manifest::lock;
+    use gripsack_manifest::resolve::{HostFacts, resolve};
+    use gripsack_manifest::spec;
+    use support::Item;
+    use support::env::{WORKSPACE, tree_of, url};
+
+    let v1_tar = support::tarball(&[Item::File("include/fmt.h", b"v1\n", 0o644)]);
+    let v2_tar = support::tarball(&[Item::File("include/fmt.h", b"v2\n", 0o644)]);
+    let lib_url_v1 = url("fmt-v1");
+    let lib_url_v2 = url("fmt-v2");
+    let sha_v1 = gripsack_engine::store::Sha256::of(&v1_tar);
+    let sha_v2 = gripsack_engine::store::Sha256::of(&v2_tar);
+    let tree_v1 = tree_of("fmt-v1", &v1_tar);
+    let tree_v2 = tree_of("fmt-v2", &v2_tar);
+
+    let mut world = World::new();
+    world.net = world
+        .net
+        .serve(&lib_url_v1, v1_tar)
+        .serve(&lib_url_v2, v2_tar);
+
+    // Create project workspace directory on MemFs.
+    let ws = Path::new(WORKSPACE);
+    let mut cur = world.fs.root().unwrap();
+    for seg in WORKSPACE.split('/').filter(|s| !s.is_empty()) {
+        let seg_name = name(seg);
+        let _ = world.fs.create_dir(
+            &cur,
+            &seg_name,
+            gripsack_engine::port::Permissions::new(0o755),
+        );
+        cur = world.fs.open_dir(&cur, &seg_name).unwrap();
+    }
+
+    let make_env = |tool_paths: bool,
+                    url_str: &str,
+                    sha: gripsack_engine::store::Sha256,
+                    tree: gripsack_engine::store::Sha256,
+                    env_name: Option<&str>| {
+        let prefix = if tool_paths {
+            "tool_paths = true\n\n"
+        } else {
+            ""
+        };
+        let toml = format!(
+            "{prefix}[tools]\nfmt = {{ url = \"{url_str}\", bin = [] }}\n\n[environments.alt.tools]\n"
+        );
+        let mut sources = Sources::new();
+        let mf = sources.add("gripsack.toml", &toml);
+        let manifest = gripsack_manifest::read(mf, &toml).unwrap();
+        let fmt_name = gripsack_manifest::names::ToolName::new("fmt").unwrap();
+        let fmt_spec = spec::digest(
+            &manifest,
+            &fmt_name,
+            &manifest.tool(&fmt_name).unwrap().value,
+        );
+        let lock_toml = format!(
+            "version = 1\n\n[[tool]]\nname = \"fmt\"\nsource = \"url:{url_str}\"\nspec = \"{fmt_spec}\"\n\n[tool.linux-x86_64]\nurl = \"{url_str}\"\nsha256 = \"{sha}\"\ntree = \"{tree}\"\nstrip = 0\nbin = {{}}\n"
+        );
+        let lf = sources.add("gripsack.lock", &lock_toml);
+        let locked = lock::read(lf, &lock_toml).unwrap();
+        let env_arg = env_name.map(|e| gripsack_manifest::names::EnvName::new(e).unwrap());
+        resolve(&manifest, &locked, env_arg.as_ref(), &HostFacts::default()).unwrap()
+    };
+
+    // 1. `EnvDigest` distinguishes `bin = []` tool trees when `tool_paths = true`,
+    //    while opt-out environments keep identical digests regardless of `bin = []`.
+    let opt_out_v1 = make_env(false, &lib_url_v1, sha_v1, tree_v1, None);
+    let opt_out_v2 = make_env(false, &lib_url_v2, sha_v2, tree_v2, None);
+    assert_eq!(opt_out_v1.digest, opt_out_v2.digest);
+    let opt_in_v1 = make_env(true, &lib_url_v1, sha_v1, tree_v1, None);
+    let opt_in_v2 = make_env(true, &lib_url_v2, sha_v2, tree_v2, None);
+    assert_ne!(opt_in_v1.digest, opt_in_v2.digest);
+    assert_ne!(opt_in_v1.digest, opt_out_v1.digest);
+
+    // 2. Opt-out `sync` creates no `.gripsack` directory.
+    env::sync(&opt_out_v1, &world.sync_caps()).unwrap();
+    assert!(world.fs.metadata(&cur, &name(".gripsack")).is_err());
+
+    // 3. Opt-in `sync` creates `.gripsack/tools` -> `$GRIPSACK_HOME/views/<HASH>`
+    //    -> `$GRIPSACK_HOME/envs/<DIGEST>/tools` containing `fmt` (`bin = []`).
+    let prep_v1 = env::sync(&opt_in_v1, &world.sync_caps()).unwrap();
+    let dot_dir = world.fs.open_dir(&cur, &name(".gripsack")).unwrap();
+    assert!(
+        world
+            .fs
+            .metadata(&dot_dir, &name(".gripsack-managed"))
+            .is_ok()
+    );
+    let link_target = world.fs.read_link(&dot_dir, &name("tools")).unwrap();
+    let expected_key = gripsack_engine::env::roots::project_name(ws, "default").unwrap();
+    let expected_ptr = Path::new(STATE).join("views").join(expected_key.as_path());
+    assert_eq!(link_target, expected_ptr);
+    let reached_tools =
+        gripsack_engine::workspace::physical_path(&world.fs, &ws.join(".gripsack/tools/fmt"))
+            .unwrap();
+    assert_eq!(
+        reached_tools,
+        Path::new(STATE).join("store").join(tree_v1.to_string())
+    );
+
+    // 4. Named env `alt` creates `.gripsack/environments/alt/tools` without moving default!
+    let opt_in_alt = make_env(true, &lib_url_v2, sha_v2, tree_v2, Some("alt"));
+    env::sync(&opt_in_alt, &world.sync_caps()).unwrap();
+    let reached_alt = gripsack_engine::workspace::physical_path(
+        &world.fs,
+        &ws.join(".gripsack/environments/alt/tools/fmt"),
+    )
+    .unwrap();
+    assert_eq!(
+        reached_alt,
+        Path::new(STATE).join("store").join(tree_v2.to_string())
+    );
+    // Default still points at v1!
+    let reached_still_v1 =
+        gripsack_engine::workspace::physical_path(&world.fs, &ws.join(".gripsack/tools/fmt"))
+            .unwrap();
+    assert_eq!(
+        reached_still_v1,
+        Path::new(STATE).join("store").join(tree_v1.to_string())
+    );
+
+    // 5. Updating default to v2 switches `.gripsack/tools/fmt` to v2 and narrows project root.
+    let prep_v2 = env::sync(&opt_in_v2, &world.sync_caps()).unwrap();
+    assert_ne!(prep_v1.digest, prep_v2.digest);
+    let reached_v2 =
+        gripsack_engine::workspace::physical_path(&world.fs, &ws.join(".gripsack/tools/fmt"))
+            .unwrap();
+    assert_eq!(
+        reached_v2,
+        Path::new(STATE).join("store").join(tree_v2.to_string())
+    );
+    let root_text = world.text("roots/projects", expected_key.as_os_str().to_str().unwrap());
+    assert!(
+        root_text.contains(&format!("env {}", prep_v2.digest)),
+        "{root_text}"
+    );
+    assert!(
+        !root_text.contains(&format!("env {}", prep_v1.digest)),
+        "{root_text}"
+    );
+
+    // 6. Foreign/unowned `.gripsack` (missing `.gripsack-managed`) is refused (`E0501`) untouched.
+    world
+        .fs
+        .unlink(&dot_dir, &name(".gripsack-managed"))
+        .unwrap();
+    let conflict = env::sync(&opt_in_v1, &world.sync_caps()).unwrap_err();
+    assert_eq!(conflict.code(), Some("E0501"), "got {conflict}");
+    // Pointer was NOT moved back to v1.
+    let still_v2 =
+        gripsack_engine::workspace::physical_path(&world.fs, &ws.join(".gripsack/tools/fmt"))
+            .unwrap();
+    assert_eq!(
+        still_v2,
+        Path::new(STATE).join("store").join(tree_v2.to_string())
+    );
+}

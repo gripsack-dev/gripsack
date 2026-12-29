@@ -48,6 +48,7 @@ pub mod script_notice;
 pub mod select;
 pub mod tree;
 pub mod version;
+pub mod view;
 
 pub use generation::{GenerationId, GenerationList};
 pub use ids::{CmdId, DestId, Digest, GenId};

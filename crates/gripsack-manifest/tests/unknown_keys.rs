@@ -16,6 +16,7 @@ const TABLES: &[(&str, &[&str])] = &[
         &[
             "schema",
             "name",
+            "tool_paths",
             "tools",
             "env",
             "defaults",

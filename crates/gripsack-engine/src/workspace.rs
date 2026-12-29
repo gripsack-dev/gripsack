@@ -673,18 +673,33 @@ pub fn read<F: FsRead>(
         let parsed = gripsack_manifest::read(file, &text)
             .map_err(|report| diagnostics.extend(report.diagnostics().iter().cloned()))
             .ok()?;
-        if found.kind == Kind::Home
-            && let Some(name) = parsed.name()
-        {
-            diagnostics.push(
-                Diagnostic::new(
-                    Code::ProjectOnlyKey,
-                    "`name` is only allowed in a project workspace",
-                )
-                .at(name.span)
-                .help("remove `name` from the home workspace; home environments use their own name in `GRIPSACK_SHELL`"),
-            );
-            return None;
+        if found.kind == Kind::Home {
+            let mut refused = false;
+            if let Some(name) = parsed.name() {
+                diagnostics.push(
+                    Diagnostic::new(
+                        Code::ProjectOnlyKey,
+                        "`name` is only allowed in a project workspace",
+                    )
+                    .at(name.span)
+                    .help("remove `name` from the home workspace; home environments use their own name in `GRIPSACK_SHELL`"),
+                );
+                refused = true;
+            }
+            if let Some(span) = parsed.tool_paths_span() {
+                diagnostics.push(
+                    Diagnostic::new(
+                        Code::ProjectOnlyKey,
+                        "`tool_paths` is only allowed in a project workspace",
+                    )
+                    .at(span)
+                    .help("remove `tool_paths` from the home workspace; use `[files]` or `[env]` `{ tool = \"NAME\" }` in home"),
+                );
+                refused = true;
+            }
+            if refused {
+                return None;
+            }
         }
         Some(parsed)
     });

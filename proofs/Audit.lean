@@ -43,6 +43,11 @@ def claims : List Name := [
   ``Gripsack.Kernel.Inputs.diff_atoms_empty_iff_eq,
   ``Gripsack.Kernel.Inputs.schedule_hooks_spec,
   ``Gripsack.Kernel.Inputs.decide_due_spec,
+  ``Gripsack.Kernel.View.decide_spec,
+  ``Gripsack.Kernel.View.decide_conflict_refuses,
+  ``Gripsack.Kernel.View.decide_equal_noop,
+  ``Gripsack.Kernel.View.decide_publish_requires_union_root,
+  ``Gripsack.Kernel.View.decide_narrow_requires_pointer_synced,
   ``Gripsack.Kernel.Select.classify_total,
   ``Gripsack.Kernel.Select.beats_asymm,
   ``Gripsack.Kernel.Select.beats_trans,
@@ -460,6 +465,15 @@ def calibrationSpecs : List ClaimSpec := [
   { fn := `gripsack_kernel.inputs.decide_due,
     theorems := [``Gripsack.Kernel.Inputs.decide_due_spec],
     total := some ``Gripsack.Kernel.Inputs.decide_due_spec },
+  { fn := `gripsack_kernel.view.decide,
+    theorems := [
+      ``Gripsack.Kernel.View.decide_spec,
+      ``Gripsack.Kernel.View.decide_conflict_refuses,
+      ``Gripsack.Kernel.View.decide_equal_noop,
+      ``Gripsack.Kernel.View.decide_publish_requires_union_root,
+      ``Gripsack.Kernel.View.decide_narrow_requires_pointer_synced
+    ],
+    total := some ``Gripsack.Kernel.View.decide_spec },
 ]
 
 /-- Closed-deployment model claims calibrated against the extracted kernel

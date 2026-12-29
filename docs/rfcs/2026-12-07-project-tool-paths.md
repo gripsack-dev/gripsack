@@ -2,7 +2,7 @@
 rfc: "2026-12-07-project-tool-paths"
 title: "Name tool trees from project files and environments"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [Astra]
 created: 2026-12-07
 updated: 2026-12-29

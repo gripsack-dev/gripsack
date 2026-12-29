@@ -544,6 +544,17 @@ def _env_tool_removed(dots: Dots) -> None:
     dots.manifest('[tools]\n\n[files]\n"~/.x" = "link"\n')
 
 
+def project_tool_paths_manifest(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    proj = sandbox / "proj-tool-paths"
+    proj.mkdir()
+    (proj / "gripsack.toml").write_text("tool_paths = true\n")
+    result = grip("check", cwd=proj)
+    assert result.returncode == 0, result.stderr
+    dots.root = proj
+    return dots
+
+
 # claim: LOCK-22
 # claim: LOCK-24
 CASES = (
@@ -681,6 +692,9 @@ CASES = (
         Step(("status",), before=_env_tool_removed),
         Step(("doctor",)),
         Step(("rollback",), changes=True),
+    )),
+    Case("project-tool-paths", 687, project_tool_paths_manifest, (
+        Step(("check",), exit=2, code="E0102"),
     )),
 )
 

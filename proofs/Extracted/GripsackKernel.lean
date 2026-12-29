@@ -41,3 +41,5 @@ public import Extracted.GripsackKernel.Tree
 public import Extracted.GripsackKernel.Tree.Types
 public import Extracted.GripsackKernel.Types
 public import Extracted.GripsackKernel.Version
+public import Extracted.GripsackKernel.View
+public import Extracted.GripsackKernel.View.Types

@@ -11,6 +11,7 @@ pub mod launch;
 pub mod launcher;
 pub mod prepare;
 pub mod roots;
+pub mod view;
 
 pub use launch::{Command, Place, launch_plan};
 pub use prepare::{Prepared, prepare};
@@ -106,6 +107,10 @@ pub enum EnvError {
         /// Why resolution failed.
         why: String,
     },
+    /// `E0501`: a project `tool_paths` binding (`.gripsack/...`) is occupied by
+    /// an unowned file, directory, or foreign symlink (`#687`, `VIEW-1`).
+    #[error("project tool view `{}` cannot be written: {why}", path.display())]
+    ViewConflict { path: PathBuf, why: String },
     /// `E0403`: nothing of that name in the environment or on the caller's `PATH`.
     #[error("`{program}` is not a command of the environment `{env}` and is not on `PATH`")]
     CommandNotFound {
@@ -147,6 +152,7 @@ impl EnvError {
             Self::Git { .. } => Some("E0305"),
             Self::Launcher { .. } => Some("E0214"),
             Self::EnvValue { .. } => Some("E0126"),
+            Self::ViewConflict { .. } => Some("E0501"),
             Self::CommandNotFound { .. } => Some("E0403"),
             Self::NotBuilt { .. } | Self::Exec { .. } | Self::Io(_) => None,
         }
@@ -428,7 +434,11 @@ pub fn sync<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(
     let store = caps.locks.shared(&store_lock()?)?;
     let prepared = prepare(env, caps)?;
     // Under the store lock, so `gc` reads the root whole or not at all.
-    roots::record(&prepared, caps.workspace, caps.state, caps.fs)?;
+    if env.tool_paths {
+        view::publish(&prepared, caps.workspace, caps.state, caps.fs)?;
+    } else {
+        roots::record(&prepared, caps.workspace, caps.state, caps.fs)?;
+    }
     drop(store);
     Ok(prepared)
 }
@@ -453,12 +463,21 @@ pub fn run<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(
     let store = caps.sync.locks.shared(&store_lock()?)?;
     let prepared = prepare(env, &caps.sync)?;
     // The workspace keeps its environment after the process ends.
-    roots::record(
-        &prepared,
-        caps.sync.workspace,
-        caps.sync.state,
-        caps.sync.fs,
-    )?;
+    if env.tool_paths {
+        view::publish(
+            &prepared,
+            caps.sync.workspace,
+            caps.sync.state,
+            caps.sync.fs,
+        )?;
+    } else {
+        roots::record(
+            &prepared,
+            caps.sync.workspace,
+            caps.sync.state,
+            caps.sync.fs,
+        )?;
+    }
     // Step 3: the root names what is in use, and its lock says for how long.
     let root = roots::pin(&prepared, caps.sync.state, caps.sync.fs, caps.roots)?;
     // Step 4: from here the root alone keeps the objects.

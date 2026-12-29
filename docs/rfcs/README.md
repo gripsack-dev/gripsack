@@ -115,7 +115,7 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [Deploy a link to an unmanaged absolute path](2026-12-05-external-symlink.md) | accepted | complete | [#613](https://github.com/gripsack-dev/gripsack/issues/613) |
 | — | [State the glibc of the machines that apply an environment](2026-12-06-environment-glibc.md) | accepted | complete | [#632](https://github.com/gripsack-dev/gripsack/issues/632) |
 | — | [One url: tool made of several downloads](2026-12-06-url-tool-parts.md) | accepted | complete | [#633](https://github.com/gripsack-dev/gripsack/issues/633) |
-| — | [Name tool trees from project files and environments](2026-12-07-project-tool-paths.md) | accepted | not-started | [#687](https://github.com/gripsack-dev/gripsack/issues/687) |
+| — | [Name tool trees from project files and environments](2026-12-07-project-tool-paths.md) | accepted | complete | [#687](https://github.com/gripsack-dev/gripsack/issues/687) |
 | — | [grip add and grip remove edit the file as you would have typed it](2026-12-09-add-and-remove.md) | accepted | not-started | [#486](https://github.com/gripsack-dev/gripsack/issues/486) |
 | — | [grip adopt copies a home file into the workspace and leaves the apply to you](2026-12-09-adopt-into-home.md) | accepted | not-started | [#487](https://github.com/gripsack-dev/gripsack/issues/487) |
 | — | [An [env] value can name a path inside a tool](2026-12-09-env-tool-paths.md) | accepted | complete | [#539](https://github.com/gripsack-dev/gripsack/issues/539) |

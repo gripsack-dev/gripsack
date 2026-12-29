@@ -170,9 +170,41 @@ pub fn record<F: Fs>(
     let dir = state.projects();
     let target = project_name(workspace, &prepared.name)?;
     let bytes = project_text(prepared, workspace);
+    write_project_root(dir, &target, &bytes, fs)
+}
+
+/// Write a project root pinning the union of `prepared` and any prior
+/// `extra_envs` / `extra_objects` (`#687`, `VIEW-1`: `Action::RootUnion`).
+pub fn record_union<F: Fs>(
+    prepared: &Prepared,
+    extra_envs: &[Sha256],
+    extra_objects: &[Sha256],
+    workspace: &Path,
+    state: &State<F::Dir>,
+    fs: &F,
+) -> io::Result<()> {
+    let dir = state.projects();
+    let target = project_name(workspace, &prepared.name)?;
+    let mut envs = std::collections::BTreeSet::new();
+    envs.insert(Sha256::from_bytes(*prepared.digest.as_bytes()));
+    envs.extend(extra_envs.iter().copied());
+    let mut objects = std::collections::BTreeSet::new();
+    objects.extend(prepared.objects.iter().copied());
+    objects.extend(extra_objects.iter().copied());
+    let env_lines: String = envs.iter().map(|d| format!("env {d}\n")).collect();
+    let obj_lines: String = objects.iter().map(|o| format!("{o}\n")).collect();
+    let bytes = format!(
+        "workspace {}\nenvironment {}\n{env_lines}{obj_lines}",
+        workspace.display(),
+        prepared.name,
+    );
+    write_project_root(dir, &target, &bytes, fs)
+}
+
+fn write_project_root<F: Fs>(dir: &F::Dir, target: &Name, bytes: &str, fs: &F) -> io::Result<()> {
     // The same root again writes nothing: an `apply` or a `run` with
     // nothing new to prepare stays without a write.
-    match fs.read(dir, &target) {
+    match fs.read(dir, target) {
         Ok(there) if there == bytes.as_bytes() => return Ok(()),
         Ok(_) => {}
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
@@ -188,7 +220,7 @@ pub fn record<F: Fs>(
                 fs.write(&mut file, bytes.as_bytes())?;
                 fs.set_mode(&file, FILE)?;
                 fs.sync_file(&file)?;
-                fs.rename(dir, &fresh, dir, &target)?;
+                fs.rename(dir, &fresh, dir, target)?;
                 return fs.sync_dir(dir);
             }
             // Another launcher of this workspace is writing, or a crash
