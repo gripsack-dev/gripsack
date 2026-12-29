@@ -665,9 +665,23 @@ pub fn read<F: FsRead>(
         );
     }
     let manifest = manifest.and_then(|(file, text)| {
-        gripsack_manifest::read(file, &text)
+        let parsed = gripsack_manifest::read(file, &text)
             .map_err(|report| diagnostics.extend(report.diagnostics().iter().cloned()))
-            .ok()
+            .ok()?;
+        if found.kind == Kind::Home
+            && let Some(name) = parsed.name()
+        {
+            diagnostics.push(
+                Diagnostic::new(
+                    Code::ProjectOnlyKey,
+                    "`name` is only allowed in a project workspace",
+                )
+                .at(name.span)
+                .help("remove `name` from the home workspace; home environments use their own name in `GRIPSACK_SHELL`"),
+            );
+            return None;
+        }
+        Some(parsed)
     });
     let (lock, lock_text) = match text(LOCK, &mut diagnostics) {
         Some((file, text)) => (

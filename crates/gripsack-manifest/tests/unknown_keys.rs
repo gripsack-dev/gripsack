@@ -15,6 +15,7 @@ const TABLES: &[(&str, &[&str])] = &[
         "% = 1\n",
         &[
             "schema",
+            "name",
             "tools",
             "env",
             "defaults",

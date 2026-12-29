@@ -75,6 +75,40 @@ text_newtype!(
     /// The name of a hook: as a tool's.
     HookName
 );
+text_newtype!(
+    /// The prompt name of a project: `[A-Za-z0-9][A-Za-z0-9._+-]*`, at most 64 bytes (`#690`).
+    ProjectName
+);
+
+impl ProjectName {
+    /// Accepts a project prompt name.
+    ///
+    /// # Errors
+    ///
+    /// `text` is empty, does not start with an ASCII letter or digit, is longer than 64 bytes, or holds a character other than ASCII letters, digits, `.`, `_`, `+` and `-`.
+    pub fn new(text: &str) -> Checked<Self> {
+        let bytes = text.as_bytes();
+        match bytes.first() {
+            None => return Err(Invalid("it is empty")),
+            Some(first) if !first.is_ascii_alphanumeric() => {
+                return Err(Invalid("it must start with an ASCII letter or a digit"));
+            }
+            Some(_) => {}
+        }
+        if bytes.len() > 64 {
+            return Err(Invalid("it is longer than 64 bytes"));
+        }
+        if !bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-'))
+        {
+            return Err(Invalid(
+                "only ASCII letters, digits, `.`, `_`, `+` and `-` are allowed",
+            ));
+        }
+        Ok(ProjectName(text.to_owned()))
+    }
+}
 
 impl ToolName {
     /// Accepts a tool name.

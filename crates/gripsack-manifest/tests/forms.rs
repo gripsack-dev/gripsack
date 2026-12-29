@@ -160,6 +160,35 @@ fn the_short_form_names_a_source_and_a_version_and_nothing_else() {
 }
 
 #[test]
+fn project_prompt_name_is_parsed_and_validated() {
+    let manifest = must_read("name = \"lc-cpp\"\n\n[tools]\n");
+    assert_eq!(manifest.name().map(|n| n.value.as_str()), Some("lc-cpp"));
+
+    let upper = must_read("name = \"MyApp_2.0+dev\"\n\n[tools]\n");
+    assert_eq!(
+        upper.name().map(|n| n.value.as_str()),
+        Some("MyApp_2.0+dev")
+    );
+
+    let read_err = |text: &str| {
+        let mut sources = Sources::new();
+        let file = sources.add("gripsack.toml", text);
+        gripsack_manifest::read(file, text).unwrap_err()
+    };
+    assert_eq!(
+        read_err("name = 123\n").diagnostics()[0].code,
+        Code::WrongType
+    );
+    for bad in ["", "a:b", "a/b", "-bad", "a b"] {
+        assert_eq!(
+            read_err(&format!("name = \"{bad}\"\n")).diagnostics()[0].code,
+            Code::InvalidName,
+            "{bad:?}"
+        );
+    }
+}
+
+#[test]
 fn a_git_ref_follows_the_last_at_sign_of_the_path() {
     let (with_user, _) = tool("", "\"git:ssh://git@git.corp.example/team/tool\"");
     assert_eq!(with_user.version, None);

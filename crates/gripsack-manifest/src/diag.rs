@@ -119,6 +119,8 @@ pub enum Code {
     UnboundHookInput = 132,
     /// `E0133`: a cycle across `{ hook = "NAME" }` dependencies.
     HookCycle = 133,
+    /// `E0134`: a project-only key (`name`) written in the home workspace.
+    ProjectOnlyKey = 134,
     /// `E0201`: the lock's `version` is missing or is not the one this `grip` reads.
     UnsupportedLockVersion = 201,
     /// `E0202`: a `[[tool]]` block cannot be used, or lacks a fact it says was inferred.
@@ -245,6 +247,7 @@ impl Code {
         Code::UnmatchedHomeDirectory,
         Code::UnboundHookInput,
         Code::HookCycle,
+        Code::ProjectOnlyKey,
         Code::UnsupportedLockVersion,
         Code::IncompleteLockEntry,
         Code::AmbiguousAsset,
@@ -369,6 +372,7 @@ impl Code {
             | Code::DestinationClash
             | Code::UnboundHookInput
             | Code::HookCycle
+            | Code::ProjectOnlyKey
             | Code::UnsupportedLockVersion
             | Code::IncompleteLockEntry
             | Code::AmbiguousAsset

@@ -25,6 +25,7 @@ fn project() -> Place<'static> {
     Place {
         workspace: Path::new("/work/api"),
         project: true,
+        name: None,
         dir: Path::new("/work/api/src"),
     }
 }
@@ -33,6 +34,7 @@ fn home() -> Place<'static> {
     Place {
         workspace: Path::new("/home/u/dotfiles"),
         project: false,
+        name: None,
         dir: Path::new("/tmp"),
     }
 }
@@ -160,6 +162,19 @@ fn the_shell_is_named_for_the_prompt() {
     assert_eq!(
         label(&cpp, &project(), &caller()),
         ("api:cpp".to_owned(), api.clone())
+    );
+    // An explicit top-level `name` overrides the directory name (#690).
+    let named = Place {
+        name: Some("lc-cpp"),
+        ..project()
+    };
+    assert_eq!(
+        label(&default, &named, &caller()),
+        ("lc-cpp".to_owned(), api.clone())
+    );
+    assert_eq!(
+        label(&cpp, &named, &caller()),
+        ("lc-cpp:cpp".to_owned(), api.clone())
     );
     // The home workspace has no project to name.
     let dotfiles = "/home/u/dotfiles".to_owned();

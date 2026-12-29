@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0134","severity":"error","message":"`name` is only allowed in a project workspace","file":"gripsack.toml","start":7,"end":15,"line":1,"column":8,"notes":[],"help":"remove `name` from the home workspace; home environments use their own name in `GRIPSACK_SHELL`"}]}

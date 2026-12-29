@@ -20,7 +20,7 @@ pub(crate) use tools::git_ref;
 
 use crate::diag::{Code, Diagnostic, Span, Spanned};
 use crate::model::{Manifest, Map};
-use crate::names::{Invalid, ToolName};
+use crate::names::{Invalid, ProjectName, ToolName};
 use crate::syntax::{Node, Table, Value};
 use std::collections::BTreeMap;
 
@@ -148,7 +148,7 @@ fn invalid(code: Code, what: &str, text: &Spanned<String>, why: Invalid) -> Diag
     .at(text.span)
 }
 
-const TOP_LEVEL: &str = "`schema`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`";
+const TOP_LEVEL: &str = "`schema`, `name`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`";
 
 /// Lowers the document and runs the cross-checks.
 pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
@@ -164,6 +164,9 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
     if let Some(entry) = root.take("schema") {
         schema(l, entry.value);
     }
+    let name = root
+        .take("name")
+        .and_then(|entry| project_name(l, entry.value));
     let defaults = defaults::lower(l, root.take("defaults").map(|entry| entry.value));
     let tools = match root.take("tools").and_then(|e| l.table(e.value, "`tools`")) {
         Some(table) => tools::lower(l, table, "`[tools]`"),
@@ -193,6 +196,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
     l.unknown(root, "the file", TOP_LEVEL);
 
     let manifest = Manifest {
+        name,
         defaults,
         tools,
         env,
@@ -211,6 +215,18 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
         Ok(manifest)
     } else {
         Err(lower.out)
+    }
+}
+
+/// Top-level `name`: optional project prompt name for `GRIPSACK_SHELL` (`#690`).
+fn project_name(l: &mut Lower, node: Node) -> Option<Spanned<ProjectName>> {
+    let text = l.string(node, "`name`")?;
+    match ProjectName::new(&text.value) {
+        Ok(name) => Some(Spanned::new(name, text.span)),
+        Err(why) => {
+            l.report(invalid(Code::InvalidName, "project name", &text, why));
+            None
+        }
     }
 }
 

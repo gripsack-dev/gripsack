@@ -1,0 +1,7 @@
+error[E0134]: `name` is only allowed in a project workspace
+ --> gripsack.toml:1:8
+  |
+1 | name = "lc-cpp"
+  |        ^^^^^^^^
+  |
+  = help: remove `name` from the home workspace; home environments use their own name in `GRIPSACK_SHELL`

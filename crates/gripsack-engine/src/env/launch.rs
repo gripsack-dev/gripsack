@@ -49,21 +49,31 @@ pub struct Place<'a> {
     /// Whether the workspace is a project; the home workspace has no name
     /// in `GRIPSACK_SHELL`.
     pub project: bool,
+    /// Optional manifest `name` for a project (`#690`), overriding the
+    /// workspace directory's name in `GRIPSACK_SHELL`.
+    pub name: Option<&'a str>,
     /// The directory the command starts in.
     pub dir: &'a Path,
 }
 
 /// `NAME` for the default environment of the project `NAME`, `NAME:ENV` for
 /// its environment `ENV`; in the home workspace the environment's name alone.
-fn shell_label(prepared: &Prepared, place: &Place<'_>) -> OsString {
-    let project = place.workspace.file_name().filter(|_| place.project);
+pub fn shell_label(prepared_name: &str, place: &Place<'_>) -> OsString {
+    let project = if place.project {
+        place
+            .name
+            .map(std::ffi::OsStr::new)
+            .or_else(|| place.workspace.file_name())
+    } else {
+        None
+    };
     match project {
-        None => prepared.name.clone().into(),
-        Some(project) if prepared.name == gripsack_manifest::resolve::DEFAULT => project.to_owned(),
+        None => prepared_name.to_owned().into(),
+        Some(project) if prepared_name == gripsack_manifest::resolve::DEFAULT => project.to_owned(),
         Some(project) => {
             let mut label = project.to_owned();
             label.push(":");
-            label.push(&prepared.name);
+            label.push(prepared_name);
             label
         }
     }
@@ -100,7 +110,7 @@ pub fn launch_plan(
     }
     env.push(("PATH".into(), path));
     env.push((GRIP_ENV.into(), prepared.name.clone().into()));
-    env.push((GRIPSACK_SHELL.into(), shell_label(prepared, place)));
+    env.push((GRIPSACK_SHELL.into(), shell_label(&prepared.name, place)));
     env.push((GRIPSACK_ROOT.into(), place.workspace.into()));
     let (program, args) = match command {
         Command::Run {
