@@ -30,6 +30,13 @@ use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
+/// Static musl builds use jemalloc instead of musl's `mallocng` (#811):
+/// faster on every benchmarked command (-3.4% to -13.1%), lower short-command
+/// peak RSS, and byte-identical across clean release builds.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 /// What a binary's `--version` may take and print: `self-update` asks the
 /// installed binary and the one it downloaded.
 fn probe() -> Limits {

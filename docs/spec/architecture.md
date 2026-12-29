@@ -28,13 +28,14 @@ Each crate's list is closed and exact ([D-0023](decisions.md)). `scripts/check_a
 | `gripsack-engine` | `sha2`, `tar`, `zip`, `flate2`, `xz2`, `bzip2`, `zstd`, `crc32fast`, `hex`, `url`, `thiserror`, `serde`, `serde_json`, `tauten` | — | — |
 | `gripsack-host` | `rustix`, `libc`, `ureq`, `rustls`, `rustls-native-certs`, `webpki-roots`, `url`, `httpdate`, `parking_lot`, `sha2`, `tempfile`, `thiserror`, `tauten` | — | — |
 | `gripsack-cli` | `clap`, `owo-colors`, `annotate-snippets`, `tauten` | — | — |
-| `gripsack` | `clap`, `tauten` | — | — |
+| `gripsack` | `clap`, `tauten`, `tikv-jemallocator` | — | — |
 | `gripsack-fuzz` | `libfuzzer-sys`, `tempfile` | — | — |
 
 - **Dev-dependencies:** `tempfile` and `libc`, in any crate but the kernel, which has none, and `tar` and `flate2`, with which the binary's diagnostics fixtures build archives. Tauten does not see dev-dependencies; the script checks them.
 - **Engine, in use:** the decoders, of which `bzip2` and `zstd` also open the two forms of a Conda archive; `crc32fast` checks zip entries; `hex` prints digests; `url` finds the last path segment of a download's URL (`fetch/download.rs`); `thiserror` derives the one error enum per module; `serde` and `serde_json` are the frames of the helper protocol and a Conda package's `info/paths.json` and `info/link.json`, and nothing else (the manifest and the lock are lowered by hand, D-0004).
 - **Host, in use:** `rustls-native-certs` and `webpki-roots` are the trust roots; `url` and `httpdate` parse what HTTP returns; `parking_lot` is the timed mutex of the per-host cooldown table; `sha2` hashes a body while it streams; `tempfile` is the unlinked file behind `Spool` (`net/spool.rs`, `TempSpool`).
 - **CLI, in use:** `clap` reads the command line; `owo-colors` colours the words of a status line; `annotate-snippets` lays a diagnostic out as rustc does (`render.rs`, #474).
+- **Binary (`gripsack`), in use:** `clap` parses the command line; `tauten` marks startup capability minting; `tikv-jemallocator` (`cfg(target_env = "musl")`) replaces musl's `mallocng` on static musl binaries (#811).
 - rustls only: no crate, and no resolved graph of the helper, may contain `openssl`, `openssl-sys` or `native-tls`.
 
 ## Code
