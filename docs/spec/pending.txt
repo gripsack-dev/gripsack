@@ -8,12 +8,16 @@
 # select.md
 
 # manifest.md
+MAN-16 #738
 
 # lock.md
 
 # store.md
 
 # deploy.md
+DEP-52 #738
+DEP-53 #738
+DEP-54 #738
 
 # env.md
 ENV-9 #326
@@ -21,6 +25,9 @@ ENV-9 #326
 # machines.md
 
 # gc.md
+GC-14 #738
 
 # cli.md
+CLI-14 #739
+E0518 #738
 E0901 #474
