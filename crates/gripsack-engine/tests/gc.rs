@@ -1153,3 +1153,40 @@ fn a_live_proc_environ_keeps_a_superseded_view() {
     assert!(world.names("envs").is_empty());
     assert!(world.names("store").is_empty());
 }
+
+#[test]
+fn dry_run_retained_summary_matches_roots_without_changing_deletion_set() {
+    let fs = generations(3);
+    let roots = MemLocks::new();
+    let _synced = support::gc::sync(&fs, "/projects/app", None);
+    let locks = MemLocks::new();
+
+    // Direct kernel `retention::plan` over the inventory must match `preview`'s
+    // deletion set identically (retained summary never alters the plan, #792).
+    let state_dir = dir(&fs, STATE).unwrap();
+    let dirs = gc::inventory::Dirs::open(&fs, &state_dir, Path::new(STATE)).unwrap();
+    let found = gc::inventory::read(&fs, &dirs, Some(3), None, &roots).unwrap();
+    let plan = gripsack_kernel::retention::plan(&found.inventory, 2);
+    let expected_pruned: Vec<u64> = plan.prune.iter().map(|id| id.value()).collect();
+    let expected_deleted: std::collections::BTreeSet<Sha256> =
+        plan.delete.iter().map(gc::inventory::sha).collect();
+
+    let preview = gc::preview(2, &fs, Path::new(STATE), &locks, &roots).unwrap();
+    assert_eq!(preview.pruned, expected_pruned);
+    let actual_deleted: std::collections::BTreeSet<Sha256> =
+        preview.deleted.iter().map(|d| d.object).collect();
+    assert_eq!(actual_deleted, expected_deleted);
+
+    // Retained summary names kept generations (2 and 3, current 3) and project root.
+    assert_eq!(preview.retained.generations, vec![2, 3]);
+    assert_eq!(preview.retained.current, Some(3));
+    assert!(preview.retained.generation_objects > 0);
+    assert_eq!(preview.retained.projects.len(), 1);
+    assert_eq!(
+        preview.retained.projects[0].workspace,
+        std::path::PathBuf::from("/projects/app")
+    );
+    assert_eq!(preview.retained.projects[0].environment, "default");
+    assert!(preview.retained.projects[0].objects > 0);
+    assert!(preview.retained.processes.is_empty());
+}

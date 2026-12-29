@@ -89,6 +89,10 @@ pub(super) fn said_pruned(pruned: &[u64], dry_run: bool, out: &mut Output<'_>) {
     }
 }
 
+fn opt_u64(value: Option<u64>) -> String {
+    value.map_or_else(|| "null".to_owned(), |v| v.to_string())
+}
+
 fn gc_json(report: &GcReport, dry_run: bool) -> String {
     let pruned: Vec<String> = report.pruned.iter().map(ToString::to_string).collect();
     let deleted: Vec<String> = report
@@ -115,13 +119,116 @@ fn gc_json(report: &GcReport, dry_run: bool) -> String {
         AllocationEstimate::Bytes(bytes) => bytes.to_string(),
         AllocationEstimate::Unknown => "null".to_owned(),
     };
+    let ret = &report.retained;
+    let kept_gens: Vec<String> = ret.generations.iter().map(ToString::to_string).collect();
+    let kept_projects: Vec<String> = ret
+        .projects
+        .iter()
+        .map(|proj| {
+            format!(
+                "{{\"workspace\":{},\"environment\":{},\"objects\":{}}}",
+                render::quoted(&proj.workspace.to_string_lossy()),
+                render::quoted(&proj.environment),
+                proj.objects,
+            )
+        })
+        .collect();
+    let kept_processes: Vec<String> = ret
+        .processes
+        .iter()
+        .map(|proc_root| {
+            format!(
+                "{{\"name\":{},\"objects\":{}}}",
+                render::quoted(&proc_root.name),
+                proc_root.objects,
+            )
+        })
+        .collect();
+    let kept = format!(
+        "{{\"generations\":[{}],\"current\":{},\"pending\":{},\"generation_objects\":{},\"projects\":[{}],\"processes\":[{}],\"displaced_files\":{},\"displaced_objects\":{},\"environment_roots\":{},\"environment_objects\":{}}}",
+        kept_gens.join(","),
+        opt_u64(ret.current),
+        opt_u64(ret.pending),
+        ret.generation_objects,
+        kept_projects.join(","),
+        kept_processes.join(","),
+        ret.displaced_files,
+        ret.displaced_objects,
+        ret.environment_roots,
+        ret.environment_objects,
+    );
     format!(
-        "{{\"format\":1,\"dry_run\":{dry_run},\"pruned\":[{}],\"deleted\":[{}],\"environments\":[{}],\"logical_bytes\":{},\"reclaimable_bytes\":{reclaimable}}}",
+        "{{\"format\":1,\"dry_run\":{dry_run},\"pruned\":[{}],\"deleted\":[{}],\"environments\":[{}],\"logical_bytes\":{},\"reclaimable_bytes\":{reclaimable},\"kept\":{kept}}}",
         pruned.join(","),
         deleted.join(","),
         environments.join(","),
         report.logical_bytes(),
     )
+}
+
+fn plural(count: usize, singular: &str, plural: &str) -> String {
+    let word = if count == 1 { singular } else { plural };
+    format!("{count} {word}")
+}
+
+fn said_retained(report: &GcReport, out: &mut Output<'_>) {
+    let ret = &report.retained;
+    if let (Some(&first), Some(&last)) = (ret.generations.first(), ret.generations.last()) {
+        let range = if first == last {
+            format!("generation {first}")
+        } else {
+            format!("generations {first} to {last}")
+        };
+        let mut notes = Vec::new();
+        if let Some(cur) = ret.current {
+            notes.push(format!("current {cur}"));
+        }
+        if let Some(pend) = ret.pending {
+            notes.push(format!("pending {pend}"));
+        }
+        let detail = if notes.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", notes.join(", "))
+        };
+        out.say(&format!(
+            "Kept by {range}{detail}: {}\n",
+            plural(ret.generation_objects, "object", "objects")
+        ));
+    }
+    for proj in &ret.projects {
+        out.say(&format!(
+            "Kept by project {} ({}): {}\n",
+            proj.workspace.display(),
+            proj.environment,
+            plural(proj.objects, "object", "objects")
+        ));
+    }
+    for proc_root in &ret.processes {
+        out.say(&format!(
+            "Kept by live process {}: {}\n",
+            proc_root.name,
+            plural(proc_root.objects, "object", "objects")
+        ));
+    }
+    if ret.displaced_files > 0 {
+        out.say(&format!(
+            "Kept by {}: {}\n",
+            plural(ret.displaced_files, "displaced file", "displaced files"),
+            plural(ret.displaced_objects, "object", "objects")
+        ));
+    }
+    if ret.environment_roots > 0 {
+        out.say(&format!(
+            "Kept by {}: {}\n",
+            plural(
+                ret.environment_roots,
+                "environment root",
+                "environment roots"
+            ),
+            plural(ret.environment_objects, "object", "objects")
+        ));
+    }
 }
 
 /// What a collection says: the generations, each object and environment
@@ -182,6 +289,9 @@ fn said_report(report: &GcReport, dry_run: bool, out: &mut Output<'_>) {
             "{} {objects} {object_word}{environments} ({space})\n",
             out.palette().good("Deleted"),
         ));
+    }
+    if dry_run {
+        said_retained(report, out);
     }
 }
 
