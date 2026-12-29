@@ -106,8 +106,8 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 | `destination` | As the manifest writes it: `~/P` or `/P`. A command is `~/.local/bin/NAME`, or (1.1) `DIR/NAME` in the environment's command directory (manifest.md): `plan` and `status` show a moved command as a removal at the old path and an addition at the new one, and no member is added (#610) |
 | `action` | The kernel's decision: `nothing`, `install`, `displace` (what stands is kept under `private/` and the entry put there), `remove`, `restore`, `unrestored` (what was displaced cannot go back and is kept), `drift` (`apply` refuses without `--take-over`) |
 | `mode` | `link`, `copy` or `block` |
-| `kind` | What the workspace deploys there: `file`, `executable`, `symlink`, `tool` or (1.1) `external-link`; `null` for a destination only the current generation has |
-| `source` | The path in the workspace, or in the tool's tree (`""` for the whole tree); `null` as for `kind`, and for an external link |
+| `kind` | What the workspace deploys there: `file`, `executable`, `symlink`, `tool`, (1.1) `external-link`, or (#611) `launcher`; `null` for a destination only the current generation has |
+| `source` | The path in the workspace, or in the tool's tree (`""` for the whole tree and for a `launcher`); `null` as for `kind`, and for an external link |
 | `target` | (1.1) Only for `kind: "external-link"`: the path its link names, as written. Absent on every other destination |
 | `tool` | The tool, for a `{ tool }` entry and a command; else `null` |
 | `takes_over` | The action displaces what stands there: a take-over the generation records, which `apply` performs without asking again |
@@ -195,6 +195,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `CLI-10` | An external link (`{ symlink = "/PATH" }`) is `kind: "external-link"` with its `target` in `plan --json`; with the real binary it starts dangling, changes nothing of `plan --check` while its target appears, changes and goes, keeps its public inode across a change of target and a rollback, is drift when replaced by a direct link and is taken over and restored as a link; `doctor` warns `W0517` with exit 0, and `gc` and `doctor --repair` leave the target as it was | test | `e2e/test_links.py::test_external_symlink`, `e2e/test_links.py::test_external_symlink_restores_a_dangling_original` |
 | `CLI-11` | `update` of a `url:` tool made of parts names exactly the parts whose bytes moved, one line each, and re-pins only those | test | `e2e/test_lock.py::test_url_parts` |
 | `CLI-12` | With the real binary, an environment's command directory (`bin`, #610) receives the commands instead of `~/.local/bin`: a client whose `PATH` is only that directory runs them, a hook runs them through its generation, the user's program there is untouched, a foreign one at a command's path is `E0501`, an update keeps the link's inode, switching environments and a rollback move the links, and a directory that is a link into the workspace is `E0507` | test | `e2e/test_links.py::test_bin_directory` |
+| `CLI-13` | With the real binary, command launchers (`#611`) emit `mode: "link", kind: "launcher", source: ""` in `plan --json`, run across `grip run`, hooks, and deployed home command links under an empty caller environment and a decoy `PATH`, preserve exact argv boundaries and non-zero exits, keep Conda prefixes read-only with `{ home, prefix }`, and survive interpreter pin updates + `gc` + rollback offline | test | `e2e/test_env.py::test_launchers`, `e2e/test_links.py::test_home_launcher` |
 
 ## Errors
 

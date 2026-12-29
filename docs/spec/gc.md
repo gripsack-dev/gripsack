@@ -46,7 +46,7 @@ A generation is retained when it is one of the newest `keep` of the list, `curre
 | Processes | `roots/processes/ID` | Its `flock` is held ([env.md](env.md)) |
 | Environments | `roots/environments/NAME` (written from 1.2.0) | The file exists |
 | Displaced files | `roots/displaced/NAME`: an object converge took out of `$HOME`, or could not put back, with its destination and its permission bits ([deploy.md](deploy.md)) | The file exists. gc removes none, and 1.0.0 has no command that does: a file of the user's is not deleted because generations were pruned |
-| Dependencies | A prefix keeps its packages; an `envs/DIGEST` directory keeps the trees its links point to | The referrer is live |
+| Dependencies | A prefix keeps its packages; an `envs/DIGEST` directory keeps the trees its links point to; a command launcher (#611) keeps both its derived one-command tree in `store/` and every concrete store tree or Conda prefix (and its packages) referenced by its program and arguments, in every retained generation and live project, process, or environment root (`path:` inputs remain live workspace paths, not synthetic GC roots) | The referrer is live |
 | Prepared environments | `envs/DIGEST`: the directory of links `sync` makes | A live project, process or environment root names it (`env HEX`). Otherwise `gc` removes it, under the same plan and sweep as an object |
 
 `keep` is `[home] keep_generations` (default 5) or `--keep N`. `apply` prunes generations beyond it with the same `plan` over an inventory with no object, so it deletes none (#438). It holds the lifecycle lock but not the store lock alone, so it removes only the names it moved into `staging/` itself; the rest of `staging/` waits for the next recovery or `gc`.
@@ -109,6 +109,7 @@ A crash in step 4 leaves either the object in the store or debris in `staging/`;
 | `GC-10` | `sync` records a root for each environment of a project, and both keep their objects through `collect`; an environment the file no longer declares, or a `gripsack.toml` that is gone, releases them and its roots are removed; a file `gc` cannot read stops it (`E0603`); an unfinished write of a root is removed | test | `crates/gripsack-engine/tests/gc.rs::a_synced_project_keeps_its_tools_until_its_file_goes` |
 | `GC-11` | `collect` removes an `envs/DIGEST` directory exactly when no live project, process or environment root names it, `preview` says the same and removes nothing, and a name under `envs/` that is no digest stays | test | `crates/gripsack-engine/tests/gc.rs::an_environment_no_live_root_names_goes` |
 | `GC-12` | An external link's target names no root, also when it spells `store/HEX`, and its descriptor is kept while a retained generation names it | test | `crates/gripsack-engine/tests/gc.rs::external_target_is_not_a_root` |
+| `GC-13` | A command launcher pins its derived one-command tree and every concrete store tree or Conda prefix it references across retained generations, rollback, and live roots, so changing an interpreter pin and running `gc` leaves a rolled-back generation's launcher runnable offline | test | `crates/gripsack-engine/tests/gc.rs::launcher_pins_its_inputs` |
 
 `ENV-4` covers `gc` running beside `run`, `shell` and `sync`. Relies on A3, A5, A6.
 
