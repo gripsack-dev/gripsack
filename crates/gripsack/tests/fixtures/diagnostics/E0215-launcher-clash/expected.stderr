@@ -1,0 +1,9 @@
+error[E0215]: `fd` and `wrap` both expose the command `fd`
+ --> gripsack.toml:3:8
+  |
+2 | fd = { path = "vendor/fd", bin = ["fd"] }
+  |      ------------------------------------ `fd` is also a command of this tool
+3 | wrap = { path = "vendor/wrap", bin = [{ fd = { run = [{ path = "bin/real" }, "--wrapped"] } }] }
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  |
+  = help: give the launcher another name in `wrap`, or rename the command in `fd`

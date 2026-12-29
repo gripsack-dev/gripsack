@@ -8,10 +8,8 @@
 # select.md
 
 # manifest.md
-MAN-15 #745
 
 # lock.md
-LOCK-24 #745
 
 # store.md
 STORE-23 #746

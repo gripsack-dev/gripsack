@@ -5,7 +5,8 @@
 
 mod support;
 
-use gripsack_manifest::model::{Source, Tool};
+use gripsack_manifest::diag::{Code, Sources};
+use gripsack_manifest::model::{Bin, LaunchArg, Source, Tool};
 use gripsack_manifest::names::ToolName;
 use gripsack_manifest::spec::{SpecDigest, digest};
 use support::{Rng, must_read};
@@ -165,4 +166,228 @@ fn a_git_ref_follows_the_last_at_sign_of_the_path() {
     let (with_ref, _) = tool("", "\"git:ssh://git@git.corp.example/team/tool@main\"");
     assert_eq!(with_ref.version.unwrap().as_str(), "main");
     assert_eq!(with_ref.source, with_user.source);
+}
+
+// claim: MAN-15
+#[test]
+fn launcher_forms_and_refusals() {
+    let read_err = |text: &str| {
+        let mut sources = Sources::new();
+        let file = sources.add("gripsack.toml", text);
+        gripsack_manifest::read(file, text).unwrap_err()
+    };
+
+    // Every valid word form from RFC 2026-12-05-command-launchers.
+    let manifest = must_read(
+        r#"
+[tools]
+runtime = { path = "tools/runtime", bin = [] }
+server = { path = "tools/server", bin = [
+  "direct",
+  { alias = "bin/direct" },
+  { tsserver = { run = [{ tool = "runtime", path = "bin/node" }, { path = "lib/tsserver.js" }] } },
+  { checker = { run = [{ tool = "runtime", path = "bin/node" }, "--flag", { path = "cli.mjs", prefix = "--entry=" }, { tool = "runtime", path = "share/data", prefix = "" }] } },
+] }
+python = { conda = "python", bin = [
+  { py = { run = [{ path = "bin/python3" }, "-I", "-X", { home = ".cache/grip-py", prefix = "pycache_prefix=" }, { home = ".config/py" }] } },
+] }
+"#,
+    );
+    let server = manifest
+        .tool(&ToolName::new("server").unwrap())
+        .unwrap()
+        .value
+        .bin
+        .as_ref()
+        .unwrap();
+    assert_eq!(server.len(), 4);
+    let Bin::Launcher { name, run } = &server[3] else {
+        panic!("expected launcher: {server:?}");
+    };
+    assert_eq!(name.as_str(), "checker");
+    assert_eq!(
+        run.program.tool.as_ref().map(|t| t.as_str()),
+        Some("runtime")
+    );
+    assert_eq!(run.program.path.as_str(), "bin/node");
+    assert_eq!(run.args.len(), 3);
+    assert_eq!(run.args[0], LaunchArg::Literal("--flag".to_owned()));
+    // Empty prefix canonicalizes to None.
+    match &run.args[2] {
+        LaunchArg::Path { tool, path, prefix } => {
+            assert_eq!(tool.as_ref().map(|t| t.as_str()), Some("runtime"));
+            assert_eq!(path.as_str(), "share/data");
+            assert_eq!(*prefix, None);
+        }
+        other => panic!("expected Path arg, got {other:?}"),
+    }
+
+    let python = manifest
+        .tool(&ToolName::new("python").unwrap())
+        .unwrap()
+        .value
+        .bin
+        .as_ref()
+        .unwrap();
+    let Bin::Launcher { run, .. } = &python[0] else {
+        panic!("expected python launcher");
+    };
+    assert_eq!(run.program.tool, None);
+    assert_eq!(run.program.path.as_str(), "bin/python3");
+    match &run.args[2] {
+        LaunchArg::Home { path, prefix } => {
+            assert_eq!(path.as_str(), ".cache/grip-py");
+            assert_eq!(prefix.as_deref(), Some("pycache_prefix="));
+        }
+        other => panic!("expected Home arg, got {other:?}"),
+    }
+    match &run.args[3] {
+        LaunchArg::Home { path, prefix } => {
+            assert_eq!(path.as_str(), ".config/py");
+            assert_eq!(*prefix, None);
+        }
+        other => panic!("expected Home arg without prefix, got {other:?}"),
+    }
+
+    // Refusals: every malformed word, unknown key, mixed form, escaping path,
+    // NUL byte, unbound tool (globally and per-environment), and duplicate name.
+    let cases: &[(&str, Code)] = &[
+        // Missing `run`
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = {} }] }"#,
+            Code::WrongType,
+        ),
+        // Unknown key beside `run`
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }], extra = 1 } }] }"#,
+            Code::UnknownKey,
+        ),
+        // Empty `run`
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [] } }] }"#,
+            Code::WrongType,
+        ),
+        // Program as string (never shell snippet or PATH lookup)
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = ["bin/p"] } }] }"#,
+            Code::WrongType,
+        ),
+        // Program missing `path`
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ tool = "t" }] } }] }"#,
+            Code::WrongType,
+        ),
+        // Program with unknown key (`home` or `prefix`)
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ home = "bin/p" }] } }] }"#,
+            Code::UnknownKey,
+        ),
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ path = "bin/p", prefix = "x=" }] } }] }"#,
+            Code::UnknownKey,
+        ),
+        // Arg mixing `home` and `path` / `tool`
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { home = "x", path = "y" }] } }] }"#,
+            Code::WrongType,
+        ),
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { home = "x", tool = "t" }] } }] }"#,
+            Code::WrongType,
+        ),
+        // Arg table with neither `path` nor `home`
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { prefix = "x=" }] } }] }"#,
+            Code::WrongType,
+        ),
+        // Unknown key in arg
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { path = "a", suffix = "z" }] } }] }"#,
+            Code::UnknownKey,
+        ),
+        // Absolute path or `..` in `path` or `home`
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ path = "/bin/sh" }] } }] }"#,
+            Code::InvalidPath,
+        ),
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { path = "../secret" }] } }] }"#,
+            Code::InvalidPath,
+        ),
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { home = "/etc/passwd" }] } }] }"#,
+            Code::InvalidPath,
+        ),
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { home = "../escape" }] } }] }"#,
+            Code::InvalidPath,
+        ),
+        // NUL byte in literal or prefix
+        (
+            "[tools]\nt = { path = \"p\", bin = [{ c = { run = [{ path = \"bin/p\" }, \"a\\u0000b\"] } }] }\n",
+            Code::InvalidPath,
+        ),
+        (
+            "[tools]\nt = { path = \"p\", bin = [{ c = { run = [{ path = \"bin/p\" }, { home = \"x\", prefix = \"p\\u0000\" }] } }] }\n",
+            Code::InvalidPath,
+        ),
+        // Unbound tool globally
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ tool = "ghost", path = "bin/p" }] } }] }"#,
+            Code::UnknownTool,
+        ),
+        // Tool exists in another environment, NOT in `default` where `t` is exposed
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ tool = "rt", path = "bin/node" }] } }] }
+[environments.extra.tools]
+rt = "path:rt""#,
+            Code::UnknownTool,
+        ),
+        // Duplicate command name across direct export and launcher
+        (
+            r#"[tools]
+t = { path = "p", bin = ["c", { c = { run = [{ path = "bin/p" }] } }] }"#,
+            Code::CommandClash,
+        ),
+        // Duplicate command name across two launchers
+        (
+            r#"[tools]
+t = { path = "p", bin = [{ c = { run = [{ path = "bin/a" }] } }, { c = { run = [{ path = "bin/b" }] } }] }"#,
+            Code::CommandClash,
+        ),
+    ];
+    for (input, expected) in cases {
+        let report = read_err(input);
+        assert!(
+            report.diagnostics().iter().any(|d| d.code == *expected),
+            "expected {expected:?} for:\n{input}\ngot: {report:?}"
+        );
+    }
+
+    // Valid when declaring tool is only in the environment that has the referenced tool.
+    must_read(
+        r#"
+[tools]
+rt = { path = "rt", bin = [] }
+[environments.dev.tools]
+srv = { path = "srv", bin = [{ tsserver = { run = [{ tool = "rt", path = "bin/node" }, { path = "index.js" }] } }] }
+"#,
+    );
 }

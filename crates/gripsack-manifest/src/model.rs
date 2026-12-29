@@ -221,7 +221,8 @@ pub enum Source {
     Path(RelPath),
 }
 
-/// One entry of `bin`: a command under its own name, or under another.
+/// One entry of `bin`: a command under its own name, an alias, or a command
+/// launcher with a fixed argument vector (`#611`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Bin {
     /// A command exposed under its own name.
@@ -232,6 +233,54 @@ pub enum Bin {
         name: CommandName,
         /// The file of the tool's tree that the command runs.
         path: RelPath,
+    },
+    /// A command exposed as a launcher `{ name = { run = [PROGRAM, ARG, …] } }` (`#611`).
+    Launcher {
+        /// The command name, as the user runs it.
+        name: CommandName,
+        /// The program and fixed argument words.
+        run: LaunchSpec,
+    },
+}
+
+/// A declared launcher recipe: `{ run = [PROGRAM, ARG, …] }` (`#611`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchSpec {
+    /// The executable program to invoke.
+    pub program: LaunchProgram,
+    /// Fixed arguments passed before caller arguments.
+    pub args: Vec<LaunchArg>,
+}
+
+/// The program word of a launcher recipe: `{ path = REL [, tool = NAME] }` (`#611`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LaunchProgram {
+    /// Another tool of the resolved environment, or `None` for the declaring tool.
+    pub tool: Option<ToolName>,
+    /// Path to the executable inside the tool's tree.
+    pub path: RelPath,
+}
+
+/// One fixed argument word of a launcher recipe (`#611`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LaunchArg {
+    /// A literal argument string (no NUL byte).
+    Literal(String),
+    /// A file or directory inside a tool's tree, optionally prefixed.
+    Path {
+        /// Another tool of the resolved environment, or `None` for the declaring tool.
+        tool: Option<ToolName>,
+        /// Relative path inside the tool's tree.
+        path: RelPath,
+        /// Non-empty literal prefix joined directly before the resolved path.
+        prefix: Option<String>,
+    },
+    /// A relative path joined to the invoking process's absolute `HOME` at launch.
+    Home {
+        /// Relative path under `HOME`.
+        path: RelPath,
+        /// Non-empty literal prefix joined directly before `$HOME/<path>`.
+        prefix: Option<String>,
     },
 }
 

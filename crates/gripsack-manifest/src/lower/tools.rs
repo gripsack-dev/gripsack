@@ -5,7 +5,7 @@
 
 use super::{Lower, invalid};
 use crate::diag::{Code, Diagnostic, Span, Spanned};
-use crate::model::{Bin, Map, Source, Tool};
+use crate::model::{Bin, LaunchArg, LaunchProgram, LaunchSpec, Map, Source, Tool};
 use crate::names::{
     Channel, CommandName, GitUrl, GithubHost, Glob, HttpsUrl, MatchSpec, Owner, PackageName,
     RelPath, Repo, ToolName, Version, VersionKind, VersionReq,
@@ -363,7 +363,7 @@ fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> {
                     .string(entry.value, &what)
                     .and_then(|text| github_host(l, &text))
             }
-            "bin" => commands = bin(l, entry.value),
+            "bin" => commands = bin(l, entry.value, tool),
             "with" => {
                 for text in l.strings(entry.value, &what).unwrap_or_default() {
                     match MatchSpec::new(&text.value) {
@@ -584,8 +584,9 @@ fn github_host(l: &mut Lower, text: &Spanned<String>) -> Option<GithubHost> {
     }
 }
 
-/// `bin`: names, and `{ name = "path" }` for an alias. `[]` exposes none.
-fn bin(l: &mut Lower, node: Node) -> Option<Vec<Bin>> {
+/// `bin`: names, `{ name = "path" }` aliases, and `{ name = { run = […] } }`
+/// command launchers (`#611`). `[]` exposes none.
+fn bin(l: &mut Lower, node: Node, owner: &str) -> Option<Vec<Bin>> {
     let Value::Array(items) = node.value else {
         l.wrong_type(
             &node,
@@ -595,37 +596,79 @@ fn bin(l: &mut Lower, node: Node) -> Option<Vec<Bin>> {
         return None;
     };
     let mut commands = Vec::new();
+    let mut seen: std::collections::BTreeMap<CommandName, Span> = std::collections::BTreeMap::new();
+    let mut check_dup = |l: &mut Lower, name: &CommandName, span: Span| -> bool {
+        if let Some(first) = seen.get(name).copied() {
+            l.report(
+                Diagnostic::new(
+                    Code::CommandClash,
+                    format!("`{owner}` exposes the command `{name}` more than once in `bin`"),
+                )
+                .at(span)
+                .label(first, "first declared here")
+                .help("give each exported command and launcher a distinct name"),
+            );
+            return false;
+        }
+        seen.insert(name.clone(), span);
+        true
+    };
     for item in items {
         match item.value {
             Value::String(text) => {
-                if let Some(name) = command(l, &Spanned::new(text, item.span)) {
+                if let Some(name) = command(l, &Spanned::new(text, item.span))
+                    && check_dup(l, &name, item.span)
+                {
                     commands.push(Bin::Name(name));
                 }
             }
             Value::Table(table) => {
-                let aliases = table.into_entries();
-                if aliases.is_empty() {
+                let entries = table.into_entries();
+                if entries.is_empty() {
                     l.report(
                         Diagnostic::new(Code::WrongType, "an alias in `bin` must name a command")
                             .at(item.span)
                             .help("write `{ NAME = \"PATH\" }`, as in `{ cc = \"bin/gcc\" }`"),
                     );
                 }
-                for alias in aliases {
-                    let name = command(l, &alias.key);
-                    let path = l
-                        .string(alias.value, &format!("the path of `{}`", alias.key.value))
-                        .and_then(|text| {
-                            RelPath::new(&text.value)
+                for entry in entries {
+                    let key_span = entry.key.span;
+                    let name = command(l, &entry.key);
+                    match entry.value.value {
+                        Value::String(path_text) => {
+                            let path_spanned = Spanned::new(path_text, entry.value.span);
+                            let path = RelPath::new(&path_spanned.value)
                                 .map_err(|why| {
-                                    l.report(invalid(Code::InvalidPath, "path", &text, why).help(
+                                    l.report(invalid(Code::InvalidPath, "path", &path_spanned, why).help(
                                         "write the path of the executable inside the tool, as in \"bin/gcc\"",
                                     ))
                                 })
-                                .ok()
-                        });
-                    if let (Some(name), Some(path)) = (name, path) {
-                        commands.push(Bin::Alias { name, path });
+                                .ok();
+                            if let (Some(name), Some(path)) = (name, path)
+                                && check_dup(l, &name, key_span)
+                            {
+                                commands.push(Bin::Alias { name, path });
+                            }
+                        }
+                        Value::Table(spec_table) => {
+                            if let Some(run) = launcher(l, spec_table, owner, &entry.key.value)
+                                && let Some(name) = name
+                                && check_dup(l, &name, key_span)
+                            {
+                                commands.push(Bin::Launcher { name, run });
+                            }
+                        }
+                        Value::Integer(_)
+                        | Value::Boolean(_)
+                        | Value::Float
+                        | Value::Datetime
+                        | Value::Array(_) => {
+                            l.wrong_type(
+                                &entry.value,
+                                &format!("the command `{}` in `bin`", entry.key.value),
+                                "a path string or a `{ run = [...] }` launcher table",
+                            );
+                        }
                     }
                 }
             }
@@ -643,6 +686,257 @@ fn bin(l: &mut Lower, node: Node) -> Option<Vec<Bin>> {
         }
     }
     Some(commands)
+}
+
+/// `{ run = [PROGRAM, ARG, …] }` for one launcher command (`#611`).
+fn launcher(l: &mut Lower, mut table: Table, owner: &str, cmd: &str) -> Option<LaunchSpec> {
+    let span = table.span;
+    let mark = l.mark();
+    let run_entry = table.take("run");
+    l.unknown(
+        table,
+        &format!("the launcher `{cmd}`"),
+        "`run = [PROGRAM, ARG, ...]`",
+    );
+    let Some(run_entry) = run_entry else {
+        l.report(
+            Diagnostic::new(
+                Code::WrongType,
+                format!("the launcher `{cmd}` must state `run`"),
+            )
+            .at(span)
+            .help("write `{ run = [{ path = \"bin/program\" }, ...] }`"),
+        );
+        return None;
+    };
+    let Value::Array(items) = run_entry.value.value else {
+        l.wrong_type(
+            &run_entry.value,
+            &format!("`run` of launcher `{cmd}`"),
+            "a non-empty array `[PROGRAM, ARG, ...]`",
+        );
+        return None;
+    };
+    let mut iter = items.into_iter();
+    let Some(first) = iter.next() else {
+        l.report(
+            Diagnostic::new(
+                Code::WrongType,
+                format!("`run` of launcher `{cmd}` cannot be empty"),
+            )
+            .at(run_entry.value.span)
+            .help("start `run` with a program table `{ path = \"bin/program\" }`"),
+        );
+        return None;
+    };
+    let program = launcher_program(l, first, owner, cmd);
+    let mut args = Vec::new();
+    for item in iter {
+        if let Some(arg) = launcher_arg(l, item, owner, cmd) {
+            args.push(arg);
+        }
+    }
+    if l.clean_since(mark) {
+        Some(LaunchSpec {
+            program: program?,
+            args,
+        })
+    } else {
+        None
+    }
+}
+
+/// `PROGRAM` word: `{ path = REL [, tool = NAME] }`.
+fn launcher_program(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<LaunchProgram> {
+    let Value::Table(mut table) = node.value else {
+        l.wrong_type(
+            &node,
+            &format!("the program of launcher `{cmd}`"),
+            "a `{ path = \"REL\" [, tool = \"NAME\"] }` table",
+        );
+        return None;
+    };
+    let span = table.span;
+    let mark = l.mark();
+    let path_entry = table.take("path");
+    let tool_entry = table.take("tool");
+    l.unknown(
+        table,
+        &format!("the program of launcher `{cmd}`"),
+        "`path` and optionally `tool`",
+    );
+    let path = match path_entry {
+        Some(entry) => l
+            .string(entry.value, "`path`")
+            .and_then(|text| launcher_rel_path(l, &text, "program path")),
+        None => {
+            l.report(
+                Diagnostic::new(
+                    Code::WrongType,
+                    format!("the program of launcher `{cmd}` must state `path`"),
+                )
+                .at(span)
+                .help("write `{ path = \"bin/program\" }` or `{ tool = \"NAME\", path = \"bin/program\" }`"),
+            );
+            None
+        }
+    };
+    let tool = tool_entry.and_then(|entry| launcher_tool_ref(l, entry.value, owner));
+    if l.clean_since(mark) {
+        Some(LaunchProgram { tool, path: path? })
+    } else {
+        None
+    }
+}
+
+/// `ARG` word: literal string, `{ path = REL [, tool = NAME] [, prefix = STRING] }`,
+/// or `{ home = REL [, prefix = STRING] }`.
+fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<LaunchArg> {
+    match node.value {
+        Value::String(text) => {
+            if text.contains('\0') {
+                l.report(
+                    Diagnostic::new(
+                        Code::InvalidPath,
+                        format!("an argument of launcher `{cmd}` contains a NUL byte"),
+                    )
+                    .at(node.span)
+                    .help("remove the NUL byte; process arguments cannot carry NUL"),
+                );
+                return None;
+            }
+            Some(LaunchArg::Literal(text))
+        }
+        Value::Table(mut table) => {
+            let span = table.span;
+            let mark = l.mark();
+            let path_entry = table.take("path");
+            let tool_entry = table.take("tool");
+            let home_entry = table.take("home");
+            let prefix_entry = table.take("prefix");
+            l.unknown(
+                table,
+                &format!("an argument of launcher `{cmd}`"),
+                "`path` (with optional `tool` and `prefix`), or `home` (with optional `prefix`)",
+            );
+            let prefix = prefix_entry.and_then(|entry| {
+                let text = l.string(entry.value, "`prefix`")?;
+                if text.value.contains('\0') {
+                    l.report(
+                        Diagnostic::new(
+                            Code::InvalidPath,
+                            format!("`prefix` in launcher `{cmd}` contains a NUL byte"),
+                        )
+                        .at(text.span)
+                        .help("remove the NUL byte; process arguments cannot carry NUL"),
+                    );
+                    return None;
+                }
+                (!text.value.is_empty()).then_some(text.value)
+            });
+            match (home_entry, path_entry, tool_entry) {
+                (Some(_), Some(_), _) | (Some(_), _, Some(_)) => {
+                    l.report(
+                        Diagnostic::new(
+                            Code::WrongType,
+                            format!(
+                                "an argument of launcher `{cmd}` cannot combine `home` with `path` or `tool`"
+                            ),
+                        )
+                        .at(span)
+                        .help("use either `{ home = \"REL\" [, prefix = \"...\"] }` or `{ path = \"REL\" [, tool = \"NAME\"] [, prefix = \"...\"] }`"),
+                    );
+                    None
+                }
+                (Some(home), None, None) => {
+                    let path = l
+                        .string(home.value, "`home`")
+                        .and_then(|text| launcher_rel_path(l, &text, "`home` path"));
+                    if l.clean_since(mark) {
+                        Some(LaunchArg::Home {
+                            path: path?,
+                            prefix,
+                        })
+                    } else {
+                        None
+                    }
+                }
+                (None, Some(path_entry), tool_entry) => {
+                    let path = l
+                        .string(path_entry.value, "`path`")
+                        .and_then(|text| launcher_rel_path(l, &text, "argument path"));
+                    let tool =
+                        tool_entry.and_then(|entry| launcher_tool_ref(l, entry.value, owner));
+                    if l.clean_since(mark) {
+                        Some(LaunchArg::Path {
+                            tool,
+                            path: path?,
+                            prefix,
+                        })
+                    } else {
+                        None
+                    }
+                }
+                (None, None, _) => {
+                    l.report(
+                        Diagnostic::new(
+                            Code::WrongType,
+                            format!(
+                                "an argument table of launcher `{cmd}` must state `path` or `home`"
+                            ),
+                        )
+                        .at(span)
+                        .help("write `{ path = \"REL\" [, tool = \"NAME\"] [, prefix = \"...\"] }` or `{ home = \"REL\" [, prefix = \"...\"] }`"),
+                    );
+                    None
+                }
+            }
+        }
+        Value::Integer(_)
+        | Value::Boolean(_)
+        | Value::Float
+        | Value::Datetime
+        | Value::Array(_) => {
+            l.wrong_type(
+                &node,
+                &format!("an argument of launcher `{cmd}`"),
+                "a string, `{ path = \"REL\" ... }`, or `{ home = \"REL\" ... }`",
+            );
+            None
+        }
+    }
+}
+
+fn launcher_rel_path(l: &mut Lower, text: &Spanned<String>, what: &str) -> Option<RelPath> {
+    match RelPath::new(&text.value) {
+        Ok(path) => Some(path),
+        Err(why) => {
+            l.report(
+                invalid(Code::InvalidPath, what, text, why)
+                    .help("write a relative path with no leading `/`, `.` or `..`"),
+            );
+            None
+        }
+    }
+}
+
+fn launcher_tool_ref(l: &mut Lower, node: Node, owner: &str) -> Option<ToolName> {
+    let text = l.string(node, "`tool`")?;
+    match ToolName::new(&text.value) {
+        Ok(name) => {
+            let spanned = Spanned::new(name.clone(), text.span);
+            l.references.push(spanned.clone());
+            l.launcher_refs
+                .entry(owner.to_owned())
+                .or_default()
+                .push(spanned);
+            Some(name)
+        }
+        Err(why) => {
+            l.report(invalid(Code::InvalidName, "tool name", &text, why));
+            None
+        }
+    }
 }
 
 fn command(l: &mut Lower, text: &Spanned<String>) -> Option<CommandName> {

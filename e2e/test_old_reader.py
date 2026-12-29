@@ -339,7 +339,44 @@ def _recovered(dots: Dots) -> None:
     assert any(path.name.startswith("gripsack-kept-1-") for path in dots.home.iterdir()), "the leftover was removed"
 
 
+# #611: command launchers. A 1.0.x manifest reader refuses the launcher table
+# in `bin` (E0103) and changes nothing; with the launcher removed from the
+# manifest while `[tool.linux-x86_64.launch]` stays in the lock, 1.0.4 ignores
+# the unknown `launch` subtable and never invents a dummy `bin` entry
+# (docs/spec/lock.md, "Command launchers").
+LAUNCHER_DECLARED = (
+    '[tools]\n'
+    'runtime = { path = "tools/runtime", bin = [] }\n'
+    'server = { path = "tools/server", bin = ['
+    '{ tsserver = { run = [{ tool = "runtime", path = "bin/node" }, { path = "lib/tsserver.js" }] } }'
+    '] }\n'
+)
+LAUNCHER_NO_RECIPE = (
+    '[tools]\n'
+    'runtime = { path = "tools/runtime", bin = [] }\n'
+    'server = { path = "tools/server", bin = [] }\n'
+)
+
+
+def command_launcher(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    dots.write("tools/runtime/bin/node", "#!/bin/sh\necho node\n", 0o755)
+    dots.write("tools/server/lib/tsserver.js", "console.log('ok')\n")
+    dots.manifest(LAUNCHER_DECLARED)
+    result = grip("lock", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
+    lock_text = (dots.root / "gripsack.lock").read_text()
+    assert "[tool.linux-x86_64.launch]" in lock_text
+    assert "bin = {}" in lock_text
+    return dots
+
+
+def _launcher_manifest_without_recipe(dots: Dots) -> None:
+    dots.manifest(LAUNCHER_NO_RECIPE)
+
+
 # claim: LOCK-22
+# claim: LOCK-24
 CASES = (
     Case("reads-1.0-state", 726, plain_home, (
         Step(("status",)),
@@ -412,6 +449,15 @@ CASES = (
     )),
     Case("url-parts", 633, url_parts_lock, tuple(
         Step(args, exit=2, code="E0202") for args in (("check",), ("plan",), ("apply", "--yes"))
+    )),
+    Case("command-launcher", 611, command_launcher, (
+        Step(("check",), exit=2, code="E0103"),
+        Step(("plan",), exit=2, code="E0103"),
+        Step(("apply", "--yes"), exit=2, code="E0103"),
+        # With the launcher removed from the manifest, 1.0.4 reads the lock
+        # containing `[tool.linux-x86_64.launch]` without E0202 and without
+        # inventing a dummy command.
+        Step(("check",), before=_launcher_manifest_without_recipe),
     )),
 )
 
