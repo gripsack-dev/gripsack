@@ -33,6 +33,9 @@ use std::path::{Path, PathBuf};
 /// Where a prefix records its packages, one line each: the archive's
 /// SHA-256, a space, the SHA-256 of its tree.
 pub const RECORD: &str = "conda-meta/gripsack-packages";
+/// Where a prefix records its own sealed tree digest (excluding this path),
+/// so `doctor --store` can verify the prefix (`#709`, `STORE-24`).
+pub const TREE_RECORD: &str = "conda-meta/gripsack-tree";
 /// Where a package says how it is linked: `noarch` and its entry points.
 const LINK_JSON: &str = "info/link.json";
 
@@ -289,7 +292,13 @@ fn write_new<F: Fs>(
         Err(error) => return Err(error),
     };
     fs.write(&mut file, bytes)?;
-    fs.set_mode(&file, if executable { EXECUTABLE } else { FILE })
+    // Non-executable files were already created with `FILE` (0600, zero
+    // execute bits under any umask), and `seal_prefix` sets every file's
+    // final `0444`/`0555` mode before syncing.
+    if executable {
+        fs.set_mode(&file, EXECUTABLE)?;
+    }
+    Ok(())
 }
 
 /// Split `path` into its directories and its name.
@@ -484,6 +493,34 @@ fn lay<'a, F: Fs>(
     Ok(())
 }
 
+/// Stage and seal the prefix of a solve whose packages are `parts` without
+/// publishing it (`#709`, `STORE-24`). The returned `Sealed` holds the tree
+/// digest of the assembled prefix (excluding [`TREE_RECORD`]), which is also
+/// written into [`TREE_RECORD`] before sealing.
+pub fn stage_candidate<F: Fs>(
+    parts: &[Part<'_>],
+    python: Option<&str>,
+    caps: &PrefixCaps<'_, F>,
+) -> Result<object::Sealed<F::Dir>, PrefixError> {
+    let digest = prefix_digest(parts.iter().map(|part| &part.archive));
+    let staged = object::stage(caps.home, caps.fs)?;
+    let mut facts = StageFacts::default();
+    let tree_digest = match fill(&staged, parts, python, &digest, caps, &mut facts) {
+        Ok(tree_digest) => tree_digest,
+        Err(error) => {
+            object::abandon(staged, caps.home, caps.fs);
+            return Err(error);
+        }
+    };
+    Ok(object::seal_prefix(
+        staged,
+        tree_digest,
+        &facts.aliases,
+        caps.home,
+        caps.fs,
+    )?)
+}
+
 /// The prefix of a solve whose packages are `parts`, built in `staging/`
 /// and published as `store/DIGEST` unless the store holds it. `python` is
 /// the `X.Y` of the solve's `python`, for `noarch: python` packages.
@@ -502,16 +539,7 @@ pub fn build<F: Fs>(
     if object::present(&digest, Area::Shared, caps.home, caps.fs)? {
         return Ok(digest);
     }
-    let staged = object::stage(caps.home, caps.fs)?;
-    let mut facts = StageFacts::default();
-    match fill(&staged, parts, python, &digest, caps, &mut facts) {
-        Ok(()) => {}
-        Err(error) => {
-            object::abandon(staged, caps.home, caps.fs);
-            return Err(error);
-        }
-    }
-    let sealed = object::seal_prefix(staged, &facts.aliases, caps.home, caps.fs)?;
+    let sealed = stage_candidate(parts, python, caps)?;
     object::publish_prefix(sealed, &digest, caps.home, caps.fs)?;
     Ok(digest)
 }
@@ -523,7 +551,7 @@ fn fill<'a, F: Fs>(
     digest: &Sha256,
     caps: &PrefixCaps<'_, F>,
     facts: &mut StageFacts<'a>,
-) -> Result<(), PrefixError> {
+) -> Result<Sha256, PrefixError> {
     let fs = caps.fs;
     let prefix = caps.store.join(digest.to_string());
     let prefix = prefix.as_os_str().as_encoded_bytes();
@@ -583,7 +611,23 @@ fn fill<'a, F: Fs>(
         .collect();
     let name = Name::new(last)?;
     write_new(fs, dir, &name, text.as_bytes(), false)?;
-    validate_links(fs, staged.root(), std::mem::take(&mut facts.links), parts)
+    validate_links(fs, staged.root(), std::mem::take(&mut facts.links), parts)?;
+    // Record the sealed tree digest (excluding `conda-meta/gripsack-tree`
+    // itself) before sealing so `doctor --store` can verify the prefix (#709).
+    facts.aliases.remove(Path::new(TREE_RECORD));
+    let (tree_dirs, tree_last) = split(TREE_RECORD);
+    let tree_dir = made(fs, staged.root(), &tree_dirs)?;
+    let tree_dir = tree_dir.as_ref().unwrap_or(staged.root());
+    let tree_name = Name::new(tree_last)?;
+    let tree_digest = tree::digest_excluding(fs, staged.root(), TREE_RECORD.as_bytes())?;
+    write_new(
+        fs,
+        tree_dir,
+        &tree_name,
+        format!("{tree_digest}\n").as_bytes(),
+        false,
+    )?;
+    Ok(tree_digest)
 }
 
 /// Look up a resolved path component-wise without following any link. A later

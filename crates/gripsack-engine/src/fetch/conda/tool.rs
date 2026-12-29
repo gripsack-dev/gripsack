@@ -197,26 +197,15 @@ fn python(packages: &[LockedPackage]) -> Option<String> {
     Some(format!("{}.{}", parts.next()?, parts.next()?))
 }
 
-/// The prefix of a locked Conda tool: brought into the store and returned
-/// when it is missing. A package the store lacks is downloaded by the
-/// helper (at `helper`, or where [`locate::locate`] finds it), hashed again
-/// and published as a Package object first. With the prefix in the store
-/// the helper is neither looked for nor started.
-///
-/// # Errors
-///
-/// `E0301` for a download with other bytes than the lock names, `E0307`
-/// when the helper or a package fails, the store's errors.
-pub fn ensure_prefix<F: Fs, N: Net, P: Spool>(
+/// Assemble and seal a fresh candidate prefix for `packages` without
+/// publishing it (`#709`, `doctor --repair`). Any Package object missing from
+/// the store is fetched via the helper and verified first.
+pub fn rebuild_prefix<F: Fs, N: Net, P: Spool>(
     packages: &[LockedPackage],
     helper: Option<&Path>,
     caps: &CondaCaps<'_, F, N, P>,
-) -> Result<Sha256, CondaError> {
+) -> Result<object::Sealed<F::Dir>, CondaError> {
     let (fs, home) = (caps.fetch.fs, caps.fetch.home);
-    let digest = prefix::prefix_digest(packages.iter().map(|package| &package.sha256));
-    if object::present(&digest, Area::Shared, home, fs)? {
-        return Ok(digest);
-    }
     let mut missing = false;
     for package in packages {
         missing |= !object::present(&package.sha256, Area::Shared, home, fs)?;
@@ -275,8 +264,33 @@ pub fn ensure_prefix<F: Fs, N: Net, P: Spool>(
         store: &store,
     };
     Ok(caps.task.during("link", || {
-        prefix::build(&parts, python(packages).as_deref(), &prefix_caps)
+        prefix::stage_candidate(&parts, python(packages).as_deref(), &prefix_caps)
     })?)
+}
+
+/// The prefix of a locked Conda tool: brought into the store and returned
+/// when it is missing. A package the store lacks is downloaded by the
+/// helper (at `helper`, or where [`locate::locate`] finds it), hashed again
+/// and published as a Package object first. With the prefix in the store
+/// the helper is neither looked for nor started.
+///
+/// # Errors
+///
+/// `E0301` for a download with other bytes than the lock names, `E0307`
+/// when the helper or a package fails, the store's errors.
+pub fn ensure_prefix<F: Fs, N: Net, P: Spool>(
+    packages: &[LockedPackage],
+    helper: Option<&Path>,
+    caps: &CondaCaps<'_, F, N, P>,
+) -> Result<Sha256, CondaError> {
+    let (fs, home) = (caps.fetch.fs, caps.fetch.home);
+    let digest = prefix::prefix_digest(packages.iter().map(|package| &package.sha256));
+    if object::present(&digest, Area::Shared, home, fs)? {
+        return Ok(digest);
+    }
+    let sealed = rebuild_prefix(packages, helper, caps)?;
+    object::publish_prefix(sealed, &digest, home, fs).map_err(PrefixError::from)?;
+    Ok(digest)
 }
 
 /// The script-bearing packages of this solve that warrant a warning. Old

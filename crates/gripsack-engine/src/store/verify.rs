@@ -17,8 +17,10 @@
 //!   examines each; doctor only says where they are.
 //! - With `--store`, every object hashed again (`E0601`): an object is named
 //!   by its tree digest, a Package object by its archive and compared with
-//!   the tree the prefix that uses it records (D-0007). A prefix is named by
-//!   its inputs and has no recorded tree, so it is not hashed itself.
+//!   the tree the prefix that uses it records (D-0007), and a recorded Conda
+//!   prefix (excluding `conda-meta/gripsack-tree`) against
+//!   `conda-meta/gripsack-tree` (`#709`). Unrecorded pre-1.7 prefixes are
+//!   counted and not hashed.
 //!
 //! [`repair`] is `doctor --repair`, the one form that writes: under both
 //! locks held exclusively it checks again and removes each corrupt object
@@ -30,7 +32,7 @@ use crate::deploy::generation::Generation;
 use crate::deploy::interpret::Record;
 use crate::deploy::{self, DeployError, Phase, stage};
 use crate::env::{STORE_LOCK, State};
-use crate::fetch::conda::prefix::RECORD;
+use crate::fetch::conda::prefix::{RECORD, TREE_RECORD};
 use crate::gc::{inventory, sweep};
 use crate::port::{Fs, FsRead, Locks, Name, ObjectKind, Permissions};
 use crate::workspace;
@@ -65,6 +67,13 @@ pub enum Finding {
     Corrupt {
         object: Sha256,
         area: Area,
+        actual: Sha256,
+    },
+    /// `E0601`: a recorded Conda prefix differs from `conda-meta/gripsack-tree`,
+    /// or its tree record file is unreadable/malformed (`#709`).
+    CorruptPrefix {
+        object: Sha256,
+        expected: Option<Sha256>,
         actual: Sha256,
     },
 }
@@ -170,7 +179,10 @@ pub struct Checkup {
     pub records: usize,
     /// Objects hashed again (`--store`).
     pub hashed: usize,
-    /// Conda prefixes, which are not hashed themselves.
+    /// Recorded Conda prefixes hashed and verified (`--store`, `#709`).
+    pub prefixes_verified: usize,
+    /// Unrecorded pre-1.7 Conda prefixes without `conda-meta/gripsack-tree`,
+    /// which are not hashed.
     pub prefixes: usize,
     /// External links of the current generation whose target is not found
     /// (`W0517`, #613).
@@ -184,6 +196,28 @@ impl Checkup {
             .iter()
             .filter_map(|finding| match finding {
                 Finding::Corrupt { object, area, .. } => Some((*object, *area)),
+                Finding::CorruptPrefix { object, .. } => Some((*object, Area::Shared)),
+                Finding::Mode { .. }
+                | Finding::Manifest { .. }
+                | Finding::Missing { .. }
+                | Finding::MissingSource { .. }
+                | Finding::Lost { .. }
+                | Finding::Root { .. } => None,
+            })
+            .collect()
+    }
+
+    /// Corrupt objects together with the expected tree digest `repair::classify`
+    /// requires for a verified exchange (`None` when a prefix's own tree record
+    /// file was malformed).
+    fn corrupt_targets(&self) -> Vec<(Sha256, Area, Option<Sha256>)> {
+        self.findings
+            .iter()
+            .filter_map(|finding| match finding {
+                Finding::Corrupt { object, area, .. } => Some((*object, *area, Some(*object))),
+                Finding::CorruptPrefix {
+                    object, expected, ..
+                } => Some((*object, Area::Shared, *expected)),
                 Finding::Mode { .. }
                 | Finding::Manifest { .. }
                 | Finding::Missing { .. }
@@ -618,18 +652,31 @@ fn leftovers<F: FsRead>(fs: &F, opened: &Opened<F::Dir>, left: &mut Vec<Left>) -
     Ok(())
 }
 
+/// State of `conda-meta/gripsack-tree` inside a Conda prefix (`#709`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PrefixRecord {
+    /// Legacy pre-1.7 prefix: no `conda-meta/gripsack-tree` file.
+    Absent,
+    /// Recorded prefix holding a valid hex tree digest.
+    Recorded(Sha256),
+    /// `conda-meta/gripsack-tree` exists but is unreadable or not valid hex.
+    Malformed,
+}
+
 /// Each Package object and the tree the prefix that uses it records, and
-/// the prefixes.
+/// each Conda prefix with its optional tree record (`#709`).
 fn packages<F: FsRead>(
     fs: &F,
     opened: &Opened<F::Dir>,
     objects: &[(Sha256, Area)],
-) -> io::Result<(BTreeMap<Sha256, Sha256>, BTreeSet<Sha256>)> {
+) -> io::Result<(BTreeMap<Sha256, Sha256>, BTreeMap<Sha256, PrefixRecord>)> {
     let mut trees = BTreeMap::new();
-    let mut prefixes = BTreeSet::new();
+    let mut prefixes = BTreeMap::new();
     let Some(store) = optional(fs, &opened.dir, "store")? else {
         return Ok((trees, prefixes));
     };
+    let (parents, leaf) = RECORD.rsplit_once('/').unwrap_or(("", RECORD));
+    let (_, tree_leaf) = TREE_RECORD.rsplit_once('/').unwrap_or(("", TREE_RECORD));
     for (object, area) in objects {
         if *area != Area::Shared {
             continue;
@@ -637,7 +684,6 @@ fn packages<F: FsRead>(
         let Some(mut dir) = optional(fs, &store, &object.to_string())? else {
             continue;
         };
-        let (parents, leaf) = RECORD.rsplit_once('/').unwrap_or(("", RECORD));
         let mut reached = true;
         for part in parents.split('/').filter(|part| !part.is_empty()) {
             match optional(fs, &dir, part)? {
@@ -656,7 +702,15 @@ fn packages<F: FsRead>(
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => return Err(error),
         };
-        prefixes.insert(*object);
+        let record = match fs.read(&dir, &name(tree_leaf)?) {
+            Ok(tree_bytes) => std::str::from_utf8(&tree_bytes)
+                .ok()
+                .and_then(|text| Sha256::from_hex(text.trim()))
+                .map_or(PrefixRecord::Malformed, PrefixRecord::Recorded),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => PrefixRecord::Absent,
+            Err(_) => PrefixRecord::Malformed,
+        };
+        prefixes.insert(*object, record);
         for line in String::from_utf8_lossy(&bytes).lines() {
             let mut digests = line.split_whitespace().map(Sha256::from_hex);
             if let (Some(Some(archive)), Some(Some(tree)), None) =
@@ -670,7 +724,8 @@ fn packages<F: FsRead>(
 }
 
 /// Hash every object again (`--store`): `E0601` for each that is not what
-/// it is named by.
+/// it is named by, and for each recorded Conda prefix whose tree differs from
+/// `conda-meta/gripsack-tree` (`#709`).
 fn hash<F: FsRead>(
     fs: &F,
     opened: &Opened<F::Dir>,
@@ -678,9 +733,45 @@ fn hash<F: FsRead>(
     checkup: &mut Checkup,
 ) -> io::Result<()> {
     let (trees, prefixes) = packages(fs, opened, objects)?;
-    checkup.prefixes = prefixes.len();
     for (object, area) in objects {
-        if prefixes.contains(object) {
+        if *area == Area::Shared
+            && let Some(&record) = prefixes.get(object)
+        {
+            match record {
+                PrefixRecord::Absent => {
+                    checkup.prefixes = checkup.prefixes.saturating_add(1);
+                }
+                PrefixRecord::Recorded(expected) => {
+                    let Some(base) = optional(fs, &opened.dir, "store")? else {
+                        continue;
+                    };
+                    let dir = fs.open_dir(&base, &object.name()?)?;
+                    let actual = tree::digest_excluding(fs, &dir, TREE_RECORD.as_bytes())?;
+                    checkup.hashed = checkup.hashed.saturating_add(1);
+                    if actual == expected {
+                        checkup.prefixes_verified = checkup.prefixes_verified.saturating_add(1);
+                    } else {
+                        checkup.findings.push(Finding::CorruptPrefix {
+                            object: *object,
+                            expected: Some(expected),
+                            actual,
+                        });
+                    }
+                }
+                PrefixRecord::Malformed => {
+                    let Some(base) = optional(fs, &opened.dir, "store")? else {
+                        continue;
+                    };
+                    let dir = fs.open_dir(&base, &object.name()?)?;
+                    let actual = tree::digest_excluding(fs, &dir, TREE_RECORD.as_bytes())?;
+                    checkup.hashed = checkup.hashed.saturating_add(1);
+                    checkup.findings.push(Finding::CorruptPrefix {
+                        object: *object,
+                        expected: None,
+                        actual,
+                    });
+                }
+            }
             continue;
         }
         let root = match area {
@@ -840,7 +931,12 @@ pub fn repair<F: Fs, L: Locks>(
         ..Repaired::default()
     };
     let to_digest = |sha: Sha256| Digest::from_bytes(*sha.as_bytes());
-    for (object, area) in repaired.checkup.corrupt() {
+    // Retire non-deployed corrupt objects (including any corrupt shared Conda
+    // Package objects) before building replacement candidates for deployed
+    // trees and Conda prefixes (#709).
+    let mut corrupt_targets = repaired.checkup.corrupt_targets();
+    corrupt_targets.sort_by_key(|(object, _, _)| deployed.contains_key(object));
+    for (object, area, expected_tree) in corrupt_targets {
         let is_private = area == Area::Private;
         let is_theirs = theirs.contains(&object);
         let is_leased = match &leased {
@@ -849,17 +945,18 @@ pub fn repair<F: Fs, L: Locks>(
         };
         let deployed_entry = deployed.get(&object).copied();
         let is_deployed = deployed_entry.is_some();
-        let sealed = if !(is_private && is_theirs) && !is_leased {
+        let sealed = if !(is_private && is_theirs) && !is_leased && expected_tree.is_some() {
             deployed_entry.and_then(|(_, generation)| candidate(generation, object, area))
         } else {
             None
         };
+        let expected = expected_tree.unwrap_or(object);
         let facts = RepairFacts {
             is_private,
             is_theirs,
             is_leased,
             is_deployed,
-            expected: to_digest(object),
+            expected: to_digest(expected),
             candidate: sealed.as_ref().map(|tree| to_digest(tree.digest())),
         };
         match classify(&facts) {
@@ -876,7 +973,7 @@ pub fn repair<F: Fs, L: Locks>(
                 repaired.kept.push((object, area, Kept::DeferredHeldRoot));
             }
             RepairDisposition::ExchangeVerified => {
-                if store.replace(object, sealed, area, state.home(), fs)? {
+                if store.replace_named(object, expected, sealed, area, state.home(), fs)? {
                     repaired.replaced.push((object, area));
                 }
             }

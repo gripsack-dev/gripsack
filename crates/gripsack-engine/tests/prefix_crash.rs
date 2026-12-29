@@ -282,7 +282,7 @@ fn every_prefix_cut() {
                 .iter()
                 .filter(|e| e.boundary == Boundary::FileSync)
                 .count(),
-            if admitted && !copy { 1 } else { 2 }
+            if admitted && !copy { 2 } else { 3 }
         );
         // An error at any pre-rename sync must prevent publication. Later sync
         // failures cannot undo the rename, but the caller cannot report success.
@@ -341,6 +341,13 @@ fn every_prefix_cut() {
                         let record = cut.open_dir(&p, &name("conda-meta")).unwrap();
                         assert_eq!(
                             cut.metadata(&record, &name("gripsack-packages"))
+                                .unwrap()
+                                .permissions
+                                .bits(),
+                            0o444
+                        );
+                        assert_eq!(
+                            cut.metadata(&record, &name("gripsack-tree"))
                                 .unwrap()
                                 .permissions
                                 .bits(),

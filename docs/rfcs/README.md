@@ -118,6 +118,7 @@ Creation order; new proposals use `—` in the Legacy column.
 | — | [Name tool trees from project files and environments](2026-12-07-project-tool-paths.md) | accepted | complete | [#687](https://github.com/gripsack-dev/gripsack/issues/687) |
 | — | [grip add and grip remove edit the file as you would have typed it](2026-12-09-add-and-remove.md) | accepted | complete | [#486](https://github.com/gripsack-dev/gripsack/issues/486) |
 | — | [grip adopt copies a home file into the workspace and leaves the apply to you](2026-12-09-adopt-into-home.md) | accepted | complete | [#487](https://github.com/gripsack-dev/gripsack/issues/487) |
+| — | [A Conda prefix records its own tree, and doctor checks it](2026-12-09-conda-prefix-record.md) | accepted | complete | [#709](https://github.com/gripsack-dev/gripsack/issues/709) |
 | — | [An [env] value can name a path inside a tool](2026-12-09-env-tool-paths.md) | accepted | complete | [#539](https://github.com/gripsack-dev/gripsack/issues/539) |
 | — | [One exclude list for every [files] tree](2026-12-09-shared-exclude.md) | accepted | complete | [#713](https://github.com/gripsack-dev/gripsack/issues/713) |
 | — | [A [files] entry can copy out of a tool's tree](2026-12-09-tool-copy.md) | accepted | complete | [#711](https://github.com/gripsack-dev/gripsack/issues/711) |

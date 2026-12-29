@@ -210,3 +210,123 @@ def test_repair_scoped_with_missing_non_current_generation_gc_hint(sandbox):
     pruned = grip("gc", "--keep", "1")
     assert pruned.returncode == 0, pruned.stderr
     assert grip("doctor", "--store").returncode == 0
+
+
+def _conda_home(sandbox):
+    """Deploy a home workspace with a real offline Conda tool and return
+    `(host, dots, prefix_dir, helper_env)`."""
+    from conda import HELPER, PLACEHOLDER, Channel, Package, prefix_digest
+
+    host = ReleaseHost(sandbox / "conda-host")
+    libgreet = Package("libgreet", "0.1", {"share/greet/msg.txt": (b"greetings\n", 0o644)})
+    hello = Package(
+        "hello",
+        "1.2",
+        {"bin/hello": (f"#!/bin/sh\ncat {PLACEHOLDER}/share/greet/msg.txt\n".encode(), 0o755)},
+        depends=["libgreet"],
+        rewritten=["bin/hello"],
+    )
+    channel = Channel(host, [libgreet, hello])
+    dots = Dots(
+        sandbox,
+        f'[defaults]\nglibc = "2.28"\n\n'
+        f'[tools]\nhello = {{ conda = "hello", channels = ["{channel.url}"] }}\n\n'
+        '[files]\n"~/greeting" = { tool = "hello", path = "share/greet/msg.txt" }\n',
+    )
+    helper_env = {"GRIPSACK_CONDA_HELPER": HELPER}
+    locked = run("lock", cwd=dots.root, host=host, env=helper_env, timeout=180)
+    assert locked.returncode == 0, locked.stderr
+    applied = run("apply", "--locked", cwd=dots.root, host=host, env=helper_env, timeout=180)
+    assert applied.returncode == 0, applied.stderr
+    prefix = dots.state / "store" / prefix_digest([channel.sha256("hello"), channel.sha256("libgreet")])
+    return host, dots, prefix, helper_env
+
+
+# claim: STORE-25
+def test_prefix_written_to(sandbox):
+    """`doctor --store` detects writes into a recorded Conda prefix (#709)."""
+    import json
+    import pytest
+    from conda import HELPER
+
+    if not os.path.exists(HELPER):
+        pytest.skip("no Conda helper in this image")
+    host, _dots, prefix, _helper_env = _conda_home(sandbox)
+    try:
+        record = prefix / "conda-meta/gripsack-tree"
+        assert record.is_file()
+        assert len(record.read_text().strip()) == 64
+
+        clean = grip("doctor", "--store")
+        assert clean.returncode == 0, clean.stderr
+        assert "1 Conda prefix verified" in clean.stderr, clean.stderr
+
+        # Simulate a consumer (such as `pip install`) writing into the prefix.
+        prefix.chmod(0o755)
+        (prefix / "stray.py").write_text("print('mutated')\n")
+        prefix.chmod(0o555)
+
+        dirty = grip("doctor", "--store")
+        assert dirty.returncode == 2, dirty.stderr
+        assert "error[E0601]" in dirty.stderr, dirty.stderr
+        assert "assemble it again from its packages" in dirty.stderr, dirty.stderr
+
+        dirty_json = grip("doctor", "--store", "--json")
+        assert dirty_json.returncode == 2 and dirty_json.stderr == ""
+        doc = json.loads(dirty_json.stdout)
+        assert doc["doctor"]["findings"] == 1
+        assert doc["doctor"]["prefixes_verified"] == 0
+        assert doc["doctor"]["prefixes"] == 0
+        assert [d["code"] for d in doc["diagnostics"]] == ["E0601"]
+    finally:
+        host.stop()
+
+
+# claim: STORE-27
+def test_prefix_repaired_in_place(sandbox):
+    """`doctor --repair` reassembles a differing deployed Conda prefix in place (#709)."""
+    import subprocess
+    import pytest
+    from conda import HELPER
+
+    if not os.path.exists(HELPER):
+        pytest.skip("no Conda helper in this image")
+    host, dots, prefix, helper_env = _conda_home(sandbox)
+    try:
+        recorded_before = (prefix / "conda-meta/gripsack-tree").read_text().strip()
+        original_ino = prefix.stat().st_ino
+        greeting_link = sandbox / "greeting"
+        greeting_ino = greeting_link.lstat().st_ino
+        cmd_link = sandbox / ".local/bin/hello"
+
+        # Tamper with the prefix: add a stray file AND overwrite its relocated script.
+        prefix.chmod(0o755)
+        (prefix / "stray.py").write_text("mutated\n")
+        bin_dir = prefix / "bin"
+        bin_dir.chmod(0o755)
+        (bin_dir / "hello").chmod(0o644)
+        (bin_dir / "hello").write_text("#!/bin/sh\necho tampered\n")
+        (bin_dir / "hello").chmod(0o555)
+        bin_dir.chmod(0o555)
+        prefix.chmod(0o555)
+
+        repaired = run("doctor", "--repair", cwd=dots.root, host=host, env=helper_env, timeout=180)
+        assert repaired.returncode == 0, repaired.stderr
+        assert "(verified replacement)" in repaired.stderr, repaired.stderr
+
+        # Prefix was atomically exchanged with a fresh directory matching the recorded digest.
+        assert prefix.stat().st_ino != original_ino
+        assert not (prefix / "stray.py").exists()
+        assert (prefix / "conda-meta/gripsack-tree").read_text().strip() == recorded_before
+
+        # Every destination resolving into the prefix still resolves and works.
+        assert greeting_link.lstat().st_ino == greeting_ino
+        assert greeting_link.read_text() == "greetings\n"
+        out = subprocess.run([str(cmd_link)], capture_output=True, text=True, check=True)
+        assert out.stdout == "greetings\n"
+
+        clean = grip("doctor", "--store")
+        assert clean.returncode == 0, clean.stderr
+        assert "1 Conda prefix verified" in clean.stderr, clean.stderr
+    finally:
+        host.stop()
