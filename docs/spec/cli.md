@@ -81,7 +81,7 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: none (al
 
 **`grip status`** shows on stdout the current generation, a convergence that is not finished, whether the lock answers the file (`lock --check`'s question), and whether `apply` would change anything (one call of `PreviewPlan::preview`, the call `plan --check` makes; the destinations are `plan`'s to list). It reads and writes nothing else, and its exit status is 0 whatever it shows.
 
-**Who owns a path.** `grip status PATH` says whether a path is a destination of the current generation, and then its mode, the layer that supplies it and what it displaced. Without a path it also lists the records of `roots/displaced/`: each file that converge displaced without a manifest naming it, or could not put back, with its destination and the path `private/DIGEST/NAME` to copy it from (`DEP-22`). It is what `why-owns` was. Its `--json` comes with 1.3.0 (#327); until then a script reads the managed destinations from `grip plan --json`, which lists every destination of the plan with its action, also those with nothing to do.
+**Who owns a path.** `grip status PATH` says whether a path is a destination of the current generation, and then its mode, the layer that supplies it and what it displaced. Without a path it also lists the records of `roots/displaced/`: each file that converge displaced without a manifest naming it, or could not put back, with its destination and the path `private/DIGEST/NAME` to copy it from (`DEP-22`). It is what `why-owns` was. With `--json` (#327), `status` emits one JSON object under the `status` member.
 
 **`grip doctor`** checks the state directory through `FsRead` alone, under the lifecycle and store locks held shared: its `format` (`E0502`, `E0514`); the modes of its directories, as `E0509` refuses them (D-0074); every generation's manifest (`E0602`) and every object it names (`E0508`); every record of `roots/displaced/` and its object, the only copy of a file of the user's (`E0508`); the other root files (`E0603`). Each finding is a diagnostic, and any one makes the exit status 2. It says on stderr what a stopped process left (an entry of `staging/`, a `.staged-N` name, a cut-short `*.new` write, a temporary beside a destination of the current generation) and the roots that name objects the store lacks, and removes none of it: the next recovery, `gc` or converge does. `--store` hashes every object again (`E0601`): a Package object against the tree the prefix that uses it records; a prefix is named by its inputs, records no tree of its own and is not hashed. `--repair` hashes every object under both locks held exclusively. For a corrupt tree deployed by the current or pending generation, re-fetch the locked tool or re-admit the workspace source, verify the tree and atomically exchange it under its original name ([store.md](store.md#repairing-a-deployed-tree)). When no verified replacement is available the original remains named and the command reports the failure. Displaced originals stay protected. A missing live `path:` source is reported by path. Other corrupt objects are removed as `gc` removes one, by rename into `staging/` and the sweep. One corrupt object never stops the repair of another (#489 refines what is kept in 1.3.0).
 
@@ -117,24 +117,24 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: none (al
 | `takes_over` | The action displaces what stands there: a take-over the generation records, which `apply` performs without asking again |
 | `unprobed` (of a destination) | The action depends on whether the directory keeps permission bits, which `plan` cannot tell: it is the action `apply` takes where none are kept, files compared by their bytes, and `nothing` is then false |
 
-**Global options:** `-C DIR`, `--home`, `--locked`, `--yes`, `--verbose`, accepted before or after the command; `--json` on `check` and `plan`; `--check` on `lock`, `update`, `plan` and `self-update`. The whole surface, which `--help` prints and the snapshots fix (`CLI-1`):
+**Global options:** `-C DIR`, `--home`, `--locked`, `--yes`, `--verbose`, accepted before or after the command; `--json` on `check`, `lock`, `update`, `sync`, `plan`, `apply`, `rollback`, `generations`, `status`, `gc`, `doctor` and `env`; `--check` on `lock`, `update`, `plan` and `self-update`. Every reporting command with `--json` writes one JSON object to stdout (`{"diagnostics": [...], ...}`) in both success and failure and writes no prose to stderr (#327); its command member carries `"format": 1` (members are only ever added under the same format; `check --json`, `plan --json` and `env --json` keep their existing shapes). The whole surface, which `--help` prints and the snapshots fix (`CLI-1`):
 
 | Command | Arguments and options |
 |---|---|
 | `init` | `[DIR]`, `--home` |
 | `check` | `--json` |
-| `lock` | `--check` |
-| `update` | `[NAME]...`, `--check` |
-| `sync` | `-e ENV` |
+| `lock` | `--check`, `--json` |
+| `update` | `[NAME]...`, `--check`, `--json` |
+| `sync` | `-e ENV`, `--json` |
 | `run` | `-e ENV`, `--declared`, `COMMAND...` |
 | `shell` | `-e ENV` |
 | `plan` | `[ENV]`, `--check`, `--json` |
-| `apply` | `[ENV]`, `--take-over [PATH]...` |
-| `rollback` | `[N]` |
-| `generations` | — |
-| `status` | `[PATH]` |
-| `gc` | `--dry-run`, `--keep N` |
-| `doctor` | `--store`, `--repair` |
+| `apply` | `[ENV]`, `--take-over [PATH]...`, `--json` |
+| `rollback` | `[N]`, `--json` |
+| `generations` | `--json` |
+| `status` | `[PATH]`, `--json` |
+| `gc` | `--dry-run`, `--keep N`, `--json` |
+| `doctor` | `--store`, `--repair`, `--json` |
 | `self-update` | `--check`, `--reinstall`, `--version VERSION` |
 | `add` | `-e ENV`, `--name NAME`, `SPEC...` |
 | `remove` | `NAME...` |

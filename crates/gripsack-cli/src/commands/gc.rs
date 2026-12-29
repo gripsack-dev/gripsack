@@ -12,6 +12,7 @@ use super::deploy::{failure as deploy_failure, home_of, no_state, said};
 use super::{Caps, Told, load, opened};
 use crate::exit::Outcome;
 use crate::output::Output;
+use crate::render;
 use gripsack_engine::deploy::{self, DeployCaps, DeployError, stage};
 use gripsack_engine::gc::{self, AllocationEstimate, GcCaps, GcError, GcReport};
 use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
@@ -88,9 +89,48 @@ pub(super) fn said_pruned(pruned: &[u64], dry_run: bool, out: &mut Output<'_>) {
     }
 }
 
+fn gc_json(report: &GcReport, dry_run: bool) -> String {
+    let pruned: Vec<String> = report.pruned.iter().map(ToString::to_string).collect();
+    let deleted: Vec<String> = report
+        .deleted
+        .iter()
+        .map(|item| {
+            let area = match item.area {
+                Area::Shared => "store",
+                Area::Private => "private",
+            };
+            format!(
+                "{{\"area\":\"{area}\",\"object\":{},\"logical_bytes\":{}}}",
+                render::quoted(&item.object.to_string()),
+                item.logical_bytes,
+            )
+        })
+        .collect();
+    let environments: Vec<String> = report
+        .environments
+        .iter()
+        .map(|env| render::quoted(&env.to_string()))
+        .collect();
+    let reclaimable = match report.reclaimable_bytes {
+        AllocationEstimate::Bytes(bytes) => bytes.to_string(),
+        AllocationEstimate::Unknown => "null".to_owned(),
+    };
+    format!(
+        "{{\"format\":1,\"dry_run\":{dry_run},\"pruned\":[{}],\"deleted\":[{}],\"environments\":[{}],\"logical_bytes\":{},\"reclaimable_bytes\":{reclaimable}}}",
+        pruned.join(","),
+        deleted.join(","),
+        environments.join(","),
+        report.logical_bytes(),
+    )
+}
+
 /// What a collection says: the generations, each object and environment
 /// under `--dry-run`, and the logical plus estimated reclaimable space (#791).
 fn said_report(report: &GcReport, dry_run: bool, out: &mut Output<'_>) {
+    if out.json() {
+        out.member("gc", gc_json(report, dry_run));
+        return;
+    }
     said_pruned(&report.pruned, dry_run, out);
     if dry_run {
         for deleted in &report.deleted {

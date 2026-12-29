@@ -23,6 +23,7 @@ use super::deploy::{failure, home_of, home_plan_loaded, no_state};
 use super::{Told, load, not_settled};
 use crate::exit::Outcome;
 use crate::output::Output;
+use crate::render;
 use gripsack_engine::deploy::generation::Generation;
 use gripsack_engine::deploy::interpret::{Kind, Record};
 use gripsack_engine::deploy::retained::{self, Captured};
@@ -116,6 +117,34 @@ pub(super) fn generations<F: FsRead, L: Locks>(
         .as_ref()
         .map(|overview| overview.generations.as_slice())
         .unwrap_or_default();
+    if out.json() {
+        let rows: Vec<String> = listed
+            .iter()
+            .rev()
+            .map(|item| {
+                let made = item.made.map_or_else(|| "null".to_owned(), |t| t.to_string());
+                let (reachable, missing_object, unreadable) = match &item.reach {
+                    Reach::Whole => (true, "null".to_owned(), "null".to_owned()),
+                    Reach::Missing(object) => {
+                        (false, render::quoted(&object.to_string()), "null".to_owned())
+                    }
+                    Reach::Unreadable(why) => (false, "null".to_owned(), render::quoted(why)),
+                };
+                format!(
+                    "{{\"number\":{},\"environment\":{},\"made\":{made},\"current\":{},\"left\":{},\"reachable\":{reachable},\"missing_object\":{missing_object},\"unreadable\":{unreadable}}}",
+                    item.number,
+                    render::quoted(env_name(item.env.as_deref())),
+                    item.current,
+                    item.left,
+                )
+            })
+            .collect();
+        out.member(
+            "generations",
+            format!("{{\"format\":1,\"generations\":[{}]}}", rows.join(",")),
+        );
+        return Ok(Outcome::Done);
+    }
     if listed.is_empty() {
         out.line("No generation yet: `grip apply` makes the first\n");
         return Ok(Outcome::Done);
@@ -198,18 +227,45 @@ fn kept(record: &Record, state: &Path, captured: &[Captured], verbose: bool) -> 
     }
 }
 
-/// What the lock of the home workspace says, from an already-loaded pair (#864).
-fn lock_line(loaded: Option<&Result<Loaded, Report>>) -> String {
+fn lock_action_word(action: &Action) -> &'static str {
+    match action {
+        Action::Keep => "keep",
+        Action::Resolve => "lock",
+        Action::Move => "update",
+        Action::Drop => "drop",
+    }
+}
+
+enum LockSummary {
+    None,
+    Unreadable,
+    Settled,
+    Pending(Vec<(String, Action)>),
+}
+
+fn lock_summary(loaded: Option<&Result<Loaded, Report>>) -> LockSummary {
     let Some(loaded) = loaded else {
-        return String::from("Workspace: none; `grip init --home DIR` makes one");
+        return LockSummary::None;
     };
     let Ok(loaded) = loaded else {
-        return String::from("Lock: the workspace cannot be read; `grip check` says why");
+        return LockSummary::Unreadable;
     };
     match driver::pending_in(loaded, &Request::Complete) {
-        Err(_) => String::from("Lock: the workspace cannot be read; `grip check` says why"),
-        Ok(pending) if pending.is_empty() => String::from("Lock: it answers gripsack.toml"),
-        Ok(pending) => {
+        Err(_) => LockSummary::Unreadable,
+        Ok(pending) if pending.is_empty() => LockSummary::Settled,
+        Ok(pending) => LockSummary::Pending(pending),
+    }
+}
+
+/// What the lock of the home workspace says, from an already-loaded pair (#864).
+fn lock_line(summary: &LockSummary) -> String {
+    match summary {
+        LockSummary::None => String::from("Workspace: none; `grip init --home DIR` makes one"),
+        LockSummary::Unreadable => {
+            String::from("Lock: the workspace cannot be read; `grip check` says why")
+        }
+        LockSummary::Settled => String::from("Lock: it answers gripsack.toml"),
+        LockSummary::Pending(pending) => {
             let names: Vec<String> = pending
                 .iter()
                 .map(|(name, action)| match action {
@@ -222,10 +278,21 @@ fn lock_line(loaded: Option<&Result<Loaded, Report>>) -> String {
     }
 }
 
+enum HomeSummary {
+    Unreadable,
+    Settled,
+    Changes {
+        new_generation: bool,
+        pending: bool,
+        changed: usize,
+        hooks: usize,
+    },
+}
+
 /// Whether `apply` would change anything: one call of `PreviewPlan::preview`,
 /// as `plan --check` makes it, reusing the already-loaded workspace files and
 /// current generation environment (#864).
-fn home_line<F: FsRead, L: Locks>(
+fn home_summary<F: FsRead, L: Locks>(
     fs: &F,
     host: &Host,
     found: &workspace::Workspace<F::Dir>,
@@ -233,18 +300,14 @@ fn home_line<F: FsRead, L: Locks>(
     current_env: Option<&str>,
     locked: bool,
     state: (&Path, &L),
-) -> Result<String, Report> {
+) -> Result<HomeSummary, Report> {
     let (location, locks) = state;
     let home = home_of(host)?;
     let Ok(loaded) = loaded else {
-        return Ok(String::from(
-            "Home: the workspace cannot be planned; `grip plan` says why",
-        ));
+        return Ok(HomeSummary::Unreadable);
     };
     if locked && not_settled(&loaded.manifest, &loaded.lock).is_some() {
-        return Ok(String::from(
-            "Home: the workspace cannot be planned; `grip plan` says why",
-        ));
+        return Ok(HomeSummary::Unreadable);
     }
     // Its warnings are `plan`'s to say.
     let mut quiet = Vec::new();
@@ -259,9 +322,7 @@ fn home_line<F: FsRead, L: Locks>(
         current_env,
         &mut out,
     ) else {
-        return Ok(String::from(
-            "Home: the workspace cannot be planned; `grip plan` says why",
-        ));
+        return Ok(HomeSummary::Unreadable);
     };
     let lifecycle =
         Name::new(deploy::LIFECYCLE).map_err(|error| failure(&DeployError::Io(error.into())))?;
@@ -278,41 +339,92 @@ fn home_line<F: FsRead, L: Locks>(
         None
     };
     let Ok(planned) = stage::preview_plan(fs, &plan, location, &home, &found.path) else {
-        return Ok(String::from(
-            "Home: the workspace cannot be planned; `grip plan` says why",
-        ));
+        return Ok(HomeSummary::Unreadable);
     };
     let preview = planned
         .preview(fs, location, &home)
         .map_err(|error| failure(&error))?;
     if preview.nothing() {
-        return Ok(String::from("Home: `grip apply` would change nothing"));
+        return Ok(HomeSummary::Settled);
     }
     let changed = preview
         .decided
         .iter()
         .filter(|decided| !matches!(decided.action, gripsack_kernel::deploy::Action::Nothing))
         .count();
-    let mut parts = Vec::new();
-    if !preview.same {
-        parts.push(String::from("make a generation"));
+    Ok(HomeSummary::Changes {
+        new_generation: !preview.same,
+        pending: preview.pending,
+        changed,
+        hooks: preview.due.len(),
+    })
+}
+
+fn home_line(summary: &HomeSummary) -> String {
+    match summary {
+        HomeSummary::Unreadable => {
+            String::from("Home: the workspace cannot be planned; `grip plan` says why")
+        }
+        HomeSummary::Settled => String::from("Home: `grip apply` would change nothing"),
+        HomeSummary::Changes {
+            new_generation,
+            pending,
+            changed,
+            hooks,
+        } => {
+            let mut parts = Vec::new();
+            if *new_generation {
+                parts.push(String::from("make a generation"));
+            }
+            if *pending {
+                parts.push(String::from("finish the apply that was interrupted"));
+            }
+            if *changed > 0 {
+                let s = if *changed == 1 { "" } else { "s" };
+                parts.push(format!("change {changed} destination{s}"));
+            }
+            if *hooks > 0 {
+                let s = if *hooks == 1 { "" } else { "s" };
+                parts.push(format!("run {hooks} hook{s}"));
+            }
+            format!(
+                "Home: `grip apply` would {}; `grip plan` lists it",
+                parts.join(", ")
+            )
+        }
     }
-    if preview.pending {
-        parts.push(String::from("finish the apply that was interrupted"));
+}
+
+fn record_kind_word(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Displaced => "displaced",
+        Kind::Unrestored => "unrestored",
     }
-    if changed > 0 {
-        let s = if changed == 1 { "" } else { "s" };
-        parts.push(format!("change {changed} destination{s}"));
-    }
-    if !preview.due.is_empty() {
-        let count = preview.due.len();
-        let s = if count == 1 { "" } else { "s" };
-        parts.push(format!("run {count} hook{s}"));
-    }
-    Ok(format!(
-        "Home: `grip apply` would {}; `grip plan` lists it",
-        parts.join(", ")
-    ))
+}
+
+fn kept_record_json(
+    record: &Record,
+    state: &Path,
+    captured: &[Captured],
+    include_dest: bool,
+) -> String {
+    let archive = record.copy(state);
+    let aside = captured
+        .iter()
+        .find(|item| item.archive == archive)
+        .map(|item| render::quoted(&item.aside.to_string_lossy()))
+        .unwrap_or_else(|| "null".to_owned());
+    let dest = if include_dest {
+        format!("\"destination\":{},", render::quoted(&record.destination))
+    } else {
+        String::new()
+    };
+    format!(
+        "{{{dest}\"generation\":{},\"kind\":\"{}\",\"archive\":{},\"aside\":{aside}}}",
+        record.generation,
+        record_kind_word(record.kind),
+        render::quoted(&archive.to_string_lossy()),
+    )
 }
 
 /// `PATH` as a destination is written: `~/P` below `$HOME`, `/P` otherwise,
@@ -360,6 +472,59 @@ fn owner<F: FsRead>(
         .iter()
         .filter(|record| record.destination == destination)
         .collect();
+    if out.json() {
+        let kept_rows: Vec<String> = records
+            .iter()
+            .map(|r| kept_record_json(r, &overview.path, captured, false))
+            .collect();
+        let (managed, gen_num, mode, layer_name, displaced) = match &overview.current {
+            Some((number, generation)) => match generation.slot(&destination) {
+                Some(slot) => {
+                    let layer_name = layer(fs, host, told, generation, &destination);
+                    let displaced = slot.displaced.map(|d| {
+                        let leaf = destination.rsplit('/').next().unwrap_or(&destination);
+                        overview
+                            .path
+                            .join("private")
+                            .join(d.object.to_string())
+                            .join(leaf)
+                            .to_string_lossy()
+                            .into_owned()
+                    });
+                    (
+                        true,
+                        number.to_string(),
+                        render::quoted(slot.mode.word()),
+                        layer_name.map_or_else(|| "null".to_owned(), |l| render::quoted(&l)),
+                        displaced.map_or_else(|| "null".to_owned(), |d| render::quoted(&d)),
+                    )
+                }
+                None => (
+                    false,
+                    number.to_string(),
+                    "null".to_owned(),
+                    "null".to_owned(),
+                    "null".to_owned(),
+                ),
+            },
+            None => (
+                false,
+                "null".to_owned(),
+                "null".to_owned(),
+                "null".to_owned(),
+                "null".to_owned(),
+            ),
+        };
+        out.member(
+            "status",
+            format!(
+                "{{\"format\":1,\"destination\":{},\"managed\":{managed},\"generation\":{gen_num},\"mode\":{mode},\"layer\":{layer_name},\"displaced\":{displaced},\"kept\":[{}]}}",
+                render::quoted(&destination),
+                kept_rows.join(","),
+            ),
+        );
+        return Ok(Outcome::Done);
+    }
     let format_record = |record: &Record| {
         let archive = record.copy(&overview.path);
         if let Some(taken) = captured.iter().find(|item| item.archive == archive) {
@@ -506,6 +671,135 @@ pub(super) fn status<F: FsRead, L: Locks>(
         });
         return owner(fs, host, told, &overview, &retained.captured, asked, out);
     }
+    let retained = match &overview {
+        Some(overview) => {
+            let generations = overview
+                .current
+                .iter()
+                .map(|(_, generation)| generation)
+                .collect::<Vec<_>>();
+            retained::status_paths(fs, &home_of(host)?, &overview.path, &generations)
+                .map_err(|error| failure(&DeployError::Io(error)))?
+        }
+        None => retained::StatusPaths::default(),
+    };
+    let found = workspace::discover(fs, host, &told.start, Scope::Home).ok();
+    let loaded = found
+        .as_ref()
+        .map(|found| driver::load(fs, found, &told.start, &mut Sources::new()));
+    let lock_state = lock_summary(loaded.as_ref());
+    let home_state = if let (Some(found), Some(loaded)) = (found.as_ref(), loaded.as_ref())
+        && !(overview
+            .as_ref()
+            .is_some_and(|o| matches!(o.phase, Phase::Converging { .. }))
+            && !retained.other.is_empty())
+    {
+        let current_env = overview
+            .as_ref()
+            .and_then(|o| o.current.as_ref())
+            .and_then(|(_, generation)| generation.env.as_deref());
+        Some(home_summary(
+            fs,
+            host,
+            found,
+            loaded,
+            current_env,
+            told.locked,
+            (&location, locks),
+        )?)
+    } else {
+        None
+    };
+    let records = overview
+        .as_ref()
+        .map(|overview| overview.records.as_slice())
+        .unwrap_or_default();
+    if out.json() {
+        let (gen_num, gen_env, made) = match overview
+            .as_ref()
+            .and_then(|overview| overview.current.as_ref())
+        {
+            Some((number, generation)) => (
+                number.to_string(),
+                render::quoted(env_name(generation.env.as_deref())),
+                overview
+                    .as_ref()
+                    .and_then(|o| o.current_made)
+                    .map_or_else(|| "null".to_owned(), |t| t.to_string()),
+            ),
+            None => ("null".to_owned(), "null".to_owned(), "null".to_owned()),
+        };
+        let pending = match overview.as_ref().map(|o| o.phase) {
+            Some(Phase::Converging { from, to }) => format!("{{\"from\":{from},\"to\":{to}}}"),
+            _ => "null".to_owned(),
+        };
+        let lock_json = match &lock_state {
+            LockSummary::None => "{\"state\":\"none\",\"pending\":[]}".to_owned(),
+            LockSummary::Unreadable => "{\"state\":\"unreadable\",\"pending\":[]}".to_owned(),
+            LockSummary::Settled => "{\"state\":\"settled\",\"pending\":[]}".to_owned(),
+            LockSummary::Pending(items) => {
+                let rows: Vec<String> = items
+                    .iter()
+                    .map(|(name, action)| {
+                        format!(
+                            "{{\"name\":{},\"action\":\"{}\"}}",
+                            render::quoted(name),
+                            lock_action_word(action),
+                        )
+                    })
+                    .collect();
+                format!("{{\"state\":\"pending\",\"pending\":[{}]}}", rows.join(","))
+            }
+        };
+        let home_json = match &home_state {
+            None => "null".to_owned(),
+            Some(HomeSummary::Unreadable) => {
+                "{\"state\":\"unreadable\",\"new_generation\":false,\"pending\":false,\"changed\":0,\"hooks\":0}".to_owned()
+            }
+            Some(HomeSummary::Settled) => {
+                "{\"state\":\"settled\",\"new_generation\":false,\"pending\":false,\"changed\":0,\"hooks\":0}".to_owned()
+            }
+            Some(HomeSummary::Changes {
+                new_generation,
+                pending,
+                changed,
+                hooks,
+            }) => format!(
+                "{{\"state\":\"changes\",\"new_generation\":{new_generation},\"pending\":{pending},\"changed\":{changed},\"hooks\":{hooks}}}"
+            ),
+        };
+        let mut sorted_records: Vec<&Record> = records.iter().collect();
+        sorted_records.sort_by(|a, b| {
+            (a.destination.as_str(), a.generation).cmp(&(b.destination.as_str(), b.generation))
+        });
+        let kept_rows: Vec<String> = match &overview {
+            Some(overview) => sorted_records
+                .iter()
+                .map(|r| kept_record_json(r, &overview.path, &retained.captured, true))
+                .collect(),
+            None => Vec::new(),
+        };
+        let retained_rows: Vec<String> = retained
+            .other
+            .iter()
+            .map(|(path, detail)| {
+                format!(
+                    "{{\"path\":{},\"detail\":{}}}",
+                    render::quoted(&path.to_string_lossy()),
+                    render::quoted(detail),
+                )
+            })
+            .collect();
+        out.member(
+            "status",
+            format!(
+                "{{\"format\":1,\"generation\":{gen_num},\"environment\":{gen_env},\"made\":{made},\"pending\":{pending},\"lock\":{lock_json},\"home\":{home_json},\"kept\":[{}],\"retained\":[{}]}}",
+                kept_rows.join(","),
+                retained_rows.join(","),
+            ),
+        );
+        return Ok(Outcome::Done);
+    }
     match overview
         .as_ref()
         .and_then(|overview| overview.current.as_ref())
@@ -524,18 +818,6 @@ pub(super) fn status<F: FsRead, L: Locks>(
         }
         None => out.line("No generation yet: `grip apply` makes the first\n"),
     }
-    let retained = match &overview {
-        Some(overview) => {
-            let generations = overview
-                .current
-                .iter()
-                .map(|(_, generation)| generation)
-                .collect::<Vec<_>>();
-            retained::status_paths(fs, &home_of(host)?, &overview.path, &generations)
-                .map_err(|error| failure(&DeployError::Io(error)))?
-        }
-        None => retained::StatusPaths::default(),
-    };
     if let Some(Phase::Converging { from, to }) = overview.as_ref().map(|overview| overview.phase) {
         let left = match from {
             0 => String::from("no generation"),
@@ -553,36 +835,10 @@ pub(super) fn status<F: FsRead, L: Locks>(
     for (path, detail) in &retained.other {
         out.line(&format!("{detail}: {}\n", path.display()));
     }
-    let found = workspace::discover(fs, host, &told.start, Scope::Home).ok();
-    let loaded = found
-        .as_ref()
-        .map(|found| driver::load(fs, found, &told.start, &mut Sources::new()));
-    out.line(&format!("{}\n", lock_line(loaded.as_ref())));
-    if let (Some(found), Some(loaded)) = (found.as_ref(), loaded.as_ref())
-        && !(overview
-            .as_ref()
-            .is_some_and(|o| matches!(o.phase, Phase::Converging { .. }))
-            && !retained.other.is_empty())
-    {
-        let current_env = overview
-            .as_ref()
-            .and_then(|o| o.current.as_ref())
-            .and_then(|(_, generation)| generation.env.as_deref());
-        let line = home_line(
-            fs,
-            host,
-            found,
-            loaded,
-            current_env,
-            told.locked,
-            (&location, locks),
-        )?;
-        out.line(&format!("{line}\n"));
+    out.line(&format!("{}\n", lock_line(&lock_state)));
+    if let Some(home_state) = &home_state {
+        out.line(&format!("{}\n", home_line(home_state)));
     }
-    let records = overview
-        .as_ref()
-        .map(|overview| overview.records.as_slice())
-        .unwrap_or_default();
     if let Some(overview) = &overview
         && !records.is_empty()
     {
