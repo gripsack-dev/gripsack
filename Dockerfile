@@ -32,7 +32,7 @@ ENV CARGO_BUILD_JOBS=8 \
     CARGO_PROFILE_DEV_OPT_LEVEL=1 \
     CARGO_PROFILE_DEV_DEBUG_ASSERTIONS=true \
     CARGO_PROFILE_DEV_OVERFLOW_CHECKS=true
-RUN apk add --no-cache musl-dev git curl xz \
+RUN apk add --no-cache musl-dev make git curl xz \
     && rustup component add clippy rustfmt
 # cargo-auditable embeds the dependency tree into the release binary
 # (plan/0022) — the SBOM travels with grip. Prebuilt + sha256-pinned:

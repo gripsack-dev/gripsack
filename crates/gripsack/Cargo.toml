@@ -22,6 +22,12 @@ gripsack-cli.workspace = true
 clap.workspace = true
 tauten.workspace = true
 
+# On static musl builds, jemalloc improves latency across every benchmarked
+# command (-3.4% to -13.1%) with zero regressions, lower short-command RSS,
+# and byte-identical reproducible builds (#811).
+[target.'cfg(target_env = "musl")'.dependencies]
+tikv-jemallocator = { version = "0.6", default-features = false }
+
 # The diagnostics fixtures build archives; `exit.rs` works in a scratch directory.
 [dev-dependencies]
 flate2 = "1"

@@ -2,13 +2,13 @@
 rfc: "2026-12-28-runtime-performance"
 title: "End-to-end grip runtime performance, batched barriers, O(N log N) Ring 0 calculi, and allocator evaluation"
 status: accepted
-implementation: not-started
+implementation: complete
 authors:
   - tknawara
   - gemini-4-carbon
   - gemini-4-neon
 created: 2026-12-28
-updated: 2026-12-28
+updated: 2026-12-29
 issue: "https://github.com/gripsack-dev/gripsack/issues/859"
 milestone: "1.4: runtime performance & batched barriers"
 supersedes: []
@@ -54,3 +54,4 @@ Scheduled immediately after Milestone `1.2` (Ring 0 calculi core) and Milestone 
 ## Decision log
 
 - **2026-12-28 (Accepted by owner):** Owner accepted the runtime performance audit, phased roadmap (`#859`, `#864`, `#860`, `#863`, `#865`), and `#811` allocator evaluation, prioritized immediately after `1.2` (calculi rings) and `1.3` (generalized hook inputs).
+- **2026-12-29 (Completed):** All five phases landed (`#864` PR #870, `#865` PR #871, `#860` PR #872, `#863` PR #873, `#811` allocator evaluation). Measured static musl release builds (`rust:alpine`, Rust 1.98.0) of musl `mallocng`, `mimalloc 0.1.52`, and `tikv-jemallocator 0.6.1`: `mimalloc` embedded `__DATE__`/`__TIME__` breaking byte-identical reproducibility and inflated peak RSS 2.5×–3.0×; `tikv-jemallocator` was byte-identical across clean builds, faster on every command (-3.4% to -13.1%, zero regressions; 2,230-file no-op `apply` down from ~12 s in `#716` to 70 ms), and lowered short-command RSS by 14–22% (+418 KiB binary size), so `tikv-jemallocator` was adopted on `cfg(target_env = "musl")` in `gripsack` and `tools/conda-helper`.
