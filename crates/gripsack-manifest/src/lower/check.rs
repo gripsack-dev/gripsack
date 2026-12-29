@@ -23,11 +23,18 @@ pub(super) fn references(l: &mut Lower) {
         .cloned()
         .collect();
     for reference in missing {
-        let diagnostic = Diagnostic::new(
+        let suggestion = crate::diag::did_you_mean(
+            reference.value.as_str(),
+            l.declared.keys().map(String::as_str),
+        );
+        let mut diagnostic = Diagnostic::new(
             Code::UnknownTool,
             format!("there is no tool `{}` in this file", reference.value),
         )
         .at(reference.span);
+        if let Some(name) = suggestion {
+            diagnostic = diagnostic.help(format!("did you mean `{name}`?"));
+        }
         l.report(if known.is_empty() {
             diagnostic.note("this file declares no tools")
         } else {

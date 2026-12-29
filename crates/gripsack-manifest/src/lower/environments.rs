@@ -162,11 +162,21 @@ fn extends(l: &mut Lower, written: &Written) {
                             .filter(|name| *name != environment)
                             .map(|name| format!("`{name}`"))
                             .collect();
-                        let diagnostic = Diagnostic::new(
+                        let suggestion = crate::diag::did_you_mean(
+                            layer_name,
+                            written
+                                .keys()
+                                .filter(|name| *name != environment)
+                                .map(String::as_str),
+                        );
+                        let mut diagnostic = Diagnostic::new(
                             Code::UnknownEnvironment,
                             format!("`extends` of `{environment}` names `{layer_name}`, which is not an environment of this file"),
                         )
                         .at(layer.span);
+                        if let Some(env_name) = suggestion {
+                            diagnostic = diagnostic.help(format!("did you mean `{env_name}`?"));
+                        }
                         l.report(if known.is_empty() {
                             diagnostic.note("this file has no other environment")
                         } else {

@@ -419,6 +419,100 @@ impl Code {
     }
 }
 
+/// Suggest the unique closest candidate to `query` by restricted
+/// Damerau-Levenshtein (OSA) edit distance (ASCII case-insensitive, `#488`).
+/// Returns `None` when no candidate is close enough or two candidates tie.
+pub fn did_you_mean<'a>(
+    query: &str,
+    candidates: impl IntoIterator<Item = &'a str>,
+) -> Option<&'a str> {
+    let q: Vec<u8> = query.bytes().map(|b| b.to_ascii_lowercase()).collect();
+    if q.is_empty() {
+        return None;
+    }
+    let mut best: Option<(&'a str, usize)> = None;
+    let mut tied = false;
+    for candidate in candidates {
+        let c: Vec<u8> = candidate.bytes().map(|b| b.to_ascii_lowercase()).collect();
+        if c.is_empty() || c == q {
+            continue;
+        }
+        let max_len = q.len().max(c.len());
+        let limit = if max_len <= 2 {
+            0
+        } else if max_len <= 5 {
+            1
+        } else {
+            2
+        };
+        if limit == 0 || q.len().abs_diff(c.len()) > limit {
+            continue;
+        }
+        let dist = osa_distance(&q, &c);
+        if dist > limit {
+            continue;
+        }
+        match best {
+            None => {
+                best = Some((candidate, dist));
+                tied = false;
+            }
+            Some((_, best_dist)) if dist < best_dist => {
+                best = Some((candidate, dist));
+                tied = false;
+            }
+            Some((prev, best_dist)) if dist == best_dist && prev != candidate => {
+                tied = true;
+            }
+            Some(_) => {}
+        }
+    }
+    if tied { None } else { best.map(|(c, _)| c) }
+}
+
+/// Optimal String Alignment (restricted Damerau-Levenshtein) edit distance
+/// without indexing.
+fn osa_distance(a: &[u8], b: &[u8]) -> usize {
+    let m = a.len();
+    let n = b.len();
+    let width = n.saturating_add(1);
+    let mut dp = vec![0usize; m.saturating_add(1).saturating_mul(width)];
+    let idx = |i: usize, j: usize| i.saturating_mul(width).saturating_add(j);
+    let get = |dp: &[usize], i: usize, j: usize| dp.get(idx(i, j)).copied().unwrap_or(usize::MAX);
+    let set = |dp: &mut [usize], i: usize, j: usize, v: usize| {
+        if let Some(slot) = dp.get_mut(idx(i, j)) {
+            *slot = v;
+        }
+    };
+    for i in 0..=m {
+        set(&mut dp, i, 0, i);
+    }
+    for j in 0..=n {
+        set(&mut dp, 0, j, j);
+    }
+    for (i0, &ai) in a.iter().enumerate() {
+        let i = i0.saturating_add(1);
+        for (j0, &bj) in b.iter().enumerate() {
+            let j = j0.saturating_add(1);
+            let cost = usize::from(ai != bj);
+            let del = get(&dp, i0, j).saturating_add(1);
+            let ins = get(&dp, i, j0).saturating_add(1);
+            let sub = get(&dp, i0, j0).saturating_add(cost);
+            let mut val = del.min(ins).min(sub);
+            if i0 > 0
+                && j0 > 0
+                && a.get(i0.saturating_sub(1)).copied() == Some(bj)
+                && b.get(j0.saturating_sub(1)).copied() == Some(ai)
+            {
+                let trans = get(&dp, i0.saturating_sub(1), j0.saturating_sub(1)).saturating_add(1);
+                val = val.min(trans);
+            }
+            set(&mut dp, i, j, val);
+        }
+    }
+    get(&dp, m, n)
+}
+
 /// `E0102`, `W0130`.
 impl fmt::Display for Code {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
