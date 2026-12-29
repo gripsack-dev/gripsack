@@ -12,7 +12,6 @@
 # lock.md
 
 # store.md
-STORE-23 #746
 
 # deploy.md
 
@@ -22,7 +21,6 @@ ENV-9 #326
 # machines.md
 
 # gc.md
-GC-13 #746
 
 # cli.md
 E0901 #474

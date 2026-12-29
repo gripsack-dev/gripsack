@@ -665,6 +665,57 @@ pub fn compute_hook<F: FsRead>(
             interp_fp.extend_from_slice(resolved.tree_digest.as_bytes());
             push_framed(&mut interp_fp, resolved.rel_path.as_bytes());
         }
+        Interpreter::Launcher {
+            command,
+            owner,
+            launcher,
+        } => {
+            // Host-path-independent fingerprint covering the launcher's recipe
+            // and the content digest of every referenced tool tree (#611).
+            interp_fp.push(0x03);
+            push_framed(&mut interp_fp, command.as_str().as_bytes());
+            push_framed(&mut interp_fp, owner.as_str().as_bytes());
+            let prog = &launcher.launch.program;
+            let prog_resolved = ctx.tool_cache.resolve_one(
+                fs,
+                ctx.plan,
+                &prog.tool,
+                &ToolPath::Path(prog.path.clone()),
+                ctx.state,
+                ctx.workspace,
+            )?;
+            push_framed(&mut interp_fp, prog.tool.as_str().as_bytes());
+            interp_fp.extend_from_slice(prog_resolved.tree_digest.as_bytes());
+            push_framed(&mut interp_fp, prog.path.as_str().as_bytes());
+            for arg in &launcher.launch.args {
+                match arg {
+                    gripsack_manifest::lock::LockedLaunchArg::Literal(text) => {
+                        interp_fp.push(0x01);
+                        push_framed(&mut interp_fp, text.as_bytes());
+                    }
+                    gripsack_manifest::lock::LockedLaunchArg::Path { tool, path, prefix } => {
+                        let resolved = ctx.tool_cache.resolve_one(
+                            fs,
+                            ctx.plan,
+                            tool,
+                            &ToolPath::Path(path.clone()),
+                            ctx.state,
+                            ctx.workspace,
+                        )?;
+                        interp_fp.push(0x02);
+                        push_framed(&mut interp_fp, tool.as_str().as_bytes());
+                        interp_fp.extend_from_slice(resolved.tree_digest.as_bytes());
+                        push_framed(&mut interp_fp, path.as_str().as_bytes());
+                        push_framed(&mut interp_fp, prefix.as_deref().unwrap_or("").as_bytes());
+                    }
+                    gripsack_manifest::lock::LockedLaunchArg::Home { path, prefix } => {
+                        interp_fp.push(0x03);
+                        push_framed(&mut interp_fp, path.as_str().as_bytes());
+                        push_framed(&mut interp_fp, prefix.as_deref().unwrap_or("").as_bytes());
+                    }
+                }
+            }
+        }
         Interpreter::Machine { program, argument } => {
             interp_fp.push(0x02);
             push_framed(&mut interp_fp, program.as_bytes());

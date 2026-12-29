@@ -77,6 +77,9 @@ pub enum DeployError {
         target: String,
         why: &'static str,
     },
+    /// `E0214`: a command launcher's program is missing/non-executable or a
+    /// referenced path is missing or escapes its tool tree (`#611`).
+    Launcher { command: String, why: String },
     /// `E0509`.
     State(StoreError),
     /// Converge stopped: `pending` stands and the next command recovers.
@@ -95,6 +98,7 @@ impl DeployError {
             Self::MissingObject { .. } => "E0508",
             Self::NoInterpreter { .. } => "E0513",
             Self::ExternalTarget { .. } => "E0516",
+            Self::Launcher { .. } => "E0214",
             Self::State(error) => error.code().unwrap_or("E0509"),
             Self::Halted(_) | Self::Io(_) => "E0509",
         }
@@ -143,6 +147,7 @@ impl fmt::Display for DeployError {
                 target,
                 why,
             } => write!(f, "`{destination}` cannot be a link to `{target}`: {why}"),
+            Self::Launcher { command, why } => write!(f, "launcher `{command}`: {why}"),
             Self::State(error) => error.fmt(f),
             Self::Halted(why) => write!(f, "converge stopped: {why}"),
             Self::Io(error) => write!(f, "io: {error}"),

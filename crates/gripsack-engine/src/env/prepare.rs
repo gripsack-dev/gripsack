@@ -14,6 +14,7 @@
 
 mod prefetch;
 
+use super::launcher::{self, MaterializeError};
 use super::{EnvError, SyncCaps};
 use crate::fetch::FetchCaps;
 use crate::fetch::bearer::token_help;
@@ -29,7 +30,7 @@ use crate::store::{Area, Sha256, StoreError, object};
 use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::lock::Package;
 use gripsack_manifest::model::{EnvValue, Source};
-use gripsack_manifest::names::{GithubHost, ToolName};
+use gripsack_manifest::names::{CommandName, GithubHost, ToolName};
 use gripsack_manifest::resolve::{EnvDigest, ResolvedEnv, ResolvedTool, StorePath};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -382,6 +383,7 @@ fn fill<F: Fs>(
     fs: &F,
     root: &F::Dir,
     env: &ResolvedEnv,
+    launchers: &[(CommandName, PathBuf)],
     vars: &[(String, EnvValue)],
     store: &Path,
     trees: &[(&ToolName, PathBuf)],
@@ -395,6 +397,9 @@ fn fill<F: Fs>(
             continue;
         };
         fs.symlink(&bin, &Name::new(command.as_str())?, &target)?;
+    }
+    for (command, target) in launchers {
+        fs.symlink(&bin, &Name::new(command.as_str())?, target)?;
     }
     fs.sync_dir(&bin)?;
     let sh = script(vars, sh_quoted, |name, value| {
@@ -412,6 +417,7 @@ fn fill<F: Fs>(
 /// renamed, so the name never holds half a directory.
 fn build<F: Fs, N, P, L, S>(
     env: &ResolvedEnv,
+    launchers: &[(CommandName, PathBuf)],
     vars: &[(String, EnvValue)],
     trees: &[(&ToolName, PathBuf)],
     name: &Name,
@@ -425,11 +431,9 @@ fn build<F: Fs, N, P, L, S>(
     }
     let staged = object::stage(state.home(), fs)?;
     let store = state.path().join("store");
-    if let Err(error) = caps
-        .progress
-        .task(env.label())
-        .during("link", || fill(fs, staged.root(), env, vars, &store, trees))
-    {
+    if let Err(error) = caps.progress.task(env.label()).during("link", || {
+        fill(fs, staged.root(), env, launchers, vars, &store, trees)
+    }) {
         object::abandon(staged, state.home(), fs);
         return Err(error);
     }
@@ -489,6 +493,16 @@ pub fn is_warm<F: Fs>(
             }
         }
     }
+    for (command, spec) in env.launchers.iter() {
+        let Ok((_, launcher_digest)) =
+            launcher::build_script(fs, command, spec, &env.tools, state.path(), workspace, true)
+        else {
+            return false;
+        };
+        if !object::present(&launcher_digest, Area::Shared, home, fs).unwrap_or(false) {
+            return false;
+        }
+    }
     true
 }
 
@@ -536,42 +550,74 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
             }),
         });
     if all_present {
-        let mut objects = Vec::new();
-        for tool in &env.tools {
-            if let Some(tree) = tool.tree {
-                objects.push(Sha256::from_bytes(*tree.as_bytes()));
+        let mut warm_launchers = Vec::with_capacity(env.launchers.len());
+        let mut launchers_ready = true;
+        for (command, spec) in env.launchers.iter() {
+            match launcher::build_script(
+                caps.fs,
+                command,
+                spec,
+                &env.tools,
+                caps.state.path(),
+                caps.workspace,
+                true,
+            ) {
+                Ok((_, launcher_digest))
+                    if object::present(
+                        &launcher_digest,
+                        Area::Shared,
+                        caps.state.home(),
+                        caps.fs,
+                    )
+                    .unwrap_or(false) =>
+                {
+                    warm_launchers.push(launcher_digest);
+                }
+                Ok(_) | Err(_) => {
+                    launchers_ready = false;
+                    break;
+                }
             }
-            if matches!(tool.locked.source, Source::Conda { .. }) {
-                objects.extend(
-                    tool.locked
-                        .platform
-                        .packages
-                        .iter()
-                        .map(|pkg| Sha256::from_bytes(*pkg.sha256.as_bytes())),
-                );
-            }
-            caps.progress
-                .report(crate::progress::Event::Ready(tool.name.as_str()));
         }
-        objects.sort();
-        objects.dedup();
-        let vars: Vec<(String, EnvValue)> = env
-            .vars
-            .iter()
-            .map(|(name, value)| (name.as_str().to_owned(), value.clone()))
-            .collect();
-        return Ok(Prepared {
-            name: env.label().to_owned(),
-            digest,
-            bin: caps
-                .state
-                .path()
-                .join("envs")
-                .join(env_name.as_path())
-                .join(BIN),
-            vars,
-            objects,
-        });
+        if launchers_ready {
+            let mut objects = Vec::new();
+            for tool in &env.tools {
+                if let Some(tree) = tool.tree {
+                    objects.push(Sha256::from_bytes(*tree.as_bytes()));
+                }
+                if matches!(tool.locked.source, Source::Conda { .. }) {
+                    objects.extend(
+                        tool.locked
+                            .platform
+                            .packages
+                            .iter()
+                            .map(|pkg| Sha256::from_bytes(*pkg.sha256.as_bytes())),
+                    );
+                }
+                caps.progress
+                    .report(crate::progress::Event::Ready(tool.name.as_str()));
+            }
+            objects.extend(warm_launchers);
+            objects.sort();
+            objects.dedup();
+            let vars: Vec<(String, EnvValue)> = env
+                .vars
+                .iter()
+                .map(|(name, value)| (name.as_str().to_owned(), value.clone()))
+                .collect();
+            return Ok(Prepared {
+                name: env.label().to_owned(),
+                digest,
+                bin: caps
+                    .state
+                    .path()
+                    .join("envs")
+                    .join(env_name.as_path())
+                    .join(BIN),
+                vars,
+                objects,
+            });
+        }
     }
 
     let fetch_caps = FetchCaps {
@@ -679,6 +725,33 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
             .report(crate::progress::Event::Ready(tool.name.as_str()));
         Ok(())
     })?;
+    let mut launchers = Vec::with_capacity(env.launchers.len());
+    for (command, spec) in env.launchers.iter() {
+        let (launcher_digest, launcher_path) = launcher::materialize(
+            caps.fs,
+            caps.state.home(),
+            caps.state.path(),
+            caps.workspace,
+            command,
+            spec,
+            &env.tools,
+        )
+        .map_err(|error| match error {
+            MaterializeError::Invalid(why) => EnvError::Launcher {
+                tool: spec.owner.to_string(),
+                command: command.to_string(),
+                why,
+            },
+            MaterializeError::Store(source) => EnvError::Fetch {
+                tool: spec.owner.to_string(),
+                source: Box::new(source),
+                help: None,
+            },
+            MaterializeError::Io(source) => EnvError::Io(source),
+        })?;
+        objects.push(launcher_digest);
+        launchers.push((command.clone(), launcher_path));
+    }
     objects.sort();
     objects.dedup();
     let vars: Vec<(String, EnvValue)> = env
@@ -693,7 +766,7 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
             .map(|(tool, directory)| (*tool, directory.as_os_str().as_encoded_bytes())),
     );
     let name = Name::new(digest.to_string())?;
-    build(env, &vars, &trees, &name, caps)?;
+    build(env, &launchers, &vars, &trees, &name, caps)?;
     Ok(Prepared {
         name: env.label().to_owned(),
         digest,

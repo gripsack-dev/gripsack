@@ -611,6 +611,41 @@ fn destination<F: FsRead>(
             slot.external_target = Some(target.as_str().to_owned());
             return Ok((slot, Some(publish)));
         }
+        Content::Launcher {
+            command, launcher, ..
+        } => {
+            let verify = matches!(scan.payloads, Payloads::Capture(_));
+            let (bytes, digest) = crate::env::launcher::build_script(
+                fs,
+                command,
+                launcher,
+                &plan.tools,
+                state,
+                workspace,
+                verify,
+            )
+            .map_err(|why| DeployError::Launcher {
+                command: command.to_string(),
+                why,
+            })?;
+            slot.object = digest;
+            slot.exec = true;
+            slot.source = Some(
+                state
+                    .join(entry_path("store", digest, &name))
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            let publish = matches!(scan.payloads, Payloads::Capture(_)).then_some(Publish {
+                area: Area::Shared,
+                name,
+                body: Body::File {
+                    bytes,
+                    executable: true,
+                },
+            });
+            return Ok((slot, publish));
+        }
     };
     let tool_link = matches!(at.content, Content::Tool { .. }) && mode == Mode::Link;
     if tool_link {
@@ -857,6 +892,40 @@ fn build<F: FsRead>(
                 None,
                 false,
             ),
+            Interpreter::Launcher {
+                command, launcher, ..
+            } => {
+                let verify = matches!(scan.payloads, Payloads::Capture(_));
+                let (bytes, digest) = crate::env::launcher::build_script(
+                    fs,
+                    command,
+                    launcher,
+                    &plan.tools,
+                    state,
+                    workspace,
+                    verify,
+                )
+                .map_err(|why| DeployError::Launcher {
+                    command: command.to_string(),
+                    why,
+                })?;
+                let cmd_name = Name::new(command.as_str()).map_err(io::Error::from)?;
+                let program = state
+                    .join(entry_path("store", digest, &cmd_name))
+                    .to_string_lossy()
+                    .into_owned();
+                if let Payloads::Capture(publish) = &mut scan.payloads {
+                    publish.push(Publish {
+                        area: Area::Shared,
+                        name: cmd_name,
+                        body: Body::File {
+                            bytes,
+                            executable: true,
+                        },
+                    });
+                }
+                (program, None, false)
+            }
             Interpreter::Machine { program, argument } => {
                 if !executable(fs, Path::new(program))? {
                     return Err(DeployError::NoInterpreter {
