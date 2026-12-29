@@ -28,6 +28,7 @@ NAME`.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import subprocess
 from dataclasses import dataclass, field
@@ -134,6 +135,80 @@ def foreign_format(sandbox: Path) -> Dots:
 
 
 EVERY_COMMAND = ("status", "plan", "apply", "rollback", "gc", "doctor")
+EVERY_WHOLE_COMMAND = (
+    ("status",),
+    ("plan",),
+    ("apply", "--yes"),
+    ("rollback",),
+    ("gc",),
+    ("doctor",),
+    ("doctor", "--repair"),
+)
+
+
+# #736 / #612: whole-directory links (`mode: "whole"`). Empirical probing of
+# 1.0.4 on format 1 showed `1.0.4 rollback` from a current `whole` generation
+# flipped `current` and wrote `pending` before failing in `converge` (`E0509`).
+# Writing any `mode: "whole"` generation therefore upgrades `$GRIPSACK_HOME/format`
+# to `2` (D-0116), so 1.0.x refuses every command upfront with `E0502` and
+# leaves both `$HOME` and `$GRIPSACK_HOME` byte-identical.
+WHOLE_OBJECT = "a" * 64
+WHOLE_TREE = "b" * 64
+
+
+def _write_whole_generation(dots: Dots, number: int) -> None:
+    store_tree = dots.state / "store" / WHOLE_TREE
+    store_tree.mkdir(parents=True, exist_ok=True)
+    (store_tree / "main.py").write_text("print('ok')\n")
+    gen = dots.state / "generations" / str(number)
+    (gen / "home" / ".config").mkdir(parents=True, exist_ok=True)
+    os.symlink(str(store_tree), gen / "home" / ".config" / "plugin")
+    manifest = {
+        "number": number,
+        "workspace": str(dots.root),
+        "environment": None,
+        "entries": [
+            {
+                "destination": "~/.config/plugin",
+                "mode": "whole",
+                "object": WHOLE_OBJECT,
+                "executable": False,
+                "private": False,
+                "source": f"store/{WHOLE_TREE}",
+            }
+        ],
+        "hooks": [],
+        "mirrors": [],
+    }
+    (gen / "manifest.json").write_text(json.dumps(manifest))
+    (dots.state / "format").write_text("2\n")
+
+
+def whole_slot_current(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    _write_whole_generation(dots, 2)
+    cur = dots.state / "current"
+    cur.unlink()
+    os.symlink("generations/2", cur)
+    plugin_dest = dots.home / ".config" / "plugin"
+    plugin_dest.parent.mkdir(parents=True, exist_ok=True)
+    os.symlink(str(dots.state / "current/home/.config/plugin"), plugin_dest)
+    return dots
+
+
+def whole_slot_pending(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    _write_whole_generation(dots, 2)
+    pending = dots.state / "pending"
+    pending.write_text("2\n")
+    pending.chmod(0o600)
+    return dots
+
+
+def whole_slot_inactive(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    _write_whole_generation(dots, 2)
+    return dots
 
 
 def _deployed(dots: Dots) -> None:
@@ -459,6 +534,15 @@ CASES = (
         # inventing a dummy command.
         Step(("check",), before=_launcher_manifest_without_recipe),
     )),
+    Case("whole-slot-current", 736, whole_slot_current, tuple(
+        Step(args, exit=2, code="E0502") for args in EVERY_WHOLE_COMMAND
+    )),
+    Case("whole-slot-pending", 736, whole_slot_pending, tuple(
+        Step(args, exit=2, code="E0502") for args in EVERY_WHOLE_COMMAND
+    )),
+    Case("whole-slot-inactive", 736, whole_slot_inactive, tuple(
+        Step(args, exit=2, code="E0502") for args in EVERY_WHOLE_COMMAND
+    )),
 )
 
 
@@ -479,6 +563,7 @@ def test_previous_release_reads_or_refuses(sandbox, previous, case: Case):
         if step.before:
             step.before(dots)
         before = state_bytes(dots.state)
+        before_home = state_bytes(dots.home) if step.exit == 2 else None
         result = old(*step.args, cwd=dots.root)
         where = f"{case.name} step {number} `grip {' '.join(step.args)}`"
         assert result.returncode == step.exit, f"{where}: exit {result.returncode}\n{result.stderr}"
@@ -486,6 +571,7 @@ def test_previous_release_reads_or_refuses(sandbox, previous, case: Case):
             assert f"[{step.code}]" in result.stderr, f"{where}: no {step.code}\n{result.stderr}"
         if step.exit == 2:
             assert state_bytes(dots.state) == before, f"{where}: a refusal changed the state directory"
+            assert state_bytes(dots.home) == before_home, f"{where}: a refusal changed $HOME"
         elif not step.changes:
             assert without_new_locks(state_bytes(dots.state), before) == before, f"{where}: changed the state directory"
         if step.after:
