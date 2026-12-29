@@ -98,6 +98,7 @@ impl From<io::Error> for PrefixError {
 }
 
 /// The name of the prefix of a solve with these archives (D-0007).
+#[tauten::pure]
 pub fn prefix_digest<'a>(archives: impl IntoIterator<Item = &'a Sha256>) -> Sha256 {
     let named: Vec<names::Sha256> = archives
         .into_iter()

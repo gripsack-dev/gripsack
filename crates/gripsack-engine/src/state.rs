@@ -23,6 +23,10 @@ use std::path::{Path, PathBuf};
 /// The name of the marker.
 pub const FORMAT: &str = "format";
 
+/// Refined state-directory `format` schema version (`#906`): `1` or `2` (D-0116).
+#[tauten::refined(value == 1 || value == 2)]
+pub struct StateFormatVersion(u32);
+
 /// What `format` holds by default, a line.
 const VERSION: &str = "1";
 
@@ -48,7 +52,14 @@ pub fn check<F: FsRead>(fs: &F, dir: &F::Dir) -> Result<bool, StoreError> {
     match fs.read(dir, &Name::new(FORMAT).map_err(io::Error::from)?) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
-            if matches!(text.trim_end_matches('\n'), VERSION | VERSION_WHOLE) {
+            let trimmed = text.trim_end_matches('\n');
+            if trimmed
+                .parse::<u32>()
+                .ok()
+                .and_then(StateFormatVersion::try_new)
+                .is_some()
+                && matches!(trimmed, VERSION | VERSION_WHOLE)
+            {
                 Ok(true)
             } else {
                 Err(StoreError::Predates {

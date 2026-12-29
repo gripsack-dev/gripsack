@@ -27,6 +27,7 @@ fn holders<P: AsRef<[u8]>>(prefixes: &[P]) -> Vec<Vec<u8>> {
 /// The index of the token to send with `url`: the longest of `prefixes` that
 /// starts it, the first of equals, or none. An empty prefix matches nothing.
 // claim: NET-1
+#[tauten::pure]
 pub fn bearer<P: AsRef<[u8]>>(url: &[u8], prefixes: &[P]) -> Option<usize> {
     mirror::bearer(&holders(prefixes), url)
 }
@@ -36,6 +37,7 @@ pub fn bearer<P: AsRef<[u8]>>(url: &[u8], prefixes: &[P]) -> Option<usize> {
 /// asks this for the first URL and again for each redirect, so a wrong index
 /// and a redirect out of the API both end with no token.
 // claim: NET-2
+#[tauten::pure]
 pub fn sent<P: AsRef<[u8]>>(url: &str, token: Option<usize>, prefixes: &[P]) -> Option<usize> {
     mirror::sent(&holders(prefixes), url.as_bytes(), token)
 }

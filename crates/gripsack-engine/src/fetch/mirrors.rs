@@ -53,6 +53,7 @@ pub fn rules<'a>(pairs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Vec<Rul
 }
 
 /// The rule `mirror::choose` takes for `url`, when one does.
+#[tauten::pure]
 pub fn via(rules: &[Rule], url: &str) -> Option<Via> {
     let rule = rules.get(mirror::choose(rules, url.as_bytes())?)?;
     Some(Via {
@@ -63,6 +64,7 @@ pub fn via(rules: &[Rule], url: &str) -> Option<Via> {
 
 /// `url` as the rules route it: rewritten once by the rule with the
 /// longest prefix, or as it is (`mirror::rewrite`).
+#[tauten::pure]
 pub fn routed(rules: &[Rule], url: &str) -> String {
     String::from_utf8(mirror::rewrite(rules, url.as_bytes())).unwrap_or_else(|_| url.to_owned())
 }

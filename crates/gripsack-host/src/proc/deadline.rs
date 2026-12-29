@@ -70,9 +70,8 @@ impl OperationDeadline {
 fn duration(remaining: RemainingTime) -> Duration {
     let nanos = remaining.nanoseconds();
     // The allowance originated in Duration::as_nanos and the budget never
-    // enlarges it. Keep the conversion checked anyway.
-    let seconds = u64::try_from(nanos / NANOS_PER_SECOND)
-        .expect("remaining operation time exceeded its admitted Duration");
+    // enlarges it; saturate instead of panicking (`#906`).
+    let seconds = u64::try_from(nanos / NANOS_PER_SECOND).unwrap_or(u64::MAX);
     Duration::new(seconds, (nanos % NANOS_PER_SECOND) as u32)
 }
 

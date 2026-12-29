@@ -203,6 +203,27 @@ def check_tauten_config(root: Path) -> list[str]:
         cfg = tomllib.load(handle)
     issues: list[str] = []
     components = cfg.get("components", {})
+    engine_subs = {
+        key for key, comp in components.items()
+        if key.startswith("engine_")
+        and isinstance(comp, dict)
+        and all(
+            isinstance(pat, str) and pat.startswith("gripsack_engine::")
+            for pat in comp.get("match", [])
+        )
+    }
+    for sub_key in sorted(engine_subs):
+        sub = components[sub_key]
+        if sub.get("effects") != []:
+            issues.append(f"{TAUTEN_CONFIG}: [components.{sub_key}] must lock effects = []")
+        if sub.get("allow_unsafe", False):
+            issues.append(f"{TAUTEN_CONFIG}: pure sub-component {sub_key} must not set allow_unsafe = true")
+        sub_deps = sub.get("allowed_deps")
+        legal_sub_deps = {"gripsack_kernel", "gripsack_manifest", "gripsack_engine"} | engine_subs
+        if not isinstance(sub_deps, list) or not set(sub_deps).issubset(legal_sub_deps):
+            issues.append(
+                f"{TAUTEN_CONFIG}: [components.{sub_key}].allowed_deps may only name inward pure components"
+            )
     for crate, comp_key in COMPONENT_KEY.items():
         comp = components.get(comp_key)
         if not isinstance(comp, dict):
@@ -215,7 +236,18 @@ def check_tauten_config(root: Path) -> list[str]:
                 issues.append(f"{TAUTEN_CONFIG}: pure component {comp_key} must not set allow_unsafe = true")
         allowed_deps = comp.get("allowed_deps")
         expected_deps = {COMPONENT_KEY[dep] for dep in INWARD[crate]}
-        if not isinstance(allowed_deps, list) or set(allowed_deps) != expected_deps:
+        if not isinstance(allowed_deps, list):
+            issues.append(
+                f"{TAUTEN_CONFIG}: [components.{comp_key}].allowed_deps must equal {sorted(expected_deps)}"
+            )
+            continue
+        # Intra-crate `engine_*` sub-components are allowed wherever
+        # `gripsack_engine` itself is an inward dependency (or within
+        # `gripsack_engine` itself) (#906).
+        top_deps = {d for d in allowed_deps if d not in engine_subs}
+        used_subs = {d for d in allowed_deps if d in engine_subs}
+        may_use_engine_subs = comp_key == "gripsack_engine" or "gripsack_engine" in expected_deps
+        if top_deps != expected_deps or (used_subs and not may_use_engine_subs):
             issues.append(
                 f"{TAUTEN_CONFIG}: [components.{comp_key}].allowed_deps must equal {sorted(expected_deps)}"
             )

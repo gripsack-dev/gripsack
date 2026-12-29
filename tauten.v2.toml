@@ -1,12 +1,14 @@
-# Tauten 2.0 configuration for Gripsack (docs/spec/architecture.md, #853, #856).
+# Tauten 2.1 configuration for Gripsack (docs/spec/architecture.md, #853, #856, #906).
 #
 # Enforced by compiler-backed MIR/HIR analysis (`cargo tauten check`,
-# `ghcr.io/tauten-dev/tauten-cli:v2.0.3`).
+# `ghcr.io/tauten-dev/tauten-cli:v2.1.0`).
 #
 # Rings 0, 1, 2 and 4 (`gripsack-kernel`, `gripsack-manifest`,
-# `gripsack-engine`, `gripsack-cli`) are locked to `effects = []`: zero
-# ambient filesystem, network, process, environment, clock, unsafe, or FFI
-# effects. Dependencies flow strictly inward along the ring table.
+# `gripsack-engine` + all `engine_*` sub-components, and `gripsack-cli`) are
+# locked to `effects = []`: zero ambient filesystem, network, process,
+# environment, clock, unsafe, or FFI effects. Dependencies flow strictly
+# inward along the ring table, and `gripsack_engine` sub-components quarantine
+# the intra-crate module cycle under a shrink-only ratchet (`tauten-modules-ratchet.toml`).
 
 [components.gripsack_kernel]
 match = ["gripsack_kernel"]
@@ -18,21 +20,182 @@ match = ["gripsack_manifest"]
 effects = []
 allowed_deps = ["gripsack_kernel"]
 
+# ---- Ring 2: gripsack_engine + intra-crate sub-component boundaries (#906) ----
+
 [components.gripsack_engine]
 match = ["gripsack_engine"]
 effects = []
+allowed_deps = ["gripsack_kernel", "gripsack_manifest", "engine_port", "engine_lock"]
+
+[components.engine_port]
+match = ["gripsack_engine::port::**"]
+effects = []
 allowed_deps = ["gripsack_kernel", "gripsack_manifest"]
+
+[components.engine_fs_exec]
+match = ["gripsack_engine::fs_exec"]
+effects = []
+allowed_deps = ["gripsack_kernel", "engine_port"]
+
+[components.engine_workspace]
+match = ["gripsack_engine::workspace::**"]
+effects = []
+allowed_deps = ["gripsack_kernel", "gripsack_manifest", "engine_port"]
+
+[components.engine_store]
+match = ["gripsack_engine::store::**"]
+effects = []
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_manifest",
+    "engine_port",
+    "engine_fs_exec",
+    "engine_workspace",
+]
+
+[components.engine_fetch]
+match = ["gripsack_engine::fetch::**"]
+effects = []
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_manifest",
+    "gripsack_engine",
+    "engine_port",
+    "engine_workspace",
+    "engine_store",
+]
+
+[components.engine_state]
+match = ["gripsack_engine::state::**"]
+effects = []
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_manifest",
+    "engine_port",
+    "engine_workspace",
+    "engine_store",
+]
+
+[components.engine_deploy]
+match = ["gripsack_engine::deploy::**"]
+effects = []
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_manifest",
+    "gripsack_engine",
+    "engine_port",
+    "engine_fs_exec",
+    "engine_workspace",
+    "engine_store",
+    "engine_fetch",
+    "engine_state",
+]
+
+[components.engine_gc]
+match = ["gripsack_engine::gc::**"]
+effects = []
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_manifest",
+    "engine_port",
+    "engine_fs_exec",
+    "engine_workspace",
+    "engine_store",
+    "engine_state",
+    "engine_deploy",
+]
+
+[components.engine_env]
+match = ["gripsack_engine::env::**"]
+effects = []
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_manifest",
+    "gripsack_engine",
+    "engine_port",
+    "engine_workspace",
+    "engine_store",
+    "engine_fetch",
+    "engine_state",
+]
+
+[components.engine_lock]
+match = ["gripsack_engine::lock::**"]
+effects = []
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_manifest",
+    "gripsack_engine",
+    "engine_port",
+    "engine_workspace",
+    "engine_store",
+    "engine_fetch",
+    "engine_state",
+    "engine_env",
+]
+
+[components.engine_author]
+match = ["gripsack_engine::author::**"]
+effects = []
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_manifest",
+    "gripsack_engine",
+    "engine_port",
+    "engine_workspace",
+    "engine_store",
+    "engine_state",
+    "engine_deploy",
+    "engine_env",
+    "engine_lock",
+]
+
+[components.engine_update]
+match = ["gripsack_engine::update::**"]
+effects = []
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_manifest",
+    "gripsack_engine",
+    "engine_port",
+    "engine_workspace",
+    "engine_store",
+    "engine_fetch",
+]
+
+# ---- Ring 3, Ring 4, wiring, and fuzzing ----
 
 [components.gripsack_host]
 match = ["gripsack_host"]
 effects = ["fs.read", "fs.write", "net", "clock", "env", "process", "unsafe", "ffi"]
 allow_unsafe = true
-allowed_deps = ["gripsack_kernel", "gripsack_engine"]
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_engine",
+    "engine_port",
+    "engine_store",
+    "engine_fetch",
+]
 
 [components.gripsack_cli]
 match = ["gripsack_cli"]
 effects = []
-allowed_deps = ["gripsack_kernel", "gripsack_manifest", "gripsack_engine"]
+allowed_deps = [
+    "gripsack_kernel",
+    "gripsack_manifest",
+    "gripsack_engine",
+    "engine_port",
+    "engine_workspace",
+    "engine_store",
+    "engine_fetch",
+    "engine_state",
+    "engine_deploy",
+    "engine_gc",
+    "engine_env",
+    "engine_lock",
+    "engine_author",
+    "engine_update",
+]
 
 [components.grip]
 match = ["grip"]
@@ -41,6 +204,12 @@ allowed_deps = [
     "gripsack_kernel",
     "gripsack_manifest",
     "gripsack_engine",
+    "engine_port",
+    "engine_store",
+    "engine_fetch",
+    "engine_state",
+    "engine_deploy",
+    "engine_env",
     "gripsack_host",
     "gripsack_cli",
 ]
@@ -49,36 +218,60 @@ allowed_deps = [
 match = ["gripsack_fuzz"]
 effects = ["fs.write", "env", "unsafe"]
 allow_unsafe = true
-allowed_deps = ["gripsack_manifest", "gripsack_engine", "gripsack_host"]
+allowed_deps = [
+    "gripsack_manifest",
+    "gripsack_engine",
+    "engine_port",
+    "engine_store",
+    "engine_fetch",
+    "gripsack_host",
+]
 
 [components.replay]
 match = ["replay"]
 effects = ["fs.read", "fs.write", "env", "unsafe"]
 allow_unsafe = true
-allowed_deps = ["gripsack_fuzz", "gripsack_manifest", "gripsack_engine", "gripsack_host"]
+allowed_deps = [
+    "gripsack_fuzz",
+    "gripsack_manifest",
+    "gripsack_engine",
+    "gripsack_host",
+]
 
+# Source attributes (`#[tauten::must_finish]`, `#[tauten::startup]`,
+# `#[tauten::persisted]`, `#[tauten::pure]`) survive directly into
+# `tauten-driver` in v2.1.0 without TOML mirroring (`#906`).
 [protocol]
-must_finish = ["gripsack_engine::store::object::Sealed"]
 deny_join_handle_drop = true
 deny_extern_c_unwind = true
 
 [startup]
 enabled = true
-entry = ["grip::main"]
 deny_test_mocks_in_prod = true
 
 [persisted]
-types = [
-    "gripsack_engine::deploy::generation::Generation",
-    "gripsack_engine::deploy::commit::Pending",
-    "gripsack_engine::deploy::retained::Receipt",
-]
 lock_file = "tauten-persisted.lock"
 
 [modules]
-# Heuristic warning only (TAU-M001): `gripsack_engine` currently has a
-# 33/76-module cycle across deploy/state/store::verify/gc; tracked for cleanup
-# in Milestone 1.2 (#842).
 cycle_warn_lines = 10000
 cycle_warn_share = 0.50
 require_component_coverage = true
+ratchet_file = "tauten-modules-ratchet.toml"
+
+[structure]
+max_cognitive_complexity = 30
+max_nesting_depth = 5
+max_file_prod_sloc = 600
+max_struct_fields = 12
+max_enum_variants = 25
+max_inherent_methods = 15
+deny_panics = true
+# Test-support conformance suites, in-memory fakes, and fuzz harnesses live in
+# workspace crates without `#[cfg(test)]`. Production Rings 0/1/2/4 are checked
+# directly under `deny_panics = true`.
+exclude_files = [
+    "crates/gripsack-engine/src/port/conformance.rs",
+    "crates/gripsack-engine/src/port/mem/**",
+    "fuzz/**",
+]
+ratchet_file = "tauten-structure-ratchet.toml"

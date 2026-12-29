@@ -8,7 +8,7 @@
 use super::metadata::{
     ElfLoaderExtension, Endian, ExecutableArch, ExecutableFormat, ExecutableMetadata, Interpreter,
     LayoutError, MAX_DYNAMIC_BYTES, MAX_PROGRAM_HEADERS, MAX_STRING_BYTES, MAX_VERSION_NEEDS,
-    ObjectKind, WordClass, field, read_exact_at, read_up_to,
+    ObjectKind, WordClass, field, field_array, read_exact_at, read_up_to,
 };
 use std::{
     ffi::OsString,
@@ -41,28 +41,28 @@ pub(super) fn elf(
         2 => Endian::Big,
         _ => return Err(LayoutError::Malformed("unknown ELF byte order")),
     };
-    let object = match endian.u16(field(header, 16, 2)?) {
+    let object = match endian.u16(field_array(header, 16)?) {
         1 => ObjectKind::Relocatable,
         2 => ObjectKind::Executable,
         3 => ObjectKind::SharedObject,
         4 => ObjectKind::Core,
         _ => ObjectKind::Other,
     };
-    let machine = endian.u16(field(header, 18, 2)?);
+    let machine = endian.u16(field_array(header, 18)?);
     let entry_point = match class {
-        WordClass::ThirtyTwo => u64::from(endian.u32(field(header, 0x18, 4)?)),
-        WordClass::SixtyFour => endian.u64(field(header, 0x18, 8)?),
+        WordClass::ThirtyTwo => u64::from(endian.u32(field_array(header, 0x18)?)),
+        WordClass::SixtyFour => endian.u64(field_array(header, 0x18)?),
     };
     let (header_offset, entry_offset, count_offset) = match class {
         WordClass::ThirtyTwo => (0x1C, 0x2A, 0x2C),
         WordClass::SixtyFour => (0x20, 0x36, 0x38),
     };
     let table_offset = match class {
-        WordClass::ThirtyTwo => u64::from(endian.u32(field(header, header_offset, 4)?)),
-        WordClass::SixtyFour => endian.u64(field(header, header_offset, 8)?),
+        WordClass::ThirtyTwo => u64::from(endian.u32(field_array(header, header_offset)?)),
+        WordClass::SixtyFour => endian.u64(field_array(header, header_offset)?),
     };
-    let entry_size = u64::from(endian.u16(field(header, entry_offset, 2)?));
-    let count = u64::from(endian.u16(field(header, count_offset, 2)?));
+    let entry_size = u64::from(endian.u16(field_array(header, entry_offset)?));
+    let count = u64::from(endian.u16(field_array(header, count_offset)?));
     if count > MAX_PROGRAM_HEADERS {
         return Err(LayoutError::Malformed("program header count exceeds bound"));
     }
@@ -91,17 +91,17 @@ pub(super) fn elf(
     for index in 0..count {
         let start = usize::try_from(index * entry_size).map_err(|_| LayoutError::OutOfBounds)?;
         let entry = field(&table, start, entry_size as usize)?;
-        let p_type = endian.u32(field(entry, 0, 4)?);
+        let p_type = endian.u32(field_array(entry, 0)?);
         let (p_offset, p_vaddr, p_filesz) = match class {
             WordClass::ThirtyTwo => (
-                u64::from(endian.u32(field(entry, 4, 4)?)),
-                u64::from(endian.u32(field(entry, 8, 4)?)),
-                u64::from(endian.u32(field(entry, 16, 4)?)),
+                u64::from(endian.u32(field_array(entry, 4)?)),
+                u64::from(endian.u32(field_array(entry, 8)?)),
+                u64::from(endian.u32(field_array(entry, 16)?)),
             ),
             WordClass::SixtyFour => (
-                endian.u64(field(entry, 8, 8)?),
-                endian.u64(field(entry, 16, 8)?),
-                endian.u64(field(entry, 32, 8)?),
+                endian.u64(field_array(entry, 8)?),
+                endian.u64(field_array(entry, 16)?),
+                endian.u64(field_array(entry, 32)?),
             ),
         };
         const PT_INTERP: u32 = 3;
@@ -167,15 +167,25 @@ fn dynamic_entries(
     const DT_VERNEED: i64 = 0x6fff_fffe;
     const DT_VERNEEDNUM: i64 = 0x6fff_ffff;
     const DF_1_PIE: u64 = 0x0800_0000;
+    #[derive(Clone, Copy)]
+    enum WantedTag {
+        Needed,
+        Rpath,
+        Runpath,
+        Audit,
+        DepAudit,
+        Auxiliary,
+        Filter,
+    }
     let mut strtab: Option<u64> = None;
     let mut verneed: Option<u64> = None;
     let mut verneed_count = 0u64;
-    let mut wanted: Vec<(i64, u64)> = Vec::new();
+    let mut wanted: Vec<(WantedTag, u64)> = Vec::new();
     for chunk in segment.chunks_exact(entry_size) {
-        let tag = endian.i64(field(chunk, 0, 8)?);
+        let tag = endian.i64(field_array(chunk, 0)?);
         let value = match class {
-            WordClass::ThirtyTwo => u64::from(endian.u32(field(chunk, 4, 4)?)),
-            WordClass::SixtyFour => endian.u64(field(chunk, 8, 8)?),
+            WordClass::ThirtyTwo => u64::from(endian.u32(field_array(chunk, 4)?)),
+            WordClass::SixtyFour => endian.u64(field_array(chunk, 8)?),
         };
         match tag {
             DT_NULL => break,
@@ -183,10 +193,13 @@ fn dynamic_entries(
             DT_FLAGS_1 => metadata.pie = value & DF_1_PIE != 0,
             DT_VERNEED => verneed = Some(value),
             DT_VERNEEDNUM => verneed_count = value,
-            DT_NEEDED | DT_RPATH | DT_RUNPATH | DT_DEPAUDIT | DT_AUDIT | DT_AUXILIARY
-            | DT_FILTER => {
-                wanted.push((tag, value));
-            }
+            DT_NEEDED => wanted.push((WantedTag::Needed, value)),
+            DT_RPATH => wanted.push((WantedTag::Rpath, value)),
+            DT_RUNPATH => wanted.push((WantedTag::Runpath, value)),
+            DT_DEPAUDIT => wanted.push((WantedTag::DepAudit, value)),
+            DT_AUDIT => wanted.push((WantedTag::Audit, value)),
+            DT_AUXILIARY => wanted.push((WantedTag::Auxiliary, value)),
+            DT_FILTER => wanted.push((WantedTag::Filter, value)),
             _ => {}
         }
     }
@@ -205,22 +218,21 @@ fn dynamic_entries(
             .ok_or(LayoutError::OutOfBounds)?;
         let name = read_c_string(source, at)?;
         match tag {
-            DT_NEEDED => metadata.needed_libraries.push(name),
-            DT_RPATH => metadata.rpaths.push(name),
-            DT_RUNPATH => metadata.runpaths.push(name),
-            DT_AUDIT => metadata
+            WantedTag::Needed => metadata.needed_libraries.push(name),
+            WantedTag::Rpath => metadata.rpaths.push(name),
+            WantedTag::Runpath => metadata.runpaths.push(name),
+            WantedTag::Audit => metadata
                 .elf_loader_extensions
                 .push(ElfLoaderExtension::Audit(name)),
-            DT_DEPAUDIT => metadata
+            WantedTag::DepAudit => metadata
                 .elf_loader_extensions
                 .push(ElfLoaderExtension::DependencyAudit(name)),
-            DT_AUXILIARY => metadata
+            WantedTag::Auxiliary => metadata
                 .elf_loader_extensions
                 .push(ElfLoaderExtension::AuxiliaryFilter(name)),
-            DT_FILTER => metadata
+            WantedTag::Filter => metadata
                 .elf_loader_extensions
                 .push(ElfLoaderExtension::Filter(name)),
-            _ => unreachable!("only requested dynamic strings reach this dispatch"),
         }
     }
     if let Some(vaddr) = verneed {
@@ -250,9 +262,9 @@ fn version_needs(
         records = records.saturating_add(1);
         let mut need = [0u8; 16];
         read_exact_at(source, record, &mut need)?;
-        let versions = endian.u16(field(&need, 2, 2)?);
-        let first = u64::from(endian.u32(field(&need, 8, 4)?));
-        let next = u64::from(endian.u32(field(&need, 12, 4)?));
+        let versions = endian.u16(field_array(&need, 2)?);
+        let first = u64::from(endian.u32(field_array(&need, 8)?));
+        let next = u64::from(endian.u32(field_array(&need, 12)?));
         let mut entry = record.checked_add(first).ok_or(LayoutError::OutOfBounds)?;
         for _ in 0..versions {
             if names.len() >= MAX_VERSION_NEEDS {
@@ -260,8 +272,8 @@ fn version_needs(
             }
             let mut aux = [0u8; 16];
             read_exact_at(source, entry, &mut aux)?;
-            let name = u64::from(endian.u32(field(&aux, 8, 4)?));
-            let following = u64::from(endian.u32(field(&aux, 12, 4)?));
+            let name = u64::from(endian.u32(field_array(&aux, 8)?));
+            let following = u64::from(endian.u32(field_array(&aux, 12)?));
             let at = strtab.checked_add(name).ok_or(LayoutError::OutOfBounds)?;
             names.push(read_c_string(source, at)?);
             if following == 0 {
@@ -342,11 +354,11 @@ pub(super) fn max_glibc_verdef(source: &mut (impl Read + Seek)) -> Option<(u32, 
         WordClass::SixtyFour => (0x20, 0x36, 0x38),
     };
     let table_offset = match class {
-        WordClass::ThirtyTwo => u64::from(endian.u32(field(&header, header_offset, 4).ok()?)),
-        WordClass::SixtyFour => endian.u64(field(&header, header_offset, 8).ok()?),
+        WordClass::ThirtyTwo => u64::from(endian.u32(field_array(&header, header_offset).ok()?)),
+        WordClass::SixtyFour => endian.u64(field_array(&header, header_offset).ok()?),
     };
-    let entry_size = u64::from(endian.u16(field(&header, entry_offset, 2).ok()?));
-    let count = u64::from(endian.u16(field(&header, count_offset, 2).ok()?));
+    let entry_size = u64::from(endian.u16(field_array(&header, entry_offset).ok()?));
+    let count = u64::from(endian.u16(field_array(&header, count_offset).ok()?));
     if count > MAX_PROGRAM_HEADERS || (count > 0 && entry_size < 8) {
         return None;
     }
@@ -361,17 +373,17 @@ pub(super) fn max_glibc_verdef(source: &mut (impl Read + Seek)) -> Option<(u32, 
     for index in 0..count {
         let start = usize::try_from(index.checked_mul(entry_size)?).ok()?;
         let entry = field(&table, start, entry_len).ok()?;
-        let p_type = endian.u32(field(entry, 0, 4).ok()?);
+        let p_type = endian.u32(field_array(entry, 0).ok()?);
         let (p_offset, p_vaddr, p_filesz) = match class {
             WordClass::ThirtyTwo => (
-                u64::from(endian.u32(field(entry, 4, 4).ok()?)),
-                u64::from(endian.u32(field(entry, 8, 4).ok()?)),
-                u64::from(endian.u32(field(entry, 16, 4).ok()?)),
+                u64::from(endian.u32(field_array(entry, 4).ok()?)),
+                u64::from(endian.u32(field_array(entry, 8).ok()?)),
+                u64::from(endian.u32(field_array(entry, 16).ok()?)),
             ),
             WordClass::SixtyFour => (
-                endian.u64(field(entry, 8, 8).ok()?),
-                endian.u64(field(entry, 16, 8).ok()?),
-                endian.u64(field(entry, 32, 8).ok()?),
+                endian.u64(field_array(entry, 8).ok()?),
+                endian.u64(field_array(entry, 16).ok()?),
+                endian.u64(field_array(entry, 32).ok()?),
             ),
         };
         match p_type {
@@ -392,12 +404,12 @@ pub(super) fn max_glibc_verdef(source: &mut (impl Read + Seek)) -> Option<(u32, 
     let mut verdef_count = 0u64;
     for chunk in segment.chunks_exact(dyn_entry_size) {
         let tag = match class {
-            WordClass::ThirtyTwo => i64::from(endian.u32(field(chunk, 0, 4).ok()?)),
-            WordClass::SixtyFour => endian.i64(field(chunk, 0, 8).ok()?),
+            WordClass::ThirtyTwo => i64::from(endian.u32(field_array(chunk, 0).ok()?)),
+            WordClass::SixtyFour => endian.i64(field_array(chunk, 0).ok()?),
         };
         let value = match class {
-            WordClass::ThirtyTwo => u64::from(endian.u32(field(chunk, 4, 4).ok()?)),
-            WordClass::SixtyFour => endian.u64(field(chunk, 8, 8).ok()?),
+            WordClass::ThirtyTwo => u64::from(endian.u32(field_array(chunk, 4).ok()?)),
+            WordClass::SixtyFour => endian.u64(field_array(chunk, 8).ok()?),
         };
         match tag {
             DT_NULL => break,
@@ -414,14 +426,14 @@ pub(super) fn max_glibc_verdef(source: &mut (impl Read + Seek)) -> Option<(u32, 
     for _ in 0..limit {
         let mut def = [0u8; 20];
         read_exact_at(source, record, &mut def).ok()?;
-        let cnt = endian.u16(field(&def, 6, 2).ok()?);
-        let aux_off = u64::from(endian.u32(field(&def, 12, 4).ok()?));
-        let next = u64::from(endian.u32(field(&def, 16, 4).ok()?));
+        let cnt = endian.u16(field_array(&def, 6).ok()?);
+        let aux_off = u64::from(endian.u32(field_array(&def, 12).ok()?));
+        let next = u64::from(endian.u32(field_array(&def, 16).ok()?));
         if cnt > 0 {
             let aux_at = record.checked_add(aux_off)?;
             let mut aux = [0u8; 8];
             read_exact_at(source, aux_at, &mut aux).ok()?;
-            let name_off = u64::from(endian.u32(field(&aux, 0, 4).ok()?));
+            let name_off = u64::from(endian.u32(field_array(&aux, 0).ok()?));
             let at = strtab_offset.checked_add(name_off)?;
             if let Ok(os) = read_c_string(source, at)
                 && let Some(text) = os.to_str()

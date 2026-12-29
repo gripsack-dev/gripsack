@@ -195,6 +195,16 @@ pub(super) fn field(table: &[u8], offset: usize, width: usize) -> Result<&[u8], 
     table.get(offset..end).ok_or(LayoutError::Truncated)
 }
 
+/// Copy `N` bytes at `offset` into a fixed-size array without panicking (`#906`).
+pub(super) fn field_array<const N: usize>(
+    table: &[u8],
+    offset: usize,
+) -> Result<[u8; N], LayoutError> {
+    field(table, offset, N)?
+        .try_into()
+        .map_err(|_| LayoutError::Truncated)
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Endian {
     Little,
@@ -207,29 +217,26 @@ impl Endian {
             Self::Big => Endianness::Big,
         }
     }
-    pub fn u16(self, bytes: &[u8]) -> u16 {
-        let pair: [u8; 2] = bytes[..2].try_into().expect("sliced u16");
+    pub fn u16(self, pair: [u8; 2]) -> u16 {
         match self {
             Self::Little => u16::from_le_bytes(pair),
             Self::Big => u16::from_be_bytes(pair),
         }
     }
-    pub fn u32(self, bytes: &[u8]) -> u32 {
-        let quad: [u8; 4] = bytes[..4].try_into().expect("sliced u32");
+    pub fn u32(self, quad: [u8; 4]) -> u32 {
         match self {
             Self::Little => u32::from_le_bytes(quad),
             Self::Big => u32::from_be_bytes(quad),
         }
     }
-    pub fn u64(self, bytes: &[u8]) -> u64 {
-        let oct: [u8; 8] = bytes[..8].try_into().expect("sliced u64");
+    pub fn u64(self, oct: [u8; 8]) -> u64 {
         match self {
             Self::Little => u64::from_le_bytes(oct),
             Self::Big => u64::from_be_bytes(oct),
         }
     }
-    pub fn i64(self, bytes: &[u8]) -> i64 {
-        self.u64(bytes) as i64
+    pub fn i64(self, oct: [u8; 8]) -> i64 {
+        self.u64(oct) as i64
     }
 }
 
