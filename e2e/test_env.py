@@ -729,3 +729,116 @@ def test_home_tool_value_survives_apply(sandbox, tmp_path):
         host.stop()
 
 
+# claim: VIEW-2
+def test_project_tool_paths(sandbox, tmp_path):
+    """Opt-in `tool_paths = true` (#687): maintains `.gripsack/tools/NAME`
+    (default) and `.gripsack/environments/ENV/tools/NAME` (named) for all
+    tools including `bin = []`; `lock`/`update` does not switch the view until
+    `sync`/`run`; unowned `.gripsack` is refused (`E0501`); home workspace
+    refuses `tool_paths` (`E0134`); real CMake + Ninja + clangd consume the
+    stable project tool link."""
+    import io
+    import shutil
+    import subprocess
+    import tarfile
+
+    def tar_bytes(entries: dict[str, bytes]) -> bytes:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            for rel, data in entries.items():
+                info = tarfile.TarInfo(rel)
+                info.size = len(data)
+                info.mode = 0o644
+                tf.addfile(info, io.BytesIO(data))
+        return buf.getvalue()
+
+    v1 = tar_bytes({"mylib/include/mylib.hpp": b"#pragma once\ninline int mylib_val() { return 41; }\n"})
+    v2 = tar_bytes({"mylib/include/mylib.hpp": b"#pragma once\ninline int mylib_val() { return 42; }\n"})
+
+    host = ReleaseHost(tmp_path / "host")
+    host.served["/mylib.tar"] = v1
+    try:
+        # 1. Home workspace refuses `tool_paths = true` with `E0134`.
+        home_ws = sandbox / ".config/gripsack"
+        home_ws.mkdir(parents=True)
+        (home_ws / "gripsack.toml").write_text("tool_paths = true\n")
+        home_res = run("check", cwd=home_ws, host=host)
+        assert home_res.returncode == 2 and "[E0134]" in home_res.stderr, home_res.stderr
+
+        # 2. Project with `tool_paths = true` and a `bin = []` C++ header library.
+        proj = sandbox / "cpp-service"
+        proj.mkdir()
+        (proj / "gripsack.toml").write_text(
+            "tool_paths = true\n\n"
+            "[tools]\n"
+            f'mylib = {{ url = "{host.base}/mylib.tar", bin = [] }}\n\n'
+            "[environments.alt.tools]\n"
+        )
+        assert run("lock", cwd=proj, host=host).returncode == 0
+        # Bare `lock` does NOT create `.gripsack`.
+        assert not (proj / ".gripsack").exists()
+
+        assert run("sync", cwd=proj, host=host).returncode == 0
+        link_hdr = proj / ".gripsack/tools/mylib/include/mylib.hpp"
+        assert "return 41" in link_hdr.read_text()
+
+        # Real CMake + Ninja + clangd consumer witness (when installed in e2e image).
+        if shutil.which("cmake") and shutil.which("ninja") and shutil.which("clangd"):
+            (proj / "CMakeLists.txt").write_text(
+                "cmake_minimum_required(VERSION 3.20)\n"
+                "project(demo LANGUAGES CXX)\n"
+                "add_executable(demo main.cpp)\n"
+                'target_include_directories(demo PRIVATE "${CMAKE_SOURCE_DIR}/.gripsack/tools/mylib/include")\n'
+            )
+            (proj / "main.cpp").write_text(
+                '#include "mylib.hpp"\n'
+                "#include <iostream>\n"
+                "int main() { std::cout << mylib_val() << '\\n'; return 0; }\n"
+            )
+            build = proj / "build"
+            subprocess.run(
+                ["cmake", "-G", "Ninja", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-S", str(proj), "-B", str(build)],
+                check=True, capture_output=True, text=True,
+            )
+            subprocess.run(["cmake", "--build", str(build)], check=True, capture_output=True, text=True)
+            out = subprocess.run([str(build / "demo")], check=True, capture_output=True, text=True).stdout
+            assert out.strip() == "41"
+            clangd_res = subprocess.run(
+                ["clangd", f"--compile-commands-dir={build}", f"--check={proj / 'main.cpp'}"],
+                capture_output=True, text=True, check=False,
+            )
+            assert clangd_res.returncode == 0, clangd_res.stderr
+
+        # 3. `update` changes the lock ONLY; `.gripsack/tools/mylib` stays at v1 until `sync`!
+        host.served["/mylib.tar"] = v2
+        assert run("update", "mylib", cwd=proj, host=host).returncode == 0
+        assert "return 41" in link_hdr.read_text()
+
+        # Named env `alt` gets v2 without retargeting default (still v1)!
+        assert run("sync", "-e", "alt", cwd=proj, host=host).returncode == 0
+        alt_hdr = proj / ".gripsack/environments/alt/tools/mylib/include/mylib.hpp"
+        assert "return 42" in alt_hdr.read_text()
+        assert "return 41" in link_hdr.read_text()
+
+        # Default `sync` switches `.gripsack/tools/mylib` to v2!
+        assert run("sync", cwd=proj, host=host).returncode == 0
+        assert "return 42" in link_hdr.read_text()
+
+        # 4. Unowned `.gripsack/` in another project is refused (`E0501`) untouched.
+        foreign = sandbox / "unowned"
+        (foreign / ".gripsack").mkdir(parents=True)
+        (foreign / ".gripsack/user.txt").write_text("keep\n")
+        (foreign / "gripsack.toml").write_text(
+            "tool_paths = true\n\n"
+            "[tools]\n"
+            f'mylib = {{ url = "{host.base}/mylib.tar", bin = [] }}\n'
+        )
+        bad = run("sync", cwd=foreign, host=host)
+        assert bad.returncode == 2 and "[E0501]" in bad.stderr, bad.stderr
+        assert (foreign / ".gripsack/user.txt").read_text() == "keep\n"
+        assert not (foreign / ".gripsack/tools").exists()
+    finally:
+        host.stop()
+
+
+

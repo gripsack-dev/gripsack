@@ -82,6 +82,9 @@ pub(super) fn failure(error: &EnvError) -> Report {
         EnvError::EnvValue { .. } => {
             "check the tool path glob (it must match one entry) and ensure no list member contains `:`"
         }
+        EnvError::ViewConflict { .. } => {
+            "remove or move aside the conflicting path in the project, or remove `tool_paths = true`"
+        }
         EnvError::NotBuilt { .. } => "this is a development build: the release fetches it",
         EnvError::Exec { .. } => "check that the file is a program this machine can run",
         EnvError::State(state) => {
@@ -99,6 +102,7 @@ pub(super) fn failure(error: &EnvError) -> Report {
         | EnvError::Git { .. }
         | EnvError::Launcher { .. }
         | EnvError::EnvValue { .. }
+        | EnvError::ViewConflict { .. }
         | EnvError::NotBuilt { .. }
         | EnvError::CommandNotFound { .. }
         | EnvError::State(_)

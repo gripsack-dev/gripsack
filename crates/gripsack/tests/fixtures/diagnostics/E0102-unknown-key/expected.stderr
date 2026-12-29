@@ -4,7 +4,7 @@ error[E0102]: unknown key `schema_version` in the file
 2 | schema_version = 1
   | ^^^^^^^^^^^^^^
   |
-  = help: the file takes `schema`, `name`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+  = help: the file takes `schema`, `name`, `tool_paths`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
 
 error[E0102]: unknown key `colour` in the file
  --> gripsack.toml:3:1
@@ -12,7 +12,7 @@ error[E0102]: unknown key `colour` in the file
 3 | colour = true
   | ^^^^^^
   |
-  = help: the file takes `schema`, `name`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+  = help: the file takes `schema`, `name`, `tool_paths`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
 
 error[E0102]: unknown key `archive_root` in the tool `ripgrep`
  --> gripsack.toml:6:44
@@ -28,7 +28,7 @@ error[E0102]: unknown key `packages` in the file
 8 | [packages.fd]
   |  ^^^^^^^^
   |
-  = help: the file takes `schema`, `name`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+  = help: the file takes `schema`, `name`, `tool_paths`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
 
 error[E0102]: unknown key `profiles` in the file
   --> gripsack.toml:11:2
@@ -36,7 +36,7 @@ error[E0102]: unknown key `profiles` in the file
 11 | [profiles.laptop]
    |  ^^^^^^^^
    |
-   = help: the file takes `schema`, `name`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
+   = help: the file takes `schema`, `name`, `tool_paths`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
 
 error[E0102]: unknown key `arch` in `[defaults]`
   --> gripsack.toml:15:1

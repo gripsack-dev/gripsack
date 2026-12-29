@@ -42,6 +42,8 @@ pub const ENV_SH: &str = "env.sh";
 pub const ENV_FISH: &str = "env.fish";
 /// The directory of an environment's commands.
 pub const BIN: &str = "bin";
+/// The directory of an environment's tool tree links (`tool_paths = true`, `#687`).
+pub const TOOLS: &str = "tools";
 
 const DIRECTORY: Permissions = Permissions::new(0o700);
 const FILE: Permissions = Permissions::new(0o600);
@@ -636,6 +638,23 @@ fn fill<F: Fs>(
         fs.symlink(&bin, &Name::new(command.as_str())?, target)?;
     }
     fs.sync_dir(&bin)?;
+    if env.tool_paths {
+        let tools_name = Name::new(TOOLS)?;
+        fs.create_dir(root, &tools_name, DIRECTORY)?;
+        let tools_dir = fs.open_dir(root, &tools_name)?;
+        fs.set_dir_mode(&tools_dir, DIRECTORY)?;
+        for tool in &env.tools {
+            let target = match tool.tree {
+                Some(tree) => store.join(tree.to_string()),
+                None => match trees.iter().find(|(name, _)| **name == tool.name) {
+                    Some((_, dir)) => dir.clone(),
+                    None => continue,
+                },
+            };
+            fs.symlink(&tools_dir, &Name::new(tool.name.as_str())?, &target)?;
+        }
+        fs.sync_dir(&tools_dir)?;
+    }
     let sh = script(vars, sh_quoted, |name, value| {
         format!("export {name}={value}\n")
     });
@@ -769,7 +788,17 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
             .map(|(tool, directory)| (*tool, directory.as_os_str().as_encoded_bytes())),
     );
     let env_name = Name::new(digest.to_string())?;
-    let all_present = caps.fs.metadata(caps.state.envs(), &env_name).is_ok()
+    let env_dir_ready = match caps.fs.open_dir(caps.state.envs(), &env_name) {
+        Ok(dir) => {
+            !env.tool_paths
+                || Name::new(TOOLS)
+                    .ok()
+                    .and_then(|t| caps.fs.metadata(&dir, &t).ok())
+                    .is_some_and(|m| m.kind == ObjectKind::Dir)
+        }
+        Err(_) => false,
+    };
+    let all_present = env_dir_ready
         && env.tools.iter().all(|tool| match &tool.locked.source {
             Source::Path(_) => true,
             Source::Conda { .. } if tool.locked.platform.packages.is_empty() => false,

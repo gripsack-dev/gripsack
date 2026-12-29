@@ -6,7 +6,7 @@ An environment is the default tools and variables plus, optionally, one named en
 
 ## Code
 
-`gripsack-kernel`: `env_admit.rs`. `gripsack-manifest`: `resolve.rs`. `gripsack-engine`: `env/mod.rs` (the state directory as environments use it, `sync`, `run`), `env/prepare.rs`, `env/prepare/prefetch.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs`. `gripsack-cli`: `commands/env.rs` (`sync`, `run`, `shell`, `env`, `hook`). `gripsack-host`: `proc/` (bounded spawn and `exec`, the adapter behind `Spawn`; `proc/conda.rs` belongs to [store.md](store.md)). Model: `models/Launch.tla`.
+`gripsack-kernel`: `env_admit.rs`, `view.rs`. `gripsack-manifest`: `resolve.rs`. `gripsack-engine`: `env/mod.rs` (the state directory as environments use it, `sync`, `run`), `env/prepare.rs`, `env/prepare/prefetch.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs`, `env/view.rs`. `gripsack-cli`: `commands/env.rs` (`sync`, `run`, `shell`, `env`, `hook`). `gripsack-host`: `proc/` (bounded spawn and `exec`, the adapter behind `Spawn`; `proc/conda.rs` belongs to [store.md](store.md)). Model: `models/Launch.tla`.
 
 ## Interface
 
@@ -124,6 +124,8 @@ Then write `use gripsack` (or `use gripsack cpp`) in `.envrc`. Reloads use read-
 | `ENV-15` | With `--declared`, `grip run` starts `COMMAND` exactly when the resolved environment declares it (direct export, alias, or launcher) and executes `envs/DIGEST/bin/COMMAND` without falling back to the caller's `PATH`; otherwise (including any path containing `/`) it refuses with `E0406` before anything is fetched, prepared, or started | test | `crates/gripsack-engine/tests/launch.rs::declared_runs_only_environment_command`, `e2e/test_env.py::test_run_declared` |
 | `ENV-16` | Under `run` and `shell`, a typed `[env]` tool path or colon-joined list resolves to concrete store/prefix/workspace paths inside objects named by the process lease (including `bin = []` tools), refusing non-unique globs and resolved `:` in list members (`E0126`) | test | `crates/gripsack-engine/tests/launch.rs::tool_value_is_leased`, `e2e/test_env.py::test_tool_value` |
 | `ENV-17` | An environment that uses no typed `[env]` tool reference or list keeps the exact 1.0 `EnvDigest` | test | `crates/gripsack-manifest/tests/resolve.rs::digest_unchanged_without_references` |
+| `VIEW-1` | `view::decide` is total: a conflict always returns `RefuseConflict`; an already-owned equal identity at `Start` returns `NoOp`; switching (`PublishPointer`) requires non-conflict ownership and `UnionRooted`; narrowing old-only pins (`NarrowRoot`) requires non-conflict ownership, `has_old = true`, and `PointerSynced` | lean | `Gripsack.Kernel.View.decide_spec`, `Gripsack.Kernel.View.decide_conflict_refuses`, `Gripsack.Kernel.View.decide_equal_noop`, `Gripsack.Kernel.View.decide_publish_requires_union_root`, `Gripsack.Kernel.View.decide_narrow_requires_pointer_synced` |
+| `VIEW-2` | With top-level `tool_paths = true` in a project (refused in home with `E0134`), `sync`/`run`/`shell` maintain `.gripsack/tools/NAME` (default) and `.gripsack/environments/ENV/tools/NAME` (named) for all tools including `bin = []` via a per-(workspace, environment) state pointer to `envs/DIGEST/tools`, refuse unowned `.gripsack` without writing, survive every crash cut and `gc`, and keep `EnvDigest` distinguishing `bin = []` trees while opt-out files keep 1.0 digests | test | `crates/gripsack-engine/tests/launch.rs::project_tool_view_lifecycle_and_conflict`, `e2e/test_env.py::test_project_tool_paths` |
 
 Relies on A6.
 

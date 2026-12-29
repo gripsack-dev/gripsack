@@ -92,4 +92,25 @@ inductive tree.Kind where
 | Library : tree.Kind
 | Other : tree.Kind
 
+/-- [gripsack_kernel::view::Phase]
+    Source: 'crates/gripsack-kernel/src/view.rs', lines 24:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive view.Phase where
+| Start : view.Phase
+| UnionRooted : view.Phase
+| PointerSynced : view.Phase
+
+/-- [gripsack_kernel::view::Action]
+    Source: 'crates/gripsack-kernel/src/view.rs', lines 51:0-65:1
+    Visibility: public -/
+@[discriminant isize]
+inductive view.Action where
+| NoOp : view.Action
+| RefuseConflict : view.Action
+| RootUnion : view.Action
+| PublishPointer : view.Action
+| NarrowRoot : view.Action
+| Done : view.Action
+
 end gripsack_kernel

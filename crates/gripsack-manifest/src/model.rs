@@ -71,6 +71,7 @@ impl<K: Ord, V> Map<K, V> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
     pub(crate) name: Option<Spanned<ProjectName>>,
+    pub(crate) tool_paths: Option<Spanned<bool>>,
     pub(crate) defaults: Defaults,
     pub(crate) tools: Map<ToolName, Spanned<Tool>>,
     pub(crate) env: Map<VarName, Spanned<EnvValue>>,
@@ -86,6 +87,16 @@ impl Manifest {
     /// Top-level `name`: project prompt label for `GRIPSACK_SHELL` (`#690`).
     pub fn name(&self) -> Option<&Spanned<ProjectName>> {
         self.name.as_ref()
+    }
+
+    /// Top-level `tool_paths`: opt into `.gripsack/tools/NAME` stable links in a project (`#687`).
+    pub fn tool_paths(&self) -> bool {
+        self.tool_paths.as_ref().is_some_and(|flag| flag.value)
+    }
+
+    /// Span of top-level `tool_paths` when written in the file (`#687`, `E0134` in home).
+    pub fn tool_paths_span(&self) -> Option<Span> {
+        self.tool_paths.as_ref().map(|flag| flag.span)
     }
 
     /// `[defaults]`.

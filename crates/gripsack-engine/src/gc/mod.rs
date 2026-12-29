@@ -369,12 +369,26 @@ pub fn collect<F: Fs, L: Locks>(
             Err(error) => return Err(error.into()),
         }
     }
+    let views_dir = Name::new(crate::env::view::VIEWS).ok().and_then(|v| {
+        workspace::reach(fs, state.path())
+            .ok()
+            .and_then(|mut r| r.dirs.pop())
+            .and_then(|root| fs.open_dir(&root, &v).ok())
+    });
     for forgotten in &found.forgotten {
         match fs.unlink(state.projects(), forgotten) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error.into()),
         }
+        if let Some(views) = &views_dir {
+            let _ = fs.unlink(views, forgotten);
+        }
+    }
+    if let Some(views) = &views_dir
+        && !found.forgotten.is_empty()
+    {
+        fs.sync_dir(views)?;
     }
     fs.sync_dirs(&[state.roots(), state.projects()])?;
     crate::store::object::sweep(home, fs, &[&layout.generations, state.envs()])?;

@@ -168,7 +168,7 @@ fn invalid(code: Code, what: &str, text: &Spanned<String>, why: Invalid) -> Diag
     .at(text.span)
 }
 
-const TOP_LEVEL: &str = "`schema`, `name`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`";
+const TOP_LEVEL: &str = "`schema`, `name`, `tool_paths`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`";
 
 /// Lowers the document and runs the cross-checks.
 pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
@@ -187,6 +187,9 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
     let name = root
         .take("name")
         .and_then(|entry| project_name(l, entry.value));
+    let tool_paths = root
+        .take("tool_paths")
+        .and_then(|entry| l.boolean(entry.value, "`tool_paths`"));
     let defaults = defaults::lower(l, root.take("defaults").map(|entry| entry.value));
     let tools = match root.take("tools").and_then(|e| l.table(e.value, "`tools`")) {
         Some(table) => tools::lower(l, table, "`[tools]`"),
@@ -218,6 +221,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
 
     let manifest = Manifest {
         name,
+        tool_paths,
         defaults,
         tools,
         env,

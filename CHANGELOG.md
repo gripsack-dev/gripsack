@@ -6,6 +6,11 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Opt-in stable project tool links (`tool_paths = true`)** (#687, RFC `2026-12-07-project-tool-paths`):
+  - Projects may set top-level `tool_paths = true` (refused in the home workspace with `E0134`) so `sync`, `run`, and `shell` atomically maintain `.gripsack/tools/NAME` (default) and `.gripsack/environments/ENV/tools/NAME` (named environments) for every tool in the environment including `bin = []` library tools.
+  - Backed by Lean-proved Ring 0 `gripsack_kernel::view::decide` (`VIEW-1`): equal identity performs zero writes, unowned/foreign `.gripsack` paths are refused (`E0501`) untouched, switching pins the union of old and new closures in `roots/projects/HASH` before renaming `$GRIPSACK_HOME/views/HASH`, and old-only pins are narrowed only after the pointer is synced.
+  - Opt-out manifests keep identical 1.0 `EnvDigest`s and incur zero workspace writes; `gc` cleans up stale `$GRIPSACK_HOME/views/HASH` pointers when a project root is forgotten without touching project files.
+
 - **Typed tool paths and colon-joined lists in `[env]`** (#539, RFC `2026-12-09-env-tool-paths`, D-0033):
   - `[env]` and `[environments.NAME.env]` now accept `{ tool = "NAME" [, path = "GLOB"] }` and non-empty colon-joined lists `[...]` of strings and tool references (in both projects and home; `PATH` remains refused with `E0123`; unknown or environment-unreachable tools are `E0121`; non-unique globs and resolved `:` in list members are `E0126`).
   - Under `grip run`, `grip shell`, and `grip env`, tool paths resolve to concrete store/prefix/workspace paths covered by the environment's process lease (including `bin = []` tools), leaving 1.0 `EnvDigest`s unchanged when unused.

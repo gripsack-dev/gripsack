@@ -141,6 +141,8 @@ pub struct ResolvedEnv {
     pub launchers: Map<CommandName, ResolvedLauncher>,
     /// Its variables as written: the later layer's value for each name.
     pub vars: Map<VarName, EnvValue>,
+    /// Whether the project opted into stable `.gripsack/tools/NAME` links (`#687`).
+    pub tool_paths: bool,
     /// What names the prepared environment.
     pub digest: EnvDigest,
 }
@@ -237,6 +239,7 @@ fn digest(
     launchers: &Map<CommandName, ResolvedLauncher>,
     vars: &Map<VarName, EnvValue>,
     tool_trees: &BTreeMap<&ToolName, Option<Sha256>>,
+    tool_paths: bool,
 ) -> EnvDigest {
     let mut hash = sha2::Sha256::new();
     hash.update(TAG);
@@ -305,6 +308,19 @@ fn digest(
                         }
                     }
                 }
+            }
+        }
+    }
+    // Hash full tool membership (including `bin = []` tools) ONLY when
+    // `tool_paths = true` so opt-out environments keep byte-identical 1.0
+    // EnvDigests (`#687`, `VIEW-2`).
+    if tool_paths {
+        frame(&mut hash, b'V', b"tool-paths-v1");
+        for (name, tree) in tool_trees {
+            frame(&mut hash, b'M', name.as_str().as_bytes());
+            match tree {
+                Some(tree) => frame(&mut hash, b't', tree.as_bytes()),
+                None => frame(&mut hash, b'n', name.as_str().as_bytes()),
             }
         }
     }
@@ -762,13 +778,15 @@ fn joined(
     for supplied in layers::variables(m, env) {
         vars.insert(supplied.key.clone(), supplied.value.value.clone());
     }
-    let digest = digest(&commands, &launchers, &vars, &tool_trees);
+    let tool_paths = m.tool_paths();
+    let digest = digest(&commands, &launchers, &vars, &tool_trees, tool_paths);
     Ok(ResolvedEnv {
         name: env.cloned(),
         tools,
         commands,
         launchers,
         vars,
+        tool_paths,
         digest,
     })
 }
