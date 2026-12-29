@@ -380,12 +380,40 @@ fn entry_path(root: &str, tree: Sha256, name: &Name) -> String {
     format!("{root}/{tree}/{}", name.as_os_str().to_string_lossy())
 }
 
+/// Kind of an entry copied out of a tool tree (`#711`), for `plan --json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolCopyKind {
+    File,
+    Executable,
+    Symlink,
+}
+
+impl ToolCopyKind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::File => "file",
+            Self::Executable => "executable",
+            Self::Symlink => "symlink",
+        }
+    }
+}
+
+/// Provenance of a destination copied out of a tool tree (`#711`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolCopyOrigin {
+    pub kind: ToolCopyKind,
+    /// Relative path inside the tool's tree.
+    pub source: String,
+    pub tool: String,
+}
+
 /// The generation a plan asks for, before anything is observed: a copy's
 /// private bit and what a destination displaced are stage's.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Planned {
     pub generation: Generation,
     pub publish: Vec<Publish>,
+    pub tool_copies: BTreeMap<String, ToolCopyOrigin>,
 }
 
 /// Identity of the same regular payload with the other executable bit. Both
@@ -397,6 +425,7 @@ type CopyAliases = std::collections::BTreeMap<Sha256, Sha256>;
 pub struct PreviewPlan {
     generation: Generation,
     aliases: CopyAliases,
+    tool_copies: BTreeMap<String, ToolCopyOrigin>,
 }
 
 enum Payloads<'a> {
@@ -537,16 +566,16 @@ fn files<F: FsRead>(fs: &F, dir: &F::Dir, prefix: &str, out: &mut Vec<String>) -
     Ok(())
 }
 
-/// The path an entry of a tool names: its root, an entry of it, or the one
-/// entry its glob matches.
-fn tool_path<F: FsRead>(
+/// The path an entry of a tool names, together with its path relative to the
+/// tool's root (empty for the root itself).
+fn tool_path_with_rel<F: FsRead>(
     fs: &F,
     plan: &HomePlan,
     tool: &gripsack_manifest::names::ToolName,
     path: &ToolPath,
     state: &Path,
     workspace: &Path,
-) -> io::Result<PathBuf> {
+) -> io::Result<(PathBuf, String)> {
     let found = plan
         .tools
         .iter()
@@ -554,8 +583,8 @@ fn tool_path<F: FsRead>(
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("no tool `{tool}`")))?;
     let root = tool_root(found, state, workspace)?;
     match path {
-        ToolPath::Root => Ok(root),
-        ToolPath::Path(path) => Ok(root.join(path.as_str())),
+        ToolPath::Root => Ok((root, String::new())),
+        ToolPath::Path(path) => Ok((root.join(path.as_str()), path.as_str().to_owned())),
         ToolPath::Glob(glob) => {
             let mut reached = workspace::reach(fs, &root)?;
             let dir = reached
@@ -569,7 +598,7 @@ fn tool_path<F: FsRead>(
                 .filter(|path| home::matches(glob, path))
                 .collect();
             match matched.as_slice() {
-                [one] => Ok(root.join(one)),
+                [one] => Ok((root.join(one), (*one).clone())),
                 _ => Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     format!(
@@ -580,6 +609,19 @@ fn tool_path<F: FsRead>(
             }
         }
     }
+}
+
+/// The path an entry of a tool names: its root, an entry of it, or the one
+/// entry its glob matches.
+fn tool_path<F: FsRead>(
+    fs: &F,
+    plan: &HomePlan,
+    tool: &gripsack_manifest::names::ToolName,
+    path: &ToolPath,
+    state: &Path,
+    workspace: &Path,
+) -> io::Result<PathBuf> {
+    tool_path_with_rel(fs, plan, tool, path, state, workspace).map(|(full, _)| full)
 }
 
 /// The object a `{ tool }` link names: no live file equals it.
@@ -994,6 +1036,134 @@ fn entry<F: FsRead>(
     Ok(Some(body))
 }
 
+/// Expand a `{ tool = "NAME", as = "copy" }` entry into one or more ordinary
+/// `Mode::Copy` slots (`#711`): single file/symlink or recursively expanded
+/// directory tree with `exclude` filtering and case-fold clash detection (`E0129`).
+fn tool_copy_slots<F: FsRead>(
+    fs: &F,
+    plan: &HomePlan,
+    at: &DestinationPlan,
+    scan: &mut Scan<'_, F::Dir>,
+    state: &Path,
+    workspace: &Path,
+) -> Result<Vec<(Slot, Option<Publish>, ToolCopyOrigin)>, DeployError> {
+    let Content::Tool {
+        tool,
+        path,
+        exclude,
+    } = &at.content
+    else {
+        return Ok(Vec::new());
+    };
+    let dest_root = at.destination.as_str();
+    let (resolved, rel_base) =
+        tool_path_with_rel(fs, plan, tool, path, state, workspace).map_err(|error| {
+            DeployError::ToolCopySource {
+                tool: tool.to_string(),
+                why: error.to_string(),
+            }
+        })?;
+    let Some((dir, leaf_name, kind)) = located(fs, &resolved)? else {
+        return Err(DeployError::ToolCopySource {
+            tool: tool.to_string(),
+            why: format!("`{}` does not exist in tool `{tool}`", rel_base),
+        });
+    };
+
+    let stage_one = |source_path: &Path,
+                     dest: String,
+                     rel_in_tool: String,
+                     scan: &mut Scan<'_, F::Dir>|
+     -> Result<(Slot, Option<Publish>, ToolCopyOrigin), DeployError> {
+        let final_name = dest
+            .rsplit('/')
+            .next()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, dest.clone()))?;
+        let name = Name::new(final_name).map_err(io::Error::from)?;
+        let mut slot = Slot {
+            destination: dest,
+            mode: Mode::Copy,
+            object: Sha256::of(b""),
+            exec: false,
+            private: false,
+            displaced: None,
+            command: false,
+            source: None,
+            external_target: None,
+        };
+        let opened = open_source(fs, source_path, &mut scan.previous)?;
+        let copy_kind = match &opened {
+            Opened::Link(_) => ToolCopyKind::Symlink,
+            Opened::File {
+                executable: true, ..
+            } => ToolCopyKind::Executable,
+            Opened::File {
+                executable: false, ..
+            } => ToolCopyKind::File,
+        };
+        let body = entry(fs, opened, &name, &mut slot, &mut scan.payloads)?;
+        let publish = body.map(|body| Publish {
+            area: Area::Private,
+            name,
+            body,
+        });
+        let origin = ToolCopyOrigin {
+            kind: copy_kind,
+            source: rel_in_tool,
+            tool: tool.to_string(),
+        };
+        Ok((slot, publish, origin))
+    };
+
+    match kind {
+        ObjectKind::File | ObjectKind::Symlink => {
+            let one = stage_one(&resolved, dest_root.to_owned(), rel_base, scan)?;
+            Ok(vec![one])
+        }
+        ObjectKind::Dir => {
+            let sub_dir = fs.open_dir(&dir, &leaf_name)?;
+            let mut all = Vec::new();
+            files(fs, &sub_dir, "", &mut all)?;
+            all.sort();
+            let mut folded: BTreeMap<String, String> = BTreeMap::new();
+            let mut kept = Vec::new();
+            for below in all {
+                if home::is_excluded(exclude, &below) {
+                    continue;
+                }
+                let dest = format!("{dest_root}/{below}");
+                let key = dest.to_ascii_lowercase();
+                if let Some(previous) = folded.insert(key, below.clone()) {
+                    return Err(DeployError::ToolCopyClash {
+                        tool: tool.to_string(),
+                        first: previous,
+                        second: below,
+                    });
+                }
+                kept.push((below, dest));
+            }
+            if kept.is_empty() {
+                return Err(DeployError::ToolCopySource {
+                    tool: tool.to_string(),
+                    why: format!("`{dest_root}` matched no files in tool `{tool}`"),
+                });
+            }
+            let mut out = Vec::with_capacity(kept.len());
+            for (below, dest) in kept {
+                let source_path = resolved.join(&below);
+                let rel_in_tool = if rel_base.is_empty() {
+                    below
+                } else {
+                    format!("{rel_base}/{below}")
+                };
+                out.push(stage_one(&source_path, dest, rel_in_tool, scan)?);
+            }
+            Ok(out)
+        }
+        ObjectKind::Other => Err(DeployError::NotAFile(dest_root.to_owned())),
+    }
+}
+
 /// One destination of the plan, and what it publishes.
 fn destination<F: FsRead>(
     fs: &F,
@@ -1049,7 +1219,7 @@ fn destination<F: FsRead>(
             });
             return Ok((slot, publish));
         }
-        Content::Tool { tool, path } => tool_path(fs, plan, tool, path, state, workspace)?,
+        Content::Tool { tool, path, .. } => tool_path(fs, plan, tool, path, state, workspace)?,
         Content::External { target } => {
             external(&at.destination, target.as_str(), home, state)?;
             let publish = Publish {
@@ -1233,7 +1403,7 @@ pub fn planned<F: FsRead>(
     workspace: &Path,
 ) -> Result<Planned, DeployError> {
     let mut publish = Vec::new();
-    let generation = build(
+    let (generation, tool_copies) = build(
         fs,
         plan,
         state,
@@ -1244,6 +1414,7 @@ pub fn planned<F: FsRead>(
     Ok(Planned {
         generation,
         publish,
+        tool_copies,
     })
 }
 
@@ -1260,7 +1431,7 @@ pub fn preview_plan<F: FsRead>(
     workspace: &Path,
 ) -> Result<PreviewPlan, DeployError> {
     let mut aliases = CopyAliases::new();
-    let generation = build(
+    let (generation, tool_copies) = build(
         fs,
         plan,
         state,
@@ -1271,6 +1442,7 @@ pub fn preview_plan<F: FsRead>(
     Ok(PreviewPlan {
         generation,
         aliases,
+        tool_copies,
     })
 }
 
@@ -1281,13 +1453,25 @@ fn build<F: FsRead>(
     home: &Path,
     workspace: &Path,
     payloads: Payloads<'_>,
-) -> Result<Generation, DeployError> {
+) -> Result<(Generation, BTreeMap<String, ToolCopyOrigin>), DeployError> {
     let mut slots = Vec::new();
+    let mut tool_copies = BTreeMap::new();
     let mut scan = Scan {
         previous: None,
         payloads,
     };
     for at in &plan.destinations {
+        if matches!(at.content, Content::Tool { .. }) && at.mode == home::Mode::Copy {
+            let expanded = tool_copy_slots(fs, plan, at, &mut scan, state, workspace)?;
+            for (slot, object, origin) in expanded {
+                tool_copies.insert(slot.destination.clone(), origin);
+                slots.push(slot);
+                if let Payloads::Capture(publish) = &mut scan.payloads {
+                    publish.extend(object);
+                }
+            }
+            continue;
+        }
         let (slot, object) = destination(fs, plan, at, &mut scan, state, home, workspace)?;
         slots.push(slot);
         if let Payloads::Capture(publish) = &mut scan.payloads {
@@ -1416,36 +1600,39 @@ fn build<F: FsRead>(
             publish.push(script);
         }
     }
-    Ok(Generation {
-        format: generation::FORMAT,
-        env: plan.env.as_ref().map(ToString::to_string),
-        mirrors: plan
-            .mirrors
-            .iter()
-            .map(|(from, to)| (from.to_string(), to.to_string()))
-            .collect(),
-        tools: plan
-            .tools
-            .iter()
-            .map(|tool| {
-                (
-                    tool.name.to_string(),
-                    tool.tree.map(|tree| Sha256::from_bytes(*tree.as_bytes())),
-                )
-            })
-            .collect(),
-        vars: plan
-            .vars
-            .iter()
-            .map(|(name, value)| match value {
-                EnvValue::Literal(text) => (name.to_string(), text.clone(), false),
-                EnvValue::UnderHome(rest) => (name.to_string(), rest.clone(), true),
-            })
-            .collect(),
-        hooks,
-        bin: plan.bin.as_ref().map(ToString::to_string),
-        slots,
-    })
+    Ok((
+        Generation {
+            format: generation::FORMAT,
+            env: plan.env.as_ref().map(ToString::to_string),
+            mirrors: plan
+                .mirrors
+                .iter()
+                .map(|(from, to)| (from.to_string(), to.to_string()))
+                .collect(),
+            tools: plan
+                .tools
+                .iter()
+                .map(|tool| {
+                    (
+                        tool.name.to_string(),
+                        tool.tree.map(|tree| Sha256::from_bytes(*tree.as_bytes())),
+                    )
+                })
+                .collect(),
+            vars: plan
+                .vars
+                .iter()
+                .map(|(name, value)| match value {
+                    EnvValue::Literal(text) => (name.to_string(), text.clone(), false),
+                    EnvValue::UnderHome(rest) => (name.to_string(), rest.clone(), true),
+                })
+                .collect(),
+            hooks,
+            bin: plan.bin.as_ref().map(ToString::to_string),
+            slots,
+        },
+        tool_copies,
+    ))
 }
 
 // ---- observing and deciding ------------------------------------------------
@@ -1491,6 +1678,8 @@ pub struct Decided {
     /// whether it does. `action` is the one `apply` takes where it keeps
     /// none: files compared by their bytes.
     pub unprobed: bool,
+    /// Present for a destination copied out of a tool tree (`#711`).
+    pub tool_copy: Option<ToolCopyOrigin>,
 }
 
 /// What `grip plan` shows: every destination with its action, whether the
@@ -1665,7 +1854,14 @@ pub fn preview<F: FsRead>(
     home: &Path,
     planned: &Planned,
 ) -> Result<Preview, DeployError> {
-    compare(fs, state, home, &planned.generation, &copy_aliases(planned))
+    compare(
+        fs,
+        state,
+        home,
+        &planned.generation,
+        &copy_aliases(planned),
+        &planned.tool_copies,
+    )
 }
 
 impl PreviewPlan {
@@ -1680,7 +1876,14 @@ impl PreviewPlan {
         state: &Path,
         home: &Path,
     ) -> Result<Preview, DeployError> {
-        compare(fs, state, home, &self.generation, &self.aliases)
+        compare(
+            fs,
+            state,
+            home,
+            &self.generation,
+            &self.aliases,
+            &self.tool_copies,
+        )
     }
 }
 
@@ -1690,6 +1893,7 @@ fn compare<F: FsRead>(
     home: &Path,
     to: &Generation,
     aliases: &CopyAliases,
+    tool_copies: &BTreeMap<String, ToolCopyOrigin>,
 ) -> Result<Preview, DeployError> {
     let dirs = Directories::new(false);
     let (current, pending, generations, hooks_dir) = match workspace::reach(fs, state) {
@@ -1755,6 +1959,7 @@ fn compare<F: FsRead>(
             modes,
             action,
             unprobed: differs,
+            tool_copy: tool_copies.get(&staged.destination).cloned(),
         });
         slots.push(staged);
     }
@@ -1780,6 +1985,7 @@ fn compare<F: FsRead>(
                 modes: None,
                 action,
                 unprobed: differs,
+                tool_copy: None,
             });
         }
     }

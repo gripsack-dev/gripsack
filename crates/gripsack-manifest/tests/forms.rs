@@ -468,3 +468,86 @@ srv = { path = "srv", bin = [{ tsserver = { run = [{ tool = "rt", path = "bin/no
 "#,
     );
 }
+
+// claim: MAN-18
+#[test]
+fn tool_copy() {
+    use gripsack_manifest::model::{FileRule, ToolMode};
+    use gripsack_manifest::names::Destination;
+
+    let manifest = must_read(
+        r#"
+[tools]
+inter = { path = "fonts", bin = [] }
+
+[files]
+"~/.fonts/linked" = { tool = "inter", path = "otf" }
+"~/.fonts/explicit-link" = { tool = "inter", path = "otf", as = "link" }
+"~/.fonts/copied" = { tool = "inter", path = "otf", as = "copy", exclude = ["*.txt", "old/**"] }
+"#,
+    );
+    let check = |dest: &str| {
+        &manifest
+            .files()
+            .get(&Destination::new(dest).unwrap())
+            .unwrap()
+            .value
+    };
+    match check("~/.fonts/linked") {
+        FileRule::Tool { mode, exclude, .. } => {
+            assert_eq!(*mode, ToolMode::Link);
+            assert!(exclude.is_empty());
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    match check("~/.fonts/explicit-link") {
+        FileRule::Tool { mode, exclude, .. } => {
+            assert_eq!(*mode, ToolMode::Link);
+            assert!(exclude.is_empty());
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+    match check("~/.fonts/copied") {
+        FileRule::Tool { mode, exclude, .. } => {
+            assert_eq!(*mode, ToolMode::Copy);
+            assert_eq!(exclude.len(), 2);
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+
+    // `as = "block"`, other strings, non-strings -> E0103; `exclude` without `as = "copy"` -> E0102.
+    let cases: &[(&str, Code)] = &[
+        (
+            "[tools]\nt = \"path:p\"\n[files]\n\"~/.x\" = { tool = \"t\", as = \"block\" }\n",
+            Code::WrongType,
+        ),
+        (
+            "[tools]\nt = \"path:p\"\n[files]\n\"~/.x\" = { tool = \"t\", as = \"symlink\" }\n",
+            Code::WrongType,
+        ),
+        (
+            "[tools]\nt = \"path:p\"\n[files]\n\"~/.x\" = { tool = \"t\", as = true }\n",
+            Code::WrongType,
+        ),
+        (
+            "[tools]\nt = \"path:p\"\n[files]\n\"~/.x\" = { tool = \"t\", exclude = [\"*.txt\"] }\n",
+            Code::UnknownKey,
+        ),
+        (
+            "[tools]\nt = \"path:p\"\n[files]\n\"~/.x\" = { tool = \"t\", as = \"link\", exclude = [\"*.txt\"] }\n",
+            Code::UnknownKey,
+        ),
+    ];
+    let read_err = |text: &str| {
+        let mut sources = gripsack_manifest::diag::Sources::new();
+        let file = sources.add("gripsack.toml", text);
+        gripsack_manifest::read(file, text).expect_err("expected refusal")
+    };
+    for (input, expected) in cases {
+        let report = read_err(input);
+        assert!(
+            report.diagnostics().iter().any(|d| d.code == *expected),
+            "expected {expected:?} for:\n{input}\ngot: {report:?}"
+        );
+    }
+}

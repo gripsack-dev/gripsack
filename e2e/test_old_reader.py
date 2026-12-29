@@ -496,6 +496,32 @@ def shared_exclude_manifest(sandbox: Path) -> Dots:
     return dots
 
 
+def tool_copy_manifest(sandbox: Path) -> Dots:
+    dots = plain_home(sandbox)
+    dots.write("fonts/a.otf", "font-v1\n")
+    dots.manifest(
+        '[tools]\n'
+        'fonts = { path = "fonts", bin = [] }\n\n'
+        '[files]\n'
+        '"~/.x" = "link"\n'
+        '"~/.fonts" = { tool = "fonts", as = "copy" }\n'
+    )
+    assert grip("lock", cwd=dots.root).returncode == 0
+    result = grip("apply", "--yes", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
+    assert (dots.home / ".fonts/a.otf").read_text() == "font-v1\n"
+    return dots
+
+
+def _tool_copy_removed(dots: Dots) -> None:
+    dots.manifest('[tools]\n\n[files]\n"~/.x" = "link"\n')
+
+
+def _tool_copy_rolled_back(dots: Dots) -> None:
+    assert not (dots.home / ".fonts/a.otf").exists()
+    assert (dots.home / ".x").read_text() == "x\n"
+
+
 # claim: LOCK-22
 # claim: LOCK-24
 CASES = (
@@ -613,6 +639,16 @@ CASES = (
         Step(("check",), exit=2, code="E0106"),
         Step(("plan",), exit=2, code="E0106"),
         Step(("apply", "--yes"), exit=2, code="E0106"),
+    )),
+    Case("tool-copy", 711, tool_copy_manifest, (
+        Step(("check",), exit=2, code="E0102"),
+        Step(("plan",), exit=2, code="E0102"),
+        Step(("apply", "--yes"), exit=2, code="E0102"),
+        # Retained generation has ordinary format-1 copy slots: 1.0.4 reads status,
+        # checks doctor, and rolls back cleanly.
+        Step(("status",), before=_tool_copy_removed),
+        Step(("doctor",)),
+        Step(("rollback",), changes=True, after=_tool_copy_rolled_back),
     )),
 )
 

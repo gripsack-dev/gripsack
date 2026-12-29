@@ -80,7 +80,7 @@ fn rows(plan: &HomePlan) -> Vec<(String, Mode, String)> {
             let from = match &d.content {
                 Content::File { path, .. } => path.to_string(),
                 Content::WholeTree { path, .. } => format!("whole:{path}"),
-                Content::Tool { tool, path } => match path {
+                Content::Tool { tool, path, .. } => match path {
                     ToolPath::Root => format!("tool:{tool}"),
                     ToolPath::Path(path) => format!("tool:{tool}/{path}"),
                     ToolPath::Glob(glob) => format!("tool:{tool}/{glob}"),

@@ -2221,3 +2221,112 @@ fn whole_link_lifecycle_and_overlap_refusal() {
     );
     assert_eq!(current(&fs), Some(1));
 }
+
+// claim: DEP-55
+#[test]
+fn tool_copy_equals_workspace_copy() {
+    let fs = MemFs::new();
+
+    // Populate identical tree in workspace (`ws-fonts/`) and in a `path:` tool (`tool-fonts/`).
+    for root in ["ws-fonts", "tool-fonts/extras/otf"] {
+        write(
+            &fs,
+            &format!("{WORKSPACE}/{root}/Inter-Regular.otf"),
+            b"regular-font-bytes",
+            0o644,
+        );
+        write(
+            &fs,
+            &format!("{WORKSPACE}/{root}/sub/helper.sh"),
+            b"#!/bin/sh\necho hi\n",
+            0o755,
+        );
+        write(
+            &fs,
+            &format!("{WORKSPACE}/{root}/README.txt"),
+            b"excluded\n",
+            0o644,
+        );
+        let d = dir(&fs, &format!("{WORKSPACE}/{root}")).unwrap();
+        fs.symlink(&d, &name("current.otf"), Path::new("Inter-Regular.otf"))
+            .unwrap();
+    }
+
+    let ws_toml = r#"
+[files]
+"~/.fonts/inter" = { copy = "ws-fonts", exclude = ["*.txt"] }
+"#;
+    let tool_toml = r#"
+[tools]
+inter = { path = "tool-fonts", bin = [] }
+
+[files]
+"~/.fonts/inter" = { tool = "inter", path = "extras/otf", as = "copy", exclude = ["*.txt"] }
+"#;
+
+    let plan_of = |toml: &str, lock_toml: &str| {
+        let mut sources = gripsack_manifest::diag::Sources::new();
+        let mf = sources.add("gripsack.toml", toml);
+        let manifest = gripsack_manifest::read(mf, toml).expect("valid manifest");
+        let lf = sources.add("gripsack.lock", lock_toml);
+        let lock = gripsack_manifest::lock::read(lf, lock_toml).expect("valid lock");
+        let listing = stage::listing(&fs, Path::new(WORKSPACE), &manifest).unwrap();
+        let home_plan =
+            gripsack_manifest::home::home_plan(&manifest, &lock, None, &listing).unwrap();
+        stage::planned(
+            &fs,
+            &home_plan,
+            Path::new(STATE),
+            Path::new(HOME),
+            Path::new(WORKSPACE),
+        )
+    };
+
+    let ws_planned = plan_of(ws_toml, "version = 1\n").unwrap();
+    let mut sources = gripsack_manifest::diag::Sources::new();
+    let mf = sources.add("gripsack.toml", tool_toml);
+    let m_tool = gripsack_manifest::read(mf, tool_toml).unwrap();
+    let tool_name = gripsack_manifest::names::ToolName::new("inter").unwrap();
+    let spec = gripsack_manifest::spec::digest(
+        &m_tool,
+        &tool_name,
+        &m_tool.tool(&tool_name).unwrap().value,
+    );
+    let tool_lock = format!(
+        "version = 1\n\n[[tool]]\nname = \"inter\"\nsource = \"path:tool-fonts\"\nspec = \"{spec}\"\n\n[tool.linux-x86_64]\nbin = {{}}\n"
+    );
+    let tool_planned = plan_of(tool_toml, &tool_lock).unwrap();
+
+    // Slots and published objects match object for object!
+    assert_eq!(tool_planned.generation.slots, ws_planned.generation.slots);
+    assert_eq!(tool_planned.publish, ws_planned.publish);
+    assert_eq!(tool_planned.generation.slots.len(), 3);
+    // Provenance map records relative paths inside the tool tree for `plan --json`.
+    let reg = tool_planned
+        .tool_copies
+        .get("~/.fonts/inter/Inter-Regular.otf")
+        .expect("origin");
+    assert_eq!(reg.tool, "inter");
+    assert_eq!(reg.source, "extras/otf/Inter-Regular.otf");
+    assert_eq!(reg.kind, stage::ToolCopyKind::File);
+    let helper = tool_planned
+        .tool_copies
+        .get("~/.fonts/inter/sub/helper.sh")
+        .expect("helper origin");
+    assert_eq!(helper.kind, stage::ToolCopyKind::Executable);
+    let link = tool_planned
+        .tool_copies
+        .get("~/.fonts/inter/current.otf")
+        .expect("link origin");
+    assert_eq!(link.kind, stage::ToolCopyKind::Symlink);
+
+    // Intra-tree case clash in a copied tool directory is refused with E0129.
+    write(
+        &fs,
+        &format!("{WORKSPACE}/tool-fonts/extras/otf/inter-regular.otf"),
+        b"clash",
+        0o644,
+    );
+    let clash_err = plan_of(tool_toml, &tool_lock).unwrap_err();
+    assert_eq!(clash_err.code(), "E0129", "expected E0129, got {clash_err}");
+}
