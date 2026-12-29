@@ -31,6 +31,9 @@ pub(crate) struct Lower {
     declared: BTreeMap<String, Span>,
     /// Every `tool = "NAME"` of the file.
     references: Vec<Spanned<ToolName>>,
+    /// Every `tool = "NAME"` referenced by a launcher inside a tool (`#611`),
+    /// keyed by the declaring tool's name for per-environment scope checks.
+    launcher_refs: BTreeMap<String, Vec<Spanned<ToolName>>>,
     /// Where the destination of each `[files]` entry is written, by the span
     /// of the entry's value.
     destinations: BTreeMap<Span, Span>,
@@ -138,6 +141,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
         out: Vec::new(),
         declared: BTreeMap::new(),
         references: Vec::new(),
+        launcher_refs: BTreeMap::new(),
         destinations: BTreeMap::new(),
     };
     let l = &mut lower;
@@ -184,6 +188,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
         home,
     };
     check::references(l);
+    check::launcher_tools(l, &manifest);
     check::destinations(l, &manifest);
     check::hook_env_inputs(l, &manifest);
 

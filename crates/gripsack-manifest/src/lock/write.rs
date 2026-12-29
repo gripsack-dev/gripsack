@@ -5,7 +5,9 @@
 //! path (`LOCK-6`). A tool that still has the block it was read from is
 //! written from those bytes (`LOCK-7`, `LOCK-8`).
 
-use super::model::{Lock, LockedTool, PLATFORM, Package, Part, Platform};
+use super::model::{
+    Lock, LockedLaunch, LockedLaunchArg, LockedTool, PLATFORM, Package, Part, Platform,
+};
 use crate::model::Source;
 
 const HEADER: &str = "# gripsack.lock. Written by grip; do not edit.\nversion = 1\n";
@@ -172,6 +174,13 @@ fn platform(out: &mut String, platform: &Platform, solved: bool) {
         });
         line(out, "]");
     }
+    if !platform.launch.is_empty() {
+        out.push('\n');
+        line(out, &format!("[tool.{PLATFORM}.launch]"));
+        for (command, spec) in &platform.launch {
+            entry(out, &key(command.as_str()), &launcher(spec));
+        }
+    }
     // In ascending order of path, whatever order they were fetched in.
     let mut parts: Vec<&Part> = platform.parts.iter().collect();
     parts.sort_by(|a, b| a.path.cmp(&b.path));
@@ -183,6 +192,43 @@ fn platform(out: &mut String, platform: &Platform, solved: bool) {
         entry(out, "sha256", &quoted(&part.sha256.to_string()));
         entry(out, "strip", &part.strip.to_string());
     }
+}
+
+fn launcher(spec: &LockedLaunch) -> String {
+    let mut words = Vec::with_capacity(spec.args.len().saturating_add(1));
+    words.push(format!(
+        "{{ tool = {}, path = {} }}",
+        quoted(spec.program.tool.as_str()),
+        quoted(spec.program.path.as_str()),
+    ));
+    for arg in &spec.args {
+        let word = match arg {
+            LockedLaunchArg::Literal(text) => quoted(text),
+            LockedLaunchArg::Path { tool, path, prefix } => match prefix {
+                Some(prefix) if !prefix.is_empty() => format!(
+                    "{{ tool = {}, path = {}, prefix = {} }}",
+                    quoted(tool.as_str()),
+                    quoted(path.as_str()),
+                    quoted(prefix),
+                ),
+                Some(_) | None => format!(
+                    "{{ tool = {}, path = {} }}",
+                    quoted(tool.as_str()),
+                    quoted(path.as_str()),
+                ),
+            },
+            LockedLaunchArg::Home { path, prefix } => match prefix {
+                Some(prefix) if !prefix.is_empty() => format!(
+                    "{{ home = {}, prefix = {} }}",
+                    quoted(path.as_str()),
+                    quoted(prefix),
+                ),
+                Some(_) | None => format!("{{ home = {} }}", quoted(path.as_str())),
+            },
+        };
+        words.push(word);
+    }
+    format!("[{}]", words.join(", "))
 }
 
 fn package(package: &Package) -> String {

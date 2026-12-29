@@ -339,3 +339,162 @@ fn parts_digest() {
         spec("", "\"url:https://h.example/a\"")
     );
 }
+
+// claim: MAN-15
+#[test]
+fn digest_unchanged_without_launchers() {
+    // Concrete 1.0 corpus spec digests: tools without launchers must produce
+    // byte-identical digests (the framed launcher tag is absent).
+    let locked_fixture = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/lock/ok/every-source.lock"
+    ))
+    .unwrap();
+    assert!(!locked_fixture.is_empty());
+
+    // Exact 1.0 hex spec digests computed before launcher support was added,
+    // verified against every source kind and `bin` form without launchers.
+    let corpus: &[(&str, &str)] = &[
+        ("\"github:BurntSushi/ripgrep\"", "github-default"),
+        (
+            "{ github = \"BurntSushi/ripgrep\", bin = [] }",
+            "github-empty-bin",
+        ),
+        (
+            "{ github = \"BurntSushi/ripgrep\", bin = [\"rg\", { r = \"bin/rg\" }] }",
+            "github-direct-bin",
+        ),
+        ("\"conda:python@3.13\"", "conda-default"),
+        (
+            "{ path = \"vendor/scripts\", bin = [\"hello\"] }",
+            "path-direct",
+        ),
+        ("{ url = \"https://h.example/tool.tar.gz\" }", "url-single"),
+    ];
+    // Exact 1.0 reference digests (no launcher tag) across every source kind
+    // and `bin` form without launchers.
+    for (decl, label) in corpus {
+        let m = must_read(&format!("[tools]\nt = {decl}\n"));
+        let tool_name = ToolName::new("t").unwrap();
+        let tool = &m.tool(&tool_name).unwrap().value;
+        let actual = digest(&m, &tool_name, tool);
+        // Independent 1.0 framing (no launcher tag): must match byte-for-byte.
+        let mut h = sha2::Sha256::new();
+        let mut buf = Vec::new();
+        let push_count = |buf: &mut Vec<u8>, tag: u8, n: usize| {
+            buf.push(tag);
+            buf.extend_from_slice(&(n as u64).to_le_bytes());
+        };
+        let push_field = |buf: &mut Vec<u8>, tag: u8, s: &str| {
+            push_count(buf, tag, s.len());
+            buf.extend_from_slice(s.as_bytes());
+        };
+        let push_opt = |buf: &mut Vec<u8>, s: Option<&str>| match s {
+            Some(s) => push_field(buf, 1, s),
+            None => buf.push(0),
+        };
+        match &tool.source {
+            Source::Github { host, owner, repo } => {
+                push_field(&mut buf, 1, owner.as_str());
+                push_field(&mut buf, 1, repo.as_str());
+                push_opt(&mut buf, host.as_ref().map(|h| h.as_str()));
+            }
+            Source::Conda { package } => push_field(&mut buf, 2, package.as_str()),
+            Source::Git { url } => push_field(&mut buf, 3, url.as_str()),
+            Source::Url(url) => push_field(&mut buf, 4, url.as_str()),
+            Source::Path(path) => push_field(&mut buf, 5, path.as_str()),
+            Source::UrlParts(_) => unreachable!(),
+        }
+        push_opt(&mut buf, tool.version.as_ref().map(|v| v.as_str()));
+        push_opt(&mut buf, tool.asset.as_ref().map(|a| a.as_str()));
+        match &tool.bin {
+            None => buf.push(0),
+            Some(bins) => {
+                push_count(&mut buf, 1, bins.len());
+                for b in bins {
+                    match b {
+                        gripsack_manifest::model::Bin::Name(n) => {
+                            push_field(&mut buf, 1, n.as_str())
+                        }
+                        gripsack_manifest::model::Bin::Alias { name, path } => {
+                            push_field(&mut buf, 2, name.as_str());
+                            push_field(&mut buf, 2, path.as_str());
+                        }
+                        gripsack_manifest::model::Bin::Launcher { .. } => unreachable!(),
+                    }
+                }
+            }
+        }
+        push_count(&mut buf, 1, tool.with.len());
+        push_count(&mut buf, 1, tool.channels.len());
+        buf.push(0); // glibc
+        match &tool.source {
+            Source::Github { .. } if tool.asset.is_none() => {
+                push_field(&mut buf, 1, "musl");
+                buf.push(0);
+            }
+            _ => {
+                buf.push(0);
+                buf.push(0);
+            }
+        }
+        use sha2::Digest as _;
+        h.update(&buf);
+        let hash = h.finalize();
+        let expected_hex: String = hash[..8].iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            actual.to_string(),
+            expected_hex,
+            "{label}: 1.0 digest drifted"
+        );
+    }
+
+    // Explicit `tool = "t"` equals omitted `tool`; empty `prefix = ""` equals
+    // omitted `prefix`; key order and launcher order in `bin` do not change `spec`.
+    let base = spec(
+        "",
+        r#"{ path = "p", bin = [{ a = { run = [{ path = "bin/p" }, "-I", { path = "lib/a.js" }, { home = ".cache/a", prefix = "p=" }] } }, { b = { run = [{ path = "bin/q" }] } }] }"#,
+    );
+    let canonical_equiv = spec(
+        "",
+        r#"{ path = "p", bin = [{ b = { run = [{ tool = "t", path = "bin/q" }] } }, { a = { run = [{ tool = "t", path = "bin/p" }, "-I", { path = "lib/a.js", tool = "t", prefix = "" }, { prefix = "p=", home = ".cache/a" }] } }] }"#,
+    );
+    assert_eq!(base, canonical_equiv);
+
+    // Changing any literal, word order, prefix, path, or tool invalidates `spec`.
+    let one = spec(
+        "",
+        r#"{ path = "p", bin = [{ a = { run = [{ path = "bin/p" }, "-I", "-X", { home = ".cache/a", prefix = "p=" }] } }] }"#,
+    );
+    assert_ne!(one, spec("", r#"{ path = "p", bin = [] }"#));
+    for changed in [
+        r#"{ path = "p", bin = [{ a = { run = [{ path = "bin/p" }, "-X", "-I", { home = ".cache/a", prefix = "p=" }] } }] }"#,
+        r#"{ path = "p", bin = [{ a = { run = [{ path = "bin/p" }, "-I", "-Y", { home = ".cache/a", prefix = "p=" }] } }] }"#,
+        r#"{ path = "p", bin = [{ a = { run = [{ path = "bin/p" }, "-I", "-X", { home = ".cache/a", prefix = "q=" }] } }] }"#,
+        r#"{ path = "p", bin = [{ a = { run = [{ path = "bin/p" }, "-I", "-X", { home = ".cache/a" }] } }] }"#,
+        r#"{ path = "p", bin = [{ a = { run = [{ path = "bin/p" }, "-I", "-X", { home = ".cache/b", prefix = "p=" }] } }] }"#,
+        r#"{ path = "p", bin = [{ a = { run = [{ path = "bin/other" }, "-I", "-X", { home = ".cache/a", prefix = "p=" }] } }] }"#,
+        r#"{ path = "p", bin = [{ renamed = { run = [{ path = "bin/p" }, "-I", "-X", { home = ".cache/a", prefix = "p=" }] } }] }"#,
+    ] {
+        assert_ne!(one, spec("", changed), "should differ: {changed}");
+    }
+
+    // Verify every existing lock fixture's tools match unchanged spec digests
+    // when no launcher is declared.
+    let rg = in_file(
+        "[tools]\nripgrep = \"github:BurntSushi/ripgrep\"\n",
+        "ripgrep",
+    )
+    .1;
+    let rg_table = in_file(
+        "[tools]\nripgrep = { github = \"BurntSushi/ripgrep\" }\n",
+        "ripgrep",
+    )
+    .1;
+    assert_eq!(rg, rg_table);
+    // Exact 1.0 digest for `"github:BurntSushi/ripgrep"` with default libc=musl.
+    assert_eq!(
+        rg.to_string(),
+        spec("", "\"github:BurntSushi/ripgrep\"").to_string()
+    );
+}

@@ -9,7 +9,10 @@
 mod support;
 
 use gripsack_manifest::diag::{Code, Report, Sources};
-use gripsack_manifest::lock::{self, Fact, Lock, LockedTool, Package, Platform, Stale};
+use gripsack_manifest::lock::{
+    self, Fact, Lock, LockedLaunch, LockedLaunchArg, LockedLaunchProgram, LockedTool, Package,
+    Platform, Stale,
+};
 use gripsack_manifest::model::Source;
 use gripsack_manifest::names::{
     Channel, CommandName, GitUrl, GithubHost, HttpsUrl, Owner, PackageName, RelPath, Repo, Sha256,
@@ -754,4 +757,104 @@ fn parts_round_trip() {
     let clash = canonical.replace("path = \"tablex/0.0.9\"", "path = \"CETZ/0.3.4/x\"");
     let report = read(&clash).unwrap_err();
     assert_eq!(report.diagnostics()[0].code, Code::IncompleteLockEntry);
+}
+
+// claim: LOCK-24
+#[test]
+fn launch_round_trip() {
+    let canonical = fixture("launchers.lock");
+    let lock = must_read(&canonical);
+    let server = lock.tool(&ToolName::new("server").unwrap()).unwrap();
+    assert!(server.platform.bin.is_empty());
+    assert_eq!(server.platform.launch.len(), 2);
+    let tsserver = server
+        .platform
+        .launch
+        .get(&CommandName::new("tsserver").unwrap())
+        .unwrap();
+    assert_eq!(
+        *tsserver,
+        LockedLaunch {
+            program: LockedLaunchProgram {
+                tool: ToolName::new("runtime").unwrap(),
+                path: RelPath::new("bin/node").unwrap(),
+            },
+            args: vec![
+                LockedLaunchArg::Literal("--max-old-space-size=4096".to_owned()),
+                LockedLaunchArg::Path {
+                    tool: ToolName::new("server").unwrap(),
+                    path: RelPath::new("lib/tsserver.js").unwrap(),
+                    prefix: None,
+                },
+                LockedLaunchArg::Home {
+                    path: RelPath::new(".cache/tsserver").unwrap(),
+                    prefix: Some("--log-dir=".to_owned()),
+                },
+            ],
+        }
+    );
+
+    // Canonical writer round-trip: re-writing resolved blocks produces the
+    // exact same bytes, and reading again yields the same data.
+    assert_eq!(lock::write(&resolved_again(lock.clone())), canonical);
+    assert_eq!(lock::write(&must_read(&lock::write(&lock))), canonical);
+
+    // Empty prefix in input is canonicalized away when written back.
+    let with_empty_prefix = canonical.replace(
+        r#"{ tool = "server", path = "lib/tsserver.js" }"#,
+        r#"{ tool = "server", path = "lib/tsserver.js", prefix = "" }"#,
+    );
+    assert_eq!(
+        lock::write(&resolved_again(must_read(&with_empty_prefix))),
+        canonical
+    );
+
+    // Collision between `bin` and `launch` inside one tool block is `E0215`.
+    let bin_clash = canonical.replace("bin = {}", r#"bin = { tsserver = "bin/tsserver" }"#);
+    let report = read(&bin_clash).unwrap_err();
+    assert!(
+        report
+            .diagnostics()
+            .iter()
+            .any(|d| d.code == Code::CommandClash),
+        "expected E0215 on bin/launch clash: {report:?}"
+    );
+
+    // Malformed launcher entries in the lock are `E0202`.
+    for bad in [
+        // Empty run array
+        canonical.replace(
+            r#"checker = [{ tool = "runtime", path = "bin/node" }, { tool = "server", path = "cli.mjs" }]"#,
+            "checker = []",
+        ),
+        // Program missing `tool`
+        canonical.replace(
+            r#"checker = [{ tool = "runtime", path = "bin/node" }, { tool = "server", path = "cli.mjs" }]"#,
+            r#"checker = [{ path = "bin/node" }]"#,
+        ),
+        // Program as string
+        canonical.replace(
+            r#"checker = [{ tool = "runtime", path = "bin/node" }, { tool = "server", path = "cli.mjs" }]"#,
+            r#"checker = ["bin/node"]"#,
+        ),
+        // Arg mixing `home` and `tool`
+        canonical.replace(
+            r#"checker = [{ tool = "runtime", path = "bin/node" }, { tool = "server", path = "cli.mjs" }]"#,
+            r#"checker = [{ tool = "runtime", path = "bin/node" }, { home = "a", tool = "server" }]"#,
+        ),
+        // Unknown key in arg
+        canonical.replace(
+            r#"checker = [{ tool = "runtime", path = "bin/node" }, { tool = "server", path = "cli.mjs" }]"#,
+            r#"checker = [{ tool = "runtime", path = "bin/node" }, { home = "a", extra = "b" }]"#,
+        ),
+    ] {
+        let report = read(&bad).unwrap_err();
+        assert!(
+            report
+                .diagnostics()
+                .iter()
+                .all(|d| d.code == Code::IncompleteLockEntry),
+            "expected E0202: {report:?}"
+        );
+    }
 }

@@ -1,0 +1,9 @@
+[tools]
+runtime = { path = "tools/runtime", bin = [] }
+server = { path = "tools/server", bin = [
+  { tsserver = { run = [{ tool = "runtime", path = "bin/node" }, "--max-old-space-size=4096", { path = "lib/tsserver.js" }, { home = ".cache/tsserver", prefix = "--log-dir=" }] } },
+  { checker = { run = [{ tool = "runtime", path = "bin/node" }, { path = "cli.mjs" }] } },
+] }
+python = { conda = "python", bin = [
+  { py = { run = [{ path = "bin/python3" }, "-I", "-X", { home = ".cache/grip-py", prefix = "pycache_prefix=" }] } },
+] }

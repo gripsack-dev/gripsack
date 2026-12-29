@@ -6,8 +6,8 @@
 //! computed from the `Tool`, which has none of them.
 
 use crate::layers;
-use crate::model::{Bin, Libc, Manifest, Source, Tool};
-use crate::names::{Invalid, ToolName, hex};
+use crate::model::{Bin, LaunchArg, LaunchSpec, Libc, Manifest, Source, Tool};
+use crate::names::{CommandName, Invalid, ToolName, hex};
 use sha2::{Digest, Sha256};
 use std::fmt;
 
@@ -97,10 +97,15 @@ pub fn digest(m: &Manifest, name: &ToolName, tool: &Tool) -> SpecDigest {
     }
     frame.optional(tool.version.as_ref().map(|version| version.as_str()));
     frame.optional(tool.asset.as_ref().map(|asset| asset.as_str()));
+    let mut launchers: Vec<(&CommandName, &LaunchSpec)> = Vec::new();
     match &tool.bin {
         None => frame.absent(),
         Some(commands) => {
-            frame.count(1, commands.len());
+            let direct = commands
+                .iter()
+                .filter(|entry| !matches!(entry, Bin::Launcher { .. }))
+                .count();
+            frame.count(1, direct);
             for command in commands {
                 match command {
                     Bin::Name(name) => frame.field(1, name.as_str()),
@@ -108,6 +113,10 @@ pub fn digest(m: &Manifest, name: &ToolName, tool: &Tool) -> SpecDigest {
                         frame.field(2, name.as_str());
                         frame.field(2, path.as_str());
                     }
+                    Bin::Launcher {
+                        name: cmd_name,
+                        run,
+                    } => launchers.push((cmd_name, run)),
                 }
             }
         }
@@ -147,6 +156,36 @@ pub fn digest(m: &Manifest, name: &ToolName, tool: &Tool) -> SpecDigest {
         | Source::Path(_) => {
             frame.absent();
             frame.absent();
+        }
+    }
+
+    // Append the canonical launcher section ONLY when the tool declares
+    // launchers (#611), so tools without launchers keep byte-identical 1.0
+    // spec digests (`MAN-15`).
+    if !launchers.is_empty() {
+        launchers.sort_by_key(|(a, _)| *a);
+        frame.count(7, launchers.len());
+        for (cmd_name, run) in launchers {
+            frame.field(1, cmd_name.as_str());
+            let prog_tool = run.program.tool.as_ref().unwrap_or(name);
+            frame.field(1, prog_tool.as_str());
+            frame.field(1, run.program.path.as_str());
+            frame.count(1, run.args.len());
+            for arg in &run.args {
+                match arg {
+                    LaunchArg::Literal(text) => frame.field(1, text),
+                    LaunchArg::Path { tool, path, prefix } => {
+                        let arg_tool = tool.as_ref().unwrap_or(name);
+                        frame.field(2, arg_tool.as_str());
+                        frame.field(2, path.as_str());
+                        frame.optional(prefix.as_deref().filter(|p| !p.is_empty()));
+                    }
+                    LaunchArg::Home { path, prefix } => {
+                        frame.field(3, path.as_str());
+                        frame.optional(prefix.as_deref().filter(|p| !p.is_empty()));
+                    }
+                }
+            }
         }
     }
 

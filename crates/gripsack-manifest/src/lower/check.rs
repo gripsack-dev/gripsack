@@ -36,6 +36,53 @@ pub(super) fn references(l: &mut Lower) {
     }
 }
 
+/// `E0121`: a launcher in a tool references another tool that exists in the
+/// file but is not present in every environment that exposes the declaring
+/// tool (`#611`).
+pub(super) fn launcher_tools(l: &mut Lower, manifest: &Manifest) {
+    let mut reported: BTreeSet<(Span, String)> = BTreeSet::new();
+    let mut diagnostics: Vec<Diagnostic> = Vec::new();
+    let envs = std::iter::once(None).chain(manifest.environments.keys().map(Some));
+    for env in envs {
+        let env_label = env.map_or("default", |name| name.as_str());
+        let present: BTreeSet<&str> = layers::tools(manifest, env)
+            .into_iter()
+            .map(|supplied| supplied.key.as_str())
+            .collect();
+        for tool_name in &present {
+            let Some(refs) = l.launcher_refs.get(*tool_name) else {
+                continue;
+            };
+            for reference in refs {
+                let target = reference.value.as_str();
+                if !l.declared.contains_key(target) {
+                    // Already reported globally by `references`.
+                    continue;
+                }
+                if !present.contains(target)
+                    && reported.insert((reference.span, env_label.to_owned()))
+                {
+                    diagnostics.push(
+                        Diagnostic::new(
+                            Code::UnknownTool,
+                            format!(
+                                "launcher in `{tool_name}` references `{target}`, which is not in environment `{env_label}`"
+                            ),
+                        )
+                        .at(reference.span)
+                        .help(format!(
+                            "declare `{target}` in a layer included by `{env_label}`, or move `{tool_name}` into an environment that has `{target}`"
+                        )),
+                    );
+                }
+            }
+        }
+    }
+    for diagnostic in diagnostics {
+        l.report(diagnostic);
+    }
+}
+
 /// `E0129`: across the layers of one environment, two spellings of one
 /// destination that differ only in case. Within one table it is found when
 /// the table is lowered.

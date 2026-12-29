@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0215","severity":"error","message":"`fd` and `wrap` both expose the command `fd`","file":"gripsack.toml","start":57,"end":146,"line":3,"column":8,"notes":[],"help":"give the launcher another name in `wrap`, or rename the command in `fd`"}]}

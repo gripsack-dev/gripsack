@@ -1107,6 +1107,21 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         }
     }
 
+    fn launchers(&self) -> std::collections::BTreeMap<CommandName, lockfile::LockedLaunch> {
+        let mut launch = std::collections::BTreeMap::new();
+        if let Some(entries) = &self.tool.value.bin {
+            for entry in entries {
+                if let model::Bin::Launcher { name, run } = entry {
+                    launch.insert(
+                        name.clone(),
+                        lockfile::LockedLaunch::from_spec(self.name, run),
+                    );
+                }
+            }
+        }
+        launch
+    }
+
     fn platform(&self, url: Option<HttpsUrl>, asset_id: Option<u64>, done: &Published) -> Platform {
         Platform {
             url,
@@ -1115,6 +1130,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             tree: Some(manifest_digest(done.tree)),
             strip: done.sha256.and(u32::try_from(done.strip).ok()),
             bin: done.bin.clone(),
+            launch: self.launchers(),
             glibc: needed_glibc(&done.needs),
             host_libraries: done.needs.libraries.clone(),
             packages: Vec::new(),
@@ -1123,12 +1139,19 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     }
 
     fn line(&self, version: &str, detail: impl Into<String>, bin: &Commands) -> Line {
+        let mut commands: Vec<CommandName> = bin
+            .keys()
+            .cloned()
+            .chain(self.launchers().into_keys())
+            .collect();
+        commands.sort();
+        commands.dedup();
         Line {
             name: self.name.clone(),
             moved_from: None,
             version: version.to_owned(),
             detail: detail.into(),
-            commands: bin.keys().cloned().collect(),
+            commands,
             packages: PackageChanges::default(),
             parts: Vec::new(),
             warnings: Vec::new(),
@@ -2052,6 +2075,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         self.runnable(&needs)?;
         let platform = Platform {
             bin: bin.clone(),
+            launch: self.launchers(),
             glibc: needed_glibc(&needs),
             host_libraries: needs.libraries.clone(),
             ..Platform::default()
@@ -2139,6 +2163,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         .map_err(state)?;
         let mut platform = Platform {
             bin: bin.clone(),
+            launch: self.launchers(),
             glibc: Version::new(&format!("{}.{}", glibc.0, glibc.1)).ok(),
             ..Platform::default()
         };
@@ -2223,6 +2248,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                     ],
                 ),
                 model::Bin::Alias { name, path } => (name, vec![path.to_string()]),
+                model::Bin::Launcher { .. } => continue,
             };
             let mut found = None;
             for path in &looked {

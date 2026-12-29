@@ -4,7 +4,7 @@
 //! bytes again. It holds no clock, host name or absolute path, so none can
 //! enter the file (`LOCK-6`).
 
-use crate::model::Source;
+use crate::model::{LaunchArg, LaunchSpec, Source};
 use crate::names::{
     Channel, CommandName, HttpsUrl, RelPath, Sha256, ToolName, Version, VersionReq,
 };
@@ -124,6 +124,10 @@ pub struct Platform {
     pub strip: Option<u32>,
     /// Each command and the path of its program inside the tree.
     pub bin: BTreeMap<CommandName, RelPath>,
+    /// Command launchers (`[tool.linux-x86_64.launch]`, `#611`), sorted by
+    /// command name. Every tool-relative word carries its concrete tool name,
+    /// and empty prefixes are omitted.
+    pub launch: BTreeMap<CommandName, LockedLaunch>,
     /// The most glibc the tool needs; none for a static program.
     pub glibc: Option<Version>,
     /// The shared libraries the programs take from the host and not from the tree, by soname.
@@ -133,6 +137,76 @@ pub struct Platform {
     /// The parts of a `url:` tool made of parts (#633), in ascending order
     /// of path; empty for every other tool.
     pub parts: Vec<Part>,
+}
+
+/// One canonical launcher recipe in `[tool.linux-x86_64.launch]` (`#611`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockedLaunch {
+    /// Executable program word, with `tool` always explicit.
+    pub program: LockedLaunchProgram,
+    /// Fixed argument words, preserving declared order.
+    pub args: Vec<LockedLaunchArg>,
+}
+
+impl LockedLaunch {
+    /// Canonicalize a manifest [`LaunchSpec`] for the declaring tool `owner`:
+    /// every implicit self tool becomes `owner`, and empty prefixes are omitted.
+    pub fn from_spec(owner: &ToolName, spec: &LaunchSpec) -> Self {
+        Self {
+            program: LockedLaunchProgram {
+                tool: spec.program.tool.clone().unwrap_or_else(|| owner.clone()),
+                path: spec.program.path.clone(),
+            },
+            args: spec
+                .args
+                .iter()
+                .map(|arg| match arg {
+                    LaunchArg::Literal(text) => LockedLaunchArg::Literal(text.clone()),
+                    LaunchArg::Path { tool, path, prefix } => LockedLaunchArg::Path {
+                        tool: tool.clone().unwrap_or_else(|| owner.clone()),
+                        path: path.clone(),
+                        prefix: prefix.as_ref().filter(|p| !p.is_empty()).cloned(),
+                    },
+                    LaunchArg::Home { path, prefix } => LockedLaunchArg::Home {
+                        path: path.clone(),
+                        prefix: prefix.as_ref().filter(|p| !p.is_empty()).cloned(),
+                    },
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The executable program word of a locked launcher (`#611`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockedLaunchProgram {
+    /// Concrete tool supplying the program.
+    pub tool: ToolName,
+    /// Relative path inside `tool`'s tree.
+    pub path: RelPath,
+}
+
+/// One fixed argument word of a locked launcher (`#611`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LockedLaunchArg {
+    /// Literal argument string (no NUL).
+    Literal(String),
+    /// Path inside a concrete tool's tree, optionally prefixed.
+    Path {
+        /// Concrete tool supplying the file or directory.
+        tool: ToolName,
+        /// Relative path inside `tool`'s tree.
+        path: RelPath,
+        /// Non-empty literal prefix joined directly before the resolved path.
+        prefix: Option<String>,
+    },
+    /// Relative path joined to `$HOME` at launch, optionally prefixed.
+    Home {
+        /// Relative path under `HOME`.
+        path: RelPath,
+        /// Non-empty literal prefix joined directly before `$HOME/<path>`.
+        prefix: Option<String>,
+    },
 }
 
 /// One part of a `url:` tool made of parts: a download placed at `path` in

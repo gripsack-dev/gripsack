@@ -7,7 +7,7 @@
 
 use crate::diag::{Code, Diagnostic, Report, Spanned};
 use crate::layers::{self, Bound};
-use crate::lock::{Lock, LockedTool};
+use crate::lock::{Lock, LockedLaunch, LockedLaunchArg, LockedTool};
 use crate::model::{EnvValue, Manifest, Map, Source, Tool};
 use crate::names::{CommandName, EnvName, RelPath, Sha256, ToolName, VarName, Version};
 use crate::spec;
@@ -51,6 +51,18 @@ pub struct StorePath {
     pub tree: Option<Sha256>,
     /// The program's path inside the object.
     pub path: RelPath,
+}
+
+/// A resolved command launcher in an environment (`#611`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedLauncher {
+    /// The tool declaring this launcher in `bin`.
+    pub owner: ToolName,
+    /// The canonical recipe from `[tool.linux-x86_64.launch]`.
+    pub launch: LockedLaunch,
+    /// The resolved store tree (or `None` for a `path:` tool) for every tool
+    /// referenced by `launch.program` and `launch.args`.
+    pub trees: BTreeMap<ToolName, Option<Sha256>>,
 }
 
 /// The name of a prepared environment: SHA-256 over its sorted commands,
@@ -109,8 +121,10 @@ pub struct ResolvedEnv {
     pub name: Option<EnvName>,
     /// Its tools, ascending by name.
     pub tools: Vec<ResolvedTool>,
-    /// Every command of the environment and where its program is.
+    /// Every direct command of the environment and where its program is.
     pub commands: Map<CommandName, StorePath>,
+    /// Every command launcher of the environment (`#611`).
+    pub launchers: Map<CommandName, ResolvedLauncher>,
     /// Its variables as written: the later layer's value for each name.
     pub vars: Map<VarName, EnvValue>,
     /// What names the prepared environment.
@@ -182,7 +196,11 @@ fn frame(hash: &mut sha2::Sha256, tag: u8, bytes: &[u8]) {
     hash.update(bytes);
 }
 
-fn digest(commands: &Map<CommandName, StorePath>, vars: &Map<VarName, EnvValue>) -> EnvDigest {
+fn digest(
+    commands: &Map<CommandName, StorePath>,
+    launchers: &Map<CommandName, ResolvedLauncher>,
+    vars: &Map<VarName, EnvValue>,
+) -> EnvDigest {
     let mut hash = sha2::Sha256::new();
     hash.update(TAG);
     for (name, at) in commands.iter() {
@@ -198,6 +216,43 @@ fn digest(commands: &Map<CommandName, StorePath>, vars: &Map<VarName, EnvValue>)
         match value {
             EnvValue::Literal(text) => frame(&mut hash, b'l', text.as_bytes()),
             EnvValue::UnderHome(rest) => frame(&mut hash, b'h', rest.as_bytes()),
+        }
+    }
+    // Hash launchers ONLY when present so environments without launchers keep
+    // byte-identical 1.0 EnvDigests (#611).
+    if !launchers.is_empty() {
+        for (name, launcher) in launchers.iter() {
+            frame(&mut hash, b'L', name.as_str().as_bytes());
+            frame(&mut hash, b'o', launcher.owner.as_str().as_bytes());
+            let prog = &launcher.launch.program;
+            frame(&mut hash, b'P', prog.tool.as_str().as_bytes());
+            match launcher.trees.get(&prog.tool).copied().flatten() {
+                Some(tree) => frame(&mut hash, b't', tree.as_bytes()),
+                None => frame(&mut hash, b'n', prog.tool.as_str().as_bytes()),
+            }
+            frame(&mut hash, b'p', prog.path.as_str().as_bytes());
+            for arg in &launcher.launch.args {
+                match arg {
+                    LockedLaunchArg::Literal(text) => frame(&mut hash, b's', text.as_bytes()),
+                    LockedLaunchArg::Path { tool, path, prefix } => {
+                        frame(&mut hash, b'r', tool.as_str().as_bytes());
+                        match launcher.trees.get(tool).copied().flatten() {
+                            Some(tree) => frame(&mut hash, b't', tree.as_bytes()),
+                            None => frame(&mut hash, b'n', tool.as_str().as_bytes()),
+                        }
+                        frame(&mut hash, b'p', path.as_str().as_bytes());
+                        if let Some(prefix) = prefix {
+                            frame(&mut hash, b'x', prefix.as_bytes());
+                        }
+                    }
+                    LockedLaunchArg::Home { path, prefix } => {
+                        frame(&mut hash, b'h', path.as_str().as_bytes());
+                        if let Some(prefix) = prefix {
+                            frame(&mut hash, b'x', prefix.as_bytes());
+                        }
+                    }
+                }
+            }
         }
     }
     EnvDigest(hash.finalize().into())
@@ -371,21 +426,30 @@ fn stated_glibc(
 /// `E0215`: the command `command` of `second` is already `first`'s.
 fn clash(
     command: &CommandName,
-    path: &RelPath,
+    path: Option<&RelPath>,
     first: &Spanned<Tool>,
     first_name: &ToolName,
     second: &Spanned<Tool>,
     second_name: &ToolName,
 ) -> Diagnostic {
+    let help = match path {
+        Some(path) => format!(
+            "give one of them another name: `bin = [{{ NAME = \"{path}\" }}]` in `{second_name}`, or `bin = []` to expose none"
+        ),
+        None => format!(
+            "give the launcher another name in `{second_name}`, or rename the command in `{first_name}`"
+        ),
+    };
     Diagnostic::new(
         Code::CommandClash,
         format!("`{first_name}` and `{second_name}` both expose the command `{command}`"),
     )
     .at(second.span)
-    .label(first.span, format!("`{command}` is also a command of this tool"))
-    .help(format!(
-        "give one of them another name: `bin = [{{ NAME = \"{path}\" }}]` in `{second_name}`, or `bin = []` to expose none"
-    ))
+    .label(
+        first.span,
+        format!("`{command}` is also a command of this tool"),
+    )
+    .help(help)
 }
 
 /// The environment `env` (`None` is the default) with every fact about its
@@ -447,9 +511,14 @@ fn joined(
     {
         return Err(Report::one(no_such_environment(m, name)));
     }
+    enum CandidateKind<'a> {
+        Direct(&'a RelPath),
+        Launcher(&'a LockedLaunch),
+    }
+
     struct CommandCandidate<'a> {
         command: &'a CommandName,
-        path: &'a RelPath,
+        kind: CandidateKind<'a>,
         tool_name: &'a ToolName,
         tool: &'a Spanned<Tool>,
         tree: Option<Sha256>,
@@ -457,8 +526,9 @@ fn joined(
 
     let mut diagnostics = Vec::new();
     let mut tools = Vec::new();
-    // Every command exposed by tools of this environment, resolved through
-    // `gripsack_kernel::overlay::resolve_overlay` (`ENV-2`, `#511`).
+    let mut tool_trees: BTreeMap<&ToolName, Option<Sha256>> = BTreeMap::new();
+    // Every command (direct and launcher) exposed by tools of this environment,
+    // resolved through `gripsack_kernel::overlay::resolve_overlay_sorted` (`ENV-2`, `#511`, `#611`).
     let mut cmd_ids: BTreeMap<&str, u32> = BTreeMap::new();
     let mut cmd_candidates: Vec<CommandCandidate<'_>> = Vec::new();
     let mut cmd_claims: Vec<OverlayClaim> = Vec::new();
@@ -474,13 +544,33 @@ fn joined(
         diagnostics.extend(stated_glibc(m, name, tool, locked));
         diagnostics.extend(host.and_then(|host| host_check(name, tool, locked, host)));
         let tree = object_of(locked);
+        tool_trees.insert(name, tree);
         for (command, path) in &locked.platform.bin {
             let next_id = u32::try_from(cmd_ids.len()).unwrap_or(u32::MAX);
             let id = *cmd_ids.entry(command.as_str()).or_insert(next_id);
             let payload = u32::try_from(cmd_candidates.len()).unwrap_or(u32::MAX);
             cmd_candidates.push(CommandCandidate {
                 command,
-                path,
+                kind: CandidateKind::Direct(path),
+                tool_name: name,
+                tool,
+                tree,
+            });
+            cmd_claims.push(OverlayClaim {
+                path: vec![id],
+                case_key: vec![id],
+                layer: 0,
+                kind: EntryKind::Command,
+                payload,
+            });
+        }
+        for (command, launch) in &locked.platform.launch {
+            let next_id = u32::try_from(cmd_ids.len()).unwrap_or(u32::MAX);
+            let id = *cmd_ids.entry(command.as_str()).or_insert(next_id);
+            let payload = u32::try_from(cmd_candidates.len()).unwrap_or(u32::MAX);
+            cmd_candidates.push(CommandCandidate {
+                command,
+                kind: CandidateKind::Launcher(launch),
                 tool_name: name,
                 tool,
                 tree,
@@ -516,9 +606,13 @@ fn joined(
                         .ok()
                         .and_then(|i| cmd_candidates.get(i)),
                 ) {
+                    let second_path = match second_cand.kind {
+                        CandidateKind::Direct(path) => Some(path),
+                        CandidateKind::Launcher(_) => None,
+                    };
                     diagnostics.push(clash(
                         second_cand.command,
-                        second_cand.path,
+                        second_path,
                         first_cand.tool,
                         first_cand.tool_name,
                         second_cand.tool,
@@ -535,19 +629,65 @@ fn joined(
         }
     };
     let mut commands: Map<CommandName, StorePath> = Map::new();
+    let mut launchers: Map<CommandName, ResolvedLauncher> = Map::new();
     for entry in resolved_cmds {
         if let Some(cand) = usize::try_from(entry.payload)
             .ok()
             .and_then(|i| cmd_candidates.get(i))
         {
-            commands.insert(
-                cand.command.clone(),
-                StorePath {
-                    tool: cand.tool_name.clone(),
-                    tree: cand.tree,
-                    path: cand.path.clone(),
-                },
-            );
+            match cand.kind {
+                CandidateKind::Direct(path) => {
+                    commands.insert(
+                        cand.command.clone(),
+                        StorePath {
+                            tool: cand.tool_name.clone(),
+                            tree: cand.tree,
+                            path: path.clone(),
+                        },
+                    );
+                }
+                CandidateKind::Launcher(launch) => {
+                    let mut trees = BTreeMap::new();
+                    let mut missing_tool = false;
+                    let refs = std::iter::once(&launch.program.tool).chain(
+                        launch.args.iter().filter_map(|arg| match arg {
+                            LockedLaunchArg::Path { tool, .. } => Some(tool),
+                            LockedLaunchArg::Literal(_) | LockedLaunchArg::Home { .. } => None,
+                        }),
+                    );
+                    for ref_tool in refs {
+                        match tool_trees.get(ref_tool) {
+                            Some(ref_tree) => {
+                                trees.insert(ref_tool.clone(), *ref_tree);
+                            }
+                            None => {
+                                missing_tool = true;
+                                diagnostics.push(
+                                    Diagnostic::new(
+                                        Code::UnknownTool,
+                                        format!(
+                                            "launcher `{}` in `{}` references tool `{ref_tool}`, which is not in this environment",
+                                            cand.command, cand.tool_name
+                                        ),
+                                    )
+                                    .at(cand.tool.span)
+                                    .help("declare the referenced tool in this environment and re-lock"),
+                                );
+                            }
+                        }
+                    }
+                    if !missing_tool {
+                        launchers.insert(
+                            cand.command.clone(),
+                            ResolvedLauncher {
+                                owner: cand.tool_name.clone(),
+                                launch: launch.clone(),
+                                trees,
+                            },
+                        );
+                    }
+                }
+            }
         }
     }
     if let Some(report) = Report::new(diagnostics) {
@@ -557,11 +697,12 @@ fn joined(
     for supplied in layers::variables(m, env) {
         vars.insert(supplied.key.clone(), supplied.value.value.clone());
     }
-    let digest = digest(&commands, &vars);
+    let digest = digest(&commands, &launchers, &vars);
     Ok(ResolvedEnv {
         name: env.cloned(),
         tools,
         commands,
+        launchers,
         vars,
         digest,
     })
