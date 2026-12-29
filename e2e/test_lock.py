@@ -433,3 +433,68 @@ def test_url_parts(sandbox, github):
         result = github.run("check", cwd=dots)
         assert result.returncode == 2 and "error[E0129]" in result.stderr, result.stderr
 
+
+def test_update_check_reports_held_tools(sandbox, github):
+    """`update --check` reports github: tools held back by their manifest requirement (#799)."""
+    github.publish(Release("acme/editor", "editor", "1.2.3"))
+    github.publish(Release("acme/helper", "helper", "1.2.3"))
+    github.publish(Release("acme/series", "series", "2.0.0"))
+    api = project(
+        sandbox,
+        '[tools]\n'
+        'editor = "github:acme/editor@v1.2.3"\n'
+        'helper = "github:acme/helper@1.2"\n'
+        'series = "github:acme/series@2"\n',
+    )
+    assert github.run("lock", cwd=api).returncode == 0
+    locked_text = (api / "gripsack.lock").read_text()
+
+    # Exact tag held behind a newer stable release; pre-releases and later
+    # releases of an older series do not count as newer.
+    github.publish(Release("acme/editor", "editor", "2.0.0"))
+    github.publish(Release("acme/editor", "editor", "3.0.0-rc1", prerelease=True))
+    github.publish(Release("acme/series", "series", "1.2.5"))
+    github.publish(Release("acme/series", "series", "3.0.0-rc1", prerelease=True))
+
+    # Nothing moves: exit 0, yet `Held` is reported for `editor` only.
+    result = github.run("update", "--check", cwd=api)
+    assert (result.returncode, result.stdout) == (0, ""), result.stderr
+    assert result.stderr == "        Held editor v1.2.3 (newest v2.0.0; the file says @v1.2.3)\n"
+    assert (api / "gripsack.lock").read_text() == locked_text
+
+    doc = json.loads(github.run("update", "--check", "--json", cwd=api).stdout)
+    assert doc["update"]["changed"] is False
+    assert doc["update"]["held"] == [
+        {"name": "editor", "version": "v1.2.3", "newest": "v2.0.0", "requirement": "v1.2.3"},
+    ]
+
+    # Numeric prefix can move within 1.2 AND is still held behind 2.0.0.
+    github.publish(Release("acme/helper", "helper", "1.2.4"))
+    github.publish(Release("acme/helper", "helper", "2.0.0"))
+    github.publish(Release("acme/helper", "helper", "4.0.0-rc1", prerelease=True))
+
+    result = github.run("update", "--check", cwd=api)
+    assert (result.returncode, result.stdout) == (1, ""), result.stderr
+    assert result.stderr == (
+        "Would update helper v1.2.3 → v1.2.4\n"
+        "        Held editor v1.2.3 (newest v2.0.0; the file says @v1.2.3)\n"
+        "        Held helper v1.2.4 (newest v2.0.0; the file says @1.2)\n"
+    )
+    assert (api / "gripsack.lock").read_text() == locked_text
+
+    json_res = github.run("update", "--check", "--json", cwd=api)
+    assert json_res.returncode == 1 and json_res.stderr == ""
+    doc = json.loads(json_res.stdout)
+    assert doc["update"]["changed"] is True
+    assert doc["update"]["held"] == [
+        {"name": "editor", "version": "v1.2.3", "newest": "v2.0.0", "requirement": "v1.2.3"},
+        {"name": "helper", "version": "v1.2.4", "newest": "v2.0.0", "requirement": "1.2"},
+    ]
+
+    # A failed lookup exits 2 with E0305 and never reads as "nothing newer".
+    github.response_headers[API, "/repos/acme/editor/releases?per_page=100&page=1"] = (500, {})
+    failed = github.run("update", "--check", cwd=api)
+    assert failed.returncode == 2
+    assert "error[E0305]" in failed.stderr
+    assert (api / "gripsack.lock").read_text() == locked_text
+

@@ -150,6 +150,32 @@ pub(crate) fn line(resolved: &Line, palette: Palette, would: bool) -> Option<Str
     Some(text)
 }
 
+/// One `Held` line per `github:` tool held behind a newer eligible release
+/// (`#799`), ordered by tool name.
+fn held_lines(outcome: &Outcome, palette: Palette) -> String {
+    let mut items: Vec<&Line> = outcome
+        .resolved
+        .iter()
+        .filter(|item| item.held.is_some())
+        .collect();
+    items.sort_by(|a, b| a.name.cmp(&b.name));
+    let mut text = String::new();
+    for item in items {
+        let Some(held) = &item.held else {
+            continue;
+        };
+        text.push_str(&format!(
+            "{} {} {} (newest {}; the file says @{})\n",
+            palette.warn(&format!("{:>12}", "Held")),
+            palette.bold(item.name.as_str()),
+            short(&item.version),
+            short(&held.newest),
+            held.requirement,
+        ));
+    }
+    text
+}
+
 /// What the driver did, or under `--check` would do, as lines.
 fn outcome_lines(outcome: &Outcome, palette: Palette, would: bool, streamed: bool) -> String {
     let mut text = if streamed {
@@ -377,7 +403,7 @@ fn lock_pending_json(check: bool, pending: &[(String, Action)]) -> String {
         .collect();
     let changed = !rows.is_empty();
     format!(
-        "{{\"format\":1,\"check\":{check},\"changed\":{changed},\"tools\":[{}],\"dropped\":[{}],\"changed_environments\":[]}}",
+        "{{\"format\":1,\"check\":{check},\"changed\":{changed},\"tools\":[{}],\"dropped\":[{}],\"held\":[],\"changed_environments\":[]}}",
         tools.join(","),
         dropped.join(","),
     )
@@ -386,6 +412,19 @@ fn lock_pending_json(check: bool, pending: &[(String, Action)]) -> String {
 fn lock_outcome_json(check: bool, outcome: &Outcome) -> String {
     let mut resolved: Vec<&Line> = outcome.resolved.iter().collect();
     resolved.sort_by(|a, b| a.name.cmp(&b.name));
+    let held: Vec<String> = resolved
+        .iter()
+        .filter_map(|item| {
+            let held = item.held.as_ref()?;
+            Some(format!(
+                "{{\"name\":{},\"version\":{},\"newest\":{},\"requirement\":{}}}",
+                render::quoted(item.name.as_str()),
+                render::quoted(&item.version),
+                render::quoted(&held.newest),
+                render::quoted(&held.requirement),
+            ))
+        })
+        .collect();
     let tools: Vec<String> = resolved
         .into_iter()
         .map(|item| {
@@ -471,10 +510,11 @@ fn lock_outcome_json(check: bool, outcome: &Outcome) -> String {
         .map(|name| render::quoted(name))
         .collect();
     format!(
-        "{{\"format\":1,\"check\":{check},\"changed\":{},\"tools\":[{}],\"dropped\":[{}],\"changed_environments\":[{}]}}",
+        "{{\"format\":1,\"check\":{check},\"changed\":{},\"tools\":[{}],\"dropped\":[{}],\"held\":[{}],\"changed_environments\":[{}]}}",
         outcome.changed,
         tools.join(","),
         dropped.join(","),
+        held.join(","),
         changed_envs.join(","),
     )
 }
@@ -538,6 +578,9 @@ pub(super) fn lock<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         out.member(key, lock_outcome_json(check, &outcome));
     } else {
         out.say(&outcome_lines(&outcome, palette, check, out.live_tools));
+        if check && matches!(asked, Asked::Update(_)) {
+            out.say(&held_lines(&outcome, palette));
+        }
     }
     out.diagnostics(&warnings(&outcome));
     Ok(if check && outcome.changed {
