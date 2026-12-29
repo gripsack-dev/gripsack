@@ -17,20 +17,292 @@ open Classical
 open Gripsack.Kernel.Deploy
 open Gripsack.Kernel.Converge
 
-/-- Every turn produced by `converge.turns` matches `EntryOf` on both manifests,
-    and when both manifests are valid, every destination in either manifest
-    appears in the work list (`DEP-5`). -/
-theorem turns_spec (f t : deploy.Manifest) (hf : ValidManifest f) (ht : ValidManifest t) :
-    converge.turns f t ⦃ out =>
+private theorem entryOf_some_at (m : deploy.Manifest) (hm : (Dests m).Nodup)
+    {j : Nat} (hj : j < m.slots.val.length) :
+    EntryOf m m.slots.val[j].dest = some m.slots.val[j].entry := by
+  have hmem : m.slots.val[j].dest ∈ Dests m :=
+    List.mem_map.mpr ⟨m.slots.val[j], List.getElem_mem hj, rfl⟩
+  have hne : EntryOf m m.slots.val[j].dest ≠ none := fun hn =>
+    ((entryOf_none_iff m _).mp hn) hmem
+  cases he : EntryOf m m.slots.val[j].dest with
+  | none => exact absurd he hne
+  | some e =>
+    have hspec := (Kernel.spec_exists_ok (Kernel.Deploy.Manifest.entry_spec m m.slots.val[j].dest)).choose_spec.2.2 e he
+    obtain ⟨k, hk, hkeq⟩ := List.getElem_of_mem hspec
+    have hdest : m.slots.val[k].dest = m.slots.val[j].dest := by rw [hkeq]
+    have hkj : k = j := by
+      have hnd := List.pairwise_iff_getElem.mp hm
+      by_contra hne_kj
+      rcases Nat.lt_or_gt_of_ne hne_kj with hlt | hgt
+      · exact hnd k j (by simpa [Dests] using hk) (by simpa [Dests] using hj) hlt (by simpa [Dests] using hdest)
+      · exact hnd j k (by simpa [Dests] using hj) (by simpa [Dests] using hk) hgt (by simpa [Dests] using hdest.symm)
+    subst hkj
+    have : e = m.slots.val[k].entry := by rw [hkeq]
+    rw [this]
+
+private theorem turns_sorted_spec (f t : deploy.Manifest)
+    (hf : ValidManifest f) (ht : ValidManifest t)
+    (haf : Ascending f.slots.val) (hat : Ascending t.slots.val) :
+    converge.turns_sorted (alloc.vec.Vec.deref f.slots) (alloc.vec.Vec.deref t.slots) ⦃ out =>
       (∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest) ∧
       (out.val.map (·.dest)).Nodup ∧
       (∀ d, EntryOf f d ≠ none ∨ EntryOf t d ≠ none → ∃ turn ∈ out.val, turn.dest = d) ⦄ := by
   have hroom : f.slots.val.length + t.slots.val.length ≤ Usize.max := by
     obtain ⟨_, hf2⟩ := hf; obtain ⟨_, ht2⟩ := ht; omega
-  unfold converge.turns
+  unfold converge.turns_sorted
+  have h0 : converge.turns_sorted_loop0 (alloc.vec.Vec.deref f.slots) (alloc.vec.Vec.deref t.slots)
+      (alloc.vec.Vec.new converge.Turn) 0#usize 0#usize ⦃ out =>
+        out.val.map (·.dest) = Removed f t ∧
+        ∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest ⦄ := by
+    unfold converge.turns_sorted_loop0
+    apply loop.spec_decr_nat
+      (fun s : alloc.vec.Vec converge.Turn × Usize × Usize => f.slots.val.length - s.2.1.val)
+      (fun s : alloc.vec.Vec converge.Turn × Usize × Usize =>
+        s.2.1.val ≤ f.slots.val.length ∧ s.2.2.val ≤ t.slots.val.length ∧
+        s.1.val.length ≤ s.2.1.val ∧
+        s.1.val.map (·.dest) = ((f.slots.val.take s.2.1.val).filter (fun x => decide (x.dest ∉ Dests t))).map (·.dest) ∧
+        (∀ turn ∈ s.1.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest) ∧
+        (∀ k (hk : k < t.slots.val.length), k < s.2.2.val →
+          ∀ (hi : s.2.1.val < f.slots.val.length), t.slots.val[k].dest.index.val < f.slots.val[s.2.1.val].dest.index.val))
+    · rintro ⟨out, i, j⟩ ⟨hi, hj, hlen, hmap, hent, hjpre⟩
+      dsimp only at hi hj hlen hmap hent hjpre
+      unfold converge.turns_sorted_loop0.body
+      dsimp only
+      have hfl : (alloc.vec.Vec.deref f.slots).len.val = f.slots.val.length := by simp
+      have htl : (alloc.vec.Vec.deref t.slots).len.val = t.slots.val.length := by simp
+      by_cases hlt : i < (alloc.vec.Vec.deref f.slots).len
+      · simp only [hlt, ↓reduceIte]
+        have hlt' : i.val < f.slots.val.length := by scalar_tac
+        step as ⟨ s, hs ⟩
+        step as ⟨ v, hv ⟩
+        have hs' : s = f.slots.val[i.val] := by simpa [deref_val] using hs
+        have hpre_i : ∀ k (hk : k < (alloc.vec.Vec.deref t.slots).val.length), k < j.val →
+            (alloc.vec.Vec.deref t.slots).val[k].dest.index.val < v.val := by
+          intro k hk hkj
+          simp only [deref_val] at hk ⊢
+          rw [hv, hs']
+          exact hjpre k hk hkj hlt'
+        apply WP.spec_bind (advance_slot_index_spec (alloc.vec.Vec.deref t.slots) j v (by simpa using hj) hpre_i)
+        intro j1 ⟨hj_le, hj1_len, hbefore1, hat1⟩
+        simp only [deref_val] at hj1_len hbefore1 hat1
+        have hbefore_d : ∀ k (hk : k < t.slots.val.length), k < j1.val →
+            t.slots.val[k].dest.index.val < s.dest.index.val := by
+          intro k hk hkj; rw [← hv]; exact hbefore1 k hk hkj
+        have hat_d : ∀ (h : j1.val < t.slots.val.length),
+            s.dest.index.val ≤ t.slots.val[j1.val].dest.index.val := by
+          intro h; rw [← hv]; exact hat1 h
+        have hmem_iff := ascending_mem_iff_at hat hj1_len s.dest hbefore_d hat_d
+        have habs_step :
+            (if j1 < (alloc.vec.Vec.deref t.slots).len then
+              do
+              let s1 ← Slice.index_usize (alloc.vec.Vec.deref t.slots) j1
+              let b ← ids.DestId.same s1.dest s.dest
+              ok (!b)
+            else ok true) ⦃ absent => absent = true ↔ s.dest ∉ Dests t ⦄ := by
+          by_cases hj1lt : j1 < (alloc.vec.Vec.deref t.slots).len
+          · simp only [hj1lt, ↓reduceIte]
+            have hj1lt' : j1.val < t.slots.val.length := by scalar_tac
+            step as ⟨ s1, hs1 ⟩
+            step as ⟨ b, hb ⟩
+            simp only [WP.spec_ok, Bool.not_eq_true', Dests]
+            rw [hmem_iff]
+            have hs1' : s1 = t.slots.val[j1.val] := by simpa [deref_val] using hs1
+            constructor
+            · rintro hbf ⟨_, hdest⟩
+              have hbtrue : b = true := hb.mpr (by rw [hs1', hdest])
+              rw [hbtrue] at hbf; cases hbf
+            · intro hnot
+              cases hbval : b with
+              | false => rfl
+              | true =>
+                exfalso; apply hnot
+                exact ⟨hj1lt', by rw [← hs1']; exact hb.mp hbval⟩
+          · simp only [hj1lt, ↓reduceIte, WP.spec_ok, true_iff, Dests]
+            have hge : t.slots.val.length ≤ j1.val := by scalar_tac
+            rw [hmem_iff]
+            rintro ⟨h, _⟩; omega
+        apply WP.spec_bind habs_step
+        intro absent habs
+        have hroom' : out.val.length < Usize.max := by scalar_tac
+        let newTurn : converge.Turn := { dest := s.dest, «from» := some s.entry, «to» := none }
+        have hpush_step :
+            (if absent = true then alloc.vec.Vec.push out newTurn else ok out) ⦃ out1 =>
+              out1.val.length ≤ i.val + 1 ∧
+              out1.val.map (·.dest) = ((f.slots.val.take (i.val + 1)).filter (fun x => decide (x.dest ∉ Dests t))).map (·.dest) ∧
+              ∀ turn ∈ out1.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest ⦄ := by
+          by_cases ha : absent = true
+          · simp only [ha, ↓reduceIte]
+            step as ⟨ out1, hout1 ⟩
+            have hnot : s.dest ∉ Dests t := habs.mp ha
+            refine ⟨by rw [hout1]; simp; omega, ?_, ?_⟩
+            · rw [hout1, List.map_append, hmap, List.take_succ_eq_append_getElem hlt',
+                List.filter_append, List.map_append]
+              have hnot' : f.slots.val[i.val].dest ∉ Dests t := by rw [← hs']; exact hnot
+              simp [hnot', hs', newTurn]
+            · intro turn hturn
+              rw [hout1, List.mem_append, List.mem_singleton] at hturn
+              rcases hturn with hturn | rfl
+              · exact hent turn hturn
+              · refine ⟨?_, ?_⟩
+                · dsimp only [newTurn]; rw [hs']; exact (entryOf_some_at f hf.1 hlt').symm
+                · dsimp only [newTurn]; exact ((entryOf_none_iff t s.dest).mpr hnot).symm
+          · simp only [ha, ↓reduceIte]
+            exact (WP.spec_ok _).mpr ⟨by omega, by
+              rw [hmap, List.take_succ_eq_append_getElem hlt', List.filter_append, List.map_append]
+              have hin : f.slots.val[i.val].dest ∈ Dests t := by
+                by_contra hn; exact ha (habs.mpr (by rw [hs']; exact hn))
+              simp [hin], hent⟩
+        apply WP.spec_bind hpush_step
+        intro out1 ⟨hlen1, hmap1, hent1⟩
+        step as ⟨ i4, hi4 ⟩
+        have hi4v : i4.val = i.val + 1 := by scalar_tac
+        refine ⟨by omega, hj1_len, by omega, by rw [hi4v]; exact hmap1, hent1, ?_, by omega⟩
+        intro k hk hkj hi'
+        have hlt_s : f.slots.val[i.val].dest.index.val < f.slots.val[i4.val].dest.index.val :=
+          ascending_lt haf hlt' hi' (by omega)
+        rw [hs'] at hbefore_d
+        exact Nat.lt_trans (hbefore_d k hk hkj) hlt_s
+      · simp only [hlt, ↓reduceIte, WP.spec_ok]
+        have heq : i.val = f.slots.val.length := by scalar_tac
+        rw [heq, List.take_length] at hmap
+        exact ⟨by simpa [Removed] using hmap, hent⟩
+    · exact ⟨Nat.zero_le _, Nat.zero_le _, by simp, by simp, by simp, fun _ _ h _ => by simp at h⟩
+  apply WP.spec_bind h0
+  rintro out0 ⟨hmap0, hent0⟩
+  have hlen0 : out0.val.length ≤ f.slots.val.length := by
+    have := congrArg List.length hmap0
+    simp only [List.length_map, Removed] at this
+    rw [this]; exact List.length_filter_le _ _
+  have h1 : converge.turns_sorted_loop1 (alloc.vec.Vec.deref f.slots) (alloc.vec.Vec.deref t.slots)
+      out0 0#usize 0#usize ⦃ out =>
+        out.val.map (·.dest) = Removed f t ++ Dests t ∧
+        ∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest ⦄ := by
+    unfold converge.turns_sorted_loop1
+    apply loop.spec_decr_nat
+      (fun s : alloc.vec.Vec converge.Turn × Usize × Usize => t.slots.val.length - s.2.2.val)
+      (fun s : alloc.vec.Vec converge.Turn × Usize × Usize =>
+        s.2.1.val ≤ f.slots.val.length ∧ s.2.2.val ≤ t.slots.val.length ∧
+        s.1.val.length ≤ out0.val.length + s.2.2.val ∧
+        s.1.val.map (·.dest) = Removed f t ++ (t.slots.val.take s.2.2.val).map (·.dest) ∧
+        (∀ turn ∈ s.1.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest) ∧
+        (∀ k (hk : k < f.slots.val.length), k < s.2.1.val →
+          ∀ (htj : s.2.2.val < t.slots.val.length), f.slots.val[k].dest.index.val < t.slots.val[s.2.2.val].dest.index.val))
+    · rintro ⟨out, fi, tj⟩ ⟨hfi, htj, hlen, hmap, hent, hfpre⟩
+      dsimp only at hfi htj hlen hmap hent hfpre
+      unfold converge.turns_sorted_loop1.body
+      dsimp only
+      have hfl : (alloc.vec.Vec.deref f.slots).len.val = f.slots.val.length := by simp
+      have htl : (alloc.vec.Vec.deref t.slots).len.val = t.slots.val.length := by simp
+      by_cases hlt : tj < (alloc.vec.Vec.deref t.slots).len
+      · simp only [hlt, ↓reduceIte]
+        have hlt' : tj.val < t.slots.val.length := by scalar_tac
+        step as ⟨ s, hs ⟩
+        step as ⟨ v, hv ⟩
+        have hs' : s = t.slots.val[tj.val] := by simpa [deref_val] using hs
+        have hpre_tj : ∀ k (hk : k < (alloc.vec.Vec.deref f.slots).val.length), k < fi.val →
+            (alloc.vec.Vec.deref f.slots).val[k].dest.index.val < v.val := by
+          intro k hk hkfi
+          simp only [deref_val] at hk ⊢
+          rw [hv, hs']
+          exact hfpre k hk hkfi hlt'
+        apply WP.spec_bind (advance_slot_index_spec (alloc.vec.Vec.deref f.slots) fi v (by simpa using hfi) hpre_tj)
+        intro fi1 ⟨hfi_le, hfi1_len, hbefore1, hat1⟩
+        simp only [deref_val] at hfi1_len hbefore1 hat1
+        have hbefore_d : ∀ k (hk : k < f.slots.val.length), k < fi1.val →
+            f.slots.val[k].dest.index.val < s.dest.index.val := by
+          intro k hk hkf; rw [← hv]; exact hbefore1 k hk hkf
+        have hat_d : ∀ (h : fi1.val < f.slots.val.length),
+            s.dest.index.val ≤ f.slots.val[fi1.val].dest.index.val := by
+          intro h; rw [← hv]; exact hat1 h
+        have hmem_iff := ascending_mem_iff_at haf hfi1_len s.dest hbefore_d hat_d
+        have hfe_step :
+            (if fi1 < (alloc.vec.Vec.deref f.slots).len then
+              do
+              let s1 ← Slice.index_usize (alloc.vec.Vec.deref f.slots) fi1
+              let b ← ids.DestId.same s1.dest s.dest
+              if b then ok (some s1.entry) else ok none
+            else ok none) ⦃ fe => fe = EntryOf f s.dest ⦄ := by
+          by_cases hfi1lt : fi1 < (alloc.vec.Vec.deref f.slots).len
+          · simp only [hfi1lt, ↓reduceIte]
+            have hfi1lt' : fi1.val < f.slots.val.length := by scalar_tac
+            step as ⟨ s1, hs1 ⟩
+            step as ⟨ b, hb ⟩
+            have hs1' : s1 = f.slots.val[fi1.val] := by simpa [deref_val] using hs1
+            by_cases hbt : b = true
+            · simp only [hbt, ↓reduceIte, WP.spec_ok]
+              have hdeq : f.slots.val[fi1.val].dest = s.dest := by rw [← hs1']; exact hb.mp hbt
+              rw [hs1', ← hdeq]
+              exact (entryOf_some_at f hf.1 hfi1lt').symm
+            · simp only [hbt, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+              have hnot : s.dest ∉ Dests f := by
+                rw [Dests, hmem_iff]
+                rintro ⟨_, hdeq⟩
+                exact hbt (hb.mpr (by rw [hs1', hdeq]))
+              exact ((entryOf_none_iff f s.dest).mpr hnot).symm
+          · simp only [hfi1lt, ↓reduceIte, WP.spec_ok]
+            have hge : f.slots.val.length ≤ fi1.val := by scalar_tac
+            have hnot : s.dest ∉ Dests f := by
+              rw [Dests, hmem_iff]
+              rintro ⟨h, _⟩; omega
+            exact ((entryOf_none_iff f s.dest).mpr hnot).symm
+        apply WP.spec_bind hfe_step
+        intro fe hfe
+        have hroom' : out.val.length < Usize.max := by scalar_tac
+        step as ⟨ out1, hout1 ⟩
+        step as ⟨ tj1, htj1 ⟩
+        have htj1v : tj1.val = tj.val + 1 := by scalar_tac
+        refine ⟨hfi1_len, by omega, by rw [hout1]; simp; omega, ?_, ?_, ?_, by omega⟩
+        · rw [hout1, List.map_append, hmap, htj1v, List.take_succ_eq_append_getElem hlt',
+            List.map_append, List.append_assoc, hs']
+          simp
+        · intro turn hturn
+          rw [hout1, List.mem_append, List.mem_singleton] at hturn
+          rcases hturn with hturn | rfl
+          · exact hent turn hturn
+          · refine ⟨hfe, ?_⟩
+            rw [hs']; exact (entryOf_some_at t ht.1 hlt').symm
+        · intro k hk hkf htj'
+          have hlt_s : t.slots.val[tj.val].dest.index.val < t.slots.val[tj1.val].dest.index.val :=
+            ascending_lt hat hlt' htj' (by omega)
+          rw [hs'] at hbefore_d
+          exact Nat.lt_trans (hbefore_d k hk hkf) hlt_s
+      · simp only [hlt, ↓reduceIte, WP.spec_ok]
+        have heq : tj.val = t.slots.val.length := by scalar_tac
+        rw [heq, List.take_length] at hmap
+        exact ⟨by simpa [Dests] using hmap, hent⟩
+    · exact ⟨Nat.zero_le _, Nat.zero_le _, by simp, by simp [hmap0], hent0, fun _ _ h _ => by simp at h⟩
+  refine WP.spec_mono h1 ?_
+  rintro out ⟨hmap, hent⟩
+  have hrem : (Removed f t).Nodup :=
+    List.Nodup.sublist (List.Sublist.map _ List.filter_sublist) hf.1
+  have hnodup : (out.val.map (·.dest)).Nodup := by
+    rw [hmap]
+    exact List.Nodup.append hrem ht.1 (fun d h1 h2 => ((mem_removed f t d).mp h1).2 h2)
+  refine ⟨hent, hnodup, ?_⟩
+  intro d hd
+  have hdin : d ∈ out.val.map (·.dest) := by
+    rw [hmap, List.mem_append, mem_removed]
+    rcases hd with hf' | ht'
+    · have hdf : d ∈ Dests f := not_not.mp ((not_iff_not.mpr (entryOf_none_iff f d)).mp hf')
+      by_cases hdt : d ∈ Dests t
+      · exact Or.inr hdt
+      · exact Or.inl ⟨hdf, hdt⟩
+    · exact Or.inr (not_not.mp ((not_iff_not.mpr (entryOf_none_iff t d)).mp ht'))
+  rw [List.mem_map] at hdin
+  rcases hdin with ⟨turn, hturn, hdest⟩
+  exact ⟨turn, hturn, hdest⟩
+
+private theorem turns_linear_spec (f t : deploy.Manifest) (hf : ValidManifest f) (ht : ValidManifest t) :
+    converge.turns_linear f t ⦃ out =>
+      (∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest) ∧
+      (out.val.map (·.dest)).Nodup ∧
+      (∀ d, EntryOf f d ≠ none ∨ EntryOf t d ≠ none → ∃ turn ∈ out.val, turn.dest = d) ⦄ := by
+  have hroom : f.slots.val.length + t.slots.val.length ≤ Usize.max := by
+    obtain ⟨_, hf2⟩ := hf; obtain ⟨_, ht2⟩ := ht; omega
+  unfold converge.turns_linear
   step with Kernel.Deploy.worklist_complete f t hroom hf.1 ht.1 as ⟨ list, hmem, hnodup ⟩
-  unfold converge.turns_loop
-  have hloop : converge.turns_loop f t list (alloc.vec.Vec.new converge.Turn) 0#usize ⦃ out =>
+  unfold converge.turns_linear_loop
+  have hloop : converge.turns_linear_loop f t list (alloc.vec.Vec.new converge.Turn) 0#usize ⦃ out =>
       out.val.map (·.dest) = list.val ∧
       ∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest ⦄ := by
     apply loop.spec_decr_nat
@@ -41,7 +313,7 @@ theorem turns_spec (f t : deploy.Manifest) (hf : ValidManifest f) (ht : ValidMan
         ∀ turn ∈ s.1.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest)
     · rintro ⟨out, i⟩ ⟨hi, hmap, hent⟩
       dsimp only at hi hmap hent
-      unfold converge.turns_loop.body
+      unfold converge.turns_linear_loop.body
       dsimp only
       split_ifs with hlt
       · have hlt' : i.val < list.val.length := by scalar_tac
@@ -85,6 +357,25 @@ theorem turns_spec (f t : deploy.Manifest) (hf : ValidManifest f) (ht : ValidMan
   rw [← hmap, List.mem_map] at hdin
   rcases hdin with ⟨turn, hturn, hdest⟩
   exact ⟨turn, hturn, hdest⟩
+
+/-- Every turn produced by `converge.turns` matches `EntryOf` on both manifests,
+    and when both manifests are valid, every destination in either manifest
+    appears in the work list (`DEP-5`). -/
+theorem turns_spec (f t : deploy.Manifest) (hf : ValidManifest f) (ht : ValidManifest t) :
+    converge.turns f t ⦃ out =>
+      (∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest) ∧
+      (out.val.map (·.dest)).Nodup ∧
+      (∀ d, EntryOf f d ≠ none ∨ EntryOf t d ≠ none → ∃ turn ∈ out.val, turn.dest = d) ⦄ := by
+  unfold converge.turns
+  simp only [deploy.Manifest.impl.slots, bind_ok]
+  step with ascending_spec (alloc.vec.Vec.deref f.slots) as ⟨ bf, hbf ⟩
+  split_ifs with hbf_t
+  · step with ascending_spec (alloc.vec.Vec.deref t.slots) as ⟨ bt, hbt ⟩
+    split_ifs with hbt_t
+    · exact turns_sorted_spec f t hf ht (by simpa [Kernel.deref_val] using hbf.mp hbf_t)
+        (by simpa [Kernel.deref_val] using hbt.mp hbt_t)
+    · exact turns_linear_spec f t hf ht
+  · exact turns_linear_spec f t hf ht
 
 /-- `converge.start` produces a work list covering both manifests, at index 0,
     with `cmdDest cmd` matching the first turn (or `none` + `Syncing` if empty). -/

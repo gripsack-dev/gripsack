@@ -630,11 +630,133 @@ def deploy.lacks
   let o ← deploy.position slots dest
   ok (core.option.Option.is_none o)
 
-/-- [gripsack_kernel::deploy::worklist]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 523:4-529:5
-    Visibility: public -/
+/-- [gripsack_kernel::deploy::advance_slot_index]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 518:4-520:5 -/
 @[rust_loop_body]
-def deploy.worklist_loop0.body
+def deploy.advance_slot_index_loop.body
+  (slots : Slice deploy.Slot) (target : Std.U32) (j : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len slots
+  if j < i
+  then
+    let s ← Slice.index_usize slots j
+    let i1 ← ids.DestId.value s.dest
+    if i1 < target
+    then let j1 ← j + 1#usize
+         ok (cont j1)
+    else ok (done j)
+  else ok (done j)
+
+/-- [gripsack_kernel::deploy::advance_slot_index]: loop 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 518:4-520:5 -/
+@[rust_loop]
+def deploy.advance_slot_index_loop
+  (slots : Slice deploy.Slot) (j : Std.Usize) (target : Std.U32) :
+  Result Std.Usize
+  := do
+  loop
+    (fun j1 => deploy.advance_slot_index_loop.body slots target j1)
+    j
+
+/-- [gripsack_kernel::deploy::advance_slot_index]:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 517:0-522:1 -/
+@[reducible]
+def deploy.advance_slot_index
+  (slots : Slice deploy.Slot) (j : Std.Usize) (target : Std.U32) :
+  Result Std.Usize
+  := do
+  deploy.advance_slot_index_loop slots j target
+
+/-- [gripsack_kernel::deploy::worklist_sorted]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 529:4-541:5 -/
+@[rust_loop_body]
+def deploy.worklist_sorted_loop0.body
+  («from» : Slice deploy.Slot) («to» : Slice deploy.Slot)
+  (out : alloc.vec.Vec ids.DestId) (i : Std.Usize) (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec ids.DestId) × Std.Usize × Std.Usize)
+    (alloc.vec.Vec ids.DestId))
+  := do
+  let i1 := Slice.len «from»
+  if i < i1
+  then
+    let s ← Slice.index_usize «from» i
+    let i2 ← ids.DestId.value s.dest
+    let j1 ← deploy.advance_slot_index «to» j i2
+    let i3 := Slice.len «to»
+    let absent ←
+      if j1 < i3
+      then
+        do
+        let s1 ← Slice.index_usize «to» j1
+        let b ← ids.DestId.same s1.dest s.dest
+        ok (¬ b)
+      else ok true
+    let out1 ← if absent
+                 then alloc.vec.Vec.push out s.dest
+                 else ok out
+    let i4 ← i + 1#usize
+    ok (cont (out1, i4, j1))
+  else ok (done out)
+
+/-- [gripsack_kernel::deploy::worklist_sorted]: loop 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 529:4-541:5 -/
+@[rust_loop]
+def deploy.worklist_sorted_loop0
+  («from» : Slice deploy.Slot) («to» : Slice deploy.Slot)
+  (out : alloc.vec.Vec ids.DestId) (i : Std.Usize) (j : Std.Usize) :
+  Result (alloc.vec.Vec ids.DestId)
+  := do
+  loop
+    (fun (out1, i1, j1) => deploy.worklist_sorted_loop0.body «from» «to»
+      out1 i1 j1)
+    (out, i, j)
+
+/-- [gripsack_kernel::deploy::worklist_sorted]: loop body 1:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 543:4-546:5 -/
+@[rust_loop_body]
+def deploy.worklist_sorted_loop1.body
+  («to» : Slice deploy.Slot) (out : alloc.vec.Vec ids.DestId) (k : Std.Usize)
+  :
+  Result (ControlFlow ((alloc.vec.Vec ids.DestId) × Std.Usize) (alloc.vec.Vec
+    ids.DestId))
+  := do
+  let i := Slice.len «to»
+  if k < i
+  then
+    let s ← Slice.index_usize «to» k
+    let out1 ← alloc.vec.Vec.push out s.dest
+    let k1 ← k + 1#usize
+    ok (cont (out1, k1))
+  else ok (done out)
+
+/-- [gripsack_kernel::deploy::worklist_sorted]: loop 1:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 543:4-546:5 -/
+@[rust_loop]
+def deploy.worklist_sorted_loop1
+  («to» : Slice deploy.Slot) (out : alloc.vec.Vec ids.DestId) (k : Std.Usize)
+  :
+  Result (alloc.vec.Vec ids.DestId)
+  := do
+  loop
+    (fun (out1, k1) => deploy.worklist_sorted_loop1.body «to» out1 k1)
+    (out, k)
+
+/-- [gripsack_kernel::deploy::worklist_sorted]:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 525:0-548:1 -/
+def deploy.worklist_sorted
+  («from» : Slice deploy.Slot) («to» : Slice deploy.Slot) :
+  Result (alloc.vec.Vec ids.DestId)
+  := do
+  let out ←
+    deploy.worklist_sorted_loop0 «from» «to» (alloc.vec.Vec.new ids.DestId)
+      0#usize 0#usize
+  deploy.worklist_sorted_loop1 «to» out 0#usize
+
+/-- [gripsack_kernel::deploy::worklist_linear]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 553:4-559:5 -/
+@[rust_loop_body]
+def deploy.worklist_linear_loop0.body
   («from» : deploy.Manifest) («to» : deploy.Manifest)
   (out : alloc.vec.Vec ids.DestId) (i : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec ids.DestId) × Std.Usize)
@@ -655,24 +777,23 @@ def deploy.worklist_loop0.body
     ok (cont (out1, i2))
   else ok (done («to», out))
 
-/-- [gripsack_kernel::deploy::worklist]: loop 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 523:4-529:5
-    Visibility: public -/
+/-- [gripsack_kernel::deploy::worklist_linear]: loop 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 553:4-559:5 -/
 @[rust_loop]
-def deploy.worklist_loop0
+def deploy.worklist_linear_loop0
   («from» : deploy.Manifest) («to» : deploy.Manifest)
   (out : alloc.vec.Vec ids.DestId) (i : Std.Usize) :
   Result (deploy.Manifest × (alloc.vec.Vec ids.DestId))
   := do
   loop
-    (fun (out1, i1) => deploy.worklist_loop0.body «from» «to» out1 i1)
+    (fun (out1, i1) => deploy.worklist_linear_loop0.body «from» «to» out1
+      i1)
     (out, i)
 
-/-- [gripsack_kernel::deploy::worklist]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 531:4-534:5
-    Visibility: public -/
+/-- [gripsack_kernel::deploy::worklist_linear]: loop body 1:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 561:4-564:5 -/
 @[rust_loop_body]
-def deploy.worklist_loop1.body
+def deploy.worklist_linear_loop1.body
   («to» : deploy.Manifest) (out : alloc.vec.Vec ids.DestId) (j : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec ids.DestId) × Std.Usize) (alloc.vec.Vec
     ids.DestId))
@@ -688,32 +809,51 @@ def deploy.worklist_loop1.body
     ok (cont (out1, j1))
   else ok (done out)
 
-/-- [gripsack_kernel::deploy::worklist]: loop 1:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 531:4-534:5
-    Visibility: public -/
+/-- [gripsack_kernel::deploy::worklist_linear]: loop 1:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 561:4-564:5 -/
 @[rust_loop]
-def deploy.worklist_loop1
+def deploy.worklist_linear_loop1
   («to» : deploy.Manifest) (out : alloc.vec.Vec ids.DestId) (j : Std.Usize) :
   Result (alloc.vec.Vec ids.DestId)
   := do
   loop
-    (fun (out1, j1) => deploy.worklist_loop1.body «to» out1 j1)
+    (fun (out1, j1) => deploy.worklist_linear_loop1.body «to» out1 j1)
     (out, j)
 
+/-- [gripsack_kernel::deploy::worklist_linear]:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 550:0-566:1 -/
+def deploy.worklist_linear
+  («from» : deploy.Manifest) («to» : deploy.Manifest) :
+  Result (alloc.vec.Vec ids.DestId)
+  := do
+  let (to1, out) ←
+    deploy.worklist_linear_loop0 «from» «to» (alloc.vec.Vec.new ids.DestId)
+      0#usize
+  deploy.worklist_linear_loop1 to1 out 0#usize
+
 /-- [gripsack_kernel::deploy::worklist]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 520:0-536:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 573:0-579:1
     Visibility: public -/
 def deploy.worklist
   («from» : deploy.Manifest) («to» : deploy.Manifest) :
   Result (alloc.vec.Vec ids.DestId)
   := do
-  let (to1, out) ←
-    deploy.worklist_loop0 «from» «to» (alloc.vec.Vec.new ids.DestId)
-      0#usize
-  deploy.worklist_loop1 to1 out 0#usize
+  let s := alloc.vec.Vec.deref «from».slots
+  let b ← deploy.ascending s
+  if b
+  then
+    let s1 := alloc.vec.Vec.deref «to».slots
+    let b1 ← deploy.ascending s1
+    if b1
+    then
+      let s2 := alloc.vec.Vec.deref «from».slots
+      let s3 := alloc.vec.Vec.deref «to».slots
+      deploy.worklist_sorted s2 s3
+    else deploy.worklist_linear «from» «to»
+  else deploy.worklist_linear «from» «to»
 
 /-- [gripsack_kernel::deploy::same_mode]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 538:0-545:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 581:0-588:1 -/
 def deploy.same_mode (a : deploy.Mode) (b : deploy.Mode) : Result Bool := do
   match a with
   | deploy.Mode.Link =>
@@ -733,7 +873,7 @@ def deploy.same_mode (a : deploy.Mode) (b : deploy.Mode) : Result Bool := do
     | deploy.Mode.Block => ok true
 
 /-- [gripsack_kernel::deploy::same_displaced]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 547:0-553:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 590:0-596:1 -/
 def deploy.same_displaced
   (a : Option deploy.Kept) (b : Option deploy.Kept) : Result Bool := do
   match a with
@@ -750,7 +890,7 @@ def deploy.same_displaced
       else ok false
 
 /-- [gripsack_kernel::deploy::{gripsack_kernel::deploy::Entry}::same]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 558:4-565:5
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 601:4-608:5
     Visibility: public -/
 def deploy.Entry.same
   (self : deploy.Entry) (other : deploy.Entry) : Result Bool := do
@@ -773,7 +913,7 @@ def deploy.Entry.same
   else ok false
 
 /-- [gripsack_kernel::deploy::same_slot]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 568:0-570:1 -/
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 611:0-613:1 -/
 def deploy.same_slot (a : deploy.Slot) (b : deploy.Slot) : Result Bool := do
   let b1 ← ids.DestId.same a.dest b.dest
   if b1
@@ -781,7 +921,7 @@ def deploy.same_slot (a : deploy.Slot) (b : deploy.Slot) : Result Bool := do
   else ok false
 
 /-- [gripsack_kernel::deploy::settle]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 583:4-600:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 626:4-643:1
     Visibility: public -/
 @[rust_loop_body]
 def deploy.settle_loop.body
@@ -813,7 +953,7 @@ def deploy.settle_loop.body
       ok (cont (i1, true))
 
 /-- [gripsack_kernel::deploy::settle]: loop 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 583:4-600:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 626:4-643:1
     Visibility: public -/
 @[rust_loop]
 def deploy.settle_loop
@@ -825,7 +965,7 @@ def deploy.settle_loop
     (i, drifted)
 
 /-- [gripsack_kernel::deploy::settle]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 577:0-600:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 620:0-643:1
     Visibility: public -/
 def deploy.settle
   (actions : Slice deploy.Action) (missing_current_objects : Bool) :
@@ -836,7 +976,7 @@ def deploy.settle
   else deploy.settle_loop 0#usize actions false
 
 /-- [gripsack_kernel::deploy::same]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 610:4-617:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 653:4-660:1
     Visibility: public -/
 @[rust_loop_body]
 def deploy.same_loop.body
@@ -861,7 +1001,7 @@ def deploy.same_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::deploy::same]: loop 0:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 610:4-617:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 653:4-660:1
     Visibility: public -/
 @[rust_loop]
 def deploy.same_loop
@@ -874,7 +1014,7 @@ def deploy.same_loop
     i
 
 /-- [gripsack_kernel::deploy::same]:
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 605:0-617:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 648:0-660:1
     Visibility: public -/
 def deploy.same (a : deploy.Manifest) (b : deploy.Manifest) : Result Bool := do
   if a.vacant != b.vacant

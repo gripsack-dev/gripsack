@@ -768,9 +768,8 @@ fn parts(block: &mut Block, table: &mut Table) -> Vec<Part> {
 /// The declared source of a tool made of parts, from its parts; a block
 /// whose part paths clash cannot be used (`E0202`).
 fn parts_source(block: &mut Block, parts: &[Part], span: Span) -> Option<Map<RelPath, HttpsUrl>> {
-    let mut map = Map::new();
     let mut ids: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
-    let mut claims: Vec<gripsack_kernel::overlay::OverlayClaim> = Vec::new();
+    let mut claims: Vec<gripsack_kernel::overlay::OverlayClaim> = Vec::with_capacity(parts.len());
     for (index, part) in parts.iter().enumerate() {
         let mut intern = |component: &str| {
             if let Some(&id) = ids.get(component) {
@@ -794,7 +793,22 @@ fn parts_source(block: &mut Block, parts: &[Part], span: Span) -> Option<Map<Rel
             kind: gripsack_kernel::overlay::EntryKind::Part,
             payload: u32::try_from(index).unwrap_or(u32::MAX),
         });
-        if gripsack_kernel::overlay::resolve_overlay(&claims).is_err() {
+    }
+    claims.sort_by(|a, b| {
+        a.case_key
+            .cmp(&b.case_key)
+            .then_with(|| a.payload.cmp(&b.payload))
+    });
+    if let Err(err) = gripsack_kernel::overlay::resolve_overlay_sorted(&claims) {
+        let idx = match err {
+            gripsack_kernel::overlay::OverlayError::PathClash { first, second } => {
+                usize::try_from(first.max(second)).ok()
+            }
+            gripsack_kernel::overlay::OverlayError::HiddenLeaf { leaf, .. } => {
+                usize::try_from(leaf).ok()
+            }
+        };
+        if let Some(part) = idx.and_then(|i| parts.get(i)) {
             block.refuse(
                 format!(
                     "the lock entry of `{}` has parts whose paths clash at `{}`",
@@ -802,8 +816,19 @@ fn parts_source(block: &mut Block, parts: &[Part], span: Span) -> Option<Map<Rel
                 ),
                 span,
             );
-            return None;
+        } else {
+            block.refuse(
+                format!(
+                    "the lock entry of `{}` has parts whose paths clash",
+                    block.name
+                ),
+                span,
+            );
         }
+        return None;
+    }
+    let mut map = Map::new();
+    for part in parts {
         map.insert(part.path.clone(), part.url.clone());
     }
     Some(map)

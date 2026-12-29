@@ -124,6 +124,7 @@ def claims : List Name := [
   ``Gripsack.Kernel.Overlay.overlay_latest_wins,
   ``Gripsack.Kernel.Overlay.overlay_prefix_free,
   ``Gripsack.Kernel.Overlay.overlay_complete_refusal,
+  ``Gripsack.Kernel.Overlay.resolve_overlay_sorted_equiv,
   ``Gripsack.Kernel.EnvAdmit.admits_spec,
   ``Gripsack.Kernel.Discover.choose_spec,
   ``Gripsack.Kernel.Discover.home_never_picks_project,
@@ -384,6 +385,9 @@ def calibrationSpecs : List ClaimSpec := [
       ``Gripsack.Kernel.Overlay.overlay_complete_refusal
     ],
     total := some ``Gripsack.Kernel.Overlay.overlay_total },
+  { fn := `gripsack_kernel.overlay.resolve_overlay_sorted,
+    theorems := [``Gripsack.Kernel.Overlay.resolve_overlay_sorted_equiv],
+    total := some ``Gripsack.Kernel.Overlay.resolve_overlay_sorted_equiv },
   { fn := `gripsack_kernel.env_admit.admits,
     theorems := [``Gripsack.Kernel.EnvAdmit.admits_spec],
     total := some ``Gripsack.Kernel.EnvAdmit.admits_spec },

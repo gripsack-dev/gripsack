@@ -8,7 +8,7 @@
 use crate::diag::{Span, Spanned};
 use crate::model::{EnvValue, FileRule, Hook, Manifest, Map, Tool};
 use crate::names::{Destination, EnvName, HookName, ToolName, UrlPrefix, VarName, Version};
-use gripsack_kernel::overlay::{EntryKind, OverlayClaim, resolve_overlay};
+use gripsack_kernel::overlay::{EntryKind, OverlayClaim, resolve_overlay_sorted};
 
 /// The layers of `env`, first to last: the default (`None`), each environment
 /// in its `extends` as written, then the environment itself. An environment
@@ -75,7 +75,7 @@ fn fold<'m, K: Ord, V>(layers: Layers<'m, K, V>) -> Vec<Supplied<'m, K, V>> {
     keys.sort();
     keys.dedup();
     let id = |index: usize| u32::try_from(index).ok();
-    let claims: Vec<OverlayClaim> = layers
+    let mut claims: Vec<OverlayClaim> = layers
         .iter()
         .enumerate()
         .filter_map(|(layer, (_, map))| Some((id(layer)?, (*map)?)))
@@ -93,7 +93,12 @@ fn fold<'m, K: Ord, V>(layers: Layers<'m, K, V>) -> Vec<Supplied<'m, K, V>> {
             })
         })
         .collect();
-    let Ok(won) = resolve_overlay(&claims) else {
+    claims.sort_by(|a, b| {
+        a.case_key
+            .cmp(&b.case_key)
+            .then_with(|| a.layer.cmp(&b.layer))
+    });
+    let Ok(won) = resolve_overlay_sorted(&claims) else {
         return Vec::new();
     };
     won.into_iter()
@@ -220,7 +225,7 @@ pub fn bin(m: &Manifest, env: Option<&EnvName>) -> Option<(Spanned<Destination>,
             })
         })
         .collect();
-    let Ok(won) = resolve_overlay(&claims) else {
+    let Ok(won) = resolve_overlay_sorted(&claims) else {
         return None;
     };
     let [winner] = won.as_slice() else {

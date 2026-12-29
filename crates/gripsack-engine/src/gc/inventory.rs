@@ -629,7 +629,9 @@ pub fn read<F: FsRead, L: Locks>(
                         },
                     }
                 })?;
-            let (entries, kept) = pins(&generation);
+            let (entries, mut kept) = pins(&generation);
+            kept.sort();
+            kept.dedup();
             manifests.push(Pins {
                 generation: GenerationId::new(*number),
                 entries: closed(fs, dirs, entries)?,

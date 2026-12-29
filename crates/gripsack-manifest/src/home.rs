@@ -27,7 +27,7 @@ use crate::names::{
 use crate::resolve::{self, ResolvedTool, StorePath};
 use gripsack_kernel::glob;
 use gripsack_kernel::inputs;
-use gripsack_kernel::overlay::{EntryKind, OverlayClaim, OverlayError, resolve_overlay};
+use gripsack_kernel::overlay::{EntryKind, OverlayClaim, OverlayError, resolve_overlay_sorted};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The directory of a workspace whose files are deployed at the same path
@@ -429,7 +429,7 @@ fn merge_home_tree(
     interner: &mut Interner,
     files: Vec<(Destination, HomeFile)>,
 ) -> BTreeMap<Destination, HomeFile> {
-    let claims: Vec<OverlayClaim> = files
+    let mut claims: Vec<OverlayClaim> = files
         .iter()
         .enumerate()
         .filter_map(|(index, (destination, file))| {
@@ -443,7 +443,12 @@ fn merge_home_tree(
             })
         })
         .collect();
-    let Ok(won) = resolve_overlay(&claims) else {
+    claims.sort_by(|a, b| {
+        a.case_key
+            .cmp(&b.case_key)
+            .then_with(|| a.payload.cmp(&b.payload))
+    });
+    let Ok(won) = resolve_overlay_sorted(&claims) else {
         return BTreeMap::new();
     };
     let mut tree = BTreeMap::new();
@@ -480,8 +485,13 @@ fn merge_file_table(
             })
         })
         .collect();
+    claims.sort_by(|a, b| {
+        a.case_key
+            .cmp(&b.case_key)
+            .then_with(|| a.payload.cmp(&b.payload))
+    });
     let won = loop {
-        match resolve_overlay(&claims) {
+        match resolve_overlay_sorted(&claims) {
             Ok(won) => break won,
             Err(OverlayError::PathClash { first, second }) => {
                 if let (Some((dest, first_entry)), Some((_, second_entry))) = (
@@ -1387,8 +1397,13 @@ fn resolve_candidates(
         })
         .collect();
 
+    claims.sort_by(|a, b| {
+        a.case_key
+            .cmp(&b.case_key)
+            .then_with(|| a.payload.cmp(&b.payload))
+    });
     let won = loop {
-        match resolve_overlay(&claims) {
+        match resolve_overlay_sorted(&claims) {
             Ok(won) => break won,
             Err(OverlayError::HiddenLeaf { leaf, rule }) => {
                 if let (Some(leaf_cand), Some(rule_cand)) = (

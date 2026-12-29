@@ -12,7 +12,7 @@ use super::download::{self, Fetch};
 use super::unpack::{self, Payload};
 use crate::port::{Fs, Name, Net, NetLimits, Spool};
 use crate::store::{Area, Sha256, StoreError, object};
-use gripsack_kernel::overlay::{EntryKind, OverlayClaim, resolve_overlay};
+use gripsack_kernel::overlay::{EntryKind, OverlayClaim, resolve_overlay_sorted};
 use std::collections::BTreeMap;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
@@ -40,7 +40,7 @@ pub fn clash(parts: &[PartFetch]) -> bool {
         ids.insert(bytes, id);
         id
     };
-    let claims: Vec<OverlayClaim> = parts
+    let mut claims: Vec<OverlayClaim> = parts
         .iter()
         .enumerate()
         .map(|(index, part)| {
@@ -63,7 +63,12 @@ pub fn clash(parts: &[PartFetch]) -> bool {
             }
         })
         .collect();
-    resolve_overlay(&claims).is_err()
+    claims.sort_by(|a, b| {
+        a.case_key
+            .cmp(&b.case_key)
+            .then_with(|| a.payload.cmp(&b.payload))
+    });
+    resolve_overlay_sorted(&claims).is_err()
 }
 
 /// Bring the tree of a tool made of parts into the store and return its

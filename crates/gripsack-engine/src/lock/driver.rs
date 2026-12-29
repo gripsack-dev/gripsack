@@ -1844,7 +1844,12 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 (None, _) | (_, Err(_)) => unpinned = true,
             }
         }
-        if let Err(err) = gripsack_kernel::overlay::resolve_overlay(&part_claims) {
+        part_claims.sort_by(|a, b| {
+            a.case_key
+                .cmp(&b.case_key)
+                .then_with(|| a.payload.cmp(&b.payload))
+        });
+        if let Err(err) = gripsack_kernel::overlay::resolve_overlay_sorted(&part_claims) {
             trees
                 .into_iter()
                 .for_each(|tree| object::abandon(tree.staged, home, caps.fs));

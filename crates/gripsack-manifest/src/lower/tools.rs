@@ -451,7 +451,7 @@ fn parts(l: &mut Lower, table: Table) -> Option<Source> {
     }
     let mut parts = Map::new();
     let mut ids: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
-    let mut placed: Vec<(String, Span)> = Vec::new();
+    let mut placed: Vec<(String, Span, RelPath, Option<HttpsUrl>)> = Vec::new();
     let mut claims: Vec<gripsack_kernel::overlay::OverlayClaim> = Vec::new();
     let mut clean = true;
     for entry in entries {
@@ -496,40 +496,67 @@ fn parts(l: &mut Lower, table: Table) -> Option<Source> {
             .map(|component| intern(&component.to_ascii_lowercase()))
             .collect();
         let payload = u32::try_from(placed.len()).unwrap_or(u32::MAX);
-        let candidate = gripsack_kernel::overlay::OverlayClaim {
+        claims.push(gripsack_kernel::overlay::OverlayClaim {
             path: exact,
             case_key: folded,
             layer: 0,
             kind: gripsack_kernel::overlay::EntryKind::Part,
             payload,
-        };
-        claims.push(candidate);
-        if let Err(gripsack_kernel::overlay::OverlayError::PathClash { first, second }) =
-            gripsack_kernel::overlay::resolve_overlay(&claims)
-        {
-            claims.pop();
-            let other_id = if first == payload { second } else { first };
-            if let Some((first_name, first_span)) =
-                usize::try_from(other_id).ok().and_then(|i| placed.get(i))
-            {
-                l.report(
-                    Diagnostic::new(
-                        Code::DestinationClash,
-                        format!(
-                            "the parts `{first_name}` and `{}` cannot share one tree",
-                            entry.key.value
-                        ),
-                    )
-                    .at(entry.key.span)
-                    .label(*first_span, "the other part")
-                    .note("one is the other or lies inside it, with case ignored: the tree is written on one filesystem and unpacked on another, which may fold case")
-                    .help("give each part a path of its own, beside the others"),
-                );
+        });
+        placed.push((entry.key.value.clone(), entry.key.span, path, url));
+    }
+    claims.sort_by(|a, b| {
+        a.case_key
+            .cmp(&b.case_key)
+            .then_with(|| a.payload.cmp(&b.payload))
+    });
+    let mut dropped: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
+    loop {
+        match gripsack_kernel::overlay::resolve_overlay_sorted(&claims) {
+            Ok(_) => break,
+            Err(gripsack_kernel::overlay::OverlayError::PathClash { first, second }) => {
+                let (earlier, later) = if first <= second {
+                    (first, second)
+                } else {
+                    (second, first)
+                };
+                if let (
+                    Some((first_name, first_span, _, _)),
+                    Some((second_name, second_span, _, _)),
+                ) = (
+                    usize::try_from(earlier).ok().and_then(|i| placed.get(i)),
+                    usize::try_from(later).ok().and_then(|i| placed.get(i)),
+                ) {
+                    l.report(
+                        Diagnostic::new(
+                            Code::DestinationClash,
+                            format!(
+                                "the parts `{first_name}` and `{second_name}` cannot share one tree"
+                            ),
+                        )
+                        .at(*second_span)
+                        .label(*first_span, "the other part")
+                        .note("one is the other or lies inside it, with case ignored: the tree is written on one filesystem and unpacked on another, which may fold case")
+                        .help("give each part a path of its own, beside the others"),
+                    );
+                }
+                clean = false;
+                dropped.insert(later);
+                let before = claims.len();
+                claims.retain(|claim| claim.payload != later);
+                if claims.len() == before {
+                    break;
+                }
             }
-            clean = false;
+            Err(gripsack_kernel::overlay::OverlayError::HiddenLeaf { .. }) => break,
+        }
+    }
+    for (index, (_, _, path, url)) in placed.into_iter().enumerate() {
+        if let Ok(payload) = u32::try_from(index)
+            && dropped.contains(&payload)
+        {
             continue;
         }
-        placed.push((entry.key.value.clone(), entry.key.span));
         match url {
             Some(url) => {
                 parts.insert(path, url);

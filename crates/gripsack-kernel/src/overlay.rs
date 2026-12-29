@@ -425,3 +425,124 @@ pub fn resolve_overlay(claims: &[OverlayClaim]) -> Result<Vec<ResolvedEntry>, Ov
     }
     Ok(winners)
 }
+
+/// Whether `claims` is sorted non-decreasing by `case_key` under `lt_ids` (`#863`).
+pub fn is_sorted_by_key(claims: &[OverlayClaim]) -> bool {
+    let mut i = 1;
+    while i < claims.len() {
+        if lt_ids(&claims[i].case_key, &claims[i - 1].case_key) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// End index (exclusive) of the contiguous run of claims sharing `claims[start].case_key`.
+fn group_end(claims: &[OverlayClaim], start: usize) -> usize {
+    let mut end = start + 1;
+    while end < claims.len() && same_ids(&claims[start].case_key, &claims[end].case_key) {
+        end += 1;
+    }
+    end
+}
+
+/// Check `claims[i]` against later claims in the same `case_key` group
+/// when `claims` is sorted non-decreasing by `case_key` (`#863`).
+fn check_sorted_same_key_after(claims: &[OverlayClaim], i: usize) -> Option<OverlayError> {
+    let mut j = i + 1;
+    while j < claims.len() && same_ids(&claims[i].case_key, &claims[j].case_key) {
+        if let Some(err) = same_key_conflict(&claims[i], &claims[j]) {
+            return Some(err);
+        }
+        j += 1;
+    }
+    None
+}
+
+/// Step 1 (sorted fast path): reject any pairwise conflict among claims sharing
+/// a `case_key`, scanning only within each contiguous group (`#863`).
+fn check_sorted_same_key_conflicts(claims: &[OverlayClaim]) -> Option<OverlayError> {
+    if claims.len() < 2 {
+        return None;
+    }
+    let limit = claims.len() - 1;
+    let mut i = 0;
+    while i < limit {
+        if let Some(err) = check_sorted_same_key_after(claims, i) {
+            return Some(err);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Index of the highest-layer claim in `claims[start..end]` (`start < end`).
+fn best_in_group(claims: &[OverlayClaim], start: usize, end: usize) -> usize {
+    let mut best = start;
+    let mut i = start + 1;
+    while i < end {
+        if claims[best].layer < claims[i].layer {
+            best = i;
+        }
+        i += 1;
+    }
+    best
+}
+
+/// First `FileRule` claim in `claims[start..end]`, if any.
+fn find_file_rule_in_group(claims: &[OverlayClaim], start: usize, end: usize) -> Option<u32> {
+    let mut i = start;
+    while i < end {
+        if is_file_rule(&claims[i].kind) {
+            return Some(claims[i].payload);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Select the highest-layer winner in a conflict-free group `claims[start..end]`
+/// (`start < end`), refusing a winning `TreeLeaf` if any `FileRule` stands in
+/// the same group (`#863`).
+fn resolve_group(
+    claims: &[OverlayClaim],
+    start: usize,
+    end: usize,
+) -> Result<ResolvedEntry, OverlayError> {
+    let best = best_in_group(claims, start, end);
+    if is_tree_leaf(&claims[best].kind)
+        && let Some(rule) = find_file_rule_in_group(claims, start, end)
+    {
+        return Err(OverlayError::HiddenLeaf {
+            leaf: claims[best].payload,
+            rule,
+        });
+    }
+    Ok(to_entry(&claims[best]))
+}
+
+/// Linear-time grouped overlay resolution for `case_key`-sorted claims (`#863`),
+/// falling back to `resolve_overlay` if `claims` is unsorted. Proved in
+/// `proofs/Kernel/Overlay.lean` (`resolve_overlay_sorted_equiv`) to equal
+/// `resolve_overlay(claims)` on all inputs.
+pub fn resolve_overlay_sorted(claims: &[OverlayClaim]) -> Result<Vec<ResolvedEntry>, OverlayError> {
+    if !is_sorted_by_key(claims) {
+        return resolve_overlay(claims);
+    }
+    if let Some(err) = check_sorted_same_key_conflicts(claims) {
+        return Err(err);
+    }
+    let mut winners: Vec<ResolvedEntry> = Vec::new();
+    let mut start = 0;
+    while start < claims.len() {
+        let end = group_end(claims, start);
+        let winner = resolve_group(claims, start, end)?;
+        winners.push(winner);
+        start = end;
+    }
+    if let Some(err) = check_prefixes(&winners) {
+        return Err(err);
+    }
+    Ok(winners)
+}

@@ -818,4 +818,345 @@ def overlay.resolve_overlay
     | some err => ok (core.result.Result.Err err)
   | some err => ok (core.result.Result.Err err)
 
+/-- [gripsack_kernel::overlay::is_sorted_by_key]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 432:4-439:1
+    Visibility: public -/
+@[rust_loop_body]
+def overlay.is_sorted_by_key_loop.body
+  (claims : Slice overlay.OverlayClaim) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len claims
+  if i < i1
+  then
+    let oc ← Slice.index_usize claims i
+    let s := alloc.vec.Vec.deref oc.case_key
+    let i2 ← i - 1#usize
+    let oc1 ← Slice.index_usize claims i2
+    let s1 := alloc.vec.Vec.deref oc1.case_key
+    let b ← overlay.lt_ids s s1
+    if b
+    then ok (done false)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done true)
+
+/-- [gripsack_kernel::overlay::is_sorted_by_key]: loop 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 432:4-439:1
+    Visibility: public -/
+@[rust_loop]
+def overlay.is_sorted_by_key_loop
+  (claims : Slice overlay.OverlayClaim) (i : Std.Usize) : Result Bool := do
+  loop
+    (fun i1 => overlay.is_sorted_by_key_loop.body claims i1)
+    i
+
+/-- [gripsack_kernel::overlay::is_sorted_by_key]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 430:0-439:1
+    Visibility: public -/
+@[reducible]
+def overlay.is_sorted_by_key
+  (claims : Slice overlay.OverlayClaim) : Result Bool := do
+  overlay.is_sorted_by_key_loop claims 1#usize
+
+/-- [gripsack_kernel::overlay::group_end]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 444:4-446:5 -/
+@[rust_loop_body]
+def overlay.group_end_loop.body
+  (claims : Slice overlay.OverlayClaim) (start : Std.Usize)
+  («end» : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i := Slice.len claims
+  if «end» < i
+  then
+    let oc ← Slice.index_usize claims start
+    let s := alloc.vec.Vec.deref oc.case_key
+    let oc1 ← Slice.index_usize claims «end»
+    let s1 := alloc.vec.Vec.deref oc1.case_key
+    let b ← overlay.same_ids s s1
+    if b
+    then let end1 ← «end» + 1#usize
+         ok (cont end1)
+    else ok (done «end»)
+  else ok (done «end»)
+
+/-- [gripsack_kernel::overlay::group_end]: loop 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 444:4-446:5 -/
+@[rust_loop]
+def overlay.group_end_loop
+  (claims : Slice overlay.OverlayClaim) (start : Std.Usize)
+  («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun end1 => overlay.group_end_loop.body claims start end1)
+    «end»
+
+/-- [gripsack_kernel::overlay::group_end]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 442:0-448:1 -/
+def overlay.group_end
+  (claims : Slice overlay.OverlayClaim) (start : Std.Usize) :
+  Result Std.Usize
+  := do
+  let «end» ← start + 1#usize
+  overlay.group_end_loop claims start «end»
+
+/-- [gripsack_kernel::overlay::check_sorted_same_key_after]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 454:4-461:1 -/
+@[rust_loop_body]
+def overlay.check_sorted_same_key_after_loop.body
+  (claims : Slice overlay.OverlayClaim) (i : Std.Usize) (j : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option overlay.OverlayError))
+  := do
+  let i1 := Slice.len claims
+  if j < i1
+  then
+    let oc ← Slice.index_usize claims i
+    let s := alloc.vec.Vec.deref oc.case_key
+    let oc1 ← Slice.index_usize claims j
+    let s1 := alloc.vec.Vec.deref oc1.case_key
+    let b ← overlay.same_ids s s1
+    if b
+    then
+      let o ← overlay.same_key_conflict oc oc1
+      match o with
+      | none => let j1 ← j + 1#usize
+                ok (cont j1)
+      | some _ => ok (done o)
+    else ok (done none)
+  else ok (done none)
+
+/-- [gripsack_kernel::overlay::check_sorted_same_key_after]: loop 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 454:4-461:1 -/
+@[rust_loop]
+def overlay.check_sorted_same_key_after_loop
+  (claims : Slice overlay.OverlayClaim) (i : Std.Usize) (j : Std.Usize) :
+  Result (Option overlay.OverlayError)
+  := do
+  loop
+    (fun j1 => overlay.check_sorted_same_key_after_loop.body claims i j1)
+    j
+
+/-- [gripsack_kernel::overlay::check_sorted_same_key_after]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 452:0-461:1 -/
+def overlay.check_sorted_same_key_after
+  (claims : Slice overlay.OverlayClaim) (i : Std.Usize) :
+  Result (Option overlay.OverlayError)
+  := do
+  let j ← i + 1#usize
+  overlay.check_sorted_same_key_after_loop claims i j
+
+/-- [gripsack_kernel::overlay::check_sorted_same_key_conflicts]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 471:4-478:1 -/
+@[rust_loop_body]
+def overlay.check_sorted_same_key_conflicts_loop.body
+  (claims : Slice overlay.OverlayClaim) (limit : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option overlay.OverlayError))
+  := do
+  if i < limit
+  then
+    let o ← overlay.check_sorted_same_key_after claims i
+    match o with
+    | none => let i1 ← i + 1#usize
+              ok (cont i1)
+    | some _ => ok (done o)
+  else ok (done none)
+
+/-- [gripsack_kernel::overlay::check_sorted_same_key_conflicts]: loop 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 471:4-478:1 -/
+@[rust_loop]
+def overlay.check_sorted_same_key_conflicts_loop
+  (claims : Slice overlay.OverlayClaim) (limit : Std.Usize) (i : Std.Usize) :
+  Result (Option overlay.OverlayError)
+  := do
+  loop
+    (fun i1 => overlay.check_sorted_same_key_conflicts_loop.body claims limit
+      i1)
+    i
+
+/-- [gripsack_kernel::overlay::check_sorted_same_key_conflicts]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 465:0-478:1 -/
+def overlay.check_sorted_same_key_conflicts
+  (claims : Slice overlay.OverlayClaim) :
+  Result (Option overlay.OverlayError)
+  := do
+  let i := Slice.len claims
+  if i < 2#usize
+  then ok none
+  else
+    let i1 := Slice.len claims
+    let limit ← i1 - 1#usize
+    overlay.check_sorted_same_key_conflicts_loop claims limit 0#usize
+
+/-- [gripsack_kernel::overlay::best_in_group]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 484:4-489:5 -/
+@[rust_loop_body]
+def overlay.best_in_group_loop.body
+  (claims : Slice overlay.OverlayClaim) («end» : Std.Usize)
+  (best : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if i < «end»
+  then
+    let oc ← Slice.index_usize claims best
+    let oc1 ← Slice.index_usize claims i
+    let best1 ← if oc.layer < oc1.layer
+                  then ok i
+                  else ok best
+    let i1 ← i + 1#usize
+    ok (cont (best1, i1))
+  else ok (done best)
+
+/-- [gripsack_kernel::overlay::best_in_group]: loop 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 484:4-489:5 -/
+@[rust_loop]
+def overlay.best_in_group_loop
+  (claims : Slice overlay.OverlayClaim) («end» : Std.Usize)
+  (best : Std.Usize) (i : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (best1, i1) => overlay.best_in_group_loop.body claims «end» best1
+      i1)
+    (best, i)
+
+/-- [gripsack_kernel::overlay::best_in_group]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 481:0-491:1 -/
+def overlay.best_in_group
+  (claims : Slice overlay.OverlayClaim) (start : Std.Usize)
+  («end» : Std.Usize) :
+  Result Std.Usize
+  := do
+  let i ← start + 1#usize
+  overlay.best_in_group_loop claims «end» start i
+
+/-- [gripsack_kernel::overlay::find_file_rule_in_group]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 496:4-503:1 -/
+@[rust_loop_body]
+def overlay.find_file_rule_in_group_loop.body
+  (claims : Slice overlay.OverlayClaim) («end» : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Std.U32))
+  := do
+  if i < «end»
+  then
+    let oc ← Slice.index_usize claims i
+    let b ← overlay.is_file_rule oc.kind
+    if b
+    then ok (done (some oc.payload))
+    else let i1 ← i + 1#usize
+         ok (cont i1)
+  else ok (done none)
+
+/-- [gripsack_kernel::overlay::find_file_rule_in_group]: loop 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 496:4-503:1 -/
+@[rust_loop]
+def overlay.find_file_rule_in_group_loop
+  (claims : Slice overlay.OverlayClaim) («end» : Std.Usize) (i : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  loop
+    (fun i1 => overlay.find_file_rule_in_group_loop.body claims «end» i1)
+    i
+
+/-- [gripsack_kernel::overlay::find_file_rule_in_group]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 494:0-503:1 -/
+@[reducible]
+def overlay.find_file_rule_in_group
+  (claims : Slice overlay.OverlayClaim) (start : Std.Usize)
+  («end» : Std.Usize) :
+  Result (Option Std.U32)
+  := do
+  overlay.find_file_rule_in_group_loop claims «end» start
+
+/-- [gripsack_kernel::overlay::resolve_group]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 508:0-523:1 -/
+def overlay.resolve_group
+  (claims : Slice overlay.OverlayClaim) (start : Std.Usize)
+  («end» : Std.Usize) :
+  Result (core.result.Result overlay.ResolvedEntry overlay.OverlayError)
+  := do
+  let best ← overlay.best_in_group claims start «end»
+  let oc ← Slice.index_usize claims best
+  let b ← overlay.is_tree_leaf oc.kind
+  if b
+  then
+    let o ← overlay.find_file_rule_in_group claims start «end»
+    match o with
+    | none => let re ← overlay.to_entry oc
+              ok (core.result.Result.Ok re)
+    | some rule =>
+      ok (core.result.Result.Err (overlay.OverlayError.HiddenLeaf oc.payload
+        rule))
+  else let re ← overlay.to_entry oc
+       ok (core.result.Result.Ok re)
+
+/-- [gripsack_kernel::overlay::resolve_overlay_sorted]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 538:4-548:1
+    Visibility: public -/
+@[rust_loop_body]
+def overlay.resolve_overlay_sorted_loop.body
+  (claims : Slice overlay.OverlayClaim)
+  (winners : alloc.vec.Vec overlay.ResolvedEntry) (start : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec overlay.ResolvedEntry) × Std.Usize)
+    (core.result.Result (alloc.vec.Vec overlay.ResolvedEntry)
+    overlay.OverlayError))
+  := do
+  let i := Slice.len claims
+  if start < i
+  then
+    let «end» ← overlay.group_end claims start
+    let r ← overlay.resolve_group claims start «end»
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let winners1 ← alloc.vec.Vec.push winners val
+      ok (cont (winners1, «end»))
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          (alloc.vec.Vec overlay.ResolvedEntry) (core.convert.FromSame
+          overlay.OverlayError) residual
+      ok (done r1)
+  else
+    let s := alloc.vec.Vec.deref winners
+    let o ← overlay.check_prefixes s
+    match o with
+    | none => ok (done (core.result.Result.Ok winners))
+    | some err => ok (done (core.result.Result.Err err))
+
+/-- [gripsack_kernel::overlay::resolve_overlay_sorted]: loop 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 538:4-548:1
+    Visibility: public -/
+@[rust_loop]
+def overlay.resolve_overlay_sorted_loop
+  (claims : Slice overlay.OverlayClaim)
+  (winners : alloc.vec.Vec overlay.ResolvedEntry) (start : Std.Usize) :
+  Result (core.result.Result (alloc.vec.Vec overlay.ResolvedEntry)
+    overlay.OverlayError)
+  := do
+  loop
+    (fun (winners1, start1) => overlay.resolve_overlay_sorted_loop.body claims
+      winners1 start1)
+    (winners, start)
+
+/-- [gripsack_kernel::overlay::resolve_overlay_sorted]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 529:0-548:1
+    Visibility: public -/
+def overlay.resolve_overlay_sorted
+  (claims : Slice overlay.OverlayClaim) :
+  Result (core.result.Result (alloc.vec.Vec overlay.ResolvedEntry)
+    overlay.OverlayError)
+  := do
+  let b ← overlay.is_sorted_by_key claims
+  if b
+  then
+    let o ← overlay.check_sorted_same_key_conflicts claims
+    match o with
+    | none =>
+      overlay.resolve_overlay_sorted_loop claims (alloc.vec.Vec.new
+        overlay.ResolvedEntry) 0#usize
+    | some err => ok (core.result.Result.Err err)
+  else overlay.resolve_overlay claims
+
 end gripsack_kernel
