@@ -6,6 +6,10 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Did-you-mean suggestions and project `home.NAME/` warning** (#488):
+  - Unknown keys (`E0102`), unknown source schemes (`E0104`), unknown tool references (`E0121`), and unknown environment names (`E0122`, `E0402`) now suggest the unique nearest valid spelling in their help line when within edit distance (restricted Damerau-Levenshtein; ties are never guessed).
+  - `grip check` in a project workspace now also emits `W0130` for `home.NAME/` layer directories alongside `home/`.
+
 ## [1.5.0] — Launchers, whole-directory links, and shell activation
 
 - **Shell activation (`grip env`, `grip hook`, `activate_in`, live-view GC) & direnv** (#326, #796, #797, #688):

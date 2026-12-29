@@ -285,10 +285,22 @@ fn no_such_environment(m: &Manifest, name: &EnvName) -> Diagnostic {
         .keys()
         .map(|name| format!("`{name}`"))
         .collect();
-    let help = if names.is_empty() {
-        format!("the file has no `[environments.{name}]`; leave out `-e` for the default")
-    } else {
-        format!("the file has `default`, {}", names.join(", "))
+    let suggestion = crate::diag::did_you_mean(
+        name.as_str(),
+        std::iter::once(DEFAULT).chain(m.environments().keys().map(EnvName::as_str)),
+    );
+    let help = match (suggestion, names.is_empty()) {
+        (Some(hint), true) => format!(
+            "did you mean `{hint}`?; the file has no `[environments.{name}]`; leave out `-e` for the default"
+        ),
+        (Some(hint), false) => format!(
+            "did you mean `{hint}`?; the file has `default`, {}",
+            names.join(", ")
+        ),
+        (None, true) => {
+            format!("the file has no `[environments.{name}]`; leave out `-e` for the default")
+        }
+        (None, false) => format!("the file has `default`, {}", names.join(", ")),
     };
     Diagnostic::new(
         Code::NoSuchEnvironment,

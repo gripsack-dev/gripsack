@@ -352,3 +352,35 @@ warning[W0130]: `home/` is not deployed from a project
     assert [(d["code"], d["line"]) for d in json.loads(result.stdout)["diagnostics"]] == [
         ("E0126", 10), ("E0126", 11)
     ]
+
+
+def test_project_warns_about_home_layer_directories_and_suggests_typos(sandbox):
+    # W0130 also names home.NAME/ directories in a project (#488).
+    directory = workspace(sandbox, PROJECT, "proj-layers")
+    (directory / "home.work").mkdir()
+    (directory / "home.laptop").mkdir()
+    result = grip("check", cwd=directory)
+    assert result.returncode == 0
+    assert "warning[W0130]: `home.laptop/` is not deployed from a project" in result.stderr
+    assert "warning[W0130]: `home.work/` is not deployed from a project" in result.stderr
+
+    # Did-you-mean help lines on typos in E0102, E0104, E0121, E0122 (#488).
+    typo = workspace(
+        sandbox,
+        '[tools]\n'
+        'rg = "githb:BurntSushi/ripgrep"\n'
+        'bat = { github = "sharkdp/bat", verson = "0.24" }\n'
+        '\n'
+        '[environments.work.env]\n'
+        'A = "1"\n'
+        '\n'
+        '[environments.laptop]\n'
+        'extends = ["wrok"]\n',
+        "typos",
+    )
+    res = grip("check", cwd=typo)
+    assert res.returncode == 2
+    assert "did you mean `github:`?" in res.stderr
+    assert "did you mean `version`?" in res.stderr
+    assert "did you mean `work`?" in res.stderr
+

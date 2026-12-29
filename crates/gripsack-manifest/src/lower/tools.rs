@@ -148,7 +148,23 @@ fn short(l: &mut Lower, text: &Spanned<String>) -> Option<Tool> {
         .find(|(name, _)| *name == kind_name)
         .map(|(_, kind)| *kind)
     else {
-        l.report(malformed(format!("unknown source `{kind_name}:`")));
+        let suggestion = crate::diag::did_you_mean(kind_name, KINDS.iter().map(|(name, _)| *name));
+        let help = match suggestion {
+            Some(scheme) => format!(
+                "did you mean `{scheme}:`?; write \"KIND:LOCATION\" or \"KIND:LOCATION@VERSION\"; the sources are {SOURCES}"
+            ),
+            None => format!(
+                "write \"KIND:LOCATION\" or \"KIND:LOCATION@VERSION\"; the sources are {SOURCES}"
+            ),
+        };
+        l.report(
+            Diagnostic::new(
+                Code::UnknownSource,
+                format!("unknown source `{kind_name}:`"),
+            )
+            .at(text.span)
+            .help(help),
+        );
         return None;
     };
     let (location, version) = match kind {

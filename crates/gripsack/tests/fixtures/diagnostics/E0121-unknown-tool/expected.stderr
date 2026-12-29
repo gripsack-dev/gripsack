@@ -5,6 +5,7 @@ error[E0121]: there is no tool `tmp` in this file
   |                                         ^^^^^
   |
   = note: the tools are `gcc`, `tpm`
+  = help: did you mean `tpm`?
 
 error[E0121]: there is no tool `g++` in this file
   --> gripsack.toml:12:62

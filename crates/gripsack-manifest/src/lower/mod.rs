@@ -126,14 +126,34 @@ impl Lower {
 
     /// `E0102` for every key still in `table`.
     fn unknown(&mut self, table: Table, place: &str, takes: &str) {
+        let candidates: Vec<&str> = takes
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .map(|token| {
+                let inner = token
+                    .strip_prefix('[')
+                    .and_then(|s| s.strip_suffix(']'))
+                    .unwrap_or(token);
+                inner.split('.').next().unwrap_or(inner)
+            })
+            .filter(|token| !token.is_empty())
+            .collect();
         for entry in table.into_entries() {
+            let help = match crate::diag::did_you_mean(&entry.key.value, candidates.iter().copied())
+            {
+                Some(suggestion) => {
+                    format!("did you mean `{suggestion}`?; {place} takes {takes}")
+                }
+                None => format!("{place} takes {takes}"),
+            };
             self.report(
                 Diagnostic::new(
                     Code::UnknownKey,
                     format!("unknown key `{}` in {place}", entry.key.value),
                 )
                 .at(entry.key.span)
-                .help(format!("{place} takes {takes}")),
+                .help(help),
             );
         }
     }

@@ -645,5 +645,25 @@ fn home_only<F: FsRead>(fs: &F, found: &Workspace<F::Dir>, manifest: &Manifest) 
     if tree {
         notes.push(note(format!("`{}/`", workspace::HOME_TREE), None));
     }
+    if let Ok(entries) = fs.read_dir(&found.dir) {
+        let mut layer_dirs: Vec<String> = entries
+            .into_iter()
+            .filter_map(|entry| {
+                let text = entry.as_os_str().to_str()?;
+                let suffix = text.strip_prefix("home.")?;
+                if suffix.is_empty() {
+                    return None;
+                }
+                let is_dir = fs
+                    .metadata(&found.dir, &entry)
+                    .is_ok_and(|meta| meta.kind == ObjectKind::Dir);
+                is_dir.then(|| text.to_owned())
+            })
+            .collect();
+        layer_dirs.sort();
+        for dir in layer_dirs {
+            notes.push(note(format!("`{dir}/`"), None));
+        }
+    }
     notes
 }
