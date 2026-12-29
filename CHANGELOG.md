@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.5.0] — Launchers, whole-directory links, and shell activation
+
 - **Shell activation (`grip env`, `grip hook`, `activate_in`, live-view GC) & direnv** (#326, #796, #797, #688):
   - `grip env [-e ENV] [--shell sh|fish] [--json]` is strictly read-only (`FsRead` + `Host`, `ENV-7`): emits POSIX or fish exports when `envs/DIGEST` is already prepared (or a one-line stderr note otherwise), and with `--json` reports `environment`, `id` (`GRIPSACK_ENV_ID`), `prepared`, `root`, and `commands` (`name`, `tool`, `path`) without fetching, writing, or creating a root.
   - `grip hook bash|zsh|fish` sources `$GRIPSACK_HOME/current/session/env.{sh,fish}`, appends `~/.local/bin` to `PATH` only if absent (`ENV-9`), activates prepared project or home `activate_in` directories on `cd`, restores prior `PATH` and variables (including empty and unset variables) exactly on leaving, and stays O(1) with zero forks per repeated prompt.
