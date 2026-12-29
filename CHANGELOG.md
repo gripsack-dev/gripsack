@@ -6,6 +6,13 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Shell activation (`grip env`, `grip hook`, `activate_in`, live-view GC) & direnv** (#326, #796, #797, #688):
+  - `grip env [-e ENV] [--shell sh|fish] [--json]` is strictly read-only (`FsRead` + `Host`, `ENV-7`): emits POSIX or fish exports when `envs/DIGEST` is already prepared (or a one-line stderr note otherwise), and with `--json` reports `environment`, `id` (`GRIPSACK_ENV_ID`), `prepared`, `root`, and `commands` (`name`, `tool`, `path`) without fetching, writing, or creating a root.
+  - `grip hook bash|zsh|fish` sources `$GRIPSACK_HOME/current/session/env.{sh,fish}`, appends `~/.local/bin` to `PATH` only if absent (`ENV-9`), activates prepared project or home `activate_in` directories on `cd`, restores prior `PATH` and variables (including empty and unset variables) exactly on leaving, and stays O(1) with zero forks per repeated prompt.
+  - Added `[environments.NAME] activate_in = ["~/dir"]` (longest prefix wins; project overrides `activate_in`; duplicate directory refused with `E0129`; `W0130` in projects; 1.0.x refuses with `E0102`).
+  - `grip gc` and `doctor --repair` scan `/proc/*/environ` via `FsRead` to preserve any superseded `envs/DIGEST` and its store objects while a live process has that view on `PATH` (modeled in `models/Launch.tla` with mutant `Launch-gc-ignores-env-root.cfg`).
+  - Documented the three-line direnv `use_gripsack()` library function over `grip env` in `docs/spec/env.md`.
+
 - **Managed environment identity (`GRIPSACK_ENV_ID`)** (#797, D-0117):
   - `grip run` and `grip shell` set `GRIPSACK_ENV_ID` to `1-` followed by the first 16 lower-case hexadecimal digits of the prepared environment's `EnvDigest` (including `path:` tool directories), computed before setting `GRIPSACK_ENV_ID`, so build directories (`cmake -B build/$GRIPSACK_ENV_ID`) and editors track managed environment changes without depending on store layout.
 

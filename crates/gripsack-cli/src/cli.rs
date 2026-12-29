@@ -6,7 +6,7 @@
 //! to its snapshots (`CLI-1`). A command that is reserved or not built yet
 //! answers `E0701` (see `commands`).
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
 
 /// `grip`: the options every command takes, and the command.
@@ -163,6 +163,24 @@ pub enum Command {
     },
     /// Replace grip with the latest release
     SelfUpdate(SelfUpdateArgs),
+    /// Print the environment for eval, or inspect it as JSON
+    Env {
+        /// The environment to print.
+        #[command(flatten)]
+        env: EnvArg,
+        /// Shell syntax to emit: sh (POSIX) or fish
+        #[arg(long, value_enum, default_value_t = EnvShell::Sh, value_name = "SHELL")]
+        shell: EnvShell,
+        /// Write the environment and its commands as one JSON object to stdout
+        #[arg(long)]
+        json: bool,
+    },
+    /// Print the shell hook that activates environments on cd
+    Hook {
+        /// The shell to initialize: bash, zsh or fish
+        #[arg(value_enum, value_name = "SHELL")]
+        shell: HookShellArg,
+    },
 
     // Reserved in 1.0.0 (docs/spec/cli.md, E0701): named so that the error says
     // which release brings them, whatever follows the name. They are not
@@ -176,12 +194,23 @@ pub enum Command {
     /// Reserved: brings a home file into `home/`.
     #[command(hide = true)]
     Adopt(Reserved),
-    /// Reserved: prints the environment for `eval`.
-    #[command(hide = true)]
-    Env(Reserved),
-    /// Reserved: activates on `cd`.
-    #[command(hide = true)]
-    Hook(Reserved),
+}
+
+/// `--shell` of `grip env`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum EnvShell {
+    /// POSIX sh, bash and zsh
+    Sh,
+    /// Fish shell
+    Fish,
+}
+
+/// `SHELL` of `grip hook`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum HookShellArg {
+    Bash,
+    Zsh,
+    Fish,
 }
 
 /// What follows a reserved command's name: taken whole and never read.

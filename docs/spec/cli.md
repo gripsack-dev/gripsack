@@ -57,8 +57,10 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `gc` | — | `gc::collect`; `gc::preview` with `--dry-run` | `Fs` | lifecycle, store |
 | `doctor` | — | `store::verify::verify`; with `--repair`, `store::verify::repair`: `gc`-style removal of corrupt objects | `Fs` with `--repair` | lifecycle, store; shared without `--repair` |
 | `self-update` | — | `update::self_update`, `update::replace_binary` | `Fs`, `Net`, `Spawn`, `Clock`, `Locks` | its own, beside the binary |
+| `env` | project, `activate_in`, or home | `workspace::discover`, `resolve`, `env::activate::activation`, `env::activate::render_env` | — (`ENV-7`) | — |
+| `hook` | — | `env::activate::render_hook_init` | — (`Host` only) | — |
 
-Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `remove`, `adopt`, `env`, `hook`. They are not listed in `--help`. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
+Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `remove`, `adopt`. They are not listed in `--help`. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
 
 **Workspace discovery** is a pure function of the starting directory's ancestors and `Host`: the nearest `gripsack.toml` at or above `-C DIR` or the current directory; else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home` skips the search. `plan`, `apply`, `rollback`, `generations` and `status` always use the home workspace. On the first `apply --yes`, if there is no home workspace or broken registration and `--home` was not given, discover the nearest project and register it as by `init --home` before applying. An existing home workspace takes precedence over the starting directory.
 
@@ -132,6 +134,8 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 | `gc` | `--dry-run`, `--keep N` |
 | `doctor` | `--store`, `--repair` |
 | `self-update` | `--check`, `--reinstall`, `--version VERSION` |
+| `env` | `-e ENV`, `--shell SHELL`, `--json` |
+| `hook` | `SHELL` |
 
 `-e ENV` is also `--env ENV`; `default` names the default environment. No other option has a second spelling: `-C` and `--yes` have no long or short form. `self-update --reinstall` replaces the installed release with itself and `--version VERSION` installs that release and never an older one; the two are the installer's and come from 0.63. Without `--version`, `self-update` follows the API's `releases/latest`, which never names a pre-release, and refuses one; `--version` may name a pre-release (`1.0.0-rc.2`). Versions are ordered as semver orders them: a pre-release before its release, numeric identifiers as numbers (`rc.2 < rc.10`).
 

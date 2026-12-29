@@ -33,16 +33,18 @@ def rows(text: str, heading: str) -> list[list[str]]:
     return table
 
 
+SHIPPED_RELEASES = {"1.0.0", "1.2.0"}
+
+
 def rfc_commands() -> tuple[dict[str, str], list[str]]:
-    """(synopsis by command of the first release, in order; the names of later releases)."""
+    """(synopsis by command of shipped releases, in order; the names of later releases)."""
     table = rows(RFC.read_text(), "\n## Commands\n")
-    first = table[0][2]
     now: dict[str, str] = {}
     later: list[str] = []
     for synopses, _, release in table:
         for synopsis in re.findall(r"`grip ([^`]+)`", synopses):
             name = synopsis.split()[0]
-            if release == first:
+            if release in SHIPPED_RELEASES:
                 now[name] = synopsis
             else:
                 later.append(name)

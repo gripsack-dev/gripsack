@@ -160,6 +160,54 @@ fn the_short_form_names_a_source_and_a_version_and_nothing_else() {
 }
 
 #[test]
+fn activate_in_forms_and_clashes() {
+    let manifest = must_read(
+        r#"
+[environments.cpp]
+activate_in = ["~/workspace/cpp", "/opt/cpp"]
+
+[environments.leetcode]
+activate_in = ["~/workspace/cpp/leetcode"]
+"#,
+    );
+    let cpp = manifest
+        .environments()
+        .get(&gripsack_manifest::names::EnvName::new("cpp").unwrap())
+        .unwrap();
+    assert_eq!(cpp.activate_in.len(), 2);
+    assert_eq!(cpp.activate_in[0].value.as_str(), "~/workspace/cpp");
+    assert_eq!(cpp.activate_in[1].value.as_str(), "/opt/cpp");
+
+    let read_err = |text: &str| {
+        let mut sources = Sources::new();
+        let file = sources.add("gripsack.toml", text);
+        gripsack_manifest::read(file, text).unwrap_err()
+    };
+    assert_eq!(
+        read_err("[environments.cpp]\nactivate_in = \"~/cpp\"\n").diagnostics()[0].code,
+        Code::WrongType
+    );
+    assert_eq!(
+        read_err("[environments.cpp]\nactivate_in = [\"relative/dir\"]\n").diagnostics()[0].code,
+        Code::InvalidPath
+    );
+    assert_eq!(
+        read_err(
+            r#"
+[environments.a]
+activate_in = ["~/workspace/Cpp"]
+
+[environments.b]
+activate_in = ["~/workspace/cpp"]
+"#
+        )
+        .diagnostics()[0]
+            .code,
+        Code::DestinationClash
+    );
+}
+
+#[test]
 fn project_prompt_name_is_parsed_and_validated() {
     let manifest = must_read("name = \"lc-cpp\"\n\n[tools]\n");
     assert_eq!(manifest.name().map(|n| n.value.as_str()), Some("lc-cpp"));

@@ -7,7 +7,7 @@
 use super::{Lower, defaults, env, files, home, hooks, invalid, mirrors, tools};
 use crate::diag::{Code, Diagnostic, Span, Spanned};
 use crate::model::{Environment, Map};
-use crate::names::EnvName;
+use crate::names::{Destination, EnvName};
 use crate::syntax::Node;
 use std::collections::BTreeMap;
 
@@ -82,11 +82,15 @@ pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> Map<EnvName, Environme
             bin: table
                 .take("bin")
                 .and_then(|entry| home::bin(l, entry.value)),
+            activate_in: table
+                .take("activate_in")
+                .map(|entry| activate_in(l, entry.value))
+                .unwrap_or_default(),
         };
         l.unknown(
             table,
             &place,
-            "`extends`, `glibc`, `tools`, `env`, `files`, `hooks`, `mirrors` and `bin`",
+            "`extends`, `glibc`, `tools`, `env`, `files`, `hooks`, `mirrors`, `bin` and `activate_in`",
         );
         written.insert(entry.key.value.clone(), (entry.key.span, extends));
         if let (Some(name), true) = (name, l.clean_since(mark)) {
@@ -95,6 +99,21 @@ pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> Map<EnvName, Environme
     }
     extends(l, &written);
     map
+}
+
+fn activate_in(l: &mut Lower, node: Node) -> Vec<Spanned<Destination>> {
+    let mut dirs = Vec::new();
+    for text in l.strings(node, "`activate_in`").unwrap_or_default() {
+        match Destination::new(&text.value) {
+            Ok(dir) => dirs.push(Spanned::new(dir, text.span)),
+            Err(why) => l.report(
+                invalid(Code::InvalidPath, "activation directory", &text, why).help(
+                    "write each directory as `\"~/PATH\"` or as an absolute path, as in `activate_in = [\"~/workspace/cpp\"]`",
+                ),
+            ),
+        }
+    }
+    dirs
 }
 
 fn name(l: &mut Lower, text: &Spanned<String>) -> Option<EnvName> {

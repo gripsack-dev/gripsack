@@ -43,7 +43,6 @@ struct Later {
 
 const EDIT: &str = "edit `[tools]` in `gripsack.toml` and run `grip lock`";
 const ADOPT: &str = "copy the file into `home/` and run `grip apply --take-over PATH`";
-const LAUNCH: &str = "`grip run -- COMMAND` and `grip shell` use the environment";
 const UNRELEASED: &str =
     "a release candidate or a build from source can lack a command of its release";
 
@@ -200,8 +199,8 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         | Command::Add(_)
         | Command::Remove(_)
         | Command::Adopt(_)
-        | Command::Env(_)
-        | Command::Hook(_)) => command,
+        | Command::Env { .. }
+        | Command::Hook { .. }) => command,
     };
     let result = run(command, &told, caps, out);
     if let Err(report) = &result {
@@ -265,8 +264,24 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         Command::Add(_) => reserved("add", EDIT),
         Command::Remove(_) => reserved("remove", EDIT),
         Command::Adopt(_) => reserved("adopt", ADOPT),
-        Command::Env(_) => reserved("env", LAUNCH),
-        Command::Hook(_) => reserved("hook", LAUNCH),
+        Command::Env {
+            env: selected,
+            shell,
+            json,
+        } => {
+            return env::env_cmd(
+                caps.fs,
+                caps.host,
+                told,
+                selected.env.as_deref(),
+                shell,
+                json,
+                out,
+            );
+        }
+        Command::Hook { shell } => {
+            return env::hook_cmd(caps.host, shell, out);
+        }
         Command::Plan { env, check, json } => {
             out.set_json(json);
             return deploy::deploy(caps, told, deploy::Asked::Plan { env, check }, out);
@@ -606,13 +621,19 @@ fn home_only<F: FsRead>(fs: &F, found: &Workspace<F::Dir>, manifest: &Manifest) 
             first(&mut environment.mirrors.values().map(|mirror| mirror.span)),
         );
     }
-    // An environment's tools are a project's too; its command directory is
-    // not (#610).
+    // An environment's tools are a project's too; its command directory and
+    // `activate_in` are home-only (#610, #326).
     for (name, environment) in manifest.environments().iter() {
         if let Some(bin) = &environment.bin {
             notes.push(note(
                 format!("`bin` of `[environments.{name}]`"),
                 Some(bin.span),
+            ));
+        }
+        if let Some(first_dir) = environment.activate_in.first() {
+            notes.push(note(
+                format!("`activate_in` of `[environments.{name}]`"),
+                Some(first_dir.span),
             ));
         }
     }
