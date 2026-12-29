@@ -74,19 +74,22 @@ def examples() -> list[Example]:
     return found
 
 
-def sources(manifest: dict) -> tuple[list[str], list[str]]:
-    """The files `[files]` and the hooks of every layer name, relative to the workspace."""
+def sources(manifest: dict) -> tuple[list[str], list[str], list[str]]:
+    """The files `[files]`, whole-directory sources, and the hooks of every layer name, relative to the workspace."""
     layers = [manifest, *manifest.get("environments", {}).values()]
-    files, hooks = [], []
+    files, dirs, hooks = [], [], []
     for layer in layers:
         for destination, rule in layer.get("files", {}).items():
             if isinstance(rule, str) and destination.startswith("~/"):
                 files.append("home/" + destination.removeprefix("~/"))
             elif isinstance(rule, dict):
-                files.extend(rule[mode] for mode in ("copy", "link", "block") if mode in rule)
+                if rule.get("whole") is True and "link" in rule:
+                    dirs.append(rule["link"].rstrip("/"))
+                else:
+                    files.extend(rule[mode] for mode in ("copy", "link", "block") if mode in rule)
         for hook in layer.get("hooks", {}).values():
             hooks.append(hook if isinstance(hook, str) else hook["run"])
-    return files, hooks
+    return files, dirs, hooks
 
 
 def stated_length() -> int:
@@ -102,9 +105,11 @@ def test_all(sandbox, example):
     dots = Dots(sandbox)
     dots.manifest(example.text)
     if example.fails is None:
-        files, hooks = sources(tomllib.loads(example.text))
+        files, dirs, hooks = sources(tomllib.loads(example.text))
         for relative in files:
             dots.write(relative, "")
+        for relative in dirs:
+            (dots.root / relative).mkdir(parents=True, exist_ok=True)
         for relative in hooks:
             dots.write(relative, "#!/bin/sh\n", 0o755)
     result = grip("check", cwd=dots.root)

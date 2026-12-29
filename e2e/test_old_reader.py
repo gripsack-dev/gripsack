@@ -211,6 +211,18 @@ def whole_slot_inactive(sandbox: Path) -> Dots:
     return dots
 
 
+def whole_directory_real(sandbox: Path) -> Dots:
+    dots = Dots(
+        sandbox,
+        '[tools]\n\n[files]\n"~/.config/plugin" = { link = "plugins/sample/", whole = true }\n',
+    )
+    dots.write("plugins/sample/main.py", "print('ok')\n", 0o755)
+    result = grip("apply", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
+    assert (dots.state / "format").read_text() == "2\n"
+    return dots
+
+
 def _deployed(dots: Dots) -> None:
     assert (dots.home / ".x").read_text() == "x\n"
 
@@ -542,6 +554,18 @@ CASES = (
     )),
     Case("whole-slot-inactive", 736, whole_slot_inactive, tuple(
         Step(args, exit=2, code="E0502") for args in EVERY_WHOLE_COMMAND
+    )),
+    Case("whole-directory-real", 612, whole_directory_real, (
+        Step(("check",), exit=2, code="E0102"),
+        Step(("plan",), exit=2, code="E0102"),
+        Step(("apply", "--yes"), exit=2, code="E0102"),
+        Step(("status",), exit=2, code="E0502", before=_declaration_removed),
+        Step(("plan",), exit=2, code="E0502"),
+        Step(("apply", "--yes"), exit=2, code="E0502"),
+        Step(("rollback",), exit=2, code="E0502"),
+        Step(("gc",), exit=2, code="E0502"),
+        Step(("doctor",), exit=2, code="E0502"),
+        Step(("doctor", "--repair"), exit=2, code="E0502"),
     )),
 )
 
