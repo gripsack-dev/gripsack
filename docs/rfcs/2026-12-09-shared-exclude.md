@@ -2,7 +2,7 @@
 rfc: "2026-12-09-shared-exclude"
 title: "One exclude list for every [files] tree"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [Claude Fable 5.2]
 created: 2026-12-09
 updated: 2026-12-29
@@ -49,7 +49,7 @@ No ring 0 change. Which files a tree yields is ring 1 (`home_plan`), tested. Cla
 
 | ID | Statement | Kind | Evidence |
 |---|---|---|---|
-| `MAN-11` | A `[files]` tree yields the files it yields in 1.0 minus those that `[files] exclude` matches; a manifest without the key yields exactly the 1.0 plan | test | `crates/gripsack-manifest/tests/home.rs::shared_exclude`, including the reader corpus with the key absent |
+| `MAN-17` | A `[files]` tree yields the files it yields in 1.0 minus those that `[files] exclude` matches; a manifest without the key yields exactly the 1.0 plan | test | `crates/gripsack-manifest/tests/home.rs::shared_exclude`, including the reader corpus with the key absent |
 
 ## Design and boundaries
 

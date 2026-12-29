@@ -76,6 +76,7 @@ pub struct Manifest {
     pub(crate) env: Map<VarName, Spanned<EnvValue>>,
     pub(crate) environments: Map<EnvName, Environment>,
     pub(crate) files: Map<Destination, Spanned<FileRule>>,
+    pub(crate) files_exclude: Vec<Spanned<Glob>>,
     pub(crate) mirrors: Map<UrlPrefix, Spanned<UrlPrefix>>,
     pub(crate) hooks: Map<HookName, Spanned<Hook>>,
     pub(crate) home: HomeSettings,
@@ -110,6 +111,11 @@ impl Manifest {
     /// `[files]`.
     pub fn files(&self) -> &Map<Destination, Spanned<FileRule>> {
         &self.files
+    }
+
+    /// `[files] exclude`: globs left out of every workspace-directory `[files]` tree (`#713`).
+    pub fn files_exclude(&self) -> &[Spanned<Glob>] {
+        &self.files_exclude
     }
 
     /// `[mirrors]`: upstream prefix to mirror prefix.

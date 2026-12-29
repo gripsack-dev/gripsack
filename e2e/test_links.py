@@ -424,3 +424,51 @@ def test_home_launcher(sandbox, tmp_path):
     rb_words = direct_rb.stdout.removesuffix("\0").split("\0")
     assert rb_words[0] == "v1"
     assert rb_words[-1] == "after-rollback"
+
+
+def test_shared_exclude(sandbox):
+    """[files] exclude applies to link, copy, and whole=true trees while
+    keeping [home] exclude separate (#713)."""
+    from homes import Dots, apply
+
+    dots = Dots(
+        sandbox,
+        '[home]\n'
+        'exclude = [".DS_Store"]\n\n'
+        '[files]\n'
+        'exclude = [".venv", "__pycache__"]\n'
+        '"~/.claude/skills" = { copy = "skills", exclude = ["*.bak"] }\n'
+        '"~/.config/nvim" = { link = "nvim" }\n'
+        '"~/.bundle" = { link = "bundle/", whole = true, exclude = ["*.log"] }\n',
+    )
+    dots.write("home/.venv/keep", "from-home\n")
+    dots.write("home/.DS_Store", "ignored\n")
+    dots.write("skills/main.py", "ok\n")
+    dots.write("skills/.venv/bin/python", "skip\n")
+    dots.write("skills/__pycache__/main.pyc", "skip\n")
+    dots.write("skills/old.bak", "skip\n")
+    dots.write("nvim/init.lua", "lua\n")
+    dots.write("nvim/__pycache__/x.pyc", "skip\n")
+    dots.write("bundle/a.txt", "a\n")
+    dots.write("bundle/.venv/x", "skip\n")
+    dots.write("bundle/debug.log", "skip\n")
+
+    res = apply()
+    assert res.returncode == 0, res.stderr
+
+    # home/ keeps `.venv` (separate `[home] exclude`), drops `.DS_Store`.
+    assert (sandbox / ".venv/keep").read_text() == "from-home\n"
+    assert not (sandbox / ".DS_Store").exists()
+    # Copy & link trees drop `.venv`, `__pycache__`, and per-entry excludes.
+    assert (sandbox / ".claude/skills/main.py").read_text() == "ok\n"
+    assert not (sandbox / ".claude/skills/.venv").exists()
+    assert not (sandbox / ".claude/skills/__pycache__").exists()
+    assert not (sandbox / ".claude/skills/old.bak").exists()
+    assert (sandbox / ".config/nvim/init.lua").read_text() == "lua\n"
+    assert not (sandbox / ".config/nvim/__pycache__").exists()
+    # Whole-directory link tree excludes both `[files] exclude` and entry `exclude`.
+    assert (sandbox / ".bundle").is_symlink()
+    assert (sandbox / ".bundle/a.txt").read_text() == "a\n"
+    assert not (sandbox / ".bundle/.venv").exists()
+    assert not (sandbox / ".bundle/debug.log").exists()
+

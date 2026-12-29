@@ -12,11 +12,38 @@ use std::collections::BTreeMap;
 
 const FORMS: &str = "write \"link\", \"copy\" or \"block\", or a table: `{ link = \"PATH\" }`, `{ copy = \"PATH\" }`, `{ block = \"PATH\" }`, `{ tool = \"NAME\" }` or `{ symlink = \"/PATH\" }`";
 
+pub(super) fn lower_top(
+    l: &mut Lower,
+    mut table: Table,
+    place: &str,
+) -> (Map<Destination, Spanned<FileRule>>, Vec<Spanned<Glob>>) {
+    let exclude = table
+        .take("exclude")
+        .map(|entry| home::globs(l, entry.value, "`exclude`"))
+        .unwrap_or_default();
+    let files = lower_entries(l, table, place);
+    (files, exclude)
+}
+
 pub(super) fn lower(
     l: &mut Lower,
-    table: Table,
+    mut table: Table,
     place: &str,
 ) -> Map<Destination, Spanned<FileRule>> {
+    if let Some(entry) = table.take("exclude") {
+        l.report(
+            Diagnostic::new(
+                Code::UnknownKey,
+                format!("unknown key `exclude` in {place}"),
+            )
+            .at(entry.key.span)
+            .help("write `exclude` in `[files]`, or on an individual file entry"),
+        );
+    }
+    lower_entries(l, table, place)
+}
+
+fn lower_entries(l: &mut Lower, table: Table, place: &str) -> Map<Destination, Spanned<FileRule>> {
     let mut map = Map::new();
     let mut spellings: BTreeMap<String, (String, Span)> = BTreeMap::new();
     for entry in table.into_entries() {
