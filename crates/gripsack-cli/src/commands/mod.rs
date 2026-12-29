@@ -37,40 +37,23 @@ use std::process::ExitCode;
 /// and what to do meanwhile.
 struct Later {
     name: &'static str,
-    /// Reserved for a later release, and not merely unbuilt in this one.
-    reserved: bool,
     until: &'static str,
 }
 
-const ADOPT: &str = "copy the file into `home/` and run `grip apply --take-over PATH`";
 const UNRELEASED: &str =
     "a release candidate or a build from source can lack a command of its release";
-
-/// A name reserved in 1.0.0 (docs/spec/cli.md).
-fn reserved(name: &'static str, until: &'static str) -> Later {
-    Later {
-        name,
-        reserved: true,
-        until,
-    }
-}
 
 /// A command of this release that this build lacks.
 fn unbuilt(name: &'static str) -> Later {
     Later {
         name,
-        reserved: false,
         until: UNRELEASED,
     }
 }
 
 /// `E0701` for a command this build cannot run.
 fn not_here(later: &Later) -> Report {
-    let message = if later.reserved {
-        format!("`grip {}` is reserved and not in this release", later.name)
-    } else {
-        format!("`grip {}` is not in this build", later.name)
-    };
+    let message = format!("`grip {}` is not in this build", later.name);
     Report::one(Diagnostic::new(Code::ReservedCommand, message).help(later.until))
 }
 
@@ -198,7 +181,7 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         | Command::Doctor { .. }
         | Command::Add { .. }
         | Command::Remove { .. }
-        | Command::Adopt(_)
+        | Command::Adopt { .. }
         | Command::Env { .. }
         | Command::Hook { .. }) => command,
     };
@@ -267,7 +250,9 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         Command::Remove { names } => {
             return author::remove(caps, told, &names, out);
         }
-        Command::Adopt(_) => reserved("adopt", ADOPT),
+        Command::Adopt { env, copy, path } => {
+            return author::adopt_cmd(caps, told, env.env.as_deref(), copy, &path, out);
+        }
         Command::Env {
             env: selected,
             shell,

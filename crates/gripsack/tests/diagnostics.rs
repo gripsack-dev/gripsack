@@ -96,6 +96,14 @@ const SCENES: &[(&str, Set)] = &[
     ("E0133-hook-cycle", home_workspace),
     ("E0134-project-only-key", home_workspace),
     ("E0516-external-target", home_workspace),
+    ("E0707-adopt-refused", |scene| {
+        home_workspace(scene);
+        world::file(&scene.fs, "/home/u/.netrc", b"secret\n", 0o600);
+    }),
+    ("E0708-adopt-conflict", |scene| {
+        home_workspace(scene);
+        world::file(&scene.fs, "/home/u/.bashrc", b"# live\n", 0o644);
+    }),
     ("E0211-ambiguous-asset", |scene| {
         scene.serve_file(world::RELEASES, "releases.json");
     }),
@@ -573,6 +581,16 @@ const PLANNED: &[Planned] = &[
                 "`home.laptop/` matches no environment of the file",
             )
             .help("add `[environments.laptop]`, or rename the directory after an environment")
+        },
+    },
+    Planned {
+        fixture: "E0701-reserved-command",
+        issue: "#470",
+        at: "",
+        diagnostic: |_| {
+            Diagnostic::new(Code::ReservedCommand, "`grip future` is not in this build").help(
+                "a release candidate or a build from source can lack a command of its release",
+            )
         },
     },
 ];

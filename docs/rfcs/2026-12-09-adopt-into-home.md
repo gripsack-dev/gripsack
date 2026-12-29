@@ -2,7 +2,7 @@
 rfc: "2026-12-09-adopt-into-home"
 title: "grip adopt copies a home file into the workspace and leaves the apply to you"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [Claude Fable 5.2]
 created: 2026-12-09
 updated: 2026-12-29

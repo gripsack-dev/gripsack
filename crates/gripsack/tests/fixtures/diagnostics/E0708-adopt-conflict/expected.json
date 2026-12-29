@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0708","severity":"error","message":"`home/.bashrc` already exists in the workspace with different content from `~/.bashrc`","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"compare `home/.bashrc` and `~/.bashrc`, then remove or update `home/.bashrc` before adopting"}]}

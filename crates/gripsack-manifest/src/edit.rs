@@ -10,7 +10,7 @@ use crate::model::{
     Bin, EnvPart, EnvValue, Environment, FileRule, HookValue, InputSelector, LaunchArg, Manifest,
     Map, Source, Tool,
 };
-use crate::names::{EnvName, Owner, RelPath, Repo, ToolName};
+use crate::names::{Destination, EnvName, Owner, RelPath, Repo, ToolName};
 use crate::syntax::{self, Entry, Table, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -48,6 +48,15 @@ pub struct RemoveEdit {
     pub text: String,
     /// Removed tool names, in the order requested (deduplicated).
     pub removed: Vec<ToolName>,
+}
+
+/// The result of [`add_file_rules`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileEdit {
+    /// Edited `gripsack.toml` text, verified by [`crate::read`].
+    pub text: String,
+    /// Whether the bytes of `gripsack.toml` changed.
+    pub changed: bool,
 }
 
 /// Parse one command-line `SPEC` (`KIND:LOCATION[@VERSION]` or `OWNER/REPO[@VERSION]`)
@@ -610,6 +619,140 @@ pub fn remove_tools(
     })
 }
 
+/// Append short-form `"DESTINATION" = "MODE"` entries (such as `"copy"` for
+/// `grip adopt --copy`) into `[files]` (`env == None`) or
+/// `[environments.ENV.files]`, preserving comments and alignment.
+///
+/// Entries whose destination already exists in the target table are skipped.
+///
+/// # Errors
+///
+/// Reader errors or `E0706` if the target `[files]` table is written in an
+/// uneditable form.
+pub fn add_file_rules(
+    file: FileId,
+    text: &str,
+    env: Option<&EnvName>,
+    entries: &[(Destination, &str)],
+) -> Result<FileEdit, Report> {
+    let old_manifest = crate::read(file, text)?;
+    let existing_files = match env {
+        None => old_manifest.files(),
+        Some(name) => match old_manifest.environments().get(name) {
+            Some(environment) => &environment.files,
+            None => {
+                return Err(Report::one(
+                    Diagnostic::new(
+                        Code::NoSuchEnvironment,
+                        format!("unknown environment `{name}`"),
+                    )
+                    .help("declare `[environments.NAME]` in `gripsack.toml` first"),
+                ));
+            }
+        },
+    };
+    let pending: Vec<(&Destination, &str)> = entries
+        .iter()
+        .filter(|(dest, _)| !existing_files.contains_key(dest))
+        .map(|(dest, mode)| (dest, *mode))
+        .collect();
+    if pending.is_empty() {
+        return Ok(FileEdit {
+            text: text.to_owned(),
+            changed: false,
+        });
+    }
+
+    let root = syntax::parse(file, text).map_err(|diags| {
+        Report::new(diags)
+            .unwrap_or_else(|| Report::one(Diagnostic::new(Code::TomlSyntax, "invalid TOML")))
+    })?;
+    let lines = scan_lines(text);
+    let sections = scan_sections(text, &lines);
+    let target_path = files_table_path(env);
+    let target_header = format_table_header(&target_path);
+    let manual: String = pending
+        .iter()
+        .map(|(dest, mode)| format!("{} = {}", toml_string(dest.as_str()), toml_string(mode)))
+        .collect::<Vec<_>>()
+        .join("\n");
+
+    let target_syntax =
+        find_named_subtable_syntax(&root, env, "files", text, &target_header, &manual)?;
+    let target_sections: Vec<&Section> = sections
+        .iter()
+        .filter(|sec| sec.path == target_path)
+        .collect();
+    if target_sections.len() > 1 {
+        return Err(Report::one(uneditable(
+            &target_header,
+            "the table appears more than once",
+            &manual,
+            None,
+        )));
+    }
+    let target_section = target_sections.first().copied();
+    if let Some(table) = target_syntax {
+        check_table_entries_editable(
+            table,
+            &target_path,
+            target_section,
+            &sections,
+            &target_header,
+            &manual,
+        )?;
+    }
+
+    let nl = detect_newline(text);
+    let edit = if let Some(sec) = target_section {
+        let (indent, eq_col) = detect_alignment(text, &lines, sec, target_syntax);
+        let (at, prefix) = insertion_point(text, &lines, sec, target_syntax, nl);
+        let mut block = String::from(prefix);
+        for (dest, mode) in &pending {
+            let key = toml_string(dest.as_str());
+            let val = toml_string(mode);
+            block.push_str(&format_aligned_line(&indent, eq_col, &key, &val));
+            block.push_str(nl);
+        }
+        (at, at, block)
+    } else {
+        let mut block = String::new();
+        if !text.is_empty() {
+            if !text.ends_with('\n') {
+                block.push_str(nl);
+            }
+            if !text.ends_with("\n\n") && !text.ends_with("\r\n\r\n") {
+                block.push_str(nl);
+            }
+        }
+        block.push_str(&target_header);
+        block.push_str(nl);
+        for (dest, mode) in &pending {
+            block.push_str(&format!(
+                "{} = {}{nl}",
+                toml_string(dest.as_str()),
+                toml_string(mode)
+            ));
+        }
+        (text.len(), text.len(), block)
+    };
+
+    let new_text = apply_edits(text, vec![edit])?;
+    // Self-check through `crate::read`.
+    crate::read(file, &new_text).map_err(|_| {
+        Report::one(uneditable(
+            &target_header,
+            "the edited file failed validation",
+            &manual,
+            None,
+        ))
+    })?;
+    Ok(FileEdit {
+        changed: new_text != text,
+        text: new_text,
+    })
+}
+
 // ---- line & section scanning -----------------------------------------------
 
 #[derive(Debug, Clone, Copy)]
@@ -934,6 +1077,17 @@ fn detect_newline(text: &str) -> &'static str {
 
 // ---- edit construction -----------------------------------------------------
 
+fn files_table_path(env: Option<&EnvName>) -> Vec<String> {
+    match env {
+        None => vec!["files".to_owned()],
+        Some(name) => vec![
+            "environments".to_owned(),
+            name.as_str().to_owned(),
+            "files".to_owned(),
+        ],
+    }
+}
+
 fn tools_table_path(env: Option<&EnvName>) -> Vec<String> {
     match env {
         None => vec!["tools".to_owned()],
@@ -1003,19 +1157,30 @@ fn find_tools_syntax<'a>(
     header: &str,
     manual: &str,
 ) -> Result<Option<&'a Table>, Report> {
+    find_named_subtable_syntax(root, env, "tools", text, header, manual)
+}
+
+fn find_named_subtable_syntax<'a>(
+    root: &'a Table,
+    env: Option<&EnvName>,
+    table_key: &str,
+    text: &str,
+    header: &str,
+    manual: &str,
+) -> Result<Option<&'a Table>, Report> {
     let is_inline = |span: Span| -> bool {
         let start = usize::try_from(span.start).unwrap_or(0);
         text.as_bytes().get(start) == Some(&b'{')
     };
     match env {
         None => {
-            let Some(entry) = root.entries().iter().find(|e| e.key.value == "tools") else {
+            let Some(entry) = root.entries().iter().find(|e| e.key.value == table_key) else {
                 return Ok(None);
             };
             if is_inline(entry.value.span) {
                 return Err(Report::one(uneditable(
                     header,
-                    "`tools` is written as an inline table",
+                    &format!("`{table_key}` is written as an inline table"),
                     manual,
                     Some(entry.value.span),
                 )));
@@ -1067,19 +1232,19 @@ fn find_tools_syntax<'a>(
             let Value::Table(env_tbl) = &env_entry.value.value else {
                 return Ok(None);
             };
-            let Some(tools_entry) = env_tbl.entries().iter().find(|e| e.key.value == "tools")
+            let Some(sub_entry) = env_tbl.entries().iter().find(|e| e.key.value == table_key)
             else {
                 return Ok(None);
             };
-            if is_inline(tools_entry.value.span) {
+            if is_inline(sub_entry.value.span) {
                 return Err(Report::one(uneditable(
                     header,
-                    "`tools` is written as an inline table",
+                    &format!("`{table_key}` is written as an inline table"),
                     manual,
-                    Some(tools_entry.value.span),
+                    Some(sub_entry.value.span),
                 )));
             }
-            match &tools_entry.value.value {
+            match &sub_entry.value.value {
                 Value::Table(tbl) => Ok(Some(tbl)),
                 Value::String(_)
                 | Value::Integer(_)

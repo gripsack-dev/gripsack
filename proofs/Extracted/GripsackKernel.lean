@@ -3,6 +3,8 @@
 module
 public import Extracted.GripsackKernel.Admission
 public import Extracted.GripsackKernel.Admission.Types
+public import Extracted.GripsackKernel.Adopt
+public import Extracted.GripsackKernel.Adopt.Types
 public import Extracted.GripsackKernel.Block
 public import Extracted.GripsackKernel.Block.Types
 public import Extracted.GripsackKernel.Capture

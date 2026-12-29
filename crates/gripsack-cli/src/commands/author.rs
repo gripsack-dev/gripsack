@@ -10,15 +10,17 @@ use crate::exit::Outcome;
 use crate::output::Output;
 use crate::render::Palette;
 use gripsack_engine::author;
+use gripsack_engine::author::adopt::{self, AdoptRequest};
 use gripsack_engine::env;
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::lock::driver::{Line, LockCaps};
 use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
 use gripsack_engine::progress::Progress;
 use gripsack_engine::state;
-use gripsack_engine::workspace;
+use gripsack_engine::workspace::{self, Scope};
 use gripsack_manifest::diag::{Code, Diagnostic, Report};
 use gripsack_manifest::edit::{self, ParsedSpec};
+use std::path::Path;
 use std::time::Duration;
 
 const REQUEST_TIME: Duration = Duration::from_secs(600);
@@ -200,6 +202,121 @@ pub(super) fn remove<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     if found.kind == workspace::Kind::Home {
         out.say("run `grip apply` to deploy\n");
     }
+    Ok(Outcome::Done)
+}
+
+/// `grip adopt PATH [--copy] [-e ENV]`.
+///
+/// Always targets the home workspace; never modifies `$HOME` or `$GRIPSACK_HOME`.
+///
+/// # Errors
+///
+/// `E0402` for an invalid `-e ENV`, `E0404` when no home workspace exists,
+/// `E0707`/`E0708` on refusal, or whatever [`adopt::adopt`] returns.
+pub(super) fn adopt_cmd<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+    caps: &Caps<'_, F, N, P, S, L>,
+    told: &Told,
+    env_arg: Option<&str>,
+    copy_mode: bool,
+    raw_path: &Path,
+    out: &mut Output<'_>,
+) -> Result<Outcome, Report> {
+    let env_name = selected(env_arg).map_err(Report::one)?;
+    let start = told.start.as_path();
+    let found = workspace::discover(caps.fs, caps.host, start, Scope::Home)?;
+    let state_location =
+        state::location(caps.host).filter(|path| workspace::physical_path(caps.fs, path).is_some());
+    let locks = state_location
+        .as_ref()
+        .and_then(|_| caps.state.as_ref().map(|s| s.locks));
+    let req = AdoptRequest {
+        start,
+        raw_path,
+        env: env_name.as_ref(),
+        copy_mode,
+    };
+    let outcome = adopt::adopt(
+        caps.fs,
+        &found,
+        caps.host,
+        state_location.as_deref(),
+        locks,
+        &req,
+        out.sources(),
+    )?;
+
+    let palette = out.palette();
+    let total_written = outcome.copied.saturating_add(outcome.overwritten);
+    if total_written == 0 {
+        if outcome.unchanged > 0 {
+            let word = if outcome.unchanged == 1 {
+                "destination"
+            } else {
+                "destinations"
+            };
+            out.say(&format!(
+                "{} {} {word} already met\n",
+                verb(palette, "Unchanged"),
+                outcome.unchanged
+            ));
+        }
+        if outcome.left_out > 0 {
+            let word = if outcome.left_out == 1 {
+                "file"
+            } else {
+                "files"
+            };
+            out.say(&format!(
+                "{} {} excluded {word}\n",
+                verb(palette, "Left out"),
+                outcome.left_out
+            ));
+        }
+        return Ok(Outcome::Done);
+    }
+
+    let file_word = if total_written == 1 { "file" } else { "files" };
+    out.say(&format!(
+        "{} {total_written} {file_word} into {}\n",
+        verb(palette, "Adopted"),
+        outcome.target_prefix
+    ));
+    let mut parts: Vec<String> = Vec::new();
+    if outcome.will_link > 0 {
+        let w = if outcome.will_link == 1 {
+            "destination"
+        } else {
+            "destinations"
+        };
+        parts.push(format!("{} {w} will be linked", outcome.will_link));
+    }
+    if outcome.will_copy > 0 {
+        let w = if outcome.will_copy == 1 {
+            "destination"
+        } else {
+            "destinations"
+        };
+        parts.push(format!("{} {w} will be copied", outcome.will_copy));
+    }
+    if !parts.is_empty() {
+        out.say(&format!(
+            "             {}, none taken over\n",
+            parts.join(", ")
+        ));
+    }
+    if outcome.left_out > 0 {
+        let word = if outcome.left_out == 1 {
+            "file"
+        } else {
+            "files"
+        };
+        out.say(&format!(
+            "{} {} excluded {word}\n",
+            verb(palette, "Left out"),
+            outcome.left_out
+        ));
+    }
+    out.say("   = run `grip apply`\n");
     Ok(Outcome::Done)
 }
 

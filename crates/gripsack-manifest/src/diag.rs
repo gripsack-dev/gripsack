@@ -227,6 +227,10 @@ pub enum Code {
     ToolStillReferenced = 705,
     /// `E0706`: the target table is written in a form `grip` does not edit.
     UneditableTable = 706,
+    /// `E0707`: `grip adopt` cannot adopt the path (outside `~`, private without `--copy`, non-regular, or non-workspace destination).
+    AdoptRefused = 707,
+    /// `E0708`: `grip adopt` found a different file already at the target path in the workspace.
+    AdoptConflict = 708,
 }
 
 impl Code {
@@ -311,6 +315,8 @@ impl Code {
         Code::UnknownToolToRemove,
         Code::ToolStillReferenced,
         Code::UneditableTable,
+        Code::AdoptRefused,
+        Code::AdoptConflict,
     ];
 
     /// The codes [`lock::read`](crate::lock::read) can report, besides
@@ -432,6 +438,8 @@ impl Code {
             | Code::UnknownToolToRemove
             | Code::ToolStillReferenced
             | Code::UneditableTable
+            | Code::AdoptRefused
+            | Code::AdoptConflict
             | Code::NoWorkspace
             | Code::InitRefused
             | Code::NotDeclared => Severity::Error,

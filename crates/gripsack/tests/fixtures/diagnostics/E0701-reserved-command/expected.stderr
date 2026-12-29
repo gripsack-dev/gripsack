@@ -1,3 +1,3 @@
-error[E0701]: `grip adopt` is reserved and not in this release
+error[E0701]: `grip future` is not in this build
  |
- = help: copy the file into `home/` and run `grip apply --take-over PATH`
+ = help: a release candidate or a build from source can lack a command of its release

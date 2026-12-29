@@ -181,6 +181,18 @@ pub enum Command {
         #[arg(required = true, value_name = "NAME")]
         names: Vec<String>,
     },
+    /// Copy a home file or directory into `home/` without modifying `$HOME`
+    Adopt {
+        /// The environment layer (`home.ENV/` and `[environments.ENV.files]`)
+        #[command(flatten)]
+        env: EnvArg,
+        /// Manage the adopted file as a copy (`"~/P" = "copy"` in `[files]`), required for private files
+        #[arg(long)]
+        copy: bool,
+        /// A file or directory inside `~` to adopt
+        #[arg(value_name = "PATH")]
+        path: PathBuf,
+    },
     /// Print the environment for eval, or inspect it as JSON
     Env {
         /// The environment to print.
@@ -199,13 +211,6 @@ pub enum Command {
         #[arg(value_enum, value_name = "SHELL")]
         shell: HookShellArg,
     },
-
-    // Reserved in 1.0.0 (docs/spec/cli.md, E0701): named so that the error says
-    // which release brings them, whatever follows the name. They are not
-    // listed in `--help`.
-    /// Reserved: brings a home file into `home/`.
-    #[command(hide = true)]
-    Adopt(Reserved),
 }
 
 /// `--shell` of `grip env`.
@@ -223,19 +228,6 @@ pub enum HookShellArg {
     Bash,
     Zsh,
     Fish,
-}
-
-/// What follows a reserved command's name: taken whole and never read.
-#[derive(Args)]
-pub struct Reserved {
-    /// Every word after the name.
-    #[arg(
-        trailing_var_arg = true,
-        allow_hyphen_values = true,
-        hide = true,
-        value_name = "ARGS"
-    )]
-    pub rest: Vec<String>,
 }
 
 /// `-e ENV` of `sync`, `run` and `shell`.

@@ -48,6 +48,10 @@ def claims : List Name := [
   ``Gripsack.Kernel.View.decide_equal_noop,
   ``Gripsack.Kernel.View.decide_publish_requires_union_root,
   ``Gripsack.Kernel.View.decide_narrow_requires_pointer_synced,
+  ``Gripsack.Kernel.Adopt.decide_spec,
+  ``Gripsack.Kernel.Adopt.no_drift,
+  ``Gripsack.Kernel.Adopt.overwrite_and_copy_in_guard,
+  ``Gripsack.Kernel.Adopt.refuses_non_regular,
   ``Gripsack.Kernel.Select.classify_total,
   ``Gripsack.Kernel.Select.beats_asymm,
   ``Gripsack.Kernel.Select.beats_trans,
@@ -474,6 +478,14 @@ def calibrationSpecs : List ClaimSpec := [
       ``Gripsack.Kernel.View.decide_narrow_requires_pointer_synced
     ],
     total := some ``Gripsack.Kernel.View.decide_spec },
+  { fn := `gripsack_kernel.adopt.decide,
+    theorems := [
+      ``Gripsack.Kernel.Adopt.decide_spec,
+      ``Gripsack.Kernel.Adopt.no_drift,
+      ``Gripsack.Kernel.Adopt.overwrite_and_copy_in_guard,
+      ``Gripsack.Kernel.Adopt.refuses_non_regular
+    ],
+    total := some ``Gripsack.Kernel.Adopt.decide_spec },
 ]
 
 /-- Closed-deployment model claims calibrated against the extracted kernel
