@@ -361,3 +361,236 @@ fn add_then_remove_round_trips_both_files_byte_for_byte() {
     assert_eq!(manifest_text(&world), initial);
     assert_eq!(world.lock().unwrap(), lock_before);
 }
+
+// claim: ADOPT-4
+#[test]
+fn adopt_table_and_kill_cuts() {
+    use gripsack_engine::author::adopt::{self, AdoptRequest};
+    use gripsack_engine::port::{Fs, MemLocks};
+    use gripsack_engine::workspace::{Kind, Workspace};
+
+    let world = World::new("[tools]\n");
+    let home_ws = Workspace {
+        dir: support::world::dir(&world.fs, WORKSPACE),
+        path: std::path::PathBuf::from(WORKSPACE),
+        kind: Kind::Home,
+    };
+    let h = host(Some((2, 39)));
+    // Populate $HOME with regular files, a private file, a symlink, and a directory.
+    support::world::file(
+        &world.fs,
+        "/home/u/.config/app/a.toml",
+        b"alpha = 1\n",
+        0o644,
+    );
+    support::world::file(
+        &world.fs,
+        "/home/u/.config/app/run.sh",
+        b"#!/bin/sh\n",
+        0o755,
+    );
+    support::world::file(&world.fs, "/home/u/.secret", b"top-secret\n", 0o600);
+    let u_dir = support::world::dir(&world.fs, "/home/u");
+    world
+        .fs
+        .symlink(&u_dir, &Name::new(".ext").unwrap(), Path::new("/opt/tool"))
+        .unwrap();
+
+    // 1. Outside ~ is refused with E0707.
+    let err = adopt::adopt(
+        &*world.fs,
+        &home_ws,
+        &h,
+        None,
+        None::<&MemLocks>,
+        &AdoptRequest {
+            start: Path::new("/home/u"),
+            raw_path: Path::new("/etc/hosts"),
+            env: None,
+            copy_mode: false,
+        },
+        &mut Sources::new(),
+    )
+    .unwrap_err();
+    assert_eq!(codes(&err), [Code::AdoptRefused]);
+
+    // 2. Private file without --copy is refused with E0707, with --copy help.
+    let err = adopt::adopt(
+        &*world.fs,
+        &home_ws,
+        &h,
+        None,
+        None::<&MemLocks>,
+        &AdoptRequest {
+            start: Path::new("/home/u"),
+            raw_path: Path::new("~/.secret"),
+            env: None,
+            copy_mode: false,
+        },
+        &mut Sources::new(),
+    )
+    .unwrap_err();
+    assert_eq!(codes(&err), [Code::AdoptRefused]);
+    assert!(
+        err.diagnostics()[0]
+            .help
+            .as_deref()
+            .unwrap()
+            .contains("--copy")
+    );
+
+    // 3. Symlink with absolute target is refused with E0707 suggesting `{ symlink = "/opt/tool" }`.
+    let err = adopt::adopt(
+        &*world.fs,
+        &home_ws,
+        &h,
+        None,
+        None::<&MemLocks>,
+        &AdoptRequest {
+            start: Path::new("/home/u"),
+            raw_path: Path::new("~/.ext"),
+            env: None,
+            copy_mode: false,
+        },
+        &mut Sources::new(),
+    )
+    .unwrap_err();
+    assert_eq!(codes(&err), [Code::AdoptRefused]);
+    assert!(
+        err.diagnostics()[0]
+            .help
+            .as_deref()
+            .unwrap()
+            .contains(r#"symlink = "/opt/tool""#)
+    );
+
+    // 4. Adopting a directory copies files and preserves executable bit; kill cuts leave
+    //    every workspace file whole or absent and never modify $HOME.
+    let probe_snap = world.fs.snapshot();
+    let probe_ws = Workspace {
+        dir: support::world::dir(&probe_snap, WORKSPACE),
+        path: std::path::PathBuf::from(WORKSPACE),
+        kind: Kind::Home,
+    };
+    let before_effects = probe_snap.effects();
+    let outcome = adopt::adopt(
+        &probe_snap,
+        &probe_ws,
+        &h,
+        None,
+        None::<&MemLocks>,
+        &AdoptRequest {
+            start: Path::new("/home/u"),
+            raw_path: Path::new("~/.config/app"),
+            env: None,
+            copy_mode: false,
+        },
+        &mut Sources::new(),
+    )
+    .unwrap();
+    assert_eq!((outcome.copied, outcome.will_link), (2, 2));
+    let total_effects = probe_snap.effects();
+
+    for cut in before_effects..total_effects {
+        let snap = world.fs.snapshot();
+        snap.crash_at(cut);
+        let ws_cut = Workspace {
+            dir: support::world::dir(&snap, WORKSPACE),
+            path: std::path::PathBuf::from(WORKSPACE),
+            kind: Kind::Home,
+        };
+        let _ = adopt::adopt(
+            &snap,
+            &ws_cut,
+            &h,
+            None,
+            None::<&MemLocks>,
+            &AdoptRequest {
+                start: Path::new("/home/u"),
+                raw_path: Path::new("~/.config/app"),
+                env: None,
+                copy_mode: false,
+            },
+            &mut Sources::new(),
+        );
+        let survived = snap.kill();
+        // $HOME files are untouched.
+        let app_dir = support::world::dir(&survived, "/home/u/.config/app");
+        assert_eq!(
+            survived
+                .read(&app_dir, &Name::new("a.toml").unwrap())
+                .unwrap(),
+            b"alpha = 1\n"
+        );
+        // Each workspace file is either absent or whole.
+        if let Ok(ws_app) = survived
+            .root()
+            .and_then(|r| survived.open_dir(&r, &Name::new("ws").unwrap()))
+            .and_then(|d| survived.open_dir(&d, &Name::new("home").unwrap()))
+            .and_then(|d| survived.open_dir(&d, &Name::new(".config").unwrap()))
+            .and_then(|d| survived.open_dir(&d, &Name::new("app").unwrap()))
+        {
+            if let Ok(bytes) = survived.read(&ws_app, &Name::new("a.toml").unwrap()) {
+                assert_eq!(bytes, b"alpha = 1\n", "cut {cut}: partial a.toml");
+            }
+            if let Ok(bytes) = survived.read(&ws_app, &Name::new("run.sh").unwrap()) {
+                assert_eq!(bytes, b"#!/bin/sh\n", "cut {cut}: partial run.sh");
+            }
+        }
+    }
+
+    // 5. Private file with `--copy` copies into `home/.secret` and writes `"~/.secret" = "copy"`.
+    let copy_out = adopt::adopt(
+        &*world.fs,
+        &home_ws,
+        &h,
+        None,
+        None::<&MemLocks>,
+        &AdoptRequest {
+            start: Path::new("/home/u"),
+            raw_path: Path::new("~/.secret"),
+            env: None,
+            copy_mode: true,
+        },
+        &mut Sources::new(),
+    )
+    .unwrap();
+    assert_eq!(
+        (copy_out.copied, copy_out.will_copy, copy_out.wrote_manifest),
+        (1, 1, true)
+    );
+    assert!(manifest_text(&world).contains("\"~/.secret\" = \"copy\""));
+
+    // 6. Conflicting workspace file for an unapplied path refuses with E0708 and overwrites nothing.
+    support::world::file(
+        &world.fs,
+        &format!("{WORKSPACE}/home/.bashrc"),
+        b"# mine\n",
+        0o644,
+    );
+    support::world::file(&world.fs, "/home/u/.bashrc", b"# different\n", 0o644);
+    let err = adopt::adopt(
+        &*world.fs,
+        &home_ws,
+        &h,
+        None,
+        None::<&MemLocks>,
+        &AdoptRequest {
+            start: Path::new("/home/u"),
+            raw_path: Path::new("~/.bashrc"),
+            env: None,
+            copy_mode: false,
+        },
+        &mut Sources::new(),
+    )
+    .unwrap_err();
+    assert_eq!(codes(&err), [Code::AdoptConflict]);
+    let ws_home = support::world::dir(&world.fs, &format!("{WORKSPACE}/home"));
+    assert_eq!(
+        world
+            .fs
+            .read(&ws_home, &Name::new(".bashrc").unwrap())
+            .unwrap(),
+        b"# mine\n"
+    );
+}

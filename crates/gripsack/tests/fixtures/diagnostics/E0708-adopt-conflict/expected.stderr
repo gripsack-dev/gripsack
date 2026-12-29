@@ -1,0 +1,3 @@
+error[E0708]: `home/.bashrc` already exists in the workspace with different content from `~/.bashrc`
+ |
+ = help: compare `home/.bashrc` and `~/.bashrc`, then remove or update `home/.bashrc` before adopting

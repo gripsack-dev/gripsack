@@ -24,3 +24,4 @@ import Kernel.Discover
 import Kernel.FsPlan
 import Kernel.Inputs
 import Kernel.View
+import Kernel.Adopt

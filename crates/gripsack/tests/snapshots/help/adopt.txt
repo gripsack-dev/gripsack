@@ -1,0 +1,16 @@
+Copy a home file or directory into `home/` without modifying `$HOME`
+
+Usage: grip adopt [OPTIONS] <PATH>
+
+Arguments:
+  <PATH>  A file or directory inside `~` to adopt
+
+Options:
+  -C <DIR>         Act as if started in DIR
+  -e, --env <ENV>  The environment to use: `default`, or one of the file
+      --copy       Manage the adopted file as a copy (`"~/P" = "copy"` in `[files]`), required for private files
+      --home       Use the home workspace, skipping the search for a gripsack.toml
+      --locked     Fail instead of completing the lock
+      --yes        Answer yes to confirmations
+      --verbose    Show progress in pipes and phase timings for lock and apply
+  -h, --help       Print help

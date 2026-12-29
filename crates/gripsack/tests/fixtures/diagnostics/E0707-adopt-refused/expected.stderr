@@ -1,0 +1,3 @@
+error[E0707]: `~/.netrc` is private (mode `0600`) and cannot be linked through the shared store
+ |
+ = help: run `grip adopt --copy ~/.netrc`

@@ -42,4 +42,5 @@ start_from = [
     "gripsack_kernel::fs_plan",
     "gripsack_kernel::inputs",
     "gripsack_kernel::view",
+    "gripsack_kernel::adopt",
 ]

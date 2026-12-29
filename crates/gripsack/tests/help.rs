@@ -75,24 +75,3 @@ fn snapshots() {
     // except where a command says more (`shell`).
     assert_eq!(help(&["-h"]), rendered[0].1);
 }
-
-/// A reserved name is taken and not listed, and what it prints is `E0701`,
-/// whatever follows the name.
-#[test]
-fn reserved_names_are_not_listed() {
-    let commands = listed(&help(&["--help"]));
-    let name = "adopt";
-    assert!(!commands.iter().any(|command| command == name), "{name}");
-    let output = Command::new(env!("CARGO_BIN_EXE_grip"))
-        .args([name, "x", "-e", "y", "--anything"])
-        .output()
-        .unwrap();
-    assert_eq!(output.status.code(), Some(2), "{name}");
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(
-        stderr.starts_with(&format!(
-            "error[E0701]: `grip {name}` is reserved and not in this release\n"
-        )),
-        "{stderr}"
-    );
-}

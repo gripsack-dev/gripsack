@@ -8,6 +8,8 @@
 //! `gripsack.toml` followed by `gripsack.lock` via temp + sync + rename
 //! (`EDIT-4`).
 
+pub mod adopt;
+
 use crate::lock::driver::{self, Line, Loaded, LockCaps, Request};
 use crate::port::{Fs, FsRead, Locks, Name, Net, ObjectKind, Permissions, Spawn, Spool};
 use crate::workspace::{self, LOCK, MANIFEST, Workspace};

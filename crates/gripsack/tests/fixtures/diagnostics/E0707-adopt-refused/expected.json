@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0707","severity":"error","message":"`~/.netrc` is private (mode `0600`) and cannot be linked through the shared store","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"run `grip adopt --copy ~/.netrc`"}]}

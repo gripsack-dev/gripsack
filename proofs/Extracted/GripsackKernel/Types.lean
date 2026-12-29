@@ -2,6 +2,7 @@
 -- [gripsack_kernel]
 module
 public import Aeneas
+public import Extracted.GripsackKernel.Deploy
 @[expose] public section
 open Aeneas Aeneas.Std Result ControlFlow Error
 set_option linter.dupNamespace false

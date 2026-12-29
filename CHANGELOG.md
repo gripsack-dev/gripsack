@@ -6,6 +6,11 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **`grip adopt PATH [--copy] [-e ENV]`** (#487, RFC `2026-12-09-adopt-into-home`):
+  - Copies regular files or directory trees from `$HOME` into `home/` (or `home.ENV/` with `-e ENV`) without ever writing `$HOME` or `$GRIPSACK_HOME` (`ADOPT-5`), respecting `[home] exclude` and `[files] exclude`, preserving executable bits, and validating every file and the augmented `home_plan` before writing a single byte.
+  - Backed by Lean-proved Ring 0 `gripsack_kernel::adopt::decide` (`ADOPT-1`–`ADOPT-3`): every `CopyIn` or `Overwrite` composes with `deploy::decide` to yield `Nothing` or `Install` (never `Drift` or `Displace`) on the next `grip apply`.
+  - Refuses private files (`0600`/`0700`) without `--copy` (`E0707` suggesting `--copy`, which adds `"~/P" = "copy"` to `[files]`), refuses paths outside `~`, missing paths, symlinks (suggesting `{ symlink = "TARGET" }` for absolute targets), `block` / command / `{ tool }` / external-link destinations (`E0707`), and workspace conflicts (`E0708`).
+
 - **`grip add` and `grip remove`** (#486, #800, RFC `2026-12-09-add-and-remove`):
   - `grip add SPEC… [-e ENV] [--name NAME]` appends short-form declarations to `[tools]` or `[environments.ENV.tools]` (creating missing tables and noting `(new environment)`), preserving comments, ordering, and `=` column alignment without re-serialising `gripsack.toml`, then completes `gripsack.lock` in memory and writes both files only after every check succeeds (`E0702`, `E0703`, `E0706`, `E0220` under `--locked`).
   - Re-running `grip add` for a tool already declared in the same table with the same source performs an in-place re-pin (`#800`) and verifies every `{ tool, path }` reference in `[files]`, `[env]`, and `[hooks]` against the newly locked tree (`E0126` with neither file written on mismatch).

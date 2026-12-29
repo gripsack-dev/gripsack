@@ -1,12 +1,12 @@
-# Authoring (`add` and `remove`)
+# Authoring (`add`, `remove`, and `adopt`)
 
 ## Purpose
 
-Authoring commands edit `gripsack.toml` in place by splicing whole lines at spans the reader already produces, complete `gripsack.lock` in memory, verify every affected `{ tool, path }` reference, and only then write the two files. Comments, ordering, blank lines and `=` column alignment stay untouched outside the edited line.
+Authoring commands edit the workspace and nothing else. `grip add` and `grip remove` edit `gripsack.toml` in place by splicing whole lines at spans the reader already produces, complete `gripsack.lock` in memory, verify every affected `{ tool, path }` reference, and only then write the two files. `grip adopt PATH` copies regular home files into `home/` (or `home.ENV/`), optionally adding `"~/P" = "copy"` under `[files]` for `--copy`, so the next `grip apply` installs without drift and without touching `$HOME` or `$GRIPSACK_HOME`.
 
 ## Code
 
-`gripsack-manifest`: `edit.rs`. `gripsack-engine`: `author/mod.rs`. `gripsack-cli`: `commands/author.rs`.
+`gripsack-kernel`: `adopt.rs`. `gripsack-manifest`: `edit.rs`. `gripsack-engine`: `author/mod.rs`, `author/adopt.rs`. `gripsack-cli`: `commands/author.rs`.
 
 ## Interface
 
@@ -35,6 +35,25 @@ pub fn remove_tools(
     hook_first_lines: &BTreeMap<RelPath, Vec<u8>>,
     tool_commands: &BTreeMap<ToolName, Vec<String>>,
 ) -> Result<RemoveEdit, Report>;
+pub fn add_file_rules(
+    file: FileId,
+    text: &str,
+    env: Option<&EnvName>,
+    entries: &[(Destination, &str)],
+) -> Result<FileEdit, Report>;
+
+// gripsack-kernel::adopt
+pub enum Want { Link, Copy }
+pub enum Source { Absent, Same, Other }
+pub enum Why { Missing, NotAFile, Private, SourceDiffers, NotWorkspace }
+pub enum Adopt { Nothing, CopyIn, Overwrite, Refuse(Why) }
+pub fn decide(
+    planned: Option<Mode>,
+    current: Option<&Entry>,
+    live: &Live,
+    source: Source,
+    want: Want,
+) -> Adopt;
 
 // gripsack-engine::author
 pub struct AddOutcome {
@@ -77,6 +96,11 @@ A crash between the two renames leaves the new `gripsack.toml` with the previous
 | `EDIT-2` | Outside one inserted, updated or removed run of whole lines the bytes of `gripsack.toml` are unchanged, comments and alignment included | test | `crates/gripsack-manifest/tests/edit.rs::only_the_line`; `fuzz/src/manifest.rs` |
 | `EDIT-3` | `remove_tools(add_tools(text))` is byte-identical to `text` when the target table existed | test | `crates/gripsack-manifest/tests/edit.rs::add_then_remove` |
 | `EDIT-4` | A refused `add` or `remove` leaves `gripsack.toml` and `gripsack.lock` byte-identical, for every refusal and at every kill cut | test | `crates/gripsack-engine/tests/author.rs::refusal_writes_nothing`, `e2e/test_add.py::test_refused_changes_nothing` |
+| `ADOPT-1` | If `adopt::decide` returns `CopyIn` or `Overwrite`, then for the entry the adopted file yields, `deploy::decide` returns `Nothing` or `Install` (never `Drift` or `Displace`) | lean | `Gripsack.Kernel.Adopt.no_drift`, `Gripsack.Kernel.Adopt.decide_spec` |
+| `ADOPT-2` | `Overwrite` only when `current` is a `Link` or `Copy` entry, `live` is an unmet `Node`, and `source` is `Other`; `CopyIn` only when `source` is `Absent` | lean | `Gripsack.Kernel.Adopt.overwrite_and_copy_in_guard` |
+| `ADOPT-3` | `adopt::decide` returns `Refuse` for `Live::Absent`, `Live::Other`, `Live::Stable` without a planned entry, `Mode::Block`, and `Live::Span` | lean | `Gripsack.Kernel.Adopt.refuses_non_regular` |
+| `ADOPT-4` | A killed `grip adopt` leaves each workspace file whole or absent and never modifies `$HOME` or `$GRIPSACK_HOME` | test | `crates/gripsack-engine/tests/author.rs::adopt_table_and_kill_cuts` |
+| `ADOPT-5` | With the real binary, `grip adopt` leaves `$HOME` and `$GRIPSACK_HOME` byte-identical, and the subsequent `grip apply` installs without `--take-over` | test | `e2e/test_adopt.py::test_adopt_directory_and_apply_without_takeover`, `e2e/test_adopt.py::test_adopt_refusals_and_private_copy` |
 
 ## Errors
 
@@ -85,6 +109,8 @@ A crash between the two renames leaves the new `gripsack.toml` with the previous
 - `E0704` (`UnknownToolToRemove`): `grip remove` names a tool `gripsack.toml` does not declare, with did-you-mean help.
 - `E0705` (`ToolStillReferenced`): `grip remove` names a tool still referenced by `[files]`, `[env]`, `[hooks]` (`env`, `inputs`, or `#!/usr/bin/env NAME`), or a remaining tool's launcher.
 - `E0706` (`UneditableTable`): target table is written as an inline table, dotted key, duplicate header, or other form `grip` does not edit; help shows the exact line to write by hand.
+- `E0707` (`AdoptRefused`): `grip adopt` refuses a path outside `~`, missing, symlink/directory/special file, private (`0600`/`0700`) without `--copy`, or a `block`/command/`{ tool }`/external-link destination; help states what to write or run instead.
+- `E0708` (`AdoptConflict`): the workspace already holds a different file at `home/P` (or `home.ENV/P`) for an unplanned or unapplied path; nothing is overwritten.
 - `E0126` (`FilesSource`): a `{ tool = "NAME", path = "…" }` reference in `[files]`, `[env]`, or `[hooks]` fails to match exactly one entry of the newly locked tool tree (`#800`).
 - `E0220` (`LockNotSettled`): `--locked` refuses `grip add` and `grip remove` before editing.
 

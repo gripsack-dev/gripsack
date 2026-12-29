@@ -5,8 +5,8 @@ from conftest import grip
 # docs/spec/cli.md and the RFC's command table, in order.
 COMMANDS = ["init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply",
             "rollback", "generations", "status", "gc", "doctor", "self-update", "add", "remove",
-            "env", "hook"]
-RESERVED = ["adopt"]
+            "adopt", "env", "hook"]
+RESERVED = []
 
 
 def listed(help_text: str) -> list[str]:
@@ -53,17 +53,6 @@ def test_run_takes_a_command(sandbox):
     result = grip("run", "--", "true")
     assert result.returncode == 2
     assert result.stderr.startswith("error[E0404]: no workspace found")
-
-
-@pytest.mark.parametrize("command", RESERVED)
-def test_reserved_commands_answer_e0701(sandbox, command):
-    # Whatever follows the name: the arguments it will take, or none.
-    for args in ([], ["x", "-e", "cpp"], ["--help-me"]):
-        result = grip(command, *args)
-        assert result.returncode == 2
-        assert result.stdout == ""
-        assert result.stderr.startswith(f"error[E0701]: `grip {command}` is reserved and not in this release\n |\n = help: ")
-    assert command not in listed(grip("--help").stdout)
 
 
 def test_a_command_of_an_earlier_release_is_unknown(sandbox):
