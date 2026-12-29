@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+## [1.6.0] — Authoring comfort
+
 - **`grip adopt PATH [--copy] [-e ENV]`** (#487, RFC `2026-12-09-adopt-into-home`):
   - Copies regular files or directory trees from `$HOME` into `home/` (or `home.ENV/` with `-e ENV`) without ever writing `$HOME` or `$GRIPSACK_HOME` (`ADOPT-5`), respecting `[home] exclude` and `[files] exclude`, preserving executable bits, and validating every file and the augmented `home_plan` before writing a single byte.
   - Backed by Lean-proved Ring 0 `gripsack_kernel::adopt::decide` (`ADOPT-1`–`ADOPT-3`): every `CopyIn` or `Overwrite` composes with `deploy::decide` to yield `Nothing` or `Install` (never `Drift` or `Displace`) on the next `grip apply`.
