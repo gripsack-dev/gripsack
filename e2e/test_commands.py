@@ -117,6 +117,7 @@ def test_links_are_direct(sandbox, host):
             "GRIP_ENV",
             "GRIPSACK_SHELL",
             "GRIPSACK_ROOT",
+            "GRIPSACK_ENV_ID",
             "WORKSPACE_ONLY",
         ):
             assert forbidden not in observed, f"{link.name} unexpectedly saw {forbidden}"

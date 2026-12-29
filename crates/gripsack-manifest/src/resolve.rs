@@ -77,6 +77,20 @@ impl EnvDigest {
         &self.0
     }
 
+    /// The opaque versioned environment identifier exposed as
+    /// `GRIPSACK_ENV_ID` and `grip env --json`'s `id` (`#797`, D-0117):
+    /// `1-` followed by the first 16 lower-case hexadecimal digits of this
+    /// digest.
+    pub fn id(&self) -> String {
+        let mut out = String::with_capacity(18);
+        out.push_str("1-");
+        for byte in &self.0[..8] {
+            use std::fmt::Write as _;
+            let _ = write!(out, "{byte:02x}");
+        }
+        out
+    }
+
     /// The name of the environment's directory on a machine where its
     /// working trees are at `trees`: each `path:` tool with the directory it
     /// names, ascending by tool. A command of such a tool links into that

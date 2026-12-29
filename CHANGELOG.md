@@ -6,6 +6,9 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Managed environment identity (`GRIPSACK_ENV_ID`)** (#797, D-0117):
+  - `grip run` and `grip shell` set `GRIPSACK_ENV_ID` to `1-` followed by the first 16 lower-case hexadecimal digits of the prepared environment's `EnvDigest` (including `path:` tool directories), computed before setting `GRIPSACK_ENV_ID`, so build directories (`cmake -B build/$GRIPSACK_ENV_ID`) and editors track managed environment changes without depending on store layout.
+
 - **Project prompt name (`name = "..."`)** (#690):
   - Optional top-level `name` in a project's `gripsack.toml` overrides the project directory's name in `GRIPSACK_SHELL` (`NAME` for default, `NAME:ENV` for named environments) and affects nothing else; refused in the home workspace with `E0134` and by 1.0.x readers with `E0102`.
 

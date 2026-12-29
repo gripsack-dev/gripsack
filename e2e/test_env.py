@@ -5,6 +5,7 @@ host, are verified against the lock and are linked by digest.
 """
 import fcntl
 import os
+from pathlib import Path
 import select
 import subprocess
 
@@ -529,3 +530,75 @@ def test_run_declared(sandbox, host):
     missing_exec = run("run", "--locked", "--declared", "--", "hi", cwd=api, host=host, env=caller_env)
     assert missing_exec.returncode == 2
     assert "host-decoy-hi" not in missing_exec.stdout
+
+
+def test_env_id(sandbox, host):
+    """GRIPSACK_ENV_ID tracks managed commands, variables and path: directories (#797, D-0117)."""
+    api = project(sandbox, host)
+    show = 'printf "%s|%s\\n" "$GRIPSACK_ENV_ID" "$PATH"\n'
+
+    def query(*args, cwd=api):
+        r = run("run", *args, "--", "sh", "-c", show, cwd=cwd, host=host)
+        assert r.returncode == 0, r.stderr
+        env_id, path = r.stdout.strip().split("|", 1)
+        env_dir = Path(path.split(":")[0]).parent.name
+        assert env_id == f"1-{env_dir[:16]}", (env_id, env_dir)
+        return env_id
+
+    id_default = query()
+    id_cpp = query("-e", "cpp")
+    assert id_default != id_cpp
+
+    # `grip shell` exposes the exact same GRIPSACK_ENV_ID.
+    sh_res = run("shell", "-e", "cpp", cwd=api, host=host, env={"SHELL": "/bin/sh"}, stdin='echo "$GRIPSACK_ENV_ID"\n')
+    assert sh_res.returncode == 0, sh_res.stderr
+    assert sh_res.stdout.strip() == id_cpp
+
+    # Comment-only edit and reordered declarations do NOT change GRIPSACK_ENV_ID.
+    toml = (api / "gripsack.toml").read_text()
+    (api / "gripsack.toml").write_text("# comment\n" + toml)
+    assert query() == id_default
+    assert query("-e", "cpp") == id_cpp
+
+    reordered = (
+        "[environments.cpp.env]\n"
+        'GREETING = "bonjour"\n\n'
+        "[environments.cpp.tools]\n"
+        f'extra = "url:{host.url(EXTRA)}"\n\n'
+        "[env]\n"
+        'CACHE = "~/.cache/hello"\n'
+        'GREETING = "good day"\n\n'
+        "[tools]\n"
+        f'hello = "url:{host.url(HELLO)}"\n'
+    )
+    (api / "gripsack.toml").write_text(reordered)
+    assert query() == id_default
+    assert query("-e", "cpp") == id_cpp
+
+    # Updating an unrelated environment (`cpp`) leaves default's GRIPSACK_ENV_ID unchanged
+    # and changes `cpp`'s GRIPSACK_ENV_ID.
+    (api / "gripsack.toml").write_text(reordered.replace('GREETING = "bonjour"', 'GREETING = "salut"'))
+    assert query() == id_default
+    id_cpp_v2 = query("-e", "cpp")
+    assert id_cpp_v2 != id_cpp
+
+    # Changing an inherited top-level variable changes both `default` and `cpp`.
+    (api / "gripsack.toml").write_text(
+        reordered.replace('CACHE = "~/.cache/hello"', 'CACHE = "~/.cache/hello2"')
+    )
+    assert query() != id_default
+    assert query("-e", "cpp") != id_cpp
+
+    # Two workspaces with one `path:` tool produce distinct GRIPSACK_ENV_IDs.
+    ids = []
+    for ws_name in ("ws_a", "ws_b"):
+        ws = sandbox / ws_name
+        local_bin = ws / "tools/local/bin/local"
+        local_bin.parent.mkdir(parents=True)
+        local_bin.write_text("#!/bin/sh\necho local\n")
+        local_bin.chmod(0o755)
+        (ws / "gripsack.toml").write_text('[tools]\nlocal = "path:tools/local"\n')
+        assert run("lock", cwd=ws).returncode == 0
+        ids.append(query(cwd=ws))
+    assert ids[0] != ids[1]
+
