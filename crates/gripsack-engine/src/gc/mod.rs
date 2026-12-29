@@ -139,6 +139,39 @@ impl Default for AllocationEstimate {
     }
 }
 
+/// One project root in [`RetainedSummary`] (`#792`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptProject {
+    pub workspace: PathBuf,
+    pub environment: String,
+    pub objects: usize,
+}
+
+/// One live process root in [`RetainedSummary`] (`#792`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptProcess {
+    pub name: String,
+    pub objects: usize,
+}
+
+/// What stays after a collection and why, by root, built from the same
+/// [`Inventory`] passed to `retention::plan` after planning (`#792`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RetainedSummary {
+    /// Kept generation numbers, ascending.
+    pub generations: Vec<u64>,
+    pub current: Option<u64>,
+    pub pending: Option<u64>,
+    /// Distinct present store/private objects retained by the kept generations.
+    pub generation_objects: usize,
+    pub projects: Vec<KeptProject>,
+    pub processes: Vec<KeptProcess>,
+    pub displaced_files: usize,
+    pub displaced_objects: usize,
+    pub environment_roots: usize,
+    pub environment_objects: usize,
+}
+
 /// What a collection removed, or a preview would remove.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GcReport {
@@ -154,6 +187,8 @@ pub struct GcReport {
     pub environments: Vec<Sha256>,
     /// Estimated allocated bytes reclaimable by deleting [`Self::deleted`].
     pub reclaimable_bytes: AllocationEstimate,
+    /// Summary of what stays and why, by root (`#792`).
+    pub retained: RetainedSummary,
 }
 
 impl GcReport {
@@ -262,6 +297,69 @@ fn environments(found: &Found) -> Vec<Sha256> {
         .collect()
 }
 
+/// Build the root-by-root retained summary from the already-built `found`
+/// and `plan`, without affecting `plan` (`#792`).
+fn summarize_retained(found: &Found, plan: &Plan) -> RetainedSummary {
+    let pruned: std::collections::BTreeSet<u64> = plan.prune.iter().map(|id| id.value()).collect();
+    let kept_generations: Vec<u64> = found
+        .inventory
+        .generations
+        .as_slice()
+        .iter()
+        .map(|id| id.value())
+        .filter(|num| !pruned.contains(num))
+        .collect();
+    let kept_set: std::collections::BTreeSet<u64> = kept_generations.iter().copied().collect();
+    let mut gen_objects: std::collections::BTreeSet<Sha256> = std::collections::BTreeSet::new();
+    for manifest in &found.inventory.manifests {
+        if kept_set.contains(&manifest.generation.value()) {
+            for digest in manifest.entries.iter().chain(manifest.displaced.iter()) {
+                let sha = inventory::sha(digest);
+                if found.areas.contains_key(&sha) {
+                    gen_objects.insert(sha);
+                }
+            }
+        }
+    }
+    let count_present = |objs: &[Sha256]| -> usize {
+        objs.iter()
+            .filter(|sha| found.areas.contains_key(sha))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    };
+    let projects = found
+        .root_sources
+        .projects
+        .iter()
+        .map(|proj| KeptProject {
+            workspace: proj.workspace.clone(),
+            environment: proj.environment.clone(),
+            objects: count_present(&proj.objects),
+        })
+        .collect();
+    let processes = found
+        .root_sources
+        .processes
+        .iter()
+        .map(|proc_root| KeptProcess {
+            name: proc_root.name.clone(),
+            objects: count_present(&proc_root.objects),
+        })
+        .collect();
+    RetainedSummary {
+        generations: kept_generations,
+        current: found.inventory.current.map(|id| id.value()),
+        pending: found.inventory.pending.map(|id| id.value()),
+        generation_objects: gen_objects.len(),
+        projects,
+        processes,
+        displaced_files: found.root_sources.displaced_files,
+        displaced_objects: count_present(&found.root_sources.displaced_objects),
+        environment_roots: found.root_sources.environment_roots,
+        environment_objects: count_present(&found.root_sources.environment_objects),
+    }
+}
+
 /// The report of `plan` over what was `found`, before anything is removed.
 fn report<F: FsRead>(
     fs: &F,
@@ -295,6 +393,7 @@ fn report<F: FsRead>(
         forgotten: found.forgotten.len(),
         environments: environments(found),
         reclaimable_bytes: space.estimate(),
+        retained: summarize_retained(found, plan),
     })
 }
 

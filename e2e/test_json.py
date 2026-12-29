@@ -182,6 +182,14 @@ def test_home_lifecycle_and_maintenance_json(sandbox):
     doc = parse_one(grip("gc", "--dry-run", "--keep", "1", "--json"), 0)
     assert doc["gc"]["dry_run"] is True
     assert doc["gc"]["pruned"] == [1]
+    assert doc["gc"]["kept"]["generations"] == [2, 3]
+    assert doc["gc"]["kept"]["current"] == 2
+    assert doc["gc"]["kept"]["generation_objects"] > 0
+
+    # gc --dry-run text reports what stays and why, by root (#792).
+    dry_text = grip("gc", "--dry-run", "--keep", "1")
+    assert dry_text.returncode == 0, dry_text.stderr
+    assert "Kept by generations 2 to 3 (current 2):" in dry_text.stderr
 
     doc = parse_one(grip("gc", "--keep", "1", "--json"), 0)
     assert doc["gc"]["dry_run"] is False

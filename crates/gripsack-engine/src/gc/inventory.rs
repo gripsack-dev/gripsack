@@ -90,6 +90,34 @@ impl<D> Dirs<D> {
     }
 }
 
+/// One live project root and the digests it retains (`#792`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetainedProject {
+    pub workspace: PathBuf,
+    pub environment: String,
+    pub objects: Vec<Sha256>,
+}
+
+/// One live process root and the digests it retains (`#792`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetainedProcess {
+    pub name: String,
+    pub objects: Vec<Sha256>,
+}
+
+/// Root-by-root provenance captured alongside [`Found::inventory`] so
+/// `gc --dry-run` can explain what keeps the rest without changing the plan
+/// (`#792`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RootSources {
+    pub projects: Vec<RetainedProject>,
+    pub processes: Vec<RetainedProcess>,
+    pub displaced_files: usize,
+    pub displaced_objects: Vec<Sha256>,
+    pub environment_roots: usize,
+    pub environment_objects: Vec<Sha256>,
+}
+
 /// What `gc` found, and where.
 #[derive(Debug)]
 pub struct Found {
@@ -105,6 +133,8 @@ pub struct Found {
     /// objects, the environments the live roots name as roots, and no
     /// generation.
     pub environments: Inventory,
+    /// Per-root provenance for `gc --dry-run` summaries (`#792`).
+    pub root_sources: RootSources,
 }
 
 pub fn digest(sha: &Sha256) -> Digest {
@@ -568,16 +598,22 @@ pub fn leased_by_processes<F: FsRead, L: Locks>(
 }
 
 /// The roots of every kind but the generations, expanded to digests, and
-/// the environments they name.
+/// the environments they name, plus per-root provenance for `--dry-run` (`#792`).
 fn roots<F: FsRead, L: Locks>(
     fs: &F,
     dirs: &Dirs<F::Dir>,
     processes: &L,
     ended: &mut Vec<Name>,
     forgotten: &mut Vec<Name>,
-) -> Result<(Vec<Digest>, BTreeSet<Sha256>), GcError> {
-    let mut named: BTreeSet<Sha256> = displaced(fs, dirs)?.into_iter().collect();
+) -> Result<(Vec<Digest>, BTreeSet<Sha256>, RootSources), GcError> {
+    let displaced_list = displaced(fs, dirs)?;
+    let mut named: BTreeSet<Sha256> = displaced_list.iter().copied().collect();
     let mut envs: BTreeSet<Sha256> = live_proc_envs(fs);
+    let mut sources = RootSources {
+        displaced_files: displaced_list.len(),
+        displaced_objects: closed(fs, dirs, displaced_list)?.iter().map(sha).collect(),
+        ..RootSources::default()
+    };
     if let Some((dir, names)) = root_dir(fs, dirs, "processes")? {
         for file in names {
             let at = dirs.path.join("roots/processes").join(file.as_path());
@@ -589,17 +625,35 @@ fn roots<F: FsRead, L: Locks>(
                 continue;
             }
             let root = read_root(fs, &dir, &file, &at)?;
+            let mut own: BTreeSet<Sha256> = root.objects.iter().copied().collect();
+            for env in &root.envs {
+                environment(fs, dirs, env, &mut own)?;
+            }
+            let closed_own: Vec<Sha256> = closed(fs, dirs, own)?.iter().map(sha).collect();
+            sources.processes.push(RetainedProcess {
+                name: file.as_os_str().to_string_lossy().into_owned(),
+                objects: closed_own,
+            });
             named.extend(root.objects);
             envs.extend(root.envs);
         }
     }
+    let mut env_root_objs: BTreeSet<Sha256> = BTreeSet::new();
     if let Some((dir, names)) = root_dir(fs, dirs, "environments")? {
         for file in names {
             let at = dirs.path.join("roots/environments").join(file.as_path());
             let root = read_root(fs, &dir, &file, &at)?;
+            sources.environment_roots = sources.environment_roots.saturating_add(1);
+            env_root_objs.extend(root.objects.iter().copied());
+            for env in &root.envs {
+                environment(fs, dirs, env, &mut env_root_objs)?;
+            }
             named.extend(root.objects);
             envs.extend(root.envs);
         }
+    }
+    if !env_root_objs.is_empty() {
+        sources.environment_objects = closed(fs, dirs, env_root_objs)?.iter().map(sha).collect();
     }
     let mut workspaces: BTreeMap<PathBuf, Option<BTreeSet<String>>> = BTreeMap::new();
     if let Some((dir, names)) = root_dir(fs, dirs, "projects")? {
@@ -614,7 +668,7 @@ fn roots<F: FsRead, L: Locks>(
             let Some(workspace) = &root.workspace else {
                 return Err(unreadable(at, "it names no `workspace PATH`"));
             };
-            let Some(environment) = &root.environment else {
+            let Some(environment_name) = &root.environment else {
                 return Err(unreadable(at, "it names no `environment NAME`"));
             };
             // A workspace whose `gripsack.toml` is gone, or that no longer
@@ -628,8 +682,18 @@ fn roots<F: FsRead, L: Locks>(
                     declared
                 }
             };
-            let live = declared.is_some_and(|names| names.contains(environment));
+            let live = declared.is_some_and(|names| names.contains(environment_name));
             if live {
+                let mut own: BTreeSet<Sha256> = root.objects.iter().copied().collect();
+                for env in &root.envs {
+                    environment(fs, dirs, env, &mut own)?;
+                }
+                let closed_own: Vec<Sha256> = closed(fs, dirs, own)?.iter().map(sha).collect();
+                sources.projects.push(RetainedProject {
+                    workspace: workspace.clone(),
+                    environment: environment_name.clone(),
+                    objects: closed_own,
+                });
                 named.extend(root.objects);
                 envs.extend(root.envs);
             } else {
@@ -637,10 +701,14 @@ fn roots<F: FsRead, L: Locks>(
             }
         }
     }
+    sources.projects.sort_by(|a, b| {
+        (&a.workspace, a.environment.as_str()).cmp(&(&b.workspace, b.environment.as_str()))
+    });
+    sources.processes.sort_by(|a, b| a.name.cmp(&b.name));
     for env in &envs {
         environment(fs, dirs, env, &mut named)?;
     }
-    Ok((closed(fs, dirs, named)?, envs))
+    Ok((closed(fs, dirs, named)?, envs, sources))
 }
 
 /// The directories `envs/` holds, by the digest that names each. A name
@@ -714,7 +782,7 @@ pub fn read<F: FsRead, L: Locks>(
     }
     let mut ended = Vec::new();
     let mut forgotten = Vec::new();
-    let (roots, envs) = roots(fs, dirs, processes, &mut ended, &mut forgotten)?;
+    let (roots, envs, root_sources) = roots(fs, dirs, processes, &mut ended, &mut forgotten)?;
     let mut areas: BTreeMap<Sha256, Vec<Area>> = BTreeMap::new();
     for area in [Area::Shared, Area::Private] {
         let Some(root) = dirs.root(area) else {
@@ -747,6 +815,7 @@ pub fn read<F: FsRead, L: Locks>(
             roots: envs.iter().map(digest).collect(),
             objects: prepared(fs, dirs)?,
         },
+        root_sources,
     })
 }
 
