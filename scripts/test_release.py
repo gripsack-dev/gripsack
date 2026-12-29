@@ -196,5 +196,98 @@ class PublishWiring(unittest.TestCase):
         self.assertIn("--prerelease --latest=false", out)
 
 
+class VerifySite(unittest.TestCase):
+    def make_site(self, root: Path, *, commands=None, exit_line=None, documents="1.4",
+                  landing_version="1.4.0", example_toml='[tools]\n'):
+        commands = commands if commands is not None else [
+            ("init", "1.0.0"), ("check", "1.0.0"), ("add", "Reserved (`E0701`)"),
+        ]
+        exit_line = exit_line or "Exit status: 0 success, 1 difference, 2 error, 3 hooks failed."
+        (root / "website/pages").mkdir(parents=True)
+        (root / "website/examples/demo").mkdir(parents=True)
+        (root / "public").mkdir(parents=True)
+        rows = "\n".join(f"| `grip {c}` | desc | {st} |" for c, st in commands)
+        (root / "website/pages/reference.md").write_text(
+            f"# Reference\n\n## Commands\n\n| Command | Does | Since |\n|---|---|---|\n{rows}\n\n{exit_line}\n"
+        )
+        (root / "website/build.py").write_text(f'DOCUMENTS = "{documents}"\n')
+        (root / "public/index.html").write_text(
+            f'<p class="eyebrow">Gripsack {landing_version} · Alpha</p>\n'
+            f'<a href="/releases/tag/core-v{landing_version}">Release {landing_version}</a>\n'
+        )
+        (root / "website/examples/demo/gripsack.toml").write_text(example_toml)
+        snaps = root / "snaps"
+        snaps.mkdir()
+        (snaps / "grip.txt").write_text("root help\n")
+        for c, st in commands:
+            if not st.startswith("Reserved"):
+                (snaps / f"{c}.txt").write_text(f"{c} help\n")
+        cli_spec = root / "cli.md"
+        cli_spec.write_text(
+            "**Exit status:** 0 success; 1 difference; 2 error; 3 hooks failed.\n"
+        )
+        fake_grip = root / "fake-grip"
+        fake_grip.write_text(
+            "#!/bin/sh\n"
+            "if [ \"$1\" = \"init\" ]; then exit 0; fi\n"
+            "if grep -q 'BROKEN' gripsack.toml; then echo 'error[E0102]: broken' >&2; exit 2; fi\n"
+            "exit 0\n"
+        )
+        fake_grip.chmod(0o755)
+        return snaps, cli_spec, fake_grip
+
+    # claim: CLI-6
+    def test_verify_site(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            snaps, cli_spec, fake_grip = self.make_site(root)
+            with contextlib.redirect_stdout(io.StringIO()):
+                count = release.verify_site(root, "1.4.0", fake_grip, snaps, cli_spec)
+            self.assertEqual(count, 1)
+
+            # Extra released command on site -> fails naming reference.md:line.
+            (root / "website/pages/reference.md").write_text(
+                "# Reference\n\n## Commands\n\n| Command | Does | Since |\n|---|---|---|\n"
+                "| `grip init` | d | 1.0.0 |\n| `grip check` | d | 1.0.0 |\n| `grip ghost` | d | 1.0.0 |\n\n"
+                "Exit status: 0 success, 1 difference, 2 error, 3 hooks failed.\n"
+            )
+            with self.assertRaisesRegex(release.ReleaseError, r"website/pages/reference\.md:9:.*ghost"):
+                release.verify_site(root, "1.4.0", fake_grip, snaps, cli_spec)
+
+            # Missing candidate command from site -> fails naming reference.md:line.
+            (root / "website/pages/reference.md").write_text(
+                "# Reference\n\n## Commands\n\n| Command | Does | Since |\n|---|---|---|\n"
+                "| `grip init` | d | 1.0.0 |\n\n"
+                "Exit status: 0 success, 1 difference, 2 error, 3 hooks failed.\n"
+            )
+            with self.assertRaisesRegex(release.ReleaseError, r"website/pages/reference\.md:5:.*check"):
+                release.verify_site(root, "1.4.0", fake_grip, snaps, cli_spec)
+
+            # Missing exit status 3 -> fails naming reference.md:line.
+            (root / "website/pages/reference.md").write_text(
+                "# Reference\n\n## Commands\n\n| Command | Does | Since |\n|---|---|---|\n"
+                "| `grip init` | d | 1.0.0 |\n| `grip check` | d | 1.0.0 |\n\n"
+                "Exit status: 0 success, 1 difference, 2 error.\n"
+            )
+            with self.assertRaisesRegex(release.ReleaseError, r"website/pages/reference\.md:10:.*exit statuses"):
+                release.verify_site(root, "1.4.0", fake_grip, snaps, cli_spec)
+
+            # Restore reference.md; wrong landing version -> fails naming public/index.html:line.
+            (root / "website/pages/reference.md").write_text(
+                "# Reference\n\n## Commands\n\n| Command | Does | Since |\n|---|---|---|\n"
+                "| `grip init` | d | 1.0.0 |\n| `grip check` | d | 1.0.0 |\n\n"
+                "Exit status: 0 success, 1 difference, 2 error, 3 hooks failed.\n"
+            )
+            (root / "public/index.html").write_text('<p>Gripsack 1.3.0 · Alpha</p>\n')
+            with self.assertRaisesRegex(release.ReleaseError, r"public/index\.html:1:.*1\.3\.0"):
+                release.verify_site(root, "1.4.0", fake_grip, snaps, cli_spec)
+
+            # Restore landing page; broken TOML example -> fails naming example file and line.
+            (root / "public/index.html").write_text('<p>Gripsack 1.4.0 · Alpha</p>\n')
+            (root / "website/examples/demo/gripsack.toml").write_text('BROKEN = 1\n')
+            with self.assertRaisesRegex(release.ReleaseError, r"website/examples/demo/gripsack\.toml:1:"):
+                release.verify_site(root, "1.4.0", fake_grip, snaps, cli_spec)
+
+
 if __name__ == "__main__":
     unittest.main()

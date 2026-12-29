@@ -2,8 +2,10 @@
 """Build, verify and (only when told to) publish a coordinated gripsack release.
 
     release.py prepare [--helper-from DIR]   build every asset into ./dist via docker compose
-    release.py verify [--dist DIR]           check the assets: static binary, embedded SBOM, versions,
-                                             checksums, helper manifest, installer
+    release.py verify [--dist DIR] [--site DIR]
+                                             check the assets (and optionally a website checkout):
+                                             static binary, embedded SBOM, versions, checksums,
+                                             helper manifest, installer, site tables and examples
     release.py status CANDIDATE              post `local-practical-qualification` for a
                                              qualified Buildbot candidate's commit (host only)
     release.py publish CANDIDATE --notes F [--yes]
@@ -36,6 +38,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import tomllib
 import urllib.error
 import urllib.request
@@ -335,12 +338,254 @@ def verify_assets(dist: Path, version: str, installer: bytes):
     require((dist / "install.sh").read_bytes() == installer, "install.sh differs from the source installer")
     print(f"verified {len(names)} assets for {version}: static core with "
           f"{len(sbom['packages'])}-package embedded SBOM, helper, installer")
+    return grip
+
+
+# --- site verification (#807) --------------------------------------------------
+
+SITE_RELEASED_VER = re.compile(r"^\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?$")
+SITE_FENCE = re.compile(r"^```toml\s*$")
+SITE_FAILS = re.compile(r"<!-- example: fails ([EW]\d{4}) -->")
+SITE_OTHER_FILE = re.compile(r"#\s*(\S+)")
+SITE_DOCUMENTS = re.compile(r'^DOCUMENTS\s*=\s*"([^"]+)"')
+SITE_HERO_VER = re.compile(r"Gripsack\s+(\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?)")
+SITE_RELEASE_VER = re.compile(r"Release\s+(\d+\.\d+(?:\.\d+)?(?:-[A-Za-z0-9.]+)?)")
+
+
+def _spec_exit_statuses(cli_spec: Path) -> set[int]:
+    """Exit status integers documented in `docs/spec/cli.md`."""
+    for line in cli_spec.read_text().splitlines():
+        if line.startswith("**Exit status:**"):
+            rest = line.removeprefix("**Exit status:**")
+            return {int(m) for m in re.findall(r"(?:^|[;,])\s*(\d)\s+[a-z]", rest)}
+    raise ReleaseError(f"{cli_spec}: missing `**Exit status:**` line")
+
+
+def _site_command_table(reference_md: Path) -> tuple[int, dict[str, int]]:
+    """Return (table_header_line, {command: line_no}) for commands marked released in reference.md."""
+    lines = reference_md.read_text().splitlines()
+    heading_idx = next(
+        (i for i, line in enumerate(lines) if line.strip() == "## Commands"),
+        None,
+    )
+    require(heading_idx is not None, f"{reference_md}:1: missing `## Commands` heading")
+    table_start = next(
+        (i for i in range(heading_idx + 1, len(lines)) if lines[i].lstrip().startswith("|")),
+        None,
+    )
+    require(table_start is not None, f"{reference_md}:{heading_idx + 1}: missing commands table")
+    released: dict[str, int] = {}
+    for idx in range(table_start + 2, len(lines)):
+        line = lines[idx]
+        if not line.lstrip().startswith("|"):
+            break
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) < 3:
+            continue
+        status_cell = cells[2]
+        if not SITE_RELEASED_VER.fullmatch(status_cell):
+            continue
+        for synopsis in re.findall(r"`grip ([^`]+)`", cells[0]):
+            cmd = synopsis.split()[0]
+            released[cmd] = idx + 1
+    return table_start + 1, released
+
+
+def _site_exit_statuses(reference_md: Path) -> tuple[int, set[int]]:
+    """Return (line_no, {exit_code, ...}) from `Exit status:` in reference.md."""
+    for idx, line in enumerate(reference_md.read_text().splitlines(), 1):
+        if line.startswith("Exit status:"):
+            codes = {int(m) for m in re.findall(r"(?:^|[:,;])\s*(\d)\s+[a-z]", line)}
+            return idx, codes
+    raise ReleaseError(f"{reference_md}:1: missing `Exit status:` line")
+
+
+def _site_toml_sources(manifest: dict) -> tuple[list[str], list[str], list[str]]:
+    """Workspace files, whole-directory sources, and hook scripts declared by a manifest."""
+    layers = [manifest, *manifest.get("environments", {}).values()]
+    files, dirs, hooks = [], [], []
+    for layer in layers:
+        if not isinstance(layer, dict):
+            continue
+        for destination, rule in layer.get("files", {}).items():
+            if isinstance(rule, str) and destination.startswith("~/"):
+                files.append("home/" + destination.removeprefix("~/"))
+            elif isinstance(rule, dict):
+                if rule.get("whole") is True and "link" in rule:
+                    dirs.append(rule["link"].rstrip("/"))
+                else:
+                    files.extend(rule[mode] for mode in ("copy", "link", "block") if mode in rule)
+        for hook in layer.get("hooks", {}).values():
+            hooks.append(hook if isinstance(hook, str) else hook["run"])
+    return files, dirs, hooks
+
+
+def _site_toml_blocks(site_dir: Path) -> list[tuple[str, str, str | None]]:
+    """Collect (where, toml_text, expected_fail_code) from website/pages/*.md and website/examples/**/*.toml."""
+    blocks: list[tuple[str, str, str | None]] = []
+    pages_dir = site_dir / "website" / "pages"
+    for page in sorted(pages_dir.glob("*.md")):
+        lines = page.read_text().splitlines()
+        rel = page.relative_to(site_dir).as_posix()
+        number = 0
+        while number < len(lines):
+            if SITE_FENCE.match(lines[number]):
+                end = next(k for k in range(number + 1, len(lines)) if lines[k].startswith("```"))
+                body = lines[number + 1:end]
+                before = [line for line in lines[:number] if line.strip()][-1:] or [""]
+                first = SITE_OTHER_FILE.match(body[0]) if body else None
+                if not (first and first.group(1).rstrip(",.") != "gripsack.toml"):
+                    fails = SITE_FAILS.search(before[0])
+                    blocks.append((f"{rel}:{number + 1}", "\n".join(body) + "\n",
+                                   fails.group(1) if fails else None))
+                number = end
+            number += 1
+    examples_dir = site_dir / "website" / "examples"
+    if examples_dir.is_dir():
+        for path in sorted(examples_dir.rglob("*.toml")):
+            rel_parts = path.relative_to(examples_dir).parts
+            if any(part == "home" or part.startswith("home.") for part in rel_parts):
+                continue
+            rel = path.relative_to(site_dir).as_posix()
+            blocks.append((f"{rel}:1", path.read_text(), None))
+    return blocks
+
+
+def verify_site(site_dir: Path, version: str, grip_binary: Path,
+                snapshots_dir: Path | None = None, cli_spec: Path | None = None) -> int:
+    """Verify a website checkout against the candidate binary and specs (#807, CLI-6).
+
+    Checks:
+    1. Every command marked released in `website/pages/reference.md` matches the
+       candidate's `snapshots/help/` set in both directions.
+    2. Exit statuses listed in `website/pages/reference.md` match `docs/spec/cli.md`.
+    3. Landing page / build version matches the candidate version.
+    4. Every `gripsack.toml` block in `website/pages/*.md` and `website/examples/`
+       passes `grip check` under the candidate binary.
+    """
+    snapshots_dir = snapshots_dir or (ROOT / "crates/gripsack/tests/snapshots/help")
+    cli_spec = cli_spec or (ROOT / "docs/spec/cli.md")
+    grip_binary = grip_binary.resolve()
+    reference_md = site_dir / "website/pages/reference.md"
+    require(reference_md.is_file(), f"{reference_md}: missing site reference page")
+
+    # 1. Command table parity (both directions).
+    table_line, site_cmds = _site_command_table(reference_md)
+    candidate_cmds = {
+        path.stem for path in snapshots_dir.glob("*.txt") if path.stem != "grip"
+    }
+    for cmd in sorted(set(site_cmds) - candidate_cmds):
+        raise ReleaseError(
+            f"website/pages/reference.md:{site_cmds[cmd]}: command `{cmd}` is marked released "
+            f"on the site but has no candidate help snapshot in {snapshots_dir}"
+        )
+    for cmd in sorted(candidate_cmds - set(site_cmds)):
+        raise ReleaseError(
+            f"website/pages/reference.md:{table_line}: candidate command `{cmd}` is missing "
+            f"or not marked released in the site command table"
+        )
+
+    # 2. Exit statuses parity against docs/spec/cli.md.
+    spec_exits = _spec_exit_statuses(cli_spec)
+    exit_line, site_exits = _site_exit_statuses(reference_md)
+    require(
+        site_exits == spec_exits,
+        f"website/pages/reference.md:{exit_line}: site exit statuses {sorted(site_exits)} "
+        f"!= cli.md exit statuses {sorted(spec_exits)}",
+    )
+
+    # 3. Version check: website/build.py DOCUMENTS (major.minor) and landing page.
+    major_minor = ".".join(version.split(".")[:2])
+    build_py = site_dir / "website/build.py"
+    if build_py.is_file():
+        doc_match = None
+        for idx, line in enumerate(build_py.read_text().splitlines(), 1):
+            m = SITE_DOCUMENTS.match(line.strip())
+            if m:
+                doc_match = (idx, m.group(1))
+                break
+        require(doc_match is not None, f"website/build.py:1: missing DOCUMENTS = \"X.Y\"")
+        require(
+            doc_match[1] == major_minor,
+            f"website/build.py:{doc_match[0]}: DOCUMENTS is {doc_match[1]!r}, "
+            f"expected {major_minor!r} for candidate {version}",
+        )
+    for landing in (site_dir / "public/index.html", site_dir / "website/pages/index.html"):
+        if not landing.is_file():
+            continue
+        rel = landing.relative_to(site_dir).as_posix()
+        for idx, line in enumerate(landing.read_text().splitlines(), 1):
+            for pat in (SITE_HERO_VER, SITE_RELEASE_VER):
+                m = pat.search(line)
+                if not m:
+                    continue
+                found = m.group(1)
+                expected = major_minor if found.count(".") == 1 else version
+                if found != expected:
+                    raise ReleaseError(
+                        f"{rel}:{idx}: landing page names version {found!r}, "
+                        f"expected {expected!r} for candidate {version!r}"
+                    )
+
+    # 4. Run `grip check` on every website TOML example block.
+    blocks = _site_toml_blocks(site_dir)
+    for where, text, fails_code in blocks:
+        with tempfile.TemporaryDirectory(prefix="gripsack-site-check-") as scratch:
+            home = Path(scratch)
+            dots = home / "dots"
+            dots.mkdir()
+            (dots / "gripsack.toml").write_text(text)
+            env = {
+                "HOME": str(home),
+                "GRIPSACK_HOME": str(home / ".local/share/gripsack"),
+                "XDG_CONFIG_HOME": str(home / ".config"),
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            }
+            init = subprocess.run([str(grip_binary), "init", "--home"], cwd=dots, env=env,
+                                  capture_output=True, text=True, check=False)
+            require(init.returncode == 0, f"{where}: `grip init --home` failed: {init.stderr}")
+            if fails_code is None:
+                try:
+                    parsed = tomllib.loads(text)
+                except tomllib.TOMLDecodeError as exc:
+                    raise ReleaseError(f"{where}: invalid TOML: {exc}") from exc
+                files, dirs, hooks = _site_toml_sources(parsed)
+                for rel_file in files:
+                    target = dots / rel_file
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text("")
+                for rel_dir in dirs:
+                    (dots / rel_dir).mkdir(parents=True, exist_ok=True)
+                for rel_hook in hooks:
+                    target = dots / rel_hook
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text("#!/bin/sh\n")
+                    target.chmod(0o755)
+            checked = subprocess.run([str(grip_binary), "check"], cwd=dots, env=env,
+                                     capture_output=True, text=True, check=False)
+            if fails_code is None:
+                require(checked.returncode == 0,
+                        f"{where}: `grip check` failed (exit {checked.returncode}):\n{checked.stderr}")
+            else:
+                require(checked.returncode == 2 and f"[{fails_code}]" in checked.stderr,
+                        f"{where}: expected `grip check` failure [{fails_code}], "
+                        f"got exit {checked.returncode}:\n{checked.stderr}")
+
+    print(f"verified site {site_dir} against {version}: "
+          f"{len(site_cmds)} commands, exit statuses {sorted(spec_exits)}, {len(blocks)} TOML examples")
+    return len(blocks)
 
 
 def verify(args):
     version = workspace_version()
     dist = (args.dist or ROOT / "dist").resolve()
-    verify_assets(dist, version, (ROOT / "install.sh").read_bytes())
+    grip_bytes = verify_assets(dist, version, (ROOT / "install.sh").read_bytes())
+    if args.site:
+        with tempfile.TemporaryDirectory(prefix="gripsack-verify-site-") as scratch:
+            binary = Path(scratch) / "grip"
+            binary.write_bytes(grip_bytes)
+            binary.chmod(0o755)
+            verify_site(args.site.resolve(), version, binary)
 
 
 # --- status / publish (host only; uses the operator's gh credentials) ---------
@@ -426,6 +671,7 @@ def main(argv=None):
     p.set_defaults(func=prepare)
     v = commands.add_parser("verify", help="check the release assets")
     v.add_argument("--dist", type=Path)
+    v.add_argument("--site", type=Path, help="check a website checkout against the candidate")
     v.set_defaults(func=verify)
     for name, func, text in (("status", status, "post the qualification status for a candidate"),
                              ("publish", publish, "publish a qualified candidate (dry run without --yes)")):
