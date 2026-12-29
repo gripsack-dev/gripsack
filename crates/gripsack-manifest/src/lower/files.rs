@@ -182,25 +182,50 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
             }
             (_, None) => Vec::new(),
         };
-        l.unknown(
-            table,
-            &format!("the entry of `{destination}`"),
-            &format!("`{mode}` and, for a tree that is linked or copied, `exclude`"),
-        );
+        let whole = match (mode, table.take("whole")) {
+            ("link", Some(entry)) => l.boolean(entry.value, "`whole`").map(|flag| flag.value),
+            (_, Some(entry)) => {
+                l.report(
+                    Diagnostic::new(
+                        Code::UnknownKey,
+                        format!("unknown key `whole` in the entry of `{destination}`"),
+                    )
+                    .at(entry.key.span)
+                    .help("`whole = true` is only valid on `{ link = \"DIR/\", whole = true }`"),
+                );
+                Some(false)
+            }
+            (_, None) => Some(false),
+        };
+        let takes = if mode == "link" {
+            "`link`, `exclude` and `whole`".to_owned()
+        } else {
+            format!("`{mode}` and, for a tree that is linked or copied, `exclude`")
+        };
+        l.unknown(table, &format!("the entry of `{destination}`"), &takes);
+        let whole = whole?;
         let text = text?;
-        let path = RelPath::new(&text.value)
+        let raw_path = if whole {
+            text.value.strip_suffix('/').unwrap_or(&text.value)
+        } else {
+            text.value.as_str()
+        };
+        let path = RelPath::new(raw_path)
             .map_err(|why| {
                 l.report(
-                    invalid(Code::InvalidPath, "path", &text, why)
-                        .help("write the path of a file or tree inside the workspace"),
+                    invalid(Code::InvalidPath, "path", &text, why).help(if whole {
+                        "write the workspace-relative directory path (at most one trailing `/`)"
+                    } else {
+                        "write the path of a file or tree inside the workspace"
+                    }),
                 )
             })
             .ok()?;
-        let origin = Origin::Workspace { path, exclude };
-        match mode {
-            "link" => FileRule::Link(origin),
-            "copy" => FileRule::Copy(origin),
-            "block" => FileRule::Block(origin),
+        match (mode, whole) {
+            ("link", true) => FileRule::WholeLink { path, exclude },
+            ("link", false) => FileRule::Link(Origin::Workspace { path, exclude }),
+            ("copy", _) => FileRule::Copy(Origin::Workspace { path, exclude }),
+            ("block", _) => FileRule::Block(Origin::Workspace { path, exclude }),
             // `mode` is one of the four keys taken above.
             _ => return None,
         }

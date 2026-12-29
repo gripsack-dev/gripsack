@@ -323,6 +323,14 @@ pub struct Environment {
 pub enum FileRule {
     /// `link`: the destination is a symlink to the content.
     Link(Origin),
+    /// `{ link = "dir/", whole = true }` (#612): deploy one workspace real
+    /// directory as a single read-only link to a shared store tree.
+    WholeLink {
+        /// The real directory, relative to the workspace (trailing `/` canonicalized away).
+        path: RelPath,
+        /// Globs, relative to `path`, left out before hashing and publishing.
+        exclude: Vec<Glob>,
+    },
     /// `copy`: the destination is a copy of the content.
     Copy(Origin),
     /// `block`: the content is spliced into the destination as a marked block.

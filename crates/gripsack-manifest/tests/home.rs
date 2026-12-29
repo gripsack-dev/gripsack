@@ -79,6 +79,7 @@ fn rows(plan: &HomePlan) -> Vec<(String, Mode, String)> {
         .map(|d| {
             let from = match &d.content {
                 Content::File { path, .. } => path.to_string(),
+                Content::WholeTree { path, .. } => format!("whole:{path}"),
                 Content::Tool { tool, path } => match path {
                     ToolPath::Root => format!("tool:{tool}"),
                     ToolPath::Path(path) => format!("tool:{tool}/{path}"),
@@ -344,7 +345,10 @@ fn the_single_layer_rule() {
             .find(|p| p.destination.as_str() == d)
             .map(|p| match &p.content {
                 Content::File { leaf, .. } => *leaf,
-                Content::Tool { .. } | Content::External { .. } | Content::Launcher { .. } => {
+                Content::WholeTree { .. }
+                | Content::Tool { .. }
+                | Content::External { .. }
+                | Content::Launcher { .. } => {
                     panic!("{d} is not a file")
                 }
             })
@@ -683,5 +687,168 @@ editor = {
             &cycle_listing
         ),
         [Code::HookCycle]
+    );
+}
+
+// claim: MAN-16
+#[test]
+fn whole_directory_link_forms_and_overlaps() {
+    use gripsack_manifest::diag::FileId;
+    use gripsack_manifest::home::WholeSource;
+
+    let parse_codes = |toml: &str| -> Vec<Code> {
+        gripsack_manifest::read(FileId(0), toml)
+            .unwrap_err()
+            .diagnostics()
+            .iter()
+            .map(|d| d.code)
+            .collect()
+    };
+
+    // Valid `{ link = "plugins/sample/", whole = true }` canonicalizes away single trailing `/`.
+    let mut listing = WorkspaceListing::new();
+    let sample = RelPath::new("plugins/sample").unwrap();
+    listing.whole_source(&sample, WholeSource::Directory);
+    let plan = planned(
+        "[files]\n\"~/.config/app/plugin\" = { link = \"plugins/sample/\", whole = true, exclude = [\"*.tmp\"] }\n",
+        &lock_of(&[]),
+        None,
+        &listing,
+    );
+    assert_eq!(
+        rows(&plan),
+        vec![(
+            "~/.config/app/plugin".to_owned(),
+            Mode::Link,
+            "whole:plugins/sample".to_owned(),
+        )]
+    );
+    let wanted = wanted(&must_read(
+        "[files]\n\"~/.config/app/plugin\" = { link = \"plugins/sample/\", whole = true }\n",
+    ));
+    assert_eq!(wanted.whole_trees, vec![sample.clone()]);
+    assert!(wanted.trees.is_empty());
+
+    // `whole = false` is ordinary per-leaf expansion.
+    let mut leaf_listing = WorkspaceListing::new();
+    leaf_listing.leaf("plugins/sample/a.txt", Leaf::File { executable: false });
+    let expanded = planned(
+        "[files]\n\"~/.config/app/plugin\" = { link = \"plugins/sample\", whole = false }\n",
+        &lock_of(&[]),
+        None,
+        &leaf_listing,
+    );
+    assert_eq!(
+        rows(&expanded),
+        vec![(
+            "~/.config/app/plugin/a.txt".to_owned(),
+            Mode::Link,
+            "plugins/sample/a.txt".to_owned(),
+        )]
+    );
+
+    // Refusals on non-link forms (E0102), non-bool (E0103), double slash (E0106).
+    assert_eq!(
+        parse_codes("[files]\n\"~/.p\" = { copy = \"plugins/sample\", whole = true }\n"),
+        [Code::UnknownKey]
+    );
+    assert_eq!(
+        parse_codes("[files]\n\"~/.p\" = { block = \"plugins/sample\", whole = true }\n"),
+        [Code::UnknownKey]
+    );
+    assert_eq!(
+        parse_codes(
+            "[tools]\nt = \"path:tools/t\"\n[files]\n\"~/.p\" = { tool = \"t\", whole = true }\n"
+        ),
+        [Code::UnknownKey]
+    );
+    assert_eq!(
+        parse_codes("[files]\n\"~/.p\" = { symlink = \"/opt/x\", whole = true }\n"),
+        [Code::UnknownKey]
+    );
+    assert_eq!(
+        parse_codes("[files]\n\"~/.p\" = { link = \"plugins/sample\", whole = \"yes\" }\n"),
+        [Code::WrongType]
+    );
+    assert_eq!(
+        parse_codes("[files]\n\"~/.p\" = { link = \"plugins/sample//\", whole = true }\n"),
+        [Code::InvalidPath]
+    );
+
+    // Missing, file, symlink, and special sources -> E0126.
+    for (src_kind, label) in [
+        (None, "missing"),
+        (Some(WholeSource::File), "file"),
+        (Some(WholeSource::Symlink), "symlink"),
+        (Some(WholeSource::Other), "other"),
+    ] {
+        let mut l = WorkspaceListing::new();
+        if let Some(k) = src_kind {
+            l.whole_source(&sample, k);
+        }
+        assert_eq!(
+            refused(
+                "[files]\n\"~/.config/plugin\" = { link = \"plugins/sample/\", whole = true }\n",
+                &lock_of(&[]),
+                &l
+            ),
+            [Code::FilesSource],
+            "expected E0126 for {label}"
+        );
+    }
+
+    // Intra-generation overlaps -> E0129:
+    // 1. Descendant implicit `home/` file under whole link.
+    let mut overlap_home = WorkspaceListing::new();
+    overlap_home.whole_source(&sample, WholeSource::Directory);
+    overlap_home.leaf(
+        "home/.config/plugin/extra",
+        Leaf::File { executable: false },
+    );
+    assert_eq!(
+        refused(
+            "[files]\n\"~/.config/plugin\" = { link = \"plugins/sample/\", whole = true }\n",
+            &lock_of(&[]),
+            &overlap_home
+        ),
+        [Code::DestinationClash]
+    );
+
+    // 2. Descendant `[files]` entry under whole link (case alias too).
+    let mut overlap_rule = WorkspaceListing::new();
+    overlap_rule.whole_source(&sample, WholeSource::Directory);
+    overlap_rule.leaf("extra/a", Leaf::File { executable: false });
+    assert_eq!(
+        refused(
+            "[files]\n\"~/.config/plugin\" = { link = \"plugins/sample/\", whole = true }\n\"~/.CONFIG/Plugin/a\" = { link = \"extra/a\" }\n",
+            &lock_of(&[]),
+            &overlap_rule
+        ),
+        [Code::DestinationClash]
+    );
+
+    // 3. Command inside a whole link at `~/.local/bin`.
+    let mut cmd_listing = WorkspaceListing::new();
+    cmd_listing.whole_source(&sample, WholeSource::Directory);
+    let cmd_toml = "[tools]\nfoo = \"url:https://example.org/dist/foo\"\n[files]\n\"~/.local/bin\" = { link = \"plugins/sample/\", whole = true }\n";
+    let cmd_manifest = must_read(cmd_toml);
+    let cmd_lock = lock_of(&[block(&cmd_manifest, "foo", '1', r#"{ foo = "bin/foo" }"#)]);
+    assert_eq!(
+        refused(cmd_toml, &cmd_lock, &cmd_listing),
+        [Code::DestinationClash]
+    );
+
+    // 4. Nested whole link inside another whole link.
+    let mut nested_whole = WorkspaceListing::new();
+    nested_whole.whole_source(&sample, WholeSource::Directory);
+    let inner = RelPath::new("plugins/inner").unwrap();
+    nested_whole.whole_source(&inner, WholeSource::Directory);
+    assert_eq!(
+        refused(
+            "[files]\n\"~/.config/plugin\" = { link = \"plugins/sample/\", whole = true }\n\"~/.config/plugin/sub\" = { link = \"plugins/inner/\", whole = true }\n",
+            &lock_of(&[]),
+            &nested_whole
+        ),
+        [Code::DestinationClash]
     );
 }

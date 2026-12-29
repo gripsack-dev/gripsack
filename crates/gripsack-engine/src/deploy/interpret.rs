@@ -332,7 +332,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
         let phase = match slot {
             Some(slot) if slot.command => "deploy command",
             Some(slot) => match slot.mode {
-                generation::Mode::Link => "deploy link",
+                generation::Mode::Link | generation::Mode::Whole => "deploy link",
                 generation::Mode::Copy => "deploy copy",
                 generation::Mode::Block => "deploy block",
             },

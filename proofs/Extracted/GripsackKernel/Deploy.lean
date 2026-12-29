@@ -1030,4 +1030,161 @@ def deploy.same (a : deploy.Manifest) (b : deploy.Manifest) : Result Bool := do
       else deploy.same_loop a.slots b.slots 0#usize
     else ok false
 
+/-- [gripsack_kernel::deploy::fold_ascii]:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 663:0-669:1 -/
+def deploy.fold_ascii (b : Std.U8) : Result Std.U8 := do
+  if b >= 65#u8
+  then if b <= 90#u8
+       then b + 32#u8
+       else ok b
+  else ok b
+
+/-- [gripsack_kernel::deploy::is_strict_ancestor]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 683:4-690:1 -/
+@[rust_loop_body]
+def deploy.is_strict_ancestor_loop.body
+  (root : Slice Std.U8) (child : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len root
+  if i < i1
+  then
+    let i2 ← Slice.index_usize root i
+    let i3 ← deploy.fold_ascii i2
+    let i4 ← Slice.index_usize child i
+    let i5 ← deploy.fold_ascii i4
+    if i3 != i5
+    then ok (done false)
+    else let i6 ← i + 1#usize
+         ok (cont i6)
+  else ok (done true)
+
+/-- [gripsack_kernel::deploy::is_strict_ancestor]: loop 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 683:4-690:1 -/
+@[rust_loop]
+def deploy.is_strict_ancestor_loop
+  (root : Slice Std.U8) (child : Slice Std.U8) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => deploy.is_strict_ancestor_loop.body root child i1)
+    i
+
+/-- [gripsack_kernel::deploy::is_strict_ancestor]:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 675:0-690:1 -/
+def deploy.is_strict_ancestor
+  (root : Slice Std.U8) (child : Slice Std.U8) : Result Bool := do
+  let b ← core.slice.Slice.is_empty root
+  if b
+  then ok false
+  else
+    let i := Slice.len root
+    let i1 := Slice.len child
+    if i >= i1
+    then ok false
+    else
+      let i2 := Slice.len root
+      let i3 ← Slice.index_usize child i2
+      if i3 != 47#u8
+      then ok false
+      else deploy.is_strict_ancestor_loop root child 0#usize
+
+/-- [gripsack_kernel::deploy::root_has_descendant]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 695:4-702:1 -/
+@[rust_loop_body]
+def deploy.root_has_descendant_loop.body
+  (root : Slice Std.U8) (dests : Slice (alloc.vec.Vec Std.U8)) (j : Std.Usize)
+  :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len dests
+  if j < i
+  then
+    let v ← Slice.index_usize dests j
+    let s := alloc.vec.Vec.deref v
+    let b ← deploy.is_strict_ancestor root s
+    if b
+    then ok (done true)
+    else let j1 ← j + 1#usize
+         ok (cont j1)
+  else ok (done false)
+
+/-- [gripsack_kernel::deploy::root_has_descendant]: loop 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 695:4-702:1 -/
+@[rust_loop]
+def deploy.root_has_descendant_loop
+  (root : Slice Std.U8) (dests : Slice (alloc.vec.Vec Std.U8)) (j : Std.Usize)
+  :
+  Result Bool
+  := do
+  loop
+    (fun j1 => deploy.root_has_descendant_loop.body root dests j1)
+    j
+
+/-- [gripsack_kernel::deploy::root_has_descendant]:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 693:0-702:1 -/
+@[reducible]
+def deploy.root_has_descendant
+  (root : Slice Std.U8) (dests : Slice (alloc.vec.Vec Std.U8)) :
+  Result Bool
+  := do
+  deploy.root_has_descendant_loop root dests 0#usize
+
+/-- [gripsack_kernel::deploy::has_strict_descendant]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 707:4-714:1 -/
+@[rust_loop_body]
+def deploy.has_strict_descendant_loop.body
+  (roots : Slice (alloc.vec.Vec Std.U8)) (dests : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len roots
+  if i < i1
+  then
+    let v ← Slice.index_usize roots i
+    let s := alloc.vec.Vec.deref v
+    let b ← deploy.root_has_descendant s dests
+    if b
+    then ok (done true)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [gripsack_kernel::deploy::has_strict_descendant]: loop 0:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 707:4-714:1 -/
+@[rust_loop]
+def deploy.has_strict_descendant_loop
+  (roots : Slice (alloc.vec.Vec Std.U8)) (dests : Slice (alloc.vec.Vec Std.U8))
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => deploy.has_strict_descendant_loop.body roots dests i1)
+    i
+
+/-- [gripsack_kernel::deploy::has_strict_descendant]:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 705:0-714:1 -/
+@[reducible]
+def deploy.has_strict_descendant
+  (roots : Slice (alloc.vec.Vec Std.U8)) (dests : Slice (alloc.vec.Vec Std.U8))
+  :
+  Result Bool
+  := do
+  deploy.has_strict_descendant_loop roots dests 0#usize
+
+/-- [gripsack_kernel::deploy::whole_overlap]:
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 721:0-728:1
+    Visibility: public -/
+def deploy.whole_overlap
+  (a_whole : Slice (alloc.vec.Vec Std.U8))
+  (a_all : Slice (alloc.vec.Vec Std.U8))
+  (b_whole : Slice (alloc.vec.Vec Std.U8))
+  (b_all : Slice (alloc.vec.Vec Std.U8)) :
+  Result Bool
+  := do
+  let b ← deploy.has_strict_descendant a_whole b_all
+  if b
+  then ok true
+  else deploy.has_strict_descendant b_whole a_all
+
 end gripsack_kernel

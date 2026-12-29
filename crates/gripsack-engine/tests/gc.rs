@@ -1054,3 +1054,62 @@ python = { url = "https://example.org/py.tar.gz", bin = [{ py = { run = [{ path 
         );
     }
 }
+
+// claim: GC-14
+#[test]
+fn whole_link_roots_its_tree() {
+    use gripsack_engine::deploy::stage::{WholeEntry, WholeEntryKind};
+    use gripsack_engine::store::object;
+
+    let fs = world();
+    let v1 = Plan::new().whole(
+        "~/.config/plugin",
+        vec![WholeEntry {
+            rel: "main.py".to_owned(),
+            kind: WholeEntryKind::File {
+                bytes: b"v1\n".to_vec(),
+                executable: true,
+            },
+        }],
+    );
+    let v2 = Plan::new().whole(
+        "~/.config/plugin",
+        vec![WholeEntry {
+            rel: "main.py".to_owned(),
+            kind: WholeEntryKind::File {
+                bytes: b"v2\n".to_vec(),
+                executable: true,
+            },
+        }],
+    );
+    apply(&fs, &v1).unwrap();
+    apply(&fs, &v2).unwrap();
+
+    let tree_v1 = v1.planned().publish[0].digest();
+    let tree_v2 = v2.planned().publish[0].digest();
+    assert_ne!(tree_v1, tree_v2);
+
+    // Keep both generations: gen 1's whole-directory tree stays pinned and rollback works offline.
+    collect(&fs, 2).unwrap();
+    let st = state(&fs).unwrap();
+    assert!(object::present(&tree_v1, Area::Shared, st.home(), &fs).unwrap());
+    assert!(object::present(&tree_v2, Area::Shared, st.home(), &fs).unwrap());
+    rollback(&fs, Some(1)).unwrap();
+    assert_eq!(
+        gripsack_engine::deploy::current(&fs, Path::new(STATE))
+            .unwrap()
+            .map(|(n, _)| n),
+        Some(1)
+    );
+
+    // Roll forward to gen 2, then prune to keep=1: gen 1 and tree_v1 are collected, tree_v2 stays.
+    rollback(&fs, Some(2)).unwrap();
+    let report = collect(&fs, 1).unwrap();
+    assert!(
+        report.deleted.iter().any(|d| d.object == tree_v1),
+        "expected tree_v1 collected: {:?}",
+        report.deleted
+    );
+    assert!(!object::present(&tree_v1, Area::Shared, st.home(), &fs).unwrap());
+    assert!(object::present(&tree_v2, Area::Shared, st.home(), &fs).unwrap());
+}

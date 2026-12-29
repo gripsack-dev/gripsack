@@ -235,6 +235,32 @@ const SCENES: &[(&str, Set)] = &[
     ("E0514-damaged-state", |scene| {
         world::dir(&scene.fs, &format!("{STATE}/store"));
     }),
+    // Generation 1 deployed `~/.config/plugin` as a whole-directory link, and
+    // the new manifest asks for `~/.config/plugin/child` directly inside it.
+    ("E0518-whole-overlap", |scene| {
+        home_workspace(scene);
+        gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();
+        let whole_manifest = format!(
+            r#"{{"format": 1, "env": null, "slots": [{{"destination": "~/.config/plugin", "mode": "whole", "object": "{}", "exec": false, "private": false, "source": "{STATE}/store/{}"}}]}}"#,
+            "a".repeat(64),
+            "b".repeat(64)
+        );
+        world::file(&scene.fs, &format!("{STATE}/format"), b"2\n", 0o600);
+        world::file(
+            &scene.fs,
+            &format!("{STATE}/generations/1/manifest"),
+            whole_manifest.as_bytes(),
+            0o600,
+        );
+        scene
+            .fs
+            .symlink(
+                &world::dir(&scene.fs, STATE),
+                &Name::new("current").unwrap(),
+                Path::new("generations/1"),
+            )
+            .unwrap();
+    }),
     // An object of the store whose file was changed after it was sealed.
     ("E0601-corrupt-object", |scene| {
         let state = gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();

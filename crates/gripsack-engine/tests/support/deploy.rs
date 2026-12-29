@@ -198,6 +198,47 @@ impl Plan {
         self
     }
 
+    /// A whole-directory link (#612): the slot and shared tree `planned` gives
+    /// for `{ link = "dir/", whole = true }`.
+    pub fn whole(
+        mut self,
+        destination: &str,
+        entries: Vec<gripsack_engine::deploy::stage::WholeEntry>,
+    ) -> Self {
+        use gripsack_engine::deploy::stage::WholeEntryKind;
+        use gripsack_engine::store::tree::{self, Node};
+        let tree_entries = entries
+            .iter()
+            .map(|e| tree::Entry {
+                path: e.rel.as_bytes().to_vec(),
+                node: match &e.kind {
+                    WholeEntryKind::File { bytes, executable } => Node::File {
+                        executable: *executable,
+                        content: Sha256::of(bytes),
+                    },
+                    WholeEntryKind::Link { target } => Node::Link {
+                        target: target.as_bytes().to_vec(),
+                    },
+                    WholeEntryKind::EmptyDir => Node::EmptyDir,
+                },
+            })
+            .collect();
+        let digest = tree::digest_of(tree_entries);
+        let mut domain = b"gripsack-whole\0".to_vec();
+        domain.extend_from_slice(digest.as_bytes());
+        let object = Sha256::of(&domain);
+        let publish = Publish {
+            area: Area::Shared,
+            name: leaf_of(destination),
+            body: Body::Tree { digest, entries },
+        };
+        let mut slot = Self::slot(destination, Mode::Whole, object, false);
+        slot.source = Some(format!("{STATE}/store/{digest}"));
+        self.slots.push(slot);
+        self.publish.push(publish);
+        self
+    }
+
     pub fn copy(mut self, destination: &str, bytes: &[u8], exec: bool) -> Self {
         let publish = Publish {
             area: Area::Private,

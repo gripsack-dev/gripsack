@@ -1440,4 +1440,260 @@ theorem settle_spec (actions : Slice deploy.Action) (missing_current_objects : B
     simp only [Bool.false_eq_true, ↓reduceIte]
     exact settle_loop_spec actions 0#usize false (by simp) (by simp) (by simp)
 
+-- ---- whole-directory link cross-generation overlap (#612, DEP-52) ----------
+
+/-- ASCII case-fold on a byte value (`A..=Z` → `a..=z`). -/
+def foldAscii (b : Std.U8) : Nat :=
+  if 65 ≤ b.val ∧ b.val ≤ 90 then b.val + 32 else b.val
+
+/-- `root` is a non-empty strict slash-bounded ancestor of `child`, ASCII case ignored. -/
+def StrictAncestor (root child : List Std.U8) : Prop :=
+  root ≠ [] ∧
+  ∃ h : root.length < child.length,
+    child[root.length].val = 47 ∧
+    ∀ (i : Nat) (hi : i < root.length),
+      foldAscii root[i] = foldAscii (child[i]'(Nat.lt_trans hi h))
+
+/-- Some path in `roots` is a strict slash-bounded ancestor of some path in `dests`. -/
+def HasStrictDescendant (roots dests : List (alloc.vec.Vec Std.U8)) : Prop :=
+  ∃ r ∈ roots, ∃ d ∈ dests, StrictAncestor r.val d.val
+
+/-- Cross-generation whole-link overlap specification. -/
+def WholeOverlapSpec
+    (a_whole a_all b_whole b_all : List (alloc.vec.Vec Std.U8)) : Prop :=
+  HasStrictDescendant a_whole b_all ∨ HasStrictDescendant b_whole a_all
+
+@[step]
+theorem fold_ascii_spec (b : Std.U8) :
+    deploy.fold_ascii b ⦃ r => r.val = foldAscii b ⦄ := by
+  unfold deploy.fold_ascii foldAscii
+  by_cases h1 : b >= 65#u8
+  · simp only [h1, ↓reduceIte]
+    by_cases h2 : b <= 90#u8
+    · simp only [h2, ↓reduceIte]
+      have hb1 : 65 ≤ b.val := by scalar_tac
+      have hb2 : b.val ≤ 90 := by scalar_tac
+      step as ⟨ r, hr ⟩
+      simp only [hb1, hb2, and_self, ↓reduceIte]
+      scalar_tac
+    · simp only [h2, ↓reduceIte, WP.spec_ok]
+      have hb2 : ¬ (b.val ≤ 90) := by scalar_tac
+      simp [hb2]
+  · simp only [h1, ↓reduceIte, WP.spec_ok]
+    have hb1 : ¬ (65 ≤ b.val) := by scalar_tac
+    simp [hb1]
+
+theorem is_strict_ancestor_loop_spec (root child : Slice Std.U8)
+    (hlen : root.val.length < child.val.length) :
+    deploy.is_strict_ancestor_loop root child 0#usize ⦃ r =>
+      r = true ↔ ∀ (i : Nat) (hi : i < root.val.length),
+        foldAscii root.val[i] = foldAscii (child.val[i]'(Nat.lt_trans hi hlen)) ⦄ := by
+  unfold deploy.is_strict_ancestor_loop
+  apply loop.spec_decr_nat (fun i : Usize => root.val.length - i.val)
+    (fun i : Usize => i.val ≤ root.val.length ∧
+      ∀ (j : Nat) (hj : j < root.val.length), j < i.val →
+        foldAscii root.val[j] = foldAscii (child.val[j]'(Nat.lt_trans hj hlen)))
+  · intro i ⟨hi, hprefix⟩
+    unfold deploy.is_strict_ancestor_loop.body
+    dsimp only
+    by_cases hlt : i < root.len
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : i.val < root.val.length := by scalar_tac
+      have hltc : i.val < child.val.length := Nat.lt_trans hlt' hlen
+      step as ⟨ b1, hb1 ⟩
+      step as ⟨ f1, hf1 ⟩
+      step as ⟨ b2, hb2 ⟩
+      step as ⟨ f2, hf2 ⟩
+      by_cases hne : (f1 != f2) = true
+      · simp only [hne, ↓reduceIte, WP.spec_ok, Bool.false_eq_true, false_iff]
+        intro hall
+        have heq := hall i.val hlt'
+        rw [← hb1, ← hb2] at heq
+        have hval : f1.val = f2.val := by rw [hf1, hf2, heq]
+        have hf : f1 = f2 := by scalar_tac
+        simp [hf] at hne
+      · simp only [hne, Bool.false_eq_true, ↓reduceIte]
+        have hf : f1 = f2 := by
+          simp only [bne_iff_ne, ne_eq, not_not] at hne
+          exact hne
+        step as ⟨ i2, hi2 ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        intro j hj hji
+        by_cases hlt'' : j < i.val
+        · exact hprefix j hj hlt''
+        · have : j = i.val := by scalar_tac
+          subst this
+          rw [← hb1, ← hb2, ← hf1, ← hf2, hf]
+    · simp only [hlt, ↓reduceIte, WP.spec_ok, true_iff]
+      intro j hj
+      exact hprefix j hj (by scalar_tac)
+  · refine ⟨by simp, ?_⟩
+    intro j _ hji
+    simp at hji
+
+@[step]
+theorem is_strict_ancestor_spec (root child : Slice Std.U8) :
+    deploy.is_strict_ancestor root child ⦃ r =>
+      r = true ↔ StrictAncestor root.val child.val ⦄ := by
+  unfold deploy.is_strict_ancestor StrictAncestor
+  step as ⟨ emp, hemp ⟩
+  by_cases h0 : emp = true
+  · simp only [h0, ↓reduceIte, WP.spec_ok, Bool.false_eq_true, false_iff]
+    have hnil : root.val = [] := List.eq_nil_of_length_eq_zero (hemp.mp h0)
+    rintro ⟨hne, _⟩
+    exact hne hnil
+  · simp only [h0, Bool.false_eq_true, ↓reduceIte]
+    have hne : root.val ≠ [] := by
+      intro hnil
+      exact h0 (hemp.mpr (by simp [hnil]))
+    by_cases hge : root.len >= child.len
+    · simp only [hge, ↓reduceIte, WP.spec_ok, Bool.false_eq_true, false_iff]
+      rintro ⟨_, hlt, _⟩
+      scalar_tac
+    · simp only [hge, ↓reduceIte]
+      have hlen : root.val.length < child.val.length := by scalar_tac
+      step as ⟨ sep, hsep ⟩
+      by_cases hne47 : (sep != 47#u8) = true
+      · simp only [hne47, ↓reduceIte, WP.spec_ok, Bool.false_eq_true, false_iff]
+        rintro ⟨_, _, h47, _⟩
+        have hsepval : sep.val = 47 := by
+          have : sep = child.val[root.val.length] := by simpa using hsep
+          rw [this, h47]
+        have : sep = 47#u8 := by scalar_tac
+        simp [this] at hne47
+      · simp only [hne47, Bool.false_eq_true, ↓reduceIte]
+        have h47 : child.val[root.val.length].val = 47 := by
+          have : sep = 47#u8 := by
+            simp only [bne_iff_ne, ne_eq, not_not] at hne47
+            exact hne47
+          have hs : sep = child.val[root.val.length] := by simpa using hsep
+          rw [← hs, this]
+          rfl
+        refine WP.spec_mono (is_strict_ancestor_loop_spec root child hlen) ?_
+        intro r hr
+        constructor
+        · intro hrt
+          exact ⟨hne, hlen, h47, hr.mp hrt⟩
+        · rintro ⟨_, _, _, hall⟩
+          exact hr.mpr hall
+
+@[step]
+theorem root_has_descendant_spec (root : Slice Std.U8)
+    (dests : Slice (alloc.vec.Vec Std.U8)) :
+    deploy.root_has_descendant root dests ⦃ r =>
+      r = true ↔ ∃ d ∈ dests.val, StrictAncestor root.val d.val ⦄ := by
+  unfold deploy.root_has_descendant deploy.root_has_descendant_loop
+  apply loop.spec_decr_nat (fun j : Usize => dests.val.length - j.val)
+    (fun j : Usize => j.val ≤ dests.val.length ∧
+      ∀ (k : Nat) (hk : k < dests.val.length), k < j.val →
+        ¬ StrictAncestor root.val dests.val[k].val)
+  · intro j ⟨hj, hprev⟩
+    unfold deploy.root_has_descendant_loop.body
+    dsimp only
+    by_cases hlt : j < dests.len
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : j.val < dests.val.length := by scalar_tac
+      step as ⟨ d, hd ⟩
+      step as ⟨ b, hb ⟩
+      by_cases hbt : b = true
+      · simp only [hbt, ↓reduceIte, WP.spec_ok, true_iff]
+        refine ⟨d, ?_, ?_⟩
+        · rw [hd]; exact List.getElem_mem hlt'
+        · simpa [deref_val] using hb.mp hbt
+      · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
+        step as ⟨ j1, hj1 ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        intro k hk hkj
+        by_cases hlt'' : k < j.val
+        · exact hprev k hk hlt''
+        · have : k = j.val := by scalar_tac
+          subst this
+          intro hsa
+          have : b = true := hb.mpr (by simpa [deref_val, hd] using hsa)
+          exact hbt this
+    · simp only [hlt, ↓reduceIte, WP.spec_ok, Bool.false_eq_true, false_iff]
+      rintro ⟨d, hmem, hsa⟩
+      obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hmem
+      exact hprev k hk (by scalar_tac) hsa
+  · refine ⟨by simp, ?_⟩
+    intro k _ hkj
+    simp at hkj
+
+@[step]
+theorem has_strict_descendant_spec
+    (roots dests : Slice (alloc.vec.Vec Std.U8)) :
+    deploy.has_strict_descendant roots dests ⦃ r =>
+      r = true ↔ HasStrictDescendant roots.val dests.val ⦄ := by
+  unfold deploy.has_strict_descendant deploy.has_strict_descendant_loop HasStrictDescendant
+  apply loop.spec_decr_nat (fun i : Usize => roots.val.length - i.val)
+    (fun i : Usize => i.val ≤ roots.val.length ∧
+      ∀ (k : Nat) (hk : k < roots.val.length), k < i.val →
+        ¬ ∃ d ∈ dests.val, StrictAncestor roots.val[k].val d.val)
+  · intro i ⟨hi, hprev⟩
+    unfold deploy.has_strict_descendant_loop.body
+    dsimp only
+    by_cases hlt : i < roots.len
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : i.val < roots.val.length := by scalar_tac
+      step as ⟨ r, hr ⟩
+      step as ⟨ b, hb ⟩
+      by_cases hbt : b = true
+      · simp only [hbt, ↓reduceIte, WP.spec_ok, true_iff]
+        refine ⟨r, ?_, ?_⟩
+        · rw [hr]; exact List.getElem_mem hlt'
+        · simpa [deref_val] using hb.mp hbt
+      · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
+        step as ⟨ i2, hi2 ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        intro k hk hki
+        by_cases hlt'' : k < i.val
+        · exact hprev k hk hlt''
+        · have : k = i.val := by scalar_tac
+          subst this
+          intro hex
+          have : b = true := hb.mpr (by simpa [deref_val, hr] using hex)
+          exact hbt this
+    · simp only [hlt, ↓reduceIte, WP.spec_ok, Bool.false_eq_true, false_iff]
+      rintro ⟨r, hmem, hex⟩
+      obtain ⟨k, hk, rfl⟩ := List.getElem_of_mem hmem
+      exact hprev k hk (by scalar_tac) hex
+  · refine ⟨by simp, ?_⟩
+    intro k _ hki
+    simp at hki
+
+/-- claim: DEP-52 -/
+theorem whole_overlap_spec
+    (a_whole a_all b_whole b_all : Slice (alloc.vec.Vec Std.U8)) :
+    deploy.whole_overlap a_whole a_all b_whole b_all ⦃ r =>
+      r = true ↔ WholeOverlapSpec a_whole.val a_all.val b_whole.val b_all.val ⦄ := by
+  unfold deploy.whole_overlap WholeOverlapSpec
+  step as ⟨ b, hb ⟩
+  by_cases hbt : b = true
+  · simp only [hbt, ↓reduceIte, WP.spec_ok, true_iff]
+    exact Or.inl (hb.mp hbt)
+  · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
+    refine WP.spec_mono (has_strict_descendant_spec b_whole a_all) ?_
+    intro r hr
+    constructor
+    · intro hrt
+      exact Or.inr (hr.mp hrt)
+    · rintro (hl | hr')
+      · exact absurd (hb.mpr hl) hbt
+      · exact hr.mpr hr'
+
+/-- claim: DEP-52 -/
+theorem whole_overlap_sym
+    (a_whole a_all b_whole b_all : Slice (alloc.vec.Vec Std.U8)) :
+    deploy.whole_overlap a_whole a_all b_whole b_all ⦃ r1 =>
+      deploy.whole_overlap b_whole b_all a_whole a_all ⦃ r2 => r1 = r2 ⦄ ⦄ := by
+  refine WP.spec_mono (whole_overlap_spec a_whole a_all b_whole b_all) ?_
+  intro r1 hr1
+  refine WP.spec_mono (whole_overlap_spec b_whole b_all a_whole a_all) ?_
+  intro r2 hr2
+  have hiff : r1 = true ↔ r2 = true := by
+    rw [hr1, hr2]
+    unfold WholeOverlapSpec
+    exact Or.comm
+  cases r1 <;> cases r2 <;> simp_all
+
 end Gripsack.Kernel.Deploy

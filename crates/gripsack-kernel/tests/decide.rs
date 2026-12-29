@@ -332,3 +332,30 @@ fn permission_bits_are_the_masks() {
     assert_eq!(written(&copy(true), Some(0o644)), 0o600);
     assert_eq!(written(&copy(true), None), 0o600);
 }
+
+#[test]
+fn whole_overlap_is_strict_case_folded_and_symmetric() {
+    use gripsack_kernel::deploy::whole_overlap;
+    let v = |s: &str| s.as_bytes().to_vec();
+    let w = [v("~/.config/plugin")];
+    let nested = [v("~/.config/plugin/main.py")];
+    let folded_nested = [v("~/.CONFIG/Plugin/sub/data.json")];
+    let sibling = [v("~/.config/plugin2/main.py")];
+    let exact = [v("~/.config/plugin")];
+    let empty: [Vec<u8>; 0] = [];
+
+    // Whole in A, nested in B -> true, symmetric.
+    assert!(whole_overlap(&w, &w, &empty, &nested));
+    assert!(whole_overlap(&empty, &nested, &w, &w));
+    // Case-folded match -> true, symmetric.
+    assert!(whole_overlap(&w, &w, &empty, &folded_nested));
+    assert!(whole_overlap(&empty, &folded_nested, &w, &w));
+    // Sibling prefix without `/` boundary -> false.
+    assert!(!whole_overlap(&w, &w, &empty, &sibling));
+    assert!(!whole_overlap(&empty, &sibling, &w, &w));
+    // Same destination (no child) -> false.
+    assert!(!whole_overlap(&w, &w, &empty, &exact));
+    assert!(!whole_overlap(&empty, &exact, &w, &w));
+    // Neither side has whole -> false.
+    assert!(!whole_overlap(&empty, &w, &empty, &nested));
+}

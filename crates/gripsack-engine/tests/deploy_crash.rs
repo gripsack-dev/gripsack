@@ -1684,3 +1684,62 @@ fn a_temporary_of_a_finished_destination_is_recorded_before_pending_goes() {
     .unwrap_or_else(|error| panic!("{error}"));
     assert!(left > 0, "no cut left a temporary behind");
 }
+
+// claim: DEP-54
+#[test]
+fn whole_link_take_over_every_cut() {
+    use gripsack_engine::deploy::stage::{WholeEntry, WholeEntryKind};
+
+    let fs = world();
+    write(&fs, &home(".config/plugin/user.txt"), b"mine\n", 0o600);
+    let initial = fs.settled();
+    let plan = Plan::new().whole(
+        "~/.config/plugin",
+        vec![WholeEntry {
+            rel: "main.py".to_owned(),
+            kind: WholeEntryKind::File {
+                bytes: b"print('hi')\n".to_vec(),
+                executable: true,
+            },
+        }],
+    );
+    let explored = explore(
+        &initial,
+        CrashKinds::Kill,
+        PendingBound::default(),
+        |fs| {
+            take_over(fs, &plan)
+                .map(|_| ())
+                .map_err(|error| io(fs, error))
+        },
+        |image, _| {
+            let live_kept = found(&image, &home(".config/plugin/user.txt"))
+                == Found::File(b"mine\n".to_vec(), 0o600);
+            let aside_kept = names(&image, &home(".config")).iter().any(|entry| {
+                entry != "plugin"
+                    && found(&image, &home(&format!(".config/{entry}/user.txt")))
+                        == Found::File(b"mine\n".to_vec(), 0o600)
+            });
+            let archived = !holding(&image, &format!("{STATE}/private"), b"mine\n").is_empty();
+            ensure(live_kept || aside_kept || archived, || {
+                "taken-over directory bytes lost at crash cut".into()
+            })?;
+            // Recovery settles or stops cleanly for inspection without losing user bytes.
+            let _ = recovered(&image);
+            let live_after = found(&image, &home(".config/plugin/user.txt"))
+                == Found::File(b"mine\n".to_vec(), 0o600);
+            let aside_after = names(&image, &home(".config")).iter().any(|entry| {
+                entry != "plugin"
+                    && found(&image, &home(&format!(".config/{entry}/user.txt")))
+                        == Found::File(b"mine\n".to_vec(), 0o600)
+            });
+            let archived_after =
+                !holding(&image, &format!("{STATE}/private"), b"mine\n").is_empty();
+            ensure(live_after || aside_after || archived_after, || {
+                "taken-over directory bytes lost after recovery".into()
+            })
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.cuts > 5, "{explored:?}");
+}
