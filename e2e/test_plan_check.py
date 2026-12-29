@@ -96,3 +96,69 @@ def test_plan_json_is_the_plan(sandbox):
         ("~/.profile", "file", "home/.profile"),
         ("~/bin/run", "executable", "home/bin/run"),
     ]
+
+
+def _drvfs_base():
+    """Find a writable directory on a real WSL drvfs (9p without metadata) mount, if present."""
+    import os
+    from pathlib import Path
+
+    override = os.environ.get("GRIPSACK_E2E_DRVFS_DIR")
+    if override:
+        candidate = Path(override)
+        if candidate.is_dir() and os.access(candidate, os.W_OK):
+            return candidate
+    try:
+        mounts = Path("/proc/mounts").read_text()
+    except OSError:
+        return None
+    for line in mounts.splitlines():
+        parts = line.split()
+        if len(parts) < 4:
+            continue
+        target, fstype, opts = parts[1], parts[2], parts[3]
+        if fstype != "9p" or "drvfs" not in opts or "metadata" in opts.split(","):
+            continue
+        for sub in ("Temp", "Windows/Temp", ""):
+            candidate = Path(target) / sub if sub else Path(target)
+            if candidate.is_dir() and os.access(candidate, os.R_OK | os.W_OK | os.X_OK):
+                return candidate
+    return None
+
+
+def test_drvfs_settles_after_apply(sandbox):
+    """On a real drvfs mount without permission bits, `plan --check` exits 0 after `apply` (#578)."""
+    import json
+    import shutil
+    import tempfile
+    from pathlib import Path
+
+    import pytest
+
+    base = _drvfs_base()
+    if base is None:
+        pytest.skip("no writable drvfs mount without metadata available")
+    scratch = Path(tempfile.mkdtemp(prefix="gripsack-drvfs-", dir=base))
+    try:
+        dest = scratch / "app.ini"
+        dots = Dots(sandbox, f'[tools]\n\n[files]\n"{dest}" = {{ copy = "files/app.ini" }}\n')
+        dots.write("files/app.ini", "a = 1\n")
+        applied = apply()
+        assert applied.returncode == 0, applied.stderr
+        assert dest.read_text() == "a = 1\n"
+        # After one apply, `$GRIPSACK_HOME/modeless` records `scratch`, so
+        # `plan --check` exits 0 and `plan --json` reports nothing unprobed.
+        checked = plan_check()
+        assert checked.returncode == 0, checked.stderr
+        plan = json.loads(grip("plan", "--json").stdout)["plan"]
+        assert plan["nothing"] is True, plan
+        assert plan["unprobed"] == [], plan
+        assert [row["unprobed"] for row in plan["destinations"]] == [False]
+        # Editing the file on drvfs is still caught as drift.
+        dest.write_text("a = 2\n")
+        assert plan_check().returncode == 1
+        plan = json.loads(grip("plan", "--json").stdout)["plan"]
+        assert plan["destinations"][0]["action"] == "drift"
+        assert plan["destinations"][0]["unprobed"] is False
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)

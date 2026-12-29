@@ -47,7 +47,7 @@ hello = "url:{url}"
 TOKEN = "secret"
 
 [files]
-"~/.config/hello/README" = {{ tool = "hello", path = "README" }}
+"~/.hello/README" = {{ tool = "hello", path = "README" }}
 "~/.config/app.toml" = "copy"
 "~/.profile" = "block"
 
@@ -124,13 +124,15 @@ def test_another_user_reads_links_only():
             owned(path)
         result = grip("init", "--home", cwd=dots)
         assert result.returncode == 0, result.stderr
+        # A missing ~/.config is created 0700 per the XDG Base Directory spec (#578).
+        assert mode(home / ".config") == 0o700
         result = grip("apply", "--locked", "--take-over", str(home / ".gitconfig"), cwd=dots)
         assert result.returncode == 0, result.stderr
         assert "W0515" not in result.stderr, "a real non-root apply is not warned"
         generation = state / "generations/1"
         deployed = home / ".bashrc"
         command = home / ".local/bin/hello"
-        readme = home / ".config/hello/README"
+        readme = home / ".hello/README"
         for link in (deployed, home / ".gitconfig", command, readme):
             assert link.is_symlink(), link
         copy = home / ".config/app.toml"
@@ -149,9 +151,6 @@ def test_another_user_reads_links_only():
         # as they would the files the links replaced.
         assert other("cat", str(deployed)).stdout == "alias ll='ls -l'\n"
         assert other("cat", str(home / ".gitconfig")).stdout == "[user]\n"
-        # Whether others enter `~/.config` is the owner's choice, not Gripsack's:
-        # `grip init --home` made it `0700`, and this owner opens it.
-        (home / ".config").chmod(0o755)
         assert other("cat", str(readme)).stdout == "hello\n"
         assert other(str(command), "there").stdout == "hello 1.2.3 there\n"
         assert other(str(tree / "bin/hello")).stdout == "hello 1.2.3\n"
