@@ -105,6 +105,11 @@ The value is an `ExternalTarget`: an absolute normalized path, kept as written a
 
 **A whole-directory link** (#612, [RFC](../rfcs/2026-12-05-whole-directory-links.md)). `{ link = "REL/", whole = true }` deploys a workspace directory as one read-only symlink to a shared store tree (`whole = false` is ordinary per-leaf expansion). A single trailing `/` on `link` is accepted in this form and canonicalizes away to `RelPath`; multiple trailing slashes, an absolute path, or empty, `.` or `..` components are `E0106`. `whole` on `copy`, `block`, `{ tool }` or `{ symlink }` is `E0102`, and a non-boolean `whole` is `E0103`; implicit/mirror string rules cannot opt in. The source must be a workspace-relative **real directory** (not a file, missing path, symlink, or behind a symlink ancestor: `E0126`); `exclude` filters entries relative to that directory root before hashing without merging implicit `home.NAME/` descendants, and an empty directory is allowed. Equal destination keys fold by the existing layer rules. Once effective entries are known, any whole-directory link that overlaps a differently keyed ancestor or descendant (including implicit `home/` files, commands, another whole link, or a case alias) is refused before stage with `E0129`, identifying both declarations.
 
+```toml
+[files]
+"~/.config/app/plugin" = { link = "plugins/sample/", whole = true, exclude = ["*.tmp"] }
+```
+
 **The command directory** (1.1, #610, [RFC](../rfcs/2026-12-05-environment-bin-directory.md)). `[home] bin = "DIR"` and `[environments.NAME] bin = "DIR"` name the one directory a home environment's commands are linked into, instead of `~/.local/bin`:
 
 ```toml

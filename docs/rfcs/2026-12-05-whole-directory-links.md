@@ -2,7 +2,7 @@
 rfc: "2026-12-05-whole-directory-links"
 title: "Deploy a workspace directory as one read-only link"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [OpenAI Codex]
 created: 2026-12-05
 updated: 2026-12-29

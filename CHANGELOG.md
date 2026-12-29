@@ -6,6 +6,11 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Whole-directory links (`{ link = "dir/", whole = true }`)** (#612, #736–#739, RFC `2026-12-05-whole-directory-links`, D-0116):
+  - Deploy a workspace real directory as one read-only symlink to a shared store tree (`mode: "whole"`, kernel mode `Link`, `plan --json` `mode: "link", kind: "tree", source: "dir", tool: null`), keeping sibling files, empty directories, executable bits, and safe internal relative symlinks together across updates and rollbacks even when the checkout is absent (`exclude` applied before hashing; absolute, escaping, dangling, or cyclic symlinks refused with `E0303`).
+  - Added Lean-proved Ring 0 `deploy::whole_overlap` (`DEP-52`) enforcing symmetric cross-generation overlap refusal (`E0518`) on `plan`, `apply`, and `rollback` before `current` switches, alongside Ring 0 `overlay` intra-generation overlap refusal (`E0129`) and explicit `--take-over` directory archiving (`capture::step`).
+  - Atomically upgrades `$GRIPSACK_HOME/format` to `2` before writing any generation with a `mode: "whole"` slot (while leaving workspaces without `whole = true` at `format = 1`), guaranteeing `grip 1.0.x`–`1.4.x` refuse upfront with `E0502` and leave `$HOME` and state byte-identical.
+
 - **Command launchers (`bin` fixed argument vectors)** (#611, #744–#747, RFC `2026-12-05-command-launchers`):
   - A tool's `bin` array now accepts `{ COMMAND = { run = [PROGRAM, ARG, …] } }` where `PROGRAM` is `{ path = REL [, tool = NAME] }` and each `ARG` is a literal string, `{ path = REL [, tool = NAME] [, prefix = STRING] }`, or `{ home = REL [, prefix = STRING] }` (joined to the invoking process's absolute `HOME` at launch).
   - Canonical recipes are recorded in optional `[tool.linux-x86_64.launch]` with explicit `tool`, omitted empty `prefix`, and an optional framed `spec` digest section (leaving unmodified tools' digests and lock bytes unchanged).
