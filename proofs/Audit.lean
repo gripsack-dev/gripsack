@@ -80,6 +80,8 @@ def claims : List Name := [
   ``Gripsack.Kernel.Deploy.decide_writes_only,
   ``Gripsack.Kernel.Deploy.settle_spec,
   ``Gripsack.Kernel.Deploy.same_spec,
+  ``Gripsack.Kernel.Deploy.whole_overlap_spec,
+  ``Gripsack.Kernel.Deploy.whole_overlap_sym,
   ``Gripsack.Kernel.Deploy.decide_idempotent,
   ``Gripsack.Kernel.Deploy.decide_bits_are_identity,
   ``Gripsack.Kernel.Deploy.decide_ignores_other_bits,
@@ -288,6 +290,12 @@ def calibrationSpecs : List ClaimSpec := [
   { fn := `gripsack_kernel.deploy.same,
     theorems := [``Gripsack.Kernel.Deploy.same_spec],
     total := some ``Gripsack.Kernel.Deploy.same_spec },
+  { fn := `gripsack_kernel.deploy.whole_overlap,
+    theorems := [
+      ``Gripsack.Kernel.Deploy.whole_overlap_spec,
+      ``Gripsack.Kernel.Deploy.whole_overlap_sym
+    ],
+    total := some ``Gripsack.Kernel.Deploy.whole_overlap_spec },
   { fn := `gripsack_kernel.deploy.landing,
     theorems := [``Gripsack.Kernel.Deploy.landing_never_widens],
     total := some ``Gripsack.Kernel.Deploy.landing_never_widens },

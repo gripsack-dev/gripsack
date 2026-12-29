@@ -95,6 +95,21 @@ impl Lower {
         }
     }
 
+    fn boolean(&mut self, node: Node, what: &str) -> Option<Spanned<bool>> {
+        match node.value {
+            Value::Boolean(value) => Some(Spanned::new(value, node.span)),
+            Value::String(_)
+            | Value::Integer(_)
+            | Value::Float
+            | Value::Datetime
+            | Value::Array(_)
+            | Value::Table(_) => {
+                self.wrong_type(&node, what, "a boolean (`true` or `false`)");
+                None
+            }
+        }
+    }
+
     /// An array of strings, or nothing when it is not one.
     fn strings(&mut self, node: Node, what: &str) -> Option<Vec<Spanned<String>>> {
         let Value::Array(items) = node.value else {

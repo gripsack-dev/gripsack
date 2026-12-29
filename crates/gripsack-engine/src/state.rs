@@ -23,8 +23,12 @@ use std::path::{Path, PathBuf};
 /// The name of the marker.
 pub const FORMAT: &str = "format";
 
-/// What `format` holds, a line.
+/// What `format` holds by default, a line.
 const VERSION: &str = "1";
+
+/// Format written before any generation that carries a `mode: "whole"` slot
+/// (D-0116, #736). Older 1.0–1.4 binaries refuse it upfront with `E0502`.
+const VERSION_WHOLE: &str = "2";
 
 /// What a state directory without `format` may hold and still be new: the
 /// lock files' directory, which the adapter makes on the first lock, and a
@@ -32,8 +36,8 @@ const VERSION: &str = "1";
 const BEFORE_FORMAT: [&str; 2] = ["locks", "format.new"];
 
 /// Whether the state directory `dir` is one this release reads: its
-/// `format` is `1`, or it has none and holds nothing yet (`Ok(false)`: the
-/// caller that makes the directory writes it).
+/// `format` is `1` or `2`, or it has none and holds nothing yet (`Ok(false)`:
+/// the caller that makes the directory writes it).
 ///
 /// # Errors
 ///
@@ -44,7 +48,7 @@ pub fn check<F: FsRead>(fs: &F, dir: &F::Dir) -> Result<bool, StoreError> {
     match fs.read(dir, &Name::new(FORMAT).map_err(io::Error::from)?) {
         Ok(bytes) => {
             let text = String::from_utf8_lossy(&bytes);
-            if text.trim_end_matches('\n') == VERSION {
+            if matches!(text.trim_end_matches('\n'), VERSION | VERSION_WHOLE) {
                 Ok(true)
             } else {
                 Err(StoreError::Predates {
@@ -88,6 +92,25 @@ pub fn mark<F: Fs>(fs: &F, dir: &F::Dir) -> Result<(), StoreError> {
     if !check(fs, dir)? {
         crate::deploy::commit::replace(fs, dir, FORMAT, format!("{VERSION}\n").as_bytes())?;
     }
+    Ok(())
+}
+
+/// Atomically upgrade `$GRIPSACK_HOME/format` to `2` before writing any
+/// generation that contains a `mode: "whole"` slot (D-0116, #736).
+///
+/// # Errors
+///
+/// What [`check`] refuses; what the port refuses.
+pub fn upgrade_format_v2<F: Fs>(fs: &F, dir: &F::Dir) -> Result<(), StoreError> {
+    let exists = check(fs, dir)?;
+    if exists {
+        let bytes = fs.read(dir, &Name::new(FORMAT).map_err(io::Error::from)?)?;
+        let text = String::from_utf8_lossy(&bytes);
+        if text.trim_end_matches('\n') == VERSION_WHOLE {
+            return Ok(());
+        }
+    }
+    crate::deploy::commit::replace(fs, dir, FORMAT, format!("{VERSION_WHOLE}\n").as_bytes())?;
     Ok(())
 }
 

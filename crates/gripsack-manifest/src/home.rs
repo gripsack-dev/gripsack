@@ -51,13 +51,28 @@ pub enum Leaf {
     Link,
 }
 
+/// What the engine found at the workspace path of a `{ link = "dir/", whole = true }` rule (#612).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WholeSource {
+    /// A real workspace-relative directory with no symlink ancestors.
+    Directory,
+    /// A regular file (not a directory).
+    File,
+    /// A symbolic link, or a path behind a symbolic link ancestor.
+    Symlink,
+    /// A special file (FIFO, socket, device).
+    Other,
+}
+
 /// The workspace as the engine listed it: every file and link below `home/`,
 /// each `home.NAME/` and each tree a `[files]` entry names, the `home.NAME`
-/// directories themselves, and the first line of each hook's script.
+/// directories themselves, the source classification of each `whole = true`
+/// directory rule, and the first line of each hook's script.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WorkspaceListing {
     leaves: BTreeMap<Vec<u8>, Leaf>,
     home_dirs: BTreeSet<Vec<u8>>,
+    whole_sources: BTreeMap<String, WholeSource>,
     scripts: BTreeMap<String, Vec<u8>>,
 }
 
@@ -79,6 +94,11 @@ impl WorkspaceListing {
         self.home_dirs.insert(name.into());
     }
 
+    /// Record what stands at the source path of a `whole = true` rule (#612).
+    pub fn whole_source(&mut self, path: &RelPath, kind: WholeSource) {
+        self.whole_sources.insert(path.as_str().to_owned(), kind);
+    }
+
     /// The first line of the script at `path`, without its line end. A
     /// script that is not listed is missing.
     pub fn script(&mut self, path: &RelPath, first_line: impl Into<Vec<u8>>) {
@@ -93,6 +113,8 @@ impl WorkspaceListing {
 pub struct Wanted {
     /// The file or tree each `[files]` entry of any layer names.
     pub trees: Vec<RelPath>,
+    /// The workspace-relative directory paths named by `{ link = "dir/", whole = true }` (#612).
+    pub whole_trees: Vec<RelPath>,
     /// The script of each hook of any layer.
     pub scripts: Vec<RelPath>,
     /// Workspace globs named in `inputs` by any hook of any layer (`#795`).
@@ -102,20 +124,25 @@ pub struct Wanted {
 /// The paths of the workspace the plan of any environment reads.
 pub fn wanted(m: &Manifest) -> Wanted {
     let tables = std::iter::once(m.files()).chain(m.environments().values().map(|e| &e.files));
-    let mut trees: Vec<RelPath> = tables
-        .flat_map(Map::values)
-        .filter_map(|rule| match &rule.value {
+    let mut trees = Vec::new();
+    let mut whole_trees = Vec::new();
+    for rule in tables.flat_map(Map::values) {
+        match &rule.value {
             FileRule::Link(origin) | FileRule::Copy(origin) | FileRule::Block(origin) => {
-                match origin {
-                    Origin::Workspace { path, .. } => Some(path.clone()),
-                    Origin::Mirror => None,
+                if let Origin::Workspace { path, .. } = origin {
+                    trees.push(path.clone());
                 }
             }
-            FileRule::Tool { .. } | FileRule::Symlink(_) => None,
-        })
-        .collect();
+            FileRule::WholeLink { path, .. } => {
+                whole_trees.push(path.clone());
+            }
+            FileRule::Tool { .. } | FileRule::Symlink(_) => {}
+        }
+    }
     trees.sort();
     trees.dedup();
+    whole_trees.sort();
+    whole_trees.dedup();
     let hooks = std::iter::once(m.hooks()).chain(m.environments().values().map(|e| &e.hooks));
     let mut scripts = Vec::new();
     let mut hook_globs = Vec::new();
@@ -133,6 +160,7 @@ pub fn wanted(m: &Manifest) -> Wanted {
     hook_globs.dedup();
     Wanted {
         trees,
+        whole_trees,
         scripts,
         hook_globs,
     }
@@ -169,6 +197,14 @@ pub enum Content {
         path: RelPath,
         /// What the listing found there.
         leaf: Leaf,
+    },
+    /// `{ link = "dir/", whole = true }` (#612): one real workspace directory
+    /// deployed as a single read-only link to a shared store tree.
+    WholeTree {
+        /// The directory path from the workspace's root (no trailing `/`).
+        path: RelPath,
+        /// Globs relative to `path` left out before hashing and publishing.
+        exclude: Vec<Glob>,
     },
     /// A tool's tree, or an entry of it.
     Tool {
@@ -515,24 +551,46 @@ fn merge_file_table(
         match resolve_overlay_sorted(&claims) {
             Ok(won) => break won,
             Err(OverlayError::PathClash { first, second }) => {
-                if let (Some((dest, first_entry)), Some((_, second_entry))) = (
+                if let (Some((first_dest, first_entry)), Some((second_dest, second_entry))) = (
                     usize::try_from(first).ok().and_then(|i| entries.get(i)),
                     usize::try_from(second).ok().and_then(|i| entries.get(i)),
                 ) {
-                    diagnostics.push(
-                        Diagnostic::new(
-                            Code::DestinationClash,
-                            format!(
-                                "`{dest}` is given twice in {}",
-                                layers.files_table(second_entry.layer)
+                    if first_dest == second_dest {
+                        diagnostics.push(
+                            Diagnostic::new(
+                                Code::DestinationClash,
+                                format!(
+                                    "`{second_dest}` is given twice in {}",
+                                    layers.files_table(second_entry.layer)
+                                ),
+                            )
+                            .at(second_entry.span)
+                            .label(first_entry.span, "the other entry")
+                            .help(
+                                "keep one of the two, or leave the file out of the tree with `exclude`",
                             ),
-                        )
-                        .at(second_entry.span)
-                        .label(first_entry.span, "the other entry")
-                        .help(
-                            "keep one of the two, or leave the file out of the tree with `exclude`",
-                        ),
-                    );
+                        );
+                    } else {
+                        let (outer_dest, outer_entry, inner_dest, inner_entry) =
+                            if first_dest.as_str().len() <= second_dest.as_str().len() {
+                                (first_dest, first_entry, second_dest, second_entry)
+                            } else {
+                                (second_dest, second_entry, first_dest, first_entry)
+                            };
+                        diagnostics.push(
+                            Diagnostic::new(
+                                Code::DestinationClash,
+                                format!(
+                                    "`{inner_dest}` lies inside `{outer_dest}`, which is a destination itself"
+                                ),
+                            )
+                            .at(inner_entry.span)
+                            .label(outer_entry.span, "the containing destination")
+                            .help(
+                                "a destination is a file or a link, never a directory with destinations below it: remove one of the two",
+                            ),
+                        );
+                    }
                 }
                 let before = claims.len();
                 claims.retain(|claim| claim.payload != second);
@@ -656,6 +714,43 @@ fn ruled(
         let span = rule.span;
         let (mode, origin) = match &rule.value {
             FileRule::Link(origin) => (Mode::Link, origin),
+            FileRule::WholeLink { path, exclude } => {
+                match listing.whole_sources.get(path.as_str()) {
+                    Some(WholeSource::Directory) => entries.push((
+                        destination.clone(),
+                        Ruled {
+                            mode: Mode::Link,
+                            content: Some(Content::WholeTree {
+                                path: path.clone(),
+                                exclude: exclude.clone(),
+                            }),
+                            layer,
+                            span,
+                        },
+                    )),
+                    Some(WholeSource::File) => diagnostics.push(no_source(
+                        span,
+                        format!("`{path}` is a file, not a directory, for whole-directory link `{destination}`"),
+                        "point `link` at a workspace directory, or remove `whole = true` to link one file",
+                    )),
+                    Some(WholeSource::Symlink) => diagnostics.push(no_source(
+                        span,
+                        format!("`{path}` is a symlink or lies behind a symlink for whole-directory link `{destination}`"),
+                        "`whole = true` requires a real directory inside the workspace with no symlink ancestors",
+                    )),
+                    Some(WholeSource::Other) => diagnostics.push(no_source(
+                        span,
+                        format!("`{path}` is not a real directory for whole-directory link `{destination}`"),
+                        "name a real directory inside the workspace",
+                    )),
+                    None => diagnostics.push(no_source(
+                        span,
+                        format!("the workspace has no directory `{path}` for whole-directory link `{destination}`"),
+                        "name an existing directory of the workspace, from its root",
+                    )),
+                }
+                continue;
+            }
             FileRule::Copy(origin) => (Mode::Copy, origin),
             FileRule::Block(origin) => (Mode::Block, origin),
             FileRule::Tool { tool, path } => {
@@ -1180,7 +1275,7 @@ fn tools(
                 named.insert(owner);
                 named.extend(launcher.trees.keys());
             }
-            Content::File { .. } | Content::External { .. } => {}
+            Content::File { .. } | Content::WholeTree { .. } | Content::External { .. } => {}
         }
     }
     for hook in hooks {
@@ -1434,7 +1529,9 @@ fn resolve_candidates(
             let folded = interner.path(&candidate.plan.destination.folded());
             let kind = match candidate.source {
                 CandidateSource::TreeLeaf(_) => EntryKind::TreeLeaf,
-                CandidateSource::FileRule(_) => EntryKind::FileRule { whole_dir: false },
+                CandidateSource::FileRule(_) => EntryKind::FileRule {
+                    whole_dir: matches!(candidate.plan.content, Content::WholeTree { .. }),
+                },
                 CandidateSource::Command { .. } => EntryKind::Command,
             };
             Some(OverlayClaim {
@@ -1462,7 +1559,26 @@ fn resolve_candidates(
                 ) && let (CandidateSource::TreeLeaf(file), CandidateSource::FileRule(entry)) =
                     (&leaf_cand.source, &rule_cand.source)
                 {
-                    diagnostics.push(hidden(layers, &rule_cand.plan.destination, file, entry));
+                    if leaf_cand.plan.destination == rule_cand.plan.destination {
+                        diagnostics.push(hidden(layers, &rule_cand.plan.destination, file, entry));
+                    } else {
+                        diagnostics.push(
+                            Diagnostic::new(
+                                Code::DestinationClash,
+                                format!(
+                                    "`{}` (from `{}`) lies inside whole-directory link `{}`",
+                                    leaf_cand.plan.destination,
+                                    file.path,
+                                    rule_cand.plan.destination
+                                ),
+                            )
+                            .at(entry.span)
+                            .help(format!(
+                                "remove `{}` (or exclude it under `[home]`), or remove `whole = true` on `{}`",
+                                file.path, rule_cand.plan.destination
+                            )),
+                        );
+                    }
                 }
                 let before = claims.len();
                 claims.retain(|claim| claim.payload != leaf);

@@ -91,6 +91,15 @@ pub(super) fn failure(error: &DeployError) -> Report {
         DeployError::ExternalTarget { .. } => {
             "name a path outside the state directory that is not the destination; for a tool of the store use `{ tool = \"NAME\" }`"
         }
+        DeployError::WholeOverlap { .. } => {
+            "transition through an intermediate generation that deploys neither the whole-directory link nor the nested destinations below it"
+        }
+        DeployError::UnsafeWholeTree { .. } => {
+            "replace absolute, escaping, dangling, or cyclic symlinks inside the directory with internal relative links, or exclude them with `exclude`"
+        }
+        DeployError::InvalidWholePath { .. } => {
+            "rename the entry to valid displayable UTF-8, or leave it out with `exclude`"
+        }
         DeployError::Launcher { .. } => {
             "check that the launcher's program is an executable file and every referenced path exists inside its tool tree"
         }
@@ -239,7 +248,7 @@ fn line(decided: &Decided) -> Option<String> {
         Action::Drift => "refuse: changed outside gripsack",
     };
     let mode = match decided.mode {
-        Mode::Link => "link",
+        Mode::Link | Mode::Whole => "link",
         Mode::Copy => "copy",
         Mode::Block => "block",
     };
@@ -716,6 +725,12 @@ fn deployed(at: &home::DestinationPlan) -> Deployed {
                 target: None,
             }
         }
+        home::Content::WholeTree { path, .. } => Deployed {
+            kind: "tree",
+            source: Some(path.as_str().to_owned()),
+            tool: None,
+            target: None,
+        },
         home::Content::Tool { tool, path } => {
             let inside = match path {
                 home::ToolPath::Root => String::new(),

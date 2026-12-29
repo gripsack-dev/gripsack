@@ -1,0 +1,3 @@
+error[E0518]: cannot replace whole-directory link `~/.config/plugin` directly with nested destination `~/.config/plugin/child`
+ |
+ = help: transition through an intermediate generation that deploys neither the whole-directory link nor the nested destinations below it

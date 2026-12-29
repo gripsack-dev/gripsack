@@ -203,6 +203,8 @@ pub enum Code {
     ExternalTarget = 516,
     /// `W0517`: the target of a current external link is missing, loops or cannot be checked.
     DanglingTarget = 517,
+    /// `E0518`: a whole-directory link in one generation overlaps destinations inside it in the other.
+    WholeOverlap = 518,
     /// `E0601`: a store object does not match its digest (`doctor --store`).
     CorruptObject = 601,
     /// `E0602`: a generation's manifest is missing or cannot be read; `gc` deleted nothing.
@@ -283,6 +285,7 @@ impl Code {
         Code::RunningAsRoot,
         Code::ExternalTarget,
         Code::DanglingTarget,
+        Code::WholeOverlap,
         Code::CorruptObject,
         Code::UnreadableManifest,
         Code::UnreadableRoot,
@@ -395,6 +398,7 @@ impl Code {
             | Code::MissingObject
             | Code::DamagedState
             | Code::ExternalTarget
+            | Code::WholeOverlap
             | Code::NoInterpreter
             | Code::CorruptObject
             | Code::UnreadableManifest

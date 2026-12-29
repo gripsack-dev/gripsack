@@ -189,7 +189,7 @@
       ]
     },
     "gripsack_engine::deploy::generation::Generation": {
-      "sha256": "765d5bcf22b74749473f35fa36c8fe1204b3d5934c7c868330144eb75fb4f945",
+      "sha256": "d5cd19eacfdb374996d55d935473a712cb1c60aae238a603b89126d33ab8e992",
       "covered_adts": {
         "gripsack_engine::deploy::generation::AtomKind": {
           "kind": "enum",
@@ -460,6 +460,10 @@
           "variants": [
             {
               "name": "Link",
+              "fields": []
+            },
+            {
+              "name": "Whole",
               "fields": []
             },
             {

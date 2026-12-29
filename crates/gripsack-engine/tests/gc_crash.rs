@@ -373,3 +373,61 @@ fn every_power_loss_of_an_environment() {
     .unwrap_or_else(|error| panic!("{error}"));
     assert!(explored.images > explored.cuts, "{explored:?}");
 }
+
+// claim: DEP-54
+#[test]
+fn whole_link_displaced_archive_survives_gc() {
+    use gripsack_engine::deploy::stage::{WholeEntry, WholeEntryKind};
+
+    let fs = world();
+    write(&fs, &home(".config/plugin/user.txt"), b"mine\n", 0o600);
+    let plan = Plan::new().whole(
+        "~/.config/plugin",
+        vec![WholeEntry {
+            rel: "main.py".to_owned(),
+            kind: WholeEntryKind::File {
+                bytes: b"print('v1')\n".to_vec(),
+                executable: true,
+            },
+        }],
+    );
+    take_over(&fs, &plan).unwrap();
+    // Apply gen 2 (empty) so gen 1 is pruned by gc(keep=1); the displaced
+    // directory archive in `roots/displaced/` and visible aside must survive!
+    apply(&fs, &Plan::new()).unwrap();
+    let initial = fs.settled();
+    let aside_names: Vec<String> = names(&initial, &home(".config"))
+        .into_iter()
+        .filter(|entry| {
+            found(&initial, &home(&format!(".config/{entry}/user.txt")))
+                == Found::File(b"mine\n".to_vec(), 0o600)
+        })
+        .collect();
+    assert!(!aside_names.is_empty(), "expected visible aside directory");
+    let displaced_before = names(&initial, &format!("{STATE}/roots/displaced"));
+    assert!(!displaced_before.is_empty(), "expected displaced record");
+
+    let explored = explore(
+        &initial,
+        CrashKinds::Kill,
+        PendingBound::default(),
+        |fs| collect(fs, 1).map(|_| ()).map_err(|error| gc_io(fs, error)),
+        |image, _| {
+            collect(&image, 1).map_err(|error| format!("gc recovery: {error}"))?;
+            ensure(
+                names(&image, &format!("{STATE}/roots/displaced")) == displaced_before,
+                || "gc removed displaced record".into(),
+            )?;
+            ensure(
+                aside_names.iter().all(|entry| {
+                    found(&image, &home(&format!(".config/{entry}/user.txt")))
+                        == Found::File(b"mine\n".to_vec(), 0o600)
+                }),
+                || "gc touched visible aside directory".into(),
+            )?;
+            Ok(())
+        },
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(explored.cuts > 3, "{explored:?}");
+}

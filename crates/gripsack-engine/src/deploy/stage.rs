@@ -39,11 +39,13 @@ use gripsack_kernel::deploy::{self as kernel, Action, Entry, Kept, Live};
 use gripsack_kernel::fs_plan;
 use gripsack_kernel::publication::{self, Allocation};
 use gripsack_manifest::home::{
-    self, Content, DestinationPlan, HomePlan, Interpreter, Leaf, ToolPath, WorkspaceListing,
+    self, Content, DestinationPlan, HomePlan, Interpreter, Leaf, ToolPath, WholeSource,
+    WorkspaceListing,
 };
 use gripsack_manifest::model::{EnvValue, Manifest, Source};
+use gripsack_manifest::names::{Glob, RelPath};
 use gripsack_manifest::resolve::ResolvedTool;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
@@ -141,6 +143,11 @@ pub fn listing<F: FsRead>(
             }
         }
     }
+    for tree in &wanted.whole_trees {
+        if let Some(kind) = classify_whole_source(fs, &root, tree)? {
+            listing.whole_source(tree, kind);
+        }
+    }
     for script in &wanted.scripts {
         let path = workspace.join(script.as_str());
         if let Some((dir, name, ObjectKind::File)) = located(fs, &path)? {
@@ -218,8 +225,62 @@ fn lookup<F: FsRead>(
 
 // ---- the generation a plan asks for ----------------------------------------
 
-/// The content of an object of one entry, or an external link's
-/// descriptor.
+/// Classify the workspace path of a `{ link = "dir/", whole = true }` rule
+/// without following symlink ancestors (#612).
+fn classify_whole_source<F: FsRead>(
+    fs: &F,
+    workspace_root: &F::Dir,
+    rel: &RelPath,
+) -> io::Result<Option<WholeSource>> {
+    let parts: Vec<&str> = rel.as_str().split('/').collect();
+    let Some((leaf, parents)) = parts.split_last() else {
+        return Ok(None);
+    };
+    let mut current: Option<F::Dir> = None;
+    for part in parents {
+        let parent = current.as_ref().unwrap_or(workspace_root);
+        let name = Name::new(part)?;
+        match fs.metadata(parent, &name) {
+            Ok(meta) => match meta.kind {
+                ObjectKind::Dir => current = Some(fs.open_dir(parent, &name)?),
+                ObjectKind::Symlink => return Ok(Some(WholeSource::Symlink)),
+                ObjectKind::File | ObjectKind::Other => return Ok(None),
+            },
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        }
+    }
+    let parent = current.as_ref().unwrap_or(workspace_root);
+    let name = Name::new(leaf)?;
+    match fs.metadata(parent, &name) {
+        Ok(meta) => Ok(Some(match meta.kind {
+            ObjectKind::Dir => WholeSource::Directory,
+            ObjectKind::File => WholeSource::File,
+            ObjectKind::Symlink => WholeSource::Symlink,
+            ObjectKind::Other => WholeSource::Other,
+        })),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// One entry of a filtered whole-directory tree staged into `store/` (#612).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WholeEntryKind {
+    File { bytes: Vec<u8>, executable: bool },
+    Link { target: String },
+    EmptyDir,
+}
+
+/// One path and payload inside a whole-directory tree (#612).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WholeEntry {
+    pub rel: String,
+    pub kind: WholeEntryKind,
+}
+
+/// The content of an object of one entry, an external link's descriptor, or a
+/// whole-directory tree (#612).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Body {
     File {
@@ -234,6 +295,12 @@ pub enum Body {
     /// text, never a link and never a byte of the target.
     External {
         target: String,
+    },
+    /// A filtered workspace directory published as one shared read-only store
+    /// tree (`{ link = "dir/", whole = true }`, #612).
+    Tree {
+        digest: Sha256,
+        entries: Vec<WholeEntry>,
     },
 }
 
@@ -251,6 +318,7 @@ impl Body {
                 executable: false,
                 content: Sha256::of(target.as_bytes()),
             },
+            Body::Tree { .. } => Node::EmptyDir,
         }
     }
 }
@@ -286,6 +354,7 @@ impl Publish {
     pub fn digest(&self) -> Sha256 {
         match &self.body {
             Body::External { target } => external_descriptor(target),
+            Body::Tree { digest, .. } => *digest,
             Body::File { .. } | Body::Link { .. } => one(&self.name, self.body.node()),
         }
     }
@@ -300,7 +369,7 @@ impl Publish {
             Area::Shared => "store",
             Area::Private => "private",
         };
-        if matches!(self.body, Body::External { .. }) {
+        if matches!(self.body, Body::External { .. } | Body::Tree { .. }) {
             return format!("{root}/{tree}");
         }
         entry_path(root, tree, &self.name)
@@ -520,6 +589,372 @@ fn tool_object(target: &Path) -> Sha256 {
     Sha256::of(&bytes)
 }
 
+/// The path-link identity of a `mode: "whole"` directory link (#612): in its
+/// own hash domain so no live one-leaf file digest ever collides with it.
+fn whole_object(tree: Sha256) -> Sha256 {
+    let mut bytes = b"gripsack-whole\0".to_vec();
+    bytes.extend_from_slice(tree.as_bytes());
+    Sha256::of(&bytes)
+}
+
+/// Open a workspace-relative real directory without following any symlink
+/// ancestor (#612).
+fn open_whole_source_dir<F: FsRead>(
+    fs: &F,
+    workspace: &Path,
+    rel: &RelPath,
+) -> Result<F::Dir, DeployError> {
+    let mut reached = workspace::reach(fs, workspace)?;
+    let mut dir = reached
+        .dirs
+        .pop()
+        .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))?;
+    for part in rel.as_str().split('/') {
+        let name = Name::new(part).map_err(io::Error::from)?;
+        let meta = fs.metadata(&dir, &name)?;
+        if meta.kind != ObjectKind::Dir {
+            return Err(DeployError::Io(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("`{rel}` is not a real directory inside the workspace"),
+            )));
+        }
+        dir = fs.open_dir(&dir, &name)?;
+    }
+    Ok(dir)
+}
+
+/// Walk, filter, validate, and hash a whole-directory source tree (#612).
+/// Never follows symlinks; validates internal relative symlinks against the
+/// filtered tree before returning.
+fn read_whole_tree<F: FsRead>(
+    fs: &F,
+    workspace: &Path,
+    state: &Path,
+    destination: &str,
+    rel: &RelPath,
+    exclude: &[Glob],
+    capture: bool,
+) -> Result<(Sha256, Vec<WholeEntry>), DeployError> {
+    let source_path = workspace.join(rel.as_str());
+    if source_path.starts_with(state) || state.starts_with(&source_path) {
+        return Err(DeployError::Inside(destination.to_owned()));
+    }
+    let root = open_whole_source_dir(fs, workspace, rel)?;
+    let mut tree_entries = Vec::new();
+    let mut payload = Vec::new();
+    let mut kept_files = BTreeSet::new();
+    let mut kept_dirs = BTreeSet::new();
+    kept_dirs.insert(String::new());
+    let mut kept_links = BTreeMap::new();
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "confined recursive walker collecting filtered tree entries, payload, and symlink validation sets"
+    )]
+    fn walk_whole<F: FsRead>(
+        fs: &F,
+        dir: &F::Dir,
+        source_root: &Path,
+        state: &Path,
+        destination: &str,
+        source_label: &str,
+        prefix: &str,
+        exclude: &[Glob],
+        capture: bool,
+        tree_entries: &mut Vec<crate::store::tree::Entry>,
+        payload: &mut Vec<WholeEntry>,
+        kept_files: &mut BTreeSet<String>,
+        kept_dirs: &mut BTreeSet<String>,
+        kept_links: &mut BTreeMap<String, String>,
+    ) -> Result<(), DeployError> {
+        for name in fs.read_dir(dir)? {
+            let Some(text) = name.as_os_str().to_str() else {
+                return Err(DeployError::InvalidWholePath {
+                    source: source_label.to_owned(),
+                    why: format!("entry `{name:?}` is not valid UTF-8"),
+                });
+            };
+            if text.is_empty() || text.chars().any(char::is_control) {
+                return Err(DeployError::InvalidWholePath {
+                    source: source_label.to_owned(),
+                    why: format!("entry `{text:?}` contains a control character"),
+                });
+            }
+            let rel = if prefix.is_empty() {
+                text.to_owned()
+            } else {
+                format!("{prefix}/{text}")
+            };
+            if exclude.iter().any(|glob| home::matches(glob, &rel)) {
+                continue;
+            }
+            let full = source_root.join(&rel);
+            if full.starts_with(state) || state.starts_with(&full) {
+                return Err(DeployError::Inside(destination.to_owned()));
+            }
+            let meta = fs.metadata(dir, &name)?;
+            match meta.kind {
+                ObjectKind::Dir => {
+                    let sub = fs.open_dir(dir, &name)?;
+                    let before = tree_entries.len();
+                    walk_whole(
+                        fs,
+                        &sub,
+                        source_root,
+                        state,
+                        destination,
+                        source_label,
+                        &rel,
+                        exclude,
+                        capture,
+                        tree_entries,
+                        payload,
+                        kept_files,
+                        kept_dirs,
+                        kept_links,
+                    )?;
+                    kept_dirs.insert(rel.clone());
+                    if tree_entries.len() == before {
+                        tree_entries.push(crate::store::tree::Entry {
+                            path: rel.as_bytes().to_vec(),
+                            node: Node::EmptyDir,
+                        });
+                        if capture {
+                            payload.push(WholeEntry {
+                                rel,
+                                kind: WholeEntryKind::EmptyDir,
+                            });
+                        }
+                    }
+                }
+                ObjectKind::File => {
+                    let (file, meta) = fs.open_file_with_metadata(dir, &name)?;
+                    let executable = meta.permissions.bits() & 0o111 != 0;
+                    let content = if capture {
+                        let bytes = fs.read_file(&file)?;
+                        let content = Sha256::of(&bytes);
+                        payload.push(WholeEntry {
+                            rel: rel.clone(),
+                            kind: WholeEntryKind::File { bytes, executable },
+                        });
+                        content
+                    } else {
+                        Sha256::of_file(fs, &file)?
+                    };
+                    tree_entries.push(crate::store::tree::Entry {
+                        path: rel.as_bytes().to_vec(),
+                        node: Node::File {
+                            executable,
+                            content,
+                        },
+                    });
+                    kept_files.insert(rel);
+                }
+                ObjectKind::Symlink => {
+                    let raw_target = fs.read_link(dir, &name)?;
+                    let Some(target) = raw_target.to_str() else {
+                        return Err(DeployError::InvalidWholePath {
+                            source: source_label.to_owned(),
+                            why: format!("symlink `{rel}` target is not valid UTF-8"),
+                        });
+                    };
+                    if target.is_empty() || target.chars().any(char::is_control) {
+                        return Err(DeployError::UnsafeWholeTree {
+                            source: source_label.to_owned(),
+                            why: format!(
+                                "symlink `{rel}` has an empty or control-character target"
+                            ),
+                        });
+                    }
+                    if target.starts_with('/') {
+                        return Err(DeployError::UnsafeWholeTree {
+                            source: source_label.to_owned(),
+                            why: format!("symlink `{rel}` points to absolute path `{target}`"),
+                        });
+                    }
+                    kept_links.insert(rel.clone(), target.to_owned());
+                    tree_entries.push(crate::store::tree::Entry {
+                        path: rel.as_bytes().to_vec(),
+                        node: Node::Link {
+                            target: target.as_bytes().to_vec(),
+                        },
+                    });
+                    if capture {
+                        payload.push(WholeEntry {
+                            rel,
+                            kind: WholeEntryKind::Link {
+                                target: target.to_owned(),
+                            },
+                        });
+                    }
+                }
+                ObjectKind::Other => {
+                    return Err(DeployError::NotAFile(format!("{source_label}/{rel}")));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    walk_whole(
+        fs,
+        &root,
+        &source_path,
+        state,
+        destination,
+        rel.as_str(),
+        "",
+        exclude,
+        capture,
+        &mut tree_entries,
+        &mut payload,
+        &mut kept_files,
+        &mut kept_dirs,
+        &mut kept_links,
+    )?;
+    verify_whole_symlinks(rel.as_str(), &kept_files, &kept_dirs, &kept_links)?;
+    let digest = crate::store::tree::digest_of(tree_entries);
+    Ok((digest, payload))
+}
+
+/// Verify every kept symlink resolves within the filtered tree without
+/// escaping, cycling, or targeting an absent/excluded entry (#612).
+fn verify_whole_symlinks(
+    source_label: &str,
+    kept_files: &BTreeSet<String>,
+    kept_dirs: &BTreeSet<String>,
+    kept_links: &BTreeMap<String, String>,
+) -> Result<(), DeployError> {
+    const MAX_HOPS: usize = 40;
+    for (start_rel, start_target) in kept_links {
+        let mut stack: Vec<String> = match start_rel.rsplit_once('/') {
+            Some((parent, _)) => parent.split('/').map(str::to_owned).collect(),
+            None => Vec::new(),
+        };
+        let mut pending: VecDeque<String> = start_target.split('/').map(str::to_owned).collect();
+        let mut hops = 0usize;
+        while let Some(part) = pending.pop_front() {
+            if part.is_empty() || part == "." {
+                continue;
+            }
+            if part == ".." {
+                if stack.pop().is_none() {
+                    return Err(DeployError::UnsafeWholeTree {
+                        source: source_label.to_owned(),
+                        why: format!(
+                            "symlink `{start_rel}` -> `{start_target}` escapes the directory"
+                        ),
+                    });
+                }
+                continue;
+            }
+            stack.push(part);
+            let current = stack.join("/");
+            if let Some(next_target) = kept_links.get(&current) {
+                hops = hops.saturating_add(1);
+                if hops > MAX_HOPS {
+                    return Err(DeployError::UnsafeWholeTree {
+                        source: source_label.to_owned(),
+                        why: format!(
+                            "symlink `{start_rel}` -> `{start_target}` forms a cycle or exceeds link depth"
+                        ),
+                    });
+                }
+                if next_target.starts_with('/') {
+                    return Err(DeployError::UnsafeWholeTree {
+                        source: source_label.to_owned(),
+                        why: format!("symlink `{current}` points to absolute path `{next_target}`"),
+                    });
+                }
+                stack.pop();
+                for piece in next_target.split('/').rev() {
+                    pending.push_front(piece.to_owned());
+                }
+            }
+        }
+        let resolved = stack.join("/");
+        if !kept_files.contains(&resolved) && !kept_dirs.contains(&resolved) {
+            return Err(DeployError::UnsafeWholeTree {
+                source: source_label.to_owned(),
+                why: format!(
+                    "symlink `{start_rel}` -> `{start_target}` does not resolve inside the filtered directory"
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Cross-generation whole-directory link overlap guard (`DEP-52`, `#612`):
+/// calls Ring 0 `gripsack_kernel::deploy::whole_overlap` on `(from, to)` and
+/// refuses with `E0518` before staging or switching `current`.
+pub(crate) fn check_whole_overlap(
+    from: Option<&Generation>,
+    to: &Generation,
+) -> Result<(), DeployError> {
+    let Some(from) = from else {
+        return Ok(());
+    };
+    let from_whole: Vec<Vec<u8>> = from
+        .slots
+        .iter()
+        .filter(|s| s.mode == Mode::Whole)
+        .map(|s| s.destination.as_bytes().to_vec())
+        .collect();
+    let from_all: Vec<Vec<u8>> = from
+        .slots
+        .iter()
+        .map(|s| s.destination.as_bytes().to_vec())
+        .collect();
+    let to_whole: Vec<Vec<u8>> = to
+        .slots
+        .iter()
+        .filter(|s| s.mode == Mode::Whole)
+        .map(|s| s.destination.as_bytes().to_vec())
+        .collect();
+    let to_all: Vec<Vec<u8>> = to
+        .slots
+        .iter()
+        .map(|s| s.destination.as_bytes().to_vec())
+        .collect();
+    if !kernel::whole_overlap(&from_whole, &from_all, &to_whole, &to_all) {
+        return Ok(());
+    }
+    for root in from.slots.iter().filter(|s| s.mode == Mode::Whole) {
+        let prefix = format!("{}/", root.destination.to_ascii_lowercase());
+        if let Some(child) = to
+            .slots
+            .iter()
+            .find(|s| s.destination.to_ascii_lowercase().starts_with(&prefix))
+        {
+            return Err(DeployError::WholeOverlap {
+                whole: root.destination.clone(),
+                nested: child.destination.clone(),
+                from_whole: true,
+            });
+        }
+    }
+    for root in to.slots.iter().filter(|s| s.mode == Mode::Whole) {
+        let prefix = format!("{}/", root.destination.to_ascii_lowercase());
+        if let Some(child) = from
+            .slots
+            .iter()
+            .find(|s| s.destination.to_ascii_lowercase().starts_with(&prefix))
+        {
+            return Err(DeployError::WholeOverlap {
+                whole: root.destination.clone(),
+                nested: child.destination.clone(),
+                from_whole: false,
+            });
+        }
+    }
+    Err(DeployError::WholeOverlap {
+        whole: String::new(),
+        nested: String::new(),
+        from_whole: false,
+    })
+}
+
 fn mode(mode: home::Mode) -> Mode {
     match mode {
         home::Mode::Link => Mode::Link,
@@ -591,6 +1026,29 @@ fn destination<F: FsRead>(
     };
     let source_path = match &at.content {
         Content::File { path, .. } => workspace.join(path.as_str()),
+        Content::WholeTree { path, exclude } => {
+            let capture = matches!(scan.payloads, Payloads::Capture(_));
+            let (tree_digest, entries) =
+                read_whole_tree(fs, workspace, state, text, path, exclude, capture)?;
+            slot.mode = Mode::Whole;
+            slot.object = whole_object(tree_digest);
+            slot.source = Some(
+                state
+                    .join("store")
+                    .join(tree_digest.to_string())
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            let publish = capture.then_some(Publish {
+                area: Area::Shared,
+                name,
+                body: Body::Tree {
+                    digest: tree_digest,
+                    entries,
+                },
+            });
+            return Ok((slot, publish));
+        }
         Content::Tool { tool, path } => tool_path(fs, plan, tool, path, state, workspace)?,
         Content::External { target } => {
             external(&at.destination, target.as_str(), home, state)?;
@@ -655,9 +1113,9 @@ fn destination<F: FsRead>(
     }
     let opened = open_source(fs, &source_path, &mut scan.previous)?;
     let publish = match mode {
-        Mode::Link | Mode::Copy => {
+        Mode::Link | Mode::Whole | Mode::Copy => {
             let body = entry(fs, opened, &name, &mut slot, &mut scan.payloads)?;
-            if mode == Mode::Link {
+            if mode.is_link() {
                 slot.source = Some(
                     state
                         .join(entry_path("store", slot.object, &name))
@@ -669,7 +1127,7 @@ fn destination<F: FsRead>(
                 return Ok((slot, None));
             };
             Publish {
-                area: if mode == Mode::Link {
+                area: if mode.is_link() {
                     Area::Shared
                 } else {
                     Area::Private
@@ -1260,6 +1718,7 @@ fn compare<F: FsRead>(
         (Some(number), Some(generations)) => Some(read_generation(fs, generations, number)?),
         _ => None,
     };
+    check_whole_overlap(current.as_ref(), to)?;
     let mut decided = Vec::new();
     let mut slots: Vec<Slot> = Vec::new();
     let mut unprobed: Vec<PathBuf> = Vec::new();
@@ -1523,6 +1982,7 @@ fn write_source<F: Fs>(
                 fs.write(&mut file, bytes)?;
                 fs.set_mode(&file, if *executable { PRIVATE } else { FILE })
             }),
+        Body::Tree { entries, .. } => write_whole_entries(fs, staged.root(), entries),
     };
     if let Err(error) = written {
         object::abandon(staged, home, fs);
@@ -1595,12 +2055,23 @@ pub fn present<F: Fs>(
                     return Err(missing(slot.object));
                 }
             }
+            (Mode::Whole, Some(source)) => {
+                let tree = store_digests_in(source)
+                    .into_iter()
+                    .next()
+                    .unwrap_or(slot.object);
+                if !object::present(&tree, Area::Shared, home, fs)?
+                    || located(fs, &state.path().join(source))?.is_none()
+                {
+                    return Err(missing(tree));
+                }
+            }
             (Mode::Link | Mode::Block, Some(source)) => {
                 if located(fs, &state.path().join(source))?.is_none() {
                     return Err(missing(slot.object));
                 }
             }
-            (Mode::Link | Mode::Block, None) => return Err(missing(slot.object)),
+            (Mode::Link | Mode::Whole | Mode::Block, None) => return Err(missing(slot.object)),
         }
         if let Some(kept) = slot.displaced
             && !held(&kept.object)?
@@ -1659,12 +2130,22 @@ pub fn missing<F: FsRead>(
             previous = None;
             match (slot.mode, &slot.source) {
                 (Mode::Copy, _) => held(&slot.object)?,
-                (Mode::Link | Mode::Block, Some(source)) => there(fs, &state.join(source))?,
-                (Mode::Link | Mode::Block, None) => false,
+                (Mode::Link | Mode::Whole | Mode::Block, Some(source)) => {
+                    there(fs, &state.join(source))?
+                }
+                (Mode::Link | Mode::Whole | Mode::Block, None) => false,
             }
         };
         if !found {
-            return Ok(Some(slot.object));
+            let missing_digest = if slot.mode == Mode::Whole {
+                slot.source
+                    .as_deref()
+                    .and_then(|src| store_digests_in(src).into_iter().next())
+                    .unwrap_or(slot.object)
+            } else {
+                slot.object
+            };
+            return Ok(Some(missing_digest));
         }
         if let Some(kept) = slot.displaced {
             previous = None;
@@ -1719,8 +2200,10 @@ pub(crate) fn missing_deployable<F: FsRead>(
             previous = None;
             match (slot.mode, &slot.source) {
                 (Mode::Copy, _) => held(&slot.object)?,
-                (Mode::Link | Mode::Block, Some(source)) => there(fs, &state.join(source))?,
-                (Mode::Link | Mode::Block, None) => false,
+                (Mode::Link | Mode::Whole | Mode::Block, Some(source)) => {
+                    there(fs, &state.join(source))?
+                }
+                (Mode::Link | Mode::Whole | Mode::Block, None) => false,
             }
         };
         if !found {
@@ -1823,7 +2306,8 @@ fn write_generation<F: Fs>(
         // holds is written in one run and the directory is synced once.
         let mut links: Vec<(String, &String)> = Vec::new();
         for slot in &generation.slots {
-            let (Mode::Link, Some(source), Some(served)) = (slot.mode, &slot.source, slot.served())
+            let (Mode::Link | Mode::Whole, Some(source), Some(served)) =
+                (slot.mode, &slot.source, slot.served())
             else {
                 continue;
             };
@@ -1879,7 +2363,9 @@ fn write_generation<F: Fs>(
                     .and_then(|rest| rest.strip_prefix('/'))
                     .filter(|leaf| !leaf.contains('/'));
                 let reaches = slot.external_target.as_ref().or(slot.source.as_ref());
-                let (Mode::Link, Some(leaf), Some(reaches)) = (slot.mode, leaf, reaches) else {
+                let (Mode::Link | Mode::Whole, Some(leaf), Some(reaches)) =
+                    (slot.mode, leaf, reaches)
+                else {
                     continue;
                 };
                 fs.symlink(&commands, &name(leaf)?, Path::new(reaches))?;
@@ -2094,6 +2580,7 @@ pub fn stage_observed<F: Fs, S>(
         Some(number) => Some(read_generation(fs, &layout.generations, number)?),
         None => None,
     };
+    check_whole_overlap(current.as_ref(), &planned.generation)?;
     let dirs = Directories::new(true);
     let mut slots = Vec::new();
     let mut drifted = Vec::new();
@@ -2255,6 +2742,9 @@ pub fn stage_observed<F: Fs, S>(
     for request in &mut captures {
         request.archive.generation = number;
     }
+    if generation.has_whole() {
+        crate::state::upgrade_format_v2(fs, &layout.dir)?;
+    }
     task.during("deploy generation", || {
         write_generation(fs, caps.state, &layout, &generation, number)
     })?;
@@ -2312,7 +2802,24 @@ fn admit_planned<F: Fs>(
         }
     }
 
-    if missing.is_empty() {
+    let mut missing_trees: Vec<(Sha256, &[WholeEntry])> = Vec::new();
+    let mut missing_flat: Vec<(&Publish, Sha256)> = Vec::new();
+    for (item, digest) in missing {
+        match &item.body {
+            Body::Tree { entries, .. } => missing_trees.push((digest, entries.as_slice())),
+            Body::File { .. } | Body::Link { .. } | Body::External { .. } => {
+                missing_flat.push((item, digest));
+            }
+        }
+    }
+
+    for (digest, entries) in &missing_trees {
+        admitted.during("deploy admit", None, || -> Result<(), DeployError> {
+            admit_whole_tree(fs, home, *digest, entries)
+        })?;
+    }
+
+    if missing_flat.is_empty() {
         // An object that was already there need not be durable yet.
         admitted.during("deploy admit", None, || -> io::Result<()> {
             fs.sync_dirs(&[home.store(), home.private()])
@@ -2322,7 +2829,7 @@ fn admit_planned<F: Fs>(
     }
 
     let batch_size = fs.sync_batch_limit().clamp(1, ADMIT_BATCH);
-    let chunks: Vec<&[(&Publish, Sha256)]> = missing.chunks(batch_size).collect();
+    let chunks: Vec<&[(&Publish, Sha256)]> = missing_flat.chunks(batch_size).collect();
     let last_chunk = chunks.len().saturating_sub(1);
     for (chunk_idx, chunk) in chunks.into_iter().enumerate() {
         admitted.during("deploy admit", None, || -> Result<(), DeployError> {
@@ -2364,6 +2871,7 @@ fn admit_planned<F: Fs>(
                             files_to_sync.push(file);
                             Ok(())
                         }),
+                    Body::Tree { .. } => Ok(()),
                 };
                 if let Err(error) = write_res {
                     object::abandon(staged, home, fs);
@@ -2398,5 +2906,83 @@ fn admit_planned<F: Fs>(
         })?;
     }
     admitted.finish();
+    Ok(())
+}
+
+/// Populate `root` with the filtered files, symlinks, and empty directories of
+/// a whole-directory source tree (#612).
+fn write_whole_entries<F: Fs>(fs: &F, root: &F::Dir, entries: &[WholeEntry]) -> io::Result<()> {
+    let mut dirs: BTreeMap<String, F::Dir> = BTreeMap::new();
+    for entry in entries {
+        let parts: Vec<&str> = entry.rel.split('/').collect();
+        let Some((leaf, parents)) = parts.split_last() else {
+            continue;
+        };
+        let mut cur_path = String::new();
+        for part in parents {
+            let next_path = if cur_path.is_empty() {
+                (*part).to_owned()
+            } else {
+                format!("{cur_path}/{part}")
+            };
+            if !dirs.contains_key(&next_path) {
+                let parent = if cur_path.is_empty() {
+                    root
+                } else {
+                    dirs.get(&cur_path)
+                        .ok_or_else(|| io::Error::other("missing staged parent dir"))?
+                };
+                let name = Name::new(part)?;
+                match fs.create_dir(parent, &name, PRIVATE) {
+                    Ok(()) => {}
+                    Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+                    Err(err) => return Err(err),
+                }
+                let opened = fs.open_dir(parent, &name)?;
+                dirs.insert(next_path.clone(), opened);
+            }
+            cur_path = next_path;
+        }
+        let parent = if cur_path.is_empty() {
+            root
+        } else {
+            dirs.get(&cur_path)
+                .ok_or_else(|| io::Error::other("missing staged parent dir"))?
+        };
+        let leaf_name = Name::new(leaf)?;
+        match &entry.kind {
+            WholeEntryKind::EmptyDir => match fs.create_dir(parent, &leaf_name, PRIVATE) {
+                Ok(()) => {}
+                Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(err) => return Err(err),
+            },
+            WholeEntryKind::File { bytes, executable } => {
+                let mut file = fs.create_file(parent, &leaf_name, FILE)?;
+                fs.write(&mut file, bytes)?;
+                fs.set_mode(&file, if *executable { STORE_EXEC } else { STORE_FILE })?;
+            }
+            WholeEntryKind::Link { target } => {
+                fs.symlink(parent, &leaf_name, Path::new(target.as_str()))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Materialize a filtered whole-directory tree under `staging/`, seal it with
+/// verified `tree::digest == expected`, and publish it into `store/DIGEST` (#612).
+fn admit_whole_tree<F: Fs>(
+    fs: &F,
+    home: &Home<F::Dir>,
+    expected: Sha256,
+    entries: &[WholeEntry],
+) -> Result<(), DeployError> {
+    let staged = object::stage(home, fs)?;
+    if let Err(error) = write_whole_entries(fs, staged.root(), entries) {
+        object::abandon(staged, home, fs);
+        return Err(error.into());
+    }
+    let sealed = object::seal(staged, Some(&expected), home, fs)?;
+    object::publish(sealed, Area::Shared, home, fs)?;
     Ok(())
 }

@@ -618,7 +618,9 @@ mod commands {
                 },
             };
             let (object, source) = match mode {
-                Mode::Link => (file.digest(), Some(format!("{STATE}/{}", file.path()))),
+                Mode::Link | Mode::Whole => {
+                    (file.digest(), Some(format!("{STATE}/{}", file.path())))
+                }
                 Mode::Block => (observe::block_digest(bytes), Some(file.path())),
                 Mode::Copy => (file.digest(), None),
             };
@@ -914,7 +916,9 @@ mod installed {
                 },
             };
             let (object, source) = match mode {
-                Mode::Link => (file.digest(), Some(format!("{STATE}/{}", file.path()))),
+                Mode::Link | Mode::Whole => {
+                    (file.digest(), Some(format!("{STATE}/{}", file.path())))
+                }
                 Mode::Block => (observe::block_digest(bytes), Some(file.path())),
                 Mode::Copy => (file.digest(), None),
             };

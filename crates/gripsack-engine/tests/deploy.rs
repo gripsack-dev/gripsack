@@ -1051,12 +1051,14 @@ fn state_another_release_wrote_is_refused_and_left_as_it_was() {
         );
         assert_eq!(contents(&fs, STATE), before);
     }
-    // A format this grip does not read.
+    // Format 2 is accepted (D-0116, #736); a future format this grip does not read is refused.
     let fs = world();
     write(&fs, &format!("{STATE}/format"), b"2\n", 0o600);
+    assert!(open_state(&fs, Path::new(STATE)).is_ok());
+    write(&fs, &format!("{STATE}/format"), b"3\n", 0o600);
     let before = contents(&fs, STATE);
     let error = open_state(&fs, Path::new(STATE)).unwrap_err();
-    assert!(error.to_string().contains("`2`"), "{error}");
+    assert!(error.to_string().contains("`3`"), "{error}");
     assert!(refused(error));
     let error = gripsack_engine::deploy::current(&fs, Path::new(STATE)).unwrap_err();
     assert_eq!(error.code(), "E0502");
@@ -1967,4 +1969,255 @@ fn converge_reports_what_it_put_back_including_on_recovery() {
             kind: RestoredKind::File,
         }]
     );
+}
+
+// claim: DEP-53
+#[test]
+fn whole_link_lifecycle_and_overlap_refusal() {
+    use gripsack_engine::deploy::{self, stage};
+    use gripsack_engine::port::{MemFs, MemLocks};
+    use gripsack_manifest::diag::FileId;
+    use gripsack_manifest::home::home_plan;
+    use std::path::{Path, PathBuf};
+
+    let fs = world();
+    let ws = Path::new(WORKSPACE);
+    let st_path = Path::new(STATE);
+    let hm_path = Path::new(HOME);
+    let current = |fs: &MemFs| deploy::current(fs, st_path).unwrap().map(|(n, _)| n);
+
+    // Helper: plan from real gripsack.toml + workspace listing.
+    let build_plan = |fs: &MemFs, toml: &str| {
+        let m = gripsack_manifest::read(FileId(0), toml).unwrap();
+        let lock = gripsack_manifest::lock::read(FileId(1), "version = 1\n").unwrap();
+        let listing = stage::listing(fs, ws, &m).unwrap();
+        let hp = home_plan(&m, &lock, None, &listing).unwrap();
+        stage::planned(fs, &hp, st_path, hm_path, ws)
+    };
+    let apply_toml = |fs: &MemFs, toml: &str| -> Result<Applied, DeployError> {
+        let planned = build_plan(fs, toml)?;
+        let st = state(fs).unwrap();
+        let host = host();
+        let spawn = MemSpawn::new();
+        let caps = caps(fs, &spawn, &st, &host);
+        let locks = MemLocks::new();
+        let held = deploy::lifecycle(&locks).unwrap();
+        let (settled, _) = deploy::recover(&held, &locks, &caps)?;
+        deploy::apply(&settled, planned, &Consent::default(), &caps)
+    };
+
+    // 1. Format stays `1` before any `whole` slot is staged.
+    assert_eq!(
+        found(&fs, &format!("{STATE}/format")),
+        Found::File(b"1\n".to_vec(), 0o600)
+    );
+
+    // Build workspace directory with regular file, executable, empty subdir,
+    // internal relative symlink, and an excluded junk file.
+    write(
+        &fs,
+        &format!("{WORKSPACE}/plugins/sample/main.py"),
+        b"v1\n",
+        0o755,
+    );
+    write(
+        &fs,
+        &format!("{WORKSPACE}/plugins/sample/data.json"),
+        b"{\"v\":1}\n",
+        0o644,
+    );
+    write(
+        &fs,
+        &format!("{WORKSPACE}/plugins/sample/ignore.tmp"),
+        b"junk\n",
+        0o644,
+    );
+    let sample_dir = dir(&fs, &format!("{WORKSPACE}/plugins/sample")).unwrap();
+    fs.create_dir(&sample_dir, &name("empty"), Permissions::new(0o755))
+        .unwrap();
+    fs.symlink(&sample_dir, &name("cur.json"), Path::new("data.json"))
+        .unwrap();
+
+    let whole_toml = "[files]\n\"~/.config/plugin\" = { link = \"plugins/sample/\", whole = true, exclude = [\"*.tmp\"] }\n";
+    converged(apply_toml(&fs, whole_toml).unwrap());
+
+    // Format upgraded atomically to `2` (D-0116).
+    assert_eq!(
+        found(&fs, &format!("{STATE}/format")),
+        Found::File(b"2\n".to_vec(), 0o600)
+    );
+    // Public link is stable through `current/home/.config/plugin`.
+    assert_eq!(
+        found(&fs, &home(".config/plugin")),
+        stable(".config/plugin")
+    );
+    // Store tree holds main.py (exec), data.json, empty/, cur.json -> data.json,
+    // and NOT ignore.tmp.
+    let gen1_target = match found(&fs, &format!("{STATE}/generations/1/home/.config/plugin")) {
+        Found::Link(p) => p.to_string_lossy().into_owned(),
+        other => panic!("expected gen1 link, got {other:?}"),
+    };
+    assert_eq!(
+        found(&fs, &format!("{gen1_target}/main.py")),
+        Found::File(b"v1\n".to_vec(), 0o555)
+    );
+    assert_eq!(
+        found(&fs, &format!("{gen1_target}/data.json")),
+        Found::File(b"{\"v\":1}\n".to_vec(), 0o444)
+    );
+    assert_eq!(found(&fs, &format!("{gen1_target}/empty")), Found::Dir);
+    assert_eq!(
+        found(&fs, &format!("{gen1_target}/cur.json")),
+        Found::Link(PathBuf::from("data.json"))
+    );
+    assert_eq!(
+        found(&fs, &format!("{gen1_target}/ignore.tmp")),
+        Found::Nothing
+    );
+
+    // 2. Reject escaping, absolute, dangling, excluded-target, and cyclic symlinks (E0303).
+    for (bad_name, bad_target) in [
+        ("abs", "/etc/passwd"),
+        ("esc", "../../outside"),
+        ("dangling", "missing.txt"),
+        ("excl", "ignore.tmp"),
+    ] {
+        fs.symlink(&sample_dir, &name(bad_name), Path::new(bad_target))
+            .unwrap();
+        let err = build_plan(&fs, whole_toml).unwrap_err();
+        assert_eq!(err.code(), "E0303", "expected E0303 for {bad_name}: {err}");
+        fs.unlink(&sample_dir, &name(bad_name)).unwrap();
+    }
+    fs.symlink(&sample_dir, &name("cyc_a"), Path::new("cyc_b"))
+        .unwrap();
+    fs.symlink(&sample_dir, &name("cyc_b"), Path::new("cyc_a"))
+        .unwrap();
+    let err = build_plan(&fs, whole_toml).unwrap_err();
+    assert_eq!(err.code(), "E0303", "expected E0303 for cycle: {err}");
+    fs.unlink(&sample_dir, &name("cyc_a")).unwrap();
+    fs.unlink(&sample_dir, &name("cyc_b")).unwrap();
+
+    // 3. Content update creates gen 2 without changing public link target.
+    write(
+        &fs,
+        &format!("{WORKSPACE}/plugins/sample/main.py"),
+        b"v2\n",
+        0o755,
+    );
+    converged(apply_toml(&fs, whole_toml).unwrap());
+    assert_eq!(current(&fs), Some(2));
+    assert_eq!(
+        found(&fs, &home(".config/plugin")),
+        stable(".config/plugin")
+    );
+    let gen2_target = match found(&fs, &format!("{STATE}/generations/2/home/.config/plugin")) {
+        Found::Link(p) => p.to_string_lossy().into_owned(),
+        other => panic!("expected gen2 link, got {other:?}"),
+    };
+    assert_ne!(gen1_target, gen2_target);
+    assert_eq!(
+        found(&fs, &format!("{gen2_target}/main.py")),
+        Found::File(b"v2\n".to_vec(), 0o555)
+    );
+
+    // 4. Delete checkout completely and roll back to gen 1 offline.
+    fs.unlink(&sample_dir, &name("main.py")).unwrap();
+    fs.unlink(&sample_dir, &name("data.json")).unwrap();
+    fs.unlink(&sample_dir, &name("ignore.tmp")).unwrap();
+    fs.unlink(&sample_dir, &name("cur.json")).unwrap();
+    fs.remove_dir(&sample_dir, &name("empty")).unwrap();
+    let plugins_dir = dir(&fs, &format!("{WORKSPACE}/plugins")).unwrap();
+    fs.remove_dir(&plugins_dir, &name("sample")).unwrap();
+    rollback(&fs, Some(1)).unwrap();
+    assert_eq!(current(&fs), Some(1));
+    assert_eq!(
+        found(&fs, &home(".config/plugin")),
+        stable(".config/plugin")
+    );
+
+    // 5. Manual retarget of public link is Drift (E0501), never silently overwritten.
+    let cfg_dir = dir(&fs, &home(".config")).unwrap();
+    fs.unlink(&cfg_dir, &name("plugin")).unwrap();
+    fs.symlink(&cfg_dir, &name("plugin"), Path::new("/tmp/other"))
+        .unwrap();
+    write(
+        &fs,
+        &format!("{WORKSPACE}/plugins/sample/main.py"),
+        b"v3\n",
+        0o755,
+    );
+    let drifted = apply_toml(&fs, whole_toml).unwrap();
+    assert!(
+        matches!(drifted, Applied::Refused(ref list) if list.len() == 1 && list[0].destination == "~/.config/plugin"),
+        "expected drift refusal on manual retarget, got {drifted:?}"
+    );
+    // Restore stable link before overlap tests.
+    fs.unlink(&cfg_dir, &name("plugin")).unwrap();
+    fs.symlink(
+        &cfg_dir,
+        &name("plugin"),
+        Path::new(&format!("{STATE}/current/home/.config/plugin")),
+    )
+    .unwrap();
+
+    // 6. Cross-generation overlap refused BOTH ways on apply AND rollback (E0518) before current switches:
+    // (a) current = whole `~/.config/plugin` (gen 1) -> apply nested leaf `~/.CONFIG/Plugin/child`: E0518!
+    write(&fs, &format!("{WORKSPACE}/leaf.txt"), b"leaf\n", 0o644);
+    let nested_toml = "[files]\n\"~/.CONFIG/Plugin/child\" = { link = \"leaf.txt\" }\n";
+    let err = apply_toml(&fs, nested_toml).unwrap_err();
+    assert_eq!(err.code(), "E0518", "expected E0518 whole->nested: {err}");
+    assert_eq!(current(&fs), Some(1));
+
+    // (b) Transition through empty intermediate generation (gen 3), then apply nested leaf (gen 4).
+    converged(apply_toml(&fs, "[files]\n").unwrap());
+    assert_eq!(current(&fs), Some(3));
+    converged(apply_toml(&fs, nested_toml).unwrap());
+    assert_eq!(current(&fs), Some(4));
+
+    // (c) current = nested leaf (gen 4) -> apply whole `~/.config/plugin`: E0518!
+    let err = apply_toml(&fs, whole_toml).unwrap_err();
+    assert_eq!(err.code(), "E0518", "expected E0518 nested->whole: {err}");
+    assert_eq!(current(&fs), Some(4));
+
+    // (d) current = nested leaf (gen 4) -> rollback directly to gen 1 (whole): E0518 before current changes!
+    let err = rollback(&fs, Some(1)).unwrap_err();
+    assert_eq!(
+        err.code(),
+        "E0518",
+        "expected E0518 rollback nested->whole: {err}"
+    );
+    assert_eq!(current(&fs), Some(4));
+
+    // (e) Roll back to gen 3 (intermediate), then gen 1 (whole), then rollback to gen 4 (nested): E0518!
+    rollback(&fs, Some(3)).unwrap();
+    rollback(&fs, Some(1)).unwrap();
+    let err = rollback(&fs, Some(4)).unwrap_err();
+    assert_eq!(
+        err.code(),
+        "E0518",
+        "expected E0518 rollback whole->nested: {err}"
+    );
+    assert_eq!(current(&fs), Some(1));
+
+    // 7. Missing store tree on rollback refuses with E0508 before current switches.
+    let gen2_digest = gen2_target.rsplit('/').next().unwrap().to_owned();
+    let store_dir = dir(&fs, &format!("{STATE}/store")).unwrap();
+    let g2_dir = dir(&fs, &gen2_target).unwrap();
+    fs.set_dir_mode(&g2_dir, Permissions::new(0o755)).unwrap();
+    for entry in names(&fs, &gen2_target) {
+        let p = format!("{gen2_target}/{entry}");
+        if found(&fs, &p) == Found::Dir {
+            fs.remove_dir(&g2_dir, &name(&entry)).unwrap();
+        } else {
+            fs.unlink(&g2_dir, &name(&entry)).unwrap();
+        }
+    }
+    fs.remove_dir(&store_dir, &name(&gen2_digest)).unwrap();
+    let err = rollback(&fs, Some(2)).unwrap_err();
+    assert_eq!(
+        err.code(),
+        "E0508",
+        "expected E0508 on missing whole tree: {err}"
+    );
+    assert_eq!(current(&fs), Some(1));
 }

@@ -77,6 +77,18 @@ pub enum DeployError {
         target: String,
         why: &'static str,
     },
+    /// `E0518`: a whole-directory link in one generation overlaps destinations
+    /// inside it in the other (`#612`, `DEP-52`).
+    WholeOverlap {
+        whole: String,
+        nested: String,
+        from_whole: bool,
+    },
+    /// `E0303`: a whole-directory source tree contains an absolute, escaping,
+    /// unresolvable, or cyclic symlink (`#612`).
+    UnsafeWholeTree { source: String, why: String },
+    /// `E0106`: a whole-directory source tree contains a nondisplayable path (`#612`).
+    InvalidWholePath { source: String, why: String },
     /// `E0214`: a command launcher's program is missing/non-executable or a
     /// referenced path is missing or escapes its tool tree (`#611`).
     Launcher { command: String, why: String },
@@ -98,6 +110,9 @@ impl DeployError {
             Self::MissingObject { .. } => "E0508",
             Self::NoInterpreter { .. } => "E0513",
             Self::ExternalTarget { .. } => "E0516",
+            Self::WholeOverlap { .. } => "E0518",
+            Self::UnsafeWholeTree { .. } => "E0303",
+            Self::InvalidWholePath { .. } => "E0106",
             Self::Launcher { .. } => "E0214",
             Self::State(error) => error.code().unwrap_or("E0509"),
             Self::Halted(_) | Self::Io(_) => "E0509",
@@ -147,6 +162,32 @@ impl fmt::Display for DeployError {
                 target,
                 why,
             } => write!(f, "`{destination}` cannot be a link to `{target}`: {why}"),
+            Self::WholeOverlap {
+                whole,
+                nested,
+                from_whole,
+            } => {
+                if *from_whole {
+                    write!(
+                        f,
+                        "cannot replace whole-directory link `{whole}` directly with nested destination `{nested}`"
+                    )
+                } else {
+                    write!(
+                        f,
+                        "cannot replace nested destination `{nested}` directly with whole-directory link `{whole}`"
+                    )
+                }
+            }
+            Self::UnsafeWholeTree { source, why } => {
+                write!(f, "whole-directory source `{source}` is unsafe: {why}")
+            }
+            Self::InvalidWholePath { source, why } => {
+                write!(
+                    f,
+                    "whole-directory source `{source}` has an invalid path: {why}"
+                )
+            }
             Self::Launcher { command, why } => write!(f, "launcher `{command}`: {why}"),
             Self::State(error) => error.fmt(f),
             Self::Halted(why) => write!(f, "converge stopped: {why}"),
@@ -462,7 +503,12 @@ pub fn rollback<F: Fs, S>(
     if !numbers.contains(&target) {
         return Err(DeployError::NoSuchGeneration(target));
     }
+    let from = match settled.current {
+        Some(number) => Some(read_generation(caps.fs, &layout.generations, number)?),
+        None => None,
+    };
     let generation = read_generation(caps.fs, &layout.generations, target)?;
+    stage::check_whole_overlap(from.as_ref(), &generation)?;
     stage::present(caps.fs, caps.state, &generation, target)?;
     commit::switch(caps.fs, &layout, settled.current, target)
 }

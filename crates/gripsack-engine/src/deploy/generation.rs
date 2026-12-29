@@ -30,6 +30,8 @@ pub const FORMAT: GenerationFormat = GenerationFormat::lit::<1>();
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Link,
+    /// A whole-directory read-only link (`{ link = "dir/", whole = true }`, #612).
+    Whole,
     Copy,
     Block,
 }
@@ -37,7 +39,7 @@ pub enum Mode {
 impl Mode {
     pub fn kernel(self) -> deploy::Mode {
         match self {
-            Mode::Link => deploy::Mode::Link,
+            Mode::Link | Mode::Whole => deploy::Mode::Link,
             Mode::Copy => deploy::Mode::Copy,
             Mode::Block => deploy::Mode::Block,
         }
@@ -45,10 +47,15 @@ impl Mode {
 
     pub fn word(self) -> &'static str {
         match self {
-            Mode::Link => "link",
+            Mode::Link | Mode::Whole => "link",
             Mode::Copy => "copy",
             Mode::Block => "block",
         }
+    }
+
+    /// Whether this slot is deployed as a public symlink through `current/`.
+    pub fn is_link(self) -> bool {
+        matches!(self, Mode::Link | Mode::Whole)
     }
 }
 
@@ -318,6 +325,11 @@ impl Generation {
             .binary_search_by(|slot| slot.destination.as_str().cmp(destination))
             .ok()
             .and_then(|index| self.slots.get(index))
+    }
+
+    /// Whether any slot of this generation is a `mode: "whole"` directory link (#612).
+    pub fn has_whole(&self) -> bool {
+        self.slots.iter().any(|slot| slot.mode == Mode::Whole)
     }
 
     /// Every object the generation names, displaced ones included.
