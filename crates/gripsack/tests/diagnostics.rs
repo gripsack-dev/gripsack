@@ -401,6 +401,17 @@ const SCENES: &[(&str, Set)] = &[
             .create_dir(&root, &name, Permissions::new(0o777))
             .unwrap();
     }),
+    // Generation numbers are exhausted: `generations/high-water` is already u64::MAX.
+    ("E0901-internal-invariant", |scene| {
+        home_workspace(scene);
+        gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();
+        world::file(
+            &scene.fs,
+            &format!("{STATE}/generations/high-water"),
+            format!("{}\n", u64::MAX).as_bytes(),
+            0o600,
+        );
+    }),
 ];
 
 /// Where the machine's mirror serves [`TOOL_URL`].

@@ -177,7 +177,7 @@ pub(super) fn seal<F: Fs>(fs: &F, root: &F::Dir, aliases: &Aliases) -> Result<Sh
                 let (name, dirs) = paths
                     .get(id)
                     .and_then(|p| p.split_last())
-                    .ok_or_else(|| io::Error::other("missing prefix plan entry"))?;
+                    .ok_or_else(|| StoreError::Internal("missing prefix plan entry".into()))?;
                 let dir = cached_parent(fs, root, dirs, &mut dir_cache)?;
                 let (file, meta) = fs.open_file_with_metadata(dir, name)?;
                 fs.set_mode(
@@ -197,10 +197,10 @@ pub(super) fn seal<F: Fs>(fs: &F, root: &F::Dir, aliases: &Aliases) -> Result<Sh
                 flush_files(fs, &mut pending_files)?;
                 let full_path = paths
                     .get(id)
-                    .ok_or_else(|| io::Error::other("missing prefix plan entry"))?;
+                    .ok_or_else(|| StoreError::Internal("missing prefix plan entry".into()))?;
                 let (name, dirs) = full_path
                     .split_last()
-                    .ok_or_else(|| io::Error::other("missing prefix plan entry"))?;
+                    .ok_or_else(|| StoreError::Internal("missing prefix plan entry".into()))?;
                 let target_dir = if let Some(cached) = dir_cache.remove(full_path) {
                     cached
                 } else {
@@ -215,5 +215,7 @@ pub(super) fn seal<F: Fs>(fs: &F, root: &F::Dir, aliases: &Aliases) -> Result<Sh
             }
         }
     }
-    Err(io::Error::other("prefix seal plan did not permit publication").into())
+    Err(StoreError::Internal(
+        "prefix seal plan did not permit publication".into(),
+    ))
 }

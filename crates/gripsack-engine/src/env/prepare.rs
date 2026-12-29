@@ -929,6 +929,7 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                             | StoreError::StateNotPrivate { .. }
                             | StoreError::Predates { .. }
                             | StoreError::DamagedState
+                            | StoreError::Internal(_)
                             | StoreError::Io(_) => None,
                         },
                         source: Box::new(source),

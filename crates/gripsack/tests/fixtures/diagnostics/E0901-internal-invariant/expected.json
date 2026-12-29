@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0901","severity":"error","message":"internal invariant failed: generation numbers are exhausted","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"this is a bug in grip; please report it with the command and state"}]}

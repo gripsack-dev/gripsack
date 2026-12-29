@@ -2439,6 +2439,9 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
             StoreError::Predates { .. } => self
                 .refuse(Code::StatePredates, error)
                 .help(crate::store::PREDATES_HELP),
+            StoreError::Internal(_) => self
+                .refuse(Code::Internal, error)
+                .help(crate::store::INTERNAL_HELP),
             StoreError::Unpack(unpack::UnpackError::Io(_))
             | StoreError::StateWritable { .. }
             | StoreError::StateNotPrivate { .. }

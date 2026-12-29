@@ -63,6 +63,7 @@ pub(super) fn failure(error: &EnvError) -> Report {
         // mirror served that are not the lock's; else a retry.
         EnvError::Fetch { help, source, .. } => match (help, source.via(), source.code()) {
             (Some(help), _, _) => help.as_str(),
+            (None, _, Some("E0901")) => gripsack_engine::store::INTERNAL_HELP,
             (None, Some(_), Some("E0301" | "E0302")) => {
                 "the mirror does not serve upstream's bytes: have it serve them, or remove the rule; upstream is never asked instead"
             }
@@ -87,6 +88,9 @@ pub(super) fn failure(error: &EnvError) -> Report {
         }
         EnvError::NotBuilt { .. } => "this is a development build: the release fetches it",
         EnvError::Exec { .. } => "check that the file is a program this machine can run",
+        EnvError::State(gripsack_engine::store::StoreError::Internal(_)) => {
+            gripsack_engine::store::INTERNAL_HELP
+        }
         EnvError::State(state) => {
             owned = super::state_help(state);
             &owned

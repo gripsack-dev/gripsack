@@ -143,9 +143,16 @@ pub enum StoreError {
         "the state directory is incomplete or damaged: 1.0 layout entries remain but `format` is missing"
     )]
     DamagedState,
+    /// `E0901`: an internal invariant failed; this is a bug in grip.
+    #[error("internal invariant failed: {0}")]
+    Internal(String),
     #[error("io: {0}")]
     Io(#[from] io::Error),
 }
+
+/// What `E0901` says to do.
+pub const INTERNAL_HELP: &str =
+    "this is a bug in grip; please report it with the command and state";
 
 /// What `E0502` says to do.
 pub const PREDATES_HELP: &str =
@@ -196,6 +203,7 @@ impl StoreError {
             | Self::StateNotPrivate { .. }
             | Self::DamagedState
             | Self::Predates { .. }
+            | Self::Internal(_)
             | Self::Io(_) => None,
         }
     }
@@ -239,6 +247,7 @@ impl StoreError {
             | Self::Download { .. }
             | Self::DamagedState
             | Self::Predates { .. }
+            | Self::Internal(_)
             | Self::Io(_) => return None,
         };
         let path = dir.path.as_deref()?;
@@ -261,6 +270,7 @@ impl StoreError {
             Self::StateWritable { .. } | Self::StateNotPrivate { .. } => Some("E0509"),
             Self::DamagedState => Some("E0514"),
             Self::Predates { .. } => Some("E0502"),
+            Self::Internal(_) => Some("E0901"),
             Self::Unpack(UnpackError::Io(_)) | Self::Io(_) => None,
         }
     }

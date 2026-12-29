@@ -41,6 +41,8 @@ pub enum GcError {
     Deploy(DeployError),
     /// The state directory cannot be used as it is.
     State(StoreError),
+    /// `E0901`: an internal invariant failed; this is a bug in grip.
+    Internal(String),
     /// `E0509`: an effect failed.
     Io(io::Error),
 }
@@ -52,6 +54,7 @@ impl GcError {
             Self::Root { .. } => "E0603",
             Self::Deploy(error) => error.code(),
             Self::State(error) => error.code().unwrap_or("E0509"),
+            Self::Internal(_) => "E0901",
             Self::Io(_) => "E0509",
         }
     }
@@ -69,6 +72,7 @@ impl fmt::Display for GcError {
             }
             Self::Deploy(error) => error.fmt(f),
             Self::State(error) => error.fmt(f),
+            Self::Internal(why) => write!(f, "internal invariant failed: {why}"),
             Self::Io(error) => write!(f, "io: {error}"),
         }
     }

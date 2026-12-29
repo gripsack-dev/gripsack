@@ -231,6 +231,8 @@ pub enum Code {
     AdoptRefused = 707,
     /// `E0708`: `grip adopt` found a different file already at the target path in the workspace.
     AdoptConflict = 708,
+    /// `E0901`: an internal invariant failed; this is a bug in grip.
+    Internal = 901,
 }
 
 impl Code {
@@ -317,6 +319,7 @@ impl Code {
         Code::UneditableTable,
         Code::AdoptRefused,
         Code::AdoptConflict,
+        Code::Internal,
     ];
 
     /// The codes [`lock::read`](crate::lock::read) can report, besides
@@ -440,6 +443,7 @@ impl Code {
             | Code::UneditableTable
             | Code::AdoptRefused
             | Code::AdoptConflict
+            | Code::Internal
             | Code::NoWorkspace
             | Code::InitRefused
             | Code::NotDeclared => Severity::Error,

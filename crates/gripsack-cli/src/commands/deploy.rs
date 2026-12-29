@@ -25,7 +25,7 @@ use gripsack_engine::gc;
 use gripsack_engine::lock::driver::{self, Request};
 use gripsack_engine::port::{Clock, Fs, FsRead, Host, Locks, Name, Net, Spawn, Spool};
 use gripsack_engine::state;
-use gripsack_engine::store::{DAMAGED_HELP, PREDATES_HELP, StoreError};
+use gripsack_engine::store::{DAMAGED_HELP, INTERNAL_HELP, PREDATES_HELP, StoreError};
 use gripsack_engine::workspace::{self, Scope, Workspace};
 use gripsack_kernel::deploy::Action;
 use gripsack_kernel::inputs::DiffOp;
@@ -114,6 +114,7 @@ pub(super) fn failure(error: &DeployError) -> Report {
         }
         DeployError::State(StoreError::DamagedState) => DAMAGED_HELP,
         DeployError::State(StoreError::Predates { .. }) => PREDATES_HELP,
+        DeployError::State(StoreError::Internal(_)) | DeployError::Internal(_) => INTERNAL_HELP,
         DeployError::State(state) if state.chmod().is_some() => {
             owned = super::state_help(state);
             &owned

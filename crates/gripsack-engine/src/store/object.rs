@@ -1017,7 +1017,7 @@ impl<G> RepairGuard<G> {
                 | repair::RepairDisposition::DeferHeldRoot
                 | repair::RepairDisposition::Retire,
                 None,
-            ) => Err(io::Error::other("inconsistent repair decision").into()),
+            ) => Err(StoreError::Internal("inconsistent repair decision".into())),
             (
                 repair::RepairDisposition::CannotExchange(repair::ExchangeRefusal::Unavailable)
                 | repair::RepairDisposition::KeepTheirs
@@ -1026,7 +1026,7 @@ impl<G> RepairGuard<G> {
                 Some(sealed),
             ) => {
                 abandon(sealed.into_staged(), home, fs);
-                Err(io::Error::other("inconsistent repair decision").into())
+                Err(StoreError::Internal("inconsistent repair decision".into()))
             }
         }
     }

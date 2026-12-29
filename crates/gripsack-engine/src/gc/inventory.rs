@@ -478,7 +478,7 @@ pub fn numbers<F: FsRead>(fs: &F, generations: Option<&F::Dir>) -> io::Result<Ve
 /// `E0509` if they do not ascend, which [`numbers`] rules out.
 pub fn generation_list(numbers: &[u64]) -> Result<GenerationList, GcError> {
     GenerationList::new(numbers.iter().copied().map(GenerationId::new).collect())
-        .ok_or_else(|| GcError::Io(io::Error::other("the generations do not ascend")))
+        .ok_or_else(|| GcError::Internal("the generations do not ascend".into()))
 }
 
 /// The environments `workspace/gripsack.toml` declares, `default` among
