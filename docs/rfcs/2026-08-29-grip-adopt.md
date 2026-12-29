@@ -1,15 +1,15 @@
 ---
 rfc: "2026-08-29-grip-adopt"
 title: "Reversible adoption of existing dotfiles"
-status: "accepted"
-implementation: "complete"
+status: "superseded"
+implementation: "removed"
 authors: ["tknawara"]
 created: "2026-08-29"
-updated: "2026-11-20"
+updated: "2026-12-29"
 issue: "https://github.com/gripsack-dev/gripsack/issues/265"
 milestone: "core-v0.17.0"
 supersedes: []
-superseded_by: []
+superseded_by: ["2026-12-09-adopt-into-home"]
 blocked_on: []
 legacy_id: "0015"
 ---
