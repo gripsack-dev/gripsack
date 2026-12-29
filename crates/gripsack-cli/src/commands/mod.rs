@@ -133,7 +133,7 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     out.set_verbose(cli.verbose);
     out.live_tools = matches!(
         cli.command,
-        Command::Lock { check: false } | Command::Apply { .. }
+        Command::Lock { check: false, .. } | Command::Apply { .. }
     );
     let told = Told {
         // `-C DIR`: act as if started in DIR.
@@ -169,13 +169,13 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         command @ (Command::Check { .. }
         | Command::Lock { .. }
         | Command::Update { .. }
-        | Command::Sync(_)
+        | Command::Sync { .. }
         | Command::Run { .. }
         | Command::Shell(_)
         | Command::Plan { .. }
         | Command::Apply { .. }
         | Command::Rollback { .. }
-        | Command::Generations
+        | Command::Generations { .. }
         | Command::Status { .. }
         | Command::Gc { .. }
         | Command::Doctor { .. }
@@ -213,13 +213,19 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             out.set_json(json);
             return check(caps.fs, caps.host, told, out);
         }
-        Command::Lock { check } => {
+        Command::Lock { check, json } => {
+            out.set_json(json);
             return lock::lock(caps, told, &lock::Asked::Lock, check, out);
         }
-        Command::Update { names, check } => {
+        Command::Update { names, check, json } => {
+            out.set_json(json);
             return lock::lock(caps, told, &lock::Asked::Update(names), check, out);
         }
-        Command::Sync(selected) => {
+        Command::Sync {
+            env: selected,
+            json,
+        } => {
+            out.set_json(json);
             let selected = selected.env.as_deref();
             return env::environment(caps, told, selected, env::Action::Sync, out);
         }
@@ -275,7 +281,12 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             out.set_json(json);
             return deploy::deploy(caps, told, deploy::Asked::Plan { env, check }, out);
         }
-        Command::Apply { env, take_over } => {
+        Command::Apply {
+            env,
+            take_over,
+            json,
+        } => {
+            out.set_json(json);
             if caps.host.running_as_root {
                 out.diagnostics(&[Diagnostic::new(
                     Code::RunningAsRoot,
@@ -284,21 +295,34 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             }
             return deploy::deploy(caps, told, deploy::Asked::Apply { env, take_over }, out);
         }
-        Command::Rollback { generation } => {
+        Command::Rollback { generation, json } => {
+            out.set_json(json);
             return deploy::deploy(caps, told, deploy::Asked::Rollback { generation }, out);
         }
-        Command::Generations => {
+        Command::Generations { json } => {
+            out.set_json(json);
             let locks = caps.state.as_ref().map(|state| state.locks);
             return state::generations(caps.fs, caps.host, locks, out);
         }
-        Command::Status { path } => {
+        Command::Status { path, json } => {
+            out.set_json(json);
             let locks = caps.state.as_ref().map(|state| state.locks);
             return state::status(caps.fs, caps.host, told, locks, path.as_deref(), out);
         }
-        Command::Gc { dry_run, keep } => {
+        Command::Gc {
+            dry_run,
+            keep,
+            json,
+        } => {
+            out.set_json(json);
             return gc::gc(caps, told, dry_run, keep, out);
         }
-        Command::Doctor { store, repair } => {
+        Command::Doctor {
+            store,
+            repair,
+            json,
+        } => {
+            out.set_json(json);
             return doctor::doctor(caps, store, repair, out);
         }
         // `status` runs it, with its own way of failing, and never passes

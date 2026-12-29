@@ -370,8 +370,10 @@ fn restored(report: &ConvergeReport, out: &mut Output<'_>) {
 
 /// Everything a convergence has to say.
 pub(super) fn said(report: &ConvergeReport, out: &mut Output<'_>) {
-    restored(report, out);
-    notes(report, out);
+    if !out.json() {
+        restored(report, out);
+        notes(report, out);
+    }
     out.diagnostics(&reported(report));
 }
 
@@ -607,12 +609,19 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                     )
                 })
             }))?;
-            let settled = match applied {
+            let applied_env = resolved.label().to_owned();
+            let (settled, outcome_kind, staged_num, pruned, converge_report) = match applied {
                 Applied::Refused(drifted) => return Err(refused(&drifted)),
-                Applied::Unchanged(settled) => settled,
+                Applied::Unchanged(settled) => (
+                    settled,
+                    "unchanged",
+                    None,
+                    Vec::new(),
+                    ConvergeReport::default(),
+                ),
                 Applied::Drifted { settled, report } => {
                     said(&report, out);
-                    settled
+                    (settled, "drifted", None, Vec::new(), report)
                 }
                 Applied::Converged {
                     settled,
@@ -620,13 +629,15 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                     staged,
                 } => {
                     said(&report, out);
-                    let done = out.palette().good("Applied");
-                    match (staged, settled.current()) {
-                        (Some(number), _) => out.say(&format!("{done} generation {number}\n")),
-                        (None, Some(number)) => {
-                            out.say(&format!("{done} generation {number} again\n"));
+                    if !out.json() {
+                        let done = out.palette().good("Applied");
+                        match (staged, settled.current()) {
+                            (Some(number), _) => out.say(&format!("{done} generation {number}\n")),
+                            (None, Some(number)) => {
+                                out.say(&format!("{done} generation {number} again\n"));
+                            }
+                            (None, None) => {}
                         }
-                        (None, None) => {}
                     }
                     // Generations beyond `keep_generations` go with the same
                     // plan as `gc`'s, and no object (#438).
@@ -637,11 +648,33 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                                 .during("prune", || gc::prune(&settled, keep, caps.fs, &state))
                         })
                         .map_err(|error| super::gc::failure(&error))?;
-                    super::gc::said_pruned(&pruned, false, out);
-                    settled
+                    if !out.json() {
+                        super::gc::said_pruned(&pruned, false, out);
+                    }
+                    (settled, "applied", staged, pruned, report)
                 }
             };
-            finish(&settled, &deploy_caps, caps.clock, out)
+            let (ran, outcome) = finish(&settled, &deploy_caps, caps.clock, out)?;
+            if out.json() {
+                let mut combined_restored = recovered.restored;
+                combined_restored.extend(converge_report.restored);
+                let mut combined_left = recovered.left;
+                combined_left.extend(converge_report.left);
+                out.member(
+                    "apply",
+                    apply_json(
+                        &applied_env,
+                        outcome_kind,
+                        settled.current(),
+                        staged_num,
+                        &pruned,
+                        &combined_restored,
+                        &combined_left,
+                        &ran,
+                    ),
+                );
+            }
+            Ok(outcome)
         }
         Asked::Rollback { generation } => {
             let state = env::open_state(caps.fs, &location).map_err(|error| opened(&error))?;
@@ -664,11 +697,24 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             let converging = engine(deploy::rollback(&settled, generation, &deploy_caps))?;
             let (settled, report) = engine(deploy::converge(converging, &deploy_caps))?;
             said(&report, out);
-            if let Some(number) = settled.current() {
+            if !out.json()
+                && let Some(number) = settled.current()
+            {
                 let done = out.palette().good("Rolled back");
                 out.say(&format!("{done} to generation {number}\n"));
             }
-            finish(&settled, &deploy_caps, caps.clock, out)
+            let (ran, outcome) = finish(&settled, &deploy_caps, caps.clock, out)?;
+            if out.json() {
+                let mut combined_restored = recovered.restored;
+                combined_restored.extend(report.restored);
+                let mut combined_left = recovered.left;
+                combined_left.extend(report.left);
+                out.member(
+                    "rollback",
+                    rollback_json(settled.current(), &combined_restored, &combined_left, &ran),
+                );
+            }
+            Ok(outcome)
         }
     }
 }
@@ -679,25 +725,131 @@ fn finish<F: Fs, S: Spawn>(
     caps: &DeployCaps<'_, F, S>,
     clock: &dyn Clock,
     out: &mut Output<'_>,
-) -> Result<Outcome, Report> {
+) -> Result<(Ran, Outcome), Report> {
     let ran = engine(out.observing(clock, |progress, _| {
         hooks::run_due_observed(settled, caps, progress)
     }))?;
-    for name in &ran.succeeded {
-        let done = out.palette().good("Ran");
-        out.say(&format!("{done} hook {name}\n"));
-    }
-    for blocked in &ran.blocked {
-        out.say(&format!(
-            "Blocked hook {} (predecessor `{}` failed)\n",
-            blocked.name, blocked.failed_predecessor
-        ));
+    if !out.json() {
+        for name in &ran.succeeded {
+            let done = out.palette().good("Ran");
+            out.say(&format!("{done} hook {name}\n"));
+        }
+        for blocked in &ran.blocked {
+            out.say(&format!(
+                "Blocked hook {} (predecessor `{}` failed)\n",
+                blocked.name, blocked.failed_predecessor
+            ));
+        }
     }
     if ran.failed.is_empty() {
-        return Ok(Outcome::Done);
+        return Ok((ran, Outcome::Done));
     }
     out.diagnostics(&hooks_failed(&ran));
-    Ok(Outcome::HooksFailed)
+    Ok((ran, Outcome::HooksFailed))
+}
+
+fn restored_json(items: &[deploy::Restored]) -> String {
+    let rows: Vec<String> = items
+        .iter()
+        .map(|item| match &item.kind {
+            RestoredKind::File => format!(
+                "{{\"destination\":{},\"kind\":\"file\",\"target\":null}}",
+                render::quoted(&item.destination),
+            ),
+            RestoredKind::Link(target) => format!(
+                "{{\"destination\":{},\"kind\":\"link\",\"target\":{}}}",
+                render::quoted(&item.destination),
+                render::quoted(&target.to_string_lossy()),
+            ),
+        })
+        .collect();
+    format!("[{}]", rows.join(","))
+}
+
+fn drifted_left_json(left: &[Left]) -> String {
+    let rows: Vec<String> = left
+        .iter()
+        .filter_map(|item| match item {
+            Left::Drift(dest) => Some(render::quoted(dest)),
+            Left::Raced(_) => None,
+        })
+        .collect();
+    format!("[{}]", rows.join(","))
+}
+
+fn hooks_ran_json(ran: &Ran) -> String {
+    let succeeded: Vec<String> = ran.succeeded.iter().map(|n| render::quoted(n)).collect();
+    let failed: Vec<String> = ran
+        .failed
+        .iter()
+        .map(|f| {
+            format!(
+                "{{\"name\":{},\"why\":{}}}",
+                render::quoted(&f.name),
+                render::quoted(&f.why),
+            )
+        })
+        .collect();
+    let blocked: Vec<String> = ran
+        .blocked
+        .iter()
+        .map(|b| {
+            format!(
+                "{{\"name\":{},\"failed_predecessor\":{}}}",
+                render::quoted(&b.name),
+                render::quoted(&b.failed_predecessor),
+            )
+        })
+        .collect();
+    format!(
+        "{{\"succeeded\":[{}],\"failed\":[{}],\"blocked\":[{}]}}",
+        succeeded.join(","),
+        failed.join(","),
+        blocked.join(","),
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "renders the flat format-1 `apply` JSON object from its computed pieces"
+)]
+fn apply_json(
+    environment: &str,
+    outcome: &str,
+    generation: Option<u64>,
+    staged: Option<u64>,
+    pruned: &[u64],
+    restored: &[deploy::Restored],
+    left: &[Left],
+    ran: &Ran,
+) -> String {
+    let opt_u64 = |n: Option<u64>| n.map_or_else(|| "null".to_owned(), |v| v.to_string());
+    let pruned: Vec<String> = pruned.iter().map(ToString::to_string).collect();
+    format!(
+        "{{\"format\":1,\"environment\":{},\"outcome\":\"{outcome}\",\"generation\":{},\"staged\":{},\"pruned\":[{}],\"restored\":{},\"drifted\":{},\"hooks\":{}}}",
+        render::quoted(environment),
+        opt_u64(generation),
+        opt_u64(staged),
+        pruned.join(","),
+        restored_json(restored),
+        drifted_left_json(left),
+        hooks_ran_json(ran),
+    )
+}
+
+fn rollback_json(
+    generation: Option<u64>,
+    restored: &[deploy::Restored],
+    left: &[Left],
+    ran: &Ran,
+) -> String {
+    let gen_str = generation.map_or_else(|| "null".to_owned(), |v| v.to_string());
+    format!(
+        "{{\"format\":1,\"generation\":{gen_str},\"restored\":{},\"drifted\":{},\"hooks\":{}}}",
+        restored_json(restored),
+        drifted_left_json(left),
+        hooks_ran_json(ran),
+    )
 }
 
 /// The word `plan --json` gives an action (docs/spec/cli.md).

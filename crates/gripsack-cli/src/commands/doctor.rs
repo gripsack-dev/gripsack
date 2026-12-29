@@ -19,6 +19,7 @@ use super::deploy::{failure, home_of, no_state};
 use super::opened;
 use crate::exit::Outcome;
 use crate::output::Output;
+use crate::render;
 use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::store::Area;
@@ -177,10 +178,140 @@ fn dangling(checkup: &Checkup) -> Vec<Diagnostic> {
 }
 
 /// What `doctor` says besides its diagnostics.
+fn area_word(area: Area) -> &'static str {
+    match area {
+        Area::Shared => "store",
+        Area::Private => "private",
+    }
+}
+
+fn doctor_json(
+    state_path: &Path,
+    exists: bool,
+    store: bool,
+    repair: bool,
+    checkup: Option<&Checkup>,
+    repaired: Option<&verify::Repaired>,
+) -> String {
+    let Some(checkup) = checkup else {
+        return format!(
+            "{{\"format\":1,\"state\":{},\"exists\":{exists},\"store\":{store},\"repair\":{repair},\"generations\":0,\"records\":0,\"hashed\":0,\"prefixes\":0,\"findings\":0,\"left\":[],\"unheld\":[],\"repaired\":null}}",
+            render::quoted(&state_path.to_string_lossy()),
+        );
+    };
+    let left: Vec<String> = checkup
+        .left
+        .iter()
+        .map(|item| match item {
+            Left::Staging(path) => format!(
+                "{{\"kind\":\"staging\",\"path\":{},\"destination\":null,\"detail\":null}}",
+                render::quoted(&path.to_string_lossy()),
+            ),
+            Left::Unfinished(path) => format!(
+                "{{\"kind\":\"unfinished\",\"path\":{},\"destination\":null,\"detail\":null}}",
+                render::quoted(&path.to_string_lossy()),
+            ),
+            Left::Beside { destination, path } => format!(
+                "{{\"kind\":\"beside\",\"path\":{},\"destination\":{},\"detail\":null}}",
+                render::quoted(&path.to_string_lossy()),
+                render::quoted(destination),
+            ),
+            Left::Retained { path, detail } => format!(
+                "{{\"kind\":\"retained\",\"path\":{},\"destination\":null,\"detail\":{}}}",
+                render::quoted(&path.to_string_lossy()),
+                render::quoted(detail),
+            ),
+        })
+        .collect();
+    let unheld: Vec<String> = checkup
+        .unheld
+        .iter()
+        .map(|item| {
+            let objects: Vec<String> = item
+                .objects
+                .iter()
+                .map(|o| render::quoted(&o.to_string()))
+                .collect();
+            format!(
+                "{{\"root\":{},\"objects\":[{}]}}",
+                render::quoted(&item.root.to_string_lossy()),
+                objects.join(","),
+            )
+        })
+        .collect();
+    let repaired_json = match repaired {
+        None => "null".to_owned(),
+        Some(rep) => {
+            let obj_list = |items: &[(gripsack_engine::store::Sha256, Area)]| -> String {
+                let rows: Vec<String> = items
+                    .iter()
+                    .map(|(obj, area)| {
+                        format!(
+                            "{{\"area\":\"{}\",\"object\":{}}}",
+                            area_word(*area),
+                            render::quoted(&obj.to_string()),
+                        )
+                    })
+                    .collect();
+                format!("[{}]", rows.join(","))
+            };
+            let swept: Vec<String> = rep
+                .swept
+                .iter()
+                .map(|p| render::quoted(&p.to_string_lossy()))
+                .collect();
+            let kept: Vec<String> = rep
+                .kept
+                .iter()
+                .map(|(obj, area, why)| {
+                    let reason = match why {
+                        Kept::Theirs => "theirs",
+                        Kept::DeferredHeldRoot => "deferred_held_root",
+                        Kept::CannotExchange {
+                            reason: ExchangeRefusal::Unavailable,
+                            ..
+                        } => "unavailable",
+                        Kept::CannotExchange {
+                            reason: ExchangeRefusal::WrongTree,
+                            ..
+                        } => "wrong_tree",
+                    };
+                    format!(
+                        "{{\"area\":\"{}\",\"object\":{},\"reason\":\"{reason}\"}}",
+                        area_word(*area),
+                        render::quoted(&obj.to_string()),
+                    )
+                })
+                .collect();
+            format!(
+                "{{\"replaced\":{},\"removed\":{},\"swept\":[{}],\"kept\":[{}]}}",
+                obj_list(&rep.replaced),
+                obj_list(&rep.removed),
+                swept.join(","),
+                kept.join(","),
+            )
+        }
+    };
+    format!(
+        "{{\"format\":1,\"state\":{},\"exists\":true,\"store\":{store},\"repair\":{repair},\"generations\":{},\"records\":{},\"hashed\":{},\"prefixes\":{},\"findings\":{},\"left\":[{}],\"unheld\":[{}],\"repaired\":{repaired_json}}}",
+        render::quoted(&checkup.path.to_string_lossy()),
+        checkup.generations,
+        checkup.records,
+        checkup.hashed,
+        checkup.prefixes,
+        checkup.findings.len(),
+        left.join(","),
+        unheld.join(","),
+    )
+}
+
 fn said(checkup: &Checkup, store: bool, out: &mut Output<'_>) {
     let advisories = dangling(checkup);
     if !advisories.is_empty() {
         out.diagnostics(&advisories);
+    }
+    if out.json() {
+        return;
     }
     let count = |number: usize, word: &str| {
         let s = if number == 1 { "" } else { "s" };
@@ -243,13 +374,26 @@ fn check<F: FsRead, L: Locks>(
     let checked =
         verify::verify(fs, &location, &home, store, locks).map_err(|error| failure(&error))?;
     let Some(checkup) = checked else {
-        out.say(&format!(
-            "No state directory at {}: nothing to check\n",
-            location.display()
-        ));
+        if out.json() {
+            out.member(
+                "doctor",
+                doctor_json(&location, false, store, false, None, None),
+            );
+        } else {
+            out.say(&format!(
+                "No state directory at {}: nothing to check\n",
+                location.display()
+            ));
+        }
         return Ok(Outcome::Done);
     };
     said(&checkup, store, out);
+    if out.json() {
+        out.member(
+            "doctor",
+            doctor_json(&location, true, store, false, Some(&checkup), None),
+        );
+    }
     outcome(&checkup.findings, &checkup)
 }
 
@@ -280,10 +424,17 @@ pub(super) fn doctor<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         .map_err(|error| failure(&error))?
         .is_none()
     {
-        out.say(&format!(
-            "No state directory at {}: nothing to check\n",
-            location.display()
-        ));
+        if out.json() {
+            out.member(
+                "doctor",
+                doctor_json(&location, false, true, true, None, None),
+            );
+        } else {
+            out.say(&format!(
+                "No state directory at {}: nothing to check\n",
+                location.display()
+            ));
+        }
         return Ok(Outcome::Done);
     }
     let state =
@@ -306,50 +457,64 @@ pub(super) fn doctor<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     )
     .map_err(|error| failure(&error))?;
     said(&repaired.checkup, true, out);
-    for (object, area) in &repaired.replaced {
-        out.say(&format!(
-            "Repaired {} (verified replacement)\n",
-            object_path(object, *area)
-        ));
-    }
-    for (object, area) in &repaired.removed {
-        out.say(&format!(
-            "{} {} (corrupt)\n",
-            out.palette().good("Removed"),
-            object_path(object, *area)
-        ));
-    }
-    for path in &repaired.swept {
-        out.say(&format!(
-            "{} {} (left by a stopped process)\n",
-            out.palette().good("Removed"),
-            path.display()
-        ));
-    }
-    for (object, area, why) in &repaired.kept {
-        let why = match why {
-            Kept::Theirs => String::from("it is the only copy of a file of yours"),
-            Kept::DeferredHeldRoot => {
-                String::from("a running process holds a root for it; retry once it exits")
-            }
-            Kept::CannotExchange {
-                generation,
-                reason: ExchangeRefusal::Unavailable,
-            } => {
-                format!(
-                    "generation {generation} deploys it and no verified replacement was available"
-                )
-            }
-            Kept::CannotExchange {
-                generation,
-                reason: ExchangeRefusal::WrongTree,
-            } => {
-                format!(
-                    "generation {generation} deploys it and the replacement tree did not match its expected digest"
-                )
-            }
-        };
-        out.say(&format!("Kept {}: {why}\n", object_path(object, *area)));
+    if out.json() {
+        out.member(
+            "doctor",
+            doctor_json(
+                &location,
+                true,
+                true,
+                true,
+                Some(&repaired.checkup),
+                Some(&repaired),
+            ),
+        );
+    } else {
+        for (object, area) in &repaired.replaced {
+            out.say(&format!(
+                "Repaired {} (verified replacement)\n",
+                object_path(object, *area)
+            ));
+        }
+        for (object, area) in &repaired.removed {
+            out.say(&format!(
+                "{} {} (corrupt)\n",
+                out.palette().good("Removed"),
+                object_path(object, *area)
+            ));
+        }
+        for path in &repaired.swept {
+            out.say(&format!(
+                "{} {} (left by a stopped process)\n",
+                out.palette().good("Removed"),
+                path.display()
+            ));
+        }
+        for (object, area, why) in &repaired.kept {
+            let why = match why {
+                Kept::Theirs => String::from("it is the only copy of a file of yours"),
+                Kept::DeferredHeldRoot => {
+                    String::from("a running process holds a root for it; retry once it exits")
+                }
+                Kept::CannotExchange {
+                    generation,
+                    reason: ExchangeRefusal::Unavailable,
+                } => {
+                    format!(
+                        "generation {generation} deploys it and no verified replacement was available"
+                    )
+                }
+                Kept::CannotExchange {
+                    generation,
+                    reason: ExchangeRefusal::WrongTree,
+                } => {
+                    format!(
+                        "generation {generation} deploys it and the replacement tree did not match its expected digest"
+                    )
+                }
+            };
+            out.say(&format!("Kept {}: {why}\n", object_path(object, *area)));
+        }
     }
     let left: Vec<Finding> = repaired
         .checkup

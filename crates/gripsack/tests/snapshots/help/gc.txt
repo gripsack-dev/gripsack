@@ -7,6 +7,7 @@ Options:
       --dry-run   List what would be deleted, and delete nothing
       --home      Use the home workspace, skipping the search for a gripsack.toml
       --keep <N>  Keep the newest N generations, instead of `keep_generations`
+      --json      Write the collection result and diagnostics as one JSON object to stdout
       --locked    Fail instead of completing the lock
       --yes       Answer yes to confirmations
       --verbose   Show progress in pipes and phase timings for lock and apply

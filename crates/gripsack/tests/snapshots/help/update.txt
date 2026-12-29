@@ -9,6 +9,7 @@ Options:
   -C <DIR>       Act as if started in DIR
       --check    Report and exit 1 if something would move
       --home     Use the home workspace, skipping the search for a gripsack.toml
+      --json     Write the update survey and diagnostics as one JSON object to stdout
       --locked   Fail instead of completing the lock
       --yes      Answer yes to confirmations
       --verbose  Show progress in pipes and phase timings for lock and apply

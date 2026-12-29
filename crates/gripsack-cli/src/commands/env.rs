@@ -265,7 +265,24 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         started.map(|never| match never {})
     })();
     match outcome {
-        Ok(()) => Ok(Outcome::Done),
+        Ok(()) => {
+            if out.json() {
+                let tools: Vec<String> = environment
+                    .tools
+                    .iter()
+                    .map(|tool| render::quoted(tool.name.as_str()))
+                    .collect();
+                out.member(
+                    "sync",
+                    format!(
+                        "{{\"format\":1,\"environment\":{},\"tools\":[{}]}}",
+                        render::quoted(environment.label()),
+                        tools.join(",")
+                    ),
+                );
+            }
+            Ok(Outcome::Done)
+        }
         Err(error) => Err(failure(&error)),
     }
 }

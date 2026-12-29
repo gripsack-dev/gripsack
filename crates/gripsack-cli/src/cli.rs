@@ -76,6 +76,9 @@ pub enum Command {
         /// Exit 1 if the lock would change
         #[arg(long)]
         check: bool,
+        /// Write the lock result and diagnostics as one JSON object to stdout
+        #[arg(long)]
+        json: bool,
     },
     /// Move pins: all of them, or the named tools
     Update {
@@ -85,9 +88,19 @@ pub enum Command {
         /// Report and exit 1 if something would move
         #[arg(long)]
         check: bool,
+        /// Write the update survey and diagnostics as one JSON object to stdout
+        #[arg(long)]
+        json: bool,
     },
     /// Fetch and unpack what the environment needs
-    Sync(EnvArg),
+    Sync {
+        /// The environment to prepare.
+        #[command(flatten)]
+        env: EnvArg,
+        /// Write the sync result and diagnostics as one JSON object to stdout
+        #[arg(long)]
+        json: bool,
+    },
     /// Run one command in the environment
     Run {
         /// The environment to run it in.
@@ -128,20 +141,33 @@ pub enum Command {
         /// Replace drifted destinations, keeping your version: the named ones, or all when no PATH follows; write it after ENV
         #[arg(long, num_args = 0.., value_name = "PATH")]
         take_over: Option<Vec<PathBuf>>,
+        /// Write the apply result and diagnostics as one JSON object to stdout
+        #[arg(long)]
+        json: bool,
     },
     /// Return to an earlier generation
     Rollback {
         /// The generation to return to, instead of the one before the current
         #[arg(value_name = "N")]
         generation: Option<u64>,
+        /// Write the rollback result and diagnostics as one JSON object to stdout
+        #[arg(long)]
+        json: bool,
     },
     /// List the generations
-    Generations,
+    Generations {
+        /// Write the generations and diagnostics as one JSON object to stdout
+        #[arg(long)]
+        json: bool,
+    },
     /// The home generation and the lock at a glance; with a path, who owns it
     Status {
         /// A path in $HOME: say whether a generation manages it
         #[arg(value_name = "PATH")]
         path: Option<PathBuf>,
+        /// Write the status and diagnostics as one JSON object to stdout
+        #[arg(long)]
+        json: bool,
     },
     /// Delete what nothing kept needs
     Gc {
@@ -151,6 +177,9 @@ pub enum Command {
         /// Keep the newest N generations, instead of `keep_generations`
         #[arg(long, value_name = "N")]
         keep: Option<u64>,
+        /// Write the collection result and diagnostics as one JSON object to stdout
+        #[arg(long)]
+        json: bool,
     },
     /// Check the installation; re-hash the store; drop what is corrupt
     Doctor {
@@ -160,6 +189,9 @@ pub enum Command {
         /// Delete the objects that are corrupt
         #[arg(long)]
         repair: bool,
+        /// Write the checkup and diagnostics as one JSON object to stdout
+        #[arg(long)]
+        json: bool,
     },
     /// Replace grip with the latest release
     SelfUpdate(SelfUpdateArgs),

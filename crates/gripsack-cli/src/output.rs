@@ -187,9 +187,9 @@ impl<'a> Output<'a> {
     }
 
     /// Progress: `text` to stderr when it is a terminal or under
-    /// `--verbose`, and nowhere otherwise.
+    /// `--verbose`, and nowhere under `--json` or on a quiet pipe.
     pub fn progress(&mut self, text: &str) {
-        if self.terminal.stderr || self.verbose {
+        if !self.json && (self.terminal.stderr || self.verbose) {
             put(self.stderr, text);
         }
     }
