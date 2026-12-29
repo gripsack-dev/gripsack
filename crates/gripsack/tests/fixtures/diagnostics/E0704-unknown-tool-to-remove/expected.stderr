@@ -1,0 +1,3 @@
+error[E0704]: tool `ripgerp` is not declared in `gripsack.toml`
+ |
+ = help: did you mean `ripgrep`?

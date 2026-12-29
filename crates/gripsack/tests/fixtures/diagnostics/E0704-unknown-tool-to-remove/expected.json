@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0704","severity":"error","message":"tool `ripgerp` is not declared in `gripsack.toml`","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"did you mean `ripgrep`?"}]}

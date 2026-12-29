@@ -15,7 +15,7 @@
 
 use crate::port::{Fs, FsRead, Host, Name, ObjectKind, Permissions};
 pub use gripsack_kernel::discover::{Choice, Kind, Scope};
-use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
+use gripsack_manifest::diag::{Code, Diagnostic, FileId, Report, Sources};
 use gripsack_manifest::lock::{self, Lock};
 use gripsack_manifest::model::Manifest;
 use std::collections::VecDeque;
@@ -579,6 +579,10 @@ fn make_link<F: Fs>(fs: &F, config: &Path, target: &Path) -> io::Result<()> {
 pub struct Files {
     /// `None` when `gripsack.toml` is gone or was refused.
     pub manifest: Option<Manifest>,
+    /// The text of `gripsack.toml` as it is on disk, when it was read.
+    pub manifest_text: Option<String>,
+    /// The [`FileId`] under which `manifest_text` was registered in `sources`.
+    pub manifest_file: Option<FileId>,
     /// `None` when `gripsack.lock` was refused. No lock is an empty lock:
     /// nothing is pinned yet.
     pub lock: Option<Lock>,
@@ -590,7 +594,7 @@ pub struct Files {
 
 /// The name a diagnostic shows for a file of the workspace: the bare name
 /// when the command was started in the workspace, else the whole path.
-fn shown(found: &Path, start: &Path, file: &str) -> String {
+pub(crate) fn shown(found: &Path, start: &Path, file: &str) -> String {
     if found == start {
         file.to_owned()
     } else {
@@ -655,8 +659,8 @@ pub fn read<F: FsRead>(
         }
     };
     let mark = diagnostics.len();
-    let manifest = text(MANIFEST, &mut diagnostics);
-    if manifest.is_none() && diagnostics.len() == mark {
+    let manifest_raw = text(MANIFEST, &mut diagnostics);
+    if manifest_raw.is_none() && diagnostics.len() == mark {
         // It was there when the workspace was found.
         diagnostics.push(
             Diagnostic::new(
@@ -669,7 +673,9 @@ pub fn read<F: FsRead>(
             .help("run the command again"),
         );
     }
-    let manifest = manifest.and_then(|(file, text)| {
+    let manifest_file = manifest_raw.as_ref().map(|(id, _)| *id);
+    let manifest_text = manifest_raw.as_ref().map(|(_, text)| text.clone());
+    let manifest = manifest_raw.and_then(|(file, text)| {
         let parsed = gripsack_manifest::read(file, &text)
             .map_err(|report| diagnostics.extend(report.diagnostics().iter().cloned()))
             .ok()?;
@@ -714,6 +720,8 @@ pub fn read<F: FsRead>(
     };
     Files {
         manifest,
+        manifest_text,
+        manifest_file,
         lock,
         lock_text,
         diagnostics,

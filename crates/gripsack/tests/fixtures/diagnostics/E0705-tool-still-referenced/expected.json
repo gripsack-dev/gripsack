@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0705","severity":"error","message":"tool `bat` is still referenced in `gripsack.toml`","file":"gripsack.toml","start":61,"end":66,"line":5,"column":20,"notes":[],"help":"remove those references first, then run `grip remove bat`"}]}

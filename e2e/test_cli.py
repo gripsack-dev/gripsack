@@ -4,8 +4,9 @@ from conftest import grip
 
 # docs/spec/cli.md and the RFC's command table, in order.
 COMMANDS = ["init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply",
-            "rollback", "generations", "status", "gc", "doctor", "self-update", "env", "hook"]
-RESERVED = ["add", "remove", "adopt"]
+            "rollback", "generations", "status", "gc", "doctor", "self-update", "add", "remove",
+            "env", "hook"]
+RESERVED = ["adopt"]
 
 
 def listed(help_text: str) -> list[str]:

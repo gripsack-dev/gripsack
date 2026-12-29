@@ -100,7 +100,8 @@ fn mapping() {
         assert_eq!(status(&project, &[deploying]), 2, "{deploying}");
     }
     assert_eq!(status(&project, &["plan", "--check"]), 2);
-    assert_eq!(status(&project, &["add", "github:o/r"]), 2);
+    assert_eq!(status(&project, &["add", "not-a-spec"]), 2);
+    assert_eq!(status(&project, &["adopt", "x"]), 2);
     // 2: what clap refuses.
     assert_eq!(status(&project, &["why-owns", "x"]), 2);
     assert_eq!(status(&project, &["check", "--no-such-option"]), 2);

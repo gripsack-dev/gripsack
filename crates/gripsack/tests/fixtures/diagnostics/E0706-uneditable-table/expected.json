@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0706","severity":"error","message":"cannot edit `[tools]` in place: `tools` is written as an inline table","file":"gripsack.toml","start":8,"end":44,"line":1,"column":9,"notes":[],"help":"edit `gripsack.toml` by hand:\nbat = \"github:sharkdp/bat\""}]}

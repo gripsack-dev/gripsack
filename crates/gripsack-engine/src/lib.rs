@@ -2,6 +2,7 @@
 //!
 //! Ring 2: ports for every effect, in-memory fakes of them, and the drivers that
 //! interpret kernel commands over the ports. The engine never names an adapter.
+pub mod author;
 pub mod deploy;
 pub mod env;
 pub mod fetch;

@@ -36,12 +36,12 @@ pub(super) enum Asked {
 }
 
 /// The verb of a line, right-aligned as Cargo's are.
-fn verb(palette: Palette, word: &str) -> String {
+pub(super) fn verb(palette: Palette, word: &str) -> String {
     palette.good(&format!("{word:>12}"))
 }
 
 /// A release tag as it is, a commit by its first twelve digits.
-fn short(version: &str) -> &str {
+pub(super) fn short(version: &str) -> &str {
     let commit =
         matches!(version.len(), 40 | 64) && version.bytes().all(|byte| byte.is_ascii_hexdigit());
     match version.get(..12) {
@@ -203,7 +203,7 @@ fn pending_lines(pending: &[(String, Action)], palette: Palette) -> String {
 
 /// `E0509`: locking needs the state directory, and this machine has none
 /// that can be used.
-fn no_state(why: &dyn std::fmt::Display) -> Report {
+pub(super) fn no_state(why: &dyn std::fmt::Display) -> Report {
     Report::one(
         Diagnostic::new(
             Code::StateDirectory,

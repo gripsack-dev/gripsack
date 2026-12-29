@@ -57,10 +57,11 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `gc` | — | `gc::collect`; `gc::preview` with `--dry-run` | `Fs` | lifecycle, store |
 | `doctor` | — | `store::verify::verify`; with `--repair`, `store::verify::repair`: `gc`-style removal of corrupt objects | `Fs` with `--repair` | lifecycle, store; shared without `--repair` |
 | `self-update` | — | `update::self_update`, `update::replace_binary` | `Fs`, `Net`, `Spawn`, `Clock`, `Locks` | its own, beside the binary |
+| `add`, `remove` | project or home | `author::add`, `author::remove` ([authoring.md](authoring.md)) | `Fs`, `Net`, `Spawn` | workspace, store shared |
 | `env` | project, `activate_in`, or home | `workspace::discover`, `resolve`, `env::activate::activation`, `env::activate::render_env` | — (`ENV-7`) | — |
 | `hook` | — | `env::activate::render_hook_init` | — (`Host` only) | — |
 
-Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `remove`, `adopt`. They are not listed in `--help`. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
+Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `adopt`. They are not listed in `--help`. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
 
 **Workspace discovery** is a pure function of the starting directory's ancestors and `Host`: the nearest `gripsack.toml` at or above `-C DIR` or the current directory; else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home` skips the search. `plan`, `apply`, `rollback`, `generations` and `status` always use the home workspace. On the first `apply --yes`, if there is no home workspace or broken registration and `--home` was not given, discover the nearest project and register it as by `init --home` before applying. An existing home workspace takes precedence over the starting directory.
 
@@ -134,6 +135,8 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: `add`, `
 | `gc` | `--dry-run`, `--keep N` |
 | `doctor` | `--store`, `--repair` |
 | `self-update` | `--check`, `--reinstall`, `--version VERSION` |
+| `add` | `-e ENV`, `--name NAME`, `SPEC...` |
+| `remove` | `NAME...` |
 | `env` | `-e ENV`, `--shell SHELL`, `--json` |
 | `hook` | `SHELL` |
 
@@ -180,7 +183,7 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `E04xx` | Environments and workspaces | `E0401` to `E0404` ([env.md](env.md)) · `E0405` `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write · `E0406` `grip run --declared` asked for a path or a command not declared in the selected environment ([env.md](env.md)) |
 | `E05xx` | Deployment | `E0501` to `E0509`, `W0510` to `W0512`, `E0513` to `E0514`, `W0515` (one line per `apply` with effective UID zero: read-only store modes do not protect it from root writes; [store.md](store.md#running-as-root)), `E0516` an external link names itself or the state directory, `W0517` (`doctor`) an external link's target is not found, `E0518` a whole-directory link in one generation overlaps destinations inside it in the other ([deploy.md](deploy.md)) |
 | `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
-| `E07xx` | Command line | `E0701` reserved command, or a command not in this build, with what to do meanwhile |
+| `E07xx` | Command line | `E0701` reserved command, or a command not in this build, with what to do meanwhile · `E0702` invalid tool SPEC or no derived tool name (`grip add`) · `E0703` tool name already declared with a different source or in another environment (`grip add`) · `E0704` `grip remove` names a tool the file does not declare · `E0705` tool is still referenced by `[files]`, `[env]`, `[hooks]` or a launcher (`grip remove`) · `E0706` target table is written in a form `grip` does not edit ([authoring.md](authoring.md)) |
 | `E09xx` | Internal | `E0901` an invariant failed; this is a bug in grip |
 
 ## Claims

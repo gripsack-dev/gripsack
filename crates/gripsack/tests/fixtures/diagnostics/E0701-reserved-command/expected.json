@@ -1,1 +1,1 @@
-{"diagnostics":[{"code":"E0701","severity":"error","message":"`grip add` is reserved and not in this release","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"edit `[tools]` in `gripsack.toml` and run `grip lock`"}]}
+{"diagnostics":[{"code":"E0701","severity":"error","message":"`grip adopt` is reserved and not in this release","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"copy the file into `home/` and run `grip apply --take-over PATH`"}]}
