@@ -265,3 +265,162 @@ def test_bin_directory(sandbox):
         finally:
             opt.chmod(0o755)
             locked.chmod(0o755)
+
+
+# claim: CLI-13
+def test_home_launcher(sandbox, tmp_path):
+    """Home command launchers (#611): `plan --json` emits `kind: "launcher",
+    source: ""`; direct home link and `#!/usr/bin/env COMMAND` hook invoke the
+    same derived launcher under an empty caller env and decoy PATH; updating
+    the interpreter pin, running `gc` with the old generation kept, stopping
+    the server, and rolling back runs the old interpreter offline."""
+    import io
+    import json
+    import subprocess
+    import tarfile
+    from envs import ReleaseHost, run
+    from homes import Dots
+
+    def archive_bytes(entries: dict[str, tuple[bytes, int]]) -> bytes:
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w") as tf:
+            for rel, (data, mode) in entries.items():
+                info = tarfile.TarInfo(rel)
+                info.size = len(data)
+                info.mode = mode
+                tf.addfile(info, io.BytesIO(data))
+        return buf.getvalue()
+
+    rt_v1 = archive_bytes({
+        "rt/bin/node": (
+            b"#!/bin/sh\n"
+            b"if [ -n \"${PROBE_LOG-}\" ]; then printf 'v1\\n' >> \"$PROBE_LOG\"; fi\n"
+            b"printf 'v1\\0'\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done\n",
+            0o755,
+        ),
+    })
+    rt_v2 = archive_bytes({
+        "rt/bin/node": (
+            b"#!/bin/sh\n"
+            b"if [ -n \"${PROBE_LOG-}\" ]; then printf 'v2\\n' >> \"$PROBE_LOG\"; fi\n"
+            b"printf 'v2\\0'\nfor a in \"$@\"; do printf '%s\\0' \"$a\"; done\n",
+            0o755,
+        ),
+    })
+    srv_tar = archive_bytes({
+        "srv/lib/tsserver.js": (b"console.log('srv')\n", 0o644),
+        "srv/meta/m.txt": (b"meta\n", 0o644),
+    })
+
+    host = ReleaseHost(tmp_path / "host")
+    host.served["/rt.tar"] = rt_v1
+    host.served["/srv.tar"] = srv_tar
+    try:
+        manifest = (
+            "[tools]\n"
+            f'runtime = {{ url = "{host.base}/rt.tar", bin = [] }}\n'
+            f'server = {{ url = "{host.base}/srv.tar", bin = ['
+            '{ tsserver = { run = [{ tool = "runtime", path = "bin/node" }, "--metapath", { path = "meta" }, { path = "lib/tsserver.js" }, { home = ".cache/ts", prefix = "--cache=" }] } }'
+            "] }\n\n"
+            "[hooks]\n"
+            'probe = { run = "hooks/probe.sh", env = { PROBE_LOG = "~/.probe.log" } }\n'
+        )
+        dots = Dots(sandbox, manifest)
+        # Hook runs via `#!/usr/bin/env tsserver`, resolving to the same launcher
+        # and hashing the derived launcher identity into its Interpreter atom.
+        dots.write(
+            "hooks/probe.sh",
+            "#!/usr/bin/env tsserver\n"
+            "# probe payload\n",
+        )
+
+        # Lock and inspect `plan --json`.
+        lock = run("lock", cwd=dots.root, host=host)
+        assert lock.returncode == 0, lock.stderr
+        plan_res = run("plan", "--json", cwd=dots.root, host=host)
+        assert plan_res.returncode == 0, f"{plan_res.stdout}\n{plan_res.stderr}"
+        planned = json.loads(plan_res.stdout)["plan"]
+        launcher_rows = [
+            d for d in planned["destinations"] if d["destination"] == "~/.local/bin/tsserver"
+        ]
+        assert len(launcher_rows) == 1
+        row = launcher_rows[0]
+        assert {k: row[k] for k in ("mode", "kind", "source", "tool", "action")} == {
+            "mode": "link",
+            "kind": "launcher",
+            "source": "",
+            "tool": "server",
+            "action": "install",
+        }
+
+        # Apply generation 1.
+        applied = run("apply", cwd=dots.root, host=host)
+        assert applied.returncode == 0, applied.stderr
+        assert run("plan", "--check", cwd=dots.root, host=host).returncode == 0
+
+        # Decoy PATH + minimal env: launch `~/.local/bin/tsserver` directly.
+        decoy_bin = tmp_path / "decoy"
+        decoy_bin.mkdir()
+        (decoy_bin / "node").write_text("#!/bin/sh\necho DECOY; exit 99\n")
+        (decoy_bin / "node").chmod(0o755)
+
+        link = sandbox / ".local/bin/tsserver"
+        assert link.is_symlink()
+        direct = subprocess.run(
+            [str(link), "caller 'x' $HOME", ""],
+            env={"HOME": str(sandbox), "PATH": str(decoy_bin)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert direct.returncode == 0, direct.stderr
+        words = direct.stdout.removesuffix("\0").split("\0")
+        assert words[0] == "v1"
+        assert words[1] == "--metapath"
+        assert (Path(words[2]) / "m.txt").read_text() == "meta\n"
+        assert words[3].endswith("/lib/tsserver.js")
+        assert words[4] == f"--cache={sandbox}/.cache/ts"
+        assert words[5:] == ["caller 'x' $HOME", ""]
+
+        # `#!/usr/bin/env tsserver` hook ran the v1 launcher!
+        assert (sandbox / ".probe.log").read_text().splitlines() == ["v1"]
+
+        # Update interpreter pin to v2, apply generation 2, run GC keeping
+        # generation 1, then stop the server completely (offline!).
+        host.served["/rt.tar"] = rt_v2
+        upd = run("update", "runtime", cwd=dots.root, host=host)
+        assert upd.returncode == 0, upd.stderr
+        applied2 = run("apply", cwd=dots.root, host=host)
+        assert applied2.returncode == 0, applied2.stderr
+
+        direct2 = subprocess.run(
+            [str(link)],
+            env={"HOME": str(sandbox), "PATH": str(decoy_bin)},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert direct2.returncode == 0, direct2.stderr
+        assert direct2.stdout.removesuffix("\0").split("\0")[0] == "v2"
+        # `#!/usr/bin/env tsserver` hook automatically re-ran on interpreter pin update!
+        assert (sandbox / ".probe.log").read_text().splitlines() == ["v1", "v2"]
+
+        gc_res = run("gc", cwd=dots.root, host=host)
+        assert gc_res.returncode == 0, gc_res.stderr
+    finally:
+        host.stop()
+
+    # Completely offline: roll back to generation 1 and invoke the old v1 launcher!
+    rb = run("rollback", cwd=dots.root)
+    assert rb.returncode == 0, rb.stderr
+    direct_rb = subprocess.run(
+        [str(sandbox / ".local/bin/tsserver"), "after-rollback"],
+        env={"HOME": str(sandbox), "PATH": str(tmp_path / "decoy")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert direct_rb.returncode == 0, direct_rb.stderr
+    rb_words = direct_rb.stdout.removesuffix("\0").split("\0")
+    assert rb_words[0] == "v1"
+    assert rb_words[-1] == "after-rollback"

@@ -6,6 +6,11 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Command launchers (`bin` fixed argument vectors)** (#611, #744–#747, RFC `2026-12-05-command-launchers`):
+  - A tool's `bin` array now accepts `{ COMMAND = { run = [PROGRAM, ARG, …] } }` where `PROGRAM` is `{ path = REL [, tool = NAME] }` and each `ARG` is a literal string, `{ path = REL [, tool = NAME] [, prefix = STRING] }`, or `{ home = REL [, prefix = STRING] }` (joined to the invoking process's absolute `HOME` at launch).
+  - Canonical recipes are recorded in optional `[tool.linux-x86_64.launch]` with explicit `tool`, omitted empty `prefix`, and an optional framed `spec` digest section (leaving unmodified tools' digests and lock bytes unchanged).
+  - Materialized as deterministic, read-only derived one-command executable trees (`store/DIGEST/COMMAND`) via a pure `/bin/sh` single-quoted `exec` renderer with confined in-tree program/path verification (`E0214`), shared across `grip run`/`shell`, home command links, and `#!/usr/bin/env COMMAND` hooks, with full GC pinning of derived trees and referenced tool trees/Conda prefixes across rollback, and `plan --json` reporting `mode: "link", kind: "launcher", source: ""`.
+
 ## [1.4.0] — Ring 0 calculi core, generalized hook inputs, and runtime performance
 
 - **Unified Ring 0 calculi & Tauten 2.0.3 verification** (Milestone 1.2, #825, #826, #840–#843, #853, #856):

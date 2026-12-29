@@ -2,10 +2,10 @@
 rfc: "2026-12-05-command-launchers"
 title: "Expose a tool command with a fixed argument vector"
 status: accepted
-implementation: not-started
+implementation: complete
 authors: [OpenAI Codex]
 created: 2026-12-05
-updated: 2026-12-06
+updated: 2026-12-29
 issue: https://github.com/gripsack-dev/gripsack/issues/611
 milestone: "1.1: authoring comfort"
 supersedes: []
@@ -52,3 +52,5 @@ Acceptance witnesses (still to be run **only after approval**): offline scratch 
 2026-12-05: Option (b) proposed for 1.1 ([format notice](https://github.com/gripsack-dev/gripsack/issues/611#issuecomment-7445437198)); no owner decision, product change or implementation.
 
 2026-12-06: **Accepted by the owner** for 1.1 (option (b): typed program/argument words), as written. Requested repeatedly by the rc.1 and 1.0.0 porters; #608 is their top workaround. Implementation tracked in #611.
+
+2026-12-29: **Complete** (#611, #744–#747). Implemented typed launcher lowering, canonical `[tool.linux-x86_64.launch]` lock table and optional framed `spec` digest section, pure `/bin/sh` renderer (`env/launcher.rs`), confined in-tree program/path verification, deterministic derived one-command store trees, GC pins across generations/rollback/Conda prefixes, `plan --json` (`kind: "launcher", source: ""`), hook `#!/usr/bin/env COMMAND` resolution, 1.0.4 reader compatibility (`e2e/test_old_reader.py`), and offline e2e coverage (`e2e/test_env.py::test_launchers`, `e2e/test_links.py::test_home_launcher`).
