@@ -99,6 +99,14 @@ pub struct LockCaps<'a, F: Fs, N, S, P, L> {
     pub time: Duration,
 }
 
+/// A `github:` tool held back by its version requirement in `gripsack.toml`
+/// when a newer eligible release exists (`#799`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub newest: String,
+    pub requirement: String,
+}
+
 /// One tool that was resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Line {
@@ -116,6 +124,9 @@ pub struct Line {
     /// The parts whose bytes moved, for a `url:` tool made of parts that
     /// was locked before (#633), in ascending order of path.
     pub parts: Vec<PartChange>,
+    /// Present for a `github:` tool whose version requirement holds it behind
+    /// a newer eligible release (`#799`).
+    pub held: Option<Held>,
     /// What locking the tool noted and did not refuse: `W0308`.
     pub warnings: Vec<Diagnostic>,
 }
@@ -784,6 +795,7 @@ struct PreparedPin<D> {
     version: String,
     detail: String,
     alternatives: Option<Vec<String>>,
+    held: Option<Held>,
 }
 
 type TimedPin<D> = (
@@ -1051,7 +1063,8 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         })?;
         Ok(done.map(|done| {
             let platform = self.platform(Some(pin.url), pin.asset_id, &done);
-            let line = self.line(&pin.version, pin.detail, &done.bin);
+            let mut line = self.line(&pin.version, pin.detail, &done.bin);
+            line.held = pin.held;
             (
                 self.locked(
                     pin.version,
@@ -1193,6 +1206,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             commands,
             packages: PackageChanges::default(),
             parts: Vec::new(),
+            held: None,
             warnings: Vec::new(),
         }
     }
@@ -1240,6 +1254,26 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
                 }))
             })?;
         let release = self.release(&place, &releases)?;
+        let held = self.tool.value.version.as_ref().and_then(|req| {
+            let tags: Vec<version::Tag> = releases
+                .iter()
+                .map(|r| github::tag(&r.tag, r.prerelease))
+                .collect();
+            let newest_idx = version::choose(&tags, &[])?;
+            let newest = releases.get(newest_idx)?;
+            let newest_tag = tags.get(newest_idx)?;
+            let chosen_tag = github::tag(&release.tag, release.prerelease);
+            if !chosen_tag.parts.is_empty()
+                && version::greater(&newest_tag.parts, &chosen_tag.parts)
+            {
+                Some(Held {
+                    newest: newest.tag.clone(),
+                    requirement: req.as_str().to_owned(),
+                })
+            } else {
+                None
+            }
+        });
         let names: Vec<Vec<u8>> = release
             .assets
             .iter()
@@ -1284,6 +1318,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
             version: release.tag.clone(),
             detail: asset.name.clone(),
             alternatives: Some(others),
+            held,
         })
     }
 
@@ -1436,6 +1471,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
             detail: bare_name(url.as_str()),
             version: String::new(),
             alternatives: None,
+            held: None,
         })
     }
 
