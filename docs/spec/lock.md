@@ -6,7 +6,7 @@
 
 ## Code
 
-`gripsack-kernel`: `lock.rs` (the plan), `version.rs` (version choice). `gripsack-manifest`: `lock/mod.rs` (the inputs of the plan), `lock/model.rs`, `lock/read.rs`, `lock/raw.rs` (the file as pieces of text), `lock/write.rs`. `gripsack-engine`: `lock/mod.rs`, `lock/driver.rs`, `lock/infer.rs`, `lock/github.rs`, `lock/git.rs`; a `conda:` tool's solve is `fetch/conda/tool.rs` ([store.md](store.md)). `gripsack-cli`: `commands/lock.rs` (`lock`, `update`, and the step of a launch that completes the lock).
+`gripsack-kernel`: `lock.rs` (the plan), `version.rs` (version choice). `gripsack-manifest`: `lock/mod.rs` (the inputs of the plan), `lock/model.rs`, `lock/read/mod.rs`, `lock/read/block.rs`, `lock/read/tool.rs`, `lock/read/platform.rs`, `lock/read/launch.rs`, `lock/raw.rs` (the file as pieces of text), `lock/write.rs`. `gripsack-engine`: `lock/mod.rs`, `lock/driver.rs`, `lock/infer.rs`, `lock/github.rs`, `lock/git.rs`; a `conda:` tool's solve is `fetch/conda/tool.rs` ([store.md](store.md)). `gripsack-cli`: `commands/lock.rs` (`lock`, `update`, and the step of a launch that completes the lock).
 
 ## Interface
 
