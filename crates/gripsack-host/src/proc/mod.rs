@@ -37,6 +37,7 @@ mod environment;
 pub use environment::OperatorEnvironment;
 mod descriptors;
 mod exec_payload;
+mod exec_vector;
 mod image;
 pub use image::SelectedProgram;
 mod invocation;

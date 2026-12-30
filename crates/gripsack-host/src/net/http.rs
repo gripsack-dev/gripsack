@@ -8,8 +8,10 @@
 //! `fetch::bearer` of the engine, asked for the first URL and for every
 //! redirect; this module only holds the secrets and adds the header.
 
+mod address;
 mod body;
 mod failure;
+mod kind;
 mod port;
 mod request;
 pub(crate) mod retry;
@@ -17,11 +19,13 @@ mod retry_budget;
 mod roots;
 mod tls;
 mod tunnel;
-pub use failure::{HttpFailure, HttpFailureKind};
+pub use failure::HttpFailure;
+pub use kind::HttpFailureKind;
 pub use port::RealNet;
 pub use retry::RetryStopReason;
 
 use crate::authority::{Clocks, Root};
+use address::{authority, enterprise_host, entry_matches, host_port};
 use gripsack_engine::fetch::bearer::sent;
 use gripsack_engine::port::{Credentials, TokenHost};
 use parking_lot::Mutex;
@@ -55,7 +59,7 @@ const PROXY_VARIABLES: [&str; 4] = ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "
 
 enum Proxy {
     None,
-    Through(Arc<tunnel::Proxy>),
+    Through(Arc<address::Proxy>),
     /// The variable holds something this client cannot use. A request that
     /// would go through the proxy is refused: going direct instead would be
     /// a route the user did not choose.
@@ -96,32 +100,6 @@ fn token(env: &crate::net::NetEnv, names: [&'static str; 2]) -> Option<Token> {
     })
 }
 
-/// `GH_HOST` as the bare DNS name the spec asks for, in lower case. Anything
-/// else (a scheme, a port, a path, a user) binds the enterprise token to
-/// nothing, and is not kept: it is not a name to print.
-fn enterprise_host(env: &crate::net::NetEnv) -> TokenHost {
-    let Some(host) = env.var_os("GH_HOST") else {
-        return TokenHost::Unset;
-    };
-    let host = host.to_string_lossy().trim().to_ascii_lowercase();
-    if host.is_empty() {
-        return TokenHost::Unset;
-    }
-    let label = |label: &str| {
-        !label.is_empty()
-            && !label.starts_with('-')
-            && !label.ends_with('-')
-            && label
-                .bytes()
-                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
-    };
-    if host.split('.').all(label) {
-        TokenHost::Named(host)
-    } else {
-        TokenHost::NotAHost
-    }
-}
-
 impl Policy {
     fn from_env(env: &crate::net::NetEnv) -> Self {
         let mut prefixes = Vec::new();
@@ -130,7 +108,7 @@ impl Policy {
             prefixes.push("https://api.github.com/".to_owned());
             tokens.push(public);
         }
-        let host = enterprise_host(env);
+        let host = enterprise_host(env.var_os("GH_HOST").as_deref());
         if let TokenHost::Named(host) = &host
             && let Some(enterprise) = token(env, ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"])
         {
@@ -175,7 +153,7 @@ impl Client {
         let proxy = PROXY_VARIABLES
             .into_iter()
             .find_map(|name| env.var(name).filter(|url| !url.trim().is_empty()))
-            .map_or(Proxy::None, |url| match tunnel::Proxy::parse(&url) {
+            .map_or(Proxy::None, |url| match address::Proxy::parse(&url) {
                 Some(proxy) => Proxy::Through(Arc::new(proxy)),
                 None => Proxy::Unusable,
             });
@@ -268,43 +246,6 @@ impl Client {
         });
         Some(agent.get(url))
     }
-}
-
-/// The `HOST:PORT` of an `https` URL as a `CONNECT` names it: an IPv6
-/// address in brackets, the port always written.
-fn authority(url: &str) -> Option<String> {
-    let url = url::Url::parse(url).ok()?;
-    let port = url.port_or_known_default()?;
-    Some(format!("{}:{port}", url.host_str()?))
-}
-
-/// Use the same URL parser as the transport. Splitting authority text by hand
-/// can attach a token to a different host when backslashes/userinfo normalize.
-pub(crate) fn host_port(value: &str) -> Option<(String, Option<String>)> {
-    let url = url::Url::parse(value).ok()?;
-    let host = url
-        .host_str()?
-        .trim_matches(['[', ']'])
-        .to_ascii_lowercase();
-    Some((host, url.port().map(|port| port.to_string())))
-}
-
-fn entry_matches(entry: &str, host: &str, port: Option<&str>) -> bool {
-    if entry == "*" {
-        return true;
-    }
-    let (entry_host, entry_port) = match entry.rsplit_once(':') {
-        Some((host, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => (host, Some(port)),
-        _ => (entry, None),
-    };
-    if entry_port.is_some_and(|wanted| Some(wanted) != port) {
-        return false;
-    }
-    let entry_host = entry_host.trim_start_matches('.').to_ascii_lowercase();
-    host == entry_host
-        || host
-            .strip_suffix(&entry_host)
-            .is_some_and(|prefix| prefix.ends_with('.'))
 }
 
 fn tls_config(locations: &roots::Locations) -> Result<Arc<rustls::ClientConfig>, rustls::Error> {

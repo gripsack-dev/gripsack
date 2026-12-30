@@ -10,7 +10,7 @@
 #   docker compose --profile proofs run --build --rm proofs   # the gate
 #   sh proofs/refresh.sh                                      # regenerate proofs/Extracted/
 
-FROM ghcr.io/tauten-dev/tauten-lean:v2.2.0@sha256:43d803dd1f4ea27117a2ddf70dc23763bf430182fd7a586e240a3215f7a7f159 AS gate
+FROM ghcr.io/tauten-dev/tauten-lean:v2.3.0@sha256:ceac0ed719480f06e9a22b1973e828f121d0d7bda8024acc5d4dffcf8140ce02 AS gate
 ENV CI=1
 
 WORKDIR /work/repo

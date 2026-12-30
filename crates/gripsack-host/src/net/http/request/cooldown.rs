@@ -3,7 +3,7 @@
 //! What a server said about waiting, and the hosts this client still waits
 //! for.
 
-use super::super::failure::HttpFailureKind;
+use super::super::kind::HttpFailureKind;
 use super::super::retry_budget::RetryRefusal;
 use parking_lot::Mutex;
 use std::collections::BTreeMap;

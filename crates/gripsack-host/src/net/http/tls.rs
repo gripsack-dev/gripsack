@@ -21,7 +21,7 @@ pub(super) struct Connector {
 pub(super) struct Tunnel {
     /// The origin's `HOST:PORT`.
     pub(super) authority: String,
-    pub(super) proxy: Arc<super::tunnel::Proxy>,
+    pub(super) proxy: Arc<super::address::Proxy>,
 }
 
 impl ureq::TlsConnector for Connector {

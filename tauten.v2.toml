@@ -1,7 +1,7 @@
-# Tauten 2.2 configuration for Gripsack (docs/spec/architecture.md, #853, #856, #906, #910).
+# Tauten 2.3 configuration for Gripsack (docs/spec/architecture.md, #853, #856, #906, #910).
 #
 # Enforced by compiler-backed MIR/HIR analysis (`cargo tauten check`,
-# `ghcr.io/tauten-dev/tauten-cli:v2.2.0`).
+# `ghcr.io/tauten-dev/tauten-cli:v2.3.0`).
 #
 # Rings 0, 1, 2 and 4 (`gripsack-kernel`, `gripsack-manifest`,
 # `gripsack-engine` + all `engine_*` sub-components, and `gripsack-cli`) are
@@ -175,7 +175,21 @@ allowed_deps = [
     "engine_port",
     "engine_store",
     "engine_fetch",
+    "host_pure",
 ]
+
+# What the adapters decide from values alone: no effect, and nothing of the
+# adapters themselves (D-0122).
+[components.host_pure]
+match = [
+    "gripsack_host::proc::budget::**",
+    "gripsack_host::proc::exec_vector",
+    "gripsack_host::proc::descriptors::number",
+    "gripsack_host::net::http::address",
+    "gripsack_host::net::http::kind",
+]
+effects = []
+allowed_deps = ["gripsack_kernel", "engine_port"]
 
 [components.gripsack_cli]
 match = ["gripsack_cli"]
@@ -225,7 +239,20 @@ allowed_deps = [
     "engine_store",
     "engine_fetch",
     "gripsack_host",
+    "fuzz_checks",
 ]
+
+# The checks of the harness that take bytes or a snapshot (D-0122).
+[components.fuzz_checks]
+match = [
+    "gripsack_fuzz::archive::contained",
+    "gripsack_fuzz::elf",
+    "gripsack_fuzz::lock",
+    "gripsack_fuzz::manifest",
+    "gripsack_fuzz::relocate",
+]
+effects = []
+allowed_deps = ["gripsack_manifest", "gripsack_engine", "engine_fetch"]
 
 [components.replay]
 match = ["replay"]

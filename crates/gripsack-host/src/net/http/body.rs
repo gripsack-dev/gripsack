@@ -1,6 +1,6 @@
 //! Spec: docs/spec/store.md
 
-use super::failure::{HttpFailureKind, io_kind};
+use super::kind::{HttpFailureKind, io_kind};
 use std::io::{self, Read};
 use std::time::Instant;
 use tauten::cap::MonotonicClock;

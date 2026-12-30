@@ -4,6 +4,7 @@
 //! Enumerate the CHILD's live descriptor table, not a racy pre-fork parent
 //! snapshot or a potentially lowered RLIMIT_NOFILE. The getdents64 ABI is from
 //! Linux getdents(2); no directory-library allocator runs after fork.
+use super::number::descriptor_number;
 use std::io;
 
 #[repr(C)]
@@ -37,7 +38,7 @@ pub(super) fn mark_all_cloexec() -> io::Result<()> {
         while position < count {
             let (length, name) = first_record(&buffer[position..count])?;
             if name != b"." && name != b".." {
-                let descriptor = descriptor_number(name)?;
+                let descriptor = descriptor_number(name).ok_or_else(invalid)?;
                 if descriptor >= 3 {
                     mark_cloexec(descriptor)?;
                 }
@@ -108,24 +109,6 @@ fn first_record(remaining: &[u8]) -> io::Result<(usize, &[u8])> {
         .position(|&byte| byte == 0)
         .ok_or_else(invalid)?;
     Ok((length, &name[..end]))
-}
-
-/// The number a name of the table spells.
-fn descriptor_number(name: &[u8]) -> io::Result<i32> {
-    if name.is_empty() {
-        return Err(invalid());
-    }
-    let mut descriptor = 0_i32;
-    for &byte in name {
-        if !byte.is_ascii_digit() {
-            return Err(invalid());
-        }
-        descriptor = descriptor
-            .checked_mul(10)
-            .and_then(|value| value.checked_add(i32::from(byte - b'0')))
-            .ok_or_else(invalid)?;
-    }
-    Ok(descriptor)
 }
 
 /// Marks `descriptor` close-on-exec, if it is still open.
