@@ -78,6 +78,13 @@ pub enum ElfLoaderExtension {
     Filter(OsString),
 }
 
+/// Where an object asks the loader to look for its libraries, as written.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SearchPaths {
+    pub rpaths: Vec<OsString>,
+    pub runpaths: Vec<OsString>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ExecutableMetadata {
     pub format: Option<ExecutableFormat>,
@@ -93,8 +100,8 @@ pub struct ExecutableMetadata {
     pub interpreter: Option<Interpreter>,
     /// ELF DT_NEEDED names, in link order.
     pub needed_libraries: Vec<OsString>,
-    pub rpaths: Vec<OsString>,
-    pub runpaths: Vec<OsString>,
+    /// ELF DT_RPATH and DT_RUNPATH.
+    pub search_paths: SearchPaths,
     pub elf_loader_extensions: Vec<ElfLoaderExtension>,
     /// `DF_1_PIE` of `DT_FLAGS_1`: a shared object that is a program.
     pub pie: bool,

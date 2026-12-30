@@ -2,11 +2,10 @@
 //!
 //! The published releases: which one to install, and its verified bytes.
 
-use super::{ANSWER_BYTES, BINARY_BYTES, SIDECAR_BYTES, TARBALL_BYTES, Version};
-use super::{DOWNLOADS, LATEST, TARGET};
+use super::{BINARY_BYTES, SIDECAR_BYTES, TARBALL_BYTES, Version};
+use super::{DOWNLOADS, TARGET, latest};
 use crate::fetch::bearer::{bearer, token_help};
 use crate::port::{Clock, Net, NetError, NetLimits};
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -22,7 +21,12 @@ pub(super) fn remaining<C: Clock>(clock: &C, deadline: Duration) -> Result<Durat
 }
 
 /// A whole body of at most `bytes`, with the token `bearer` gives its URL.
-fn fetch<N: Net>(net: &N, url: &str, bytes: u64, time: Duration) -> Result<Vec<u8>, NetError> {
+pub(super) fn fetch<N: Net>(
+    net: &N,
+    url: &str,
+    bytes: u64,
+    time: Duration,
+) -> Result<Vec<u8>, NetError> {
     let token = bearer(url.as_bytes(), net.tokens());
     // Mirror rules do not apply to self-update (D-0083).
     let mut body = net.get(url, token, &[], NetLimits { bytes, time })?;
@@ -32,7 +36,7 @@ fn fetch<N: Net>(net: &N, url: &str, bytes: u64, time: Duration) -> Result<Vec<u
 }
 
 /// `self-update` has a single error line, rather than a diagnostic help field.
-fn refusal(net: &impl Net, url: &str, error: &NetError) -> String {
+pub(super) fn refusal(net: &impl Net, url: &str, error: &NetError) -> String {
     match token_help(net, url, None, error) {
         Some(help) => format!("{error}; {help}"),
         None => error.to_string(),
@@ -46,33 +50,6 @@ pub(super) fn archive(version: &Version) -> String {
 /// The URL of the release archive of `version`.
 pub fn asset(version: &Version) -> String {
     format!("{DOWNLOADS}/core-v{version}/{}", archive(version))
-}
-
-#[derive(Deserialize)]
-struct Latest {
-    tag_name: String,
-    #[serde(default)]
-    prerelease: bool,
-}
-
-/// The newest release: the one the API's `releases/latest` names.
-fn latest<N: Net>(net: &N, time: Duration) -> Result<Version, String> {
-    let body =
-        fetch(net, LATEST, ANSWER_BYTES, time).map_err(|error| refusal(net, LATEST, &error))?;
-    let latest: Latest = serde_json::from_slice(&body)
-        .map_err(|error| format!("the answer is not a release: {error}"))?;
-    let version = latest
-        .tag_name
-        .strip_prefix("core-v")
-        .and_then(Version::parse)
-        .ok_or_else(|| format!("unexpected latest release: {}", latest.tag_name))?;
-    if latest.prerelease || !version.stable() {
-        return Err(format!(
-            "the latest release {} is a pre-release",
-            latest.tag_name
-        ));
-    }
-    Ok(version)
 }
 
 /// The release to install: the one `requested` names once its checksum is

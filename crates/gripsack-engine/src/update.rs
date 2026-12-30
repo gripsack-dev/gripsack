@@ -16,6 +16,7 @@
 //! older than the installed one is never installed.
 
 use crate::port::{Clock, Fs, Launch, Locks, Metadata, Name, Net, Permissions, Spawn};
+use serde::Deserialize;
 use std::ffi::OsString;
 use std::fmt;
 use std::io;
@@ -28,7 +29,7 @@ mod version;
 
 pub use installed::Installed;
 pub use release::{asset, resolve};
-use release::{download, remaining};
+use release::{download, fetch, refusal, remaining};
 pub use version::{Version, requested};
 
 /// The platform the release archives are built for.
@@ -118,6 +119,33 @@ impl Answer {
     fn done(line: String) -> Self {
         Self { line, newer: false }
     }
+}
+
+#[derive(Deserialize)]
+struct Latest {
+    tag_name: String,
+    #[serde(default)]
+    prerelease: bool,
+}
+
+/// The newest release: the one the API's `releases/latest` names.
+fn latest<N: Net>(net: &N, time: Duration) -> Result<Version, String> {
+    let body =
+        fetch(net, LATEST, ANSWER_BYTES, time).map_err(|error| refusal(net, LATEST, &error))?;
+    let latest: Latest = serde_json::from_slice(&body)
+        .map_err(|error| format!("the answer is not a release: {error}"))?;
+    let version = latest
+        .tag_name
+        .strip_prefix("core-v")
+        .and_then(Version::parse)
+        .ok_or_else(|| format!("unexpected latest release: {}", latest.tag_name))?;
+    if latest.prerelease || !version.stable() {
+        return Err(format!(
+            "the latest release {} is a pre-release",
+            latest.tag_name
+        ));
+    }
+    Ok(version)
 }
 
 /// What `grip --version` printed: one line, `grip VERSION`.
