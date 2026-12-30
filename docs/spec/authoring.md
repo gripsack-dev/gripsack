@@ -6,7 +6,7 @@ Authoring commands edit the workspace and nothing else. `grip add` and `grip rem
 
 ## Code
 
-`gripsack-kernel`: `adopt.rs`. `gripsack-manifest`: `edit/add.rs`, `edit/emit.rs`, `edit/equal.rs`, `edit/files.rs`, `edit/header.rs`, `edit/mod.rs`, `edit/references.rs`, `edit/remove.rs`, `edit/repin.rs`, `edit/scan.rs`, `edit/spec.rs`, `edit/splice.rs`, `edit/tables.rs`, `edit/verify.rs`. `gripsack-engine`: `author/mod.rs`, `author/adopt.rs`. `gripsack-cli`: `commands/author.rs`.
+`gripsack-kernel`: `adopt.rs`. `gripsack-manifest`: `edit/add.rs`, `edit/emit.rs`, `edit/equal.rs`, `edit/files.rs`, `edit/header.rs`, `edit/mod.rs`, `edit/references.rs`, `edit/remove.rs`, `edit/repin.rs`, `edit/scan.rs`, `edit/spec.rs`, `edit/splice.rs`, `edit/tables.rs`, `edit/verify.rs`. `gripsack-engine`: `author/mod.rs`, `author/adopt.rs` and `author/adopt/` (`paths`, `discover`, `observe`, `plan`, `write`). `gripsack-cli`: `commands/author.rs`.
 
 ## Interface
 
