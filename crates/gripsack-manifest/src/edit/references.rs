@@ -199,7 +199,7 @@ fn collect_env_value_refs(
     }
 }
 
-/// Extracts `NAME` from `#!/usr/bin/env NAME` (matching `home.rs`'s `HOOK-1` grammar).
+/// Extracts `NAME` from `#!/usr/bin/env NAME` (matching `home/interpreter.rs`'s `HOOK-1` grammar).
 fn shebang_env_name(first_line: &[u8]) -> Option<&str> {
     let text = std::str::from_utf8(first_line).ok()?;
     let trimmed = text.trim_end_matches(['\r', '\n']);
