@@ -123,6 +123,11 @@ services:
       target: e2e
     # Suite runs at container start (CMD in the Dockerfile); the gate
     # stages' caches are reused — `--build` after source changes.
+    # Its homes and stores are in memory: `grip` syncs every step, so on a busy
+    # disk the suite timed out in random tests (one 4 KB fsync took 14 s).
+    # Nothing here tests durability; the port suite covers ext4 (conformance.rs).
+    tmpfs:
+      - /tmp:exec,mode=1777,size=4g
 
   fuzz:
     profiles: [optional]
