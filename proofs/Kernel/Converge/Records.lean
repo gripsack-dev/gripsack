@@ -154,12 +154,12 @@ theorem step_records_before_leaving (s : converge.Converge) (e : converge.Event)
       Careful s turn r ∧ (r.1.recorded = true → s.recorded = true) ⦄ := by
     intro s turn t ev
     converge_walk [converge.kept] using [Careful, Forsaken]
-  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.finish s ev ⦃ r =>
+  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.ending.finish s ev ⦃ r =>
       r.1.next = s.next ∧ r.1.recorded = s.recorded ∧ r.1.phase ≠ .Recording ∧
       (∀ d n, r.2 ≠ .Report d n) ∧ (∀ d k, r.2 ≠ .Record d k) ∧
       ∀ d, r.2 ≠ .Splice d .Remove ⦄ := by
     intro s ev
-    converge_walk [converge.finish] using [Careful, Forsaken]
+    converge_walk [converge.ending.finish] using [Careful, Forsaken]
   have visit_ : ∀ (s : converge.Converge) (turn : converge.Turn) (ev : converge.Event),
       converge.visit s turn ev ⦃ r =>
       Careful s turn r ∧

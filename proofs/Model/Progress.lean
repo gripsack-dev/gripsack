@@ -43,18 +43,18 @@ private theorem entryOf_some_at (m : deploy.Manifest) (hm : (Dests m).Nodup)
 private theorem turns_sorted_spec (f t : deploy.Manifest)
     (hf : ValidManifest f) (ht : ValidManifest t)
     (haf : Ascending f.slots.val) (hat : Ascending t.slots.val) :
-    converge.turns_sorted (alloc.vec.Vec.deref f.slots) (alloc.vec.Vec.deref t.slots) ⦃ out =>
+    converge.list.turns_sorted (alloc.vec.Vec.deref f.slots) (alloc.vec.Vec.deref t.slots) ⦃ out =>
       (∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest) ∧
       (out.val.map (·.dest)).Nodup ∧
       (∀ d, EntryOf f d ≠ none ∨ EntryOf t d ≠ none → ∃ turn ∈ out.val, turn.dest = d) ⦄ := by
   have hroom : f.slots.val.length + t.slots.val.length ≤ Usize.max := by
     obtain ⟨_, hf2⟩ := hf; obtain ⟨_, ht2⟩ := ht; omega
-  unfold converge.turns_sorted
-  have h0 : converge.turns_sorted_loop0 (alloc.vec.Vec.deref f.slots) (alloc.vec.Vec.deref t.slots)
+  unfold converge.list.turns_sorted
+  have h0 : converge.list.turns_sorted_loop0 (alloc.vec.Vec.deref f.slots) (alloc.vec.Vec.deref t.slots)
       (alloc.vec.Vec.new converge.Turn) 0#usize 0#usize ⦃ out =>
         out.val.map (·.dest) = Removed f t ∧
         ∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest ⦄ := by
-    unfold converge.turns_sorted_loop0
+    unfold converge.list.turns_sorted_loop0
     apply loop.spec_decr_nat
       (fun s : alloc.vec.Vec converge.Turn × Usize × Usize => f.slots.val.length - s.2.1.val)
       (fun s : alloc.vec.Vec converge.Turn × Usize × Usize =>
@@ -66,7 +66,7 @@ private theorem turns_sorted_spec (f t : deploy.Manifest)
           ∀ (hi : s.2.1.val < f.slots.val.length), t.slots.val[k].dest.index.val < f.slots.val[s.2.1.val].dest.index.val))
     · rintro ⟨out, i, j⟩ ⟨hi, hj, hlen, hmap, hent, hjpre⟩
       dsimp only at hi hj hlen hmap hent hjpre
-      unfold converge.turns_sorted_loop0.body
+      unfold converge.list.turns_sorted_loop0.body
       dsimp only
       have hfl : (alloc.vec.Vec.deref f.slots).len.val = f.slots.val.length := by simp
       have htl : (alloc.vec.Vec.deref t.slots).len.val = t.slots.val.length := by simp
@@ -173,11 +173,11 @@ private theorem turns_sorted_spec (f t : deploy.Manifest)
     have := congrArg List.length hmap0
     simp only [List.length_map, Removed] at this
     rw [this]; exact List.length_filter_le _ _
-  have h1 : converge.turns_sorted_loop1 (alloc.vec.Vec.deref f.slots) (alloc.vec.Vec.deref t.slots)
+  have h1 : converge.list.turns_sorted_loop1 (alloc.vec.Vec.deref f.slots) (alloc.vec.Vec.deref t.slots)
       out0 0#usize 0#usize ⦃ out =>
         out.val.map (·.dest) = Removed f t ++ Dests t ∧
         ∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest ⦄ := by
-    unfold converge.turns_sorted_loop1
+    unfold converge.list.turns_sorted_loop1
     apply loop.spec_decr_nat
       (fun s : alloc.vec.Vec converge.Turn × Usize × Usize => t.slots.val.length - s.2.2.val)
       (fun s : alloc.vec.Vec converge.Turn × Usize × Usize =>
@@ -189,7 +189,7 @@ private theorem turns_sorted_spec (f t : deploy.Manifest)
           ∀ (htj : s.2.2.val < t.slots.val.length), f.slots.val[k].dest.index.val < t.slots.val[s.2.2.val].dest.index.val))
     · rintro ⟨out, fi, tj⟩ ⟨hfi, htj, hlen, hmap, hent, hfpre⟩
       dsimp only at hfi htj hlen hmap hent hfpre
-      unfold converge.turns_sorted_loop1.body
+      unfold converge.list.turns_sorted_loop1.body
       dsimp only
       have hfl : (alloc.vec.Vec.deref f.slots).len.val = f.slots.val.length := by simp
       have htl : (alloc.vec.Vec.deref t.slots).len.val = t.slots.val.length := by simp
@@ -293,16 +293,16 @@ private theorem turns_sorted_spec (f t : deploy.Manifest)
   exact ⟨turn, hturn, hdest⟩
 
 private theorem turns_linear_spec (f t : deploy.Manifest) (hf : ValidManifest f) (ht : ValidManifest t) :
-    converge.turns_linear f t ⦃ out =>
+    converge.list.turns_linear f t ⦃ out =>
       (∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest) ∧
       (out.val.map (·.dest)).Nodup ∧
       (∀ d, EntryOf f d ≠ none ∨ EntryOf t d ≠ none → ∃ turn ∈ out.val, turn.dest = d) ⦄ := by
   have hroom : f.slots.val.length + t.slots.val.length ≤ Usize.max := by
     obtain ⟨_, hf2⟩ := hf; obtain ⟨_, ht2⟩ := ht; omega
-  unfold converge.turns_linear
+  unfold converge.list.turns_linear
   step with Kernel.Deploy.worklist_complete f t hroom hf.1 ht.1 as ⟨ list, hmem, hnodup ⟩
-  unfold converge.turns_linear_loop
-  have hloop : converge.turns_linear_loop f t list (alloc.vec.Vec.new converge.Turn) 0#usize ⦃ out =>
+  unfold converge.list.turns_linear_loop
+  have hloop : converge.list.turns_linear_loop f t list (alloc.vec.Vec.new converge.Turn) 0#usize ⦃ out =>
       out.val.map (·.dest) = list.val ∧
       ∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest ⦄ := by
     apply loop.spec_decr_nat
@@ -313,7 +313,7 @@ private theorem turns_linear_spec (f t : deploy.Manifest) (hf : ValidManifest f)
         ∀ turn ∈ s.1.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest)
     · rintro ⟨out, i⟩ ⟨hi, hmap, hent⟩
       dsimp only at hi hmap hent
-      unfold converge.turns_linear_loop.body
+      unfold converge.list.turns_linear_loop.body
       dsimp only
       split_ifs with hlt
       · have hlt' : i.val < list.val.length := by scalar_tac
@@ -358,15 +358,15 @@ private theorem turns_linear_spec (f t : deploy.Manifest) (hf : ValidManifest f)
   rcases hdin with ⟨turn, hturn, hdest⟩
   exact ⟨turn, hturn, hdest⟩
 
-/-- Every turn produced by `converge.turns` matches `EntryOf` on both manifests,
+/-- Every turn produced by `converge.list.turns` matches `EntryOf` on both manifests,
     and when both manifests are valid, every destination in either manifest
     appears in the work list (`DEP-5`). -/
 theorem turns_spec (f t : deploy.Manifest) (hf : ValidManifest f) (ht : ValidManifest t) :
-    converge.turns f t ⦃ out =>
+    converge.list.turns f t ⦃ out =>
       (∀ turn ∈ out.val, turn.from = EntryOf f turn.dest ∧ turn.to = EntryOf t turn.dest) ∧
       (out.val.map (·.dest)).Nodup ∧
       (∀ d, EntryOf f d ≠ none ∨ EntryOf t d ≠ none → ∃ turn ∈ out.val, turn.dest = d) ⦄ := by
-  unfold converge.turns
+  unfold converge.list.turns
   simp only [deploy.Manifest.impl.slots, bind_ok]
   step with ascending_spec (alloc.vec.Vec.deref f.slots) as ⟨ bf, hbf ⟩
   split_ifs with hbf_t
@@ -850,8 +850,8 @@ private theorem halt_disc (s : converge.Converge) (e : converge.Event) (en : con
     fun _ => Nat.le_refl _, fun _ h => absurd rfl h, fun h => absurd rfl h⟩
 
 private theorem finish_disc_spec (s : converge.Converge) (e : converge.Event) :
-    converge.finish s e ⦃ r => StepDiscipline s e r ⦄ := by
-  unfold converge.finish
+    converge.ending.finish s e ⦃ r => StepDiscipline s e r ⦄ := by
+  unfold converge.ending.finish
   cases hph : s.phase <;> simp only <;> step* <;>
     simp_all [StepDiscipline, EndPhase, cmdDest, Current]
 
@@ -1454,8 +1454,8 @@ theorem step_cmd_matches_phase (s : converge.Converge) (e : converge.Event) :
     intro s t th ev; unfold converge.acknowledged; step*; all_goals (clear enter_ advance_; converge_forget; simp_all [CmdMatchesPhase])
   have kept_ : ∀ (s : converge.Converge) (t : converge.Turn) (th : converge.Then) (ev : converge.Event), converge.kept s t th ev ⦃ r => CmdMatchesPhase r.2 r.1.phase ⦄ := by
     intro s t th ev; unfold converge.kept; step*; all_goals (clear enter_ advance_; converge_forget; simp_all [CmdMatchesPhase])
-  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.finish s ev ⦃ r => CmdMatchesPhase r.2 r.1.phase ⦄ := by
-    intro s ev; unfold converge.finish; step*; all_goals (clear enter_ advance_; converge_forget; simp_all [CmdMatchesPhase])
+  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.ending.finish s ev ⦃ r => CmdMatchesPhase r.2 r.1.phase ⦄ := by
+    intro s ev; unfold converge.ending.finish; step*; all_goals (clear enter_ advance_; converge_forget; simp_all [CmdMatchesPhase])
   have visit_ : ∀ (s : converge.Converge) (t : converge.Turn) (ev : converge.Event), converge.visit s t ev ⦃ r => CmdMatchesPhase r.2 r.1.phase ⦄ := by
     intro s t ev; unfold converge.visit; step*
   unfold converge.step
@@ -1498,8 +1498,8 @@ theorem step_reverting_from_splicing (s : converge.Converge) (e : converge.Event
     intro s t th ev; unfold converge.acknowledged; step*; all_goals (clear enter_ advance_; converge_forget; simp_all)
   have kept_ : ∀ (s : converge.Converge) (t : converge.Turn) (th : converge.Then) (ev : converge.Event), converge.kept s t th ev ⦃ r => ∀ w0, r.1.phase ≠ .Reverting w0 ⦄ := by
     intro s t th ev; unfold converge.kept; step*; all_goals (clear enter_ advance_; converge_forget; simp_all)
-  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.finish s ev ⦃ r => ∀ w0, r.1.phase ≠ .Reverting w0 ⦄ := by
-    intro s ev; unfold converge.finish; step*; all_goals (clear enter_ advance_; converge_forget; simp_all)
+  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.ending.finish s ev ⦃ r => ∀ w0, r.1.phase ≠ .Reverting w0 ⦄ := by
+    intro s ev; unfold converge.ending.finish; step*; all_goals (clear enter_ advance_; converge_forget; simp_all)
   have visit_ : ∀ (s : converge.Converge) (t : converge.Turn) (ev : converge.Event), converge.visit s t ev ⦃ r => ∀ w0, r.1.phase = .Reverting w0 → s.phase = .Splicing ⦄ := by
     intro s t ev
     unfold converge.visit

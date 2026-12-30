@@ -110,10 +110,10 @@ theorem step_discards_only_known (s : converge.Converge) (e : converge.Event) :
       Quiet r ⦄ := by
     intro s turn t ev
     converge_walk [converge.kept]
-  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.finish s ev ⦃ r =>
+  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.ending.finish s ev ⦃ r =>
       Quiet r ⦄ := by
     intro s ev
-    converge_walk [converge.finish]
+    converge_walk [converge.ending.finish]
   have visit_ : ∀ (s : converge.Converge) (turn : converge.Turn) (ev : converge.Event),
       converge.visit s turn ev ⦃ r =>
       ∀ d, r.2 = .Discard d → d = turn.dest ∧ Justified s.phase turn ev ⦄ := by

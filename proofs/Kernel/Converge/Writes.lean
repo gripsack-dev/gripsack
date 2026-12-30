@@ -143,10 +143,10 @@ theorem step_writes_as_decided (s : converge.Converge) (e : converge.Event) :
       WritesOnly r.2 (fun _ => False) ⦄ := by
     intro s turn t ev
     converge_walk [converge.kept] using [WritesOnly]
-  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.finish s ev ⦃ r =>
+  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.ending.finish s ev ⦃ r =>
       WritesOnly r.2 (fun _ => False) ⦄ := by
     intro s ev
-    converge_walk [converge.finish] using [WritesOnly]
+    converge_walk [converge.ending.finish] using [WritesOnly]
   have visit_ : ∀ (s : converge.Converge) (turn : converge.Turn) (ev : converge.Event),
       converge.visit s turn ev ⦃ r =>
       WritesOnly r.2 (fun d => d = turn.dest ∧ s.phase = .Observing ∧

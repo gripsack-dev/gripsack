@@ -185,8 +185,8 @@ private theorem u16_ne_iff {a b : U16} : (¬ a.val = b.val) ↔ a ≠ b :=
 @[step]
 theorem emit_spec (ops : alloc.vec.Vec fs_plan.Op) (op : fs_plan.Op)
     (hroom : ops.val.length < Usize.max) :
-    fs_plan.emit ops op ⦃ out => out.val = ops.val ++ [op] ⦄ := by
-  unfold fs_plan.emit
+    fs_plan.compile.emit ops op ⦃ out => out.val = ops.val ++ [op] ⦄ := by
+  unfold fs_plan.compile.emit
   step*
 
 @[step]
@@ -1484,20 +1484,20 @@ theorem check_barriers_total (ops : Slice fs_plan.Op) (roots : Slice U16)
 /-! ## Canonical plan compiler well-formedness theorems -/
 
 private theorem emit_new (op : fs_plan.Op) :
-    fs_plan.emit (alloc.vec.Vec.new fs_plan.Op) op ⦃ out => out.val = [op] ⦄ := by
+    fs_plan.compile.emit (alloc.vec.Vec.new fs_plan.Op) op ⦃ out => out.val = [op] ⦄ := by
   simpa using emit_spec (alloc.vec.Vec.new fs_plan.Op) op (by simp; scalar_tac)
 
 private theorem emit_small (ops : alloc.vec.Vec fs_plan.Op) (op : fs_plan.Op)
     (h : ops.val.length < 16) :
-    fs_plan.emit ops op ⦃ out => out.val = ops.val ++ [op] ⦄ :=
+    fs_plan.compile.emit ops op ⦃ out => out.val = ops.val ++ [op] ⦄ :=
   emit_spec ops op (by scalar_tac)
 
 /-- `publish_beside_plan` always compiles to a barrier-valid plan. -/
 theorem publish_beside_plan_wf (root_dir staged_dir staged_name target_name : U16)
     (sync_root : Bool) (roots : Slice U16) :
-    fs_plan.publish_beside_plan root_dir staged_dir staged_name target_name sync_root ⦃ ops =>
+    fs_plan.compile.publish_beside_plan root_dir staged_dir staged_name target_name sync_root ⦃ ops =>
       fs_plan.check_barriers (alloc.vec.Vec.deref ops) roots = ok (.Ok ()) ⦄ := by
-  unfold fs_plan.publish_beside_plan
+  unfold fs_plan.compile.publish_beside_plan
   step with emit_new as ⟨ ops0, hops0 ⟩
   step with emit_small ops0 _ (by simp [hops0]) as ⟨ ops1, hops1 ⟩
   step with emit_small ops1 _ (by simp [hops1, hops0]) as ⟨ ops2, hops2 ⟩
@@ -1534,9 +1534,9 @@ theorem publish_beside_plan_wf (root_dir staged_dir staged_name target_name : U1
 /-- `publish_cross_dir_plan` always compiles to a barrier-valid plan. -/
 theorem publish_cross_dir_plan_wf (staging_dir staged_dir staged_name pub_root target_name : U16)
     (roots : Slice U16) :
-    fs_plan.publish_cross_dir_plan staging_dir staged_dir staged_name pub_root target_name ⦃ ops =>
+    fs_plan.compile.publish_cross_dir_plan staging_dir staged_dir staged_name pub_root target_name ⦃ ops =>
       fs_plan.check_barriers (alloc.vec.Vec.deref ops) roots = ok (.Ok ()) ⦄ := by
-  unfold fs_plan.publish_cross_dir_plan
+  unfold fs_plan.compile.publish_cross_dir_plan
   step with emit_new as ⟨ o0, ho0 ⟩
   step with emit_small o0 _ (by simp [ho0]) as ⟨ o1, ho1 ⟩
   step with emit_small o1 _ (by simp [ho1, ho0]) as ⟨ o2, ho2 ⟩
@@ -1556,13 +1556,13 @@ theorem publish_cross_dir_plan_wf (staging_dir staged_dir staged_name pub_root t
   apply hiff.mpr
   simp [hval, modelRun, modelStep, modelStepRename, ModelState.empty, EntryClean]
 
-private theorem publish_beside_batch_loop0_spec (items : Slice fs_plan.PublishBesideItem)
+private theorem publish_beside_batch_loop0_spec (items : Slice fs_plan.compile.PublishBesideItem)
     (roots : Slice U16) (hroom : 6 * items.val.length + 2 * roots.val.length + 16 ≤ Usize.max) :
-    fs_plan.publish_beside_batch_plan_loop0 0#usize items (alloc.vec.Vec.new fs_plan.Op) ⦃ ops =>
+    fs_plan.compile.publish_beside_batch_plan_loop0 0#usize items (alloc.vec.Vec.new fs_plan.Op) ⦃ ops =>
       ops.val.length = items.val.length ∧
       ∃ m', modelRun roots.val ModelState.empty ops.val = some m' ∧
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none) ⦄ := by
-  unfold fs_plan.publish_beside_batch_plan_loop0
+  unfold fs_plan.compile.publish_beside_batch_plan_loop0
   apply loop.spec_decr_nat
     (fun s : Usize × alloc.vec.Vec fs_plan.Op => items.val.length - s.1.val)
     (fun s => s.1.val ≤ items.val.length ∧ s.2.val.length = s.1.val ∧
@@ -1570,7 +1570,7 @@ private theorem publish_beside_batch_loop0_spec (items : Slice fs_plan.PublishBe
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none))
   · rintro ⟨i, ops⟩ ⟨hi, hlen, m', hrun, hnu, hne⟩
     dsimp only at hi hlen hrun hnu hne
-    unfold fs_plan.publish_beside_batch_plan_loop0.body
+    unfold fs_plan.compile.publish_beside_batch_plan_loop0.body
     simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
     by_cases hlt : i.val < items.val.length
     · rw [List.getElem?_eq_getElem hlt]
@@ -1588,16 +1588,16 @@ private theorem publish_beside_batch_loop0_spec (items : Slice fs_plan.PublishBe
       exact ⟨by omega, m', hrun, hnu, hne⟩
   · exact ⟨by simp, by simp, ModelState.empty, rfl, by simp [ModelState.empty], by simp [ModelState.empty]⟩
 
-private theorem publish_beside_batch_loop1_spec (items : Slice fs_plan.PublishBesideItem)
+private theorem publish_beside_batch_loop1_spec (items : Slice fs_plan.compile.PublishBesideItem)
     (ops0 : alloc.vec.Vec fs_plan.Op) (roots : Slice U16) (m0 : ModelState)
     (hrun0 : modelRun roots.val ModelState.empty ops0.val = some m0)
     (hnu0 : ∀ d n, ¬ m0.unsynced d n) (hne0 : ∀ p n, m0.entry p n = none)
     (hroom : ops0.val.length + items.val.length + 1 ≤ Usize.max) :
-    fs_plan.publish_beside_batch_plan_loop1 0#usize items ops0 ⦃ ops =>
+    fs_plan.compile.publish_beside_batch_plan_loop1 0#usize items ops0 ⦃ ops =>
       ops.val.length = ops0.val.length + items.val.length ∧
       ∃ m', modelRun roots.val ModelState.empty ops.val = some m' ∧
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none) ⦄ := by
-  unfold fs_plan.publish_beside_batch_plan_loop1
+  unfold fs_plan.compile.publish_beside_batch_plan_loop1
   apply loop.spec_decr_nat
     (fun s : Usize × alloc.vec.Vec fs_plan.Op => items.val.length - s.1.val)
     (fun s => s.1.val ≤ items.val.length ∧ s.2.val.length = ops0.val.length + s.1.val ∧
@@ -1605,7 +1605,7 @@ private theorem publish_beside_batch_loop1_spec (items : Slice fs_plan.PublishBe
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none))
   · rintro ⟨j, ops⟩ ⟨hj, hlen, m', hrun, hnu, hne⟩
     dsimp only at hj hlen hrun hnu hne
-    unfold fs_plan.publish_beside_batch_plan_loop1.body
+    unfold fs_plan.compile.publish_beside_batch_plan_loop1.body
     simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
     by_cases hlt : j.val < items.val.length
     · rw [List.getElem?_eq_getElem hlt]
@@ -1623,16 +1623,16 @@ private theorem publish_beside_batch_loop1_spec (items : Slice fs_plan.PublishBe
       exact ⟨by omega, m', hrun, hnu, hne⟩
   · exact ⟨by simp, by simp, m0, hrun0, hnu0, hne0⟩
 
-private theorem publish_beside_batch_loop2_spec (items : Slice fs_plan.PublishBesideItem)
+private theorem publish_beside_batch_loop2_spec (items : Slice fs_plan.compile.PublishBesideItem)
     (ops0 : alloc.vec.Vec fs_plan.Op) (roots : Slice U16) (m0 : ModelState)
     (hrun0 : modelRun roots.val ModelState.empty ops0.val = some m0)
     (hnu0 : ∀ d n, ¬ m0.unsynced d n) (hne0 : ∀ p n, m0.entry p n = none)
     (hroom : ops0.val.length + items.val.length + 1 ≤ Usize.max) :
-    fs_plan.publish_beside_batch_plan_loop2 0#usize items ops0 ⦃ ops =>
+    fs_plan.compile.publish_beside_batch_plan_loop2 0#usize items ops0 ⦃ ops =>
       ops.val.length = ops0.val.length + items.val.length ∧
       ∃ m', modelRun roots.val ModelState.empty ops.val = some m' ∧
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none) ⦄ := by
-  unfold fs_plan.publish_beside_batch_plan_loop2
+  unfold fs_plan.compile.publish_beside_batch_plan_loop2
   apply loop.spec_decr_nat
     (fun s : Usize × alloc.vec.Vec fs_plan.Op => items.val.length - s.1.val)
     (fun s => s.1.val ≤ items.val.length ∧ s.2.val.length = ops0.val.length + s.1.val ∧
@@ -1640,7 +1640,7 @@ private theorem publish_beside_batch_loop2_spec (items : Slice fs_plan.PublishBe
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none))
   · rintro ⟨k, ops⟩ ⟨hk, hlen, m', hrun, hnu, hne⟩
     dsimp only at hk hlen hrun hnu hne
-    unfold fs_plan.publish_beside_batch_plan_loop2.body
+    unfold fs_plan.compile.publish_beside_batch_plan_loop2.body
     simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
     by_cases hlt : k.val < items.val.length
     · rw [List.getElem?_eq_getElem hlt]
@@ -1663,11 +1663,11 @@ private theorem publish_beside_batch_loop3_spec (sync_roots : Slice U16)
     (hrun0 : modelRun roots.val ModelState.empty ops0.val = some m0)
     (hnu0 : ∀ d n, ¬ m0.unsynced d n) (hne0 : ∀ p n, m0.entry p n = none)
     (hroom : ops0.val.length + sync_roots.val.length + 1 ≤ Usize.max) :
-    fs_plan.publish_beside_batch_plan_loop3 0#usize sync_roots ops0 ⦃ ops =>
+    fs_plan.compile.publish_beside_batch_plan_loop3 0#usize sync_roots ops0 ⦃ ops =>
       ops.val.length = ops0.val.length + sync_roots.val.length ∧
       ∃ m', modelRun roots.val ModelState.empty ops.val = some m' ∧
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none) ⦄ := by
-  unfold fs_plan.publish_beside_batch_plan_loop3
+  unfold fs_plan.compile.publish_beside_batch_plan_loop3
   apply loop.spec_decr_nat
     (fun s : Usize × alloc.vec.Vec fs_plan.Op => sync_roots.val.length - s.1.val)
     (fun s => s.1.val ≤ sync_roots.val.length ∧ s.2.val.length = ops0.val.length + s.1.val ∧
@@ -1675,7 +1675,7 @@ private theorem publish_beside_batch_loop3_spec (sync_roots : Slice U16)
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none))
   · rintro ⟨r, ops⟩ ⟨hr, hlen, m', hrun, hnu, hne⟩
     dsimp only at hr hlen hrun hnu hne
-    unfold fs_plan.publish_beside_batch_plan_loop3.body
+    unfold fs_plan.compile.publish_beside_batch_plan_loop3.body
     simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
     by_cases hlt : r.val < sync_roots.val.length
     · rw [List.getElem?_eq_getElem hlt]
@@ -1695,12 +1695,12 @@ private theorem publish_beside_batch_loop3_spec (sync_roots : Slice U16)
 
 /-- `publish_beside_batch_plan` compiles to a barrier-valid plan for any batch
     of beside-staged objects and root syncs within capacity (`STORE-21`, `FSP-2`, `#860`). -/
-theorem publish_beside_batch_plan_wf (items : Slice fs_plan.PublishBesideItem)
+theorem publish_beside_batch_plan_wf (items : Slice fs_plan.compile.PublishBesideItem)
     (sync_roots : Slice U16) (roots : Slice U16)
     (hroom : 6 * items.val.length + 2 * sync_roots.val.length + 2 * roots.val.length + 16 ≤ Usize.max) :
-    fs_plan.publish_beside_batch_plan items sync_roots ⦃ ops =>
+    fs_plan.compile.publish_beside_batch_plan items sync_roots ⦃ ops =>
       fs_plan.check_barriers (alloc.vec.Vec.deref ops) roots = ok (.Ok ()) ⦄ := by
-  unfold fs_plan.publish_beside_batch_plan
+  unfold fs_plan.compile.publish_beside_batch_plan
   step with publish_beside_batch_loop0_spec items roots (by omega) as ⟨ o0, hlen0, m0, hrun0, hnu0, hne0 ⟩
   step with publish_beside_batch_loop1_spec items o0 roots m0 hrun0 hnu0 hne0 (by omega)
     as ⟨ o1, hlen1, m1, hrun1, hnu1, hne1 ⟩
@@ -1717,11 +1717,11 @@ theorem publish_beside_batch_plan_wf (items : Slice fs_plan.PublishBesideItem)
 
 private theorem conda_loop0_spec (subdirs : Slice U16) (roots : Slice U16)
     (hroom : 4 * subdirs.val.length + 16 ≤ Usize.max) :
-    fs_plan.conda_prefix_plan_loop0 0#usize subdirs (alloc.vec.Vec.new fs_plan.Op) ⦃ ops =>
+    fs_plan.compile.conda_prefix_plan_loop0 0#usize subdirs (alloc.vec.Vec.new fs_plan.Op) ⦃ ops =>
       ops.val.length = subdirs.val.length ∧
       ∃ m', modelRun roots.val ModelState.empty ops.val = some m' ∧
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none) ⦄ := by
-  unfold fs_plan.conda_prefix_plan_loop0
+  unfold fs_plan.compile.conda_prefix_plan_loop0
   apply loop.spec_decr_nat
     (fun s : Usize × alloc.vec.Vec fs_plan.Op => subdirs.val.length - s.1.val)
     (fun s => s.1.val ≤ subdirs.val.length ∧ s.2.val.length = s.1.val ∧
@@ -1729,7 +1729,7 @@ private theorem conda_loop0_spec (subdirs : Slice U16) (roots : Slice U16)
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none))
   · rintro ⟨i, ops⟩ ⟨hi, hlen, m', hrun, hnu, hne⟩
     dsimp only at hi hlen hrun hnu hne
-    unfold fs_plan.conda_prefix_plan_loop0.body
+    unfold fs_plan.compile.conda_prefix_plan_loop0.body
     simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
     by_cases hlt : i.val < subdirs.val.length
     · rw [List.getElem?_eq_getElem hlt]
@@ -1752,11 +1752,11 @@ private theorem conda_loop1_spec (subdirs : Slice U16) (ops0 : alloc.vec.Vec fs_
     (hrun0 : modelRun roots.val ModelState.empty ops0.val = some m0)
     (hnu0 : ∀ d n, ¬ m0.unsynced d n) (hne0 : ∀ p n, m0.entry p n = none)
     (hroom : ops0.val.length + subdirs.val.length + 1 ≤ Usize.max) :
-    fs_plan.conda_prefix_plan_loop1 0#usize subdirs ops0 ⦃ ops =>
+    fs_plan.compile.conda_prefix_plan_loop1 0#usize subdirs ops0 ⦃ ops =>
       ops.val.length = ops0.val.length + subdirs.val.length ∧
       ∃ m', modelRun roots.val ModelState.empty ops.val = some m' ∧
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none) ⦄ := by
-  unfold fs_plan.conda_prefix_plan_loop1
+  unfold fs_plan.compile.conda_prefix_plan_loop1
   apply loop.spec_decr_nat
     (fun s : Usize × alloc.vec.Vec fs_plan.Op => subdirs.val.length - s.1.val)
     (fun s => s.1.val ≤ subdirs.val.length ∧ s.2.val.length = ops0.val.length + s.1.val ∧
@@ -1764,7 +1764,7 @@ private theorem conda_loop1_spec (subdirs : Slice U16) (ops0 : alloc.vec.Vec fs_
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none))
   · rintro ⟨j, ops⟩ ⟨hj, hlen, m', hrun, hnu, hne⟩
     dsimp only at hj hlen hrun hnu hne
-    unfold fs_plan.conda_prefix_plan_loop1.body
+    unfold fs_plan.compile.conda_prefix_plan_loop1.body
     simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
     by_cases hlt : j.val < subdirs.val.length
     · rw [List.getElem?_eq_getElem hlt]
@@ -1787,9 +1787,9 @@ private theorem conda_loop1_spec (subdirs : Slice U16) (ops0 : alloc.vec.Vec fs_
 theorem conda_prefix_plan_wf (staging_dir root_dir staged_name store_dir target_name : U16)
     (subdirs : Slice U16) (roots : Slice U16)
     (hroom : 4 * subdirs.val.length + 16 ≤ Usize.max) :
-    fs_plan.conda_prefix_plan staging_dir root_dir staged_name store_dir target_name subdirs ⦃ ops =>
+    fs_plan.compile.conda_prefix_plan staging_dir root_dir staged_name store_dir target_name subdirs ⦃ ops =>
       fs_plan.check_barriers (alloc.vec.Vec.deref ops) roots = ok (.Ok ()) ⦄ := by
-  unfold fs_plan.conda_prefix_plan
+  unfold fs_plan.compile.conda_prefix_plan
   step with conda_loop0_spec subdirs roots hroom as ⟨ o0, hlen0, m0, hrun0, hnu0, hne0 ⟩
   step with conda_loop1_spec subdirs o0 roots m0 hrun0 hnu0 hne0 (by omega)
     as ⟨ ops, hlen, m', hrun, hnu, hne ⟩
@@ -1821,9 +1821,9 @@ theorem conda_prefix_plan_wf (staging_dir root_dir staged_name store_dir target_
 /-- `repair_exchange_plan` always compiles to a barrier-valid plan (`STORE-15`). -/
 theorem repair_exchange_plan_wf (root_dir cand_dir sibling_name target_name : U16)
     (roots : Slice U16) :
-    fs_plan.repair_exchange_plan root_dir cand_dir sibling_name target_name ⦃ ops =>
+    fs_plan.compile.repair_exchange_plan root_dir cand_dir sibling_name target_name ⦃ ops =>
       fs_plan.check_barriers (alloc.vec.Vec.deref ops) roots = ok (.Ok ()) ⦄ := by
-  unfold fs_plan.repair_exchange_plan
+  unfold fs_plan.compile.repair_exchange_plan
   step with emit_new as ⟨ o0, ho0 ⟩
   step with emit_small o0 _ (by simp [ho0]) as ⟨ o1, ho1 ⟩
   step with emit_small o1 _ (by simp [ho1, ho0]) as ⟨ o2, ho2 ⟩
@@ -1849,9 +1849,9 @@ theorem sweep_retire_plan_wf (root_dir target_dir target_name staging_dir stagin
     (remove_after : Bool) (roots : Slice U16)
     (hstaging : staging_dir ∉ roots.val)
     (htarget : target_dir ∉ roots.val) :
-    fs_plan.sweep_retire_plan root_dir target_dir target_name staging_dir staging_name remove_after ⦃ ops =>
+    fs_plan.compile.sweep_retire_plan root_dir target_dir target_name staging_dir staging_name remove_after ⦃ ops =>
       fs_plan.check_barriers (alloc.vec.Vec.deref ops) roots = ok (.Ok ()) ⦄ := by
-  unfold fs_plan.sweep_retire_plan
+  unfold fs_plan.compile.sweep_retire_plan
   step with emit_new as ⟨ o0, ho0 ⟩
   step with emit_small o0 _ (by simp [ho0]) as ⟨ o1, ho1 ⟩
   step with emit_small o1 _ (by simp [ho1, ho0]) as ⟨ o2, ho2 ⟩
@@ -1898,13 +1898,13 @@ theorem sweep_retire_plan_wf (root_dir target_dir target_name staging_dir stagin
     simp [hval, modelRun, modelStep, modelStepRename, modelStepDelete, ModelState.empty,
       EntryClean, hstaging, hno_dirty_root]
 
-private theorem sweep_retire_batch_loop0_spec (items : Slice fs_plan.SweepRetireItem)
+private theorem sweep_retire_batch_loop0_spec (items : Slice fs_plan.compile.SweepRetireItem)
     (roots : Slice U16) (hroom : 4 * items.val.length + 16 ≤ Usize.max) :
-    fs_plan.sweep_retire_batch_plan_loop0 0#usize items (alloc.vec.Vec.new fs_plan.Op) ⦃ ops =>
+    fs_plan.compile.sweep_retire_batch_plan_loop0 0#usize items (alloc.vec.Vec.new fs_plan.Op) ⦃ ops =>
       ops.val.length = items.val.length ∧
       ∃ m', modelRun roots.val ModelState.empty ops.val = some m' ∧
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none) ⦄ := by
-  unfold fs_plan.sweep_retire_batch_plan_loop0
+  unfold fs_plan.compile.sweep_retire_batch_plan_loop0
   apply loop.spec_decr_nat
     (fun s : Usize × alloc.vec.Vec fs_plan.Op => items.val.length - s.1.val)
     (fun s => s.1.val ≤ items.val.length ∧ s.2.val.length = s.1.val ∧
@@ -1912,7 +1912,7 @@ private theorem sweep_retire_batch_loop0_spec (items : Slice fs_plan.SweepRetire
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none))
   · rintro ⟨i, ops⟩ ⟨hi, hlen, m', hrun, hnu, hne⟩
     dsimp only at hi hlen hrun hnu hne
-    unfold fs_plan.sweep_retire_batch_plan_loop0.body
+    unfold fs_plan.compile.sweep_retire_batch_plan_loop0.body
     simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
     by_cases hlt : i.val < items.val.length
     · rw [List.getElem?_eq_getElem hlt]
@@ -1930,16 +1930,16 @@ private theorem sweep_retire_batch_loop0_spec (items : Slice fs_plan.SweepRetire
       exact ⟨by omega, m', hrun, hnu, hne⟩
   · exact ⟨by simp, by simp, ModelState.empty, rfl, by simp [ModelState.empty], by simp [ModelState.empty]⟩
 
-private theorem sweep_retire_batch_loop1_spec (items : Slice fs_plan.SweepRetireItem)
+private theorem sweep_retire_batch_loop1_spec (items : Slice fs_plan.compile.SweepRetireItem)
     (staging_dir : U16) (ops0 : alloc.vec.Vec fs_plan.Op) (roots : Slice U16) (m0 : ModelState)
     (hrun0 : modelRun roots.val ModelState.empty ops0.val = some m0)
     (hnu0 : ∀ d n, ¬ m0.unsynced d n) (hne0 : ∀ p n, m0.entry p n = none)
     (hroom : ops0.val.length + items.val.length + 1 ≤ Usize.max) :
-    fs_plan.sweep_retire_batch_plan_loop1 0#usize items staging_dir ops0 ⦃ ops =>
+    fs_plan.compile.sweep_retire_batch_plan_loop1 0#usize items staging_dir ops0 ⦃ ops =>
       ops.val.length = ops0.val.length + items.val.length ∧
       ∃ m', modelRun roots.val ModelState.empty ops.val = some m' ∧
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none) ⦄ := by
-  unfold fs_plan.sweep_retire_batch_plan_loop1
+  unfold fs_plan.compile.sweep_retire_batch_plan_loop1
   apply loop.spec_decr_nat
     (fun s : Usize × alloc.vec.Vec fs_plan.Op => items.val.length - s.1.val)
     (fun s => s.1.val ≤ items.val.length ∧ s.2.val.length = ops0.val.length + s.1.val ∧
@@ -1947,7 +1947,7 @@ private theorem sweep_retire_batch_loop1_spec (items : Slice fs_plan.SweepRetire
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none))
   · rintro ⟨j, ops⟩ ⟨hj, hlen, m', hrun, hnu, hne⟩
     dsimp only at hj hlen hrun hnu hne
-    unfold fs_plan.sweep_retire_batch_plan_loop1.body
+    unfold fs_plan.compile.sweep_retire_batch_plan_loop1.body
     simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
     by_cases hlt : j.val < items.val.length
     · rw [List.getElem?_eq_getElem hlt]
@@ -1970,11 +1970,11 @@ private theorem sweep_retire_batch_loop2_spec (sync_roots : Slice U16)
     (hrun0 : modelRun roots.val ModelState.empty ops0.val = some m0)
     (hnu0 : ∀ d n, ¬ m0.unsynced d n) (hne0 : ∀ p n, m0.entry p n = none)
     (hroom : ops0.val.length + sync_roots.val.length + 1 ≤ Usize.max) :
-    fs_plan.sweep_retire_batch_plan_loop2 0#usize sync_roots ops0 ⦃ ops =>
+    fs_plan.compile.sweep_retire_batch_plan_loop2 0#usize sync_roots ops0 ⦃ ops =>
       ops.val.length = ops0.val.length + sync_roots.val.length ∧
       ∃ m', modelRun roots.val ModelState.empty ops.val = some m' ∧
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none) ⦄ := by
-  unfold fs_plan.sweep_retire_batch_plan_loop2
+  unfold fs_plan.compile.sweep_retire_batch_plan_loop2
   apply loop.spec_decr_nat
     (fun s : Usize × alloc.vec.Vec fs_plan.Op => sync_roots.val.length - s.1.val)
     (fun s => s.1.val ≤ sync_roots.val.length ∧ s.2.val.length = ops0.val.length + s.1.val ∧
@@ -1982,7 +1982,7 @@ private theorem sweep_retire_batch_loop2_spec (sync_roots : Slice U16)
         (∀ d n, ¬ m'.unsynced d n) ∧ (∀ p n, m'.entry p n = none))
   · rintro ⟨r, ops⟩ ⟨hr, hlen, m', hrun, hnu, hne⟩
     dsimp only at hr hlen hrun hnu hne
-    unfold fs_plan.sweep_retire_batch_plan_loop2.body
+    unfold fs_plan.compile.sweep_retire_batch_plan_loop2.body
     simp only [core.slice.Slice.get, core.slice.index.Usize.get, Slice.getElem?_Usize_eq]
     by_cases hlt : r.val < sync_roots.val.length
     · rw [List.getElem?_eq_getElem hlt]
@@ -2002,12 +2002,12 @@ private theorem sweep_retire_batch_loop2_spec (sync_roots : Slice U16)
 
 /-- `sweep_retire_batch_plan` compiles to a barrier-valid phase-1 retirement plan
     for any batch of retired targets and touched roots within capacity (`GC-5`, `FSP-3`, `#860`). -/
-theorem sweep_retire_batch_plan_wf (items : Slice fs_plan.SweepRetireItem)
+theorem sweep_retire_batch_plan_wf (items : Slice fs_plan.compile.SweepRetireItem)
     (sync_roots : Slice U16) (staging_dir : U16) (roots : Slice U16)
     (hroom : 4 * items.val.length + 2 * sync_roots.val.length + 16 ≤ Usize.max) :
-    fs_plan.sweep_retire_batch_plan items sync_roots staging_dir ⦃ ops =>
+    fs_plan.compile.sweep_retire_batch_plan items sync_roots staging_dir ⦃ ops =>
       fs_plan.check_barriers (alloc.vec.Vec.deref ops) roots = ok (.Ok ()) ⦄ := by
-  unfold fs_plan.sweep_retire_batch_plan
+  unfold fs_plan.compile.sweep_retire_batch_plan
   step with sweep_retire_batch_loop0_spec items roots (by omega) as ⟨ o0, hlen0, m0, hrun0, hnu0, hne0 ⟩
   step with sweep_retire_batch_loop1_spec items staging_dir o0 roots m0 hrun0 hnu0 hne0 (by omega)
     as ⟨ o1, hlen1, m1, hrun1, hnu1, hne1 ⟩
@@ -2025,10 +2025,10 @@ theorem sweep_retire_batch_plan_wf (items : Slice fs_plan.SweepRetireItem)
   simp [modelRun, modelStep]
 
 /-- `capture_turn_plan` always compiles to a barrier-valid plan (`DEP-27`). -/
-theorem capture_turn_plan_wf (turn : fs_plan.CaptureTurn) (roots : Slice U16) :
-    fs_plan.capture_turn_plan turn ⦃ ops =>
+theorem capture_turn_plan_wf (turn : fs_plan.compile.CaptureTurn) (roots : Slice U16) :
+    fs_plan.compile.capture_turn_plan turn ⦃ ops =>
       fs_plan.check_barriers (alloc.vec.Vec.deref ops) roots = ok (.Ok ()) ⦄ := by
-  unfold fs_plan.capture_turn_plan
+  unfold fs_plan.compile.capture_turn_plan
   step with emit_new as ⟨ o0, ho0 ⟩
   step with emit_small o0 _ (by simp [ho0]) as ⟨ o1, ho1 ⟩
   step with emit_small o1 _ (by simp [ho1, ho0]) as ⟨ o2, ho2 ⟩

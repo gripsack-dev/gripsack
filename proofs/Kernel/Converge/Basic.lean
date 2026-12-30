@@ -114,13 +114,13 @@ theorem failed_spec (e : converge.Event) :
   cases e <;> simp
 
 @[step]
-theorem done_spec (e : converge.Event) : converge.done e ⦃ b => b = true ↔ e = .Done ⦄ := by
-  unfold converge.done
+theorem done_spec (e : converge.Event) : converge.ending.done e ⦃ b => b = true ↔ e = .Done ⦄ := by
+  unfold converge.ending.done
   cases e <;> simp
 
 @[step]
-theorem synced_spec (e : converge.Event) : converge.synced e ⦃ b => b = true ↔ e = .Synced ⦄ := by
-  unfold converge.synced
+theorem synced_spec (e : converge.Event) : converge.ending.synced e ⦃ b => b = true ↔ e = .Synced ⦄ := by
+  unfold converge.ending.synced
   cases e <;> simp
 
 /-- `written` returns, and what it returns has the entry's two bits. -/

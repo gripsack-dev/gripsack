@@ -29,12 +29,18 @@
 //! destination as it was just observed, with the bits `written` gives or the
 //! bits that were displaced (`step_writes_as_decided`). Whole runs are not
 //! proved here: `T1` to `T3` are TLC's (models/Lifecycle.tla) until 1.4.
+mod ending;
+mod list;
+
+pub use list::turns;
+
 use crate::deploy::{
     Action, Entry, Kept, Live, Manifest, Mode, absent, copy_base, dropped, exactly, known,
-    switch_action, worklist, written,
+    switch_action, written,
 };
 use crate::ids::{DestId, Digest};
 use alloc::vec::Vec;
+use ending::finish;
 
 /// Where a destination's temporary goes.
 pub enum Slot {
@@ -239,76 +245,6 @@ fn asked(entry: &Option<Entry>) -> Option<&Entry> {
     match entry {
         Some(entry) => Some(entry),
         None => None,
-    }
-}
-
-/// O(|F| + |T|) two-pointer merge producing the exact turns of `from` -> `to`
-/// when both manifests are strictly ascending by `DestId` (`#863`).
-fn turns_sorted(from: &[crate::deploy::Slot], to: &[crate::deploy::Slot]) -> Vec<Turn> {
-    let mut out: Vec<Turn> = Vec::new();
-    let mut i = 0;
-    let mut j = 0;
-    while i < from.len() {
-        let dest = from[i].dest;
-        j = crate::deploy::advance_slot_index(to, j, dest.value());
-        let absent = if j < to.len() {
-            !to[j].dest.same(dest)
-        } else {
-            true
-        };
-        if absent {
-            out.push(Turn {
-                dest,
-                from: Some(from[i].entry),
-                to: None,
-            });
-        }
-        i += 1;
-    }
-    let mut fi = 0;
-    let mut tj = 0;
-    while tj < to.len() {
-        let dest = to[tj].dest;
-        fi = crate::deploy::advance_slot_index(from, fi, dest.value());
-        let from_entry = if fi < from.len() && from[fi].dest.same(dest) {
-            Some(from[fi].entry)
-        } else {
-            None
-        };
-        out.push(Turn {
-            dest,
-            from: from_entry,
-            to: Some(to[tj].entry),
-        });
-        tj += 1;
-    }
-    out
-}
-
-fn turns_linear(from: &Manifest, to: &Manifest) -> Vec<Turn> {
-    let list = worklist(from, to);
-    let mut out: Vec<Turn> = Vec::new();
-    let mut i = 0;
-    while i < list.len() {
-        let dest = list[i];
-        out.push(Turn {
-            dest,
-            from: held(from.entry(dest)),
-            to: held(to.entry(dest)),
-        });
-        i += 1;
-    }
-    out
-}
-
-/// The work list with what each manifest asks of every destination.
-pub fn turns(from: &Manifest, to: &Manifest) -> Vec<Turn> {
-    let from_slots = from.slots();
-    let to_slots = to.slots();
-    if crate::deploy::ascending(from_slots) && crate::deploy::ascending(to_slots) {
-        turns_sorted(from_slots, to_slots)
-    } else {
-        turns_linear(from, to)
     }
 }
 
@@ -737,93 +673,6 @@ fn kept(state: Converge, turn: &Turn, then: Then, event: Event) -> (Converge, Co
         | Event::Synced
         | Event::Done
         | Event::Failed => halt(state, End::Refused),
-    }
-}
-
-/// The last command was carried out and returns nothing.
-fn done(event: &Event) -> bool {
-    match event {
-        Event::Done => true,
-        Event::Observed { .. }
-        | Event::Created
-        | Event::Exists
-        | Event::Exchanged(_)
-        | Event::Withdrawn(_)
-        | Event::Missing
-        | Event::Spliced { .. }
-        | Event::Reverted { .. }
-        | Event::Stored
-        | Event::Synced
-        | Event::Failed => false,
-    }
-}
-
-/// The directories and the state directory are synced.
-fn synced(event: &Event) -> bool {
-    match event {
-        Event::Synced => true,
-        Event::Observed { .. }
-        | Event::Created
-        | Event::Exists
-        | Event::Exchanged(_)
-        | Event::Withdrawn(_)
-        | Event::Missing
-        | Event::Spliced { .. }
-        | Event::Reverted { .. }
-        | Event::Stored
-        | Event::Done
-        | Event::Failed => false,
-    }
-}
-
-/// claim: DEP-7
-/// The end of the list: `Sync`, then `ForgetHooks` when the converge started
-/// from no generation, `Announce`, `ClearPending`, `Halt`, each in answer to
-/// the one before.
-fn finish(state: Converge, event: Event) -> (Converge, Command) {
-    let done = done(&event);
-    let synced = synced(&event);
-    match &state.phase {
-        Phase::Syncing => {
-            if !synced {
-                halt(state, End::Refused)
-            } else if state.forget {
-                (set(state, Phase::Forgetting), Command::ForgetHooks)
-            } else {
-                (set(state, Phase::Announcing), Command::Announce)
-            }
-        }
-        Phase::Forgetting => {
-            if done {
-                (set(state, Phase::Announcing), Command::Announce)
-            } else {
-                halt(state, End::Refused)
-            }
-        }
-        Phase::Announcing => {
-            if done {
-                (set(state, Phase::Clearing), Command::ClearPending)
-            } else {
-                halt(state, End::Refused)
-            }
-        }
-        Phase::Clearing => {
-            if done {
-                halt(state, End::Settled)
-            } else {
-                halt(state, End::Refused)
-            }
-        }
-        Phase::Observing
-        | Phase::Recording
-        | Phase::Creating
-        | Phase::Taking
-        | Phase::Splicing
-        | Phase::Reverting(_)
-        | Phase::Discarding(_)
-        | Phase::Keeping(_)
-        | Phase::Reporting(_)
-        | Phase::Halted(_) => halt(state, End::Refused),
     }
 }
 
