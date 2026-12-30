@@ -6,7 +6,7 @@
 
 ## Code
 
-`gripsack-kernel`: `retention.rs`. `gripsack-engine`: `gc/mod.rs`, `gc/inventory.rs`, `gc/sweep.rs`. `gripsack-cli`: `commands/gc.rs`. Model: `models/Launch.tla`.
+`gripsack-kernel`: `retention.rs`. `gripsack-engine`: `gc/mod.rs`, `gc/inventory.rs`, `gc/inventory/refs.rs` (from roots and generations to the digests they keep), `gc/inventory/roots.rs` (the root files), `gc/sweep.rs`. `gripsack-cli`: `commands/gc.rs`. Model: `models/Launch.tla`.
 
 `retention.rs` is the one `plan` over an `Inventory` below (#507), under the theorems the claims name; the 0.63 `admit_gc`, `plan_prune`, `plan_delete`, `closure` and `rooted` are gone with their proofs. The file keeps its name, `retention.rs` and not `retain.rs`: the Lean files and the mutants are keyed to it, and the theorems are under `Gripsack.Kernel.Retention`.
 

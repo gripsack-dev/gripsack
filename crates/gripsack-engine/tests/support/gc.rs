@@ -170,7 +170,7 @@ pub fn whole(fs: &MemFs) -> Result<(), String> {
 /// directory of `support::deploy`.
 pub fn sync(fs: &MemFs, workspace: &str, env: Option<&str>) -> gripsack_engine::env::Prepared {
     use super::env::{MANIFEST, archive, resolved, url};
-    use gripsack_engine::env::SyncCaps;
+    use gripsack_engine::env::{Downloads, SyncCaps};
     use gripsack_engine::fetch::conda::helper::HelperProcess;
     use gripsack_engine::fetch::limits::FetchLimits;
     use gripsack_engine::port::{MemNet, MemSpool, NetSettings};
@@ -204,9 +204,11 @@ pub fn sync(fs: &MemFs, workspace: &str, env: Option<&str>) -> gripsack_engine::
         network: &network,
         state: &state,
         workspace: Path::new(workspace),
-        mirrors: &[],
-        limits: FetchLimits::default(),
-        time: std::time::Duration::from_secs(60),
+        downloads: Downloads {
+            mirrors: &[],
+            limits: FetchLimits::default(),
+            time: std::time::Duration::from_secs(60),
+        },
     };
     gripsack_engine::env::sync(&resolved(env), &caps).unwrap()
 }

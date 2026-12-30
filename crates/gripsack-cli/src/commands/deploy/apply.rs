@@ -16,7 +16,7 @@ use gripsack_engine::deploy::stage::{self, Planned};
 use gripsack_engine::deploy::{
     self, Applied, Consent, ConvergeReport, DeployCaps, DeployError, Settled,
 };
-use gripsack_engine::env::{self, SyncCaps};
+use gripsack_engine::env::{self, Downloads, SyncCaps};
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::fetch::mirrors;
 use gripsack_engine::gc as engine_gc;
@@ -206,14 +206,16 @@ fn sync_tools<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             network: caps.network,
             state,
             workspace,
-            mirrors: &mirrors::rules(
-                plan.mirrors
-                    .iter()
-                    .map(|(from, to)| (from.as_str(), to.as_str())),
-            ),
-            limits: FetchLimits::default(),
-            time: DOWNLOAD_TIME,
             helper: caps.helper,
+            downloads: Downloads {
+                mirrors: &mirrors::rules(
+                    plan.mirrors
+                        .iter()
+                        .map(|(from, to)| (from.as_str(), to.as_str())),
+                ),
+                limits: FetchLimits::default(),
+                time: DOWNLOAD_TIME,
+            },
         };
         env::sync(resolved, &sync)
     })

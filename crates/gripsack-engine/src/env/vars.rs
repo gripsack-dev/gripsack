@@ -7,7 +7,7 @@ use crate::port::FsRead;
 use crate::session::{ResolvedPart, ResolvedVar};
 use crate::store::entry::resolve_tool_entry;
 use gripsack_manifest::model::{EnvPart, EnvValue, Map};
-use gripsack_manifest::names::VarName;
+use gripsack_manifest::names::{Glob, ToolName, VarName};
 use gripsack_manifest::resolve::ResolvedTool;
 use std::path::Path;
 
@@ -19,6 +19,12 @@ pub(crate) fn resolve_env_vars<F: FsRead>(
     state: &Path,
     workspace: &Path,
 ) -> Result<Vec<(String, ResolvedVar)>, EnvError> {
+    let at = Paths {
+        fs,
+        tools,
+        state,
+        workspace,
+    };
     let mut out = Vec::with_capacity(vars.len());
     for (name, value) in vars.iter() {
         let var = name.as_str().to_owned();
@@ -26,77 +32,86 @@ pub(crate) fn resolve_env_vars<F: FsRead>(
             EnvValue::Literal(text) => ResolvedVar::Literal(text.clone()),
             EnvValue::UnderHome(rest) => ResolvedVar::UnderHome(rest.clone()),
             EnvValue::Tool { tool, path } => {
-                let (_, full, _) =
-                    resolve_tool_entry(fs, tools, &tool.value, path.as_ref(), state, workspace)
-                        .map_err(|why| EnvError::EnvValue {
-                            var: var.clone(),
-                            why,
-                        })?;
-                ResolvedVar::Literal(full.to_string_lossy().into_owned())
+                ResolvedVar::Literal(at.entry(&var, &tool.value, path.as_ref())?)
             }
             EnvValue::List(parts) => {
                 let mut resolved_parts = Vec::with_capacity(parts.len());
-                let mut any_home = false;
                 for part in parts {
-                    match part {
-                        EnvPart::Literal(text) => {
-                            if text.contains(':') {
-                                return Err(EnvError::EnvValue {
-                                    var,
-                                    why: format!("list member `{text}` contains `:`"),
-                                });
-                            }
-                            resolved_parts.push(ResolvedPart::Literal(text.clone()));
-                        }
-                        EnvPart::UnderHome(rest) => {
-                            if rest.contains(':') {
-                                return Err(EnvError::EnvValue {
-                                    var,
-                                    why: format!("list member `~/{rest}` contains `:`"),
-                                });
-                            }
-                            any_home = true;
-                            resolved_parts.push(ResolvedPart::UnderHome(rest.clone()));
-                        }
-                        EnvPart::Tool { tool, path } => {
-                            let (_, full, _) = resolve_tool_entry(
-                                fs,
-                                tools,
-                                &tool.value,
-                                path.as_ref(),
-                                state,
-                                workspace,
-                            )
-                            .map_err(|why| EnvError::EnvValue {
-                                var: var.clone(),
-                                why,
-                            })?;
-                            let text = full.to_string_lossy().into_owned();
-                            if text.contains(':') {
-                                return Err(EnvError::EnvValue {
-                                    var,
-                                    why: format!("resolved path `{text}` contains `:`"),
-                                });
-                            }
-                            resolved_parts.push(ResolvedPart::Literal(text));
-                        }
-                    }
+                    resolved_parts.push(at.member(&var, part)?);
                 }
-                if any_home {
-                    ResolvedVar::Joined(resolved_parts)
-                } else {
-                    let joined: Vec<String> = resolved_parts
-                        .into_iter()
-                        .filter_map(|p| match p {
-                            ResolvedPart::Literal(s) => Some(s),
-                            ResolvedPart::UnderHome(_) => None,
-                        })
-                        .collect();
-                    ResolvedVar::Literal(joined.join(":"))
-                }
+                joined(resolved_parts)
             }
         };
         out.push((var, resolved));
     }
     Ok(out)
+}
+
+/// What a tool's path in a variable is resolved against.
+struct Paths<'a, F> {
+    fs: &'a F,
+    tools: &'a [ResolvedTool],
+    state: &'a Path,
+    workspace: &'a Path,
+}
+
+impl<F: FsRead> Paths<'_, F> {
+    /// The one entry of `tool`'s tree that `path` names, as text.
+    fn entry(&self, var: &str, tool: &ToolName, path: Option<&Glob>) -> Result<String, EnvError> {
+        let (_, full, _) =
+            resolve_tool_entry(self.fs, self.tools, tool, path, self.state, self.workspace)
+                .map_err(|why| EnvError::EnvValue {
+                    var: var.to_owned(),
+                    why,
+                })?;
+        Ok(full.to_string_lossy().into_owned())
+    }
+
+    /// One member of a list, which may not hold the separator.
+    fn member(&self, var: &str, part: &EnvPart) -> Result<ResolvedPart, EnvError> {
+        let refused = |why: String| EnvError::EnvValue {
+            var: var.to_owned(),
+            why,
+        };
+        match part {
+            EnvPart::Literal(text) => {
+                if text.contains(':') {
+                    return Err(refused(format!("list member `{text}` contains `:`")));
+                }
+                Ok(ResolvedPart::Literal(text.clone()))
+            }
+            EnvPart::UnderHome(rest) => {
+                if rest.contains(':') {
+                    return Err(refused(format!("list member `~/{rest}` contains `:`")));
+                }
+                Ok(ResolvedPart::UnderHome(rest.clone()))
+            }
+            EnvPart::Tool { tool, path } => {
+                let text = self.entry(var, &tool.value, path.as_ref())?;
+                if text.contains(':') {
+                    return Err(refused(format!("resolved path `{text}` contains `:`")));
+                }
+                Ok(ResolvedPart::Literal(text))
+            }
+        }
+    }
+}
+
+/// A list with a member under `HOME` is joined at launch; one without is
+/// joined now.
+fn joined(parts: Vec<ResolvedPart>) -> ResolvedVar {
+    let any_home = parts
+        .iter()
+        .any(|part| matches!(part, ResolvedPart::UnderHome(_)));
+    if any_home {
+        return ResolvedVar::Joined(parts);
+    }
+    let joined: Vec<String> = parts
+        .into_iter()
+        .filter_map(|p| match p {
+            ResolvedPart::Literal(s) => Some(s),
+            ResolvedPart::UnderHome(_) => None,
+        })
+        .collect();
+    ResolvedVar::Literal(joined.join(":"))
 }
