@@ -1,4 +1,5 @@
 import Extracted.GripsackKernel.FsPlan
+import Extracted.GripsackKernel.FsPlan.Compile
 import Extracted.GripsackKernel.FsPlan.Types
 import Kernel.Ids
 
