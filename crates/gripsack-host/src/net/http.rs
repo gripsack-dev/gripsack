@@ -31,8 +31,10 @@ use std::time::Duration;
 
 pub struct Client {
     clocks: Clocks,
-    /// The verification of every connection, loaded on first use.
-    tls: OnceLock<Arc<rustls::ClientConfig>>,
+    /// The verification of every connection, loaded on first use. None only
+    /// if the provider supports no protocol version; every request is then
+    /// refused.
+    tls: OnceLock<Option<Arc<rustls::ClientConfig>>>,
     /// The agent of requests that go straight to their host.
     direct: OnceLock<ureq::Agent>,
     /// The agent of each origin (`HOST:PORT`) that is reached through the
@@ -45,7 +47,7 @@ pub struct Client {
     /// Requests and redirects are `https` only. A unit test of the transfer
     /// path over a plain loopback socket clears it; nothing else does.
     https_only: bool,
-    cooldowns: Mutex<BTreeMap<String, request::Cooldown>>,
+    cooldowns: request::Cooldowns,
 }
 
 /// The proxy of this run: the first of these that is set.
@@ -186,7 +188,7 @@ impl Client {
             proxy,
             policy: Policy::from_env(env),
             https_only: true,
-            cooldowns: Mutex::new(Default::default()),
+            cooldowns: Default::default(),
         }
     }
 
@@ -205,8 +207,11 @@ impl Client {
         matches!(self.proxy, Proxy::Unusable) && !self.policy.bypasses(url)
     }
 
-    fn agent(&self, tunnel: Option<tls::Tunnel>) -> ureq::Agent {
-        let config = self.tls.get_or_init(|| tls_config(&self.certificates));
+    fn agent(
+        &self,
+        config: &Arc<rustls::ClientConfig>,
+        tunnel: Option<tls::Tunnel>,
+    ) -> ureq::Agent {
         let builder = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(30))
             .timeout(Duration::from_secs(600))
@@ -232,25 +237,36 @@ impl Client {
     /// that every hop is asked again whether it carries a token. A request
     /// the proxy is for goes through a tunnel to its origin and is written
     /// there as any request to an origin is, with the origin form of its
-    /// target.
-    fn request(&self, url: &str) -> ureq::Request {
+    /// target. None when there is no TLS configuration to connect with.
+    fn request(&self, url: &str) -> Option<ureq::Request> {
         let through = match &self.proxy {
             Proxy::Through(proxy) if !self.policy.bypasses(url) => {
                 authority(url).map(|authority| (authority, proxy))
             }
             Proxy::Through(_) | Proxy::None | Proxy::Unusable => None,
         };
+        let config = self
+            .tls
+            .get_or_init(|| tls_config(&self.certificates).ok())
+            .as_ref()?;
         let Some((authority, proxy)) = through else {
-            return self.direct.get_or_init(|| self.agent(None)).get(url);
+            return Some(
+                self.direct
+                    .get_or_init(|| self.agent(config, None))
+                    .get(url),
+            );
         };
         let mut tunnels = self.tunnels.lock();
         let agent = tunnels.entry(authority.clone()).or_insert_with(|| {
-            self.agent(Some(tls::Tunnel {
-                authority,
-                proxy: Arc::clone(proxy),
-            }))
+            self.agent(
+                config,
+                Some(tls::Tunnel {
+                    authority,
+                    proxy: Arc::clone(proxy),
+                }),
+            )
         });
-        agent.get(url)
+        Some(agent.get(url))
     }
 }
 
@@ -291,18 +307,17 @@ fn entry_matches(entry: &str, host: &str, port: Option<&str>) -> bool {
             .is_some_and(|prefix| prefix.ends_with('.'))
 }
 
-fn tls_config(locations: &roots::Locations) -> Arc<rustls::ClientConfig> {
+fn tls_config(locations: &roots::Locations) -> Result<Arc<rustls::ClientConfig>, rustls::Error> {
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     locations.load(&mut roots);
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = rustls::ClientConfig::builder_with_provider(provider)
         // The fixed ring provider supports Rustls's default TLS 1.2/1.3 suites.
-        .with_safe_default_protocol_versions()
-        .expect("ring provider supports the default TLS protocol versions")
+        .with_safe_default_protocol_versions()?
         .with_root_certificates(roots)
         .with_no_client_auth();
-    Arc::new(config)
+    Ok(Arc::new(config))
 }
 
 #[cfg(test)]
