@@ -8,7 +8,7 @@
 
 mod support;
 
-use gripsack_engine::env::{SyncCaps, open_state, prepare};
+use gripsack_engine::env::{Downloads, SyncCaps, open_state, prepare};
 use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::fetch::conda::prefix::{RECORD, prefix_digest};
 use gripsack_engine::fetch::conda::protocol::{self, Request};
@@ -367,9 +367,11 @@ fn sync_caps<'a>(
         network: Box::leak(Box::new(NetSettings::default())),
         state,
         workspace: Path::new(world::WORKSPACE),
-        mirrors: &[],
-        limits: FetchLimits::default(),
-        time: Duration::from_secs(60),
+        downloads: Downloads {
+            mirrors: &[],
+            limits: FetchLimits::default(),
+            time: Duration::from_secs(60),
+        },
     }
 }
 

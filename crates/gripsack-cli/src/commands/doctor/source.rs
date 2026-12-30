@@ -6,7 +6,7 @@
 use super::super::{Caps, StateLocks, Told, deploy, env};
 use crate::output::Output;
 use gripsack_engine::deploy::{generation::Generation, stage};
-use gripsack_engine::env::{State, SyncCaps, prepare};
+use gripsack_engine::env::{Downloads, State, SyncCaps, prepare};
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
 use gripsack_engine::store::{Area, Sha256, object::Sealed};
@@ -61,10 +61,12 @@ pub(super) fn candidate<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             network: caps.network,
             state,
             workspace: &found.path,
-            mirrors: &routes,
             progress: Default::default(),
-            limits: FetchLimits::default(),
-            time: Duration::from_secs(600),
+            downloads: Downloads {
+                mirrors: &routes,
+                limits: FetchLimits::default(),
+                time: Duration::from_secs(600),
+            },
         };
         return prepare::replacement(tool, &sync).map_err(|error| env::failure(&error));
     }

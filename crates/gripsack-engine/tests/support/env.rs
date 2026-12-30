@@ -5,7 +5,7 @@
 //! a `MemFs`, and the capabilities of `sync` and `run` over the fakes.
 
 use super::{Item, fetch_in, home, tarball};
-use gripsack_engine::env::{LaunchCaps, State, SyncCaps, open_state};
+use gripsack_engine::env::{Downloads, LaunchCaps, State, SyncCaps, open_state};
 use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::port::{
@@ -176,9 +176,11 @@ impl World {
             network: &self.network,
             state: &self.state,
             workspace: Path::new(WORKSPACE),
-            mirrors: &self.mirrors,
-            limits: FetchLimits::default(),
-            time: Duration::from_secs(60),
+            downloads: Downloads {
+                mirrors: &self.mirrors,
+                limits: FetchLimits::default(),
+                time: Duration::from_secs(60),
+            },
         }
     }
 

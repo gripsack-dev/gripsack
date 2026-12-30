@@ -6,7 +6,8 @@
 mod support;
 
 use gripsack_engine::env::{
-    self, EnvError, Prepared, STORE_LOCK, State, SyncCaps, host_facts, open_state, prepare,
+    self, Downloads, EnvError, Prepared, STORE_LOCK, State, SyncCaps, host_facts, open_state,
+    prepare,
 };
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::port::{
@@ -495,9 +496,11 @@ impl Machine {
             network: &NetSettings::default(),
             state: &self.state,
             workspace: Path::new(workspace),
-            mirrors: &self.mirrors,
-            limits: FetchLimits::default(),
-            time: Duration::from_secs(60),
+            downloads: Downloads {
+                mirrors: &self.mirrors,
+                limits: FetchLimits::default(),
+                time: Duration::from_secs(60),
+            },
         };
         prepare(&env, &caps)
     }

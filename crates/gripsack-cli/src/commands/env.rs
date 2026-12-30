@@ -11,7 +11,7 @@ use crate::exit::Outcome;
 use crate::output::Output;
 use crate::render;
 use gripsack_engine::env::activate::{self, HookShell, Shell};
-use gripsack_engine::env::{self, Command, EnvError, LaunchCaps, Place, SyncCaps};
+use gripsack_engine::env::{self, Command, Downloads, EnvError, LaunchCaps, Place, SyncCaps};
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
@@ -234,9 +234,11 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             network: caps.network,
             state: &state,
             workspace: &found.path,
-            mirrors: &mirrors,
-            limits: FetchLimits::default(),
-            time: DOWNLOAD_TIME,
+            downloads: Downloads {
+                mirrors: &mirrors,
+                limits: FetchLimits::default(),
+                time: DOWNLOAD_TIME,
+            },
         };
         let command = match action {
             Action::Sync => return env::sync(&environment, &sync).map(|_| ()),

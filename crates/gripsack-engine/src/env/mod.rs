@@ -248,6 +248,20 @@ fn host_facts_filtered<'a, F: FsRead>(
     }
 }
 
+/// How an object the store lacks is downloaded: through which mirrors,
+/// within which bounds and in how much time.
+#[derive(Debug, Clone, Copy)]
+pub struct Downloads<'a> {
+    /// The download mirrors a missing object is fetched through: the
+    /// current generation's, or for `apply` those of the environment it
+    /// applies (docs/spec/store.md, "Download mirrors").
+    pub mirrors: &'a [Rule],
+    /// The bounds of one download and of what it unpacks to.
+    pub limits: FetchLimits,
+    /// The time one download may take, retries included.
+    pub time: Duration,
+}
+
 /// What `sync` may use: the ports, the opened state directory, the locks of
 /// `locks/`, the bounds of one download, and where the workspace is.
 #[derive(Debug)]
@@ -275,14 +289,8 @@ pub struct SyncCaps<'a, F: Fs, N, P, L, S> {
     /// The workspace's directory, without a link in it: a `path:` tool's
     /// tree is below it.
     pub workspace: &'a Path,
-    /// The download mirrors a missing object is fetched through: the
-    /// current generation's, or for `apply` those of the environment it
-    /// applies (docs/spec/store.md, "Download mirrors").
-    pub mirrors: &'a [Rule],
-    /// The bounds of one download and of what it unpacks to.
-    pub limits: FetchLimits,
-    /// The time one download may take, retries included.
-    pub time: Duration,
+    /// How an object the store lacks is downloaded.
+    pub downloads: Downloads<'a>,
 }
 
 /// What `run` and `shell` may use beyond `sync`: the locks whose files are

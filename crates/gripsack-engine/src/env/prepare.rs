@@ -212,7 +212,7 @@ fn checkout_sealed<F: Fs, N, P, L, S: Spawn>(
     };
     // The checkout goes through the mirrors like a download; the tree it
     // must seal to is the lock's.
-    let via = mirrors::via(caps.mirrors, url);
+    let via = mirrors::via(caps.downloads.mirrors, url);
     let git = Git::new(
         caps.spawn,
         caps.host,
@@ -224,7 +224,7 @@ fn checkout_sealed<F: Fs, N, P, L, S: Spawn>(
             caps.fs,
             caps.state.home(),
             caps.state.path(),
-            &mirrors::routed(caps.mirrors, url),
+            &mirrors::routed(caps.downloads.mirrors, url),
             rev,
         )
         .map_err(|error| match error {
@@ -246,16 +246,16 @@ pub fn replacement<F: Fs, N: Net, P: Spool, L, S: Spawn>(
     tool: &ResolvedTool,
     caps: &SyncCaps<'_, F, N, P, L, S>,
 ) -> Result<Option<object::Sealed<F::Dir>>, EnvError> {
-    match bring(tool, caps.mirrors)? {
+    match bring(tool, caps.downloads.mirrors)? {
         Bring::Download(request, strip, tree, host) => {
             let fetch = FetchCaps {
                 fs: caps.fs,
                 net: caps.net,
                 spool: caps.spool,
                 home: caps.state.home(),
-                limits: caps.limits,
-                time: caps.time,
-                mirrors: caps.mirrors,
+                limits: caps.downloads.limits,
+                time: caps.downloads.time,
+                mirrors: caps.downloads.mirrors,
             };
             crate::fetch::fresh_tree(
                 &request,
@@ -282,9 +282,9 @@ pub fn replacement<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                 net: caps.net,
                 spool: caps.spool,
                 home: caps.state.home(),
-                limits: caps.limits,
-                time: caps.time,
-                mirrors: caps.mirrors,
+                limits: caps.downloads.limits,
+                time: caps.downloads.time,
+                mirrors: caps.downloads.mirrors,
             };
             crate::fetch::parts::fresh_parts(
                 &parts,
@@ -317,9 +317,9 @@ pub fn replacement<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                     net: caps.net,
                     spool: caps.spool,
                     home: caps.state.home(),
-                    limits: caps.limits,
-                    time: caps.time,
-                    mirrors: caps.mirrors,
+                    limits: caps.downloads.limits,
+                    time: caps.downloads.time,
+                    mirrors: caps.downloads.mirrors,
                 },
                 helper: caps.helper,
                 host: caps.host,
@@ -651,15 +651,15 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
         net: caps.net,
         spool: caps.spool,
         home: caps.state.home(),
-        limits: caps.limits,
-        time: caps.time,
-        mirrors: caps.mirrors,
+        limits: caps.downloads.limits,
+        time: caps.downloads.time,
+        mirrors: caps.downloads.mirrors,
     };
     // Every refusal that needs no network comes before the first request.
     let plan = env
         .tools
         .iter()
-        .map(|tool| bring(tool, caps.mirrors).map(|bring| (tool, bring)))
+        .map(|tool| bring(tool, caps.downloads.mirrors).map(|bring| (tool, bring)))
         .collect::<Result<Vec<_>, _>>()?;
     let mut objects = Vec::new();
     prefetch::visit(&plan, &fetch_caps, caps.progress, |tool, bring, pending| {
@@ -727,9 +727,9 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                         net: caps.net,
                         spool: caps.spool,
                         home: caps.state.home(),
-                        limits: caps.limits,
-                        time: caps.time,
-                        mirrors: caps.mirrors,
+                        limits: caps.downloads.limits,
+                        time: caps.downloads.time,
+                        mirrors: caps.downloads.mirrors,
                     },
                     helper: caps.helper,
                     host: caps.host,
