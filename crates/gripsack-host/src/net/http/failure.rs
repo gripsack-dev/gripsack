@@ -88,13 +88,14 @@ impl HttpFailure {
         kind: HttpFailureKind,
         budget: &RequestBudget,
         stop: RetryStopReason,
+        now: Instant,
     ) -> Self {
         Self {
             url: safe_url(url),
             effective_url: None,
             kind,
             attempts: budget.attempts(),
-            elapsed: Instant::now().saturating_duration_since(budget.started()),
+            elapsed: now.saturating_duration_since(budget.started()),
             waited: budget.waited(),
             stop,
             server_wait: None,
@@ -303,13 +304,16 @@ mod tests {
     fn failure_locations_redact_credentials_and_queries() {
         let now = Instant::now();
         let mut budget = RequestBudget::new(now).unwrap();
-        budget.begin(now).unwrap();
+        budget
+            .begin(now, crate::authority::authority().clocks().monotonic)
+            .unwrap();
         let url = "https://user:PRIVATE-CANARY@api.github.com/repos/a/b?secret=PRIVATE-CANARY";
         let quota = HttpFailure::new(
             url,
             HttpFailureKind::RateLimited(403),
             &budget,
             RetryStopReason::WaitBudget,
+            now,
         );
         let text = quota.to_string();
         assert!(!text.contains("PRIVATE-CANARY"));
@@ -320,12 +324,15 @@ mod tests {
     fn a_failure_names_the_variable_of_the_token_it_carried() {
         let now = Instant::now();
         let mut budget = RequestBudget::new(now).unwrap();
-        budget.begin(now).unwrap();
+        budget
+            .begin(now, crate::authority::authority().clocks().monotonic)
+            .unwrap();
         let mut failure = HttpFailure::new(
             "https://ghe.corp.example/api/v3/repos/o/r/releases",
             HttpFailureKind::Status(401),
             &budget,
             RetryStopReason::NonRetryable,
+            now,
         );
         assert!(failure.to_string().contains("GH_ENTERPRISE_TOKEN supplies"));
         failure.token = Some("GH_ENTERPRISE_TOKEN");

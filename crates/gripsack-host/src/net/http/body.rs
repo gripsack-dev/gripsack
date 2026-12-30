@@ -3,6 +3,7 @@
 use super::failure::{HttpFailureKind, io_kind};
 use std::io::{self, Read};
 use std::time::Instant;
+use tauten::cap::MonotonicClock;
 
 #[derive(Debug, thiserror::Error)]
 #[error("HTTP response read failed: {kind}")]
@@ -27,6 +28,7 @@ pub(super) struct ResponseReader<'a> {
     pub inner: Box<dyn Read>,
     pub budget: &'a mut TransferBudget,
     pub deadline: Instant,
+    pub clock: MonotonicClock,
     pub expected_remaining: Option<u64>,
 }
 
@@ -55,7 +57,7 @@ impl Read for ResponseReader<'_> {
         if buffer.is_empty() {
             return Ok(0);
         }
-        if Instant::now() >= self.deadline {
+        if self.clock.now() >= self.deadline {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 BodyReadFailure {
@@ -113,6 +115,7 @@ mod tests {
             inner: Box::new(io::Cursor::new(b"abc")),
             budget: &mut budget,
             deadline,
+            clock: crate::authority::authority().clocks().monotonic,
             expected_remaining: Some(3),
         };
         let mut bytes = Vec::new();
@@ -122,6 +125,7 @@ mod tests {
             inner: Box::new(io::Cursor::new(b"xy")),
             budget: &mut budget,
             deadline,
+            clock: crate::authority::authority().clocks().monotonic,
             expected_remaining: Some(2),
         };
         let error = second.read_to_end(&mut Vec::new()).unwrap_err();

@@ -58,8 +58,12 @@ fn content_length(response: &ureq::Response) -> Option<u64> {
         .header("content-length")
         .and_then(|value| value.parse().ok())
 }
-fn delay_from_headers(response: &ureq::Response, primary: bool, limited: bool) -> ServerDelay {
-    let now = SystemTime::now();
+fn delay_from_headers(
+    response: &ureq::Response,
+    primary: bool,
+    limited: bool,
+    now: SystemTime,
+) -> ServerDelay {
     let mut wait = None;
     if let Some(value) = response.header("retry-after") {
         wait = match value.trim().parse::<u64>() {
@@ -115,6 +119,10 @@ impl<'a> Asked<'a> {
 }
 
 impl Client {
+    pub(super) fn now(&self) -> Instant {
+        self.clocks.monotonic.now()
+    }
+
     fn cooldown(&self, url: &str, deadline: Instant) -> Result<Option<Cooldown>, RetryRefusal> {
         let Some((host, _)) = super::host_port(url) else {
             return Ok(None);
@@ -126,7 +134,7 @@ impl Client {
         let Some(cooldown) = hosts.get(&host).copied() else {
             return Ok(None);
         };
-        if cooldown.until.is_some_and(|until| until <= Instant::now()) {
+        if cooldown.until.is_some_and(|until| until <= self.now()) {
             hosts.remove(&host);
             return Ok(None);
         }
@@ -190,7 +198,7 @@ impl Client {
             token,
             deadline,
             limit,
-            Instant::now(),
+            self.now(),
             consume,
         )
     }
@@ -215,7 +223,7 @@ impl Client {
             token,
             deadline,
             limit,
-            Instant::now(),
+            self.now(),
             consume,
         )
     }
@@ -241,7 +249,7 @@ impl Client {
                     Ok(None) => {}
                 }
             }
-            let remaining = deadline.saturating_duration_since(Instant::now());
+            let remaining = deadline.saturating_duration_since(self.now());
             if remaining.is_zero() {
                 return Answer::Redirect(HttpFailureKind::Timeout, Some(safe_url(&url)));
             }
@@ -262,10 +270,10 @@ impl Client {
                 Err(ureq::Error::Transport(error)) => return Answer::Transport(Box::new(error)),
             };
             let status = response.status();
-            let observed = Instant::now();
+            let observed = self.now();
             let primary = response.header("x-ratelimit-remaining") == Some("0");
             let delay = if primary || status == 429 || response.header("retry-after").is_some() {
-                delay_from_headers(&response, primary, status == 429)
+                delay_from_headers(&response, primary, status == 429, self.clocks.wall.now())
             } else {
                 ServerDelay::None
             };
@@ -323,8 +331,9 @@ impl Client {
         let safe = safe_url(url);
         let mut budget = RequestBudget::until(started, deadline)?;
         let mut transfer = TransferBudget::new(limit);
-        let failure =
-            |kind, budget: &RequestBudget, stop| HttpFailure::new(url, kind, budget, stop);
+        let failure = |kind, budget: &RequestBudget, stop| {
+            HttpFailure::new(url, kind, budget, stop, self.now())
+        };
         let admission_failure = |budget: &RequestBudget, stop: RetryStopReason| -> FetchError {
             if stop == RetryStopReason::ProtocolOrder {
                 io::Error::new(io::ErrorKind::InvalidData, stop.to_string()).into()
@@ -354,13 +363,14 @@ impl Client {
                 let mut error = failure(cooldown.kind, &budget, stop);
                 error.server_wait = cooldown
                     .until
-                    .map(|end| end.saturating_duration_since(Instant::now()));
+                    .map(|end| end.saturating_duration_since(self.now()));
                 return Err(error.into());
             }
             let remaining = budget
-                .begin(Instant::now())
+                .begin(self.now(), self.clocks.monotonic)
                 .map_err(|stop| admission_failure(&budget, stop))?;
-            let attempt_deadline = Instant::now()
+            let attempt_deadline = self
+                .now()
                 .checked_add(remaining)
                 .map_or(budget.deadline(), |end| end.min(budget.deadline()));
             let mut detail = None;
@@ -391,12 +401,13 @@ impl Client {
                             inner: response.into_reader(),
                             budget: &mut transfer,
                             deadline: budget.deadline(),
+                            clock: self.clocks.monotonic,
                             expected_remaining,
                         };
                         match consume(&mut reader) {
                             Ok(value) => {
                                 budget
-                                    .complete(Instant::now())
+                                    .complete(self.now())
                                     .map_err(|stop| admission_failure(&budget, stop))?;
                                 return Ok(value);
                             }
@@ -428,6 +439,7 @@ impl Client {
                         inner: response.into_reader(),
                         budget: &mut transfer,
                         deadline: budget.deadline(),
+                        clock: self.clocks.monotonic,
                         expected_remaining,
                     };
                     // Only classification is retained; never echo response bodies or header values.
@@ -460,9 +472,9 @@ impl Client {
                         delay
                     };
                     let delay = match delay {
-                        ServerDelay::Minimum(wait) => {
-                            ServerDelay::Minimum(wait.saturating_sub(headers_at.elapsed()))
-                        }
+                        ServerDelay::Minimum(wait) => ServerDelay::Minimum(
+                            wait.saturating_sub(self.now().saturating_duration_since(headers_at)),
+                        ),
                         ServerDelay::None => ServerDelay::None,
                         ServerDelay::Unknown => ServerDelay::Unknown,
                     };
@@ -490,7 +502,7 @@ impl Client {
                     error.effective_url = Some(effective);
                     error.server_wait = cooldown
                         .until
-                        .map(|end| end.saturating_duration_since(Instant::now()));
+                        .map(|end| end.saturating_duration_since(self.now()));
                     return Err(error.into());
                 }
                 Answer::Redirect(kind, effective) => (kind, effective, ServerDelay::None),
@@ -504,7 +516,7 @@ impl Client {
                     budget.stop(super::retry_budget::RetryRefusal::UnknownServerDelay),
                 )
             } else {
-                budget.decide(Instant::now(), failure_kind, server_wait)
+                budget.decide(self.now(), failure_kind, server_wait)
             };
             match decision {
                 RetryDecision::RetryAfter(wait) if transfer.remaining != 0 => {
@@ -539,7 +551,8 @@ mod tests {
     use std::net::TcpListener;
 
     fn loopback_client() -> Client {
-        let mut client = Client::from_env(&NetEnv::default());
+        let mut client =
+            Client::from_env(crate::authority::authority().clocks(), &NetEnv::default());
         client.https_only = false;
         client
     }

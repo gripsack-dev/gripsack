@@ -53,7 +53,13 @@ impl Fixture {
             ..Limits::default()
         };
         let deadline = Instant::now() + Duration::from_secs(20);
-        let spawn = HelperSpawn::select(&path, expected, limits, deadline)?;
+        let spawn = HelperSpawn::select(
+            &crate::authority::authority().processes(),
+            &path,
+            expected,
+            limits,
+            deadline,
+        )?;
         Ok(Self { directory, spawn })
     }
 

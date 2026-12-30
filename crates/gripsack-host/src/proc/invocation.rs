@@ -10,12 +10,8 @@ use std::{
     ffi::OsStr,
     fs::File,
     io,
-    os::{
-        fd::AsRawFd,
-        unix::{fs::OpenOptionsExt, process::CommandExt},
-    },
+    os::{fd::AsRawFd, unix::process::CommandExt},
     path::Path,
-    process::Command,
     time::Instant,
 };
 
@@ -34,7 +30,7 @@ impl<'a> Invocation<'a> {
         directory: &Path,
         limits: Limits,
     ) -> io::Result<Self> {
-        let now = Instant::now();
+        let now = program.processes.clock.now();
         let deadline = now.checked_add(limits.timeout).ok_or_else(|| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -56,11 +52,7 @@ impl<'a> Invocation<'a> {
                 "native working directory must be absolute",
             ));
         }
-        let directory = std::fs::canonicalize(directory)?;
-        let directory = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC | libc::O_NOFOLLOW)
-            .open(directory)?;
+        let directory = program.processes.root.directory(directory)?;
         let directory = super::descriptors::retain_above_stdio(directory)?;
         Ok(Self {
             program,
@@ -82,7 +74,11 @@ impl<'a> Invocation<'a> {
     ) -> io::Result<Outcome> {
         let payload =
             super::exec_payload::ExecPayload::new(self.program, arguments, self.environment)?;
-        let mut command = Command::new(&self.program.executable.path);
+        let mut command = self
+            .program
+            .processes
+            .programs
+            .command(self.program.executable.path.as_os_str());
         command.env_clear();
         let descriptors = DescriptorPolicy::admit()?;
         let directory = self.directory.as_raw_fd();
@@ -109,6 +105,7 @@ impl<'a> Invocation<'a> {
             input,
             limits,
             super::OutputMode::Raw,
+            self.program.processes.clock,
             on_bytes,
         )
     }
@@ -120,7 +117,11 @@ impl<'a> Invocation<'a> {
     pub fn spawn_session(&self, arguments: &[&OsStr]) -> io::Result<std::process::Child> {
         let payload =
             super::exec_payload::ExecPayload::new(self.program, arguments, self.environment)?;
-        let mut command = Command::new(&self.program.executable.path);
+        let mut command = self
+            .program
+            .processes
+            .programs
+            .command(self.program.executable.path.as_os_str());
         command
             .env_clear()
             .stdin(std::process::Stdio::piped())

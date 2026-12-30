@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 fn main() {
+    let authority = gripsack_fuzz::Authority::acquire();
     let mut args = std::env::args().skip(1);
     let target = args.next().expect("target");
     let root = PathBuf::from(args.next().expect("corpus directory"));
@@ -20,6 +21,6 @@ fn main() {
         assert!(meta.len() <= gripsack_fuzz::MAX_INPUT as u64);
         let bytes = std::fs::read(&path).unwrap();
         eprintln!("replay {target}: {}", path.display());
-        gripsack_fuzz::dispatch(&target, &bytes);
+        gripsack_fuzz::dispatch(&authority, &target, &bytes);
     }
 }

@@ -5,6 +5,7 @@
 //! launch's variables set over the environment of this process.
 
 use super::{Control, Limits, StopReason};
+use crate::authority::Processes;
 use gripsack_engine::port::{Launch, Spawn, Status};
 use std::convert::Infallible;
 use std::io;
@@ -12,21 +13,28 @@ use std::os::unix::process::CommandExt;
 use std::process::Command;
 
 /// Starts programs on this machine. `run` stops one that exceeds `limits`.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone)]
 pub struct RealSpawn {
-    pub limits: Limits,
+    processes: Processes,
+    limits: Limits,
+}
+
+impl RealSpawn {
+    pub fn new(processes: Processes, limits: Limits) -> Self {
+        Self { processes, limits }
+    }
 }
 
 /// The launch as a command that inherits the environment of this process,
 /// with the launch's variables set over it.
-fn command(launch: &Launch) -> io::Result<Command> {
+fn command(processes: &Processes, launch: &Launch) -> io::Result<Command> {
     if !launch.dir.is_absolute() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "a launch needs an absolute directory",
         ));
     }
-    let mut command = Command::new(&launch.program);
+    let mut command = processes.programs.command(&launch.program);
     command
         .args(&launch.args)
         .envs(launch.env.iter().map(|(name, value)| (name, value)))
@@ -36,16 +44,22 @@ fn command(launch: &Launch) -> io::Result<Command> {
 
 impl Spawn for RealSpawn {
     fn run(&self, launch: &Launch) -> io::Result<Status> {
-        let mut command = command(launch)?;
+        let mut command = command(&self.processes, launch)?;
         // Nothing is inherited: the launch is the whole environment.
         command
             .env_clear()
             .envs(launch.env.iter().map(|(name, value)| (name, value)));
         let mut stdout = Vec::new();
-        let outcome = super::run_raw(&mut command, &launch.input, self.limits, |bytes| {
-            stdout.extend_from_slice(bytes);
-            Control::Continue
-        })?;
+        let outcome = super::run_raw(
+            &mut command,
+            &launch.input,
+            self.limits,
+            self.processes.clock,
+            |bytes| {
+                stdout.extend_from_slice(bytes);
+                Control::Continue
+            },
+        )?;
         match outcome.reason {
             StopReason::Exited => Ok(Status {
                 code: outcome.status.and_then(|status| status.code()),
@@ -62,6 +76,6 @@ impl Spawn for RealSpawn {
     }
 
     fn exec(&self, launch: &Launch) -> io::Result<Infallible> {
-        Err(command(launch)?.exec())
+        Err(command(&self.processes, launch)?.exec())
     }
 }

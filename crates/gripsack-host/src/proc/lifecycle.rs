@@ -7,6 +7,7 @@ use crate::proc::budget::{
 use std::io;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, ExitStatus};
 use std::time::{Duration, Instant};
+use tauten::cap::MonotonicClock;
 
 pub(super) struct ChildPipes {
     pub stdin: Option<ChildStdin>,
@@ -24,10 +25,10 @@ pub(super) struct Guard {
 }
 
 impl Guard {
-    pub fn new(mut child: Child, deadline: Instant) -> (Self, ChildPipes) {
+    pub fn new(mut child: Child, deadline: Instant, clock: MonotonicClock) -> (Self, ChildPipes) {
         let guard = Self {
             pid: child.id() as libc::pid_t,
-            deadline: super::OperationDeadline::at(deadline),
+            deadline: super::OperationDeadline::at(deadline, clock),
             state: ChildLifecycle::new(),
             signal_error: None,
         };
@@ -223,7 +224,8 @@ mod tests {
             .spawn()
             .unwrap();
         let end = Instant::now() + Duration::from_secs(2);
-        let (mut guard, _pipes) = Guard::new(child, end);
+        let (mut guard, _pipes) =
+            Guard::new(child, end, crate::authority::authority().clocks().monotonic);
         while !guard.observe().unwrap() {
             assert!(Instant::now() < end, "child did not exit");
             std::thread::yield_now();

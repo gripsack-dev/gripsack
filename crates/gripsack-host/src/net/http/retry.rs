@@ -5,6 +5,7 @@ use super::failure::HttpFailureKind;
 use super::retry_budget as policy;
 use std::io;
 use std::time::{Duration, Instant};
+use tauten::cap::MonotonicClock;
 
 pub(crate) const OPERATION_TIMEOUT: Duration =
     Duration::from_nanos(policy::OPERATION_NANOSECONDS as u64);
@@ -91,7 +92,11 @@ impl RequestBudget {
         Duration::from_nanos(self.state.waited_nanoseconds())
     }
 
-    pub fn begin(&mut self, mut now: Instant) -> Result<Duration, RetryStopReason> {
+    pub fn begin(
+        &mut self,
+        mut now: Instant,
+        clock: MonotonicClock,
+    ) -> Result<Duration, RetryStopReason> {
         loop {
             if now >= self.deadline {
                 return Err(self.stop(policy::RetryRefusal::Deadline));
@@ -108,7 +113,7 @@ impl RequestBudget {
                         return Err(self.stop(policy::RetryRefusal::Deadline));
                     }
                     std::thread::sleep(Duration::from_nanos(nanoseconds));
-                    now = Instant::now();
+                    now = clock.now();
                 }
                 policy::AttemptAdmission::Stop(reason) => return Err(reason.into()),
             }
@@ -157,12 +162,16 @@ impl RequestBudget {
 mod tests {
     use super::*;
 
+    fn clock() -> MonotonicClock {
+        crate::authority::authority().clocks().monotonic
+    }
+
     #[test]
     fn caller_deadline_bounds_attempt_completion_and_retry_wait() {
         let now = Instant::now();
         let end = now + Duration::from_millis(1);
         let mut budget = RequestBudget::until(now, end).unwrap();
-        assert_eq!(budget.begin(now), Ok(Duration::from_millis(1)));
+        assert_eq!(budget.begin(now, clock()), Ok(Duration::from_millis(1)));
         assert_eq!(
             budget.decide(
                 now,
@@ -172,10 +181,10 @@ mod tests {
             RetryDecision::Stop(RetryStopReason::Deadline),
         );
         let mut budget = RequestBudget::until(now, end).unwrap();
-        budget.begin(now).unwrap();
+        budget.begin(now, clock()).unwrap();
         assert_eq!(budget.complete(end), Err(RetryStopReason::Deadline));
         let mut expired = RequestBudget::until(now, now).unwrap();
-        assert_eq!(expired.begin(now), Err(RetryStopReason::Deadline));
+        assert_eq!(expired.begin(now, clock()), Err(RetryStopReason::Deadline));
         let extended = RequestBudget::until(now, now + OPERATION_TIMEOUT * 2).unwrap();
         assert_eq!(extended.deadline(), now + OPERATION_TIMEOUT);
     }
@@ -185,7 +194,7 @@ mod tests {
         let started = Instant::now();
         let mut budget = RequestBudget::new(started).unwrap();
         assert_eq!(
-            budget.begin(started + OPERATION_TIMEOUT),
+            budget.begin(started + OPERATION_TIMEOUT, clock()),
             Err(RetryStopReason::Deadline),
             "expired_http_attempt_admitted",
         );
@@ -197,7 +206,7 @@ mod tests {
         let original_deadline = budget.deadline();
         let mut now = start;
         for attempt in 1..=3 {
-            budget.begin(now).unwrap();
+            budget.begin(now, clock()).unwrap();
             assert_eq!(budget.attempts(), attempt);
             match budget.decide(now, HttpFailureKind::Status(500), None) {
                 RetryDecision::RetryAfter(delay) => {
@@ -210,7 +219,10 @@ mod tests {
             }
             assert_eq!(budget.deadline(), original_deadline);
         }
-        assert_eq!(budget.begin(now), Err(RetryStopReason::AttemptLimit));
+        assert_eq!(
+            budget.begin(now, clock()),
+            Err(RetryStopReason::AttemptLimit)
+        );
     }
     #[test]
     fn terminal_classes_and_upstream_cooldowns_never_get_fast_replays() {
@@ -223,17 +235,20 @@ mod tests {
             HttpFailureKind::LoginPage,
         ] {
             let mut budget = RequestBudget::new(now).unwrap();
-            budget.begin(now).unwrap();
+            budget.begin(now, clock()).unwrap();
             assert_eq!(
                 budget.decide(now, kind, None),
                 RetryDecision::Stop(RetryStopReason::NonRetryable),
                 "nonretryable_http_failure_replayed",
             );
             assert_eq!(budget.complete(now), Err(RetryStopReason::NonRetryable));
-            assert_eq!(budget.begin(now), Err(RetryStopReason::NonRetryable));
+            assert_eq!(
+                budget.begin(now, clock()),
+                Err(RetryStopReason::NonRetryable)
+            );
         }
         let mut budget = RequestBudget::new(now).unwrap();
-        budget.begin(now).unwrap();
+        budget.begin(now, clock()).unwrap();
         assert_eq!(
             budget.decide(
                 now,
@@ -243,13 +258,13 @@ mod tests {
             RetryDecision::Stop(RetryStopReason::WaitBudget)
         );
         let mut budget = RequestBudget::new(now).unwrap();
-        budget.begin(now).unwrap();
+        budget.begin(now, clock()).unwrap();
         assert_eq!(
             budget.decide(budget.deadline(), HttpFailureKind::Timeout, None),
             RetryDecision::Stop(RetryStopReason::Deadline)
         );
         let mut budget = RequestBudget::new(now).unwrap();
-        budget.begin(now).unwrap();
+        budget.begin(now, clock()).unwrap();
         assert_eq!(
             budget.decide(
                 now,

@@ -39,7 +39,7 @@ impl NetEnv {
     /// The variables of this process that the network consults, and no
     /// other: not `HTTP_PROXY` (nothing but `https` is requested) and not
     /// another tool's certificate variable.
-    pub fn capture() -> Self {
+    pub fn capture(environment: &crate::authority::Environment) -> Self {
         const NAMES: &[&str] = &[
             "HTTPS_PROXY",
             "https_proxy",
@@ -58,7 +58,7 @@ impl NetEnv {
         Self::from_pairs(
             NAMES
                 .iter()
-                .filter_map(|name| Some((name.to_string(), std::env::var_os(name)?))),
+                .filter_map(|name| Some(((*name).to_owned(), environment.var(name)?.to_owned()))),
         )
     }
 

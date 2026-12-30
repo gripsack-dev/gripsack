@@ -37,6 +37,7 @@ fn blocked_input_does_not_block_response_or_deadline() {
         &mut command("printf 'ready\n'; exec sleep 60"),
         &vec![b'x'; 512 * 1024],
         limits(),
+        clock(),
         |line| {
             assert_eq!(line, b"ready");
             seen += 1;
@@ -127,7 +128,7 @@ fn response_does_not_disable_any_output_bound() {
         ),
     ] {
         let mut calls = 0;
-        let o = run(&mut command(body), b"", l, |line| {
+        let o = run(&mut command(body), b"", l, clock(), |line| {
             calls += 1;
             assert_eq!(line, b"ok");
             Control::Response
@@ -152,6 +153,7 @@ fn response_still_sends_input_and_preserves_exit_failure() {
         &mut command("printf 'ok\n'; cat >/dev/null; printf 'ignored\n'; exit 7"),
         &vec![b'x'; 512 * 1024],
         pressure_limits(),
+        clock(),
         |_| {
             calls += 1;
             Control::Response

@@ -64,7 +64,7 @@ COPY fuzz ./fuzz
 # (pure-ring effect budgets, inward component boundaries, JoinHandle drops,
 # panicking extern "C" exports) and runs `tests/tauten-planted/` to prove the
 # gate is live. Pinned by immutable GHCR image digest.
-FROM ghcr.io/tauten-dev/tauten-cli:v2.1.0@sha256:a6a3daf452f8e26ce4d323792e63f1aecc484655de4be3d53eea018b6a6d11e7 AS tauten
+FROM ghcr.io/tauten-dev/tauten-cli:v2.2.0@sha256:924efb29c25c1a576a4d532338af7502326fa995dd371a36b12a1318448170d6 AS tauten
 WORKDIR /app
 COPY scripts/touch_changed.sh /usr/local/bin/touch-changed
 RUN chmod +x /usr/local/bin/touch-changed
@@ -73,15 +73,15 @@ COPY crates ./crates
 COPY fuzz ./fuzz
 COPY tests/tauten-planted ./tests/tauten-planted
 RUN --mount=type=cache,id=gripsack-tauten-cargo-registry,target=/root/.cargo/registry \
-    --mount=type=cache,id=gripsack-tauten-v2-1-target,target=/app/target/tauten-v2-1,sharing=locked \
-    touch-changed --prepare /app/target/tauten-v2-1/.src-hashes \
+    --mount=type=cache,id=gripsack-tauten-v2-2-target,target=/app/target/tauten-v2-2,sharing=locked \
+    touch-changed --prepare /app/target/tauten-v2-2/.src-hashes \
         --trigger Cargo.toml --trigger Cargo.lock --trigger tauten.v2.toml --trigger tauten-persisted.lock --trigger tauten-modules-ratchet.toml --trigger tauten-structure-ratchet.toml \
         -- crates fuzz \
-    && cargo-tauten check --target-dir /app/target/tauten-v2-1 \
-    && touch-changed --commit /app/target/tauten-v2-1/.src-hashes \
+    && cargo-tauten check --target-dir /app/target/tauten-v2-2 \
+    && touch-changed --commit /app/target/tauten-v2-2/.src-hashes \
     && touch /tmp/tauten-ok
-RUN --mount=type=cache,id=gripsack-tauten-planted-v2-1-target,target=/app/target/tauten-planted-v2-1,sharing=locked \
-    sh -c 'cd /app/tests/tauten-planted && touch-changed --prepare /app/target/tauten-planted-v2-1/.src-hashes -- . && status=0; cargo-tauten check --json --target-dir /app/target/tauten-planted-v2-1 > /tmp/planted.json || status=$?; touch-changed --commit /app/target/tauten-planted-v2-1/.src-hashes; printf "%s\n" "$status" > /tmp/planted.status'
+RUN --mount=type=cache,id=gripsack-tauten-planted-v2-2-target,target=/app/target/tauten-planted-v2-2,sharing=locked \
+    sh -c 'cd /app/tests/tauten-planted && touch-changed --prepare /app/target/tauten-planted-v2-2/.src-hashes -- . && status=0; cargo-tauten check --json --target-dir /app/target/tauten-planted-v2-2 > /tmp/planted.json || status=$?; touch-changed --commit /app/target/tauten-planted-v2-2/.src-hashes; printf "%s\n" "$status" > /tmp/planted.status'
 
 # Cargo fingerprints local crates by source mtime. The target directories are
 # shared cache mounts (plan/0057 D1) and BuildKit reuses COPY layers with their

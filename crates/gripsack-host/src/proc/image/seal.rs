@@ -6,6 +6,7 @@ use std::{
     io,
     time::{Duration, Instant},
 };
+use tauten::cap::MonotonicClock;
 
 const REQUIRED: SealFlags = SealFlags::WRITE
     .union(SealFlags::GROW)
@@ -15,14 +16,15 @@ const REQUIRED: SealFlags = SealFlags::WRITE
 pub(super) fn executable(
     file: &File,
     deadline: Instant,
+    clock: MonotonicClock,
     mut wait: impl FnMut(Duration),
 ) -> io::Result<()> {
     // Linux can report EBUSY even without writable mappings: a temporary
     // reference to a shmem page can outlive the kernel's F_SEAL_WRITE scan.
     let mut retries = 3;
-    while Instant::now() < deadline {
+    while clock.now() < deadline {
         let result = fcntl_add_seals(file, REQUIRED);
-        let remaining = deadline.saturating_duration_since(Instant::now());
+        let remaining = deadline.saturating_duration_since(clock.now());
         if remaining.is_zero() {
             break;
         }
@@ -43,6 +45,10 @@ mod tests {
     use super::*;
     use rustix::fs::{MemfdFlags, fcntl_get_seals, memfd_create};
     use std::{io::Write, os::fd::AsRawFd};
+
+    fn clock() -> MonotonicClock {
+        crate::authority::authority().clocks().monotonic
+    }
 
     fn pinned_image() -> (File, io::PipeReader) {
         let mut file = File::from(memfd_create(c"test-image", MemfdFlags::ALLOW_SEALING).unwrap());
@@ -69,9 +75,14 @@ mod tests {
     fn released_read_pin_allows_only_the_fully_sealed_image() {
         let (mut file, reader) = pinned_image();
         let mut pin = Some(reader);
-        executable(&file, Instant::now() + Duration::from_secs(10), |_| {
-            drop(pin.take());
-        })
+        executable(
+            &file,
+            Instant::now() + Duration::from_secs(10),
+            clock(),
+            |_| {
+                drop(pin.take());
+            },
+        )
         .unwrap();
         assert!(pin.is_none());
         assert!(fcntl_get_seals(&file).unwrap().contains(REQUIRED));
@@ -85,7 +96,13 @@ mod tests {
     fn persistent_read_pin_refuses_without_partial_seals() {
         let (file, _pin) = pinned_image();
         let before = fcntl_get_seals(&file).unwrap();
-        let err = executable(&file, Instant::now() + Duration::from_secs(10), |_| {}).unwrap_err();
+        let err = executable(
+            &file,
+            Instant::now() + Duration::from_secs(10),
+            clock(),
+            |_| {},
+        )
+        .unwrap_err();
         assert_eq!(err.raw_os_error(), Some(libc::EBUSY));
         assert_eq!(fcntl_get_seals(&file).unwrap(), before);
     }
@@ -95,7 +112,7 @@ mod tests {
         let (file, pin) = pinned_image();
         drop(pin);
         let before = fcntl_get_seals(&file).unwrap();
-        let err = executable(&file, Instant::now(), |_| {}).unwrap_err();
+        let err = executable(&file, Instant::now(), clock(), |_| {}).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
         assert_eq!(fcntl_get_seals(&file).unwrap(), before);
     }

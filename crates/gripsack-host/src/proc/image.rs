@@ -6,6 +6,8 @@
 #[cfg(target_os = "linux")]
 mod seal;
 use super::Sha256Digest;
+use crate::authority::Processes;
+use rustix::fs::{FileType, Mode, OFlags};
 use sha2::{Digest, Sha256};
 #[cfg(target_os = "linux")]
 use std::os::fd::{AsRawFd, FromRawFd, RawFd};
@@ -13,7 +15,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Read, Write},
-    os::unix::fs::{FileExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::FileExt,
     path::{Path, PathBuf},
 };
 
@@ -26,22 +28,23 @@ pub(crate) struct Image {
 
 impl Image {
     fn copy(
+        processes: &Processes,
         source: &Path,
         expected: Option<Sha256Digest>,
         deadline: std::time::Instant,
     ) -> io::Result<Self> {
-        let mut input = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
-            .open(source)?;
-        let metadata = input.metadata()?;
-        if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
+        let mut input =
+            processes
+                .root
+                .open(source, OFlags::RDONLY | OFlags::NOFOLLOW, Mode::empty())?;
+        let metadata = rustix::fs::fstat(&input)?;
+        if !FileType::from_raw_mode(metadata.st_mode).is_file() || metadata.st_mode & 0o111 == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::PermissionDenied,
                 "selected native executable is not an executable regular file",
             ));
         }
-        if metadata.len() > EXECUTABLE_BYTES {
+        if u64::try_from(metadata.st_size).map_or(true, |size| size > EXECUTABLE_BYTES) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "native executable exceeds its admission budget",
@@ -80,7 +83,7 @@ impl Image {
         let mut buffer = [0; 32 * 1024];
         let mut total = 0_u64;
         loop {
-            if std::time::Instant::now() >= deadline {
+            if processes.clock.now() >= deadline {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "native image admission deadline expired",
@@ -113,9 +116,9 @@ impl Image {
                 "selected executable bytes no longer match their approved digest",
             ));
         }
-        output.set_permissions(std::fs::Permissions::from_mode(0o500))?;
+        rustix::fs::fchmod(&output, Mode::RUSR | Mode::XUSR)?;
         #[cfg(target_os = "linux")]
-        seal::executable(&output, deadline, std::thread::sleep)?;
+        seal::executable(&output, deadline, processes.clock, std::thread::sleep)?;
         Ok(Self { path, file: output })
     }
 
@@ -160,6 +163,8 @@ fn absolute(path: &Path) -> io::Result<PathBuf> {
 /// measured, even when the file changes afterwards. A `#!` script runs
 /// through its interpreter, whose bytes are sealed as well.
 pub struct SelectedProgram {
+    /// What selected it is what starts it.
+    pub(crate) processes: Processes,
     pub(crate) executable: Image,
     pub(crate) script: Option<Image>,
     pub(crate) interpreter_argument: Option<OsString>,
@@ -170,20 +175,22 @@ impl SelectedProgram {
     /// Select the program at `name`, an absolute path. Its bytes must hash to
     /// `expected` when one is given.
     pub fn select(
+        processes: &Processes,
         name: &Path,
         expected: Option<Sha256Digest>,
         deadline: std::time::Instant,
     ) -> io::Result<Self> {
-        let selected = Image::copy(&absolute(name)?, expected, deadline)?;
+        let selected = Image::copy(processes, &absolute(name)?, expected, deadline)?;
         let Some((interpreter, argument)) = selected.interpreter()? else {
             return Ok(Self {
+                processes: processes.clone(),
                 executable: selected,
                 script: None,
                 interpreter_argument: None,
                 argument_zero: name.as_os_str().to_owned(),
             });
         };
-        let executable = Image::copy(&absolute(&interpreter)?, None, deadline)?;
+        let executable = Image::copy(processes, &absolute(&interpreter)?, None, deadline)?;
         if executable.interpreter()?.is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -191,6 +198,7 @@ impl SelectedProgram {
             ));
         }
         Ok(Self {
+            processes: processes.clone(),
             executable,
             script: Some(selected),
             interpreter_argument: argument,

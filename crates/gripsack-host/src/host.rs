@@ -6,22 +6,33 @@
 //! not when the snapshot is taken: `check`, `init`, `--version` and a `lock`
 //! that already answers start nothing (#548).
 
+use crate::authority::{Authority, Processes};
 use crate::proc::{
     Control, FrameByteLimit, InputByteLimit, Limits, RetainedStderrLimit, StderrByteLimit,
     StdoutByteLimit, StopReason,
 };
 use gripsack_engine::fetch::platform::GNU_LIBRARY_DIRECTORIES;
-use gripsack_engine::port::Host;
+use gripsack_engine::port::{GlibcProbe, Host};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::sync::Arc;
 use std::time::Duration;
 
 /// Take the snapshot. Call it once, in `main`. The glibc version is asked
 /// of the system when it is first needed.
-pub fn host_facts() -> Host {
-    let mut host = Host::deferred(std::env::vars_os(), glibc, library_directories());
+pub fn host_facts(authority: &Authority) -> Host {
+    let mut host = Host::deferred(
+        authority.environment().variables().cloned(),
+        Arc::new(authority.processes()),
+        library_directories(),
+    );
     host.running_as_root = rustix::process::geteuid().is_root();
     host
+}
+
+impl GlibcProbe for Processes {
+    fn ask(&self) -> Option<(u32, u32)> {
+        glibc(self)
+    }
 }
 
 fn library_directories() -> Vec<PathBuf> {
@@ -35,10 +46,10 @@ fn library_directories() -> Vec<PathBuf> {
 /// Read max `GLIBC_MAJOR.MINOR` directly from `libc.so.6`'s ELF `DT_VERDEF`
 /// (~20 µs, zero subprocess spawn; `#864`). Falls back to `/usr/bin/getconf`
 /// and `/usr/bin/ldd` when `libc.so.6` is absent or unreadable.
-fn glibc_from_libc() -> Option<(u32, u32)> {
+fn glibc_from_libc(processes: &Processes) -> Option<(u32, u32)> {
     for directory in GNU_LIBRARY_DIRECTORIES {
         let candidate = Path::new(directory).join("libc.so.6");
-        let Ok(mut file) = std::fs::File::open(&candidate) else {
+        let Ok(mut file) = processes.root.read(&candidate) else {
             continue;
         };
         if let Some(version) = gripsack_engine::fetch::elf::max_glibc_verdef(&mut file) {
@@ -49,21 +60,34 @@ fn glibc_from_libc() -> Option<(u32, u32)> {
 }
 
 /// Never run a probe from the caller's PATH or with its loader environment.
-fn glibc() -> Option<(u32, u32)> {
-    glibc_from_libc()
+fn glibc(processes: &Processes) -> Option<(u32, u32)> {
+    glibc_from_libc(processes)
         .or_else(|| {
             probe(
+                processes,
                 ["/usr/bin/getconf", "/bin/getconf"],
                 "GNU_LIBC_VERSION",
                 |line| version(line.strip_prefix("glibc ")?),
             )
         })
-        .or_else(|| probe(["/usr/bin/ldd", "/bin/ldd"], "--version", parse_ldd_line))
+        .or_else(|| {
+            probe(
+                processes,
+                ["/usr/bin/ldd", "/bin/ldd"],
+                "--version",
+                parse_ldd_line,
+            )
+        })
 }
 
-fn probe(paths: [&str; 2], arg: &str, parse: fn(&str) -> Option<(u32, u32)>) -> Option<(u32, u32)> {
+fn probe(
+    processes: &Processes,
+    paths: [&str; 2],
+    arg: &str,
+    parse: fn(&str) -> Option<(u32, u32)>,
+) -> Option<(u32, u32)> {
     let path = paths.into_iter().find(|path| Path::new(path).is_file())?;
-    let mut command = Command::new(path);
+    let mut command = processes.programs.command(path.as_ref());
     command.arg(arg).env_clear();
     let limits = Limits {
         timeout: Duration::from_secs(10),
@@ -75,7 +99,7 @@ fn probe(paths: [&str; 2], arg: &str, parse: fn(&str) -> Option<(u32, u32)>) -> 
         retained_stderr_bytes: RetainedStderrLimit::new(0),
     };
     let mut first = None;
-    let outcome = crate::proc::run(&mut command, &[], limits, |line| {
+    let outcome = crate::proc::run(&mut command, &[], limits, processes.clock, |line| {
         first = parse(&String::from_utf8_lossy(line));
         Control::Response
     })
@@ -121,7 +145,7 @@ mod tests {
 
     #[test]
     fn the_snapshot_of_this_machine_names_directories_that_exist() {
-        let host = host_facts();
+        let host = host_facts(&crate::authority::authority());
         assert!(host.library_directories().iter().all(|path| path.is_dir()));
         assert_eq!(
             host.var("PATH").map(|path| path.to_owned()),
@@ -131,8 +155,10 @@ mod tests {
 
     #[test]
     fn elf_verdef_matches_getconf_when_both_are_present() {
-        let from_elf = glibc_from_libc();
+        let processes = crate::authority::authority().processes();
+        let from_elf = glibc_from_libc(&processes);
         let from_getconf = probe(
+            &processes,
             ["/usr/bin/getconf", "/bin/getconf"],
             "GNU_LIBC_VERSION",
             |line| version(line.strip_prefix("glibc ")?),

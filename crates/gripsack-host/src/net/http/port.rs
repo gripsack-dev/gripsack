@@ -11,13 +11,13 @@
 //! never holds it.
 
 use super::{Client, HttpFailureKind};
+use crate::authority::Clocks;
 use crate::net::{Error, NetEnv};
 use gripsack_engine::port::{Credentials, Net, NetError, NetLimits};
 use gripsack_engine::store::Hasher;
 use gripsack_kernel::mirror::Rule;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::time::Instant;
 
 /// A spooled HTTP response body paired with the SHA-256 computed in-flight
 /// while copying from the network (`#860`).
@@ -64,9 +64,9 @@ pub struct RealNet {
 
 impl RealNet {
     /// A client with the proxy, the certificates and the tokens of `env`.
-    pub fn from_env(env: &NetEnv) -> Self {
+    pub fn from_env(clocks: Clocks, env: &NetEnv) -> Self {
         Self {
-            client: Client::from_env(env),
+            client: Client::from_env(clocks, env),
         }
     }
 }
@@ -79,14 +79,15 @@ fn fetch(
     limits: NetLimits,
     bytes: bool,
 ) -> Result<SpooledBody, NetError> {
-    let deadline = Instant::now()
+    let deadline = client
+        .now()
         .checked_add(limits.time)
         .ok_or_else(|| NetError::Other(io::ErrorKind::InvalidInput.into()))?;
     let mut file = tempfile::tempfile().map_err(NetError::Other)?;
     let mut sha256 = [0u8; 32];
     let spool = |reader: &mut dyn io::Read| {
         // An attempt that is retried starts the body and its digest again.
-        file.set_len(0)?;
+        rustix::fs::ftruncate(&file, 0)?;
         file.rewind()?;
         let mut writer = HashingWriter {
             inner: &mut file,
@@ -180,7 +181,10 @@ mod tests {
 
     #[test]
     fn real_net_refuses_what_every_net_refuses() {
-        conformance::net_refusals(&RealNet::from_env(&NetEnv::default()));
+        conformance::net_refusals(&RealNet::from_env(
+            crate::authority::authority().clocks(),
+            &NetEnv::default(),
+        ));
     }
 
     /// The adapter's transfer path on plain HTTP, for the suite's bounds.
@@ -275,7 +279,8 @@ mod tests {
     fn the_transfer_path_meets_the_suite_over_loopback() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
-        let mut client = Client::from_env(&NetEnv::default());
+        let mut client =
+            Client::from_env(crate::authority::authority().clocks(), &NetEnv::default());
         client.https_only = false;
         let done = AtomicBool::new(false);
         std::thread::scope(|scope| {
