@@ -118,7 +118,7 @@ impl Client {
 mod tests {
     use super::*;
     use crate::net::NetEnv;
-    use crate::net::http::failure::HttpFailureKind;
+    use crate::net::http::kind::HttpFailureKind;
     use std::cell::Cell;
     use std::io::Write;
     use std::net::TcpListener;

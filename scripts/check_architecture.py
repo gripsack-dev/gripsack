@@ -17,6 +17,7 @@ names `gripsack-host` or ambient authority (docs/spec/cli.md, CLI-3).
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -53,6 +54,12 @@ COMPONENT_KEY: dict[str, str] = {
     "gripsack-cli": "gripsack_cli",
     "gripsack": "grip",
     "gripsack-fuzz": "gripsack_fuzz",
+}
+# The pure part of a crate that has effects (D-0122): its component, whose parent
+# is the crate's own, and the inward components it may name.
+PURE_PARTS: dict[str, tuple[str, frozenset[str]]] = {
+    "host_pure": ("gripsack_host", frozenset({"gripsack_kernel", "engine_port"})),
+    "fuzz_checks": ("gripsack_fuzz", frozenset({"gripsack_manifest", "gripsack_engine", "engine_fetch"})),
 }
 # Rings that must stay effect-free (`effects = []`, `allow_unsafe = false`).
 PURE_COMPONENTS = frozenset({
@@ -224,6 +231,19 @@ def check_tauten_config(root: Path) -> list[str]:
             issues.append(
                 f"{TAUTEN_CONFIG}: [components.{sub_key}].allowed_deps may only name inward pure components"
             )
+    for part, (parent, inward) in PURE_PARTS.items():
+        comp = components.get(part)
+        if not isinstance(comp, dict):
+            issues.append(f"{TAUTEN_CONFIG}: missing [components.{part}], the pure part of {parent}")
+            continue
+        if comp.get("effects") != [] or comp.get("allow_unsafe", False):
+            issues.append(f"{TAUTEN_CONFIG}: [components.{part}] must lock effects = [] without allow_unsafe")
+        patterns = comp.get("match", [])
+        if not patterns or not all(str(pattern).startswith(f"{parent}::") for pattern in patterns):
+            issues.append(f"{TAUTEN_CONFIG}: [components.{part}] must match modules of {parent}")
+        part_deps = comp.get("allowed_deps")
+        if not isinstance(part_deps, list) or not set(part_deps) <= inward:
+            issues.append(f"{TAUTEN_CONFIG}: [components.{part}].allowed_deps may only name {sorted(inward)}")
     for crate, comp_key in COMPONENT_KEY.items():
         comp = components.get(comp_key)
         if not isinstance(comp, dict):
@@ -244,7 +264,8 @@ def check_tauten_config(root: Path) -> list[str]:
         # Intra-crate `engine_*` sub-components are allowed wherever
         # `gripsack_engine` itself is an inward dependency (or within
         # `gripsack_engine` itself) (#906).
-        top_deps = {d for d in allowed_deps if d not in engine_subs}
+        own_parts = {part for part, (parent, _) in PURE_PARTS.items() if parent == comp_key}
+        top_deps = {d for d in allowed_deps if d not in engine_subs | own_parts}
         used_subs = {d for d in allowed_deps if d in engine_subs}
         may_use_engine_subs = comp_key == "gripsack_engine" or "gripsack_engine" in expected_deps
         if top_deps != expected_deps or (used_subs and not may_use_engine_subs):
@@ -372,6 +393,11 @@ def write_tauten_config(root: Path, overrides: dict[str, dict] | None = None, *,
         if "strict_ambient" in entry:
             lines.append(f"strict_ambient = {str(entry['strict_ambient']).lower()}")
         lines.append(f'allowed_deps = {entry["allowed_deps"]!r}'.replace("'", '"'))
+        lines.append("")
+    for part, (parent, _) in PURE_PARTS.items():
+        entry = {"match": [f"{parent}::pure"], "effects": [], "allowed_deps": [], **overrides.get(part, {})}
+        lines.append(f"[components.{part}]")
+        lines.extend(f"{key} = {json.dumps(value)}" for key, value in entry.items())
         lines.append("")
     proto = {"deny_join_handle_drop": True, "deny_extern_c_unwind": True, **(protocol or {})}
     lines.append("[protocol]")
@@ -562,6 +588,16 @@ def self_check() -> list[str]:
                    tauten_overrides={"gripsack_manifest": {"allow_unsafe": True}})
         table_case("tauten.v2.toml allowed_deps widened outward", "allowed_deps must equal",
                    tauten_overrides={"gripsack_engine": {"allowed_deps": ["gripsack_kernel", "gripsack_manifest", "gripsack_host"]}})
+        table_case("the host's pure part granted fs.read", "must lock effects = []",
+                   tauten_overrides={"host_pure": {"effects": ["fs.read"]}})
+        table_case("the host's pure part granted unsafe", "must lock effects = []",
+                   tauten_overrides={"host_pure": {"allow_unsafe": True}})
+        table_case("the host's pure part naming the adapters", "may only name",
+                   tauten_overrides={"host_pure": {"allowed_deps": ["gripsack_host"]}})
+        table_case("a pure part that matches nothing", "must match modules of gripsack_host",
+                   tauten_overrides={"host_pure": {"match": []}})
+        table_case("another crate naming the host's pure part", "allowed_deps must equal",
+                   tauten_overrides={"gripsack_cli": {"allowed_deps": ["gripsack_kernel", "gripsack_manifest", "gripsack_engine", "host_pure"]}})
         table_case("deny_join_handle_drop disabled", "deny_join_handle_drop must be true",
                    protocol={"deny_join_handle_drop": False})
         table_case("strict_ambient disabled", "strict_ambient must be true",

@@ -11,20 +11,13 @@
 //! given none: [`Resolver`] sends its connection to the proxy and
 //! [`Proxy::open`] makes the tunnel before the handshake (`tls.rs`).
 
+use super::address::Proxy;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
 
 /// The most bytes of a proxy's answer to `CONNECT` that are read.
 const ANSWER_BYTES: usize = 16 * 1024;
-
-/// An HTTP proxy. Deliberately not `Debug`: its URL may carry a password.
-pub(super) struct Proxy {
-    host: String,
-    port: u16,
-    /// The whole `Proxy-Authorization` value, when the URL names a user.
-    authorization: Option<String>,
-}
 
 /// The proxy did not open the tunnel: its status, never its answer's text.
 #[derive(Debug)]
@@ -43,36 +36,6 @@ impl std::fmt::Display for Refused {
 impl std::error::Error for Refused {}
 
 impl Proxy {
-    /// `http://[USER[:PASSWORD]@]HOST[:PORT]`, or the same without the
-    /// scheme. Anything else is not a proxy this client can use: another
-    /// scheme (a SOCKS or an `https` proxy), a path, a query.
-    pub(super) fn parse(text: &str) -> Option<Self> {
-        let text = text.trim();
-        let url = if text.contains("://") {
-            url::Url::parse(text)
-        } else {
-            url::Url::parse(&format!("http://{text}"))
-        }
-        .ok()?;
-        if url.scheme() != "http" || url.path() != "/" || url.query().is_some() {
-            return None;
-        }
-        let host = url.host_str()?.trim_matches(['[', ']']).to_owned();
-        let authorization = (!url.username().is_empty() || url.password().is_some()).then(|| {
-            let user = unescaped(url.username());
-            let password = unescaped(url.password().unwrap_or_default());
-            let mut pair = user;
-            pair.push(b':');
-            pair.extend(password);
-            format!("Basic {}", base64(&pair))
-        });
-        Some(Self {
-            host,
-            port: url.port().unwrap_or(80),
-            authorization,
-        })
-    }
-
     fn addresses(&self) -> io::Result<Vec<SocketAddr>> {
         (self.host.as_str(), self.port)
             .to_socket_addrs()
@@ -133,58 +96,6 @@ fn status(answer: &[u8]) -> Option<u16> {
     (code.len() == 3).then(|| code.parse().ok())?
 }
 
-/// `text` with its `%XX` escapes replaced by the bytes they stand for.
-fn unescaped(text: &str) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(text.len());
-    let mut rest = text.as_bytes();
-    while let Some((first, tail)) = rest.split_first() {
-        let escaped = (*first == b'%')
-            .then(|| tail.get(..2))
-            .flatten()
-            .and_then(|digits| std::str::from_utf8(digits).ok())
-            .and_then(|digits| u8::from_str_radix(digits, 16).ok());
-        match escaped {
-            Some(byte) => {
-                bytes.push(byte);
-                rest = tail.get(2..).unwrap_or_default();
-            }
-            None => {
-                bytes.push(*first);
-                rest = tail;
-            }
-        }
-    }
-    bytes
-}
-
-/// Base64 with padding (RFC 4648, 4).
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::new();
-    for chunk in bytes.chunks(3) {
-        let mut group = [0u8; 3];
-        for (slot, byte) in group.iter_mut().zip(chunk) {
-            *slot = *byte;
-        }
-        let [a, b, c] = group;
-        let sextets = [
-            a >> 2,
-            (a & 0x03) << 4 | b >> 4,
-            (b & 0x0f) << 2 | c >> 6,
-            c & 0x3f,
-        ];
-        for (index, sextet) in sextets.into_iter().enumerate() {
-            if index <= chunk.len() {
-                let letter = ALPHABET.get(usize::from(sextet)).copied().unwrap_or(b'=');
-                text.push(char::from(letter));
-            } else {
-                text.push('=');
-            }
-        }
-    }
-    text
-}
-
 /// Every connection of a tunnelling agent goes to the proxy, whatever host
 /// the request names: the proxy resolves that name, not this machine.
 pub(super) struct Resolver(pub(super) Arc<Proxy>);
@@ -229,54 +140,6 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
-    }
-
-    #[test]
-    fn a_proxy_is_an_http_url_or_a_bare_authority_and_nothing_else() {
-        let at = |text: &str| Proxy::parse(text).map(|proxy| (proxy.host, proxy.port));
-        assert_eq!(
-            at("http://proxy.corp.example:3128"),
-            Some(("proxy.corp.example".into(), 3128))
-        );
-        assert_eq!(
-            at(" http://proxy.corp.example/ "),
-            Some(("proxy.corp.example".into(), 80))
-        );
-        assert_eq!(
-            at("proxy.corp.example:8080"),
-            Some(("proxy.corp.example".into(), 8080))
-        );
-        assert_eq!(at("http://[::1]:3128"), Some(("::1".into(), 3128)));
-        for text in [
-            "",
-            "nonsense://proxy.corp.example",
-            "https://proxy.corp.example",
-            "socks5://proxy.corp.example:1080",
-            "http://proxy.corp.example/path",
-            "http://proxy.corp.example?query",
-            "http://",
-        ] {
-            assert!(at(text).is_none(), "{text:?}");
-        }
-    }
-
-    #[test]
-    fn a_user_in_the_url_is_basic_authorization_for_the_proxy() {
-        let authorization = |text: &str| Proxy::parse(text).and_then(|proxy| proxy.authorization);
-        assert_eq!(authorization("http://proxy.corp.example:3128"), None);
-        // RFC 7617's example, and an escaped `@` in a password.
-        assert_eq!(
-            authorization("http://Aladdin:open%20sesame@proxy.corp.example").as_deref(),
-            Some("Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==")
-        );
-        assert_eq!(
-            authorization("user:p%40ss@proxy.corp.example:3128").as_deref(),
-            Some("Basic dXNlcjpwQHNz")
-        );
-        assert_eq!(base64(b""), "");
-        assert_eq!(base64(b"f"), "Zg==");
-        assert_eq!(base64(b"fo"), "Zm8=");
-        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
     }
 
     #[test]

@@ -5,6 +5,7 @@
 //! preserves Rust's private exec error pipe until its normal exec handshake.
 #[cfg(target_os = "linux")]
 mod linux;
+mod number;
 use std::io;
 
 pub(crate) struct DescriptorPolicy {}

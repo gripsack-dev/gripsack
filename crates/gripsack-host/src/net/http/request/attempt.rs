@@ -3,7 +3,8 @@
 //! One attempt: a request and the redirects it leads to.
 
 use super::super::Client;
-use super::super::failure::{HttpFailureKind, safe_url};
+use super::super::failure::safe_url;
+use super::super::kind::HttpFailureKind;
 use super::Asked;
 use super::cooldown::{Cooldown, ServerDelay, delay_from_headers};
 use gripsack_engine::fetch::mirrors::routed;

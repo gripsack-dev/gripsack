@@ -1,7 +1,7 @@
 //! Spec: docs/spec/store.md
 //!
 //! HTTP clock/classification adapter for the shipped retry transition kernel.
-use super::failure::HttpFailureKind;
+use super::kind::HttpFailureKind;
 use super::retry_budget as policy;
 use std::io;
 use std::time::{Duration, Instant};

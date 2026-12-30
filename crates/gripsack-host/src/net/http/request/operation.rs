@@ -6,9 +6,8 @@
 use super::super::super::Error as FetchError;
 use super::super::Client;
 use super::super::body::{BodyReadFailure, ResponseReader, TransferBudget};
-use super::super::failure::{
-    HttpFailure, HttpFailureKind, safe_url, tls_detail, transport_kind, tunnel_detail,
-};
+use super::super::failure::{HttpFailure, safe_url, tls_detail, transport_kind, tunnel_detail};
+use super::super::kind::HttpFailureKind;
 use super::super::retry::{RequestBudget, RetryDecision, RetryStopReason};
 use super::super::retry_budget::RetryRefusal;
 use super::attempt::Answer;

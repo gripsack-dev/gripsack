@@ -10,7 +10,7 @@
 //! Credentials): the caller names the token by its index in `tokens()` and
 //! never holds it.
 
-use super::{Client, HttpFailureKind};
+use super::{Client, kind};
 use crate::authority::{Clocks, Root};
 use crate::net::{Error, NetEnv};
 use gripsack_engine::port::{Credentials, Net, NetError, NetLimits};
@@ -112,17 +112,11 @@ fn refusal(error: Error, limits: NetLimits) -> NetError {
         Error::PayloadTooLarge { .. } => NetError::TooLarge {
             limit: limits.bytes,
         },
-        Error::Http(failure) => match (failure.status(), failure.kind()) {
-            (Some(status), _) if failure.attempts() != 0 => NetError::response(
-                status,
-                failure.effective_url.as_deref().unwrap_or(&failure.url),
-                failure.token,
-            ),
-            (Some(_), _) => NetError::Other(io::Error::other(failure)),
-            (None, HttpFailureKind::Timeout) => NetError::TimedOut,
-            (None, HttpFailureKind::NotHttps) => NetError::NotHttps,
-            (None, _) => NetError::Other(io::Error::other(failure)),
-        },
+        Error::Http(failure) => {
+            let url = failure.effective_url.as_deref().unwrap_or(&failure.url);
+            kind::refusal(failure.kind, failure.attempts, url, failure.token)
+                .unwrap_or_else(|| NetError::Other(io::Error::other(failure)))
+        }
         Error::Io(error) if error.kind() == io::ErrorKind::TimedOut => NetError::TimedOut,
         Error::Io(error) => NetError::Other(error),
     }

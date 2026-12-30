@@ -32,7 +32,7 @@ no npm/crates.io publication.
    [`.ci/pilot.json`](../../../.ci/pilot.json) defines the required gates and
    their order. `python3 scripts/local_ci.py test` runs both the Rust + Tauten
    container checks and the Python script tests. `proofs` runs `cargo-tauten proofs`
-   inside `ghcr.io/tauten-dev/tauten-lean:v2.2.0` (extraction drift check, Lean 4
+   inside `ghcr.io/tauten-dev/tauten-lean:v2.3.0` (extraction drift check, Lean 4
    build, axiom audit, and single-session in-Lean `Tauten.Calibrate`); `smoke` runs
    `scripts/release.py verify` on the packaged
    artifacts (static binary, SBOM, versions, checksums, installer). A failed required gate blocks publication.
