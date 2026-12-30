@@ -1,0 +1,202 @@
+//! Spec: docs/spec/deploy.md
+//!
+//! Stage's observation of each destination of the plan: its action, what a
+//! take-over stores, and what stays drifted.
+
+use super::super::generation::{self, Displaced, Generation, Mode, Slot};
+use super::super::observe::{self, Bits, Directories, Place};
+use super::super::retained;
+use super::super::{DeployCaps, DeployError, Layout};
+use super::Consent;
+use super::Drifted;
+use super::admit::take;
+use super::decide::{admission, inside, place, private_bit, seen};
+use super::plan::CopyAliases;
+use crate::port::{Fs, ObjectKind};
+use crate::progress::Task;
+use gripsack_kernel::deploy::{self as kernel, Action, Entry, Live};
+use std::io;
+use std::path::Path;
+
+/// What every destination is observed against.
+pub(super) struct Observing<'a, F: Fs, S> {
+    pub(super) caps: &'a DeployCaps<'a, F, S>,
+    pub(super) state: &'a Path,
+    pub(super) current: Option<&'a Generation>,
+    pub(super) consent: &'a Consent,
+    pub(super) aliases: CopyAliases,
+}
+
+/// What observing the plan's destinations found, in the plan's order.
+#[derive(Default)]
+pub(super) struct Observed {
+    pub(super) slots: Vec<Slot>,
+    pub(super) drifted: Vec<Drifted>,
+    pub(super) actions: Vec<Action>,
+    pub(super) captures: Vec<retained::Request>,
+    pub(super) admissions: generation::Admissions,
+}
+
+impl<F: Fs, S> Observing<'_, F, S> {
+    /// Observe every destination of `planned`, then record which of the
+    /// probed directories keep no permission bits.
+    pub(super) fn observe_all(
+        &self,
+        layout: &Layout<F::Dir>,
+        planned: &Generation,
+        task: &Task<'_>,
+    ) -> Result<Observed, DeployError> {
+        let fs = self.caps.fs;
+        let dirs = Directories::new(true);
+        let mut found = Observed::default();
+        let mut observed = task.tally();
+        for (unit, slot) in (0u32..).zip(&planned.slots) {
+            observed.during("deploy observe", Some(unit), || {
+                self.observe(&dirs, slot, &mut found)
+            })?;
+        }
+        observed.finish();
+        observe::record_modeless(fs, &layout.dir, &dirs.probed())?;
+        Ok(found)
+    }
+
+    fn observe(
+        &self,
+        dirs: &Directories<F::Dir>,
+        slot: &Slot,
+        found: &mut Observed,
+    ) -> Result<(), DeployError> {
+        let fs = self.caps.fs;
+        let place = place(slot, self.caps.home, self.state)?;
+        if inside(fs, dirs, &place, self.caps.workspace, self.state)? {
+            return Err(DeployError::Inside(slot.destination.clone()));
+        }
+        let from = self
+            .current
+            .and_then(|generation| generation.slot(&slot.destination));
+        let from_entry = from.map(Slot::entry);
+        let (live, bits) = seen(fs, dirs, &place, slot)?;
+        let consented = self.consent.covers(&place, &slot.destination);
+        let mut slot = slot.clone();
+        slot.private = private_bit(&slot, from_entry.as_ref(), &live, consented);
+        let mut entry = kernel::carry(from_entry.as_ref(), slot.entry());
+        let mut action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
+        if let Some((private, preimage)) =
+            admission(&slot, from.is_none(), &live, false, &self.aliases)
+        {
+            slot.private = private;
+            found.admissions.insert(slot.destination.clone(), preimage);
+            action = Action::Install;
+        }
+        if matches!(action, Action::Drift) {
+            match live {
+                Live::Other => {
+                    let request = self.capture_request(dirs, &place, &slot, consented)?;
+                    found.captures.push(request);
+                }
+                Live::Node { .. } if consented => {
+                    let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
+                        return Err(DeployError::Io(io::ErrorKind::NotFound.into()));
+                    };
+                    let kept = take(fs, self.caps.state.home(), &dir, &place, bits, &live)?;
+                    if let Some((private, preimage)) =
+                        admission(&slot, false, &live, true, &self.aliases)
+                    {
+                        slot.private = private;
+                        found.admissions.insert(slot.destination.clone(), preimage);
+                    }
+                    entry.displaced = Some(kept);
+                    action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
+                }
+                Live::Node { .. } => {
+                    let bits_only = self.bits_only(dirs, &place, &slot, &entry)?;
+                    found.drifted.push(Drifted {
+                        destination: slot.destination.clone(),
+                        path: place.path.clone(),
+                        bits_only,
+                    });
+                }
+                Live::Absent | Live::Stable | Live::Span { .. } => {
+                    found.drifted.push(Drifted {
+                        destination: slot.destination.clone(),
+                        path: place.path.clone(),
+                        bits_only: false,
+                    });
+                }
+            }
+        }
+        slot.displaced = entry.displaced.map(|kept| Displaced {
+            object: generation::sha(&kept.object),
+            perm: kept.perm,
+        });
+        found.actions.push(action);
+        found.slots.push(slot);
+        Ok(())
+    }
+
+    /// The consented takeover of a directory: its private archive, made now.
+    /// Its generation is set when the number is allocated.
+    fn capture_request(
+        &self,
+        dirs: &Directories<F::Dir>,
+        place: &Place,
+        slot: &Slot,
+        consented: bool,
+    ) -> Result<retained::Request, DeployError> {
+        let fs = self.caps.fs;
+        let (dir, parent) = dirs
+            .reach(fs, &place.parent)?
+            .ok_or(io::ErrorKind::NotFound)
+            .map_err(io::Error::from)?;
+        let meta = fs.metadata(&dir, &place.name)?;
+        if slot.mode == Mode::Block && meta.kind == ObjectKind::File {
+            return Err(DeployError::MalformedBlock(slot.destination.clone()));
+        }
+        if !consented || meta.kind != ObjectKind::Dir || slot.mode == Mode::Block {
+            return Err(DeployError::NotAFile(slot.destination.clone()));
+        }
+        let source = parent.join(place.name.as_path());
+        if self.state.starts_with(&source) || self.caps.workspace.starts_with(&source) {
+            return Err(io::Error::other(format!(
+                "cannot take over {}: it contains the state directory or the workspace",
+                source.display()
+            ))
+            .into());
+        }
+        let archive = super::super::interpret::archive(
+            fs,
+            self.caps.state.home(),
+            &dir,
+            &place.name,
+            &place.name,
+            &slot.destination,
+            0,
+        )?;
+        Ok(retained::Request { source, archive })
+    }
+
+    /// Observed again as if its bits were the entry's: the same object then
+    /// is the same bytes with other bits.
+    fn bits_only(
+        &self,
+        dirs: &Directories<F::Dir>,
+        place: &Place,
+        slot: &Slot,
+        entry: &Entry,
+    ) -> Result<bool, DeployError> {
+        let fs = self.caps.fs;
+        Ok(match dirs.reach(fs, &place.parent)? {
+            Some((dir, _)) => {
+                let bits = Bits::Entry {
+                    exec: slot.exec,
+                    private: slot.private,
+                };
+                matches!(
+                    observe::live(fs, &dir, place, slot.mode.kernel(), bits)?,
+                    Live::Node { object, .. } if object == entry.object
+                )
+            }
+            None => false,
+        })
+    }
+}
