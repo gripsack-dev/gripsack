@@ -6,7 +6,7 @@ An environment is the default tools and variables plus, optionally, one named en
 
 ## Code
 
-`gripsack-kernel`: `env_admit.rs`, `view.rs`. `gripsack-manifest`: `resolve.rs`. `gripsack-engine`: `env/mod.rs` (the state directory as environments use it, `sync`, `run`), `env/prepare.rs`, `env/prepare/prefetch.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs`, `env/view.rs`. `gripsack-cli`: `commands/env.rs` (`sync`, `run`, `shell`, `env`, `hook`). `gripsack-host`: `proc/` (bounded spawn and `exec`, the adapter behind `Spawn`; `proc/conda.rs` belongs to [store.md](store.md)). Model: `models/Launch.tla`.
+`gripsack-kernel`: `env_admit.rs`, `view.rs`. `gripsack-manifest`: `resolve/mod.rs`, `resolve/digest.rs`, `resolve/checks.rs`, `resolve/commands.rs`. `gripsack-engine`: `env/mod.rs` (the state directory as environments use it, `sync`, `run`), `env/prepare.rs`, `env/prepare/prefetch.rs`, `env/launch.rs`, `env/roots.rs`, `env/activate.rs`, `env/view.rs`. `gripsack-cli`: `commands/env.rs` (`sync`, `run`, `shell`, `env`, `hook`). `gripsack-host`: `proc/` (bounded spawn and `exec`, the adapter behind `Spawn`; `proc/conda.rs` belongs to [store.md](store.md)). Model: `models/Launch.tla`.
 
 ## Interface
 

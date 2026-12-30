@@ -6,7 +6,7 @@ Turn the bytes of a `gripsack.toml` into a `Manifest` value in which every name,
 
 ## Code
 
-`gripsack-manifest`: `lib.rs`, `syntax.rs` (TOML to a spanned tree), `lower/` (tree to model, one file per table), `model.rs` (the types), `names/mod.rs`, `names/declared.rs`, `names/path.rs`, `names/url.rs`, `names/conda.rs`, `names/version.rs`, `names/digest.rs` (the newtypes), `spec.rs` (the spec digest), `resolve.rs`, `home.rs`.
+`gripsack-manifest`: `lib.rs`, `syntax.rs` (TOML to a spanned tree), `lower/` (tree to model, one file per table), `model.rs` (the types), `names/mod.rs`, `names/declared.rs`, `names/path.rs`, `names/url.rs`, `names/conda.rs`, `names/version.rs`, `names/digest.rs` (the newtypes), `spec.rs` (the spec digest), `resolve/`, `home.rs`.
 
 ## Interface
 
