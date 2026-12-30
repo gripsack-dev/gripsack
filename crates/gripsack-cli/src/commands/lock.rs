@@ -13,7 +13,7 @@ use crate::output::{Output, observing};
 use crate::render::{self, Palette};
 use gripsack_engine::env;
 use gripsack_engine::fetch::limits::FetchLimits;
-use gripsack_engine::lock::driver::{self, Line, Loaded, LockCaps, Mode, Outcome};
+use gripsack_engine::lock::driver::{self, DownloadPolicy, Line, Loaded, LockCaps, Mode, Outcome};
 use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Workspace};
@@ -302,9 +302,11 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             host: caps.host,
             network: caps.network,
             state: &state,
-            mirrors,
-            limits: FetchLimits::default(),
-            time: REQUEST_TIME,
+            downloads: DownloadPolicy {
+                mirrors,
+                limits: FetchLimits::default(),
+                time: REQUEST_TIME,
+            },
         };
         driver::ensure(found, start, request, mode, &lock_caps, sources)
     })

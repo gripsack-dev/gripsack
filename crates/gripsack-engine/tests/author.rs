@@ -10,7 +10,7 @@ use gripsack_engine::author;
 use gripsack_engine::env;
 use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::fetch::limits::FetchLimits;
-use gripsack_engine::lock::driver::LockCaps;
+use gripsack_engine::lock::driver::{DownloadPolicy, LockCaps};
 use gripsack_engine::port::{FsRead, MemLocks, MemNet, MemSpool, Name, NetSettings};
 use gripsack_manifest::diag::{Code, Sources};
 use gripsack_manifest::edit::parse_spec;
@@ -66,9 +66,11 @@ fn run_add(
         host: &h,
         network: &NetSettings::default(),
         state: &state,
-        mirrors: &world.mirrors,
-        limits: FetchLimits::default(),
-        time: Duration::from_secs(60),
+        downloads: DownloadPolicy {
+            mirrors: &world.mirrors,
+            limits: FetchLimits::default(),
+            time: Duration::from_secs(60),
+        },
     };
     author::add(
         &world.workspace(),
@@ -99,9 +101,11 @@ fn run_remove(
         host: &h,
         network: &NetSettings::default(),
         state: &state,
-        mirrors: &world.mirrors,
-        limits: FetchLimits::default(),
-        time: Duration::from_secs(60),
+        downloads: DownloadPolicy {
+            mirrors: &world.mirrors,
+            limits: FetchLimits::default(),
+            time: Duration::from_secs(60),
+        },
     };
     let names: Vec<String> = names.iter().map(|s| (*s).to_owned()).collect();
     author::remove(

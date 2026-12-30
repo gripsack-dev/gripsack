@@ -164,20 +164,40 @@ fn admit<F: Fs, S: ?Sized, P: Spool>(
     let root = downloads.root();
 
     // Phase 1: stream-verify SHA-256 of every downloaded file in parallel.
+    let (verified_prefix, first_verify_err) = verify_all(wanted, root, ctx.fs)?;
+
+    // Phase 2: extract, seal, and publish the verified prefix in parallel.
+    let made = extract_all(&verified_prefix, root, ctx)?;
+
+    if let Some(error) = first_verify_err {
+        return Err(error);
+    }
+    Ok(made)
+}
+
+/// The archives before the first that does not verify, and why that one does
+/// not.
+type Verified<'a> = (Vec<(&'a Fetch, Hashed, u64)>, Option<PackageError>);
+
+fn verify_all<'a, F: Fs>(
+    wanted: &'a [Fetch],
+    root: &F::Dir,
+    fs: &F,
+) -> Result<Verified<'a>, PackageError> {
     let mut verified_prefix: Vec<(&Fetch, Hashed, u64)> = Vec::with_capacity(wanted.len());
     let mut first_verify_err: Option<PackageError> = None;
     for window in wanted.chunks(workers::WINDOW) {
         let checked: Vec<Result<(Hashed, u64), PackageError>> = if window.len() < 2 {
             window
                 .iter()
-                .map(|fetch| verify_one(fetch, root, ctx.fs))
+                .map(|fetch| verify_one(fetch, root, fs))
                 .collect()
         } else {
             std::thread::scope(
                 |scope| -> io::Result<Vec<Result<(Hashed, u64), PackageError>>> {
                     let mut handles = Vec::with_capacity(window.len());
                     for fetch in window {
-                        let worker = workers::start(scope, move || verify_one(fetch, root, ctx.fs));
+                        let worker = workers::start(scope, move || verify_one(fetch, root, fs));
                         handles.push((fetch, worker));
                     }
                     let mut out = Vec::with_capacity(window.len());
@@ -186,7 +206,7 @@ fn admit<F: Fs, S: ?Sized, P: Spool>(
                             Ok(join) => join
                                 .join()
                                 .map_err(|_| io::Error::other("conda verify worker panicked"))?,
-                            Err(_) => verify_one(fetch, root, ctx.fs),
+                            Err(_) => verify_one(fetch, root, fs),
                         };
                         out.push(res);
                     }
@@ -208,7 +228,14 @@ fn admit<F: Fs, S: ?Sized, P: Spool>(
         }
     }
 
-    // Phase 2: extract, seal, and publish the verified prefix in parallel.
+    Ok((verified_prefix, first_verify_err))
+}
+
+fn extract_all<F: Fs, P: Spool>(
+    verified_prefix: &[(&Fetch, Hashed, u64)],
+    root: &F::Dir,
+    ctx: ExtractCtx<'_, F, P>,
+) -> Result<Vec<Package>, PackageError> {
     let mut made = Vec::with_capacity(verified_prefix.len());
     for window in verified_prefix.chunks(workers::WINDOW) {
         let extracted: Vec<Result<Package, PackageError>> = if window.len() < 2 {
@@ -243,9 +270,6 @@ fn admit<F: Fs, S: ?Sized, P: Spool>(
         }
     }
 
-    if let Some(error) = first_verify_err {
-        return Err(error);
-    }
     Ok(made)
 }
 

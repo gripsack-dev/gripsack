@@ -16,10 +16,11 @@ pub mod metadata;
 mod shebang;
 #[cfg(test)]
 mod tests;
+mod verdef;
 
 pub use metadata::{
     ElfLoaderExtension, Endianness, ExecutableArch, ExecutableFormat, ExecutableMetadata,
-    Interpreter, LayoutError, ObjectKind, WordClass, classify,
+    Interpreter, LayoutError, ObjectKind, SearchPaths, WordClass, classify,
 };
 
 use gripsack_kernel::tree::Kind;
@@ -64,7 +65,7 @@ pub fn kind(source: &mut (impl Read + Seek)) -> Kind {
 /// Read the greatest `GLIBC_MAJOR.MINOR` symbol version defined in `DT_VERDEF`
 /// of an ELF shared object (such as `libc.so.6`) (`#864`).
 pub fn max_glibc_verdef(source: &mut (impl Read + Seek)) -> Option<(u32, u32)> {
-    dynamic::max_glibc_verdef(source)
+    verdef::max_glibc_verdef(source)
 }
 
 /// The parts of the greatest `GLIBC_x.y` among the symbol versions an
@@ -203,7 +204,9 @@ pub fn facts(metadata: &ExecutableMetadata) -> Result<Facts, ElfError> {
         return Err(ElfError::NoLoader);
     };
     let abi = loader_abi(named).ok_or_else(|| ElfError::UnknownLoader(named.clone()))?;
-    if abi == Abi::Musl && (!metadata.rpaths.is_empty() || !metadata.runpaths.is_empty()) {
+    if abi == Abi::Musl
+        && (!metadata.search_paths.rpaths.is_empty() || !metadata.search_paths.runpaths.is_empty())
+    {
         return Err(ElfError::OriginPathsOnMusl);
     }
     let needed = metadata
@@ -219,8 +222,8 @@ pub fn facts(metadata: &ExecutableMetadata) -> Result<Facts, ElfError> {
     Ok(Facts {
         abi: Some(abi),
         needed,
-        rpaths: metadata.rpaths.clone(),
-        runpaths: metadata.runpaths.clone(),
+        rpaths: metadata.search_paths.rpaths.clone(),
+        runpaths: metadata.search_paths.runpaths.clone(),
     })
 }
 
