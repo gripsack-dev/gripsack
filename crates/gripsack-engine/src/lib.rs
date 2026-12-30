@@ -11,6 +11,7 @@ pub mod gc;
 pub mod lock;
 pub mod port;
 pub mod progress;
+pub mod session;
 pub mod state;
 pub mod store;
 pub mod update;

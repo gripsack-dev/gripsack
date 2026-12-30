@@ -8,38 +8,35 @@
 //! different environment is a different directory.
 //!
 //! A download is requested and unpacked; a `git:` tool is its locked commit,
-//! checked out by `lock/git.rs` as it was when it was locked; a `conda:`
+//! checked out by `fetch/checkout.rs` as it was when it was locked; a `conda:`
 //! tool is its prefix, built from its packages (`fetch/conda/tool.rs`); a
 //! `path:` tool has no object, and its commands link into the workspace.
 
 mod prefetch;
 
-use super::launcher::{self, MaterializeError};
+use super::vars::resolve_env_vars;
 use super::{EnvError, SyncCaps};
 use crate::fetch::FetchCaps;
 use crate::fetch::bearer::token_help;
+use crate::fetch::checkout::{Git, TreeError};
 use crate::fetch::conda::records::LockedPackage;
 use crate::fetch::conda::tool::{CondaCaps, ensure_prefix, rebuild_prefix};
 use crate::fetch::download::Fetch;
+use crate::fetch::github::Repository;
 use crate::fetch::mirrors;
 use crate::fetch::parts::PartFetch;
-use crate::lock::git::{Git, TreeError};
-use crate::lock::github::Repository;
-use crate::port::{Fs, FsRead, Name, Net, ObjectKind, Permissions, Spawn, Spool};
+use crate::port::{Fs, Name, Net, ObjectKind, Permissions, Spawn, Spool};
+use crate::session::{ResolvedVar, session};
+use crate::store::launcher::{self, MaterializeError};
 use crate::store::{Area, Sha256, StoreError, object};
-use crate::workspace::reach;
 use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::lock::Package;
-use gripsack_manifest::model::{EnvPart, EnvValue, Map, Source};
-use gripsack_manifest::names::{CommandName, GithubHost, Glob, ToolName, VarName};
+use gripsack_manifest::model::Source;
+use gripsack_manifest::names::{CommandName, GithubHost, ToolName};
 use gripsack_manifest::resolve::{EnvDigest, ResolvedEnv, ResolvedTool, StorePath};
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The variables of an environment for a POSIX shell.
-pub const ENV_SH: &str = "env.sh";
-/// The variables of an environment for fish.
-pub const ENV_FISH: &str = "env.fish";
 /// The directory of an environment's commands.
 pub const BIN: &str = "bin";
 /// The directory of an environment's tool tree links (`tool_paths = true`, `#687`).
@@ -47,223 +44,6 @@ pub const TOOLS: &str = "tools";
 
 const DIRECTORY: Permissions = Permissions::new(0o700);
 const FILE: Permissions = Permissions::new(0o600);
-
-/// One element of a resolved colon-joined `[env]` list (`#539`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ResolvedPart {
-    /// A literal string (never contains `:`).
-    Literal(String),
-    /// A path below `$HOME`, without the leading `~/`.
-    UnderHome(String),
-}
-
-/// A resolved `[env]` variable value ready for `launch_plan`, `env.sh`,
-/// `env.fish`, and `grip env` (`#539`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ResolvedVar {
-    /// A literal string.
-    Literal(String),
-    /// A path below `$HOME`, without the leading `~/`.
-    UnderHome(String),
-    /// Colon-joined parts where at least one is `$HOME`-relative.
-    Joined(Vec<ResolvedPart>),
-}
-
-/// Walk every file, symlink, and directory below `dir`, recording paths relative to it.
-fn walk_entries<F: FsRead>(
-    fs: &F,
-    dir: &F::Dir,
-    prefix: &str,
-    out: &mut Vec<String>,
-) -> io::Result<()> {
-    for name in fs.read_dir(dir)? {
-        let Some(text) = name.as_os_str().to_str() else {
-            continue;
-        };
-        let rel = if prefix.is_empty() {
-            text.to_owned()
-        } else {
-            format!("{prefix}/{text}")
-        };
-        match fs.metadata(dir, &name)?.kind {
-            ObjectKind::Dir => {
-                out.push(rel.clone());
-                walk_entries(fs, &fs.open_dir(dir, &name)?, &rel, out)?;
-            }
-            ObjectKind::File | ObjectKind::Symlink => out.push(rel),
-            ObjectKind::Other => {}
-        }
-    }
-    Ok(())
-}
-
-/// Where a tool's tree lives on disk: its store object or live `path:` directory.
-pub(crate) fn tool_root_dir(
-    tool: &ResolvedTool,
-    state: &Path,
-    workspace: &Path,
-) -> Result<PathBuf, String> {
-    if let Some(tree) = tool.tree {
-        return Ok(state.join("store").join(tree.to_string()));
-    }
-    match &tool.locked.source {
-        Source::Path(path) => Ok(workspace.join(path.as_str())),
-        Source::Github { .. }
-        | Source::Conda { .. }
-        | Source::Git { .. }
-        | Source::Url(_)
-        | Source::UrlParts(_) => Err(format!("tool `{}` has no tree", tool.name)),
-    }
-}
-
-/// Resolve `{ tool = "NAME" [, path = "GLOB"] }` to `(tool_root, full_path, rel_in_tool)`.
-/// A glob matches files, symlinks, or directories inside the tool's tree and
-/// must match exactly one entry (`#539`, `E0126`).
-pub(crate) fn resolve_tool_entry<F: FsRead>(
-    fs: &F,
-    tools: &[ResolvedTool],
-    tool: &ToolName,
-    path: Option<&Glob>,
-    state: &Path,
-    workspace: &Path,
-) -> Result<(PathBuf, PathBuf, String), String> {
-    let found = tools
-        .iter()
-        .find(|resolved| resolved.name == *tool)
-        .ok_or_else(|| format!("tool `{tool}` is not in the environment"))?;
-    let root = tool_root_dir(found, state, workspace)?;
-    let Some(glob) = path else {
-        return Ok((root.clone(), root, String::new()));
-    };
-    if !glob.as_str().contains(['*', '?']) {
-        let full = root.join(glob.as_str());
-        let parent = full
-            .parent()
-            .ok_or_else(|| format!("`{glob}` is invalid"))?;
-        let leaf = full
-            .file_name()
-            .and_then(|n| Name::new(n).ok())
-            .ok_or_else(|| format!("`{glob}` is invalid"))?;
-        let exists = reach(fs, parent)
-            .ok()
-            .and_then(|mut reached| reached.dirs.pop())
-            .is_some_and(|dir| fs.metadata(&dir, &leaf).is_ok());
-        if !exists {
-            return Err(format!("`{glob}` does not exist in tool `{tool}`"));
-        }
-        return Ok((root, full, glob.as_str().to_owned()));
-    }
-    let dir = reach(fs, &root)
-        .map_err(|e| format!("tool `{tool}` tree cannot be read: {e}"))?
-        .dirs
-        .pop()
-        .ok_or_else(|| format!("tool `{tool}` tree is missing"))?;
-    let mut all = Vec::new();
-    walk_entries(fs, &dir, "", &mut all)
-        .map_err(|e| format!("tool `{tool}` tree cannot be read: {e}"))?;
-    all.sort();
-    let matched: Vec<&String> = all
-        .iter()
-        .filter(|candidate| gripsack_manifest::home::matches(glob, candidate))
-        .collect();
-    match matched.as_slice() {
-        [one] => Ok((root.clone(), root.join(one), (*one).clone())),
-        _ => Err(format!(
-            "`{glob}` matches {} entries of tool `{tool}`, not one",
-            matched.len()
-        )),
-    }
-}
-
-/// Resolve `[env]` variables to concrete store/prefix/workspace paths (`#539`).
-pub(crate) fn resolve_env_vars<F: FsRead>(
-    fs: &F,
-    tools: &[ResolvedTool],
-    vars: &Map<VarName, EnvValue>,
-    state: &Path,
-    workspace: &Path,
-) -> Result<Vec<(String, ResolvedVar)>, EnvError> {
-    let mut out = Vec::with_capacity(vars.len());
-    for (name, value) in vars.iter() {
-        let var = name.as_str().to_owned();
-        let resolved = match value {
-            EnvValue::Literal(text) => ResolvedVar::Literal(text.clone()),
-            EnvValue::UnderHome(rest) => ResolvedVar::UnderHome(rest.clone()),
-            EnvValue::Tool { tool, path } => {
-                let (_, full, _) =
-                    resolve_tool_entry(fs, tools, &tool.value, path.as_ref(), state, workspace)
-                        .map_err(|why| EnvError::EnvValue {
-                            var: var.clone(),
-                            why,
-                        })?;
-                ResolvedVar::Literal(full.to_string_lossy().into_owned())
-            }
-            EnvValue::List(parts) => {
-                let mut resolved_parts = Vec::with_capacity(parts.len());
-                let mut any_home = false;
-                for part in parts {
-                    match part {
-                        EnvPart::Literal(text) => {
-                            if text.contains(':') {
-                                return Err(EnvError::EnvValue {
-                                    var,
-                                    why: format!("list member `{text}` contains `:`"),
-                                });
-                            }
-                            resolved_parts.push(ResolvedPart::Literal(text.clone()));
-                        }
-                        EnvPart::UnderHome(rest) => {
-                            if rest.contains(':') {
-                                return Err(EnvError::EnvValue {
-                                    var,
-                                    why: format!("list member `~/{rest}` contains `:`"),
-                                });
-                            }
-                            any_home = true;
-                            resolved_parts.push(ResolvedPart::UnderHome(rest.clone()));
-                        }
-                        EnvPart::Tool { tool, path } => {
-                            let (_, full, _) = resolve_tool_entry(
-                                fs,
-                                tools,
-                                &tool.value,
-                                path.as_ref(),
-                                state,
-                                workspace,
-                            )
-                            .map_err(|why| EnvError::EnvValue {
-                                var: var.clone(),
-                                why,
-                            })?;
-                            let text = full.to_string_lossy().into_owned();
-                            if text.contains(':') {
-                                return Err(EnvError::EnvValue {
-                                    var,
-                                    why: format!("resolved path `{text}` contains `:`"),
-                                });
-                            }
-                            resolved_parts.push(ResolvedPart::Literal(text));
-                        }
-                    }
-                }
-                if any_home {
-                    ResolvedVar::Joined(resolved_parts)
-                } else {
-                    let joined: Vec<String> = resolved_parts
-                        .into_iter()
-                        .filter_map(|p| match p {
-                            ResolvedPart::Literal(s) => Some(s),
-                            ResolvedPart::UnderHome(_) => None,
-                        })
-                        .collect();
-                    ResolvedVar::Literal(joined.join(":"))
-                }
-            }
-        };
-        out.push((var, resolved));
-    }
-    Ok(out)
-}
 
 /// An environment that can be launched: its objects are in the store and
 /// its directory exists.
@@ -442,7 +222,8 @@ fn checkout_sealed<F: Fs, N, P, L, S: Spawn>(
     let (staged, _commit) = git
         .tree(
             caps.fs,
-            caps.state,
+            caps.state.home(),
+            caps.state.path(),
             &mirrors::routed(caps.mirrors, url),
             rev,
         )
@@ -592,55 +373,6 @@ fn program(at: &StorePath, store: &Path, trees: &[(&ToolName, PathBuf)]) -> Opti
     Some(root.join(at.path.as_str()))
 }
 
-/// `'text'` for a POSIX shell.
-pub(crate) fn sh_quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\'', r"'\''"))
-}
-
-/// `'text'` for fish.
-pub(crate) fn fish_quoted(text: &str) -> String {
-    format!("'{}'", text.replace('\\', r"\\").replace('\'', r"\'"))
-}
-
-/// Format one resolved variable value for a shell (`sh` or `fish`).
-pub(crate) fn format_resolved(value: &ResolvedVar, quoted: fn(&str) -> String) -> String {
-    match value {
-        ResolvedVar::Literal(text) => quoted(text),
-        ResolvedVar::UnderHome(rest) => format!("\"$HOME\"/{}", quoted(rest)),
-        ResolvedVar::Joined(parts) => parts
-            .iter()
-            .map(|part| match part {
-                ResolvedPart::Literal(text) => quoted(text),
-                ResolvedPart::UnderHome(rest) => format!("\"$HOME\"/{}", quoted(rest)),
-            })
-            .collect::<Vec<_>>()
-            .join(":"),
-    }
-}
-
-/// One line per variable; a value under the home directory keeps `$HOME`.
-fn script(
-    vars: &[(String, ResolvedVar)],
-    quoted: fn(&str) -> String,
-    line: fn(&str, &str) -> String,
-) -> String {
-    vars.iter()
-        .map(|(name, value)| line(name, &format_resolved(value, quoted)))
-        .collect()
-}
-
-/// `env.sh` and `env.fish` with `vars`: the session files of an
-/// environment and of a generation.
-pub(crate) fn session(vars: &[(String, ResolvedVar)]) -> [(&'static str, String); 2] {
-    let sh = script(vars, sh_quoted, |name, value| {
-        format!("export {name}={value}\n")
-    });
-    let fish = script(vars, fish_quoted, |name, value| {
-        format!("set -gx {name} {value}\n")
-    });
-    [(ENV_SH, sh), (ENV_FISH, fish)]
-}
-
 fn write_file<F: Fs>(fs: &F, dir: &F::Dir, name: &str, text: &str) -> io::Result<()> {
     let mut file = fs.create_file(dir, &Name::new(name)?, FILE)?;
     fs.write(&mut file, text.as_bytes())?;
@@ -689,14 +421,9 @@ fn fill<F: Fs>(
         }
         fs.sync_dir(&tools_dir)?;
     }
-    let sh = script(vars, sh_quoted, |name, value| {
-        format!("export {name}={value}\n")
-    });
-    write_file(fs, root, ENV_SH, &sh)?;
-    let fish = script(vars, fish_quoted, |name, value| {
-        format!("set -gx {name} {value}\n")
-    });
-    write_file(fs, root, ENV_FISH, &fish)?;
+    for (name, text) in session(vars) {
+        write_file(fs, root, name, &text)?;
+    }
     fs.sync_dir(root)
 }
 
@@ -1081,38 +808,4 @@ pub fn prepare<F: Fs, N: Net, P: Spool, L, S: Spawn>(
         vars,
         objects,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_value_is_one_word_in_both_shells() {
-        let vars = [
-            ("PLAIN".to_owned(), ResolvedVar::Literal("a b".into())),
-            (
-                "QUOTE".to_owned(),
-                ResolvedVar::Literal(r"it's a \ here".into()),
-            ),
-            (
-                "CACHE".to_owned(),
-                ResolvedVar::UnderHome(".cache/x y".into()),
-            ),
-        ];
-        let sh = script(&vars, sh_quoted, |name, value| {
-            format!("export {name}={value}\n")
-        });
-        assert_eq!(
-            sh,
-            "export PLAIN='a b'\nexport QUOTE='it'\\''s a \\ here'\nexport CACHE=\"$HOME\"/'.cache/x y'\n"
-        );
-        let fish = script(&vars, fish_quoted, |name, value| {
-            format!("set -gx {name} {value}\n")
-        });
-        assert_eq!(
-            fish,
-            "set -gx PLAIN 'a b'\nset -gx QUOTE 'it\\'s a \\\\ here'\nset -gx CACHE \"$HOME\"/'.cache/x y'\n"
-        );
-    }
 }

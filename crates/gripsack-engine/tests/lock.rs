@@ -8,8 +8,8 @@
 mod support;
 
 use gripsack_engine::fetch::download::Fetch;
+use gripsack_engine::fetch::github::{ListError, Repository};
 use gripsack_engine::lock::driver::{Mode, Request};
-use gripsack_engine::lock::github::{ListError, Repository};
 use gripsack_engine::port::{
     Credentials, MemFs, MemNet, MemSpawn, Net, NetError, NetLimits, Status,
 };

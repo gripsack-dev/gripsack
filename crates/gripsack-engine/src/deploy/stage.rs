@@ -26,10 +26,10 @@ use super::observe::{self, Bits, Directories, Place, block_digest, one};
 use super::{
     DeployCaps, DeployError, Layout, Settled, Staged, commit, hooks, layout, read_generation,
 };
-use crate::env::State;
 use crate::fs_exec::{self, Slots};
 use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
 use crate::progress::Task;
+use crate::state::home::State;
 use crate::store::tree::Node;
 use crate::store::{Area, Home, Sha256, object};
 use crate::workspace;
@@ -1245,7 +1245,7 @@ fn destination<F: FsRead>(
             command, launcher, ..
         } => {
             let verify = matches!(scan.payloads, Payloads::Capture(_));
-            let (bytes, digest) = crate::env::launcher::build_script(
+            let (bytes, digest) = crate::store::launcher::build_script(
                 fs,
                 command,
                 launcher,
@@ -1547,7 +1547,7 @@ fn build<F: FsRead>(
                 command, launcher, ..
             } => {
                 let verify = matches!(scan.payloads, Payloads::Capture(_));
-                let (bytes, digest) = crate::env::launcher::build_script(
+                let (bytes, digest) = crate::store::launcher::build_script(
                     fs,
                     command,
                     launcher,
@@ -1618,7 +1618,7 @@ fn build<F: FsRead>(
             EnvValue::Literal(text) => resolved_vars.push((var, text.clone(), false)),
             EnvValue::UnderHome(rest) => resolved_vars.push((var, rest.clone(), true)),
             EnvValue::Tool { tool, path } => {
-                let (tool_root, _, rel) = crate::env::prepare::resolve_tool_entry(
+                let (tool_root, _, rel) = crate::store::entry::resolve_tool_entry(
                     fs,
                     &plan.tools,
                     &tool.value,
@@ -1646,7 +1646,7 @@ fn build<F: FsRead>(
                         EnvPart::Literal(text) => text.clone(),
                         EnvPart::UnderHome(rest) => home.join(rest).to_string_lossy().into_owned(),
                         EnvPart::Tool { tool, path } => {
-                            let (tool_root, _, rel) = crate::env::prepare::resolve_tool_entry(
+                            let (tool_root, _, rel) = crate::store::entry::resolve_tool_entry(
                                 fs,
                                 &plan.tools,
                                 &tool.value,
@@ -3176,16 +3176,16 @@ fn write_generation<F: Fs>(
             depth1_dirs.clear();
         }
         let session = building(fs, root, &name("session")?, PRIVATE)?;
-        let vars: Vec<(String, crate::env::prepare::ResolvedVar)> = generation
+        let vars: Vec<(String, crate::session::ResolvedVar)> = generation
             .vars
             .iter()
             .map(|(name, value, under)| {
                 (
                     name.clone(),
                     if *under {
-                        crate::env::prepare::ResolvedVar::UnderHome(value.clone())
+                        crate::session::ResolvedVar::UnderHome(value.clone())
                     } else {
-                        crate::env::prepare::ResolvedVar::Literal(value.clone())
+                        crate::session::ResolvedVar::Literal(value.clone())
                     },
                 )
             })
@@ -3196,7 +3196,7 @@ fn write_generation<F: Fs>(
             fs.sync_batch_limit()
         };
         let mut session_files = Vec::new();
-        for (file_name, text) in crate::env::prepare::session(&vars) {
+        for (file_name, text) in crate::session::session(&vars) {
             let mut file = fs.create_file(&session, &name(file_name)?, FILE)?;
             fs.write(&mut file, text.as_bytes())?;
             fs.set_mode(&file, FILE)?;

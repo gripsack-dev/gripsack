@@ -6,17 +6,26 @@
 //! owner enters (D-0060). [`open_home`] opens the state directory and checks
 //! its modes, [`object`] stages, seals and publishes, [`tree`] is the one
 //! identity function. `fetch` brings a download in through them.
+pub mod entry;
+pub mod format;
+pub mod launcher;
 pub mod object;
+pub mod replace;
 pub mod tree;
-pub mod verify;
+pub mod unpacked;
+pub mod via;
 
-use crate::fetch::mirrors::{Through, Via};
-use crate::fetch::unpack::UnpackError;
+use self::unpacked::UnpackError;
+use self::via::{Through, Via};
 use crate::port::{Fs, FsRead, Name, NetError, Permissions};
 use sha2::Digest as _;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
+
+/// The third lock of "Locks and concurrency": shared by whoever reads the
+/// store, exclusive for the delete phase of `gc`.
+pub const STORE_LOCK: &str = "store";
 
 /// Streaming SHA-256 hasher exposed so adapters (Ring 3) can tee-hash bytes
 /// without adding `sha2` to their dependency allowlist (`#860`).
@@ -380,7 +389,7 @@ impl<D> Home<D> {
 /// Open the state directory `name` of `parent`, making it when it is
 /// missing: `0711` with its `store/` and `generations/`, and `0700` for
 /// `private/` and `staging/`, under any umask, and its `format` first
-/// (`crate::state::mark`): state another release wrote is refused before
+/// ([`format::mark`]): state another release wrote is refused before
 /// anything else is read from it or made in it. The mode of one that exists
 /// is its owner's and is never changed. One whose shared directories group
 /// or others can write, or whose private directories give them any bit, is
@@ -389,7 +398,7 @@ impl<D> Home<D> {
 // claim: STORE-11
 pub fn open_home<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> Result<Home<F::Dir>, StoreError> {
     let home = state_dir(fs, parent, name, StateDir::new(None), SHARED)?;
-    crate::state::mark(fs, &home)?;
+    format::mark(fs, &home)?;
     let sub = |text: &str, mode| {
         let name = Name::new(text).map_err(io::Error::from)?;
         state_dir(fs, &home, &name, StateDir::new(Some(name.clone())), mode)

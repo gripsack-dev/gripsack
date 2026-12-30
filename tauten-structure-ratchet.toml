@@ -14,20 +14,20 @@
 "gripsack_engine::deploy::stage::verify_whole_symlinks" = 34
 "gripsack_engine::deploy::stage::write_generation" = 45
 "gripsack_engine::deploy::stage::write_whole_entries" = 34
-"gripsack_engine::env::launcher::verify_entry" = 67
 "gripsack_engine::env::prepare::prepare" = 37
-"gripsack_engine::env::prepare::resolve_env_vars" = 34
+"gripsack_engine::env::vars::resolve_env_vars" = 34
 "gripsack_engine::fetch::conda::package::admit" = 44
 "gripsack_engine::fetch::conda::prefix::lay_dir" = 53
 "gripsack_engine::fetch::elf::dynamic::max_glibc_verdef" = 43
 "gripsack_engine::fetch::unpack::zip::extract" = 39
 "gripsack_engine::gc::inventory::roots" = 36
+"gripsack_engine::gc::verify::repair" = 51
 "gripsack_engine::lock::driver::Job::<'_, F, N, S, P, L>::url_parts" = 50
 "gripsack_engine::lock::driver::resolve_loaded" = 56
+"gripsack_engine::store::launcher::verify_entry" = 67
 "gripsack_engine::store::object::harden_into" = 31
 "gripsack_engine::store::object::publish_beside_batch" = 48
 "gripsack_engine::store::object::sweep" = 39
-"gripsack_engine::store::verify::repair" = 51
 "gripsack_host::net::http::request::<impl net::http::Client>::attempt" = 32
 "gripsack_host::net::http::request::<impl net::http::Client>::consume_at" = 50
 "gripsack_host::proc::descriptors::linux::mark_all_cloexec" = 59
@@ -48,25 +48,25 @@
 [nesting_depth]
 "gripsack_engine::deploy::stage::admit_planned" = 6
 "gripsack_engine::deploy::stage::diff_reasons" = 6
-"gripsack_engine::env::launcher::verify_entry" = 6
 "gripsack_engine::env::prepare::prefetch::visit" = 7
 "gripsack_engine::lock::driver::resolve_loaded" = 6
+"gripsack_engine::store::launcher::verify_entry" = 6
 "gripsack_host::proc::descriptors::linux::mark_all_cloexec" = 6
 "gripsack_manifest::edit::find_tool_references" = 6
 "gripsack_manifest::lower::environments::extends" = 6
 
 [file_prod_sloc]
 "crates/gripsack-cli/src/commands/deploy.rs" = 1182
-"crates/gripsack-cli/src/commands/state.rs" = 999
+"crates/gripsack-cli/src/commands/state.rs" = 1000
 "crates/gripsack-engine/src/author/adopt.rs" = 922
 "crates/gripsack-engine/src/deploy/inputs.rs" = 789
 "crates/gripsack-engine/src/deploy/interpret.rs" = 1193
 "crates/gripsack-engine/src/deploy/stage.rs" = 3338
-"crates/gripsack-engine/src/env/prepare.rs" = 953
-"crates/gripsack-engine/src/gc/inventory.rs" = 678
-"crates/gripsack-engine/src/lock/driver.rs" = 2268
-"crates/gripsack-engine/src/store/object.rs" = 995
-"crates/gripsack-engine/src/store/verify.rs" = 844
+"crates/gripsack-engine/src/env/prepare.rs" = 713
+"crates/gripsack-engine/src/gc/inventory.rs" = 650
+"crates/gripsack-engine/src/gc/verify.rs" = 843
+"crates/gripsack-engine/src/lock/driver.rs" = 2267
+"crates/gripsack-engine/src/store/object.rs" = 997
 "crates/gripsack-engine/src/update.rs" = 655
 "crates/gripsack-kernel/src/block.rs" = 707
 "crates/gripsack-kernel/src/convenience.rs" = 1016

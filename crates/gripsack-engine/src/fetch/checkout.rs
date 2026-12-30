@@ -5,9 +5,9 @@
 //! checkout, what an object ID looks like); this module launches those steps
 //! in order and stops at the first that fails.
 
-use crate::env::State;
-use crate::fetch::git::{self, FETCH_MACHINERY, GitError, Step};
+use super::git::{self, FETCH_MACHINERY, GitError, Step};
 use crate::port::{Fs, Host, Launch, Name, NetSettings, Spawn};
+use crate::store::Home;
 use crate::store::object::{self, Staged};
 use std::ffi::OsString;
 use std::io;
@@ -111,7 +111,8 @@ impl<'a, S: Spawn> Git<'a, S> {
     /// Exactly `rev` of `url` as a tree in `staging/`, without git's own
     /// directory, and the commit it is. Locking a `git:` tool and fetching a
     /// locked one again both seal this tree, so both name it by one digest
-    /// (docs/spec/lock.md). A checkout that fails leaves nothing staged.
+    /// (docs/spec/lock.md). `state` is the path of the directory `home` is of,
+    /// where `git` is started. A checkout that fails leaves nothing staged.
     ///
     /// # Errors
     ///
@@ -121,13 +122,13 @@ impl<'a, S: Spawn> Git<'a, S> {
     pub fn tree<F: Fs>(
         &self,
         fs: &F,
-        state: &State<F::Dir>,
+        home: &Home<F::Dir>,
+        state: &Path,
         url: &str,
         rev: &str,
     ) -> Result<(Staged<F::Dir>, String), TreeError> {
-        let home = state.home();
         let staged = object::stage(home, fs)?;
-        let dest = state.path().join("staging").join(staged.name().as_path());
+        let dest = state.join("staging").join(staged.name().as_path());
         let fetched = self
             .checkout(url, rev, &dest)
             .map_err(TreeError::from)

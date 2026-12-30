@@ -29,8 +29,9 @@ use super::GcError;
 use crate::deploy;
 use crate::deploy::generation::Generation;
 use crate::deploy::interpret::Record;
-use crate::fetch::conda::prefix::RECORD;
 use crate::port::{FsRead, Locks, Name, ObjectKind};
+use crate::state::roots::{RootFile, parse_root, unfinished};
+use crate::store::object::RECORD;
 use crate::store::{Area, Sha256};
 use gripsack_kernel::retention::{Inventory, Pins};
 use gripsack_kernel::{Digest, GenerationId, GenerationList};
@@ -263,40 +264,6 @@ pub fn pins(generation: &Generation) -> (Vec<Sha256>, Vec<Sha256>) {
         }
     }
     (entries, displaced)
-}
-
-/// What one root file says.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct RootFile {
-    pub objects: Vec<Sha256>,
-    pub envs: Vec<Sha256>,
-    pub workspace: Option<PathBuf>,
-    /// (projects) the environment's name; `default` for the default.
-    pub environment: Option<String>,
-}
-
-/// Parse a root file; `None` for a line that is none of its forms.
-pub fn parse_root(text: &str) -> Option<RootFile> {
-    let mut root = RootFile::default();
-    for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
-        if let Some(env) = line.strip_prefix("env ") {
-            root.envs.push(Sha256::from_hex(env.trim())?);
-        } else if let Some(path) = line.strip_prefix("workspace ") {
-            let path = PathBuf::from(path.trim());
-            if !path.is_absolute() || root.workspace.is_some() {
-                return None;
-            }
-            root.workspace = Some(path);
-        } else if let Some(name) = line.strip_prefix("environment ") {
-            if root.environment.is_some() {
-                return None;
-            }
-            root.environment = Some(name.trim().to_owned());
-        } else {
-            root.objects.push(Sha256::from_hex(line)?);
-        }
-    }
-    Some(root)
 }
 
 fn unreadable(path: PathBuf, why: impl ToString) -> GcError {
@@ -565,7 +532,7 @@ pub fn leased_by_processes<F: FsRead, L: Locks>(
     let mut envs: BTreeSet<Sha256> = live_proc_envs(fs);
     if let Some((dir, names)) = root_dir(fs, dirs, "processes")? {
         for file in names {
-            if crate::env::roots::unfinished(&file) {
+            if unfinished(&file) {
                 continue;
             }
             let at = dirs.path.join("roots/processes").join(file.as_path());
@@ -659,7 +626,7 @@ fn roots<F: FsRead, L: Locks>(
     if let Some((dir, names)) = root_dir(fs, dirs, "projects")? {
         for file in names {
             // No writer runs while `gc` holds the store lock alone.
-            if crate::env::roots::unfinished(&file) {
+            if unfinished(&file) {
                 forgotten.push(file);
                 continue;
             }

@@ -142,15 +142,6 @@ pub fn project_text(prepared: &Prepared, workspace: &Path) -> String {
     )
 }
 
-/// Whether `name` under `roots/projects/` is a write `record` has not
-/// finished: `HASH.new` and a number.
-pub fn unfinished(name: &Name) -> bool {
-    name.as_os_str()
-        .to_str()
-        .and_then(|text| text.split_once(".new"))
-        .is_some_and(|(_, number)| number.bytes().all(|byte| byte.is_ascii_digit()))
-}
-
 /// Write the project root of `workspace` and `prepared`'s environment, replacing the one
 /// there: under a fresh name taken by exclusive create, synced, renamed
 /// over the root, and the directory synced; nothing when the root already

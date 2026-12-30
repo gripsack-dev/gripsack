@@ -8,16 +8,15 @@
 //! each against its source, and writes the lock when it changed: a tool the
 //! plan keeps is not looked at, so its block stays byte for byte (`LOCK-7`).
 
-use super::git;
-use super::github::{self, Asset, ListError, Release, Repository, Wanted};
 use super::infer::{self, Commands, Needs};
-use crate::env::State;
 use crate::fetch::bearer::{bearer, token_help};
+use crate::fetch::checkout as git;
 use crate::fetch::conda::channels::channel_urls;
 use crate::fetch::conda::helper::HelperProcess;
 use crate::fetch::conda::records::LockedPackage;
 use crate::fetch::conda::tool::{self as conda, CondaCaps, CondaError};
 use crate::fetch::download::{bare_name, sha256_of};
+use crate::fetch::github::{self, Asset, ListError, Release, Repository, Wanted};
 use crate::fetch::limits::FetchLimits;
 use crate::fetch::mirrors::{self, Through, Via};
 use crate::fetch::unpack::{self, Payload};
@@ -27,6 +26,7 @@ use crate::port::{
     Spool,
 };
 use crate::progress::{Event, Progress};
+use crate::state::home::State;
 use crate::store::{self, Area, StoreError, object};
 use crate::workspace::{self, LOCK, Workspace};
 use gripsack_kernel::glob::Glob;
@@ -2056,13 +2056,12 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 .during("lookup", || runner.head(&routed, caps.state.path()))
                 .map_err(|error| failed(&error))?,
         };
-        let (staged, commit) =
-            runner
-                .tree(caps.fs, caps.state, &routed, &rev)
-                .map_err(|error| match error {
-                    git::TreeError::Git(error) => failed(&error),
-                    git::TreeError::Io(error) => self.state_refusal(&StoreError::Io(error)),
-                })?;
+        let (staged, commit) = runner
+            .tree(caps.fs, caps.state.home(), caps.state.path(), &routed, &rev)
+            .map_err(|error| match error {
+                git::TreeError::Git(error) => failed(&error),
+                git::TreeError::Io(error) => self.state_refusal(&StoreError::Io(error)),
+            })?;
         let entries = match infer::entries(caps.fs, staged.root()) {
             Ok(entries) => entries,
             Err(error) => {

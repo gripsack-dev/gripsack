@@ -15,10 +15,12 @@
 //! generation numbers, and both are names below the state directory.
 pub mod inventory;
 pub mod sweep;
+pub mod verify;
 
 use crate::deploy::{self, DeployError, Settled};
-use crate::env::{STORE_LOCK, State};
 use crate::port::{Fs, FsRead, Locks, Name, ObjectId, ObjectKind};
+use crate::state::home::State;
+use crate::store::STORE_LOCK;
 use crate::store::{Area, Sha256, StoreError};
 use crate::workspace;
 use gripsack_kernel::GenerationId;
@@ -472,7 +474,7 @@ pub fn collect<F: Fs, L: Locks>(
             Err(error) => return Err(error.into()),
         }
     }
-    let views_dir = Name::new(crate::env::view::VIEWS).ok().and_then(|v| {
+    let views_dir = Name::new(crate::state::roots::VIEWS).ok().and_then(|v| {
         workspace::reach(fs, state.path())
             .ok()
             .and_then(|mut r| r.dirs.pop())

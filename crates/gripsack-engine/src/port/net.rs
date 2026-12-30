@@ -15,7 +15,7 @@
 //! [`NetSettings`] is what a program that reaches the network itself is
 //! given: the proxy and the certificates, and by construction no token.
 
-use crate::fetch::bearer::sent;
+use super::token::sent;
 use gripsack_kernel::mirror::Rule;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};

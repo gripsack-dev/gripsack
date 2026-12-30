@@ -15,12 +15,14 @@ pub mod hooks;
 pub mod inputs;
 pub mod interpret;
 pub mod observe;
+pub mod overview;
 pub mod retained;
 pub mod stage;
 
-use crate::env::State;
+use crate::fetch::mirrors;
 use crate::port::{Fs, FsRead, Host, Locks, Name, Spawn};
 use crate::progress::Task;
+use crate::state::home::State;
 use crate::store::{self, Sha256, StoreError};
 use crate::workspace;
 use generation::Generation;
@@ -446,8 +448,7 @@ pub fn recover<F: Fs, S: Spawn, G, L: Locks>(
     // exclusively, no process is staging (`DEP-18`, D-0076).
     let home = caps.state.home();
     if store::object::leftovers(home, caps.fs)? {
-        let store =
-            locks.exclusive(&Name::new(crate::env::STORE_LOCK).map_err(io::Error::from)?)?;
+        let store = locks.exclusive(&Name::new(store::STORE_LOCK).map_err(io::Error::from)?)?;
         store::object::sweep(home, caps.fs, &[&layout.generations, caps.state.envs()])?;
         drop(store);
     }
@@ -656,4 +657,26 @@ pub fn current<F: FsRead>(fs: &F, state: &Path) -> Result<Option<(u64, Generatio
     };
     let generations = fs.open_dir(&dir, &Name::new("generations").map_err(io::Error::from)?)?;
     Ok(Some((number, read_generation(fs, &generations, number)?)))
+}
+
+/// The mirrors of this machine: those of the home's current generation, or
+/// of the generation a pending convergence goes to. None without a state
+/// directory or a generation. Read without writing anything.
+///
+/// # Errors
+///
+/// `E0509` when the state directory or the manifest cannot be read.
+pub fn machine_mirrors<F: FsRead>(
+    fs: &F,
+    state: &Path,
+) -> Result<Vec<gripsack_kernel::mirror::Rule>, DeployError> {
+    Ok(match current(fs, state)? {
+        Some((_, generation)) => mirrors::rules(
+            generation
+                .mirrors
+                .iter()
+                .map(|(from, to)| (from.as_str(), to.as_str())),
+        ),
+        None => Vec::new(),
+    })
 }

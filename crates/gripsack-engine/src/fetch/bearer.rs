@@ -7,40 +7,16 @@
 //! mirror start with no prefix and get no token.
 //!
 //! The decision is the kernel's `mirror::bearer` and `mirror::sent`, where
-//! `NET-1` is proved. These two only hand it the prefixes as bytes.
+//! `NET-1` is proved. [`bearer`] and [`sent`] (`port/token.rs`, beside the
+//! port that asks them) only hand it the prefixes as bytes.
 //!
 //! [`token_help`] is what a request the server refused says about its token
 //! (`NET-6`): the variable it came from, or what to set so that one is sent.
 //! It reads names from `Net::credentials` and never a token.
 
+pub use crate::port::token::{bearer, sent};
+
 use crate::port::{Net, NetError, TokenHost};
-use gripsack_kernel::mirror;
-
-/// The prefixes as the kernel takes them.
-fn holders<P: AsRef<[u8]>>(prefixes: &[P]) -> Vec<Vec<u8>> {
-    prefixes
-        .iter()
-        .map(|prefix| prefix.as_ref().to_vec())
-        .collect()
-}
-
-/// The index of the token to send with `url`: the longest of `prefixes` that
-/// starts it, the first of equals, or none. An empty prefix matches nothing.
-// claim: NET-1
-#[tauten::pure]
-pub fn bearer<P: AsRef<[u8]>>(url: &[u8], prefixes: &[P]) -> Option<usize> {
-    mirror::bearer(&holders(prefixes), url)
-}
-
-/// The token a request for `url` carries when the caller named `token`: that
-/// one, and only while it is the one [`bearer`] gives for `url`. An adapter
-/// asks this for the first URL and again for each redirect, so a wrong index
-/// and a redirect out of the API both end with no token.
-// claim: NET-2
-#[tauten::pure]
-pub fn sent<P: AsRef<[u8]>>(url: &str, token: Option<usize>, prefixes: &[P]) -> Option<usize> {
-    mirror::sent(&holders(prefixes), url.as_bytes(), token)
-}
 
 /// The help line of a request for `url` that the server answered with an
 /// error status. `host` is the tool's `host`, for a tool on another GitHub.

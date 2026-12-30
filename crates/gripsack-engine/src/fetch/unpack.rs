@@ -26,43 +26,9 @@ use gripsack_kernel::tree::Kind;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
+pub use crate::store::unpacked::UnpackError;
 pub(crate) use links::{LinkNode, validate_prefix_symlink};
 pub(crate) use paths::strip_one;
-
-#[derive(Debug, thiserror::Error)]
-pub enum UnpackError {
-    #[error("io: {0}")]
-    Io(io::Error),
-    #[error("{what} exceeds the {limit} byte cap — refusing to truncate silently")]
-    PayloadTooLarge { what: String, limit: u64 },
-    #[error("payload exceeds the {limit} entry cap")]
-    TooManyEntries { limit: usize },
-    #[error("refusing archive entry {entry:?}: {reason}")]
-    UnsafeArchive {
-        entry: std::path::PathBuf,
-        reason: &'static str,
-    },
-    #[error("zip extract: {0}")]
-    Zip(#[from] ::zip::result::ZipError),
-    #[error("unsupported fetch: {0}")]
-    Unsupported(String),
-}
-
-impl From<io::Error> for UnpackError {
-    fn from(error: io::Error) -> Self {
-        if let Some(limit) = error
-            .get_ref()
-            .and_then(|inner| inner.downcast_ref::<super::limits::LimitExceeded>())
-        {
-            Self::PayloadTooLarge {
-                what: limit.what.into(),
-                limit: limit.limit,
-            }
-        } else {
-            Self::Io(error)
-        }
-    }
-}
 
 /// What a download turned out to be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

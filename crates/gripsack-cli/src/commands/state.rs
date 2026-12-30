@@ -2,7 +2,7 @@
 //!
 //! `grip generations` and `grip status [PATH]`, always on the home
 //! workspace (docs/spec/cli.md). Both read the state directory through
-//! `state::read` or `state::status` using `FsRead`: neither can
+//! `overview::read` or `overview::status` using `FsRead`: neither can
 //! change what it reports. What they show is a result, on stdout.
 //!
 //! - `generations`: each generation with its number, when it was made, its
@@ -26,11 +26,12 @@ use crate::output::Output;
 use crate::render;
 use gripsack_engine::deploy::generation::{Generation, Mode};
 use gripsack_engine::deploy::interpret::{Kind, Record};
+use gripsack_engine::deploy::overview::{self, Listed, Overview, Reach};
 use gripsack_engine::deploy::retained::{self, Captured};
 use gripsack_engine::deploy::{self, DeployError, Phase, stage};
 use gripsack_engine::lock::driver::{self, Loaded, Request};
 use gripsack_engine::port::{FsRead, Host, Locks, Name};
-use gripsack_engine::state::{self, Listed, Overview, Reach};
+use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Scope};
 use gripsack_kernel::lock::Action;
 use gripsack_manifest::diag::{Report, Sources};
@@ -112,7 +113,7 @@ pub(super) fn generations<F: FsRead, L: Locks>(
     out: &mut Output<'_>,
 ) -> Result<Outcome, Report> {
     let (location, locks) = location(host, locks)?;
-    let overview = state::read(fs, &location, locks).map_err(|error| failure(&error))?;
+    let overview = overview::read(fs, &location, locks).map_err(|error| failure(&error))?;
     let listed = overview
         .as_ref()
         .map(|overview| overview.generations.as_slice())
@@ -773,7 +774,7 @@ pub(super) fn status<F: FsRead, L: Locks>(
     out: &mut Output<'_>,
 ) -> Result<Outcome, Report> {
     let (location, locks) = location(host, locks)?;
-    let overview = state::status(fs, &location, locks).map_err(|error| failure(&error))?;
+    let overview = overview::status(fs, &location, locks).map_err(|error| failure(&error))?;
     if let Some(asked) = path {
         let retained = match &overview {
             Some(overview) => {

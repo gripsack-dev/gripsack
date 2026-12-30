@@ -24,6 +24,13 @@ use crate::port::{Fs, FsRead, Locks, Name, ObjectKind, Permissions};
 use gripsack_kernel::{fs_plan, ids::Digest, repair};
 use std::io;
 
+/// Where a prefix records its packages, one line each: the archive's
+/// SHA-256, a space, the SHA-256 of its tree.
+pub const RECORD: &str = "conda-meta/gripsack-packages";
+/// Where a prefix records its own sealed tree digest (excluding this path),
+/// so `doctor --store` can verify the prefix (`#709`, `STORE-24`).
+pub const TREE_RECORD: &str = "conda-meta/gripsack-tree";
+
 const FILE: Permissions = Permissions::new(0o444);
 const EXECUTABLE: Permissions = Permissions::new(0o555);
 const DIRECTORY: Permissions = Permissions::new(0o555);
@@ -946,7 +953,7 @@ pub struct RepairGuard<G> {
 
 pub fn repair_guard<L: Locks>(locks: &L) -> io::Result<RepairGuard<L::Guard>> {
     Ok(RepairGuard {
-        _exclusive: locks.exclusive(&Name::new(crate::env::STORE_LOCK)?)?,
+        _exclusive: locks.exclusive(&Name::new(super::STORE_LOCK)?)?,
     })
 }
 

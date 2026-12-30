@@ -7,7 +7,7 @@ use super::super::{Caps, StateLocks, Told, deploy, env};
 use crate::output::Output;
 use gripsack_engine::deploy::{generation::Generation, stage};
 use gripsack_engine::env::{State, SyncCaps, prepare};
-use gripsack_engine::fetch::{limits::FetchLimits, mirrors};
+use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
 use gripsack_engine::store::{Area, Sha256, object::Sealed};
 use gripsack_engine::workspace::{self, Scope};
@@ -48,8 +48,8 @@ pub(super) fn candidate<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         let Some(StateLocks { locks, .. }) = &caps.state else {
             return Err(deploy::no_state());
         };
-        let routes =
-            mirrors::machine(caps.fs, state.path()).map_err(|error| deploy::failure(&error))?;
+        let routes = gripsack_engine::deploy::machine_mirrors(caps.fs, state.path())
+            .map_err(|error| deploy::failure(&error))?;
         let sync = SyncCaps {
             fs: caps.fs,
             net: caps.net,

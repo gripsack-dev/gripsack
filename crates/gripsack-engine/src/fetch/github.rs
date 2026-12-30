@@ -5,8 +5,8 @@
 //! fetched from. github.com and another GitHub differ in two places only,
 //! the API's prefix and the route of an asset's bytes.
 
-use crate::fetch::bearer::bearer;
-use crate::fetch::mirrors::{Through, Via, routed, via};
+use super::bearer::bearer;
+use super::mirrors::{Through, Via, routed, via};
 use crate::port::{Net, NetError, NetLimits};
 use crate::store::Sha256;
 use gripsack_kernel::mirror::Rule;

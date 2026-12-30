@@ -9,7 +9,7 @@
 //! `--`, object ids are hex of the right length, and `.git` is fetch machinery
 //! that must be removed before sealing (pack layout differs per fetch, so it
 //! would make the tree digest non-deterministic). Running git is an effect:
-//! `lock/git.rs` does it through the `Spawn` port.
+//! `fetch/checkout.rs` does it through the `Spawn` port.
 //!
 //! `git` reaches the network itself, so it is given the run's proxy and
 //! certificates ([`network_env`]) and never a token.

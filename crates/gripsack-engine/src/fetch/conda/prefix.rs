@@ -21,6 +21,8 @@
 use super::relocate::{self, HAS_PREFIX, PATHS_JSON, Placeholder, RelocateError, Rewrites};
 use crate::fetch::unpack::{LinkNode, UnpackError, validate_prefix_symlink};
 use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
+pub use crate::store::object::{RECORD, TREE_RECORD};
+
 use crate::store::object::{self, Staged};
 use crate::store::{Area, Home, Sha256, StoreError, tree};
 use gripsack_manifest::names;
@@ -30,12 +32,6 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// Where a prefix records its packages, one line each: the archive's
-/// SHA-256, a space, the SHA-256 of its tree.
-pub const RECORD: &str = "conda-meta/gripsack-packages";
-/// Where a prefix records its own sealed tree digest (excluding this path),
-/// so `doctor --store` can verify the prefix (`#709`, `STORE-24`).
-pub const TREE_RECORD: &str = "conda-meta/gripsack-tree";
 /// Where a package says how it is linked: `noarch` and its entry points.
 const LINK_JSON: &str = "info/link.json";
 

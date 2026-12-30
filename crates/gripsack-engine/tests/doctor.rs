@@ -10,8 +10,8 @@
 
 mod support;
 
+use gripsack_engine::gc::verify::{self, Checkup, Finding, Kept, Left};
 use gripsack_engine::port::{Fs, FsRead, MemFs, MemLocks, Permissions};
-use gripsack_engine::store::verify::{self, Checkup, Finding, Kept, Left};
 use gripsack_engine::store::{Area, Sha256};
 use gripsack_kernel::repair::ExchangeRefusal;
 use std::path::{Path, PathBuf};

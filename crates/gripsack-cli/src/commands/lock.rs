@@ -13,7 +13,6 @@ use crate::output::Output;
 use crate::render::{self, Palette};
 use gripsack_engine::env;
 use gripsack_engine::fetch::limits::FetchLimits;
-use gripsack_engine::fetch::mirrors;
 use gripsack_engine::lock::driver::{self, Line, Loaded, LockCaps, Mode, Outcome};
 use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
@@ -250,7 +249,7 @@ pub(super) fn machine_mirrors<F: FsRead>(fs: &F, host: &Host) -> Result<Vec<Rule
     let Some(location) = state::location(host) else {
         return Ok(Vec::new());
     };
-    mirrors::machine(fs, &location).map_err(|error| {
+    gripsack_engine::deploy::machine_mirrors(fs, &location).map_err(|error| {
         if let gripsack_engine::deploy::DeployError::State(state) = &error
             && let Some(report) = super::marker_report(state)
         {

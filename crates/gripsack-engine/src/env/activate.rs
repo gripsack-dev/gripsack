@@ -6,11 +6,10 @@
 //! fetches, runs a child process, or creates a root.
 
 use super::launch::{GRIP_ENV, GRIPSACK_ENV_ID, GRIPSACK_ROOT, GRIPSACK_SHELL, Place, shell_label};
-use super::prepare::{
-    BIN, ENV_SH, ResolvedVar, fish_quoted, format_resolved, resolve_env_vars, sh_quoted,
-    working_trees,
-};
+use super::prepare::{BIN, working_trees};
+use super::vars::resolve_env_vars;
 use crate::port::{FsRead, Host, Name, ObjectKind};
+use crate::session::{ENV_SH, ResolvedVar, fish_quoted, format_resolved, sh_quoted};
 use crate::workspace::reach;
 use gripsack_manifest::model::Manifest;
 use gripsack_manifest::names::{Destination, EnvName};

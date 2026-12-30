@@ -4,6 +4,7 @@
 //! reader that enforces a byte cap on decoder output. The host re-exports
 //! `FetchLimits` from `gripsack_host::net`.
 
+pub use crate::store::unpacked::LimitExceeded;
 use std::io::{self, Read};
 use std::num::{NonZeroU64, NonZeroUsize};
 
@@ -27,21 +28,6 @@ impl Default for FetchLimits {
         }
     }
 }
-
-/// The cause carried inside an `io::Error` when a [`Limited`] reader hits its cap.
-#[derive(Debug)]
-pub struct LimitExceeded {
-    pub what: &'static str,
-    pub limit: u64,
-}
-
-impl std::fmt::Display for LimitExceeded {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} exceeds the {} byte cap", self.what, self.limit)
-    }
-}
-
-impl std::error::Error for LimitExceeded {}
 
 /// A reader that fails, rather than truncates, once `limit` bytes were read and more remain.
 pub struct Limited<R> {

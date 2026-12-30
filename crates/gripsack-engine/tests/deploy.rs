@@ -1373,8 +1373,8 @@ mod external {
 
 use external::*;
 use gripsack_engine::deploy::stage::{self, Planned};
+use gripsack_engine::gc::verify;
 use gripsack_engine::port::{MemFs, MemLocks};
-use gripsack_engine::store::verify;
 use std::path::{Path, PathBuf};
 /// `check`, `plan`, `apply`, an equal `apply`, a retarget, `rollback`,
 /// recovery and `gc` with a dangling target: none asks the port about

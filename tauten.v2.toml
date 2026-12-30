@@ -270,7 +270,7 @@ types = [
 exempt_types = [
     "gripsack_engine::fetch::conda::prefix::LinkJson",
     "gripsack_engine::fetch::conda::relocate::PathsJson",
-    "gripsack_engine::lock::github::WireRelease",
+    "gripsack_engine::fetch::github::WireRelease",
     "gripsack_engine::update::Latest",
 ]
 

@@ -476,8 +476,8 @@ fn a_launch_that_fails_holds_nothing() {
 // claim: STORE-23
 #[test]
 fn launcher_argv_is_exact() {
-    use gripsack_engine::env::launcher::{RenderedWord, build_script, render};
     use gripsack_engine::port::{Fs, FsRead, MemFs, Name, Permissions};
+    use gripsack_engine::store::launcher::{RenderedWord, build_script, render};
     use gripsack_manifest::diag::Sources;
     use gripsack_manifest::lock::{
         Lock, LockedLaunch, LockedLaunchArg, LockedLaunchProgram, LockedTool, Platform,

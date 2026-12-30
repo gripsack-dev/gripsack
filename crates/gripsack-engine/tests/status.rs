@@ -1,6 +1,6 @@
 //! Spec: docs/spec/deploy.md
 //!
-//! `state::read` and `state::status`, the two views of state on a
+//! `overview::read` and `overview::status`, the two views of state on a
 //! `MemFs`: every generation with its phase, whether a rollback reaches it
 //! (exactly when `rollback` does not refuse with `E0508`), the records of
 //! `roots/displaced/` that converge wrote, and no effect at all.
@@ -8,14 +8,14 @@
 mod support;
 
 use gripsack_engine::deploy::interpret::Kind;
+use gripsack_engine::deploy::overview::{self, Overview, Reach};
 use gripsack_engine::deploy::{Applied, Phase};
 use gripsack_engine::port::{Fs, MemFs, MemLocks, Permissions};
-use gripsack_engine::state::{self, Overview, Reach};
 use std::path::Path;
 use support::deploy::*;
 
 fn read(fs: &MemFs) -> Option<Overview> {
-    state::read(fs, Path::new(STATE), &MemLocks::new()).unwrap()
+    overview::read(fs, Path::new(STATE), &MemLocks::new()).unwrap()
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn status_reads_only_the_active_manifest() {
         let full = read(&fs).unwrap();
         let start = fs.operations().len();
         let effects = fs.effects();
-        let status = state::status(&fs, Path::new(STATE), &MemLocks::new())
+        let status = overview::status(&fs, Path::new(STATE), &MemLocks::new())
             .unwrap()
             .unwrap();
         assert_eq!(fs.effects(), effects);
@@ -171,7 +171,7 @@ fn the_records_converge_wrote_are_listed() {
     apply(&fs, &Plan::new().link("~/.bashrc", b"one\n")).unwrap();
     let overview = read(&fs).unwrap();
     assert_eq!(overview.records, records(&fs));
-    let status = state::status(&fs, Path::new(STATE), &MemLocks::new())
+    let status = overview::status(&fs, Path::new(STATE), &MemLocks::new())
         .unwrap()
         .unwrap();
     assert_eq!(status.records, overview.records);

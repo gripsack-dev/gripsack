@@ -6,9 +6,10 @@
 //! and replaces this process. `grip` does not stay behind.
 
 use super::EnvError;
-use super::prepare::{Prepared, ResolvedPart, ResolvedVar};
+use super::prepare::Prepared;
 use super::roots::ProcessRoot;
 use crate::port::{Host, Launch, Locks, Spawn};
+use crate::session::{ResolvedPart, ResolvedVar};
 use std::convert::Infallible;
 use std::ffi::OsString;
 use std::io;

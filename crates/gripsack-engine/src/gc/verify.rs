@@ -27,14 +27,15 @@
 //! the way `gc` does, by a rename into `staging/` and the sweep. An object a
 //! record or a generation's `displaced` names is kept: it is the only copy
 //! of a file of the user's, damaged or not.
-use super::{Area, Sha256, object, tree};
+use super::{inventory, sweep};
 use crate::deploy::generation::Generation;
 use crate::deploy::interpret::Record;
 use crate::deploy::{self, DeployError, Phase, stage};
-use crate::env::{STORE_LOCK, State};
-use crate::fetch::conda::prefix::{RECORD, TREE_RECORD};
-use crate::gc::{inventory, sweep};
 use crate::port::{Fs, FsRead, Locks, Name, ObjectKind, Permissions};
+use crate::state::home::State;
+use crate::state::roots::parse_root;
+use crate::store::object::{RECORD, TREE_RECORD};
+use crate::store::{Area, STORE_LOCK, Sha256, object, tree};
 use crate::workspace;
 use gripsack_kernel::ids::Digest;
 use gripsack_kernel::repair::{ExchangeRefusal, RepairDisposition, RepairFacts, classify};
@@ -575,9 +576,7 @@ fn roots<F: FsRead>(
                 }
                 continue;
             }
-            let parsed = std::str::from_utf8(&bytes)
-                .ok()
-                .and_then(inventory::parse_root);
+            let parsed = std::str::from_utf8(&bytes).ok().and_then(parse_root);
             match parsed {
                 Some(root) => {
                     let objects: Vec<Sha256> = root
