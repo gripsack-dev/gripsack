@@ -18,14 +18,35 @@ pub(super) struct Exchange<'a> {
     stderr: Option<ChildStderr>,
     input: &'a [u8],
     input_transfer: InputTransfer,
-    retained_stderr: RetainedStderrLimit,
     output: OutputMode,
     line: Vec<u8>,
     frame: FrameBudget,
     responded: bool,
     stdout_budget: StdoutBudget,
-    stderr_budget: StderrBudget,
+    captured_stderr: StderrCapture,
+}
+
+/// What has been read of stderr: its cap and the tail that is kept.
+struct StderrCapture {
+    budget: StderrBudget,
+    retained: RetainedStderrLimit,
     tail: VecDeque<u8>,
+}
+
+impl StderrCapture {
+    /// Keeps `bytes`, then counts them; false when they cross the cap.
+    fn observe(&mut self, bytes: &[u8]) -> bool {
+        let append = retain_tail(self.retained, self.tail.len(), bytes.len());
+        drop(self.tail.drain(..append.discard_bytes()));
+        self.tail.extend(&bytes[append.skip_bytes()..]);
+        self.budget.observe(bytes.len() as u64)
+    }
+
+    /// The tail, and whether bytes before it were dropped.
+    fn into_tail(self) -> (Vec<u8>, bool) {
+        let truncated = self.budget.truncated(self.retained);
+        (self.tail.into_iter().collect(), truncated)
+    }
 }
 
 impl<'a> Exchange<'a> {
@@ -42,14 +63,16 @@ impl<'a> Exchange<'a> {
             stderr: pipes.stderr,
             input,
             input_transfer,
-            retained_stderr: limits.retained_stderr_bytes,
             output,
             line: Vec::new(),
             frame: FrameBudget::new(limits.line_bytes),
             responded: false,
             stdout_budget: StdoutBudget::new(limits.stdout_bytes),
-            stderr_budget: StderrBudget::new(limits.stderr_bytes),
-            tail: VecDeque::new(),
+            captured_stderr: StderrCapture {
+                budget: StderrBudget::new(limits.stderr_bytes),
+                retained: limits.retained_stderr_bytes,
+                tail: VecDeque::new(),
+            },
         }
     }
 
@@ -73,8 +96,7 @@ impl<'a> Exchange<'a> {
         self.input_transfer.close();
     }
     pub fn into_tail(self) -> (Vec<u8>, bool) {
-        let truncated = self.stderr_budget.truncated(self.retained_stderr);
-        (self.tail.into_iter().collect(), truncated)
+        self.captured_stderr.into_tail()
     }
 
     pub fn drive(
@@ -239,18 +261,11 @@ impl<'a> Exchange<'a> {
             self.stderr = None;
             return Ok(());
         }
-        self.retain(&buf[..n]);
-        if self.stderr_budget.observe(n as u64) {
+        if self.captured_stderr.observe(&buf[..n]) {
             Ok(())
         } else {
             Err(StopReason::StderrLimit)
         }
-    }
-
-    fn retain(&mut self, bytes: &[u8]) {
-        let append = retain_tail(self.retained_stderr, self.tail.len(), bytes.len());
-        drop(self.tail.drain(..append.discard_bytes()));
-        self.tail.extend(&bytes[append.skip_bytes()..]);
     }
 
     /// After a stop, drain without callbacks. Accounting remains active; the
