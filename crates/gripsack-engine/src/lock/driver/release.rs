@@ -14,7 +14,7 @@ use crate::port::{Fs, Net, Spool};
 use gripsack_kernel::glob::Glob;
 use gripsack_kernel::select::{self, Libc, Pick};
 use gripsack_kernel::version;
-use gripsack_manifest::diag::{Code, Diagnostic};
+use gripsack_manifest::diag::{Code, Diagnostic, FetchCode, LockCode};
 use gripsack_manifest::model;
 use gripsack_manifest::names::{self, GithubHost, HttpsUrl};
 
@@ -42,7 +42,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
                     ListError::Answer { .. } => (None, None),
                 };
                 let refused = self.refuse(
-                    Code::DownloadFailed,
+                    Code::Fetch(FetchCode::DownloadFailed),
                     format!("the releases of `{place}` cannot be listed: {error}"),
                 );
                 if said.is_none() && via.is_some() {
@@ -89,7 +89,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
             .and_then(|url| HttpsUrl::new(&url).ok())
             .ok_or_else(|| {
                 self.refuse(
-                    Code::DownloadFailed,
+                    Code::Fetch(FetchCode::DownloadFailed),
                     format!(
                         "the URL of `{}` in release `{}` cannot be composed",
                         asset.name, release.tag
@@ -161,7 +161,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
                 .take(5)
                 .map(|release| format!("`{}`", release.tag))
                 .collect();
-            let diagnostic = self.refuse(Code::NoRelease, what);
+            let diagnostic = self.refuse(Code::Lock(LockCode::NoRelease), what);
             if newest.is_empty() {
                 diagnostic
                     .help("the repository publishes no release: use a `git:` or `url:` tool for it")
@@ -204,7 +204,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
         match (select::select(names, &request), &tool.asset) {
             (Pick::One(index), _) => release.assets.get(index).ok_or_else(|| {
                 self.refuse(
-                    Code::NoAsset,
+                    Code::Lock(LockCode::NoAsset),
                     format!("release `{tag}` does not have the asset the rule picked"),
                 )
                 .help("this is a bug in grip: please report it")
@@ -217,7 +217,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
                     .unwrap_or_default();
                 Err(self
                     .refuse(
-                        Code::AmbiguousAsset,
+                        Code::Lock(LockCode::AmbiguousAsset),
                         format!(
                             "release `{tag}` has {} assets for Linux x86_64 and the rule cannot rank them",
                             indexes.len()
@@ -230,7 +230,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
             }
             (Pick::None, None) => {
                 let diagnostic = self.refuse(
-                    Code::NoAsset,
+                    Code::Lock(LockCode::NoAsset),
                     format!("release `{tag}` has no asset for Linux x86_64"),
                 );
                 Err(if all.is_empty() {
@@ -244,7 +244,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
             }
             (Pick::Many(indexes), Some(glob)) => Err(self
                 .refuse(
-                    Code::AssetNotMatched,
+                    Code::Lock(LockCode::AssetNotMatched),
                     format!(
                         "`asset = \"{glob}\"` matches {} assets of release `{tag}`",
                         indexes.len()
@@ -254,7 +254,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
                 .help("write a pattern that matches exactly one asset")),
             (Pick::None, Some(glob)) => {
                 let diagnostic = self.refuse(
-                    Code::AssetNotMatched,
+                    Code::Lock(LockCode::AssetNotMatched),
                     format!("`asset = \"{glob}\"` matches no asset of release `{tag}`"),
                 );
                 Err(if all.is_empty() {

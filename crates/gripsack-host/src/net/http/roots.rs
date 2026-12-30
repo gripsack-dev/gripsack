@@ -3,21 +3,24 @@
 //! Snapshot certificate locations without reading them. Loading happens on first
 //! network use; no later repo environment can alter a provisioning context.
 
+use crate::authority::Root;
 use std::path::PathBuf;
 
 pub(super) struct Locations {
     file: Option<PathBuf>,
     directories: Vec<PathBuf>,
+    root: Root,
 }
 
 impl Locations {
-    pub(super) fn capture(build_env: &crate::net::NetEnv) -> Self {
+    pub(super) fn capture(build_env: &crate::net::NetEnv, root: &Root) -> Self {
         Self {
             file: build_env.var_os("SSL_CERT_FILE").map(PathBuf::from),
             directories: build_env
                 .var_os("SSL_CERT_DIR")
                 .map(|paths| std::env::split_paths(&paths).collect())
                 .unwrap_or_default(),
+            root: root.clone(),
         }
     }
 
@@ -28,7 +31,7 @@ impl Locations {
                 append(roots, None, Some(directory));
             }
         } else {
-            system(roots);
+            system(&self.root, roots);
         }
     }
 }
@@ -43,7 +46,7 @@ fn append(
     roots.add_parsable_certificates(result.certs);
 }
 
-fn system(roots: &mut rustls::RootCertStore) {
+fn system(root: &Root, roots: &mut rustls::RootCertStore) {
     // rustls/openssl-probe's Linux bundle order, without its ambient-env lookup.
     const BUNDLES: &[&str] = &[
         "/etc/ssl/certs/ca-certificates.crt",
@@ -58,7 +61,7 @@ fn system(roots: &mut rustls::RootCertStore) {
     let file = BUNDLES
         .iter()
         .map(std::path::Path::new)
-        .find(|path| path.is_file());
+        .find(|path| root.is_file(path));
     if let Some(bundle) = file {
         append(roots, Some(bundle), None);
         // A populated system bundle already contains the distribution roots;
@@ -73,7 +76,7 @@ fn system(roots: &mut rustls::RootCertStore) {
         "/etc/security/certificates",
     ] {
         let directory = std::path::Path::new(directory);
-        if directory.is_dir() {
+        if root.is_directory(directory) {
             append(roots, None, Some(directory));
         }
     }

@@ -13,7 +13,7 @@ use crate::port::{Fs, Net, Spool};
 use crate::store::{self, StoreError, object};
 use gripsack_kernel::mirror::Rule;
 use gripsack_kernel::tree::{self, Entry};
-use gripsack_manifest::diag::{Code, Diagnostic, Span};
+use gripsack_manifest::diag::{BugCode, Code, DeployCode, Diagnostic, FetchCode, Span};
 use gripsack_manifest::names::ToolName;
 use std::path::Path;
 
@@ -150,7 +150,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
                 expected, actual, ..
             } => self
                 .refuse(
-                    Code::DownloadDigest,
+                    Code::Fetch(FetchCode::DownloadDigest),
                     format!(
                         "`{upstream}` has sha256 {actual}, and the release lists {expected} for it{}",
                         Through(asked.via.as_ref())
@@ -158,11 +158,11 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
                 )
                 .help("run the command again; if the two still differ, the asset was replaced after its release or changed on the way"),
             StoreError::TreeDigest { .. } => self
-                .refuse(Code::TreeDigest, error)
+                .refuse(Code::Fetch(FetchCode::TreeDigest), error)
                 .help("run the command again"),
             StoreError::Download { url, source, via } => {
                 let diagnostic = self.refuse(
-                    Code::DownloadFailed,
+                    Code::Fetch(FetchCode::DownloadFailed),
                     format!(
                         "`{url}` cannot be downloaded{}: {source}",
                         Through(via.as_deref())
@@ -177,27 +177,27 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
                 }
             }
             StoreError::Unpack(unpack::UnpackError::UnsafeArchive { .. }) => self
-                .refuse(Code::UnsafeArchive, format!("`{upstream}`: {error}"))
+                .refuse(Code::Fetch(FetchCode::UnsafeArchive), format!("`{upstream}`: {error}"))
                 .help("the archive is not unpacked: report it to its publisher"),
             StoreError::Unpack(
                 unpack::UnpackError::PayloadTooLarge { .. }
                 | unpack::UnpackError::TooManyEntries { .. },
             ) => self
-                .refuse(Code::ArchiveLimit, format!("`{upstream}`: {error}"))
+                .refuse(Code::Fetch(FetchCode::ArchiveLimit), format!("`{upstream}`: {error}"))
                 .help("the archive is larger than a tool's may be"),
             StoreError::Unpack(
                 unpack::UnpackError::Zip(_) | unpack::UnpackError::Unsupported(_),
             ) => self
-                .refuse(Code::UnsupportedArchive, format!("`{upstream}`: {error}"))
+                .refuse(Code::Fetch(FetchCode::UnsupportedArchive), format!("`{upstream}`: {error}"))
                 .help("tar (plain, gz, xz) and zip are unpacked: name another asset with `asset = \"…\"`"),
             StoreError::DamagedState => self
-                .refuse(Code::DamagedState, error)
+                .refuse(Code::Deploy(DeployCode::DamagedState), error)
                 .help(crate::store::DAMAGED_HELP),
             StoreError::Predates { .. } => self
-                .refuse(Code::StatePredates, error)
+                .refuse(Code::Deploy(DeployCode::StatePredates), error)
                 .help(crate::store::PREDATES_HELP),
             StoreError::Internal(_) => self
-                .refuse(Code::Internal, error)
+                .refuse(Code::Bug(BugCode::Internal), error)
                 .help(crate::store::INTERNAL_HELP),
             StoreError::Unpack(unpack::UnpackError::Io(_))
             | StoreError::StateWritable { .. }
@@ -214,7 +214,7 @@ pub(super) fn state_refusal(
     error: &StoreError,
 ) -> Diagnostic {
     Diagnostic::new(
-        Code::StateDirectory,
+        Code::Deploy(DeployCode::StateDirectory),
         format!(
             "`{name}`: the state directory `{}` cannot be used: {error}",
             path.display()

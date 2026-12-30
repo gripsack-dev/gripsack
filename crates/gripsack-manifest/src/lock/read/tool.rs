@@ -5,7 +5,7 @@
 use super::block::Block;
 use super::platform::{FACTS, parts_source, platform};
 use super::{REWRITE, Reader};
-use crate::diag::{Code, Diagnostic, Spanned};
+use crate::diag::{Code, Diagnostic, LockCode, Spanned};
 use crate::lock::model::{Fact, LockedTool, PLATFORM, RawBlock};
 use crate::lower::git_ref;
 use crate::model::{Map, Source};
@@ -72,7 +72,7 @@ pub(super) fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spa
     let Value::Table(mut table) = node.value else {
         reader.report(
             Diagnostic::new(
-                Code::IncompleteLockEntry,
+                Code::Lock(LockCode::IncompleteLockEntry),
                 format!(
                     "an entry of `tool` must be a table, found {}",
                     node.value.kind()
@@ -86,7 +86,7 @@ pub(super) fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spa
     if !table.contains("name") {
         reader.report(
             Diagnostic::new(
-                Code::IncompleteLockEntry,
+                Code::Lock(LockCode::IncompleteLockEntry),
                 "a `[[tool]]` block has no `name`",
             )
             .at(span)

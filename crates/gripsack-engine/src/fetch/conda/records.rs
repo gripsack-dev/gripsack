@@ -55,8 +55,8 @@ fn is_name(text: &str) -> bool {
             .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'.' | b'-'))
 }
 
-/// Letters, digits, `.`, `_`, `+`, `!` and `-`: a version, a build string or
-/// a file name. Nothing that means something in a URL or a path.
+/// Letters, digits, `.`, `_`, `+`, `!` and `-`: a build string or a file
+/// name. Nothing that means something in a URL or a path.
 fn is_word(text: &str) -> bool {
     !text.is_empty()
         && text.bytes().all(|byte| {
@@ -86,9 +86,6 @@ fn one(channels: &[String], package: &SolvedPackage) -> Result<LockedPackage, Re
             value: package.name.clone(),
         });
     }
-    if !is_word(&package.version) {
-        return Err(invalid(package, "version", &package.version));
-    }
     if !is_word(&package.build) {
         return Err(invalid(package, "build", &package.build));
     }
@@ -110,7 +107,7 @@ fn one(channels: &[String], package: &SolvedPackage) -> Result<LockedPackage, Re
         })?;
     Ok(LockedPackage {
         name: package.name.clone(),
-        version: package.version.clone(),
+        version: package.version.as_str().to_owned(),
         build: package.build.clone(),
         url: package_url(channel, &package.subdir, &package.file_name),
         sha256,
@@ -153,7 +150,7 @@ mod tests {
     fn solved(name: &str, subdir: &str, file_name: &str) -> SolvedPackage {
         SolvedPackage {
             name: name.into(),
-            version: "1.2".into(),
+            version: "1.2".to_owned().try_into().unwrap(),
             build: "h0_0".into(),
             subdir: subdir.into(),
             file_name: file_name.into(),
@@ -198,10 +195,9 @@ mod tests {
     fn a_field_that_could_change_the_url_or_the_digest_is_refused() {
         let good = || solved("jq", "noarch", "jq-1.conda");
         type Spoil = fn(&mut SolvedPackage);
-        let cases: [(&str, Spoil); 9] = [
+        let cases: [(&str, Spoil); 8] = [
             ("name", |p| p.name = "Jq".into()),
             ("name", |p| p.name = "../jq".into()),
-            ("version", |p| p.version = "1 2".into()),
             ("build", |p| p.build = String::new()),
             ("subdir", |p| p.subdir = "osx-64".into()),
             ("file name", |p| p.file_name = "../../x.conda".into()),

@@ -7,7 +7,7 @@
 
 mod support;
 
-use gripsack_manifest::diag::{Code, Sources};
+use gripsack_manifest::diag::{Code, DeclarationCode, FileCode, Sources};
 use gripsack_manifest::home::{
     Content, HomePlan, Interpreter, Leaf, Mode, ToolPath, WorkspaceListing, home_plan, matches,
     wanted,
@@ -143,7 +143,7 @@ fn environment(tool: &str, path: &str) -> Result<Interpreter, Code> {
 // claim: HOOK-1
 #[test]
 fn hook_interpreters() {
-    let refused = Err(Code::HookInterpreter);
+    let refused = Err(Code::Declaration(DeclarationCode::HookInterpreter));
     let long = [b"#!/bin/sh ".as_slice(), &[b'x'; 246]].concat();
     assert_eq!(long.len(), 256);
     let longest = [b"#!/bin/sh ".as_slice(), &[b'x'; 245]].concat();
@@ -202,7 +202,7 @@ fn hook_interpreters() {
 fn a_hook_without_its_script_is_refused() {
     assert_eq!(
         refused(HOOKS, &hook_lock(), &WorkspaceListing::new()),
-        [Code::HookInterpreter]
+        [Code::Declaration(DeclarationCode::HookInterpreter)]
     );
 }
 
@@ -373,7 +373,7 @@ fn an_entry_without_a_source_is_refused() {
     // No file under `home/` for a bare mode.
     assert_eq!(
         refused("[files]\n\"~/.bashrc\" = \"block\"\n", &lock, &listing(&[])),
-        [Code::FilesSource]
+        [Code::Declaration(DeclarationCode::FilesSource)]
     );
     // A source the workspace does not have.
     assert_eq!(
@@ -382,7 +382,7 @@ fn an_entry_without_a_source_is_refused() {
             &lock,
             &listing(&["home/.y"])
         ),
-        [Code::FilesSource]
+        [Code::Declaration(DeclarationCode::FilesSource)]
     );
     // A block comes from one file.
     assert_eq!(
@@ -391,7 +391,7 @@ fn an_entry_without_a_source_is_refused() {
             &lock,
             &listing(&["tree/a"])
         ),
-        [Code::FilesSource]
+        [Code::Declaration(DeclarationCode::FilesSource)]
     );
 }
 
@@ -403,7 +403,7 @@ fn a_hidden_home_file_is_refused() {
             &lock_of(&[]),
             &listing(&["home/.x", "other/x"])
         ),
-        [Code::HiddenHomeFile]
+        [Code::Declaration(DeclarationCode::HiddenHomeFile)]
     );
 }
 
@@ -417,7 +417,7 @@ fn clashing_destinations_are_refused() {
             &lock,
             &listing(&["tree/a", "other"])
         ),
-        [Code::DestinationClash]
+        [Code::Declaration(DeclarationCode::DestinationClash)]
     );
     // A destination inside another.
     assert_eq!(
@@ -426,17 +426,20 @@ fn clashing_destinations_are_refused() {
             &lock,
             &listing(&["file", "home/.d/inner"])
         ),
-        [Code::DestinationClash]
+        [Code::Declaration(DeclarationCode::DestinationClash)]
     );
     // Two that differ only in case.
     assert_eq!(
         refused("", &lock, &listing(&["home/.Config", "home/.config"])),
-        [Code::DestinationClash]
+        [Code::Declaration(DeclarationCode::DestinationClash)]
     );
     // A name that is not UTF-8 is never converted.
     let mut odd = WorkspaceListing::new();
     odd.leaf(b"home/\xff".to_vec(), FILE);
-    assert_eq!(refused("", &lock, &odd), [Code::InvalidPath]);
+    assert_eq!(
+        refused("", &lock, &odd),
+        [Code::File(FileCode::InvalidPath)]
+    );
 }
 
 #[test]
@@ -449,7 +452,7 @@ jq = "url:https://example.org/dist/jq"
     let lock = lock_of(&[block(&m, "jq", 'b', r#"{ jq = "jq" }"#)]);
     assert_eq!(
         refused(text, &lock, &listing(&["home/.local/bin/jq"])),
-        [Code::DestinationClash]
+        [Code::Declaration(DeclarationCode::DestinationClash)]
     );
 }
 
@@ -460,7 +463,10 @@ fn an_unmatched_home_directory_is_a_warning() {
     listing.home_dir("home.typo");
     let plan = planned("[environments.work]\n", &lock_of(&[]), None, &listing);
     let codes: Vec<Code> = plan.warnings.iter().map(|w| w.code).collect();
-    assert_eq!(codes, [Code::UnmatchedHomeDirectory]);
+    assert_eq!(
+        codes,
+        [Code::Declaration(DeclarationCode::UnmatchedHomeDirectory)]
+    );
     assert!(plan.warnings[0].message.contains("home.typo/"));
     // A layer that is not applied contributes nothing.
     assert_eq!(rows(&plan).len(), 1);
@@ -538,16 +544,20 @@ fn an_external_link_names_one_absolute_path() {
         "",
     ] {
         let text = format!("[files]\n\"~/t\" = {{ symlink = \"{target}\" }}\n");
-        support::refused(&text, Code::InvalidPath, &format!("\"{target}\""));
+        support::refused(
+            &text,
+            Code::File(FileCode::InvalidPath),
+            &format!("\"{target}\""),
+        );
     }
     support::refused(
         "[files]\n\"~/t\" = { symlink = \"/opt/t\", link = \"x\" }\n",
-        Code::WrongType,
+        Code::File(FileCode::WrongType),
         "link",
     );
     support::refused(
         "[files]\n\"~/t\" = { symlink = \"/opt/t\", exclude = [\"x\"] }\n",
-        Code::UnknownKey,
+        Code::File(FileCode::UnknownKey),
         "exclude",
     );
 }
@@ -663,7 +673,7 @@ editor = {
             &lock_of(&[]),
             &bad_dest_listing
         ),
-        [Code::UnboundHookInput]
+        [Code::Declaration(DeclarationCode::UnboundHookInput)]
     );
 
     // Unbound `{ hook }` in active environment -> E0132.
@@ -673,7 +683,7 @@ editor = {
             &lock_of(&[]),
             &bad_dest_listing
         ),
-        [Code::UnboundHookInput]
+        [Code::Declaration(DeclarationCode::UnboundHookInput)]
     );
 
     // Cycle across `{ hook }` dependencies -> E0133.
@@ -686,7 +696,7 @@ editor = {
             &lock_of(&[]),
             &cycle_listing
         ),
-        [Code::HookCycle]
+        [Code::Declaration(DeclarationCode::HookCycle)]
     );
 }
 
@@ -750,29 +760,29 @@ fn whole_directory_link_forms_and_overlaps() {
     // Refusals on non-link forms (E0102), non-bool (E0103), double slash (E0106).
     assert_eq!(
         parse_codes("[files]\n\"~/.p\" = { copy = \"plugins/sample\", whole = true }\n"),
-        [Code::UnknownKey]
+        [Code::File(FileCode::UnknownKey)]
     );
     assert_eq!(
         parse_codes("[files]\n\"~/.p\" = { block = \"plugins/sample\", whole = true }\n"),
-        [Code::UnknownKey]
+        [Code::File(FileCode::UnknownKey)]
     );
     assert_eq!(
         parse_codes(
             "[tools]\nt = \"path:tools/t\"\n[files]\n\"~/.p\" = { tool = \"t\", whole = true }\n"
         ),
-        [Code::UnknownKey]
+        [Code::File(FileCode::UnknownKey)]
     );
     assert_eq!(
         parse_codes("[files]\n\"~/.p\" = { symlink = \"/opt/x\", whole = true }\n"),
-        [Code::UnknownKey]
+        [Code::File(FileCode::UnknownKey)]
     );
     assert_eq!(
         parse_codes("[files]\n\"~/.p\" = { link = \"plugins/sample\", whole = \"yes\" }\n"),
-        [Code::WrongType]
+        [Code::File(FileCode::WrongType)]
     );
     assert_eq!(
         parse_codes("[files]\n\"~/.p\" = { link = \"plugins/sample//\", whole = true }\n"),
-        [Code::InvalidPath]
+        [Code::File(FileCode::InvalidPath)]
     );
 
     // Missing, file, symlink, and special sources -> E0126.
@@ -792,7 +802,7 @@ fn whole_directory_link_forms_and_overlaps() {
                 &lock_of(&[]),
                 &l
             ),
-            [Code::FilesSource],
+            [Code::Declaration(DeclarationCode::FilesSource)],
             "expected E0126 for {label}"
         );
     }
@@ -811,7 +821,7 @@ fn whole_directory_link_forms_and_overlaps() {
             &lock_of(&[]),
             &overlap_home
         ),
-        [Code::DestinationClash]
+        [Code::Declaration(DeclarationCode::DestinationClash)]
     );
 
     // 2. Descendant `[files]` entry under whole link (case alias too).
@@ -824,7 +834,7 @@ fn whole_directory_link_forms_and_overlaps() {
             &lock_of(&[]),
             &overlap_rule
         ),
-        [Code::DestinationClash]
+        [Code::Declaration(DeclarationCode::DestinationClash)]
     );
 
     // 3. Command inside a whole link at `~/.local/bin`.
@@ -835,7 +845,7 @@ fn whole_directory_link_forms_and_overlaps() {
     let cmd_lock = lock_of(&[block(&cmd_manifest, "foo", '1', r#"{ foo = "bin/foo" }"#)]);
     assert_eq!(
         refused(cmd_toml, &cmd_lock, &cmd_listing),
-        [Code::DestinationClash]
+        [Code::Declaration(DeclarationCode::DestinationClash)]
     );
 
     // 4. Nested whole link inside another whole link.
@@ -849,7 +859,7 @@ fn whole_directory_link_forms_and_overlaps() {
             &lock_of(&[]),
             &nested_whole
         ),
-        [Code::DestinationClash]
+        [Code::Declaration(DeclarationCode::DestinationClash)]
     );
 }
 
@@ -942,7 +952,7 @@ exclude = [".venv", "__pycache__"]
     let err = gripsack_manifest::read(file, "[environments.work.files]\nexclude = [\".venv\"]\n")
         .expect_err("expected E0102");
     assert_eq!(err.diagnostics().len(), 1);
-    assert_eq!(err.diagnostics()[0].code, Code::UnknownKey);
+    assert_eq!(err.diagnostics()[0].code, Code::File(FileCode::UnknownKey));
     assert!(
         err.diagnostics()[0]
             .help

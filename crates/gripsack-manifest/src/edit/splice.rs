@@ -5,7 +5,7 @@
 use super::ParsedSpec;
 use super::emit::{format_key, toml_string};
 use super::scan::{LineInfo, Section, line_index_of};
-use crate::diag::{Code, Diagnostic, Report};
+use crate::diag::{Code, CommandCode, Diagnostic, Report};
 use crate::syntax::Table;
 
 pub(super) fn build_insert_edit(
@@ -189,7 +189,7 @@ pub(super) fn apply_edits(
             && first.1 > second.0
         {
             return Err(Report::one(Diagnostic::new(
-                Code::UneditableTable,
+                Code::Command(CommandCode::UneditableTable),
                 "cannot apply overlapping edits to `gripsack.toml`",
             )));
         }
@@ -199,7 +199,7 @@ pub(super) fn apply_edits(
     for (start, end, replacement) in edits {
         if start > text.len() || end > text.len() || start > end || cursor > start {
             return Err(Report::one(Diagnostic::new(
-                Code::UneditableTable,
+                Code::Command(CommandCode::UneditableTable),
                 "edit range fell outside `gripsack.toml`",
             )));
         }

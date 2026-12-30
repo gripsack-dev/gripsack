@@ -12,7 +12,7 @@ use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::lock::driver::{DownloadPolicy, LockCaps};
 use gripsack_engine::port::{FsRead, MemLocks, MemNet, MemSpool, Name, NetSettings};
-use gripsack_manifest::diag::{Code, Sources};
+use gripsack_manifest::diag::{Code, CommandCode, DeclarationCode, FetchCode, LockCode, Sources};
 use gripsack_manifest::edit::parse_spec;
 use std::path::Path;
 use std::time::Duration;
@@ -170,25 +170,31 @@ HELPER_LIB = { tool = \"helper\", path = \"libhelper.so.1\" }
         ambig_releases,
     );
     let err = run_add(&world, &net_ambig, None, &[("github:o/ambig", None)]).unwrap_err();
-    assert_eq!(codes(&err), [Code::AmbiguousAsset]);
+    assert_eq!(codes(&err), [Code::Lock(LockCode::AmbiguousAsset)]);
     assert_eq!(manifest_text(&world), before_toml);
     assert_eq!(world.lock().unwrap(), before_lock);
 
     // 2. Network download failure (E0305) leaves both files byte-identical.
     let err = run_add(&world, &MemNet::new(), None, &[("github:o/missing", None)]).unwrap_err();
-    assert_eq!(codes(&err), [Code::DownloadFailed]);
+    assert_eq!(codes(&err), [Code::Fetch(FetchCode::DownloadFailed)]);
     assert_eq!(manifest_text(&world), before_toml);
     assert_eq!(world.lock().unwrap(), before_lock);
 
     // 3. Removing a referenced tool (E0705) leaves both files byte-identical.
     let err = run_remove(&world, &MemNet::new(), &["helper"]).unwrap_err();
-    assert_eq!(codes(&err), [Code::ToolStillReferenced]);
+    assert_eq!(
+        codes(&err),
+        [Code::Command(CommandCode::ToolStillReferenced)]
+    );
     assert_eq!(manifest_text(&world), before_toml);
     assert_eq!(world.lock().unwrap(), before_lock);
 
     // 4. Removing an unknown tool (E0704) leaves both files byte-identical.
     let err = run_remove(&world, &MemNet::new(), &["nope"]).unwrap_err();
-    assert_eq!(codes(&err), [Code::UnknownToolToRemove]);
+    assert_eq!(
+        codes(&err),
+        [Code::Command(CommandCode::UnknownToolToRemove)]
+    );
     assert_eq!(manifest_text(&world), before_toml);
     assert_eq!(world.lock().unwrap(), before_lock);
 
@@ -218,7 +224,10 @@ HELPER_LIB = { tool = \"helper\", path = \"libhelper.so.1\" }
         &[("github:o/r@2.0", Some("helper"))],
     )
     .unwrap_err();
-    assert_eq!(codes(&err), [Code::FilesSource]);
+    assert_eq!(
+        codes(&err),
+        [Code::Declaration(DeclarationCode::FilesSource)]
+    );
     assert_eq!(manifest_text(&world), before_toml);
     assert_eq!(world.lock().unwrap(), before_lock);
 
@@ -416,7 +425,7 @@ fn adopt_table_and_kill_cuts() {
         &mut Sources::new(),
     )
     .unwrap_err();
-    assert_eq!(codes(&err), [Code::AdoptRefused]);
+    assert_eq!(codes(&err), [Code::Command(CommandCode::AdoptRefused)]);
 
     // 2. Private file without --copy is refused with E0707, with --copy help.
     let err = adopt::adopt(
@@ -434,7 +443,7 @@ fn adopt_table_and_kill_cuts() {
         &mut Sources::new(),
     )
     .unwrap_err();
-    assert_eq!(codes(&err), [Code::AdoptRefused]);
+    assert_eq!(codes(&err), [Code::Command(CommandCode::AdoptRefused)]);
     assert!(
         err.diagnostics()[0]
             .help
@@ -459,7 +468,7 @@ fn adopt_table_and_kill_cuts() {
         &mut Sources::new(),
     )
     .unwrap_err();
-    assert_eq!(codes(&err), [Code::AdoptRefused]);
+    assert_eq!(codes(&err), [Code::Command(CommandCode::AdoptRefused)]);
     assert!(
         err.diagnostics()[0]
             .help
@@ -588,7 +597,7 @@ fn adopt_table_and_kill_cuts() {
         &mut Sources::new(),
     )
     .unwrap_err();
-    assert_eq!(codes(&err), [Code::AdoptConflict]);
+    assert_eq!(codes(&err), [Code::Command(CommandCode::AdoptConflict)]);
     let ws_home = support::world::dir(&world.fs, &format!("{WORKSPACE}/home"));
     assert_eq!(
         world

@@ -4,7 +4,7 @@
 //! and an environment the file does not have.
 
 use super::{DEFAULT, HostFacts};
-use crate::diag::{Code, Diagnostic, Spanned};
+use crate::diag::{Code, Diagnostic, LockCode, Spanned, WorkspaceCode};
 use crate::layers::{self, Bound};
 use crate::lock::{Lock, LockedTool};
 use crate::model::{Manifest, Tool};
@@ -43,7 +43,7 @@ pub(super) fn no_such_environment(m: &Manifest, name: &EnvName) -> Diagnostic {
         (None, false) => format!("the file has `default`, {}", names.join(", ")),
     };
     Diagnostic::new(
-        Code::NoSuchEnvironment,
+        Code::Workspace(WorkspaceCode::NoSuchEnvironment),
         format!("unknown environment `{name}`"),
     )
     .help(help)
@@ -60,7 +60,7 @@ pub(crate) fn answer<'l>(
 ) -> Result<&'l LockedTool, Diagnostic> {
     let stale = |what: &str| {
         Diagnostic::new(
-            Code::LockNotSettled,
+            Code::Lock(LockCode::LockNotSettled),
             format!("the lock does not answer for `{name}`: it is {what}"),
         )
         .at(tool.span)
@@ -110,7 +110,7 @@ pub(super) fn host_check(
     };
     let refuse = |why: String| {
         Diagnostic::new(
-            Code::HostCannotRun,
+            Code::Workspace(WorkspaceCode::HostCannotRun),
             format!("this machine cannot run `{name}`: {why}"),
         )
         .at(tool.span)
@@ -176,7 +176,7 @@ pub(super) fn stated_glibc(
         return None;
     }
     let diagnostic = Diagnostic::new(
-        Code::GlibcTooNew,
+        Code::Lock(LockCode::GlibcTooNew),
         format!("`{name}` is locked for glibc {needs}, and the file states glibc {stated} for it"),
     )
     .at(tool.span);

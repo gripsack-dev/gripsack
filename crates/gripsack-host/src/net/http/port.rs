@@ -11,7 +11,7 @@
 //! never holds it.
 
 use super::{Client, HttpFailureKind};
-use crate::authority::Clocks;
+use crate::authority::{Clocks, Root};
 use crate::net::{Error, NetEnv};
 use gripsack_engine::port::{Credentials, Net, NetError, NetLimits};
 use gripsack_engine::store::Hasher;
@@ -64,9 +64,9 @@ pub struct RealNet {
 
 impl RealNet {
     /// A client with the proxy, the certificates and the tokens of `env`.
-    pub fn from_env(clocks: Clocks, env: &NetEnv) -> Self {
+    pub fn from_env(clocks: Clocks, root: &Root, env: &NetEnv) -> Self {
         Self {
-            client: Client::from_env(clocks, env),
+            client: Client::from_env(clocks, root, env),
         }
     }
 }
@@ -183,6 +183,7 @@ mod tests {
     fn real_net_refuses_what_every_net_refuses() {
         conformance::net_refusals(&RealNet::from_env(
             crate::authority::authority().clocks(),
+            crate::authority::authority().tree(),
             &NetEnv::default(),
         ));
     }
@@ -279,8 +280,11 @@ mod tests {
     fn the_transfer_path_meets_the_suite_over_loopback() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let origin = format!("http://{}", listener.local_addr().unwrap());
-        let mut client =
-            Client::from_env(crate::authority::authority().clocks(), &NetEnv::default());
+        let mut client = Client::from_env(
+            crate::authority::authority().clocks(),
+            crate::authority::authority().tree(),
+            &NetEnv::default(),
+        );
         client.https_only = false;
         let done = AtomicBool::new(false);
         std::thread::scope(|scope| {

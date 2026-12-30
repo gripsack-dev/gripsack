@@ -11,7 +11,7 @@ use crate::store::tree::Node;
 use crate::workspace;
 use gripsack_kernel::adopt::Source;
 use gripsack_kernel::deploy::Live;
-use gripsack_manifest::diag::{Code, Diagnostic};
+use gripsack_manifest::diag::{Code, CommandCode, Diagnostic};
 use gripsack_manifest::names::{Destination, RelPath};
 use std::io;
 use std::path::Path;
@@ -37,13 +37,18 @@ pub(super) fn observe_live_target<F: FsRead>(
     let parent_dir = workspace::reach(fs, parent)
         .ok()
         .and_then(|mut r| r.dirs.pop())
-        .ok_or_else(|| Diagnostic::new(Code::AdoptRefused, format!("`{dest}` does not exist")))?;
+        .ok_or_else(|| {
+            Diagnostic::new(
+                Code::Command(CommandCode::AdoptRefused),
+                format!("`{dest}` does not exist"),
+            )
+        })?;
     let meta = match fs.metadata(&parent_dir, &leaf_name) {
         Ok(m) => m,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok((Live::Absent, None)),
         Err(err) => {
             return Err(Diagnostic::new(
-                Code::AdoptRefused,
+                Code::Command(CommandCode::AdoptRefused),
                 format!("cannot inspect `{dest}`: {err}"),
             ));
         }
@@ -53,10 +58,16 @@ pub(super) fn observe_live_target<F: FsRead>(
             let (file, meta) = fs
                 .open_file_with_metadata(&parent_dir, &leaf_name)
                 .map_err(|err| {
-                    Diagnostic::new(Code::AdoptRefused, format!("cannot read `{dest}`: {err}"))
+                    Diagnostic::new(
+                        Code::Command(CommandCode::AdoptRefused),
+                        format!("cannot read `{dest}`: {err}"),
+                    )
                 })?;
             let bytes = fs.read_file(&file).map_err(|err| {
-                Diagnostic::new(Code::AdoptRefused, format!("cannot read `{dest}`: {err}"))
+                Diagnostic::new(
+                    Code::Command(CommandCode::AdoptRefused),
+                    format!("cannot read `{dest}`: {err}"),
+                )
             })?;
             let executable = meta.permissions.bits() & 0o111 != 0;
             let perm = u16::try_from(meta.permissions.bits() & 0o7777).unwrap_or(0);
@@ -74,7 +85,7 @@ pub(super) fn observe_live_target<F: FsRead>(
             // Check whether it is Gripsack's stable link into `$GRIPSACK_HOME/current/home/...`.
             let target = fs.read_link(&parent_dir, &leaf_name).map_err(|err| {
                 Diagnostic::new(
-                    Code::AdoptRefused,
+                    Code::Command(CommandCode::AdoptRefused),
                     format!("cannot read symlink `{dest}`: {err}"),
                 )
             })?;

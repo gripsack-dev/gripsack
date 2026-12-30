@@ -11,7 +11,7 @@ use gripsack_engine::deploy::{
     ConvergeReport, DeployCaps, Drifted, Left, RestoredKind, Settled, Warning,
 };
 use gripsack_engine::port::{Clock, Fs, Spawn};
-use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report};
 
 /// `W0510`, `W0511`, `W0512` and the drift a convergence left.
 fn reported(report: &ConvergeReport) -> Vec<Diagnostic> {
@@ -19,7 +19,7 @@ fn reported(report: &ConvergeReport) -> Vec<Diagnostic> {
     for warning in &report.warnings {
         out.push(match warning {
             Warning::Displaced { destination, copy } => Diagnostic::new(
-                Code::KeptUnexpected,
+                Code::Deploy(DeployCode::KeptUnexpected),
                 format!(
                     "`{destination}` held something gripsack did not expect; it is kept at `{}`",
                     copy.display()
@@ -27,7 +27,7 @@ fn reported(report: &ConvergeReport) -> Vec<Diagnostic> {
             )
             .help("copy it back from there if you want it; `grip status` lists what is kept"),
             Warning::Unrestored { destination, copy } => Diagnostic::new(
-                Code::KeptDisplaced,
+                Code::Deploy(DeployCode::KeptDisplaced),
                 format!(
                     "what `{destination}` held before gripsack could not be put back; it is kept at `{}`",
                     copy.display()
@@ -35,7 +35,7 @@ fn reported(report: &ConvergeReport) -> Vec<Diagnostic> {
             )
             .help("copy it back from there if you want it; `grip status` lists what is kept"),
             Warning::NoExchange { destination } => Diagnostic::new(
-                Code::NoAtomicExchange,
+                Code::Deploy(DeployCode::NoAtomicExchange),
                 format!(
                     "`{destination}` is on a filesystem without atomic exchange: it was checked, then replaced"
                 ),
@@ -52,7 +52,7 @@ fn reported(report: &ConvergeReport) -> Vec<Diagnostic> {
         };
         out.push(
             Diagnostic::new(
-                Code::ForeignObject,
+                Code::Deploy(DeployCode::ForeignObject),
                 format!("`{destination}` {why} and was left as it is"),
             )
             .help(format!(
@@ -128,7 +128,7 @@ pub(super) fn refused(drifted: &[Drifted]) -> Report {
                     drifted.destination
                 )
             };
-            Diagnostic::new(Code::ForeignObject, message)
+            Diagnostic::new(Code::Deploy(DeployCode::ForeignObject), message)
             .help(format!(
                 "`grip apply --take-over {}` replaces it, keeping your version; nothing was changed",
                 drifted.path.display()
@@ -144,7 +144,7 @@ fn hooks_failed(ran: &Ran) -> Vec<Diagnostic> {
         .iter()
         .map(|failed| {
             Diagnostic::new(
-                Code::HookFailed,
+                Code::Deploy(DeployCode::HookFailed),
                 format!("the hook `{}` failed: {}", failed.name, failed.why),
             )
             .help("the generation stands; the hook runs again at the next `grip apply`")

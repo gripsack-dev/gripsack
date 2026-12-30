@@ -8,7 +8,7 @@ use crate::port::FsRead;
 use crate::workspace::Workspace;
 use gripsack_kernel::adopt::{self as kernel, Adopt, Want, Why};
 use gripsack_kernel::deploy::{Entry, Mode as KernelMode};
-use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_manifest::diag::{Code, CommandCode, Diagnostic, Report};
 use gripsack_manifest::home::{self, Content, Mode as HomeMode};
 use gripsack_manifest::names::{Destination, RelPath};
 use std::collections::BTreeMap;
@@ -66,7 +66,7 @@ impl<F: FsRead> Deciding<'_, F> {
         let dest_str = format!("~/{rel}");
         let dest = Destination::new(&dest_str).map_err(|why| {
             Diagnostic::new(
-                Code::AdoptRefused,
+                Code::Command(CommandCode::AdoptRefused),
                 format!("`{dest_str}` is not a valid destination: {}", why.0),
             )
             .help("rename the file so its path is a valid destination under `~/`")
@@ -135,7 +135,7 @@ impl<F: FsRead> Deciding<'_, F> {
             return match RelPath::new(&target_rel) {
                 Ok(p) => Ok((None, p)),
                 Err(why) => Err(Diagnostic::new(
-                    Code::AdoptRefused,
+                    Code::Command(CommandCode::AdoptRefused),
                     format!("`{target_rel}` is not a valid workspace path: {}", why.0),
                 )),
             };
@@ -153,7 +153,7 @@ impl<F: FsRead> Deciding<'_, F> {
             | Content::External { .. }
             | Content::Launcher { .. }
             | Content::WholeTree { .. } => Err(Diagnostic::new(
-                Code::AdoptRefused,
+                Code::Command(CommandCode::AdoptRefused),
                 format!(
                     "`{dest}` is managed as a command, tool, or external link and cannot be adopted"
                 ),
@@ -170,17 +170,20 @@ fn refusal_diagnostic(
     perm: Option<u16>,
 ) -> Diagnostic {
     match why {
-        Why::Missing => Diagnostic::new(Code::AdoptRefused, format!("`{dest}` does not exist"))
-            .help("pass the path of an existing file or directory under `~`"),
+        Why::Missing => Diagnostic::new(
+            Code::Command(CommandCode::AdoptRefused),
+            format!("`{dest}` does not exist"),
+        )
+        .help("pass the path of an existing file or directory under `~`"),
         Why::NotAFile => Diagnostic::new(
-            Code::AdoptRefused,
+            Code::Command(CommandCode::AdoptRefused),
             format!("`{dest}` is not a regular file"),
         )
         .help("adopt regular files directly, or declare symlinks explicitly in `[files]`"),
         Why::Private => {
             let mode_text = perm.map_or_else(String::new, |p| format!(" (mode `{p:04o}`)"));
             Diagnostic::new(
-                Code::AdoptRefused,
+                Code::Command(CommandCode::AdoptRefused),
                 format!(
                     "`{dest}` is private{mode_text} and cannot be linked through the shared store"
                 ),
@@ -188,7 +191,7 @@ fn refusal_diagnostic(
             .help(format!("run `grip adopt --copy {dest}`"))
         }
         Why::SourceDiffers => Diagnostic::new(
-            Code::AdoptConflict,
+            Code::Command(CommandCode::AdoptConflict),
             format!(
                 "`{ws_rel}` already exists in the workspace with different content from `{dest}`"
             ),
@@ -197,7 +200,7 @@ fn refusal_diagnostic(
             "compare `{ws_rel}` and `{dest}`, then remove or update `{ws_rel}` before adopting"
         )),
         Why::NotWorkspace => Diagnostic::new(
-            Code::AdoptRefused,
+            Code::Command(CommandCode::AdoptRefused),
             format!("`{dest}` is a `block` destination and cannot be adopted"),
         )
         .help("edit the block's workspace source file by hand"),

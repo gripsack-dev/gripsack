@@ -19,7 +19,7 @@ use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Workspace};
 use gripsack_kernel::lock::Action;
 use gripsack_kernel::mirror::Rule;
-use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report};
 use std::path::Path;
 use std::time::Duration;
 
@@ -231,7 +231,7 @@ fn pending_lines(pending: &[(String, Action)], palette: Palette) -> String {
 pub(super) fn no_state(why: &dyn std::fmt::Display) -> Report {
     Report::one(
         Diagnostic::new(
-            Code::StateDirectory,
+            Code::Deploy(DeployCode::StateDirectory),
             format!("the state directory cannot be used: {why}"),
         )
         .help("set `GRIPSACK_HOME` to an absolute path of a directory only you can write"),

@@ -18,7 +18,7 @@ struct Fixture {
 fn package() -> SolvedPackage {
     SolvedPackage {
         name: "jq".into(),
-        version: "1.7".into(),
+        version: "1.7".to_owned().try_into().unwrap(),
         build: "h0_0".into(),
         subdir: "linux-64".into(),
         file_name: "jq-1.7-h0_0.conda".into(),

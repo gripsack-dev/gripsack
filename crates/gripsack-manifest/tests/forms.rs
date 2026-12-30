@@ -5,7 +5,7 @@
 
 mod support;
 
-use gripsack_manifest::diag::{Code, Sources};
+use gripsack_manifest::diag::{Code, DeclarationCode, FileCode, LockCode, Sources};
 use gripsack_manifest::model::{Bin, LaunchArg, Source, Tool};
 use gripsack_manifest::names::ToolName;
 use gripsack_manifest::spec::{SpecDigest, digest};
@@ -185,11 +185,11 @@ activate_in = ["~/workspace/cpp/leetcode"]
     };
     assert_eq!(
         read_err("[environments.cpp]\nactivate_in = \"~/cpp\"\n").diagnostics()[0].code,
-        Code::WrongType
+        Code::File(FileCode::WrongType)
     );
     assert_eq!(
         read_err("[environments.cpp]\nactivate_in = [\"relative/dir\"]\n").diagnostics()[0].code,
-        Code::InvalidPath
+        Code::File(FileCode::InvalidPath)
     );
     assert_eq!(
         read_err(
@@ -203,7 +203,7 @@ activate_in = ["~/workspace/cpp"]
         )
         .diagnostics()[0]
             .code,
-        Code::DestinationClash
+        Code::Declaration(DeclarationCode::DestinationClash)
     );
 }
 
@@ -225,12 +225,12 @@ fn project_prompt_name_is_parsed_and_validated() {
     };
     assert_eq!(
         read_err("name = 123\n").diagnostics()[0].code,
-        Code::WrongType
+        Code::File(FileCode::WrongType)
     );
     for bad in ["", "a:b", "a/b", "-bad", "a b"] {
         assert_eq!(
             read_err(&format!("name = \"{bad}\"\n")).diagnostics()[0].code,
-            Code::InvalidName,
+            Code::File(FileCode::InvalidName),
             "{bad:?}"
         );
     }
@@ -333,101 +333,101 @@ python = { conda = "python", bin = [
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = {} }] }"#,
-            Code::WrongType,
+            Code::File(FileCode::WrongType),
         ),
         // Unknown key beside `run`
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }], extra = 1 } }] }"#,
-            Code::UnknownKey,
+            Code::File(FileCode::UnknownKey),
         ),
         // Empty `run`
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [] } }] }"#,
-            Code::WrongType,
+            Code::File(FileCode::WrongType),
         ),
         // Program as string (never shell snippet or PATH lookup)
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = ["bin/p"] } }] }"#,
-            Code::WrongType,
+            Code::File(FileCode::WrongType),
         ),
         // Program missing `path`
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ tool = "t" }] } }] }"#,
-            Code::WrongType,
+            Code::File(FileCode::WrongType),
         ),
         // Program with unknown key (`home` or `prefix`)
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ home = "bin/p" }] } }] }"#,
-            Code::UnknownKey,
+            Code::File(FileCode::UnknownKey),
         ),
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ path = "bin/p", prefix = "x=" }] } }] }"#,
-            Code::UnknownKey,
+            Code::File(FileCode::UnknownKey),
         ),
         // Arg mixing `home` and `path` / `tool`
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { home = "x", path = "y" }] } }] }"#,
-            Code::WrongType,
+            Code::File(FileCode::WrongType),
         ),
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { home = "x", tool = "t" }] } }] }"#,
-            Code::WrongType,
+            Code::File(FileCode::WrongType),
         ),
         // Arg table with neither `path` nor `home`
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { prefix = "x=" }] } }] }"#,
-            Code::WrongType,
+            Code::File(FileCode::WrongType),
         ),
         // Unknown key in arg
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { path = "a", suffix = "z" }] } }] }"#,
-            Code::UnknownKey,
+            Code::File(FileCode::UnknownKey),
         ),
         // Absolute path or `..` in `path` or `home`
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ path = "/bin/sh" }] } }] }"#,
-            Code::InvalidPath,
+            Code::File(FileCode::InvalidPath),
         ),
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { path = "../secret" }] } }] }"#,
-            Code::InvalidPath,
+            Code::File(FileCode::InvalidPath),
         ),
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { home = "/etc/passwd" }] } }] }"#,
-            Code::InvalidPath,
+            Code::File(FileCode::InvalidPath),
         ),
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ path = "bin/p" }, { home = "../escape" }] } }] }"#,
-            Code::InvalidPath,
+            Code::File(FileCode::InvalidPath),
         ),
         // NUL byte in literal or prefix
         (
             "[tools]\nt = { path = \"p\", bin = [{ c = { run = [{ path = \"bin/p\" }, \"a\\u0000b\"] } }] }\n",
-            Code::InvalidPath,
+            Code::File(FileCode::InvalidPath),
         ),
         (
             "[tools]\nt = { path = \"p\", bin = [{ c = { run = [{ path = \"bin/p\" }, { home = \"x\", prefix = \"p\\u0000\" }] } }] }\n",
-            Code::InvalidPath,
+            Code::File(FileCode::InvalidPath),
         ),
         // Unbound tool globally
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ tool = "ghost", path = "bin/p" }] } }] }"#,
-            Code::UnknownTool,
+            Code::Declaration(DeclarationCode::UnknownTool),
         ),
         // Tool exists in another environment, NOT in `default` where `t` is exposed
         (
@@ -435,19 +435,19 @@ t = { path = "p", bin = [{ c = { run = [{ tool = "ghost", path = "bin/p" }] } }]
 t = { path = "p", bin = [{ c = { run = [{ tool = "rt", path = "bin/node" }] } }] }
 [environments.extra.tools]
 rt = "path:rt""#,
-            Code::UnknownTool,
+            Code::Declaration(DeclarationCode::UnknownTool),
         ),
         // Duplicate command name across direct export and launcher
         (
             r#"[tools]
 t = { path = "p", bin = ["c", { c = { run = [{ path = "bin/p" }] } }] }"#,
-            Code::CommandClash,
+            Code::Lock(LockCode::CommandClash),
         ),
         // Duplicate command name across two launchers
         (
             r#"[tools]
 t = { path = "p", bin = [{ c = { run = [{ path = "bin/a" }] } }, { c = { run = [{ path = "bin/b" }] } }] }"#,
-            Code::CommandClash,
+            Code::Lock(LockCode::CommandClash),
         ),
     ];
     for (input, expected) in cases {
@@ -519,23 +519,23 @@ inter = { path = "fonts", bin = [] }
     let cases: &[(&str, Code)] = &[
         (
             "[tools]\nt = \"path:p\"\n[files]\n\"~/.x\" = { tool = \"t\", as = \"block\" }\n",
-            Code::WrongType,
+            Code::File(FileCode::WrongType),
         ),
         (
             "[tools]\nt = \"path:p\"\n[files]\n\"~/.x\" = { tool = \"t\", as = \"symlink\" }\n",
-            Code::WrongType,
+            Code::File(FileCode::WrongType),
         ),
         (
             "[tools]\nt = \"path:p\"\n[files]\n\"~/.x\" = { tool = \"t\", as = true }\n",
-            Code::WrongType,
+            Code::File(FileCode::WrongType),
         ),
         (
             "[tools]\nt = \"path:p\"\n[files]\n\"~/.x\" = { tool = \"t\", exclude = [\"*.txt\"] }\n",
-            Code::UnknownKey,
+            Code::File(FileCode::UnknownKey),
         ),
         (
             "[tools]\nt = \"path:p\"\n[files]\n\"~/.x\" = { tool = \"t\", as = \"link\", exclude = [\"*.txt\"] }\n",
-            Code::UnknownKey,
+            Code::File(FileCode::UnknownKey),
         ),
     ];
     let read_err = |text: &str| {
@@ -613,35 +613,38 @@ PREFIXES = [{ tool = "fmt" }, { tool = "asio" }]
         // Unknown tool in single ref
         (
             "[env]\nJAVA_HOME = { tool = \"ghost\" }\n",
-            Code::UnknownTool,
+            Code::Declaration(DeclarationCode::UnknownTool),
         ),
         // Unknown tool in list
         (
             "[tools]\nfmt = \"path:fmt\"\n[env]\nP = [{ tool = \"fmt\" }, { tool = \"ghost\" }]\n",
-            Code::UnknownTool,
+            Code::Declaration(DeclarationCode::UnknownTool),
         ),
         // Tool exists in another environment, not reachable from default
         (
             "[env]\nA = { tool = \"asio\" }\n[environments.cpp.tools]\nasio = \"path:asio\"\n",
-            Code::UnknownTool,
+            Code::Declaration(DeclarationCode::UnknownTool),
         ),
         // Empty list refused
-        ("[env]\nP = []\n", Code::WrongType),
+        ("[env]\nP = []\n", Code::File(FileCode::WrongType)),
         // Table without `tool`
-        ("[env]\nP = { path = \"lib\" }\n", Code::WrongType),
+        (
+            "[env]\nP = { path = \"lib\" }\n",
+            Code::File(FileCode::WrongType),
+        ),
         // Unknown key inside `{ tool }`
         (
             "[tools]\nfmt = \"path:fmt\"\n[env]\nP = { tool = \"fmt\", extra = 1 }\n",
-            Code::UnknownKey,
+            Code::File(FileCode::UnknownKey),
         ),
         // `PATH` refused in table and list forms too
         (
             "[tools]\nfmt = \"path:fmt\"\n[env]\nPATH = { tool = \"fmt\" }\n",
-            Code::PathInEnv,
+            Code::Declaration(DeclarationCode::PathInEnv),
         ),
         (
             "[tools]\nfmt = \"path:fmt\"\n[env]\nPATH = [{ tool = \"fmt\" }]\n",
-            Code::PathInEnv,
+            Code::Declaration(DeclarationCode::PathInEnv),
         ),
     ];
     for (input, expected) in cases {

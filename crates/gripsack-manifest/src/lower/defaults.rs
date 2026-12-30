@@ -3,7 +3,7 @@
 //! `[defaults]`: `libc` and `glibc`.
 
 use super::{Lower, invalid};
-use crate::diag::{Code, Diagnostic, Spanned};
+use crate::diag::{Code, Diagnostic, FileCode, Spanned};
 use crate::model::{Defaults, Libc};
 use crate::names::Version;
 use crate::syntax::Node;
@@ -25,7 +25,7 @@ pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> Defaults {
             "gnu" => defaults.libc = Some(Spanned::new(Libc::Gnu, text.span)),
             _ => l.report(
                 Diagnostic::new(
-                    Code::WrongType,
+                    Code::File(FileCode::WrongType),
                     format!(
                         "`libc` must be \"musl\" or \"gnu\", found \"{}\"",
                         text.value
@@ -50,8 +50,13 @@ pub(super) fn glibc(l: &mut Lower, node: Node) -> Option<Spanned<Version>> {
         Ok(version) => Some(Spanned::new(version, text.span)),
         Err(why) => {
             l.report(
-                invalid(Code::InvalidVersion, "glibc version", &text, why)
-                    .help("write the glibc the lock is made for, as in `glibc = \"2.28\"`"),
+                invalid(
+                    Code::File(FileCode::InvalidVersion),
+                    "glibc version",
+                    &text,
+                    why,
+                )
+                .help("write the glibc the lock is made for, as in `glibc = \"2.28\"`"),
             );
             None
         }

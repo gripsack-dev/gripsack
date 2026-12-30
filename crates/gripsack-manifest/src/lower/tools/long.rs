@@ -6,7 +6,7 @@ use super::bin::bin;
 use super::parts::parts;
 use super::short::{source, version};
 use super::{KINDS, Kind};
-use crate::diag::{Code, Diagnostic, Spanned};
+use crate::diag::{Code, Diagnostic, FileCode, Spanned};
 use crate::lower::{Lower, invalid};
 use crate::model::{Source, Tool};
 use crate::names::{Channel, GithubHost, Glob, MatchSpec, Version};
@@ -24,7 +24,7 @@ pub(super) fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> 
         (Some(one), None) => one,
         (None, _) => {
             l.report(
-                Diagnostic::new(Code::UnknownSource, format!("the tool `{tool}` has no source"))
+                Diagnostic::new(Code::File(FileCode::UnknownSource), format!("the tool `{tool}` has no source"))
                     .at(table.span)
                     .help("add one of `github`, `conda`, `git`, `url` or `path`, as in `{ github = \"OWNER/REPO\" }`"),
             );
@@ -33,7 +33,7 @@ pub(super) fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> 
         (Some((first, _)), Some((second, extra))) => {
             l.report(
                 Diagnostic::new(
-                    Code::UnknownSource,
+                    Code::File(FileCode::UnknownSource),
                     format!(
                         "the tool `{tool}` has two sources, `{}` and `{}`",
                         first.name(),
@@ -72,7 +72,7 @@ pub(super) fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> 
         if !applies {
             l.report(
                 Diagnostic::new(
-                    Code::KeyNotForSource,
+                    Code::File(FileCode::KeyNotForSource),
                     format!("`{key}` is not valid for a `{}` tool", kind.name()),
                 )
                 .at(entry.key.span)
@@ -91,7 +91,12 @@ pub(super) fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> 
                 asset = l.string(entry.value, &what).and_then(|text| {
                     Glob::name(&text.value)
                         .map_err(|why| {
-                            l.report(invalid(Code::InvalidGlob, "asset glob", &text, why))
+                            l.report(invalid(
+                                Code::File(FileCode::InvalidGlob),
+                                "asset glob",
+                                &text,
+                                why,
+                            ))
                         })
                         .ok()
                 });
@@ -107,7 +112,7 @@ pub(super) fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> 
                     match MatchSpec::new(&text.value) {
                         Ok(spec) => with.push(spec),
                         Err(why) => l.report(
-                            invalid(Code::InvalidVersion, "match specification", &text, why)
+                            invalid(Code::File(FileCode::InvalidVersion), "match specification", &text, why)
                                 .help("write a package and optionally a version, as in \"numpy\" or \"gxx=15\""),
                         ),
                     }
@@ -119,7 +124,7 @@ pub(super) fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> 
                 if listed.as_ref().is_some_and(Vec::is_empty) {
                     l.report(
                         Diagnostic::new(
-                            Code::WrongType,
+                            Code::File(FileCode::WrongType),
                             "`channels` must name at least one channel",
                         )
                         .at(node_span)
@@ -129,7 +134,12 @@ pub(super) fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> 
                 for text in listed.unwrap_or_default() {
                     match Channel::new(&text.value) {
                         Ok(channel) => channels.push(channel),
-                        Err(why) => l.report(invalid(Code::InvalidName, "channel", &text, why)),
+                        Err(why) => l.report(invalid(
+                            Code::File(FileCode::InvalidName),
+                            "channel",
+                            &text,
+                            why,
+                        )),
                     }
                 }
             }
@@ -137,7 +147,12 @@ pub(super) fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> 
                 glibc = l.string(entry.value, &what).and_then(|text| {
                     Version::new(&text.value)
                         .map_err(|why| {
-                            l.report(invalid(Code::InvalidVersion, "glibc version", &text, why))
+                            l.report(invalid(
+                                Code::File(FileCode::InvalidVersion),
+                                "glibc version",
+                                &text,
+                                why,
+                            ))
                         })
                         .ok()
                 });
@@ -176,7 +191,7 @@ fn github_host(l: &mut Lower, text: &Spanned<String>) -> Option<GithubHost> {
     match GithubHost::new(&text.value) {
         Ok(host) => Some(host),
         Err(why) => {
-            let diagnostic = invalid(Code::InvalidHost, "`host`", text, why);
+            let diagnostic = invalid(Code::File(FileCode::InvalidHost), "`host`", text, why);
             l.report(if text.value == "github.com" {
                 diagnostic.help("remove the line: a tool without `host` comes from github.com")
             } else {

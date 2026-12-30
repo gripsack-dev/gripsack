@@ -6,7 +6,7 @@
 
 mod support;
 
-use gripsack_manifest::diag::{Code, Diagnostic, Sources};
+use gripsack_manifest::diag::{Code, Diagnostic, LockCode, Sources, WorkspaceCode};
 use gripsack_manifest::lock::{self, Lock};
 use gripsack_manifest::model::{EnvValue, Manifest};
 use gripsack_manifest::names::{CommandName, EnvName, ToolName, VarName};
@@ -143,7 +143,7 @@ fn no_guessing() {
     let without = lock_of(&[block(&m, "jq", 'b', r#"{ jq = "jq" }"#, "")]);
     let found = refused(&m, &without, None, &host());
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert_eq!(found[0].code, Code::LockNotSettled);
+    assert_eq!(found[0].code, Code::Lock(LockCode::LockNotSettled));
     assert!(found[0].message.contains("`ripgrep`"), "{found:#?}");
     assert!(found[0].message.contains("not in the lock"), "{found:#?}");
     assert_eq!(
@@ -166,7 +166,7 @@ fn no_guessing() {
     let edited = must_read(&DOTFILES.replace("BurntSushi/ripgrep", "BurntSushi/ripgrep@14"));
     let found = refused(&edited, &lock, None, &host());
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert_eq!(found[0].code, Code::LockNotSettled);
+    assert_eq!(found[0].code, Code::Lock(LockCode::LockNotSettled));
     assert!(found[0].message.contains("changed since"), "{found:#?}");
 
     // An empty lock: one finding per tool of the environment, none guessed.
@@ -188,7 +188,7 @@ fn command_clash() {
     let found = refused(&m, &lock, Some(&env("cpp")), &host());
     assert_eq!(found.len(), 1, "{found:#?}");
     let clash = &found[0];
-    assert_eq!(clash.code, Code::CommandClash);
+    assert_eq!(clash.code, Code::Lock(LockCode::CommandClash));
     assert_eq!(
         clash.message,
         "`gcc` and `ripgrep` both expose the command `rg`"
@@ -230,7 +230,7 @@ fn a_tool_the_host_cannot_run_is_refused() {
     };
     let found = refused(&m, &lock, None, &old);
     assert_eq!(found.len(), 1, "{found:#?}");
-    assert_eq!(found[0].code, Code::HostCannotRun);
+    assert_eq!(found[0].code, Code::Workspace(WorkspaceCode::HostCannotRun));
     assert_eq!(
         found[0].message,
         "this machine cannot run `ripgrep`: it needs glibc 2.38, and this machine has 2.9"
@@ -241,7 +241,7 @@ fn a_tool_the_host_cannot_run_is_refused() {
         ..all.clone()
     };
     let found = refused(&m, &lock, None, &unknown);
-    assert_eq!(found[0].code, Code::HostCannotRun);
+    assert_eq!(found[0].code, Code::Workspace(WorkspaceCode::HostCannotRun));
     assert!(
         found[0]
             .message
@@ -249,7 +249,7 @@ fn a_tool_the_host_cannot_run_is_refused() {
     );
 
     let found = refused(&m, &lock, None, &host());
-    assert_eq!(found[0].code, Code::HostCannotRun);
+    assert_eq!(found[0].code, Code::Workspace(WorkspaceCode::HostCannotRun));
     assert_eq!(
         found[0].message,
         "this machine cannot run `ripgrep`: this machine does not have libz.so.1"
@@ -294,7 +294,7 @@ gcc = { github = "example/gcc", bin = ["gcc"], glibc = "2.39" }
         for name in [None, Some(env("cpp"))] {
             let found: Vec<Diagnostic> = refused(&m, &lock, name.as_ref(), &facts)
                 .into_iter()
-                .filter(|diagnostic| diagnostic.code == Code::GlibcTooNew)
+                .filter(|diagnostic| diagnostic.code == Code::Lock(LockCode::GlibcTooNew))
                 .collect();
             assert_eq!(found.len(), 1, "{glibc:?} {name:?}: {found:#?}");
             assert_eq!(
@@ -326,7 +326,10 @@ fn an_environment_the_file_does_not_have_is_named_with_those_it_has() {
     let (m, lock) = dotfiles();
     let found = refused(&m, &lock, Some(&env("rust")), &host());
     assert_eq!(found.len(), 1);
-    assert_eq!(found[0].code, Code::NoSuchEnvironment);
+    assert_eq!(
+        found[0].code,
+        Code::Workspace(WorkspaceCode::NoSuchEnvironment)
+    );
     assert_eq!(found[0].message, "unknown environment `rust`");
     assert_eq!(
         found[0].help.as_deref(),
@@ -435,7 +438,7 @@ extends = ["common"]
         for name in [Some(env("laptop")), Some(env("space"))] {
             let found: Vec<Diagnostic> = refused(&lowered, &lock, name.as_ref(), &facts)
                 .into_iter()
-                .filter(|diagnostic| diagnostic.code == Code::GlibcTooNew)
+                .filter(|diagnostic| diagnostic.code == Code::Lock(LockCode::GlibcTooNew))
                 .collect();
             assert_eq!(found.len(), 1, "{glibc:?} {name:?}: {found:#?}");
             assert_eq!(

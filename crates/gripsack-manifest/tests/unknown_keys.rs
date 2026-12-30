@@ -5,7 +5,7 @@
 
 mod support;
 
-use gripsack_manifest::diag::Code;
+use gripsack_manifest::diag::{Code, FileCode};
 use support::{Rng, covered, diagnostics};
 
 /// Every closed table of the schema: a file with `%` where a key of that
@@ -180,7 +180,11 @@ fn every_table_is_closed() {
             let text = template.replace('%', &key);
             let found = diagnostics(&text);
             assert_eq!(found.len(), 1, "{text}{found:#?}");
-            assert_eq!(found[0].code, Code::UnknownKey, "{text}{found:#?}");
+            assert_eq!(
+                found[0].code,
+                Code::File(FileCode::UnknownKey),
+                "{text}{found:#?}"
+            );
             assert_eq!(covered(&text, found[0].primary.unwrap()), key, "{text}");
             assert!(
                 found[0].message.contains(&format!("`{key}`")),
@@ -200,8 +204,10 @@ fn a_key_of_another_table_is_unknown_here() {
                 let text = template.replace('%', key);
                 let found = diagnostics(&text);
                 assert!(
-                    found.iter().any(|d| d.code == Code::UnknownKey
-                        && covered(&text, d.primary.unwrap()) == *key),
+                    found
+                        .iter()
+                        .any(|d| d.code == Code::File(FileCode::UnknownKey)
+                            && covered(&text, d.primary.unwrap()) == *key),
                     "{text}{found:#?}"
                 );
             }

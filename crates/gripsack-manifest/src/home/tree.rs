@@ -5,7 +5,7 @@
 use super::listing::{WorkspaceListing, lossy};
 use super::pattern::excluded;
 use super::stack::{HomeFile, Interner, Layers};
-use crate::diag::{Code, Diagnostic};
+use crate::diag::{Code, Diagnostic, FileCode};
 use crate::model::Manifest;
 use crate::names::{Destination, Glob, RelPath};
 use gripsack_kernel::overlay::{EntryKind, OverlayClaim, resolve_overlay_sorted};
@@ -72,7 +72,7 @@ pub(super) fn home_files(
         };
         let invalid = |why: &str| {
             Diagnostic::new(
-                Code::InvalidPath,
+                Code::File(FileCode::InvalidPath),
                 format!("`{}` cannot be deployed: {why}", lossy(path)),
             )
             .help("rename the file, or leave it out with `exclude` under `[home]`")

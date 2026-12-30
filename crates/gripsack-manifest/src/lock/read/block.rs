@@ -3,7 +3,7 @@
 //! One `[[tool]]` block being read, and the values taken from it.
 
 use super::Reader;
-use crate::diag::{Code, Diagnostic, Span, Spanned};
+use crate::diag::{Code, Diagnostic, LockCode, Span, Spanned};
 use crate::names::Invalid;
 use crate::syntax::{Node, Table, Value};
 
@@ -25,7 +25,7 @@ impl Block<'_> {
     pub(super) fn refuse(&mut self, message: String, span: Span) {
         let help = self.help();
         self.reader.report(
-            Diagnostic::new(Code::IncompleteLockEntry, message)
+            Diagnostic::new(Code::Lock(LockCode::IncompleteLockEntry), message)
                 .at(span)
                 .help(help),
         );

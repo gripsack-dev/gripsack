@@ -9,7 +9,7 @@ use super::scan::{LineInfo, Section, line_end_after_nl, line_start_of, scan_line
 use super::splice::apply_edits;
 use super::tables::{find_tools_syntax, tools_table_path};
 use super::verify::verify_remove_model;
-use crate::diag::{Code, Diagnostic, FileId, Report, Span, did_you_mean};
+use crate::diag::{Code, CommandCode, Diagnostic, FileCode, FileId, Report, Span, did_you_mean};
 use crate::model::Manifest;
 use crate::names::{EnvName, RelPath, ToolName};
 use crate::syntax::{self, Entry, Table, Value};
@@ -34,7 +34,7 @@ pub fn remove_tools(
     if names.is_empty() {
         return Err(Report::one(
             Diagnostic::new(
-                Code::UnknownToolToRemove,
+                Code::Command(CommandCode::UnknownToolToRemove),
                 "at least one tool name is required",
             )
             .help("run `grip remove NAME`"),
@@ -42,8 +42,12 @@ pub fn remove_tools(
     }
     let old_manifest = crate::read(file, text)?;
     let root = syntax::parse(file, text).map_err(|diags| {
-        Report::new(diags)
-            .unwrap_or_else(|| Report::one(Diagnostic::new(Code::TomlSyntax, "invalid TOML")))
+        Report::new(diags).unwrap_or_else(|| {
+            Report::one(Diagnostic::new(
+                Code::File(FileCode::TomlSyntax),
+                "invalid TOML",
+            ))
+        })
     })?;
     let mut diagnostics: Vec<Diagnostic> = Vec::new();
     let (ordered_remove, remove_set) = named(&old_manifest, names, &mut diagnostics);
@@ -125,7 +129,7 @@ fn unknown_tool(raw: &str, declared_list: &[&str]) -> Diagnostic {
         }
     };
     Diagnostic::new(
-        Code::UnknownToolToRemove,
+        Code::Command(CommandCode::UnknownToolToRemove),
         format!("tool `{raw}` is not declared in `gripsack.toml`"),
     )
     .help(help)
@@ -135,7 +139,7 @@ fn unknown_tool(raw: &str, declared_list: &[&str]) -> Diagnostic {
 fn still_referenced(target: &ToolName, refs: &[(Span, String)]) -> Option<Diagnostic> {
     let (first_span, first_label) = refs.first()?;
     let mut diag = Diagnostic::new(
-        Code::ToolStillReferenced,
+        Code::Command(CommandCode::ToolStillReferenced),
         format!("tool `{target}` is still referenced in `gripsack.toml`"),
     )
     .at(*first_span)

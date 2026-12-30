@@ -14,7 +14,8 @@ use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io;
 use std::os::fd::OwnedFd;
-use std::path::{Component, Path};
+use std::os::unix::ffi::OsStringExt as _;
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use tauten::cap::{MonotonicClock, ReadDir, WallClock};
@@ -163,10 +164,34 @@ impl Root {
         })
     }
 
+    pub(crate) fn is_file(&self, path: &Path) -> bool {
+        Self::below(path).is_ok_and(|below| {
+            rustix::fs::statat(&*self.0, below, AtFlags::empty())
+                .is_ok_and(|stat| rustix::fs::FileType::from_raw_mode(stat.st_mode).is_file())
+        })
+    }
+
+    /// The path of what `path` names, without symbolic links. It is the
+    /// kernel's name for the object that was opened, so it is an error when
+    /// that has been removed.
+    pub(crate) fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
+        use std::os::fd::AsRawFd as _;
+        let opened = self.open(path, OFlags::PATH, Mode::empty())?;
+        let link = format!("proc/self/fd/{}", opened.as_raw_fd());
+        let target = rustix::fs::readlinkat(&*self.0, link, Vec::new())?;
+        let target = PathBuf::from(OsString::from_vec(target.into_bytes()));
+        let named = rustix::fs::statat(&*self.0, Self::below(&target)?, AtFlags::SYMLINK_NOFOLLOW)?;
+        let held = rustix::fs::fstat(&opened)?;
+        if (named.st_dev, named.st_ino) != (held.st_dev, held.st_ino) {
+            return Err(Errno::NOENT.into());
+        }
+        Ok(target)
+    }
+
     /// Make the directory `path` and the missing ones above it. One that
     /// exists is left as it is.
     pub(crate) fn create_directories(&self, path: &Path, mode: Mode) -> io::Result<()> {
-        let mut made = std::path::PathBuf::new();
+        let mut made = PathBuf::new();
         for component in Self::below(path)?.components() {
             made.push(component);
             if matches!(component, Component::CurDir) {
@@ -225,6 +250,41 @@ mod tests {
                 .kind(),
             io::ErrorKind::NotADirectory
         );
+    }
+
+    #[test]
+    fn a_path_resolves_as_canonicalize_does() {
+        let home = tempfile::tempdir().unwrap();
+        let root = authority().tree().clone();
+        let at = |name: &str| home.path().join(name);
+        std::fs::create_dir(at("real")).unwrap();
+        std::fs::write(at("real/file"), b"x").unwrap();
+        std::fs::write(at("real/odd (deleted)"), b"x").unwrap();
+        std::os::unix::fs::symlink("real", at("dir")).unwrap();
+        std::os::unix::fs::symlink("dir/file", at("link")).unwrap();
+        std::os::unix::fs::symlink("nowhere", at("dangling")).unwrap();
+        for name in [
+            "real/file",
+            "dir/file",
+            "link",
+            "dir/../link",
+            "dir",
+            "real/odd (deleted)",
+        ] {
+            assert_eq!(
+                root.resolve(&at(name)).unwrap(),
+                at(name).canonicalize().unwrap()
+            );
+        }
+        assert_eq!(root.resolve(Path::new("/")).unwrap(), Path::new("/"));
+        for name in ["dangling", "absent"] {
+            let error = root.resolve(&at(name)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::NotFound, "{name}");
+        }
+        assert!(root.is_file(&at("link")));
+        for name in ["dir", "dangling", "absent"] {
+            assert!(!root.is_file(&at(name)), "{name}");
+        }
     }
 
     #[test]

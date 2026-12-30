@@ -233,7 +233,7 @@ pub fn quoted(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gripsack_manifest::diag::Code;
+    use gripsack_manifest::diag::{Code, DeclarationCode, FileCode, LockCode, WorkspaceCode};
 
     fn report(text: &str) -> (Vec<Diagnostic>, Sources) {
         let mut sources = Sources::new();
@@ -307,9 +307,12 @@ mod tests {
     #[test]
     fn a_diagnostic_without_a_place_is_its_headline_notes_and_help() {
         let sources = Sources::new();
-        let bare = Diagnostic::new(Code::NoWorkspace, "no workspace found")
-            .note("a note")
-            .help("run `grip init`");
+        let bare = Diagnostic::new(
+            Code::Workspace(WorkspaceCode::NoWorkspace),
+            "no workspace found",
+        )
+        .note("a note")
+        .help("run `grip init`");
         assert_eq!(
             text(&bare, &sources, Palette::plain()),
             lines(&[
@@ -319,7 +322,10 @@ mod tests {
                 " = help: run `grip init`",
             ])
         );
-        let warning = Diagnostic::new(Code::HomeOnlyTable, "`home/` is not deployed");
+        let warning = Diagnostic::new(
+            Code::Declaration(DeclarationCode::HomeOnlyTable),
+            "`home/` is not deployed",
+        );
         assert_eq!(
             text(&warning, &sources, Palette::plain()),
             "warning[W0130]: `home/` is not deployed\n"
@@ -331,9 +337,12 @@ mod tests {
         let mut sources = Sources::new();
         let file = sources.add("gripsack.toml", "[tools]\nrg = \"github:o/r\"\n");
         let lock = sources.add("gripsack.lock", "version = 1\n");
-        let diagnostic = Diagnostic::new(Code::LockNotSettled, "the lock is not settled")
-            .at(Span::new(file, 8..10))
-            .label(Span::new(lock, 0..7), "no block for `rg`");
+        let diagnostic = Diagnostic::new(
+            Code::Lock(LockCode::LockNotSettled),
+            "the lock is not settled",
+        )
+        .at(Span::new(file, 8..10))
+        .label(Span::new(lock, 0..7), "no block for `rg`");
         assert_eq!(
             text(&diagnostic, &sources, Palette::plain()),
             lines(&[
@@ -378,7 +387,7 @@ mod tests {
             Span::new(FileId(7), 0..1),
         ] {
             let rendered = text(
-                &Diagnostic::new(Code::TomlSyntax, "odd").at(span),
+                &Diagnostic::new(Code::File(FileCode::TomlSyntax), "odd").at(span),
                 &sources,
                 Palette::plain(),
             );
@@ -406,7 +415,11 @@ mod tests {
              \"notes\":[],\"help\":null}]}"
         );
         assert_eq!(json(&[], &sources), "{\"diagnostics\":[]}");
-        let bare = Diagnostic::new(Code::NoWorkspace, "tab\there\u{1}").note("n");
+        let bare = Diagnostic::new(
+            Code::Workspace(WorkspaceCode::NoWorkspace),
+            "tab\there\u{1}",
+        )
+        .note("n");
         assert_eq!(
             json(&[bare], &sources),
             "{\"diagnostics\":[{\"code\":\"E0404\",\"severity\":\"error\",\"message\":\"tab\\there\\u0001\",\

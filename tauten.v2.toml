@@ -295,4 +295,3 @@ exclude_files = [
     "crates/gripsack-engine/src/port/mem/**",
     "fuzz/**",
 ]
-ratchet_file = "tauten-structure-ratchet.toml"

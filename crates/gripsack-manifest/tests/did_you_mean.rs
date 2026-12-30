@@ -3,7 +3,7 @@
 //! Did-you-mean help suggestions for typos in `gripsack.toml` and environment
 //! selection (`#488`).
 
-use gripsack_manifest::diag::{Code, Sources};
+use gripsack_manifest::diag::{Code, DeclarationCode, FileCode, Sources, WorkspaceCode};
 use gripsack_manifest::lock::Lock;
 use gripsack_manifest::names::EnvName;
 use gripsack_manifest::read;
@@ -30,7 +30,7 @@ keep_generatons = 5
 "#,
     );
     assert_eq!(diags.len(), 2);
-    assert_eq!(diags[0].code, Code::UnknownKey);
+    assert_eq!(diags[0].code, Code::File(FileCode::UnknownKey));
     assert!(
         diags[0]
             .help
@@ -39,7 +39,7 @@ keep_generatons = 5
         "got: {:?}",
         diags[0].help
     );
-    assert_eq!(diags[1].code, Code::UnknownKey);
+    assert_eq!(diags[1].code, Code::File(FileCode::UnknownKey));
     assert!(
         diags[1]
             .help
@@ -54,7 +54,7 @@ keep_generatons = 5
 fn unknown_top_level_table_suggests_nearest_spelling() {
     let diags = check_errors("[tols]\n");
     assert_eq!(diags.len(), 1);
-    assert_eq!(diags[0].code, Code::UnknownKey);
+    assert_eq!(diags[0].code, Code::File(FileCode::UnknownKey));
     assert!(
         diags[0]
             .help
@@ -76,7 +76,7 @@ other = "npm:fish"
 "#,
     );
     assert_eq!(diags.len(), 3);
-    assert_eq!(diags[0].code, Code::UnknownSource);
+    assert_eq!(diags[0].code, Code::File(FileCode::UnknownSource));
     assert!(
         diags[0]
             .help
@@ -85,7 +85,7 @@ other = "npm:fish"
         "got: {:?}",
         diags[0].help
     );
-    assert_eq!(diags[1].code, Code::UnknownSource);
+    assert_eq!(diags[1].code, Code::File(FileCode::UnknownSource));
     assert!(
         diags[1]
             .help
@@ -95,7 +95,7 @@ other = "npm:fish"
         diags[1].help
     );
     // `npm:` is too far from any valid scheme: no false suggestion.
-    assert_eq!(diags[2].code, Code::UnknownSource);
+    assert_eq!(diags[2].code, Code::File(FileCode::UnknownSource));
     assert!(
         diags[2]
             .help
@@ -121,10 +121,16 @@ ripgrep = "github:BurntSushi/ripgrep"
 "#,
     );
     assert_eq!(diags.len(), 2);
-    assert_eq!(diags[0].code, Code::UnknownTool);
+    assert_eq!(
+        diags[0].code,
+        Code::Declaration(DeclarationCode::UnknownTool)
+    );
     assert_eq!(diags[0].help.as_deref(), Some("did you mean `ripgrep`?"));
     // `hat` is distance 1 from both `cat` and `bat` -> tie -> no suggestion.
-    assert_eq!(diags[1].code, Code::UnknownTool);
+    assert_eq!(
+        diags[1].code,
+        Code::Declaration(DeclarationCode::UnknownTool)
+    );
     assert_eq!(diags[1].help, None);
 }
 
@@ -140,7 +146,10 @@ extends = ["wrok"]
 "#,
     );
     assert_eq!(diags.len(), 1);
-    assert_eq!(diags[0].code, Code::UnknownEnvironment);
+    assert_eq!(
+        diags[0].code,
+        Code::Declaration(DeclarationCode::UnknownEnvironment)
+    );
     assert_eq!(diags[0].help.as_deref(), Some("did you mean `work`?"));
 
     let text = "[environments.work.env]\nA = \"1\"\n";
@@ -152,7 +161,10 @@ extends = ["wrok"]
     let err = resolve(&manifest, &Lock::default(), Some(&asked), &host).expect_err("E0402");
     let err = err.diagnostics();
     assert_eq!(err.len(), 1);
-    assert_eq!(err[0].code, Code::NoSuchEnvironment);
+    assert_eq!(
+        err[0].code,
+        Code::Workspace(WorkspaceCode::NoSuchEnvironment)
+    );
     assert!(
         err[0]
             .help

@@ -6,7 +6,7 @@
 #[cfg(target_os = "linux")]
 mod seal;
 use super::Sha256Digest;
-use crate::authority::Processes;
+use crate::authority::{Processes, Root};
 use rustix::fs::{FileType, Mode, OFlags};
 use sha2::{Digest, Sha256};
 #[cfg(target_os = "linux")]
@@ -149,14 +149,14 @@ impl Image {
 }
 
 /// An absolute path, without symbolic links.
-fn absolute(path: &Path) -> io::Result<PathBuf> {
+fn absolute(root: &Root, path: &Path) -> io::Result<PathBuf> {
     if !path.is_absolute() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "a native executable is named by an absolute path",
         ));
     }
-    path.canonicalize()
+    root.resolve(path)
 }
 
 /// The bytes of a program, selected once and sealed: what runs is what was
@@ -180,7 +180,12 @@ impl SelectedProgram {
         expected: Option<Sha256Digest>,
         deadline: std::time::Instant,
     ) -> io::Result<Self> {
-        let selected = Image::copy(processes, &absolute(name)?, expected, deadline)?;
+        let selected = Image::copy(
+            processes,
+            &absolute(&processes.root, name)?,
+            expected,
+            deadline,
+        )?;
         let Some((interpreter, argument)) = selected.interpreter()? else {
             return Ok(Self {
                 processes: processes.clone(),
@@ -190,7 +195,12 @@ impl SelectedProgram {
                 argument_zero: name.as_os_str().to_owned(),
             });
         };
-        let executable = Image::copy(processes, &absolute(&interpreter)?, None, deadline)?;
+        let executable = Image::copy(
+            processes,
+            &absolute(&processes.root, &interpreter)?,
+            None,
+            deadline,
+        )?;
         if executable.interpreter()?.is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,

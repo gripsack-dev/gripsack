@@ -21,7 +21,7 @@ pub use failure::{HttpFailure, HttpFailureKind};
 pub use port::RealNet;
 pub use retry::RetryStopReason;
 
-use crate::authority::Clocks;
+use crate::authority::{Clocks, Root};
 use gripsack_engine::fetch::bearer::sent;
 use gripsack_engine::port::{Credentials, TokenHost};
 use parking_lot::Mutex;
@@ -171,7 +171,7 @@ impl Policy {
 }
 
 impl Client {
-    pub fn from_env(clocks: Clocks, env: &crate::net::NetEnv) -> Self {
+    pub fn from_env(clocks: Clocks, root: &Root, env: &crate::net::NetEnv) -> Self {
         let proxy = PROXY_VARIABLES
             .into_iter()
             .find_map(|name| env.var(name).filter(|url| !url.trim().is_empty()))
@@ -184,7 +184,7 @@ impl Client {
             tls: OnceLock::new(),
             direct: OnceLock::new(),
             tunnels: Mutex::new(BTreeMap::new()),
-            certificates: roots::Locations::capture(env),
+            certificates: roots::Locations::capture(env, root),
             proxy,
             policy: Policy::from_env(env),
             https_only: true,
@@ -481,7 +481,12 @@ mod tests {
     #[test]
     fn the_proxy_is_the_https_one_and_a_value_that_is_no_proxy_is_refused() {
         let through = |pairs: &[(&str, &str)]| {
-            Client::from_env(crate::authority::authority().clocks(), &env(pairs)).proxy
+            Client::from_env(
+                crate::authority::authority().clocks(),
+                crate::authority::authority().tree(),
+                &env(pairs),
+            )
+            .proxy
         };
         assert!(matches!(through(&[]), Proxy::None));
         assert!(matches!(
@@ -496,6 +501,7 @@ mod tests {
         }
         let client = Client::from_env(
             crate::authority::authority().clocks(),
+            crate::authority::authority().tree(),
             &env(&[
                 ("HTTPS_PROXY", "nonsense://proxy.corp.example"),
                 ("NO_PROXY", "direct.corp.example"),

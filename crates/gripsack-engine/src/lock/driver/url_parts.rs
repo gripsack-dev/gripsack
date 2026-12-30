@@ -18,7 +18,7 @@ use crate::store::{StoreError, object};
 use gripsack_kernel::lock as plan;
 use gripsack_kernel::overlay::{self, EntryKind, OverlayClaim, OverlayError};
 use gripsack_kernel::tree::Entry;
-use gripsack_manifest::diag::{Code, Diagnostic};
+use gripsack_manifest::diag::{Code, DeclarationCode, Diagnostic, FetchCode};
 use gripsack_manifest::lock::{self as lockfile, Fact, LockedTool};
 use gripsack_manifest::model;
 use gripsack_manifest::names::{HttpsUrl, RelPath};
@@ -222,7 +222,10 @@ fn download_window<'p, F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
             .map(|(path, url, handle)| {
                 let res = match handle {
                     Ok(join) => join.join().unwrap_or_else(|_| {
-                        Err(job.refuse(Code::DownloadFailed, "a part download worker panicked"))
+                        Err(job.refuse(
+                            Code::Fetch(FetchCode::DownloadFailed),
+                            "a part download worker panicked",
+                        ))
                     }),
                     Err(_) => {
                         let asked = Asked::direct(mirrors, url.as_str());
@@ -391,7 +394,7 @@ fn clash<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
             .unwrap_or_default()
     };
     job.refuse(
-        Code::DestinationClash,
+        Code::Declaration(DeclarationCode::DestinationClash),
         format!(
             "the parts `{}` and `{}` cannot share one tree",
             path(i),

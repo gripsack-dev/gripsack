@@ -68,14 +68,14 @@ FROM ghcr.io/tauten-dev/tauten-cli:v2.2.0@sha256:924efb29c25c1a576a4d532338af750
 WORKDIR /app
 COPY scripts/touch_changed.sh /usr/local/bin/touch-changed
 RUN chmod +x /usr/local/bin/touch-changed
-COPY Cargo.toml Cargo.lock tauten.v2.toml tauten-persisted.lock tauten-structure-ratchet.toml ./
+COPY Cargo.toml Cargo.lock tauten.v2.toml tauten-persisted.lock ./
 COPY crates ./crates
 COPY fuzz ./fuzz
 COPY tests/tauten-planted ./tests/tauten-planted
 RUN --mount=type=cache,id=gripsack-tauten-cargo-registry,target=/root/.cargo/registry \
     --mount=type=cache,id=gripsack-tauten-v2-2-target,target=/app/target/tauten-v2-2,sharing=locked \
     touch-changed --prepare /app/target/tauten-v2-2/.src-hashes \
-        --trigger Cargo.toml --trigger Cargo.lock --trigger tauten.v2.toml --trigger tauten-persisted.lock --trigger tauten-structure-ratchet.toml \
+        --trigger Cargo.toml --trigger Cargo.lock --trigger tauten.v2.toml --trigger tauten-persisted.lock \
         -- crates fuzz \
     && cargo-tauten check --target-dir /app/target/tauten-v2-2 \
     && touch-changed --commit /app/target/tauten-v2-2/.src-hashes \

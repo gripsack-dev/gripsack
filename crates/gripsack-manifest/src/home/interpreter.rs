@@ -3,14 +3,14 @@
 //! A hook's interpreter, from the first line of its script.
 
 use super::plan::Interpreter;
-use crate::diag::{Code, Diagnostic, Span};
+use crate::diag::{Code, DeclarationCode, Diagnostic, Span};
 use crate::names::{HookName, RelPath};
 use crate::resolve;
 
 /// `E0125`, for a line that names no interpreter.
 fn no_interpreter(hook: &HookName, span: Span, why: &str) -> Diagnostic {
     Diagnostic::new(
-        Code::HookInterpreter,
+        Code::Declaration(DeclarationCode::HookInterpreter),
         format!("the first line of the hook `{hook}` names no interpreter: {why}"),
     )
     .at(span)
@@ -116,7 +116,7 @@ pub(super) fn interpreter(
         }),
         Shebang::Env(name) => of_environment(env, name).ok_or_else(|| {
             Diagnostic::new(
-                Code::HookInterpreter,
+                Code::Declaration(DeclarationCode::HookInterpreter),
                 format!(
                     "the hook `{hook}` asks for `env {name}`, and the environment `{}` has no command and no tool `{name}`",
                     env.label()

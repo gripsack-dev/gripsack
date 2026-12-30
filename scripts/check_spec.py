@@ -73,7 +73,7 @@ SKIPPED_DIRS = {"target", ".lake", ".venv", "__pycache__", "node_modules", "vend
 # These two quote markers as examples and plant them in scratch trees.
 MARKER_EXEMPT = {"scripts/check_spec.py", "scripts/test_check_spec.py"}
 AUDIT = Path("proofs/Audit.lean")
-DIAG = Path("crates/gripsack-manifest/src/diag.rs")
+DIAG = Path("crates/gripsack-manifest/src/diag/code.rs")
 CODES_SPEC = SPEC_DIR / "cli.md"
 FIXTURES = Path("crates/gripsack/tests/fixtures/diagnostics")
 DIAG_CODE = re.compile(r"\b([EW]\d{4})\b")
@@ -375,21 +375,25 @@ def code_table(text: str) -> set[str]:
 
 
 def code_enum(root: Path) -> tuple[dict[str, str], list[str]]:
-    """Each variant of `Code` by its code, from the doc line above it that starts with the code."""
+    """Each numbered variant by its code, from the doc line above it that starts with the code.
+
+    `Code` holds one enum for each area; every `pub enum NAMECode` of the file is read."""
     path = root / DIAG
     text = path.read_text()
-    start = text.find("pub enum Code {")
-    if start < 0:
+    wrapper = re.search(r"^pub enum Code \{\n(.*?)^\}", text, re.M | re.S)
+    if wrapper is None:
         return {}, [f"{DIAG}: no `pub enum Code`"]
-    body = text[start:text.find("\n}", start)]
+    areas = dict(re.findall(r"^pub enum (\w+Code) \{\n(.*?)^\}", text, re.M | re.S))
     codes: dict[str, str] = {}
-    issues: list[str] = []
+    issues = [f"{DIAG}: `{name}` is no area of `Code`" for name in areas
+              if not re.search(rf"^\s*\w+\({name}\),", wrapper.group(1), re.M)]
+    body = "\n".join(areas.values())
     documented = re.compile(r"///\s*`([EW]\d{4})`[^\n]*\n(?:\s*///[^\n]*\n|\s*#\[[^\n]*\n)*\s*(\w+)\s*=\s*(\d+),")
     found = {match.group(2): match for match in documented.finditer(body)}
     for variant, number in re.findall(r"^\s*(\w+)\s*=\s*(\d+),", body, re.M):
         match = found.get(variant)
         if match is None or int(match.group(1)[1:]) != int(number):
-            issues.append(f"{DIAG}: `Code::{variant} = {number}` is not under a `/// `E{int(number):04d}`:` or `W` line of its number")
+            issues.append(f"{DIAG}: `{variant} = {number}` is not under a `/// `E{int(number):04d}`:` or `W` line of its number")
         else:
             codes[match.group(1)] = variant
     return codes, issues
@@ -729,7 +733,7 @@ SCRATCH_SPEC = """# Toy
 
 ## Code
 
-`gripsack-kernel`: `toy.rs`, `later.rs`. `gripsack-manifest`: `diag.rs`. Model: `models/Toy.tla`.
+`gripsack-kernel`: `toy.rs`, `later.rs`. `gripsack-manifest`: `diag/code.rs`. Model: `models/Toy.tla`.
 
 ## Claims
 
@@ -754,6 +758,10 @@ SCRATCH_CLI = """# Toy commands
 """
 SCRATCH_DIAG = """//! Spec: docs/spec/toy.md
 pub enum Code {
+    /// Toys.
+    Toy(ToyCode),
+}
+pub enum ToyCode {
     /// `E0101`: bad.
     Bad = 101,
     /// `W0102`: odd.
@@ -795,7 +803,7 @@ SCRATCH_FILES = {
         "theorem holds : True := by\n  exact helper\nend Gripsack.Kernel.Toy\n"
     ),
     "docs/spec/cli.md": SCRATCH_CLI,
-    "crates/gripsack-manifest/src/diag.rs": SCRATCH_DIAG,
+    "crates/gripsack-manifest/src/diag/code.rs": SCRATCH_DIAG,
     "crates/gripsack/tests/fixtures/diagnostics/E0101-bad/args": "check\n",
     "crates/gripsack/tests/fixtures/diagnostics/W0102-odd/args": "check\n",
     "proofs/Audit.lean": SCRATCH_AUDIT,
@@ -927,8 +935,10 @@ CASES = [
      "code E0104: it is no variant of `Code`"),
     ("a Code without a fixture", _remove("crates/gripsack/tests/fixtures/diagnostics/E0101-bad"),
      "`E0101` (`Code::Bad`) has no fixture"),
-    ("a Code under the doc line of another number", _replace("crates/gripsack-manifest/src/diag.rs", "`E0101`", "`E0109`"),
-     "`Code::Bad = 101` is not under"),
+    ("a Code under the doc line of another number", _replace("crates/gripsack-manifest/src/diag/code.rs", "`E0101`", "`E0109`"),
+     "`Bad = 101` is not under"),
+    ("an area that `Code` does not hold", _replace("crates/gripsack-manifest/src/diag/code.rs", "    Toy(ToyCode),\n", ""),
+     "`ToyCode` is no area of `Code`"),
     ("a pending code that exists", _replace("docs/spec/pending.txt", "TOY-5 #1", "TOY-5 #1\nE0101 #1"),
      "E0101 is listed as pending but exists"),
     ("a pending entry whose issue is closed", _replace("docs/spec/pending.txt", "TOY-5 #1", "TOY-5 #2"),

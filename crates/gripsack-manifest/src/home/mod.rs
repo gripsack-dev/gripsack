@@ -16,7 +16,7 @@
 //! hook's interpreter is read from the first line of its script
 //! (docs/spec/deploy.md, Hooks).
 
-use crate::diag::{Code, Diagnostic, Report};
+use crate::diag::{Code, DeclarationCode, Diagnostic, Report};
 use crate::layers;
 use crate::lock::Lock;
 use crate::model::Manifest;
@@ -46,7 +46,7 @@ fn unmatched(m: &Manifest, listing: &WorkspaceListing) -> Vec<Diagnostic> {
         })
         .map(|dir| {
             Diagnostic::new(
-                Code::UnmatchedHomeDirectory,
+                Code::Declaration(DeclarationCode::UnmatchedHomeDirectory),
                 format!(
                     "`{}/` matches no environment of the file and is not deployed",
                     lossy(dir)
@@ -94,7 +94,8 @@ pub fn check_home(
         return resolved_home_plan(m, lock, env, listing, declared).err();
     }
     let (_, _, _, mut diagnostics) = file_candidates(m, env, listing);
-    diagnostics.retain(|diagnostic| diagnostic.code == Code::FilesSource);
+    diagnostics
+        .retain(|diagnostic| diagnostic.code == Code::Declaration(DeclarationCode::FilesSource));
     Report::new(diagnostics)
 }
 

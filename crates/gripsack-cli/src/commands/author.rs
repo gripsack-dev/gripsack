@@ -18,7 +18,7 @@ use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
 use gripsack_engine::progress::Progress;
 use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Scope};
-use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_manifest::diag::{Code, CommandCode, Diagnostic, LockCode, Report};
 use gripsack_manifest::edit::{self, ParsedSpec};
 use std::path::Path;
 use std::time::Duration;
@@ -43,7 +43,7 @@ pub(super) fn add<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     if told.locked {
         return Err(Report::one(
             Diagnostic::new(
-                Code::LockNotSettled,
+                Code::Lock(LockCode::LockNotSettled),
                 "`grip add` cannot edit `gripsack.toml` and `gripsack.lock` under `--locked`",
             )
             .help("drop `--locked` to add the tool and complete the lock"),
@@ -52,7 +52,7 @@ pub(super) fn add<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     if explicit_name.is_some() && raw_specs.len() > 1 {
         return Err(Report::one(
             Diagnostic::new(
-                Code::InvalidToolSpec,
+                Code::Command(CommandCode::InvalidToolSpec),
                 "`--name` can only be used with a single tool specification",
             )
             .help("add one tool at a time when naming it with `--name NAME`"),
@@ -150,7 +150,7 @@ pub(super) fn remove<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     if told.locked {
         return Err(Report::one(
             Diagnostic::new(
-                Code::LockNotSettled,
+                Code::Lock(LockCode::LockNotSettled),
                 "`grip remove` cannot edit `gripsack.toml` and `gripsack.lock` under `--locked`",
             )
             .help("drop `--locked` to remove the tool and update the lock"),

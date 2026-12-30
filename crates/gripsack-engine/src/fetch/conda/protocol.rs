@@ -15,6 +15,7 @@
 //! does not depend on the rest of the engine.
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::num::NonZeroU64;
 
 /// The only protocol version spoken.
 pub const PROTOCOL_VERSION: u64 = 5;
@@ -46,12 +47,66 @@ struct Message<T> {
     payload: T,
 }
 
+/// A Conda version as text: letters, digits, `.`, `_`, `+`, `!` and `-`, and
+/// at least one of them. A frame with another one is malformed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct CondaVersion(String);
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("the version {0:?} is not one")]
+pub struct InvalidVersion(String);
+
+impl CondaVersion {
+    /// Whether `text` is a version. Nothing that is one means something in
+    /// a URL or a path.
+    fn is_version(text: &str) -> bool {
+        !text.is_empty()
+            && text.bytes().all(|byte| {
+                byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'!' | b'-')
+            })
+    }
+
+    /// `MAJOR.MINOR`.
+    pub fn major_minor(major: u32, minor: u32) -> Self {
+        Self(format!("{major}.{minor}"))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl From<u32> for CondaVersion {
+    fn from(number: u32) -> Self {
+        Self(number.to_string())
+    }
+}
+
+impl TryFrom<String> for CondaVersion {
+    type Error = InvalidVersion;
+
+    fn try_from(text: String) -> Result<Self, InvalidVersion> {
+        if Self::is_version(&text) {
+            Ok(Self(text))
+        } else {
+            Err(InvalidVersion(text))
+        }
+    }
+}
+
+impl From<CondaVersion> for String {
+    fn from(version: CondaVersion) -> Self {
+        version.0
+    }
+}
+
 /// A package the machine provides, such as `__glibc` `2.28` `0`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct VirtualPackage {
     pub name: String,
-    pub version: String,
+    pub version: CondaVersion,
     pub build: String,
 }
 
@@ -91,7 +146,7 @@ pub struct DownloadRequest {
     /// becomes one file there, named by its `sha256`.
     pub directory: String,
     /// The most bytes one archive may have.
-    pub max_bytes: u64,
+    pub max_bytes: NonZeroU64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,7 +170,7 @@ impl Request {
 #[serde(deny_unknown_fields)]
 pub struct SolvedPackage {
     pub name: String,
-    pub version: String,
+    pub version: CondaVersion,
     pub build: String,
     /// `linux-64` or `noarch`.
     pub subdir: String,
@@ -236,6 +291,10 @@ pub fn decode_response(frame: &[u8]) -> Result<Response, FrameError> {
 mod tests {
     use super::*;
 
+    fn version(text: &str) -> CondaVersion {
+        text.to_owned().try_into().unwrap()
+    }
+
     fn solve() -> Request {
         Request::Solve(SolveRequest {
             attempt: 7,
@@ -244,7 +303,7 @@ mod tests {
             platform: "linux-64".into(),
             virtual_packages: vec![VirtualPackage {
                 name: "__glibc".into(),
-                version: "2.28".into(),
+                version: version("2.28"),
                 build: "0".into(),
             }],
             cache_dir: None,
@@ -259,7 +318,7 @@ mod tests {
                 sha256: "ab".repeat(32),
             }],
             directory: "/state/staging/3".into(),
-            max_bytes: 1024,
+            max_bytes: NonZeroU64::new(1024).unwrap(),
         })
     }
 
@@ -269,7 +328,7 @@ mod tests {
                 attempt: 7,
                 packages: vec![SolvedPackage {
                     name: "pip".into(),
-                    version: "25".into(),
+                    version: version("25"),
                     build: "pyh_0".into(),
                     subdir: "noarch".into(),
                     file_name: "pip-25-pyh_0.conda".into(),
@@ -322,6 +381,33 @@ mod tests {
             u64::from_le_bytes(frame[..8].try_into().unwrap()),
             frame.len() as u64 - 8
         );
+    }
+
+    #[test]
+    fn a_version_that_is_not_one_and_a_limit_of_zero_are_malformed() {
+        for text in ["1!2.0_rc1+local-3", "4.18"] {
+            assert_eq!(version(text).as_str(), text);
+            assert_eq!(serde_json::to_value(version(text)).unwrap(), text);
+        }
+        for text in ["", "1 2", "1/2", "../1", "1?x", "é"] {
+            let mut message: serde_json::Value =
+                serde_json::from_slice(&encode_response(&responses()[0]).unwrap()[8..]).unwrap();
+            message["payload"]["packages"][0]["version"] = text.into();
+            assert!(
+                matches!(
+                    decode_response(&framed(&message.to_string())),
+                    Err(FrameError::Malformed(_))
+                ),
+                "{text:?}"
+            );
+        }
+        let mut message: serde_json::Value =
+            serde_json::from_slice(&encode_request(&download()).unwrap()[8..]).unwrap();
+        message["payload"]["max_bytes"] = 0.into();
+        assert!(matches!(
+            decode_request(&framed(&message.to_string())),
+            Err(FrameError::Malformed(_))
+        ));
     }
 
     #[test]

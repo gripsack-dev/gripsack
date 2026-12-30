@@ -13,7 +13,9 @@ pub mod adopt;
 use crate::lock::driver::{self, Line, Loaded, LockCaps, Request};
 use crate::port::{Fs, FsRead, Locks, Name, Net, ObjectKind, Permissions, Spawn, Spool};
 use crate::workspace::{self, LOCK, MANIFEST, Workspace};
-use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources, Span};
+use gripsack_manifest::diag::{
+    Code, DeclarationCode, Diagnostic, LockCode, Report, Sources, Span, WorkspaceCode,
+};
 use gripsack_manifest::edit::{self, ParsedSpec};
 use gripsack_manifest::home;
 use gripsack_manifest::lock::{Lock, LockedTool};
@@ -226,7 +228,7 @@ fn write_manifest_io<F: Fs>(fs: &F, dir: &F::Dir, text: &str) -> io::Result<()> 
 fn write_error(ws_path: &Path, file: &str, error: &io::Error) -> Report {
     Report::one(
         Diagnostic::new(
-            Code::NoWorkspace,
+            Code::Workspace(WorkspaceCode::NoWorkspace),
             format!(
                 "the workspace cannot be written: `{}`: {error}",
                 ws_path.join(file).display()
@@ -300,8 +302,10 @@ fn verify_post_edit<F: FsRead>(
     for env in envs {
         if let Err(report) = resolve::resolve(manifest, lock, env, &HostFacts::default()) {
             for diag in report.diagnostics() {
-                if matches!(diag.code, Code::CommandClash | Code::GlibcTooNew)
-                    && !diagnostics.contains(diag)
+                if matches!(
+                    diag.code,
+                    Code::Lock(LockCode::CommandClash) | Code::Lock(LockCode::GlibcTooNew)
+                ) && !diagnostics.contains(diag)
                 {
                     diagnostics.push(diag.clone());
                 }
@@ -353,9 +357,11 @@ fn verify_post_edit<F: FsRead>(
                 )
             };
             diagnostics.push(
-                Diagnostic::new(Code::FilesSource, detail).at(span).help(
-                    "update the `path` in `gripsack.toml`, or keep the previous tool version",
-                ),
+                Diagnostic::new(Code::Declaration(DeclarationCode::FilesSource), detail)
+                    .at(span)
+                    .help(
+                        "update the `path` in `gripsack.toml`, or keep the previous tool version",
+                    ),
             );
         }
     }

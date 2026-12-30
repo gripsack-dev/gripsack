@@ -4,7 +4,7 @@
 //! plain links from `home/`.
 
 use super::{Lower, home, invalid};
-use crate::diag::{Code, Diagnostic, Span, Spanned};
+use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Span, Spanned};
 use crate::model::{FileRule, Map, Origin, ToolMode};
 use crate::names::{Destination, ExternalTarget, Glob, RelPath, ToolName};
 use crate::syntax::{Table, Value};
@@ -33,7 +33,7 @@ pub(super) fn lower(
     if let Some(entry) = table.take("exclude") {
         l.report(
             Diagnostic::new(
-                Code::UnknownKey,
+                Code::File(FileCode::UnknownKey),
                 format!("unknown key `exclude` in {place}"),
             )
             .at(entry.key.span)
@@ -57,9 +57,12 @@ fn lower_entries(l: &mut Lower, table: Table, place: &str) -> Map<Destination, S
                 "block" => Some(FileRule::Block(Origin::Mirror)),
                 _ => {
                     l.report(
-                        Diagnostic::new(Code::WrongType, format!("`{mode}` is not a file mode"))
-                            .at(span)
-                            .help(FORMS),
+                        Diagnostic::new(
+                            Code::File(FileCode::WrongType),
+                            format!("`{mode}` is not a file mode"),
+                        )
+                        .at(span)
+                        .help(FORMS),
                     );
                     None
                 }
@@ -97,7 +100,7 @@ fn destination(
         Ok(destination) => destination,
         Err(why) => {
             l.report(
-                invalid(Code::InvalidPath, "destination", key, why)
+                invalid(Code::File(FileCode::InvalidPath), "destination", key, why)
                     .help("write the destination as `\"~/PATH\"` or as an absolute path"),
             );
             return None;
@@ -106,7 +109,7 @@ fn destination(
     if let Some((spelling, first)) = spellings.get(&destination.folded()) {
         l.report(
             Diagnostic::new(
-                Code::DestinationClash,
+                Code::Declaration(DeclarationCode::DestinationClash),
                 format!(
                     "`{}` and `{spelling}` in {place} differ only in case and are one destination",
                     key.value
@@ -139,7 +142,7 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
         (None, _) => {
             l.report(
                 Diagnostic::new(
-                    Code::WrongType,
+                    Code::File(FileCode::WrongType),
                     format!("the entry of `{destination}` has none of `link`, `copy`, `block`, `tool` and `symlink`"),
                 )
                 .at(table.span)
@@ -150,7 +153,7 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
         (Some((first, _)), Some((second, extra))) => {
             l.report(
                 Diagnostic::new(
-                    Code::WrongType,
+                    Code::File(FileCode::WrongType),
                     format!("the entry of `{destination}` has both `{first}` and `{second}`"),
                 )
                 .at(extra.key.span)
@@ -178,9 +181,11 @@ fn symlink_rule(
     let text = text?;
     ExternalTarget::new(&text.value)
         .map_err(|why| {
-            l.report(invalid(Code::InvalidPath, "link target", &text, why).help(
-                "write the absolute path the link names, such as `\"/opt/vendor/bin/clangd\"`",
-            ))
+            l.report(
+                invalid(Code::File(FileCode::InvalidPath), "link target", &text, why).help(
+                    "write the absolute path the link names, such as `\"/opt/vendor/bin/clangd\"`",
+                ),
+            )
         })
         .ok()
         .map(FileRule::Symlink)
@@ -198,7 +203,14 @@ fn tool_rule(
         .and_then(|entry| l.string(entry.value, "`path`"))
         .and_then(|text| {
             Glob::path(&text.value)
-                .map_err(|why| l.report(invalid(Code::InvalidGlob, "glob", &text, why)))
+                .map_err(|why| {
+                    l.report(invalid(
+                        Code::File(FileCode::InvalidGlob),
+                        "glob",
+                        &text,
+                        why,
+                    ))
+                })
                 .ok()
         });
     let tool_mode = match table.take("as") {
@@ -209,7 +221,7 @@ fn tool_rule(
                 other => {
                     l.report(
                         Diagnostic::new(
-                            Code::WrongType,
+                            Code::File(FileCode::WrongType),
                             format!("`{other}` is not a valid `as` mode for a tool entry"),
                         )
                         .at(text.span)
@@ -230,7 +242,7 @@ fn tool_rule(
         (ToolMode::Link, Some(entry)) => {
             l.report(
                 Diagnostic::new(
-                    Code::UnknownKey,
+                    Code::File(FileCode::UnknownKey),
                     format!("unknown key `exclude` in the entry of `{destination}`"),
                 )
                 .at(entry.key.span)
@@ -269,7 +281,7 @@ fn origin_rule(
         (_, Some(entry)) => {
             l.report(
                 Diagnostic::new(
-                    Code::UnknownKey,
+                    Code::File(FileCode::UnknownKey),
                     format!("unknown key `exclude` in the entry of `{destination}`"),
                 )
                 .at(entry.key.span)
@@ -286,7 +298,7 @@ fn origin_rule(
         (_, Some(entry)) => {
             l.report(
                 Diagnostic::new(
-                    Code::UnknownKey,
+                    Code::File(FileCode::UnknownKey),
                     format!("unknown key `whole` in the entry of `{destination}`"),
                 )
                 .at(entry.key.span)
@@ -312,7 +324,7 @@ fn origin_rule(
     let path = RelPath::new(raw_path)
         .map_err(|why| {
             l.report(
-                invalid(Code::InvalidPath, "path", &text, why).help(if whole {
+                invalid(Code::File(FileCode::InvalidPath), "path", &text, why).help(if whole {
                     "write the workspace-relative directory path (at most one trailing `/`)"
                 } else {
                     "write the path of a file or tree inside the workspace"
@@ -339,7 +351,12 @@ pub(super) fn tool(l: &mut Lower, text: &Spanned<String>) -> Option<Spanned<Tool
             Some(reference)
         }
         Err(why) => {
-            l.report(invalid(Code::InvalidName, "tool name", text, why));
+            l.report(invalid(
+                Code::File(FileCode::InvalidName),
+                "tool name",
+                text,
+                why,
+            ));
             None
         }
     }

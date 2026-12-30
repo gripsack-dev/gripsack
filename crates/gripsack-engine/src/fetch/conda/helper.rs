@@ -16,6 +16,7 @@ use crate::fetch::download::Fetch;
 use crate::port::{Launch, NetSettings, Spawn};
 use std::ffi::OsString;
 use std::io;
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 
 /// Why a request to the helper has no answer: `E0307`.
@@ -207,7 +208,7 @@ impl<'a, S: Spawn + ?Sized> Helper<'a, S> {
         attempt: u64,
         archives: &[Fetch],
         directory: &Path,
-        max_bytes: u64,
+        max_bytes: NonZeroU64,
     ) -> Result<Vec<DownloadedFile>, HelperError> {
         let text = directory
             .to_str()
@@ -260,7 +261,7 @@ mod tests {
     fn jq() -> SolvedPackage {
         SolvedPackage {
             name: "jq".into(),
-            version: "1.7".into(),
+            version: "1.7".to_owned().try_into().unwrap(),
             build: "h0_0".into(),
             subdir: "linux-64".into(),
             file_name: "jq-1.7-h0_0.conda".into(),
@@ -320,7 +321,7 @@ mod tests {
         assert!(
             sent.virtual_packages
                 .iter()
-                .any(|package| package.name == "__glibc" && package.version == "2.28")
+                .any(|package| package.name == "__glibc" && package.version.as_str() == "2.28")
         );
     }
 
@@ -373,7 +374,12 @@ mod tests {
         let helper = Helper::new(&spawn, Path::new(HELPER), &NetSettings::default());
         let fetch = Fetch::direct("https://c.example/noarch/jq-1.conda", Sha256::of(b"jq"));
         let files = helper
-            .download(9, &[fetch], Path::new("/state/staging/4"), 1 << 20)
+            .download(
+                9,
+                &[fetch],
+                Path::new("/state/staging/4"),
+                NonZeroU64::new(1 << 20).unwrap(),
+            )
             .unwrap();
         assert_eq!(files.len(), 1);
         let launch = &spawn.launches()[0];
@@ -382,7 +388,7 @@ mod tests {
             panic!("not a download");
         };
         assert_eq!(sent.directory, "/state/staging/4");
-        assert_eq!(sent.max_bytes, 1 << 20);
+        assert_eq!(sent.max_bytes.get(), 1 << 20);
         assert_eq!(
             sent.archives,
             [Archive {

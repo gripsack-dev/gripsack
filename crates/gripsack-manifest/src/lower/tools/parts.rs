@@ -2,7 +2,7 @@
 //!
 //! `url = { PATH = "URL", … }`: a tool made of parts.
 
-use crate::diag::{Code, Diagnostic, Span};
+use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Span};
 use crate::lower::{Lower, invalid};
 use crate::model::{Map, Source};
 use crate::names::{HttpsUrl, RelPath};
@@ -18,7 +18,7 @@ pub(super) fn parts(l: &mut Lower, table: Table) -> Option<Source> {
     let entries = table.into_entries();
     if entries.is_empty() {
         l.report(
-            Diagnostic::new(Code::WrongType, "`url` names no part")
+            Diagnostic::new(Code::File(FileCode::WrongType), "`url` names no part")
                 .at(span)
                 .help("map each path in the tool's tree to its URL, as in `url = { \"font.ttf\" = \"https://HOST/font.ttf\" }`, or write one URL as a string"),
         );
@@ -34,8 +34,13 @@ pub(super) fn parts(l: &mut Lower, table: Table) -> Option<Source> {
             Ok(path) => Some(path),
             Err(why) => {
                 l.report(
-                    invalid(Code::InvalidPath, "part path", &entry.key, why)
-                        .help("write a path inside the tool's tree, as in \"fonts/Regular.ttf\""),
+                    invalid(
+                        Code::File(FileCode::InvalidPath),
+                        "part path",
+                        &entry.key,
+                        why,
+                    )
+                    .help("write a path inside the tool's tree, as in \"fonts/Regular.ttf\""),
                 );
                 None
             }
@@ -46,8 +51,13 @@ pub(super) fn parts(l: &mut Lower, table: Table) -> Option<Source> {
                 Ok(url) => Some(url),
                 Err(why) => {
                     l.report(
-                        invalid(Code::UnknownSource, "download URL", &text, why)
-                            .help("write `https://HOST/PATH`"),
+                        invalid(
+                            Code::File(FileCode::UnknownSource),
+                            "download URL",
+                            &text,
+                            why,
+                        )
+                        .help("write `https://HOST/PATH`"),
                     );
                     None
                 }
@@ -104,7 +114,7 @@ pub(super) fn parts(l: &mut Lower, table: Table) -> Option<Source> {
                 ) {
                     l.report(
                         Diagnostic::new(
-                            Code::DestinationClash,
+                            Code::Declaration(DeclarationCode::DestinationClash),
                             format!(
                                 "the parts `{first_name}` and `{second_name}` cannot share one tree"
                             ),

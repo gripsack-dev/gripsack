@@ -6,13 +6,15 @@
 
 ## Code
 
-`gripsack-kernel`: `discover.rs`. `gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `commands/self_update.rs` (`update::self_update` over the ports of `Caps`), `output.rs` (`Output`, the only place a command writes), `output/observe.rs` (the progress of tool work as lines while it happens), `render.rs` (diagnostics as text and JSON), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else). `gripsack-engine`: `progress.rs` (observations of tool work), `update.rs` and `update/`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
+`gripsack-kernel`: `discover.rs`. `gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `commands/self_update.rs` (`update::self_update` over the ports of `Caps`), `output.rs` (`Output`, the only place a command writes), `output/observe.rs` (the progress of tool work as lines while it happens), `render.rs` (diagnostics as text and JSON), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else). `gripsack-engine`: `progress.rs` (observations of tool work), `update.rs` and `update/`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Span`, `Diagnostic`, `Report`, `Sources`), `diag/code.rs` (`Code`).
 
 ## Interface
 
 ```rust
 // gripsack-manifest::diag
-#[repr(u16)] pub enum Code { TomlSyntax = 101, UnknownKey = 102, /* … the table below … */ }
+pub enum Code { File(FileCode), Declaration(DeclarationCode), Lock(LockCode), Fetch(FetchCode),
+                Workspace(WorkspaceCode), Deploy(DeployCode), Store(StoreCode), Command(CommandCode), Bug(BugCode) }
+#[repr(u16)] pub enum FileCode { TomlSyntax = 101, UnknownKey = 102, /* … the table below, by area … */ }
 pub enum Severity { Error, Warning }
 pub struct Span { pub file: FileId, pub start: u32, pub end: u32 }      // bytes
 pub struct Diagnostic { pub code: Code, pub message: String, pub primary: Option<Span>,

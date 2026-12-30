@@ -25,7 +25,7 @@ use gripsack_host::proc::{
     FrameByteLimit, InputByteLimit, Limits, RealSpawn, RetainedStderrLimit, StderrByteLimit,
     StdoutByteLimit,
 };
-use gripsack_manifest::diag::{Code, Diagnostic};
+use gripsack_manifest::diag::{Code, Diagnostic, WorkspaceCode};
 use std::io::IsTerminal;
 use std::path::Path;
 use std::process::ExitCode;
@@ -82,7 +82,7 @@ fn main() -> ExitCode {
         Ok(authority) => authority,
         Err(error) => {
             out.diagnostics(&[Diagnostic::new(
-                Code::NoWorkspace,
+                Code::Workspace(WorkspaceCode::NoWorkspace),
                 format!("the filesystem root cannot be opened: {error}"),
             )
             .help("ensure `/` is readable and searchable before running `grip`")]);
@@ -96,7 +96,7 @@ fn main() -> ExitCode {
         Ok(cwd) => cwd,
         Err(error) => {
             out.diagnostics(&[Diagnostic::new(
-                Code::NoWorkspace,
+                Code::Workspace(WorkspaceCode::NoWorkspace),
                 format!("the current directory cannot be read: {error}"),
             )
             .help("start `grip` in a directory that exists, or name one with `-C DIR`")]);
@@ -129,7 +129,7 @@ fn main() -> ExitCode {
         fs: &RealFs::from_root_cap(authority.root()),
         host: &host,
         cwd: &cwd,
-        net: &RealNet::from_env(authority.clocks(), &network),
+        net: &RealNet::from_env(authority.clocks(), authority.tree(), &network),
         network: &network.settings(),
         spool: &TempSpool,
         spawn: &RealSpawn::new(authority.processes(), Limits::default()),

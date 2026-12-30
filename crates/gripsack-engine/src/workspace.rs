@@ -15,7 +15,9 @@
 
 use crate::port::{Fs, FsRead, Host, Name, ObjectKind, Permissions};
 pub use gripsack_kernel::discover::{Choice, Kind, Scope};
-use gripsack_manifest::diag::{Code, Diagnostic, FileId, Report, Sources};
+use gripsack_manifest::diag::{
+    Code, DeclarationCode, Diagnostic, FileCode, FileId, Report, Sources, WorkspaceCode,
+};
 use gripsack_manifest::lock::{self, Lock};
 use gripsack_manifest::model::Manifest;
 use std::collections::VecDeque;
@@ -252,7 +254,7 @@ pub fn home_location(host: &Host) -> Option<PathBuf> {
 }
 
 fn no_workspace(message: String, help: &str) -> Report {
-    Report::one(Diagnostic::new(Code::NoWorkspace, message).help(help))
+    Report::one(Diagnostic::new(Code::Workspace(WorkspaceCode::NoWorkspace), message).help(help))
 }
 
 const HOW_TO_START: &str = "run `grip init` to start a project here, or `grip init --home` to make this directory the home workspace";
@@ -407,7 +409,7 @@ pub struct Initialized {
 }
 
 fn refused(message: String, help: impl Into<String>) -> Report {
-    Report::one(Diagnostic::new(Code::InitRefused, message).help(help))
+    Report::one(Diagnostic::new(Code::Workspace(WorkspaceCode::InitRefused), message).help(help))
 }
 
 fn entry(text: &str) -> io::Result<Name> {
@@ -611,7 +613,7 @@ fn text_of<F: FsRead>(
     let path = workspace.path.join(file);
     let unreadable = |error: &dyn std::fmt::Display| {
         Diagnostic::new(
-            Code::NoWorkspace,
+            Code::Workspace(WorkspaceCode::NoWorkspace),
             format!(
                 "the workspace cannot be read: `{}`: {error}",
                 path.display()
@@ -623,7 +625,7 @@ fn text_of<F: FsRead>(
     match fs.read(&workspace.dir, &name) {
         Ok(bytes) => String::from_utf8(bytes).map(Some).map_err(|error| {
             Diagnostic::new(
-                Code::TomlSyntax,
+                Code::File(FileCode::TomlSyntax),
                 format!(
                     "`{}` is not UTF-8 text: the byte at offset {} is not part of a character",
                     path.display(),
@@ -664,7 +666,7 @@ pub fn read<F: FsRead>(
         // It was there when the workspace was found.
         diagnostics.push(
             Diagnostic::new(
-                Code::NoWorkspace,
+                Code::Workspace(WorkspaceCode::NoWorkspace),
                 format!(
                     "no workspace found: `{}` is gone",
                     found.path.join(MANIFEST).display()
@@ -684,7 +686,7 @@ pub fn read<F: FsRead>(
             if let Some(name) = parsed.name() {
                 diagnostics.push(
                     Diagnostic::new(
-                        Code::ProjectOnlyKey,
+                        Code::Declaration(DeclarationCode::ProjectOnlyKey),
                         "`name` is only allowed in a project workspace",
                     )
                     .at(name.span)
@@ -695,7 +697,7 @@ pub fn read<F: FsRead>(
             if let Some(span) = parsed.tool_paths_span() {
                 diagnostics.push(
                     Diagnostic::new(
-                        Code::ProjectOnlyKey,
+                        Code::Declaration(DeclarationCode::ProjectOnlyKey),
                         "`tool_paths` is only allowed in a project workspace",
                     )
                     .at(span)

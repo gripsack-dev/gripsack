@@ -4,7 +4,7 @@
 //! tools over one.
 
 use super::{ResolvedLauncher, StorePath};
-use crate::diag::{Code, Diagnostic, Spanned};
+use crate::diag::{Code, DeclarationCode, Diagnostic, LockCode, Spanned};
 use crate::lock::{LockedLaunch, LockedLaunchArg, LockedTool};
 use crate::model::{Map, Tool};
 use crate::names::{CommandName, RelPath, Sha256, ToolName};
@@ -31,7 +31,7 @@ fn clash(
         ),
     };
     Diagnostic::new(
-        Code::CommandClash,
+        Code::Lock(LockCode::CommandClash),
         format!("`{first_name}` and `{second_name}` both expose the command `{command}`"),
     )
     .at(second.span)
@@ -229,7 +229,7 @@ fn launcher_trees(
                 missing_tool = true;
                 diagnostics.push(
                     Diagnostic::new(
-                        Code::UnknownTool,
+                        Code::Declaration(DeclarationCode::UnknownTool),
                         format!(
                             "launcher `{}` in `{}` references tool `{ref_tool}`, which is not in this environment",
                             cand.command, cand.tool_name

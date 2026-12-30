@@ -5,14 +5,14 @@
 //! (its own `glibc`, else `[defaults] glibc`, else the locking machine's;
 //! D-0029, lock.md) and the others are the same on every machine.
 
-use super::protocol::VirtualPackage;
+use super::protocol::{CondaVersion, VirtualPackage};
 
 /// The one platform (`PLATFORM-LINUX-X64-2026-10-09`).
 pub const PLATFORM: &str = "linux-64";
 /// The subdirectory of packages that run on every platform.
 pub const NOARCH: &str = "noarch";
 
-fn package(name: &str, version: String) -> VirtualPackage {
+fn package(name: &str, version: CondaVersion) -> VirtualPackage {
     VirtualPackage {
         name: name.to_owned(),
         version,
@@ -27,12 +27,12 @@ fn package(name: &str, version: String) -> VirtualPackage {
 pub fn virtual_packages(glibc: (u32, u32)) -> Vec<VirtualPackage> {
     let (major, minor) = glibc;
     vec![
-        package("__unix", "0".to_owned()),
-        package("__linux", "4.18".to_owned()),
-        package("__glibc", format!("{major}.{minor}")),
+        package("__unix", CondaVersion::from(0)),
+        package("__linux", CondaVersion::major_minor(4, 18)),
+        package("__glibc", CondaVersion::major_minor(major, minor)),
         VirtualPackage {
             name: "__archspec".to_owned(),
-            version: "1".to_owned(),
+            version: CondaVersion::from(1),
             build: "x86_64".to_owned(),
         },
     ]
@@ -47,7 +47,12 @@ mod tests {
         let old = virtual_packages((2, 28));
         let new = virtual_packages((2, 39));
         let text = |package: &VirtualPackage| {
-            format!("{}={}={}", package.name, package.version, package.build)
+            format!(
+                "{}={}={}",
+                package.name,
+                package.version.as_str(),
+                package.build
+            )
         };
         assert_eq!(
             old.iter().map(text).collect::<Vec<_>>(),

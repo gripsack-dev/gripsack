@@ -3,7 +3,7 @@
 //! `bin`: the commands a tool exposes.
 
 use super::launcher::launcher;
-use crate::diag::{Code, Diagnostic, Span, Spanned};
+use crate::diag::{Code, Diagnostic, FileCode, LockCode, Span, Spanned};
 use crate::lower::{Lower, invalid};
 use crate::model::Bin;
 use crate::names::{CommandName, RelPath};
@@ -61,7 +61,7 @@ impl Commands<'_> {
             let owner = self.owner;
             l.report(
                 Diagnostic::new(
-                    Code::CommandClash,
+                    Code::Lock(LockCode::CommandClash),
                     format!("`{owner}` exposes the command `{name}` more than once in `bin`"),
                 )
                 .at(span)
@@ -88,9 +88,12 @@ impl Commands<'_> {
         let entries = table.into_entries();
         if entries.is_empty() {
             l.report(
-                Diagnostic::new(Code::WrongType, "an alias in `bin` must name a command")
-                    .at(span)
-                    .help("write `{ NAME = \"PATH\" }`, as in `{ cc = \"bin/gcc\" }`"),
+                Diagnostic::new(
+                    Code::File(FileCode::WrongType),
+                    "an alias in `bin` must name a command",
+                )
+                .at(span)
+                .help("write `{ NAME = \"PATH\" }`, as in `{ cc = \"bin/gcc\" }`"),
             );
         }
         for entry in entries {
@@ -106,7 +109,7 @@ impl Commands<'_> {
                 let path_spanned = Spanned::new(path_text, entry.value.span);
                 let path = RelPath::new(&path_spanned.value)
                     .map_err(|why| {
-                        l.report(invalid(Code::InvalidPath, "path", &path_spanned, why).help(
+                        l.report(invalid(Code::File(FileCode::InvalidPath), "path", &path_spanned, why).help(
                             "write the path of the executable inside the tool, as in \"bin/gcc\"",
                         ))
                     })
@@ -144,7 +147,12 @@ fn command(l: &mut Lower, text: &Spanned<String>) -> Option<CommandName> {
     match CommandName::new(&text.value) {
         Ok(name) => Some(name),
         Err(why) => {
-            l.report(invalid(Code::InvalidName, "command name", text, why));
+            l.report(invalid(
+                Code::File(FileCode::InvalidName),
+                "command name",
+                text,
+                why,
+            ));
             None
         }
     }

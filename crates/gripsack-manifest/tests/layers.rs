@@ -4,7 +4,7 @@
 
 mod support;
 
-use gripsack_manifest::diag::{Code, Sources};
+use gripsack_manifest::diag::{Code, DeclarationCode, Sources};
 use gripsack_manifest::home::{Content, HomePlan, Leaf, Mode, WorkspaceListing, home_plan};
 use gripsack_manifest::layers::{self, Selector, choose, order};
 use gripsack_manifest::lock::{self, Lock};
@@ -331,7 +331,10 @@ fn later_winner_does_not_hide_an_earlier_clash_or_change_its_spans() {
             .1
             .span
     };
-    assert_eq!(diag.code, Code::DestinationClash);
+    assert_eq!(
+        diag.code,
+        Code::Declaration(DeclarationCode::DestinationClash)
+    );
     assert_eq!(diag.primary, Some(span("~/d/a")));
     assert_eq!(diag.labels, [(span("~/d"), "the other entry".into())]);
 }
@@ -450,7 +453,7 @@ fn mode_is_written_once() {
     ]);
     let report = home_plan(&m, &lock, Some(&env("laptop")), &hidden).unwrap_err();
     let codes: Vec<Code> = report.diagnostics().iter().map(|d| d.code).collect();
-    assert_eq!(codes, [Code::HiddenHomeFile]);
+    assert_eq!(codes, [Code::Declaration(DeclarationCode::HiddenHomeFile)]);
     let help = report.diagnostics()[0].help.clone().unwrap();
     assert!(
         help.contains(r#""~/.config/git/config" = "link""#)

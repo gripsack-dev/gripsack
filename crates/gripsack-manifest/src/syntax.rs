@@ -5,7 +5,7 @@
 //! of our own, in the order the file was written, from which `lower` takes
 //! the keys it knows.
 
-use crate::diag::{Code, Diagnostic, FileId, Span, Spanned};
+use crate::diag::{Code, Diagnostic, FileCode, FileId, Span, Spanned};
 use toml::de::{DeTable, DeValue};
 
 /// A table: its entries in the order written.
@@ -108,7 +108,8 @@ pub fn parse(file: FileId, text: &str) -> Result<Table, Vec<Diagnostic>> {
     Err(errors
         .iter()
         .map(|error| {
-            let diagnostic = Diagnostic::new(Code::TomlSyntax, error.message().to_owned());
+            let diagnostic =
+                Diagnostic::new(Code::File(FileCode::TomlSyntax), error.message().to_owned());
             match error.span() {
                 Some(range) => diagnostic.at(Span::new(file, range)),
                 None => diagnostic,

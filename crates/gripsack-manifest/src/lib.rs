@@ -34,7 +34,7 @@ pub fn read(file: FileId, text: &str) -> Result<Manifest, Report> {
         Some(report) => report,
         // Unreachable: a failure carries at least one diagnostic.
         None => Report::one(diag::Diagnostic::new(
-            diag::Code::TomlSyntax,
+            diag::Code::File(diag::FileCode::TomlSyntax),
             "the file could not be read",
         )),
     };

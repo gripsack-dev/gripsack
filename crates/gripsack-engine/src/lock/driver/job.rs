@@ -14,7 +14,7 @@ use crate::progress::{Event, Progress};
 use crate::store::{StoreError, object};
 use crate::workspace::Workspace;
 use gripsack_kernel::lock as plan;
-use gripsack_manifest::diag::{Code, Diagnostic};
+use gripsack_manifest::diag::{Code, Diagnostic, FetchCode, LockCode};
 use gripsack_manifest::lock::{self as lockfile, LockedTool};
 use gripsack_manifest::model::{self, Source};
 use gripsack_manifest::names::{HttpsUrl, RelPath};
@@ -182,7 +182,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
         match workers::start(scope, work) {
             Ok(handle) => Pending::Worker(handle),
             Err(error) => Pending::Failed(
-                self.refuse(Code::DownloadFailed, error)
+                self.refuse(Code::Fetch(FetchCode::DownloadFailed), error)
                     .help("retry the lock command"),
             ),
         }
@@ -195,8 +195,11 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     ) -> Result<Option<(LockedTool, Line)>, Diagnostic> {
         let (times, pin) = match pending {
             Pending::Worker(worker) => worker.join().map_err(|_| {
-                self.refuse(Code::DownloadFailed, "the pin worker stopped")
-                    .help("retry the lock command")
+                self.refuse(
+                    Code::Fetch(FetchCode::DownloadFailed),
+                    "the pin worker stopped",
+                )
+                .help("retry the lock command")
             })?,
             Pending::Inline(result) => result,
             Pending::Failed(error) => return Err(error),
@@ -230,7 +233,10 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             let Some(others) = &pin.alternatives else {
                 return diagnostic;
             };
-            if !matches!(diagnostic.code, Code::AssetCannotRun | Code::GlibcTooNew) {
+            if !matches!(
+                diagnostic.code,
+                Code::Lock(LockCode::AssetCannotRun) | Code::Lock(LockCode::GlibcTooNew)
+            ) {
                 return diagnostic;
             }
             if others.is_empty() {
@@ -310,8 +316,11 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
         let releases = match worker {
             Some(worker) => {
                 let (listing, elapsed) = worker.join().map_err(|_| {
-                    self.refuse(Code::DownloadFailed, "the GitHub lookup worker stopped")
-                        .help("retry the lock command")
+                    self.refuse(
+                        Code::Fetch(FetchCode::DownloadFailed),
+                        "the GitHub lookup worker stopped",
+                    )
+                    .help("retry the lock command")
                 })?;
                 if let Some(time) = elapsed {
                     self.progress.report(crate::progress::Event::Elapsed {

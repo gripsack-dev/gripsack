@@ -16,7 +16,7 @@ use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Kind, Scope};
-use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
+use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report, Sources, WorkspaceCode};
 use gripsack_manifest::names::{CommandName, EnvName};
 use gripsack_manifest::{lock::Lock, model::Manifest, resolve};
 use std::convert::Infallible;
@@ -46,7 +46,7 @@ fn code(error: &EnvError) -> Code {
         .iter()
         .copied()
         .find(|code| named == Some(code.to_string().as_str()))
-        .unwrap_or(Code::StateDirectory)
+        .unwrap_or(Code::Deploy(DeployCode::StateDirectory))
 }
 
 /// Why the environment was not prepared or the command not started.
@@ -100,7 +100,7 @@ pub(super) fn failure(error: &EnvError) -> Report {
     let code = match error {
         // Not a failure of the state directory: the command was found and
         // the machine refused to start it.
-        EnvError::Exec { .. } => Code::CommandNotFound,
+        EnvError::Exec { .. } => Code::Workspace(WorkspaceCode::CommandNotFound),
         EnvError::Fetch { .. }
         | EnvError::Conda { .. }
         | EnvError::Git { .. }
@@ -119,7 +119,7 @@ pub(super) fn failure(error: &EnvError) -> Report {
 fn no_state() -> Report {
     Report::one(
         Diagnostic::new(
-            Code::StateDirectory,
+            Code::Deploy(DeployCode::StateDirectory),
             "there is no state directory: neither `GRIPSACK_HOME` nor `HOME` is an absolute path",
         )
         .help("set `GRIPSACK_HOME` to an absolute path of a directory only you can write"),
@@ -147,7 +147,7 @@ fn locked<F: gripsack_engine::port::FsRead>(
 /// What a workspace that cannot be read says when its readers said nothing.
 fn unreadable() -> Report {
     Report::one(Diagnostic::new(
-        Code::NoWorkspace,
+        Code::Workspace(WorkspaceCode::NoWorkspace),
         "the workspace cannot be read",
     ))
 }
@@ -189,7 +189,7 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         if program.contains('/') {
             return Err(Report::one(
                 Diagnostic::new(
-                    Code::NotDeclared,
+                    Code::Workspace(WorkspaceCode::NotDeclared),
                     format!(
                         "`{program}` is a path, not a declared command of the environment `{env_name}`"
                     ),
@@ -203,7 +203,7 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         if !known {
             return Err(Report::one(
                 Diagnostic::new(
-                    Code::NotDeclared,
+                    Code::Workspace(WorkspaceCode::NotDeclared),
                     format!("`{program}` is not a command of the environment `{env_name}`"),
                 )
                 .help("add the tool that provides it to `[tools]`, or run without `--declared` to use the caller's PATH"),
