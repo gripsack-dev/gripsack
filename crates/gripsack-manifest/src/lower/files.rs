@@ -160,145 +160,174 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
         }
     };
     let text = l.string(entry.value, &format!("`{mode}`"));
-    if mode == "symlink" {
-        l.unknown(table, &format!("the entry of `{destination}`"), "`symlink`");
-        let text = text?;
-        return ExternalTarget::new(&text.value)
-            .map_err(|why| {
-                l.report(invalid(Code::InvalidPath, "link target", &text, why).help(
-                    "write the absolute path the link names, such as `\"/opt/vendor/bin/clangd\"`",
-                ))
-            })
-            .ok()
-            .map(FileRule::Symlink);
+    match mode {
+        "symlink" => symlink_rule(l, table, destination, text),
+        "tool" => tool_rule(l, table, destination, text),
+        _ => origin_rule(l, table, destination, mode, text),
     }
-    let rule = if mode == "tool" {
-        let path = table
-            .take("path")
-            .and_then(|entry| l.string(entry.value, "`path`"))
-            .and_then(|text| {
-                Glob::path(&text.value)
-                    .map_err(|why| l.report(invalid(Code::InvalidGlob, "glob", &text, why)))
-                    .ok()
-            });
-        let tool_mode = match table.take("as") {
-            Some(entry) => match l.string(entry.value, "`as`") {
-                Some(text) => match text.value.as_str() {
-                    "link" => ToolMode::Link,
-                    "copy" => ToolMode::Copy,
-                    other => {
-                        l.report(
-                            Diagnostic::new(
-                                Code::WrongType,
-                                format!("`{other}` is not a valid `as` mode for a tool entry"),
-                            )
-                            .at(text.span)
-                            .help("write `as = \"link\"` or `as = \"copy\"`"),
-                        );
-                        ToolMode::Link
-                    }
-                },
-                None => ToolMode::Link,
+}
+
+/// `{ symlink = "/PATH" }`.
+fn symlink_rule(
+    l: &mut Lower,
+    table: Table,
+    destination: &str,
+    text: Option<Spanned<String>>,
+) -> Option<FileRule> {
+    l.unknown(table, &format!("the entry of `{destination}`"), "`symlink`");
+    let text = text?;
+    ExternalTarget::new(&text.value)
+        .map_err(|why| {
+            l.report(invalid(Code::InvalidPath, "link target", &text, why).help(
+                "write the absolute path the link names, such as `\"/opt/vendor/bin/clangd\"`",
+            ))
+        })
+        .ok()
+        .map(FileRule::Symlink)
+}
+
+/// `{ tool = "NAME", path = "glob", as = …, exclude = […] }`.
+fn tool_rule(
+    l: &mut Lower,
+    mut table: Table,
+    destination: &str,
+    text: Option<Spanned<String>>,
+) -> Option<FileRule> {
+    let path = table
+        .take("path")
+        .and_then(|entry| l.string(entry.value, "`path`"))
+        .and_then(|text| {
+            Glob::path(&text.value)
+                .map_err(|why| l.report(invalid(Code::InvalidGlob, "glob", &text, why)))
+                .ok()
+        });
+    let tool_mode = match table.take("as") {
+        Some(entry) => match l.string(entry.value, "`as`") {
+            Some(text) => match text.value.as_str() {
+                "link" => ToolMode::Link,
+                "copy" => ToolMode::Copy,
+                other => {
+                    l.report(
+                        Diagnostic::new(
+                            Code::WrongType,
+                            format!("`{other}` is not a valid `as` mode for a tool entry"),
+                        )
+                        .at(text.span)
+                        .help("write `as = \"link\"` or `as = \"copy\"`"),
+                    );
+                    ToolMode::Link
+                }
             },
             None => ToolMode::Link,
-        };
-        let exclude = match (tool_mode, table.take("exclude")) {
-            (ToolMode::Copy, Some(entry)) => home::globs(l, entry.value, "`exclude`")
-                .into_iter()
-                .map(|glob| glob.value)
-                .collect(),
-            (ToolMode::Link, Some(entry)) => {
-                l.report(
-                    Diagnostic::new(
-                        Code::UnknownKey,
-                        format!("unknown key `exclude` in the entry of `{destination}`"),
-                    )
-                    .at(entry.key.span)
-                    .help("`exclude` is only valid on a tool entry with `as = \"copy\"`"),
-                );
-                Vec::new()
-            }
-            (_, None) => Vec::new(),
-        };
-        let takes = match tool_mode {
-            ToolMode::Copy => "`tool`, `path`, `as` and `exclude`",
-            ToolMode::Link => "`tool`, `path` and `as`",
-        };
-        l.unknown(table, &format!("the entry of `{destination}`"), takes);
-        FileRule::Tool {
-            tool: tool(l, &text?)?,
-            path,
-            mode: tool_mode,
-            exclude,
-        }
-    } else {
-        let exclude = match (mode, table.take("exclude")) {
-            ("link" | "copy", Some(entry)) => home::globs(l, entry.value, "`exclude`")
-                .into_iter()
-                .map(|glob| glob.value)
-                .collect(),
-            (_, Some(entry)) => {
-                l.report(
-                    Diagnostic::new(
-                        Code::UnknownKey,
-                        format!("unknown key `exclude` in the entry of `{destination}`"),
-                    )
-                    .at(entry.key.span)
-                    .help("a block comes from one file; `exclude` is for a tree that is linked or copied"),
-                );
-                Vec::new()
-            }
-            (_, None) => Vec::new(),
-        };
-        let whole = match (mode, table.take("whole")) {
-            ("link", Some(entry)) => l.boolean(entry.value, "`whole`").map(|flag| flag.value),
-            (_, Some(entry)) => {
-                l.report(
-                    Diagnostic::new(
-                        Code::UnknownKey,
-                        format!("unknown key `whole` in the entry of `{destination}`"),
-                    )
-                    .at(entry.key.span)
-                    .help("`whole = true` is only valid on `{ link = \"DIR/\", whole = true }`"),
-                );
-                Some(false)
-            }
-            (_, None) => Some(false),
-        };
-        let takes = if mode == "link" {
-            "`link`, `exclude` and `whole`".to_owned()
-        } else {
-            format!("`{mode}` and, for a tree that is linked or copied, `exclude`")
-        };
-        l.unknown(table, &format!("the entry of `{destination}`"), &takes);
-        let whole = whole?;
-        let text = text?;
-        let raw_path = if whole {
-            text.value.strip_suffix('/').unwrap_or(&text.value)
-        } else {
-            text.value.as_str()
-        };
-        let path = RelPath::new(raw_path)
-            .map_err(|why| {
-                l.report(
-                    invalid(Code::InvalidPath, "path", &text, why).help(if whole {
-                        "write the workspace-relative directory path (at most one trailing `/`)"
-                    } else {
-                        "write the path of a file or tree inside the workspace"
-                    }),
-                )
-            })
-            .ok()?;
-        match (mode, whole) {
-            ("link", true) => FileRule::WholeLink { path, exclude },
-            ("link", false) => FileRule::Link(Origin::Workspace { path, exclude }),
-            ("copy", _) => FileRule::Copy(Origin::Workspace { path, exclude }),
-            ("block", _) => FileRule::Block(Origin::Workspace { path, exclude }),
-            // `mode` is one of the four keys taken above.
-            _ => return None,
-        }
+        },
+        None => ToolMode::Link,
     };
-    Some(rule)
+    let exclude = match (tool_mode, table.take("exclude")) {
+        (ToolMode::Copy, Some(entry)) => home::globs(l, entry.value, "`exclude`")
+            .into_iter()
+            .map(|glob| glob.value)
+            .collect(),
+        (ToolMode::Link, Some(entry)) => {
+            l.report(
+                Diagnostic::new(
+                    Code::UnknownKey,
+                    format!("unknown key `exclude` in the entry of `{destination}`"),
+                )
+                .at(entry.key.span)
+                .help("`exclude` is only valid on a tool entry with `as = \"copy\"`"),
+            );
+            Vec::new()
+        }
+        (_, None) => Vec::new(),
+    };
+    let takes = match tool_mode {
+        ToolMode::Copy => "`tool`, `path`, `as` and `exclude`",
+        ToolMode::Link => "`tool`, `path` and `as`",
+    };
+    l.unknown(table, &format!("the entry of `{destination}`"), takes);
+    Some(FileRule::Tool {
+        tool: tool(l, &text?)?,
+        path,
+        mode: tool_mode,
+        exclude,
+    })
+}
+
+/// `{ link | copy | block = "path", exclude = […], whole = … }`.
+fn origin_rule(
+    l: &mut Lower,
+    mut table: Table,
+    destination: &str,
+    mode: &str,
+    text: Option<Spanned<String>>,
+) -> Option<FileRule> {
+    let exclude = match (mode, table.take("exclude")) {
+        ("link" | "copy", Some(entry)) => home::globs(l, entry.value, "`exclude`")
+            .into_iter()
+            .map(|glob| glob.value)
+            .collect(),
+        (_, Some(entry)) => {
+            l.report(
+                Diagnostic::new(
+                    Code::UnknownKey,
+                    format!("unknown key `exclude` in the entry of `{destination}`"),
+                )
+                .at(entry.key.span)
+                .help(
+                    "a block comes from one file; `exclude` is for a tree that is linked or copied",
+                ),
+            );
+            Vec::new()
+        }
+        (_, None) => Vec::new(),
+    };
+    let whole = match (mode, table.take("whole")) {
+        ("link", Some(entry)) => l.boolean(entry.value, "`whole`").map(|flag| flag.value),
+        (_, Some(entry)) => {
+            l.report(
+                Diagnostic::new(
+                    Code::UnknownKey,
+                    format!("unknown key `whole` in the entry of `{destination}`"),
+                )
+                .at(entry.key.span)
+                .help("`whole = true` is only valid on `{ link = \"DIR/\", whole = true }`"),
+            );
+            Some(false)
+        }
+        (_, None) => Some(false),
+    };
+    let takes = if mode == "link" {
+        "`link`, `exclude` and `whole`".to_owned()
+    } else {
+        format!("`{mode}` and, for a tree that is linked or copied, `exclude`")
+    };
+    l.unknown(table, &format!("the entry of `{destination}`"), &takes);
+    let whole = whole?;
+    let text = text?;
+    let raw_path = if whole {
+        text.value.strip_suffix('/').unwrap_or(&text.value)
+    } else {
+        text.value.as_str()
+    };
+    let path = RelPath::new(raw_path)
+        .map_err(|why| {
+            l.report(
+                invalid(Code::InvalidPath, "path", &text, why).help(if whole {
+                    "write the workspace-relative directory path (at most one trailing `/`)"
+                } else {
+                    "write the path of a file or tree inside the workspace"
+                }),
+            )
+        })
+        .ok()?;
+    match (mode, whole) {
+        ("link", true) => Some(FileRule::WholeLink { path, exclude }),
+        ("link", false) => Some(FileRule::Link(Origin::Workspace { path, exclude })),
+        ("copy", _) => Some(FileRule::Copy(Origin::Workspace { path, exclude })),
+        ("block", _) => Some(FileRule::Block(Origin::Workspace { path, exclude })),
+        // `mode` is one of the four keys taken above.
+        _ => None,
+    }
 }
 
 /// A `tool = "NAME"` reference; that the tool exists is checked at the end.
