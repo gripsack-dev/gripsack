@@ -8,6 +8,8 @@ use tauten::cap::MonotonicClock;
 
 const NANOS_PER_SECOND: u128 = 1_000_000_000;
 const MAX_CLEANUP_RESERVE: Duration = Duration::from_secs(2);
+/// The least time a killed group has to be reaped and its pipes drained.
+const MIN_CLEANUP: Duration = Duration::from_secs(1);
 
 /// An execution subdeadline inside an existing operation. The remaining
 /// quarter (capped at two seconds) belongs to cancellation/draining, never a
@@ -37,6 +39,14 @@ impl OperationDeadline {
             end,
             budget: OperationBudget::new(end.saturating_duration_since(started).as_nanos()),
         }
+    }
+
+    /// The deadline of a cleanup that starts now: this one, or a second from
+    /// now when less is left. A supervisor that was stalled past the end has
+    /// a leader to kill all the same, and one that was only just killed is
+    /// not dead yet. No work is admitted in that time.
+    pub fn for_cleanup(&self) -> Self {
+        Self::at(self.end.max(self.clock.now() + MIN_CLEANUP), self.clock)
     }
 
     /// The immutable deadline passed to timed OS/library waits.
