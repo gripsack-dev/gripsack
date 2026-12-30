@@ -13,7 +13,7 @@ use gripsack_engine::author;
 use gripsack_engine::author::adopt::{self, AdoptRequest};
 use gripsack_engine::env;
 use gripsack_engine::fetch::limits::FetchLimits;
-use gripsack_engine::lock::driver::{Line, LockCaps};
+use gripsack_engine::lock::driver::{DownloadPolicy, Line, LockCaps};
 use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
 use gripsack_engine::progress::Progress;
 use gripsack_engine::state;
@@ -103,9 +103,11 @@ pub(super) fn add<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         host: caps.host,
         network: caps.network,
         state: &opened_state,
-        mirrors: &mirrors,
-        limits: FetchLimits::default(),
-        time: REQUEST_TIME,
+        downloads: DownloadPolicy {
+            mirrors: &mirrors,
+            limits: FetchLimits::default(),
+            time: REQUEST_TIME,
+        },
     };
     let outcome = author::add(
         &found,
@@ -185,9 +187,11 @@ pub(super) fn remove<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         host: caps.host,
         network: caps.network,
         state: &opened_state,
-        mirrors: &mirrors,
-        limits: FetchLimits::default(),
-        time: REQUEST_TIME,
+        downloads: DownloadPolicy {
+            mirrors: &mirrors,
+            limits: FetchLimits::default(),
+            time: REQUEST_TIME,
+        },
     };
     let outcome = author::remove(&found, start, names, &lock_caps, out.sources())?;
 

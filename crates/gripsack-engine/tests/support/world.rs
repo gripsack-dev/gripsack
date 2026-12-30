@@ -11,7 +11,7 @@ use gripsack_engine::fetch::conda::protocol::{
     SolvedResponse,
 };
 use gripsack_engine::fetch::limits::FetchLimits;
-use gripsack_engine::lock::driver::{self, LockCaps, Mode, Outcome, Request};
+use gripsack_engine::lock::driver::{self, DownloadPolicy, LockCaps, Mode, Outcome, Request};
 use gripsack_engine::port::{
     Fs, FsRead, Host, MemDir, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings,
     Permissions, Status,
@@ -159,9 +159,11 @@ impl World {
             host,
             network: &NetSettings::default(),
             state: &state,
-            mirrors: &self.mirrors,
-            limits: FetchLimits::default(),
-            time: Duration::from_secs(60),
+            downloads: DownloadPolicy {
+                mirrors: &self.mirrors,
+                limits: FetchLimits::default(),
+                time: Duration::from_secs(60),
+            },
         };
         driver::ensure(
             &self.workspace(),
