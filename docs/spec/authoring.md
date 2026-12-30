@@ -6,7 +6,7 @@ Authoring commands edit the workspace and nothing else. `grip add` and `grip rem
 
 ## Code
 
-`gripsack-kernel`: `adopt.rs`. `gripsack-manifest`: `edit.rs`. `gripsack-engine`: `author/mod.rs`, `author/adopt.rs`. `gripsack-cli`: `commands/author.rs`.
+`gripsack-kernel`: `adopt.rs`. `gripsack-manifest`: `edit/add.rs`, `edit/emit.rs`, `edit/equal.rs`, `edit/files.rs`, `edit/header.rs`, `edit/mod.rs`, `edit/references.rs`, `edit/remove.rs`, `edit/repin.rs`, `edit/scan.rs`, `edit/spec.rs`, `edit/splice.rs`, `edit/tables.rs`, `edit/verify.rs`. `gripsack-engine`: `author/mod.rs`, `author/adopt.rs`. `gripsack-cli`: `commands/author.rs`.
 
 ## Interface
 
@@ -116,6 +116,6 @@ A crash between the two renames leaves the new `gripsack.toml` with the previous
 
 ## Design
 
-- **No second TOML parser.** `edit.rs` splices byte ranges over the spans `syntax::parse` already produces and verifies every edited output through `gripsack_manifest::read` before returning it (`EDIT-1`), keeping `gripsack-manifest`'s closed dependency list (`toml`, `sha2`).
+- **No second TOML parser.** `edit/` splices byte ranges over the spans `syntax::parse` already produces and verifies every edited output through `gripsack_manifest::read` before returning it (`EDIT-1`), keeping `gripsack-manifest`'s closed dependency list (`toml`, `sha2`).
 - **In-place re-pin (`#800`).** Re-running `grip add` for a tool already declared in the same target table with the same source updates its version in place (string or table `version`) and checks every `{ tool, path }` reference against the newly locked tree before writing either file.
 - **Keep empty headers.** `remove_tools` deletes only the tool's entry lines (or `[tools.NAME]` sub-table from its header to the line before the next header) and leaves empty table headers intact, preserving `EDIT-3`.
