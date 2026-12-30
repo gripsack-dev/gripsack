@@ -23,7 +23,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::block::OPEN_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 54:0-54:52 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 60:0-60:52 -/
 @[global_simps, irreducible]
 def block.OPEN_KEY : Array Std.U8 20#usize :=
   Array.make 20#usize [
@@ -32,7 +32,7 @@ def block.OPEN_KEY : Array Std.U8 20#usize :=
     ]
 
 /-- [gripsack_kernel::block::CLOSE_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 56:0-56:53 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 62:0-62:53 -/
 @[global_simps, irreducible]
 def block.CLOSE_KEY : Array Std.U8 20#usize :=
   Array.make 20#usize [
@@ -41,7 +41,7 @@ def block.CLOSE_KEY : Array Std.U8 20#usize :=
     ]
 
 /-- [gripsack_kernel::block::HEADER]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 59:0-59:100 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 65:0-65:100 -/
 @[global_simps, irreducible]
 def block.HEADER : Array Std.U8 61#usize :=
   Array.make 61#usize [
@@ -55,44 +55,658 @@ def block.HEADER : Array Std.U8 61#usize :=
     ]
 
 /-- [gripsack_kernel::block::SHA_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 60:0-60:34 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 66:0-66:34 -/
 @[global_simps, irreducible]
 def block.SHA_KEY : Array Std.U8 4#usize :=
   Array.make 4#usize [ 115#u8, 104#u8, 97#u8, 61#u8 ]
 
 /-- [gripsack_kernel::block::MODE_KEY]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 61:0-61:36 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 67:0-67:36 -/
 @[global_simps, irreducible]
 def block.MODE_KEY : Array Std.U8 5#usize :=
   Array.make 5#usize [ 109#u8, 111#u8, 100#u8, 101#u8, 61#u8 ]
 
 /-- [gripsack_kernel::block::OPEN_END]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 65:0-65:26 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 71:0-71:26 -/
 @[global_simps, irreducible] def block.OPEN_END : Std.U8 := 62#u8
 
 /-- [gripsack_kernel::block::CLOSE_END]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 66:0-66:27 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 72:0-72:27 -/
 @[global_simps, irreducible] def block.CLOSE_END : Std.U8 := 60#u8
 
 /-- [gripsack_kernel::block::HTML_END]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 67:0-67:34 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 73:0-73:34 -/
 @[global_simps, irreducible]
 def block.HTML_END : Array Std.U8 3#usize :=
   Array.make 3#usize [ 45#u8, 45#u8, 62#u8 ]
 
 /-- [gripsack_kernel::block::MARK_DIGITS]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 69:0-69:34
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 75:0-75:34
     Visibility: public -/
 @[global_simps, irreducible] def block.MARK_DIGITS : Std.Usize := 16#usize
 
 /-- [gripsack_kernel::block::MODE_MAX]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 71:0-71:31
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 77:0-77:31
     Visibility: public -/
 @[global_simps, irreducible] def block.MODE_MAX : Std.U32 := 4095#u32
 
-/-- [gripsack_kernel::block::whitespace_at]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 78:0-107:1 -/
-def block.whitespace_at
+/-- [gripsack_kernel::block::line_end]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 173:4-180:1 -/
+@[rust_loop_body]
+def block.line_end_loop.body
+  (text : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Std.Usize)
+  := do
+  let i1 := Slice.len text
+  if i < i1
+  then
+    let i2 ← Slice.index_usize text i
+    if i2 = 10#u8
+    then let i3 ← i + 1#usize
+         ok (done i3)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else let i2 := Slice.len text
+       ok (done i2)
+
+/-- [gripsack_kernel::block::line_end]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 173:4-180:1 -/
+@[rust_loop]
+def block.line_end_loop
+  (text : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
+  loop
+    (fun i1 => block.line_end_loop.body text i1)
+    i
+
+/-- [gripsack_kernel::block::line_end]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 171:0-180:1 -/
+@[reducible]
+def block.line_end
+  (text : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
+  block.line_end_loop text start
+
+/-- [gripsack_kernel::block::Block]
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 187:0-194:1
+    Visibility: public -/
+structure block.Block where
+  start : Std.Usize
+  content_start : Std.Usize
+  content_end : Std.Usize
+  «end» : Std.Usize
+  sha : Std.Usize
+  mode : Option Std.U32
+
+/-- [gripsack_kernel::block::ScanFailure]
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 212:0-215:1
+    Visibility: public -/
+structure block.ScanFailure where
+  line : Std.Usize
+  malformation : block.Malformation
+
+/-- [gripsack_kernel::block::Opening]
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 218:0-228:1 -/
+structure block.Opening where
+  start : Std.Usize
+  content_start : Std.Usize
+  line : Std.Usize
+  owner_start : Std.Usize
+  owner_end : Std.Usize
+  sha : Std.Usize
+  mode : Option Std.U32
+  first : Bool
+
+/-- [gripsack_kernel::block::normalize]: loop body 1:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 363:12-366:13
+    Visibility: public -/
+@[rust_loop_body]
+def block.normalize_loop0_loop0.body
+  (out : alloc.vec.Vec Std.U8) (returns : Std.I32) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.I32) ((alloc.vec.Vec
+    Std.U8) × Std.I32))
+  := do
+  if returns > 0#i32
+  then
+    let out1 ← alloc.vec.Vec.push out 13#u8
+    let returns1 ← returns - 1#i32
+    ok (cont (out1, returns1))
+  else ok (done (out, returns))
+
+/-- [gripsack_kernel::block::normalize]: loop 1:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 363:12-366:13
+    Visibility: public -/
+@[rust_loop]
+def block.normalize_loop0_loop0
+  (out : alloc.vec.Vec Std.U8) (returns : Std.I32) :
+  Result ((alloc.vec.Vec Std.U8) × Std.I32)
+  := do
+  loop
+    (fun (out1, returns1) => block.normalize_loop0_loop0.body out1 returns1)
+    (out, returns)
+
+/-- [gripsack_kernel::block::normalize]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 355:4-371:5
+    Visibility: public -/
+@[rust_loop_body]
+def block.normalize_loop0.body
+  (content : Slice Std.U8) (out : alloc.vec.Vec Std.U8) (returns : Std.I32)
+  (keep : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.I32 × Std.Usize ×
+    Std.Usize) ((alloc.vec.Vec Std.U8) × Std.Usize))
+  := do
+  let i1 := Slice.len content
+  if i < i1
+  then
+    let byte ← Slice.index_usize content i
+    if byte = 13#u8
+    then
+      let returns1 ← returns + 1#i32
+      let i2 ← i + 1#usize
+      ok (cont (out, returns1, keep, i2))
+    else
+      if byte = 10#u8
+      then
+        let out1 ← alloc.vec.Vec.push out 10#u8
+        let i2 ← i + 1#usize
+        ok (cont (out1, 0#i32, keep, i2))
+      else
+        let (out1, returns1) ← block.normalize_loop0_loop0 out returns
+        let out2 ← alloc.vec.Vec.push out1 byte
+        let keep1 := alloc.vec.Vec.len out2
+        let i2 ← i + 1#usize
+        ok (cont (out2, returns1, keep1, i2))
+  else ok (done (out, keep))
+
+/-- [gripsack_kernel::block::normalize]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 355:4-371:5
+    Visibility: public -/
+@[rust_loop]
+def block.normalize_loop0
+  (content : Slice Std.U8) (out : alloc.vec.Vec Std.U8) (returns : Std.I32)
+  (keep : Std.Usize) (i : Std.Usize) :
+  Result ((alloc.vec.Vec Std.U8) × Std.Usize)
+  := do
+  loop
+    (fun (out1, returns1, keep1, i1) => block.normalize_loop0.body content out1
+      returns1 keep1 i1)
+    (out, returns, keep, i)
+
+/-- [gripsack_kernel::block::normalize]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 348:0-375:1
+    Visibility: public -/
+def block.normalize
+  (content : Slice Std.U8) : Result (alloc.vec.Vec Std.U8) := do
+  let (out, keep) ←
+    block.normalize_loop0 content (alloc.vec.Vec.new Std.U8) 0#i32 0#usize
+      0#usize
+  let s ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
+      out { «end» := keep }
+  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new Std.U8)
+    s
+
+/-- [gripsack_kernel::block::{gripsack_kernel::block::Newline}::same]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 384:4-391:5
+    Visibility: public -/
+def block.Newline.same
+  (self : block.Newline) (other : block.Newline) : Result Bool := do
+  match self with
+  | block.Newline.Lf =>
+    match other with
+    | block.Newline.Lf => ok true
+    | block.Newline.CrLf => ok false
+  | block.Newline.CrLf =>
+    match other with
+    | block.Newline.Lf => ok false
+    | block.Newline.CrLf => ok true
+
+/-- [gripsack_kernel::block::newline_of]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 397:4-404:1
+    Visibility: public -/
+@[rust_loop_body]
+def block.newline_of_loop.body
+  (text : Slice Std.U8) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize block.Newline)
+  := do
+  let i1 ← i + 1#usize
+  let i2 := Slice.len text
+  if i1 < i2
+  then
+    let i3 ← Slice.index_usize text i
+    if i3 = 13#u8
+    then
+      let i4 ← Slice.index_usize text i1
+      if i4 = 10#u8
+      then ok (done block.Newline.CrLf)
+      else ok (cont i1)
+    else ok (cont i1)
+  else ok (done block.Newline.Lf)
+
+/-- [gripsack_kernel::block::newline_of]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 397:4-404:1
+    Visibility: public -/
+@[rust_loop]
+def block.newline_of_loop
+  (text : Slice Std.U8) (i : Std.Usize) : Result block.Newline := do
+  loop
+    (fun i1 => block.newline_of_loop.body text i1)
+    i
+
+/-- [gripsack_kernel::block::newline_of]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 395:0-404:1
+    Visibility: public -/
+@[reducible]
+def block.newline_of (text : Slice Std.U8) : Result block.Newline := do
+  block.newline_of_loop text 0#usize
+
+/-- [gripsack_kernel::block::push_newline]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 406:0-412:1 -/
+def block.push_newline
+  (out : alloc.vec.Vec Std.U8) (newline : block.Newline) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let out1 ←
+    match newline with
+    | block.Newline.Lf => ok out
+    | block.Newline.CrLf => alloc.vec.Vec.push out 13#u8
+  alloc.vec.Vec.push out1 10#u8
+
+/-- [gripsack_kernel::block::Style]
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 416:0-419:1
+    Visibility: public -/
+structure block.Style where
+  «prefix» : alloc.vec.Vec Std.U8
+  html : Bool
+
+/-- [gripsack_kernel::block::push_style_end]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 421:0-427:1 -/
+def block.push_style_end
+  (out : alloc.vec.Vec Std.U8) (style : block.Style) (newline : block.Newline)
+  :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let out1 ←
+    if style.html
+    then
+      do
+      let out2 ← alloc.vec.Vec.push out 32#u8
+      let s ← lift (Array.to_slice block.HTML_END)
+      alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out2 s
+    else ok out
+  block.push_newline out1 newline
+
+/-- [gripsack_kernel::block::hex_lower]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 442:0-448:1 -/
+def block.hex_lower (nibble : Std.U8) : Result Std.U8 := do
+  if nibble < 10#u8
+  then 48#u8 + nibble
+  else let i ← nibble - 10#u8
+       97#u8 + i
+
+/-- [gripsack_kernel::block::mark]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 434:4-438:5
+    Visibility: public -/
+@[rust_loop_body]
+def block.mark_loop.body
+  (bytes : Array Std.U8 32#usize) (digits : Array Std.U8 16#usize)
+  (i : Std.Usize) :
+  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
+    16#usize))
+  := do
+  let i1 ← block.MARK_DIGITS / 2#usize
+  if i < i1
+  then
+    let i2 ← Array.index_usize bytes i
+    let i3 ← i2 / 16#u8
+    let i4 ← block.hex_lower i3
+    let i5 ← 2#usize * i
+    let digits1 ← Array.update digits i5 i4
+    let i6 ← i2 % 16#u8
+    let i7 ← block.hex_lower i6
+    let i8 ← i5 + 1#usize
+    let a ← Array.update digits1 i8 i7
+    let i9 ← i + 1#usize
+    ok (cont (a, i9))
+  else ok (done digits)
+
+/-- [gripsack_kernel::block::mark]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 434:4-438:5
+    Visibility: public -/
+@[rust_loop]
+def block.mark_loop
+  (bytes : Array Std.U8 32#usize) (digits : Array Std.U8 16#usize)
+  (i : Std.Usize) :
+  Result (Array Std.U8 16#usize)
+  := do
+  loop
+    (fun (digits1, i1) => block.mark_loop.body bytes digits1 i1)
+    (digits, i)
+
+/-- [gripsack_kernel::block::mark]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 430:0-440:1
+    Visibility: public -/
+def block.mark (digest : ids.Digest) : Result (Array Std.U8 16#usize) := do
+  let bytes ← ids.Digest.as_bytes digest
+  let digits := Array.repeat 16#usize 0#u8
+  block.mark_loop bytes digits 0#usize
+
+/-- [gripsack_kernel::block::lower]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 450:0-456:1 -/
+def block.lower (byte : Std.U8) : Result Std.U8 := do
+  if byte >= 65#u8
+  then if byte <= 90#u8
+       then byte + 32#u8
+       else ok byte
+  else ok byte
+
+/-- [gripsack_kernel::block::marks]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 463:4-470:1
+    Visibility: public -/
+@[rust_loop_body]
+def block.marks_loop.body
+  (sha : Array Std.U8 16#usize) (expected : Array Std.U8 16#usize)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if i < block.MARK_DIGITS
+  then
+    let i1 ← Array.index_usize sha i
+    let i2 ← block.lower i1
+    let i3 ← Array.index_usize expected i
+    if i2 != i3
+    then ok (done false)
+    else let i4 ← i + 1#usize
+         ok (cont i4)
+  else ok (done true)
+
+/-- [gripsack_kernel::block::marks]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 463:4-470:1
+    Visibility: public -/
+@[rust_loop]
+def block.marks_loop
+  (sha : Array Std.U8 16#usize) (expected : Array Std.U8 16#usize)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => block.marks_loop.body sha expected i1)
+    i
+
+/-- [gripsack_kernel::block::marks]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 460:0-470:1
+    Visibility: public -/
+def block.marks
+  (sha : Array Std.U8 16#usize) (digest : ids.Digest) : Result Bool := do
+  let expected ← block.mark digest
+  block.marks_loop sha expected 0#usize
+
+/-- [gripsack_kernel::block::push_octal]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 477:4-480:5 -/
+@[rust_loop_body]
+def block.push_octal_loop0.body
+  (digits : alloc.vec.Vec Std.U8) (rest : Std.U32) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.U32) (alloc.vec.Vec
+    Std.U8))
+  := do
+  if rest > 0#u32
+  then
+    let i ← rest % 8#u32
+    let i1 ← lift (UScalar.cast .U8 i)
+    let i2 ← 48#u8 + i1
+    let digits1 ← alloc.vec.Vec.push digits i2
+    let rest1 ← rest / 8#u32
+    ok (cont (digits1, rest1))
+  else ok (done digits)
+
+/-- [gripsack_kernel::block::push_octal]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 477:4-480:5 -/
+@[rust_loop]
+def block.push_octal_loop0
+  (digits : alloc.vec.Vec Std.U8) (rest : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (digits1, rest1) => block.push_octal_loop0.body digits1 rest1)
+    (digits, rest)
+
+/-- [gripsack_kernel::block::push_octal]: loop body 1:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 482:4-485:5 -/
+@[rust_loop_body]
+def block.push_octal_loop1.body
+  (digits : alloc.vec.Vec Std.U8) (out : alloc.vec.Vec Std.U8) (i : Std.Usize)
+  :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize) (alloc.vec.Vec
+    Std.U8))
+  := do
+  if i > 0#usize
+  then
+    let i1 ← i - 1#usize
+    let i2 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U8) digits
+        i1
+    let out1 ← alloc.vec.Vec.push out i2
+    ok (cont (out1, i1))
+  else ok (done out)
+
+/-- [gripsack_kernel::block::push_octal]: loop 1:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 482:4-485:5 -/
+@[rust_loop]
+def block.push_octal_loop1
+  (out : alloc.vec.Vec Std.U8) (digits : alloc.vec.Vec Std.U8) (i : Std.Usize)
+  :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  loop
+    (fun (out1, i1) => block.push_octal_loop1.body digits out1 i1)
+    (out, i)
+
+/-- [gripsack_kernel::block::push_octal]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 472:0-486:1 -/
+def block.push_octal
+  (out : alloc.vec.Vec Std.U8) (mode : Std.U32) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let i ← mode % 8#u32
+  let i1 ← lift (UScalar.cast .U8 i)
+  let i2 ← 48#u8 + i1
+  let digits ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U8) i2
+  let rest ← mode / 8#u32
+  let digits1 ← block.push_octal_loop0 digits rest
+  let i3 := alloc.vec.Vec.len digits1
+  block.push_octal_loop1 out digits1 i3
+
+/-- [gripsack_kernel::block::render]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 520:4-527:5
+    Visibility: public -/
+@[rust_loop_body]
+def block.render_loop.body
+  (newline : block.Newline) (normalized : Slice Std.U8)
+  (out : alloc.vec.Vec Std.U8) (start : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize × Std.Usize)
+    ((alloc.vec.Vec Std.U8) × Std.Usize))
+  := do
+  let i1 := Slice.len normalized
+  if i < i1
+  then
+    let i2 ← Slice.index_usize normalized i
+    let (out1, start1) ←
+      if i2 = 10#u8
+      then
+        do
+        let s ←
+          core.slice.index.Slice.index
+            (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) normalized
+            { start, «end» := i }
+        let out2 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
+        let out3 ← block.push_newline out2 newline
+        let start2 ← i + 1#usize
+        ok (out3, start2)
+      else ok (out, start)
+    let i3 ← i + 1#usize
+    ok (cont (out1, start1, i3))
+  else ok (done (out, start))
+
+/-- [gripsack_kernel::block::render]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 520:4-527:5
+    Visibility: public -/
+@[rust_loop]
+def block.render_loop
+  (newline : block.Newline) (normalized : Slice Std.U8)
+  (out : alloc.vec.Vec Std.U8) (start : Std.Usize) (i : Std.Usize) :
+  Result ((alloc.vec.Vec Std.U8) × Std.Usize)
+  := do
+  loop
+    (fun (out1, start1, i1) => block.render_loop.body newline normalized out1
+      start1 i1)
+    (out, start, i)
+
+/-- [gripsack_kernel::block::ordered]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 549:4-558:1
+    Visibility: public -/
+@[rust_loop_body]
+def block.ordered_loop.body
+  (blocks : Slice block.Block) (len : Std.Usize) (cursor : Std.Usize)
+  (i : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Bool)
+  := do
+  let i1 := Slice.len blocks
+  if i < i1
+  then
+    let span ← Slice.index_usize blocks i
+    if span.start < cursor
+    then ok (done false)
+    else
+      if span.end <= span.start
+      then ok (done false)
+      else
+        if span.end > len
+        then ok (done false)
+        else let i2 ← i + 1#usize
+             ok (cont (span.end, i2))
+  else ok (done true)
+
+/-- [gripsack_kernel::block::ordered]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 549:4-558:1
+    Visibility: public -/
+@[rust_loop]
+def block.ordered_loop
+  (blocks : Slice block.Block) (len : Std.Usize) (cursor : Std.Usize)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (cursor1, i1) => block.ordered_loop.body blocks len cursor1 i1)
+    (cursor, i)
+
+/-- [gripsack_kernel::block::ordered]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 546:0-558:1
+    Visibility: public -/
+@[reducible]
+def block.ordered
+  (blocks : Slice block.Block) (len : Std.Usize) : Result Bool := do
+  block.ordered_loop blocks len 0#usize 0#usize
+
+/-- [gripsack_kernel::block::splice]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 567:4-574:5
+    Visibility: public -/
+@[rust_loop_body]
+def block.splice_loop.body
+  (text : Slice Std.U8) (blocks : Slice block.Block)
+  (replacement : Slice Std.U8) (out : alloc.vec.Vec Std.U8)
+  (cursor : Std.Usize) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize × Std.Usize)
+    ((alloc.vec.Vec Std.U8) × Std.Usize))
+  := do
+  let i1 := Slice.len blocks
+  if i < i1
+  then
+    let b ← Slice.index_usize blocks i
+    let s ←
+      core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice
+        Std.U8) text { start := cursor, «end» := b.start }
+    let out1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
+    let out2 ←
+      if i = 0#usize
+      then alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 replacement
+      else ok out1
+    let i2 ← i + 1#usize
+    ok (cont (out2, b.end, i2))
+  else ok (done (out, cursor))
+
+/-- [gripsack_kernel::block::splice]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 567:4-574:5
+    Visibility: public -/
+@[rust_loop]
+def block.splice_loop
+  (text : Slice Std.U8) (blocks : Slice block.Block)
+  (replacement : Slice Std.U8) (out : alloc.vec.Vec Std.U8)
+  (cursor : Std.Usize) (i : Std.Usize) :
+  Result ((alloc.vec.Vec Std.U8) × Std.Usize)
+  := do
+  loop
+    (fun (out1, cursor1, i1) => block.splice_loop.body text blocks replacement
+      out1 cursor1 i1)
+    (out, cursor, i)
+
+/-- [gripsack_kernel::block::splice]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 563:0-577:1
+    Visibility: public -/
+def block.splice
+  (text : Slice Std.U8) (blocks : Slice block.Block)
+  (replacement : Slice Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let (out, cursor) ←
+    block.splice_loop text blocks replacement (alloc.vec.Vec.new Std.U8)
+      0#usize 0#usize
+  let s ←
+    core.slice.index.Slice.index
+      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) text
+      { start := cursor }
+  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
+
+/-- [gripsack_kernel::block::append]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 581:0-589:1
+    Visibility: public -/
+def block.append
+  (text : Slice Std.U8) (newline : block.Newline) (rendered : Slice Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let out ←
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new
+      Std.U8) text
+  let i := Slice.len text
+  let out1 ←
+    if i > 0#usize
+    then
+      do
+      let i1 := Slice.len text
+      let i2 ← i1 - 1#usize
+      let i3 ← Slice.index_usize text i2
+      if i3 != 10#u8
+      then block.push_newline out newline
+      else ok out
+    else ok out
+  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 rendered
+
+/-- [gripsack_kernel::block::SpliceRefusal]
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 592:0-601:1
+    Visibility: public -/
+@[discriminant isize]
+inductive block.SpliceRefusal where
+| Malformed : block.ScanFailure → block.SpliceRefusal
+| Unordered : block.SpliceRefusal
+| Unrecognized : block.SpliceRefusal
+
+/-- [gripsack_kernel::block::same_mode]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 698:0-703:1 -/
+def block.same_mode (a : Option Std.U32) (mode : Std.U32) : Result Bool := do
+  match a with
+  | none => ok false
+  | some a1 => ok (a1 = mode)
+
+/-- [gripsack_kernel::block::words::whitespace_at]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 11:0-40:1 -/
+def block.words.whitespace_at
   (text : Slice Std.U8) (i : Std.Usize) («to» : Std.Usize) :
   Result Std.Usize
   := do
@@ -722,76 +1336,76 @@ def block.whitespace_at
               else ok 0#usize
             else ok 0#usize
 
-/-- [gripsack_kernel::block::next_word]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 113:4-119:5 -/
+/-- [gripsack_kernel::block::words::next_word]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 46:4-52:5 -/
 @[rust_loop_body]
-def block.next_word_loop0.body
+def block.words.next_word_loop0.body
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
   Result (ControlFlow Std.Usize Std.Usize)
   := do
   if i < «to»
   then
-    let width ← block.whitespace_at text i «to»
+    let width ← block.words.whitespace_at text i «to»
     if width = 0#usize
     then ok (done i)
     else let i1 ← i + width
          ok (cont i1)
   else ok (done i)
 
-/-- [gripsack_kernel::block::next_word]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 113:4-119:5 -/
+/-- [gripsack_kernel::block::words::next_word]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 46:4-52:5 -/
 @[rust_loop]
-def block.next_word_loop0
+def block.words.next_word_loop0
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
   Result Std.Usize
   := do
   loop
-    (fun i1 => block.next_word_loop0.body text «to» i1)
+    (fun i1 => block.words.next_word_loop0.body text «to» i1)
     i
 
-/-- [gripsack_kernel::block::next_word]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 124:4-129:5 -/
+/-- [gripsack_kernel::block::words::next_word]: loop body 1:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 57:4-62:5 -/
 @[rust_loop_body]
-def block.next_word_loop1.body
+def block.words.next_word_loop1.body
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
   Result (ControlFlow Std.Usize Std.Usize)
   := do
   if i < «to»
   then
-    let i1 ← block.whitespace_at text i «to»
+    let i1 ← block.words.whitespace_at text i «to»
     if i1 != 0#usize
     then ok (done i)
     else let i2 ← i + 1#usize
          ok (cont i2)
   else ok (done i)
 
-/-- [gripsack_kernel::block::next_word]: loop 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 124:4-129:5 -/
+/-- [gripsack_kernel::block::words::next_word]: loop 1:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 57:4-62:5 -/
 @[rust_loop]
-def block.next_word_loop1
+def block.words.next_word_loop1
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize) :
   Result Std.Usize
   := do
   loop
-    (fun i1 => block.next_word_loop1.body text «to» i1)
+    (fun i1 => block.words.next_word_loop1.body text «to» i1)
     i
 
-/-- [gripsack_kernel::block::next_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 111:0-131:1 -/
-def block.next_word
+/-- [gripsack_kernel::block::words::next_word]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 44:0-64:1 -/
+def block.words.next_word
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
   Result (Std.Usize × Std.Usize)
   := do
-  let i ← block.next_word_loop0 text «to» «from»
+  let i ← block.words.next_word_loop0 text «to» «from»
   if i >= «to»
   then ok («to», «to»)
-  else let i1 ← block.next_word_loop1 text «to» i
+  else let i1 ← block.words.next_word_loop1 text «to» i
        ok (i, i1)
 
-/-- [gripsack_kernel::block::trimmed]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 139:4-151:5 -/
+/-- [gripsack_kernel::block::words::trimmed]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 72:4-84:5 -/
 @[rust_loop_body]
-def block.trimmed_loop.body
+def block.words.trimmed_loop.body
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize)
   (start : Std.Usize) («end» : Std.Usize) (seen : Bool) :
   Result (ControlFlow (Std.Usize × Std.Usize × Std.Usize × Bool) (Std.Usize
@@ -799,7 +1413,7 @@ def block.trimmed_loop.body
   := do
   if i < «to»
   then
-    let width ← block.whitespace_at text i «to»
+    let width ← block.words.whitespace_at text i «to»
     if width != 0#usize
     then let i1 ← i + width
          ok (cont (i1, start, «end», seen))
@@ -811,32 +1425,32 @@ def block.trimmed_loop.body
       ok (cont (i1, start1, i1, seen1))
   else ok (done (start, «end»))
 
-/-- [gripsack_kernel::block::trimmed]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 139:4-151:5 -/
+/-- [gripsack_kernel::block::words::trimmed]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 72:4-84:5 -/
 @[rust_loop]
-def block.trimmed_loop
+def block.words.trimmed_loop
   (text : Slice Std.U8) («to» : Std.Usize) (i : Std.Usize)
   (start : Std.Usize) («end» : Std.Usize) (seen : Bool) :
   Result (Std.Usize × Std.Usize)
   := do
   loop
-    (fun (i1, start1, end1, seen1) => block.trimmed_loop.body text «to» i1
-      start1 end1 seen1)
+    (fun (i1, start1, end1, seen1) => block.words.trimmed_loop.body text «to»
+      i1 start1 end1 seen1)
     (i, start, «end», seen)
 
-/-- [gripsack_kernel::block::trimmed]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 134:0-153:1 -/
+/-- [gripsack_kernel::block::words::trimmed]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 67:0-86:1 -/
 @[reducible]
-def block.trimmed
+def block.words.trimmed
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
   Result (Std.Usize × Std.Usize)
   := do
-  block.trimmed_loop text «to» «from» «to» «to» false
+  block.words.trimmed_loop text «to» «from» «to» «to» false
 
-/-- [gripsack_kernel::block::matches_at]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 158:4-165:1 -/
+/-- [gripsack_kernel::block::words::matches_at]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 91:4-98:1 -/
 @[rust_loop_body]
-def block.matches_at_loop.body
+def block.words.matches_at_loop.body
   (text : Slice Std.U8) («at» : Std.Usize) (key : Slice Std.U8)
   (j : Std.Usize) :
   Result (ControlFlow Std.Usize Bool)
@@ -853,59 +1467,79 @@ def block.matches_at_loop.body
          ok (cont j1)
   else ok (done true)
 
-/-- [gripsack_kernel::block::matches_at]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 158:4-165:1 -/
+/-- [gripsack_kernel::block::words::matches_at]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 91:4-98:1 -/
 @[rust_loop]
-def block.matches_at_loop
+def block.words.matches_at_loop
   (text : Slice Std.U8) («at» : Std.Usize) (key : Slice Std.U8)
   (j : Std.Usize) :
   Result Bool
   := do
   loop
-    (fun j1 => block.matches_at_loop.body text «at» key j1)
+    (fun j1 => block.words.matches_at_loop.body text «at» key j1)
     j
 
-/-- [gripsack_kernel::block::matches_at]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 156:0-165:1 -/
+/-- [gripsack_kernel::block::words::matches_at]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 89:0-98:1 -/
 @[reducible]
-def block.matches_at
+def block.words.matches_at
   (text : Slice Std.U8) («at» : Std.Usize) (key : Slice Std.U8) :
   Result Bool
   := do
-  block.matches_at_loop text «at» key 0#usize
+  block.words.matches_at_loop text «at» key 0#usize
 
-/-- [gripsack_kernel::block::find]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 174:4-181:1 -/
+/-- [gripsack_kernel::block::holds]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 604:0-609:1 -/
+def block.holds
+  (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
+  (bytes : Slice Std.U8) :
+  Result Bool
+  := do
+  let i := Slice.len text
+  if «end» <= i
+  then
+    if start <= «end»
+    then
+      let i1 ← «end» - start
+      let i2 := Slice.len bytes
+      if i1 = i2
+      then block.words.matches_at text start bytes
+      else ok false
+    else ok false
+  else ok false
+
+/-- [gripsack_kernel::block::words::find]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 107:4-114:1 -/
 @[rust_loop_body]
-def block.find_loop.body
+def block.words.find_loop.body
   (text : Slice Std.U8) (key : Slice Std.U8) (last : Std.Usize) (i : Std.Usize)
   :
   Result (ControlFlow Std.Usize (Option Std.Usize))
   := do
   if i <= last
   then
-    let b ← block.matches_at text i key
+    let b ← block.words.matches_at text i key
     if b
     then ok (done (some i))
     else let i1 ← i + 1#usize
          ok (cont i1)
   else ok (done none)
 
-/-- [gripsack_kernel::block::find]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 174:4-181:1 -/
+/-- [gripsack_kernel::block::words::find]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 107:4-114:1 -/
 @[rust_loop]
-def block.find_loop
+def block.words.find_loop
   (text : Slice Std.U8) (key : Slice Std.U8) (last : Std.Usize) (i : Std.Usize)
   :
   Result (Option Std.Usize)
   := do
   loop
-    (fun i1 => block.find_loop.body text key last i1)
+    (fun i1 => block.words.find_loop.body text key last i1)
     i
 
-/-- [gripsack_kernel::block::find]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 168:0-181:1 -/
-def block.find
+/-- [gripsack_kernel::block::words::find]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 101:0-114:1 -/
+def block.words.find
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize)
   (key : Slice Std.U8) :
   Result (Option Std.Usize)
@@ -920,11 +1554,23 @@ def block.find
     else
       let i2 := Slice.len key
       let last ← «to» - i2
-      block.find_loop text key last «from»
+      block.words.find_loop text key last «from»
 
-/-- [gripsack_kernel::block::is_triple]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 184:0-186:1 -/
-def block.is_triple
+/-- [gripsack_kernel::block::contains]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 160:0-165:1 -/
+def block.contains
+  (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize)
+  (key : Slice Std.U8) :
+  Result Bool
+  := do
+  let o ← block.words.find text «from» «to» key
+  match o with
+  | none => ok false
+  | some _ => ok true
+
+/-- [gripsack_kernel::block::words::is_triple]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 117:0-119:1 -/
+def block.words.is_triple
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (byte : Std.U8) :
   Result Bool
@@ -946,9 +1592,9 @@ def block.is_triple
     else ok false
   else ok false
 
-/-- [gripsack_kernel::block::push_triple]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 188:0-192:1 -/
-def block.push_triple
+/-- [gripsack_kernel::block::words::push_triple]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 121:0-125:1 -/
+def block.words.push_triple
   (out : alloc.vec.Vec Std.U8) (byte : Std.U8) :
   Result (alloc.vec.Vec Std.U8)
   := do
@@ -956,9 +1602,68 @@ def block.push_triple
   let out2 ← alloc.vec.Vec.push out1 byte
   alloc.vec.Vec.push out2 byte
 
-/-- [gripsack_kernel::block::is_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 195:0-197:1 -/
-def block.is_word
+/-- [gripsack_kernel::block::render]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 491:0-540:1
+    Visibility: public -/
+def block.render
+  (style : block.Style) (owner : Slice Std.U8) (sha : Array Std.U8 16#usize)
+  (mode : Std.U32) (newline : block.Newline) (normalized : Slice Std.U8) :
+  Result (alloc.vec.Vec Std.U8)
+  := do
+  let s := alloc.vec.Vec.deref style.prefix
+  let out ←
+    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new
+      Std.U8) s
+  let out1 ← alloc.vec.Vec.push out 32#u8
+  let s1 ← lift (Array.to_slice block.OPEN_KEY)
+  let out2 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
+  let out3 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out2 owner
+  let out4 ← alloc.vec.Vec.push out3 32#u8
+  let s2 ← lift (Array.to_slice block.SHA_KEY)
+  let out5 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out4 s2
+  let s3 ← lift (Array.to_slice sha)
+  let out6 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out5 s3
+  let out7 ← alloc.vec.Vec.push out6 32#u8
+  let s4 ← lift (Array.to_slice block.MODE_KEY)
+  let out8 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out7 s4
+  let out9 ← alloc.vec.Vec.push out8 48#u8
+  let out10 ← block.push_octal out9 mode
+  let out11 ← alloc.vec.Vec.push out10 32#u8
+  let out12 ← block.words.push_triple out11 block.OPEN_END
+  let out13 ← block.push_style_end out12 style newline
+  let s5 := alloc.vec.Vec.deref style.prefix
+  let out14 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out13 s5
+  let out15 ← alloc.vec.Vec.push out14 32#u8
+  let s6 ← lift (Array.to_slice block.HEADER)
+  let out16 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out15 s6
+  let out17 ← block.push_style_end out16 style newline
+  let (out18, start) ←
+    block.render_loop newline normalized out17 0#usize 0#usize
+  let i := Slice.len normalized
+  let out19 ←
+    if start < i
+    then
+      do
+      let s7 ←
+        core.slice.index.Slice.index
+          (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) normalized
+          { start }
+      let out20 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out18 s7
+      block.push_newline out20 newline
+    else ok out18
+  let s7 := alloc.vec.Vec.deref style.prefix
+  let out20 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out19 s7
+  let out21 ← alloc.vec.Vec.push out20 32#u8
+  let s8 ← lift (Array.to_slice block.CLOSE_KEY)
+  let out22 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out21 s8
+  let out23 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out22 owner
+  let out24 ← alloc.vec.Vec.push out23 32#u8
+  let out25 ← block.words.push_triple out24 block.CLOSE_END
+  block.push_style_end out25 style newline
+
+/-- [gripsack_kernel::block::words::is_word]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 128:0-130:1 -/
+def block.words.is_word
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (word : Slice Std.U8) :
   Result Bool
@@ -966,13 +1671,13 @@ def block.is_word
   let i ← «end» - start
   let i1 := Slice.len word
   if i = i1
-  then block.matches_at text start word
+  then block.words.matches_at text start word
   else ok false
 
-/-- [gripsack_kernel::block::same_range]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 205:4-212:1 -/
+/-- [gripsack_kernel::block::words::same_range]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 138:4-145:1 -/
 @[rust_loop_body]
-def block.same_range_loop.body
+def block.words.same_range_loop.body
   (text : Slice Std.U8) (a : Std.Usize) (a_end : Std.Usize) (b : Std.Usize)
   (j : Std.Usize) :
   Result (ControlFlow Std.Usize Bool)
@@ -990,21 +1695,21 @@ def block.same_range_loop.body
          ok (cont j1)
   else ok (done true)
 
-/-- [gripsack_kernel::block::same_range]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 205:4-212:1 -/
+/-- [gripsack_kernel::block::words::same_range]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 138:4-145:1 -/
 @[rust_loop]
-def block.same_range_loop
+def block.words.same_range_loop
   (text : Slice Std.U8) (a : Std.Usize) (a_end : Std.Usize) (b : Std.Usize)
   (j : Std.Usize) :
   Result Bool
   := do
   loop
-    (fun j1 => block.same_range_loop.body text a a_end b j1)
+    (fun j1 => block.words.same_range_loop.body text a a_end b j1)
     j
 
-/-- [gripsack_kernel::block::same_range]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 200:0-212:1 -/
-def block.same_range
+/-- [gripsack_kernel::block::words::same_range]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 133:0-145:1 -/
+def block.words.same_range
   (text : Slice Std.U8) (a : Std.Usize) (a_end : Std.Usize) (b : Std.Usize)
   (b_end : Std.Usize) :
   Result Bool
@@ -1013,21 +1718,21 @@ def block.same_range
   let i1 ← b_end - b
   if i != i1
   then ok false
-  else block.same_range_loop text a a_end b 0#usize
+  else block.words.same_range_loop text a a_end b 0#usize
 
-/-- [gripsack_kernel::block::at_most_one_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 215:0-219:1 -/
-def block.at_most_one_word
+/-- [gripsack_kernel::block::words::at_most_one_word]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 148:0-152:1 -/
+def block.words.at_most_one_word
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
   Result Bool
   := do
-  let (_, «end») ← block.next_word text «from» «to»
-  let (start, _) ← block.next_word text «end» «to»
+  let (_, «end») ← block.words.next_word text «from» «to»
+  let (start, _) ← block.words.next_word text «end» «to»
   ok (start = «to»)
 
-/-- [gripsack_kernel::block::hex_digit]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 221:0-225:1 -/
-def block.hex_digit (byte : Std.U8) : Result Bool := do
+/-- [gripsack_kernel::block::words::hex_digit]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 154:0-158:1 -/
+def block.words.hex_digit (byte : Std.U8) : Result Bool := do
   if byte >= 48#u8
   then
     if byte <= 57#u8
@@ -1055,10 +1760,10 @@ def block.hex_digit (byte : Std.U8) : Result Bool := do
          then ok (byte <= 70#u8)
          else ok false
 
-/-- [gripsack_kernel::block::sha_word]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 233:4-240:1 -/
+/-- [gripsack_kernel::block::words::sha_word]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 166:4-173:1 -/
 @[rust_loop_body]
-def block.sha_word_loop.body
+def block.words.sha_word_loop.body
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (i : Std.Usize) :
   Result (ControlFlow Std.Usize (Option Std.Usize))
@@ -1066,7 +1771,7 @@ def block.sha_word_loop.body
   if i < «end»
   then
     let i1 ← Slice.index_usize text i
-    let b ← block.hex_digit i1
+    let b ← block.words.hex_digit i1
     if b
     then let i2 ← i + 1#usize
          ok (cont i2)
@@ -1077,21 +1782,21 @@ def block.sha_word_loop.body
     let i2 ← start + i1
     ok (done (some i2))
 
-/-- [gripsack_kernel::block::sha_word]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 233:4-240:1 -/
+/-- [gripsack_kernel::block::words::sha_word]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 166:4-173:1 -/
 @[rust_loop]
-def block.sha_word_loop
+def block.words.sha_word_loop
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (i : Std.Usize) :
   Result (Option Std.Usize)
   := do
   loop
-    (fun i1 => block.sha_word_loop.body text start «end» i1)
+    (fun i1 => block.words.sha_word_loop.body text start «end» i1)
     i
 
-/-- [gripsack_kernel::block::sha_word]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 228:0-240:1 -/
-def block.sha_word
+/-- [gripsack_kernel::block::words::sha_word]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 161:0-173:1 -/
+def block.words.sha_word
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result (Option Std.Usize)
   := do
@@ -1103,19 +1808,19 @@ def block.sha_word
   then ok none
   else
     let s1 ← lift (Array.to_slice block.SHA_KEY)
-    let b ← block.matches_at text start s1
+    let b ← block.words.matches_at text start s1
     if b
     then
       let s2 ← lift (Array.to_slice block.SHA_KEY)
       let i3 := Slice.len s2
       let i4 ← start + i3
-      block.sha_word_loop text start «end» i4
+      block.words.sha_word_loop text start «end» i4
     else ok none
 
-/-- [gripsack_kernel::block::octal_mode]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 250:4-262:1 -/
+/-- [gripsack_kernel::block::words::octal_mode]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 183:4-195:1 -/
 @[rust_loop_body]
-def block.octal_mode_loop.body
+def block.words.octal_mode_loop.body
   (text : Slice Std.U8) («end» : Std.Usize) (value : Std.U32) (i : Std.Usize)
   :
   Result (ControlFlow (Std.U32 × Std.Usize) (Option Std.U32))
@@ -1139,21 +1844,22 @@ def block.octal_mode_loop.body
              ok (cont (value1, i4))
   else ok (done (some value))
 
-/-- [gripsack_kernel::block::octal_mode]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 250:4-262:1 -/
+/-- [gripsack_kernel::block::words::octal_mode]: loop 0:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 183:4-195:1 -/
 @[rust_loop]
-def block.octal_mode_loop
+def block.words.octal_mode_loop
   (text : Slice Std.U8) («end» : Std.Usize) (value : Std.U32) (i : Std.Usize)
   :
   Result (Option Std.U32)
   := do
   loop
-    (fun (value1, i1) => block.octal_mode_loop.body text «end» value1 i1)
+    (fun (value1, i1) => block.words.octal_mode_loop.body text «end» value1
+      i1)
     (value, i)
 
-/-- [gripsack_kernel::block::octal_mode]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 244:0-262:1 -/
-def block.octal_mode
+/-- [gripsack_kernel::block::words::octal_mode]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 177:0-195:1 -/
+def block.words.octal_mode
   (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result (Option Std.U32)
   := do
@@ -1163,80 +1869,80 @@ def block.octal_mode
     let i ← Slice.index_usize text start
     if i != 48#u8
     then ok none
-    else block.octal_mode_loop text «end» 0#u32 start
+    else block.words.octal_mode_loop text «end» 0#u32 start
 
-/-- [gripsack_kernel::block::valid_tail]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 265:0-275:1 -/
-def block.valid_tail
+/-- [gripsack_kernel::block::words::valid_tail]:
+    Source: 'crates/gripsack-kernel/src/block/words.rs', lines 198:0-208:1 -/
+def block.words.valid_tail
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
   Result Bool
   := do
-  let (start, «end») ← block.next_word text «from» «to»
+  let (start, «end») ← block.words.next_word text «from» «to»
   if start = «to»
   then ok true
   else
     let s ← lift (Array.to_slice block.HTML_END)
-    let b ← block.is_word text start «end» s
+    let b ← block.words.is_word text start «end» s
     if b
     then
-      let (rest, _) ← block.next_word text «end» «to»
+      let (rest, _) ← block.words.next_word text «end» «to»
       ok (rest = «to»)
     else ok false
 
 /-- [gripsack_kernel::block::classify]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 296:0-353:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 100:0-157:1
     Visibility: public -/
 def block.classify
   (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize) :
   Result block.LineKind
   := do
-  let (start, «end») ← block.trimmed text «from» «to»
+  let (start, «end») ← block.words.trimmed text «from» «to»
   let s ← lift (Array.to_slice block.OPEN_KEY)
-  let o ← block.find text start «end» s
+  let o ← block.words.find text start «end» s
   match o with
   | none =>
     let s1 ← lift (Array.to_slice block.CLOSE_KEY)
-    let o1 ← block.find text start «end» s1
+    let o1 ← block.words.find text start «end» s1
     match o1 with
     | none => ok block.LineKind.Content
     | some «at» =>
-      let b ← block.at_most_one_word text start «at»
+      let b ← block.words.at_most_one_word text start «at»
       if b
       then
         let s2 ← lift (Array.to_slice block.OPEN_KEY)
         let i := Slice.len s2
         let i1 ← «at» + i
-        let (owner_start, owner_end) ← block.next_word text i1 «end»
+        let (owner_start, owner_end) ← block.words.next_word text i1 «end»
         if owner_start = «end»
         then ok block.LineKind.Malformed
         else
-          let (word, word_end) ← block.next_word text owner_end «end»
-          let b1 ← block.is_triple text word word_end block.CLOSE_END
+          let (word, word_end) ← block.words.next_word text owner_end «end»
+          let b1 ← block.words.is_triple text word word_end block.CLOSE_END
           if b1
           then
-            let b2 ← block.valid_tail text word_end «end»
+            let b2 ← block.words.valid_tail text word_end «end»
             if b2
             then ok (block.LineKind.Close owner_start owner_end)
             else ok block.LineKind.Malformed
           else ok block.LineKind.Malformed
       else ok block.LineKind.Content
   | some «at» =>
-    let b ← block.at_most_one_word text start «at»
+    let b ← block.words.at_most_one_word text start «at»
     if b
     then
       let s1 ← lift (Array.to_slice block.OPEN_KEY)
       let i := Slice.len s1
       let i1 ← «at» + i
-      let (owner_start, owner_end) ← block.next_word text i1 «end»
+      let (owner_start, owner_end) ← block.words.next_word text i1 «end»
       if owner_start = «end»
       then ok block.LineKind.Malformed
       else
-        let (hash, hash_end) ← block.next_word text owner_end «end»
-        let o1 ← block.sha_word text hash hash_end
+        let (hash, hash_end) ← block.words.next_word text owner_end «end»
+        let o1 ← block.words.sha_word text hash hash_end
         match o1 with
         | none => ok block.LineKind.Malformed
         | some sha =>
-          let (word, word_end) ← block.next_word text hash_end «end»
+          let (word, word_end) ← block.words.next_word text hash_end «end»
           if word = «end»
           then ok block.LineKind.Malformed
           else
@@ -1246,130 +1952,55 @@ def block.classify
             if i2 >= i3
             then
               let s3 ← lift (Array.to_slice block.MODE_KEY)
-              let b1 ← block.matches_at text word s3
+              let b1 ← block.words.matches_at text word s3
               if b1
               then
                 let s4 ← lift (Array.to_slice block.MODE_KEY)
                 let i4 := Slice.len s4
                 let i5 ← word + i4
-                let o2 ← block.octal_mode text i5 word_end
+                let o2 ← block.words.octal_mode text i5 word_end
                 match o2 with
                 | none => ok block.LineKind.Malformed
                 | some _ =>
                   let (next, next_end) ←
-                    block.next_word text word_end «end»
+                    block.words.next_word text word_end «end»
                   if next = «end»
                   then ok block.LineKind.Malformed
                   else
                     let b2 ←
-                      block.is_triple text next next_end block.OPEN_END
+                      block.words.is_triple text next next_end block.OPEN_END
                     if b2
                     then
-                      let b3 ← block.valid_tail text next_end «end»
+                      let b3 ← block.words.valid_tail text next_end «end»
                       if b3
                       then
                         ok (block.LineKind.Open owner_start owner_end sha o2)
                       else ok block.LineKind.Malformed
                     else ok block.LineKind.Malformed
               else
-                let b2 ← block.is_triple text word word_end block.OPEN_END
+                let b2 ←
+                  block.words.is_triple text word word_end block.OPEN_END
                 if b2
                 then
-                  let b3 ← block.valid_tail text word_end «end»
+                  let b3 ← block.words.valid_tail text word_end «end»
                   if b3
                   then ok (block.LineKind.Open owner_start owner_end sha none)
                   else ok block.LineKind.Malformed
                 else ok block.LineKind.Malformed
             else
-              let b1 ← block.is_triple text word word_end block.OPEN_END
+              let b1 ←
+                block.words.is_triple text word word_end block.OPEN_END
               if b1
               then
-                let b2 ← block.valid_tail text word_end «end»
+                let b2 ← block.words.valid_tail text word_end «end»
                 if b2
                 then ok (block.LineKind.Open owner_start owner_end sha none)
                 else ok block.LineKind.Malformed
               else ok block.LineKind.Malformed
     else ok block.LineKind.Content
 
-/-- [gripsack_kernel::block::contains]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 356:0-361:1 -/
-def block.contains
-  (text : Slice Std.U8) («from» : Std.Usize) («to» : Std.Usize)
-  (key : Slice Std.U8) :
-  Result Bool
-  := do
-  let o ← block.find text «from» «to» key
-  match o with
-  | none => ok false
-  | some _ => ok true
-
-/-- [gripsack_kernel::block::line_end]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 369:4-376:1 -/
-@[rust_loop_body]
-def block.line_end_loop.body
-  (text : Slice Std.U8) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Std.Usize)
-  := do
-  let i1 := Slice.len text
-  if i < i1
-  then
-    let i2 ← Slice.index_usize text i
-    if i2 = 10#u8
-    then let i3 ← i + 1#usize
-         ok (done i3)
-    else let i3 ← i + 1#usize
-         ok (cont i3)
-  else let i2 := Slice.len text
-       ok (done i2)
-
-/-- [gripsack_kernel::block::line_end]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 369:4-376:1 -/
-@[rust_loop]
-def block.line_end_loop
-  (text : Slice Std.U8) (i : Std.Usize) : Result Std.Usize := do
-  loop
-    (fun i1 => block.line_end_loop.body text i1)
-    i
-
-/-- [gripsack_kernel::block::line_end]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 367:0-376:1 -/
-@[reducible]
-def block.line_end
-  (text : Slice Std.U8) (start : Std.Usize) : Result Std.Usize := do
-  block.line_end_loop text start
-
-/-- [gripsack_kernel::block::Block]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 383:0-390:1
-    Visibility: public -/
-structure block.Block where
-  start : Std.Usize
-  content_start : Std.Usize
-  content_end : Std.Usize
-  «end» : Std.Usize
-  sha : Std.Usize
-  mode : Option Std.U32
-
-/-- [gripsack_kernel::block::ScanFailure]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 408:0-411:1
-    Visibility: public -/
-structure block.ScanFailure where
-  line : Std.Usize
-  malformation : block.Malformation
-
-/-- [gripsack_kernel::block::Opening]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 414:0-424:1 -/
-structure block.Opening where
-  start : Std.Usize
-  content_start : Std.Usize
-  line : Std.Usize
-  owner_start : Std.Usize
-  owner_end : Std.Usize
-  sha : Std.Usize
-  mode : Option Std.U32
-  first : Bool
-
 /-- [gripsack_kernel::block::scan]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 433:4-532:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 237:4-336:1
     Visibility: public -/
 @[rust_loop_body]
 def block.scan_loop.body
@@ -1429,15 +2060,15 @@ def block.scan_loop.body
           { line := number1, malformation := block.Malformation.Orphan }))
       | some active =>
         let b ←
-          block.same_range text active.owner_start active.owner_end owner_start
-            owner_end
+          block.words.same_range text active.owner_start active.owner_end
+            owner_start owner_end
         if b
         then
           let i1 ← owner_end - owner_start
           let i2 := Slice.len owner
           if i1 = i2
           then
-            let b1 ← block.matches_at text owner_start owner
+            let b1 ← block.words.matches_at text owner_start owner
             if b1
             then
               let blocks1 ←
@@ -1467,7 +2098,7 @@ def block.scan_loop.body
         { line := active.line, malformation := block.Malformation.Unclosed }))
 
 /-- [gripsack_kernel::block::scan]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 433:4-532:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 237:4-336:1
     Visibility: public -/
 @[rust_loop]
 def block.scan_loop
@@ -1482,7 +2113,7 @@ def block.scan_loop
     (blocks, opening, offset, number)
 
 /-- [gripsack_kernel::block::scan]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 428:0-532:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 232:0-336:1
     Visibility: public -/
 @[reducible]
 def block.scan
@@ -1492,664 +2123,8 @@ def block.scan
   block.scan_loop text owner (alloc.vec.Vec.new block.Block) none 0#usize
     0#usize
 
-/-- [gripsack_kernel::block::normalize]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 559:12-562:13
-    Visibility: public -/
-@[rust_loop_body]
-def block.normalize_loop0_loop0.body
-  (out : alloc.vec.Vec Std.U8) (returns : Std.I32) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.I32) ((alloc.vec.Vec
-    Std.U8) × Std.I32))
-  := do
-  if returns > 0#i32
-  then
-    let out1 ← alloc.vec.Vec.push out 13#u8
-    let returns1 ← returns - 1#i32
-    ok (cont (out1, returns1))
-  else ok (done (out, returns))
-
-/-- [gripsack_kernel::block::normalize]: loop 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 559:12-562:13
-    Visibility: public -/
-@[rust_loop]
-def block.normalize_loop0_loop0
-  (out : alloc.vec.Vec Std.U8) (returns : Std.I32) :
-  Result ((alloc.vec.Vec Std.U8) × Std.I32)
-  := do
-  loop
-    (fun (out1, returns1) => block.normalize_loop0_loop0.body out1 returns1)
-    (out, returns)
-
-/-- [gripsack_kernel::block::normalize]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 551:4-567:5
-    Visibility: public -/
-@[rust_loop_body]
-def block.normalize_loop0.body
-  (content : Slice Std.U8) (out : alloc.vec.Vec Std.U8) (returns : Std.I32)
-  (keep : Std.Usize) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.I32 × Std.Usize ×
-    Std.Usize) ((alloc.vec.Vec Std.U8) × Std.Usize))
-  := do
-  let i1 := Slice.len content
-  if i < i1
-  then
-    let byte ← Slice.index_usize content i
-    if byte = 13#u8
-    then
-      let returns1 ← returns + 1#i32
-      let i2 ← i + 1#usize
-      ok (cont (out, returns1, keep, i2))
-    else
-      if byte = 10#u8
-      then
-        let out1 ← alloc.vec.Vec.push out 10#u8
-        let i2 ← i + 1#usize
-        ok (cont (out1, 0#i32, keep, i2))
-      else
-        let (out1, returns1) ← block.normalize_loop0_loop0 out returns
-        let out2 ← alloc.vec.Vec.push out1 byte
-        let keep1 := alloc.vec.Vec.len out2
-        let i2 ← i + 1#usize
-        ok (cont (out2, returns1, keep1, i2))
-  else ok (done (out, keep))
-
-/-- [gripsack_kernel::block::normalize]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 551:4-567:5
-    Visibility: public -/
-@[rust_loop]
-def block.normalize_loop0
-  (content : Slice Std.U8) (out : alloc.vec.Vec Std.U8) (returns : Std.I32)
-  (keep : Std.Usize) (i : Std.Usize) :
-  Result ((alloc.vec.Vec Std.U8) × Std.Usize)
-  := do
-  loop
-    (fun (out1, returns1, keep1, i1) => block.normalize_loop0.body content out1
-      returns1 keep1 i1)
-    (out, returns, keep, i)
-
-/-- [gripsack_kernel::block::normalize]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 544:0-571:1
-    Visibility: public -/
-def block.normalize
-  (content : Slice Std.U8) : Result (alloc.vec.Vec Std.U8) := do
-  let (out, keep) ←
-    block.normalize_loop0 content (alloc.vec.Vec.new Std.U8) 0#i32 0#usize
-      0#usize
-  let s ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexRangeToUsizeSlice Std.U8)
-      out { «end» := keep }
-  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new Std.U8)
-    s
-
-/-- [gripsack_kernel::block::{gripsack_kernel::block::Newline}::same]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 580:4-587:5
-    Visibility: public -/
-def block.Newline.same
-  (self : block.Newline) (other : block.Newline) : Result Bool := do
-  match self with
-  | block.Newline.Lf =>
-    match other with
-    | block.Newline.Lf => ok true
-    | block.Newline.CrLf => ok false
-  | block.Newline.CrLf =>
-    match other with
-    | block.Newline.Lf => ok false
-    | block.Newline.CrLf => ok true
-
-/-- [gripsack_kernel::block::newline_of]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 593:4-600:1
-    Visibility: public -/
-@[rust_loop_body]
-def block.newline_of_loop.body
-  (text : Slice Std.U8) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize block.Newline)
-  := do
-  let i1 ← i + 1#usize
-  let i2 := Slice.len text
-  if i1 < i2
-  then
-    let i3 ← Slice.index_usize text i
-    if i3 = 13#u8
-    then
-      let i4 ← Slice.index_usize text i1
-      if i4 = 10#u8
-      then ok (done block.Newline.CrLf)
-      else ok (cont i1)
-    else ok (cont i1)
-  else ok (done block.Newline.Lf)
-
-/-- [gripsack_kernel::block::newline_of]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 593:4-600:1
-    Visibility: public -/
-@[rust_loop]
-def block.newline_of_loop
-  (text : Slice Std.U8) (i : Std.Usize) : Result block.Newline := do
-  loop
-    (fun i1 => block.newline_of_loop.body text i1)
-    i
-
-/-- [gripsack_kernel::block::newline_of]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 591:0-600:1
-    Visibility: public -/
-@[reducible]
-def block.newline_of (text : Slice Std.U8) : Result block.Newline := do
-  block.newline_of_loop text 0#usize
-
-/-- [gripsack_kernel::block::push_newline]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 602:0-608:1 -/
-def block.push_newline
-  (out : alloc.vec.Vec Std.U8) (newline : block.Newline) :
-  Result (alloc.vec.Vec Std.U8)
-  := do
-  let out1 ←
-    match newline with
-    | block.Newline.Lf => ok out
-    | block.Newline.CrLf => alloc.vec.Vec.push out 13#u8
-  alloc.vec.Vec.push out1 10#u8
-
-/-- [gripsack_kernel::block::Style]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 612:0-615:1
-    Visibility: public -/
-structure block.Style where
-  «prefix» : alloc.vec.Vec Std.U8
-  html : Bool
-
-/-- [gripsack_kernel::block::push_style_end]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 617:0-623:1 -/
-def block.push_style_end
-  (out : alloc.vec.Vec Std.U8) (style : block.Style) (newline : block.Newline)
-  :
-  Result (alloc.vec.Vec Std.U8)
-  := do
-  let out1 ←
-    if style.html
-    then
-      do
-      let out2 ← alloc.vec.Vec.push out 32#u8
-      let s ← lift (Array.to_slice block.HTML_END)
-      alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out2 s
-    else ok out
-  block.push_newline out1 newline
-
-/-- [gripsack_kernel::block::hex_lower]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 638:0-644:1 -/
-def block.hex_lower (nibble : Std.U8) : Result Std.U8 := do
-  if nibble < 10#u8
-  then 48#u8 + nibble
-  else let i ← nibble - 10#u8
-       97#u8 + i
-
-/-- [gripsack_kernel::block::mark]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 630:4-634:5
-    Visibility: public -/
-@[rust_loop_body]
-def block.mark_loop.body
-  (bytes : Array Std.U8 32#usize) (digits : Array Std.U8 16#usize)
-  (i : Std.Usize) :
-  Result (ControlFlow ((Array Std.U8 16#usize) × Std.Usize) (Array Std.U8
-    16#usize))
-  := do
-  let i1 ← block.MARK_DIGITS / 2#usize
-  if i < i1
-  then
-    let i2 ← Array.index_usize bytes i
-    let i3 ← i2 / 16#u8
-    let i4 ← block.hex_lower i3
-    let i5 ← 2#usize * i
-    let digits1 ← Array.update digits i5 i4
-    let i6 ← i2 % 16#u8
-    let i7 ← block.hex_lower i6
-    let i8 ← i5 + 1#usize
-    let a ← Array.update digits1 i8 i7
-    let i9 ← i + 1#usize
-    ok (cont (a, i9))
-  else ok (done digits)
-
-/-- [gripsack_kernel::block::mark]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 630:4-634:5
-    Visibility: public -/
-@[rust_loop]
-def block.mark_loop
-  (bytes : Array Std.U8 32#usize) (digits : Array Std.U8 16#usize)
-  (i : Std.Usize) :
-  Result (Array Std.U8 16#usize)
-  := do
-  loop
-    (fun (digits1, i1) => block.mark_loop.body bytes digits1 i1)
-    (digits, i)
-
-/-- [gripsack_kernel::block::mark]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 626:0-636:1
-    Visibility: public -/
-def block.mark (digest : ids.Digest) : Result (Array Std.U8 16#usize) := do
-  let bytes ← ids.Digest.as_bytes digest
-  let digits := Array.repeat 16#usize 0#u8
-  block.mark_loop bytes digits 0#usize
-
-/-- [gripsack_kernel::block::lower]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 646:0-652:1 -/
-def block.lower (byte : Std.U8) : Result Std.U8 := do
-  if byte >= 65#u8
-  then if byte <= 90#u8
-       then byte + 32#u8
-       else ok byte
-  else ok byte
-
-/-- [gripsack_kernel::block::marks]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 659:4-666:1
-    Visibility: public -/
-@[rust_loop_body]
-def block.marks_loop.body
-  (sha : Array Std.U8 16#usize) (expected : Array Std.U8 16#usize)
-  (i : Std.Usize) :
-  Result (ControlFlow Std.Usize Bool)
-  := do
-  if i < block.MARK_DIGITS
-  then
-    let i1 ← Array.index_usize sha i
-    let i2 ← block.lower i1
-    let i3 ← Array.index_usize expected i
-    if i2 != i3
-    then ok (done false)
-    else let i4 ← i + 1#usize
-         ok (cont i4)
-  else ok (done true)
-
-/-- [gripsack_kernel::block::marks]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 659:4-666:1
-    Visibility: public -/
-@[rust_loop]
-def block.marks_loop
-  (sha : Array Std.U8 16#usize) (expected : Array Std.U8 16#usize)
-  (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun i1 => block.marks_loop.body sha expected i1)
-    i
-
-/-- [gripsack_kernel::block::marks]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 656:0-666:1
-    Visibility: public -/
-def block.marks
-  (sha : Array Std.U8 16#usize) (digest : ids.Digest) : Result Bool := do
-  let expected ← block.mark digest
-  block.marks_loop sha expected 0#usize
-
-/-- [gripsack_kernel::block::push_octal]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 673:4-676:5 -/
-@[rust_loop_body]
-def block.push_octal_loop0.body
-  (digits : alloc.vec.Vec Std.U8) (rest : Std.U32) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.U32) (alloc.vec.Vec
-    Std.U8))
-  := do
-  if rest > 0#u32
-  then
-    let i ← rest % 8#u32
-    let i1 ← lift (UScalar.cast .U8 i)
-    let i2 ← 48#u8 + i1
-    let digits1 ← alloc.vec.Vec.push digits i2
-    let rest1 ← rest / 8#u32
-    ok (cont (digits1, rest1))
-  else ok (done digits)
-
-/-- [gripsack_kernel::block::push_octal]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 673:4-676:5 -/
-@[rust_loop]
-def block.push_octal_loop0
-  (digits : alloc.vec.Vec Std.U8) (rest : Std.U32) :
-  Result (alloc.vec.Vec Std.U8)
-  := do
-  loop
-    (fun (digits1, rest1) => block.push_octal_loop0.body digits1 rest1)
-    (digits, rest)
-
-/-- [gripsack_kernel::block::push_octal]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 678:4-681:5 -/
-@[rust_loop_body]
-def block.push_octal_loop1.body
-  (digits : alloc.vec.Vec Std.U8) (out : alloc.vec.Vec Std.U8) (i : Std.Usize)
-  :
-  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize) (alloc.vec.Vec
-    Std.U8))
-  := do
-  if i > 0#usize
-  then
-    let i1 ← i - 1#usize
-    let i2 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U8) digits
-        i1
-    let out1 ← alloc.vec.Vec.push out i2
-    ok (cont (out1, i1))
-  else ok (done out)
-
-/-- [gripsack_kernel::block::push_octal]: loop 1:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 678:4-681:5 -/
-@[rust_loop]
-def block.push_octal_loop1
-  (out : alloc.vec.Vec Std.U8) (digits : alloc.vec.Vec Std.U8) (i : Std.Usize)
-  :
-  Result (alloc.vec.Vec Std.U8)
-  := do
-  loop
-    (fun (out1, i1) => block.push_octal_loop1.body digits out1 i1)
-    (out, i)
-
-/-- [gripsack_kernel::block::push_octal]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 668:0-682:1 -/
-def block.push_octal
-  (out : alloc.vec.Vec Std.U8) (mode : Std.U32) :
-  Result (alloc.vec.Vec Std.U8)
-  := do
-  let i ← mode % 8#u32
-  let i1 ← lift (UScalar.cast .U8 i)
-  let i2 ← 48#u8 + i1
-  let digits ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U8) i2
-  let rest ← mode / 8#u32
-  let digits1 ← block.push_octal_loop0 digits rest
-  let i3 := alloc.vec.Vec.len digits1
-  block.push_octal_loop1 out digits1 i3
-
-/-- [gripsack_kernel::block::render]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 716:4-723:5
-    Visibility: public -/
-@[rust_loop_body]
-def block.render_loop.body
-  (newline : block.Newline) (normalized : Slice Std.U8)
-  (out : alloc.vec.Vec Std.U8) (start : Std.Usize) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize × Std.Usize)
-    ((alloc.vec.Vec Std.U8) × Std.Usize))
-  := do
-  let i1 := Slice.len normalized
-  if i < i1
-  then
-    let i2 ← Slice.index_usize normalized i
-    let (out1, start1) ←
-      if i2 = 10#u8
-      then
-        do
-        let s ←
-          core.slice.index.Slice.index
-            (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) normalized
-            { start, «end» := i }
-        let out2 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
-        let out3 ← block.push_newline out2 newline
-        let start2 ← i + 1#usize
-        ok (out3, start2)
-      else ok (out, start)
-    let i3 ← i + 1#usize
-    ok (cont (out1, start1, i3))
-  else ok (done (out, start))
-
-/-- [gripsack_kernel::block::render]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 716:4-723:5
-    Visibility: public -/
-@[rust_loop]
-def block.render_loop
-  (newline : block.Newline) (normalized : Slice Std.U8)
-  (out : alloc.vec.Vec Std.U8) (start : Std.Usize) (i : Std.Usize) :
-  Result ((alloc.vec.Vec Std.U8) × Std.Usize)
-  := do
-  loop
-    (fun (out1, start1, i1) => block.render_loop.body newline normalized out1
-      start1 i1)
-    (out, start, i)
-
-/-- [gripsack_kernel::block::render]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 687:0-736:1
-    Visibility: public -/
-def block.render
-  (style : block.Style) (owner : Slice Std.U8) (sha : Array Std.U8 16#usize)
-  (mode : Std.U32) (newline : block.Newline) (normalized : Slice Std.U8) :
-  Result (alloc.vec.Vec Std.U8)
-  := do
-  let s := alloc.vec.Vec.deref style.prefix
-  let out ←
-    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new
-      Std.U8) s
-  let out1 ← alloc.vec.Vec.push out 32#u8
-  let s1 ← lift (Array.to_slice block.OPEN_KEY)
-  let out2 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 s1
-  let out3 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out2 owner
-  let out4 ← alloc.vec.Vec.push out3 32#u8
-  let s2 ← lift (Array.to_slice block.SHA_KEY)
-  let out5 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out4 s2
-  let s3 ← lift (Array.to_slice sha)
-  let out6 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out5 s3
-  let out7 ← alloc.vec.Vec.push out6 32#u8
-  let s4 ← lift (Array.to_slice block.MODE_KEY)
-  let out8 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out7 s4
-  let out9 ← alloc.vec.Vec.push out8 48#u8
-  let out10 ← block.push_octal out9 mode
-  let out11 ← alloc.vec.Vec.push out10 32#u8
-  let out12 ← block.push_triple out11 block.OPEN_END
-  let out13 ← block.push_style_end out12 style newline
-  let s5 := alloc.vec.Vec.deref style.prefix
-  let out14 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out13 s5
-  let out15 ← alloc.vec.Vec.push out14 32#u8
-  let s6 ← lift (Array.to_slice block.HEADER)
-  let out16 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out15 s6
-  let out17 ← block.push_style_end out16 style newline
-  let (out18, start) ←
-    block.render_loop newline normalized out17 0#usize 0#usize
-  let i := Slice.len normalized
-  let out19 ←
-    if start < i
-    then
-      do
-      let s7 ←
-        core.slice.index.Slice.index
-          (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) normalized
-          { start }
-      let out20 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out18 s7
-      block.push_newline out20 newline
-    else ok out18
-  let s7 := alloc.vec.Vec.deref style.prefix
-  let out20 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out19 s7
-  let out21 ← alloc.vec.Vec.push out20 32#u8
-  let s8 ← lift (Array.to_slice block.CLOSE_KEY)
-  let out22 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out21 s8
-  let out23 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out22 owner
-  let out24 ← alloc.vec.Vec.push out23 32#u8
-  let out25 ← block.push_triple out24 block.CLOSE_END
-  block.push_style_end out25 style newline
-
-/-- [gripsack_kernel::block::ordered]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 745:4-754:1
-    Visibility: public -/
-@[rust_loop_body]
-def block.ordered_loop.body
-  (blocks : Slice block.Block) (len : Std.Usize) (cursor : Std.Usize)
-  (i : Std.Usize) :
-  Result (ControlFlow (Std.Usize × Std.Usize) Bool)
-  := do
-  let i1 := Slice.len blocks
-  if i < i1
-  then
-    let span ← Slice.index_usize blocks i
-    if span.start < cursor
-    then ok (done false)
-    else
-      if span.end <= span.start
-      then ok (done false)
-      else
-        if span.end > len
-        then ok (done false)
-        else let i2 ← i + 1#usize
-             ok (cont (span.end, i2))
-  else ok (done true)
-
-/-- [gripsack_kernel::block::ordered]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 745:4-754:1
-    Visibility: public -/
-@[rust_loop]
-def block.ordered_loop
-  (blocks : Slice block.Block) (len : Std.Usize) (cursor : Std.Usize)
-  (i : Std.Usize) :
-  Result Bool
-  := do
-  loop
-    (fun (cursor1, i1) => block.ordered_loop.body blocks len cursor1 i1)
-    (cursor, i)
-
-/-- [gripsack_kernel::block::ordered]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 742:0-754:1
-    Visibility: public -/
-@[reducible]
-def block.ordered
-  (blocks : Slice block.Block) (len : Std.Usize) : Result Bool := do
-  block.ordered_loop blocks len 0#usize 0#usize
-
-/-- [gripsack_kernel::block::splice]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 763:4-770:5
-    Visibility: public -/
-@[rust_loop_body]
-def block.splice_loop.body
-  (text : Slice Std.U8) (blocks : Slice block.Block)
-  (replacement : Slice Std.U8) (out : alloc.vec.Vec Std.U8)
-  (cursor : Std.Usize) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U8) × Std.Usize × Std.Usize)
-    ((alloc.vec.Vec Std.U8) × Std.Usize))
-  := do
-  let i1 := Slice.len blocks
-  if i < i1
-  then
-    let b ← Slice.index_usize blocks i
-    let s ←
-      core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice
-        Std.U8) text { start := cursor, «end» := b.start }
-    let out1 ← alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
-    let out2 ←
-      if i = 0#usize
-      then alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 replacement
-      else ok out1
-    let i2 ← i + 1#usize
-    ok (cont (out2, b.end, i2))
-  else ok (done (out, cursor))
-
-/-- [gripsack_kernel::block::splice]: loop 0:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 763:4-770:5
-    Visibility: public -/
-@[rust_loop]
-def block.splice_loop
-  (text : Slice Std.U8) (blocks : Slice block.Block)
-  (replacement : Slice Std.U8) (out : alloc.vec.Vec Std.U8)
-  (cursor : Std.Usize) (i : Std.Usize) :
-  Result ((alloc.vec.Vec Std.U8) × Std.Usize)
-  := do
-  loop
-    (fun (out1, cursor1, i1) => block.splice_loop.body text blocks replacement
-      out1 cursor1 i1)
-    (out, cursor, i)
-
-/-- [gripsack_kernel::block::splice]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 759:0-773:1
-    Visibility: public -/
-def block.splice
-  (text : Slice Std.U8) (blocks : Slice block.Block)
-  (replacement : Slice Std.U8) :
-  Result (alloc.vec.Vec Std.U8)
-  := do
-  let (out, cursor) ←
-    block.splice_loop text blocks replacement (alloc.vec.Vec.new Std.U8)
-      0#usize 0#usize
-  let s ←
-    core.slice.index.Slice.index
-      (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) text
-      { start := cursor }
-  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out s
-
-/-- [gripsack_kernel::block::append]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 777:0-785:1
-    Visibility: public -/
-def block.append
-  (text : Slice Std.U8) (newline : block.Newline) (rendered : Slice Std.U8) :
-  Result (alloc.vec.Vec Std.U8)
-  := do
-  let out ←
-    alloc.vec.Vec.extend_from_slice core.clone.CloneU8 (alloc.vec.Vec.new
-      Std.U8) text
-  let i := Slice.len text
-  let out1 ←
-    if i > 0#usize
-    then
-      do
-      let i1 := Slice.len text
-      let i2 ← i1 - 1#usize
-      let i3 ← Slice.index_usize text i2
-      if i3 != 10#u8
-      then block.push_newline out newline
-      else ok out
-    else ok out
-  alloc.vec.Vec.extend_from_slice core.clone.CloneU8 out1 rendered
-
-/-- [gripsack_kernel::block::SpliceRefusal]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 788:0-797:1
-    Visibility: public -/
-@[discriminant isize]
-inductive block.SpliceRefusal where
-| Malformed : block.ScanFailure → block.SpliceRefusal
-| Unordered : block.SpliceRefusal
-| Unrecognized : block.SpliceRefusal
-
-/-- [gripsack_kernel::block::holds]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 800:0-805:1 -/
-def block.holds
-  (text : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
-  (bytes : Slice Std.U8) :
-  Result Bool
-  := do
-  let i := Slice.len text
-  if «end» <= i
-  then
-    if start <= «end»
-    then
-      let i1 ← «end» - start
-      let i2 := Slice.len bytes
-      if i1 = i2
-      then block.matches_at text start bytes
-      else ok false
-    else ok false
-  else ok false
-
-/-- [gripsack_kernel::block::remove]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 880:0-892:1
-    Visibility: public -/
-def block.remove
-  (text : Slice Std.U8) (owner : Slice Std.U8) :
-  Result (core.result.Result (Option (alloc.vec.Vec Std.U8))
-    block.SpliceRefusal)
-  := do
-  let r ← block.scan text owner
-  match r with
-  | core.result.Result.Ok blocks =>
-    let s := alloc.vec.Vec.deref blocks
-    let i := Slice.len text
-    let b ← block.ordered s i
-    if b
-    then
-      let i1 := alloc.vec.Vec.len blocks
-      if i1 = 0#usize
-      then ok (core.result.Result.Ok none)
-      else
-        let s1 := alloc.vec.Vec.deref blocks
-        let s2 ← lift (Array.to_slice (Std.Array.empty Std.U8))
-        let v ← block.splice text s1 s2
-        ok (core.result.Result.Ok (some v))
-    else ok (core.result.Result.Err block.SpliceRefusal.Unordered)
-  | core.result.Result.Err failure =>
-    ok (core.result.Result.Err (block.SpliceRefusal.Malformed failure))
-
-/-- [gripsack_kernel::block::same_mode]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 894:0-899:1 -/
-def block.same_mode (a : Option Std.U32) (mode : Std.U32) : Result Bool := do
-  match a with
-  | none => ok false
-  | some a1 => ok (a1 = mode)
-
 /-- [gripsack_kernel::block::settled]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 812:0-840:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 616:0-644:1 -/
 def block.settled
   (out : Slice Std.U8) (owner : Slice Std.U8) (rendered : Slice Std.U8)
   (normalized : Slice Std.U8) (newline : block.Newline)
@@ -2206,7 +2181,7 @@ def block.settled
                     if i4 = i5
                     then
                       let s3 := alloc.vec.Vec.deref content
-                      block.matches_at s3 0#usize normalized
+                      block.words.matches_at s3 0#usize normalized
                     else ok false
               else ok false
             else ok false
@@ -2216,7 +2191,7 @@ def block.settled
   | core.result.Result.Err _ => ok false
 
 /-- [gripsack_kernel::block::upsert]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 847:0-876:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 651:0-680:1
     Visibility: public -/
 def block.upsert
   (text : Slice Std.U8) (owner : Slice Std.U8) (style : block.Style)
@@ -2253,6 +2228,34 @@ def block.upsert
       if b1
       then ok (core.result.Result.Ok out)
       else ok (core.result.Result.Err block.SpliceRefusal.Unrecognized)
+    else ok (core.result.Result.Err block.SpliceRefusal.Unordered)
+  | core.result.Result.Err failure =>
+    ok (core.result.Result.Err (block.SpliceRefusal.Malformed failure))
+
+/-- [gripsack_kernel::block::remove]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 684:0-696:1
+    Visibility: public -/
+def block.remove
+  (text : Slice Std.U8) (owner : Slice Std.U8) :
+  Result (core.result.Result (Option (alloc.vec.Vec Std.U8))
+    block.SpliceRefusal)
+  := do
+  let r ← block.scan text owner
+  match r with
+  | core.result.Result.Ok blocks =>
+    let s := alloc.vec.Vec.deref blocks
+    let i := Slice.len text
+    let b ← block.ordered s i
+    if b
+    then
+      let i1 := alloc.vec.Vec.len blocks
+      if i1 = 0#usize
+      then ok (core.result.Result.Ok none)
+      else
+        let s1 := alloc.vec.Vec.deref blocks
+        let s2 ← lift (Array.to_slice (Std.Array.empty Std.U8))
+        let v ← block.splice text s1 s2
+        ok (core.result.Result.Ok (some v))
     else ok (core.result.Result.Err block.SpliceRefusal.Unordered)
   | core.result.Result.Err failure =>
     ok (core.result.Result.Err (block.SpliceRefusal.Malformed failure))

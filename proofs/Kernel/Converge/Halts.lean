@@ -198,9 +198,9 @@ theorem step_fuel (s : converge.Converge) (e : converge.Event) :
     intro s turn t ev hn
     fuel_walk [converge.kept]
   have finish_ : ∀ (s : converge.Converge) (ev : converge.Event),
-      converge.finish s ev ⦃ r => (∀ en, s.phase ≠ .Halted en) → Fuel r.1 < Fuel s ⦄ := by
+      converge.ending.finish s ev ⦃ r => (∀ en, s.phase ≠ .Halted en) → Fuel r.1 < Fuel s ⦄ := by
     intro s ev
-    unfold converge.finish
+    unfold converge.ending.finish
     step*
     all_goals
       (converge_forget
@@ -281,7 +281,7 @@ theorem run_halts (f t : deploy.Manifest) (r : converge.Converge × converge.Com
     Run r.1 es ⦃ s => ∃ en, s.phase = .Halted en ⦄ := by
   apply run_fuel
   unfold converge.start at h
-  cases hv : converge.turns f t with
+  cases hv : converge.list.turns f t with
   | ret v =>
     simp only [hv, deploy.Manifest.is_vacant, bind_ok] at h
     obtain ⟨r', hr', hw, -, hf⟩ := spec_exists_ok (enter_fuel
@@ -395,9 +395,9 @@ theorem step_visits_each (s : converge.Converge) (e : converge.Event) :
     intro s turn t ev
     visit_walk [converge.kept]
   have finish_ : ∀ (s : converge.Converge) (ev : converge.Event),
-      converge.finish s ev ⦃ r => Visits s r ⦄ := by
+      converge.ending.finish s ev ⦃ r => Visits s r ⦄ := by
     intro s ev
-    visit_walk [converge.finish]
+    visit_walk [converge.ending.finish]
   have visit_ : ∀ (s : converge.Converge) (turn : converge.Turn) (ev : converge.Event),
       converge.visit s turn ev ⦃ r => Visits s r ⦄ := by
     intro s turn ev

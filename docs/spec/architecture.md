@@ -40,7 +40,7 @@ Each crate's list is closed and exact ([D-0023](decisions.md)). `scripts/check_a
 
 ## Code
 
-The modules whose contract is this document. `gripsack-kernel`: `lib.rs`, `convenience.rs` (`Debug`, `Display`, `FromStr`, `Ord`, `Hash` and iteration for kernel types; outside the Charon start set, so never translated and never under proof). `gripsack-engine`: `lib.rs`, `port/mod.rs` (`FsRead`, `Fs`, `Name`, `Boundary`), `port/errno.rs`, `port/mem/` (`MemFs`, the crash explorer), `port/conformance.rs`, `port/spool.rs` (`Spool`, `MemSpool`), `port/net.rs`, `port/spawn.rs`, `port/locks.rs`, `port/host.rs`, `port/clock.rs`. `gripsack-host`: `lib.rs`, `authority.rs` (`Authority`: ambient authority, taken once), `clock.rs` (`MonotonicClock`), `host.rs` (`host_facts`), `locks.rs` (`FlockLocks`), `budget.rs` (`OperationBudget`: monotone elapsed-time admission, shared by `net` and `proc`).
+The modules whose contract is this document. `gripsack-kernel`: `lib.rs`, `convenience.rs` and `convenience/` (`Debug`, `Display`, `FromStr`, `Ord`, `Hash` and iteration for kernel types; outside the Charon start set, so never translated and never under proof). `gripsack-engine`: `lib.rs`, `port/mod.rs` (`FsRead`, `Fs`, `Name`, `Boundary`), `port/errno.rs`, `port/mem/` (`MemFs`, the crash explorer), `port/conformance.rs`, `port/spool.rs` (`Spool`, `MemSpool`), `port/net.rs`, `port/spawn.rs`, `port/locks.rs`, `port/host.rs`, `port/clock.rs`. `gripsack-host`: `lib.rs`, `authority.rs` (`Authority`: ambient authority, taken once), `clock.rs` (`MonotonicClock`), `host.rs` (`host_facts`), `locks.rs` (`FlockLocks`), `budget.rs` (`OperationBudget`: monotone elapsed-time admission, shared by `net` and `proc`).
 
 What each boundary buys, since a crate must earn its place:
 
