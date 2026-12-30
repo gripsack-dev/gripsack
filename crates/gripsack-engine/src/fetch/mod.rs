@@ -6,10 +6,12 @@
 //! the pure part of a `git:` source and the Conda helper protocol.
 
 pub mod bearer;
+pub mod checkout;
 pub mod conda;
 pub mod download;
 pub mod elf;
 pub mod git;
+pub mod github;
 pub mod limits;
 pub mod mirrors;
 pub mod parts;

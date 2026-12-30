@@ -88,6 +88,7 @@ pub fn host_provided(libraries: &[String], host_provided: bool) -> impl Iterator
 }
 
 /// A prefix's declared loaders must each be the host ABI's platform loader.
+#[tauten::pure]
 pub fn loaders_compatible(loaders: &[String], host: &HostFacts) -> bool {
     let expected = host.abi.map(platform_loader);
     loaders
@@ -109,6 +110,7 @@ pub enum Need {
 }
 
 /// Classify one needed system library. On a non-GNU host nothing is granted.
+#[tauten::pure]
 pub fn need(name: &str, host: &HostFacts, host_provided: bool) -> Need {
     let platform_library = is_host_platform_library(name);
     if platform_library && host_provided {
@@ -123,6 +125,7 @@ pub fn need(name: &str, host: &HostFacts, host_provided: bool) -> Need {
 
 /// Paths where the GNU loader or a glibc public library may be found: the
 /// platform loader itself, else a glibc SONAME in the host's explicit directories.
+#[tauten::pure]
 pub fn gnu_candidates(name: &str, host: &HostFacts) -> Option<Vec<PathBuf>> {
     if host.abi != Some(Abi::Gnu) {
         return None;

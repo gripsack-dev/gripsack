@@ -335,9 +335,11 @@ fn the_protocol_is_the_models() {
             network: &world.network,
             state: &world.state,
             workspace: std::path::Path::new(support::env::WORKSPACE),
-            mirrors: &[],
-            limits: Default::default(),
-            time: std::time::Duration::from_secs(60),
+            downloads: env::Downloads {
+                mirrors: &[],
+                limits: Default::default(),
+                time: std::time::Duration::from_secs(60),
+            },
         },
         roots: &roots,
     };
@@ -476,8 +478,8 @@ fn a_launch_that_fails_holds_nothing() {
 // claim: STORE-23
 #[test]
 fn launcher_argv_is_exact() {
-    use gripsack_engine::env::launcher::{RenderedWord, build_script, render};
     use gripsack_engine::port::{Fs, FsRead, MemFs, Name, Permissions};
+    use gripsack_engine::store::launcher::{RenderedWord, build_script, render};
     use gripsack_manifest::diag::Sources;
     use gripsack_manifest::lock::{
         Lock, LockedLaunch, LockedLaunchArg, LockedLaunchProgram, LockedTool, Platform,

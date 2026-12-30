@@ -11,7 +11,7 @@ use crate::fetch::limits::{FetchLimits, Limited};
 use crate::port::{Fs, Permissions};
 use crate::store::Hasher;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 fn number<const N: usize>(bytes: &[u8]) -> [u8; N] {
     let mut field = [0; N];
@@ -192,86 +192,112 @@ pub(super) fn extract<S: Fs, R: Read + Seek>(
     for index in 0..archive.len() {
         budget.entry()?;
         let raw = archive.by_index_raw(index)?;
-        let name = raw.name()?;
-        if raw.encrypted() {
-            return Err(paths::violation(
-                Path::new(name.as_ref()),
-                "encrypted ZIP entries are unsupported",
-            ));
-        }
-        if name.contains('\\') {
-            return Err(paths::violation(
-                Path::new(name.as_ref()),
-                "ambiguous backslash path",
-            ));
-        }
-        let relative = paths::relative(Path::new(name.as_ref()))?;
-        let is_dir = raw.is_dir();
-        let is_link = raw.is_symlink();
-        let mode = raw
-            .unix_mode()
-            .unwrap_or(if is_dir { 0o755 } else { 0o644 });
-        let kind = mode & 0o170000;
-        if !matches!(kind, 0 | 0o100000 | 0o040000 | 0o120000)
-            || (is_dir && matches!(kind, 0o100000 | 0o120000))
-            || (is_link && matches!(kind, 0o100000 | 0o040000))
-        {
-            return Err(paths::violation(
-                &relative,
-                "special or ambiguous ZIP entry is unsupported",
-            ));
-        }
-        if is_dir && raw.size() != 0 {
-            return Err(paths::violation(&relative, "directory contains file data"));
-        }
-        if raw.size() > limits.expanded_bytes.get() {
-            return Err(UnpackError::PayloadTooLarge {
-                what: "ZIP entry".into(),
-                limit: limits.expanded_bytes.get(),
-            });
-        }
-        let node = if is_dir {
-            Kind::Directory { explicit: true }
-        } else if is_link {
-            if raw.size() > 4096 {
-                return Err(paths::violation(&relative, "ZIP link target is too long"));
-            }
-            #[cfg(unix)]
-            {
-                use std::os::unix::ffi::OsStringExt;
-                let size = raw.size();
-                let crc = raw.crc32();
-                let mut checksum = crc32fast::Hasher::new();
-                let mut bytes = Vec::with_capacity(size as usize);
-                let copied = budget.copy(
-                    Limited::new(decoded(raw, limits)?, 4096, "ZIP link target"),
-                    |part| {
-                        checksum.update(part);
-                        bytes.extend_from_slice(part);
-                        Ok(())
-                    },
-                )?;
-                if copied != size || checksum.finalize() != crc {
-                    return Err(paths::violation(
-                        &relative,
-                        "ZIP link size or CRC does not match decoded bytes",
-                    ));
-                }
-                Kind::Symlink(std::path::PathBuf::from(std::ffi::OsString::from_vec(
-                    bytes,
-                )))
-            }
-            #[cfg(not(unix))]
-            return Err(paths::violation(&relative, "symlinks require Unix"));
-        } else {
-            Kind::Regular
-        };
+        let (relative, node) = admitted(raw, limits, &mut budget)?;
         graph.insert(relative, node)?;
     }
     graph.validate(Scope::Complete)?;
-    // Materialize only regular content and real directories first. Every
-    // link's CRC/target already passed the complete graph before the root
-    // was opened; no later file write may traverse a created symlink.
+    materialize(root, &mut archive, limits, &mut budget, recorder)?;
+    #[cfg(unix)]
+    for (relative, target) in graph.symlinks() {
+        root.symlink(relative, target)?;
+        recorder.record_symlink(relative, target);
+    }
+    Ok(())
+}
+
+/// One entry of the archive as a node of the graph, or why it is refused.
+fn admitted<R: Read + ?Sized>(
+    raw: ::zip::read::ZipFile<'_, R>,
+    limits: FetchLimits,
+    budget: &mut Budget,
+) -> Result<(PathBuf, Kind), UnpackError> {
+    let name = raw.name()?;
+    if raw.encrypted() {
+        return Err(paths::violation(
+            Path::new(name.as_ref()),
+            "encrypted ZIP entries are unsupported",
+        ));
+    }
+    if name.contains('\\') {
+        return Err(paths::violation(
+            Path::new(name.as_ref()),
+            "ambiguous backslash path",
+        ));
+    }
+    let relative = paths::relative(Path::new(name.as_ref()))?;
+    let is_dir = raw.is_dir();
+    let is_link = raw.is_symlink();
+    let mode = raw
+        .unix_mode()
+        .unwrap_or(if is_dir { 0o755 } else { 0o644 });
+    let kind = mode & 0o170000;
+    if !matches!(kind, 0 | 0o100000 | 0o040000 | 0o120000)
+        || (is_dir && matches!(kind, 0o100000 | 0o120000))
+        || (is_link && matches!(kind, 0o100000 | 0o040000))
+    {
+        return Err(paths::violation(
+            &relative,
+            "special or ambiguous ZIP entry is unsupported",
+        ));
+    }
+    if is_dir && raw.size() != 0 {
+        return Err(paths::violation(&relative, "directory contains file data"));
+    }
+    if raw.size() > limits.expanded_bytes.get() {
+        return Err(UnpackError::PayloadTooLarge {
+            what: "ZIP entry".into(),
+            limit: limits.expanded_bytes.get(),
+        });
+    }
+    let node = if is_dir {
+        Kind::Directory { explicit: true }
+    } else if is_link {
+        if raw.size() > 4096 {
+            return Err(paths::violation(&relative, "ZIP link target is too long"));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStringExt;
+            let size = raw.size();
+            let crc = raw.crc32();
+            let mut checksum = crc32fast::Hasher::new();
+            let mut bytes = Vec::with_capacity(size as usize);
+            let copied = budget.copy(
+                Limited::new(decoded(raw, limits)?, 4096, "ZIP link target"),
+                |part| {
+                    checksum.update(part);
+                    bytes.extend_from_slice(part);
+                    Ok(())
+                },
+            )?;
+            if copied != size || checksum.finalize() != crc {
+                return Err(paths::violation(
+                    &relative,
+                    "ZIP link size or CRC does not match decoded bytes",
+                ));
+            }
+            Kind::Symlink(std::path::PathBuf::from(std::ffi::OsString::from_vec(
+                bytes,
+            )))
+        }
+        #[cfg(not(unix))]
+        return Err(paths::violation(&relative, "symlinks require Unix"));
+    } else {
+        Kind::Regular
+    };
+    Ok((relative, node))
+}
+
+// Materialize only regular content and real directories first. Every
+// link's CRC/target already passed the complete graph before the root
+// was opened; no later file write may traverse a created symlink.
+fn materialize<S: Fs, R: Read + Seek>(
+    root: &Root<'_, S>,
+    archive: &mut ::zip::ZipArchive<&mut R>,
+    limits: FetchLimits,
+    budget: &mut Budget,
+    recorder: &mut TreeRecorder,
+) -> Result<(), UnpackError> {
     for index in 0..archive.len() {
         let raw = archive.by_index_raw(index)?;
         let relative = paths::relative(Path::new(raw.name()?.as_ref()))?;
@@ -303,11 +329,6 @@ pub(super) fn extract<S: Fs, R: Read + Seek>(
         // Mode bits above 0o777 (setuid, setgid, sticky) are dropped.
         root.storage().set_mode(&output, Permissions::new(mode))?;
         recorder.record_file(&relative, mode & 0o111 != 0, hasher.finalize());
-    }
-    #[cfg(unix)]
-    for (relative, target) in graph.symlinks() {
-        root.symlink(relative, target)?;
-        recorder.record_symlink(relative, target);
     }
     Ok(())
 }

@@ -1,7 +1,9 @@
 //! Spec: docs/spec/cli.md
 
+use super::release::{archive, expected_digest};
 use super::*;
-use crate::port::{MemClock, MemFs, MemLocks, MemNet, MemSpawn, Status};
+use crate::port::{FsRead, MemClock, MemFs, MemLocks, MemNet, MemSpawn, Status};
+use sha2::{Digest, Sha256};
 use std::io::Write;
 
 fn version(text: &str) -> Version {

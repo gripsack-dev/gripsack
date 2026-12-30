@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::fs_plan::BarrierState]
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 110:0-115:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 118:0-123:1 -/
 structure fs_plan.BarrierState where
   unsynced_files : alloc.vec.Vec (Std.U16 × Std.U16)
   dirty_dirs : alloc.vec.Vec Std.U16
@@ -30,14 +30,14 @@ structure fs_plan.BarrierState where
   dir_entries : alloc.vec.Vec (Std.U16 × Std.U16 × Std.U16)
 
 /-- [gripsack_kernel::fs_plan::is_readonly]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 118:0-120:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 126:0-128:1 -/
 def fs_plan.is_readonly (mode : Std.U16) : Result Bool := do
   let i ← mode / 128#u16
   let i1 ← i % 2#u16
   ok (i1 != 1#u16)
 
 /-- [gripsack_kernel::fs_plan::contains_dir]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 124:4-131:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 132:4-139:1 -/
 @[rust_loop_body]
 def fs_plan.contains_dir_loop.body
   (dirs : Slice Std.U16) (target : Std.U16) (i : Std.Usize) :
@@ -54,7 +54,7 @@ def fs_plan.contains_dir_loop.body
          ok (cont i1)
 
 /-- [gripsack_kernel::fs_plan::contains_dir]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 124:4-131:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 132:4-139:1 -/
 @[rust_loop]
 def fs_plan.contains_dir_loop
   (i : Std.Usize) (dirs : Slice Std.U16) (target : Std.U16) : Result Bool := do
@@ -63,14 +63,14 @@ def fs_plan.contains_dir_loop
     i
 
 /-- [gripsack_kernel::fs_plan::contains_dir]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 122:0-131:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 130:0-139:1 -/
 @[reducible]
 def fs_plan.contains_dir
   (dirs : Slice Std.U16) (target : Std.U16) : Result Bool := do
   fs_plan.contains_dir_loop 0#usize dirs target
 
 /-- [gripsack_kernel::fs_plan::add_dir]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 133:0-138:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 141:0-146:1 -/
 def fs_plan.add_dir
   (dirs : alloc.vec.Vec Std.U16) (target : Std.U16) :
   Result (alloc.vec.Vec Std.U16)
@@ -82,7 +82,7 @@ def fs_plan.add_dir
   else alloc.vec.Vec.push dirs target
 
 /-- [gripsack_kernel::fs_plan::remove_dir]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 143:4-148:5 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 151:4-156:5 -/
 @[rust_loop_body]
 def fs_plan.remove_dir_loop.body
   (dirs : Slice Std.U16) (target : Std.U16) (i : Std.Usize)
@@ -102,7 +102,7 @@ def fs_plan.remove_dir_loop.body
     ok (cont (i1, out1))
 
 /-- [gripsack_kernel::fs_plan::remove_dir]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 143:4-148:5 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 151:4-156:5 -/
 @[rust_loop]
 def fs_plan.remove_dir_loop
   (i : Std.Usize) (dirs : Slice Std.U16) (target : Std.U16)
@@ -114,7 +114,7 @@ def fs_plan.remove_dir_loop
     (i, out)
 
 /-- [gripsack_kernel::fs_plan::remove_dir]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 140:0-150:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 148:0-158:1 -/
 @[reducible]
 def fs_plan.remove_dir
   (dirs : Slice Std.U16) (target : Std.U16) :
@@ -123,7 +123,7 @@ def fs_plan.remove_dir
   fs_plan.remove_dir_loop 0#usize dirs target (alloc.vec.Vec.new Std.U16)
 
 /-- [gripsack_kernel::fs_plan::any_dir_in]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 154:4-161:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 162:4-169:1 -/
 @[rust_loop_body]
 def fs_plan.any_dir_in_loop.body
   (dirty : Slice Std.U16) (roots : Slice Std.U16) (i : Std.Usize) :
@@ -142,7 +142,7 @@ def fs_plan.any_dir_in_loop.body
          ok (cont i1)
 
 /-- [gripsack_kernel::fs_plan::any_dir_in]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 154:4-161:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 162:4-169:1 -/
 @[rust_loop]
 def fs_plan.any_dir_in_loop
   (i : Std.Usize) (dirty : Slice Std.U16) (roots : Slice Std.U16) :
@@ -153,14 +153,14 @@ def fs_plan.any_dir_in_loop
     i
 
 /-- [gripsack_kernel::fs_plan::any_dir_in]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 152:0-161:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 160:0-169:1 -/
 @[reducible]
 def fs_plan.any_dir_in
   (dirty : Slice Std.U16) (roots : Slice Std.U16) : Result Bool := do
   fs_plan.any_dir_in_loop 0#usize dirty roots
 
 /-- [gripsack_kernel::fs_plan::contains_file]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 165:4-172:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 173:4-180:1 -/
 @[rust_loop_body]
 def fs_plan.contains_file_loop.body
   (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16) («name» : Std.U16)
@@ -185,7 +185,7 @@ def fs_plan.contains_file_loop.body
          ok (cont i1)
 
 /-- [gripsack_kernel::fs_plan::contains_file]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 165:4-172:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 173:4-180:1 -/
 @[rust_loop]
 def fs_plan.contains_file_loop
   (i : Std.Usize) (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16)
@@ -197,7 +197,7 @@ def fs_plan.contains_file_loop
     i
 
 /-- [gripsack_kernel::fs_plan::contains_file]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 163:0-172:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 171:0-180:1 -/
 @[reducible]
 def fs_plan.contains_file
   (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16) («name» : Std.U16) :
@@ -206,7 +206,7 @@ def fs_plan.contains_file
   fs_plan.contains_file_loop 0#usize files dir «name»
 
 /-- [gripsack_kernel::fs_plan::has_unsynced_in_dir]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 176:4-183:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 184:4-191:1 -/
 @[rust_loop_body]
 def fs_plan.has_unsynced_in_dir_loop.body
   (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16) (i : Std.Usize) :
@@ -225,7 +225,7 @@ def fs_plan.has_unsynced_in_dir_loop.body
          ok (cont i1)
 
 /-- [gripsack_kernel::fs_plan::has_unsynced_in_dir]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 176:4-183:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 184:4-191:1 -/
 @[rust_loop]
 def fs_plan.has_unsynced_in_dir_loop
   (i : Std.Usize) (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16) :
@@ -236,14 +236,14 @@ def fs_plan.has_unsynced_in_dir_loop
     i
 
 /-- [gripsack_kernel::fs_plan::has_unsynced_in_dir]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 174:0-183:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 182:0-191:1 -/
 @[reducible]
 def fs_plan.has_unsynced_in_dir
   (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16) : Result Bool := do
   fs_plan.has_unsynced_in_dir_loop 0#usize files dir
 
 /-- [gripsack_kernel::fs_plan::add_file]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 185:0-194:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 193:0-202:1 -/
 def fs_plan.add_file
   (files : alloc.vec.Vec (Std.U16 × Std.U16)) (dir : Std.U16)
   («name» : Std.U16) :
@@ -256,7 +256,7 @@ def fs_plan.add_file
   else alloc.vec.Vec.push files (dir, «name»)
 
 /-- [gripsack_kernel::fs_plan::remove_file]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 203:4-208:5 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 211:4-216:5 -/
 @[rust_loop_body]
 def fs_plan.remove_file_loop.body
   (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16) («name» : Std.U16)
@@ -281,7 +281,7 @@ def fs_plan.remove_file_loop.body
     ok (cont (i1, out1))
 
 /-- [gripsack_kernel::fs_plan::remove_file]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 203:4-208:5 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 211:4-216:5 -/
 @[rust_loop]
 def fs_plan.remove_file_loop
   (i : Std.Usize) (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16)
@@ -294,7 +294,7 @@ def fs_plan.remove_file_loop
     (i, out)
 
 /-- [gripsack_kernel::fs_plan::remove_file]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 196:0-210:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 204:0-218:1 -/
 @[reducible]
 def fs_plan.remove_file
   (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16) («name» : Std.U16) :
@@ -304,7 +304,7 @@ def fs_plan.remove_file
     (Std.U16 × Std.U16))
 
 /-- [gripsack_kernel::fs_plan::in_name_range]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 212:0-215:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 220:0-223:1 -/
 def fs_plan.in_name_range
   («name» : Std.U16) (start : Std.U16) (len : Std.U16) : Result Bool := do
   let «end» ← lift (core.num.U16.saturating_add start len)
@@ -313,7 +313,7 @@ def fs_plan.in_name_range
   else ok false
 
 /-- [gripsack_kernel::fs_plan::remove_file_range]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 225:4-230:5 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 233:4-238:5 -/
 @[rust_loop_body]
 def fs_plan.remove_file_range_loop.body
   (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16) (start : Std.U16)
@@ -341,7 +341,7 @@ def fs_plan.remove_file_range_loop.body
     ok (cont (i1, out1))
 
 /-- [gripsack_kernel::fs_plan::remove_file_range]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 225:4-230:5 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 233:4-238:5 -/
 @[rust_loop]
 def fs_plan.remove_file_range_loop
   (i : Std.Usize) (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16)
@@ -355,7 +355,7 @@ def fs_plan.remove_file_range_loop
     (i, out)
 
 /-- [gripsack_kernel::fs_plan::remove_file_range]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 217:0-232:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 225:0-240:1 -/
 @[reducible]
 def fs_plan.remove_file_range
   (files : Slice (Std.U16 × Std.U16)) (dir : Std.U16) (start : Std.U16)
@@ -366,7 +366,7 @@ def fs_plan.remove_file_range
     (Std.U16 × Std.U16))
 
 /-- [gripsack_kernel::fs_plan::lookup_dir_entry]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 240:4-247:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 248:4-255:1 -/
 @[rust_loop_body]
 def fs_plan.lookup_dir_entry_loop.body
   (entries : Slice (Std.U16 × Std.U16 × Std.U16)) (parent : Std.U16)
@@ -391,7 +391,7 @@ def fs_plan.lookup_dir_entry_loop.body
          ok (cont i1)
 
 /-- [gripsack_kernel::fs_plan::lookup_dir_entry]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 240:4-247:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 248:4-255:1 -/
 @[rust_loop]
 def fs_plan.lookup_dir_entry_loop
   (i : Std.Usize) (entries : Slice (Std.U16 × Std.U16 × Std.U16))
@@ -403,7 +403,7 @@ def fs_plan.lookup_dir_entry_loop
     i
 
 /-- [gripsack_kernel::fs_plan::lookup_dir_entry]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 234:0-247:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 242:0-255:1 -/
 @[reducible]
 def fs_plan.lookup_dir_entry
   (entries : Slice (Std.U16 × Std.U16 × Std.U16)) (parent : Std.U16)
@@ -413,7 +413,7 @@ def fs_plan.lookup_dir_entry
   fs_plan.lookup_dir_entry_loop 0#usize entries parent «name»
 
 /-- [gripsack_kernel::fs_plan::unbind_dir_entry]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 256:4-261:5 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 264:4-269:5 -/
 @[rust_loop_body]
 def fs_plan.unbind_dir_entry_loop.body
   (entries : Slice (Std.U16 × Std.U16 × Std.U16)) (parent : Std.U16)
@@ -439,7 +439,7 @@ def fs_plan.unbind_dir_entry_loop.body
     ok (cont (i1, out1))
 
 /-- [gripsack_kernel::fs_plan::unbind_dir_entry]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 256:4-261:5 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 264:4-269:5 -/
 @[rust_loop]
 def fs_plan.unbind_dir_entry_loop
   (i : Std.Usize) (entries : Slice (Std.U16 × Std.U16 × Std.U16))
@@ -453,7 +453,7 @@ def fs_plan.unbind_dir_entry_loop
     (i, out)
 
 /-- [gripsack_kernel::fs_plan::unbind_dir_entry]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 249:0-263:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 257:0-271:1 -/
 @[reducible]
 def fs_plan.unbind_dir_entry
   (entries : Slice (Std.U16 × Std.U16 × Std.U16)) (parent : Std.U16)
@@ -464,7 +464,7 @@ def fs_plan.unbind_dir_entry
     (alloc.vec.Vec.new (Std.U16 × Std.U16 × Std.U16))
 
 /-- [gripsack_kernel::fs_plan::bind_dir_entry]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 265:0-274:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 273:0-282:1 -/
 def fs_plan.bind_dir_entry
   (entries : Slice (Std.U16 × Std.U16 × Std.U16)) (parent : Std.U16)
   («name» : Std.U16) (child : Std.U16) :
@@ -474,7 +474,7 @@ def fs_plan.bind_dir_entry
   alloc.vec.Vec.push out (parent, «name», child)
 
 /-- [gripsack_kernel::fs_plan::check_published_entry]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 276:0-292:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 284:0-300:1 -/
 def fs_plan.check_published_entry
   (state : fs_plan.BarrierState) (dir : Std.U16) («name» : Std.U16)
   (op_index : Std.Usize) :
@@ -508,7 +508,7 @@ def fs_plan.check_published_entry
         else ok (core.result.Result.Ok ())
 
 /-- [gripsack_kernel::fs_plan::step_rename]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 294:0-321:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 302:0-329:1 -/
 def fs_plan.step_rename
   (state : fs_plan.BarrierState) (src_dir : Std.U16) (src_name : Std.U16)
   (dst_dir : Std.U16) (dst_name : Std.U16) (op_index : Std.Usize)
@@ -629,7 +629,7 @@ def fs_plan.step_rename
         { state with dirty_dirs := v2, dir_entries := v })
 
 /-- [gripsack_kernel::fs_plan::step_delete]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 323:0-339:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 331:0-347:1 -/
 def fs_plan.step_delete
   (state : fs_plan.BarrierState) (dir : Std.U16) («name» : Std.U16)
   (op_index : Std.Usize) (published_roots : Slice Std.U16) :
@@ -662,7 +662,7 @@ def fs_plan.step_delete
           { state with dirty_dirs := v1, dir_entries := v })
 
 /-- [gripsack_kernel::fs_plan::step_op]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 341:0-454:1 -/
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 349:0-462:1 -/
 def fs_plan.step_op
   (state : fs_plan.BarrierState) (op : fs_plan.Op) (op_index : Std.Usize)
   (published_roots : Slice Std.U16) :
@@ -803,7 +803,7 @@ def fs_plan.step_op
     fs_plan.step_delete state dir «name» op_index published_roots
 
 /-- [gripsack_kernel::fs_plan::check_barriers]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 467:4-472:1
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 475:4-480:1
     Visibility: public -/
 @[rust_loop_body]
 def fs_plan.check_barriers_loop.body
@@ -831,7 +831,7 @@ def fs_plan.check_barriers_loop.body
       ok (done r1)
 
 /-- [gripsack_kernel::fs_plan::check_barriers]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 467:4-472:1
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 475:4-480:1
     Visibility: public -/
 @[rust_loop]
 def fs_plan.check_barriers_loop
@@ -845,7 +845,7 @@ def fs_plan.check_barriers_loop
     (i, state)
 
 /-- [gripsack_kernel::fs_plan::check_barriers]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 459:0-472:1
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 467:0-480:1
     Visibility: public -/
 @[reducible]
 def fs_plan.check_barriers
@@ -859,499 +859,5 @@ def fs_plan.check_barriers
       readonly_dirs := (alloc.vec.Vec.new Std.U16),
       dir_entries := (alloc.vec.Vec.new (Std.U16 × Std.U16 × Std.U16))
     }
-
-/-- [gripsack_kernel::fs_plan::emit]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 476:0-478:1 -/
-def fs_plan.emit
-  (ops : alloc.vec.Vec fs_plan.Op) (op : fs_plan.Op) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  alloc.vec.Vec.push ops op
-
-/-- [gripsack_kernel::fs_plan::publish_beside_plan]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 483:0-512:1
-    Visibility: public -/
-def fs_plan.publish_beside_plan
-  (root_dir : Std.U16) (staged_dir : Std.U16) (staged_name : Std.U16)
-  (target_name : Std.U16) (sync_root : Bool) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  let ops ←
-    fs_plan.emit (alloc.vec.Vec.new fs_plan.Op) (fs_plan.Op.SetDirMode
-      staged_dir 365#u16)
-  let ops1 ← fs_plan.emit ops (fs_plan.Op.SyncDir staged_dir)
-  let ops2 ←
-    fs_plan.emit ops1 (fs_plan.Op.RenameNoReplace root_dir staged_name root_dir
-      target_name)
-  if sync_root
-  then fs_plan.emit ops2 (fs_plan.Op.SyncDir root_dir)
-  else ok ops2
-
-/-- [gripsack_kernel::fs_plan::publish_cross_dir_plan]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 517:0-545:1
-    Visibility: public -/
-def fs_plan.publish_cross_dir_plan
-  (staging_dir : Std.U16) (staged_dir : Std.U16) (staged_name : Std.U16)
-  (pub_root : Std.U16) (target_name : Std.U16) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  let ops ←
-    fs_plan.emit (alloc.vec.Vec.new fs_plan.Op) (fs_plan.Op.SyncDir staged_dir)
-  let ops1 ←
-    fs_plan.emit ops (fs_plan.Op.RenameNoReplace staging_dir staged_name
-      pub_root target_name)
-  let ops2 ← fs_plan.emit ops1 (fs_plan.Op.SyncDir pub_root)
-  let ops3 ← fs_plan.emit ops2 (fs_plan.Op.SetDirMode staged_dir 365#u16)
-  fs_plan.emit ops3 (fs_plan.Op.SyncDir staged_dir)
-
-/-- [gripsack_kernel::fs_plan::PublishBesideItem]
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 549:0-554:1
-    Visibility: public -/
-structure fs_plan.PublishBesideItem where
-  root_dir : Std.U16
-  staged_dir : Std.U16
-  staged_name : Std.U16
-  target_name : Std.U16
-
-/-- [gripsack_kernel::fs_plan::publish_beside_batch_plan]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 563:4-572:5
-    Visibility: public -/
-@[rust_loop_body]
-def fs_plan.publish_beside_batch_plan_loop0.body
-  (items : Slice fs_plan.PublishBesideItem) (i : Std.Usize)
-  (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (ControlFlow (Std.Usize × (alloc.vec.Vec fs_plan.Op)) (alloc.vec.Vec
-    fs_plan.Op))
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      fs_plan.PublishBesideItem) items i
-  match o with
-  | none => ok (done ops)
-  | some item =>
-    let ops1 ←
-      fs_plan.emit ops (fs_plan.Op.SetDirMode item.staged_dir 365#u16)
-    let i1 ← lift (core.num.Usize.saturating_add i 1#usize)
-    ok (cont (i1, ops1))
-
-/-- [gripsack_kernel::fs_plan::publish_beside_batch_plan]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 563:4-572:5
-    Visibility: public -/
-@[rust_loop]
-def fs_plan.publish_beside_batch_plan_loop0
-  (i : Std.Usize) (items : Slice fs_plan.PublishBesideItem)
-  (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  loop
-    (fun (i1, ops1) => fs_plan.publish_beside_batch_plan_loop0.body items i1
-      ops1)
-    (i, ops)
-
-/-- [gripsack_kernel::fs_plan::publish_beside_batch_plan]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 574:4-582:5
-    Visibility: public -/
-@[rust_loop_body]
-def fs_plan.publish_beside_batch_plan_loop1.body
-  (items : Slice fs_plan.PublishBesideItem) (j : Std.Usize)
-  (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (ControlFlow (Std.Usize × (alloc.vec.Vec fs_plan.Op)) (alloc.vec.Vec
-    fs_plan.Op))
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      fs_plan.PublishBesideItem) items j
-  match o with
-  | none => ok (done ops)
-  | some item =>
-    let ops1 ← fs_plan.emit ops (fs_plan.Op.SyncDir item.staged_dir)
-    let j1 ← lift (core.num.Usize.saturating_add j 1#usize)
-    ok (cont (j1, ops1))
-
-/-- [gripsack_kernel::fs_plan::publish_beside_batch_plan]: loop 1:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 574:4-582:5
-    Visibility: public -/
-@[rust_loop]
-def fs_plan.publish_beside_batch_plan_loop1
-  (j : Std.Usize) (items : Slice fs_plan.PublishBesideItem)
-  (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  loop
-    (fun (j1, ops1) => fs_plan.publish_beside_batch_plan_loop1.body items j1
-      ops1)
-    (j, ops)
-
-/-- [gripsack_kernel::fs_plan::publish_beside_batch_plan]: loop body 2:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 584:4-595:5
-    Visibility: public -/
-@[rust_loop_body]
-def fs_plan.publish_beside_batch_plan_loop2.body
-  (items : Slice fs_plan.PublishBesideItem) (k : Std.Usize)
-  (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (ControlFlow (Std.Usize × (alloc.vec.Vec fs_plan.Op)) (alloc.vec.Vec
-    fs_plan.Op))
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      fs_plan.PublishBesideItem) items k
-  match o with
-  | none => ok (done ops)
-  | some item =>
-    let ops1 ←
-      fs_plan.emit ops (fs_plan.Op.RenameNoReplace item.root_dir
-        item.staged_name item.root_dir item.target_name)
-    let k1 ← lift (core.num.Usize.saturating_add k 1#usize)
-    ok (cont (k1, ops1))
-
-/-- [gripsack_kernel::fs_plan::publish_beside_batch_plan]: loop 2:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 584:4-595:5
-    Visibility: public -/
-@[rust_loop]
-def fs_plan.publish_beside_batch_plan_loop2
-  (k : Std.Usize) (items : Slice fs_plan.PublishBesideItem)
-  (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  loop
-    (fun (k1, ops1) => fs_plan.publish_beside_batch_plan_loop2.body items k1
-      ops1)
-    (k, ops)
-
-/-- [gripsack_kernel::fs_plan::publish_beside_batch_plan]: loop body 3:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 597:4-600:5
-    Visibility: public -/
-@[rust_loop_body]
-def fs_plan.publish_beside_batch_plan_loop3.body
-  (sync_roots : Slice Std.U16) (r : Std.Usize) (ops : alloc.vec.Vec fs_plan.Op)
-  :
-  Result (ControlFlow (Std.Usize × (alloc.vec.Vec fs_plan.Op)) (alloc.vec.Vec
-    fs_plan.Op))
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U16)
-      sync_roots r
-  match o with
-  | none => ok (done ops)
-  | some root =>
-    let ops1 ← fs_plan.emit ops (fs_plan.Op.SyncDir root)
-    let r1 ← lift (core.num.Usize.saturating_add r 1#usize)
-    ok (cont (r1, ops1))
-
-/-- [gripsack_kernel::fs_plan::publish_beside_batch_plan]: loop 3:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 597:4-600:5
-    Visibility: public -/
-@[rust_loop]
-def fs_plan.publish_beside_batch_plan_loop3
-  (r : Std.Usize) (sync_roots : Slice Std.U16) (ops : alloc.vec.Vec fs_plan.Op)
-  :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  loop
-    (fun (r1, ops1) => fs_plan.publish_beside_batch_plan_loop3.body sync_roots
-      r1 ops1)
-    (r, ops)
-
-/-- [gripsack_kernel::fs_plan::publish_beside_batch_plan]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 560:0-602:1
-    Visibility: public -/
-def fs_plan.publish_beside_batch_plan
-  (items : Slice fs_plan.PublishBesideItem) (sync_roots : Slice Std.U16) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  let ops ←
-    fs_plan.publish_beside_batch_plan_loop0 0#usize items (alloc.vec.Vec.new
-      fs_plan.Op)
-  let ops1 ← fs_plan.publish_beside_batch_plan_loop1 0#usize items ops
-  let ops2 ← fs_plan.publish_beside_batch_plan_loop2 0#usize items ops1
-  fs_plan.publish_beside_batch_plan_loop3 0#usize sync_roots ops2
-
-/-- [gripsack_kernel::fs_plan::conda_prefix_plan]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 619:4-628:5
-    Visibility: public -/
-@[rust_loop_body]
-def fs_plan.conda_prefix_plan_loop0.body
-  (subdirs : Slice Std.U16) (i : Std.Usize) (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (ControlFlow (Std.Usize × (alloc.vec.Vec fs_plan.Op)) (alloc.vec.Vec
-    fs_plan.Op))
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U16)
-      subdirs i
-  match o with
-  | none => ok (done ops)
-  | some sub =>
-    let ops1 ← fs_plan.emit ops (fs_plan.Op.SetDirMode sub 365#u16)
-    let i1 ← lift (core.num.Usize.saturating_add i 1#usize)
-    ok (cont (i1, ops1))
-
-/-- [gripsack_kernel::fs_plan::conda_prefix_plan]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 619:4-628:5
-    Visibility: public -/
-@[rust_loop]
-def fs_plan.conda_prefix_plan_loop0
-  (i : Std.Usize) (subdirs : Slice Std.U16) (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  loop
-    (fun (i1, ops1) => fs_plan.conda_prefix_plan_loop0.body subdirs i1 ops1)
-    (i, ops)
-
-/-- [gripsack_kernel::fs_plan::conda_prefix_plan]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 630:4-633:5
-    Visibility: public -/
-@[rust_loop_body]
-def fs_plan.conda_prefix_plan_loop1.body
-  (subdirs : Slice Std.U16) (j : Std.Usize) (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (ControlFlow (Std.Usize × (alloc.vec.Vec fs_plan.Op)) (alloc.vec.Vec
-    fs_plan.Op))
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U16)
-      subdirs j
-  match o with
-  | none => ok (done ops)
-  | some sub =>
-    let ops1 ← fs_plan.emit ops (fs_plan.Op.SyncDir sub)
-    let j1 ← lift (core.num.Usize.saturating_add j 1#usize)
-    ok (cont (j1, ops1))
-
-/-- [gripsack_kernel::fs_plan::conda_prefix_plan]: loop 1:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 630:4-633:5
-    Visibility: public -/
-@[rust_loop]
-def fs_plan.conda_prefix_plan_loop1
-  (j : Std.Usize) (subdirs : Slice Std.U16) (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  loop
-    (fun (j1, ops1) => fs_plan.conda_prefix_plan_loop1.body subdirs j1 ops1)
-    (j, ops)
-
-/-- [gripsack_kernel::fs_plan::conda_prefix_plan]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 609:0-654:1
-    Visibility: public -/
-def fs_plan.conda_prefix_plan
-  (staging_dir : Std.U16) (root_dir : Std.U16) (staged_name : Std.U16)
-  (store_dir : Std.U16) (target_name : Std.U16) (subdirs : Slice Std.U16) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  let ops ←
-    fs_plan.conda_prefix_plan_loop0 0#usize subdirs (alloc.vec.Vec.new
-      fs_plan.Op)
-  let ops1 ← fs_plan.conda_prefix_plan_loop1 0#usize subdirs ops
-  let ops2 ← fs_plan.emit ops1 (fs_plan.Op.SyncDir root_dir)
-  let ops3 ←
-    fs_plan.emit ops2 (fs_plan.Op.RenameNoReplace staging_dir staged_name
-      store_dir target_name)
-  let ops4 ← fs_plan.emit ops3 (fs_plan.Op.SyncDir store_dir)
-  let ops5 ← fs_plan.emit ops4 (fs_plan.Op.SetDirMode root_dir 365#u16)
-  fs_plan.emit ops5 (fs_plan.Op.SyncDir root_dir)
-
-/-- [gripsack_kernel::fs_plan::repair_exchange_plan]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 658:0-684:1
-    Visibility: public -/
-def fs_plan.repair_exchange_plan
-  (root_dir : Std.U16) (cand_dir : Std.U16) (sibling_name : Std.U16)
-  (target_name : Std.U16) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  let ops ←
-    fs_plan.emit (alloc.vec.Vec.new fs_plan.Op) (fs_plan.Op.SetDirMode cand_dir
-      365#u16)
-  let ops1 ← fs_plan.emit ops (fs_plan.Op.SyncDir cand_dir)
-  let ops2 ← fs_plan.emit ops1 (fs_plan.Op.SyncDir root_dir)
-  let ops3 ←
-    fs_plan.emit ops2 (fs_plan.Op.Exchange root_dir sibling_name target_name)
-  fs_plan.emit ops3 (fs_plan.Op.SyncDir root_dir)
-
-/-- [gripsack_kernel::fs_plan::sweep_retire_plan]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 690:0-728:1
-    Visibility: public -/
-def fs_plan.sweep_retire_plan
-  (root_dir : Std.U16) (target_dir : Std.U16) (target_name : Std.U16)
-  (staging_dir : Std.U16) (staging_name : Std.U16) (remove_after : Bool) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  let ops ←
-    fs_plan.emit (alloc.vec.Vec.new fs_plan.Op) (fs_plan.Op.SetDirMode
-      target_dir 448#u16)
-  let ops1 ←
-    fs_plan.emit ops (fs_plan.Op.RenameNoReplace root_dir target_name
-      staging_dir staging_name)
-  let ops2 ← fs_plan.emit ops1 (fs_plan.Op.SyncDir root_dir)
-  let ops3 ← fs_plan.emit ops2 (fs_plan.Op.SyncDir staging_dir)
-  if remove_after
-  then
-    let ops4 ←
-      fs_plan.emit ops3 (fs_plan.Op.RemoveTree staging_dir staging_name)
-    fs_plan.emit ops4 (fs_plan.Op.SyncDir staging_dir)
-  else ok ops3
-
-/-- [gripsack_kernel::fs_plan::SweepRetireItem]
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 732:0-737:1
-    Visibility: public -/
-structure fs_plan.SweepRetireItem where
-  root_dir : Std.U16
-  target_dir : Std.U16
-  target_name : Std.U16
-  staging_name : Std.U16
-
-/-- [gripsack_kernel::fs_plan::sweep_retire_batch_plan]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 753:4-762:5
-    Visibility: public -/
-@[rust_loop_body]
-def fs_plan.sweep_retire_batch_plan_loop0.body
-  (items : Slice fs_plan.SweepRetireItem) (i : Std.Usize)
-  (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (ControlFlow (Std.Usize × (alloc.vec.Vec fs_plan.Op)) (alloc.vec.Vec
-    fs_plan.Op))
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      fs_plan.SweepRetireItem) items i
-  match o with
-  | none => ok (done ops)
-  | some item =>
-    let ops1 ←
-      fs_plan.emit ops (fs_plan.Op.SetDirMode item.target_dir 448#u16)
-    let i1 ← lift (core.num.Usize.saturating_add i 1#usize)
-    ok (cont (i1, ops1))
-
-/-- [gripsack_kernel::fs_plan::sweep_retire_batch_plan]: loop 0:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 753:4-762:5
-    Visibility: public -/
-@[rust_loop]
-def fs_plan.sweep_retire_batch_plan_loop0
-  (i : Std.Usize) (items : Slice fs_plan.SweepRetireItem)
-  (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  loop
-    (fun (i1, ops1) => fs_plan.sweep_retire_batch_plan_loop0.body items i1
-      ops1)
-    (i, ops)
-
-/-- [gripsack_kernel::fs_plan::sweep_retire_batch_plan]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 764:4-775:5
-    Visibility: public -/
-@[rust_loop_body]
-def fs_plan.sweep_retire_batch_plan_loop1.body
-  (items : Slice fs_plan.SweepRetireItem) (staging_dir : Std.U16)
-  (j : Std.Usize) (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (ControlFlow (Std.Usize × (alloc.vec.Vec fs_plan.Op)) (alloc.vec.Vec
-    fs_plan.Op))
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice
-      fs_plan.SweepRetireItem) items j
-  match o with
-  | none => ok (done ops)
-  | some item =>
-    let ops1 ←
-      fs_plan.emit ops (fs_plan.Op.RenameNoReplace item.root_dir
-        item.target_name staging_dir item.staging_name)
-    let j1 ← lift (core.num.Usize.saturating_add j 1#usize)
-    ok (cont (j1, ops1))
-
-/-- [gripsack_kernel::fs_plan::sweep_retire_batch_plan]: loop 1:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 764:4-775:5
-    Visibility: public -/
-@[rust_loop]
-def fs_plan.sweep_retire_batch_plan_loop1
-  (j : Std.Usize) (items : Slice fs_plan.SweepRetireItem)
-  (staging_dir : Std.U16) (ops : alloc.vec.Vec fs_plan.Op) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  loop
-    (fun (j1, ops1) => fs_plan.sweep_retire_batch_plan_loop1.body items
-      staging_dir j1 ops1)
-    (j, ops)
-
-/-- [gripsack_kernel::fs_plan::sweep_retire_batch_plan]: loop body 2:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 777:4-780:5
-    Visibility: public -/
-@[rust_loop_body]
-def fs_plan.sweep_retire_batch_plan_loop2.body
-  (sync_roots : Slice Std.U16) (r : Std.Usize) (ops : alloc.vec.Vec fs_plan.Op)
-  :
-  Result (ControlFlow (Std.Usize × (alloc.vec.Vec fs_plan.Op)) (alloc.vec.Vec
-    fs_plan.Op))
-  := do
-  let o ←
-    core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U16)
-      sync_roots r
-  match o with
-  | none => ok (done ops)
-  | some root =>
-    let ops1 ← fs_plan.emit ops (fs_plan.Op.SyncDir root)
-    let r1 ← lift (core.num.Usize.saturating_add r 1#usize)
-    ok (cont (r1, ops1))
-
-/-- [gripsack_kernel::fs_plan::sweep_retire_batch_plan]: loop 2:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 777:4-780:5
-    Visibility: public -/
-@[rust_loop]
-def fs_plan.sweep_retire_batch_plan_loop2
-  (r : Std.Usize) (sync_roots : Slice Std.U16) (ops : alloc.vec.Vec fs_plan.Op)
-  :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  loop
-    (fun (r1, ops1) => fs_plan.sweep_retire_batch_plan_loop2.body sync_roots r1
-      ops1)
-    (r, ops)
-
-/-- [gripsack_kernel::fs_plan::sweep_retire_batch_plan]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 746:0-783:1
-    Visibility: public -/
-def fs_plan.sweep_retire_batch_plan
-  (items : Slice fs_plan.SweepRetireItem) (sync_roots : Slice Std.U16)
-  (staging_dir : Std.U16) :
-  Result (alloc.vec.Vec fs_plan.Op)
-  := do
-  let ops ←
-    fs_plan.sweep_retire_batch_plan_loop0 0#usize items (alloc.vec.Vec.new
-      fs_plan.Op)
-  let ops1 ←
-    fs_plan.sweep_retire_batch_plan_loop1 0#usize items staging_dir ops
-  let ops2 ← fs_plan.sweep_retire_batch_plan_loop2 0#usize sync_roots ops1
-  fs_plan.emit ops2 (fs_plan.Op.SyncDir staging_dir)
-
-/-- [gripsack_kernel::fs_plan::CaptureTurn]
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 786:0-795:1
-    Visibility: public -/
-structure fs_plan.CaptureTurn where
-  captures_dir : Std.U16
-  home_dir : Std.U16
-  intent_name : Std.U16
-  intent_content : Std.U32
-  live_name : Std.U16
-  aside_name : Std.U16
-  retained_name : Std.U16
-  retained_content : Std.U32
-
-/-- [gripsack_kernel::fs_plan::capture_turn_plan]:
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 801:0-858:1
-    Visibility: public -/
-def fs_plan.capture_turn_plan
-  (turn : fs_plan.CaptureTurn) : Result (alloc.vec.Vec fs_plan.Op) := do
-  let ops ←
-    fs_plan.emit (alloc.vec.Vec.new fs_plan.Op) (fs_plan.Op.WriteTemp
-      turn.captures_dir turn.intent_name turn.intent_content 384#u16)
-  let ops1 ←
-    fs_plan.emit ops (fs_plan.Op.SyncFile turn.captures_dir turn.intent_name)
-  let ops2 ← fs_plan.emit ops1 (fs_plan.Op.SyncDir turn.captures_dir)
-  let ops3 ←
-    fs_plan.emit ops2 (fs_plan.Op.RenameNoReplace turn.home_dir turn.live_name
-      turn.home_dir turn.aside_name)
-  let ops4 ← fs_plan.emit ops3 (fs_plan.Op.SyncDir turn.home_dir)
-  let ops5 ←
-    fs_plan.emit ops4 (fs_plan.Op.WriteTemp turn.captures_dir
-      turn.retained_name turn.retained_content 384#u16)
-  let ops6 ←
-    fs_plan.emit ops5 (fs_plan.Op.SyncFile turn.captures_dir
-      turn.retained_name)
-  fs_plan.emit ops6 (fs_plan.Op.SyncDir turn.captures_dir)
 
 end gripsack_kernel

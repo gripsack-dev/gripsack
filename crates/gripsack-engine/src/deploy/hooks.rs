@@ -119,6 +119,7 @@ fn read_receipt<F: FsRead>(fs: &F, dir: &F::Dir, hook: &Hook) -> io::Result<Opti
     Ok(None)
 }
 
+#[tauten::pure]
 fn encode_receipt(hook: &Hook) -> Vec<u8> {
     let receipt = Receipt {
         format: RECEIPT_FORMAT,
@@ -130,6 +131,7 @@ fn encode_receipt(hook: &Hook) -> Vec<u8> {
     bytes
 }
 
+#[tauten::pure]
 fn due_reason(reason: DueReason) -> HookDueReason {
     match reason {
         DueReason::Repair => HookDueReason::Repair,

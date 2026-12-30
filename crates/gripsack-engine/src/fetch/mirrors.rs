@@ -1,44 +1,15 @@
 //! Spec: docs/spec/store.md
 //!
 //! The download mirrors of a machine (docs/spec/store.md, "Download
-//! mirrors"): the rules of the home's current generation, as the kernel's
-//! `mirror::Rule`, and which of them routed a request, so a diagnostic can
-//! name it. Which rule applies and what the URL becomes is
+//! mirrors") as the kernel's `mirror::Rule`, and which of them routed a
+//! request, so a diagnostic can name it. The rules are those of the home's
+//! current generation (`deploy::machine_mirrors`). Which rule applies and what the URL becomes is
 //! `gripsack_kernel::mirror` (`MIR-1`, `MIR-2`); nothing here decides it
 //! again.
 
-use crate::deploy::{self, DeployError};
-use crate::port::FsRead;
+pub use crate::store::via::{Through, Via};
+
 use gripsack_kernel::mirror::{self, Rule};
-use std::fmt;
-use std::path::Path;
-
-/// The rule that routed a request: the upstream prefix and the mirror's.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Via {
-    pub from: String,
-    pub to: String,
-}
-
-impl fmt::Display for Via {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the mirror rule `\"{}\" = \"{}\"`", self.from, self.to)
-    }
-}
-
-/// `, asked through the mirror rule …` after a message, or nothing for a
-/// request no rule routed.
-#[derive(Debug, Clone, Copy)]
-pub struct Through<'a>(pub Option<&'a Via>);
-
-impl fmt::Display for Through<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self.0 {
-            Some(via) => write!(f, ", asked through {via}"),
-            None => Ok(()),
-        }
-    }
-}
 
 /// The kernel's rules from `(from, to)` pairs, as a generation records them
 /// and a home plan folds them.
@@ -67,25 +38,6 @@ pub fn via(rules: &[Rule], url: &str) -> Option<Via> {
 #[tauten::pure]
 pub fn routed(rules: &[Rule], url: &str) -> String {
     String::from_utf8(mirror::rewrite(rules, url.as_bytes())).unwrap_or_else(|_| url.to_owned())
-}
-
-/// The mirrors of this machine: those of the home's current generation, or
-/// of the generation a pending convergence goes to. None without a state
-/// directory or a generation. Read without writing anything.
-///
-/// # Errors
-///
-/// `E0509` when the state directory or the manifest cannot be read.
-pub fn machine<F: FsRead>(fs: &F, state: &Path) -> Result<Vec<Rule>, DeployError> {
-    Ok(match deploy::current(fs, state)? {
-        Some((_, generation)) => rules(
-            generation
-                .mirrors
-                .iter()
-                .map(|(from, to)| (from.as_str(), to.as_str())),
-        ),
-        None => Vec::new(),
-    })
 }
 
 #[cfg(test)]

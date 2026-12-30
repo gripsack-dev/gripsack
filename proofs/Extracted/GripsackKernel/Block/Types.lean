@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::block::LineKind]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 278:0-292:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 82:0-96:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.LineKind where
@@ -36,7 +36,7 @@ inductive block.LineKind where
 | Malformed : block.LineKind
 
 /-- [gripsack_kernel::block::Malformation]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 394:0-405:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 198:0-209:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.Malformation where
@@ -47,7 +47,7 @@ inductive block.Malformation where
 | Unclosed : block.Malformation
 
 /-- [gripsack_kernel::block::Newline]
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 574:0-577:1
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 378:0-381:1
     Visibility: public -/
 @[discriminant isize]
 inductive block.Newline where

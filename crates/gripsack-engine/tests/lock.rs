@@ -8,8 +8,8 @@
 mod support;
 
 use gripsack_engine::fetch::download::Fetch;
+use gripsack_engine::fetch::github::{ListError, Repository};
 use gripsack_engine::lock::driver::{Mode, Request};
-use gripsack_engine::lock::github::{ListError, Repository};
 use gripsack_engine::port::{
     Credentials, MemFs, MemNet, MemSpawn, Net, NetError, NetLimits, Status,
 };
@@ -1226,7 +1226,7 @@ fn prepare_in(
     Result<gripsack_engine::env::Prepared, gripsack_engine::env::EnvError>,
     String,
 ) {
-    use gripsack_engine::env::{SyncCaps, open_state, prepare};
+    use gripsack_engine::env::{Downloads, SyncCaps, open_state, prepare};
     use gripsack_engine::port::{MemLocks, MemSpool};
     use gripsack_manifest::resolve::{HostFacts, resolve};
     let state = open_state(fs, std::path::Path::new("/state")).unwrap();
@@ -1242,9 +1242,11 @@ fn prepare_in(
         network: &gripsack_engine::port::NetSettings::default(),
         state: &state,
         workspace: std::path::Path::new("/ws"),
-        mirrors: &[],
-        limits: gripsack_engine::fetch::limits::FetchLimits::default(),
-        time: std::time::Duration::from_secs(60),
+        downloads: Downloads {
+            mirrors: &[],
+            limits: gripsack_engine::fetch::limits::FetchLimits::default(),
+            time: std::time::Duration::from_secs(60),
+        },
     };
     let lock = read(lock);
     let manifest = support::env::manifest(manifest);

@@ -34,6 +34,7 @@ mod mem;
 mod net;
 mod spawn;
 mod spool;
+pub mod token;
 
 pub use clock::{Clock, MemClock};
 pub use errno::Errno;

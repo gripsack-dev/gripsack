@@ -11,8 +11,8 @@
 
 use super::prepare::{Prepared, TOOLS};
 use super::{EnvError, State, roots};
-use crate::gc::inventory::{RootFile, parse_root};
 use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
+use crate::state::roots::{RootFile, VIEWS, parse_root};
 use crate::store::Sha256;
 use crate::workspace;
 use gripsack_kernel::view::{Action, Observation, Ownership, Phase, decide};
@@ -20,10 +20,6 @@ use gripsack_manifest::resolve::DEFAULT;
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
-
-/// Subdirectory of `$GRIPSACK_HOME` holding per-(workspace, environment)
-/// atomic view pointers (`views/HASH -> ../envs/DIGEST/tools`).
-pub const VIEWS: &str = "views";
 
 /// Project-local directory holding Gripsack's managed tool view links.
 pub const PROJECT_DIR: &str = ".gripsack";
@@ -90,6 +86,7 @@ fn read_pointer<F: FsRead>(
 }
 
 /// Extract the `envs/DIGEST` digest if a pointer target looks like `.../envs/<HEX>/tools`.
+#[tauten::pure]
 fn digest_from_pointer(target: &Path) -> Option<Sha256> {
     let parent = target.parent()?;
     let leaf = target.file_name()?.to_str()?;

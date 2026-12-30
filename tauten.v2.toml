@@ -7,8 +7,8 @@
 # `gripsack-engine` + all `engine_*` sub-components, and `gripsack-cli`) are
 # locked to `effects = []`: zero ambient filesystem, network, process,
 # environment, clock, unsafe, or FFI effects. Dependencies flow strictly
-# inward along the ring table, and `gripsack_engine` sub-components quarantine
-# the intra-crate module cycle under a shrink-only ratchet (`tauten-modules-ratchet.toml`).
+# inward along the ring table and, inside `gripsack_engine`, along its
+# sub-components: no edge is ratcheted, so one against them is an error (D-0119).
 
 [components.gripsack_kernel]
 match = ["gripsack_kernel"]
@@ -270,7 +270,7 @@ types = [
 exempt_types = [
     "gripsack_engine::fetch::conda::prefix::LinkJson",
     "gripsack_engine::fetch::conda::relocate::PathsJson",
-    "gripsack_engine::lock::github::WireRelease",
+    "gripsack_engine::fetch::github::WireRelease",
     "gripsack_engine::update::Latest",
 ]
 
@@ -278,7 +278,6 @@ exempt_types = [
 cycle_warn_lines = 10000
 cycle_warn_share = 0.50
 require_component_coverage = true
-ratchet_file = "tauten-modules-ratchet.toml"
 
 [structure]
 max_cognitive_complexity = 30

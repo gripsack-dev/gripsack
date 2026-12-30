@@ -9,12 +9,11 @@
 
 use super::Caps;
 use crate::exit;
-use crate::output::Output;
+use crate::output::{Output, observing};
 use crate::render::{self, Palette};
 use gripsack_engine::env;
 use gripsack_engine::fetch::limits::FetchLimits;
-use gripsack_engine::fetch::mirrors;
-use gripsack_engine::lock::driver::{self, Line, Loaded, LockCaps, Mode, Outcome};
+use gripsack_engine::lock::driver::{self, DownloadPolicy, Line, Loaded, LockCaps, Mode, Outcome};
 use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Workspace};
@@ -250,7 +249,7 @@ pub(super) fn machine_mirrors<F: FsRead>(fs: &F, host: &Host) -> Result<Vec<Rule
     let Some(location) = state::location(host) else {
         return Ok(Vec::new());
     };
-    mirrors::machine(fs, &location).map_err(|error| {
+    gripsack_engine::deploy::machine_mirrors(fs, &location).map_err(|error| {
         if let gripsack_engine::deploy::DeployError::State(state) = &error
             && let Some(report) = super::marker_report(state)
         {
@@ -291,7 +290,7 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         }
         no_state(&error)
     })?;
-    out.observing(caps.clock, |progress, sources| {
+    observing(out, caps.clock, |progress, sources| {
         let lock_caps = LockCaps {
             progress,
             fs: caps.fs,
@@ -303,9 +302,11 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             host: caps.host,
             network: caps.network,
             state: &state,
-            mirrors,
-            limits: FetchLimits::default(),
-            time: REQUEST_TIME,
+            downloads: DownloadPolicy {
+                mirrors,
+                limits: FetchLimits::default(),
+                time: REQUEST_TIME,
+            },
         };
         driver::ensure(found, start, request, mode, &lock_caps, sources)
     })

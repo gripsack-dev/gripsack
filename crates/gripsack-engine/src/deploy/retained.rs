@@ -252,60 +252,98 @@ pub fn status_paths<F: FsRead>(
         let previous = super::read_generation(fs, &dir, from).map_err(io::Error::other)?;
         beside(fs, home, state, &previous, &mut out)?;
     }
-    let mut named = BTreeMap::new();
-    if let Some(commit::Pending::Capture {
-        from,
-        to,
-        work: Some(work),
-        ..
-    }) = &pending
-    {
-        let dir = fs.open_dir(&root, &Name::new("generations")?)?;
-        let mut work_list = vec![super::read_generation(fs, &dir, *to).map_err(io::Error::other)?];
-        if *from != 0 {
-            work_list.push(super::read_generation(fs, &dir, *from).map_err(io::Error::other)?);
+    let named = match &pending {
+        Some(commit::Pending::Capture {
+            from,
+            to,
+            work: Some(work),
+            ..
+        }) => {
+            let switch = Planning {
+                from: *from,
+                to: *to,
+                work,
+            };
+            planned_paths(fs, &dirs, &root, home, state, switch)?
         }
-        for generation in &work_list {
-            for slot in &generation.slots {
-                let Some(served) = slot.served() else {
-                    continue;
-                };
-                let place = Place::new(home, state, &slot.destination, &served)?;
-                let leaf = planned(work, *to, &slot.destination)?;
-                let (reached, parent) = match dirs.reach(fs, &place.parent) {
-                    Ok(Some(found)) => found,
-                    Ok(None) => continue,
-                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-                        named.insert(
-                            place.parent.join(leaf.as_path()),
-                            format!(
-                                "Cannot inspect working path beside {}; inspect by hand",
-                                slot.destination
-                            ),
-                        );
-                        continue;
-                    }
-                    Err(error) => return Err(error),
-                };
-                if present(fs, &reached, &leaf)? {
-                    named.insert(parent.join(leaf.as_path()), working_text(&slot.destination));
-                }
-            }
-        }
-    }
+        _ => BTreeMap::new(),
+    };
     for destination in out.values_mut() {
         *destination = format!("Unverified sibling beside {destination}; inspect by hand");
     }
     out.extend(named);
-    let mut captured = Vec::new();
-    let receipts = match fs.open_dir(&root, &Name::new(DIRECTORY)?) {
-        Ok(dir) => dir,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Ok(StatusPaths {
-                other: out,
-                captured,
-            });
+    let captured = receipt_paths(fs, &dirs, &root, &mut out)?;
+    Ok(StatusPaths {
+        other: out,
+        captured,
+    })
+}
+
+/// The pending switch whose working names were planned.
+struct Planning<'a> {
+    from: u64,
+    to: u64,
+    work: &'a str,
+}
+
+/// The planned working names that stand beside a destination of either
+/// generation of the pending switch.
+fn planned_paths<F: FsRead>(
+    fs: &F,
+    dirs: &Directories<F::Dir>,
+    root: &F::Dir,
+    home: &Path,
+    state: &Path,
+    switch: Planning<'_>,
+) -> io::Result<BTreeMap<PathBuf, String>> {
+    let Planning { from, to, work } = switch;
+    let mut named = BTreeMap::new();
+    let dir = fs.open_dir(root, &Name::new("generations")?)?;
+    let mut work_list = vec![super::read_generation(fs, &dir, to).map_err(io::Error::other)?];
+    if from != 0 {
+        work_list.push(super::read_generation(fs, &dir, from).map_err(io::Error::other)?);
+    }
+    for generation in &work_list {
+        for slot in &generation.slots {
+            let Some(served) = slot.served() else {
+                continue;
+            };
+            let place = Place::new(home, state, &slot.destination, &served)?;
+            let leaf = planned(work, to, &slot.destination)?;
+            let (reached, parent) = match dirs.reach(fs, &place.parent) {
+                Ok(Some(found)) => found,
+                Ok(None) => continue,
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                    named.insert(
+                        place.parent.join(leaf.as_path()),
+                        format!(
+                            "Cannot inspect working path beside {}; inspect by hand",
+                            slot.destination
+                        ),
+                    );
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
+            if present(fs, &reached, &leaf)? {
+                named.insert(parent.join(leaf.as_path()), working_text(&slot.destination));
+            }
         }
+    }
+    Ok(named)
+}
+
+/// Add what each receipt names to `out`, returning the completed takeovers.
+fn receipt_paths<F: FsRead>(
+    fs: &F,
+    dirs: &Directories<F::Dir>,
+    root: &F::Dir,
+    out: &mut BTreeMap<PathBuf, String>,
+) -> io::Result<Vec<Captured>> {
+    let mut captured = Vec::new();
+    let receipts = match fs.open_dir(root, &Name::new(DIRECTORY)?) {
+        Ok(dir) => dir,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(captured),
         Err(error) => return Err(error),
     };
     for name in fs.read_dir(&receipts)? {
@@ -314,23 +352,7 @@ pub fn status_paths<F: FsRead>(
         }
         match read(fs, &receipts, &name)? {
             Some(Receipt::Work { destination, aside }) => {
-                let parent = aside.parent().ok_or(io::ErrorKind::InvalidData)?;
-                let leaf = Name::new(aside.file_name().ok_or(io::ErrorKind::InvalidData)?)?;
-                match dirs.reach(fs, parent) {
-                    Ok(Some((dir, _))) if present(fs, &dir, &leaf)? => {
-                        out.insert(aside, working_text(&destination));
-                    }
-                    Ok(_) => (),
-                    Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-                        out.insert(
-                            aside,
-                            format!(
-                                "Cannot inspect working path beside {destination}; inspect by hand"
-                            ),
-                        );
-                    }
-                    Err(error) => return Err(error),
-                }
+                work_path(fs, dirs, &destination, aside, out)?;
             }
             Some(Receipt::Planned {
                 source,
@@ -356,10 +378,33 @@ pub fn status_paths<F: FsRead>(
             None => (),
         }
     }
-    Ok(StatusPaths {
-        other: out,
-        captured,
-    })
+    Ok(captured)
+}
+
+/// A working slot's receipt names its path while something stands there.
+fn work_path<F: FsRead>(
+    fs: &F,
+    dirs: &Directories<F::Dir>,
+    destination: &str,
+    aside: PathBuf,
+    out: &mut BTreeMap<PathBuf, String>,
+) -> io::Result<()> {
+    let parent = aside.parent().ok_or(io::ErrorKind::InvalidData)?;
+    let leaf = Name::new(aside.file_name().ok_or(io::ErrorKind::InvalidData)?)?;
+    match dirs.reach(fs, parent) {
+        Ok(Some((dir, _))) if present(fs, &dir, &leaf)? => {
+            out.insert(aside, working_text(destination));
+        }
+        Ok(_) => (),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            out.insert(
+                aside,
+                format!("Cannot inspect working path beside {destination}; inspect by hand"),
+            );
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
 }
 
 fn working_text(destination: &str) -> String {

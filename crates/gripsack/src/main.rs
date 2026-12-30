@@ -9,7 +9,7 @@
 
 use clap::Parser;
 use gripsack_cli::cli::Cli;
-use gripsack_cli::commands::{Caps, StateLocks};
+use gripsack_cli::commands::{Caps, Installation, StateLocks};
 use gripsack_cli::exit;
 use gripsack_cli::output::{Output, Terminal};
 use gripsack_engine::fetch::conda::helper::HelperProcess;
@@ -138,9 +138,11 @@ fn main() -> ExitCode {
             .as_ref()
             .map(|(locks, roots)| StateLocks { locks, roots }),
         clock: &MonotonicClock::from_cap(authority.clocks().monotonic),
-        locks_at: &|dir: &Path| FlockLocks::new(&tree, dir),
-        exe: exe.as_deref(),
-        probe: &RealSpawn::new(authority.processes(), probe()),
+        installation: Installation {
+            locks_at: &|dir: &Path| FlockLocks::new(&tree, dir),
+            exe: exe.as_deref(),
+            probe: &RealSpawn::new(authority.processes(), probe()),
+        },
     };
     gripsack_cli::commands::dispatch(cli, &caps, &mut out)
 }

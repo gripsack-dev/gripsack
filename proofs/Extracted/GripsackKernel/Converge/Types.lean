@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::converge::Slot]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 40:0-45:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 46:0-51:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.Slot where
@@ -29,7 +29,7 @@ inductive converge.Slot where
 | Fresh : converge.Slot
 
 /-- [gripsack_kernel::converge::Cut]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 71:0-76:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 77:0-82:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.Cut where
@@ -37,7 +37,7 @@ inductive converge.Cut where
 | Remove : converge.Cut
 
 /-- [gripsack_kernel::converge::Note]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 79:0-88:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 85:0-94:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.Note where
@@ -47,7 +47,7 @@ inductive converge.Note where
 | Displaced : converge.Note
 
 /-- [gripsack_kernel::converge::End]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 91:0-98:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 97:0-104:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.End where
@@ -56,7 +56,7 @@ inductive converge.End where
 | Refused : converge.End
 
 /-- [gripsack_kernel::converge::Then]
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 174:0-179:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 180:0-185:1
     Visibility: public -/
 @[discriminant isize]
 inductive converge.Then where

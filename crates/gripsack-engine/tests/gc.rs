@@ -732,8 +732,8 @@ fn space_reporting_distinguishes_logical_and_reclaimable_bytes() {
 #[test]
 fn launcher_pins_its_inputs() {
     use gripsack_engine::deploy::generation::{FORMAT, Generation, Mode, Slot};
-    use gripsack_engine::env::launcher::materialize;
     use gripsack_engine::port::FsRead;
+    use gripsack_engine::store::launcher::materialize;
     use gripsack_engine::store::object;
     use gripsack_manifest::lock::{
         Lock, LockedLaunch, LockedLaunchArg, LockedLaunchProgram, LockedTool, Platform,

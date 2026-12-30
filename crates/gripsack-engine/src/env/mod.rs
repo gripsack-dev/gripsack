@@ -1,6 +1,6 @@
 //! Spec: docs/spec/env.md
 //!
-//! Environments: [`prepare`] brings an environment's objects into the store
+//! Environments: [`prepare()`] brings an environment's objects into the store
 //! and builds its `envs/DIGEST`, [`roots`] pins it for one process,
 //! [`launch`] says what is started and starts it. [`sync`] and [`run`] are
 //! the launch protocol of docs/spec/env.md, in the order `models/Launch.tla`
@@ -8,24 +8,26 @@
 //! release the store lock; `exec`.
 pub mod activate;
 pub mod launch;
-pub mod launcher;
 pub mod prepare;
 pub mod roots;
+mod vars;
 pub mod view;
 
 pub use launch::{Command, Place, launch_plan};
 pub use prepare::{Prepared, prepare};
 pub use roots::ProcessRoot;
 
+pub use crate::state::home::State;
+pub use crate::store::STORE_LOCK;
+
+use crate::fetch::checkout::GitRunError;
 use crate::fetch::conda::helper::HelperProcess;
 use crate::fetch::conda::tool::CondaError;
 use crate::fetch::limits::FetchLimits;
 use crate::fetch::mirrors::{Through, Via};
-use crate::lock::git::GitRunError;
-use crate::port::{
-    Fs, FsRead, Host, Locks, Name, Net, NetSettings, ObjectKind, Permissions, Spawn, Spool,
-};
-use crate::store::{self, Home, StoreError};
+use crate::port::{Fs, FsRead, Host, Locks, Name, Net, NetSettings, Spawn, Spool};
+use crate::state::{self, home::OpenError};
+use crate::store::StoreError;
 use crate::workspace::reach;
 use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::lock::Lock;
@@ -34,10 +36,6 @@ use std::convert::Infallible;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-
-/// The third lock of "Locks and concurrency": shared by whoever reads the
-/// store, exclusive for the delete phase of `gc`.
-pub const STORE_LOCK: &str = "store";
 
 /// Why an environment was not prepared or its command not started.
 /// [`EnvError::code`] is the diagnostic's code in docs/spec/cli.md.
@@ -142,6 +140,15 @@ impl From<crate::port::InvalidName> for EnvError {
     }
 }
 
+impl From<OpenError> for EnvError {
+    fn from(error: OpenError) -> Self {
+        match error {
+            OpenError::State(error) => Self::State(error),
+            OpenError::Io(error) => Self::Io(error),
+        }
+    }
+}
+
 impl EnvError {
     /// The code of the diagnostic, when the failure has one.
     pub fn code(&self) -> Option<&'static str> {
@@ -159,141 +166,13 @@ impl EnvError {
     }
 }
 
-/// The state directory, opened for environments: the store, `envs/` and
-/// `roots/processes/`, pinned, and the path the links of an environment
-/// resolve through. `locks/` is made and checked with them, so the adapter
-/// that locks its files finds a directory only its owner opens.
-#[derive(Debug)]
-pub struct State<D> {
-    path: PathBuf,
-    home: Home<D>,
-    envs: D,
-    roots: D,
-    projects: D,
-}
-
-impl<D> State<D> {
-    /// The directory's path from the root, without a link in it.
-    pub fn path(&self) -> &Path {
-        &self.path
-    }
-
-    /// Its `store/`, `private/` and `staging/`.
-    pub fn home(&self) -> &Home<D> {
-        &self.home
-    }
-
-    /// `envs/`: one directory per prepared environment.
-    pub fn envs(&self) -> &D {
-        &self.envs
-    }
-
-    /// `roots/processes/`: one file per launched process.
-    pub fn roots(&self) -> &D {
-        &self.roots
-    }
-
-    /// `roots/projects/`: one file per workspace that prepared an
-    /// environment.
-    pub fn projects(&self) -> &D {
-        &self.projects
-    }
-}
-
-/// The directory `path`, made with its parents when it is missing, and its
-/// path without a link in it.
-fn ensure_dir<F: Fs>(fs: &F, path: &Path) -> io::Result<(F::Dir, PathBuf)> {
-    match reach(fs, path) {
-        Ok(mut reached) => {
-            let resolved = reached.path();
-            let dir = reached.dirs.pop().ok_or(io::ErrorKind::NotFound)?;
-            Ok((dir, resolved))
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-                return Err(error);
-            };
-            let (parent, resolved) = ensure_dir(fs, parent)?;
-            let name = Name::new(name)?;
-            match fs.create_dir(&parent, &name, Permissions::new(0o755)) {
-                Ok(()) => fs.sync_dir(&parent)?,
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(error) => return Err(error),
-            }
-            Ok((fs.open_dir(&parent, &name)?, resolved.join(name.as_path())))
-        }
-        Err(error) => Err(error),
-    }
-}
-
-/// More links than any real path has: a cycle.
-const LINKS: usize = 40;
-
-/// The directory that will hold the state directory, made when missing, its
-/// path without a link in it, and the state directory's name in it. A
-/// location that is a link, also to a directory that does not exist yet, is
-/// the directory the link names.
-fn state_place<F: Fs>(fs: &F, location: &Path) -> io::Result<(F::Dir, PathBuf, Name)> {
-    let mut location = location.to_path_buf();
-    for _ in 0..LINKS {
-        let (Some(parent), Some(name)) = (location.parent(), location.file_name()) else {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "the state directory cannot be the root of the filesystem",
-            ));
-        };
-        let (dir, resolved) = ensure_dir(fs, parent)?;
-        let name = Name::new(name)?;
-        match fs.metadata(&dir, &name) {
-            Ok(found) if found.kind == ObjectKind::Symlink => {
-                location = resolved.join(fs.read_link(&dir, &name)?);
-            }
-            Ok(_) => return Ok((dir, resolved, name)),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Ok((dir, resolved, name));
-            }
-            Err(error) => return Err(error),
-        }
-    }
-    Err(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "too many links to follow",
-    ))
-}
-
-/// Open the state directory at `location` (`state::location`), making it and
-/// what environments keep in it when they are missing.
+/// [`state::home::open`], with the failure an environment reports.
 ///
 /// # Errors
 ///
-/// [`EnvError::State`] when group or others can write the directory, its
-/// `store/` or its `generations/`, or have any bit on one of its private
-/// directories (`E0509`); [`EnvError::Io`] when it cannot be reached or made.
+/// [`EnvError::State`] and [`EnvError::Io`], as the two of [`OpenError`].
 pub fn open_state<F: Fs>(fs: &F, location: &Path) -> Result<State<F::Dir>, EnvError> {
-    let (parent, resolved, name) = state_place(fs, location)?;
-    let path = resolved.join(name.as_path());
-    // `E0509` names the directory by its path, so its help is the `chmod`.
-    let home = store::open_home(fs, &parent, &name)
-        .map_err(|error| EnvError::State(error.under(&path)))?;
-    let dir = fs.open_dir(&parent, &name)?;
-    let private = |parent: &F::Dir, holder: &Path, name: &str| {
-        store::private_dir(fs, parent, &Name::new(name)?)
-            .map_err(|error| EnvError::State(error.under(holder)))
-    };
-    // A lock another user can open can be held against `apply` and `gc`
-    // for ever.
-    private(&dir, &path, "locks")?;
-    let envs = private(&dir, &path, "envs")?;
-    let roots = private(&dir, &path, "roots")?;
-    let projects = private(&roots, &path.join("roots"), "projects")?;
-    let roots = private(&roots, &path.join("roots"), "processes")?;
-    Ok(State {
-        path,
-        home,
-        envs,
-        roots,
-        projects,
-    })
+    Ok(state::home::open(fs, location)?)
 }
 
 /// What `resolve` is told about this machine: its glibc, and which of the
@@ -369,6 +248,20 @@ fn host_facts_filtered<'a, F: FsRead>(
     }
 }
 
+/// How an object the store lacks is downloaded: through which mirrors,
+/// within which bounds and in how much time.
+#[derive(Debug, Clone, Copy)]
+pub struct Downloads<'a> {
+    /// The download mirrors a missing object is fetched through: the
+    /// current generation's, or for `apply` those of the environment it
+    /// applies (docs/spec/store.md, "Download mirrors").
+    pub mirrors: &'a [Rule],
+    /// The bounds of one download and of what it unpacks to.
+    pub limits: FetchLimits,
+    /// The time one download may take, retries included.
+    pub time: Duration,
+}
+
 /// What `sync` may use: the ports, the opened state directory, the locks of
 /// `locks/`, the bounds of one download, and where the workspace is.
 #[derive(Debug)]
@@ -396,14 +289,8 @@ pub struct SyncCaps<'a, F: Fs, N, P, L, S> {
     /// The workspace's directory, without a link in it: a `path:` tool's
     /// tree is below it.
     pub workspace: &'a Path,
-    /// The download mirrors a missing object is fetched through: the
-    /// current generation's, or for `apply` those of the environment it
-    /// applies (docs/spec/store.md, "Download mirrors").
-    pub mirrors: &'a [Rule],
-    /// The bounds of one download and of what it unpacks to.
-    pub limits: FetchLimits,
-    /// The time one download may take, retries included.
-    pub time: Duration,
+    /// How an object the store lacks is downloaded.
+    pub downloads: Downloads<'a>,
 }
 
 /// What `run` and `shell` may use beyond `sync`: the locks whose files are
@@ -425,7 +312,7 @@ fn store_lock() -> io::Result<Name> {
 ///
 /// # Errors
 ///
-/// What [`prepare`] refuses, and [`EnvError::Io`] when the store lock cannot
+/// What [`prepare()`] refuses, and [`EnvError::Io`] when the store lock cannot
 /// be taken.
 pub fn sync<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(
     env: &ResolvedEnv,
@@ -449,7 +336,7 @@ pub fn sync<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(
 ///
 /// # Errors
 ///
-/// What [`prepare`] refuses; [`EnvError::Io`] when a lock cannot be taken or
+/// What [`prepare()`] refuses; [`EnvError::Io`] when a lock cannot be taken or
 /// the root cannot be written; [`EnvError::CommandNotFound`] and
 /// [`EnvError::Exec`] when `exec` fails.
 pub fn run<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(

@@ -121,6 +121,7 @@ fn one(channels: &[String], package: &SolvedPackage) -> Result<LockedPackage, Re
 /// upstream URLs of the tool's channels in the order the solve was asked
 /// with (the request carried their mirrored forms; the lock never does), and
 /// `asked` is the tool's own package, which a solve must contain.
+#[tauten::pure]
 pub fn locked(
     channels: &[String],
     solved: &[SolvedPackage],

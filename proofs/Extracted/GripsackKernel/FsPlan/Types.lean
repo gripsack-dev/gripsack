@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::fs_plan::Op]
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 24:0-94:1
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 32:0-102:1
     Visibility: public -/
 @[discriminant isize]
 inductive fs_plan.Op where
@@ -41,7 +41,7 @@ inductive fs_plan.Op where
 | RemoveTree : Std.U16 → Std.U16 → fs_plan.Op
 
 /-- [gripsack_kernel::fs_plan::WellFormedError]
-    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 97:0-107:1
+    Source: 'crates/gripsack-kernel/src/fs_plan.rs', lines 105:0-115:1
     Visibility: public -/
 @[discriminant isize]
 inductive fs_plan.WellFormedError where

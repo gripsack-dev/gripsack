@@ -374,15 +374,15 @@ theorem ordered_ok (blocks : Slice block.Block) (len : Usize)
     simp [OrderedFrom]
 
 theorem matches_at_ok (text key : Slice U8) (at' : Usize)
-    (h : block.matches_at text at' key = ok true) :
+    (h : block.words.matches_at text at' key = ok true) :
     ∀ j, j < key.length → text.val[at'.val + j]? = key.val[j]? := by
-  unfold block.matches_at block.matches_at_loop at h
+  unfold block.words.matches_at block.words.matches_at_loop at h
   refine loop_ok (fun j : Usize => key.length - j.val)
     (fun j : Usize => ∀ j', j' < j.val → text.val[at'.val + j']? = key.val[j']?)
     (fun r : Bool => r = true → ∀ j, j < key.length → text.val[at'.val + j]? = key.val[j]?)
     _ ?_ 0#usize true (by simp) h rfl
   intro j r hinv hr
-  unfold block.matches_at_loop.body at hr
+  unfold block.words.matches_at_loop.body at hr
   dsimp only at hr
   by_cases hlt : j < key.len
   · simp only [hlt, ↓reduceIte, bind_eq_ok] at hr
@@ -459,7 +459,7 @@ theorem ok_false_ne_true : (ok false : Result Bool) ≠ ok true := by simp
 /-- A vector whose bytes `matches_at` from 0 against an equally long slice. -/
 theorem matches_whole {v : alloc.vec.Vec U8} {s : Slice U8}
     (hlen : alloc.vec.Vec.len v = Slice.len s)
-    (h : block.matches_at (alloc.vec.Vec.deref v) 0#usize s = ok true) : v.val = s.val := by
+    (h : block.words.matches_at (alloc.vec.Vec.deref v) 0#usize s = ok true) : v.val = s.val := by
   have hm := matches_at_ok _ _ _ h
   have hl : v.val.length = s.val.length := by
     have := congrArg UScalar.val hlen; simpa using this

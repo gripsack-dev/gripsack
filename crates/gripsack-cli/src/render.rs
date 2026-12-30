@@ -116,6 +116,7 @@ fn snippet<'a>(
 /// the source line with the span underlined and each label under its own
 /// place, the `= note:` lines and the `= help:` line. A diagnostic without
 /// a place is its headline, notes and help.
+#[tauten::pure]
 pub fn text(diagnostic: &Diagnostic, sources: &Sources, palette: Palette) -> String {
     let level = match diagnostic.severity() {
         Severity::Error => Level::ERROR,
@@ -151,6 +152,7 @@ pub fn json(diagnostics: &[Diagnostic], sources: &Sources) -> String {
 
 /// The one JSON object of `--json`: the diagnostics, then the command's
 /// result, each member a key and its value, already JSON.
+#[tauten::pure]
 pub fn json_with(
     diagnostics: &[Diagnostic],
     sources: &Sources,
@@ -208,6 +210,7 @@ pub fn json_with(
 }
 
 /// A JSON string.
+#[tauten::pure]
 pub fn quoted(text: &str) -> String {
     let mut out = String::from("\"");
     for character in text.chars() {

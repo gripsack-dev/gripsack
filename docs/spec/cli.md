@@ -6,7 +6,7 @@
 
 ## Code
 
-`gripsack-kernel`: `discover.rs`. `gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `commands/self_update.rs` (`update::self_update` over the ports of `Caps`), `output.rs` (`Output`, the only place a command writes), `render.rs` (diagnostics as text and JSON), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else). `gripsack-engine`: `progress.rs` (observations of tool work), `update.rs` and `update/tests.rs`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
+`gripsack-kernel`: `discover.rs`. `gripsack-cli`: `lib.rs`, `cli.rs` (clap types only), `commands/mod.rs` (one function per command; a command that outgrows it becomes `commands/NAME.rs`), `commands/self_update.rs` (`update::self_update` over the ports of `Caps`), `output.rs` (`Output`, the only place a command writes), `output/observe.rs` (the progress of tool work as lines while it happens), `render.rs` (diagnostics as text and JSON), `exit.rs`. `gripsack`: `main.rs` (builds the adapters, nothing else). `gripsack-engine`: `progress.rs` (observations of tool work), `update.rs` and `update/`, `workspace.rs` (discovery). `gripsack-manifest`: `diag.rs` (`Code`, `Span`, `Diagnostic`, `Report`, `Sources`).
 
 ## Interface
 
@@ -53,9 +53,9 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `plan` | home | `home_plan`, `stage::preview_plan`, `PreviewPlan::preview` (observes and decides; performs nothing; explains every new generation, `#793`). With `--rollback [N]`, `stage::preview_rollback` previews a retained generation without opening the workspace (`#794`). With `--check`, exits 1 unless `apply` would do nothing | — | lifecycle shared |
 | `apply` | home | `recover`, `stage`, `commit`, `converge` | `Fs`, `Net`, `Spawn`, `Clock` | workspace, lifecycle, store shared |
 | `rollback` | home | `recover`, `rollback`, `converge` | `Fs`, `Spawn` | lifecycle |
-| `generations`, `status` | home | `state::read` or `state::status` respectively; `status` also `lock::driver::pending` and `PreviewPlan::preview` | — | lifecycle shared |
+| `generations`, `status` | home | `overview::read` or `overview::status` respectively; `status` also `lock::driver::pending` and `PreviewPlan::preview` | — | lifecycle shared |
 | `gc` | — | `gc::collect`; `gc::preview` with `--dry-run` | `Fs` | lifecycle, store |
-| `doctor` | — | `store::verify::verify`; with `--repair`, `store::verify::repair`: `gc`-style removal of corrupt objects | `Fs` with `--repair` | lifecycle, store; shared without `--repair` |
+| `doctor` | — | `gc::verify::verify`; with `--repair`, `gc::verify::repair`: `gc`-style removal of corrupt objects | `Fs` with `--repair` | lifecycle, store; shared without `--repair` |
 | `self-update` | — | `update::self_update`, `update::replace_binary` | `Fs`, `Net`, `Spawn`, `Clock`, `Locks` | its own, beside the binary |
 | `add`, `remove` | project or home | `author::add`, `author::remove` ([authoring.md](authoring.md)) | `Fs`, `Net`, `Spawn` | workspace, store shared |
 | `adopt` | home | `author::adopt` ([authoring.md](authoring.md)) | `Fs` (workspace only; `FsRead` on `$HOME` and state) | workspace, lifecycle shared |

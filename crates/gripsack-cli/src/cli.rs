@@ -239,7 +239,9 @@ pub enum Command {
         #[command(flatten)]
         env: EnvArg,
         /// Shell syntax to emit: sh (POSIX) or fish
-        #[arg(long, value_enum, default_value_t = EnvShell::Sh, value_name = "SHELL")]
+        // The default as text: `default_value_t` makes the derive unwrap the
+        // value's name at run time.
+        #[arg(long, value_enum, default_value = "sh", value_name = "SHELL")]
         shell: EnvShell,
         /// Write the environment and its commands as one JSON object to stdout
         #[arg(long)]

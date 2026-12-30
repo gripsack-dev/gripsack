@@ -123,6 +123,7 @@ impl Slot {
 
 /// `bin/NAME` for a command, `home/P` for `~/P`, `root/P` for `/P`. A
 /// command in a command directory is not a `command` slot (#610).
+#[tauten::pure]
 pub fn served(destination: &str, command: bool) -> Option<String> {
     if command {
         let name = destination.rsplit('/').next()?;

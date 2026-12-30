@@ -119,10 +119,10 @@ theorem step_clears_after_sync (s : converge.Converge) (e : converge.Event) :
       Plain r ⦄ := by
     intro s turn t ev
     converge_walk [converge.kept] using [Plain, Ordered, Current]
-  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.finish s ev ⦃ r =>
+  have finish_ : ∀ (s : converge.Converge) (ev : converge.Event), converge.ending.finish s ev ⦃ r =>
       Ordered s ev r ⦄ := by
     intro s ev
-    converge_walk [converge.finish] using [Plain, Ordered, Current]
+    converge_walk [converge.ending.finish] using [Plain, Ordered, Current]
   have visit_ : ∀ (s : converge.Converge) (turn : converge.Turn) (ev : converge.Event),
       converge.visit s turn ev ⦃ r =>
       Ordered s ev r ⦄ := by

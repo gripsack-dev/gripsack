@@ -15,10 +15,10 @@ pub fn exercise(input: &[u8]) {
         let _ = elf::glibc_need(&metadata);
         let _ = elf::facts(&metadata);
         let origin = Path::new("/origin");
-        check_origin_confined(&metadata.rpaths, origin);
-        check_origin_confined(&metadata.runpaths, origin);
-        let _ = elf::origin_paths(&metadata.rpaths, origin, true);
-        let _ = elf::origin_paths(&metadata.runpaths, origin, true);
+        check_origin_confined(&metadata.search_paths.rpaths, origin);
+        check_origin_confined(&metadata.search_paths.runpaths, origin);
+        let _ = elf::origin_paths(&metadata.search_paths.rpaths, origin, true);
+        let _ = elf::origin_paths(&metadata.search_paths.runpaths, origin, true);
     }
 
     // Exercise `origin_paths` directly on raw NUL-delimited byte chunks as well.

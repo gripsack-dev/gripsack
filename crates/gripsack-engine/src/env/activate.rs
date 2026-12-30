@@ -6,11 +6,10 @@
 //! fetches, runs a child process, or creates a root.
 
 use super::launch::{GRIP_ENV, GRIPSACK_ENV_ID, GRIPSACK_ROOT, GRIPSACK_SHELL, Place, shell_label};
-use super::prepare::{
-    BIN, ENV_SH, ResolvedVar, fish_quoted, format_resolved, resolve_env_vars, sh_quoted,
-    working_trees,
-};
+use super::prepare::{BIN, working_trees};
+use super::vars::resolve_env_vars;
 use crate::port::{FsRead, Host, Name, ObjectKind};
+use crate::session::{ENV_SH, ResolvedVar, fish_quoted, format_resolved, sh_quoted};
 use crate::workspace::reach;
 use gripsack_manifest::model::Manifest;
 use gripsack_manifest::names::{Destination, EnvName};
@@ -119,6 +118,7 @@ pub fn is_prepared<F: FsRead>(fs: &F, state: &Path, digest: EnvDigest) -> bool {
 
 /// Pure constructor for an [`Activation`] value from resolved data and
 /// whether `envs/DIGEST` was observed prepared (`ENV-7`).
+#[tauten::pure]
 pub fn activation(
     env: &ResolvedEnv,
     place: &Place<'_>,
@@ -179,6 +179,7 @@ fn resolve_destination(dest: &Destination, home: Option<&Path>) -> Option<PathBu
 /// Pure matcher for `[environments.NAME] activate_in` (`#326`): finds the
 /// home environment whose `activate_in` directory is the longest path prefix
 /// of `target_dir` (exact match or ancestor).
+#[tauten::pure]
 pub fn match_activate_in(
     manifest: &Manifest,
     home: Option<&Path>,
@@ -221,6 +222,7 @@ fn format_value(value: &ResolvedVar, quoted: fn(&str) -> String) -> String {
 /// Pure renderer for `grip env [--shell sh|fish]` (`ENV-7`): exports all
 /// manifest `[env]` variables, prepends `envs/DIGEST/bin` to `PATH`, and sets
 /// `GRIP_ENV`, `GRIPSACK_SHELL`, `GRIPSACK_ROOT`, and `GRIPSACK_ENV_ID`.
+#[tauten::pure]
 pub fn render_env(act: &Activation, shell: Shell) -> String {
     let mut out = String::new();
     let bin = act.bin.to_string_lossy();
@@ -284,6 +286,7 @@ pub fn render_env(act: &Activation, shell: Shell) -> String {
 /// transitions (`_gripsack_restore`, `_gripsack_set`, `_gripsack_prepend_path`,
 /// `_GRIPSACK_ACTIVE_KEY`) so leaving a directory restores `PATH` and every
 /// variable to its exact prior value or unset state.
+#[tauten::pure]
 pub fn render_hook_switch(
     act: Option<&Activation>,
     active_key: Option<&str>,
@@ -385,6 +388,7 @@ pub fn render_hook_switch(
 /// 3. Installs a directory-change hook that activates prepared project or
 ///    `activate_in` environments and restores previous `PATH` and variables
 ///    exactly on leaving.
+#[tauten::pure]
 pub fn render_hook_init(shell: HookShell, host: &Host) -> String {
     let _ = host;
     match shell {

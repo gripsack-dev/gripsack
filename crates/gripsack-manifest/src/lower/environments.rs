@@ -156,56 +156,9 @@ fn extends(l: &mut Lower, written: &Written) {
                 );
             } else {
                 match written.get(layer_name) {
-                    None => {
-                        let known: Vec<_> = written
-                            .keys()
-                            .filter(|name| *name != environment)
-                            .map(|name| format!("`{name}`"))
-                            .collect();
-                        let suggestion = crate::diag::did_you_mean(
-                            layer_name,
-                            written
-                                .keys()
-                                .filter(|name| *name != environment)
-                                .map(String::as_str),
-                        );
-                        let mut diagnostic = Diagnostic::new(
-                            Code::UnknownEnvironment,
-                            format!("`extends` of `{environment}` names `{layer_name}`, which is not an environment of this file"),
-                        )
-                        .at(layer.span);
-                        if let Some(env_name) = suggestion {
-                            diagnostic = diagnostic.help(format!("did you mean `{env_name}`?"));
-                        }
-                        l.report(if known.is_empty() {
-                            diagnostic.note("this file has no other environment")
-                        } else {
-                            diagnostic
-                                .note(format!("the other environments are {}", known.join(", ")))
-                        });
-                    }
+                    None => l.report(unknown_layer(environment, layer, written)),
                     Some((declared, Some(inner))) => {
-                        let mut flat: Vec<String> = Vec::new();
-                        for name in inner
-                            .iter()
-                            .map(|name| name.value.as_str())
-                            .chain([layer_name])
-                        {
-                            let quoted = format!("\"{name}\"");
-                            if !flat.contains(&quoted) {
-                                flat.push(quoted);
-                            }
-                        }
-                        l.report(
-                            refuse(format!(
-                                "`{environment}` extends `{layer_name}`, which has an `extends` of its own"
-                            ))
-                            .label(*declared, "this environment extends others")
-                            .help(format!(
-                                "list its layers here instead of \"{layer_name}\": {}",
-                                flat.join(", ")
-                            )),
-                        );
+                        l.report(nested_extends(environment, layer, *declared, inner));
                     }
                     Some((_, None)) => {}
                 }
@@ -213,4 +166,61 @@ fn extends(l: &mut Lower, written: &Written) {
             seen.push(layer);
         }
     }
+}
+
+/// An `extends` entry that names no environment of the file.
+fn unknown_layer(environment: &str, layer: &Spanned<EnvName>, written: &Written) -> Diagnostic {
+    let layer_name = layer.value.as_str();
+    let others = || {
+        written
+            .keys()
+            .filter(|name| *name != environment)
+            .map(String::as_str)
+    };
+    let known: Vec<_> = others().map(|name| format!("`{name}`")).collect();
+    let suggestion = crate::diag::did_you_mean(layer_name, others());
+    let mut diagnostic = Diagnostic::new(
+        Code::UnknownEnvironment,
+        format!("`extends` of `{environment}` names `{layer_name}`, which is not an environment of this file"),
+    )
+    .at(layer.span);
+    if let Some(env_name) = suggestion {
+        diagnostic = diagnostic.help(format!("did you mean `{env_name}`?"));
+    }
+    if known.is_empty() {
+        diagnostic.note("this file has no other environment")
+    } else {
+        diagnostic.note(format!("the other environments are {}", known.join(", ")))
+    }
+}
+
+/// An `extends` entry that names an environment with an `extends` of its own.
+fn nested_extends(
+    environment: &str,
+    layer: &Spanned<EnvName>,
+    declared: Span,
+    inner: &[Spanned<EnvName>],
+) -> Diagnostic {
+    let layer_name = layer.value.as_str();
+    let mut flat: Vec<String> = Vec::new();
+    for name in inner
+        .iter()
+        .map(|name| name.value.as_str())
+        .chain([layer_name])
+    {
+        let quoted = format!("\"{name}\"");
+        if !flat.contains(&quoted) {
+            flat.push(quoted);
+        }
+    }
+    Diagnostic::new(
+        Code::InvalidExtends,
+        format!("`{environment}` extends `{layer_name}`, which has an `extends` of its own"),
+    )
+    .at(layer.span)
+    .label(declared, "this environment extends others")
+    .help(format!(
+        "list its layers here instead of \"{layer_name}\": {}",
+        flat.join(", ")
+    ))
 }

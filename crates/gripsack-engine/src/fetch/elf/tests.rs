@@ -96,8 +96,11 @@ fn dynamic_elf_reports_loader_and_needed_libraries() {
     bytes.extend_from_slice(b"/lib64/ld-linux-x86-64.so.2\0");
     let metadata = classify_bytes(&bytes).unwrap();
     assert_eq!(metadata.needed_libraries, vec![OsString::from("libc.so.6")]);
-    assert_eq!(metadata.rpaths, vec![OsString::from("/opt/lib")]);
-    assert!(metadata.runpaths.is_empty());
+    assert_eq!(
+        metadata.search_paths.rpaths,
+        vec![OsString::from("/opt/lib")]
+    );
+    assert!(metadata.search_paths.runpaths.is_empty());
     let Some(Interpreter::Loader(loader)) = &metadata.interpreter else {
         panic!("expected loader: {:?}", metadata.interpreter);
     };
@@ -236,7 +239,7 @@ mod judgement {
     #[test]
     fn a_static_image_has_no_abi_and_inert_path_tags() {
         let mut metadata = program();
-        metadata.runpaths = vec![OsString::from("/evil")];
+        metadata.search_paths.runpaths = vec![OsString::from("/evil")];
         let facts = facts(&metadata).unwrap();
         assert_eq!(facts.abi, None);
         assert!(facts.runpaths.is_empty());
@@ -275,7 +278,7 @@ mod judgement {
         audit.elf_loader_extensions = vec![ElfLoaderExtension::Audit(OsString::from("x"))];
         assert_eq!(facts(&audit).unwrap_err(), ElfError::LoaderExtensions);
         let mut musl = dynamic("/lib/ld-musl-x86_64.so.1", &["libc.musl-x86_64.so.1"]);
-        musl.rpaths = vec![OsString::from("$ORIGIN/../lib")];
+        musl.search_paths.rpaths = vec![OsString::from("$ORIGIN/../lib")];
         assert_eq!(facts(&musl).unwrap_err(), ElfError::OriginPathsOnMusl);
     }
 

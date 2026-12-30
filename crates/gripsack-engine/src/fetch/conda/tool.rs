@@ -191,6 +191,7 @@ fn write_cached_tree<F: Fs>(fs: &F, cache: &F::Dir, archive: Sha256, tree: Sha25
 }
 
 /// The `X.Y` of the solve's `python`, for `noarch: python` packages.
+#[tauten::pure]
 fn python(packages: &[LockedPackage]) -> Option<String> {
     let python = packages.iter().find(|package| package.name == "python")?;
     let mut parts = python.version.split('.');

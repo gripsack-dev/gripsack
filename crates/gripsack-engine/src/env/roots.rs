@@ -45,6 +45,7 @@ impl<G> ProcessRoot<G> {
 }
 
 /// What a root file says: `env DIGEST`, then one line per store object.
+#[tauten::pure]
 pub fn text(prepared: &Prepared) -> String {
     let objects: String = prepared
         .objects
@@ -56,6 +57,7 @@ pub fn text(prepared: &Prepared) -> String {
 
 /// The number after the greatest one in use; a name that is not a number is
 /// not ours.
+#[tauten::pure]
 fn first_candidate(names: &[Name]) -> u64 {
     names
         .iter()
@@ -133,6 +135,7 @@ pub fn project_name(workspace: &Path, environment: &str) -> io::Result<Name> {
 
 /// What a project root says: `workspace PATH`, `environment NAME`,
 /// `env DIGEST`, then one line per store object, as a process root.
+#[tauten::pure]
 pub fn project_text(prepared: &Prepared, workspace: &Path) -> String {
     format!(
         "workspace {}\nenvironment {}\n{}",
@@ -140,15 +143,6 @@ pub fn project_text(prepared: &Prepared, workspace: &Path) -> String {
         prepared.name,
         text(prepared)
     )
-}
-
-/// Whether `name` under `roots/projects/` is a write `record` has not
-/// finished: `HASH.new` and a number.
-pub fn unfinished(name: &Name) -> bool {
-    name.as_os_str()
-        .to_str()
-        .and_then(|text| text.split_once(".new"))
-        .is_some_and(|(_, number)| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// Write the project root of `workspace` and `prepared`'s environment, replacing the one

@@ -6,9 +6,10 @@
 //! and replaces this process. `grip` does not stay behind.
 
 use super::EnvError;
-use super::prepare::{Prepared, ResolvedPart, ResolvedVar};
+use super::prepare::Prepared;
 use super::roots::ProcessRoot;
 use crate::port::{Host, Launch, Locks, Spawn};
+use crate::session::{ResolvedPart, ResolvedVar};
 use std::convert::Infallible;
 use std::ffi::OsString;
 use std::io;
@@ -59,6 +60,7 @@ pub struct Place<'a> {
 
 /// `NAME` for the default environment of the project `NAME`, `NAME:ENV` for
 /// its environment `ENV`; in the home workspace the environment's name alone.
+#[tauten::pure]
 pub fn shell_label(prepared_name: &str, place: &Place<'_>) -> OsString {
     let project = if place.project {
         place
@@ -85,6 +87,7 @@ pub fn shell_label(prepared_name: &str, place: &Place<'_>) -> OsString {
 /// the variables of the file, only `PATH`, `GRIP_ENV`, `GRIPSACK_SHELL`,
 /// `GRIPSACK_ROOT` and `GRIPSACK_ENV_ID` are set; they come last, so they
 /// are what the command sees, also inside another `grip shell`.
+#[tauten::pure]
 pub fn launch_plan(
     prepared: &Prepared,
     command: Command,

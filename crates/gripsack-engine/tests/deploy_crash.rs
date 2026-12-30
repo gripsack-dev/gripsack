@@ -11,11 +11,11 @@
 mod support;
 
 use gripsack_engine::deploy::{self, Applied, Consent, Phase};
+use gripsack_engine::gc::verify::{self, Left};
 use gripsack_engine::port::{
     Boundary, CrashKinds, ExternalWrite, Fs, FsRead, MemFs, MemLocks, MemSpawn, Mount,
     PendingBound, Permissions, explore,
 };
-use gripsack_engine::store::verify::{self, Left};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use support::deploy::*;

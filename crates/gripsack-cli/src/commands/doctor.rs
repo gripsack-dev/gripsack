@@ -2,11 +2,11 @@
 //!
 //! `grip doctor [--store] [--repair]`: check the state directory and say
 //! what is wrong with it (docs/spec/cli.md). Without `--repair` it is
-//! `store::verify::verify`, which takes `FsRead` and no port that writes:
+//! `gc::verify::verify`, which takes `FsRead` and no port that writes:
 //! the check cannot change what it checks. `--store` hashes every object
 //! again (`E0601`). `--repair` is the one form that writes: it hashes every
 //! object and removes the corrupt ones as `gc` removes an object
-//! (`store::verify::repair`), replacing deployed trees only from verified bytes,
+//! (`gc::verify::repair`), replacing deployed trees only from verified bytes,
 //! keeping what is the only copy of a file of the
 //! user's. Each finding is a diagnostic; what a killed process left and the
 //! roots that name what the store lacks are said on stderr, as `gc` says
@@ -20,10 +20,10 @@ use super::opened;
 use crate::exit::Outcome;
 use crate::output::Output;
 use crate::render;
+use gripsack_engine::gc::verify::{self, Checkup, Dangles, Finding, Kept, Left};
 use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::store::Area;
-use gripsack_engine::store::verify::{self, Checkup, Dangles, Finding, Kept, Left};
 use gripsack_kernel::repair::ExchangeRefusal;
 use gripsack_manifest::diag::{Code, Diagnostic, Report};
 use std::path::Path;
