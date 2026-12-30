@@ -36,10 +36,6 @@
 "crates/gripsack-engine/src/gc/inventory.rs" = 650
 "crates/gripsack-engine/src/gc/verify.rs" = 843
 "crates/gripsack-engine/src/store/object.rs" = 997
-"crates/gripsack-kernel/src/block.rs" = 707
-"crates/gripsack-kernel/src/convenience.rs" = 1016
-"crates/gripsack-kernel/src/converge.rs" = 719
-"crates/gripsack-kernel/src/fs_plan.rs" = 755
 
 [adts."gripsack_engine::deploy::interpret::Interpreter"]
 fields = 13
