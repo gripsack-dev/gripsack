@@ -1,6 +1,6 @@
 //! Spec: docs/spec/env.md
 //!
-//! Environments: [`prepare`] brings an environment's objects into the store
+//! Environments: [`prepare()`] brings an environment's objects into the store
 //! and builds its `envs/DIGEST`, [`roots`] pins it for one process,
 //! [`launch`] says what is started and starts it. [`sync`] and [`run`] are
 //! the launch protocol of docs/spec/env.md, in the order `models/Launch.tla`
@@ -312,7 +312,7 @@ fn store_lock() -> io::Result<Name> {
 ///
 /// # Errors
 ///
-/// What [`prepare`] refuses, and [`EnvError::Io`] when the store lock cannot
+/// What [`prepare()`] refuses, and [`EnvError::Io`] when the store lock cannot
 /// be taken.
 pub fn sync<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(
     env: &ResolvedEnv,
@@ -336,7 +336,7 @@ pub fn sync<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(
 ///
 /// # Errors
 ///
-/// What [`prepare`] refuses; [`EnvError::Io`] when a lock cannot be taken or
+/// What [`prepare()`] refuses; [`EnvError::Io`] when a lock cannot be taken or
 /// the root cannot be written; [`EnvError::CommandNotFound`] and
 /// [`EnvError::Exec`] when `exec` fails.
 pub fn run<F: Fs, N: Net, P: Spool, L: Locks, S: Spawn>(

@@ -10,7 +10,7 @@ use crate::store::{Area, Home, PRIVATE, Sha256, StoreError};
 use gripsack_kernel::fs_plan;
 use std::io;
 
-/// Name a tree [`seal_closed`] sealed beside the root of `area`: close the
+/// Name a tree [`seal_closed`](super::seal_closed) sealed beside the root of `area`: close the
 /// staged root `0555`, sync it, and rename within that root via
 /// `fs_plan::publish_beside_plan` + `fs_exec::run` (#649, #843). The caller
 /// syncs the root once after its last name and before anything names the

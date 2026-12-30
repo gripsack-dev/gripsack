@@ -68,7 +68,7 @@ pub fn stage<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<Staged<F::Dir>> {
 /// what came out of `$HOME` is published by a rename within one directory,
 /// which a power loss cannot leave under two names, and never passes
 /// through `staging/` (`DEP-18`). What a crash leaves is swept like
-/// `staging/` ([`sweep`]).
+/// `staging/` ([`sweep`](super::sweep)).
 ///
 /// # Errors
 ///

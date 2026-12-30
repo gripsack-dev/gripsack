@@ -25,7 +25,7 @@ use std::path::Path;
 ///
 /// # Errors
 ///
-/// What [`verify`] refuses; `E0509` when an effect failed, and what was
+/// What [`verify`](super::verify) refuses; `E0509` when an effect failed, and what was
 /// moved into `staging/` is swept by the next recovery.
 pub fn repair<F: Fs, L: Locks>(
     fs: &F,

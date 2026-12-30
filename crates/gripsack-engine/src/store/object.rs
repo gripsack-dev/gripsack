@@ -3,8 +3,8 @@
 //! Staging, sealing and publishing a tree. The three steps are three types,
 //! so nothing reaches `store/` or `private/` that was not hashed here
 //! (`STORE-1`): [`stage`] gives a private directory under `staging/`,
-//! [`seal`] names it by its digest, fixes its modes and syncs it, and
-//! [`publish`] renames it to `DIGEST` under the root of its [`Area`]. A
+//! [`seal()`] names it by its digest, fixes its modes and syncs it, and
+//! [`publish()`] renames it to `DIGEST` under the root of its [`Area`]. A
 //! crash leaves debris in `staging/`, never a partial object.
 //!
 //! The root of an object is the one directory that gets its `0555` after it
@@ -54,7 +54,7 @@ const EXECUTABLE: Permissions = Permissions::new(0o555);
 const DIRECTORY: Permissions = Permissions::new(0o555);
 
 /// A [`Staged`] whose digest was computed and whose content is read-only and
-/// durable. Only [`seal`] builds one. Linear completion (`TAU-R006`, `#856`):
+/// durable. Only [`seal()`] builds one. Linear completion (`TAU-R006`, `#856`):
 /// every `Sealed` value must be published, exchanged, or explicitly abandoned.
 #[tauten::must_finish]
 #[derive(Debug)]

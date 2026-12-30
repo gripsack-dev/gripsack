@@ -22,7 +22,7 @@
 //!   `conda-meta/gripsack-tree` (`#709`). Unrecorded pre-1.7 prefixes are
 //!   counted and not hashed.
 //!
-//! [`repair`] is `doctor --repair`, the one form that writes: under both
+//! [`repair()`] is `doctor --repair`, the one form that writes: under both
 //! locks held exclusively it checks again and removes each corrupt object
 //! the way `gc` does, by a rename into `staging/` and the sweep. An object a
 //! record or a generation's `displaced` names is kept: it is the only copy

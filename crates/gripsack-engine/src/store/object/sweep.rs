@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use std::io;
 
 /// What a killed process may have left: the names of `staging/`, and the
-/// [`stage_beside`] names of the two roots.
+/// [`stage_beside`](super::stage_beside) names of the two roots.
 fn left<F: Fs>(home: &Home<F::Dir>, fs: &F) -> io::Result<Vec<(Option<Area>, Name)>> {
     let mut out: Vec<(Option<Area>, Name)> = fs
         .read_dir(&home.staging)?
