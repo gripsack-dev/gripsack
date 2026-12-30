@@ -98,6 +98,7 @@ impl Place {
 }
 
 /// The digest of the tree of one entry named `name`.
+#[tauten::pure]
 pub fn one(name: &Name, node: Node) -> Sha256 {
     tree::digest_of(vec![tree::Entry {
         path: name.as_os_str().as_encoded_bytes().to_vec(),
@@ -106,6 +107,7 @@ pub fn one(name: &Name, node: Node) -> Sha256 {
 }
 
 /// The digest of a block's content, as its entry records it.
+#[tauten::pure]
 pub fn block_digest(content: &[u8]) -> Sha256 {
     Sha256::of(&block::normalize(content))
 }

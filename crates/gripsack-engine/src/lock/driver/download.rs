@@ -229,6 +229,7 @@ pub(super) fn state_refusal(
 /// What a request that failed behind a mirror says when locking, after
 /// the message that names the rule: a lock is made where upstream answers
 /// (docs/spec/store.md, "Locking behind a mirror").
+#[tauten::pure]
 pub(super) fn behind(diagnostic: Diagnostic) -> Diagnostic {
     diagnostic.help("lock where upstream is reachable, and use `--locked` here")
 }

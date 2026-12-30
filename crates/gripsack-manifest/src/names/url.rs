@@ -73,6 +73,7 @@ impl Repo {
 
 /// A DNS name: labels of `[a-z0-9-]` (letters of either case when
 /// `any_case`), none empty or with `-` at an end, at most 253 bytes.
+#[tauten::pure]
 fn dns_name(text: &str, any_case: bool) -> Checked<usize> {
     if text.is_empty() {
         return Err(Invalid("the host is empty"));
@@ -144,6 +145,7 @@ struct Url<'a> {
     fragment: bool,
 }
 
+#[tauten::pure]
 fn url(text: &str) -> Checked<Url<'_>> {
     if !text.bytes().all(|byte| byte.is_ascii_graphic()) {
         return Err(Invalid(

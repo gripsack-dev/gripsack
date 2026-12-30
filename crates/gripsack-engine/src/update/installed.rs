@@ -43,6 +43,7 @@ fn identity<F: FsRead>(fs: &F, dirs: &[F::Dir], names: &[Name]) -> io::Result<Op
 
 /// The name Linux gives a replaced binary, `NAME (deleted)`, without the
 /// suffix.
+#[tauten::pure]
 fn deleted(name: &Name) -> Option<&OsStr> {
     name.as_os_str()
         .as_bytes()

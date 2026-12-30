@@ -129,6 +129,7 @@ impl Declared<'_> {
 }
 
 /// A working tree infers nothing but the libc of the programs it names.
+#[tauten::pure]
 pub(super) fn tree_facts(needs: &Needs) -> Vec<Fact> {
     if needs.gnu || needs.musl {
         vec![Fact::Abi]
@@ -142,6 +143,7 @@ pub(super) fn manifest_digest(digest: store::Sha256) -> names::Sha256 {
 }
 
 /// The most glibc the programs need, as the lock writes it.
+#[tauten::pure]
 pub(super) fn needed_glibc(needs: &Needs) -> Option<Version> {
     match needs.glibc.as_slice() {
         [major, minor, ..] => Version::new(&format!("{major}.{minor}")).ok(),

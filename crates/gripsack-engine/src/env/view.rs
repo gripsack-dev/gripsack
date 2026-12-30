@@ -86,6 +86,7 @@ fn read_pointer<F: FsRead>(
 }
 
 /// Extract the `envs/DIGEST` digest if a pointer target looks like `.../envs/<HEX>/tools`.
+#[tauten::pure]
 fn digest_from_pointer(target: &Path) -> Option<Sha256> {
     let parent = target.parent()?;
     let leaf = target.file_name()?.to_str()?;

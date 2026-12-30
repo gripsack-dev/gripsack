@@ -29,11 +29,13 @@ pub enum ResolvedVar {
 }
 
 /// `'text'` for a POSIX shell.
+#[tauten::pure]
 pub(crate) fn sh_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// `'text'` for fish.
+#[tauten::pure]
 pub(crate) fn fish_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\\', r"\\").replace('\'', r"\'"))
 }
@@ -67,6 +69,7 @@ fn script(
 
 /// `env.sh` and `env.fish` with `vars`: the session files of an
 /// environment and of a generation.
+#[tauten::pure]
 pub(crate) fn session(vars: &[(String, ResolvedVar)]) -> [(&'static str, String); 2] {
     let sh = script(vars, sh_quoted, |name, value| {
         format!("export {name}={value}\n")

@@ -52,6 +52,7 @@ pub(super) fn build_insert_edit(
 
 /// Finds the byte offset inside `sec` where new entries should be appended,
 /// plus a leading newline if the last line of the file lacked one.
+#[tauten::pure]
 pub(super) fn insertion_point<'a>(
     text: &str,
     lines: &[LineInfo],
@@ -176,6 +177,7 @@ pub(super) fn format_aligned_line(
     format!("{indent}{key}{pad}= {value}")
 }
 
+#[tauten::pure]
 pub(super) fn apply_edits(
     text: &str,
     mut edits: Vec<(usize, usize, String)>,

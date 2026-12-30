@@ -72,6 +72,7 @@ pub const EXTERNAL_KIND: &[u8] = b"external-link-v1";
 
 /// The digest of the descriptor of an external link to `target`: two
 /// entries, which no object of one entry has (#613).
+#[tauten::pure]
 pub fn external_descriptor(target: &str) -> Sha256 {
     let file = |path: &str, bytes: &[u8]| crate::store::tree::Entry {
         path: path.as_bytes().to_vec(),
@@ -120,6 +121,7 @@ impl Publish {
     }
 }
 
+#[tauten::pure]
 pub(super) fn entry_path(root: &str, tree: Sha256, name: &Name) -> String {
     format!("{root}/{tree}/{}", name.as_os_str().to_string_lossy())
 }

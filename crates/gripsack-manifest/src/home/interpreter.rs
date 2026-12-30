@@ -31,6 +31,7 @@ enum Shebang<'l> {
 }
 
 /// The table of docs/spec/deploy.md, "Hooks", without the environment.
+#[tauten::pure]
 fn shebang(line: &[u8]) -> Result<Shebang<'_>, &'static str> {
     let Some(rest) = line.strip_prefix(b"#!") else {
         return Ok(Shebang::Shell);
@@ -97,6 +98,7 @@ fn of_environment(env: &resolve::ResolvedEnv, name: &str) -> Option<Interpreter>
 
 /// A hook's interpreter, from the first line of its script and the
 /// environment.
+#[tauten::pure]
 pub(super) fn interpreter(
     env: &resolve::ResolvedEnv,
     hook: &HookName,

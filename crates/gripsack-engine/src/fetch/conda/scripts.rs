@@ -31,6 +31,7 @@ pub fn is_script(path: &str) -> bool {
 }
 
 /// Those of `paths` that [`is_script`] names, sorted.
+#[tauten::pure]
 pub fn scripts<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec<String> {
     let mut found: Vec<String> = paths
         .into_iter()

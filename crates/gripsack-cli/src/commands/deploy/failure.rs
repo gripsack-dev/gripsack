@@ -21,6 +21,7 @@ fn code(error: &DeployError) -> Code {
 }
 
 /// Why the deployment stopped.
+#[tauten::pure]
 pub(in crate::commands) fn failure(error: &DeployError) -> Report {
     let owned;
     let help = match error {

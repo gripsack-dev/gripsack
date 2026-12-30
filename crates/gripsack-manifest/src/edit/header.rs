@@ -4,6 +4,7 @@
 
 /// Parses a single-line `[a.b.c]` TOML table header (returning `None` for `[[...]]`
 /// or non-header lines).
+#[tauten::pure]
 pub(super) fn parse_table_header(line: &str) -> Option<Vec<String>> {
     let trimmed = line.trim_start();
     if !trimmed.starts_with('[') || trimmed.starts_with("[[") {

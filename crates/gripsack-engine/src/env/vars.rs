@@ -99,6 +99,7 @@ impl<F: FsRead> Paths<'_, F> {
 
 /// A list with a member under `HOME` is joined at launch; one without is
 /// joined now.
+#[tauten::pure]
 fn joined(parts: Vec<ResolvedPart>) -> ResolvedVar {
     let any_home = parts
         .iter()

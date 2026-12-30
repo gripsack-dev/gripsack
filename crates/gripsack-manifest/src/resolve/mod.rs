@@ -105,6 +105,7 @@ pub const DEFAULT: &str = "default";
 /// declaration; `E0224` for a tool locked for a newer glibc than the file
 /// states for it; `E0401` for a tool `host` cannot run; `E0215` when two
 /// tools expose one command.
+#[tauten::pure]
 pub fn resolve(
     m: &Manifest,
     lock: &Lock,
@@ -121,6 +122,7 @@ pub fn resolve(
 /// # Errors
 ///
 /// `E0402`, `E0220`, `E0224` and `E0215`, as [`resolve`] reports them.
+#[tauten::pure]
 pub fn declared(m: &Manifest, lock: &Lock, env: Option<&EnvName>) -> Result<ResolvedEnv, Report> {
     joined(m, lock, env, None)
 }
@@ -129,6 +131,7 @@ pub fn declared(m: &Manifest, lock: &Lock, env: Option<&EnvName>) -> Result<Reso
 /// Both sides use exactly the launch projection, without a host check or a
 /// preparation. The path-tool directories for this workspace/manifest do not
 /// move between locks. A missing or invalid side has no digest to compare.
+#[tauten::pure]
 pub fn changed_environments(m: &Manifest, old: &Lock, new: &Lock) -> Vec<String> {
     use gripsack_kernel::ids::Digest;
     std::iter::once(None)

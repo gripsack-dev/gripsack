@@ -151,6 +151,7 @@ pub fn sha(digest: &Digest) -> Sha256 {
 }
 
 /// Canonicalize raw generation numbers to strictly ascending, duplicate-free order.
+#[tauten::pure]
 pub(crate) fn canonical_numbers(mut numbers: Vec<u64>) -> Vec<u64> {
     numbers.sort_unstable();
     numbers.dedup();
@@ -174,6 +175,7 @@ pub fn numbers<F: FsRead>(fs: &F, generations: Option<&F::Dir>) -> io::Result<Ve
 /// # Errors
 ///
 /// `E0509` if they do not ascend, which [`numbers`] rules out.
+#[tauten::pure]
 pub fn generation_list(numbers: &[u64]) -> Result<GenerationList, GcError> {
     GenerationList::new(numbers.iter().copied().map(GenerationId::new).collect())
         .ok_or_else(|| GcError::Internal("the generations do not ascend".into()))

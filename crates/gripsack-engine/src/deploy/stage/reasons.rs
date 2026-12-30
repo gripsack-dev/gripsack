@@ -32,6 +32,7 @@ fn is_command_slot(slot: &Slot, bin_dir: Option<&str>) -> bool {
 /// Uses the Lean-proved `gripsack_kernel::deploy::changed` for slot
 /// differences and destructures `Generation` exhaustively without a rest
 /// pattern so adding any new field forces adding its reason here.
+#[tauten::pure]
 pub fn diff_reasons(
     from: Option<&Generation>,
     to: &Generation,
@@ -287,6 +288,7 @@ impl<'a> ToolChanges<'a> {
 
 /// Extract store/private object digests referenced by a path (such as
 /// `private/HEX/NAME` or `<state>/store/HEX/...`).
+#[tauten::pure]
 pub(super) fn store_digests_in(path: &str) -> Vec<Sha256> {
     let parts: Vec<&str> = Path::new(path)
         .components()

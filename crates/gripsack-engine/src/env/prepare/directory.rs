@@ -17,6 +17,7 @@ const FILE: Permissions = Permissions::new(0o600);
 
 /// Each `path:` tool of `env` with the directory it names in `workspace`,
 /// ascending by tool.
+#[tauten::pure]
 pub(crate) fn working_trees<'e>(
     env: &'e ResolvedEnv,
     workspace: &Path,
@@ -39,6 +40,7 @@ pub(crate) fn working_trees<'e>(
 
 /// The name of `env`'s directory: for the workspace too, when the
 /// environment has a `path:` tool.
+#[tauten::pure]
 pub(super) fn env_digest(env: &ResolvedEnv, trees: &[(&ToolName, PathBuf)]) -> EnvDigest {
     env.digest.with_trees(
         trees

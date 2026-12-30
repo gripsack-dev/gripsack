@@ -9,6 +9,7 @@ use crate::model::{
 use crate::names::ToolName;
 use std::collections::BTreeMap;
 
+#[tauten::pure]
 pub(super) fn tools_map_eq(
     expected: &BTreeMap<ToolName, Tool>,
     actual: &Map<ToolName, Spanned<Tool>>,
@@ -230,6 +231,7 @@ fn map_eq_by<K: Ord, V>(
             .all(|(k, v)| b.get(k).is_some_and(|w| eq(&v.value, &w.value)))
 }
 
+#[tauten::pure]
 pub(super) fn env_non_tools_eq(a: &Environment, b: &Environment) -> bool {
     spanned_vec_eq(&a.extends, &b.extends)
         && spanned_opt_eq(a.glibc.as_ref(), b.glibc.as_ref())
@@ -241,6 +243,7 @@ pub(super) fn env_non_tools_eq(a: &Environment, b: &Environment) -> bool {
         && spanned_vec_eq(&a.activate_in, &b.activate_in)
 }
 
+#[tauten::pure]
 pub(super) fn non_tool_fields_match(a: &Manifest, b: &Manifest) -> bool {
     spanned_opt_eq(a.name(), b.name())
         && a.tool_paths() == b.tool_paths()

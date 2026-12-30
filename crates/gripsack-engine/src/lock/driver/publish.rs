@@ -19,6 +19,7 @@ fn parts(version: (u32, u32)) -> [u64; 2] {
     [u64::from(version.0), u64::from(version.1)]
 }
 
+#[tauten::pure]
 fn dotted(parts: &[u64]) -> String {
     let text: Vec<String> = parts.iter().map(u64::to_string).collect();
     text.join(".")

@@ -28,6 +28,7 @@ use std::collections::BTreeSet;
 /// - `E0703` if a tool name is repeated or already declared in another environment
 ///   or with a different source.
 /// - `E0706` if the target table or entry is written in a form `grip` does not edit.
+#[tauten::pure]
 pub fn add_tools(
     file: FileId,
     text: &str,

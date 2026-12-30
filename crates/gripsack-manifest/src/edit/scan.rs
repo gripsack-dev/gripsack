@@ -38,6 +38,7 @@ enum MultiState {
     Literal,
 }
 
+#[tauten::pure]
 pub(super) fn scan_lines(text: &str) -> Vec<LineInfo> {
     let bytes = text.as_bytes();
     let mut lines = Vec::new();
@@ -157,6 +158,7 @@ fn in_multiline_literal(line: &[u8], i: usize) -> (MultiState, usize) {
     }
 }
 
+#[tauten::pure]
 pub(super) fn scan_sections(text: &str, lines: &[LineInfo]) -> Vec<Section> {
     let mut raw: Vec<(Vec<String>, usize, usize, usize)> = Vec::new();
     for (idx, info) in lines.iter().enumerate() {

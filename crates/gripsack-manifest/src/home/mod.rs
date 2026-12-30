@@ -68,6 +68,7 @@ fn unmatched(m: &Manifest, listing: &WorkspaceListing) -> Vec<Diagnostic> {
 /// `E0125` for a hook without an interpreter; `E0126` for an entry without a
 /// source; `E0128` for a home file an entry hides; `E0129` for a destination
 /// given twice or inside another.
+#[tauten::pure]
 pub fn home_plan(
     m: &Manifest,
     lock: &Lock,
@@ -80,6 +81,7 @@ pub fn home_plan(
 
 /// Home-plan diagnostics for `check`. Without usable tool declarations,
 /// only the workspace-file part of the plan can establish source errors.
+#[tauten::pure]
 pub fn check_home(
     m: &Manifest,
     lock: Option<&Lock>,

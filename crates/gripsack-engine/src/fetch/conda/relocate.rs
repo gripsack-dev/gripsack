@@ -69,6 +69,7 @@ struct PathEntry {
 }
 
 /// The rewrites `info/paths.json` names.
+#[tauten::pure]
 pub fn from_paths_json(bytes: &[u8]) -> Result<Rewrites, RelocateError> {
     let paths: PathsJson =
         serde_json::from_slice(bytes).map_err(|error| RelocateError::Paths(error.to_string()))?;
@@ -107,6 +108,7 @@ fn unquoted(word: &str) -> &str {
 
 /// The rewrites of `info/has_prefix`: a line is `PLACEHOLDER MODE PATH`, or
 /// `PATH` alone for a text file with [`DEFAULT_PLACEHOLDER`].
+#[tauten::pure]
 pub fn from_has_prefix(text: &str) -> Result<Rewrites, RelocateError> {
     let mut rewrites = Rewrites::new();
     for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
@@ -169,6 +171,7 @@ fn replace_all(bytes: &[u8], old: &[u8], new: &[u8]) -> Vec<u8> {
 ///
 /// [`RelocateError::TooLong`] for a binary file when `prefix` is longer
 /// than the placeholder.
+#[tauten::pure]
 pub fn rewrite(bytes: &[u8], rule: &Placeholder, prefix: &[u8]) -> Result<Vec<u8>, RelocateError> {
     let old = rule.placeholder.as_slice();
     match rule.mode {

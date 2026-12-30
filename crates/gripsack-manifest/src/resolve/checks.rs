@@ -51,6 +51,7 @@ pub(super) fn no_such_environment(m: &Manifest, name: &EnvName) -> Diagnostic {
 
 /// The block of the lock that answers for `tool` as it is declared now, or
 /// `E0220`: nothing is taken from a block locked for another declaration.
+#[tauten::pure]
 pub(crate) fn answer<'l>(
     m: &Manifest,
     lock: &'l Lock,
@@ -75,6 +76,7 @@ pub(crate) fn answer<'l>(
 
 /// `E0401` when the host cannot run what was locked for `name`, decided by
 /// `gripsack_kernel::env_admit::admits` (`#511`).
+#[tauten::pure]
 pub(super) fn host_check(
     name: &ToolName,
     tool: &Spanned<Tool>,

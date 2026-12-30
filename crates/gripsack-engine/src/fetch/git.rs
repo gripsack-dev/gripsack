@@ -30,6 +30,7 @@ pub const FETCH_MACHINERY: &str = ".git";
 
 /// A rev flows into `git fetch origin <rev>` as an argument. Shas and plain
 /// ref names are alphanumerics, `_ - . /`; nothing may start with `-`.
+#[tauten::pure]
 pub fn check_rev(rev: &str) -> Result<(), GitError> {
     if rev.is_empty()
         || rev.starts_with('-')
@@ -43,6 +44,7 @@ pub fn check_rev(rev: &str) -> Result<(), GitError> {
 }
 
 /// The object id git printed: the first word, 40 (SHA-1) or 64 (SHA-256) hex digits.
+#[tauten::pure]
 pub fn parse_object_id(output: &[u8]) -> Result<String, GitError> {
     let text = String::from_utf8_lossy(output);
     let id = text.split_whitespace().next().unwrap_or("");
@@ -96,6 +98,7 @@ pub fn ls_remote_head(url: &str) -> Step {
 /// The commands that produce a checkout of exactly `rev`, in order. The caller
 /// runs them in the destination, reads `rev-parse` with [`parse_object_id`],
 /// removes [`FETCH_MACHINERY`], and seals the tree.
+#[tauten::pure]
 pub fn checkout(url: &str, rev: &str) -> Result<Vec<Step>, GitError> {
     check_rev(rev)?;
     Ok(vec![

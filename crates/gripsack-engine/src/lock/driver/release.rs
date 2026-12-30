@@ -284,6 +284,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
 
 /// The names of a release the asset rule takes as candidates: Linux,
 /// x86_64 and not a checksum, a signature or a package.
+#[tauten::pure]
 fn candidates(names: &[Vec<u8>]) -> Vec<String> {
     names
         .iter()

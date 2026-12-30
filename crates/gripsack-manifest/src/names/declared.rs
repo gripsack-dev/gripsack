@@ -7,6 +7,7 @@ use super::{Checked, Invalid, component, lower_or_digit};
 use std::fmt;
 
 /// `[a-z0-9][a-z0-9._+-]*`, at most 64 bytes.
+#[tauten::pure]
 pub(super) fn name(text: &str) -> Checked<()> {
     let bytes = text.as_bytes();
     match bytes.first() {

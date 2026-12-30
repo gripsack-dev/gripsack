@@ -142,6 +142,7 @@ pub(super) fn find_named_subtable_syntax<'a>(
 
 /// Ensures every entry in `table` is either inside `target_section` or its own
 /// `[target_path.NAME]` sub-table; refuses dotted-key forms like `tools.bat = ...`.
+#[tauten::pure]
 pub(super) fn check_table_entries_editable(
     table: &Table,
     target_path: &[String],

@@ -11,6 +11,7 @@ use crate::model::{Manifest, Map, Tool};
 use crate::names::{EnvName, ToolName};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[tauten::pure]
 pub(super) fn verify_add_model(
     file: FileId,
     old: &Manifest,
@@ -112,6 +113,7 @@ pub(super) fn verify_add_model(
     Ok(())
 }
 
+#[tauten::pure]
 pub(super) fn verify_remove_model(
     file: FileId,
     old: &Manifest,

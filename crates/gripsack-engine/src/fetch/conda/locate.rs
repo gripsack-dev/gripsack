@@ -55,6 +55,7 @@ pub fn asset_name() -> String {
 }
 
 /// The upstream URL of the helper of this version.
+#[tauten::pure]
 pub fn asset_url() -> String {
     format!("{RELEASES}/core-v{CONDA_VERSION}/{}", asset_name())
 }
@@ -70,6 +71,7 @@ pub fn pinned() -> Option<Sha256> {
 /// The tree the helper is kept as: the one executable file named by its
 /// asset, with the pinned bytes. Known before anything is downloaded, since
 /// a tree digest holds a file's digest and not its bytes.
+#[tauten::pure]
 pub fn tree_of(pin: Sha256) -> Sha256 {
     tree::digest_of(vec![Entry {
         path: asset_name().into_bytes(),

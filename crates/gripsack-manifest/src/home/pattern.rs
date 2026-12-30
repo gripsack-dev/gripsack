@@ -8,6 +8,7 @@ use gripsack_kernel::glob;
 
 /// Whether `path` matches `glob`: component by component, `*` and `?`
 /// within one, and a component `**` for any number of them.
+#[tauten::pure]
 pub fn matches(glob: &Glob, path: &str) -> bool {
     let pattern: Vec<Vec<u8>> = glob
         .as_str()
@@ -23,6 +24,7 @@ pub fn matches(glob: &Glob, path: &str) -> bool {
 
 /// Whether `path` or a directory above it matches one of `globs`: what an
 /// `exclude` leaves out, a directory with everything below it.
+#[tauten::pure]
 pub fn is_excluded(globs: &[Glob], path: &str) -> bool {
     excluded(globs, path)
 }

@@ -6,6 +6,7 @@ use super::{Checked, HttpsUrl, Invalid, lower_or_digit};
 use std::fmt;
 
 /// `[a-z0-9_][a-z0-9._-]*`: the names Conda channels carry.
+#[tauten::pure]
 fn conda_name(text: &str) -> Checked<()> {
     let bytes = text.as_bytes();
     match bytes.first() {
@@ -54,6 +55,7 @@ fn version_byte(byte: u8) -> bool {
 
 /// A Conda version constraint: clauses joined by `,` or `|`, each an optional
 /// operator and a version.
+#[tauten::pure]
 pub(super) fn conda_constraint(text: &str) -> Checked<()> {
     const OPERATORS: [&str; 8] = [">=", "<=", "==", "!=", "~=", ">", "<", "="];
     for clause in text.split([',', '|']) {

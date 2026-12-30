@@ -12,6 +12,7 @@ use gripsack_kernel::deploy::{self as kernel, Action, Entry, Live};
 use std::io;
 use std::path::{Path, PathBuf};
 
+#[tauten::pure]
 pub(super) fn admission(
     slot: &Slot,
     first: bool,
@@ -247,6 +248,7 @@ pub(super) fn seen_read<F: FsRead>(
 
 /// The action and the slot `plan` shows for one destination of the plan,
 /// observed as `live`.
+#[tauten::pure]
 pub(super) fn previewed(
     slot: &Slot,
     from: Option<&Entry>,
@@ -270,6 +272,7 @@ pub(super) fn previewed(
 /// A copy is private exactly when `landing(standing, exec)` is, where
 /// `standing` is the bits of the file stage found when it is `own`, has the
 /// entry's object, or consent was given.
+#[tauten::pure]
 pub(super) fn private_bit(slot: &Slot, from: Option<&Entry>, live: &Live, consented: bool) -> bool {
     if slot.mode != Mode::Copy {
         return false;

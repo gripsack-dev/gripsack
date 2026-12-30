@@ -30,6 +30,7 @@ pub struct PartFetch {
 
 /// The kernel's decision over the part paths: whether they may share one
 /// tree (`gripsack_kernel::overlay::resolve_overlay`, `#840`).
+#[tauten::pure]
 pub fn clash(parts: &[PartFetch]) -> bool {
     let mut ids: BTreeMap<Vec<u8>, u32> = BTreeMap::new();
     let mut intern = |bytes: Vec<u8>| {

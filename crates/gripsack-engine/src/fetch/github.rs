@@ -91,6 +91,7 @@ fn digest(text: Option<&str>) -> Option<Sha256> {
 
 /// The releases one page of the API's answer lists, and how many entries
 /// the page had. A draft is not a release yet and is left out.
+#[tauten::pure]
 pub fn parse(body: &[u8]) -> Result<(Vec<Release>, usize), serde_json::Error> {
     let wire: Vec<WireRelease> = serde_json::from_slice(body)?;
     let listed = wire.len();
@@ -282,6 +283,7 @@ fn numbers(text: &str) -> Option<(Vec<u64>, &str)> {
 
 /// A release's tag as `version::choose` reads it: its leading numeric
 /// components after an optional `v`, none when the tag is not a version.
+#[tauten::pure]
 pub fn tag(name: &str, prerelease: bool) -> Tag {
     let parts = numbers(name.strip_prefix('v').unwrap_or(name))
         .map(|(parts, _)| parts)
@@ -301,6 +303,7 @@ pub enum Wanted {
 /// The requirement the manifest gave: numbers separated by dots are a
 /// prefix (`"14"` is `[14]`), no requirement is the empty prefix, and
 /// anything else (`nightly`, `v2.4.0`) names a tag.
+#[tauten::pure]
 pub fn wanted(requirement: Option<&str>) -> Wanted {
     let Some(requirement) = requirement else {
         return Wanted::Prefix(Vec::new());
