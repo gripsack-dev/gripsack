@@ -5,18 +5,15 @@
 //! deterministic publication as a derived one-command executable tree
 //! `store/DIGEST/COMMAND` (`0555`).
 
-use crate::port::{Fs, FsRead, Name, ObjectKind, Permissions};
+use crate::port::{Fs, FsRead, Name, Permissions};
 use crate::store::{Area, Home, Sha256, StoreError, object, tree};
 use crate::workspace;
 use gripsack_manifest::lock::LockedLaunchArg;
 use gripsack_manifest::model::Source;
-use gripsack_manifest::names::{CommandName, RelPath, ToolName};
+use gripsack_manifest::names::{CommandName, ToolName};
 use gripsack_manifest::resolve::{ResolvedLauncher, ResolvedTool};
 use std::io;
 use std::path::{Path, PathBuf};
-
-/// Maximum symlink hops resolved within a tool tree before refusing as a loop.
-const MAX_SYMLINK_HOPS: usize = 40;
 
 /// One fixed argument word handed to the pure `/bin/sh` renderer.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,138 +110,9 @@ pub fn tool_root(
     }
 }
 
-/// Verify that `rel` exists within `root_path`, resolving internal symlinks
-/// only while they stay beneath `root_path` (never following absolute links
-/// or `..` escapes). When `require_executable` is true, the resolved target
-/// must be an executable regular file; otherwise a regular file or directory
-/// is accepted.
-pub fn verify_entry<F: FsRead>(
-    fs: &F,
-    root_path: &Path,
-    tool: &ToolName,
-    rel: &RelPath,
-    require_executable: bool,
-) -> Result<PathBuf, String> {
-    let mut reached = workspace::reach(fs, root_path).map_err(|error| {
-        format!(
-            "cannot open tree of tool `{tool}` at `{}`: {error}",
-            root_path.display()
-        )
-    })?;
-    let root_dir = reached
-        .dirs
-        .pop()
-        .ok_or_else(|| format!("cannot open tree of tool `{tool}`"))?;
+mod confine;
 
-    let mut queue: Vec<String> = rel.as_str().split('/').map(str::to_owned).collect();
-    let mut hops = 0usize;
-
-    loop {
-        let mut stack: Vec<String> = Vec::new();
-        let mut dirs: Vec<F::Dir> = Vec::new();
-        let mut restarted = false;
-
-        let total = queue.len();
-        for (idx, part) in queue.iter().enumerate() {
-            let is_last = idx.saturating_add(1) == total;
-            let current = dirs.last().unwrap_or(&root_dir);
-            let name = Name::new(part)
-                .map_err(|error| format!("invalid path component `{part}` in `{tool}`: {error}"))?;
-            let meta = fs.metadata(current, &name).map_err(|error| {
-                if error.kind() == io::ErrorKind::NotFound {
-                    format!("`{rel}` does not exist in tool `{tool}`")
-                } else {
-                    format!("cannot inspect `{rel}` in tool `{tool}`: {error}")
-                }
-            })?;
-            match meta.kind {
-                ObjectKind::Dir => {
-                    if is_last {
-                        if require_executable {
-                            return Err(format!(
-                                "launcher program `{rel}` in tool `{tool}` is a directory, not an executable file"
-                            ));
-                        }
-                        return Ok(root_path.join(rel.as_str()));
-                    }
-                    let next = fs.open_dir(current, &name).map_err(|error| {
-                        format!("cannot enter `{part}` in tool `{tool}`: {error}")
-                    })?;
-                    stack.push(part.clone());
-                    dirs.push(next);
-                }
-                ObjectKind::File => {
-                    if !is_last {
-                        return Err(format!(
-                            "`{part}` in `{rel}` of tool `{tool}` is a file, not a directory"
-                        ));
-                    }
-                    if require_executable && (meta.permissions.bits() & 0o111 == 0) {
-                        return Err(format!(
-                            "launcher program `{rel}` in tool `{tool}` is not executable"
-                        ));
-                    }
-                    return Ok(root_path.join(rel.as_str()));
-                }
-                ObjectKind::Symlink => {
-                    hops = hops.saturating_add(1);
-                    if hops > MAX_SYMLINK_HOPS {
-                        return Err(format!(
-                            "symlink loop while resolving `{rel}` in tool `{tool}`"
-                        ));
-                    }
-                    let target = fs.read_link(current, &name).map_err(|error| {
-                        format!("cannot read symlink `{part}` in tool `{tool}`: {error}")
-                    })?;
-                    let target_text = target.to_str().ok_or_else(|| {
-                        format!("non-UTF-8 symlink target in `{rel}` of tool `{tool}`")
-                    })?;
-                    if target_text.starts_with('/') {
-                        return Err(format!(
-                            "symlink `{part}` in `{rel}` of tool `{tool}` points to absolute path `{target_text}`, escaping the tool tree"
-                        ));
-                    }
-                    let mut next_path = stack.clone();
-                    for piece in target_text.split('/') {
-                        match piece {
-                            "" | "." => {}
-                            ".." => {
-                                if next_path.pop().is_none() {
-                                    return Err(format!(
-                                        "symlink `{part}` in `{rel}` of tool `{tool}` escapes the tool tree"
-                                    ));
-                                }
-                            }
-                            other => next_path.push(other.to_owned()),
-                        }
-                    }
-                    if let Some(rest) = queue.get(idx.saturating_add(1)..) {
-                        next_path.extend(rest.iter().cloned());
-                    }
-                    if next_path.is_empty() {
-                        if require_executable {
-                            return Err(format!(
-                                "launcher program `{rel}` in tool `{tool}` resolves to the tool root directory, not an executable file"
-                            ));
-                        }
-                        return Ok(root_path.join(rel.as_str()));
-                    }
-                    queue = next_path;
-                    restarted = true;
-                    break;
-                }
-                ObjectKind::Other => {
-                    return Err(format!(
-                        "`{rel}` in tool `{tool}` is a special file, not a regular file or directory"
-                    ));
-                }
-            }
-        }
-        if !restarted {
-            return Err(format!("`{rel}` does not exist in tool `{tool}`"));
-        }
-    }
-}
+pub use confine::verify_entry;
 
 /// Render a launcher script and compute its deterministic one-entry executable
 /// tree digest (`store/DIGEST/COMMAND`).
