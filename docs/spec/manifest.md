@@ -6,7 +6,7 @@ Turn the bytes of a `gripsack.toml` into a `Manifest` value in which every name,
 
 ## Code
 
-`gripsack-manifest`: `lib.rs`, `syntax.rs` (TOML to a spanned tree), `lower/` (tree to model, one file per table), `model.rs` (the types), `names.rs` (the newtypes), `spec.rs` (the spec digest), `resolve.rs`, `home.rs`.
+`gripsack-manifest`: `lib.rs`, `syntax.rs` (TOML to a spanned tree), `lower/` (tree to model, one file per table), `model.rs` (the types), `names/mod.rs`, `names/declared.rs`, `names/path.rs`, `names/url.rs`, `names/conda.rs`, `names/version.rs`, `names/digest.rs` (the newtypes), `spec.rs` (the spec digest), `resolve.rs`, `home.rs`.
 
 ## Interface
 
@@ -145,7 +145,7 @@ The value is a `Destination` that names a directory: `~/P` or `/P` with normal c
 | `UrlPrefix` | An `HttpsUrl` with no query or fragment whose path ends in `/` (`E0110`) |
 | `Sha256`, `SpecDigest` | 32 bytes; 8 bytes |
 
-Fields are private. Nothing outside `names.rs` can build one from a string, so a function that takes `RelPath` cannot receive `../x`.
+Fields are private. Nothing outside `names/` can build one from a string, so a function that takes `RelPath` cannot receive `../x`.
 
 ## The spec digest
 
