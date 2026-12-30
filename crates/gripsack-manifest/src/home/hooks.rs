@@ -6,7 +6,7 @@ use super::interpreter::interpreter;
 use super::listing::WorkspaceListing;
 use super::pattern::tool_path;
 use super::plan::{DestinationPlan, HookPlan, HookVar, Interpreter, ResolvedHookInput};
-use crate::diag::{Code, Diagnostic, Span, Spanned};
+use crate::diag::{Code, DeclarationCode, Diagnostic, Span, Spanned};
 use crate::layers;
 use crate::model::{Hook, HookValue, InputSelector, Manifest};
 use crate::names::{Destination, HookName, VarName};
@@ -171,7 +171,7 @@ impl Scope<'_> {
                     if !self.dest_set.contains(&dest.value) {
                         diagnostics.push(
                             Diagnostic::new(
-                                Code::UnboundHookInput,
+                                Code::Declaration(DeclarationCode::UnboundHookInput),
                                 format!(
                                     "hook `{name}` variable `{variable}` references destination `{}`, which environment `{}` does not deploy",
                                     dest.value,
@@ -244,7 +244,7 @@ impl Scope<'_> {
                     None => {
                         diagnostics.push(
                             Diagnostic::new(
-                                Code::UnboundHookInput,
+                                Code::Declaration(DeclarationCode::UnboundHookInput),
                                 format!(
                                     "hook `{name}` depends on hook `{pred}`, which is not active in environment `{}`",
                                     self.env.label()
@@ -278,7 +278,7 @@ fn script_interpreter(
     let script = &hook.value.run;
     let Some(line) = listing.scripts.get(script.as_str()) else {
         return Err(Diagnostic::new(
-            Code::HookInterpreter,
+            Code::Declaration(DeclarationCode::HookInterpreter),
             format!("the workspace has no script `{script}` for the hook `{name}`"),
         )
         .at(hook.span)
@@ -303,7 +303,7 @@ fn cycle(cycle_ids: &[u32], edges: &Edges, id_to_name: &[&HookName]) -> Diagnost
     } else {
         format!("hook dependency cycle: {}", names.join(" -> "))
     };
-    let mut diag = Diagnostic::new(Code::HookCycle, summary)
+    let mut diag = Diagnostic::new(Code::Declaration(DeclarationCode::HookCycle), summary)
         .help("remove one `{ hook = \"NAME\" }` dependency to break the cycle");
     for (step, &(dep, pred)) in chain.iter().enumerate() {
         if let Some(&span) = edges.spans.get(&(pred, dep)) {

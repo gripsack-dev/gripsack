@@ -35,7 +35,7 @@ use gripsack_engine::port::{
     Fs, FsRead, Host, MemClock, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings,
     Permissions, Status,
 };
-use gripsack_manifest::diag::{Code, Diagnostic, Span};
+use gripsack_manifest::diag::{Code, CommandCode, DeclarationCode, DeployCode, Diagnostic, Span};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -475,7 +475,7 @@ const PLANNED: &[Planned] = &[
         diagnostic: |span| {
             located(
                 Diagnostic::new(
-                    Code::HookInterpreter,
+                    Code::Declaration(DeclarationCode::HookInterpreter),
                     "the first line of `hooks/fonts.sh` names no interpreter: `#!/usr/bin/env fc-cache` is not a command or a tool of the environment `default`",
                 ),
                 span,
@@ -490,7 +490,7 @@ const PLANNED: &[Planned] = &[
         diagnostic: |span| {
             located(
                 Diagnostic::new(
-                    Code::HiddenHomeFile,
+                    Code::Declaration(DeclarationCode::HiddenHomeFile),
                     "`home/.gitconfig` is hidden by the `[files]` entry `~/.gitconfig`",
                 ),
                 span,
@@ -504,7 +504,7 @@ const PLANNED: &[Planned] = &[
         at: "",
         diagnostic: |_| {
             Diagnostic::new(
-                Code::MalformedBlock,
+                Code::Deploy(DeployCode::MalformedBlock),
                 "the Gripsack block of `~/.profile` is malformed: its markers cannot be placed",
             )
             .help("repair or remove the markers of the managed block, then apply again")
@@ -516,7 +516,7 @@ const PLANNED: &[Planned] = &[
         at: "",
         diagnostic: |_| {
             Diagnostic::new(
-                Code::HookFailed,
+                Code::Deploy(DeployCode::HookFailed),
                 "the hook `fonts` failed: it exited with 1",
             )
             .help("the generation stands; the hook runs again at the next `grip apply`")
@@ -528,7 +528,7 @@ const PLANNED: &[Planned] = &[
         at: "",
         diagnostic: |_| {
             Diagnostic::new(
-                Code::DestinationInside,
+                Code::Deploy(DeployCode::DestinationInside),
                 "the directory of `~/.config/gripsack/x` is inside the workspace or the state directory",
             )
             .help("a destination cannot be in the workspace or the state directory: change the entry")
@@ -540,7 +540,7 @@ const PLANNED: &[Planned] = &[
         at: "",
         diagnostic: |_| {
             Diagnostic::new(
-                Code::KeptUnexpected,
+                Code::Deploy(DeployCode::KeptUnexpected),
                 "`~/.bashrc` held something gripsack did not expect; it is kept at `/state/private/5f2b/.bashrc`",
             )
             .help("copy it back from there if you want it; `grip status` lists what is kept")
@@ -552,7 +552,7 @@ const PLANNED: &[Planned] = &[
         at: "",
         diagnostic: |_| {
             Diagnostic::new(
-                Code::NoAtomicExchange,
+                Code::Deploy(DeployCode::NoAtomicExchange),
                 "`/mnt/c/app.ini` is on a filesystem without atomic exchange: it was checked, then replaced",
             )
             .help("an edit made between the two steps is kept and reported")
@@ -564,7 +564,7 @@ const PLANNED: &[Planned] = &[
         at: "",
         diagnostic: |_| {
             Diagnostic::new(
-                Code::KeptDisplaced,
+                Code::Deploy(DeployCode::KeptDisplaced),
                 "what `~/.gitconfig` held before gripsack could not be put back; it is kept at `/state/private/5f2b/.gitconfig`",
             )
             .help("copy it back from there if you want it; `grip status` lists what is kept")
@@ -576,7 +576,7 @@ const PLANNED: &[Planned] = &[
         at: "",
         diagnostic: |_| {
             Diagnostic::new(
-                Code::NoInterpreter,
+                Code::Deploy(DeployCode::NoInterpreter),
                 "hook `fonts` runs `/usr/bin/python3`, and this machine has no executable file there",
             )
             .help("install the interpreter, or change the first line of the hook")
@@ -588,7 +588,7 @@ const PLANNED: &[Planned] = &[
         at: "",
         diagnostic: |_| {
             Diagnostic::new(
-                Code::UnmatchedHomeDirectory,
+                Code::Declaration(DeclarationCode::UnmatchedHomeDirectory),
                 "`home.laptop/` matches no environment of the file",
             )
             .help("add `[environments.laptop]`, or rename the directory after an environment")
@@ -599,9 +599,11 @@ const PLANNED: &[Planned] = &[
         issue: "#470",
         at: "",
         diagnostic: |_| {
-            Diagnostic::new(Code::ReservedCommand, "`grip future` is not in this build").help(
-                "a release candidate or a build from source can lack a command of its release",
+            Diagnostic::new(
+                Code::Command(CommandCode::ReservedCommand),
+                "`grip future` is not in this build",
             )
+            .help("a release candidate or a build from source can lack a command of its release")
         },
     },
 ];
@@ -810,18 +812,17 @@ fn the_list_of_codes_is_the_enum() {
     numbers.dedup();
     assert_eq!(numbers.len(), listed, "a code is listed twice");
     assert!(numbers.is_sorted(), "the codes are in number order");
-    let source = include_str!("../../gripsack-manifest/src/diag.rs");
-    let body = source
-        .split_once("pub enum Code {")
-        .and_then(|(_, rest)| rest.split_once("\n}"))
-        .map(|(body, _)| body)
-        .unwrap();
-    let variants = body
-        .lines()
-        .filter(|line| line.contains(" = ") && !line.trim_start().starts_with("//"))
-        .count();
-    assert_eq!(
-        variants, listed,
-        "`Code::ALL` lists every variant of `Code`"
-    );
+    // Every enum of the file but `Code` itself, whose variants are the areas.
+    let source = include_str!("../../gripsack-manifest/src/diag/code.rs");
+    let variants: usize = source
+        .split("\npub enum ")
+        .skip(1)
+        .map(|rest| rest.split_once("\n}").unwrap().0)
+        .map(|body| {
+            let numbered =
+                |line: &&str| line.contains(" = ") && !line.trim_start().starts_with("//");
+            body.lines().filter(numbered).count()
+        })
+        .sum();
+    assert_eq!(variants, listed, "`Code::ALL` lists every numbered variant");
 }

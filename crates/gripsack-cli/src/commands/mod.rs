@@ -25,7 +25,10 @@ use gripsack_engine::port::{
     Clock, Fs, FsRead, Host, Locks, Name, Net, NetSettings, ObjectKind, Spawn, Spool,
 };
 use gripsack_engine::workspace::{self, Kind, Scope, Workspace};
-use gripsack_manifest::diag::{Code, Diagnostic, Report, Severity, Sources, Span};
+use gripsack_manifest::diag::{
+    BugCode, Code, CommandCode, DeclarationCode, DeployCode, Diagnostic, LockCode, Report,
+    Severity, Sources, Span, WorkspaceCode,
+};
 use gripsack_manifest::lock::Lock;
 use gripsack_manifest::model::Manifest;
 use gripsack_manifest::names::EnvName;
@@ -54,7 +57,9 @@ fn unbuilt(name: &'static str) -> Later {
 /// `E0701` for a command this build cannot run.
 fn not_here(later: &Later) -> Report {
     let message = format!("`grip {}` is not in this build", later.name);
-    Report::one(Diagnostic::new(Code::ReservedCommand, message).help(later.until))
+    Report::one(
+        Diagnostic::new(Code::Command(CommandCode::ReservedCommand), message).help(later.until),
+    )
 }
 
 /// The locks of the state directory, which is known once the machine names
@@ -309,7 +314,7 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             out.set_json(json);
             if caps.host.running_as_root {
                 out.diagnostics(&[Diagnostic::new(
-                    Code::RunningAsRoot,
+                    Code::Deploy(DeployCode::RunningAsRoot),
                     "running as root: read-only modes do not protect the store from root writes",
                 )]);
             }
@@ -470,7 +475,10 @@ fn environments(manifest: &Manifest, lock: &Lock) -> Vec<Diagnostic> {
             continue;
         };
         for diagnostic in report.diagnostics() {
-            let anywhere = matches!(diagnostic.code, Code::CommandClash | Code::GlibcTooNew);
+            let anywhere = matches!(
+                diagnostic.code,
+                Code::Lock(LockCode::CommandClash) | Code::Lock(LockCode::GlibcTooNew)
+            );
             if anywhere && !found.contains(diagnostic) {
                 found.push(diagnostic.clone());
             }
@@ -505,12 +513,12 @@ fn home_plans<F: FsRead>(
         for diagnostic in report.diagnostics() {
             let home = matches!(
                 diagnostic.code,
-                Code::HookInterpreter
-                    | Code::FilesSource
-                    | Code::HiddenHomeFile
-                    | Code::DestinationClash
-                    | Code::UnboundHookInput
-                    | Code::HookCycle
+                Code::Declaration(DeclarationCode::HookInterpreter)
+                    | Code::Declaration(DeclarationCode::FilesSource)
+                    | Code::Declaration(DeclarationCode::HiddenHomeFile)
+                    | Code::Declaration(DeclarationCode::DestinationClash)
+                    | Code::Declaration(DeclarationCode::UnboundHookInput)
+                    | Code::Declaration(DeclarationCode::HookCycle)
             );
             if home && !findings.contains(diagnostic) {
                 findings.push(diagnostic.clone());
@@ -531,7 +539,7 @@ fn selected(text: Option<&str>) -> Result<Option<EnvName>, Diagnostic> {
         None | Some(resolve::DEFAULT) => Ok(None),
         Some(text) => EnvName::new(text).map(Some).map_err(|invalid| {
             Diagnostic::new(
-                Code::NoSuchEnvironment,
+                Code::Workspace(WorkspaceCode::NoSuchEnvironment),
                 format!("unknown environment `{text}`: {}", invalid.0),
             )
             .help("name an environment of the file with `-e`, or `default`")
@@ -545,9 +553,9 @@ fn selected(text: Option<&str>) -> Result<Option<EnvName>, Diagnostic> {
 fn marker_report(state: &gripsack_engine::store::StoreError) -> Option<Report> {
     use gripsack_engine::store::{DAMAGED_HELP, INTERNAL_HELP, PREDATES_HELP, StoreError};
     let (code, help) = match state {
-        StoreError::DamagedState => (Code::DamagedState, DAMAGED_HELP),
-        StoreError::Predates { .. } => (Code::StatePredates, PREDATES_HELP),
-        StoreError::Internal(_) => (Code::Internal, INTERNAL_HELP),
+        StoreError::DamagedState => (Code::Deploy(DeployCode::DamagedState), DAMAGED_HELP),
+        StoreError::Predates { .. } => (Code::Deploy(DeployCode::StatePredates), PREDATES_HELP),
+        StoreError::Internal(_) => (Code::Bug(BugCode::Internal), INTERNAL_HELP),
         StoreError::DownloadDigest { .. }
         | StoreError::TreeDigest { .. }
         | StoreError::Unpack(_)
@@ -573,7 +581,9 @@ fn opened(error: &gripsack_engine::env::EnvError) -> Report {
     } else {
         STATE_HELP.to_owned()
     };
-    Report::one(Diagnostic::new(Code::StateDirectory, error.to_string()).help(help))
+    Report::one(
+        Diagnostic::new(Code::Deploy(DeployCode::StateDirectory), error.to_string()).help(help),
+    )
 }
 
 /// What to do when the state directory could not be used.
@@ -599,7 +609,7 @@ fn home_only<F: FsRead>(fs: &F, found: &Workspace<F::Dir>, manifest: &Manifest) 
     const HELP: &str = "it takes effect in the home workspace; `grip init --home` makes this directory the home workspace";
     let note = |what: String, span: Option<Span>| {
         let diagnostic = Diagnostic::new(
-            Code::HomeOnlyTable,
+            Code::Declaration(DeclarationCode::HomeOnlyTable),
             format!("{what} is not deployed from a project"),
         )
         .help(HELP);

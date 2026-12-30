@@ -4,7 +4,7 @@
 //! prefix to fetch from instead.
 
 use super::Lower;
-use crate::diag::{Code, Diagnostic, Spanned};
+use crate::diag::{Code, Diagnostic, FileCode, Spanned};
 use crate::model::Map;
 use crate::names::UrlPrefix;
 use crate::syntax::Table;
@@ -33,7 +33,7 @@ fn prefix(l: &mut Lower, text: &Spanned<String>, what: &str) -> Option<UrlPrefix
         Ok(prefix) => Some(prefix),
         Err(why) => {
             let diagnostic = Diagnostic::new(
-                Code::InvalidMirror,
+                Code::File(FileCode::InvalidMirror),
                 format!("{what} `{}` is not valid: {}", text.value, why.0),
             )
             .at(text.span);

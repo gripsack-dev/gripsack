@@ -7,7 +7,7 @@
 
 use super::model::{Lock, LockedTool, RawBlock};
 use super::raw;
-use crate::diag::{Code, Diagnostic, FileId, Report, Span, Spanned};
+use crate::diag::{Code, Diagnostic, FileCode, FileId, LockCode, Report, Span, Spanned};
 use crate::names::ToolName;
 use crate::syntax::{self, Table, Value};
 use std::collections::BTreeMap;
@@ -29,7 +29,7 @@ pub fn read(file: FileId, text: &str) -> Result<Lock, Report> {
         let start = text.len().saturating_sub(body.len());
         return Err(Report::one(
             Diagnostic::new(
-                Code::TomlSyntax,
+                Code::File(FileCode::TomlSyntax),
                 "this JSON lock was written by grip before 1.0",
             )
             .at(Span::new(file, start..start.saturating_add(1)))
@@ -40,7 +40,7 @@ pub fn read(file: FileId, text: &str) -> Result<Lock, Report> {
         Some(report) => report,
         // Unreachable: a failure carries at least one diagnostic.
         None => Report::one(Diagnostic::new(
-            Code::TomlSyntax,
+            Code::File(FileCode::TomlSyntax),
             "the lock could not be read",
         )),
     };
@@ -73,7 +73,7 @@ pub fn read(file: FileId, text: &str) -> Result<Lock, Report> {
             | Value::Float
             | Value::Datetime => reader.report(
                 Diagnostic::new(
-                    Code::IncompleteLockEntry,
+                    Code::Lock(LockCode::IncompleteLockEntry),
                     "the tools of a lock are `[[tool]]` blocks, each followed by its own tables",
                 )
                 .at(entry.key.span)
@@ -103,7 +103,8 @@ struct Reader {
 
 /// `version = 1`, and nothing else (`E0201`).
 fn version(reader: &mut Reader, root: &mut Table) {
-    let refused = |message: &str| Diagnostic::new(Code::UnsupportedLockVersion, message);
+    let refused =
+        |message: &str| Diagnostic::new(Code::Lock(LockCode::UnsupportedLockVersion), message);
     match root.take("version") {
         None => reader.report(
             refused("the lock states no `version`")
@@ -143,7 +144,7 @@ fn duplicates(reader: &mut Reader, tools: &[Spanned<LockedTool>]) {
         match seen.get(name) {
             Some(first) => reader.report(
                 Diagnostic::new(
-                    Code::IncompleteLockEntry,
+                    Code::Lock(LockCode::IncompleteLockEntry),
                     format!("the lock has two entries for the tool `{name}`"),
                 )
                 .at(tool.span)

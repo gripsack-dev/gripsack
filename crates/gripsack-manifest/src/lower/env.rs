@@ -5,7 +5,7 @@
 //! colon-joined lists (`#539`).
 
 use super::{Lower, files, invalid};
-use crate::diag::{Code, Diagnostic, Spanned};
+use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Spanned};
 use crate::model::{EnvPart, EnvValue, Map};
 use crate::names::{Glob, ToolName, VarName};
 use crate::syntax::{Node, Table, Value};
@@ -36,7 +36,7 @@ fn env_node(l: &mut Lower, node: Node, var: &str) -> Option<EnvValue> {
             if items.is_empty() {
                 l.report(
                     Diagnostic::new(
-                        Code::WrongType,
+                        Code::File(FileCode::WrongType),
                         format!("the variable `{var}` cannot be an empty list"),
                     )
                     .at(span)
@@ -102,7 +102,7 @@ fn tool_ref(
     let Some(tool_entry) = tool_entry else {
         l.report(
             Diagnostic::new(
-                Code::WrongType,
+                Code::File(FileCode::WrongType),
                 format!("the variable `{var}` has no `tool`"),
             )
             .at(span)
@@ -117,7 +117,14 @@ fn tool_ref(
         .and_then(|entry| l.string(entry.value, "`path`"))
         .and_then(|text| {
             Glob::path(&text.value)
-                .map_err(|why| l.report(invalid(Code::InvalidGlob, "glob", &text, why)))
+                .map_err(|why| {
+                    l.report(invalid(
+                        Code::File(FileCode::InvalidGlob),
+                        "glob",
+                        &text,
+                        why,
+                    ))
+                })
                 .ok()
         });
     Some((tool?, path))
@@ -127,17 +134,25 @@ fn tool_ref(
 pub(super) fn name(l: &mut Lower, key: &Spanned<String>, place: &str) -> Option<VarName> {
     if key.value == "PATH" {
         l.report(
-            Diagnostic::new(Code::PathInEnv, format!("`PATH` cannot be set in {place}"))
-                .at(key.span)
-                .note("grip composes `PATH` from the commands of the environment")
-                .help("remove the line; add a directory to `PATH` in your shell profile"),
+            Diagnostic::new(
+                Code::Declaration(DeclarationCode::PathInEnv),
+                format!("`PATH` cannot be set in {place}"),
+            )
+            .at(key.span)
+            .note("grip composes `PATH` from the commands of the environment")
+            .help("remove the line; add a directory to `PATH` in your shell profile"),
         );
         return None;
     }
     match VarName::new(&key.value) {
         Ok(name) => Some(name),
         Err(why) => {
-            l.report(invalid(Code::InvalidName, "variable name", key, why));
+            l.report(invalid(
+                Code::File(FileCode::InvalidName),
+                "variable name",
+                key,
+                why,
+            ));
             None
         }
     }
@@ -148,7 +163,7 @@ pub(super) fn value(l: &mut Lower, text: Spanned<String>) -> Option<EnvValue> {
     if text.value.contains('\0') {
         l.report(
             Diagnostic::new(
-                Code::WrongType,
+                Code::File(FileCode::WrongType),
                 "a variable's value cannot hold a NUL character",
             )
             .at(text.span),

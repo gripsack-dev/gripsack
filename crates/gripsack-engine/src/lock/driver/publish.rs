@@ -12,7 +12,7 @@ use crate::port::{Fs, Locks, Name, Net, Spawn, Spool};
 use crate::store::{Area, StoreError, object};
 use crate::workspace;
 use gripsack_kernel::version;
-use gripsack_manifest::diag::{Code, Diagnostic};
+use gripsack_manifest::diag::{Code, Diagnostic, LockCode};
 use gripsack_manifest::layers;
 
 fn parts(version: (u32, u32)) -> [u64; 2] {
@@ -67,7 +67,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             Some(bin) => {
                 infer::stated(&staged.entries, staged.strip, bin).map_err(|missing| {
                     let diagnostic = self.refuse(
-                        Code::BinNotInTree,
+                        Code::Lock(LockCode::BinNotInTree),
                         format!(
                             "`bin` names `{}`, and the tree has no file {}",
                             missing.command,
@@ -105,7 +105,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             .map(|glibc| glibc.version);
         let cannot = |why: String| {
             self.refuse(
-                Code::AssetCannotRun,
+                Code::Lock(LockCode::AssetCannotRun),
                 format!("its programs cannot run on this host: {why}"),
             )
             .help("name another asset with `asset = \"…\"`, or lock on the machine that runs it")
@@ -121,7 +121,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
                 if !version::admits(&target, &needs.glibc) {
                     return Err(self
                         .refuse(
-                            Code::GlibcTooNew,
+                            Code::Lock(LockCode::GlibcTooNew),
                             format!(
                                 "its programs need glibc {}, and the file states glibc {stated}",
                                 dotted(&needs.glibc)
@@ -168,7 +168,7 @@ pub(super) fn foreign_program<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     foreign: &infer::Foreign,
 ) -> Diagnostic {
     job.refuse(
-        Code::AssetCannotRun,
+        Code::Lock(LockCode::AssetCannotRun),
         format!(
             "`{}` cannot run on this host: {}",
             foreign.path, foreign.why

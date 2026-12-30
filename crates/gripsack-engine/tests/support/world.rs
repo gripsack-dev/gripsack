@@ -424,7 +424,7 @@ impl Served {
         Self {
             record: SolvedPackage {
                 name: name.into(),
-                version: version.into(),
+                version: version.to_owned().try_into().unwrap(),
                 build: "h0_0".into(),
                 subdir: "linux-64".into(),
                 file_name: file_name.into(),

@@ -14,7 +14,7 @@ use crate::fetch::unpack::Payload;
 use crate::lock::infer::{self, Commands};
 use crate::port::{Fs, Locks, Name, Net, ObjectKind, Spawn, Spool};
 use crate::store::{StoreError, object};
-use gripsack_manifest::diag::{Code, Diagnostic};
+use gripsack_manifest::diag::{Code, Diagnostic, FetchCode, LockCode, WorkspaceCode};
 use gripsack_manifest::lock::{LockedTool, Platform};
 use gripsack_manifest::names::RelPath;
 
@@ -29,7 +29,7 @@ pub(super) fn git<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     let via = mirrors::via(caps.downloads.mirrors, url);
     let failed = |error: &dyn std::fmt::Display| {
         let refused = job.refuse(
-            Code::DownloadFailed,
+            Code::Fetch(FetchCode::DownloadFailed),
             format!(
                 "`{url}` cannot be fetched{}: {error}",
                 Through(via.as_ref())
@@ -85,7 +85,7 @@ pub(super) fn path<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     let caps = job.caps;
     let unreadable = |error: &dyn std::fmt::Display| {
         job.refuse(
-            Code::NoWorkspace,
+            Code::Workspace(WorkspaceCode::NoWorkspace),
             format!(
                 "the tree `{}` of the workspace cannot be read: {error}",
                 job.ws.path.join(path.as_str()).display()
@@ -114,7 +114,7 @@ pub(super) fn path<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
                 link.extend(path.as_str().split('/').take(depth.saturating_add(1)));
                 return Err(job
                     .refuse(
-                        Code::NoWorkspace,
+                        Code::Workspace(WorkspaceCode::NoWorkspace),
                         format!("`path:{path}` goes through symlink `{}`", link.display()),
                     )
                     .help("name the physical directory relative to the workspace in `path:`; if the tree is outside the workspace, place it inside first"));
@@ -130,7 +130,7 @@ pub(super) fn path<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         None => Commands::new(),
         Some(bin) => infer::stated(&entries, 0, bin).map_err(|missing| {
             job.refuse(
-                Code::BinNotInTree,
+                Code::Lock(LockCode::BinNotInTree),
                 format!(
                     "`bin` names `{}`, and `{path}` has no file {}",
                     missing.command,

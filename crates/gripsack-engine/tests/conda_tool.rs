@@ -18,7 +18,7 @@ use gripsack_engine::port::{
 };
 use gripsack_engine::store::Sha256;
 use gripsack_kernel::mirror::Rule;
-use gripsack_manifest::diag::{Code, FileId, Sources};
+use gripsack_manifest::diag::{Code, FetchCode, FileId, LockCode, Sources};
 use gripsack_manifest::lock;
 use gripsack_manifest::resolve::{HostFacts, resolve};
 use std::io::Write as _;
@@ -206,7 +206,7 @@ fn a_conda_tool_is_solved_through_the_helper_and_locked_with_its_packages() {
         solve
             .virtual_packages
             .iter()
-            .any(|p| p.name == "__glibc" && p.version == "2.28")
+            .any(|p| p.name == "__glibc" && p.version.as_str() == "2.28")
     );
     let Request::Download(download) = protocol::decode_request(&launches[1].input).unwrap() else {
         panic!("not a download");
@@ -226,7 +226,7 @@ fn a_conda_tool_is_solved_through_the_helper_and_locked_with_its_packages() {
         .flat_map(|line| &line.warnings)
         .collect();
     assert_eq!(warnings.len(), 1);
-    assert_eq!(warnings[0].code, Code::CondaScripts);
+    assert_eq!(warnings[0].code, Code::Fetch(FetchCode::CondaScripts));
     assert!(warnings[0].message.contains("`hello`"));
     assert_eq!(
         warnings[0].notes,
@@ -425,7 +425,7 @@ fn an_environment_links_the_commands_into_the_prefix_and_needs_no_helper_once_it
 fn a_helper_that_cannot_be_started_or_found_is_e0307_and_nothing_is_written() {
     let world = World::new(HELLO);
     let report = world.lock_with(&MemNet::new()).unwrap_err();
-    assert_eq!(codes(&report), [Code::CondaHelper]);
+    assert_eq!(codes(&report), [Code::Fetch(FetchCode::CondaHelper)]);
     assert_eq!(world.lock(), None);
     // Without `GRIPSACK_CONDA_HELPER`, the pinned helper is fetched from
     // the release; a release that does not answer is E0307 too.
@@ -442,7 +442,7 @@ fn a_helper_that_cannot_be_started_or_found_is_e0307_and_nothing_is_written() {
             gripsack_engine::lock::driver::Mode::Write,
         )
         .unwrap_err();
-    assert_eq!(codes(&report), [Code::CondaHelper]);
+    assert_eq!(codes(&report), [Code::Fetch(FetchCode::CondaHelper)]);
     assert!(
         report.diagnostics()[0]
             .message
@@ -471,5 +471,5 @@ fn a_stated_bin_is_found_in_the_prefix_and_one_it_lacks_is_e0214() {
     );
     world.helper = conda_helper(&world.fs, vec![hello(), libgreet()]);
     let report = world.lock_with(&MemNet::new()).unwrap_err();
-    assert_eq!(codes(&report), [Code::BinNotInTree]);
+    assert_eq!(codes(&report), [Code::Lock(LockCode::BinNotInTree)]);
 }

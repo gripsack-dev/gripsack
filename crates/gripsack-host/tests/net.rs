@@ -246,15 +246,14 @@ impl Network {
     }
 }
 
-fn clocks() -> gripsack_host::authority::Clocks {
-    gripsack_host::authority::Authority::acquire()
-        .unwrap()
-        .clocks()
+fn authority() -> gripsack_host::authority::Authority {
+    gripsack_host::authority::Authority::acquire().unwrap()
 }
 
 fn net(pairs: &[(&str, &str)]) -> RealNet {
     RealNet::from_env(
-        clocks(),
+        authority().clocks(),
+        authority().tree(),
         &NetEnv::from_pairs(
             pairs
                 .iter()
@@ -738,7 +737,7 @@ fn a_failed_request_and_the_adapter_itself_print_no_token() {
             .map(|(name, value)| ((*name).to_owned(), (*value).into())),
     );
     let mut printed = format!("{env:?} {:?}", env.settings());
-    let net = RealNet::from_env(clocks(), &env);
+    let net = RealNet::from_env(authority().clocks(), authority().tree(), &env);
 
     // Refused by the server with the token attached, short of bytes, out
     // of time, a redirect that leaves https, and a certificate nobody
@@ -773,7 +772,8 @@ fn a_failed_request_and_the_adapter_itself_print_no_token() {
     assert!(seen.iter().all(|request| request.path != "/x"));
 
     let untrusting = RealNet::from_env(
-        clocks(),
+        authority().clocks(),
+        authority().tree(),
         &NetEnv::from_pairs(
             pairs
                 .iter()

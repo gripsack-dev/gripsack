@@ -215,6 +215,8 @@ fn supervise(
     exchange.close_input();
     let (status, cleanup_error) = guard.finish(|remaining| exchange.drain(remaining));
     let reason = match cleanup_error {
+        // The deadline is said already, and nothing is left behind.
+        Some(_) if matches!(reason, StopReason::Deadline) && guard.is_complete() => reason,
         Some(error) => StopReason::Cleanup {
             cause: Box::new(reason),
             error,

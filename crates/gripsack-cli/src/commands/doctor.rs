@@ -25,7 +25,7 @@ use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::store::Area;
 use gripsack_kernel::repair::ExchangeRefusal;
-use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report, StoreCode};
 use std::path::Path;
 
 /// `store/HEX` or `private/HEX`.
@@ -50,20 +50,20 @@ fn diagnostic(finding: &Finding, checkup: &Checkup) -> Diagnostic {
             let path = state.join(dir);
             if *shared {
                 Diagnostic::new(
-                    Code::StateDirectory,
+                    Code::Deploy(DeployCode::StateDirectory),
                     format!("{named} has mode {mode}, which lets group or others write to it"),
                 )
                 .help(format!("chmod go-w {}", path.display()))
             } else {
                 Diagnostic::new(
-                    Code::StateDirectory,
+                    Code::Deploy(DeployCode::StateDirectory),
                     format!("{named} has mode {mode}, open to group or others"),
                 )
                 .help(format!("chmod 700 {}", path.display()))
             }
         }
         Finding::Manifest { generation, why } => Diagnostic::new(
-            Code::UnreadableManifest,
+            Code::Store(StoreCode::UnreadableManifest),
             format!("the manifest of generation {generation} cannot be read: {why}"),
         )
         .help("roll back or apply so that the generation is not needed, then move its directory out of `generations/`"),
@@ -84,7 +84,7 @@ fn diagnostic(finding: &Finding, checkup: &Checkup) -> Diagnostic {
                 )
             };
             Diagnostic::new(
-                Code::MissingObject,
+                Code::Deploy(DeployCode::MissingObject),
                 format!(
                     "generation {generation} names the object {object}, which the store does not hold"
                 ),
@@ -92,21 +92,21 @@ fn diagnostic(finding: &Finding, checkup: &Checkup) -> Diagnostic {
             .help(help)
         }
         Finding::MissingSource { generation, path } => Diagnostic::new(
-            Code::MissingObject,
+            Code::Deploy(DeployCode::MissingObject),
             format!("generation {generation} uses a `path:` tool whose source is missing: `{}`", path.display()),
         ).help("restore the workspace source; a `path:` tool has no store object to re-fetch"),
         Finding::Lost {
             destination,
             object,
         } => Diagnostic::new(
-            Code::MissingObject,
+            Code::Deploy(DeployCode::MissingObject),
             format!(
                 "the record of what `{destination}` held names the object {object}, which the store does not hold"
             ),
         )
         .help("the file it kept cannot be copied back from the state directory; restore it from a backup if you need it"),
         Finding::Root { path, why } => Diagnostic::new(
-            Code::UnreadableRoot,
+            Code::Store(StoreCode::UnreadableRoot),
             format!("the root `{}` cannot be read: {why}", path.display()),
         )
         .help("make the file readable, or move it out of `roots/` if nothing needs what it keeps"),
@@ -115,7 +115,7 @@ fn diagnostic(finding: &Finding, checkup: &Checkup) -> Diagnostic {
             area,
             actual,
         } => Diagnostic::new(
-            Code::CorruptObject,
+            Code::Store(StoreCode::CorruptObject),
             format!(
                 "the object `{}` does not match its digest: its tree is now {actual}",
                 object_path(object, *area)
@@ -135,7 +135,7 @@ fn diagnostic(finding: &Finding, checkup: &Checkup) -> Diagnostic {
                     "Conda prefix `store/{object}` has an unreadable or invalid tree record (`conda-meta/gripsack-tree`); its tree is {actual}"
                 ),
             };
-            Diagnostic::new(Code::CorruptObject, message)
+            Diagnostic::new(Code::Store(StoreCode::CorruptObject), message)
                 .help("run `grip doctor --repair` to assemble it again from its packages")
         }
     }
@@ -182,7 +182,7 @@ fn dangling(checkup: &Checkup) -> Vec<Diagnostic> {
                 ),
             };
             Diagnostic::new(
-                Code::DanglingTarget,
+                Code::Deploy(DeployCode::DanglingTarget),
                 format!(
                     "`{}` links to `{}`, which {what}",
                     found.destination, found.target

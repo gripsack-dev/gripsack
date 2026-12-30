@@ -4,7 +4,7 @@
 //! `"KIND:LOCATION[@VERSION]"` and the table form lower to the same `Tool`.
 
 use super::{Lower, invalid};
-use crate::diag::{Code, Diagnostic, Spanned};
+use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Spanned};
 use crate::model::{Map, Tool};
 use crate::names::{ToolName, VersionKind};
 use crate::syntax::{Table, Value};
@@ -101,14 +101,19 @@ fn name(l: &mut Lower, key: &Spanned<String>, place: &str) -> Option<ToolName> {
     let name = match ToolName::new(&key.value) {
         Ok(name) => name,
         Err(why) => {
-            l.report(invalid(Code::InvalidName, "tool name", key, why));
+            l.report(invalid(
+                Code::File(FileCode::InvalidName),
+                "tool name",
+                key,
+                why,
+            ));
             return None;
         }
     };
     if let Some(first) = l.declared.get(&key.value).copied() {
         l.report(
             Diagnostic::new(
-                Code::DuplicateTool,
+                Code::Declaration(DeclarationCode::DuplicateTool),
                 format!("the tool name `{}` is used twice", key.value),
             )
             .at(key.span)

@@ -2,7 +2,7 @@
 //!
 //! `{ run = [PROGRAM, ARG, …] }`: one command launcher (`#611`).
 
-use crate::diag::{Code, Diagnostic, Spanned};
+use crate::diag::{Code, Diagnostic, FileCode, Spanned};
 use crate::lower::{Lower, invalid};
 use crate::model::{LaunchArg, LaunchProgram, LaunchSpec};
 use crate::names::{RelPath, ToolName};
@@ -26,7 +26,7 @@ pub(super) fn launcher(
     let Some(run_entry) = run_entry else {
         l.report(
             Diagnostic::new(
-                Code::WrongType,
+                Code::File(FileCode::WrongType),
                 format!("the launcher `{cmd}` must state `run`"),
             )
             .at(span)
@@ -46,7 +46,7 @@ pub(super) fn launcher(
     let Some(first) = iter.next() else {
         l.report(
             Diagnostic::new(
-                Code::WrongType,
+                Code::File(FileCode::WrongType),
                 format!("`run` of launcher `{cmd}` cannot be empty"),
             )
             .at(run_entry.value.span)
@@ -97,7 +97,7 @@ fn launcher_program(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option
         None => {
             l.report(
                 Diagnostic::new(
-                    Code::WrongType,
+                    Code::File(FileCode::WrongType),
                     format!("the program of launcher `{cmd}` must state `path`"),
                 )
                 .at(span)
@@ -122,7 +122,7 @@ fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<Lau
             if text.contains('\0') {
                 l.report(
                     Diagnostic::new(
-                        Code::InvalidPath,
+                        Code::File(FileCode::InvalidPath),
                         format!("an argument of launcher `{cmd}` contains a NUL byte"),
                     )
                     .at(node.span)
@@ -149,7 +149,7 @@ fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<Lau
                 if text.value.contains('\0') {
                     l.report(
                         Diagnostic::new(
-                            Code::InvalidPath,
+                            Code::File(FileCode::InvalidPath),
                             format!("`prefix` in launcher `{cmd}` contains a NUL byte"),
                         )
                         .at(text.span)
@@ -163,7 +163,7 @@ fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<Lau
                 (Some(_), Some(_), _) | (Some(_), _, Some(_)) => {
                     l.report(
                         Diagnostic::new(
-                            Code::WrongType,
+                            Code::File(FileCode::WrongType),
                             format!(
                                 "an argument of launcher `{cmd}` cannot combine `home` with `path` or `tool`"
                             ),
@@ -205,7 +205,7 @@ fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<Lau
                 (None, None, _) => {
                     l.report(
                         Diagnostic::new(
-                            Code::WrongType,
+                            Code::File(FileCode::WrongType),
                             format!(
                                 "an argument table of launcher `{cmd}` must state `path` or `home`"
                             ),
@@ -237,7 +237,7 @@ fn launcher_rel_path(l: &mut Lower, text: &Spanned<String>, what: &str) -> Optio
         Ok(path) => Some(path),
         Err(why) => {
             l.report(
-                invalid(Code::InvalidPath, what, text, why)
+                invalid(Code::File(FileCode::InvalidPath), what, text, why)
                     .help("write a relative path with no leading `/`, `.` or `..`"),
             );
             None
@@ -258,7 +258,12 @@ fn launcher_tool_ref(l: &mut Lower, node: Node, owner: &str) -> Option<ToolName>
             Some(name)
         }
         Err(why) => {
-            l.report(invalid(Code::InvalidName, "tool name", &text, why));
+            l.report(invalid(
+                Code::File(FileCode::InvalidName),
+                "tool name",
+                &text,
+                why,
+            ));
             None
         }
     }

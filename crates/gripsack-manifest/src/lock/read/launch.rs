@@ -3,7 +3,7 @@
 //! `[tool.linux-x86_64.launch]`: the command launchers of a block.
 
 use super::block::Block;
-use crate::diag::{Code, Diagnostic};
+use crate::diag::{Code, Diagnostic, LockCode};
 use crate::lock::model::{LockedLaunch, LockedLaunchArg, LockedLaunchProgram};
 use crate::names::{CommandName, RelPath, ToolName};
 use crate::syntax::{Node, Table, Value};
@@ -28,7 +28,7 @@ pub(super) fn launchers(
             if direct.contains_key(&command) {
                 block.reader.report(
                     Diagnostic::new(
-                        Code::CommandClash,
+                        Code::Lock(LockCode::CommandClash),
                         format!(
                             "the lock entry of `{}` defines `{command}` in both `bin` and `launch`",
                             block.name

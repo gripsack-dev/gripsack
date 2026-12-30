@@ -3,7 +3,7 @@
 //! `[home]`: `keep_generations`, `exclude` and `bin`.
 
 use super::{Lower, invalid};
-use crate::diag::{Code, Diagnostic, Spanned};
+use crate::diag::{Code, Diagnostic, FileCode, Spanned};
 use crate::model::HomeSettings;
 use crate::names::{Destination, Glob};
 use crate::syntax::{Node, Value};
@@ -32,7 +32,7 @@ pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> HomeSettings {
             Some(kept) => home.keep_generations = Some(Spanned::new(kept, entry.value.span)),
             None => l.report(
                 Diagnostic::new(
-                    Code::WrongType,
+                    Code::File(FileCode::WrongType),
                     format!(
                         "`keep_generations` must be a whole number from 0 to {}",
                         u32::MAX
@@ -59,7 +59,12 @@ pub(super) fn globs(l: &mut Lower, node: Node, what: &str) -> Vec<Spanned<Glob>>
     for text in l.strings(node, what).unwrap_or_default() {
         match Glob::path(&text.value) {
             Ok(glob) => globs.push(Spanned::new(glob, text.span)),
-            Err(why) => l.report(invalid(Code::InvalidGlob, "glob", &text, why)),
+            Err(why) => l.report(invalid(
+                Code::File(FileCode::InvalidGlob),
+                "glob",
+                &text,
+                why,
+            )),
         }
     }
     globs
@@ -72,7 +77,7 @@ pub(super) fn bin(l: &mut Lower, node: Node) -> Option<Spanned<Destination>> {
     match Destination::new(&text.value) {
         Ok(directory) => Some(Spanned::new(directory, text.span)),
         Err(why) => {
-            l.report(invalid(Code::InvalidPath, "command directory", &text, why).help(
+            l.report(invalid(Code::File(FileCode::InvalidPath), "command directory", &text, why).help(
                 "write the directory as `\"~/PATH\"` or as an absolute path, as in `bin = \"/usr/local/bin\"`",
             ));
             None

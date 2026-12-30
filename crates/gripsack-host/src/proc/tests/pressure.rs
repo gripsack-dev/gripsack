@@ -201,3 +201,27 @@ fn binary_stderr_tail_is_exact_across_pipe_chunks() {
         assert!(outcome.stderr_truncated);
     }
 }
+
+/// The supervisor is stalled past the end of the operation (#912): the group
+/// is killed and the leader reaped, and the outcome is the deadline.
+#[test]
+fn a_supervisor_that_wakes_after_the_deadline_still_reaps() {
+    let start = Instant::now();
+    let o = run(
+        &mut command("printf 'ready\n'; exec sleep 60"),
+        b"",
+        Limits {
+            timeout: Duration::from_millis(400),
+            ..limits()
+        },
+        clock(),
+        |_| {
+            std::thread::sleep(Duration::from_millis(600));
+            Control::Response
+        },
+    )
+    .unwrap();
+    assert!(matches!(o.reason, StopReason::Deadline), "{o:?}");
+    assert_eq!(o.status.unwrap().signal(), Some(libc::SIGKILL));
+    assert!(start.elapsed() < Duration::from_secs(4));
+}

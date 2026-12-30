@@ -10,7 +10,7 @@ use super::splice::{apply_edits, build_insert_edit};
 use super::tables::{check_table_entries_editable, find_tools_syntax, tools_table_path};
 use super::verify::verify_add_model;
 use super::{AddEdit, ParsedSpec, SPEC_HELP};
-use crate::diag::{Code, Diagnostic, FileId, Report, Span};
+use crate::diag::{Code, CommandCode, Diagnostic, FileCode, FileId, Report, Span};
 use crate::model::Manifest;
 use crate::names::{EnvName, ToolName};
 use crate::syntax::{self, Table};
@@ -38,7 +38,7 @@ pub fn add_tools(
     if specs.is_empty() {
         return Err(Report::one(
             Diagnostic::new(
-                Code::InvalidToolSpec,
+                Code::Command(CommandCode::InvalidToolSpec),
                 "at least one tool specification is required",
             )
             .help(SPEC_HELP),
@@ -46,8 +46,12 @@ pub fn add_tools(
     }
     let old_manifest = crate::read(file, text)?;
     let root = syntax::parse(file, text).map_err(|diags| {
-        Report::new(diags)
-            .unwrap_or_else(|| Report::one(Diagnostic::new(Code::TomlSyntax, "invalid TOML")))
+        Report::new(diags).unwrap_or_else(|| {
+            Report::one(Diagnostic::new(
+                Code::File(FileCode::TomlSyntax),
+                "invalid TOML",
+            ))
+        })
     })?;
     let Sorted {
         to_insert,
@@ -129,7 +133,7 @@ fn sort_specs<'a>(
         if !seen_names.insert(&spec.name) {
             conflicts.push(
                 Diagnostic::new(
-                    Code::AlreadyDeclared,
+                    Code::Command(CommandCode::AlreadyDeclared),
                     format!("tool `{}` is listed more than once", spec.name),
                 )
                 .help("pass each tool once, or give the second one another name with `--name`"),
@@ -183,7 +187,7 @@ fn already_declared(
             spec.name
         )
     };
-    Diagnostic::new(Code::AlreadyDeclared, message)
+    Diagnostic::new(Code::Command(CommandCode::AlreadyDeclared), message)
         .at(span)
         .label(span, "already declared here")
         .help(format!(

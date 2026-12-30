@@ -13,7 +13,7 @@ use crate::port::{Fs, FsRead, Locks, Name, Net, Spawn, Spool};
 use crate::progress::Progress;
 use crate::workspace::Workspace;
 use gripsack_kernel::lock::Action;
-use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report};
 use gripsack_manifest::lock::{self as lockfile, Lock, LockedTool};
 use gripsack_manifest::model::Source;
 use std::collections::VecDeque;
@@ -96,7 +96,7 @@ fn share_store<L: Locks>(locks: &L) -> Result<L::Guard, Report> {
         .map_err(|error| {
             Report::one(
                 Diagnostic::new(
-                    Code::StateDirectory,
+                    Code::Deploy(DeployCode::StateDirectory),
                     format!("the store lock cannot be taken: {error}"),
                 )
                 .help("check the state directory's mode and run the command again"),

@@ -168,7 +168,7 @@ impl<'a> Output<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gripsack_manifest::diag::Code;
+    use gripsack_manifest::diag::{Code, WorkspaceCode};
 
     fn terminal(stderr: bool) -> Terminal {
         Terminal {
@@ -187,8 +187,14 @@ mod tests {
         out.progress("progress\n");
         out.say("said\n");
         out.line("result\n");
-        out.diagnostics(&[Diagnostic::new(Code::NoWorkspace, "one")]);
-        out.diagnostics(&[Diagnostic::new(Code::NoWorkspace, "two")]);
+        out.diagnostics(&[Diagnostic::new(
+            Code::Workspace(WorkspaceCode::NoWorkspace),
+            "one",
+        )]);
+        out.diagnostics(&[Diagnostic::new(
+            Code::Workspace(WorkspaceCode::NoWorkspace),
+            "two",
+        )]);
         out.finish();
         (
             String::from_utf8(stdout).unwrap(),

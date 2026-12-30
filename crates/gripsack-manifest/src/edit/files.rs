@@ -7,7 +7,7 @@ use super::emit::{format_table_header, toml_string, uneditable};
 use super::scan::{Section, detect_newline, scan_lines, scan_sections};
 use super::splice::{apply_edits, detect_alignment, format_aligned_line, insertion_point};
 use super::tables::{check_table_entries_editable, files_table_path, find_named_subtable_syntax};
-use crate::diag::{Code, Diagnostic, FileId, Report};
+use crate::diag::{Code, Diagnostic, FileCode, FileId, Report, WorkspaceCode};
 use crate::names::{Destination, EnvName};
 use crate::syntax;
 
@@ -35,7 +35,7 @@ pub fn add_file_rules(
             None => {
                 return Err(Report::one(
                     Diagnostic::new(
-                        Code::NoSuchEnvironment,
+                        Code::Workspace(WorkspaceCode::NoSuchEnvironment),
                         format!("unknown environment `{name}`"),
                     )
                     .help("declare `[environments.NAME]` in `gripsack.toml` first"),
@@ -56,8 +56,12 @@ pub fn add_file_rules(
     }
 
     let root = syntax::parse(file, text).map_err(|diags| {
-        Report::new(diags)
-            .unwrap_or_else(|| Report::one(Diagnostic::new(Code::TomlSyntax, "invalid TOML")))
+        Report::new(diags).unwrap_or_else(|| {
+            Report::one(Diagnostic::new(
+                Code::File(FileCode::TomlSyntax),
+                "invalid TOML",
+            ))
+        })
     })?;
     let lines = scan_lines(text);
     let sections = scan_sections(text, &lines);

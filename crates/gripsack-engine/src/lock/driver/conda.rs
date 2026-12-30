@@ -11,7 +11,7 @@ use crate::fetch::conda::tool::{self as conda, CondaCaps, CondaError};
 use crate::lock::infer::Commands;
 use crate::port::{Fs, Locks, Net, Spawn, Spool};
 use crate::store::{self, StoreError};
-use gripsack_manifest::diag::{Code, Diagnostic};
+use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, FetchCode, LockCode};
 use gripsack_manifest::layers;
 use gripsack_manifest::lock::{self as lockfile, Fact, LockedTool, Platform};
 use gripsack_manifest::model;
@@ -32,7 +32,7 @@ pub(super) fn pin<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         .or_else(|| caps.host.glibc())
         .ok_or_else(|| {
             job.refuse(
-                Code::AssetCannotRun,
+                Code::Lock(LockCode::AssetCannotRun),
                 "a Conda tool is solved for a glibc, and this host has none",
             )
             .help(
@@ -67,7 +67,12 @@ pub(super) fn pin<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         .packages
         .iter()
         .find(|locked| locked.name == package)
-        .ok_or_else(|| job.refuse(Code::CondaHelper, format!("the solve has no `{package}`")))?;
+        .ok_or_else(|| {
+            job.refuse(
+                Code::Fetch(FetchCode::CondaHelper),
+                format!("the solve has no `{package}`"),
+            )
+        })?;
     let state = |error: io::Error| job.state_refusal(&StoreError::Io(error));
     let bin = conda_commands(job, own, &prefix).map_err(|error| match error {
         Ok(diagnostic) => diagnostic,
@@ -95,7 +100,7 @@ pub(super) fn pin<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
             build: locked.build.clone(),
             url: HttpsUrl::new(&locked.url).map_err(|_| {
                 job.refuse(
-                    Code::CondaHelper,
+                    Code::Fetch(FetchCode::CondaHelper),
                     format!("the URL `{}` of `{}` is not one", locked.url, locked.name),
                 )
                 .help("name the channel with an `https://` URL")
@@ -181,7 +186,7 @@ fn conda_commands<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         let Some(path) = found else {
             return Err(Ok(job
                 .refuse(
-                    Code::BinNotInTree,
+                    Code::Lock(LockCode::BinNotInTree),
                     format!(
                         "`bin` names `{command}`, and the prefix has no file {}",
                         listed(&looked)
@@ -204,7 +209,7 @@ fn scripts_warning<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         .map(|(name, _)| format!("`{name}`"))
         .collect();
     let mut diagnostic = job.refuse(
-        Code::CondaScripts,
+        Code::Fetch(FetchCode::CondaScripts),
         match scripts.len() {
             1 => format!(
                 "the solve has a package with scripts that are not run: {}",
@@ -231,17 +236,17 @@ fn conda_refusal<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     error: &CondaError,
 ) -> Diagnostic {
     let code = match error.code() {
-        Some("E0301") => Code::DownloadDigest,
-        Some("E0302") => Code::TreeDigest,
-        Some("E0303") => Code::UnsafeArchive,
-        Some("E0304") => Code::ArchiveLimit,
-        Some("E0305") => Code::DownloadFailed,
-        Some("E0306") => Code::UnsupportedArchive,
-        Some("E0307") => Code::CondaHelper,
+        Some("E0301") => Code::Fetch(FetchCode::DownloadDigest),
+        Some("E0302") => Code::Fetch(FetchCode::TreeDigest),
+        Some("E0303") => Code::Fetch(FetchCode::UnsafeArchive),
+        Some("E0304") => Code::Fetch(FetchCode::ArchiveLimit),
+        Some("E0305") => Code::Fetch(FetchCode::DownloadFailed),
+        Some("E0306") => Code::Fetch(FetchCode::UnsupportedArchive),
+        Some("E0307") => Code::Fetch(FetchCode::CondaHelper),
         Some(_) | None => {
             return job
                 .refuse(
-                    Code::StateDirectory,
+                    Code::Deploy(DeployCode::StateDirectory),
                     format!(
                         "the state directory `{}` cannot be used: {error}",
                         job.caps.state.path().display()
@@ -258,7 +263,9 @@ fn conda_refusal<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         CondaError::Helper(_) | CondaError::Records(_) => String::from(
             "check the tool's package, `version`, `with` and `channels`, and the network",
         ),
-        CondaError::Package(_) | CondaError::Prefix(_) if code == Code::UnsafeArchive => {
+        CondaError::Package(_) | CondaError::Prefix(_)
+            if code == Code::Fetch(FetchCode::UnsafeArchive) =>
+        {
             String::from(crate::fetch::conda::tool::UNSAFE_PACKAGE_HELP)
         }
         CondaError::Package(_) | CondaError::Prefix(_) => {

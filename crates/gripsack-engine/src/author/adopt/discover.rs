@@ -5,7 +5,7 @@
 
 use crate::port::{FsRead, Name, ObjectKind};
 use crate::workspace;
-use gripsack_manifest::diag::{Code, Diagnostic};
+use gripsack_manifest::diag::{Code, CommandCode, Diagnostic};
 use gripsack_manifest::home;
 use gripsack_manifest::names::Glob;
 use std::collections::BTreeMap;
@@ -28,14 +28,14 @@ pub(super) fn collect_home_targets<F: FsRead>(
 ) {
     let (Some(parent), Some(leaf)) = (abs_path.parent(), abs_path.file_name()) else {
         diagnostics.push(Diagnostic::new(
-            Code::AdoptRefused,
+            Code::Command(CommandCode::AdoptRefused),
             format!("`{}` cannot be adopted", abs_path.display()),
         ));
         return;
     };
     let Ok(leaf_name) = Name::new(leaf) else {
         diagnostics.push(Diagnostic::new(
-            Code::AdoptRefused,
+            Code::Command(CommandCode::AdoptRefused),
             format!("`{}` has an invalid file name", abs_path.display()),
         ));
         return;
@@ -45,22 +45,28 @@ pub(super) fn collect_home_targets<F: FsRead>(
             Some(d) => d,
             None => {
                 diagnostics.push(
-                    Diagnostic::new(Code::AdoptRefused, format!("`~/{rel}` does not exist"))
-                        .help("pass the path of an existing file or directory under `~`"),
+                    Diagnostic::new(
+                        Code::Command(CommandCode::AdoptRefused),
+                        format!("`~/{rel}` does not exist"),
+                    )
+                    .help("pass the path of an existing file or directory under `~`"),
                 );
                 return;
             }
         },
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             diagnostics.push(
-                Diagnostic::new(Code::AdoptRefused, format!("`~/{rel}` does not exist"))
-                    .help("pass the path of an existing file or directory under `~`"),
+                Diagnostic::new(
+                    Code::Command(CommandCode::AdoptRefused),
+                    format!("`~/{rel}` does not exist"),
+                )
+                .help("pass the path of an existing file or directory under `~`"),
             );
             return;
         }
         Err(err) => {
             diagnostics.push(Diagnostic::new(
-                Code::AdoptRefused,
+                Code::Command(CommandCode::AdoptRefused),
                 format!("cannot inspect `~/{rel}`: {err}"),
             ));
             return;
@@ -70,14 +76,17 @@ pub(super) fn collect_home_targets<F: FsRead>(
         Ok(m) => m,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             diagnostics.push(
-                Diagnostic::new(Code::AdoptRefused, format!("`~/{rel}` does not exist"))
-                    .help("pass the path of an existing file or directory under `~`"),
+                Diagnostic::new(
+                    Code::Command(CommandCode::AdoptRefused),
+                    format!("`~/{rel}` does not exist"),
+                )
+                .help("pass the path of an existing file or directory under `~`"),
             );
             return;
         }
         Err(err) => {
             diagnostics.push(Diagnostic::new(
-                Code::AdoptRefused,
+                Code::Command(CommandCode::AdoptRefused),
                 format!("cannot inspect `~/{rel}`: {err}"),
             ));
             return;
@@ -105,7 +114,7 @@ pub(super) fn collect_home_targets<F: FsRead>(
         ObjectKind::Other => {
             diagnostics.push(
                 Diagnostic::new(
-                    Code::AdoptRefused,
+                    Code::Command(CommandCode::AdoptRefused),
                     format!("`{dest_key}` is a special file and cannot be adopted"),
                 )
                 .help("only regular files can be adopted"),
@@ -116,7 +125,7 @@ pub(super) fn collect_home_targets<F: FsRead>(
                 Ok(d) => d,
                 Err(err) => {
                     diagnostics.push(Diagnostic::new(
-                        Code::AdoptRefused,
+                        Code::Command(CommandCode::AdoptRefused),
                         format!("cannot read directory `{dest_key}`: {err}"),
                     ));
                     return;
@@ -156,7 +165,7 @@ fn walk_home_dir<F: FsRead>(
         Ok(n) => n,
         Err(err) => {
             diagnostics.push(Diagnostic::new(
-                Code::AdoptRefused,
+                Code::Command(CommandCode::AdoptRefused),
                 format!("cannot read directory `~/{rel_dir}`: {err}"),
             ));
             return;
@@ -166,7 +175,7 @@ fn walk_home_dir<F: FsRead>(
     for name in names {
         let Some(text) = name.as_os_str().to_str() else {
             diagnostics.push(Diagnostic::new(
-                Code::AdoptRefused,
+                Code::Command(CommandCode::AdoptRefused),
                 format!("non-UTF-8 entry inside `~/{rel_dir}` cannot be adopted"),
             ));
             continue;
@@ -178,7 +187,7 @@ fn walk_home_dir<F: FsRead>(
             Ok(m) => m,
             Err(err) => {
                 diagnostics.push(Diagnostic::new(
-                    Code::AdoptRefused,
+                    Code::Command(CommandCode::AdoptRefused),
                     format!("cannot inspect `{child_dest}`: {err}"),
                 ));
                 continue;
@@ -204,7 +213,7 @@ fn walk_home_dir<F: FsRead>(
                         diagnostics,
                     ),
                     Err(err) => diagnostics.push(Diagnostic::new(
-                        Code::AdoptRefused,
+                        Code::Command(CommandCode::AdoptRefused),
                         format!("cannot read directory `{child_dest}`: {err}"),
                     )),
                 }
@@ -231,7 +240,7 @@ fn walk_home_dir<F: FsRead>(
                 } else {
                     diagnostics.push(
                         Diagnostic::new(
-                            Code::AdoptRefused,
+                            Code::Command(CommandCode::AdoptRefused),
                             format!("`{child_dest}` is a special file and cannot be adopted"),
                         )
                         .help("only regular files can be adopted"),
@@ -257,7 +266,7 @@ pub(super) fn symlink_refusal<F: FsRead>(
         _ => "symlinks are not adopted; adopt the target regular file or create the symlink in `home/` by hand".to_owned(),
     };
     Diagnostic::new(
-        Code::AdoptRefused,
+        Code::Command(CommandCode::AdoptRefused),
         format!("`{dest}` is a symbolic link and cannot be adopted"),
     )
     .help(help)

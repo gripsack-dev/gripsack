@@ -22,6 +22,7 @@ pub(super) struct Guard {
     deadline: super::OperationDeadline,
     state: ChildLifecycle,
     signal_error: Option<io::Error>,
+    complete: bool,
 }
 
 impl Guard {
@@ -31,6 +32,7 @@ impl Guard {
             deadline: super::OperationDeadline::at(deadline, clock),
             state: ChildLifecycle::new(),
             signal_error: None,
+            complete: false,
         };
         let pipes = ChildPipes {
             stdin: child.stdin.take(),
@@ -134,7 +136,31 @@ impl Guard {
         }
     }
 
+    /// Kill the group, reap the leader and drain the pipes. When that ends
+    /// after the operation did, the error says so even if all of it was done.
     pub fn finish(
+        &mut self,
+        drain: impl FnMut(Duration) -> io::Result<bool>,
+    ) -> (Option<ExitStatus>, Option<io::Error>) {
+        let cleanup = self.deadline.for_cleanup();
+        let mut operation = std::mem::replace(&mut self.deadline, cleanup);
+        let (status, mut error) = self.finish_in_time(drain);
+        self.complete = error.is_none();
+        if operation.remaining().is_none() {
+            record(
+                &mut error,
+                io::Error::new(io::ErrorKind::TimedOut, "the operation expired in cleanup"),
+            );
+        }
+        (status, error)
+    }
+
+    /// Whether `finish` did all there was to do, in time or late.
+    pub fn is_complete(&self) -> bool {
+        self.complete
+    }
+
+    fn finish_in_time(
         &mut self,
         mut drain: impl FnMut(Duration) -> io::Result<bool>,
     ) -> (Option<ExitStatus>, Option<io::Error>) {
@@ -211,7 +237,7 @@ impl Drop for Guard {
         }
         // No callbacks, blocking waits or extra grace period during unwinding.
         // Errors cannot be returned from Drop. The normal path reports them.
-        let _ = self.finish(|_| Ok(true));
+        let _ = self.finish_in_time(|_| Ok(true));
     }
 }
 

@@ -5,7 +5,7 @@
 //! (docs/spec/machines.md).
 
 use super::{Lower, defaults, env, files, home, hooks, invalid, mirrors, tools};
-use crate::diag::{Code, Diagnostic, Span, Spanned};
+use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Span, Spanned};
 use crate::model::{Environment, Map};
 use crate::names::{Destination, EnvName};
 use crate::syntax::Node;
@@ -107,7 +107,7 @@ fn activate_in(l: &mut Lower, node: Node) -> Vec<Spanned<Destination>> {
         match Destination::new(&text.value) {
             Ok(dir) => dirs.push(Spanned::new(dir, text.span)),
             Err(why) => l.report(
-                invalid(Code::InvalidPath, "activation directory", &text, why).help(
+                invalid(Code::File(FileCode::InvalidPath), "activation directory", &text, why).help(
                     "write each directory as `\"~/PATH\"` or as an absolute path, as in `activate_in = [\"~/workspace/cpp\"]`",
                 ),
             ),
@@ -120,7 +120,12 @@ fn name(l: &mut Lower, text: &Spanned<String>) -> Option<EnvName> {
     match EnvName::new(&text.value) {
         Ok(name) => Some(name),
         Err(why) => {
-            let diagnostic = invalid(Code::InvalidName, "environment name", text, why);
+            let diagnostic = invalid(
+                Code::File(FileCode::InvalidName),
+                "environment name",
+                text,
+                why,
+            );
             l.report(if text.value == EnvName::DEFAULT {
                 diagnostic.help(DEFAULT_HELP)
             } else {
@@ -139,8 +144,10 @@ fn extends(l: &mut Lower, written: &Written) {
         let mut seen: Vec<&Spanned<EnvName>> = Vec::new();
         for layer in list.iter().flatten() {
             let layer_name = layer.value.as_str();
-            let refuse =
-                |message: String| Diagnostic::new(Code::InvalidExtends, message).at(layer.span);
+            let refuse = |message: String| {
+                Diagnostic::new(Code::Declaration(DeclarationCode::InvalidExtends), message)
+                    .at(layer.span)
+            };
             if layer_name == environment {
                 l.report(
                     refuse(format!("`{environment}` extends itself"))
@@ -180,7 +187,7 @@ fn unknown_layer(environment: &str, layer: &Spanned<EnvName>, written: &Written)
     let known: Vec<_> = others().map(|name| format!("`{name}`")).collect();
     let suggestion = crate::diag::did_you_mean(layer_name, others());
     let mut diagnostic = Diagnostic::new(
-        Code::UnknownEnvironment,
+        Code::Declaration(DeclarationCode::UnknownEnvironment),
         format!("`extends` of `{environment}` names `{layer_name}`, which is not an environment of this file"),
     )
     .at(layer.span);
@@ -214,7 +221,7 @@ fn nested_extends(
         }
     }
     Diagnostic::new(
-        Code::InvalidExtends,
+        Code::Declaration(DeclarationCode::InvalidExtends),
         format!("`{environment}` extends `{layer_name}`, which has an `extends` of its own"),
     )
     .at(layer.span)

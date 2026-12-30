@@ -7,7 +7,7 @@ use crate::commands::state_help;
 use gripsack_engine::deploy::{self, DeployError};
 use gripsack_engine::port::Host;
 use gripsack_engine::store::{DAMAGED_HELP, INTERNAL_HELP, PREDATES_HELP, StoreError};
-use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report, WorkspaceCode};
 use std::path::PathBuf;
 
 /// The code an engine failure names.
@@ -17,7 +17,7 @@ fn code(error: &DeployError) -> Code {
         .iter()
         .copied()
         .find(|code| code.to_string() == named)
-        .unwrap_or(Code::StateDirectory)
+        .unwrap_or(Code::Deploy(DeployCode::StateDirectory))
 }
 
 /// Why the deployment stopped.
@@ -93,7 +93,7 @@ pub(in crate::commands) fn failure(error: &DeployError) -> Report {
 pub(in crate::commands) fn no_state() -> Report {
     Report::one(
         Diagnostic::new(
-            Code::StateDirectory,
+            Code::Deploy(DeployCode::StateDirectory),
             "there is no state directory: neither `GRIPSACK_HOME` nor `HOME` is an absolute path",
         )
         .help("set `GRIPSACK_HOME` to an absolute path of a directory only you can write"),
@@ -116,7 +116,7 @@ pub(super) fn engine<T>(result: Result<T, DeployError>) -> Result<T, Report> {
 /// What a workspace that cannot be read says when its readers said nothing.
 pub(super) fn unreadable() -> Report {
     Report::one(Diagnostic::new(
-        Code::NoWorkspace,
+        Code::Workspace(WorkspaceCode::NoWorkspace),
         "the workspace cannot be read",
     ))
 }

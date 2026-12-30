@@ -803,7 +803,7 @@
       ]
     },
     "gripsack_engine::fetch::conda::protocol::Request": {
-      "sha256": "914a9d5cbaa8c1adfc8a54eb1441e91f3a0b2b5d48c00c8508e4a45083d91959",
+      "sha256": "e0841ff6c456abffa98803a961740d265954a89e355aa44acf391553cf71b12c",
       "covered_adts": {
         "gripsack_engine::fetch::conda::protocol::Archive": {
           "kind": "struct",
@@ -820,6 +820,23 @@
                 },
                 {
                   "name": "sha256",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::fetch::conda::protocol::CondaVersion": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "CondaVersion",
+              "fields": [
+                {
+                  "name": "0",
                   "ty": "std::string::String",
                   "adt_paths": [
                     "std::string::String"
@@ -857,7 +874,10 @@
                 },
                 {
                   "name": "max_bytes",
-                  "ty": "u64"
+                  "ty": "std::num::NonZero<u64>",
+                  "adt_paths": [
+                    "std::num::NonZero"
+                  ]
                 }
               ]
             }
@@ -963,9 +983,9 @@
                 },
                 {
                   "name": "version",
-                  "ty": "std::string::String",
+                  "ty": "fetch::conda::protocol::CondaVersion",
                   "adt_paths": [
-                    "std::string::String"
+                    "gripsack_engine::fetch::conda::protocol::CondaVersion"
                   ]
                 },
                 {
@@ -982,14 +1002,32 @@
       },
       "unfollowed_external": [
         "std::alloc::Global",
+        "std::num::NonZero",
         "std::option::Option",
         "std::string::String",
         "std::vec::Vec"
       ]
     },
     "gripsack_engine::fetch::conda::protocol::Response": {
-      "sha256": "14cac90ef8ab91e2332f825448bec527ca6bf2667a949503cd814e3af09bdb5b",
+      "sha256": "fb70e8f8cf40c45ff344c916a0760fc75a5f9c47d4bcc21a7573bdfcbbb64e3b",
       "covered_adts": {
+        "gripsack_engine::fetch::conda::protocol::CondaVersion": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "CondaVersion",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
         "gripsack_engine::fetch::conda::protocol::DownloadedFile": {
           "kind": "struct",
           "variants": [
@@ -1114,9 +1152,9 @@
                 },
                 {
                   "name": "version",
-                  "ty": "std::string::String",
+                  "ty": "fetch::conda::protocol::CondaVersion",
                   "adt_paths": [
-                    "std::string::String"
+                    "gripsack_engine::fetch::conda::protocol::CondaVersion"
                   ]
                 },
                 {

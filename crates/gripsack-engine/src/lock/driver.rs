@@ -32,7 +32,7 @@ use crate::store;
 use crate::workspace::{self, LOCK, Workspace};
 use gripsack_kernel::lock::Action;
 use gripsack_kernel::mirror::Rule;
-use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources};
+use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report, Sources, WorkspaceCode};
 use plan::{plan_of, settled};
 use std::io;
 use std::path::Path;
@@ -167,7 +167,7 @@ pub(crate) fn lock_workspace<L: Locks>(
         .map_err(|error| {
             Report::one(
                 Diagnostic::new(
-                    Code::StateDirectory,
+                    Code::Deploy(DeployCode::StateDirectory),
                     format!(
                         "the workspace's lock in `{}` cannot be taken: {error}",
                         state_path.join("locks").display()
@@ -219,7 +219,7 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         write(caps.fs, &ws.dir, &text).map_err(|error| {
             Report::one(
                 Diagnostic::new(
-                    Code::NoWorkspace,
+                    Code::Workspace(WorkspaceCode::NoWorkspace),
                     format!(
                         "the workspace cannot be written: `{}`: {error}",
                         ws.path.join(LOCK).display()

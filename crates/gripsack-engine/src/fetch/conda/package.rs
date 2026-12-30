@@ -300,7 +300,7 @@ pub fn fetch_packages<F: Fs, S: Spawn + ?Sized, P: Spool>(
     }
     let downloads = object::stage(caps.home, caps.fs)?;
     let directory = caps.staging.join(downloads.name().as_path());
-    let bound = caps.limits.download_bytes.get();
+    let bound = caps.limits.download_bytes;
     let result = task
         .during("download", || {
             caps.helper.download(attempt, &wanted, &directory, bound)

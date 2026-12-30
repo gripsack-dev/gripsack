@@ -3,7 +3,7 @@
 //! `"KIND:LOCATION[@VERSION]"`, and the location and version of either form.
 
 use super::{KINDS, Kind, SOURCES};
-use crate::diag::{Code, Diagnostic, Span, Spanned};
+use crate::diag::{Code, Diagnostic, FileCode, Span, Spanned};
 use crate::lower::{Lower, invalid};
 use crate::model::{Source, Tool};
 use crate::names::{GitUrl, HttpsUrl, Owner, PackageName, RelPath, Repo, VersionKind, VersionReq};
@@ -11,7 +11,7 @@ use crate::names::{GitUrl, HttpsUrl, Owner, PackageName, RelPath, Repo, VersionK
 /// `"KIND:LOCATION[@VERSION]"`.
 pub(super) fn short(l: &mut Lower, text: &Spanned<String>) -> Option<Tool> {
     let malformed = |message: String| {
-        Diagnostic::new(Code::UnknownSource, message)
+        Diagnostic::new(Code::File(FileCode::UnknownSource), message)
             .at(text.span)
             .help(format!(
                 "write \"KIND:LOCATION\" or \"KIND:LOCATION@VERSION\"; the sources are {SOURCES}"
@@ -40,7 +40,7 @@ pub(super) fn short(l: &mut Lower, text: &Spanned<String>) -> Option<Tool> {
         };
         l.report(
             Diagnostic::new(
-                Code::UnknownSource,
+                Code::File(FileCode::UnknownSource),
                 format!("unknown source `{kind_name}:`"),
             )
             .at(text.span)
@@ -117,27 +117,42 @@ pub(super) fn source(l: &mut Lower, kind: Kind, location: &str, span: Span) -> O
                 })
             })
             .map_err(|why| {
-                invalid(Code::UnknownSource, "GitHub repository", &text, why)
-                    .help(hint("`github:OWNER/REPO`"))
+                invalid(
+                    Code::File(FileCode::UnknownSource),
+                    "GitHub repository",
+                    &text,
+                    why,
+                )
+                .help(hint("`github:OWNER/REPO`"))
             }),
         Kind::Conda => PackageName::new(location)
             .map(|package| Source::Conda { package })
             .map_err(|why| {
-                invalid(Code::UnknownSource, "Conda package", &text, why)
-                    .help(hint("`conda:PACKAGE`"))
+                invalid(
+                    Code::File(FileCode::UnknownSource),
+                    "Conda package",
+                    &text,
+                    why,
+                )
+                .help(hint("`conda:PACKAGE`"))
             }),
         Kind::Git => GitUrl::new(location)
             .map(|url| Source::Git { url })
             .map_err(|why| {
-                invalid(Code::UnknownSource, "Git URL", &text, why)
+                invalid(Code::File(FileCode::UnknownSource), "Git URL", &text, why)
                     .help("write `git:https://HOST/PATH` or `git:ssh://USER@HOST/PATH`")
             }),
         Kind::Url => HttpsUrl::new(location).map(Source::Url).map_err(|why| {
-            invalid(Code::UnknownSource, "download URL", &text, why)
-                .help("write `url:https://HOST/PATH`")
+            invalid(
+                Code::File(FileCode::UnknownSource),
+                "download URL",
+                &text,
+                why,
+            )
+            .help("write `url:https://HOST/PATH`")
         }),
         Kind::Path => RelPath::new(location).map(Source::Path).map_err(|why| {
-            invalid(Code::InvalidPath, "path", &text, why)
+            invalid(Code::File(FileCode::InvalidPath), "path", &text, why)
                 .help("write `path:DIR`, a directory inside the workspace")
         }),
     };
@@ -161,7 +176,7 @@ pub(super) fn version(l: &mut Lower, kind: Kind, text: &str, span: Span) -> Opti
         Ok(version) => Some(version),
         Err(why) => {
             l.report(invalid(
-                Code::InvalidVersion,
+                Code::File(FileCode::InvalidVersion),
                 what,
                 &Spanned::new(text.to_owned(), span),
                 why,

@@ -6,7 +6,9 @@ use super::Request;
 use crate::port::FsRead;
 use crate::workspace::{self, Workspace};
 use gripsack_kernel::lock::{self as plan, Action, NameId};
-use gripsack_manifest::diag::{Code, Diagnostic, FileId, Report, Severity, Sources};
+use gripsack_manifest::diag::{
+    Code, Diagnostic, FileId, LockCode, Report, Severity, Sources, WorkspaceCode,
+};
 use gripsack_manifest::lock::{self as lockfile, Lock};
 use gripsack_manifest::model::Manifest;
 use gripsack_manifest::names::ToolName;
@@ -60,7 +62,7 @@ pub fn load<F: FsRead>(
         }
         _ => Err(Report::new(files.diagnostics).unwrap_or_else(|| {
             Report::one(Diagnostic::new(
-                Code::NoWorkspace,
+                Code::Workspace(WorkspaceCode::NoWorkspace),
                 "the workspace cannot be read",
             ))
         })),
@@ -147,7 +149,7 @@ fn undeclared(manifest: &Manifest, names: &[String]) -> Diagnostic {
         format!("name a tool the file declares: {}", declared.join(", "))
     };
     Diagnostic::new(
-        Code::UndeclaredUpdate,
+        Code::Lock(LockCode::UndeclaredUpdate),
         format!(
             "`grip update` names {}, which `gripsack.toml` does not declare",
             quoted.join(", ")
@@ -173,7 +175,7 @@ pub fn not_settled(
     stale.sort_by(|a, b| a.0.cmp(&b.0));
     let names: Vec<String> = stale.iter().map(|(name, _)| format!("`{name}`")).collect();
     let mut diagnostic = Diagnostic::new(
-        Code::LockNotSettled,
+        Code::Lock(LockCode::LockNotSettled),
         format!(
             "the lock is not settled and `--locked` forbids completing it: {}",
             names.join(", ")

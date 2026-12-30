@@ -8,7 +8,7 @@
 
 mod support;
 
-use gripsack_manifest::diag::{Code, Report, Sources};
+use gripsack_manifest::diag::{Code, FileCode, LockCode, Report, Sources};
 use gripsack_manifest::lock::{
     self, Fact, Lock, LockedLaunch, LockedLaunchArg, LockedLaunchProgram, LockedTool, Package,
     Platform, Stale,
@@ -455,14 +455,17 @@ fn another_version_is_one_message() {
     let text = "version = 2\n\n[[tool]]\nname = 7\n";
     let report = read(text).unwrap_err();
     let codes: Vec<Code> = report.diagnostics().iter().map(|d| d.code).collect();
-    assert_eq!(codes, [Code::UnsupportedLockVersion]);
+    assert_eq!(codes, [Code::Lock(LockCode::UnsupportedLockVersion)]);
     assert_eq!(
         support::covered(text, report.diagnostics()[0].primary.unwrap()),
         "2"
     );
 
     let report = read("version = 1\ntool = [\n").unwrap_err();
-    assert_eq!(report.diagnostics()[0].code, Code::TomlSyntax);
+    assert_eq!(
+        report.diagnostics()[0].code,
+        Code::File(FileCode::TomlSyntax)
+    );
 }
 
 fn manifest(text: &str) -> gripsack_manifest::model::Manifest {
@@ -742,7 +745,7 @@ fn parts_round_trip() {
             report
                 .diagnostics()
                 .iter()
-                .all(|diagnostic| diagnostic.code == Code::IncompleteLockEntry),
+                .all(|diagnostic| diagnostic.code == Code::Lock(LockCode::IncompleteLockEntry)),
             "{key}: {report:?}"
         );
     }
@@ -752,11 +755,17 @@ fn parts_round_trip() {
         .unwrap()
         .to_owned();
     let report = read(&format!("{no_parts}\n")).unwrap_err();
-    assert_eq!(report.diagnostics()[0].code, Code::IncompleteLockEntry);
+    assert_eq!(
+        report.diagnostics()[0].code,
+        Code::Lock(LockCode::IncompleteLockEntry)
+    );
     // Part paths that clash, case ignored, are a block that cannot be used.
     let clash = canonical.replace("path = \"tablex/0.0.9\"", "path = \"CETZ/0.3.4/x\"");
     let report = read(&clash).unwrap_err();
-    assert_eq!(report.diagnostics()[0].code, Code::IncompleteLockEntry);
+    assert_eq!(
+        report.diagnostics()[0].code,
+        Code::Lock(LockCode::IncompleteLockEntry)
+    );
 }
 
 // claim: LOCK-24
@@ -816,7 +825,7 @@ fn launch_round_trip() {
         report
             .diagnostics()
             .iter()
-            .any(|d| d.code == Code::CommandClash),
+            .any(|d| d.code == Code::Lock(LockCode::CommandClash)),
         "expected E0215 on bin/launch clash: {report:?}"
     );
 
@@ -853,7 +862,7 @@ fn launch_round_trip() {
             report
                 .diagnostics()
                 .iter()
-                .all(|d| d.code == Code::IncompleteLockEntry),
+                .all(|d| d.code == Code::Lock(LockCode::IncompleteLockEntry)),
             "expected E0202: {report:?}"
         );
     }

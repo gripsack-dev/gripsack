@@ -27,8 +27,8 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use protocol::{
-    Archive, DownloadRequest, DownloadedFile, DownloadedResponse, ErrorResponse, Request, Response,
-    SolveRequest, SolvedPackage, SolvedResponse,
+    Archive, CondaVersion, DownloadRequest, DownloadedFile, DownloadedResponse, ErrorResponse,
+    Request, Response, SolveRequest, SolvedPackage, SolvedResponse,
 };
 use rattler_conda_types::{
     Channel, GenericVirtualPackage, MatchSpec, PackageName, ParseStrictness, RepoDataRecord,
@@ -348,7 +348,7 @@ async fn solve(request: SolveRequest, gateway: &Gateway) -> HResult<Vec<SolvedPa
     for package in &request.virtual_packages {
         let name = PackageName::from_str(&package.name)
             .map_err(|error| format!("virtual package {:?}: {error}", package.name))?;
-        let version = Version::from_str(&package.version).map_err(|error| {
+        let version = Version::from_str(package.version.as_str()).map_err(|error| {
             format!(
                 "virtual package {} version {:?}: {error}",
                 package.name, package.version
@@ -447,9 +447,11 @@ fn solved(record: &RepoDataRecord, bases: &[String]) -> HResult<SolvedPackage> {
     let size = package
         .size
         .ok_or_else(|| format!("{name}: the channel gives no size for {file_name}"))?;
+    let version = CondaVersion::try_from(package.version.to_string())
+        .map_err(|error| format!("{name}: {error}"))?;
     Ok(SolvedPackage {
         name,
-        version: package.version.to_string(),
+        version,
         build: package.build.clone(),
         subdir: package.subdir.clone(),
         file_name: file_name.to_owned(),
@@ -509,7 +511,7 @@ async fn download(
                 .acquire_owned()
                 .await
                 .map_err(|error| error.to_string())?;
-            one(&client, url, &archive, &directory, request.max_bytes).await
+            one(&client, url, &archive, &directory, request.max_bytes.get()).await
         }));
     }
     // In the order of the request; the first failure is the answer.

@@ -3,7 +3,7 @@
 //! Unit and round-trip tests for the pure `gripsack.toml` line-splicing editor
 //! (`EDIT-1`, `EDIT-2`, `EDIT-3`).
 
-use gripsack_manifest::diag::{Code, FileId};
+use gripsack_manifest::diag::{Code, CommandCode, FileId};
 use gripsack_manifest::edit::{add_tools, parse_spec, remove_tools};
 use gripsack_manifest::names::{EnvName, RelPath, ToolName};
 use std::collections::BTreeMap;
@@ -35,7 +35,9 @@ fn model_round_trip() {
 
         let added = match add_tools(FileId(0), &text, None, std::slice::from_ref(&s)) {
             Ok(ed) => ed,
-            Err(report) if codes(&report) == [Code::UneditableTable] => continue,
+            Err(report) if codes(&report) == [Code::Command(CommandCode::UneditableTable)] => {
+                continue;
+            }
             Err(report) => panic!("{}: unexpected error: {report:?}", path.display()),
         };
         let after_add = gripsack_manifest::read(FileId(0), &added.text).unwrap();
@@ -282,13 +284,20 @@ fn spec_parsing_and_refusals() {
         ("github:sharkdp/bat", Some("BadName")),
     ] {
         let diag = parse_spec(raw, name).unwrap_err();
-        assert_eq!(diag.code, Code::InvalidToolSpec, "{raw:?}");
+        assert_eq!(
+            diag.code,
+            Code::Command(CommandCode::InvalidToolSpec),
+            "{raw:?}"
+        );
     }
 
     // E0703: different source or different environment.
     let base = "[tools]\nbat = \"github:sharkdp/bat\"\n";
     let diff_src = add_tools(FileId(0), base, None, &[spec("github:other/bat", None)]).unwrap_err();
-    assert_eq!(codes(&diff_src), [Code::AlreadyDeclared]);
+    assert_eq!(
+        codes(&diff_src),
+        [Code::Command(CommandCode::AlreadyDeclared)]
+    );
     let diff_env = add_tools(
         FileId(0),
         base,
@@ -296,7 +305,10 @@ fn spec_parsing_and_refusals() {
         &[spec("github:sharkdp/bat", None)],
     )
     .unwrap_err();
-    assert_eq!(codes(&diff_env), [Code::AlreadyDeclared]);
+    assert_eq!(
+        codes(&diff_env),
+        [Code::Command(CommandCode::AlreadyDeclared)]
+    );
 
     // E0704: unknown tool with did-you-mean.
     let unknown = remove_tools(
@@ -307,7 +319,10 @@ fn spec_parsing_and_refusals() {
         &BTreeMap::new(),
     )
     .unwrap_err();
-    assert_eq!(codes(&unknown), [Code::UnknownToolToRemove]);
+    assert_eq!(
+        codes(&unknown),
+        [Code::Command(CommandCode::UnknownToolToRemove)]
+    );
     assert!(
         unknown.diagnostics()[0]
             .help
@@ -342,13 +357,19 @@ inputs = [{ tool = \"bat\" }]
     tool_cmds.insert(ToolName::new("py").unwrap(), vec!["python3".to_owned()]);
 
     let err_py = remove_tools(FileId(0), referenced, &["py"], &hook_lines, &tool_cmds).unwrap_err();
-    assert_eq!(codes(&err_py), [Code::ToolStillReferenced]);
+    assert_eq!(
+        codes(&err_py),
+        [Code::Command(CommandCode::ToolStillReferenced)]
+    );
     // Referenced by [env], launcher, and hook shebang: 3 labels total.
     assert!(err_py.diagnostics()[0].labels.len() >= 3);
 
     let err_bat =
         remove_tools(FileId(0), referenced, &["bat"], &hook_lines, &tool_cmds).unwrap_err();
-    assert_eq!(codes(&err_bat), [Code::ToolStillReferenced]);
+    assert_eq!(
+        codes(&err_bat),
+        [Code::Command(CommandCode::ToolStillReferenced)]
+    );
     assert!(err_bat.diagnostics()[0].labels.len() >= 2);
 
     // E0706: inline table and dotted key forms.
@@ -363,6 +384,10 @@ inputs = [{ tool = \"bat\" }]
             &[spec("github:sharkdp/bat", None)],
         )
         .unwrap_err();
-        assert_eq!(codes(&err), [Code::UneditableTable], "{uneditable}");
+        assert_eq!(
+            codes(&err),
+            [Code::Command(CommandCode::UneditableTable)],
+            "{uneditable}"
+        );
     }
 }

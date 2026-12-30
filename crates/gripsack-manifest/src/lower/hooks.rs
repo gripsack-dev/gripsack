@@ -4,7 +4,7 @@
 //! `{ run = "script", env = { … }, inputs = […] }`.
 
 use super::{Lower, env, files, invalid};
-use crate::diag::{Code, Diagnostic, Spanned};
+use crate::diag::{Code, Diagnostic, FileCode, Spanned};
 use crate::model::{Hook, HookValue, InputSelector, Map};
 use crate::names::{Destination, Glob, HookName, RelPath, VarName};
 use crate::syntax::{Node, Table, Value};
@@ -14,7 +14,14 @@ pub(super) fn lower(l: &mut Lower, table: Table, place: &str) -> Map<HookName, S
     for entry in table.into_entries() {
         let span = entry.value.span;
         let name = HookName::new(&entry.key.value)
-            .map_err(|why| l.report(invalid(Code::InvalidName, "hook name", &entry.key, why)))
+            .map_err(|why| {
+                l.report(invalid(
+                    Code::File(FileCode::InvalidName),
+                    "hook name",
+                    &entry.key,
+                    why,
+                ))
+            })
             .ok();
         let mark = l.mark();
         let hook = match entry.value.value {
@@ -48,7 +55,7 @@ fn script(l: &mut Lower, text: &Spanned<String>) -> Option<RelPath> {
     RelPath::new(&text.value)
         .map_err(|why| {
             l.report(
-                invalid(Code::InvalidPath, "script path", text, why).help(
+                invalid(Code::File(FileCode::InvalidPath), "script path", text, why).help(
                     "write the path of a script inside the workspace, as in \"hooks/NAME.sh\"",
                 ),
             )
@@ -99,9 +106,12 @@ fn long(l: &mut Lower, mut table: Table, hook: &str, place: &str) -> Option<Hook
     }
     let Some(run) = run else {
         l.report(
-            Diagnostic::new(Code::WrongType, format!("the hook `{hook}` has no `run`"))
-                .at(span)
-                .help("name its script, as in `{ run = \"hooks/NAME.sh\" }`"),
+            Diagnostic::new(
+                Code::File(FileCode::WrongType),
+                format!("the hook `{hook}` has no `run`"),
+            )
+            .at(span)
+            .help("name its script, as in `{ run = \"hooks/NAME.sh\" }`"),
         );
         return None;
     };
@@ -156,14 +166,21 @@ fn string_input(l: &mut Lower, text: &Spanned<String>) -> Option<InputSelector> 
             .map(InputSelector::Destination)
             .map_err(|why| {
                 l.report(
-                    invalid(Code::InvalidGlob, "destination glob", text, why)
+                    invalid(Code::File(FileCode::InvalidGlob), "destination glob", text, why)
                         .help("write a destination glob such as `\"~/.config/app/**\"` or `\"/etc/app.conf\"`"),
                 )
             })
             .ok();
     }
     let glob = Glob::path(&text.value)
-        .map_err(|why| l.report(invalid(Code::InvalidGlob, "glob", text, why)))
+        .map_err(|why| {
+            l.report(invalid(
+                Code::File(FileCode::InvalidGlob),
+                "glob",
+                text,
+                why,
+            ))
+        })
         .ok()?;
     let through_git = glob
         .as_str()
@@ -173,7 +190,7 @@ fn string_input(l: &mut Lower, text: &Spanned<String>) -> Option<InputSelector> 
     if through_git {
         l.report(
             Diagnostic::new(
-                Code::InvalidGlob,
+                Code::File(FileCode::InvalidGlob),
                 format!("the glob `{glob}` reaches into a `.git` directory"),
             )
             .at(text.span)
@@ -198,7 +215,7 @@ fn table_input(l: &mut Lower, mut table: Table) -> Option<InputSelector> {
         (None, _) => {
             l.report(
                 Diagnostic::new(
-                    Code::WrongType,
+                    Code::File(FileCode::WrongType),
                     "an entry of `inputs` has none of `env`, `tool` and `hook`",
                 )
                 .at(table.span)
@@ -209,7 +226,7 @@ fn table_input(l: &mut Lower, mut table: Table) -> Option<InputSelector> {
         (Some((first, _)), Some((second, extra))) => {
             l.report(
                 Diagnostic::new(
-                    Code::WrongType,
+                    Code::File(FileCode::WrongType),
                     format!("an entry of `inputs` has both `{first}` and `{second}`"),
                 )
                 .at(extra.key.span)
@@ -223,7 +240,14 @@ fn table_input(l: &mut Lower, mut table: Table) -> Option<InputSelector> {
             l.unknown(table, "an `{ env }` input", "`env`");
             let text = l.string(entry.value, "`env`")?;
             let var = VarName::new(&text.value)
-                .map_err(|why| l.report(invalid(Code::InvalidName, "variable name", &text, why)))
+                .map_err(|why| {
+                    l.report(invalid(
+                        Code::File(FileCode::InvalidName),
+                        "variable name",
+                        &text,
+                        why,
+                    ))
+                })
                 .ok()?;
             Some(InputSelector::Variable(var))
         }
@@ -233,7 +257,14 @@ fn table_input(l: &mut Lower, mut table: Table) -> Option<InputSelector> {
                 .and_then(|entry| l.string(entry.value, "`path`"))
                 .and_then(|text| {
                     Glob::path(&text.value)
-                        .map_err(|why| l.report(invalid(Code::InvalidGlob, "glob", &text, why)))
+                        .map_err(|why| {
+                            l.report(invalid(
+                                Code::File(FileCode::InvalidGlob),
+                                "glob",
+                                &text,
+                                why,
+                            ))
+                        })
                         .ok()
                 });
             l.unknown(table, "a `{ tool }` input", "`tool` and `path`");
@@ -247,7 +278,14 @@ fn table_input(l: &mut Lower, mut table: Table) -> Option<InputSelector> {
             l.unknown(table, "a `{ hook }` input", "`hook`");
             let text = l.string(entry.value, "`hook`")?;
             let hook = HookName::new(&text.value)
-                .map_err(|why| l.report(invalid(Code::InvalidName, "hook name", &text, why)))
+                .map_err(|why| {
+                    l.report(invalid(
+                        Code::File(FileCode::InvalidName),
+                        "hook name",
+                        &text,
+                        why,
+                    ))
+                })
                 .ok()?;
             Some(InputSelector::Hook(hook))
         }
@@ -264,7 +302,7 @@ fn table_value(l: &mut Lower, mut table: Table, variable: &str) -> Option<HookVa
         (Some(_), Some(extra)) => {
             l.report(
                 Diagnostic::new(
-                    Code::WrongType,
+                    Code::File(FileCode::WrongType),
                     format!("the variable `{variable}` has both `tool` and `dest`"),
                 )
                 .at(extra.key.span)
@@ -278,7 +316,14 @@ fn table_value(l: &mut Lower, mut table: Table, variable: &str) -> Option<HookVa
                 .and_then(|entry| l.string(entry.value, "`path`"))
                 .and_then(|text| {
                     Glob::path(&text.value)
-                        .map_err(|why| l.report(invalid(Code::InvalidGlob, "glob", &text, why)))
+                        .map_err(|why| {
+                            l.report(invalid(
+                                Code::File(FileCode::InvalidGlob),
+                                "glob",
+                                &text,
+                                why,
+                            ))
+                        })
                         .ok()
                 });
             l.unknown(
@@ -298,7 +343,7 @@ fn table_value(l: &mut Lower, mut table: Table, variable: &str) -> Option<HookVa
             let destination = Destination::new(&text.value)
                 .map_err(|why| {
                     l.report(
-                        invalid(Code::InvalidPath, "destination", &text, why)
+                        invalid(Code::File(FileCode::InvalidPath), "destination", &text, why)
                             .help("write a deployed destination as `\"~/PATH\"` or `\"/PATH\"`"),
                     )
                 })
@@ -308,7 +353,7 @@ fn table_value(l: &mut Lower, mut table: Table, variable: &str) -> Option<HookVa
         (None, None) => {
             l.report(
                 Diagnostic::new(
-                    Code::WrongType,
+                    Code::File(FileCode::WrongType),
                     format!("the variable `{variable}` names neither `tool` nor `dest`"),
                 )
                 .at(span)

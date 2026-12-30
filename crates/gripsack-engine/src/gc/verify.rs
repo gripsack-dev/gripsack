@@ -158,6 +158,7 @@ pub struct Checkup {
 
 impl Checkup {
     /// The objects `E0601` names.
+    #[tauten::pure]
     pub fn corrupt(&self) -> Vec<(Sha256, Area)> {
         self.findings
             .iter()
@@ -177,6 +178,7 @@ impl Checkup {
     /// Corrupt objects together with the expected tree digest `repair::classify`
     /// requires for a verified exchange (`None` when a prefix's own tree record
     /// file was malformed).
+    #[tauten::pure]
     fn corrupt_targets(&self) -> Vec<(Sha256, Area, Option<Sha256>)> {
         self.findings
             .iter()

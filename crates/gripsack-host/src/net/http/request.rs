@@ -125,8 +125,11 @@ mod tests {
     use std::time::Duration;
 
     fn loopback_client() -> Client {
-        let mut client =
-            Client::from_env(crate::authority::authority().clocks(), &NetEnv::default());
+        let mut client = Client::from_env(
+            crate::authority::authority().clocks(),
+            crate::authority::authority().tree(),
+            &NetEnv::default(),
+        );
         client.https_only = false;
         client
     }

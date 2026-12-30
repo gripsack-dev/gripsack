@@ -15,7 +15,7 @@ use gripsack_engine::port::{
 };
 use gripsack_engine::store::Sha256;
 use gripsack_kernel::mirror::Rule;
-use gripsack_manifest::diag::{Code, FileId};
+use gripsack_manifest::diag::{Code, FetchCode, FileId, LockCode};
 use gripsack_manifest::lock::{self, Fact, Lock};
 use gripsack_manifest::names::{Owner, Repo};
 use std::io::Cursor;
@@ -165,13 +165,13 @@ fn locked_refuses_a_lock_that_does_not_answer_the_file() {
     let machine = host(Some((2, 39)));
     let locked = |request: &Request| world.ensure(&quiet, &machine, request, Mode::Locked);
     let report = locked(&Request::Complete).unwrap_err();
-    assert_eq!(codes(&report), [Code::LockNotSettled]);
+    assert_eq!(codes(&report), [Code::Lock(LockCode::LockNotSettled)]);
     assert!(report.diagnostics()[0].message.contains("`tool`"));
     world.lock_with(&github("v1.2.0", &script())).unwrap();
     locked(&Request::Complete).unwrap();
     // An update moves a pin, which `--locked` forbids.
     let report = locked(&Request::UpdateAll).unwrap_err();
-    assert_eq!(codes(&report), [Code::LockNotSettled]);
+    assert_eq!(codes(&report), [Code::Lock(LockCode::LockNotSettled)]);
     assert!(quiet.requests().is_empty());
 }
 
@@ -276,7 +276,7 @@ fn update_moves_only_the_tool_it_names() {
 
     // A name the file does not declare.
     let report = update(&Request::Update(vec![String::from("gamma")]), Mode::Write).unwrap_err();
-    assert_eq!(codes(&report), [Code::UndeclaredUpdate]);
+    assert_eq!(codes(&report), [Code::Lock(LockCode::UndeclaredUpdate)]);
     assert!(
         report.diagnostics()[0]
             .help
@@ -327,7 +327,11 @@ fn the_greatest_version_that_starts_with_the_requirement_is_locked() {
     for version in ["@3", "@1.5", "@weekly"] {
         let world = World::new(&format!("[tools]\ntool = \"github:o/r{version}\"\n"));
         let report = world.lock_with(&net()).unwrap_err();
-        assert_eq!(codes(&report), [Code::NoRelease], "{version}");
+        assert_eq!(
+            codes(&report),
+            [Code::Lock(LockCode::NoRelease)],
+            "{version}"
+        );
         assert_eq!(world.lock(), None);
     }
 }
@@ -392,7 +396,7 @@ fn the_asset_rule_picks_refuses_and_is_overridden() {
             ("tool-lsp-x86_64-linux-musl.tar.gz", 2, None),
         ],
     );
-    assert_eq!(codes(&report), [Code::AmbiguousAsset]);
+    assert_eq!(codes(&report), [Code::Lock(LockCode::AmbiguousAsset)]);
     assert!(
         report.diagnostics()[0]
             .help
@@ -402,12 +406,18 @@ fn the_asset_rule_picks_refuses_and_is_overridden() {
     );
     // Nothing for Linux x86_64.
     let report = refused(ONE, &[("tool-aarch64-apple-darwin.tar.gz", 1, None)]);
-    assert_eq!(codes(&report), [Code::NoAsset]);
+    assert_eq!(codes(&report), [Code::Lock(LockCode::NoAsset)]);
     // A pattern that matches none, and one that matches two.
     let none = "[tools]\ntool = { github = \"o/r\", asset = \"*.zip\" }\n";
-    assert_eq!(codes(&refused(none, both)), [Code::AssetNotMatched]);
+    assert_eq!(
+        codes(&refused(none, both)),
+        [Code::Lock(LockCode::AssetNotMatched)]
+    );
     let two = "[tools]\ntool = { github = \"o/r\", asset = \"tool-x86_64-*\" }\n";
-    assert_eq!(codes(&refused(two, both)), [Code::AssetNotMatched]);
+    assert_eq!(
+        codes(&refused(two, both)),
+        [Code::Lock(LockCode::AssetNotMatched)]
+    );
 }
 
 #[test]
@@ -425,7 +435,7 @@ fn a_download_the_release_lists_another_digest_for_is_refused() {
         )
         .serve(&asset_url("v1.2.0", MUSL), body);
     let report = world.lock_with(&net).unwrap_err();
-    assert_eq!(codes(&report), [Code::DownloadDigest]);
+    assert_eq!(codes(&report), [Code::Fetch(FetchCode::DownloadDigest)]);
     assert_eq!(world.lock(), None);
     assert!(support::objects(&world.fs).is_empty());
     assert!(support::staged(&world.fs).is_empty());
@@ -438,12 +448,12 @@ fn a_failed_request_is_a_diagnostic_and_writes_nothing() {
     let report = world
         .lock_with(&MemNet::new().status(RELEASES, 403))
         .unwrap_err();
-    assert_eq!(codes(&report), [Code::DownloadFailed]);
+    assert_eq!(codes(&report), [Code::Fetch(FetchCode::DownloadFailed)]);
     // The list is not one.
     let report = world
         .lock_with(&MemNet::new().serve(RELEASES, "{\"message\": \"rate limit\"}"))
         .unwrap_err();
-    assert_eq!(codes(&report), [Code::DownloadFailed]);
+    assert_eq!(codes(&report), [Code::Fetch(FetchCode::DownloadFailed)]);
     // The asset cannot be had.
     let net = MemNet::new().serve(
         RELEASES,
@@ -454,12 +464,12 @@ fn a_failed_request_is_a_diagnostic_and_writes_nothing() {
         }]),
     );
     let report = world.lock_with(&net).unwrap_err();
-    assert_eq!(codes(&report), [Code::DownloadFailed]);
+    assert_eq!(codes(&report), [Code::Fetch(FetchCode::DownloadFailed)]);
     assert!(report.diagnostics()[0].message.contains("404"));
     // One tool fails and the other would have locked: nothing is written.
     let world = World::new("[tools]\ntool = \"github:o/r\"\nconda-tool = \"conda:python\"\n");
     let report = world.lock_with(&github("v1.2.0", &script())).unwrap_err();
-    assert_eq!(codes(&report), [Code::CondaHelper]);
+    assert_eq!(codes(&report), [Code::Fetch(FetchCode::CondaHelper)]);
     assert_eq!(world.lock(), None);
     // A request that fails on the way.
     let world = World::new(ONE);
@@ -467,7 +477,7 @@ fn a_failed_request_is_a_diagnostic_and_writes_nothing() {
     net.fail_next(NetError::TimedOut);
     assert_eq!(
         codes(&world.lock_with(&net).unwrap_err()),
-        [Code::DownloadFailed]
+        [Code::Fetch(FetchCode::DownloadFailed)]
     );
 }
 
@@ -521,7 +531,11 @@ fn stated_glibc_is_host_independent() {
         let report = world
             .ensure(&serve(new), &host(glibc), &Request::Complete, Mode::Write)
             .unwrap_err();
-        assert_eq!(codes(&report), [Code::GlibcTooNew], "{glibc:?}");
+        assert_eq!(
+            codes(&report),
+            [Code::Lock(LockCode::GlibcTooNew)],
+            "{glibc:?}"
+        );
         let diagnostic = &report.diagnostics()[0];
         assert!(diagnostic.message.contains("glibc 2.34"), "{diagnostic:?}");
         assert!(diagnostic.message.contains("2.28"), "{diagnostic:?}");
@@ -572,12 +586,16 @@ fn stated_glibc_is_host_independent() {
     let lock = |glibc| world.ensure(&serve(new), &host(glibc), &Request::Complete, Mode::Write);
     for glibc in [Some((2, 28)), None] {
         let report = lock(glibc).unwrap_err();
-        assert_eq!(codes(&report), [Code::AssetCannotRun], "{glibc:?}");
+        assert_eq!(
+            codes(&report),
+            [Code::Lock(LockCode::AssetCannotRun)],
+            "{glibc:?}"
+        );
     }
     // As numbers: 2.9 is older than 2.34.
     assert_eq!(
         codes(&lock(Some((2, 9))).unwrap_err()),
-        [Code::AssetCannotRun]
+        [Code::Lock(LockCode::AssetCannotRun)]
     );
     lock(Some((2, 34))).unwrap();
 }
@@ -606,7 +624,7 @@ fn a_program_the_host_cannot_run_is_refused_with_the_other_candidates() {
     // A dynamically linked musl program on a glibc host.
     let world = World::new(ONE);
     let report = world.lock_with(&net()).unwrap_err();
-    assert_eq!(codes(&report), [Code::AssetCannotRun]);
+    assert_eq!(codes(&report), [Code::Lock(LockCode::AssetCannotRun)]);
     assert!(
         report.diagnostics()[0]
             .notes
@@ -642,7 +660,7 @@ fn a_program_the_host_cannot_run_is_refused_with_the_other_candidates() {
     };
     let world = World::new(ONE);
     let report = world.lock_with(&net()).unwrap_err();
-    assert_eq!(codes(&report), [Code::AssetCannotRun]);
+    assert_eq!(codes(&report), [Code::Lock(LockCode::AssetCannotRun)]);
     assert!(report.diagnostics()[0].message.contains("libstdc++.so.6"));
     file(&world.fs, "/usr/lib/libstdc++.so.6", b"", 0o644);
     world.lock_with(&net()).unwrap();
@@ -664,7 +682,7 @@ fn a_program_the_host_cannot_run_is_refused_with_the_other_candidates() {
     let report = world
         .lock_with(&github("v1.2.0", &archive(arm)))
         .unwrap_err();
-    assert_eq!(codes(&report), [Code::AssetCannotRun]);
+    assert_eq!(codes(&report), [Code::Lock(LockCode::AssetCannotRun)]);
 }
 
 // claim: MACH-7
@@ -746,7 +764,7 @@ fn a_mirror_routes_the_requests_and_never_enters_the_lock() {
         ..World::new(ONE)
     };
     let report = fresh.lock_with(&silent).unwrap_err();
-    assert_eq!(codes(&report), [Code::DownloadFailed]);
+    assert_eq!(codes(&report), [Code::Fetch(FetchCode::DownloadFailed)]);
     let diagnostic = &report.diagnostics()[0];
     assert!(
         diagnostic.message.contains(
@@ -767,7 +785,7 @@ fn a_mirror_routes_the_requests_and_never_enters_the_lock() {
         }]),
     );
     let report = fresh.lock_with(&half).unwrap_err();
-    assert_eq!(codes(&report), [Code::DownloadFailed]);
+    assert_eq!(codes(&report), [Code::Fetch(FetchCode::DownloadFailed)]);
     let diagnostic = &report.diagnostics()[0];
     assert!(
         diagnostic.message.contains(&asset)
@@ -791,7 +809,7 @@ fn a_mirror_routes_the_requests_and_never_enters_the_lock() {
         )
         .serve(&asset, archive(b"#!/bin/sh\necho other\n"));
     let report = fresh.lock_with(&other).unwrap_err();
-    assert_eq!(codes(&report), [Code::DownloadDigest]);
+    assert_eq!(codes(&report), [Code::Fetch(FetchCode::DownloadDigest)]);
     assert!(
         report.diagnostics()[0]
             .message
@@ -890,7 +908,7 @@ fn a_refused_request_says_which_token_it_carried_or_what_to_set() {
     let named = |host: &str| TokenHost::Named(host.to_owned());
     let help = |net: &MemNet| {
         let report = world.lock_with(net).unwrap_err();
-        assert_eq!(codes(&report), [Code::DownloadFailed]);
+        assert_eq!(codes(&report), [Code::Fetch(FetchCode::DownloadFailed)]);
         report.diagnostics()[0].help.clone().unwrap()
     };
 
@@ -1063,7 +1081,7 @@ fn a_stated_bin_replaces_the_inferred_commands() {
     let missing = "[tools]\ntool = { github = \"o/r\", bin = [\"tol\"] }\n";
     let world = World::new(missing);
     let report = world.lock_with(&github("v1.2.0", &body)).unwrap_err();
-    assert_eq!(codes(&report), [Code::BinNotInTree]);
+    assert_eq!(codes(&report), [Code::Lock(LockCode::BinNotInTree)]);
     assert!(
         report.diagnostics()[0]
             .notes
@@ -1150,7 +1168,7 @@ fn a_git_tool_is_pinned_to_its_commit_and_a_path_tool_to_its_commands() {
     // `bin` names what the tree does not have.
     world.manifest("[tools]\nscripts = { path = \"tools/scripts\", bin = [\"absent\"] }\n");
     let report = world.lock_with(&MemNet::new()).unwrap_err();
-    assert_eq!(codes(&report), [Code::BinNotInTree]);
+    assert_eq!(codes(&report), [Code::Lock(LockCode::BinNotInTree)]);
 }
 
 // The lock's `strip` is applied when the tree is fetched again: the tree

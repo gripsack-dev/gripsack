@@ -6,7 +6,7 @@
 //! (`tools.rs`), `extends` where the environments are (`environments.rs`).
 
 use super::Lower;
-use crate::diag::{Code, Diagnostic, Span};
+use crate::diag::{Code, DeclarationCode, Diagnostic, Span};
 use crate::layers;
 use crate::model::{EnvPart, EnvValue, InputSelector, Manifest};
 use crate::names::VarName;
@@ -28,7 +28,7 @@ pub(super) fn references(l: &mut Lower) {
             l.declared.keys().map(String::as_str),
         );
         let mut diagnostic = Diagnostic::new(
-            Code::UnknownTool,
+            Code::Declaration(DeclarationCode::UnknownTool),
             format!("there is no tool `{}` in this file", reference.value),
         )
         .at(reference.span);
@@ -71,7 +71,7 @@ pub(super) fn launcher_tools(l: &mut Lower, manifest: &Manifest) {
                 {
                     diagnostics.push(
                         Diagnostic::new(
-                            Code::UnknownTool,
+                            Code::Declaration(DeclarationCode::UnknownTool),
                             format!(
                                 "launcher in `{tool_name}` references `{target}`, which is not in environment `{env_label}`"
                             ),
@@ -127,7 +127,7 @@ pub(super) fn env_tools(l: &mut Lower, manifest: &Manifest) {
                 {
                     diagnostics.push(
                         Diagnostic::new(
-                            Code::UnknownTool,
+                            Code::Declaration(DeclarationCode::UnknownTool),
                             format!(
                                 "variable `{var_name}` references `{target}`, which is not in environment `{env_label}`"
                             ),
@@ -164,7 +164,7 @@ pub(super) fn destinations(l: &mut Lower, manifest: &Manifest) {
                     if reported.insert((written, *first)) {
                         l.report(
                             Diagnostic::new(
-                                Code::DestinationClash,
+                                Code::Declaration(DeclarationCode::DestinationClash),
                                 format!(
                                     "`{destination}` and `{spelling}` differ only in case and are one destination"
                                 ),
@@ -196,7 +196,7 @@ pub(super) fn activate_in_clashes(l: &mut Lower, manifest: &Manifest) {
                 if *first_env != env_name.as_str() {
                     l.report(
                         Diagnostic::new(
-                            Code::DestinationClash,
+                            Code::Declaration(DeclarationCode::DestinationClash),
                             format!(
                                 "`activate_in` directory `{}` of environment `{env_name}` is already claimed by `{first_env}`",
                                 dir.value
@@ -232,7 +232,7 @@ pub(super) fn hook_env_inputs(l: &mut Lower, manifest: &Manifest) {
             {
                 l.report(
                     Diagnostic::new(
-                        Code::UnboundHookInput,
+                        Code::Declaration(DeclarationCode::UnboundHookInput),
                         format!(
                             "hook `{hook_name}` watches variable `{var}`, which is not set in `[env]` or this hook's `env`"
                         ),

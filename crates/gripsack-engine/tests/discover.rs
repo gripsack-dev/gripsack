@@ -8,7 +8,7 @@ use gripsack_engine::port::{Fs, FsRead, Host, MemDir, MemFs, Name, ObjectKind, P
 use gripsack_engine::workspace::{
     self, Choice, Initialized, Kind, STARTER, Scope, Seen, choose, discover, init,
 };
-use gripsack_manifest::diag::{Code, Sources};
+use gripsack_manifest::diag::{Code, Sources, WorkspaceCode};
 use std::path::{Path, PathBuf};
 
 fn name(text: &str) -> Name {
@@ -198,7 +198,7 @@ fn table() {
             }
             (Err(report), None) => {
                 let diagnostic = &report.diagnostics()[0];
-                assert_eq!(diagnostic.code, Code::NoWorkspace);
+                assert_eq!(diagnostic.code, Code::Workspace(WorkspaceCode::NoWorkspace));
                 assert!(diagnostic.help.is_some());
             }
             (found, want) => panic!("from {start} as {scope:?}: {found:?}, wanted {want:?}"),
@@ -226,7 +226,7 @@ fn table() {
             let [diagnostic] = report.diagnostics() else {
                 panic!("one error: {report:?}");
             };
-            assert_eq!(diagnostic.code, Code::NoWorkspace);
+            assert_eq!(diagnostic.code, Code::Workspace(WorkspaceCode::NoWorkspace));
             assert!(diagnostic.message.starts_with("no workspace found"));
             assert!(
                 diagnostic
@@ -383,7 +383,7 @@ fn init_writes_a_file_that_reads_and_never_replaces_one() {
         let before = text(&fs, &format!("{directory}/gripsack.toml"));
         let report = init(&fs, &host(HOME), Path::new(directory), false).unwrap_err();
         let diagnostic = &report.diagnostics()[0];
-        assert_eq!(diagnostic.code, Code::InitRefused);
+        assert_eq!(diagnostic.code, Code::Workspace(WorkspaceCode::InitRefused));
         assert!(
             diagnostic
                 .message
@@ -407,7 +407,10 @@ fn init_writes_a_file_that_reads_and_never_replaces_one() {
 
     // A directory that does not exist is not created.
     let report = init(&fs, &host(HOME), Path::new("/work/absent"), false).unwrap_err();
-    assert_eq!(report.diagnostics()[0].code, Code::InitRefused);
+    assert_eq!(
+        report.diagnostics()[0].code,
+        Code::Workspace(WorkspaceCode::InitRefused)
+    );
     assert_eq!(kind(&fs, "/work/absent"), None);
 }
 
@@ -451,7 +454,7 @@ fn init_home_makes_the_directory_the_home_workspace() {
     // Another directory does not replace it, and is left untouched.
     let report = init(&fs, &host, Path::new("/home/u/elsewhere"), true).unwrap_err();
     let diagnostic = &report.diagnostics()[0];
-    assert_eq!(diagnostic.code, Code::InitRefused);
+    assert_eq!(diagnostic.code, Code::Workspace(WorkspaceCode::InitRefused));
     assert!(
         diagnostic
             .message
@@ -491,6 +494,9 @@ fn init_home_makes_the_directory_the_home_workspace() {
     let fs = MemFs::new();
     dir(&fs, "/data/dots");
     let report = init(&fs, &self::host(&[]), Path::new("/data/dots"), true).unwrap_err();
-    assert_eq!(report.diagnostics()[0].code, Code::InitRefused);
+    assert_eq!(
+        report.diagnostics()[0].code,
+        Code::Workspace(WorkspaceCode::InitRefused)
+    );
     assert!(fs.read_dir(&dir(&fs, "/data/dots")).unwrap().is_empty());
 }

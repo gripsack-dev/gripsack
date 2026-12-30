@@ -5,7 +5,8 @@
 //! as the engine does.
 
 use gripsack_conda_helper::protocol::{
-    self, Archive, DownloadRequest, Request, Response, SolveRequest, SolvedPackage, VirtualPackage,
+    self, Archive, CondaVersion, DownloadRequest, Request, Response, SolveRequest, SolvedPackage,
+    VirtualPackage,
 };
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -13,6 +14,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::num::NonZeroU64;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -240,6 +242,14 @@ fn run(request: &Request, trusted: bool, dir: &Path) -> Run {
     run_raw(&protocol::encode_request(request).unwrap(), env, dir)
 }
 
+fn conda_version(text: &str) -> CondaVersion {
+    text.to_owned().try_into().unwrap()
+}
+
+fn bytes(limit: u64) -> NonZeroU64 {
+    NonZeroU64::new(limit).unwrap()
+}
+
 fn solve(channel: &Channel, specs: &[&str], glibc: &str) -> Request {
     Request::Solve(SolveRequest {
         attempt: 11,
@@ -249,7 +259,7 @@ fn solve(channel: &Channel, specs: &[&str], glibc: &str) -> Request {
         virtual_packages: [("__unix", "0"), ("__linux", "0"), ("__glibc", glibc)]
             .map(|(name, version)| VirtualPackage {
                 name: name.into(),
-                version: version.into(),
+                version: conda_version(version),
                 build: "0".into(),
             })
             .to_vec(),
@@ -278,7 +288,7 @@ fn refused(run: Run) -> String {
 fn record(entry: &Entry) -> SolvedPackage {
     SolvedPackage {
         name: entry.name.into(),
-        version: entry.version.into(),
+        version: conda_version(entry.version),
         build: if entry.name == "libdep" {
             "pyh_0"
         } else {
@@ -318,7 +328,7 @@ fn a_solve_is_the_records_of_the_closure_and_follows_the_stated_glibc() {
     ));
     let names: Vec<&str> = limited.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, ["libdep", "tool", "unrelated"]);
-    assert_eq!(limited[1].version, "1.0");
+    assert_eq!(limited[1].version.as_str(), "1.0");
     // Nothing but the index was asked for, and nothing was left behind.
     assert!(
         channel
@@ -372,7 +382,7 @@ fn a_download_writes_one_file_per_archive_named_by_its_digest() {
         attempt: 12,
         archives: archives.clone(),
         directory: directory.path().to_str().unwrap().to_owned(),
-        max_bytes: 1024,
+        max_bytes: bytes(1024),
     });
     let done = run(&request, true, directory.path());
     assert!(
@@ -421,7 +431,7 @@ fn a_download_that_is_not_what_was_asked_for_leaves_no_file() {
             attempt: 13,
             archives: vec![Archive { url, sha256 }],
             directory: dir.to_str().unwrap().to_owned(),
-            max_bytes,
+            max_bytes: bytes(max_bytes),
         });
         refused(run(&request, true, dir))
     };
@@ -499,7 +509,7 @@ fn only_protocol_5_solve_and_download_are_served() {
         attempt: 1,
         archives: Vec::new(),
         directory: scratch.path().to_str().unwrap().to_owned(),
-        max_bytes: 1,
+        max_bytes: bytes(1),
     }))
     .unwrap();
     let mut longer = whole.clone();
@@ -564,7 +574,7 @@ fn persistent_session_serves_multiple_requests_and_reuses_gateway() {
         platform: "linux-64".into(),
         virtual_packages: vec![VirtualPackage {
             name: "__glibc".into(),
-            version: "2.35".into(),
+            version: conda_version("2.35"),
             build: "0".into(),
         }],
         cache_dir: Some(cache.path().to_str().unwrap().to_owned()),
@@ -576,7 +586,7 @@ fn persistent_session_serves_multiple_requests_and_reuses_gateway() {
     assert!(
         s1.packages
             .iter()
-            .any(|p| p.name == "tool" && p.version == "2.0")
+            .any(|p| p.name == "tool" && p.version.as_str() == "2.0")
     );
     let asks_after_first = channel.asked().len();
 
@@ -588,7 +598,7 @@ fn persistent_session_serves_multiple_requests_and_reuses_gateway() {
         platform: "linux-64".into(),
         virtual_packages: vec![VirtualPackage {
             name: "__glibc".into(),
-            version: "2.17".into(),
+            version: conda_version("2.17"),
             build: "0".into(),
         }],
         cache_dir: Some(cache.path().to_str().unwrap().to_owned()),
@@ -600,7 +610,7 @@ fn persistent_session_serves_multiple_requests_and_reuses_gateway() {
     assert!(
         s2.packages
             .iter()
-            .any(|p| p.name == "tool" && p.version == "1.0")
+            .any(|p| p.name == "tool" && p.version.as_str() == "1.0")
     );
     assert_eq!(
         channel.asked().len(),
@@ -618,7 +628,7 @@ fn persistent_session_serves_multiple_requests_and_reuses_gateway() {
             sha256: expected_sha.clone(),
         }],
         directory: download_dir.path().to_str().unwrap().to_owned(),
-        max_bytes: 1024,
+        max_bytes: bytes(1024),
     });
     let Response::Downloaded(d3) = exchange(&req3) else {
         panic!("expected Downloaded for req3");

@@ -18,7 +18,7 @@ mod tools;
 
 pub(crate) use tools::git_ref;
 
-use crate::diag::{Code, Diagnostic, Span, Spanned};
+use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Span, Spanned};
 use crate::model::{Manifest, Map};
 use crate::names::{Invalid, ProjectName, ToolName};
 use crate::syntax::{Node, Table, Value};
@@ -58,7 +58,7 @@ impl Lower {
     fn wrong_type(&mut self, node: &Node, what: &str, expected: &str) {
         self.report(
             Diagnostic::new(
-                Code::WrongType,
+                Code::File(FileCode::WrongType),
                 format!("{what} must be {expected}, found {}", node.value.kind()),
             )
             .at(node.span),
@@ -149,7 +149,7 @@ impl Lower {
             };
             self.report(
                 Diagnostic::new(
-                    Code::UnknownKey,
+                    Code::File(FileCode::UnknownKey),
                     format!("unknown key `{}` in {place}", entry.key.value),
                 )
                 .at(entry.key.span)
@@ -252,7 +252,12 @@ fn project_name(l: &mut Lower, node: Node) -> Option<Spanned<ProjectName>> {
     match ProjectName::new(&text.value) {
         Ok(name) => Some(Spanned::new(name, text.span)),
         Err(why) => {
-            l.report(invalid(Code::InvalidName, "project name", &text, why));
+            l.report(invalid(
+                Code::File(FileCode::InvalidName),
+                "project name",
+                &text,
+                why,
+            ));
             None
         }
     }
@@ -264,7 +269,7 @@ fn schema(l: &mut Lower, node: Node) {
         Value::Integer(Some(1)) => {}
         Value::Integer(_) => l.report(
             Diagnostic::new(
-                Code::UnsupportedSchema,
+                Code::Declaration(DeclarationCode::UnsupportedSchema),
                 "this file needs a newer grip: it states a `schema` other than 1",
             )
             .at(node.span)

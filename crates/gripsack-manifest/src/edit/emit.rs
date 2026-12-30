@@ -2,7 +2,7 @@
 //!
 //! How keys, strings, headers and refusals are written.
 
-use crate::diag::{Code, Diagnostic, Span};
+use crate::diag::{Code, CommandCode, Diagnostic, Span};
 
 fn is_bare_toml_key(key: &str) -> bool {
     !key.is_empty()
@@ -46,7 +46,7 @@ pub(super) fn toml_string(value: &str) -> String {
 
 pub(super) fn uneditable(header: &str, why: &str, manual: &str, span: Option<Span>) -> Diagnostic {
     let diag = Diagnostic::new(
-        Code::UneditableTable,
+        Code::Command(CommandCode::UneditableTable),
         format!("cannot edit `{header}` in place: {why}"),
     )
     .help(format!("edit `gripsack.toml` by hand:\n{manual}"));

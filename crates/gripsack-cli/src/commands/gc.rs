@@ -18,7 +18,7 @@ use gripsack_engine::gc::{self, AllocationEstimate, GcCaps, GcError, GcReport};
 use gripsack_engine::port::{Fs, Locks, Net, Spawn, Spool};
 use gripsack_engine::store::{Area, DAMAGED_HELP, INTERNAL_HELP, PREDATES_HELP, StoreError};
 use gripsack_engine::workspace::{self, Scope};
-use gripsack_manifest::diag::{Code, Diagnostic, Report};
+use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report, WorkspaceCode};
 use gripsack_manifest::model::HomeSettings;
 
 /// The code a collection's failure names.
@@ -28,7 +28,7 @@ fn code(error: &GcError) -> Code {
         .iter()
         .copied()
         .find(|code| code.to_string() == named)
-        .unwrap_or(Code::StateDirectory)
+        .unwrap_or(Code::Deploy(DeployCode::StateDirectory))
 }
 
 /// Why the collection stopped.
@@ -318,7 +318,7 @@ fn keep<F: Fs, N, P, S, L>(
                 let Some(manifest) = manifest else {
                     return Err(Report::in_order(diagnostics).unwrap_or_else(|| {
                         Report::one(Diagnostic::new(
-                            Code::NoWorkspace,
+                            Code::Workspace(WorkspaceCode::NoWorkspace),
                             "the home workspace cannot be read",
                         ))
                     }));

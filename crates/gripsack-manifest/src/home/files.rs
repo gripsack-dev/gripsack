@@ -6,7 +6,7 @@ use super::listing::{Leaf, WholeSource, WorkspaceListing};
 use super::pattern::{excluded, tool_path};
 use super::plan::{Content, Mode};
 use super::stack::{Interner, Layers, Ruled};
-use crate::diag::{Code, Diagnostic, Span};
+use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Span};
 use crate::layers;
 use crate::model::{FileRule, Manifest, Origin, ToolMode};
 use crate::names::{Destination, Glob, RelPath};
@@ -51,7 +51,7 @@ pub(super) fn merge_file_table(
                     if first_dest == second_dest {
                         diagnostics.push(
                             Diagnostic::new(
-                                Code::DestinationClash,
+                                Code::Declaration(DeclarationCode::DestinationClash),
                                 format!(
                                     "`{second_dest}` is given twice in {}",
                                     layers.files_table(second_entry.layer)
@@ -72,7 +72,7 @@ pub(super) fn merge_file_table(
                             };
                         diagnostics.push(
                             Diagnostic::new(
-                                Code::DestinationClash,
+                                Code::Declaration(DeclarationCode::DestinationClash),
                                 format!(
                                     "`{inner_dest}` lies inside `{outer_dest}`, which is a destination itself"
                                 ),
@@ -108,7 +108,9 @@ pub(super) fn merge_file_table(
 
 /// `E0126`: an entry whose source the workspace does not have.
 pub(super) fn no_source(span: Span, what: String, help: &str) -> Diagnostic {
-    Diagnostic::new(Code::FilesSource, what).at(span).help(help)
+    Diagnostic::new(Code::Declaration(DeclarationCode::FilesSource), what)
+        .at(span)
+        .help(help)
 }
 
 /// The file or the files of the tree at `path`, each with its path below
@@ -295,7 +297,7 @@ pub(super) fn ruled(
                 )),
                 Err(why) => diagnostics.push(
                     Diagnostic::new(
-                        Code::InvalidPath,
+                        Code::File(FileCode::InvalidPath),
                         format!("`{path}` cannot be deployed: {}", why.0),
                     )
                     .at(span),

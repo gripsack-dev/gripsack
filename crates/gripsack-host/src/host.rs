@@ -6,7 +6,7 @@
 //! not when the snapshot is taken: `check`, `init`, `--version` and a `lock`
 //! that already answers start nothing (#548).
 
-use crate::authority::{Authority, Processes};
+use crate::authority::{Authority, Processes, Root};
 use crate::proc::{
     Control, FrameByteLimit, InputByteLimit, Limits, RetainedStderrLimit, StderrByteLimit,
     StdoutByteLimit, StopReason,
@@ -23,7 +23,7 @@ pub fn host_facts(authority: &Authority) -> Host {
     let mut host = Host::deferred(
         authority.environment().variables().cloned(),
         Arc::new(authority.processes()),
-        library_directories(),
+        library_directories(authority.tree()),
     );
     host.running_as_root = rustix::process::geteuid().is_root();
     host
@@ -35,11 +35,11 @@ impl GlibcProbe for Processes {
     }
 }
 
-fn library_directories() -> Vec<PathBuf> {
+fn library_directories(root: &Root) -> Vec<PathBuf> {
     GNU_LIBRARY_DIRECTORIES
         .iter()
         .map(PathBuf::from)
-        .filter(|directory| directory.is_dir())
+        .filter(|directory| root.is_directory(directory))
         .collect()
 }
 
@@ -86,7 +86,9 @@ fn probe(
     arg: &str,
     parse: fn(&str) -> Option<(u32, u32)>,
 ) -> Option<(u32, u32)> {
-    let path = paths.into_iter().find(|path| Path::new(path).is_file())?;
+    let path = paths
+        .into_iter()
+        .find(|path| processes.root.is_file(Path::new(path)))?;
     let mut command = processes.programs.command(path.as_ref());
     command.arg(arg).env_clear();
     let limits = Limits {

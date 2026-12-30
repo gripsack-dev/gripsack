@@ -5,7 +5,7 @@
 use super::candidates::{Candidate, CandidateSource};
 use super::plan::{Content, DestinationPlan};
 use super::stack::{HomeFile, Interner, Layers, Ruled};
-use crate::diag::{Code, Diagnostic, Span};
+use crate::diag::{Code, DeclarationCode, Diagnostic, Span};
 use crate::names::{CommandName, Destination, ToolName};
 use gripsack_kernel::overlay::{EntryKind, OverlayClaim, OverlayError, resolve_overlay_sorted};
 
@@ -17,7 +17,7 @@ fn hidden(
     entry: &Ruled,
 ) -> Diagnostic {
     let diagnostic = Diagnostic::new(
-        Code::HiddenHomeFile,
+        Code::Declaration(DeclarationCode::HiddenHomeFile),
         format!(
             "`{}` is never deployed: the entry of `{destination}` in {} names another source",
             file.path,
@@ -137,7 +137,7 @@ fn hidden_leaf(
     }
     Some(
         Diagnostic::new(
-            Code::DestinationClash,
+            Code::Declaration(DeclarationCode::DestinationClash),
             format!(
                 "`{}` (from `{}`) lies inside whole-directory link `{}`",
                 leaf_cand.plan.destination, file.path, rule_cand.plan.destination
@@ -200,7 +200,7 @@ fn path_clash(
 /// An entry at the destination of a command.
 fn command_clash(destination: &Destination, command: &CommandName, tool: &ToolName) -> Diagnostic {
     Diagnostic::new(
-        Code::DestinationClash,
+        Code::Declaration(DeclarationCode::DestinationClash),
         format!("`{destination}` is given twice: it is the command `{command}` of `{tool}`"),
     )
     .help(format!(
@@ -211,7 +211,7 @@ fn command_clash(destination: &Destination, command: &CommandName, tool: &ToolNa
 fn case_clash(early: &Candidate, late: &Candidate) -> Diagnostic {
     at(
         Diagnostic::new(
-            Code::DestinationClash,
+            Code::Declaration(DeclarationCode::DestinationClash),
             format!(
                 "`{}` and `{}` differ only in case and are one destination",
                 early.plan.destination, late.plan.destination
@@ -226,7 +226,7 @@ fn case_clash(early: &Candidate, late: &Candidate) -> Diagnostic {
 fn nested_clash(outer: &Candidate, inner: &Candidate) -> Diagnostic {
     at(
         Diagnostic::new(
-            Code::DestinationClash,
+            Code::Declaration(DeclarationCode::DestinationClash),
             format!(
                 "`{}` lies inside `{}`, which is a destination itself",
                 inner.plan.destination, outer.plan.destination

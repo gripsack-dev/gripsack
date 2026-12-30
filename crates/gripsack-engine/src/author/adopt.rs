@@ -22,7 +22,9 @@ use crate::store::Sha256;
 use crate::workspace::{self, MANIFEST, Workspace};
 use discover::collect_home_targets;
 use gripsack_kernel::deploy::Entry;
-use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources, did_you_mean};
+use gripsack_manifest::diag::{
+    Code, CommandCode, DeployCode, Diagnostic, Report, Sources, WorkspaceCode, did_you_mean,
+};
 use gripsack_manifest::edit;
 use gripsack_manifest::home::{self, Leaf};
 use gripsack_manifest::names::{Destination, EnvName, Glob};
@@ -95,7 +97,7 @@ pub fn adopt<F: Fs, L: Locks>(
     let current_slots = read_current_slots(fs, state_path)?;
     let listing = stage::listing(fs, &ws.path, &loaded.manifest).map_err(|error| {
         Report::one(Diagnostic::new(
-            Code::NoWorkspace,
+            Code::Workspace(WorkspaceCode::NoWorkspace),
             format!("cannot read workspace files: {error}"),
         ))
     })?;
@@ -208,7 +210,7 @@ fn home_dir(host: &Host) -> Result<PathBuf, Report> {
         .ok_or_else(|| {
             Report::one(
                 Diagnostic::new(
-                    Code::StateDirectory,
+                    Code::Deploy(DeployCode::StateDirectory),
                     "cannot resolve `~`: `HOME` is not set to an absolute path",
                 )
                 .help("set `HOME` to an absolute directory path"),
@@ -224,7 +226,7 @@ fn outside_home(abs_path: &Path) -> Report {
         .unwrap_or("file");
     Report::one(
         Diagnostic::new(
-            Code::AdoptRefused,
+            Code::Command(CommandCode::AdoptRefused),
             format!("`{abs_display}` is outside `~` and cannot be adopted into `home/`"),
         )
         .help(format!(
@@ -263,7 +265,7 @@ fn guards<F: FsRead, L: Locks>(
             .map_err(|error| {
                 Report::one(
                     Diagnostic::new(
-                        Code::StateDirectory,
+                        Code::Deploy(DeployCode::StateDirectory),
                         format!("the lifecycle lock cannot be taken: {error}"),
                     )
                     .help("check the state directory's mode and run the command again"),
@@ -300,7 +302,7 @@ fn declared(loaded: &driver::Loaded, env: Option<&EnvName>) -> Result<(), Report
         };
         return Err(Report::one(
             Diagnostic::new(
-                Code::NoSuchEnvironment,
+                Code::Workspace(WorkspaceCode::NoSuchEnvironment),
                 format!("unknown environment `{env_name}`"),
             )
             .help(help),
@@ -374,7 +376,7 @@ fn read_current_slots<F: FsRead>(
         Err(deploy::DeployError::Io(err)) if err.kind() == io::ErrorKind::NotFound => None,
         Err(err) => {
             return Err(Report::one(Diagnostic::new(
-                Code::StateDirectory,
+                Code::Deploy(DeployCode::StateDirectory),
                 format!("cannot read current generation: {err}"),
             )));
         }
