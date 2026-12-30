@@ -16,11 +16,13 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-/// How the glibc version of a machine is learned: `(major, minor)`, or none
-/// on a host without glibc.
-pub type GlibcProbe = fn() -> Option<(u32, u32)>;
+/// How the glibc version of a machine is learned.
+pub trait GlibcProbe: std::fmt::Debug + Send + Sync {
+    /// `(major, minor)`, or none on a host without glibc.
+    fn ask(&self) -> Option<(u32, u32)>;
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Host {
@@ -31,7 +33,7 @@ pub struct Host {
     /// Empty until the version is known.
     glibc: OnceLock<Option<(u32, u32)>>,
     /// What fills `glibc` when it is first asked for; none says "no glibc".
-    probe: Option<GlibcProbe>,
+    probe: Option<Arc<dyn GlibcProbe>>,
     library_directories: Vec<PathBuf>,
 }
 
@@ -97,7 +99,7 @@ impl Host {
     ) -> Self {
         Self {
             glibc: OnceLock::from(glibc),
-            ..Self::deferred(variables, || None, library_directories)
+            ..Self::snapshot(variables, None, library_directories)
         }
     }
 
@@ -106,7 +108,15 @@ impl Host {
     /// again. A command that does not ask does not pay for the answer.
     pub fn deferred(
         variables: impl IntoIterator<Item = (OsString, OsString)>,
-        probe: GlibcProbe,
+        probe: Arc<dyn GlibcProbe>,
+        library_directories: impl IntoIterator<Item = PathBuf>,
+    ) -> Self {
+        Self::snapshot(variables, Some(probe), library_directories)
+    }
+
+    fn snapshot(
+        variables: impl IntoIterator<Item = (OsString, OsString)>,
+        probe: Option<Arc<dyn GlibcProbe>>,
         library_directories: impl IntoIterator<Item = PathBuf>,
     ) -> Self {
         let mut machine = BTreeMap::new();
@@ -126,7 +136,7 @@ impl Host {
             variables: machine,
             hooks,
             glibc: OnceLock::new(),
-            probe: Some(probe),
+            probe,
             library_directories: library_directories
                 .into_iter()
                 .filter(|directory| directory.is_absolute())
@@ -159,7 +169,7 @@ impl Host {
     pub fn glibc(&self) -> Option<(u32, u32)> {
         *self
             .glibc
-            .get_or_init(|| self.probe.and_then(|probe| probe()))
+            .get_or_init(|| self.probe.as_ref().and_then(|probe| probe.ask()))
     }
 
     pub fn library_directories(&self) -> &[PathBuf] {
@@ -261,13 +271,17 @@ mod tests {
     fn a_deferred_glibc_is_asked_once_and_only_when_needed() {
         use std::sync::atomic::{AtomicUsize, Ordering};
         static ASKED: AtomicUsize = AtomicUsize::new(0);
-        fn probe() -> Option<(u32, u32)> {
-            ASKED.fetch_add(1, Ordering::SeqCst);
-            Some((2, 36))
+        #[derive(Debug)]
+        struct Counted;
+        impl GlibcProbe for Counted {
+            fn ask(&self) -> Option<(u32, u32)> {
+                ASKED.fetch_add(1, Ordering::SeqCst);
+                Some((2, 36))
+            }
         }
         let host = Host::deferred(
             [("HOME".into(), "/home/u".into())],
-            probe,
+            Arc::new(Counted),
             ["/lib64".into()],
         );
         assert_eq!(host.var("HOME"), Some(OsStr::new("/home/u")));

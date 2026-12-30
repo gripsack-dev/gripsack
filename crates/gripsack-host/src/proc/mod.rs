@@ -56,6 +56,7 @@ use std::io;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
+use tauten::cap::MonotonicClock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Control {
@@ -143,9 +144,10 @@ pub fn run(
     command: &mut Command,
     input: &[u8],
     limits: Limits,
+    clock: MonotonicClock,
     on_line: impl FnMut(&[u8]) -> Control,
 ) -> io::Result<Outcome> {
-    supervise(command, input, limits, OutputMode::Lines, on_line)
+    supervise(command, input, limits, OutputMode::Lines, clock, on_line)
 }
 
 /// Supervise an arbitrary byte stream without line framing or a line buffer.
@@ -155,9 +157,10 @@ pub fn run_raw(
     command: &mut Command,
     input: &[u8],
     limits: Limits,
+    clock: MonotonicClock,
     on_bytes: impl FnMut(&[u8]) -> Control,
 ) -> io::Result<Outcome> {
-    supervise(command, input, limits, OutputMode::Raw, on_bytes)
+    supervise(command, input, limits, OutputMode::Raw, clock, on_bytes)
 }
 
 #[derive(Clone, Copy)]
@@ -171,6 +174,7 @@ fn supervise(
     input: &[u8],
     limits: Limits,
     output: OutputMode,
+    clock: MonotonicClock,
     mut on_line: impl FnMut(&[u8]) -> Control,
 ) -> io::Result<Outcome> {
     let empty = |reason| Outcome {
@@ -184,14 +188,14 @@ fn supervise(
     else {
         return Ok(empty(StopReason::InputLimit));
     };
-    let start = Instant::now();
+    let start = clock.now();
     let end = start.checked_add(limits.timeout).ok_or_else(|| {
         io::Error::new(io::ErrorKind::InvalidInput, "timeout exceeds Instant range")
     })?;
     let end = limits
         .operation_deadline
         .map_or(end, |deadline| deadline.min(end));
-    let mut active_deadline = OperationDeadline::at(execution_deadline(start, end));
+    let mut active_deadline = OperationDeadline::at(execution_deadline(start, end), clock);
     if active_deadline.remaining().is_none() {
         return Ok(empty(StopReason::Deadline));
     }
@@ -202,7 +206,7 @@ fn supervise(
         .process_group(0);
     let child = command.spawn()?;
     // Install before any post-spawn fallible operation. Child::drop does not wait.
-    let (mut guard, pipes) = lifecycle::Guard::new(child, end);
+    let (mut guard, pipes) = lifecycle::Guard::new(child, end, clock);
     let mut exchange = exchange::Exchange::new(pipes, input, input_transfer, limits, output);
     let reason = match exchange.configure() {
         Ok(()) => exchange.drive(&mut guard, active_deadline, &mut on_line),

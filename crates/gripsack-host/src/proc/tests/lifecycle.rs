@@ -59,6 +59,7 @@ fn callback_panic_kills_and_reaps_the_leader() {
             &mut command("printf '%s\\n' $$; exec sleep 60"),
             b"",
             limits(),
+            clock(),
             |line| {
                 pid = Some(
                     std::str::from_utf8(line)
@@ -88,7 +89,7 @@ fn completed_cleanup_cannot_erase_an_expired_operation() {
         .spawn()
         .unwrap();
     let pid = child.id() as libc::pid_t;
-    let (mut guard, _pipes) = crate::proc::lifecycle::Guard::new(child, deadline);
+    let (mut guard, _pipes) = crate::proc::lifecycle::Guard::new(child, deadline, clock());
     // Establish successful signalling before the operation expires so this
     // test isolates timeout preservation after otherwise-complete cleanup.
     guard.terminate().unwrap();

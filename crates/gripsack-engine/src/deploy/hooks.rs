@@ -25,6 +25,7 @@ use std::io;
 /// Current on-disk format of `hooks/NAME` receipts (`#795`, `#815`).
 const RECEIPT_FORMAT: u32 = 2;
 
+#[tauten::persisted]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Receipt {
     format: u32,

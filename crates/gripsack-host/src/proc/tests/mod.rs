@@ -13,6 +13,10 @@ fn command(body: &str) -> Command {
     command
 }
 
+fn clock() -> MonotonicClock {
+    crate::authority::authority().clocks().monotonic
+}
+
 fn limits() -> Limits {
     Limits {
         timeout: Duration::from_secs(4),
@@ -22,7 +26,7 @@ fn limits() -> Limits {
 
 fn peer(body: &str, input: &[u8], limits: Limits) -> (Outcome, Vec<Vec<u8>>) {
     let mut lines = Vec::new();
-    let outcome = run(&mut command(body), input, limits, |line| {
+    let outcome = run(&mut command(body), input, limits, clock(), |line| {
         lines.push(line.to_vec());
         Control::Continue
     })
@@ -64,6 +68,7 @@ fn input_rejected_before_spawn() {
             input_bytes: crate::proc::InputByteLimit::new(1),
             ..limits()
         },
+        clock(),
         |_| panic!(),
     )
     .unwrap();
@@ -75,7 +80,7 @@ fn input_rejected_before_spawn() {
 fn spawn_error_and_zero_budget() {
     let mut c = Command::new("/nonexistent/gripsack-test");
     assert_eq!(
-        run(&mut c, b"", limits(), |_| Control::Continue)
+        run(&mut c, b"", limits(), clock(), |_| Control::Continue)
             .unwrap_err()
             .kind(),
         io::ErrorKind::NotFound
@@ -87,6 +92,7 @@ fn spawn_error_and_zero_budget() {
             timeout: Duration::ZERO,
             ..limits()
         },
+        clock(),
         |_| panic!(),
     )
     .unwrap();
@@ -102,10 +108,10 @@ fn expired_operation_rejects_spawn_without_overriding_input_failure() {
         input_bytes: crate::proc::InputByteLimit::new(1),
         ..limits()
     };
-    let expired = run(&mut command, b"", limits, |_| panic!()).unwrap();
+    let expired = run(&mut command, b"", limits, clock(), |_| panic!()).unwrap();
     assert!(matches!(expired.reason, StopReason::Deadline));
     assert!(expired.status.is_none());
-    let oversized = run(&mut command, b"xx", limits, |_| panic!()).unwrap();
+    let oversized = run(&mut command, b"xx", limits, clock(), |_| panic!()).unwrap();
     assert!(matches!(oversized.reason, StopReason::InputLimit));
     assert!(oversized.status.is_none());
 }

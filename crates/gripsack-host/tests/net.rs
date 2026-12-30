@@ -246,12 +246,21 @@ impl Network {
     }
 }
 
+fn clocks() -> gripsack_host::authority::Clocks {
+    gripsack_host::authority::Authority::acquire()
+        .unwrap()
+        .clocks()
+}
+
 fn net(pairs: &[(&str, &str)]) -> RealNet {
-    RealNet::from_env(&NetEnv::from_pairs(
-        pairs
-            .iter()
-            .map(|(name, value)| ((*name).to_owned(), (*value).into())),
-    ))
+    RealNet::from_env(
+        clocks(),
+        &NetEnv::from_pairs(
+            pairs
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).into())),
+        ),
+    )
 }
 
 fn body(net: &RealNet, url: &str) -> Vec<u8> {
@@ -729,7 +738,7 @@ fn a_failed_request_and_the_adapter_itself_print_no_token() {
             .map(|(name, value)| ((*name).to_owned(), (*value).into())),
     );
     let mut printed = format!("{env:?} {:?}", env.settings());
-    let net = RealNet::from_env(&env);
+    let net = RealNet::from_env(clocks(), &env);
 
     // Refused by the server with the token attached, short of bytes, out
     // of time, a redirect that leaves https, and a certificate nobody
@@ -763,12 +772,15 @@ fn a_failed_request_and_the_adapter_itself_print_no_token() {
     // The cleartext redirect target was never asked.
     assert!(seen.iter().all(|request| request.path != "/x"));
 
-    let untrusting = RealNet::from_env(&NetEnv::from_pairs(
-        pairs
-            .iter()
-            .filter(|(name, _)| *name != "SSL_CERT_FILE")
-            .map(|(name, value)| ((*name).to_owned(), (*value).into())),
-    ));
+    let untrusting = RealNet::from_env(
+        clocks(),
+        &NetEnv::from_pairs(
+            pairs
+                .iter()
+                .filter(|(name, _)| *name != "SSL_CERT_FILE")
+                .map(|(name, value)| ((*name).to_owned(), (*value).into())),
+        ),
+    );
     let url = "https://api.github.com/repos/o/r/releases";
     let error = untrusting.get(url, Some(0), &[], LIMITS).unwrap_err();
     printed.push_str(&failure(&error));

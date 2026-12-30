@@ -4,6 +4,7 @@
 //! The original end is immutable; observations may only reduce admission time.
 use crate::budget::{OperationBudget, RemainingTime};
 use std::time::{Duration, Instant};
+use tauten::cap::MonotonicClock;
 
 const NANOS_PER_SECOND: u128 = 1_000_000_000;
 const MAX_CLEANUP_RESERVE: Duration = Duration::from_secs(2);
@@ -19,6 +20,7 @@ pub fn execution_deadline(start: Instant, end: Instant) -> Instant {
 
 #[derive(Debug)]
 pub struct OperationDeadline {
+    clock: MonotonicClock,
     started: Instant,
     end: Instant,
     budget: OperationBudget,
@@ -27,9 +29,10 @@ pub struct OperationDeadline {
 impl OperationDeadline {
     /// Admit the remaining portion of an already selected absolute deadline.
     /// This never starts a fresh timeout for a later phase of an operation.
-    pub fn at(end: Instant) -> Self {
-        let started = Instant::now();
+    pub fn at(end: Instant, clock: MonotonicClock) -> Self {
+        let started = clock.now();
         Self {
+            clock,
             started,
             end,
             budget: OperationBudget::new(end.saturating_duration_since(started).as_nanos()),
@@ -42,7 +45,7 @@ impl OperationDeadline {
     }
 
     pub fn remaining(&mut self) -> Option<Duration> {
-        self.remaining_at(Instant::now())
+        self.remaining_at(self.clock.now())
     }
 
     fn remaining_at(&mut self, now: Instant) -> Option<Duration> {
@@ -55,7 +58,8 @@ impl OperationDeadline {
     /// Refusal is terminal even if a later clock observation goes backwards.
     pub fn admit_wait(&mut self, wait: Duration) -> bool {
         self.budget.admit_wait(
-            Instant::now()
+            self.clock
+                .now()
                 .saturating_duration_since(self.started)
                 .as_nanos(),
             wait.as_nanos(),
@@ -83,6 +87,7 @@ mod tests {
     fn clock_observations_cannot_extend_or_revive_admission() {
         let start = Instant::now();
         let mut deadline = OperationDeadline {
+            clock: crate::authority::authority().clocks().monotonic,
             started: start,
             end: start + Duration::from_secs(10),
             budget: OperationBudget::new(Duration::from_secs(10).as_nanos()),
@@ -101,7 +106,10 @@ mod tests {
 
     #[test]
     fn an_unfillable_wait_stops_later_admission() {
-        let mut deadline = OperationDeadline::at(Instant::now() + Duration::from_secs(1));
+        let mut deadline = OperationDeadline::at(
+            Instant::now() + Duration::from_secs(1),
+            crate::authority::authority().clocks().monotonic,
+        );
         assert!(!deadline.admit_wait(Duration::from_secs(1)));
         assert_eq!(deadline.remaining(), None);
     }

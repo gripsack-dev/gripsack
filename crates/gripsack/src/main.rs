@@ -14,6 +14,7 @@ use gripsack_cli::exit;
 use gripsack_cli::output::{Output, Terminal};
 use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::fetch::conda::locate;
+use gripsack_host::authority::Authority;
 use gripsack_host::clock::MonotonicClock;
 use gripsack_host::fs::RealFs;
 use gripsack_host::locks::FlockLocks;
@@ -53,11 +54,11 @@ fn probe() -> Limits {
 
 /// What the two streams are: terminals or not, and whether colour is wanted
 /// (`NO_COLOR` unset or empty, no-color.org).
-fn terminal() -> Terminal {
+fn terminal(colour: bool) -> Terminal {
     Terminal {
         stdout: std::io::stdout().is_terminal(),
         stderr: std::io::stderr().is_terminal(),
-        colour: std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty()),
+        colour,
     }
 }
 
@@ -67,10 +68,18 @@ fn main() -> ExitCode {
     // The one place that names the streams of the process: every command
     // writes to the `Output` over them.
     let (mut stdout, mut stderr) = (std::io::stdout(), std::io::stderr());
-    let mut out = Output::new(&mut stdout, &mut stderr, terminal());
-    // Mint narrow startup capabilities here only (`TAU-S050`, #856).
-    let root_cap = match tauten::cap::ReadDir::open("/") {
-        Ok(cap) => cap,
+    // What the system gives this process is taken here only (`TAU-S050`, #856).
+    let authority = Authority::acquire();
+    let no_colour = match &authority {
+        Ok(authority) => authority
+            .environment()
+            .var("NO_COLOR")
+            .is_some_and(|value| !value.is_empty()),
+        Err(_) => false,
+    };
+    let mut out = Output::new(&mut stdout, &mut stderr, terminal(!no_colour));
+    let authority = match authority {
+        Ok(authority) => authority,
         Err(error) => {
             out.diagnostics(&[Diagnostic::new(
                 Code::NoWorkspace,
@@ -81,7 +90,6 @@ fn main() -> ExitCode {
             return exit::code(exit::FAILURE);
         }
     };
-    let clock_cap = tauten::cap::MonotonicClock::system();
     // The adapters: the filesystem from its root, the snapshot of this
     // machine, and where `grip` was started.
     let cwd = match std::env::current_dir() {
@@ -96,40 +104,43 @@ fn main() -> ExitCode {
             return exit::code(exit::FAILURE);
         }
     };
-    let host = gripsack_host::host::host_facts();
+    let host = gripsack_host::host::host_facts(&authority);
+    // Locks take the tree alone: a closure holding `authority` would hold the
+    // right to start programs too.
+    let tree = authority.tree().clone();
     // The two directories of the state directory whose files are locks.
     let state = gripsack_engine::state::location(&host).map(|state| {
         (
-            FlockLocks::new(state.join("locks")),
-            FlockLocks::new(state.join("roots/processes")),
+            FlockLocks::new(&tree, state.join("locks")),
+            FlockLocks::new(&tree, state.join("roots/processes")),
         )
     });
-    let network = NetEnv::capture();
+    let network = NetEnv::capture(authority.environment());
     // A release starts only the pinned Conda helper. A development build
     // also runs the one `GRIPSACK_CONDA_HELPER` names, which it was built
     // with and which was never measured.
     let unpinned = cfg!(debug_assertions)
         .then(|| host.var(locate::VARIABLE).map(std::path::PathBuf::from))
         .flatten();
-    let helper = PinnedHelper::new(unpinned, Limits::default());
+    let helper = PinnedHelper::new(authority.processes(), unpinned, Limits::default());
     // Taken before any request: Linux names the file this process runs.
     let exe = std::env::current_exe().ok();
     let caps = Caps {
-        fs: &RealFs::from_root_cap(root_cap),
+        fs: &RealFs::from_root_cap(authority.root()),
         host: &host,
         cwd: &cwd,
-        net: &RealNet::from_env(&network),
+        net: &RealNet::from_env(authority.clocks(), &network),
         network: &network.settings(),
         spool: &TempSpool,
-        spawn: &RealSpawn::default(),
+        spawn: &RealSpawn::new(authority.processes(), Limits::default()),
         helper: HelperProcess(&helper),
         state: state
             .as_ref()
             .map(|(locks, roots)| StateLocks { locks, roots }),
-        clock: &MonotonicClock::from_cap(clock_cap),
-        locks_at: &|dir: &Path| FlockLocks::new(dir),
+        clock: &MonotonicClock::from_cap(authority.clocks().monotonic),
+        locks_at: &|dir: &Path| FlockLocks::new(&tree, dir),
         exe: exe.as_deref(),
-        probe: &RealSpawn { limits: probe() },
+        probe: &RealSpawn::new(authority.processes(), probe()),
     };
     gripsack_cli::commands::dispatch(cli, &caps, &mut out)
 }

@@ -9,12 +9,12 @@
 //! (docs/spec/store.md, "Shared and private"): a lock another user can open
 //! can be held against `apply` and `gc` for ever.
 
+use crate::authority::Root;
 use gripsack_engine::port::{Locks, Name};
-use rustix::fs::FlockOperation;
-use std::fs::{DirBuilder, File, Permissions};
+use rustix::fs::{FlockOperation, Mode, OFlags};
+use std::fs::File;
 use std::io;
 use std::os::fd::IntoRawFd as _;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::PathBuf;
 
 /// `flock` locks on the files `DIR/NAME`. The directory and a lock's file
@@ -22,11 +22,12 @@ use std::path::PathBuf;
 /// mode of what exists is left as it is.
 #[derive(Debug, Clone)]
 pub struct FlockLocks {
+    root: Root,
     dir: PathBuf,
 }
 
-const DIRECTORY: u32 = 0o700;
-const LOCK: u32 = 0o600;
+const DIRECTORY: Mode = Mode::RWXU;
+const LOCK: Mode = Mode::RUSR.union(Mode::WUSR);
 
 /// A held `flock`. Closing the file releases it; there is no explicit
 /// unlock, which would also release a duplicate of this description.
@@ -34,8 +35,11 @@ const LOCK: u32 = 0o600;
 pub struct FlockGuard(File);
 
 impl FlockLocks {
-    pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+    pub fn new(root: &Root, dir: impl Into<PathBuf>) -> Self {
+        Self {
+            root: root.clone(),
+            dir: dir.into(),
+        }
     }
 
     fn acquire(&self, name: &Name, operation: FlockOperation) -> io::Result<FlockGuard> {
@@ -52,33 +56,29 @@ impl FlockLocks {
     /// has made and checked them when the state directory was opened; this
     /// is for a directory that was removed since.
     fn directory(&self) -> io::Result<()> {
-        if self.dir.is_dir() {
+        if self.root.is_directory(&self.dir) {
             return Ok(());
         }
-        DirBuilder::new()
-            .recursive(true)
-            .mode(DIRECTORY)
-            .create(&self.dir)?;
+        self.root.create_directories(&self.dir, DIRECTORY)?;
         // The umask has no say.
-        std::fs::set_permissions(&self.dir, Permissions::from_mode(DIRECTORY))
+        let made = self.root.directory(&self.dir)?;
+        Ok(rustix::fs::fchmod(&made, DIRECTORY)?)
     }
 
     /// Open the lock's file, creating it `0600`.
     fn file(&self, name: &Name) -> io::Result<File> {
         let path = self.dir.join(name.as_path());
-        let created = File::options()
-            .create_new(true)
-            .write(true)
-            .mode(LOCK)
-            .open(&path);
+        let created = self
+            .root
+            .open(&path, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL, LOCK);
         match created {
             Ok(file) => {
-                file.set_permissions(Permissions::from_mode(LOCK))?;
+                rustix::fs::fchmod(&file, LOCK)?;
                 Ok(file)
             }
             // Someone made it first: theirs is the lock.
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                File::options().write(true).open(&path)
+                self.root.open(&path, OFlags::WRONLY, Mode::empty())
             }
             Err(error) => Err(error),
         }
@@ -97,7 +97,7 @@ impl Locks for FlockLocks {
     }
 
     fn held(&self, name: &Name) -> io::Result<bool> {
-        let file = match File::open(self.dir.join(name.as_path())) {
+        let file = match self.root.read(&self.dir.join(name.as_path())) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(error),
@@ -135,7 +135,10 @@ mod tests {
     #[test]
     fn an_exclusive_request_waits_for_the_holder() {
         let home = tempfile::tempdir().unwrap();
-        let locks = FlockLocks::new(home.path().join("locks"));
+        let locks = FlockLocks::new(
+            crate::authority::authority().tree(),
+            home.path().join("locks"),
+        );
         let reader = locks.shared(&name("store")).unwrap();
         let (granted, wait) = mpsc::channel();
         let waiter = {
@@ -161,7 +164,10 @@ mod tests {
     #[test]
     fn a_lock_that_was_passed_on_survives_exec() {
         let home = tempfile::tempdir().unwrap();
-        let locks = FlockLocks::new(home.path().join("roots"));
+        let locks = FlockLocks::new(
+            crate::authority::authority().tree(),
+            home.path().join("roots"),
+        );
         let root = locks.exclusive(&name("1")).unwrap();
         locks.pass_on(root).unwrap();
         assert!(locks.held(&name("1")).unwrap());

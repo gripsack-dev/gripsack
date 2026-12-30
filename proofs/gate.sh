@@ -4,7 +4,7 @@
 # and single-session in-Lean Tauten.Calibrate calibration (in Audit.lean).
 #
 # Invoked by `cargo-tauten proofs` inside `proofs/Dockerfile`
-# (`ghcr.io/tauten-dev/tauten-lean:v2.1.0`).
+# (`ghcr.io/tauten-dev/tauten-lean:v2.2.0`).
 #   proofs/gate.sh [--update]
 set -euo pipefail
 

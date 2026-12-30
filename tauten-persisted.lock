@@ -565,6 +565,132 @@
         "std::vec::Vec"
       ]
     },
+    "gripsack_engine::deploy::hooks::Receipt": {
+      "sha256": "bfb306e2dc7f274f2b7fc635e2418f32b417ea0866c28cee4c1a85b9f12c0ca3",
+      "covered_adts": {
+        "gripsack_engine::deploy::generation::AtomKind": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Script",
+              "fields": []
+            },
+            {
+              "name": "Interpreter",
+              "fields": []
+            },
+            {
+              "name": "CommandDir",
+              "fields": []
+            },
+            {
+              "name": "HookEnv",
+              "fields": []
+            },
+            {
+              "name": "Destination",
+              "fields": []
+            },
+            {
+              "name": "Variable",
+              "fields": []
+            },
+            {
+              "name": "Tool",
+              "fields": []
+            },
+            {
+              "name": "Hook",
+              "fields": []
+            },
+            {
+              "name": "WorkspaceFile",
+              "fields": []
+            }
+          ]
+        },
+        "gripsack_engine::deploy::generation::AtomSummary": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "AtomSummary",
+              "fields": [
+                {
+                  "name": "kind",
+                  "ty": "deploy::generation::AtomKind",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::AtomKind"
+                  ]
+                },
+                {
+                  "name": "key",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "digest",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::hooks::Receipt": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Receipt",
+              "fields": [
+                {
+                  "name": "format",
+                  "ty": "u32"
+                },
+                {
+                  "name": "digest",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                },
+                {
+                  "name": "atoms",
+                  "ty": "std::vec::Vec<deploy::generation::AtomSummary>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::AtomSummary",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::store::Sha256": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Sha256",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "[u8; 32]"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
     "gripsack_engine::deploy::retained::Receipt": {
       "sha256": "0d48923a17b5889861e33f3ba8014f9ddcaeebe96caa96e1eec12ae10a845583",
       "covered_adts": {
@@ -648,6 +774,420 @@
       "unfollowed_external": [
         "std::path::PathBuf",
         "std::string::String"
+      ]
+    },
+    "gripsack_engine::fetch::conda::protocol::Message": {
+      "sha256": "59c16991f03722712820bc0ea27b0f2693dc79c8a7db90eef98bef97c2884a32",
+      "covered_adts": {
+        "gripsack_engine::fetch::conda::protocol::Message": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Message",
+              "fields": [
+                {
+                  "name": "protocol",
+                  "ty": "u64"
+                },
+                {
+                  "name": "payload",
+                  "ty": "T"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_generics": [
+        "gripsack_engine::fetch::conda::protocol::Message::payload: T"
+      ]
+    },
+    "gripsack_engine::fetch::conda::protocol::Request": {
+      "sha256": "914a9d5cbaa8c1adfc8a54eb1441e91f3a0b2b5d48c00c8508e4a45083d91959",
+      "covered_adts": {
+        "gripsack_engine::fetch::conda::protocol::Archive": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Archive",
+              "fields": [
+                {
+                  "name": "url",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "sha256",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::fetch::conda::protocol::DownloadRequest": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DownloadRequest",
+              "fields": [
+                {
+                  "name": "attempt",
+                  "ty": "u64"
+                },
+                {
+                  "name": "archives",
+                  "ty": "std::vec::Vec<fetch::conda::protocol::Archive>",
+                  "adt_paths": [
+                    "gripsack_engine::fetch::conda::protocol::Archive",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "directory",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "max_bytes",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::fetch::conda::protocol::Request": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Solve",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "fetch::conda::protocol::SolveRequest",
+                  "adt_paths": [
+                    "gripsack_engine::fetch::conda::protocol::SolveRequest"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Download",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "fetch::conda::protocol::DownloadRequest",
+                  "adt_paths": [
+                    "gripsack_engine::fetch::conda::protocol::DownloadRequest"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::fetch::conda::protocol::SolveRequest": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SolveRequest",
+              "fields": [
+                {
+                  "name": "attempt",
+                  "ty": "u64"
+                },
+                {
+                  "name": "channels",
+                  "ty": "std::vec::Vec<std::string::String>",
+                  "adt_paths": [
+                    "std::alloc::Global",
+                    "std::string::String",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "specs",
+                  "ty": "std::vec::Vec<std::string::String>",
+                  "adt_paths": [
+                    "std::alloc::Global",
+                    "std::string::String",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "platform",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "virtual_packages",
+                  "ty": "std::vec::Vec<fetch::conda::protocol::VirtualPackage>",
+                  "adt_paths": [
+                    "gripsack_engine::fetch::conda::protocol::VirtualPackage",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
+                  "name": "cache_dir",
+                  "ty": "std::option::Option<std::string::String>",
+                  "adt_paths": [
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::fetch::conda::protocol::VirtualPackage": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "VirtualPackage",
+              "fields": [
+                {
+                  "name": "name",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "version",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "build",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
+      ]
+    },
+    "gripsack_engine::fetch::conda::protocol::Response": {
+      "sha256": "14cac90ef8ab91e2332f825448bec527ca6bf2667a949503cd814e3af09bdb5b",
+      "covered_adts": {
+        "gripsack_engine::fetch::conda::protocol::DownloadedFile": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DownloadedFile",
+              "fields": [
+                {
+                  "name": "sha256",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "size",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::fetch::conda::protocol::DownloadedResponse": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "DownloadedResponse",
+              "fields": [
+                {
+                  "name": "attempt",
+                  "ty": "u64"
+                },
+                {
+                  "name": "files",
+                  "ty": "std::vec::Vec<fetch::conda::protocol::DownloadedFile>",
+                  "adt_paths": [
+                    "gripsack_engine::fetch::conda::protocol::DownloadedFile",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::fetch::conda::protocol::ErrorResponse": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "ErrorResponse",
+              "fields": [
+                {
+                  "name": "attempt",
+                  "ty": "std::option::Option<u64>",
+                  "adt_paths": [
+                    "std::option::Option"
+                  ]
+                },
+                {
+                  "name": "message",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::fetch::conda::protocol::Response": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Solved",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "fetch::conda::protocol::SolvedResponse",
+                  "adt_paths": [
+                    "gripsack_engine::fetch::conda::protocol::SolvedResponse"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Downloaded",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "fetch::conda::protocol::DownloadedResponse",
+                  "adt_paths": [
+                    "gripsack_engine::fetch::conda::protocol::DownloadedResponse"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Error",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "fetch::conda::protocol::ErrorResponse",
+                  "adt_paths": [
+                    "gripsack_engine::fetch::conda::protocol::ErrorResponse"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::fetch::conda::protocol::SolvedPackage": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SolvedPackage",
+              "fields": [
+                {
+                  "name": "name",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "version",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "build",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "subdir",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "file_name",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "sha256",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "size",
+                  "ty": "u64"
+                },
+                {
+                  "name": "channel",
+                  "ty": "u64"
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::fetch::conda::protocol::SolvedResponse": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "SolvedResponse",
+              "fields": [
+                {
+                  "name": "attempt",
+                  "ty": "u64"
+                },
+                {
+                  "name": "packages",
+                  "ty": "std::vec::Vec<fetch::conda::protocol::SolvedPackage>",
+                  "adt_paths": [
+                    "gripsack_engine::fetch::conda::protocol::SolvedPackage",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::option::Option",
+        "std::string::String",
+        "std::vec::Vec"
       ]
     }
   }

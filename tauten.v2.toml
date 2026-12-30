@@ -1,7 +1,7 @@
-# Tauten 2.1 configuration for Gripsack (docs/spec/architecture.md, #853, #856, #906).
+# Tauten 2.2 configuration for Gripsack (docs/spec/architecture.md, #853, #856, #906, #910).
 #
 # Enforced by compiler-backed MIR/HIR analysis (`cargo tauten check`,
-# `ghcr.io/tauten-dev/tauten-cli:v2.1.0`).
+# `ghcr.io/tauten-dev/tauten-cli:v2.2.0`).
 #
 # Rings 0, 1, 2 and 4 (`gripsack-kernel`, `gripsack-manifest`,
 # `gripsack-engine` + all `engine_*` sub-components, and `gripsack-cli`) are
@@ -240,17 +240,39 @@ allowed_deps = [
 
 # Source attributes (`#[tauten::must_finish]`, `#[tauten::startup]`,
 # `#[tauten::persisted]`, `#[tauten::pure]`) survive directly into
-# `tauten-driver` in v2.1.0 without TOML mirroring (`#906`).
+# `tauten-driver` (since v2.1.0) without TOML mirroring (`#906`).
 [protocol]
 deny_join_handle_drop = true
 deny_extern_c_unwind = true
 
+# `strict_ambient` has no ratchet file: the only ambient authority is what
+# `gripsack_host::authority::Authority::acquire` takes in `main` (`#910`).
 [startup]
 enabled = true
+strict_ambient = true
+# The fuzz harness has no `tauten` dependency to mark these in the source.
+entry = ["gripsack_fuzz::Authority::acquire", "replay::main"]
 deny_test_mocks_in_prod = true
 
 [persisted]
 lock_file = "tauten-persisted.lock"
+require_boundary_annotations = true
+# The Conda helper protocol. It is named here and not marked in its source,
+# which `tools/conda-helper` compiles without the `tauten` crate.
+types = [
+    "gripsack_engine::fetch::conda::protocol::Message",
+    "gripsack_engine::fetch::conda::protocol::Request",
+    "gripsack_engine::fetch::conda::protocol::Response",
+]
+# Formats other projects define and Gripsack only reads: the parts of
+# `info/link.json` and `info/paths.json` of a Conda package, and of the
+# answers of GitHub's release API.
+exempt_types = [
+    "gripsack_engine::fetch::conda::prefix::LinkJson",
+    "gripsack_engine::fetch::conda::relocate::PathsJson",
+    "gripsack_engine::lock::github::WireRelease",
+    "gripsack_engine::update::Latest",
+]
 
 [modules]
 cycle_warn_lines = 10000

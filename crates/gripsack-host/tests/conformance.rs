@@ -11,6 +11,10 @@ use gripsack_host::fs::RealFs;
 use gripsack_host::locks::FlockLocks;
 use gripsack_host::net::spool::TempSpool;
 
+fn authority() -> gripsack_host::authority::Authority {
+    gripsack_host::authority::Authority::acquire().unwrap()
+}
+
 #[test]
 fn real_fs_meets_the_suite() {
     let home = tempfile::tempdir().unwrap();
@@ -59,7 +63,7 @@ fn tauten_durable_publish_and_shared_clock_conform() {
 #[test]
 fn host_facts_meet_the_suite() {
     let _alone = SPAWNING.lock().unwrap();
-    conformance::host(&gripsack_host::host::host_facts());
+    conformance::host(&gripsack_host::host::host_facts(&authority()));
 }
 
 /// A child between `fork` and `exec` holds a copy of every descriptor of
@@ -71,7 +75,10 @@ static SPAWNING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn flock_locks_meet_the_suite() {
     let _alone = SPAWNING.lock().unwrap();
     let home = tempfile::tempdir().unwrap();
-    conformance::locks(&FlockLocks::new(home.path().join("locks")));
+    conformance::locks(&FlockLocks::new(
+        authority().tree(),
+        home.path().join("locks"),
+    ));
 }
 
 #[test]
@@ -79,7 +86,10 @@ fn real_spawn_meets_the_suite() {
     let _alone = SPAWNING.lock().unwrap();
     let home = tempfile::tempdir().unwrap();
     let dir = home.path().canonicalize().unwrap();
-    conformance::spawn(&gripsack_host::proc::RealSpawn::default(), &dir);
+    conformance::spawn(
+        &gripsack_host::proc::RealSpawn::new(authority().processes(), Default::default()),
+        &dir,
+    );
 }
 
 #[test]
@@ -319,14 +329,18 @@ fn state_modes() {
         // directory the adapter has to make itself.
         for dir in ["locks", "roots/processes"] {
             let dir = state.join(dir);
-            drop(FlockLocks::new(&dir).exclusive(&name("held")).unwrap());
+            drop(
+                FlockLocks::new(authority().tree(), &dir)
+                    .exclusive(&name("held"))
+                    .unwrap(),
+            );
             assert_eq!(mode(&dir.join("held")), 0o600);
             assert_eq!(mode(&dir), 0o700);
             std::fs::remove_file(dir.join("held")).unwrap();
         }
         std::fs::remove_dir(state.join("locks")).unwrap();
         drop(
-            FlockLocks::new(state.join("locks"))
+            FlockLocks::new(authority().tree(), state.join("locks"))
                 .shared(&name("store"))
                 .unwrap(),
         );

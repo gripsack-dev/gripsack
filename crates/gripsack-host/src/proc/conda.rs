@@ -19,6 +19,7 @@ use super::{
     Control, InputByteLimit, Invocation, Limits, OperatorEnvironment, SelectedProgram,
     Sha256Digest, StdoutByteLimit, StopReason,
 };
+use crate::authority::Processes;
 use gripsack_engine::fetch::conda::pins::CONDA_SHA256;
 use gripsack_engine::fetch::conda::{AssetTarget, protocol};
 use gripsack_engine::port::{Launch, Spawn, Status};
@@ -30,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use tauten::cap::MonotonicClock;
 
 /// The SHA-256 the helper of this release must have.
 pub fn pinned() -> io::Result<Sha256Digest> {
@@ -53,6 +55,7 @@ impl HelperSpawn {
     /// development build runs a helper of its own). `limits` gives the time
     /// one request may take; the byte limits are those of the protocol.
     pub fn select(
+        processes: &Processes,
         path: &Path,
         expected: Option<Sha256Digest>,
         limits: Limits,
@@ -64,7 +67,7 @@ impl HelperSpawn {
                 "the Conda helper is named by an absolute path",
             ));
         }
-        let program = SelectedProgram::select(path, expected, deadline)?;
+        let program = SelectedProgram::select(processes, path, expected, deadline)?;
         let frame = protocol::FRAME_HEADER_BYTES as u64;
         Ok(Self {
             path: path.to_owned(),
@@ -90,6 +93,7 @@ impl HelperSpawn {
 
 /// One persistent `gripsack-conda --session` child process (`#863`).
 struct LiveSession {
+    clock: MonotonicClock,
     child: Child,
     stdin: Option<ChildStdin>,
     stdout: ChildStdout,
@@ -100,8 +104,8 @@ impl Drop for LiveSession {
     fn drop(&mut self) {
         // Closing stdin signals clean EOF to `gripsack-conda --session`.
         drop(self.stdin.take());
-        let deadline = Instant::now() + Duration::from_millis(200);
-        while Instant::now() < deadline {
+        let deadline = self.clock.now() + Duration::from_millis(200);
+        while self.clock.now() < deadline {
             match self.child.try_wait() {
                 Ok(Some(_)) => return,
                 Ok(None) => std::thread::sleep(Duration::from_millis(5)),
@@ -113,9 +117,9 @@ impl Drop for LiveSession {
     }
 }
 
-fn wait_readable(fd: i32, deadline: Instant) -> io::Result<()> {
+fn wait_readable(fd: i32, deadline: Instant, clock: MonotonicClock) -> io::Result<()> {
     loop {
-        let now = Instant::now();
+        let now = clock.now();
         if now >= deadline {
             return Err(io::ErrorKind::TimedOut.into());
         }
@@ -145,11 +149,12 @@ fn read_exact_deadline(
     stdout: &mut ChildStdout,
     buf: &mut [u8],
     deadline: Instant,
+    clock: MonotonicClock,
 ) -> io::Result<()> {
     let fd = stdout.as_raw_fd();
     let mut offset = 0usize;
     while offset < buf.len() {
-        wait_readable(fd, deadline)?;
+        wait_readable(fd, deadline, clock)?;
         let Some(slice) = buf.get_mut(offset..) else {
             break;
         };
@@ -177,6 +182,7 @@ impl LiveSession {
             .take()
             .ok_or_else(|| io::Error::other("session stdout pipe missing"))?;
         Ok(Self {
+            clock: helper.program.processes.clock,
             child,
             stdin: Some(stdin),
             stdout,
@@ -188,7 +194,7 @@ impl LiveSession {
         if input.len() > limits.input_bytes.bytes() {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
-        let now = Instant::now();
+        let now = self.clock.now();
         let deadline = now.checked_add(limits.timeout).ok_or_else(|| {
             io::Error::new(io::ErrorKind::InvalidInput, "session timeout overflow")
         })?;
@@ -203,7 +209,7 @@ impl LiveSession {
         stdin.flush()?;
 
         let mut header = [0u8; protocol::FRAME_HEADER_BYTES];
-        read_exact_deadline(&mut self.stdout, &mut header, deadline)?;
+        read_exact_deadline(&mut self.stdout, &mut header, deadline, self.clock)?;
         let payload_len = u64::from_le_bytes(header);
         if payload_len > protocol::MAX_RESPONSE_BYTES {
             return Err(io::ErrorKind::FileTooLarge.into());
@@ -218,7 +224,7 @@ impl LiveSession {
             head.copy_from_slice(&header);
         }
         if let Some(body) = frame.get_mut(protocol::FRAME_HEADER_BYTES..) {
-            read_exact_deadline(&mut self.stdout, body, deadline)?;
+            read_exact_deadline(&mut self.stdout, body, deadline, self.clock)?;
         }
         Ok(Status {
             code: Some(0),
@@ -246,6 +252,7 @@ struct SessionSlot {
 /// stay warm across multiple solves and downloads.
 #[derive(Clone)]
 pub struct PinnedHelper {
+    processes: Processes,
     unpinned: Option<PathBuf>,
     limits: Limits,
     cached: Arc<OnceLock<(PathBuf, HelperSpawn)>>,
@@ -262,8 +269,9 @@ impl std::fmt::Debug for PinnedHelper {
 }
 
 impl PinnedHelper {
-    pub fn new(unpinned: Option<PathBuf>, limits: Limits) -> Self {
+    pub fn new(processes: Processes, unpinned: Option<PathBuf>, limits: Limits) -> Self {
         Self {
+            processes,
             unpinned,
             limits,
             cached: Arc::new(OnceLock::new()),
@@ -344,8 +352,8 @@ impl Spawn for PinnedHelper {
         } else {
             Some(pinned()?)
         };
-        let deadline = Instant::now() + self.limits.timeout;
-        let selected = HelperSpawn::select(path, expected, self.limits, deadline)?;
+        let deadline = self.processes.clock.now() + self.limits.timeout;
+        let selected = HelperSpawn::select(&self.processes, path, expected, self.limits, deadline)?;
         let _ = self.cached.set((path.to_owned(), selected));
         if let Some((cached_path, helper)) = self.cached.get()
             && cached_path == path
@@ -353,8 +361,8 @@ impl Spawn for PinnedHelper {
             return self.run_cached(helper, launch);
         }
         // Fallback if another path won the cache slot first.
-        let deadline = Instant::now() + self.limits.timeout;
-        HelperSpawn::select(path, expected, self.limits, deadline)?.run(launch)
+        let deadline = self.processes.clock.now() + self.limits.timeout;
+        HelperSpawn::select(&self.processes, path, expected, self.limits, deadline)?.run(launch)
     }
 
     /// `grip` never becomes the helper.

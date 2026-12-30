@@ -21,6 +21,7 @@ pub use failure::{HttpFailure, HttpFailureKind};
 pub use port::RealNet;
 pub use retry::RetryStopReason;
 
+use crate::authority::Clocks;
 use gripsack_engine::fetch::bearer::sent;
 use gripsack_engine::port::{Credentials, TokenHost};
 use parking_lot::Mutex;
@@ -29,6 +30,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 pub struct Client {
+    clocks: Clocks,
     /// The verification of every connection, loaded on first use.
     tls: OnceLock<Arc<rustls::ClientConfig>>,
     /// The agent of requests that go straight to their host.
@@ -167,7 +169,7 @@ impl Policy {
 }
 
 impl Client {
-    pub fn from_env(env: &crate::net::NetEnv) -> Self {
+    pub fn from_env(clocks: Clocks, env: &crate::net::NetEnv) -> Self {
         let proxy = PROXY_VARIABLES
             .into_iter()
             .find_map(|name| env.var(name).filter(|url| !url.trim().is_empty()))
@@ -176,6 +178,7 @@ impl Client {
                 None => Proxy::Unusable,
             });
         Self {
+            clocks,
             tls: OnceLock::new(),
             direct: OnceLock::new(),
             tunnels: Mutex::new(BTreeMap::new()),
@@ -462,7 +465,9 @@ mod tests {
 
     #[test]
     fn the_proxy_is_the_https_one_and_a_value_that_is_no_proxy_is_refused() {
-        let through = |pairs: &[(&str, &str)]| Client::from_env(&env(pairs)).proxy;
+        let through = |pairs: &[(&str, &str)]| {
+            Client::from_env(crate::authority::authority().clocks(), &env(pairs)).proxy
+        };
         assert!(matches!(through(&[]), Proxy::None));
         assert!(matches!(
             through(&[("HTTP_PROXY", "http://127.0.0.1:1")]),
@@ -474,10 +479,13 @@ mod tests {
                 "{name}"
             );
         }
-        let client = Client::from_env(&env(&[
-            ("HTTPS_PROXY", "nonsense://proxy.corp.example"),
-            ("NO_PROXY", "direct.corp.example"),
-        ]));
+        let client = Client::from_env(
+            crate::authority::authority().clocks(),
+            &env(&[
+                ("HTTPS_PROXY", "nonsense://proxy.corp.example"),
+                ("NO_PROXY", "direct.corp.example"),
+            ]),
+        );
         assert!(matches!(client.proxy, Proxy::Unusable));
         assert!(client.proxy_unusable("https://api.github.com/repos"));
         assert!(!client.proxy_unusable("https://direct.corp.example/a"));

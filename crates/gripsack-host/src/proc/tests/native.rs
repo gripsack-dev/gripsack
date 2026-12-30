@@ -19,6 +19,10 @@ fn operator(values: &[(&str, &str)]) -> OperatorEnvironment {
     )
 }
 
+fn processes() -> crate::authority::Processes {
+    crate::authority::authority().processes()
+}
+
 fn succeeded(outcome: &Outcome) -> bool {
     matches!(outcome.reason, StopReason::Exited)
         && outcome.status.is_some_and(|status| status.success())
@@ -34,7 +38,7 @@ fn selected_script_survives_source_replacement_and_stale_approval_refuses() {
     let environment = operator(&[("PATH", "/usr/bin:/bin")]);
     let digest = Sha256Digest::of(original);
     let deadline = std::time::Instant::now() + limits().timeout;
-    let selected = SelectedProgram::select(&path, Some(digest), deadline).unwrap();
+    let selected = SelectedProgram::select(&processes(), &path, Some(digest), deadline).unwrap();
     fs::write(&path, b"#!/bin/sh\nprintf replaced > effect\n").unwrap();
     let invocation = Invocation::admit(
         &environment,
@@ -53,7 +57,7 @@ fn selected_script_survives_source_replacement_and_stale_approval_refuses() {
         b"original"
     );
     fs::remove_file(temporary.path().join("effect")).unwrap();
-    assert!(SelectedProgram::select(&path, Some(digest), deadline).is_err());
+    assert!(SelectedProgram::select(&processes(), &path, Some(digest), deadline).is_err());
     assert!(!temporary.path().join("effect").exists());
 }
 
@@ -80,7 +84,8 @@ fn native_child_cannot_read_ungranted_environment_or_inherited_descriptor() {
         ("BASH_ENV", "/nonexistent/gripsack-canary"),
     ]);
     let deadline = std::time::Instant::now() + limits().timeout;
-    let selected = SelectedProgram::select(Path::new("/bin/sh"), None, deadline).unwrap();
+    let selected =
+        SelectedProgram::select(&processes(), Path::new("/bin/sh"), None, deadline).unwrap();
     let invocation = Invocation::admit(
         &environment,
         &selected,
@@ -120,6 +125,7 @@ fn raw_bytes_have_no_line_limit_but_keep_the_total_output_limit() {
             stdout_bytes: crate::proc::StdoutByteLimit::new(10),
             ..limits()
         },
+        clock(),
         |bytes| {
             raw.extend_from_slice(bytes);
             Control::Continue
@@ -137,6 +143,7 @@ fn raw_bytes_have_no_line_limit_but_keep_the_total_output_limit() {
             stdout_bytes: crate::proc::StdoutByteLimit::new(9),
             ..limits()
         },
+        clock(),
         |_| Control::Continue,
     )
     .unwrap();
@@ -152,7 +159,7 @@ fn spawn_failure_keeps_the_kernel_error_and_does_not_report_success() {
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
     let environment = operator(&[("PATH", "/usr/bin:/bin")]);
     let deadline = std::time::Instant::now() + limits().timeout;
-    let selected = SelectedProgram::select(&executable, None, deadline).unwrap();
+    let selected = SelectedProgram::select(&processes(), &executable, None, deadline).unwrap();
     let invocation = Invocation::admit(
         &environment,
         &selected,
@@ -249,7 +256,8 @@ fn isolated_native_probe(test: &str, probe: NativeProbe) {
             };
             let environment = operator(&[("PATH", "/usr/bin:/bin")]);
             let deadline = std::time::Instant::now() + limits().timeout;
-            let selected = SelectedProgram::select(Path::new("/bin/sh"), None, deadline)?;
+            let selected =
+                SelectedProgram::select(&processes(), Path::new("/bin/sh"), None, deadline)?;
             let invocation = Invocation::admit(
                 &environment,
                 &selected,
@@ -285,6 +293,7 @@ fn isolated_native_probe(test: &str, probe: NativeProbe) {
             timeout: Duration::from_secs(20),
             ..limits()
         },
+        clock(),
         |_| Control::Continue,
     )
     .unwrap();

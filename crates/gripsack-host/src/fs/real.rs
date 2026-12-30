@@ -32,7 +32,7 @@ pub struct RealFile(OwnedFd);
 
 impl RealFs {
     /// Build from a startup-minted [`tauten::cap::ReadDir`] root capability (`#856`).
-    pub fn from_root_cap(cap: tauten::cap::ReadDir) -> Self {
+    pub fn from_root_cap(cap: &tauten::cap::ReadDir) -> Self {
         Self {
             root: cap.root().to_path_buf(),
         }
@@ -220,9 +220,12 @@ impl Fs for RealFs {
     }
 
     fn scratch_nonce(&self) -> io::Result<u64> {
-        use std::io::Read;
         let mut bytes = [0; 8];
-        std::fs::File::open("/dev/urandom")?.read_exact(&mut bytes)?;
+        let filled = rustix::rand::getrandom(&mut bytes, rustix::rand::GetRandomFlags::empty())?;
+        // The kernel never cuts a request this short; do not guess if it does.
+        if filled != bytes.len() {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
         Ok(u64::from_ne_bytes(bytes))
     }
 

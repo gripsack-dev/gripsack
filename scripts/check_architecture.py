@@ -256,6 +256,19 @@ def check_tauten_config(root: Path) -> list[str]:
         issues.append(f"{TAUTEN_CONFIG}: [protocol].deny_join_handle_drop must be true")
     if protocol.get("deny_extern_c_unwind") is not True:
         issues.append(f"{TAUTEN_CONFIG}: [protocol].deny_extern_c_unwind must be true")
+    startup = cfg.get("startup", {})
+    if startup.get("strict_ambient") is not True or "ratchet_file" in startup:
+        issues.append(f"{TAUTEN_CONFIG}: [startup].strict_ambient must be true, without a ratchet_file (D-0118)")
+    for name, comp in components.items():
+        if isinstance(comp, dict) and "strict_ambient" in comp:
+            issues.append(f"{TAUTEN_CONFIG}: [components.{name}] must not override strict_ambient (D-0118)")
+    persisted = cfg.get("persisted", {})
+    if (persisted.get("require_boundary_annotations") is not True
+            or persisted.get("warn_only", False) or "ratchet_file" in persisted):
+        issues.append(
+            f"{TAUTEN_CONFIG}: [persisted].require_boundary_annotations must be true,"
+            " without warn_only or a ratchet_file (D-0118)"
+        )
     return issues
 
 
@@ -340,7 +353,8 @@ def write_crate(directory: Path, name: str, extra: str = "") -> None:
 
 
 def write_tauten_config(root: Path, overrides: dict[str, dict] | None = None, *,
-                        protocol: dict | None = None) -> None:
+                        protocol: dict | None = None, startup: dict | None = None,
+                        persisted: dict | None = None) -> None:
     lines: list[str] = []
     overrides = overrides or {}
     for crate, comp_key in COMPONENT_KEY.items():
@@ -355,12 +369,21 @@ def write_tauten_config(root: Path, overrides: dict[str, dict] | None = None, *,
         lines.append(f'effects = {entry["effects"]!r}'.replace("'", '"'))
         if entry.get("allow_unsafe"):
             lines.append("allow_unsafe = true")
+        if "strict_ambient" in entry:
+            lines.append(f"strict_ambient = {str(entry['strict_ambient']).lower()}")
         lines.append(f'allowed_deps = {entry["allowed_deps"]!r}'.replace("'", '"'))
         lines.append("")
     proto = {"deny_join_handle_drop": True, "deny_extern_c_unwind": True, **(protocol or {})}
     lines.append("[protocol]")
     for k, v in proto.items():
         lines.append(f"{k} = {'true' if v else 'false'}")
+    for section, flags in {
+        "startup": {"strict_ambient": True, **(startup or {})},
+        "persisted": {"require_boundary_annotations": True, **(persisted or {})},
+    }.items():
+        lines.append(f"[{section}]")
+        for k, v in flags.items():
+            lines.append(f"{k} = " + (("true" if v else "false") if isinstance(v, bool) else f'"{v}"'))
     (root / TAUTEN_CONFIG).write_text("\n".join(lines) + "\n")
 
 
@@ -398,6 +421,8 @@ def scratch_workspace(
     heading: str = DEPENDENCY_HEADING,
     tauten_overrides: dict[str, dict] | None = None,
     protocol: dict | None = None,
+    startup: dict | None = None,
+    persisted: dict | None = None,
     root_extra: str = "",
 ) -> None:
     """A minimal mirror of the real workspace shape."""
@@ -406,7 +431,7 @@ def scratch_workspace(
     table = {crate: ("—", "—", "—") for crate in INWARD} | SCRATCH_ROWS | (rows or {})
     write_architecture(root, {crate: cells for crate, cells in table.items() if cells is not None}, heading=heading)
     (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*", "fuzz"]\n' + root_extra)
-    write_tauten_config(root, tauten_overrides, protocol=protocol)
+    write_tauten_config(root, tauten_overrides, protocol=protocol, startup=startup, persisted=persisted)
     for name in crates:
         directory = root / "fuzz" if name == "gripsack-fuzz" else root / "crates" / name
         write_crate(directory, name, extra.get(name, ""))
@@ -539,6 +564,16 @@ def self_check() -> list[str]:
                    tauten_overrides={"gripsack_engine": {"allowed_deps": ["gripsack_kernel", "gripsack_manifest", "gripsack_host"]}})
         table_case("deny_join_handle_drop disabled", "deny_join_handle_drop must be true",
                    protocol={"deny_join_handle_drop": False})
+        table_case("strict_ambient disabled", "strict_ambient must be true",
+                   startup={"strict_ambient": False})
+        table_case("ratcheted ambient authority", "strict_ambient must be true",
+                   startup={"ratchet_file": "tauten-startup-ratchet.toml"})
+        table_case("a component that opts out of strict_ambient", "must not override strict_ambient",
+                   tauten_overrides={"gripsack_host": {"strict_ambient": False}})
+        table_case("unlocked serde boundaries admitted", "require_boundary_annotations must be true",
+                   persisted={"require_boundary_annotations": False})
+        table_case("serde boundaries only warned about", "require_boundary_annotations must be true",
+                   persisted={"warn_only": True})
 
         no_spec = base / "no_spec"
         scratch_workspace(no_spec)

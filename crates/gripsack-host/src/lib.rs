@@ -2,6 +2,7 @@
 //!
 //! Ring 3: the real adapters for the engine's ports.
 //!
+//! - [`authority`]: what `main` takes from the system, once;
 //! - [`budget`]: the elapsed-time budget shared by `net` and `proc`;
 //! - [`clock`]: the monotonic clock behind `Clock`;
 //! - [`fs`]: the `*at` syscall `Fs` (`RealFs`);
@@ -10,6 +11,7 @@
 //! - [`net`]: bounded HTTPS over rustls;
 //! - [`proc`]: bounded process spawn, and the Conda helper process.
 
+pub mod authority;
 pub mod budget;
 pub mod clock;
 pub mod fs;
