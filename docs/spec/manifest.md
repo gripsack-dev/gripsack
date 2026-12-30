@@ -6,7 +6,7 @@ Turn the bytes of a `gripsack.toml` into a `Manifest` value in which every name,
 
 ## Code
 
-`gripsack-manifest`: `lib.rs`, `syntax.rs` (TOML to a spanned tree), `lower/` (tree to model, one file per table), `model.rs` (the types), `names/mod.rs`, `names/declared.rs`, `names/path.rs`, `names/url.rs`, `names/conda.rs`, `names/version.rs`, `names/digest.rs` (the newtypes), `spec.rs` (the spec digest), `resolve/`, `home/candidates.rs`, `home/destinations.rs`, `home/files.rs`, `home/hooks.rs`, `home/interpreter.rs`, `home/listing.rs`, `home/mod.rs`, `home/pattern.rs`, `home/plan.rs`, `home/stack.rs`, `home/tools.rs`, `home/tree.rs`.
+`gripsack-manifest`: `lib.rs`, `syntax.rs` (TOML to a spanned tree), `lower/` (tree to model, one file or directory per table), `model.rs` (the types), `names/mod.rs`, `names/declared.rs`, `names/path.rs`, `names/url.rs`, `names/conda.rs`, `names/version.rs`, `names/digest.rs` (the newtypes), `spec.rs` (the spec digest), `resolve/`, `home/candidates.rs`, `home/destinations.rs`, `home/files.rs`, `home/hooks.rs`, `home/interpreter.rs`, `home/listing.rs`, `home/mod.rs`, `home/pattern.rs`, `home/plan.rs`, `home/stack.rs`, `home/tools.rs`, `home/tree.rs`.
 
 ## Interface
 
