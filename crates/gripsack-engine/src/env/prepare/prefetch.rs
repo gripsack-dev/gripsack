@@ -13,7 +13,7 @@ use crate::store::{Area, StoreError, object};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::io;
-use std::thread::ScopedJoinHandle;
+use std::thread::{Scope, ScopedJoinHandle};
 use std::time::Duration;
 
 type TimedPrepared<D> = (
@@ -82,35 +82,7 @@ pub(super) fn visit<'a, F: Fs, N: Net, P: Spool>(
                     Bring::Download(request, strip, tree, _)
                         if window.len() > 1 && seen.insert(tree) =>
                     {
-                        match object::present(tree, Area::Shared, caps.home, caps.fs) {
-                            Ok(true) => return Pending::Present,
-                            Err(error) => return Pending::Failed(error),
-                            Ok(false) => {}
-                        }
-                        let clock = progress.clock();
-                        let strip = *strip;
-                        let bounds = NetLimits {
-                            bytes: caps.limits.download_bytes.get(),
-                            time: caps.time,
-                        };
-                        let worker = workers::start(scope, move || {
-                            let times = RefCell::new(Vec::new());
-                            let observe = |event: Event<'_>| {
-                                if let Event::Elapsed { phase, time, .. } = event {
-                                    times.borrow_mut().push((phase, time));
-                                }
-                            };
-                            let local = Progress::new(&observe, clock);
-                            let task = local.task("");
-                            let body = task.during("download", || {
-                                download::download(caps.net, request, caps.mirrors, bounds)
-                            });
-                            let prepared = body.and_then(|body| {
-                                prepare_body(body, request, strip, Some(tree), caps, task)
-                            });
-                            (prepared, times.into_inner())
-                        });
-                        worker.map_or(Pending::Serial, Pending::Prepared)
+                        start(scope, request, *strip, tree, caps, progress)
                     }
                     Bring::Download(..)
                     | Bring::Git { .. }
@@ -123,14 +95,60 @@ pub(super) fn visit<'a, F: Fs, N: Net, P: Spool>(
             for ((tool, action), worker) in window.iter().zip(workers) {
                 if result.is_ok() {
                     result = visit(tool, action, worker);
-                } else if let Pending::Prepared(handle) = worker
-                    && let Ok((Ok((staged, _)), _)) = handle.join()
-                {
-                    object::abandon(staged, caps.home, caps.fs);
+                } else {
+                    discard(worker, caps);
                 }
             }
             result
         })?;
     }
     Ok(())
+}
+
+/// A worker preparing one download, unless the store already holds its tree.
+/// With no thread to be had, the coordinator does it in its turn.
+fn start<'s, 'env: 's, F: Fs, N: Net, P: Spool>(
+    scope: &'s Scope<'s, 'env>,
+    request: &'env Fetch,
+    strip: u32,
+    tree: &'env Sha256,
+    caps: &'env FetchCaps<'_, F, N, P>,
+    progress: Progress<'env>,
+) -> Pending<'s, F::Dir> {
+    match object::present(tree, Area::Shared, caps.home, caps.fs) {
+        Ok(true) => return Pending::Present,
+        Err(error) => return Pending::Failed(error),
+        Ok(false) => {}
+    }
+    let clock = progress.clock();
+    let bounds = NetLimits {
+        bytes: caps.limits.download_bytes.get(),
+        time: caps.time,
+    };
+    let worker = workers::start(scope, move || {
+        let times = RefCell::new(Vec::new());
+        let observe = |event: Event<'_>| {
+            if let Event::Elapsed { phase, time, .. } = event {
+                times.borrow_mut().push((phase, time));
+            }
+        };
+        let local = Progress::new(&observe, clock);
+        let task = local.task("");
+        let body = task.during("download", || {
+            download::download(caps.net, request, caps.mirrors, bounds)
+        });
+        let prepared =
+            body.and_then(|body| prepare_body(body, request, strip, Some(tree), caps, task));
+        (prepared, times.into_inner())
+    });
+    worker.map_or(Pending::Serial, Pending::Prepared)
+}
+
+/// What a worker staged for a tool that will not be admitted goes.
+fn discard<F: Fs, N, P>(pending: Pending<'_, F::Dir>, caps: &FetchCaps<'_, F, N, P>) {
+    if let Pending::Prepared(handle) = pending
+        && let Ok((Ok((staged, _)), _)) = handle.join()
+    {
+        object::abandon(staged, caps.home, caps.fs);
+    }
 }
