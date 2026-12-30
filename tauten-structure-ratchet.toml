@@ -32,18 +32,6 @@
 "gripsack_host::net::http::request::<impl net::http::Client>::consume_at" = 50
 "gripsack_host::proc::descriptors::linux::mark_all_cloexec" = 59
 "gripsack_host::proc::lifecycle::Guard::finish" = 31
-"gripsack_manifest::edit::add_tools" = 31
-"gripsack_manifest::edit::advance_multiline_state" = 45
-"gripsack_manifest::edit::find_tool_references" = 55
-"gripsack_manifest::edit::parse_dotted_key_segments" = 43
-"gripsack_manifest::edit::remove_tools" = 49
-"gripsack_manifest::home::hooks" = 57
-"gripsack_manifest::home::resolve_candidates" = 46
-"gripsack_manifest::lower::environments::extends" = 34
-"gripsack_manifest::lower::files::rule" = 33
-"gripsack_manifest::lower::tools::bin" = 32
-"gripsack_manifest::resolve::digest" = 47
-"gripsack_manifest::resolve::joined" = 48
 
 [nesting_depth]
 "gripsack_engine::deploy::stage::admit_planned" = 6
@@ -52,8 +40,6 @@
 "gripsack_engine::env::prepare::prefetch::visit" = 7
 "gripsack_engine::lock::driver::resolve_loaded" = 6
 "gripsack_host::proc::descriptors::linux::mark_all_cloexec" = 6
-"gripsack_manifest::edit::find_tool_references" = 6
-"gripsack_manifest::lower::environments::extends" = 6
 
 [file_prod_sloc]
 "crates/gripsack-cli/src/commands/deploy.rs" = 1182
@@ -72,12 +58,6 @@
 "crates/gripsack-kernel/src/convenience.rs" = 1016
 "crates/gripsack-kernel/src/converge.rs" = 719
 "crates/gripsack-kernel/src/fs_plan.rs" = 755
-"crates/gripsack-manifest/src/edit.rs" = 2063
-"crates/gripsack-manifest/src/home.rs" = 1540
-"crates/gripsack-manifest/src/lock/read.rs" = 965
-"crates/gripsack-manifest/src/lower/tools.rs" = 916
-"crates/gripsack-manifest/src/names.rs" = 719
-"crates/gripsack-manifest/src/resolve.rs" = 652
 
 [adts."gripsack_cli::commands::Caps"]
 fields = 13
