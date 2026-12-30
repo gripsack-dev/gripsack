@@ -26,7 +26,7 @@ mod world;
 
 use clap::Parser;
 use gripsack_cli::cli::Cli;
-use gripsack_cli::commands::{self, Caps, StateLocks};
+use gripsack_cli::commands::{self, Caps, Installation, StateLocks};
 use gripsack_cli::output::{Output, Terminal};
 use gripsack_cli::render;
 use gripsack_engine::fetch::conda::helper::HelperProcess;
@@ -705,9 +705,11 @@ fn run(fixture: &Path) -> (String, String, Vec<Code>) {
             }),
             // No fixture runs `self-update`, which has no diagnostic.
             clock: &MemClock::new(),
-            locks_at: &|_: &Path| MemLocks::new(),
-            exe: None,
-            probe: &MemSpawn::new(),
+            installation: Installation {
+                locks_at: &|_: &Path| MemLocks::new(),
+                exe: None,
+                probe: &MemSpawn::new(),
+            },
         };
         let status = commands::status(cli, &caps, &mut out);
         let failed = out

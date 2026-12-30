@@ -104,6 +104,36 @@ impl Guard {
         result
     }
 
+    /// The cleanup's signal, when one is still due.
+    fn signal_if_needed(&mut self, error: &mut Option<io::Error>) {
+        if self.state.needs_termination()
+            && let Err(e) = self.terminate()
+            && e.kind() != io::ErrorKind::Interrupted
+        {
+            record(error, e);
+        }
+    }
+
+    /// Reap once signalling succeeded OR the leader is observed exited.
+    /// A real signal failure is retained, but must not strand a zombie.
+    fn reap_if_due(&mut self, error: &mut Option<io::Error>) -> Option<ExitStatus> {
+        if !self.state.should_observe_for_reap() {
+            return None;
+        }
+        match self.observe().and_then(|exited| match exited {
+            true => self.reap(),
+            false => Ok(None),
+        }) {
+            Ok(status) => status,
+            Err(e) => {
+                if e.kind() != io::ErrorKind::Interrupted {
+                    record(error, e);
+                }
+                None
+            }
+        }
+    }
+
     pub fn finish(
         &mut self,
         mut drain: impl FnMut(Duration) -> io::Result<bool>,
@@ -112,31 +142,9 @@ impl Guard {
         let mut status = None;
         let mut drained = false;
         loop {
-            if self.state.needs_termination()
-                && let Err(e) = self.terminate()
-                && e.kind() != io::ErrorKind::Interrupted
-            {
-                record(&mut error, e);
-            }
-            // Reap once signalling succeeded OR the leader is observed exited.
-            // A real signal failure is retained, but must not strand a zombie.
-            if self.state.should_observe_for_reap() {
-                match self.observe() {
-                    Ok(true) => match self.reap() {
-                        Ok(Some(s)) => {
-                            status = Some(s);
-                        }
-                        Ok(None) => {}
-                        Err(e) => {
-                            if e.kind() != io::ErrorKind::Interrupted {
-                                record(&mut error, e);
-                            }
-                        }
-                    },
-                    Ok(false) => {}
-                    Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                    Err(e) => record(&mut error, e),
-                }
+            self.signal_if_needed(&mut error);
+            if let Some(reaped) = self.reap_if_due(&mut error) {
+                status = Some(reaped);
             }
             let remaining = self.deadline.remaining().unwrap_or_default();
             if !drained {
