@@ -56,13 +56,14 @@ fn run<F: Fs, N: Net, P, S: Spawn, L: Locks>(
     let running = Version::parse(env!("CARGO_PKG_VERSION"))
         .ok_or("this build's version is not a release version")?;
     let exe = caps
+        .installation
         .exe
         .ok_or("the path of the running binary cannot be found")?;
     let ports = Ports {
         fs: caps.fs,
         net: caps.net,
-        spawn: caps.probe,
+        spawn: caps.installation.probe,
         clock: &caps.clock,
     };
-    update::self_update(&ports, caps.locks_at, exe, &running, request)
+    update::self_update(&ports, caps.installation.locks_at, exe, &running, request)
 }

@@ -9,7 +9,7 @@
 
 use super::Caps;
 use crate::exit;
-use crate::output::Output;
+use crate::output::{Output, observing};
 use crate::render::{self, Palette};
 use gripsack_engine::env;
 use gripsack_engine::fetch::limits::FetchLimits;
@@ -291,7 +291,7 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         }
         no_state(&error)
     })?;
-    out.observing(caps.clock, |progress, sources| {
+    observing(out, caps.clock, |progress, sources| {
         let lock_caps = LockCaps {
             progress,
             fs: caps.fs,

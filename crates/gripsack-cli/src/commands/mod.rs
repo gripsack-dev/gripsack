@@ -91,6 +91,12 @@ pub struct Caps<'a, F, N, P, S, L> {
     pub state: Option<StateLocks<'a, L>>,
     /// Monotonic time for deadlines and optional phase observations.
     pub clock: &'a dyn Clock,
+    /// What `self-update` alone needs: the installed `grip`.
+    pub installation: Installation<'a, S, L>,
+}
+
+/// The running `grip` as a thing to replace.
+pub struct Installation<'a, S, L> {
     /// The locks of a directory outside the state directory: the
     /// installation's, where a lock file serializes two `self-update`s.
     pub locks_at: &'a dyn Fn(&Path) -> L,
@@ -130,7 +136,7 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     caps: &Caps<'_, F, N, P, S, L>,
     out: &mut Output<'_>,
 ) -> u8 {
-    out.set_verbose(cli.verbose);
+    out.verbose = cli.verbose;
     out.live_tools = matches!(
         cli.command,
         Command::Lock { check: false, .. } | Command::Apply { .. }
