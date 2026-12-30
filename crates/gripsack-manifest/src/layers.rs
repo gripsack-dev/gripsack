@@ -13,6 +13,7 @@ use gripsack_kernel::overlay::{EntryKind, OverlayClaim, resolve_overlay_sorted};
 /// The layers of `env`, first to last: the default (`None`), each environment
 /// in its `extends` as written, then the environment itself. An environment
 /// the file does not have contributes nothing; `resolve` refuses it first.
+#[tauten::pure]
 pub fn order(m: &Manifest, env: Option<&EnvName>) -> Vec<Option<EnvName>> {
     let mut layers = vec![None];
     if let Some(name) = env {
@@ -41,6 +42,7 @@ pub enum Selector {
 
 /// The environment to plan or apply, given the one of the current
 /// generation. `None` is the default.
+#[tauten::pure]
 pub fn choose(selector: &Selector, current: Option<&EnvName>) -> Option<EnvName> {
     match selector {
         Selector::Remembered => current.cloned(),
@@ -142,6 +144,7 @@ pub(crate) fn files_of<'m>(
 }
 
 /// The tools of `env`. Names are unique in the file, so layers only add.
+#[tauten::pure]
 pub fn tools<'m>(
     m: &'m Manifest,
     env: Option<&EnvName>,
@@ -199,6 +202,7 @@ pub fn mirrors<'m>(
 /// of the last layer that has one, `[home] bin` being the default layer's,
 /// as `layer::winners` decides for one key (docs/spec/machines.md). `None`
 /// when no layer states one: `~/.local/bin`.
+#[tauten::pure]
 pub fn bin(m: &Manifest, env: Option<&EnvName>) -> Option<(Spanned<Destination>, Option<EnvName>)> {
     let layers: Vec<(Option<EnvName>, Option<&Spanned<Destination>>)> = order(m, env)
         .into_iter()
@@ -255,6 +259,7 @@ pub struct Stated {
 
 /// The glibc of `env`: the latest of its layers that states one, the
 /// default layer's being `[defaults] glibc` (docs/spec/machines.md, Fold).
+#[tauten::pure]
 pub fn environment_glibc(m: &Manifest, env: Option<&EnvName>) -> Option<Stated> {
     order(m, env).iter().rev().find_map(|layer| match layer {
         None => m.defaults().glibc.as_ref().map(|glibc| Stated {

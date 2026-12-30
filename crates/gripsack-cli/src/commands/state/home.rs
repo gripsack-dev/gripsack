@@ -97,6 +97,7 @@ impl HomeSummary {
     }
 }
 
+#[tauten::pure]
 fn live_destination_path(dest: &str, home: &Path) -> PathBuf {
     match dest.strip_prefix("~/") {
         Some(rest) => home.join(rest),
@@ -209,6 +210,7 @@ pub(super) fn home_summary<F: FsRead, L: Locks>(
     })
 }
 
+#[tauten::pure]
 pub(super) fn home_line(summary: &HomeSummary) -> String {
     match summary {
         HomeSummary::Unreadable => {

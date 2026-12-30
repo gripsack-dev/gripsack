@@ -11,6 +11,7 @@ use crate::render;
 use gripsack_engine::deploy::Phase;
 use std::path::Path;
 
+#[tauten::pure]
 pub(super) fn status_json(view: &View) -> String {
     let (gen_num, gen_env, made) = generation_json(view);
     let pending = match view.overview.as_ref().map(|o| o.phase) {

@@ -38,6 +38,7 @@ pub(super) fn lock_summary(loaded: Option<&Result<Loaded, Report>>) -> LockSumma
 }
 
 /// What the lock of the home workspace says, from an already-loaded pair (#864).
+#[tauten::pure]
 pub(super) fn lock_line(summary: &LockSummary) -> String {
     match summary {
         LockSummary::None => String::from("Workspace: none; `grip init --home DIR` makes one"),

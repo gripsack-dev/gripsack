@@ -18,6 +18,7 @@ impl TailAppend {
 
 /// How much of the `retained` tail (≤ the limit) to discard and how much of
 /// the `incoming` read to skip so that exactly the last `limit` bytes remain.
+#[tauten::pure]
 pub fn retain_tail(limit: RetainedStderrLimit, retained: usize, incoming: usize) -> TailAppend {
     debug_assert!(retained <= limit.bytes());
     let capacity = limit.bytes();

@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 
 /// Every tool the file declares, in every environment, with its spec
 /// digest, ascending by name: `declared` of `gripsack_kernel::lock::plan`.
+#[tauten::pure]
 pub fn declared(manifest: &Manifest) -> Vec<(&ToolName, SpecDigest)> {
     manifest
         .declared()
@@ -33,6 +34,7 @@ pub fn declared(manifest: &Manifest) -> Vec<(&ToolName, SpecDigest)> {
 
 /// Every tool of the lock with the spec digest it was locked for, ascending
 /// by name: `locked` of `gripsack_kernel::lock::plan`.
+#[tauten::pure]
 pub fn locked(lock: &Lock) -> Vec<(&ToolName, SpecDigest)> {
     let mut locked: Vec<_> = lock
         .tools
@@ -59,6 +61,7 @@ pub enum Stale {
 /// [`declared`] and [`locked`]: what `plan` under `Complete` would resolve
 /// (`Missing`, `Changed`) or drop (`Extra`). The kernel's `plan` (#505)
 /// replaces it where a command decides what to do.
+#[tauten::pure]
 pub fn stale<'a>(manifest: &'a Manifest, lock: &'a Lock) -> Vec<(&'a ToolName, Stale)> {
     let declared = declared(manifest);
     let locked: BTreeMap<&ToolName, SpecDigest> = locked(lock).into_iter().collect();

@@ -151,6 +151,7 @@ pub struct LockedLaunch {
 impl LockedLaunch {
     /// Canonicalize a manifest [`LaunchSpec`] for the declaring tool `owner`:
     /// every implicit self tool becomes `owner`, and empty prefixes are omitted.
+    #[tauten::pure]
     pub fn from_spec(owner: &ToolName, spec: &LaunchSpec) -> Self {
         Self {
             program: LockedLaunchProgram {

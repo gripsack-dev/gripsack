@@ -25,6 +25,7 @@ pub(super) fn copy_from(record: &Record, state: &Path) -> String {
 /// concise `destination → visible copy (taken over, generation N)` line, with
 /// its private archive and caveat under `--verbose` (#660); other records keep
 /// their archive path and reason.
+#[tauten::pure]
 pub(super) fn kept(record: &Record, state: &Path, captured: &[Captured], verbose: bool) -> String {
     let archive = record.copy(state);
     if let Some(taken) = captured.iter().find(|item| item.archive == archive) {
@@ -56,6 +57,7 @@ fn record_kind_word(kind: Kind) -> &'static str {
     }
 }
 
+#[tauten::pure]
 pub(super) fn kept_record_json(
     record: &Record,
     state: &Path,

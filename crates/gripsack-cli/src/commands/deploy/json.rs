@@ -72,6 +72,7 @@ fn hooks_ran_json(ran: &Ran) -> String {
     clippy::too_many_arguments,
     reason = "renders the flat format-1 `apply` JSON object from its computed pieces"
 )]
+#[tauten::pure]
 pub(super) fn apply_json(
     environment: &str,
     outcome: &str,
@@ -96,6 +97,7 @@ pub(super) fn apply_json(
     )
 }
 
+#[tauten::pure]
 pub(super) fn rollback_json(
     generation: Option<u64>,
     restored: &[deploy::Restored],

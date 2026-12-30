@@ -32,6 +32,7 @@ impl OperatorEnvironment {
     }
 }
 
+#[tauten::pure]
 fn operator_key(name: &str) -> bool {
     matches!(
         name,

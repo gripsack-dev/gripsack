@@ -154,6 +154,7 @@ fn reason_json(reason: &Reason) -> String {
 }
 
 /// The plan under `--json`, format 1 (docs/spec/cli.md, "`plan --json`").
+#[tauten::pure]
 pub(super) fn plan_json(
     preview: &stage::Preview,
     plan: Option<&HomePlan>,
