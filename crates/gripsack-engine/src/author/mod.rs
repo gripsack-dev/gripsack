@@ -19,9 +19,7 @@ use gripsack_manifest::diag::{
 use gripsack_manifest::edit::{self, ParsedSpec};
 use gripsack_manifest::home;
 use gripsack_manifest::lock::{Lock, LockedTool};
-use gripsack_manifest::model::{
-    EnvPart, EnvValue, FileRule, HookValue, InputSelector, Manifest, Source,
-};
+use gripsack_manifest::model::{EnvExpr, FileRule, InputSelector, Manifest, Source};
 use gripsack_manifest::names::{EnvName, Glob, RelPath, ToolName};
 use gripsack_manifest::resolve::{self, HostFacts};
 use std::collections::{BTreeMap, BTreeSet};
@@ -396,13 +394,17 @@ fn collect_files_tool_paths<'a>(
 fn collect_env_map_tool_paths<'a>(
     vars: &'a gripsack_manifest::model::Map<
         gripsack_manifest::names::VarName,
-        gripsack_manifest::diag::Spanned<EnvValue>,
+        gripsack_manifest::diag::Spanned<EnvExpr>,
     >,
     affected: &BTreeSet<ToolName>,
     out: &mut Vec<(&'a ToolName, &'a Glob, Span)>,
 ) {
     for val in vars.values() {
-        collect_env_tool_paths(&val.value, val.span, affected, out);
+        out.extend(val.value.tools().filter_map(|entry| {
+            let tool = &entry.tool.value;
+            let glob = entry.path.as_ref()?;
+            affected.contains(tool).then_some((tool, glob, val.span))
+        }));
     }
 }
 
@@ -415,20 +417,7 @@ fn collect_hooks_tool_paths<'a>(
     out: &mut Vec<(&'a ToolName, &'a Glob, Span)>,
 ) {
     for hook in hooks.values() {
-        for val in hook.value.env.values() {
-            match &val.value {
-                HookValue::Tool {
-                    tool,
-                    path: Some(glob),
-                } if affected.contains(&tool.value) => {
-                    out.push((&tool.value, glob, val.span));
-                }
-                HookValue::Literal(ev) => {
-                    collect_env_tool_paths(ev, val.span, affected, out);
-                }
-                HookValue::Tool { .. } | HookValue::Destination(_) => {}
-            }
-        }
+        collect_env_map_tool_paths(&hook.value.env, affected, out);
         for selector in &hook.value.inputs {
             if let InputSelector::Tool {
                 tool,
@@ -437,38 +426,6 @@ fn collect_hooks_tool_paths<'a>(
                 && affected.contains(&tool.value)
             {
                 out.push((&tool.value, glob, selector.span));
-            }
-        }
-    }
-}
-
-fn collect_env_tool_paths<'a>(
-    value: &'a EnvValue,
-    span: Span,
-    affected: &BTreeSet<ToolName>,
-    out: &mut Vec<(&'a ToolName, &'a Glob, Span)>,
-) {
-    match value {
-        EnvValue::Literal(_) | EnvValue::UnderHome(_) => {}
-        EnvValue::Tool {
-            tool,
-            path: Some(glob),
-        } => {
-            if affected.contains(&tool.value) {
-                out.push((&tool.value, glob, span));
-            }
-        }
-        EnvValue::Tool { path: None, .. } => {}
-        EnvValue::List(parts) => {
-            for part in parts {
-                if let EnvPart::Tool {
-                    tool,
-                    path: Some(glob),
-                } = part
-                    && affected.contains(&tool.value)
-                {
-                    out.push((&tool.value, glob, span));
-                }
             }
         }
     }

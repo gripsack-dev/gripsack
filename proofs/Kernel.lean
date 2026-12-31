@@ -21,6 +21,7 @@ import Kernel.ScriptNotice
 import Kernel.Overlay
 import Kernel.LayerDag
 import Kernel.EnvAdmit
+import Kernel.EnvExpr
 import Kernel.Discover
 import Kernel.FsPlan
 import Kernel.Inputs

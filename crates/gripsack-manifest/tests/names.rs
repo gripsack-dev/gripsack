@@ -55,9 +55,9 @@ fn names() {
     refuses(CommandName::new, &["", ".", "..", "bin/rg", "a\0b"]);
     accepts(
         VarName::new,
-        &["EDITOR", "_x", "a1", "MANPATH", "path", "Path"],
+        &["EDITOR", "_x", "a1", "MANPATH", "PATH", "path", "Path"],
     );
-    refuses(VarName::new, &["", "PATH", "1A", "A-B", "A B", "A=B", "É"]);
+    refuses(VarName::new, &["", "1A", "A-B", "A B", "A=B", "É"]);
 }
 
 #[test]

@@ -4,7 +4,8 @@
 //! `files`, `hooks`, `mirrors` and `bin`; what it removes from earlier
 //! layers; and the checks on `extends` (docs/spec/machines.md).
 
-use super::{Lower, defaults, env, files, home, hooks, invalid, mirrors, removals, tools};
+use super::value::{self, Of};
+use super::{Lower, defaults, files, home, hooks, invalid, mirrors, removals, tools};
 use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Span, Spanned};
 use crate::layers;
 use crate::model::{Environment, Map, Removals};
@@ -67,7 +68,9 @@ pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> Map<EnvName, Environme
             extends: extends.clone(),
             glibc,
             tools: tools.map_or_else(Map::new, |table| tools::lower(l, table, &part("tools"))),
-            env: env.map_or_else(Map::new, |table| env::lower(l, table, &part("env"))),
+            env: env.map_or_else(Map::new, |table| {
+                value::variables(l, table, &part("env"), Of::Environment)
+            }),
             files: files.map_or_else(Map::new, |table| files::lower(l, table, &part("files"))),
             hooks: hooks.map_or_else(Map::new, |table| hooks::lower(l, table, &part("hooks"))),
             mirrors: mirrors

@@ -130,6 +130,7 @@ fn the_helper_inherits_nothing_and_gets_no_token() {
         ]
         .map(|(name, value)| (name.into(), value.into()))
         .to_vec(),
+        unset: Vec::new(),
         dir: fixture.directory.path().to_owned(),
         input: Vec::new(),
     };
@@ -187,6 +188,7 @@ fn another_program_an_exec_and_an_oversized_answer_are_refused() {
         program: program.into(),
         args: Vec::new(),
         env: Vec::new(),
+        unset: Vec::new(),
         dir: fixture.directory.path().to_owned(),
         input: Vec::new(),
     };

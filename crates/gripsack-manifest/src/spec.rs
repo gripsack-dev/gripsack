@@ -6,7 +6,7 @@
 //! computed from the `Tool`, which has none of them.
 
 use crate::layers;
-use crate::model::{Bin, LaunchArg, LaunchSpec, Libc, Manifest, Source, Tool};
+use crate::model::{Bin, LaunchSpec, Libc, Manifest, Source, Tool, ValueAtom};
 use crate::names::{CommandName, Invalid, ToolName, hex};
 use sha2::{Digest, Sha256};
 use std::fmt;
@@ -172,17 +172,17 @@ pub fn digest(m: &Manifest, name: &ToolName, tool: &Tool) -> SpecDigest {
             frame.field(1, run.program.path.as_str());
             frame.count(1, run.args.len());
             for arg in &run.args {
-                match arg {
-                    LaunchArg::Literal(text) => frame.field(1, text),
-                    LaunchArg::Path { tool, path, prefix } => {
-                        let arg_tool = tool.as_ref().unwrap_or(name);
+                match &arg.value {
+                    ValueAtom::Literal(text) => frame.field(1, text),
+                    ValueAtom::Tool(at) => {
+                        let arg_tool = at.tool.as_ref().unwrap_or(name);
                         frame.field(2, arg_tool.as_str());
-                        frame.field(2, path.as_str());
-                        frame.optional(prefix.as_deref().filter(|p| !p.is_empty()));
+                        frame.field(2, at.path.as_str());
+                        frame.optional(arg.prefix.as_deref().filter(|p| !p.is_empty()));
                     }
-                    LaunchArg::Home { path, prefix } => {
+                    ValueAtom::Home(path) => {
                         frame.field(3, path.as_str());
-                        frame.optional(prefix.as_deref().filter(|p| !p.is_empty()));
+                        frame.optional(arg.prefix.as_deref().filter(|p| !p.is_empty()));
                     }
                 }
             }

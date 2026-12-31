@@ -10,7 +10,7 @@ error[E0103]: `tools` must be a table, found an array
 2 | tools = ["ripgrep"]
   |         ^^^^^^^^^^^
 
-error[E0103]: the variable `JOBS` must be a string, a `{ tool = "NAME" }` table, or a list of them, found an integer
+error[E0103]: the variable `JOBS` must be a string or a table such as `{ tool = "NAME" }`, found an integer
  --> gripsack.toml:5:8
   |
 5 | JOBS = 8
@@ -82,19 +82,19 @@ error[E0103]: the hook `cache` has no `run`
    |
    = help: name its script, as in `{ run = "hooks/NAME.sh" }`
 
-error[E0103]: the variable `A` must be a string, a `{ tool = "NAME", path = "…" }` table, or a `{ dest = "~/…" }` table, found an integer
+error[E0103]: the variable `A` must be a string or a table such as `{ tool = "NAME" }`, found an integer
   --> gripsack.toml:23:47
    |
 23 | shell = { run = "hooks/shell.sh", env = { A = 1, B = { path = "bin" } } }
    |                                               ^
 
-error[E0103]: the variable `B` names neither `tool` nor `dest`
+error[E0103]: the variable `B` has none of `tool`, `home`, `dest`, `caller`
   --> gripsack.toml:23:54
    |
 23 | shell = { run = "hooks/shell.sh", env = { A = 1, B = { path = "bin" } } }
    |                                                      ^^^^^^^^^^^^^^^^
    |
-   = help: write a string, `{ tool = "NAME", path = "…" }`, or `{ dest = "~/…" }`
+   = help: write a string, `{ tool = "NAME", path = "…" }`, `{ home = "REL" }`, `{ dest = "~/…" }` or `{ caller = true }`
 
 error[E0103]: `bin` must be an array of names and `{ name = "path" }` tables, found a string
   --> gripsack.toml:26:30

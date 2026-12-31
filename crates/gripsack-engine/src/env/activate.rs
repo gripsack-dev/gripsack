@@ -9,7 +9,10 @@ use super::launch::{GRIP_ENV, GRIPSACK_ENV_ID, GRIPSACK_ROOT, GRIPSACK_SHELL, Pl
 use super::prepare::{BIN, working_trees};
 use super::vars::resolve_env_vars;
 use crate::port::{FsRead, Host, Name, ObjectKind};
-use crate::session::{ENV_SH, ResolvedVar, fish_quoted, format_resolved, sh_quoted};
+use crate::session::{
+    ENV_SH, FISH, ResolvedPart, ResolvedVar, SAVING_FISH, SAVING_SH, SH, Syntax, statement,
+    with_bin,
+};
 use crate::workspace::reach;
 use gripsack_manifest::model::Manifest;
 use gripsack_manifest::names::{Destination, EnvName};
@@ -215,75 +218,44 @@ pub fn resolve_vars<F: FsRead>(
     resolve_env_vars(fs, &env.tools, &env.vars, state, workspace)
 }
 
-fn format_value(value: &ResolvedVar, quoted: fn(&str) -> String) -> String {
-    format_resolved(value, quoted)
+/// How `shell` sets a variable for good.
+fn syntax(shell: Shell) -> &'static Syntax {
+    match shell {
+        Shell::Sh => &SH,
+        Shell::Fish => &FISH,
+    }
 }
 
-/// Pure renderer for `grip env [--shell sh|fish]` (`ENV-7`): exports all
-/// manifest `[env]` variables, prepends `envs/DIGEST/bin` to `PATH`, and sets
+/// Every variable of an activation: the manifest's, `PATH` with the
+/// environment's commands first, and Gripsack's own.
+fn variables(act: &Activation) -> Vec<(String, ResolvedVar)> {
+    let mut vars = with_bin(&act.vars, &act.bin.to_string_lossy());
+    let own = |name: &str, text: &str| {
+        let part = ResolvedPart::Literal(text.to_owned());
+        (name.to_owned(), ResolvedVar::Parts(vec![part]))
+    };
+    vars.extend([
+        own(GRIP_ENV, &act.environment),
+        own(GRIPSACK_SHELL, &act.shell_label),
+        own(GRIPSACK_ROOT, &act.root.to_string_lossy()),
+        own(GRIPSACK_ENV_ID, &act.id),
+    ]);
+    vars
+}
+
+/// Pure renderer for `grip env [--shell sh|fish]` (`ENV-7`): sets every
+/// manifest `[env]` variable, `PATH` with `envs/DIGEST/bin` first,
 /// `GRIP_ENV`, `GRIPSACK_SHELL`, `GRIPSACK_ROOT`, and `GRIPSACK_ENV_ID`.
 #[tauten::pure]
 pub fn render_env(act: &Activation, shell: Shell) -> String {
-    let mut out = String::new();
-    let bin = act.bin.to_string_lossy();
-    let root = act.root.to_string_lossy();
-    match shell {
-        Shell::Sh => {
-            for (name, value) in &act.vars {
-                out.push_str(&format!(
-                    "export {name}={}\n",
-                    format_value(value, sh_quoted)
-                ));
-            }
-            out.push_str(&format!(
-                "export PATH={}${{PATH:+:$PATH}}\n",
-                sh_quoted(&bin)
-            ));
-            out.push_str(&format!(
-                "export {GRIP_ENV}={}\n",
-                sh_quoted(&act.environment)
-            ));
-            out.push_str(&format!(
-                "export {GRIPSACK_SHELL}={}\n",
-                sh_quoted(&act.shell_label)
-            ));
-            out.push_str(&format!("export {GRIPSACK_ROOT}={}\n", sh_quoted(&root)));
-            out.push_str(&format!(
-                "export {GRIPSACK_ENV_ID}={}\n",
-                sh_quoted(&act.id)
-            ));
-        }
-        Shell::Fish => {
-            for (name, value) in &act.vars {
-                out.push_str(&format!(
-                    "set -gx -- {name} {}\n",
-                    format_value(value, fish_quoted)
-                ));
-            }
-            out.push_str(&format!("set -gx -- PATH {} $PATH\n", fish_quoted(&bin)));
-            out.push_str(&format!(
-                "set -gx -- {GRIP_ENV} {}\n",
-                fish_quoted(&act.environment)
-            ));
-            out.push_str(&format!(
-                "set -gx -- {GRIPSACK_SHELL} {}\n",
-                fish_quoted(&act.shell_label)
-            ));
-            out.push_str(&format!(
-                "set -gx -- {GRIPSACK_ROOT} {}\n",
-                fish_quoted(&root)
-            ));
-            out.push_str(&format!(
-                "set -gx -- {GRIPSACK_ENV_ID} {}\n",
-                fish_quoted(&act.id)
-            ));
-        }
-    }
-    out
+    variables(act)
+        .iter()
+        .map(|(name, value)| statement(syntax(shell), name, value))
+        .collect()
 }
 
 /// Pure renderer for `GRIPSACK_HOOK=1 grip env`: emits reversible state
-/// transitions (`_gripsack_restore`, `_gripsack_set`, `_gripsack_prepend_path`,
+/// transitions (`_gripsack_restore`, `_gripsack_set`,
 /// `_GRIPSACK_ACTIVE_KEY`) so leaving a directory restores `PATH` and every
 /// variable to its exact prior value or unset state.
 #[tauten::pure]
@@ -317,65 +289,18 @@ pub fn render_hook_switch(
     if active_key.is_some() {
         out.push_str(&restore());
     }
-    let bin = act.bin.to_string_lossy();
-    let root = act.root.to_string_lossy();
-    match shell {
-        Shell::Sh => {
-            for (name, value) in &act.vars {
-                out.push_str(&format!(
-                    "_gripsack_set {name} {}\n",
-                    format_value(value, sh_quoted)
-                ));
-            }
-            out.push_str(&format!(
-                "_gripsack_set {GRIP_ENV} {}\n",
-                sh_quoted(&act.environment)
-            ));
-            out.push_str(&format!(
-                "_gripsack_set {GRIPSACK_SHELL} {}\n",
-                sh_quoted(&act.shell_label)
-            ));
-            out.push_str(&format!(
-                "_gripsack_set {GRIPSACK_ROOT} {}\n",
-                sh_quoted(&root)
-            ));
-            out.push_str(&format!(
-                "_gripsack_set {GRIPSACK_ENV_ID} {}\n",
-                sh_quoted(&act.id)
-            ));
-            out.push_str(&format!("_gripsack_prepend_path {}\n", sh_quoted(&bin)));
-            out.push_str(&format!("_GRIPSACK_ACTIVE_KEY={}\n", sh_quoted(&key)));
-        }
-        Shell::Fish => {
-            for (name, value) in &act.vars {
-                out.push_str(&format!(
-                    "_gripsack_set {name} {}\n",
-                    format_value(value, fish_quoted)
-                ));
-            }
-            out.push_str(&format!(
-                "_gripsack_set {GRIP_ENV} {}\n",
-                fish_quoted(&act.environment)
-            ));
-            out.push_str(&format!(
-                "_gripsack_set {GRIPSACK_SHELL} {}\n",
-                fish_quoted(&act.shell_label)
-            ));
-            out.push_str(&format!(
-                "_gripsack_set {GRIPSACK_ROOT} {}\n",
-                fish_quoted(&root)
-            ));
-            out.push_str(&format!(
-                "_gripsack_set {GRIPSACK_ENV_ID} {}\n",
-                fish_quoted(&act.id)
-            ));
-            out.push_str(&format!("_gripsack_prepend_path {}\n", fish_quoted(&bin)));
-            out.push_str(&format!(
-                "set -g _GRIPSACK_ACTIVE_KEY {}\n",
-                fish_quoted(&key)
-            ));
-        }
+    let saving = match shell {
+        Shell::Sh => &SAVING_SH,
+        Shell::Fish => &SAVING_FISH,
+    };
+    for (name, value) in &variables(act) {
+        out.push_str(&statement(saving, name, value));
     }
+    let key = (saving.quoted)(&key);
+    out.push_str(&match shell {
+        Shell::Sh => format!("_GRIPSACK_ACTIVE_KEY={key}\n"),
+        Shell::Fish => format!("set -g _GRIPSACK_ACTIVE_KEY {key}\n"),
+    });
     out
 }
 
@@ -418,11 +343,6 @@ _gripsack_save() {
 _gripsack_set() {
   _gripsack_save "$1"
   export "$1=$2"
-}
-_gripsack_prepend_path() {
-  _gripsack_save PATH
-  PATH="$1${PATH:+:$PATH}"
-  export PATH
 }
 _gripsack_restore() {
   local _g_v
@@ -473,11 +393,6 @@ _gripsack_set() {
   _gripsack_save "$1"
   export "$1=$2"
 }
-_gripsack_prepend_path() {
-  _gripsack_save PATH
-  PATH="$1${PATH:+:$PATH}"
-  export PATH
-}
 _gripsack_restore() {
   local _g_v
   for _g_v in "${_GRIPSACK_ACTIVE_VARS[@]}"; do
@@ -522,10 +437,6 @@ end
 function _gripsack_set --argument-names name value
     _gripsack_save $name
     set -gx -- $name $value
-end
-function _gripsack_prepend_path --argument-names dir
-    _gripsack_save PATH
-    set -gx -- PATH $dir $PATH
 end
 function _gripsack_restore
     for name in $_GRIPSACK_ACTIVE_VARS

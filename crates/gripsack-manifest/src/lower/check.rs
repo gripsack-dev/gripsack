@@ -8,7 +8,7 @@
 use super::Lower;
 use crate::diag::{Code, DeclarationCode, Diagnostic, Span};
 use crate::layers;
-use crate::model::{EnvPart, EnvValue, InputSelector, Manifest, Map};
+use crate::model::{InputSelector, Manifest, Map, ToolEntry};
 use crate::names::{EnvName, VarName};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -103,21 +103,12 @@ pub(super) fn env_tools(l: &mut Lower, manifest: &Manifest) {
             .into_iter()
             .map(|supplied| supplied.key.as_str())
             .collect();
-        for supplied in layers::variables(manifest, env) {
-            let var_name = supplied.key.as_str();
-            let mut refs = Vec::new();
-            match &supplied.value.value {
-                EnvValue::Literal(_) | EnvValue::UnderHome(_) => {}
-                EnvValue::Tool { tool, .. } => refs.push(tool),
-                EnvValue::List(parts) => {
-                    for part in parts {
-                        if let EnvPart::Tool { tool, .. } = part {
-                            refs.push(tool);
-                        }
-                    }
-                }
-            }
-            for reference in refs {
+        for variable in layers::variables(manifest, env) {
+            let var_name = variable.name.as_str();
+            for ToolEntry {
+                tool: reference, ..
+            } in variable.value.tools()
+            {
                 let target = reference.value.as_str();
                 if !l.declared.contains_key(target) {
                     continue;

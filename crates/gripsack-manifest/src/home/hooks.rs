@@ -4,13 +4,13 @@
 
 use super::interpreter::interpreter;
 use super::listing::WorkspaceListing;
-use super::pattern::tool_path;
-use super::plan::{DestinationPlan, HookPlan, HookVar, Interpreter, ResolvedHookInput};
+use super::plan::{DestinationPlan, HookPlan, Interpreter, ResolvedHookInput};
 use crate::diag::{Code, DeclarationCode, Diagnostic, Span, Spanned};
 use crate::layers;
-use crate::model::{Hook, HookValue, InputSelector, Manifest};
+use crate::model::{EnvAtom, EnvExpr, Hook, InputSelector, Manifest};
 use crate::names::{Destination, HookName, VarName};
 use crate::resolve;
+use crate::value;
 use gripsack_kernel::inputs;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -152,40 +152,38 @@ struct Scope<'a> {
 }
 
 impl Scope<'_> {
-    /// Validate `hook.env` including `{ dest = "…" }` against resolved overlay.
+    /// The hook's variables, each laid over the environment's, with every
+    /// `{ dest = "…" }` a destination of the plan.
     fn variables(
         &self,
         name: &HookName,
         hook: &Hook,
         diagnostics: &mut Vec<Diagnostic>,
-    ) -> Vec<(VarName, HookVar)> {
-        let mut variables: Vec<(VarName, HookVar)> = Vec::new();
-        for (variable, value) in hook.env.iter() {
-            let lowered = match &value.value {
-                HookValue::Literal(value) => HookVar::Literal(value.clone()),
-                HookValue::Tool { tool, path } => HookVar::Tool {
-                    tool: tool.value.clone(),
-                    path: tool_path(path.as_ref()),
-                },
-                HookValue::Destination(dest) => {
-                    if !self.dest_set.contains(&dest.value) {
-                        diagnostics.push(
-                            Diagnostic::new(
-                                Code::Declaration(DeclarationCode::UnboundHookInput),
-                                format!(
-                                    "hook `{name}` variable `{variable}` references destination `{}`, which environment `{}` does not deploy",
-                                    dest.value,
-                                    self.env.label()
-                                ),
-                            )
-                            .at(dest.span)
-                            .help("name a destination deployed by `home/`, `[files]`, or a tool command of this environment"),
-                        );
-                    }
-                    HookVar::Destination(dest.value.clone())
+    ) -> Vec<(VarName, EnvExpr)> {
+        let mut variables: Vec<(VarName, EnvExpr)> = Vec::new();
+        for (variable, own) in hook.env.iter() {
+            for atom in own.value.atoms() {
+                let EnvAtom::Destination(dest) = atom else {
+                    continue;
+                };
+                if !self.dest_set.contains(&dest.value) {
+                    diagnostics.push(
+                        Diagnostic::new(
+                            Code::Declaration(DeclarationCode::UnboundHookInput),
+                            format!(
+                                "hook `{name}` variable `{variable}` references destination `{}`, which environment `{}` does not deploy",
+                                dest.value,
+                                self.env.label()
+                            ),
+                        )
+                        .at(dest.span)
+                        .help("name a destination deployed by `home/`, `[files]`, or a tool command of this environment"),
+                    );
                 }
-            };
-            variables.push((variable.clone(), lowered));
+            }
+            if let Some(value) = value::fold([self.env.vars.get(variable), Some(&own.value)]) {
+                variables.push((variable.clone(), value));
+            }
         }
         variables
     }
@@ -195,11 +193,11 @@ impl Scope<'_> {
         &self,
         (cur_id, name): (u32, &HookName),
         hook: &Hook,
-        variables: &[(VarName, HookVar)],
+        variables: &[(VarName, EnvExpr)],
         edges: &mut Edges,
         diagnostics: &mut Vec<Diagnostic>,
     ) -> (Vec<ResolvedHookInput>, BTreeSet<HookName>) {
-        let env_by_name: BTreeMap<&VarName, &HookVar> = variables
+        let env_by_name: BTreeMap<&VarName, &EnvExpr> = variables
             .iter()
             .map(|(name, value)| (name, value))
             .collect();
@@ -218,7 +216,7 @@ impl Scope<'_> {
                     let effective = env_by_name
                         .get(var)
                         .map(|value| (*value).clone())
-                        .or_else(|| self.env.vars.get(var).cloned().map(HookVar::Literal));
+                        .or_else(|| self.env.vars.get(var).cloned());
                     resolved_inputs.push(ResolvedHookInput::Variable {
                         name: var.clone(),
                         value: effective,

@@ -189,7 +189,7 @@
       ]
     },
     "gripsack_engine::deploy::generation::Generation": {
-      "sha256": "d5cd19eacfdb374996d55d935473a712cb1c60aae238a603b89126d33ab8e992",
+      "sha256": "7531d02aad70ecfd07ff12a86a8d0cd00e6dd91f93a53e0f59ca2c777e4eb4ef",
       "covered_adts": {
         "gripsack_engine::deploy::generation::AtomKind": {
           "kind": "enum",
@@ -335,6 +335,16 @@
                   ]
                 },
                 {
+                  "name": "over",
+                  "ty": "std::vec::Vec<(std::string::String, session::ResolvedVar)>",
+                  "adt_paths": [
+                    "gripsack_engine::session::ResolvedVar",
+                    "std::alloc::Global",
+                    "std::string::String",
+                    "std::vec::Vec"
+                  ]
+                },
+                {
                   "name": "hooks",
                   "ty": "std::vec::Vec<deploy::generation::Hook>",
                   "adt_paths": [
@@ -450,6 +460,16 @@
                     "std::string::String",
                     "std::vec::Vec"
                   ]
+                },
+                {
+                  "name": "over",
+                  "ty": "std::vec::Vec<(std::string::String, session::ResolvedVar)>",
+                  "adt_paths": [
+                    "gripsack_engine::session::ResolvedVar",
+                    "std::alloc::Global",
+                    "std::string::String",
+                    "std::vec::Vec"
+                  ]
                 }
               ]
             }
@@ -537,6 +557,62 @@
                   "adt_paths": [
                     "std::option::Option",
                     "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::session::ResolvedPart": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Literal",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "UnderHome",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "std::string::String",
+                  "adt_paths": [
+                    "std::string::String"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Caller",
+              "fields": []
+            }
+          ]
+        },
+        "gripsack_engine::session::ResolvedVar": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Unset",
+              "fields": []
+            },
+            {
+              "name": "Parts",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "std::vec::Vec<session::ResolvedPart>",
+                  "adt_paths": [
+                    "gripsack_engine::session::ResolvedPart",
+                    "std::alloc::Global",
+                    "std::vec::Vec"
                   ]
                 }
               ]

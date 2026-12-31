@@ -4,8 +4,7 @@
 
 use crate::diag::{Span, Spanned};
 use crate::model::{
-    Bin, EnvPart, EnvValue, FileRule, Hook, HookValue, InputSelector, LaunchArg, LaunchSpec,
-    Manifest, Map, Tool,
+    Bin, EnvExpr, FileRule, Hook, InputSelector, LaunchSpec, Manifest, Map, Tool, ValueAtom,
 };
 use crate::names::{Destination, EnvName, HookName, RelPath, ToolName, VarName};
 use std::collections::{BTreeMap, BTreeSet};
@@ -88,9 +87,9 @@ impl Search<'_> {
         }
     }
 
-    fn env(&mut self, vars: &Map<VarName, Spanned<EnvValue>>) {
+    fn env(&mut self, vars: &Map<VarName, Spanned<EnvExpr>>) {
         for (var, val) in vars.iter() {
-            collect_env_value_refs(
+            collect_refs(
                 &val.value,
                 self.target,
                 &format!("`[env]` variable `{var}`"),
@@ -124,23 +123,12 @@ impl Search<'_> {
 
     fn hook_variables(&mut self, hook_name: &HookName, hook: &Hook) {
         for (var, val) in hook.env.iter() {
-            match &val.value {
-                HookValue::Tool { tool, .. } if tool.value == *self.target => {
-                    self.refs.push((
-                        tool.span,
-                        format!("referenced by hook `{hook_name}` variable `{var}`"),
-                    ));
-                }
-                HookValue::Literal(ev) => {
-                    collect_env_value_refs(
-                        ev,
-                        self.target,
-                        &format!("hook `{hook_name}` variable `{var}`"),
-                        &mut self.refs,
-                    );
-                }
-                HookValue::Tool { .. } | HookValue::Destination(_) => {}
-            }
+            collect_refs(
+                &val.value,
+                self.target,
+                &format!("hook `{hook_name}` variable `{var}`"),
+                &mut self.refs,
+            );
         }
     }
 
@@ -170,37 +158,20 @@ impl Search<'_> {
 /// Whether a launcher runs a program of `target` or passes a path inside it.
 fn launches(run: &LaunchSpec, target: &ToolName) -> bool {
     run.program.tool.as_ref() == Some(target)
-        || run.args.iter().any(|arg| match arg {
-            LaunchArg::Path { tool: Some(t), .. } => t == target,
-            LaunchArg::Path { tool: None, .. } | LaunchArg::Literal(_) | LaunchArg::Home { .. } => {
-                false
-            }
+        || run.args.iter().any(|arg| match &arg.value {
+            ValueAtom::Tool(at) => at.tool.as_ref() == Some(target),
+            ValueAtom::Literal(_) | ValueAtom::Home(_) => false,
         })
 }
 
-fn collect_env_value_refs(
-    value: &EnvValue,
-    target: &ToolName,
-    place: &str,
-    refs: &mut Vec<(Span, String)>,
-) {
-    match value {
-        EnvValue::Literal(_) | EnvValue::UnderHome(_) => {}
-        EnvValue::Tool { tool, .. } => {
-            if tool.value == *target {
-                refs.push((tool.span, format!("referenced by {place}")));
-            }
-        }
-        EnvValue::List(parts) => {
-            for part in parts {
-                if let EnvPart::Tool { tool, .. } = part
-                    && tool.value == *target
-                {
-                    refs.push((tool.span, format!("referenced by {place}")));
-                }
-            }
-        }
-    }
+/// Every reference to `target` in a variable.
+fn collect_refs(value: &EnvExpr, target: &ToolName, place: &str, refs: &mut Vec<(Span, String)>) {
+    refs.extend(
+        value
+            .tools()
+            .filter(|entry| entry.tool.value == *target)
+            .map(|entry| (entry.tool.span, format!("referenced by {place}"))),
+    );
 }
 
 /// Extracts `NAME` from `#!/usr/bin/env NAME` (matching `home/interpreter.rs`'s `HOOK-1` grammar).

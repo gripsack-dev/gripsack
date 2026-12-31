@@ -172,6 +172,7 @@ pub fn probe<S: Spawn>(spawn: &S, program: &Path, dir: &Path) -> Result<Version,
             program: program.as_os_str().to_owned(),
             args: vec![OsString::from("--version")],
             env: Vec::new(),
+            unset: Vec::new(),
             dir: dir.to_owned(),
             input: Vec::new(),
         })

@@ -4,7 +4,7 @@
 //! bytes again. It holds no clock, host name or absolute path, so none can
 //! enter the file (`LOCK-6`).
 
-use crate::model::{LaunchArg, LaunchSpec, Source};
+use crate::model::{LaunchSpec, Source, ValueAtom};
 use crate::names::{
     Channel, CommandName, HttpsUrl, RelPath, Sha256, ToolName, Version, VersionReq,
 };
@@ -161,16 +161,16 @@ impl LockedLaunch {
             args: spec
                 .args
                 .iter()
-                .map(|arg| match arg {
-                    LaunchArg::Literal(text) => LockedLaunchArg::Literal(text.clone()),
-                    LaunchArg::Path { tool, path, prefix } => LockedLaunchArg::Path {
-                        tool: tool.clone().unwrap_or_else(|| owner.clone()),
-                        path: path.clone(),
-                        prefix: prefix.as_ref().filter(|p| !p.is_empty()).cloned(),
+                .map(|arg| match &arg.value {
+                    ValueAtom::Literal(text) => LockedLaunchArg::Literal(text.clone()),
+                    ValueAtom::Tool(at) => LockedLaunchArg::Path {
+                        tool: at.tool.clone().unwrap_or_else(|| owner.clone()),
+                        path: at.path.clone(),
+                        prefix: arg.prefix.as_ref().filter(|p| !p.is_empty()).cloned(),
                     },
-                    LaunchArg::Home { path, prefix } => LockedLaunchArg::Home {
+                    ValueAtom::Home(path) => LockedLaunchArg::Home {
                         path: path.clone(),
-                        prefix: prefix.as_ref().filter(|p| !p.is_empty()).cloned(),
+                        prefix: arg.prefix.as_ref().filter(|p| !p.is_empty()).cloned(),
                     },
                 })
                 .collect(),

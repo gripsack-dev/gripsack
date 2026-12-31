@@ -205,12 +205,16 @@ pub(super) fn destination<F: FsRead>(
         }
         Content::Tool { tool, path, .. } => tool_path(fs, plan, tool, path, state, workspace)?,
         Content::External { target } => {
-            external(&at.destination, target.as_str(), home, state)?;
+            let target = match target.under_home() {
+                Some(rest) => home.join(rest).to_string_lossy().into_owned(),
+                None => target.as_str().to_owned(),
+            };
+            external(&at.destination, &target, home, state)?;
             let publish = Publish {
                 area: Area::Shared,
                 name,
                 body: Body::External {
-                    target: target.as_str().to_owned(),
+                    target: target.clone(),
                 },
             };
             slot.object = publish.digest();
@@ -220,7 +224,7 @@ pub(super) fn destination<F: FsRead>(
                     .to_string_lossy()
                     .into_owned(),
             );
-            slot.external_target = Some(target.as_str().to_owned());
+            slot.external_target = Some(target);
             return Ok((slot, Some(publish)));
         }
         Content::Launcher {

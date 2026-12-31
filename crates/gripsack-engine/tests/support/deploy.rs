@@ -289,6 +289,7 @@ impl Plan {
             program: "/bin/sh".to_owned(),
             argument: None,
             machine: true,
+            over: Vec::new(),
             env: Vec::new(),
         });
         self.publish.push(publish);
@@ -343,6 +344,7 @@ impl Plan {
                 mirrors: Vec::new(),
                 tools: Vec::new(),
                 vars: Vec::new(),
+                over: Vec::new(),
                 hooks,
                 bin: self.bin.clone(),
                 slots,

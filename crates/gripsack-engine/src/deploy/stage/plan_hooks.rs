@@ -61,6 +61,7 @@ pub(super) fn hooks_of<F: FsRead>(
             argument: program.argument,
             machine: program.machine,
             env: computed.env,
+            over: computed.over,
         });
         if let Payloads::Capture(publish) = payloads {
             publish.push(script);

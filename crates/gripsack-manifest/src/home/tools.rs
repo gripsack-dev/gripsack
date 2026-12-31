@@ -2,10 +2,10 @@
 //!
 //! Every tool the plan refers to.
 
-use super::plan::{Content, DestinationPlan, HookPlan, HookVar, Interpreter, ResolvedHookInput};
+use super::plan::{Content, DestinationPlan, HookPlan, Interpreter, ResolvedHookInput};
 use crate::diag::Diagnostic;
 use crate::lock::Lock;
-use crate::model::Manifest;
+use crate::model::{EnvExpr, Manifest};
 use crate::names::ToolName;
 use crate::resolve::{self, ResolvedTool};
 use std::collections::BTreeSet;
@@ -50,22 +50,19 @@ pub(super) fn tools(
             Interpreter::Machine { .. } => {}
         }
         for (_, value) in &hook.env {
-            if let HookVar::Tool { tool, .. } = value {
-                named.insert(tool);
-            }
+            named.extend(value.tools().map(|entry| &entry.tool.value));
         }
         for input in &hook.inputs {
             match input {
-                ResolvedHookInput::Tool { tool, .. }
-                | ResolvedHookInput::Variable {
-                    value: Some(HookVar::Tool { tool, .. }),
-                    ..
-                } => {
+                ResolvedHookInput::Tool { tool, .. } => {
                     named.insert(tool);
+                }
+                ResolvedHookInput::Variable { value, .. } => {
+                    let tools = value.iter().flat_map(EnvExpr::tools);
+                    named.extend(tools.map(|entry| &entry.tool.value));
                 }
                 ResolvedHookInput::Destination(_)
                 | ResolvedHookInput::Workspace(_)
-                | ResolvedHookInput::Variable { .. }
                 | ResolvedHookInput::Hook(_) => {}
             }
         }

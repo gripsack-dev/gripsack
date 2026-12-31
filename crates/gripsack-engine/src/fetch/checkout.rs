@@ -70,6 +70,7 @@ impl<'a, S: Spawn> Git<'a, S> {
             program: "git".into(),
             args: step.args.iter().map(OsString::from).collect(),
             env: self.env.clone(),
+            unset: Vec::new(),
             dir: dir.to_owned(),
             input: Vec::new(),
         };

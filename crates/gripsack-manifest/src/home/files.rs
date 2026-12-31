@@ -3,8 +3,8 @@
 //! The merged `[files]` table, a tree expanded to its files.
 
 use super::listing::{Leaf, WholeSource, WorkspaceListing};
-use super::pattern::{excluded, tool_path};
-use super::plan::{Content, Mode};
+use super::pattern::excluded;
+use super::plan::{Content, Mode, ToolPath};
 use super::stack::{Interner, Layers, Ruled};
 use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Span};
 use crate::layers;
@@ -217,7 +217,7 @@ pub(super) fn ruled(
                         mode: deploy_mode,
                         content: Some(Content::Tool {
                             tool: tool.value.clone(),
-                            path: tool_path(path.as_ref()),
+                            path: ToolPath::of(path.as_ref()),
                             exclude: exclude.clone(),
                         }),
                         layer,

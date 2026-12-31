@@ -7,10 +7,12 @@
 //! interns the keys.
 
 use crate::diag::{Span, Spanned};
-use crate::model::{EnvValue, FileRule, Hook, Manifest, Map, Tool};
+use crate::model::{EnvExpr, FileRule, Hook, Manifest, Map, Tool};
 use crate::names::{Destination, EnvName, HookName, ToolName, UrlPrefix, VarName, Version};
+use crate::value;
 use gripsack_kernel::layer_dag::{DagError, linearize};
 use gripsack_kernel::overlay::{EntryKind, Mask, OverlayClaim, resolve_layers};
+use std::collections::BTreeMap;
 
 /// The layers of `env`, first to last: the default (`None`), then every
 /// environment it extends, each after those it extends itself, then `env`.
@@ -262,19 +264,53 @@ pub fn tools<'m>(
     }))
 }
 
-/// The variables of `env`: the later layer wins.
-pub fn variables<'m>(
-    m: &'m Manifest,
-    env: Option<&EnvName>,
-) -> Vec<Supplied<'m, VarName, Spanned<EnvValue>>> {
-    fold(tables(m, env, |m, layer| match layer {
+/// One variable of an environment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Variable<'m> {
+    /// Its name.
+    pub name: &'m VarName,
+    /// What the layers make of it, together.
+    pub value: EnvExpr,
+    /// The last layer that says something of it; `None` is the default.
+    pub layer: Option<EnvName>,
+}
+
+/// The variables of `env`, ascending by name: each is what `value::fold`
+/// makes of the layers that name it, where a later one may set, extend,
+/// unset or remove what is there.
+pub fn variables<'m>(m: &'m Manifest, env: Option<&EnvName>) -> Vec<Variable<'m>> {
+    let layers = tables(m, env, |m, layer| match layer {
         None => Some((m.env(), None)),
         Some(name) => {
             let e = m.environments().get(name)?;
             Some((&e.env, Some(&e.removed.env)))
         }
-    }))
+    });
+    let mut said: BTreeMap<&'m VarName, Saying<'m>> = BTreeMap::new();
+    for (layer, table) in layers {
+        let Some((map, removed)) = table else {
+            continue;
+        };
+        for name in removed.into_iter().flat_map(Map::keys) {
+            said.entry(name).or_default().0.push(None);
+        }
+        for (name, value) in map.iter() {
+            let (values, last) = said.entry(name).or_default();
+            values.push(Some(&value.value));
+            last.clone_from(&layer);
+        }
+    }
+    said.into_iter()
+        .filter_map(|(name, (values, layer))| {
+            let value = value::fold(values)?;
+            Some(Variable { name, value, layer })
+        })
+        .collect()
 }
+
+/// What the layers say of one variable, first to last, `None` for a removal;
+/// and the last that gives it a value.
+type Saying<'m> = (Vec<Option<&'m EnvExpr>>, Option<EnvName>);
 
 /// The hooks of `env`: the later layer wins.
 pub fn hooks<'m>(

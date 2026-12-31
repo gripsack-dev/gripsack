@@ -139,7 +139,7 @@ impl CommandName {
 }
 
 text_newtype!(
-    /// The name of a variable: `[A-Za-z_][A-Za-z0-9_]*`, not `PATH`.
+    /// The name of a variable: `[A-Za-z_][A-Za-z0-9_]*`.
     VarName
 );
 
@@ -148,7 +148,7 @@ impl VarName {
     ///
     /// # Errors
     ///
-    /// `text` is empty, starts with a digit, holds a character other than letters, digits and `_`, or is `PATH`.
+    /// `text` is empty, starts with a digit, or holds a character other than letters, digits and `_`.
     pub fn new(text: &str) -> Checked<Self> {
         let bytes = text.as_bytes();
         match bytes.first() {
@@ -163,9 +163,6 @@ impl VarName {
             .all(|byte| byte.is_ascii_alphanumeric() || *byte == b'_')
         {
             return Err(Invalid("only letters, digits and `_` are allowed"));
-        }
-        if text == "PATH" {
-            return Err(Invalid("`PATH` is composed by grip"));
         }
         Ok(VarName(text.to_owned()))
     }

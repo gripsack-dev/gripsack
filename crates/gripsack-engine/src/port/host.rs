@@ -11,7 +11,9 @@
 //! answer is then part of the snapshot like any other (#548).
 //!
 //! Hook launch variables are kept separately. They are not inputs to workspace
-//! discovery, environment selection or generation identity (`MACH-6`).
+//! discovery, environment selection or generation identity (`MACH-6`). So is
+//! the rest of the caller's environment, for a variable the file extends
+//! (#942): only [`Host::callers`] gives it, one name at a time.
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -29,7 +31,8 @@ pub struct Host {
     /// Whether the invoking process has effective UID zero. Not a user setting.
     pub running_as_root: bool,
     variables: BTreeMap<String, OsString>,
-    hooks: HookVariables,
+    hooks: Unprinted,
+    callers: Unprinted,
     /// Empty until the version is known.
     glibc: OnceLock<Option<(u32, u32)>>,
     /// What fills `glibc` when it is first asked for; none says "no glibc".
@@ -37,13 +40,14 @@ pub struct Host {
     library_directories: Vec<PathBuf>,
 }
 
-/// Runtime inputs for a hook, deliberately unavailable through `Host::var`.
+/// Variables that are not settings, deliberately unavailable through
+/// `Host::var`, and whose values are never printed.
 #[derive(Clone, Default, PartialEq, Eq)]
-struct HookVariables(BTreeMap<String, OsString>);
+struct Unprinted(BTreeMap<String, OsString>);
 
-impl std::fmt::Debug for HookVariables {
+impl std::fmt::Debug for Unprinted {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // A proxy URL can contain a password.
+        // A proxy URL can contain a password, and any variable a token.
         f.debug_set().entries(self.0.keys()).finish()
     }
 }
@@ -73,6 +77,7 @@ impl PartialEq for Host {
     fn eq(&self, other: &Self) -> bool {
         self.variables == other.variables
             && self.hooks == other.hooks
+            && self.callers == other.callers
             && self.library_directories == other.library_directories
             && self.glibc() == other.glibc()
     }
@@ -120,21 +125,24 @@ impl Host {
         library_directories: impl IntoIterator<Item = PathBuf>,
     ) -> Self {
         let mut machine = BTreeMap::new();
-        let mut hooks = HookVariables::default();
+        let mut hooks = Unprinted::default();
+        let mut callers = Unprinted::default();
         for (name, value) in variables {
             if let Ok(name) = name.into_string() {
                 if admits(&name) {
                     machine.insert(name.clone(), value.clone());
                 }
                 if hook_variable(&name) {
-                    hooks.0.insert(name, value);
+                    hooks.0.insert(name.clone(), value.clone());
                 }
+                callers.0.insert(name, value);
             }
         }
         Self {
             running_as_root: false,
             variables: machine,
             hooks,
+            callers,
             glibc: OnceLock::new(),
             probe,
             library_directories: library_directories
@@ -147,6 +155,12 @@ impl Host {
     /// The value of an admitted variable, when it was set.
     pub fn var(&self, name: &str) -> Option<&OsStr> {
         self.variables.get(name).map(OsString::as_os_str)
+    }
+
+    /// What the caller has in the variable `name`, for a program that is
+    /// started with that value in its own. Never a setting of `grip`.
+    pub fn callers(&self, name: &str) -> Option<&OsStr> {
+        self.callers.0.get(name).map(OsString::as_os_str)
     }
 
     /// Every machine setting (not the hook's variables), in name order.
@@ -264,6 +278,25 @@ mod tests {
         );
         assert_eq!(host.var("DBUS_SESSION_BUS_ADDRESS"), None);
         check(&host).unwrap();
+    }
+
+    // #942: a launch may extend any variable; none of them becomes a setting,
+    // and no value reaches a log.
+    #[test]
+    fn the_callers_value_is_no_setting_and_is_never_printed() {
+        let host = Host::new(
+            [("MANPATH", "/usr/man"), ("GH_TOKEN", "hunter2")]
+                .map(|(name, value)| (name.into(), value.into())),
+            None,
+            [],
+        );
+        assert_eq!(host.callers("MANPATH"), Some(OsStr::new("/usr/man")));
+        assert_eq!(host.callers("LESS"), None);
+        assert_eq!(host.var("MANPATH"), None);
+        assert_eq!(host.variables().count(), 0);
+        assert_eq!(host.hook_variables().count(), 0);
+        let printed = format!("{host:?}");
+        assert!(!printed.contains("hunter2") && !printed.contains("/usr/man"));
     }
 
     // #548: the version is asked for when it is first needed and once.

@@ -334,6 +334,7 @@ pub fn spawn<S: Spawn>(spawn: &S, dir: &Path) {
         program: "/bin/sh".into(),
         args: vec!["-c".into(), script.into()],
         env: Vec::new(),
+        unset: Vec::new(),
         dir: dir.to_owned(),
         input: Vec::new(),
     };

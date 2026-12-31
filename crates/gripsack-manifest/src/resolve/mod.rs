@@ -8,7 +8,7 @@
 use crate::diag::Report;
 use crate::layers;
 use crate::lock::{Lock, LockedLaunch, LockedTool};
-use crate::model::{EnvValue, Manifest, Map};
+use crate::model::{EnvExpr, Manifest, Map};
 use crate::names::{CommandName, EnvName, RelPath, Sha256, ToolName, VarName};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -71,7 +71,7 @@ pub struct ResolvedEnv {
     /// Every command launcher of the environment (`#611`).
     pub launchers: Map<CommandName, ResolvedLauncher>,
     /// Its variables as written: the later layer's value for each name.
-    pub vars: Map<VarName, EnvValue>,
+    pub vars: Map<VarName, EnvExpr>,
     /// Whether the project opted into stable `.gripsack/tools/NAME` links (`#687`).
     pub tool_paths: bool,
     /// What names the prepared environment.
@@ -185,9 +185,9 @@ fn joined(
     if let Some(report) = Report::new(diagnostics) {
         return Err(report);
     }
-    let mut vars: Map<VarName, EnvValue> = Map::new();
-    for supplied in layers::variables(m, env) {
-        vars.insert(supplied.key.clone(), supplied.value.value.clone());
+    let mut vars: Map<VarName, EnvExpr> = Map::new();
+    for variable in layers::variables(m, env) {
+        vars.insert(variable.name.clone(), variable.value);
     }
     let tool_paths = m.tool_paths();
     let digest = digest(&commands, &launchers, &vars, &tool_trees, tool_paths);

@@ -172,7 +172,7 @@ fn build<F: FsRead>(
         workspace,
     };
     let hooks = hooks_of(fs, &roots, &slots, &mut scan.payloads)?;
-    let (vars, tool_links) = vars_of(fs, &roots)?;
+    let vars = vars_of(fs, &roots)?;
     Ok(Built {
         generation: Generation {
             format: generation::FORMAT,
@@ -192,13 +192,14 @@ fn build<F: FsRead>(
                     )
                 })
                 .collect(),
-            vars,
+            vars: vars.plain,
+            over: vars.over,
             hooks,
             bin: plan.bin.as_ref().map(ToString::to_string),
             slots,
         },
         tool_copies,
-        tool_links,
+        tool_links: vars.tool_links,
     })
 }
 

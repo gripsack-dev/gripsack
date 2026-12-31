@@ -24,12 +24,11 @@ pub use workspace_files::WorkspaceCache;
 
 use super::generation::{AtomSummary, Slot};
 use crate::port::FsRead;
+use crate::session::{self, ResolvedVar};
 use crate::store::Sha256;
 use gripsack_kernel::inputs::{self, AtomDigest, InputKind};
-use gripsack_manifest::home::{
-    HomePlan, HookPlan, HookVar, Interpreter, ResolvedHookInput, ToolPath,
-};
-use gripsack_manifest::model::{EnvPart, EnvValue};
+use gripsack_manifest::home::{HomePlan, HookPlan, Interpreter, ResolvedHookInput, ToolPath};
+use gripsack_manifest::model::{EnvAtom, EnvExpr, ToolEntry, ValueAtom};
 use gripsack_manifest::names::{Destination, Glob};
 use std::collections::BTreeMap;
 use std::io;
@@ -100,33 +99,6 @@ fn slot_fingerprint(slot: &Slot) -> Vec<u8> {
 
 // ---- building all atoms for one hook ---------------------------------------
 
-fn expand_destination(dest: &Destination, home: &Path) -> String {
-    match dest.under_home() {
-        Some(rest) => home.join(rest).to_string_lossy().into_owned(),
-        None => dest.as_str().to_owned(),
-    }
-}
-
-fn expand_env_value(value: &EnvValue, home: &Path) -> String {
-    match value {
-        EnvValue::Literal(text) => text.clone(),
-        EnvValue::UnderHome(rest) => home.join(rest).to_string_lossy().into_owned(),
-        // Hook-local `env` only admits literal strings, `{ tool }`, or `{ dest }`.
-        EnvValue::Tool { .. } | EnvValue::List(_) => String::new(),
-    }
-}
-
-fn tool_path_from_glob(path: Option<&Glob>) -> ToolPath {
-    match path {
-        None => ToolPath::Root,
-        Some(glob) if glob.as_str().contains(['*', '?']) => ToolPath::Glob(glob.clone()),
-        Some(glob) => match gripsack_manifest::names::RelPath::new(glob.as_str()) {
-            Ok(rel) => ToolPath::Path(rel),
-            Err(_) => ToolPath::Glob(glob.clone()),
-        },
-    }
-}
-
 fn lookup_slot<'a>(slots: &'a [Slot], dest: &Destination) -> io::Result<&'a Slot> {
     slots
         .binary_search_by(|slot| slot.destination.as_str().cmp(dest.as_str()))
@@ -140,73 +112,63 @@ fn lookup_slot<'a>(slots: &'a [Slot], dest: &Destination) -> io::Result<&'a Slot
         })
 }
 
-fn hook_var_fingerprint<F: FsRead>(
+/// What a variable says, as an input: never a host path.
+fn variable_fingerprint<F: FsRead>(
     fs: &F,
-    plan: &HomePlan,
-    slots: &[Slot],
-    tools: &mut ToolCache,
-    var: &HookVar,
-    state: &Path,
-    workspace: &Path,
+    ctx: &mut HookBuildContext<'_>,
+    var: &EnvExpr,
 ) -> io::Result<Vec<u8>> {
     let mut fp = Vec::new();
+    let mut list = |fp: &mut Vec<u8>, tag: u8, atoms: &[EnvAtom]| {
+        fp.push(tag);
+        fp.extend_from_slice(&u64::try_from(atoms.len()).unwrap_or(u64::MAX).to_le_bytes());
+        atoms
+            .iter()
+            .try_for_each(|atom| push_atom(fs, ctx, atom, fp))
+    };
     match var {
-        HookVar::Literal(EnvValue::Literal(text)) => {
-            fp.push(0x01);
-            push_framed(&mut fp, text.as_bytes());
+        EnvExpr::Value(atom) => push_atom(fs, ctx, atom, &mut fp)?,
+        EnvExpr::List(atoms) => list(&mut fp, 0x05, atoms)?,
+        EnvExpr::Extend { prepend, append } => {
+            list(&mut fp, 0x06, prepend)?;
+            list(&mut fp, 0x07, append)?;
         }
-        HookVar::Literal(EnvValue::UnderHome(rest)) => {
-            fp.push(0x02);
-            push_framed(&mut fp, rest.as_bytes());
-        }
-        HookVar::Literal(EnvValue::Tool { tool, path }) => {
-            let tp = tool_path_from_glob(path.as_ref());
-            let resolved = tools.resolve_one(fs, plan, &tool.value, &tp, state, workspace)?;
-            fp.push(0x03);
-            push_framed(&mut fp, tool.value.as_str().as_bytes());
-            fp.extend_from_slice(resolved.tree_digest.as_bytes());
-            push_framed(&mut fp, resolved.rel_path.as_bytes());
-        }
-        HookVar::Literal(EnvValue::List(parts)) => {
-            fp.push(0x05);
-            fp.extend_from_slice(&(u64::try_from(parts.len()).unwrap_or(u64::MAX)).to_le_bytes());
-            for part in parts {
-                match part {
-                    EnvPart::Literal(text) => {
-                        fp.push(0x01);
-                        push_framed(&mut fp, text.as_bytes());
-                    }
-                    EnvPart::UnderHome(rest) => {
-                        fp.push(0x02);
-                        push_framed(&mut fp, rest.as_bytes());
-                    }
-                    EnvPart::Tool { tool, path } => {
-                        let tp = tool_path_from_glob(path.as_ref());
-                        let resolved =
-                            tools.resolve_one(fs, plan, &tool.value, &tp, state, workspace)?;
-                        fp.push(0x03);
-                        push_framed(&mut fp, tool.value.as_str().as_bytes());
-                        fp.extend_from_slice(resolved.tree_digest.as_bytes());
-                        push_framed(&mut fp, resolved.rel_path.as_bytes());
-                    }
-                }
-            }
-        }
-        HookVar::Tool { tool, path } => {
-            let resolved = tools.resolve_one(fs, plan, tool, path, state, workspace)?;
-            fp.push(0x03);
-            push_framed(&mut fp, tool.as_str().as_bytes());
-            fp.extend_from_slice(resolved.tree_digest.as_bytes());
-            push_framed(&mut fp, resolved.rel_path.as_bytes());
-        }
-        HookVar::Destination(dest) => {
-            let slot = lookup_slot(slots, dest)?;
-            fp.push(0x04);
-            push_framed(&mut fp, dest.as_str().as_bytes());
-            fp.extend_from_slice(&slot_fingerprint(slot));
-        }
+        EnvExpr::Unset => fp.push(0x08),
     }
     Ok(fp)
+}
+
+fn push_atom<F: FsRead>(
+    fs: &F,
+    ctx: &mut HookBuildContext<'_>,
+    atom: &EnvAtom,
+    fp: &mut Vec<u8>,
+) -> io::Result<()> {
+    match atom {
+        EnvAtom::Value(ValueAtom::Literal(text)) => {
+            fp.push(0x01);
+            push_framed(fp, text.as_bytes());
+        }
+        EnvAtom::Value(ValueAtom::Home(rest)) => {
+            fp.push(0x02);
+            push_framed(fp, rest.as_bytes());
+        }
+        EnvAtom::Value(ValueAtom::Tool(at)) => {
+            let resolved = ctx.entry(fs, at)?;
+            fp.push(0x03);
+            push_framed(fp, at.tool.value.as_str().as_bytes());
+            fp.extend_from_slice(resolved.tree_digest.as_bytes());
+            push_framed(fp, resolved.rel_path.as_bytes());
+        }
+        EnvAtom::Destination(at) => {
+            let slot = lookup_slot(ctx.slots, &at.value)?;
+            fp.push(0x04);
+            push_framed(fp, at.value.as_str().as_bytes());
+            fp.extend_from_slice(&slot_fingerprint(slot));
+        }
+        EnvAtom::Caller => fp.push(0x09),
+    }
+    Ok(())
 }
 
 /// The resolved launch environment and canonical v2 identity of one hook.
@@ -214,6 +176,7 @@ pub struct ComputedHook {
     pub digest: Sha256,
     pub atoms: Vec<AtomSummary>,
     pub env: Vec<(String, String)>,
+    pub over: Vec<(String, ResolvedVar)>,
 }
 
 /// Context shared across all hooks of a single `stage::build` pass.
@@ -226,6 +189,20 @@ pub struct HookBuildContext<'a> {
     pub workspace_cache: &'a WorkspaceCache,
     pub tool_cache: ToolCache,
     pub hook_digests: BTreeMap<String, Sha256>,
+}
+
+impl HookBuildContext<'_> {
+    /// The entry of a tool's tree a variable names.
+    fn entry<F: FsRead>(&mut self, fs: &F, at: &ToolEntry) -> io::Result<ResolvedToolRef> {
+        self.tool_cache.resolve_one(
+            fs,
+            self.plan,
+            &at.tool.value,
+            &ToolPath::of(at.path.as_ref()),
+            self.state,
+            self.workspace,
+        )
+    }
 }
 
 /// Compute the launch environment, canonical atom summaries, and `gripsack-hook-v2`
@@ -336,32 +313,32 @@ pub fn compute_hook<F: FsRead>(
 
     // 3. HookEnv (every projected binding is also a host-independent input atom)
     let mut launch_env = Vec::with_capacity(hook.env.len());
+    let mut over = Vec::new();
     for (name, var) in &hook.env {
-        let value = match var {
-            HookVar::Literal(literal) => expand_env_value(literal, ctx.home),
-            HookVar::Tool { tool, path } => ctx
-                .tool_cache
-                .resolve_one(fs, ctx.plan, tool, path, ctx.state, ctx.workspace)?
-                .host_path
-                .to_string_lossy()
-                .into_owned(),
-            HookVar::Destination(dest) => expand_destination(dest, ctx.home),
-        };
-        let fp = hook_var_fingerprint(
-            fs,
-            ctx.plan,
-            ctx.slots,
-            &mut ctx.tool_cache,
+        let value = session::resolve(
             var,
-            ctx.state,
-            ctx.workspace,
+            |at| {
+                ctx.entry(fs, at)
+                    .map(|found| found.host_path.to_string_lossy().into_owned())
+            },
+            |why| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("variable `{name}`: {why}"),
+                )
+            },
         )?;
+        let fp = variable_fingerprint(fs, ctx, var)?;
         atoms.push(atom_digest(
             InputKind::HookEnv,
             name.as_str().as_bytes(),
             &fp,
         ));
-        launch_env.push((name.to_string(), value));
+        if value.depends_on_the_caller() {
+            over.push((name.to_string(), value));
+        } else if let Some(text) = value.evaluate(Some(ctx.home), None) {
+            launch_env.push((name.to_string(), text.to_string_lossy().into_owned()));
+        }
     }
 
     // 4..8. Declared inputs across all five namespaces
@@ -383,15 +360,7 @@ pub fn compute_hook<F: FsRead>(
             ResolvedHookInput::Variable { name, value } => {
                 let fp = match value {
                     None => vec![0x00],
-                    Some(var) => hook_var_fingerprint(
-                        fs,
-                        ctx.plan,
-                        ctx.slots,
-                        &mut ctx.tool_cache,
-                        var,
-                        ctx.state,
-                        ctx.workspace,
-                    )?,
+                    Some(var) => variable_fingerprint(fs, ctx, var)?,
                 };
                 atoms.push(atom_digest(
                     InputKind::Variable,
@@ -451,5 +420,6 @@ pub fn compute_hook<F: FsRead>(
         digest,
         atoms: summaries,
         env: launch_env,
+        over,
     })
 }

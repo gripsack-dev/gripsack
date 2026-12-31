@@ -39,6 +39,9 @@ fn command(processes: &Processes, launch: &Launch) -> io::Result<Command> {
         .args(&launch.args)
         .envs(launch.env.iter().map(|(name, value)| (name, value)))
         .current_dir(&launch.dir);
+    for name in &launch.unset {
+        command.env_remove(name);
+    }
     Ok(command)
 }
 

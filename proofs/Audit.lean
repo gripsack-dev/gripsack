@@ -149,6 +149,11 @@ def claims : List Name := [
   ``Gripsack.Kernel.LayerDag.layer_dag_depth1_compat,
   ``Gripsack.Kernel.LayerDag.layer_dag_rejects_cycles,
   ``Gripsack.Kernel.EnvAdmit.admits_spec,
+  ``Gripsack.Kernel.EnvExpr.env_expr_compose_meaning,
+  ``Gripsack.Kernel.EnvExpr.env_expr_assoc,
+  ``Gripsack.Kernel.EnvExpr.env_expr_id,
+  ``Gripsack.Kernel.EnvExpr.env_expr_unset_clears,
+  ``Gripsack.Kernel.EnvExpr.env_expr_prepend_order,
   ``Gripsack.Kernel.Discover.choose_spec,
   ``Gripsack.Kernel.Discover.home_never_picks_project,
   ``Gripsack.Kernel.FsPlan.check_barriers_total,
@@ -445,6 +450,17 @@ def calibrationSpecs : List ClaimSpec := [
   { fn := `gripsack_kernel.env_admit.admits,
     theorems := [``Gripsack.Kernel.EnvAdmit.admits_spec],
     total := some ``Gripsack.Kernel.EnvAdmit.admits_spec },
+  { fn := `gripsack_kernel.env_expr.compose,
+    theorems := [
+      ``Gripsack.Kernel.EnvExpr.env_expr_compose_meaning,
+      ``Gripsack.Kernel.EnvExpr.env_expr_id,
+      ``Gripsack.Kernel.EnvExpr.env_expr_prepend_order
+    ] },
+  { fn := `gripsack_kernel.env_expr.compose_env,
+    theorems := [
+      ``Gripsack.Kernel.EnvExpr.env_expr_assoc,
+      ``Gripsack.Kernel.EnvExpr.env_expr_unset_clears
+    ] },
   { fn := `gripsack_kernel.discover.choose,
     theorems := [
       ``Gripsack.Kernel.Discover.choose_spec,

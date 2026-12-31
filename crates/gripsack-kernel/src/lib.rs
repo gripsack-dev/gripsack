@@ -37,6 +37,7 @@ pub mod cooldown;
 pub mod deploy;
 pub mod discover;
 pub mod env_admit;
+pub mod env_expr;
 pub mod fs_plan;
 pub mod glob;
 pub mod inputs;

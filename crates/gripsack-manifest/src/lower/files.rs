@@ -3,7 +3,7 @@
 //! `[files]` and `[environments.NAME.files]`: the destinations that are not
 //! plain links from `home/`.
 
-use super::{Lower, home, invalid};
+use super::{Lower, home, invalid, value};
 use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Span, Spanned};
 use crate::model::{FileRule, Map, Origin, ToolMode};
 use crate::names::{Destination, ExternalTarget, Glob, RelPath, ToolName};
@@ -183,7 +183,7 @@ fn symlink_rule(
         .map_err(|why| {
             l.report(
                 invalid(Code::File(FileCode::InvalidPath), "link target", &text, why).help(
-                    "write the absolute path the link names, such as `\"/opt/vendor/bin/clangd\"`",
+                    "write the path the link names, such as `\"/opt/vendor/bin/clangd\"` or `\"~/src/tool/run\"`",
                 ),
             )
         })
@@ -198,21 +198,7 @@ fn tool_rule(
     destination: &str,
     text: Option<Spanned<String>>,
 ) -> Option<FileRule> {
-    let path = table
-        .take("path")
-        .and_then(|entry| l.string(entry.value, "`path`"))
-        .and_then(|text| {
-            Glob::path(&text.value)
-                .map_err(|why| {
-                    l.report(invalid(
-                        Code::File(FileCode::InvalidGlob),
-                        "glob",
-                        &text,
-                        why,
-                    ))
-                })
-                .ok()
-        });
+    let path = value::tree_path(l, &mut table);
     let tool_mode = match table.take("as") {
         Some(entry) => match l.string(entry.value, "`as`") {
             Some(text) => match text.value.as_str() {

@@ -9,7 +9,7 @@ use super::EnvError;
 use super::prepare::Prepared;
 use super::roots::ProcessRoot;
 use crate::port::{Host, Launch, Locks, Spawn};
-use crate::session::{ResolvedPart, ResolvedVar};
+use crate::session::PATH;
 use std::convert::Infallible;
 use std::ffi::OsString;
 use std::io;
@@ -83,7 +83,8 @@ pub fn shell_label(prepared_name: &str, place: &Place<'_>) -> OsString {
 }
 
 /// What is started and with which variables, decided before anything is.
-/// `PATH` is the environment's commands, then the caller's `PATH`. Beside
+/// `PATH` is the environment's commands, then what the file makes of the
+/// caller's `PATH`. Beside
 /// the variables of the file, only `PATH`, `GRIP_ENV`, `GRIPSACK_SHELL`,
 /// `GRIPSACK_ROOT` and `GRIPSACK_ENV_ID` are set; they come last, so they
 /// are what the command sees, also inside another `grip shell`.
@@ -94,40 +95,26 @@ pub fn launch_plan(
     place: &Place<'_>,
     host: &Host,
 ) -> Launch {
-    let mut env: Vec<(OsString, OsString)> = prepared
-        .vars
-        .iter()
-        .map(|(name, value)| {
-            let expand_home = |rest: &str| match host.var("HOME") {
-                Some(home) => Path::new(home).join(rest).into(),
-                None => format!("~/{rest}").into(),
-            };
-            let value: OsString = match value {
-                ResolvedVar::Literal(text) => OsString::from(text),
-                ResolvedVar::UnderHome(rest) => expand_home(rest),
-                ResolvedVar::Joined(parts) => {
-                    let mut joined = OsString::new();
-                    for (idx, part) in parts.iter().enumerate() {
-                        if idx > 0 {
-                            joined.push(":");
-                        }
-                        match part {
-                            ResolvedPart::Literal(text) => joined.push(text),
-                            ResolvedPart::UnderHome(rest) => joined.push(expand_home(rest)),
-                        }
-                    }
-                    joined
-                }
-            };
-            (OsString::from(name), value)
-        })
-        .collect();
+    let home = host.var("HOME").map(Path::new);
+    let mut env: Vec<(OsString, OsString)> = Vec::new();
+    let mut unset: Vec<OsString> = Vec::new();
     let mut path = prepared.bin.clone().into_os_string();
-    if let Some(callers) = host.var("PATH").filter(|path| !path.is_empty()) {
-        path.push(":");
-        path.push(callers);
+    let mut rest = host.callers(PATH).map(OsString::from);
+    for (name, value) in &prepared.vars {
+        let evaluated = value.evaluate(home, host.callers(name));
+        if name == PATH {
+            rest = evaluated;
+        } else if let Some(text) = evaluated {
+            env.push((name.into(), text));
+        } else {
+            unset.push(name.into());
+        }
     }
-    env.push(("PATH".into(), path));
+    if let Some(rest) = rest.filter(|rest| !rest.is_empty()) {
+        path.push(":");
+        path.push(rest);
+    }
+    env.push((PATH.into(), path));
     env.push((GRIP_ENV.into(), prepared.name.clone().into()));
     env.push((GRIPSACK_SHELL.into(), shell_label(&prepared.name, place)));
     env.push((GRIPSACK_ROOT.into(), place.workspace.into()));
@@ -154,6 +141,7 @@ pub fn launch_plan(
         program,
         args,
         env,
+        unset,
         dir: place.dir.to_path_buf(),
         input: Vec::new(),
     }

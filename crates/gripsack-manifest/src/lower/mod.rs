@@ -8,7 +8,6 @@
 
 mod check;
 mod defaults;
-mod env;
 mod environments;
 mod files;
 mod home;
@@ -16,6 +15,7 @@ mod hooks;
 mod mirrors;
 mod removals;
 mod tools;
+mod value;
 
 pub(crate) use check::nothing_removed;
 pub(crate) use tools::git_ref;
@@ -203,7 +203,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
     let env = match root.take("env").and_then(|e| l.table(e.value, "`env`")) {
         Some(table) => {
             let table = removals::refuse(l, table, "`[env]`");
-            env::lower(l, table, "`[env]`")
+            value::variables(l, table, "`[env]`", value::Of::Environment)
         }
         None => Map::new(),
     };

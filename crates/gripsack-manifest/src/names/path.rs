@@ -51,8 +51,8 @@ impl RelPath {
 
 text_newtype!(
     /// The target of an external link (`{ symlink = "/PATH" }`, #613): an
-    /// absolute normalized path, kept as text and never read. No `~`,
-    /// variable or glob is expanded, so none is written.
+    /// absolute normalized path, or `~/` and a normalized one, kept as text
+    /// and never read. No variable or glob is expanded, so none is written.
     ExternalTarget
 );
 
@@ -61,27 +61,32 @@ impl ExternalTarget {
     ///
     /// # Errors
     ///
-    /// `text` is not absolute, is `/` alone, ends with `/`, has an empty, `.` or `..` component, a NUL, `~`, `$` or a glob character.
+    /// `text` starts with neither `/` nor `~/`, has nothing after it, ends with `/`, or has an empty, `.` or `..` component, a NUL, another `~`, `$` or a glob character.
     pub fn new(text: &str) -> Checked<Self> {
-        let Some(rest) = text.strip_prefix('/') else {
+        let Some(rest) = text.strip_prefix("~/").or_else(|| text.strip_prefix('/')) else {
             return Err(Invalid(
-                "the target of a link is an absolute path, from `/`",
+                "the target of a link is an absolute path, from `/` or `~/`",
             ));
         };
         if rest.is_empty() {
-            return Err(Invalid("`/` alone is not a target"));
+            return Err(Invalid("it names no entry"));
         }
         if rest.ends_with('/') {
             return Err(Invalid("it ends with `/`"));
         }
-        if text.contains('~') || text.contains('$') {
-            return Err(Invalid("`~` and `$` are not expanded: write the path"));
+        if rest.contains('~') || text.contains('$') {
+            return Err(Invalid("only a leading `~/` is expanded: write the path"));
         }
         if text.contains(['*', '?', '[']) {
             return Err(Invalid("a glob is not expanded: write one path"));
         }
         rest.split('/').try_for_each(component)?;
         Ok(ExternalTarget(text.to_owned()))
+    }
+
+    /// The path under `~`, when the target is one.
+    pub fn under_home(&self) -> Option<&str> {
+        self.0.strip_prefix("~/")
     }
 }
 
