@@ -30,7 +30,7 @@ inductive deploy.Mode where
 | Block : deploy.Mode
 
 /-- [gripsack_kernel::deploy::Settle]
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 89:0-98:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 101:0-110:1
     Visibility: public -/
 @[discriminant isize]
 inductive deploy.Settle where
@@ -39,7 +39,7 @@ inductive deploy.Settle where
 | Drifted : deploy.Settle
 
 /-- [gripsack_kernel::deploy::Area]
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 101:0-106:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 113:0-118:1
     Visibility: public -/
 @[discriminant isize]
 inductive deploy.Area where

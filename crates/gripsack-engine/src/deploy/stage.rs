@@ -32,11 +32,13 @@ mod present;
 mod preview;
 mod publish;
 mod reasons;
+mod reenter;
 mod source;
 mod whole;
 mod write;
 
 use super::generation::Generation;
+use super::origins::{Entering, Origins};
 use super::{DeployCaps, DeployError, Layout, Settled, Staged, commit, layout, read_generation};
 use crate::port::{Fs, Permissions};
 use crate::progress::Task;
@@ -57,6 +59,7 @@ pub use publish::{
     Body, EXTERNAL_KIND, Publish, ToolCopyKind, ToolCopyOrigin, external_descriptor,
 };
 pub use reasons::diff_reasons;
+pub(super) use reenter::reentering;
 pub(crate) use whole::check_whole_overlap;
 
 /// The manifest's name in a generation.
@@ -125,6 +128,9 @@ pub fn stage_observed<F: Fs, S>(
         None => None,
     };
     check_whole_overlap(current.as_ref(), &planned.generation)?;
+    let ledger = Origins::read(fs, &layout.dir)?;
+    let origins = Origins::of(fs, &layout.dir, current.as_ref())?;
+    let current = current.map(|current| origins.joined(current));
     let Observed {
         slots,
         drifted,
@@ -135,6 +141,7 @@ pub fn stage_observed<F: Fs, S>(
         caps,
         state: &state,
         current: current.as_ref(),
+        origins: &origins,
         consent,
         aliases: plan::copy_aliases(&planned),
     }
@@ -172,9 +179,7 @@ pub fn stage_observed<F: Fs, S>(
     for request in &mut captures {
         request.archive.generation = number;
     }
-    if generation.has_whole() {
-        crate::state::upgrade_format_v2(fs, &layout.dir)?;
-    }
+    crate::state::upgrade_format(fs, &layout.dir)?;
     task.during("deploy generation", || {
         write::write_generation(
             fs,
@@ -185,11 +190,19 @@ pub fn stage_observed<F: Fs, S>(
             number,
         )
     })?;
+    let found = generation
+        .slots
+        .iter()
+        .map(|slot| (slot.destination.clone(), slot.displaced));
+    let switching = origins.switching(current.as_ref(), found);
     Ok(StageOutcome::Staged(Staged {
         from: settled.current,
         to: number,
         captures,
-        admissions,
+        entering: Entering {
+            origins: (ledger.as_ref() != Some(&switching)).then_some(switching),
+            admissions,
+        },
     }))
 }
 

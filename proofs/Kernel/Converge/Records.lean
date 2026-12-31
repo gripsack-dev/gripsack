@@ -8,7 +8,7 @@ import Kernel.Converge.Basic
 # The converge machine: what it records (docs/spec/deploy.md)
 
 `DEP-7`, second sentence: one call of `step` leaves no destination before
-the record of what `to` dropped there, and gives up on none before the record
+the record of what the switch evicts there, and gives up on none before the record
 of what it forsakes.
 -/
 
@@ -20,18 +20,18 @@ namespace Gripsack.Kernel.Converge
 open Gripsack.Kernel.Deploy
 
 /-- One result of a turn, as far as records go. The machine stays at the
-destination or moves to the next one, and moves only when `to` dropped nothing
+destination or moves to the next one, and moves only when the switch evicts nothing
 or its record is acknowledged; at the next one nothing counts as recorded. It
 reports Unrestored only after the record, and a lost race only after the
 record of what the turn forsakes. It cuts a block out only after that record
-too: where `from` is a block that displaced a file and the user has a file
-there again, what was displaced is not put back. A `Record` is of what the
+too: where `from` is a block over an origin and the user has a file
+there again, the origin is not put back. A `Record` is of what the
 turn forsakes, not yet recorded, and it is the only way into the phase that
 waits for its acknowledgement. -/
 def Careful (s : converge.Converge) (turn : converge.Turn)
     (r : converge.Converge × converge.Command) : Prop :=
   (r.1.next ≠ s.next → r.1.next.val = s.next.val + 1 ∧
-    ∀ k, Dropped turn.from turn.to k → s.recorded = true) ∧
+    ∀ k, Evicted turn.to k → s.recorded = true) ∧
   (r.1.next ≠ s.next → r.1.phase = .Observing → r.1.recorded = false) ∧
   (∀ d, r.2 = .Report d .Unrestored → s.recorded = true) ∧
   (∀ d, r.2 = .Report d .Raced → s.recorded = true ∨ ∀ k, ¬ Forsaken turn k) ∧
@@ -41,11 +41,11 @@ def Careful (s : converge.Converge) (turn : converge.Turn)
   (r.1.phase = .Recording → ∃ k, r.2 = .Record turn.dest k)
 
 set_option maxHeartbeats 4000000 in
-/-- `DEP-7`: the machine leaves no destination before the record of what `to`
-dropped there, and neither reports Unrestored or a lost race nor cuts a block
+/-- `DEP-7`: the machine leaves no destination before the record of what
+the switch evicts there, and neither reports Unrestored or a lost race nor cuts a block
 out before the record of what the turn forsakes. The record counts only once its `Record` is
-acknowledged, and every `Record` is of what `from` displaced at the
-destination the machine is at (`forsaken_displaced`). -/
+acknowledged, and every `Record` is of what the turn at the
+machine's destination forsakes. -/
 theorem step_records_before_leaving (s : converge.Converge) (e : converge.Event) :
     converge.step s e ⦃ r =>
       (∀ turn, Current s = some turn → Careful s turn r) ∧
@@ -55,7 +55,7 @@ theorem step_records_before_leaving (s : converge.Converge) (e : converge.Event)
   have owed_ : ∀ (turn : converge.Turn) (a : deploy.Action) (live : deploy.Live),
       converge.owed turn a live ⦃ r =>
       (∀ k, r = some k → Forsaken turn k) ∧
-      (r = none → (∀ k, ¬ Dropped turn.from turn.to k) ∧
+      (r = none → (∀ k, ¬ Evicted turn.to k) ∧
         ((∃ k, a = .Unrestored k) → ∀ k, ¬ Forsaken turn k) ∧
         ((∃ k, a = .Restore k) → Occupied turn live → ∀ k, ¬ Forsaken turn k)) ⦄ := by
     intro turn a live
@@ -101,9 +101,9 @@ theorem step_records_before_leaving (s : converge.Converge) (e : converge.Event)
        cases hrec : s.recorded <;>
          try first
            | (simp_all [Careful, Forsaken]; done)
-           | (simp_all [Careful, Forsaken, Dropped]; done))
+           | (simp_all [Careful, Forsaken, Evicted]; done))
     -- What is left: Unrestored is to be reported and nothing is recorded. The
-    -- turn then forsakes what `from` displaced, so a record was owed.
+    -- turn then forsakes the origin, so a record was owed.
     have hnone : o3 = none := by assumption
     obtain ⟨k, hk⟩ : ∃ k, action = .Unrestored k := ⟨_, by assumption⟩
     obtain ⟨hto, e, hfrom, hdis⟩ := action_post1 k (Or.inr hk)

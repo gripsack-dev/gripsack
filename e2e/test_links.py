@@ -130,10 +130,14 @@ def test_external_symlink(sandbox):
     taken = grip("apply", "--take-over", str(link), cwd=dots.root)
     assert taken.returncode == 0, taken.stderr
     assert _hops(sandbox, state, rest)[1] == str(other)
-    # Unmanaged again: the user's link comes back as it was, to `target`.
+    # Unmanaged again: nothing stood there first. The user's link is kept as
+    # it was, to `target`.
     dots.manifest("[tools]\n")
     assert grip("apply", cwd=dots.root).returncode == 0
-    assert os.readlink(link) == str(target)
+    assert not link.is_symlink()
+    [copy] = [path for path in (state / "private").rglob("clangd") if path.is_symlink()]
+    assert os.readlink(copy) == str(target)
+    assert str(copy) in grip("status", cwd=dots.root).stdout
 
     # Neither gc nor a repair touches what the link named.
     assert grip("gc", cwd=dots.root).returncode == 0

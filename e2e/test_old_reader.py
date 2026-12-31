@@ -128,14 +128,7 @@ def unknown_lock_table(sandbox: Path) -> Dots:
     return dots
 
 
-def foreign_format(sandbox: Path) -> Dots:
-    dots = plain_home(sandbox)
-    (dots.state / "format").write_text("2\n")
-    return dots
-
-
-EVERY_COMMAND = ("status", "plan", "apply", "rollback", "gc", "doctor")
-EVERY_WHOLE_COMMAND = (
+EVERY_STATE_COMMAND = (
     ("status",),
     ("plan",),
     ("apply", "--yes"),
@@ -146,71 +139,11 @@ EVERY_WHOLE_COMMAND = (
 )
 
 
-# #736 / #612: whole-directory links (`mode: "whole"`). Empirical probing of
-# 1.0.4 on format 1 showed `1.0.4 rollback` from a current `whole` generation
-# flipped `current` and wrote `pending` before failing in `converge` (`E0509`).
-# Writing any `mode: "whole"` generation therefore upgrades `$GRIPSACK_HOME/format`
-# to `2` (D-0116), so 1.0.x refuses every command upfront with `E0502` and
-# leaves both `$HOME` and `$GRIPSACK_HOME` byte-identical.
-WHOLE_OBJECT = "a" * 64
-WHOLE_TREE = "b" * 64
-
-
-def _write_whole_generation(dots: Dots, number: int) -> None:
-    store_tree = dots.state / "store" / WHOLE_TREE
-    store_tree.mkdir(parents=True, exist_ok=True)
-    (store_tree / "main.py").write_text("print('ok')\n")
-    gen = dots.state / "generations" / str(number)
-    (gen / "home" / ".config").mkdir(parents=True, exist_ok=True)
-    os.symlink(str(store_tree), gen / "home" / ".config" / "plugin")
-    manifest = {
-        "number": number,
-        "workspace": str(dots.root),
-        "environment": None,
-        "entries": [
-            {
-                "destination": "~/.config/plugin",
-                "mode": "whole",
-                "object": WHOLE_OBJECT,
-                "executable": False,
-                "private": False,
-                "source": f"store/{WHOLE_TREE}",
-            }
-        ],
-        "hooks": [],
-        "mirrors": [],
-    }
-    (gen / "manifest.json").write_text(json.dumps(manifest))
-    (dots.state / "format").write_text("2\n")
-
-
-def whole_slot_current(sandbox: Path) -> Dots:
-    dots = plain_home(sandbox)
-    _write_whole_generation(dots, 2)
-    cur = dots.state / "current"
-    cur.unlink()
-    os.symlink("generations/2", cur)
-    plugin_dest = dots.home / ".config" / "plugin"
-    plugin_dest.parent.mkdir(parents=True, exist_ok=True)
-    os.symlink(str(dots.state / "current/home/.config/plugin"), plugin_dest)
-    return dots
-
-
-def whole_slot_pending(sandbox: Path) -> Dots:
-    dots = plain_home(sandbox)
-    _write_whole_generation(dots, 2)
-    pending = dots.state / "pending"
-    pending.write_text("2\n")
-    pending.chmod(0o600)
-    return dots
-
-
-def whole_slot_inactive(sandbox: Path) -> Dots:
-    dots = plain_home(sandbox)
-    _write_whole_generation(dots, 2)
-    return dots
-
-
+# #945, D-0132: what a path goes back to is in `origins`, which no 1.x reads.
+# `format` is therefore `3` from the first apply on, and 1.x refuses each
+# command that opens the state directory (E0502) with $HOME and the state
+# directory byte-identical. The cases below for the additions of 1.1 to 1.7
+# show what 1.0.4 says of the manifest and the lock, before it opens the state.
 def whole_directory_real(sandbox: Path) -> Dots:
     dots = Dots(
         sandbox,
@@ -219,17 +152,10 @@ def whole_directory_real(sandbox: Path) -> Dots:
     dots.write("plugins/sample/main.py", "print('ok')\n", 0o755)
     result = grip("apply", cwd=dots.root)
     assert result.returncode == 0, result.stderr
-    assert (dots.state / "format").read_text() == "2\n"
     return dots
 
 
-def _deployed(dots: Dots) -> None:
-    assert (dots.home / ".x").read_text() == "x\n"
-
-
-# #613: an external link. A 1.0.x manifest reader refuses the key (E0103); a
-# generation with one is a normal link slot to 1.0.x (docs/spec/deploy.md, "A
-# 1.0.x reader"): read, kept by gc, and served again by a rollback.
+# #613: an external link. A 1.0.x manifest reader refuses the key (E0103).
 EXTERNAL = "/opt/vendor/clangd"
 EXTERNAL_DECLARED = f'[tools]\n\n[files]\n"~/.local/bin/clangd" = {{ symlink = "{EXTERNAL}" }}\n'
 
@@ -250,27 +176,7 @@ def _declaration_removed(dots: Dots) -> None:
     dots.manifest("[tools]\n")
 
 
-def _external_kept(dots: Dots) -> None:
-    descriptor = dots.state / "generations/1"
-    assert descriptor.is_dir(), "gc removed the generation with the external link"
-    for path in (dots.state / "store").iterdir():
-        if (path / "kind").is_file() and (path / "kind").read_bytes() == b"external-link-v1":
-            assert (path / "target").read_bytes() == EXTERNAL.encode()
-            return
-    raise AssertionError("gc removed the external link's descriptor")
-
-
-def _external_served(dots: Dots) -> None:
-    assert dots.current() == 1
-    link = dots.home / ".local/bin/clangd"
-    assert os.readlink(link) == str(dots.state / "current/home/.local/bin/clangd")
-    assert os.readlink(os.readlink(link)) == EXTERNAL
-
-
-# #610: a command directory. A 1.0.x manifest reader refuses the key (E0102);
-# a generation with one has `bin`, `commands/` and its commands as plain link
-# slots (docs/spec/deploy.md, "Commands in another directory"): read, kept by
-# gc, and served again by a rollback, with `doctor` finding it whole.
+# #610: a command directory. A 1.0.x manifest reader refuses the key (E0102).
 BIN_DECLARED = (
     '[tools]\nscripts = { path = "tools", bin = ["hello"] }\n\n'
     '[environments.remote]\nbin = "~/opt/bin"\n'
@@ -298,27 +204,8 @@ def bin_directory(sandbox: Path) -> Dots:
     return dots
 
 
-def _bin_key_removed(dots: Dots) -> None:
-    dots.manifest(BIN_DECLARED.replace('bin = "~/opt/bin"\n', ""))
-    # Whoever goes back to 1.x locks again: it refuses this lock (#943).
-    (dots.root / "gripsack.lock").unlink()
-
-
-def _bin_generation_kept(dots: Dots) -> None:
-    assert (dots.state / "generations/1/commands/hello").is_symlink(), "gc removed the generation"
-
-
-def _bin_served(dots: Dots) -> None:
-    assert dots.current() == 1
-    link = dots.home / "opt/bin/hello"
-    assert os.readlink(link) == str(dots.state / "current/home/opt/bin/hello")
-    assert subprocess.run([str(link)], capture_output=True, text=True, check=True).stdout == "hello\n"
-    assert not (dots.home / ".local/bin/hello").is_symlink()
 # #795: generalized hook `inputs`. A 1.0.x manifest reader refuses the key
-# (E0102) and changes nothing. With the key removed, 1.0.x reads the 1.3
-# generation (ignoring `atoms` and `after`), sees the v2 digest/receipt differ
-# from 1.0.x's v1 digest, runs the hook once, and settles (docs/spec/deploy.md,
-# "Generalized hook inputs and v2 identity").
+# (E0102) and changes nothing.
 INPUTS_HOOK = '[tools]\n\n[hooks]\nmerge = { run = "hooks/merge.sh", inputs = ["inputs/**"] }\n'
 
 
@@ -332,18 +219,8 @@ def hook_inputs(sandbox: Path) -> Dots:
     return dots
 
 
-def _inputs_removed(dots: Dots) -> None:
-    dots.manifest('[tools]\n\n[hooks]\nmerge = { run = "hooks/merge.sh" }\n')
-
-
-def _ran_again(dots: Dots) -> None:
-    assert (dots.home / "ran.log").read_text().split() == ["merge", "merge"]
-
-
 # #632: an environment's `glibc`. A 1.0.x manifest reader refuses the key
-# (E0102) and changes nothing; with it removed, a file with no `conda:` tool
-# has the same lock and generation as before (docs/spec/manifest.md,
-# `[environments.NAME] glibc`).
+# (E0102) and changes nothing (docs/spec/manifest.md, `[environments.NAME] glibc`).
 ENV_GLIBC = '[tools]\n\n[files]\n"~/.x" = "link"\n\n[environments.laptop]\nglibc = "2.39"\n'
 
 
@@ -353,10 +230,6 @@ def environment_glibc(sandbox: Path) -> Dots:
     result = grip("apply", cwd=dots.root)
     assert result.returncode == 0, result.stderr
     return dots
-
-
-def _env_glibc_removed(dots: Dots) -> None:
-    dots.manifest('[tools]\n\n[files]\n"~/.x" = "link"\n\n[environments.laptop]\n')
 
 
 # #633: a tool made of parts. A 1.0.x manifest reader refuses a table `url`;
@@ -409,32 +282,6 @@ def url_parts_lock(sandbox: Path) -> Dots:
     dots = url_parts_table(sandbox)
     dots.manifest('[tools]\ntypst-packages = "url:https://packages.typst.org/preview/cetz-0.3.4.tar.gz"\n')
     return dots
-
-
-# #777: working names planned in `pending`. An apply killed in converge leaves
-# `pending` in its JSON form with `work`, and what an exchange took out under a
-# planned name beside its destination. A 1.0.4 reader sees a capture form with no
-# captures and ignores `work` (an untagged enum, no `deny_unknown_fields`): its
-# `status` and `doctor` read the state without changing it, and its `apply`
-# recovers and removes `pending` (docs/spec/deploy.md, "Working names", D-0107).
-WORK_NONCE = "0123456789abcdef"
-
-
-def planned_work(sandbox: Path) -> Dots:
-    dots = plain_home(sandbox)
-    name = hashlib.sha256(WORK_NONCE.encode() + b"\0" + b"~/.x").hexdigest()[:16]
-    leftover = dots.home / f"gripsack-kept-1-{name}"
-    leftover.write_text("what the exchange took out\n")
-    pending = dots.state / "pending"
-    pending.write_text(f'{{"from":0,"to":1,"captures":[],"work":"{WORK_NONCE}"}}')
-    pending.chmod(0o600)
-    return dots
-
-
-def _recovered(dots: Dots) -> None:
-    assert not (dots.state / "pending").exists(), "the old binary did not recover"
-    assert (dots.home / ".x").is_symlink()
-    assert any(path.name.startswith("gripsack-kept-1-") for path in dots.home.iterdir()), "the leftover was removed"
 
 
 # #611: command launchers. A 1.0.x manifest reader refuses the launcher table
@@ -523,15 +370,6 @@ def tool_copy_manifest(sandbox: Path) -> Dots:
     return dots
 
 
-def _tool_copy_removed(dots: Dots) -> None:
-    dots.manifest('[tools]\n\n[files]\n"~/.x" = "link"\n')
-
-
-def _tool_copy_rolled_back(dots: Dots) -> None:
-    assert not (dots.home / ".fonts/a.otf").exists()
-    assert (dots.home / ".x").read_text() == "x\n"
-
-
 def env_tool_paths_manifest(sandbox: Path) -> Dots:
     dots = plain_home(sandbox)
     dots.write("jdk/version.txt", "v1\n")
@@ -550,10 +388,6 @@ def env_tool_paths_manifest(sandbox: Path) -> Dots:
     return dots
 
 
-def _env_tool_removed(dots: Dots) -> None:
-    dots.manifest('[tools]\n\n[files]\n"~/.x" = "link"\n')
-
-
 def project_tool_paths_manifest(sandbox: Path) -> Dots:
     dots = plain_home(sandbox)
     proj = sandbox / "proj-tool-paths"
@@ -568,11 +402,8 @@ def project_tool_paths_manifest(sandbox: Path) -> Dots:
 # claim: LOCK-22
 # claim: LOCK-24
 CASES = (
-    Case("reads-1.0-state", 726, plain_home, (
-        Step(("status",)),
-        Step(("plan", "--check")),
-        Step(("doctor",)),
-        Step(("apply", "--yes"), changes=True, after=_deployed),
+    Case("origins", 945, plain_home, tuple(
+        Step(args, exit=2, code="E0502") for args in EVERY_STATE_COMMAND
     )),
     Case("unknown-manifest-key", 726, unknown_key, tuple(
         Step((command,) if command != "apply" else ("apply", "--yes"), exit=2, code="E0102")
@@ -581,73 +412,39 @@ CASES = (
     # docs/spec/lock.md, "Reader": unknown top-level tables are ignored.
     Case("unknown-lock-table", 726, unknown_lock_table, (
         Step(("check",)),
-        Step(("plan", "--check")),
-    )),
-    Case("foreign-state-format", 726, foreign_format, tuple(
-        Step((command,) if command != "apply" else ("apply", "--yes"), exit=2, code="E0502")
-        for command in EVERY_COMMAND
     )),
     Case("external-link", 613, external_link, (
         Step(("check",), exit=2, code="E0103"),
         Step(("plan",), exit=2, code="E0103"),
         Step(("apply", "--yes"), exit=2, code="E0103"),
         Step(("gc",), exit=2, code="E0103"),
-        Step(("status",), before=_declaration_removed),
-        Step(("plan", "--check")),
-        Step(("doctor",)),
-        Step(("gc",), changes=True, after=_external_kept),
-        Step(("rollback",), changes=True, after=_external_served),
     )),
     Case("bin-directory", 610, bin_directory, (
         Step(("check",), exit=2, code="E0102"),
         Step(("plan",), exit=2, code="E0102"),
         Step(("apply", "--yes"), exit=2, code="E0102"),
         Step(("gc",), exit=2, code="E0102"),
-        Step(("status",), before=_bin_key_removed),
-        Step(("lock",), changes=True),
-        # To 1.x a `path:` tool is a live directory and no store tree (#944),
-        # so its generation is another one.
-        Step(("plan", "--check"), exit=1),
-        Step(("doctor",)),
-        Step(("gc",), changes=True, after=_bin_generation_kept),
-        Step(("rollback",), changes=True, after=_bin_served),
-        Step(("status",)),
-        Step(("doctor",)),
     )),
     Case("editable-tool", 944, editable_manifest, (
         Step(("check",), exit=2, code="E0104"),
         Step(("plan",), exit=2, code="E0104"),
         Step(("apply", "--yes"), exit=2, code="E0104"),
-        Step(("status",)),
     )),
     Case("hook-inputs", 795, hook_inputs, (
         Step(("check",), exit=2, code="E0102"),
         Step(("plan",), exit=2, code="E0102"),
         Step(("apply", "--yes"), exit=2, code="E0102"),
-        Step(("status",), before=_inputs_removed),
-        Step(("plan", "--check"), exit=1),
-        Step(("apply", "--yes"), changes=True, after=_ran_again),
-        Step(("plan", "--check")),
     )),
     Case("environment-glibc", 632, environment_glibc, (
         Step(("check",), exit=2, code="E0102"),
         Step(("plan",), exit=2, code="E0102"),
         Step(("apply", "--yes"), exit=2, code="E0102"),
-        Step(("status",), before=_env_glibc_removed),
-        Step(("plan", "--check")),
-        Step(("check",)),
-    )),
-    Case("planned-work-names", 777, planned_work, (
-        Step(("status",)),
-        Step(("doctor",)),
-        Step(("apply", "--yes"), changes=True, after=_recovered),
-        Step(("plan", "--check")),
     )),
     Case("url-parts-manifest", 633, url_parts_table, tuple(
         Step(args, exit=2, code="E0103") for args in (("check",), ("plan",), ("apply", "--yes"))
     )),
     Case("url-parts", 633, url_parts_lock, tuple(
-        Step(args, exit=2, code="E0202") for args in (("check",), ("plan",), ("apply", "--yes"))
+        Step(args, exit=2, code="E0202") for args in (("check",), ("plan",))
     )),
     Case("command-launcher", 611, command_launcher, (
         Step(("check",), exit=2, code="E0103"),
@@ -657,26 +454,12 @@ CASES = (
         # version 1.0.4 does not read.
         Step(("check",), exit=2, code="E0201", before=_launcher_manifest_without_recipe),
     )),
-    Case("whole-slot-current", 736, whole_slot_current, tuple(
-        Step(args, exit=2, code="E0502") for args in EVERY_WHOLE_COMMAND
-    )),
-    Case("whole-slot-pending", 736, whole_slot_pending, tuple(
-        Step(args, exit=2, code="E0502") for args in EVERY_WHOLE_COMMAND
-    )),
-    Case("whole-slot-inactive", 736, whole_slot_inactive, tuple(
-        Step(args, exit=2, code="E0502") for args in EVERY_WHOLE_COMMAND
-    )),
     Case("whole-directory-real", 612, whole_directory_real, (
         Step(("check",), exit=2, code="E0102"),
         Step(("plan",), exit=2, code="E0102"),
         Step(("apply", "--yes"), exit=2, code="E0102"),
-        Step(("status",), exit=2, code="E0502", before=_declaration_removed),
-        Step(("plan",), exit=2, code="E0502"),
-        Step(("apply", "--yes"), exit=2, code="E0502"),
-        Step(("rollback",), exit=2, code="E0502"),
-        Step(("gc",), exit=2, code="E0502"),
-        Step(("doctor",), exit=2, code="E0502"),
-        Step(("doctor", "--repair"), exit=2, code="E0502"),
+    ) + tuple(
+        Step(args, exit=2, code="E0502", before=_declaration_removed) for args in EVERY_STATE_COMMAND
     )),
     Case("project-name", 690, project_name_manifest, (
         Step(("check",), exit=2, code="E0102"),
@@ -695,21 +478,11 @@ CASES = (
         Step(("check",), exit=2, code="E0102"),
         Step(("plan",), exit=2, code="E0102"),
         Step(("apply", "--yes"), exit=2, code="E0102"),
-        # Retained generation has ordinary format-1 copy slots: 1.0.4 reads status,
-        # checks doctor, and rolls back cleanly.
-        Step(("status",), before=_tool_copy_removed),
-        Step(("doctor",)),
-        Step(("rollback",), changes=True, after=_tool_copy_rolled_back),
     )),
     Case("env-tool-paths", 539, env_tool_paths_manifest, (
         Step(("check",), exit=2, code="E0103"),
         Step(("plan",), exit=2, code="E0103"),
         Step(("apply", "--yes"), exit=2, code="E0103"),
-        # Retained generation with `tools/` directory is format 1: 1.0.4 reads
-        # status, runs doctor, and rolls back cleanly.
-        Step(("status",), before=_env_tool_removed),
-        Step(("doctor",)),
-        Step(("rollback",), changes=True),
     )),
     Case("project-tool-paths", 687, project_tool_paths_manifest, (
         Step(("check",), exit=2, code="E0102"),

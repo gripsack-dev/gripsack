@@ -5,16 +5,18 @@
 
 use super::super::generation::{self, Displaced, Generation, Mode, Slot};
 use super::super::observe::{self, Bits, Directories, Place};
+use super::super::origins::Origins;
 use super::super::retained;
 use super::super::{DeployCaps, DeployError, Layout};
 use super::Consent;
 use super::Drifted;
 use super::admit::take;
-use super::decide::{admission, inside, place, private_bit, seen};
+use super::decide::{admission, admitted, inside, ledger, place, private_bit, seen};
 use super::plan::CopyAliases;
 use crate::port::{Fs, ObjectKind};
 use crate::progress::Task;
-use gripsack_kernel::deploy::{self as kernel, Action, Entry, Kept, Live};
+use crate::store::Home;
+use gripsack_kernel::deploy::{self as kernel, Action, Entry, Held, Kept, Live};
 use std::io;
 use std::path::Path;
 
@@ -23,6 +25,7 @@ pub(super) struct Observing<'a, F: Fs, S> {
     pub(super) caps: &'a DeployCaps<'a, F, S>,
     pub(super) state: &'a Path,
     pub(super) current: Option<&'a Generation>,
+    pub(super) origins: &'a Origins,
     pub(super) consent: &'a Consent,
     pub(super) aliases: CopyAliases,
 }
@@ -35,6 +38,21 @@ pub(super) struct Observed {
     pub(super) actions: Vec<Action>,
     pub(super) captures: Vec<retained::Request>,
     pub(super) admissions: generation::Admissions,
+}
+
+/// Store what stands at `place`: an origin, or what a take-over evicts.
+pub(super) fn keep<F: Fs>(
+    fs: &F,
+    home: &Home<F::Dir>,
+    dirs: &Directories<F::Dir>,
+    place: &Place,
+    bits: Bits,
+    live: &Live,
+) -> Result<Kept, DeployError> {
+    let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
+        return Err(DeployError::Io(io::ErrorKind::NotFound.into()));
+    };
+    take(fs, home, &dir, place, bits, live)
 }
 
 impl<F: Fs, S> Observing<'_, F, S> {
@@ -79,13 +97,13 @@ impl<F: Fs, S> Observing<'_, F, S> {
         let consented = self.consent.covers(&place, &slot.destination);
         let mut slot = slot.clone();
         slot.private = private_bit(&slot, from_entry.as_ref(), &live, consented);
-        let mut entry = kernel::carry(from_entry.as_ref(), slot.entry());
+        let held = ledger(self.origins, from.is_some(), &slot.destination);
+        let first = matches!(held, Held::Never);
+        let mut entry = kernel::carry(held, slot.entry());
         let mut action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
-        if let Some((private, preimage)) =
-            admission(&slot, from.is_none(), &live, false, &self.aliases)
-        {
+        let adopted = admission(&slot, from.is_none(), &live, false, &self.aliases);
+        if let Some((private, _)) = adopted {
             slot.private = private;
-            found.admissions.insert(slot.destination.clone(), preimage);
             action = Action::Install;
         }
         if matches!(action, Action::Drift) {
@@ -95,14 +113,18 @@ impl<F: Fs, S> Observing<'_, F, S> {
                     found.captures.push(request);
                 }
                 Live::Node { .. } if consented => {
-                    let kept = self.keep(dirs, &place, bits, &live)?;
-                    if let Some((private, preimage)) =
-                        admission(&slot, false, &live, true, &self.aliases)
+                    let kept = keep(fs, self.caps.state.home(), dirs, &place, bits, &live)?;
+                    if let Some((private, _)) = admission(&slot, false, &live, true, &self.aliases)
                     {
                         slot.private = private;
-                        found.admissions.insert(slot.destination.clone(), preimage);
                     }
-                    entry.displaced = Some(kept);
+                    if let Some(admitted) = admitted(&live, &kept) {
+                        entry.takeover = Some(admitted.observed().kernel());
+                        found.admissions.insert(slot.destination.clone(), admitted);
+                    }
+                    if first {
+                        entry.origin = Some(kept);
+                    }
                     action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
                 }
                 Live::Node { .. } => {
@@ -121,31 +143,24 @@ impl<F: Fs, S> Observing<'_, F, S> {
                     });
                 }
             }
-        } else if kernel::keeps(from_entry.as_ref(), &live, &action) {
-            entry.displaced = Some(self.keep(dirs, &place, bits, &live)?);
+        } else if kernel::keeps(
+            &ledger(self.origins, from.is_some(), &slot.destination),
+            from_entry.as_ref(),
+            &live,
+            &action,
+        ) {
+            let kept = keep(fs, self.caps.state.home(), dirs, &place, bits, &live)?;
+            if adopted.is_some()
+                && let Some(admitted) = admitted(&live, &kept)
+            {
+                found.admissions.insert(slot.destination.clone(), admitted);
+            }
+            entry.origin = Some(kept);
         }
-        slot.displaced = entry.displaced.map(|kept| Displaced {
-            object: generation::sha(&kept.object),
-            perm: kept.perm,
-        });
+        slot.displaced = entry.origin.as_ref().map(Displaced::of);
         found.actions.push(action);
         found.slots.push(slot);
         Ok(())
-    }
-
-    /// Store what stands at `place`: what the entry records as displaced.
-    fn keep(
-        &self,
-        dirs: &Directories<F::Dir>,
-        place: &Place,
-        bits: Bits,
-        live: &Live,
-    ) -> Result<Kept, DeployError> {
-        let fs = self.caps.fs;
-        let Some((dir, _)) = dirs.reach(fs, &place.parent)? else {
-            return Err(DeployError::Io(io::ErrorKind::NotFound.into()));
-        };
-        take(fs, self.caps.state.home(), &dir, place, bits, live)
     }
 
     /// The consented takeover of a directory: its private archive, made now.

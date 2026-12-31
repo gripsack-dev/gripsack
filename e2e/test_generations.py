@@ -109,12 +109,15 @@ def test_apply_edit_apply_rollback(sandbox):
     result = grip("rollback", "9")
     assert result.returncode == 2 and "E0503" in result.stderr
 
-    # No longer managed: the copy goes, and what it displaced comes back.
+    # No longer managed: the copy goes. Nothing stood there before gripsack,
+    # so nothing does now, and the edit is still kept.
     dots.manifest("[tools]\n")
     os.unlink(dots.root / "home/.config/app.toml")
     result = apply()
     assert result.returncode == 0, result.stderr
-    assert app.read_text() == "mine\n"
+    assert not app.exists()
+    assert all(path.read_text() == "mine\n" for path in kept)
+    assert f"~/.config/app.toml: copy it from {kept[0]}" in grip("status").stdout
     leftovers = [*sandbox.rglob(".gripsack.*"), *sandbox.rglob("gripsack-kept-*")]
     assert leftovers == []
 

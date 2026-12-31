@@ -37,9 +37,10 @@ pub use repair::repair;
 
 use self::generations::generations;
 use self::hash::hash;
-use self::scan::{leftovers, modes, objects, roots};
+use self::scan::{leftovers, modes, objects, origins, roots};
 use crate::deploy::generation::Generation;
 use crate::deploy::interpret::Record;
+use crate::deploy::origins::Origins;
 use crate::deploy::{self, DeployError};
 use crate::port::{FsRead, Locks, Name, Permissions};
 use crate::store::{Area, STORE_LOCK, Sha256};
@@ -283,8 +284,9 @@ fn open<F: FsRead>(fs: &F, location: &Path) -> Result<Option<Opened<F::Dir>>, De
     Ok(Some(Opened { dir, path }))
 }
 
-/// What [`examine`] found, the generations it read, and the records.
-type Examined = (Checkup, Vec<(u64, Generation)>, Vec<Record>);
+/// What [`examine`] found, the generations it read, the records and the
+/// ledger of origins.
+type Examined = (Checkup, Vec<(u64, Generation)>, Vec<Record>, Origins);
 
 /// Everything doctor checks, with no lock taken: the caller holds them.
 fn examine<F: FsRead>(
@@ -312,10 +314,11 @@ fn examine<F: FsRead>(
             .map(|(path, detail)| Left::Retained { path, detail }),
     );
     let records = roots(fs, opened, &held, &mut checkup)?;
+    let origins = origins(fs, opened, &held, &generations, &mut checkup.findings);
     if store {
         hash(fs, opened, &objects, &mut checkup)?;
     }
-    Ok((checkup, generations, records))
+    Ok((checkup, generations, records, origins))
 }
 
 /// `grip doctor [--store]`: check the state directory at `location`

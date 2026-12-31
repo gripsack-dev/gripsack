@@ -13,6 +13,7 @@ pub(super) fn copy_from(record: &Record, state: &Path) -> String {
     let why = match record.kind {
         Kind::Displaced => "it came out unexpectedly",
         Kind::Unrestored => "it could not be put back",
+        Kind::TakenOver => "`--take-over` replaced it",
     };
     format!(
         "copy it from {} ({why}, generation {})",
@@ -54,6 +55,7 @@ fn record_kind_word(kind: Kind) -> &'static str {
     match kind {
         Kind::Displaced => "displaced",
         Kind::Unrestored => "unrestored",
+        Kind::TakenOver => "taken-over",
     }
 }
 

@@ -5,7 +5,9 @@
 
 use super::{Checkup, Finding, Left, Opened, Unheld, listed, name, optional};
 use crate::deploy;
+use crate::deploy::generation::Generation;
 use crate::deploy::interpret::Record;
+use crate::deploy::origins::{ORIGINS, Origins};
 use crate::port::{FsRead, ObjectKind, Permissions};
 use crate::state::roots::parse_root;
 use crate::store::{Area, Sha256};
@@ -189,6 +191,42 @@ pub(super) fn roots<F: FsRead>(
     }
     checkup.records = records.len();
     Ok(records)
+}
+
+/// The ledger of origins: what it names that the store lacks, but for what a
+/// manifest names too, which is said there; and that it cannot be read.
+pub(super) fn origins<F: FsRead>(
+    fs: &F,
+    opened: &Opened<F::Dir>,
+    held: &BTreeSet<Sha256>,
+    generations: &[(u64, Generation)],
+    findings: &mut Vec<Finding>,
+) -> Origins {
+    let origins = match Origins::read(fs, &opened.dir) {
+        Ok(found) => found.unwrap_or_default(),
+        Err(error) => {
+            findings.push(Finding::Root {
+                path: opened.path.join(ORIGINS),
+                why: error.to_string(),
+            });
+            return Origins::default();
+        }
+    };
+    let said: BTreeSet<Sha256> = generations
+        .iter()
+        .flat_map(|(_, generation)| &generation.slots)
+        .filter_map(|slot| slot.displaced.map(|kept| kept.object))
+        .collect();
+    findings.extend(
+        origins
+            .kept()
+            .filter(|(_, object)| !held.contains(object) && !said.contains(object))
+            .map(|(destination, object)| Finding::Lost {
+                destination: destination.to_owned(),
+                object,
+            }),
+    );
+    origins
 }
 
 /// The objects under `store/` and `private/`, and the `.staged-N` names

@@ -2,17 +2,17 @@
 //!
 //! The generation manifest and the decision for one destination: what a file
 //! is (`identical`, `exactly`), what may be written where (`decide`), what may
-//! be discarded (`known`), what a path keeps of what it displaced (`keeps`,
-//! `carry`, `dropped`), the bits a copy is written with (`landing`, `written`), the
+//! be discarded (`known`), what stood at a path before Gripsack (`keeps`,
+//! `carry`) and what a take-over evicts (`evicted`), the bits a copy is written with (`landing`, `written`), the
 //! order of the work (`worklist`) and the root an object is stored under
 //! (`area`). Nothing here touches the filesystem: the engine observes a
 //! destination as a [`Live`] and performs what `converge` commands.
 //!
 //! Proved (proofs/Kernel/Deploy.lean): `decide` writes only into absence or
-//! over an object that is `own`, `same` or exactly what `to` displaced
-//! (`DEP-1`), and decides Nothing on its own result (`DEP-2`); `carry` keeps
-//! `displaced` exactly while the path is in both manifests (`DEP-4`); a file
-//! adopted for its equal bytes is recorded, and what is recorded comes back
+//! over an object that is `own`, `same`, the origin or exactly what the
+//! switch takes over (`DEP-1`), and decides Nothing on its own result
+//! (`DEP-2`); `carry` never changes an origin that is held (`DEP-4`); a file
+//! adopted for its equal bytes is an origin, and an origin comes back
 //! exactly (`DEP-59`); the work
 //! list is `from ∪ to`, each destination once (`DEP-5`), what only `from` has
 //! first (`DEP-11`); `landing` never adds a read or a write bit and `written`
@@ -43,16 +43,28 @@ pub struct Kept {
 }
 
 /// What a destination must be. `exec` is part of `object`; `private` is the
-/// other bit of a file's identity (D-0037). `displaced` is what the path took
-/// over, and the only consent converge ever reads (D-0045).
+/// other bit of a file's identity (D-0037).
 pub struct Entry {
     pub mode: Mode,
     pub object: Digest,
     pub exec: bool,
     pub private: bool,
-    pub displaced: Option<Kept>,
-    /// This switch admitted the exact preimage in `displaced`. Never carried.
-    pub admitting: bool,
+    /// What stood there before Gripsack managed the path, from the ledger
+    /// (D-0132). No switch changes it while the path is managed.
+    pub origin: Option<Kept>,
+    /// What this switch may replace there: consent, given for exactly this
+    /// object (D-0045). It is of the switch and never carried.
+    pub takeover: Option<Kept>,
+}
+
+/// What the ledger says of a path.
+pub enum Held {
+    /// Gripsack has not had the path: nothing is known of what stood there.
+    Never,
+    /// Nothing stood there.
+    Absent,
+    /// This stood there.
+    Node(Kept),
 }
 
 /// A destination as observed, without following a link at it.
@@ -78,9 +90,9 @@ pub enum Action {
     Install,
     Displace,
     Remove,
-    /// Put back what `from` displaced.
+    /// Put back the origin.
     Restore(Kept),
-    /// What `from` displaced cannot go back: record it.
+    /// The origin cannot go back: record it.
     Unrestored(Kept),
     Drift,
 }
@@ -223,7 +235,7 @@ pub fn copy_admission(
 /// The standing mode used by `written` for this switch.
 pub fn copy_base(to: &Entry, standing: Option<u16>) -> Option<u16> {
     match standing {
-        Some(perm) if to.admitting => Some(adoption_base(perm)),
+        Some(perm) if to.takeover.is_some() => Some(adoption_base(perm)),
         other => other,
     }
 }
@@ -286,12 +298,17 @@ pub fn absent(live: &Live) -> bool {
     }
 }
 
-/// Exactly what the entry records as displaced there.
-fn taken(entry: &Entry, live: &Live) -> bool {
-    match &entry.displaced {
+fn is(kept: &Option<Kept>, live: &Live) -> bool {
+    match kept {
         Some(kept) => exactly(kept, live),
         None => false,
     }
+}
+
+/// Exactly what the entry has a name for: its origin, or what the switch
+/// takes over.
+fn taken(entry: &Entry, live: &Live) -> bool {
+    is(&entry.origin, live) || is(&entry.takeover, live)
 }
 
 // ---- the decision ---------------------------------------------------------
@@ -301,7 +318,7 @@ fn taken(entry: &Entry, live: &Live) -> bool {
 /// claim: DEP-10
 /// The table of deploy.md: the first row that applies decides. There is no
 /// consent argument: a foreign object is displaced only when it is exactly
-/// what `to` records as displaced.
+/// what `to` names.
 pub fn decide(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> Action {
     match to {
         Some(to) => {
@@ -317,7 +334,7 @@ pub fn decide(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> Action {
         }
         None => match from {
             None => Action::Nothing,
-            Some(old) => match &old.displaced {
+            Some(old) => match &old.origin {
                 None => {
                     if own(from, live) {
                         Action::Remove
@@ -345,12 +362,12 @@ pub fn decide(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> Action {
     }
 }
 
-/// An exact, switch-local adoption preimage that needs normalization must
-/// be exchanged even when the managed identity (bytes, exec, privacy) matches.
+/// What the switch takes over is exchanged even when it is the entry by its
+/// identity (bytes, exec, privacy): a first adoption can have to change bits
+/// that are no part of that.
 pub fn switch_action(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> Action {
     if let Some(entry) = to
-        && entry.admitting
-        && taken(entry, live)
+        && is(&entry.takeover, live)
     {
         return Action::Displace;
     }
@@ -367,70 +384,82 @@ fn block(entry: Option<&Entry>) -> bool {
     }
 }
 
-/// `out` is the entry, or exactly what the entry displaced.
+/// `out` is the entry, or exactly the entry's origin.
 fn named(entry: Option<&Entry>, out: &Live) -> bool {
     match entry {
-        Some(entry) => identical(entry, out) || taken(entry, out),
+        Some(entry) => identical(entry, out) || is(&entry.origin, out),
+        None => false,
+    }
+}
+
+/// `out` is exactly what the switch to `to` takes over: it has its record.
+fn consented(to: Option<&Entry>, out: &Live) -> bool {
+    match to {
+        Some(to) => is(&to.takeover, out),
         None => false,
     }
 }
 
 /// claim: DEP-7
-/// What came out of a destination may be discarded: it is `own`, `same`, or
-/// exactly what `from` or `to` displaced there. At a `Block` destination the
-/// file is the user's and nothing is known.
+/// What came out of a destination may be discarded: it is `own`, `same`,
+/// exactly the origin, or exactly what this switch takes over. What `from`
+/// took over is of an earlier switch and vouches for nothing. At a `Block`
+/// destination the file is the user's and nothing is known.
 pub fn known(from: Option<&Entry>, to: Option<&Entry>, out: &Live) -> bool {
     if block(from) || block(to) {
         return false;
     }
     match out {
         Live::Stable => true,
-        Live::Node { .. } => named(from, out) || named(to, out),
+        Live::Node { .. } => named(from, out) || named(to, out) || consented(to, out),
         Live::Absent | Live::Span { .. } | Live::Other => false,
     }
 }
 
-fn carries(entry: &Entry, kept: &Kept) -> bool {
-    match &entry.displaced {
-        Some(carried) => carried.object.same(&kept.object) && carried.perm == kept.perm,
-        None => false,
-    }
-}
-
-/// What `from` displaced and an entry of `to` does not carry: after a second
-/// take-over, or a rollback across one. It gets a record (D-0044).
-pub fn dropped(from: Option<&Entry>, to: Option<&Entry>) -> Option<Kept> {
-    match from {
-        Some(from) => match &from.displaced {
-            Some(kept) => match to {
-                Some(to) => {
-                    if carries(to, kept) {
-                        None
-                    } else {
-                        Some(Kept {
-                            object: kept.object,
-                            perm: kept.perm,
-                        })
-                    }
+/// claim: DEP-62
+/// What a take-over evicts: consented to, and not the origin, so nothing else
+/// names it. It gets a record (D-0044). The first take-over of a path is of
+/// its origin, and evicts nothing.
+pub fn evicted(to: Option<&Entry>) -> Option<Kept> {
+    match to {
+        Some(to) => match &to.takeover {
+            Some(kept) => {
+                if same_kept(&to.origin, kept) {
+                    None
+                } else {
+                    Some(Kept {
+                        object: kept.object,
+                        perm: kept.perm,
+                    })
                 }
-                None => None,
-            },
+            }
             None => None,
         },
         None => None,
     }
 }
 
+fn same_kept(a: &Option<Kept>, b: &Kept) -> bool {
+    match a {
+        Some(a) => a.object.same(&b.object) && a.perm == b.perm,
+        None => false,
+    }
+}
+
 /// claim: DEP-59
-/// Stage records what stands at a destination `from` does not manage, when
-/// the switch goes ahead over it without consent: its bytes are the entry's,
-/// and it was there before Gripsack all the same. With consent `action` is
-/// Drift first, and stage records what was taken over.
-pub fn keeps(from: Option<&Entry>, live: &Live, action: &Action) -> bool {
+/// What stands at a path Gripsack never had is its origin when the switch
+/// goes ahead over it without consent: its bytes are the entry's, and it was
+/// there before Gripsack all the same. With consent `action` is Drift first,
+/// and what is taken over is the origin. What is `own` is Gripsack's and was
+/// never the user's.
+pub fn keeps(held: &Held, from: Option<&Entry>, live: &Live, action: &Action) -> bool {
+    if own(from, live) {
+        return false;
+    }
     match live {
-        Live::Node { .. } => match from {
-            Some(_) => false,
-            None => match action {
+        Live::Node { .. } => match held {
+            Held::Absent | Held::Node(_) => false,
+            Held::Never => match action {
                 Action::Nothing | Action::Install => true,
                 Action::Displace
                 | Action::Remove
@@ -444,19 +473,22 @@ pub fn keeps(from: Option<&Entry>, live: &Live, action: &Action) -> bool {
 }
 
 /// claim: DEP-4
-/// A path that stays managed keeps what it displaced; a new path keeps what
-/// stage gave it.
-pub fn carry(from: Option<&Entry>, to: Entry) -> Entry {
-    match from {
-        Some(from) => Entry {
-            mode: to.mode,
-            object: to.object,
-            exec: to.exec,
-            private: to.private,
-            displaced: from.displaced,
-            admitting: false,
-        },
-        None => to,
+/// An origin that is held is the entry's, whatever the switch: an update, a
+/// second take-over and a rollback alike. A path Gripsack never had keeps
+/// what stage gave it.
+pub fn carry(held: Held, to: Entry) -> Entry {
+    let origin = match held {
+        Held::Never => to.origin,
+        Held::Absent => None,
+        Held::Node(kept) => Some(kept),
+    };
+    Entry {
+        mode: to.mode,
+        object: to.object,
+        exec: to.exec,
+        private: to.private,
+        origin,
+        takeover: to.takeover,
     }
 }
 
@@ -611,24 +643,23 @@ fn same_mode(a: &Mode, b: &Mode) -> bool {
     }
 }
 
-fn same_displaced(a: &Option<Kept>, b: &Option<Kept>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => a.object.same(&b.object) && a.perm == b.perm,
-        (None, Some(_)) | (Some(_), None) => false,
+fn same_node(a: &Option<Kept>, b: &Option<Kept>) -> bool {
+    match b {
+        Some(b) => same_kept(a, b),
+        None => a.is_none(),
     }
 }
 
 impl Entry {
-    /// Field by field: the mode, the object, the two bits and what was
-    /// displaced with all its bits.
+    /// Field by field: the mode, the object, the two bits, the origin and the
+    /// take-over with all their bits.
     pub fn same(&self, other: &Entry) -> bool {
         same_mode(&self.mode, &other.mode)
             && self.object.same(&other.object)
             && self.exec == other.exec
             && self.private == other.private
-            && self.admitting == other.admitting
-            && same_displaced(&self.displaced, &other.displaced)
+            && same_node(&self.origin, &other.origin)
+            && same_node(&self.takeover, &other.takeover)
     }
 }
 

@@ -6,6 +6,10 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **No longer managing a file gives back what was there first** (#945, D-0132), also when you edited it and used `--take-over` more than once: until now the last edit came back and the first file did not. The edit `--take-over` replaces is kept, `apply` names the copy and `grip status` lists it.
+- **A rollback into a path looks at what stands there now** (#945) and gives that back later, not what stood there the first time.
+- **A file you put back by hand at a managed path is an edit** (#945): `grip apply` asks for `--take-over` instead of replacing it again.
+- **The state directory is of `format` 3 after the first `grip apply` or `grip rollback`** (#945). A state directory of 1.x is read as it is. Going back to a 1.x `grip` is refused with `E0502`.
 - **A `path:` tool is a snapshot** (#944, D-0131). `grip lock` copies the directory into the store, `grip rollback` brings back the bytes that ran then, and an edit makes the lock stale: `grip lock` or `grip apply` takes the directory again, and `--locked` refuses until then. A lock of version 1 with a `path:` tool has to be locked again. A link that leaves the directory is refused (`E0303`).
 - **`editable = "DIR"`, or `editable:DIR`** (#944), is the live directory that `path:` was: edits take effect at once and are not rolled back. Write it where you relied on that. `grip env --json`, `grip status` and `grip plan` say which tools are live.
 - **Two versions of one tool in one lock** (#943, D-0130): two environments may declare one tool name for two versions or sources, and each declaration has its own pin. Where layers meet, the later one's tool is used. `E0120` is gone.

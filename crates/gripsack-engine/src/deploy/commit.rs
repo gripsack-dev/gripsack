@@ -5,10 +5,11 @@
 //! carries its consents, admissions and nonce for working names, and is
 //! written under another name and renamed, so it is whole or absent; `current` is a link to
 //! `generations/N`, replaced by rename. Each is synced, with the state
-//! directory, before the step that relies on it (Durability): `pending`
-//! before `current` is renamed, `current` before converge's first command.
+//! directory, before the step that relies on it (Durability): the ledger of
+//! origins before `pending`, `pending` before `current` is renamed, `current` before converge's first command.
 pub use crate::store::replace::{put, replace};
 
+use super::origins::Entering;
 use super::{Converging, DeployError, Layout, Staged};
 use crate::port::{Fs, FsRead, Name, ObjectKind};
 use std::io;
@@ -172,21 +173,39 @@ pub(super) fn point<F: Fs>(fs: &F, dir: &F::Dir, number: u64) -> io::Result<()> 
     fs.sync_dir(dir)
 }
 
-/// Write `pending` as the generation being left, then rename `current` to
-/// the one being entered.
+/// Write the ledger, `pending` as the generation being left, then rename
+/// `current` to the one being entered.
 ///
 /// # Errors
 ///
 /// What the port refuses. Before `current` is renamed the phase is still
 /// settled on the old generation; after, the next command converges.
-pub fn switch<F: Fs>(
+pub(super) fn switch<F: Fs>(
     fs: &F,
     layout: &Layout<F::Dir>,
     from: Option<u64>,
     to: u64,
+    entering: Entering,
 ) -> Result<Converging, DeployError> {
     let from = from.unwrap_or(0);
-    write_pending(fs, &layout.dir, from)?;
+    entering.save(fs, &layout.dir)?;
+    if entering.admissions.is_empty() {
+        write_pending(fs, &layout.dir, from)?;
+    } else {
+        let pending = Pending::Capture {
+            from,
+            to,
+            captures: Vec::new(),
+            admissions: entering.admissions,
+            work: None,
+        };
+        replace(
+            fs,
+            &layout.dir,
+            PENDING,
+            &serde_json::to_vec(&pending).map_err(io::Error::other)?,
+        )?;
+    }
     point(fs, &layout.dir, to)?;
     Ok(Converging {
         from,
@@ -195,7 +214,7 @@ pub fn switch<F: Fs>(
     })
 }
 
-/// `Staged(N)` → Converging: `pending`, then `current`.
+/// `Staged(N)` → Converging: the ledger, `pending`, then `current`.
 ///
 /// # Errors
 ///
@@ -208,11 +227,12 @@ pub fn commit<F: Fs>(
     let work = format!("{:016x}", fs.scratch_nonce()?);
     let from = staged.from.unwrap_or(0);
     let to = staged.to;
+    staged.entering.save(fs, &layout.dir)?;
     let pending = Pending::Capture {
         from,
         to,
         captures: staged.captures,
-        admissions: staged.admissions,
+        admissions: staged.entering.admissions,
         work: Some(work),
     };
     replace(

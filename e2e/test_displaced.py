@@ -93,6 +93,43 @@ def test_warned_and_listed(sandbox):
     assert snapshot(dots.state) == before, "status wrote"
 
 
+# claim: DEP-62
+def test_a_second_take_over_gives_back_the_first_file(sandbox):
+    app = sandbox / ".config/app.toml"
+    app.parent.mkdir(parents=True)
+    app.write_text("mine\n")
+    app.chmod(0o640)
+    dots = Dots(sandbox, COPY)
+    dots.write("home/.config/app.toml", "a = 1\n")
+    assert apply("--take-over").returncode == 0
+    app.write_text("edited\n")
+    assert apply().returncode == 0, "an edit alone changes nothing"
+    dots.write("home/.config/app.toml", "a = 2\n")
+    refused = apply()
+    assert refused.returncode == 2 and "error[E0501]" in refused.stderr, refused.stderr
+    assert app.read_text() == "edited\n"
+
+    taken = apply("--take-over")
+    assert taken.returncode == 0, taken.stderr
+    assert "W0510" not in taken.stderr and "W0512" not in taken.stderr
+    copy = re.search(r"Took over ~/.config/app.toml; your version is kept at (\S+)", taken.stderr).group(1)
+    assert open(copy).read() == "edited\n"
+    assert app.read_text() == "a = 2\n"
+    owner = grip("status", str(app)).stdout
+    assert "it displaced what stood there, kept at " in owner
+    assert f"copy it from {copy} (`--take-over` replaced it, generation 2)" in owner
+
+    # No longer managed: the first file, with its mode.
+    dots.manifest("[tools]\n")
+    os.unlink(dots.root / "home/.config/app.toml")
+    gone = apply()
+    assert gone.returncode == 0, gone.stderr
+    assert "W0510" not in gone.stderr and "W0512" not in gone.stderr
+    assert app.read_text() == "mine\n"
+    assert app.stat().st_mode & 0o777 == 0o640
+    assert open(copy).read() == "edited\n"
+
+
 def test_generations_say_which_a_rollback_reaches(sandbox):
     dots, _ = displaced_home(sandbox)
     assert apply().returncode == 0

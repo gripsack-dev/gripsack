@@ -1,6 +1,6 @@
 //! Spec: docs/spec/store.md
 //!
-//! The `format` of the state directory (#480). The file holds `1` or `2`; it
+//! The `format` of the state directory (#480). The file holds `1`, `2` or `3`; it
 //! is written when the directory is made and read by every command that opens
 //! the directory, so state another release wrote is refused with `E0502` and
 //! nothing in it is changed (D8).
@@ -13,16 +13,22 @@ use std::io;
 /// The name of the marker.
 pub const FORMAT: &str = "format";
 
-/// Refined state-directory `format` schema version (`#906`): `1` or `2` (D-0116).
-#[tauten::refined(value == 1 || value == 2)]
+/// Refined state-directory `format` schema version (`#906`): `1`, `2` (D-0116)
+/// or `3` (D-0132).
+#[tauten::refined(value == 1 || value == 2 || value == 3)]
 pub struct StateFormatVersion(u32);
 
 /// What `format` holds by default, a line.
 const VERSION: &str = "1";
 
-/// Format written before any generation that carries a `mode: "whole"` slot
-/// (D-0116, #736). Older 1.0–1.4 binaries refuse it upfront with `E0502`.
+/// What 1.5 to 1.7 wrote before a generation with a whole-directory link
+/// (D-0116, #736). It is read, and no longer written.
 const VERSION_WHOLE: &str = "2";
+
+/// Written before the first generation of 2.0, which keeps the origins of
+/// its paths in a ledger that no earlier release reads (D-0132). Such a
+/// release refuses the directory with `E0502` before it does anything.
+const VERSION_ORIGINS: &str = "3";
 
 /// What a state directory without `format` may hold and still be new: the
 /// lock files' directory, which the adapter makes on the first lock, and a
@@ -30,7 +36,7 @@ const VERSION_WHOLE: &str = "2";
 const BEFORE_FORMAT: [&str; 2] = ["locks", "format.new"];
 
 /// Whether the state directory `dir` is one this release reads: its
-/// `format` is `1` or `2`, or it has none and holds nothing yet (`Ok(false)`:
+/// `format` is `1`, `2` or `3`, or it has none and holds nothing yet (`Ok(false)`:
 /// the caller that makes the directory writes it).
 ///
 /// # Errors
@@ -48,7 +54,7 @@ pub fn check<F: FsRead>(fs: &F, dir: &F::Dir) -> Result<bool, StoreError> {
                 .ok()
                 .and_then(StateFormatVersion::try_new)
                 .is_some()
-                && matches!(trimmed, VERSION | VERSION_WHOLE)
+                && matches!(trimmed, VERSION | VERSION_WHOLE | VERSION_ORIGINS)
             {
                 Ok(true)
             } else {
@@ -96,21 +102,21 @@ pub fn mark<F: Fs>(fs: &F, dir: &F::Dir) -> Result<(), StoreError> {
     Ok(())
 }
 
-/// Atomically upgrade `$GRIPSACK_HOME/format` to `2` before writing any
-/// generation that contains a `mode: "whole"` slot (D-0116, #736).
+/// Atomically raise `$GRIPSACK_HOME/format` to `3`, before anything a 1.x
+/// release would misread is written (D-0132).
 ///
 /// # Errors
 ///
 /// What [`check`] refuses; what the port refuses.
-pub fn upgrade_format_v2<F: Fs>(fs: &F, dir: &F::Dir) -> Result<(), StoreError> {
+pub fn upgrade_format<F: Fs>(fs: &F, dir: &F::Dir) -> Result<(), StoreError> {
     let exists = check(fs, dir)?;
     if exists {
         let bytes = fs.read(dir, &Name::new(FORMAT).map_err(io::Error::from)?)?;
         let text = String::from_utf8_lossy(&bytes);
-        if text.trim_end_matches('\n') == VERSION_WHOLE {
+        if text.trim_end_matches('\n') == VERSION_ORIGINS {
             return Ok(());
         }
     }
-    replace(fs, dir, FORMAT, format!("{VERSION_WHOLE}\n").as_bytes())?;
+    replace(fs, dir, FORMAT, format!("{VERSION_ORIGINS}\n").as_bytes())?;
     Ok(())
 }

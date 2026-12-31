@@ -275,8 +275,8 @@ fn deploy_worklist_and_converge_turns_handle_large_sorted_manifests() {
         object: Digest::from_bytes([u8::try_from(n % 251).unwrap(); 32]),
         exec: false,
         private: false,
-        admitting: false,
-        displaced: None,
+        origin: None,
+        takeover: None,
     };
     let from_slots: Vec<Slot> = (0u32..600)
         .step_by(2)

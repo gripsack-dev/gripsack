@@ -438,14 +438,14 @@ def StepDiscipline (s : converge.Converge) (e : converge.Event)
     (r.1.phase = .Creating ∨ r.1.phase = .Taking ∨ r.1.phase = .Splicing →
       ((∃ fill, r.2 = .Create turn.dest fill ∨ r.2 = .Exchange turn.dest fill) ∨
        r.2 = .Withdraw turn.dest ∨ (∃ cut, r.2 = .Splice turn.dest cut)) ∧
-      (∀ k, Dropped turn.from turn.to k → s.recorded = true)) ∧
+      (∀ k, Evicted turn.to k → s.recorded = true)) ∧
     (r.1.phase = .Discarding .Next ∨ r.1.phase = .Keeping .Next →
       s.phase = .Taking) ∧
     (r.1.phase = .Reporting .Next →
       (s.phase = .Observing ∧ ∃ live a, e = .Observed live none ∧
         deploy.switch_action turn.from turn.to live = ok a ∧
         (a = .Drift ∨ ∃ k, a = .Unrestored k) ∧
-        (∀ k, Dropped turn.from turn.to k → s.recorded = true) ∧
+        (∀ k, Evicted turn.to k → s.recorded = true) ∧
         (∀ k, a = .Unrestored k → s.recorded = true)) ∨
       s.phase = .Keeping .Next ∨
       (3 ≤ s.retries.val ∧ (s.recorded = true ∨ ∀ k, ¬ Forsaken turn k) ∧
@@ -470,9 +470,9 @@ def StepDiscipline (s : converge.Converge) (e : converge.Event)
       r.1.phase = .Observing ∧ s.retries.val < 3 ∧ r.1.retries.val = s.retries.val + 1) ∧
     (r.1.next ≠ s.next → ∀ t', Current r.1 = some t' → r.1.retries = 0#u8))
 
-private theorem owed_dropped_spec (turn : converge.Turn) (a : deploy.Action) (live : deploy.Live) :
+private theorem owed_evicted_spec (turn : converge.Turn) (a : deploy.Action) (live : deploy.Live) :
     converge.owed turn a live ⦃ r =>
-      r = none → (∀ k, ¬ Dropped turn.from turn.to k) ∧
+      r = none → (∀ k, ¬ Evicted turn.to k) ∧
         ((∃ k, a = .Unrestored k) → ∀ k, ¬ Forsaken turn k) ⦄ := by
   unfold converge.owed
   cases a <;> simp only <;> step* <;> simp_all [Forsaken]
@@ -539,7 +539,6 @@ private theorem leave_disc_spec (s : converge.Converge) (turn : converge.Turn)
     rw [List.getElem?_eq_none (Nat.le_of_not_lt hge)] at hcur
     cases hcur
   unfold converge.leave
-  step as ⟨ f, hf ⟩
   step as ⟨ t, ht ⟩
   step as ⟨ dr, hdr ⟩
   step as ⟨ out, hout1, hout2 ⟩
@@ -645,13 +644,13 @@ private theorem act_disc_spec (s : converge.Converge) (turn : converge.Turn) (li
       (r.1.phase = .Creating ∨ r.1.phase = .Taking ∨ r.1.phase = .Splicing →
         ((∃ fill, r.2 = .Create turn.dest fill ∨ r.2 = .Exchange turn.dest fill) ∨
          r.2 = .Withdraw turn.dest ∨ (∃ cut, r.2 = .Splice turn.dest cut)) ∧
-        (∀ k, Dropped turn.from turn.to k → s.recorded = true)) ∧
+        (∀ k, Evicted turn.to k → s.recorded = true)) ∧
       r.1.phase ≠ .Discarding .Next ∧ r.1.phase ≠ .Keeping .Next ∧
       r.1.phase ≠ .Discarding .Again ∧ r.1.phase ≠ .Keeping .Again ∧ r.1.phase ≠ .Reporting .Again ∧
       (r.1.phase = .Reporting .Next →
         ∃ a, deploy.switch_action turn.from turn.to live = ok a ∧
           (a = .Drift ∨ ∃ k, a = .Unrestored k) ∧
-          (∀ k, Dropped turn.from turn.to k → s.recorded = true) ∧
+          (∀ k, Evicted turn.to k → s.recorded = true) ∧
           (∀ k, a = .Unrestored k → s.recorded = true)) ∧
       (r.1.next = s.next → r.1.retries = s.retries) ⦄ := by
   have hcur_eq : ∀ t', Current s = some t' → t' = turn := fun t' ht' => by
@@ -660,7 +659,7 @@ private theorem act_disc_spec (s : converge.Converge) (turn : converge.Turn) (li
   step as ⟨ f, hf ⟩
   step as ⟨ t, ht ⟩
   step as ⟨ act, hact, _, _, _, _ ⟩
-  step with owed_dropped_spec turn act live as ⟨ ow, how ⟩
+  step with owed_evicted_spec turn act live as ⟨ ow, how ⟩
   step as ⟨ out, hout1, hout2 ⟩
   cases out with
   | some k =>
@@ -675,7 +674,7 @@ private theorem act_disc_spec (s : converge.Converge) (turn : converge.Turn) (li
       (fun h => by cases h), fun _ => rfl⟩
   | none =>
     simp only
-    have hrec_drop : ∀ k, Dropped turn.from turn.to k → s.recorded = true := by
+    have hrec_drop : ∀ k, Evicted turn.to k → s.recorded = true := by
       intro k hk
       cases hout2 rfl with
       | inl hr => exact hr
