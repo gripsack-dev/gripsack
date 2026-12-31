@@ -11,6 +11,7 @@ use super::super::{DeployCaps, DeployError, Layout};
 use super::Consent;
 use super::Drifted;
 use super::admit::take;
+use super::clear::Cleared;
 use super::decide::{admission, admitted, inside, ledger, place, private_bit, seen};
 use super::plan::CopyAliases;
 use crate::port::{Fs, ObjectKind};
@@ -27,6 +28,7 @@ pub(super) struct Observing<'a, F: Fs, S> {
     pub(super) current: Option<&'a Generation>,
     pub(super) origins: &'a Origins,
     pub(super) consent: &'a Consent,
+    pub(super) cleared: &'a Cleared,
     pub(super) aliases: CopyAliases,
 }
 
@@ -61,16 +63,16 @@ impl<F: Fs, S> Observing<'_, F, S> {
     pub(super) fn observe_all(
         &self,
         layout: &Layout<F::Dir>,
+        dirs: &Directories<F::Dir>,
         planned: &Generation,
         task: &Task<'_>,
     ) -> Result<Observed, DeployError> {
         let fs = self.caps.fs;
-        let dirs = Directories::new(true);
         let mut found = Observed::default();
         let mut observed = task.tally();
         for (unit, slot) in (0u32..).zip(&planned.slots) {
             observed.during("deploy observe", Some(unit), || {
-                self.observe(&dirs, slot, &mut found)
+                self.observe(dirs, slot, &mut found)
             })?;
         }
         observed.finish();
@@ -86,14 +88,22 @@ impl<F: Fs, S> Observing<'_, F, S> {
     ) -> Result<(), DeployError> {
         let fs = self.caps.fs;
         let place = place(slot, self.caps.home, self.state)?;
-        if inside(fs, dirs, &place, self.caps.workspace, self.state)? {
+        let entered = match self.cleared.root(&slot.destination) {
+            Some(root) => Place::new(self.caps.home, self.state, root, "")?,
+            None => place.clone(),
+        };
+        if inside(fs, dirs, &entered, self.caps.workspace, self.state)? {
             return Err(DeployError::Inside(slot.destination.clone()));
         }
         let from = self
             .current
             .and_then(|generation| generation.slot(&slot.destination));
         let from_entry = from.map(Slot::entry);
-        let (live, bits) = seen(fs, dirs, &place, slot)?;
+        let (live, bits) = if self.cleared.is_empty(&slot.destination) {
+            (Live::Absent, Bits::Kept)
+        } else {
+            seen(fs, dirs, &place, slot)?
+        };
         let consented = self.consent.covers(&place, &slot.destination);
         let mut slot = slot.clone();
         slot.private = private_bit(&slot, from_entry.as_ref(), &live, consented);

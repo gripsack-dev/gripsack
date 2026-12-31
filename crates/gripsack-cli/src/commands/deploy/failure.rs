@@ -4,7 +4,7 @@
 //! of an engine failure, and what a command without a state directory says.
 
 use crate::commands::state_help;
-use gripsack_engine::deploy::{self, DeployError};
+use gripsack_engine::deploy::{self, DeployError, InTheWay};
 use gripsack_engine::port::Host;
 use gripsack_engine::store::{DAMAGED_HELP, INTERNAL_HELP, PREDATES_HELP, StoreError};
 use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report, WorkspaceCode};
@@ -47,9 +47,13 @@ pub(in crate::commands) fn failure(error: &DeployError) -> Report {
         DeployError::ExternalTarget { .. } => {
             "name a path outside the state directory that is not the destination; for a tool of the store use `{ tool = \"NAME\" }`"
         }
-        DeployError::WholeOverlap { .. } => {
-            "transition through an intermediate generation that deploys neither the whole-directory link nor the nested destinations below it"
-        }
+        DeployError::Blocked { why, .. } => match why {
+            InTheWay::Origin => {
+                "`grip apply --take-over` keeps that file in the state directory instead, and `grip status` lists it"
+            }
+            InTheWay::Theirs => "move it aside, or deploy to another path",
+            InTheWay::Spelling => "spell both the same, or apply once without either destination",
+        },
         DeployError::UnsafeWholeTree { .. } => {
             "replace absolute, escaping, dangling, or cyclic symlinks inside the directory with internal relative links, or exclude them with `exclude`"
         }

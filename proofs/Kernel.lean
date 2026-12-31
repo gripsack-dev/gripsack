@@ -12,6 +12,7 @@ import Kernel.Version
 import Kernel.Lock
 import Kernel.Deploy
 import Kernel.Converge
+import Kernel.Crossing
 import Kernel.Capture
 import Kernel.Cooldown
 import Kernel.Prefix

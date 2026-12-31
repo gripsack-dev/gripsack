@@ -39,14 +39,14 @@ def test_absolute_destination_into_a_tool(sandbox):
         assert destination.read_text() == "hello\n"
         assert destination.resolve() == (state / "store" / HELLO.tree / "README").resolve()
 
-        # Nothing else to do; unmanaged, the link goes and nothing else of the
-        # directory changes.
+        # Nothing else to do; unmanaged, the link goes with the directories made
+        # for it, and what was there stays.
         assert run("plan", "--check", cwd=dots.root, host=host).returncode == 0
         dots.manifest(f'[tools]\nhello = "url:{url}"\n')
         result = run("apply", "--locked", cwd=dots.root, host=host)
         assert result.returncode == 0, result.stderr
         assert not destination.is_symlink() and not destination.exists()
-        assert (outside / "share/hello").is_dir()
+        assert outside.is_dir() and not list(outside.iterdir())
     finally:
         host.stop()
         shutil.rmtree(outside)

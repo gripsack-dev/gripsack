@@ -139,6 +139,8 @@ struct Turn<'g> {
     place: Place,
     from: Option<&'g Slot>,
     to: Option<&'g Slot>,
+    /// For a path that leaves: the one of the entered generation above it.
+    under: Option<Place>,
     capture: Option<Request>,
     /// What the switch may replace there, as the store holds it, when the
     /// destination shows it otherwise.
@@ -221,7 +223,21 @@ pub fn run<F: Fs, S: Spawn>(
             _ => (BTreeMap::new(), generation::Admissions::new(), None),
         };
     let origins = Origins::of(caps.fs, &layout.dir, from.into_iter().chain(Some(to)))?;
-    let from_joined = from.cloned().map(|from| origins.joined(from));
+    let released = from
+        .cloned()
+        .map(|from| super::stage::released(origins.joined(from), to));
+    for (destination, kept) in released.iter().flat_map(|(_, released)| released) {
+        let record = Record {
+            destination: destination.clone(),
+            object: kept.object,
+            perm: kept.perm,
+            generation: entering,
+            kind: Kind::Unrestored,
+            inside: Vec::new(),
+        };
+        write_record(caps.fs, &layout.displaced, &record)?;
+    }
+    let from_joined = released.map(|(from, _)| from);
     let to_joined = origins.joined(to.clone());
     let (from, to) = (from_joined.as_ref(), &to_joined);
     let interned = Interned::new(from.into_iter().chain(Some(to)));
@@ -237,6 +253,12 @@ pub fn run<F: Fs, S: Spawn>(
             place: Place::new(caps.home, &layout.path, destination, &served)?,
             from: from_slot,
             to: to_slot,
+            under: match to_slot {
+                Some(_) => None,
+                None => super::stage::over(to, destination)
+                    .map(|slot| super::stage::place(slot, caps.home, &layout.path))
+                    .transpose()?,
+            },
             capture: requests.remove(destination),
             kept: admissions
                 .get(destination)
@@ -251,7 +273,7 @@ pub fn run<F: Fs, S: Spawn>(
         layout,
         home: caps.state.home(),
         turns,
-        places: Places::new(),
+        places: Places::new(origins.leaving(to)),
         switch: Switch {
             entering,
             nonce,
@@ -353,7 +375,16 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             _ => (),
         }
         match *command {
-            Command::Observe(dest) => self.observe(dest),
+            Command::Observe(dest) => {
+                let event = self.observe(dest)?;
+                if let Event::Observed {
+                    live: Live::Absent, ..
+                } = event
+                {
+                    self.places.left(self.fs, self.turn(dest)?)?;
+                }
+                Ok(event)
+            }
             Command::Record(dest, kept) => self.record(dest, kept),
             Command::Report(dest, note) => self.note(dest, note),
             Command::Create(dest, fill) => self.create(dest, fill),
@@ -361,7 +392,11 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             Command::Withdraw(dest) => self.withdraw(dest),
             Command::Splice(dest, cut) => self.splice(dest, cut),
             Command::Revert(dest) => self.revert(dest),
-            Command::Discard(dest) => self.discard(dest),
+            Command::Discard(dest) => {
+                let event = self.discard(dest)?;
+                self.places.left(self.fs, self.turn(dest)?)?;
+                Ok(event)
+            }
             Command::Keep(dest) => self.keep(dest),
             Command::Sync => close::sync(self),
             Command::ForgetHooks => close::forget_hooks(self.fs, self.layout),
@@ -423,6 +458,19 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
 
     fn observe(&self, dest: DestId) -> io::Result<Event> {
         let turn = self.turn(dest)?;
+        if let Some(over) = &turn.under
+            && self.places.entered(self.fs, over)?
+        {
+            // Recovery, after the path above was entered.
+            return Ok(Event::Observed {
+                live: Live::Absent,
+                temporary: None,
+            });
+        }
+        if turn.to.is_some() {
+            let place = &turn.place;
+            self.places.vacate(self.fs, place, turn.destination())?;
+        }
         let Some((dir, bits)) = self.places.directory(self.fs, turn)? else {
             if let Some(request) = &turn.capture {
                 return Err(io::Error::other(format!(

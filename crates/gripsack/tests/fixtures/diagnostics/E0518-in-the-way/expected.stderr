@@ -1,0 +1,3 @@
+error[E0518]: `~/.config/plugin` is in the way of `~/.config/plugin/child`: what stood there before gripsack would return
+ |
+ = help: `grip apply --take-over` keeps that file in the state directory instead, and `grip status` lists it

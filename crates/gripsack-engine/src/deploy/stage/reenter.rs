@@ -5,13 +5,14 @@
 //! what stands there now, and not what stood there the last time.
 
 use super::super::generation::{Admission, Admissions, Displaced, Generation};
-use super::super::observe::Directories;
+use super::super::observe::{Bits, Directories, read_modeless};
 use super::super::origins::{Entering, Origins};
 use super::super::{DeployCaps, DeployError, Layout};
-use super::decide::{place, seen};
+use super::clear::Crossing;
+use super::decide::{Consent, place, seen};
 use super::observe_slot::keep;
 use crate::port::Fs;
-use gripsack_kernel::deploy::{self as kernel, Action, Entry, Held};
+use gripsack_kernel::deploy::{self as kernel, Action, Entry, Held, Live};
 
 /// The ledger and the consents of the switch from `from` back to `to`.
 ///
@@ -21,7 +22,7 @@ use gripsack_kernel::deploy::{self as kernel, Action, Entry, Held};
 ///
 /// # Errors
 ///
-/// What the port refuses.
+/// `E0518`; what the port refuses.
 pub(in crate::deploy) fn reentering<F: Fs, S>(
     caps: &DeployCaps<'_, F, S>,
     layout: &Layout<F::Dir>,
@@ -30,7 +31,19 @@ pub(in crate::deploy) fn reentering<F: Fs, S>(
 ) -> Result<Entering, DeployError> {
     let ledger = Origins::read(caps.fs, &layout.dir)?;
     let origins = Origins::of(caps.fs, &layout.dir, from)?;
+    let from = from.map(|from| origins.joined(from.clone()));
+    let from = from.as_ref();
     let dirs = Directories::new(true);
+    let cleared = Crossing {
+        fs: caps.fs,
+        dirs: &dirs,
+        home: caps.home,
+        state: &layout.path,
+        origins: &origins,
+        consent: &Consent::default(),
+        modeless: &read_modeless(caps.fs, &layout.dir)?,
+    }
+    .clear(from, to)?;
     let mut admissions = Admissions::new();
     let mut found = Vec::new();
     for slot in &to.slots {
@@ -38,7 +51,11 @@ pub(in crate::deploy) fn reentering<F: Fs, S>(
             continue;
         }
         let place = place(slot, caps.home, &layout.path)?;
-        let (live, bits) = seen(caps.fs, &dirs, &place, slot)?;
+        let (live, bits) = if cleared.is_empty(&slot.destination) {
+            (Live::Absent, Bits::Kept)
+        } else {
+            seen(caps.fs, &dirs, &place, slot)?
+        };
         let entry = Entry {
             origin: None,
             takeover: slot.displaced.map(Displaced::kernel),
@@ -60,7 +77,7 @@ pub(in crate::deploy) fn reentering<F: Fs, S>(
         }
         found.push((slot.destination.clone(), origin));
     }
-    let switching = origins.switching(from, found);
+    let switching = origins.switching(from, found, cleared.made);
     Ok(Entering {
         origins: (ledger.as_ref() != Some(&switching)).then_some(switching),
         admissions,

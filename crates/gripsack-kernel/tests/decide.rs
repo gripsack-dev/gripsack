@@ -378,29 +378,66 @@ fn permission_bits_are_the_masks() {
     assert_eq!(written(&copy(true), None), 0o600);
 }
 
+// claim: DEP-52
 #[test]
-fn whole_overlap_is_strict_case_folded_and_symmetric() {
-    use gripsack_kernel::deploy::whole_overlap;
-    let v = |s: &str| s.as_bytes().to_vec();
-    let w = [v("~/.config/plugin")];
-    let nested = [v("~/.config/plugin/main.py")];
-    let folded_nested = [v("~/.CONFIG/Plugin/sub/data.json")];
-    let sibling = [v("~/.config/plugin2/main.py")];
-    let exact = [v("~/.config/plugin")];
-    let empty: [Vec<u8>; 0] = [];
+fn paths_cross_above_and_below_with_case_folded() {
+    use gripsack_kernel::crossing::{crosses, needed};
+    let list = |paths: &[&str]| -> Vec<Vec<u8>> {
+        paths.iter().map(|path| path.as_bytes().to_vec()).collect()
+    };
+    let dests = list(&["~/.a", "~/.cfg/Plugin/x", "~/.cfg/plugin2"]);
+    assert_eq!(crosses(b"~/.cfg/plugin", &dests), Some(1));
+    assert_eq!(crosses(b"~/.CFG", &dests), Some(1));
+    assert_eq!(crosses(b"~/.cfg/plugin/x/y", &dests), Some(1));
+    // The same path, a sibling and a longer name do not cross.
+    assert_eq!(crosses(b"~/.a", &dests), None);
+    assert_eq!(crosses(b"~/.cfg/plugin3", &dests), None);
+    assert_eq!(crosses(b"~/.cfg/plug", &dests), None);
+    assert_eq!(crosses(b"~/.b", &[]), None);
+    assert!(needed(b"~/.cfg", &dests));
+    assert!(!needed(b"~/.cfg/plugin2", &dests));
+    assert!(!needed(b"~/.cfg/plugin/x", &dests));
+}
 
-    // Whole in A, nested in B -> true, symmetric.
-    assert!(whole_overlap(&w, &w, &empty, &nested));
-    assert!(whole_overlap(&empty, &nested, &w, &w));
-    // Case-folded match -> true, symmetric.
-    assert!(whole_overlap(&w, &w, &empty, &folded_nested));
-    assert!(whole_overlap(&empty, &folded_nested, &w, &w));
-    // Sibling prefix without `/` boundary -> false.
-    assert!(!whole_overlap(&w, &w, &empty, &sibling));
-    assert!(!whole_overlap(&empty, &sibling, &w, &w));
-    // Same destination (no child) -> false.
-    assert!(!whole_overlap(&w, &w, &empty, &exact));
-    assert!(!whole_overlap(&empty, &exact, &w, &w));
-    // Neither side has whole -> false.
-    assert!(!whole_overlap(&empty, &w, &empty, &nested));
+// claim: DEP-52
+#[test]
+fn a_leaving_path_clears_when_nothing_of_the_users_stays() {
+    use gripsack_kernel::crossing::{Clearance, clears};
+    let entry = |mode| Entry {
+        mode,
+        object: object(1),
+        exec: false,
+        private: false,
+        origin: None,
+        takeover: None,
+    };
+    let node = |n| Live::Node {
+        object: object(n),
+        perm: 0o644,
+    };
+    let ours = entry(Mode::Copy);
+    let mut had = entry(Mode::Copy);
+    had.origin = Some(Kept {
+        object: object(4),
+        perm: 0o640,
+    });
+    let own = node(1);
+    let edit = node(9);
+    for (from, live, consented, below, want) in [
+        (&ours, &own, false, false, Clearance::Clear),
+        (&ours, &Live::Absent, false, true, Clearance::Clear),
+        (&ours, &edit, false, false, Clearance::Blocked),
+        (&ours, &edit, true, false, Clearance::Blocked),
+        (&ours, &edit, true, true, Clearance::Aside),
+        (&had, &own, false, false, Clearance::Blocked),
+        (&had, &own, true, false, Clearance::Release),
+        (&had, &Live::Absent, true, true, Clearance::Release),
+        (&had, &edit, true, false, Clearance::Blocked),
+    ] {
+        assert!(clears(from, live, true, consented, below) == want);
+        // Another case may be another path or the same one.
+        assert!(clears(from, live, false, consented, below) == Clearance::Blocked);
+    }
+    let block = entry(Mode::Block);
+    assert!(clears(&block, &Live::Absent, true, false, false) == Clearance::Blocked);
 }

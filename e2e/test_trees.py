@@ -202,6 +202,7 @@ def test_a_path_tool_is_rolled_back_and_an_editable_one_is_not(sandbox):
     assert (says("taken"), says("live")) == ("one\n", "two\n")
 
 
+# claim: DEP-64
 # claim: CLI-14
 def test_whole_directory_link(sandbox):
     import json
@@ -298,36 +299,36 @@ def test_whole_directory_link(sandbox):
     dest.unlink()
     os.symlink(str(dots.state / "current/home/.config/app/plugin"), dest)
 
-    # 6. Cross-generation overlap refused both ways on `apply` and `rollback` (E0518).
+    # 6. One link becomes a destination inside it and back, in one `apply` or `rollback` (#946).
     dots.write("leaf.txt", "leaf\n")
-    nested_toml = '[tools]\n\n[files]\n"~/.config/app/plugin/child" = { link = "leaf.txt" }\n'
+    nested_toml = '[tools]\n\n[files]\n"~/.config/app/plugin/child" = { copy = "leaf.txt" }\n'
     dots.manifest(nested_toml)
-    bad_apply = grip("apply", cwd=dots.root)
-    assert bad_apply.returncode == 2 and "[E0518]" in bad_apply.stderr
-    assert dots.current() == 1
+    nested = grip("apply", cwd=dots.root)
+    assert nested.returncode == 0, nested.stderr
+    assert dots.current() == 3
+    assert not dest.is_symlink() and [p.name for p in dest.iterdir()] == ["child"]
+    whole_again = grip("rollback", "1", cwd=dots.root)
+    assert whole_again.returncode == 0, whole_again.stderr
+    assert dest.is_symlink() and (dest / "data.json").read_text() == "v1"
+    assert grip("rollback", "3", cwd=dots.root).returncode == 0
+    assert (dest / "child").read_text() == "leaf\n"
 
-    # Transition via intermediate empty gen 3 -> nested gen 4 -> overlap back to whole refuses with E0518.
+    # An edit stays where the link has to be only until the directory is taken over.
+    (dest / "child").write_text("edited\n")
+    dots.manifest(whole_toml)
+    for command in (("plan",), ("apply",), ("rollback", "1")):
+        refused = grip(*command, cwd=dots.root)
+        assert refused.returncode == 2 and "[E0518]" in refused.stderr, refused.stderr
+    assert dots.current() == 3 and (dest / "child").read_text() == "edited\n"
+    (dest / "child").write_text("leaf\n")
+
+    # A directory Gripsack made goes with the last file in it; the user's stays (#540).
+    (dots.home / ".config/app/mine").mkdir()
     dots.manifest("[tools]\n")
     assert grip("apply", cwd=dots.root).returncode == 0
-    assert dots.current() == 3
-    dots.manifest(nested_toml)
-    assert grip("apply", cwd=dots.root).returncode == 0
-    assert dots.current() == 4
-
-    dots.manifest(whole_toml)
-    bad_apply2 = grip("apply", cwd=dots.root)
-    assert bad_apply2.returncode == 2 and "[E0518]" in bad_apply2.stderr
-    assert dots.current() == 4
-
-    bad_rb1 = grip("rollback", "1", cwd=dots.root)
-    assert bad_rb1.returncode == 2 and "[E0518]" in bad_rb1.stderr
-    assert dots.current() == 4
-
-    assert grip("rollback", "3", cwd=dots.root).returncode == 0
+    assert not dest.exists() and (dots.home / ".config/app/mine").is_dir()
     assert grip("rollback", "1", cwd=dots.root).returncode == 0
-    bad_rb4 = grip("rollback", "4", cwd=dots.root)
-    assert bad_rb4.returncode == 2 and "[E0518]" in bad_rb4.stderr
-    assert dots.current() == 1
+    assert dest.is_symlink()
 
     # 7. Explicit `--take-over` of a real directory preserves visible original & archive through `gc`.
     dots.manifest(

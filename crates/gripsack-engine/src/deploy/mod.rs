@@ -57,6 +57,18 @@ pub struct DeployCaps<'a, F: Fs, S> {
     pub workspace: &'a Path,
 }
 
+/// Why a path does not make way (`E0518`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InTheWay {
+    /// Its origin would return; `--take-over` keeps that in the state
+    /// directory instead.
+    Origin,
+    /// A file of the user's, an edit, or a file that held a block.
+    Theirs,
+    /// The two may or may not be the same directory.
+    Spelling,
+}
+
 /// Why a deployment stopped. [`DeployError::code`] is the diagnostic's code.
 #[derive(Debug)]
 pub enum DeployError {
@@ -81,12 +93,12 @@ pub enum DeployError {
         target: String,
         why: &'static str,
     },
-    /// `E0518`: a whole-directory link in one generation overlaps destinations
-    /// inside it in the other (`#612`, `DEP-52`).
-    WholeOverlap {
-        whole: String,
-        nested: String,
-        from_whole: bool,
+    /// `E0518`: `path` stays where a directory above `destination`, or
+    /// `destination` itself, has to be (`DEP-52`).
+    Blocked {
+        path: String,
+        destination: String,
+        why: InTheWay,
     },
     /// `E0303`: a whole-directory source tree contains an absolute, escaping,
     /// unresolvable, or cyclic symlink (`#612`).
@@ -127,7 +139,7 @@ impl DeployError {
             Self::MissingObject { .. } => "E0508",
             Self::NoInterpreter { .. } => "E0513",
             Self::ExternalTarget { .. } => "E0516",
-            Self::WholeOverlap { .. } => "E0518",
+            Self::Blocked { .. } => "E0518",
             Self::UnsafeWholeTree { .. } => "E0303",
             Self::InvalidWholePath { .. } => "E0106",
             Self::Launcher { .. } => "E0214",
@@ -182,22 +194,17 @@ impl fmt::Display for DeployError {
                 target,
                 why,
             } => write!(f, "`{destination}` cannot be a link to `{target}`: {why}"),
-            Self::WholeOverlap {
-                whole,
-                nested,
-                from_whole,
+            Self::Blocked {
+                path,
+                destination,
+                why,
             } => {
-                if *from_whole {
-                    write!(
-                        f,
-                        "cannot replace whole-directory link `{whole}` directly with nested destination `{nested}`"
-                    )
-                } else {
-                    write!(
-                        f,
-                        "cannot replace nested destination `{nested}` directly with whole-directory link `{whole}`"
-                    )
-                }
+                write!(f, "`{path}` is in the way of `{destination}`: ")?;
+                f.write_str(match why {
+                    InTheWay::Origin => "what stood there before gripsack would return",
+                    InTheWay::Theirs => "what is there is not gripsack's to remove",
+                    InTheWay::Spelling => "they spell one directory with different case",
+                })
             }
             Self::UnsafeWholeTree { source, why } => {
                 write!(f, "whole-directory source `{source}` is unsafe: {why}")
@@ -541,7 +548,6 @@ pub fn rollback<F: Fs, S>(
         None => None,
     };
     let generation = read_generation(caps.fs, &layout.generations, target)?;
-    stage::check_whole_overlap(from.as_ref(), &generation)?;
     stage::present(caps.fs, caps.state, &generation, target)?;
     let entering = stage::reentering(caps, &layout, from.as_ref(), &generation)?;
     crate::state::upgrade_format(caps.fs, &layout.dir)?;

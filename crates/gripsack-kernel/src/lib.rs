@@ -34,6 +34,7 @@ pub mod adopt;
 pub mod capture;
 pub mod converge;
 pub mod cooldown;
+pub mod crossing;
 pub mod deploy;
 pub mod discover;
 pub mod env_admit;
