@@ -26,7 +26,7 @@ def test_absolute_destination_into_a_tool(sandbox):
         destination = outside / "share/hello/README"
         dots = Dots(sandbox)
         dots.manifest(f'[tools]\nhello = "url:{url}"\n\n[files]\n"{destination}" = {{ tool = "hello", path = "README" }}\n')
-        (dots.root / "gripsack.lock").write_text("version = 1\n" + HELLO.block(url))
+        (dots.root / "gripsack.lock").write_text("version = 2\n" + HELLO.block(url))
         result = run("apply", "--locked", cwd=dots.root, host=host)
         assert result.returncode == 0, result.stderr
 

@@ -6,8 +6,8 @@
 //! computed from the `Tool`, which has none of them.
 
 use crate::layers;
-use crate::model::{Bin, LaunchSpec, Libc, Manifest, Source, Tool, ValueAtom};
-use crate::names::{CommandName, Invalid, ToolName, hex};
+use crate::model::{Bin, Declaration, LaunchSpec, Libc, Manifest, Source, ValueAtom};
+use crate::names::{CommandName, Invalid, hex};
 use sha2::{Digest, Sha256};
 use std::fmt;
 
@@ -69,10 +69,10 @@ impl Frame {
     }
 }
 
-/// The spec digest of the tool `name` of `m`, whose declaration is `tool`:
-/// what it declares, and what the file's defaults and the environments that
+/// The spec digest of a declaration of `m`: what it declares, and what the file's defaults and the environments that
 /// contain it decide for it (`layers::stated_glibc`).
-pub fn digest(m: &Manifest, name: &ToolName, tool: &Tool) -> SpecDigest {
+pub fn digest(m: &Manifest, declaration: &Declaration<'_>) -> SpecDigest {
+    let (name, tool) = (declaration.name, &declaration.tool.value);
     let defaults = m.defaults();
     let mut frame = Frame(Vec::new());
     match &tool.source {
@@ -138,7 +138,7 @@ pub fn digest(m: &Manifest, name: &ToolName, tool: &Tool) -> SpecDigest {
         Libc::Musl => "musl",
         Libc::Gnu => "gnu",
     };
-    let stated = layers::stated_glibc(m, name).map(|glibc| glibc.version.to_string());
+    let stated = layers::stated_glibc(m, declaration).map(|glibc| glibc.version.to_string());
     match &tool.source {
         Source::Github { .. } if tool.asset.is_none() => {
             frame.field(1, libc);

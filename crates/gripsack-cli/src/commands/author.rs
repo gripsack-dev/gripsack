@@ -103,6 +103,7 @@ pub(super) fn add<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         host: caps.host,
         network: caps.network,
         state: &opened_state,
+        environment: env_name.as_ref(),
         downloads: DownloadPolicy {
             mirrors: &mirrors,
             limits: FetchLimits::default(),
@@ -187,6 +188,7 @@ pub(super) fn remove<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         host: caps.host,
         network: caps.network,
         state: &opened_state,
+        environment: None,
         downloads: DownloadPolicy {
             mirrors: &mirrors,
             limits: FetchLimits::default(),

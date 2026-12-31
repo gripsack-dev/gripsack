@@ -1341,7 +1341,7 @@ mod external {
         let text = format!("[files]\n\"{destination}\" = {{ symlink = \"{target}\" }}\n");
         let mut sources = Sources::new();
         let m = gripsack_manifest::read(sources.add("gripsack.toml", &text), &text).unwrap();
-        let lock_text = "version = 1\n";
+        let lock_text = "version = 2\n";
         let lock =
             gripsack_manifest::lock::read(sources.add("gripsack.lock", lock_text), lock_text)
                 .unwrap();
@@ -2081,7 +2081,7 @@ fn whole_link_lifecycle_and_overlap_refusal() {
     // Helper: plan from real gripsack.toml + workspace listing.
     let build_plan = |fs: &MemFs, toml: &str| {
         let m = gripsack_manifest::read(FileId(0), toml).unwrap();
-        let lock = gripsack_manifest::lock::read(FileId(1), "version = 1\n").unwrap();
+        let lock = gripsack_manifest::lock::read(FileId(1), "version = 2\n").unwrap();
         let listing = stage::listing(fs, ws, &m).unwrap();
         let hp = home_plan(&m, &lock, None, &listing).unwrap();
         stage::planned(fs, &hp, st_path, hm_path, ws)
@@ -2374,18 +2374,14 @@ inter = { path = "tool-fonts", bin = [] }
         )
     };
 
-    let ws_planned = plan_of(ws_toml, "version = 1\n").unwrap();
+    let ws_planned = plan_of(ws_toml, "version = 2\n").unwrap();
     let mut sources = gripsack_manifest::diag::Sources::new();
     let mf = sources.add("gripsack.toml", tool_toml);
     let m_tool = gripsack_manifest::read(mf, tool_toml).unwrap();
     let tool_name = gripsack_manifest::names::ToolName::new("inter").unwrap();
-    let spec = gripsack_manifest::spec::digest(
-        &m_tool,
-        &tool_name,
-        &m_tool.tool(&tool_name).unwrap().value,
-    );
+    let spec = support::env::spec_of(&m_tool, tool_name.as_str());
     let tool_lock = format!(
-        "version = 1\n\n[[tool]]\nname = \"inter\"\nsource = \"path:tool-fonts\"\nspec = \"{spec}\"\n\n[tool.linux-x86_64]\nbin = {{}}\n"
+        "version = 2\n\n[[pin]]\nname = \"inter\"\nsource = \"path:tool-fonts\"\nspec = \"{spec}\"\n\n[pin.linux-x86_64]\nbin = {{}}\n"
     );
     let tool_planned = plan_of(tool_toml, &tool_lock).unwrap();
 
@@ -2450,10 +2446,10 @@ PREFIXES = [{ tool = "fmt" }, { tool = "jdk", path = "lib" }]
     let manifest = gripsack_manifest::read(mf, toml).unwrap();
     let spec_of = |tool: &str| {
         let name = gripsack_manifest::names::ToolName::new(tool).unwrap();
-        gripsack_manifest::spec::digest(&manifest, &name, &manifest.tool(&name).unwrap().value)
+        support::env::spec_of(&manifest, name.as_str())
     };
     let lock_toml = format!(
-        "version = 1\n\n[[tool]]\nname = \"fmt\"\nsource = \"path:fmt\"\nspec = \"{}\"\n\n[tool.linux-x86_64]\nbin = {{}}\n\n[[tool]]\nname = \"jdk\"\nsource = \"path:jdk\"\nspec = \"{}\"\n\n[tool.linux-x86_64]\nbin = {{}}\n",
+        "version = 2\n\n[[pin]]\nname = \"fmt\"\nsource = \"path:fmt\"\nspec = \"{}\"\n\n[pin.linux-x86_64]\nbin = {{}}\n\n[[pin]]\nname = \"jdk\"\nsource = \"path:jdk\"\nspec = \"{}\"\n\n[pin.linux-x86_64]\nbin = {{}}\n",
         spec_of("fmt"),
         spec_of("jdk")
     );

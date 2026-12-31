@@ -44,7 +44,7 @@ extra = "url:{extra}"
 GREETING = "bonjour"
 """)
     blocks = lock if lock is not None else [EXTRA.block(extra), HELLO.block(hello)]
-    (directory / "gripsack.lock").write_text("version = 1\n" + "".join(blocks))
+    (directory / "gripsack.lock").write_text("version = 2\n" + "".join(blocks))
     return directory
 
 
@@ -203,13 +203,13 @@ def test_locked_refuses_before_anything_is_fetched(sandbox, host):
     # the command's output is all there is (docs/spec/cli.md, Rendering).
     assert result.stderr == ""
     assert api.joinpath("gripsack.lock").read_text() == (
-        "# gripsack.lock. Written by grip; do not edit.\nversion = 1\n"
+        "# gripsack.lock. Written by grip; do not edit.\nversion = 2\n"
         + EXTRA.block(host.url(EXTRA)) + HELLO.block(host.url(HELLO)))
     assert host.requests == ["/hello.tar"]
 
     # A settled lock passes `--locked`, also for an environment that needs only part of it.
     api.joinpath("gripsack.lock").write_text(
-        "version = 1\n" + EXTRA.block(host.url(EXTRA)) + HELLO.block(host.url(HELLO)))
+        "version = 2\n" + EXTRA.block(host.url(EXTRA)) + HELLO.block(host.url(HELLO)))
     assert run("--locked", "run", "--", "hello", cwd=api, host=host).stdout == "hello 1.2.3\n"
 
 
@@ -219,7 +219,7 @@ def test_pending_launch_rereads_both_files_after_taking_the_writer_lock(sandbox,
     manifest, lock = api / 'gripsack.toml', api / 'gripsack.lock'
     settled = lock.read_bytes()
     text = manifest.read_text()
-    lock.write_text('version = 1\n')
+    lock.write_text('version = 2\n')
     [writer] = (state(sandbox) / 'locks').glob('workspace-*')
     with writer.open('rb') as guard:
         fcntl.flock(guard, fcntl.LOCK_EX)
@@ -382,7 +382,7 @@ def test_launchers(sandbox, host):
     lock = run("lock", cwd=api, host=host, env=extra_env)
     assert lock.returncode == 0, lock.stderr
     lock_text = (api / "gripsack.lock").read_text()
-    assert "[tool.linux-x86_64.launch]" in lock_text
+    assert "[pin.linux-x86_64.launch]" in lock_text
     assert 'tsserver = [{ tool = "runtime", path = "bin/node" }' in lock_text
 
     # Launch via `grip run` with adversarial caller args and decoy PATH.

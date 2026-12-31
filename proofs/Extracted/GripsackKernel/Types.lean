@@ -54,7 +54,7 @@ inductive discover.Kind where
 | Home : discover.Kind
 
 /-- [gripsack_kernel::lock::Request]
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 33:0-40:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 50:0-57:1
     Visibility: public -/
 @[discriminant isize]
 inductive lock.Request where
@@ -63,7 +63,7 @@ inductive lock.Request where
 | Update : alloc.vec.Vec Std.U32 → lock.Request
 
 /-- [gripsack_kernel::lock::Action]
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 43:0-52:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 60:0-69:1
     Visibility: public -/
 @[discriminant isize]
 inductive lock.Action where

@@ -9,9 +9,8 @@ mod support;
 use gripsack_manifest::diag::{Code, Diagnostic, LockCode, Sources, WorkspaceCode};
 use gripsack_manifest::lock::{self, Lock};
 use gripsack_manifest::model::{EnvAtom, EnvExpr, Manifest, ValueAtom};
-use gripsack_manifest::names::{CommandName, EnvName, ToolName, VarName};
+use gripsack_manifest::names::{CommandName, EnvName, VarName};
 use gripsack_manifest::resolve::{HostFacts, ResolvedEnv, resolve};
-use gripsack_manifest::spec;
 use support::{covered, must_read};
 
 const DOTFILES: &str = r#"
@@ -34,18 +33,18 @@ CC = "gcc"
 /// A block as `grip lock` writes one for a download: `tree` is sixty-four
 /// times `digit`, and the commands are `bin`.
 fn block(m: &Manifest, name: &str, digit: char, bin: &str, more: &str) -> String {
-    let tool = m.tool(&ToolName::new(name).unwrap()).unwrap();
-    let spec = spec::digest(m, &ToolName::new(name).unwrap(), &tool.value);
+    let spec = support::digest(m, name);
     let tree: String = std::iter::repeat_n(digit, 64).collect();
     format!(
         r#"
-[[tool]]
+[[pin]]
 name = "{name}"
 source = "url:https://example.org/dist/{name}"
 spec = "{spec}"
-inferred = ["strip", "bin", "abi"]
 
-[tool.linux-x86_64]
+[pin.linux-x86_64]
+inferred = ["strip", "bin", "abi"]
+trust_grade = "mirror_tofu"
 url = "https://example.org/dist/{name}"
 sha256 = "c84d384f2a25cca2a8fde5eb61b0f81f728e5f778a232211b176ea80143877bc"
 tree = "{tree}"
@@ -56,7 +55,7 @@ bin = {bin}
 }
 
 fn lock_of(blocks: &[String]) -> Lock {
-    let text = format!("version = 1\n{}", blocks.concat());
+    let text = format!("version = 2\n{}", blocks.concat());
     let mut sources = Sources::new();
     lock::read(sources.add("gripsack.lock", text.as_str()), &text)
         .unwrap_or_else(|report| panic!("{text}\n{}", support::render(&text, &report)))
@@ -141,7 +140,10 @@ fn no_guessing() {
     assert_eq!(rg.tree.unwrap().to_string(), "c".repeat(64));
     assert_eq!(rg.path.as_str(), "rg");
     let ripgrep = &resolved.tools[1];
-    assert_eq!(Some(&ripgrep.locked), lock.tool(&ripgrep.name));
+    assert_eq!(
+        Some(&ripgrep.locked),
+        lock.pin(&ripgrep.name, ripgrep.locked.spec)
+    );
 
     // A tool the lock does not hold is an error at its declaration.
     let without = lock_of(&[block(&m, "jq", 'b', r#"{ jq = "jq" }"#, "")]);

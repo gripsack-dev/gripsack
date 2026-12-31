@@ -69,7 +69,7 @@ observe (ports) ──► facts ──► kernel decision ──► commands ─
 | Choose an asset | Asset names of a release | `select::select` | One index, or a refusal with candidates |
 | Choose a version | Tags with pre-release flags | `version::choose` | One index |
 | Read a tree | Entry paths and kinds | `tree::strip`, `tree::commands` | Strip count, command entries |
-| Complete or update a lock | Names and spec digests from manifest and lock | `lock::plan` | Keep, resolve, move or drop per tool |
+| Complete or update a lock | Pin keys (platform, name, spec digest) from manifest and lock | `lock::plan` | Keep, resolve, move or drop per pin |
 | Stage | Live object per destination | `deploy::decide` | Admit or refuse the apply |
 | Converge | Live object, result of each step | `converge::step` | Observe, create, exchange, withdraw, keep, restore, splice, sync, finish |
 | Compose an environment | The keys each layer claims: variables, hooks, home files, `[files]` entries, download mirrors, commands, URL parts | `overlay::resolve_overlay` | The winning claim per key, or a refusal |

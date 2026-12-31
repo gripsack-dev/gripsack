@@ -72,7 +72,7 @@ def test_pin_completion_permutations_and_settled_control(sandbox, github, monkey
         assert made.returncode == 0, made.stderr
         assert sent == order
         text = lock.read_bytes()
-        assert before.split(b'[[tool]]', 1)[1].rstrip() in text
+        assert before.split(b'[[pin]]', 1)[1].rstrip() in text
         assert [s.split()[1] for s in made.stderr.splitlines()] == names
         outcomes.append((text, made.stderr))
         requests = len(github.requests)

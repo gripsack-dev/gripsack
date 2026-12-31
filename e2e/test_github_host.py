@@ -44,9 +44,12 @@ def test_enterprise_release(sandbox, github):
     # The lock: the host, the asset's number, upstream's URL composed as for
     # github.com, and the same digests the bytes have anywhere.
     text = (api / "gripsack.lock").read_text()
-    [tool] = tomllib.loads(text)["tool"]
-    assert (tool["source"], tool["host"], tool["version"]) == ("github:acme/hello", ENTERPRISE, "v1.2.0")
+    [tool] = tomllib.loads(text)["pin"]
+    assert (tool["source"], tool["host"]) == ("github:acme/hello", ENTERPRISE)
     assert tool["linux-x86_64"] == {
+        "version": "v1.2.0",
+        "inferred": ["asset", "strip", "bin", "abi"],
+        "trust_grade": "upstream_digest",
         "url": release.download(ENTERPRISE),
         "asset_id": release.id,
         "sha256": release.sha256,

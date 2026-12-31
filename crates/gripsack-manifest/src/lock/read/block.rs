@@ -1,8 +1,8 @@
 //! Spec: docs/spec/lock.md
 //!
-//! One `[[tool]]` block being read, and the values taken from it.
+//! One `[[pin]]` block being read, and the values taken from it.
 
-use super::Reader;
+use super::{Format, Reader};
 use crate::diag::{Code, Diagnostic, LockCode, Span, Spanned};
 use crate::names::Invalid;
 use crate::syntax::{Node, Table, Value};
@@ -10,6 +10,7 @@ use crate::syntax::{Node, Table, Value};
 /// One block being read: its name for the messages, and where it is.
 pub(super) struct Block<'a> {
     pub(super) reader: &'a mut Reader,
+    pub(super) format: Format,
     pub(super) name: String,
     pub(super) span: Span,
 }
@@ -17,7 +18,8 @@ pub(super) struct Block<'a> {
 impl Block<'_> {
     pub(super) fn help(&self) -> String {
         format!(
-            "remove the `[[tool]]` block of `{}`, then run `grip lock`",
+            "remove the `[[{}]]` block of `{}`, then run `grip lock`",
+            self.format.array(),
             self.name
         )
     }

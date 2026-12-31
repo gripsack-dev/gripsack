@@ -49,7 +49,7 @@ pub fn choose(selector: &Selector, current: Option<&EnvName>) -> Option<EnvName>
 
 | Contribution | Key | Two layers have the key |
 |---|---|---|
-| Tools | Tool name | Cannot happen: tool names are unique in the file, so no layer replaces a tool. Two tools exposing one command is `E0215` |
+| Tools | Tool name | The later layer wins, as a whole declaration (`MACH-21`). Two tools exposing one command is `E0215` |
 | Variables | Variable name | The later layer wins |
 | Hooks | Hook name | The later layer wins |
 | Home files: `home/`, and `home.NAME/` for each layer, minus `[home] exclude` | Path under `~` | The later layer wins. The result is one merged home tree |
@@ -137,6 +137,7 @@ Workspace file sources are an exception: `check` reports each missing entry once
 | `MACH-17` | An `extends` graph is refused exactly when the environment reaches a cycle | lean | `Gripsack.Kernel.LayerDag.layer_dag_rejects_cycles` |
 | `MACH-18` | `layers::order` follows `extends` to any depth, and a layer two others share comes once, before both | test | `crates/gripsack-manifest/tests/layers.rs::extends_nests_to_any_depth`, `e2e/test_machines.py::nested_layers_and_removal` |
 | `MACH-19` | Removal and return work in every table; a removed destination goes with all below it, whatever its case | test | `crates/gripsack-manifest/tests/layers.rs::a_layer_removes_what_earlier_layers_gave_and_a_later_one_gives_it_back`, `crates/gripsack-manifest/tests/layers.rs::a_removed_destination_goes_with_all_below_it`, `e2e/test_machines.py::nested_layers_and_removal` |
+| `MACH-21` | A tool two layers declare is the later one's, and an environment without the later layer keeps the earlier one's | test | `crates/gripsack-manifest/tests/layers.rs::a_replaced_declaration_is_held_to_the_environments_that_use_it` |
 | `MACH-20` | A variable is what its layers make of it together: extensions nest outwards, and a value, an unset or a removal leaves nothing of what came before | test | `crates/gripsack-manifest/tests/layers.rs::layers_of_a_variable_compose` |
 | `OVR-1` | `overlay::resolve_overlay` is total over every claim slice | lean | `Gripsack.Kernel.Overlay.overlay_total` |
 | `OVR-2` | `overlay::resolve_overlay` is invariant under any permutation of its input claims and returns a canonical sorted overlay on `Ok` | lean | `Gripsack.Kernel.Overlay.overlay_order_independent` |

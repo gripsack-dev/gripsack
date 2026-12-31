@@ -3,9 +3,12 @@
 //! Whether the lock of the home workspace answers its file: `lock --check`'s
 //! question.
 
+use crate::render;
 use gripsack_engine::lock::driver::{self, Loaded, Request};
 use gripsack_kernel::lock::Action;
 use gripsack_manifest::diag::Report;
+use gripsack_manifest::lock::{LockedTool, Trust};
+use gripsack_manifest::names::ToolName;
 
 pub(super) fn lock_action_word(action: &Action) -> &'static str {
     match action {
@@ -35,6 +38,60 @@ pub(super) fn lock_summary(loaded: Option<&Result<Loaded, Report>>) -> LockSumma
         Ok(pending) if pending.is_empty() => LockSummary::Settled,
         Ok(pending) => LockSummary::Pending(pending),
     }
+}
+
+/// A pin of the home workspace's lock, for whoever reviews the lock.
+pub(super) struct Pin {
+    name: ToolName,
+    version: String,
+    trust: Option<Trust>,
+}
+
+pub(super) fn pins(loaded: Option<&Result<Loaded, Report>>) -> Vec<Pin> {
+    let Some(Ok(loaded)) = loaded else {
+        return Vec::new();
+    };
+    let pin = |tool: &LockedTool| Pin {
+        name: tool.name.clone(),
+        version: tool.version.clone(),
+        trust: tool.trust,
+    };
+    loaded.lock.tools.iter().map(pin).collect()
+}
+
+/// Who vouches for the pins: how many have each grade, and the names of those
+/// nobody but the first download vouches for. `None` when no pin has a grade.
+#[tauten::pure]
+pub(super) fn trust_line(pins: &[Pin]) -> Option<String> {
+    let of = |grade: Trust| pins.iter().filter(move |pin| pin.trust == Some(grade));
+    let counts: Vec<String> = Trust::ALL
+        .into_iter()
+        .map(|grade| (grade, of(grade).count()))
+        .filter(|(_, count)| *count != 0)
+        .map(|(grade, count)| format!("{count} {}", grade.as_str()))
+        .collect();
+    if counts.is_empty() {
+        return None;
+    }
+    let first: Vec<String> = of(Trust::MirrorTofu)
+        .map(|pin| format!("`{}`", pin.name))
+        .collect();
+    let named = match first.as_slice() {
+        [] => String::new(),
+        names => format!(" ({})", names.join(", ")),
+    };
+    Some(format!("Trust: {}{named}", counts.join(", ")))
+}
+
+#[tauten::pure]
+pub(super) fn pin_json(pin: &Pin) -> String {
+    let nullable = |text: Option<&str>| text.map_or_else(|| "null".to_owned(), render::quoted);
+    format!(
+        "{{\"name\":{},\"version\":{},\"trust_grade\":{}}}",
+        render::quoted(pin.name.as_str()),
+        nullable((!pin.version.is_empty()).then_some(pin.version.as_str())),
+        nullable(pin.trust.map(Trust::as_str)),
+    )
 }
 
 /// What the lock of the home workspace says, from an already-loaded pair (#864).

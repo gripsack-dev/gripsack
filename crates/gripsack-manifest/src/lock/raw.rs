@@ -1,6 +1,6 @@
 //! Spec: docs/spec/lock.md
 //!
-//! The lock as pieces of text: each `[[tool]]` block with the tables below
+//! The lock as pieces of text: each `[[pin]]` block with the tables below
 //! it, each unknown top-level table and each unknown top-level key, as
 //! written. The writer puts a piece back byte for byte, so what a newer
 //! `grip` added survives (`LOCK-7`, `LOCK-8`).
@@ -9,6 +9,7 @@
 //! where a statement ends, which takes strings, comments and brackets and
 //! nothing else of the grammar.
 
+use super::model::{RawBlock, Sibling};
 use crate::diag::FileId;
 use crate::syntax::{self, Value};
 
@@ -17,14 +18,14 @@ use crate::syntax::{self, Value};
 pub(super) struct Pieces {
     /// Top-level keys other than `version`.
     pub keys: Vec<String>,
-    /// One per `[[tool]]` header, in the order written.
-    pub tools: Vec<String>,
+    /// One per `[[pin]]` header, in the order written.
+    pub pins: Vec<String>,
     /// Every other table, one per header.
     pub foreign: Vec<String>,
-    /// Something of `tool` is written outside the `[[tool]]` blocks: as a
+    /// Something of `pin` is written outside the `[[pin]]` blocks: as a
     /// key, or as a table that does not follow its block. Such a file cannot
-    /// be cut into one piece per tool.
-    pub loose_tools: bool,
+    /// be cut into one piece per pin.
+    pub loose: bool,
 }
 
 struct Scan<'a> {
@@ -154,7 +155,7 @@ fn statements(text: &str) -> Vec<(Statement, usize, usize)> {
 }
 
 /// The first key a statement names, and whether it makes that key an array:
-/// `tool` and `true` for `[[tool]]`, `tool` and `false` for `[tool.linux-x86_64]`.
+/// `pin` and `true` for `[[pin]]`, `pin` and `false` for `[pin.linux-x86_64]`.
 /// Fast byte scanner for the standard bare-key cases; falls back to the TOML
 /// parser only for quoted keys.
 fn first_key(statement: &str) -> Option<(String, bool)> {
@@ -182,18 +183,19 @@ fn first_key(statement: &str) -> Option<(String, bool)> {
     }
     let key = rest.get(..end)?;
     let after = rest.get(end..)?.trim_start_matches([' ', '\t']);
-    // `[[tool.linux-x86_64.part]]` makes `part` an array, while `tool` itself is a table.
+    // `[[pin.linux-x86_64.part]]` makes `part` an array, while `pin` itself is a table.
     let is_array = array && after.starts_with("]]");
     Some((key.to_owned(), is_array))
 }
 
 enum Owner {
-    Tool,
+    Pin,
     Foreign,
 }
 
-/// Cuts `text`, which the TOML parser accepted, into its pieces.
-pub(super) fn split(text: &str) -> Pieces {
+/// Cuts `text`, which the TOML parser accepted, into its pieces; `array` is
+/// the name of the blocks, `pin`, or `tool` in a file of version 1.
+pub(super) fn split(text: &str, array: &str) -> Pieces {
     let mut pieces = Pieces::default();
     // The block being collected: whose it is and where it starts.
     let mut open: Option<(Owner, usize)> = None;
@@ -203,7 +205,7 @@ pub(super) fn split(text: &str) -> Pieces {
         };
         let piece = text.get(start..end).unwrap_or_default().trim_end();
         match owner {
-            Owner::Tool => pieces.tools.push(piece.to_owned()),
+            Owner::Pin => pieces.pins.push(piece.to_owned()),
             Owner::Foreign => pieces.foreign.push(piece.to_owned()),
         }
     };
@@ -214,7 +216,7 @@ pub(super) fn split(text: &str) -> Pieces {
                 let written = text.get(start..end).unwrap_or_default();
                 match first_key(written) {
                     Some((key, _)) if key == "version" => {}
-                    Some((key, _)) if key == "tool" => pieces.loose_tools = true,
+                    Some((key, _)) if key == array => pieces.loose = true,
                     Some(_) | None => pieces.keys.push(written.trim_end().to_owned()),
                 }
             }
@@ -222,11 +224,11 @@ pub(super) fn split(text: &str) -> Pieces {
                 let written = text.get(start..end).unwrap_or_default();
                 let key = first_key(written);
                 let owner = match (key, &open) {
-                    (Some((key, true)), _) if key == "tool" => Owner::Tool,
-                    // `[tool.linux-x86_64]` belongs to the block above it.
-                    (Some((key, false)), Some((Owner::Tool, _))) if key == "tool" => continue,
-                    (Some((key, _)), _) if key == "tool" => {
-                        pieces.loose_tools = true;
+                    (Some((key, true)), _) if key == array => Owner::Pin,
+                    // `[pin.linux-x86_64]` belongs to the block above it.
+                    (Some((key, false)), Some((Owner::Pin, _))) if key == array => continue,
+                    (Some((key, _)), _) if key == array => {
+                        pieces.loose = true;
                         Owner::Foreign
                     }
                     (Some(_) | None, _) => Owner::Foreign,
@@ -238,4 +240,54 @@ pub(super) fn split(text: &str) -> Pieces {
     }
     close(&mut pieces, open, text.len());
     pieces
+}
+
+/// The platform a table of a pin belongs to: the second key of its header.
+fn platform_of(header: &str) -> Option<String> {
+    let table = syntax::parse(FileId(0), header).ok()?;
+    let pin = table.into_entries().into_iter().next()?.value.value;
+    let table = match pin {
+        Value::Table(table) => table,
+        Value::Array(_)
+        | Value::String(_)
+        | Value::Integer(_)
+        | Value::Boolean(_)
+        | Value::Float
+        | Value::Datetime => return None,
+    };
+    Some(table.into_entries().into_iter().next()?.key.value)
+}
+
+/// The tables of one `[[pin]]` block that are not `own` platform's, those of
+/// one platform together, in the order written.
+pub(super) fn siblings(block: &str, own: &str) -> Vec<Sibling> {
+    let headers: Vec<(usize, Option<String>)> = statements(block)
+        .into_iter()
+        .filter(|(statement, _, _)| matches!(statement, Statement::Header))
+        .map(|(_, start, end)| {
+            (
+                start,
+                platform_of(block.get(start..end).unwrap_or_default()),
+            )
+        })
+        .collect();
+    let ends = headers.iter().skip(1).map(|(start, _)| *start);
+    let mut found: Vec<Sibling> = Vec::new();
+    for ((start, platform), end) in headers.iter().zip(ends.chain([block.len()])) {
+        let Some(platform) = platform.as_ref().filter(|platform| *platform != own) else {
+            continue;
+        };
+        let text = block.get(*start..end).unwrap_or_default().trim_end();
+        match found.iter_mut().find(|held| held.platform == *platform) {
+            Some(held) => {
+                held.raw.0.push_str("\n\n");
+                held.raw.0.push_str(text);
+            }
+            None => found.push(Sibling {
+                platform: platform.clone(),
+                raw: RawBlock(text.to_owned()),
+            }),
+        }
+    }
+    found
 }

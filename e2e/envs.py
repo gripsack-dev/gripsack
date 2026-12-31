@@ -69,13 +69,14 @@ class Tool:
     def block(self, url: str, *, sha256: str | None = None, bin: str | None = None) -> str:
         commands = bin if bin is not None else f'{{ {self.name} = "bin/{self.name}" }}'
         return f"""
-[[tool]]
+[[pin]]
 name = "{self.name}"
 source = "url:{url}"
 spec = "{spec_digest(url)}"
-inferred = ["strip", "bin", "abi"]
 
-[tool.linux-x86_64]
+[pin.linux-x86_64]
+inferred = ["strip", "bin", "abi"]
+trust_grade = "mirror_tofu"
 url = "{url}"
 sha256 = "{sha256 or self.sha256}"
 tree = "{self.tree}"

@@ -291,6 +291,8 @@ def bin_directory(sandbox: Path) -> Dots:
 
 def _bin_key_removed(dots: Dots) -> None:
     dots.manifest(BIN_DECLARED.replace('bin = "~/opt/bin"\n', ""))
+    # Whoever goes back to 1.x locks again: it refuses this lock (#943).
+    (dots.root / "gripsack.lock").unlink()
 
 
 def _bin_generation_kept(dots: Dots) -> None:
@@ -351,10 +353,10 @@ def _env_glibc_removed(dots: Dots) -> None:
 # #633: a tool made of parts. A 1.0.x manifest reader refuses a table `url`;
 # beside a string `url` it can read, its lock reader finds a `url:` block
 # without `url` and refuses it as incomplete (E0202), so it never fetches one
-# part as the tool (docs/spec/lock.md, "A tool made of parts"). The lock is the
-# writer's own layout: the bytes of the fixture
-# crates/gripsack-manifest/tests/fixtures/lock/ok/url-parts.lock, which LOCK-21
-# writes back unchanged (the e2e image holds no crate sources).
+# part as the tool (docs/spec/lock.md, "A tool made of parts"). The lock is
+# what grip 1.x wrote: the bytes of the fixture
+# crates/gripsack-manifest/tests/fixtures/lock/v1/url-parts.lock (the e2e image
+# holds no crate sources).
 PARTS_LOCK = """# gripsack.lock. Written by grip; do not edit.
 version = 1
 
@@ -428,9 +430,8 @@ def _recovered(dots: Dots) -> None:
 
 # #611: command launchers. A 1.0.x manifest reader refuses the launcher table
 # in `bin` (E0103) and changes nothing; with the launcher removed from the
-# manifest while `[tool.linux-x86_64.launch]` stays in the lock, 1.0.4 ignores
-# the unknown `launch` subtable and never invents a dummy `bin` entry
-# (docs/spec/lock.md, "Command launchers").
+# manifest, the lock it left is of version 2, which 1.0.4 refuses (E0201)
+# before it looks at a block (docs/spec/lock.md).
 LAUNCHER_DECLARED = (
     '[tools]\n'
     'runtime = { path = "tools/runtime", bin = [] }\n'
@@ -453,7 +454,7 @@ def command_launcher(sandbox: Path) -> Dots:
     result = grip("lock", cwd=dots.root)
     assert result.returncode == 0, result.stderr
     lock_text = (dots.root / "gripsack.lock").read_text()
-    assert "[tool.linux-x86_64.launch]" in lock_text
+    assert "[pin.linux-x86_64.launch]" in lock_text
     assert "bin = {}" in lock_text
     return dots
 
@@ -594,6 +595,7 @@ CASES = (
         Step(("apply", "--yes"), exit=2, code="E0102"),
         Step(("gc",), exit=2, code="E0102"),
         Step(("status",), before=_bin_key_removed),
+        Step(("lock",), changes=True),
         Step(("plan", "--check")),
         Step(("doctor",)),
         Step(("gc",), changes=True, after=_bin_generation_kept),
@@ -634,10 +636,9 @@ CASES = (
         Step(("check",), exit=2, code="E0103"),
         Step(("plan",), exit=2, code="E0103"),
         Step(("apply", "--yes"), exit=2, code="E0103"),
-        # With the launcher removed from the manifest, 1.0.4 reads the lock
-        # containing `[tool.linux-x86_64.launch]` without E0202 and without
-        # inventing a dummy command.
-        Step(("check",), before=_launcher_manifest_without_recipe),
+        # With the launcher removed from the manifest, the lock is still of a
+        # version 1.0.4 does not read.
+        Step(("check",), exit=2, code="E0201", before=_launcher_manifest_without_recipe),
     )),
     Case("whole-slot-current", 736, whole_slot_current, tuple(
         Step(args, exit=2, code="E0502") for args in EVERY_WHOLE_COMMAND

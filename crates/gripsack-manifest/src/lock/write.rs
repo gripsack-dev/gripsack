@@ -6,11 +6,11 @@
 //! written from those bytes (`LOCK-7`, `LOCK-8`).
 
 use super::model::{
-    Lock, LockedLaunch, LockedLaunchArg, LockedTool, PLATFORM, Package, Part, Platform,
+    Lock, LockedLaunch, LockedLaunchArg, LockedTool, PLATFORM, Package, Part, Platform, RawBlock,
 };
 use crate::model::Source;
 
-const HEADER: &str = "# gripsack.lock. Written by grip; do not edit.\nversion = 1\n";
+const HEADER: &str = "# gripsack.lock. Written by grip; do not edit.\nversion = 2\n";
 
 /// The text of `lock`: the header, the unknown top-level keys, the tools by
 /// name, then the unknown tables, each piece after one blank line.
@@ -20,7 +20,7 @@ pub fn write(lock: &Lock) -> String {
         line(&mut out, key.as_str());
     }
     let mut tools: Vec<&LockedTool> = lock.tools.iter().collect();
-    tools.sort_by(|a, b| a.name.cmp(&b.name));
+    tools.sort_by(|a, b| (&a.name, a.spec).cmp(&(&b.name, b.spec)));
     for tool in tools {
         out.push('\n');
         match &tool.raw {
@@ -98,7 +98,7 @@ pub(super) fn source(tool: &LockedTool) -> String {
 }
 
 fn block(out: &mut String, tool: &LockedTool) {
-    line(out, "[[tool]]");
+    line(out, "[[pin]]");
     entry(out, "name", &quoted(tool.name.as_str()));
     entry(out, "source", &quoted(&source(tool)));
     if let Source::Github {
@@ -108,6 +108,12 @@ fn block(out: &mut String, tool: &LockedTool) {
         entry(out, "host", &quoted(host.as_str()));
     }
     entry(out, "spec", &quoted(&tool.spec.to_string()));
+    if !tool.channels.is_empty() {
+        let channels = strings(tool.channels.iter().map(|channel| channel.as_str()));
+        entry(out, "channels", &channels);
+    }
+    out.push('\n');
+    line(out, &format!("[pin.{PLATFORM}]"));
     match &tool.source {
         Source::Git { .. } => entry(out, "rev", &quoted(&tool.version)),
         Source::Github { .. } | Source::Conda { .. } => {
@@ -123,14 +129,15 @@ fn block(out: &mut String, tool: &LockedTool) {
         let facts = strings(tool.inferred.iter().map(|fact| fact.as_str()));
         entry(out, "inferred", &facts);
     }
-    if !tool.channels.is_empty() {
-        let channels = strings(tool.channels.iter().map(|channel| channel.as_str()));
-        entry(out, "channels", &channels);
+    if let Some(trust) = tool.trust {
+        entry(out, "trust_grade", &quoted(trust.as_str()));
     }
-    out.push('\n');
-    line(out, &format!("[tool.{PLATFORM}]"));
     let conda = matches!(tool.source, Source::Conda { .. });
     platform(out, &tool.platform, conda);
+    for RawBlock(sibling) in tool.siblings.iter().map(|sibling| &sibling.raw) {
+        out.push('\n');
+        line(out, sibling);
+    }
 }
 
 /// `solved`: the tool is a Conda solve, whose packages are always listed.
@@ -176,7 +183,7 @@ fn platform(out: &mut String, platform: &Platform, solved: bool) {
     }
     if !platform.launch.is_empty() {
         out.push('\n');
-        line(out, &format!("[tool.{PLATFORM}.launch]"));
+        line(out, &format!("[pin.{PLATFORM}.launch]"));
         for (command, spec) in &platform.launch {
             entry(out, &key(command.as_str()), &launcher(spec));
         }
@@ -186,7 +193,7 @@ fn platform(out: &mut String, platform: &Platform, solved: bool) {
     parts.sort_by(|a, b| a.path.cmp(&b.path));
     for part in parts {
         out.push('\n');
-        line(out, &format!("[[tool.{PLATFORM}.part]]"));
+        line(out, &format!("[[pin.{PLATFORM}.part]]"));
         entry(out, "path", &quoted(part.path.as_str()));
         entry(out, "url", &quoted(part.url.as_str()));
         entry(out, "sha256", &quoted(&part.sha256.to_string()));

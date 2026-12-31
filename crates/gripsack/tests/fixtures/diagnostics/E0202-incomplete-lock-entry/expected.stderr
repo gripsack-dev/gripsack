@@ -1,79 +1,79 @@
-error[E0202]: a `[[tool]]` block has no `name`
+error[E0202]: a `[[pin]]` block has no `name`
  --> gripsack.lock:3:1
   |
-3 | [[tool]]
-  | ^^^^^^^^
+3 | [[pin]]
+  | ^^^^^^^
   |
   = help: remove the block, then run `grip lock`
 
-error[E0202]: the lock entry of `bat` has no `[tool.linux-x86_64]`
+error[E0202]: the lock entry of `bat` has no `[pin.linux-x86_64]`
  --> gripsack.lock:6:1
   |
-6 | [[tool]]
-  | ^^^^^^^^
+6 | [[pin]]
+  | ^^^^^^^
   |
-  = help: remove the `[[tool]]` block of `bat`, then run `grip lock`
+  = help: remove the `[[pin]]` block of `bat`, then run `grip lock`
 
 error[E0202]: the lock entry of `fd` has no `url`
-  --> gripsack.lock:12:1
+  --> gripsack.lock:11:1
    |
-12 | [[tool]]
-   | ^^^^^^^^
+11 | [[pin]]
+   | ^^^^^^^
    |
-   = help: remove the `[[tool]]` block of `fd`, then run `grip lock`
+   = help: remove the `[[pin]]` block of `fd`, then run `grip lock`
 
 error[E0202]: the lock entry of `fd` has no `strip`
-  --> gripsack.lock:12:1
+  --> gripsack.lock:11:1
    |
-12 | [[tool]]
-   | ^^^^^^^^
+11 | [[pin]]
+   | ^^^^^^^
    |
-   = help: remove the `[[tool]]` block of `fd`, then run `grip lock`
+   = help: remove the `[[pin]]` block of `fd`, then run `grip lock`
 
 error[E0202]: the lock entry of `fd` has no `bin`
-  --> gripsack.lock:12:1
+  --> gripsack.lock:11:1
    |
-12 | [[tool]]
-   | ^^^^^^^^
+11 | [[pin]]
+   | ^^^^^^^
    |
-   = help: remove the `[[tool]]` block of `fd`, then run `grip lock`
+   = help: remove the `[[pin]]` block of `fd`, then run `grip lock`
 
 error[E0202]: the lock entry of `fzf` has no `rev`
   --> gripsack.lock:23:1
    |
-23 | [[tool]]
-   | ^^^^^^^^
+23 | [[pin]]
+   | ^^^^^^^
    |
-   = help: remove the `[[tool]]` block of `fzf`, then run `grip lock`
+   = help: remove the `[[pin]]` block of `fzf`, then run `grip lock`
 
 error[E0202]: the lock entry of `fzf` has no `tree`
   --> gripsack.lock:23:1
    |
-23 | [[tool]]
-   | ^^^^^^^^
+23 | [[pin]]
+   | ^^^^^^^
    |
-   = help: remove the `[[tool]]` block of `fzf`, then run `grip lock`
+   = help: remove the `[[pin]]` block of `fzf`, then run `grip lock`
 
 error[E0202]: the lock entry of `internal` has no `asset_id`
-  --> gripsack.lock:32:1
+  --> gripsack.lock:33:1
    |
-32 | [[tool]]
-   | ^^^^^^^^
+33 | [[pin]]
+   | ^^^^^^^
    |
-   = help: remove the `[[tool]]` block of `internal`, then run `grip lock`
+   = help: remove the `[[pin]]` block of `internal`, then run `grip lock`
 
 error[E0202]: the lock entry of `python` has no `packages`
-  --> gripsack.lock:46:1
+  --> gripsack.lock:48:1
    |
-46 | [[tool]]
-   | ^^^^^^^^
+48 | [[pin]]
+   | ^^^^^^^
    |
-   = help: remove the `[[tool]]` block of `python`, then run `grip lock`
+   = help: remove the `[[pin]]` block of `python`, then run `grip lock`
 
 error[E0202]: the lock entry of `scripts` says `strip` was inferred and has no `strip`
-  --> gripsack.lock:59:13
+  --> gripsack.lock:64:13
    |
-59 | inferred = ["strip"]
+64 | inferred = ["strip"]
    |             ^^^^^^^
    |
-   = help: remove the `[[tool]]` block of `scripts`, then run `grip lock`
+   = help: remove the `[[pin]]` block of `scripts`, then run `grip lock`

@@ -15,7 +15,7 @@ use crate::store::{StoreError, object};
 use crate::workspace::Workspace;
 use gripsack_kernel::lock as plan;
 use gripsack_manifest::diag::{Code, Diagnostic, FetchCode, LockCode};
-use gripsack_manifest::lock::{self as lockfile, LockedTool};
+use gripsack_manifest::lock::{self as lockfile, LockedTool, Sibling, Trust};
 use gripsack_manifest::model::{self, Source};
 use gripsack_manifest::names::{HttpsUrl, RelPath};
 use std::path::Path;
@@ -28,6 +28,8 @@ pub(super) struct Job<'a, F: Fs, N, S, P, L> {
     pub(super) ws: &'a Workspace<F::Dir>,
     pub(super) declared: Declared<'a>,
     pub(super) previous_packages: &'a [lockfile::Package],
+    /// What the lock keeps of the pin for other platforms.
+    pub(super) siblings: Vec<Sibling>,
 }
 
 pub(super) type Listing = Result<Vec<Release>, ListError>;
@@ -59,6 +61,7 @@ pub(super) struct PreparedPin<D> {
     pub(super) detail: String,
     pub(super) alternatives: Option<Vec<String>>,
     pub(super) held: Option<Held>,
+    pub(super) trust: Trust,
 }
 
 type TimedPin<D> = (
@@ -257,10 +260,12 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             let platform = self.declared.platform(Some(pin.url), pin.asset_id, &done);
             let mut line = self.declared.line(&pin.version, pin.detail, &done.bin);
             line.held = pin.held;
+            line.trust = Some(pin.trust);
             (
                 self.declared.locked(
                     pin.version,
                     self.declared.inferred(pin.alternatives.is_some()),
+                    Some(pin.trust),
                     platform,
                 ),
                 line,

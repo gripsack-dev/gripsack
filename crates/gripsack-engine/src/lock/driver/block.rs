@@ -6,10 +6,10 @@ use super::report::{Line, PackageChanges};
 use crate::lock::infer::{Commands, Needs};
 use crate::store;
 use gripsack_manifest::diag::{Code, Diagnostic, Spanned};
-use gripsack_manifest::lock::{self as lockfile, Fact, LockedTool, Platform};
+use gripsack_manifest::lock::{self as lockfile, Fact, LockedTool, Platform, Trust};
 use gripsack_manifest::model::{self, Manifest, Tool};
 use gripsack_manifest::names::{self, CommandName, HttpsUrl, ToolName, Version};
-use gripsack_manifest::spec;
+use gripsack_manifest::spec::SpecDigest;
 
 /// A tool as the file declares it: what every refusal names and what its
 /// lock block is written from.
@@ -18,6 +18,9 @@ pub(super) struct Declared<'a> {
     pub(super) manifest: &'a Manifest,
     pub(super) name: &'a ToolName,
     pub(super) tool: &'a Spanned<Tool>,
+    pub(super) spec: SpecDigest,
+    /// The environment in use has the tool, so it has to run on this machine.
+    pub(super) in_use: bool,
 }
 
 /// A tree that was published.
@@ -38,17 +41,20 @@ impl Declared<'_> {
         &self,
         version: String,
         inferred: Vec<Fact>,
+        trust: Option<Trust>,
         platform: Platform,
     ) -> LockedTool {
         LockedTool {
             name: self.name.clone(),
             source: self.tool.value.source.clone(),
             requirement: self.tool.value.version.clone(),
-            spec: spec::digest(self.manifest, self.name, &self.tool.value),
+            spec: self.spec,
             version,
             inferred,
+            trust,
             channels: Vec::new(),
             platform,
+            siblings: Vec::new(),
             raw: None,
         }
     }
@@ -123,6 +129,7 @@ impl Declared<'_> {
             packages: PackageChanges::default(),
             parts: Vec::new(),
             held: None,
+            trust: None,
             warnings: Vec::new(),
         }
     }

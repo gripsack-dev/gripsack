@@ -741,7 +741,6 @@ fn launcher_pins_its_inputs() {
     use gripsack_manifest::model::Source;
     use gripsack_manifest::names::{CommandName, HttpsUrl, RelPath, ToolName};
     use gripsack_manifest::resolve::{HostFacts, resolve};
-    use gripsack_manifest::spec;
     use std::collections::BTreeMap;
 
     let fs = MemFs::new();
@@ -840,11 +839,7 @@ python = { url = "https://example.org/py.tar.gz", bin = [{ py = { run = [{ path 
                     name: py_name.clone(),
                     source: Source::Url(HttpsUrl::new("https://example.org/py.tar.gz").unwrap()),
                     requirement: None,
-                    spec: spec::digest(
-                        &manifest,
-                        &py_name,
-                        &manifest.tool(&py_name).unwrap().value,
-                    ),
+                    spec: support::env::spec_of(&manifest, py_name.as_str()),
                     version: String::new(),
                     inferred: Vec::new(),
                     channels: Vec::new(),
@@ -856,17 +851,15 @@ python = { url = "https://example.org/py.tar.gz", bin = [{ py = { run = [{ path 
                         launch: py_launch,
                         ..Platform::default()
                     },
+                    trust: Some(gripsack_manifest::lock::Trust::MirrorTofu),
+                    siblings: Vec::new(),
                     raw: None,
                 },
                 LockedTool {
                     name: rt_name.clone(),
                     source: Source::Url(HttpsUrl::new("https://example.org/rt.tar.gz").unwrap()),
                     requirement: None,
-                    spec: spec::digest(
-                        &manifest,
-                        &rt_name,
-                        &manifest.tool(&rt_name).unwrap().value,
-                    ),
+                    spec: support::env::spec_of(&manifest, rt_name.as_str()),
                     version: String::new(),
                     inferred: Vec::new(),
                     channels: Vec::new(),
@@ -877,17 +870,15 @@ python = { url = "https://example.org/py.tar.gz", bin = [{ py = { run = [{ path 
                         strip: Some(0),
                         ..Platform::default()
                     },
+                    trust: Some(gripsack_manifest::lock::Trust::MirrorTofu),
+                    siblings: Vec::new(),
                     raw: None,
                 },
                 LockedTool {
                     name: srv_name.clone(),
                     source: Source::Url(HttpsUrl::new("https://example.org/srv.tar.gz").unwrap()),
                     requirement: None,
-                    spec: spec::digest(
-                        &manifest,
-                        &srv_name,
-                        &manifest.tool(&srv_name).unwrap().value,
-                    ),
+                    spec: support::env::spec_of(&manifest, srv_name.as_str()),
                     version: String::new(),
                     inferred: Vec::new(),
                     channels: Vec::new(),
@@ -899,6 +890,8 @@ python = { url = "https://example.org/py.tar.gz", bin = [{ py = { run = [{ path 
                         launch: srv_launch,
                         ..Platform::default()
                     },
+                    trust: Some(gripsack_manifest::lock::Trust::MirrorTofu),
+                    siblings: Vec::new(),
                     raw: None,
                 },
             ],

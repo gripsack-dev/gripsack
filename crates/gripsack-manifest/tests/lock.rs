@@ -11,7 +11,7 @@ mod support;
 use gripsack_manifest::diag::{Code, FileCode, LockCode, Report, Sources};
 use gripsack_manifest::lock::{
     self, Fact, Lock, LockedLaunch, LockedLaunchArg, LockedLaunchProgram, LockedTool, Package,
-    Platform, Stale,
+    Platform, Trust,
 };
 use gripsack_manifest::model::Source;
 use gripsack_manifest::names::{
@@ -73,6 +73,14 @@ fn resolved_again(mut lock: Lock) -> Lock {
     lock
 }
 
+/// The one pin of `name`.
+fn the<'a>(lock: &'a Lock, name: &str) -> &'a LockedTool {
+    let mut found = lock.tools.iter().filter(|tool| tool.name.as_str() == name);
+    let tool = found.next().unwrap();
+    assert!(found.next().is_none());
+    tool
+}
+
 fn sha256(rng: &mut Rng) -> Sha256 {
     let mut bytes = [0u8; 32];
     for chunk in bytes.chunks_mut(8) {
@@ -85,7 +93,7 @@ fn sha256(rng: &mut Rng) -> Sha256 {
 /// library is called.
 fn text(rng: &mut Rng) -> String {
     const PIECES: [&str; 14] = [
-        "1.2.3", "v", "\"", "\\", "\n", "\t", "\u{1}", "\u{7f}", "é", "'", "#", " = ", "[[tool]]",
+        "1.2.3", "v", "\"", "\\", "\n", "\t", "\u{1}", "\u{7f}", "é", "'", "#", " = ", "[[pin]]",
         "\u{85}",
     ];
     (0..rng.below(4) + 1).map(|_| *rng.pick(&PIECES)).collect()
@@ -131,7 +139,8 @@ fn generated(rng: &mut Rng) -> Lock {
     let mut tools = Vec::new();
     for _ in 0..rng.below(6) {
         let name = format!("tool-{}", rng.below(40));
-        if !names.insert(name.clone()) {
+        // One name may have several specs.
+        if !names.insert(name.clone()) && rng.chance(2) {
             continue;
         }
         let kind = rng.below(6);
@@ -189,12 +198,14 @@ fn generated(rng: &mut Rng) -> Lock {
             spec: SpecDigest::new(&format!("{:016x}", rng.next())).unwrap(),
             version,
             inferred: Fact::ALL.into_iter().filter(|_| rng.chance(2)).collect(),
+            trust: (kind != 5).then(|| *rng.pick(&Trust::ALL)),
             channels: if kind == 2 && rng.chance(2) {
                 vec![Channel::new("conda-forge").unwrap()]
             } else {
                 Vec::new()
             },
             platform,
+            siblings: Vec::new(),
             raw: None,
         });
     }
@@ -224,7 +235,7 @@ fn write_is_canonical() {
             "write(read(write(l))) = write(l)"
         );
         let mut sorted = lock.tools.clone();
-        sorted.sort_by(|a, b| a.name.cmp(&b.name));
+        sorted.sort_by(|a, b| (&a.name, a.spec).cmp(&(&b.name, b.spec)));
         let again = resolved_again(back);
         assert_eq!(again.tools, sorted, "the data survives:\n{written}");
         assert_eq!(lock::write(&again), written);
@@ -255,7 +266,7 @@ fn nothing_of_the_machine_can_enter() {
     // an empty lock is the same text everywhere.
     assert_eq!(
         lock::write(&Lock::default()),
-        "# gripsack.lock. Written by grip; do not edit.\nversion = 1\n"
+        "# gripsack.lock. Written by grip; do not edit.\nversion = 2\n"
     );
     assert_eq!(must_read(&lock::write(&Lock::default())), Lock::default());
 }
@@ -282,12 +293,12 @@ fn unknown_survives() {
     assert_eq!(written, text);
     for kept in [
         "generator = \"grip 1.3.0\"",
-        "features = [\n  [\"attestations\", 2],\n  \"[[tool]]\",\n]",
+        "features = [\n  [\"attestations\", 2],\n  \"[[pin]]\",\n]",
         "license = \"MIT OR Unlicense\"",
         "\"attestation\"]",
-        "attestation = \"\"\"\n[[tool]]\nnot a header # nor a comment\n\"\"\"",
-        "[tool.darwin-arm64]",
-        "[[tool.linux-x86_64.mirrors-seen]]\nat = 2026-12-04T10:00:00Z",
+        "attestation = \"\"\"\n[[pin]]\nnot a header # nor a comment\n\"\"\"",
+        "[pin.darwin-arm64]",
+        "[[pin.linux-x86_64.mirrors-seen]]\nat = 2026-12-04T10:00:00Z",
         "[provenance]\npolicy = \"slsa-3\"",
         "[provenance.signers]\nripgrep = [\"BurntSushi\"]",
         "[[advisory]]\nid = \"GHSA-0000\"",
@@ -305,7 +316,10 @@ fn unknown_survives() {
     let back = must_read(&written);
     assert_eq!(back.keys, lock.keys);
     assert_eq!(back.foreign, lock.foreign);
-    assert_eq!(back.tool(&ripgrep.name).unwrap().raw, ripgrep.raw);
+    assert_eq!(
+        back.pin(&ripgrep.name, ripgrep.spec).unwrap().raw,
+        ripgrep.raw
+    );
 }
 
 #[test]
@@ -315,9 +329,9 @@ fn a_kept_tool_keeps_its_bytes() {
     let text = fixture("rfc-example.lock");
     let mut lock = must_read(&text);
     let block = |text: &str, name: &str| -> String {
-        let start = text.find(&format!("[[tool]]\nname = \"{name}\"")).unwrap();
+        let start = text.find(&format!("[[pin]]\nname = \"{name}\"")).unwrap();
         let rest = &text[start..];
-        let end = rest[1..].find("[[tool]]").map_or(rest.len(), |at| at + 1);
+        let end = rest[1..].find("[[pin]]").map_or(rest.len(), |at| at + 1);
         rest[..end].trim_end().to_owned()
     };
     let nvim = lock
@@ -392,16 +406,16 @@ fn the_rfc_example_reads() {
     assert_eq!(python.platform.bin.len(), 2);
 
     let every = must_read(&fixture("every-source.lock"));
-    let internal = every.tool(&ToolName::new("internal").unwrap()).unwrap();
+    let internal = the(&every, "internal");
     assert!(
         matches!(&internal.source, Source::Github { host: Some(host), .. }
         if host.as_str() == "ghe.corp.example")
     );
     assert_eq!(internal.platform.asset_id, Some(4711));
-    let fzf = every.tool(&ToolName::new("fzf").unwrap()).unwrap();
+    let fzf = the(&every, "fzf");
     assert_eq!(fzf.version.len(), 40, "a `git:` tool is pinned by `rev`");
     assert_eq!(fzf.requirement.as_ref().unwrap().as_str(), "v0.56");
-    let jq = every.tool(&ToolName::new("jq").unwrap()).unwrap();
+    let jq = the(&every, "jq");
     assert_eq!(jq.version, "");
 }
 
@@ -452,16 +466,16 @@ fn refusals() {
 fn another_version_is_one_message() {
     // Nothing below the version is looked at: the blocks of a later format
     // are not this reader's to judge.
-    let text = "version = 2\n\n[[tool]]\nname = 7\n";
+    let text = "version = 3\n\n[[pin]]\nname = 7\n";
     let report = read(text).unwrap_err();
     let codes: Vec<Code> = report.diagnostics().iter().map(|d| d.code).collect();
     assert_eq!(codes, [Code::Lock(LockCode::UnsupportedLockVersion)]);
     assert_eq!(
         support::covered(text, report.diagnostics()[0].primary.unwrap()),
-        "2"
+        "3"
     );
 
-    let report = read("version = 1\ntool = [\n").unwrap_err();
+    let report = read("version = 2\npin = [\n").unwrap_err();
     assert_eq!(
         report.diagnostics()[0].code,
         Code::File(FileCode::TomlSyntax)
@@ -472,30 +486,16 @@ fn manifest(text: &str) -> gripsack_manifest::model::Manifest {
     support::must_read(text)
 }
 
-/// A lock that answers `manifest`: one entry per declared tool.
-fn lock_for(manifest: &gripsack_manifest::model::Manifest) -> Lock {
-    let tools = lock::declared(manifest)
+/// The declarations of `manifest`, one row for each pin the lock needs.
+fn declared(manifest: &gripsack_manifest::model::Manifest) -> Vec<(String, SpecDigest)> {
+    lock::declared(manifest)
         .into_iter()
-        .map(|(name, spec)| LockedTool {
-            name: name.clone(),
-            source: Source::Path(RelPath::new("tools").unwrap()),
-            requirement: None,
-            spec,
-            version: String::new(),
-            inferred: Vec::new(),
-            channels: Vec::new(),
-            platform: Platform::default(),
-            raw: None,
-        })
-        .collect();
-    Lock {
-        tools,
-        ..Lock::default()
-    }
+        .map(|(name, spec)| (name.to_string(), spec))
+        .collect()
 }
 
 #[test]
-fn staleness_is_by_name_and_spec() {
+fn a_pin_answers_a_name_with_a_spec() {
     const FILE: &str = r#"
 [tools]
 ripgrep = "github:BurntSushi/ripgrep@14"
@@ -504,16 +504,9 @@ fd = "github:sharkdp/fd"
 [environments.cpp.tools]
 cmake = "conda:cmake"
 "#;
-    let before = manifest(FILE);
-    let lock = must_read(&lock::write(&lock_for(&before)));
-    let names = |stale: Vec<(&ToolName, Stale)>| -> Vec<(String, Stale)> {
-        stale
-            .into_iter()
-            .map(|(name, why)| (name.to_string(), why))
-            .collect()
-    };
-    assert_eq!(lock::stale(&before, &lock), [], "settled");
-    assert_eq!(lock::locked(&lock), lock::declared(&before));
+    let before = declared(&manifest(FILE));
+    let names: Vec<&str> = before.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["cmake", "fd", "ripgrep"]);
 
     // Whitespace, comments, key order and the table form change nothing.
     let respelled = manifest(
@@ -526,63 +519,123 @@ fd      = "github:sharkdp/fd"
 ripgrep = { version = "14", github = "BurntSushi/ripgrep" }
 "#,
     );
-    assert_eq!(lock::stale(&respelled, &lock), []);
+    assert_eq!(declared(&respelled), before);
 
-    // One changed line makes exactly that tool stale.
-    let changed = manifest(&FILE.replace("ripgrep@14", "ripgrep@15"));
-    assert_eq!(
-        names(lock::stale(&changed, &lock)),
-        [("ripgrep".to_owned(), Stale::Changed)]
-    );
-    // A tool moved to another environment is the same tool (D-0020).
-    let moved = manifest(
-        r#"
+    // One changed line changes exactly that tool's spec.
+    let changed = declared(&manifest(&FILE.replace("ripgrep@14", "ripgrep@15")));
+    assert_eq!(changed[..2], before[..2]);
+    assert_eq!(changed[2].0, "ripgrep");
+    assert_ne!(changed[2].1, before[2].1);
+
+    // A tool moved to another environment is the same tool (D-0020), and so
+    // is one that two environments declare alike.
+    let moved = r#"
 [tools]
 ripgrep = "github:BurntSushi/ripgrep@14"
 
 [environments.cpp.tools]
 cmake = "conda:cmake"
 fd = "github:sharkdp/fd"
-"#,
-    );
-    assert_eq!(lock::stale(&moved, &lock), []);
+"#;
+    assert_eq!(declared(&manifest(moved)), before);
+    let twice = format!("{moved}\n[environments.py.tools]\nfd = \"github:sharkdp/fd\"\n");
+    assert_eq!(declared(&manifest(&twice)), before);
+}
 
-    // Declared and not locked; locked and not declared.
-    let grown = manifest(&FILE.replace("fd = ", "bat = \"github:sharkdp/bat\"\nfd = "));
-    assert_eq!(
-        names(lock::stale(&grown, &lock)),
-        [("bat".to_owned(), Stale::Missing)]
-    );
-    let shrunk = manifest(&FILE.replace("cmake = \"conda:cmake\"\n", ""));
-    assert_eq!(
-        names(lock::stale(&shrunk, &lock)),
-        [("cmake".to_owned(), Stale::Extra)]
-    );
-    // All three at once, by name; against no lock, every tool is missing.
-    let all = manifest(
+// claim: LOCK-26
+#[test]
+fn two_versions_of_one_tool_have_two_pins() {
+    let m = manifest(
         r#"
-[tools]
-bat = "github:sharkdp/bat"
-ripgrep = "github:BurntSushi/ripgrep@15"
-fd = "github:sharkdp/fd"
+[environments.py311.tools]
+python = "conda:python@3.11"
+
+[environments.py312.tools]
+python = "conda:python@3.12"
 "#,
     );
+    let pairs = declared(&m);
+    assert_eq!(pairs.len(), 2);
     assert_eq!(
-        names(lock::stale(&all, &lock)),
-        [
-            ("bat".to_owned(), Stale::Missing),
-            ("cmake".to_owned(), Stale::Extra),
-            ("ripgrep".to_owned(), Stale::Changed),
-        ]
+        (pairs[0].0.as_str(), pairs[1].0.as_str()),
+        ("python", "python")
     );
+    let mut lock = resolved_again(must_read(&fixture("rfc-example.lock")));
+    lock.tools.retain(|tool| tool.name.as_str() == "python");
+    let mut second = lock.tools[0].clone();
+    lock.tools[0].spec = pairs[0].1;
+    second.spec = pairs[1].1;
+    second.version = "3.12.8".to_owned();
+    lock.tools.push(second);
+    let back = must_read(&lock::write(&lock));
+    let python = ToolName::new("python").unwrap();
+    let of = |spec| back.pin(&python, spec).unwrap().version.clone();
+    assert_ne!(of(pairs[0].1), of(pairs[1].1));
+
+    // The same name with the same spec twice is refused.
+    lock.tools[1].spec = pairs[0].1;
+    assert!(read(&lock::write(&lock)).is_err());
+}
+
+// claim: LOCK-30
+#[test]
+fn siblings_survive() {
+    // The tables of another platform, scattered and with comments of their
+    // own, stay byte for byte when the pin is resolved again.
+    const OTHER: &str = "[pin.linux-aarch64]\nversion = \"14.1.1\"   # by another grip\nshape = { of = [\"things\"] }";
+    const PARTS: &str =
+        "[[pin.linux-aarch64.part]]\npath = \"x\"\n\n[[pin.linux-aarch64.part]]\npath = \"y\"";
+    const THIRD: &str = "[pin.darwin-arm64]\nurl = \"https://example.org/rg\"";
+    let canonical = lock::write(&resolved_again({
+        let mut lock = must_read(&fixture("rfc-example.lock"));
+        lock.tools.retain(|tool| tool.name.as_str() == "ripgrep");
+        lock
+    }));
+    let own = canonical.find("[pin.linux-x86_64]").unwrap();
+    let text = format!(
+        "{}{OTHER}\n\n{}\n{THIRD}\n\n{PARTS}\n",
+        &canonical[..own],
+        &canonical[own..]
+    );
+    let lock = must_read(&text);
+    assert_eq!(lock::write(&lock), text, "kept as written");
+    let platforms: Vec<&str> = lock.tools[0]
+        .siblings
+        .iter()
+        .map(|sibling| sibling.platform.as_str())
+        .collect();
+    assert_eq!(platforms, ["linux-aarch64", "darwin-arm64"]);
+    let mut moved = resolved_again(lock);
+    moved.tools[0].version = "14.2.0".to_owned();
+    let written = lock::write(&moved);
     assert_eq!(
-        names(lock::stale(&before, &Lock::default())),
-        [
-            ("cmake".to_owned(), Stale::Missing),
-            ("fd".to_owned(), Stale::Missing),
-            ("ripgrep".to_owned(), Stale::Missing),
-        ]
+        written,
+        format!(
+            "{}\n{OTHER}\n\n{PARTS}\n\n{THIRD}\n",
+            canonical.replace("version = \"14.1.1\"", "version = \"14.2.0\"")
+        )
     );
+    assert_eq!(lock::write(&must_read(&written)), written);
+    assert_eq!(resolved_again(must_read(&written)).tools, moved.tools);
+}
+
+// claim: LOCK-29
+#[test]
+fn version_1_reads_and_is_written_as_version_2() {
+    for (path, text) in fixtures("v1") {
+        let old = must_read(&text);
+        assert!(old.outdated, "{path:?}");
+        let written = lock::write(&old);
+        let name = path.file_name().unwrap().to_str().unwrap();
+        let new = resolved_again(must_read(&fixture(name)));
+        assert!(!new.outdated);
+        assert_eq!(
+            resolved_again(old).tools,
+            new.tools,
+            "{name}: every pin stays"
+        );
+        assert_eq!(written, lock::write(&new), "{name}");
+    }
 }
 
 fn well_formed(text: &str, report: &Report) {
@@ -630,9 +683,9 @@ fn arbitrary_text_reads_or_is_refused() {
         .map(|(_, text)| text)
         .collect();
     const SPLICES: [&str; 22] = [
-        "[[tool]]\n",
-        "[tool.linux-x86_64]\n",
-        "[tool]\n",
+        "[[pin]]\n",
+        "[pin.linux-x86_64]\n",
+        "[pin]\n",
         "[other]\n",
         "[[other]]\n",
         "\"\"\"",
@@ -647,8 +700,8 @@ fn arbitrary_text_reads_or_is_refused() {
         "{",
         "}",
         "\\",
-        "version = 1\n",
-        "tool = []\n",
+        "version = 2\n",
+        "pin = []\n",
         "x = [\n[1],\n]\n",
         " ",
         "é",
@@ -723,7 +776,7 @@ fn parts_round_trip() {
     assert_eq!(lock::write(&shuffled), canonical);
     let swapped = {
         let (head, parts) =
-            canonical.split_at(canonical.find("\n[[tool.linux-x86_64.part]]").unwrap());
+            canonical.split_at(canonical.find("\n[[pin.linux-x86_64.part]]").unwrap());
         let mut blocks: Vec<&str> = parts.split_inclusive("strip = 0\n").collect();
         blocks.reverse();
         format!("{head}{}", blocks.concat())
@@ -750,7 +803,7 @@ fn parts_round_trip() {
         );
     }
     let no_parts: String = canonical
-        .split("\n[[tool.linux-x86_64.part]]")
+        .split("\n[[pin.linux-x86_64.part]]")
         .next()
         .unwrap()
         .to_owned();
@@ -773,7 +826,7 @@ fn parts_round_trip() {
 fn launch_round_trip() {
     let canonical = fixture("launchers.lock");
     let lock = must_read(&canonical);
-    let server = lock.tool(&ToolName::new("server").unwrap()).unwrap();
+    let server = the(&lock, "server");
     assert!(server.platform.bin.is_empty());
     assert_eq!(server.platform.launch.len(), 2);
     let tsserver = server

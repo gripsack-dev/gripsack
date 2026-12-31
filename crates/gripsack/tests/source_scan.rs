@@ -108,7 +108,7 @@ fn race(fs: impl Fs) {
     }
     let mut sources = Sources::new();
     let manifest = gripsack_manifest::read(sources.add("gripsack.toml", ""), "").unwrap();
-    let text = "version = 1\n";
+    let text = "version = 2\n";
     let lock = gripsack_manifest::lock::read(sources.add("gripsack.lock", text), text).unwrap();
     let mut listing = WorkspaceListing::new();
     for path in ["home/a", "home/b"] {
@@ -190,7 +190,7 @@ fn streamed(fs: impl Fs) {
     let mut sources = Sources::new();
     let text = "[files]\n\"~/b\" = \"copy\"\n";
     let manifest = gripsack_manifest::read(sources.add("gripsack.toml", text), text).unwrap();
-    let text = "version = 1\n";
+    let text = "version = 2\n";
     let lock = gripsack_manifest::lock::read(sources.add("gripsack.lock", text), text).unwrap();
     let mut listing = WorkspaceListing::new();
     for path in ["home/a", "home/b"] {

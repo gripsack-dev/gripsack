@@ -179,24 +179,18 @@ fn a_conda_tool_whose_helper_cannot_be_had_is_e0307_and_publishes_nothing() {
     let world = World::new();
     let text = format!("{MANIFEST}\n[environments.py.tools]\npython = \"conda:python\"\n");
     let m = manifest(&text);
-    let python = m
-        .tool(&gripsack_manifest::names::ToolName::new("python").unwrap())
-        .unwrap();
-    let spec = gripsack_manifest::spec::digest(
-        &m,
-        &gripsack_manifest::names::ToolName::new("python").unwrap(),
-        &python.value,
-    );
+    let spec = support::env::spec_of(&m, "python");
     let conda = format!(
         r#"
-[[tool]]
+[[pin]]
 name = "python"
 source = "conda:python"
 spec = "{spec}"
-version = "3.13.1"
 channels = ["conda-forge"]
 
-[tool.linux-x86_64]
+[pin.linux-x86_64]
+version = "3.13.1"
+trust_grade = "upstream_digest"
 bin = {{ python = "bin/python" }}
 packages = [
   {{ name = "python", version = "3.13.1", build = "h9a34b6e_5_cp313", url = "https://conda.anaconda.org/conda-forge/linux-64/python-3.13.1-h9a34b6e_5_cp313.conda", sha256 = "11a4a60b518bf24989d481468076e5d5982884626aed9faeb35b8576fcd223e1" }},

@@ -45,7 +45,6 @@ impl Code {
         Code::File(FileCode::KeyNotForSource),
         Code::File(FileCode::InvalidMirror),
         Code::File(FileCode::InvalidHost),
-        Code::Declaration(DeclarationCode::DuplicateTool),
         Code::Declaration(DeclarationCode::UnknownTool),
         Code::Declaration(DeclarationCode::UnknownEnvironment),
         Code::Declaration(DeclarationCode::PathInEnv),
@@ -73,6 +72,7 @@ impl Code {
         Code::Lock(LockCode::NoRelease),
         Code::Lock(LockCode::AssetCannotRun),
         Code::Lock(LockCode::GlibcTooNew),
+        Code::Lock(LockCode::OutdatedLock),
         Code::Fetch(FetchCode::DownloadDigest),
         Code::Fetch(FetchCode::TreeDigest),
         Code::Fetch(FetchCode::UnsafeArchive),
@@ -141,7 +141,6 @@ impl Code {
         Code::File(FileCode::KeyNotForSource),
         Code::File(FileCode::InvalidMirror),
         Code::File(FileCode::InvalidHost),
-        Code::Declaration(DeclarationCode::DuplicateTool),
         Code::Declaration(DeclarationCode::UnknownTool),
         Code::Declaration(DeclarationCode::UnknownEnvironment),
         Code::Declaration(DeclarationCode::PathInEnv),
@@ -258,9 +257,6 @@ impl FileCode {
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DeclarationCode {
-    /// `E0120`: one tool name used twice in the file.
-    DuplicateTool = 120,
-
     /// `E0121`: a reference to a tool the file does not declare.
     UnknownTool = 121,
 
@@ -313,8 +309,7 @@ impl DeclarationCode {
             DeclarationCode::HomeOnlyTable | DeclarationCode::UnmatchedHomeDirectory => {
                 Severity::Warning
             }
-            DeclarationCode::DuplicateTool
-            | DeclarationCode::UnknownTool
+            DeclarationCode::UnknownTool
             | DeclarationCode::UnknownEnvironment
             | DeclarationCode::PathInEnv
             | DeclarationCode::UnsupportedSchema
@@ -338,7 +333,7 @@ pub enum LockCode {
     /// `E0201`: the lock's `version` is missing or is not the one this `grip` reads.
     UnsupportedLockVersion = 201,
 
-    /// `E0202`: a `[[tool]]` block cannot be used, or lacks a fact it says was inferred.
+    /// `E0202`: a `[[pin]]` block cannot be used, or lacks a fact it says was inferred.
     IncompleteLockEntry = 202,
 
     /// `E0211`: the asset rule cannot rank the candidates of a release.
@@ -370,6 +365,9 @@ pub enum LockCode {
 
     /// `E0224`: a tool needs a newer glibc than the one stated for it.
     GlibcTooNew = 224,
+
+    /// `W0225`: the lock is of an earlier version that is still read.
+    OutdatedLock = 225,
 }
 
 impl LockCode {
@@ -387,6 +385,7 @@ impl LockCode {
             | LockCode::NoRelease
             | LockCode::AssetCannotRun
             | LockCode::GlibcTooNew => Severity::Error,
+            LockCode::OutdatedLock => Severity::Warning,
         }
     }
 }

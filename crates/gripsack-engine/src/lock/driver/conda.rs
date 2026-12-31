@@ -12,8 +12,7 @@ use crate::lock::infer::Commands;
 use crate::port::{Fs, Locks, Net, Spawn, Spool};
 use crate::store::{self, StoreError};
 use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, FetchCode, LockCode};
-use gripsack_manifest::layers;
-use gripsack_manifest::lock::{self as lockfile, Fact, LockedTool, Platform};
+use gripsack_manifest::lock::{self as lockfile, Fact, LockedTool, Platform, Trust};
 use gripsack_manifest::model;
 use gripsack_manifest::names::{self, CommandName, HttpsUrl, RelPath, Version};
 use std::io;
@@ -27,7 +26,7 @@ pub(super) fn pin<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
 ) -> Result<(LockedTool, Line), Diagnostic> {
     let caps = job.caps;
     let tool = &job.declared.tool.value;
-    let glibc = layers::stated_glibc(job.declared.manifest, job.declared.name)
+    let glibc = lockfile::stated_glibc(job.declared.manifest, job.declared.name, job.declared.spec)
         .map(|stated| (stated.version.major(), stated.version.minor()))
         .or_else(|| caps.host.glibc())
         .ok_or_else(|| {
@@ -130,7 +129,11 @@ pub(super) fn pin<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     } else {
         Vec::new()
     };
-    let mut locked = job.declared.locked(own.version.clone(), inferred, platform);
+    // The channel's index gives the digest of every package.
+    line.trust = Some(Trust::UpstreamDigest);
+    let mut locked = job
+        .declared
+        .locked(own.version.clone(), inferred, line.trust, platform);
     locked.channels = tool.channels.clone();
     Ok((locked, line))
 }

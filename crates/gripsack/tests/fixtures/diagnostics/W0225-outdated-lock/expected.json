@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"W0225","severity":"warning","message":"`gripsack.lock` is of version 1, which this grip reads and no longer writes","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"run `grip lock` to write it as version 2: every pin stays as it is"}]}

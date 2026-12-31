@@ -487,7 +487,6 @@ fn launcher_argv_is_exact() {
     use gripsack_manifest::model::Source;
     use gripsack_manifest::names::{CommandName, RelPath, ToolName};
     use gripsack_manifest::resolve::{HostFacts, resolve};
-    use gripsack_manifest::spec;
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt as _;
     use std::process::Command as HostCommand;
@@ -714,7 +713,7 @@ rt = { path = "rt", bin = [{ srv = { run = [{ path = "bin/node-link" }, { path =
             name: rt_name.clone(),
             source: Source::Path(RelPath::new("rt").unwrap()),
             requirement: None,
-            spec: spec::digest(&m, &rt_name, &m.tool(&rt_name).unwrap().value),
+            spec: support::env::spec_of(&m, rt_name.as_str()),
             version: String::new(),
             inferred: Vec::new(),
             channels: Vec::new(),
@@ -722,6 +721,8 @@ rt = { path = "rt", bin = [{ srv = { run = [{ path = "bin/node-link" }, { path =
                 launch: launch_map,
                 ..Platform::default()
             },
+            trust: None,
+            siblings: Vec::new(),
             raw: None,
         }],
         ..Lock::default()
@@ -815,7 +816,6 @@ fn tool_value_is_leased() {
     use gripsack_manifest::diag::Sources;
     use gripsack_manifest::lock;
     use gripsack_manifest::resolve::{HostFacts, resolve};
-    use gripsack_manifest::spec;
     use support::Item;
     use support::env::{tree_of, url};
 
@@ -833,13 +833,9 @@ fn tool_value_is_leased() {
     let mf = sources.add("gripsack.toml", &toml);
     let manifest = gripsack_manifest::read(mf, &toml).unwrap();
     let fmt_name = gripsack_manifest::names::ToolName::new("fmt").unwrap();
-    let fmt_spec = spec::digest(
-        &manifest,
-        &fmt_name,
-        &manifest.tool(&fmt_name).unwrap().value,
-    );
+    let fmt_spec = support::env::spec_of(&manifest, fmt_name.as_str());
     let lock_toml = format!(
-        "version = 1\n\n[[tool]]\nname = \"fmt\"\nsource = \"url:{lib_url}\"\nspec = \"{fmt_spec}\"\n\n[tool.linux-x86_64]\nurl = \"{lib_url}\"\nsha256 = \"{lib_sha}\"\ntree = \"{lib_tree}\"\nstrip = 0\nbin = {{}}\n"
+        "version = 2\n\n[[pin]]\nname = \"fmt\"\nsource = \"url:{lib_url}\"\nspec = \"{fmt_spec}\"\n\n[pin.linux-x86_64]\ntrust_grade = \"mirror_tofu\"\nurl = \"{lib_url}\"\nsha256 = \"{lib_sha}\"\ntree = \"{lib_tree}\"\nstrip = 0\nbin = {{}}\n"
     );
     let lf = sources.add("gripsack.lock", &lock_toml);
     let locked = lock::read(lf, &lock_toml).unwrap();
@@ -881,7 +877,6 @@ fn project_tool_view_lifecycle_and_conflict() {
     use gripsack_manifest::diag::Sources;
     use gripsack_manifest::lock;
     use gripsack_manifest::resolve::{HostFacts, resolve};
-    use gripsack_manifest::spec;
     use support::Item;
     use support::env::{WORKSPACE, tree_of, url};
 
@@ -930,13 +925,9 @@ fn project_tool_view_lifecycle_and_conflict() {
         let mf = sources.add("gripsack.toml", &toml);
         let manifest = gripsack_manifest::read(mf, &toml).unwrap();
         let fmt_name = gripsack_manifest::names::ToolName::new("fmt").unwrap();
-        let fmt_spec = spec::digest(
-            &manifest,
-            &fmt_name,
-            &manifest.tool(&fmt_name).unwrap().value,
-        );
+        let fmt_spec = support::env::spec_of(&manifest, fmt_name.as_str());
         let lock_toml = format!(
-            "version = 1\n\n[[tool]]\nname = \"fmt\"\nsource = \"url:{url_str}\"\nspec = \"{fmt_spec}\"\n\n[tool.linux-x86_64]\nurl = \"{url_str}\"\nsha256 = \"{sha}\"\ntree = \"{tree}\"\nstrip = 0\nbin = {{}}\n"
+            "version = 2\n\n[[pin]]\nname = \"fmt\"\nsource = \"url:{url_str}\"\nspec = \"{fmt_spec}\"\n\n[pin.linux-x86_64]\ntrust_grade = \"mirror_tofu\"\nurl = \"{url_str}\"\nsha256 = \"{sha}\"\ntree = \"{tree}\"\nstrip = 0\nbin = {{}}\n"
         );
         let lf = sources.add("gripsack.lock", &lock_toml);
         let locked = lock::read(lf, &lock_toml).unwrap();

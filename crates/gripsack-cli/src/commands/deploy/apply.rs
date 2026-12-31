@@ -9,7 +9,7 @@ use super::failure::{engine, failure, unreadable};
 use super::json::apply_json;
 use super::load::{applied_mirrors, home_plan_loaded};
 use super::said::{finish, refused, said, together};
-use crate::commands::{Caps, Told, gc, init, load, lock, not_settled, opened};
+use crate::commands::{Caps, Told, gc, init, load, lock, not_settled, opened, selected};
 use crate::exit::Outcome;
 use crate::output::{Output, observing};
 use gripsack_engine::deploy::stage::{self, Planned};
@@ -180,7 +180,15 @@ fn inputs<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     // `apply` fetches through the mirrors of the environment it applies
     // (docs/spec/store.md, "Download mirrors").
     let mirrors = applied_mirrors(&loaded.manifest, named, current_env);
-    let completed = lock::complete(caps, found, &told.start, Some(&mirrors), out)?;
+    let applied = selected(named.or(current_env)).ok().flatten();
+    let completed = lock::complete(
+        caps,
+        found,
+        &told.start,
+        applied.as_ref(),
+        Some(&mirrors),
+        out,
+    )?;
     Ok((completed.manifest, completed.lock))
 }
 

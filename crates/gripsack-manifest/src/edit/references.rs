@@ -6,23 +6,8 @@ use crate::diag::{Span, Spanned};
 use crate::model::{
     Bin, EnvExpr, FileRule, Hook, InputSelector, LaunchSpec, Manifest, Map, Tool, ValueAtom,
 };
-use crate::names::{Destination, EnvName, HookName, RelPath, ToolName, VarName};
+use crate::names::{Destination, HookName, RelPath, ToolName, VarName};
 use std::collections::{BTreeMap, BTreeSet};
-
-pub(super) fn find_declared<'a>(
-    manifest: &'a Manifest,
-    name: &ToolName,
-) -> Option<(Option<&'a EnvName>, &'a Spanned<Tool>)> {
-    if let Some(tool) = manifest.tools().get(name) {
-        return Some((None, tool));
-    }
-    for (env_name, env) in manifest.environments().iter() {
-        if let Some(tool) = env.tools.get(name) {
-            return Some((Some(env_name), tool));
-        }
-    }
-    None
-}
 
 pub(super) fn find_tool_references(
     manifest: &Manifest,

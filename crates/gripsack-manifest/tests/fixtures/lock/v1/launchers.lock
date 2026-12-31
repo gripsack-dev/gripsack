@@ -1,0 +1,22 @@
+# gripsack.lock. Written by grip; do not edit.
+version = 1
+
+[[tool]]
+name = "runtime"
+source = "path:tools/runtime"
+spec = "0123456789abcdef"
+
+[tool.linux-x86_64]
+bin = {}
+
+[[tool]]
+name = "server"
+source = "path:tools/server"
+spec = "fedcba9876543210"
+
+[tool.linux-x86_64]
+bin = {}
+
+[tool.linux-x86_64.launch]
+checker = [{ tool = "runtime", path = "bin/node" }, { tool = "server", path = "cli.mjs" }]
+tsserver = [{ tool = "runtime", path = "bin/node" }, "--max-old-space-size=4096", { tool = "server", path = "lib/tsserver.js" }, { home = ".cache/tsserver", prefix = "--log-dir=" }]

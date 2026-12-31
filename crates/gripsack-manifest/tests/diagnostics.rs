@@ -400,27 +400,6 @@ fn e0111_invalid_host() {
 }
 
 #[test]
-fn e0120_tool_name_used_twice() {
-    let text = "[tools]\na = \"conda:a\"\n[environments.x.tools]\na = \"conda:b\"\n";
-    let diagnostic = refused(text, Code::Declaration(DeclarationCode::DuplicateTool), "a");
-    assert_eq!(
-        diagnostic.primary.unwrap().start as usize,
-        text.rfind("a = ").unwrap()
-    );
-    assert_eq!(diagnostic.labels.len(), 1);
-    assert_eq!(support::covered(text, diagnostic.labels[0].0), "a");
-    assert_eq!(
-        diagnostic.labels[0].0.start as usize,
-        text.find("a = ").unwrap()
-    );
-    // Between two named environments as well.
-    assert_eq!(
-        codes("[environments.x.tools]\na = \"conda:a\"\n[environments.y.tools]\na = \"conda:a\"\n"),
-        [Code::Declaration(DeclarationCode::DuplicateTool)]
-    );
-}
-
-#[test]
 fn e0121_unknown_tool() {
     refused(
         "[files]\n\"~/.x\" = { tool = \"t\" }\n",

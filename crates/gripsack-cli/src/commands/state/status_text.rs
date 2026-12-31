@@ -4,7 +4,7 @@
 
 use super::home::{HomeDetails, home_line};
 use super::kept::kept;
-use super::lock::lock_line;
+use super::lock::{lock_line, trust_line};
 use super::status::View;
 use super::{env_name, when};
 use crate::output::Output;
@@ -17,6 +17,9 @@ pub(super) fn status_text(view: &View, out: &mut Output<'_>) {
         out.line(&format!("{detail}: {}\n", path.display()));
     }
     out.line(&format!("{}\n", lock_line(&view.lock)));
+    if let Some(trust) = trust_line(&view.pins) {
+        out.line(&format!("{trust}\n"));
+    }
     if let Some(home) = &view.home {
         out.line(&format!("{}\n", home_line(home)));
         if let Some(details) = home.details() {

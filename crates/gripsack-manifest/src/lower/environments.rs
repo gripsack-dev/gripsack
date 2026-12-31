@@ -67,7 +67,7 @@ pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> Map<EnvName, Environme
             span: entry.key.span,
             extends: extends.clone(),
             glibc,
-            tools: tools.map_or_else(Map::new, |table| tools::lower(l, table, &part("tools"))),
+            tools: tools.map_or_else(Map::new, |table| tools::lower(l, table)),
             env: env.map_or_else(Map::new, |table| {
                 value::variables(l, table, &part("env"), Of::Environment)
             }),

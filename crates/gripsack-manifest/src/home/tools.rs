@@ -3,9 +3,9 @@
 //! Every tool the plan refers to.
 
 use super::plan::{Content, DestinationPlan, HookPlan, Interpreter, ResolvedHookInput};
-use crate::diag::Diagnostic;
+use crate::diag::{Code, DeclarationCode, Diagnostic};
 use crate::lock::Lock;
-use crate::model::{EnvExpr, Manifest};
+use crate::model::{Declaration, EnvExpr, Manifest};
 use crate::names::ToolName;
 use crate::resolve::{self, ResolvedTool};
 use std::collections::BTreeSet;
@@ -73,10 +73,16 @@ pub(super) fn tools(
             continue;
         }
         // The reader checked that the file declares it (`E0121`).
-        let Some(declared) = m.tool(name) else {
+        let declared: Vec<Declaration<'_>> = m
+            .declared()
+            .into_iter()
+            .filter(|declaration| declaration.name == name)
+            .collect();
+        let [declaration] = declared.as_slice() else {
+            diagnostics.extend(which(&declared));
             continue;
         };
-        match resolve::answer(m, lock, name, declared) {
+        match resolve::answer(m, lock, declaration) {
             Ok(locked) => all.push(ResolvedTool {
                 name: name.clone(),
                 tree: resolve::object_of(locked),
@@ -87,4 +93,27 @@ pub(super) fn tools(
     }
     all.sort_by(|a, b| a.name.cmp(&b.name));
     all
+}
+
+/// `E0121`: a tool the environment does not have, which several others
+/// declare: nothing says which of them is meant.
+fn which(declared: &[Declaration<'_>]) -> Option<Diagnostic> {
+    let (first, others) = declared.split_first()?;
+    let mut diagnostic = Diagnostic::new(
+        Code::Declaration(DeclarationCode::UnknownTool),
+        format!(
+            "`{}` is not a tool of this environment, and {} others declare it",
+            first.name,
+            declared.len()
+        ),
+    )
+    .at(first.tool.span)
+    .help(format!(
+        "declare `{}` in a layer of the environment, or refer to a tool with another name",
+        first.name
+    ));
+    for other in others {
+        diagnostic = diagnostic.label(other.tool.span, "also declared here");
+    }
+    Some(diagnostic)
 }

@@ -60,7 +60,7 @@ def test_gc_keeps_what_is_live(sandbox, host):
     project.mkdir()
     url = host.serve(SLOW)
     (project / "gripsack.toml").write_text(f'[tools]\nslow = "url:{url}"\n')
-    (project / "gripsack.lock").write_text("version = 1\n" + SLOW.block(url))
+    (project / "gripsack.lock").write_text("version = 2\n" + SLOW.block(url))
     running = subprocess.Popen(
         [str(GRIP), "run", "--", "slow"], cwd=project, stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=environment(host))

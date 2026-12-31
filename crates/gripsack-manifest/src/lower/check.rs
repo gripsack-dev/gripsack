@@ -2,8 +2,8 @@
 //!
 //! The cross-checks that need the whole file: every `tool = "NAME"` names a
 //! tool, and no two layers of one environment spell a destination in two
-//! cases. Unique tool names are checked where a tool is declared
-//! (`tools.rs`), `extends` where the environments are (`environments.rs`).
+//! cases. `extends` is checked where the environments are
+//! (`environments.rs`).
 
 use super::Lower;
 use crate::diag::{Code, DeclarationCode, Diagnostic, Span};
@@ -52,12 +52,10 @@ pub(super) fn launcher_tools(l: &mut Lower, manifest: &Manifest) {
     let envs = std::iter::once(None).chain(manifest.environments.keys().map(Some));
     for env in envs {
         let env_label = env.map_or("default", |name| name.as_str());
-        let present: BTreeSet<&str> = layers::tools(manifest, env)
-            .into_iter()
-            .map(|supplied| supplied.key.as_str())
-            .collect();
-        for tool_name in &present {
-            let Some(refs) = l.launcher_refs.get(*tool_name) else {
+        let supplied = layers::tools(manifest, env);
+        let present: BTreeSet<&str> = supplied.iter().map(|tool| tool.key.as_str()).collect();
+        for (tool_name, span) in supplied.iter().map(|tool| (tool.key, tool.value.span)) {
+            let Some(refs) = l.launcher_refs.get(&span) else {
                 continue;
             };
             for reference in refs {

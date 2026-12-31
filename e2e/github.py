@@ -350,6 +350,11 @@ class Github:
         """`https://HOST/PATH` answers 302 with `target`."""
         self.redirects[(host, path)] = target
 
+    def _checksum(self, web: str, release: Release) -> list[dict]:
+        """The publisher's checksum file, listed when one is served."""
+        path = f"/{release.repo}/releases/download/{release.tag}/{release.asset}.sha256"
+        return [{"name": f"{release.asset}.sha256", "id": release.id + 1}] if (web, path) in self.files else []
+
     def answer(self, host: str, path: str, accept: str) -> bytes | None:
         """The release list of an API, an asset's bytes from the web host of
         github.com, or from another GitHub's API when bytes were asked for."""
@@ -361,7 +366,8 @@ class Github:
                     return b"[]"
                 return json.dumps([
                     {"tag_name": release.tag, "draft": False, "prerelease": release.prerelease,
-                     "assets": [{"name": release.asset, "id": release.id, "digest": f"sha256:{release.sha256}"}]}
+                     "assets": [{"name": release.asset, "id": release.id, "digest": f"sha256:{release.sha256}"},
+                                *self._checksum(web, release)]}
                     for release in releases
                 ]).encode()
             for release in releases:

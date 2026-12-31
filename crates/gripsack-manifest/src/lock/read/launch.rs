@@ -1,6 +1,6 @@
 //! Spec: docs/spec/lock.md
 //!
-//! `[tool.linux-x86_64.launch]`: the command launchers of a block.
+//! `[pin.linux-x86_64.launch]`: the command launchers of a block.
 
 use super::block::Block;
 use crate::diag::{Code, Diagnostic, LockCode};
@@ -9,7 +9,7 @@ use crate::names::{CommandName, RelPath, ToolName};
 use crate::syntax::{Node, Table, Value};
 use std::collections::BTreeMap;
 
-/// `[tool.linux-x86_64.launch]`: `COMMAND = [PROGRAM, ARG, …]` (`#611`).
+/// `[pin.linux-x86_64.launch]`: `COMMAND = [PROGRAM, ARG, …]` (`#611`).
 pub(super) fn launchers(
     block: &mut Block,
     table: &mut Table,

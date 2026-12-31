@@ -37,8 +37,8 @@ def lock_of(directory) -> dict:
 def block(directory, name: str) -> str:
     """The text of the block of `name` in the lock, as it is on disk."""
     text = (directory / "gripsack.lock").read_text()
-    start = text.index(f'[[tool]]\nname = "{name}"')
-    end = text.find("[[tool]]", start + 1)
+    start = text.index(f'[[pin]]\nname = "{name}"')
+    end = text.find("[[pin]]", start + 1)
     return text[start:] if end < 0 else text[start:end]
 
 
@@ -84,11 +84,13 @@ def test_a_github_tool_is_locked_and_the_lock_round_trips(sandbox, github):
     # the digests of the download and of the tree without its top directory,
     # and the command that was found in it.
     lock = lock_of(api)
-    assert lock["version"] == 1
-    [tool] = lock["tool"]
-    assert (tool["name"], tool["source"], tool["version"]) == ("hello", "github:acme/hello", "v1.2.0")
-    assert tool["inferred"] == ["asset", "strip", "bin", "abi"]
+    assert lock["version"] == 2
+    [tool] = lock["pin"]
+    assert (tool["name"], tool["source"]) == ("hello", "github:acme/hello")
     assert tool["linux-x86_64"] == {
+        "version": "v1.2.0",
+        "inferred": ["asset", "strip", "bin", "abi"],
+        "trust_grade": "upstream_digest",
         "url": release.download(),
         "sha256": release.sha256,
         "tree": release.tree,
@@ -146,7 +148,7 @@ def test_lock_check_exits_1_while_the_lock_is_stale(sandbox, github):
 
     result = github.run("lock", cwd=api)
     assert (result.returncode, result.stderr) == (0, "     Dropped hello\n")
-    assert lock_of(api) == {"version": 1}
+    assert lock_of(api) == {"version": 2}
     assert len(github.requests) == asked
 
 
@@ -225,7 +227,7 @@ def test_a_command_completes_the_lock_unless_locked(sandbox, github):
         "     Locking 1 tool\n"
         f"      Locked hello v1.2.0 ({release.asset})   hello\n"
     )
-    assert lock_of(api)["tool"][0]["version"] == "v1.2.0"
+    assert lock_of(api)["pin"][0]["linux-x86_64"]["version"] == "v1.2.0"
     # The second run has nothing to say.
     result = github.run("run", "--", "hello", cwd=api)
     assert (result.returncode, result.stdout, result.stderr) == (0, "hello 1.2.0\n", "")
@@ -301,7 +303,7 @@ def test_concurrent_release_order(sandbox, github):
         assert result.returncode == 0, result.stderr
         assert finished == order
         assert [line.split()[1] for line in result.stderr.splitlines()] == names
-        assert block(directory, "kept").rstrip().encode() == seed[seed.index(b"[[tool]]"):].rstrip()
+        assert block(directory, "kept").rstrip().encode() == seed[seed.index(b"[[pin]]"):].rstrip()
         outcomes.append((result.stderr, lock.read_bytes()))
     assert outcomes[0] == outcomes[1]
 
@@ -383,7 +385,7 @@ def test_url_parts(sandbox, github):
     result = github.run("lock", cwd=dots)
     assert result.returncode == 0, result.stderr
     text = (dots / "gripsack.lock").read_text()
-    locked = lock_of(dots)["tool"][0]
+    locked = lock_of(dots)["pin"][0]
     assert locked["source"] == "url:"
     platform = locked["linux-x86_64"]
     assert [part["path"] for part in platform["part"]] == ["cetz/0.3.4", "fonts/Bold.ttf", "fonts/Regular.ttf"]
@@ -420,7 +422,7 @@ def test_url_parts(sandbox, github):
     old = {part["path"]: part["sha256"] for part in platform["part"]}
     result = github.run("update", "assets", cwd=dots)
     assert result.returncode == 0, result.stderr
-    moved = {part["path"]: part["sha256"] for part in lock_of(dots)["tool"][0]["linux-x86_64"]["part"]}
+    moved = {part["path"]: part["sha256"] for part in lock_of(dots)["pin"][0]["linux-x86_64"]["part"]}
     assert [path for path in moved if moved[path] != old[path]] == ["fonts/Bold.ttf"]
     assert result.stderr.startswith("     Updated assets\n"), result.stderr
     assert f"fonts/Bold.ttf: {old['fonts/Bold.ttf'][:12]} → {moved['fonts/Bold.ttf'][:12]}\n" in result.stderr

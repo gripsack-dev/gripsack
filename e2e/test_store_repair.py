@@ -14,7 +14,7 @@ def test_repair_deployed_tool_and_workspace_file(sandbox):
         url = host.serve(tool)
         dots = Dots(sandbox, f'[tools]\nfonts = "url:{url}"\n[files]\n'
                     '"~/font" = { tool = "fonts", path = "README" }\n')
-        dots.write("gripsack.lock", "version = 1\n" + tool.block(url))
+        dots.write("gripsack.lock", "version = 2\n" + tool.block(url))
         dots.write("home/.config-file", "config\n")
         result = run("apply", "--locked", cwd=dots.root, host=host)
         assert result.returncode == 0, result.stderr
@@ -73,7 +73,7 @@ def test_repair_defers_held_process_root_across_inherited_fd(sandbox):
         ws = sandbox / "proj"
         ws.mkdir()
         (ws / "gripsack.toml").write_text(f'[tools]\nworker = "url:{url}"\n')
-        (ws / "gripsack.lock").write_text("version = 1\n" + tool.block(url))
+        (ws / "gripsack.lock").write_text("version = 2\n" + tool.block(url))
         synced = run("sync", "--locked", cwd=ws, host=host)
         assert synced.returncode == 0, synced.stderr
 

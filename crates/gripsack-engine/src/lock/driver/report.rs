@@ -34,6 +34,8 @@ pub struct Line {
     /// Present for a `github:` tool whose version requirement holds it behind
     /// a newer eligible release (`#799`).
     pub held: Option<Held>,
+    /// Who vouches for the bytes; `None` for a tool that pins none.
+    pub trust: Option<lockfile::Trust>,
     /// What locking the tool noted and did not refuse: `W0308`.
     pub warnings: Vec<Diagnostic>,
 }

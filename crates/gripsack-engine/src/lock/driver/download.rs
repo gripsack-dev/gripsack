@@ -32,6 +32,8 @@ pub(super) struct Asked<'a> {
     pub(super) host: Option<&'a str>,
     /// The digest the release API reports for the asset.
     pub(super) expected: Option<store::Sha256>,
+    /// The digest in the checksum file the publisher put beside the asset.
+    pub(super) published: Option<store::Sha256>,
 }
 
 impl<'a> Asked<'a> {
@@ -44,6 +46,7 @@ impl<'a> Asked<'a> {
             bytes: false,
             host: None,
             expected: None,
+            published: None,
         }
     }
 }
@@ -83,14 +86,17 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
             source,
             via: asked.via.clone().map(Box::new),
         })?;
-        // Locking records the digest; when the release API reports one for
-        // the asset, the two must agree.
+        // Locking records the digest; every digest the release states for
+        // the asset must agree with it.
         let sha256 = match N::prehashed_sha256(&body) {
             Some(bytes) => store::Sha256::from_bytes(bytes),
             None => sha256_of(&mut body)?,
         };
-        if let Some(expected) = asked.expected
-            && expected != sha256
+        let stated = [asked.expected, asked.published];
+        if let Some(expected) = stated
+            .into_iter()
+            .flatten()
+            .find(|expected| *expected != sha256)
         {
             return Err(StoreError::DownloadDigest {
                 url: asked.upstream.to_owned(),

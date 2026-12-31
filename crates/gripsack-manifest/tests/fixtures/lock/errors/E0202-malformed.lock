@@ -1,12 +1,13 @@
-version = 1
+version = 2
 
-[[tool]]
+[[pin]]
 name = "Ripgrep"
 source = "github:BurntSushi/ripgrep"
 spec = "5d0c9e1f2a4b7c88"
-version = "14.1.1"
 
-[tool.linux-x86_64]
+[pin.linux-x86_64]
+version = "14.1.1"
+trust_grade = "mirror_tofu"
 url = "http://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep.tar.gz"
 sha256 = "4CF9"
 tree = 7
@@ -15,21 +16,22 @@ bin = { rg = "../rg", "a/b" = "rg" }
 glibc = "2"
 host_libraries = "libgcc_s.so.1"
 
-[[tool]]
+[[pin]]
 name = "jq"
 source = "ftp:example.org/jq"
 host = "ghe.corp.example"
 spec = "short"
 
-[[tool]]
+[[pin]]
 name = "python"
 source = "conda:python@3.13"
 host = "ghe.corp.example"
 spec = "c41f77a0993be2d6"
-version = "3.13.1"
 channels = ["conda-forge", 3]
 
-[tool.linux-x86_64]
+[pin.linux-x86_64]
+version = "3.13.1"
+trust_grade = "upstream_digest"
 bin = { python = "bin/python" }
 packages = [
   { name = "python", version = "3.13.1", url = "https://conda.anaconda.org/conda-forge/linux-64/python-3.13.1.conda", sha256 = "11a4a60b518bf24989d481468076e5d5982884626aed9faeb35b8576fcd223e1" },

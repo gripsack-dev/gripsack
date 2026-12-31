@@ -7,7 +7,7 @@ mod support;
 
 use gripsack_manifest::model::{Libc, Source, Tool};
 use gripsack_manifest::names::ToolName;
-use gripsack_manifest::spec::{SpecDigest, digest};
+use gripsack_manifest::spec::SpecDigest;
 use std::collections::BTreeMap;
 use support::{Rng, must_read};
 
@@ -18,7 +18,7 @@ fn in_file(text: &str, name: &str) -> (Tool, SpecDigest) {
         .unwrap()
         .value
         .clone();
-    let spec = digest(&manifest, &ToolName::new(name).unwrap(), &tool);
+    let spec = support::digest(&manifest, name);
     (tool, spec)
 }
 
@@ -249,10 +249,7 @@ fn digests_are_equal_exactly_when_declarations_are() {
             .as_ref()
             .map(|glibc| glibc.value.to_string());
         let key = declared(tool, manifest.defaults().effective_libc(), glibc.as_deref());
-        match by_digest.insert(
-            digest(&manifest, &ToolName::new("t").unwrap(), tool),
-            key.clone(),
-        ) {
+        match by_digest.insert(support::digest(&manifest, "t"), key.clone()) {
             Some(earlier) => {
                 assert_eq!(earlier, key, "two declarations with one digest");
                 equal += 1;
@@ -377,7 +374,7 @@ fn digest_unchanged_without_launchers() {
         let m = must_read(&format!("[tools]\nt = {decl}\n"));
         let tool_name = ToolName::new("t").unwrap();
         let tool = &m.tool(&tool_name).unwrap().value;
-        let actual = digest(&m, &tool_name, tool);
+        let actual = support::digest(&m, "t");
         // Independent 1.0 framing (no launcher tag): must match byte-for-byte.
         let mut h = sha2::Sha256::new();
         let mut buf = Vec::new();

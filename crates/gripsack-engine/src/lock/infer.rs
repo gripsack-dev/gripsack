@@ -132,7 +132,7 @@ pub fn stated(entries: &[Entry], strip: usize, bin: &[Bin]) -> Result<Commands, 
                 ],
             ),
             Bin::Alias { name, path } => (name, vec![path.to_string()]),
-            // Command launchers are recorded in `[tool.linux-x86_64.launch]`,
+            // Command launchers are recorded in `[pin.linux-x86_64.launch]`,
             // never as direct `bin` symlinks (#611).
             Bin::Launcher { .. } => continue,
         };

@@ -16,7 +16,7 @@ use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::diag::Sources;
 use gripsack_manifest::lock::{self, Lock};
 use gripsack_manifest::model::Manifest;
-use gripsack_manifest::names::{EnvName, ToolName};
+use gripsack_manifest::names::EnvName;
 use gripsack_manifest::resolve::{HostFacts, ResolvedEnv, resolve};
 use gripsack_manifest::spec;
 use std::path::Path;
@@ -74,18 +74,18 @@ pub fn manifest(text: &str) -> Manifest {
 
 /// The block `grip lock` writes for the download `name` of `m`.
 pub fn block(m: &Manifest, name: &str, sha256: Sha256, tree: Sha256) -> String {
-    let tool = m.tool(&ToolName::new(name).unwrap()).unwrap();
-    let spec = spec::digest(m, &ToolName::new(name).unwrap(), &tool.value);
+    let spec = spec_of(m, name);
     let url = url(name);
     format!(
         r#"
-[[tool]]
+[[pin]]
 name = "{name}"
 source = "url:{url}"
 spec = "{spec}"
-inferred = ["strip", "bin", "abi"]
 
-[tool.linux-x86_64]
+[pin.linux-x86_64]
+inferred = ["strip", "bin", "abi"]
+trust_grade = "mirror_tofu"
 url = "{url}"
 sha256 = "{sha256}"
 tree = "{tree}"
@@ -96,7 +96,7 @@ bin = {{ {name} = "bin/{name}" }}
 }
 
 pub fn read_lock(blocks: &[String]) -> Lock {
-    let text = format!("version = 1\n{}", blocks.concat());
+    let text = format!("version = 2\n{}", blocks.concat());
     let mut sources = Sources::new();
     lock::read(sources.add("gripsack.lock", text.as_str()), &text).unwrap()
 }
@@ -216,4 +216,14 @@ impl World {
         let bytes = self.fs.read(&self.dir(path), &Name::new(name).unwrap());
         String::from_utf8(bytes.unwrap()).unwrap()
     }
+}
+
+/// The spec digest of the first declaration of `name`.
+pub fn spec_of(manifest: &Manifest, name: &str) -> spec::SpecDigest {
+    let declared = manifest.declared();
+    let declaration = declared
+        .iter()
+        .find(|declaration| declaration.name.as_str() == name)
+        .unwrap();
+    spec::digest(manifest, declaration)
 }

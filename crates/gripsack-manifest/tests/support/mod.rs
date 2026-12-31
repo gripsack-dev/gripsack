@@ -6,6 +6,7 @@
 
 use gripsack_manifest::diag::{Code, Diagnostic, Report, Sources, Span};
 use gripsack_manifest::model::Manifest;
+use gripsack_manifest::spec::{self, SpecDigest};
 
 pub const NAME: &str = "gripsack.toml";
 
@@ -30,6 +31,16 @@ pub fn codes(text: &str) -> Vec<Code> {
         .iter()
         .map(|diagnostic| diagnostic.code)
         .collect()
+}
+
+/// The spec digest of the first declaration of `name`.
+pub fn digest(manifest: &Manifest, name: &str) -> SpecDigest {
+    let declared = manifest.declared();
+    let declaration = declared
+        .iter()
+        .find(|declaration| declaration.name.as_str() == name)
+        .unwrap();
+    spec::digest(manifest, declaration)
 }
 
 /// The text a span covers.

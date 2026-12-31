@@ -20,6 +20,8 @@ use gripsack_engine::workspace::{self, Workspace};
 use gripsack_kernel::lock::Action;
 use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report};
+use gripsack_manifest::lock::Trust;
+use gripsack_manifest::names::EnvName;
 use std::path::Path;
 use std::time::Duration;
 
@@ -259,18 +261,25 @@ pub(super) fn machine_mirrors<F: FsRead>(fs: &F, host: &Host) -> Result<Vec<Rule
     })
 }
 
-/// Run the lock driver for `request` with what this machine gives it,
-/// each request routed through `mirrors`.
+/// What the lock driver is run for.
+struct Run<'a> {
+    request: &'a driver::Request,
+    mode: Mode,
+    /// Its tools have to run on this machine; `None` is the default.
+    environment: Option<&'a EnvName>,
+}
+
+/// Run the lock driver with what this machine gives it, each request routed
+/// through `mirrors`.
 ///
 /// # Errors
 ///
 /// The driver's report; `E0509` when the state directory cannot be opened.
-pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
+fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     caps: &Caps<'_, F, N, P, S, L>,
     found: &Workspace<F::Dir>,
     start: &Path,
-    request: &driver::Request,
-    mode: Mode,
+    run: &Run<'_>,
     mirrors: &[Rule],
     out: &mut Output<'_>,
 ) -> Result<(Outcome, Loaded), Report> {
@@ -302,13 +311,14 @@ pub(super) fn ensure<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             host: caps.host,
             network: caps.network,
             state: &state,
+            environment: run.environment,
             downloads: DownloadPolicy {
                 mirrors,
                 limits: FetchLimits::default(),
                 time: REQUEST_TIME,
             },
         };
-        driver::ensure(found, start, request, mode, &lock_caps, sources)
+        driver::ensure(found, start, run.request, run.mode, &lock_caps, sources)
     })
 }
 
@@ -325,6 +335,7 @@ pub(super) fn complete<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     caps: &Caps<'_, F, N, P, S, L>,
     found: &Workspace<F::Dir>,
     start: &Path,
+    environment: Option<&EnvName>,
     mirrors: Option<&[Rule]>,
     out: &mut Output<'_>,
 ) -> Result<Loaded, Report> {
@@ -347,7 +358,12 @@ pub(super) fn complete<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     out.progress(&locking(&pending, palette));
     // The files are read again under the workspace's lock: their text is
     // registered once more, and the report speaks of the second reading.
-    let (outcome, completed) = ensure(caps, found, start, &request, Mode::Write, mirrors, out)?;
+    let run = Run {
+        request: &request,
+        mode: Mode::Write,
+        environment,
+    };
+    let (outcome, completed) = ensure(caps, found, start, &run, mirrors, out)?;
     out.progress(&outcome_lines(&outcome, palette, false, out.live_tools));
     out.diagnostics(&warnings(&outcome));
     Ok(completed)
@@ -391,7 +407,7 @@ fn lock_pending_json(check: bool, pending: &[(String, Action)]) -> String {
         .filter(|(_, action)| !matches!(action, Action::Drop))
         .map(|(name, action)| {
             format!(
-                "{{\"name\":{},\"action\":\"{}\",\"old\":null,\"new\":null,\"detail\":null,\"commands\":[],\"packages\":[],\"packages_omitted\":0,\"parts\":[]}}",
+                "{{\"name\":{},\"action\":\"{}\",\"old\":null,\"new\":null,\"detail\":null,\"commands\":[],\"packages\":[],\"packages_omitted\":0,\"parts\":[],\"trust_grade\":null}}",
                 render::quoted(name),
                 action_word(action),
             )
@@ -488,7 +504,7 @@ fn lock_outcome_json(check: bool, outcome: &Outcome) -> String {
             let detail = (!item.detail.is_empty()).then_some(item.detail.as_str());
             let new_ver = (!item.version.is_empty()).then_some(item.version.as_str());
             format!(
-                "{{\"name\":{},\"action\":\"{action}\",\"old\":{},\"new\":{},\"detail\":{},\"commands\":[{}],\"packages\":[{}],\"packages_omitted\":{},\"parts\":[{}]}}",
+                "{{\"name\":{},\"action\":\"{action}\",\"old\":{},\"new\":{},\"detail\":{},\"commands\":[{}],\"packages\":[{}],\"packages_omitted\":{},\"parts\":[{}],\"trust_grade\":{}}}",
                 render::quoted(item.name.as_str()),
                 nullable_str(item.moved_from.as_deref()),
                 nullable_str(new_ver),
@@ -497,6 +513,7 @@ fn lock_outcome_json(check: bool, outcome: &Outcome) -> String {
                 packages.join(","),
                 item.packages.omitted,
                 parts.join(","),
+                nullable_str(item.trust.map(Trust::as_str)),
             )
         })
         .collect();
@@ -554,8 +571,11 @@ pub(super) fn lock<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         }
         return Ok(exit::Outcome::Done);
     }
-    let pending = driver::pending(caps.fs, &found, start, &request, out.sources())?;
-    if pending.is_empty() {
+    let observed = driver::load(caps.fs, &found, start, out.sources())?;
+    let pending = driver::pending_in(&observed, &request)?;
+    // `grip lock` writes a settled lock of version 1 as version 2, and
+    // `--check` asks only whether the pins answer the file.
+    if pending.is_empty() && (check || !observed.lock.outdated) {
         if out.json() {
             out.member(key, lock_pending_json(check, &[]));
         }
@@ -574,11 +594,19 @@ pub(super) fn lock<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     out.progress(&locking(&pending, palette));
     let mode = if check { Mode::Check } else { Mode::Write };
     let mirrors = machine_mirrors(caps.fs, caps.host)?;
-    let (outcome, _) = ensure(caps, &found, start, &request, mode, &mirrors, out)?;
+    let run = Run {
+        request: &request,
+        mode,
+        environment: None,
+    };
+    let (outcome, _) = ensure(caps, &found, start, &run, &mirrors, out)?;
     if out.json() {
         out.member(key, lock_outcome_json(check, &outcome));
     } else {
         out.say(&outcome_lines(&outcome, palette, check, out.live_tools));
+        if outcome.written && observed.lock.outdated {
+            out.say("gripsack.lock is written as version 2\n");
+        }
         if check && matches!(asked, Asked::Update(_)) {
             out.say(&held_lines(&outcome, palette));
         }

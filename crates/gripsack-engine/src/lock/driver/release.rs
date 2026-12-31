@@ -6,17 +6,20 @@
 use super::download::{Asked, behind};
 use super::job::{Listing, Pinning, PreparedPin};
 use super::report::Held;
-use crate::fetch::bearer::token_help;
+use crate::fetch::bearer::{bearer, token_help};
 use crate::fetch::download::bare_name;
 use crate::fetch::github::{self, Asset, ListError, Release, Repository, Wanted};
 use crate::fetch::mirrors;
-use crate::port::{Fs, Net, Spool};
+use crate::port::{Fs, Net, NetLimits, Spool};
+use crate::store;
 use gripsack_kernel::glob::Glob;
 use gripsack_kernel::select::{self, Libc, Pick};
 use gripsack_kernel::version;
 use gripsack_manifest::diag::{Code, Diagnostic, FetchCode, LockCode};
+use gripsack_manifest::lock::Trust;
 use gripsack_manifest::model;
 use gripsack_manifest::names::{self, GithubHost, HttpsUrl};
+use std::io::Read;
 
 impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
     pub(super) fn github(
@@ -101,6 +104,12 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
             None => composed.as_str().to_owned(),
             Some(_) => repository.asset_route(asset.id),
         };
+        let published = self.published(&repository, release, asset);
+        let trust = match (published, asset.sha256) {
+            (Some(_), _) => Trust::Attested,
+            (None, Some(_)) => Trust::UpstreamDigest,
+            (None, None) => Trust::MirrorTofu,
+        };
         let asked = Asked {
             upstream: composed.as_str(),
             url: mirrors::routed(caps.mirrors, &route),
@@ -108,6 +117,7 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
             bytes: repository.host.is_some(),
             host: repository.host.map(GithubHost::as_str),
             expected: asset.sha256,
+            published,
         };
         let staged = self.download(&asked)?;
         let others: Vec<String> = candidates(&names)
@@ -123,7 +133,40 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
             detail: asset.name.clone(),
             alternatives: Some(others),
             held,
+            trust,
         })
+    }
+
+    /// The digest the publisher states for `asset` in the release's
+    /// `ASSET.sha256`. A file that is absent, cannot be fetched or says
+    /// nothing about the asset is no evidence, and no failure.
+    fn published(
+        &self,
+        repository: &Repository<'_>,
+        release: &Release,
+        asset: &Asset,
+    ) -> Option<store::Sha256> {
+        let caps = &self.caps;
+        let beside = format!("{}.sha256", asset.name);
+        let file = release.assets.iter().find(|other| other.name == beside)?;
+        let route = match repository.host {
+            None => repository.asset(&release.tag, &file.name)?,
+            Some(_) => repository.asset_route(file.id),
+        };
+        let url = mirrors::routed(caps.mirrors, &route);
+        let token = bearer(url.as_bytes(), caps.net.tokens());
+        let limits = NetLimits {
+            bytes: CHECKSUM_BYTES,
+            time: caps.time,
+        };
+        let mut body = match repository.host {
+            None => caps.net.get(&url, token, caps.mirrors, limits),
+            Some(_) => caps.net.get_bytes(&url, token, caps.mirrors, limits),
+        }
+        .ok()?;
+        let mut text = String::new();
+        body.read_to_string(&mut text).ok()?;
+        stated_sha256(&text, &asset.name)
     }
 
     /// The release the tool's version asks for (`E0222`).
@@ -278,8 +321,36 @@ impl<F: Fs, N: Net, P: Spool> Pinning<'_, F, N, P> {
             version: String::new(),
             alternatives: None,
             held: None,
+            trust: Trust::MirrorTofu,
         })
     }
+}
+
+/// The most a checksum file may weigh: a line for each of many assets.
+const CHECKSUM_BYTES: u64 = 64 * 1024;
+
+/// The SHA-256 a checksum file states for `asset`: its only word, or the line
+/// `HEX  ASSET` of `sha256sum`, or the line `SHA256 (ASSET) = HEX`.
+#[tauten::pure]
+fn stated_sha256(text: &str, asset: &str) -> Option<store::Sha256> {
+    let hex = |digest: &str| store::Sha256::from_hex(&digest.to_ascii_lowercase());
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if let [only] = words.as_slice() {
+        return hex(only);
+    }
+    text.lines().find_map(|line| {
+        if let Some((name, digest)) = line
+            .strip_prefix("SHA256 (")
+            .and_then(|rest| rest.split_once(") = "))
+        {
+            return (name == asset).then(|| hex(digest.trim())).flatten();
+        }
+        let (digest, name) = line.split_once(char::is_whitespace)?;
+        let name = name.trim().trim_start_matches('*');
+        (name.rsplit('/').next() == Some(asset))
+            .then(|| hex(digest))
+            .flatten()
+    })
 }
 
 /// The names of a release the asset rule takes as candidates: Linux,
