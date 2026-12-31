@@ -15,7 +15,12 @@ fn real_parents_are_never_admitted() {
         );
     }
     let base = tempfile::tempdir().unwrap();
-    let fs = RealFs::new(base.path());
+    let fs = RealFs::new(
+        &gripsack_host::authority::Files::acquire()
+            .unwrap()
+            .at(base.path())
+            .unwrap(),
+    );
     let stage = fs.root().unwrap();
     let package = fs.root().unwrap();
     assert!(!fs.prefix_link_admitted(&stage, &package, &stage));

@@ -6,6 +6,7 @@
 
 use gripsack_engine::deploy::stage::{self, Body};
 use gripsack_engine::port::{Fs, FsRead, MemFs, Metadata, Name, Permissions};
+use gripsack_host::authority::Files;
 use gripsack_host::fs::RealFs;
 use gripsack_manifest::diag::Sources;
 use gripsack_manifest::home::{Leaf, WorkspaceListing, home_plan};
@@ -15,6 +16,11 @@ use std::path::{Path, PathBuf};
 
 fn name(text: &str) -> Name {
     Name::new(text).unwrap()
+}
+
+/// The real filesystem below `root`.
+fn real(root: &Path) -> RealFs {
+    RealFs::new(&Files::acquire().unwrap().at(root).unwrap())
 }
 
 struct Racing<F> {
@@ -162,7 +168,7 @@ fn race(fs: impl Fs) {
 fn siblings_share_only_the_parent() {
     race(MemFs::new());
     let root = tempfile::tempdir().unwrap();
-    race(RealFs::new(root.path()));
+    race(real(root.path()));
 }
 
 fn streamed(fs: impl Fs) {
@@ -222,5 +228,5 @@ fn streamed(fs: impl Fs) {
 fn preview_streams_regular_files() {
     streamed(MemFs::new());
     let root = tempfile::tempdir().unwrap();
-    streamed(RealFs::new(root.path()));
+    streamed(real(root.path()));
 }

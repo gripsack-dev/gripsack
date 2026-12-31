@@ -126,7 +126,7 @@ fn main() -> ExitCode {
     // Taken before any request: Linux names the file this process runs.
     let exe = std::env::current_exe().ok();
     let caps = Caps {
-        fs: &RealFs::from_root_cap(authority.root()),
+        fs: &RealFs::new(authority.files()),
         host: &host,
         cwd: &cwd,
         net: &RealNet::from_env(authority.clocks(), authority.tree(), &network),

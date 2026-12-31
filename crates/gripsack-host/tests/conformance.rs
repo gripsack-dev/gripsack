@@ -15,10 +15,15 @@ fn authority() -> gripsack_host::authority::Authority {
     gripsack_host::authority::Authority::acquire().unwrap()
 }
 
+/// The real filesystem below `root`.
+fn real_fs(root: &std::path::Path) -> RealFs {
+    RealFs::new(&authority().files().at(root).unwrap())
+}
+
 #[test]
 fn real_fs_meets_the_suite() {
     let home = tempfile::tempdir().unwrap();
-    conformance::fs(&RealFs::new(home.path()));
+    conformance::fs(&real_fs(home.path()));
 }
 
 #[test]
@@ -108,7 +113,7 @@ fn real_fs_meets_the_suite_on_tmpfs() {
         return;
     }
     let home = tempfile::tempdir_in(shm).unwrap();
-    conformance::fs(&RealFs::new(home.path()));
+    conformance::fs(&real_fs(home.path()));
 }
 
 /// The umask belongs to the process: the two tests that change it take
@@ -131,7 +136,7 @@ fn under_each_umask_in(base: &std::path::Path, body: impl Fn(&RealFs, &std::path
         let parent = tempfile::tempdir_in(base).unwrap();
         let before = rustix::process::umask(Mode::from_raw_mode(mask));
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            body(&RealFs::new(parent.path()), &parent.path().join("state"));
+            body(&real_fs(parent.path()), &parent.path().join("state"));
         }));
         rustix::process::umask(before);
         writable(parent.path());
@@ -446,7 +451,6 @@ mod commands {
         Fs, FsRead, Host, MemFs, MemLocks, MemSpawn, Metadata, Name, Permissions,
     };
     use gripsack_engine::store::Area;
-    use gripsack_host::fs::RealFs;
     use std::io;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
@@ -768,7 +772,7 @@ mod commands {
     }
 
     pub fn real(root: &Path) -> (Vec<Vec<Call>>, Vec<u64>) {
-        deployments(&RealFs::new(root), None)
+        deployments(&super::real_fs(root), None)
     }
 
     /// Which visible slot participated in this destination's namespace
@@ -894,7 +898,6 @@ mod installed {
     use gripsack_engine::env::open_state;
     use gripsack_engine::port::{Host, MemLocks, MemSpawn, Name};
     use gripsack_engine::store::Area;
-    use gripsack_host::fs::RealFs;
     use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
@@ -1027,7 +1030,7 @@ mod installed {
 
     /// The deployments on the filesystem below `root`.
     pub fn run(root: &Path) {
-        let fs = RealFs::new(root);
+        let fs = super::real_fs(root);
         theirs(root, ".secret", b"s\n", 0o600);
         theirs(root, ".secretx", b"x\n", 0o700);
         theirs(root, ".group", b"g\n", 0o664);

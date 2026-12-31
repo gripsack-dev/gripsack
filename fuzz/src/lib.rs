@@ -10,8 +10,9 @@ mod sandbox;
 pub const MAX_INPUT: usize = 65_536;
 pub const TARGETS: &[&str] = &["archive", "elf", "lock", "manifest", "relocate"];
 
-/// What the harness reads of the process environment, taken before a case.
+/// What the harness takes of the process, before a case.
 pub struct Authority {
+    files: gripsack_host::authority::Files,
     isolated: bool,
     saved: sandbox::Saved,
 }
@@ -19,6 +20,7 @@ pub struct Authority {
 impl Authority {
     pub fn acquire() -> Self {
         Self {
+            files: gripsack_host::authority::Files::acquire().unwrap(),
             isolated: std::env::var("GRIPSACK_FUZZ_ISOLATED").as_deref() == Ok("1"),
             saved: sandbox::VARIABLES.map(|key| (key, std::env::var_os(key))),
         }
@@ -38,7 +40,11 @@ pub fn dispatch(authority: &Authority, target: &str, input: &[u8]) {
     );
     let _guard = sandbox::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     match target {
-        "archive" => archive::exercise(&sandbox::Sandbox::new(&authority.saved), input),
+        "archive" => archive::exercise(
+            &authority.files,
+            &sandbox::Sandbox::new(&authority.saved),
+            input,
+        ),
         // Byte/text readers take no port: there is nothing to contain.
         "elf" => elf::exercise(input),
         "lock" => lock::exercise(input),
