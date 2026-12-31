@@ -6,7 +6,6 @@ use super::{
     Control, Limits, OperatorEnvironment, Outcome, descriptors::DescriptorPolicy,
     image::SelectedProgram,
 };
-use rustix::fs::{Mode, OFlags};
 use std::{
     ffi::OsStr,
     fs::File,
@@ -53,11 +52,7 @@ impl<'a> Invocation<'a> {
                 "native working directory must be absolute",
             ));
         }
-        let directory = program.processes.root.open(
-            directory,
-            OFlags::RDONLY | OFlags::DIRECTORY,
-            Mode::empty(),
-        )?;
+        let directory = program.processes.root.pin_directory(directory)?;
         let directory = super::descriptors::retain_above_stdio(directory)?;
         Ok(Self {
             program,

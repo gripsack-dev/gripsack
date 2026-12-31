@@ -16,7 +16,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use tauten::cap::{
-    DirStat, Entropy, Environment, Identity, MonotonicClock, Subprocess, WallClock, WriteDirFd,
+    DirStat, Entropy, Environment, Identity, MonotonicClock, ReadDirFd, Subprocess, WallClock,
+    WriteDirFd,
 };
 
 /// Everything `main` was given by the system. Deliberately not `Debug`: the
@@ -51,9 +52,14 @@ impl Authority {
         &self.files
     }
 
-    /// The root alone, for the files the adapters use themselves.
+    /// The root alone, for the locks.
     pub fn tree(&self) -> &Root {
         &self.files.root
+    }
+
+    /// The root to read, for the system's own files.
+    pub fn system(&self) -> ReadRoot {
+        self.files.root.reader()
     }
 
     pub fn clocks(&self) -> Clocks {
@@ -63,7 +69,7 @@ impl Authority {
     /// What starting and supervising a process takes.
     pub fn processes(&self) -> Processes {
         Processes {
-            root: self.files.root.clone(),
+            root: self.system(),
             clock: self.clocks.monotonic,
             programs: self.programs.clone(),
         }
@@ -103,7 +109,7 @@ impl Files {
     /// may be a symbolic link.
     pub fn at(&self, path: &Path) -> io::Result<Self> {
         Ok(Self {
-            root: Root(self.root.0.open_dir_rel(Root::below(path)?)?),
+            root: Root(self.root.0.open_dir_rel(below(path)?)?),
             entropy: self.entropy,
         })
     }
@@ -120,7 +126,7 @@ pub struct Clocks {
 /// What the process adapters hold.
 #[derive(Debug, Clone)]
 pub struct Processes {
-    pub(crate) root: Root,
+    pub(crate) root: ReadRoot,
     pub(crate) clock: MonotonicClock,
     programs: Subprocess,
 }
@@ -131,43 +137,45 @@ impl Processes {
     }
 }
 
-/// The root directory as a descriptor. Paths are absolute, and symbolic
-/// links in them are followed: the system's own files are often links.
+/// `path` as a capability takes it, relative to the root.
+fn below(path: &Path) -> io::Result<&Path> {
+    let below = path
+        .strip_prefix("/")
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "an absolute path is needed"))?;
+    Ok(if below.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        below
+    })
+}
+
+/// The root directory as a descriptor, to read what is below it. Paths are
+/// absolute, and symbolic links in them are followed: the system's own files
+/// are often links.
 #[derive(Debug, Clone)]
-pub struct Root(pub(crate) WriteDirFd);
+pub struct ReadRoot(ReadDirFd);
 
-impl Root {
-    /// `path` as the capability takes it, relative to the root.
-    fn below(path: &Path) -> io::Result<&Path> {
-        let below = path.strip_prefix("/").map_err(|_| {
-            io::Error::new(io::ErrorKind::InvalidInput, "an absolute path is needed")
-        })?;
-        Ok(if below.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            below
-        })
-    }
-
-    /// Open `path` with `flags`, for what the capability does not offer: a
-    /// file that exists, to write it, and a descriptor that another process
-    /// is given.
-    pub(crate) fn open(&self, path: &Path, flags: OFlags, mode: Mode) -> io::Result<File> {
-        let flags = flags | OFlags::CLOEXEC;
-        Ok(rustix::fs::openat(&self.0, Self::below(path)?, flags, mode)?.into())
-    }
-
-    /// Open a regular file to read it.
+impl ReadRoot {
+    /// Open a regular file.
     pub(crate) fn read(&self, path: &Path) -> io::Result<File> {
-        Ok(self.0.open_file_following(Self::below(path)?)?)
+        Ok(self.0.open_file_following(below(path)?)?)
     }
 
-    pub(crate) fn directory(&self, path: &Path) -> io::Result<WriteDirFd> {
-        Ok(self.0.open_dir_following(Self::below(path)?)?)
+    /// Open what `path` names, itself no symbolic link, whatever its kind:
+    /// the caller looks at the descriptor.
+    pub(crate) fn pin(&self, path: &Path) -> io::Result<File> {
+        let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        Ok(rustix::fs::openat(&self.0, below(path)?, flags, Mode::empty())?.into())
+    }
+
+    /// Open a directory as a plain descriptor, for a process to start in.
+    pub(crate) fn pin_directory(&self, path: &Path) -> io::Result<File> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        Ok(rustix::fs::openat(&self.0, below(path)?, flags, Mode::empty())?.into())
     }
 
     fn stat(&self, path: &Path) -> io::Result<DirStat> {
-        Ok(self.0.stat_following(Self::below(path)?)?)
+        Ok(self.0.stat_following(below(path)?)?)
     }
 
     pub(crate) fn is_directory(&self, path: &Path) -> bool {
@@ -181,15 +189,29 @@ impl Root {
     /// The path of what `path` names, without symbolic links: an error when
     /// that was removed or replaced meanwhile.
     pub(crate) fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
-        Ok(self.0.resolve(Self::below(path)?)?)
+        Ok(self.0.resolve(below(path)?)?)
+    }
+}
+
+/// The root directory as a descriptor, to change what is below it: for the
+/// filesystem adapter and the locks. Who only reads is given
+/// [`Root::reader`].
+#[derive(Debug, Clone)]
+pub struct Root(pub(crate) WriteDirFd);
+
+impl Root {
+    pub fn reader(&self) -> ReadRoot {
+        ReadRoot(self.0.as_read_dir())
+    }
+
+    pub(crate) fn directory(&self, path: &Path) -> io::Result<WriteDirFd> {
+        Ok(self.0.open_dir_following(below(path)?)?)
     }
 
     /// Make the directory `path` and the missing ones above it. One that
     /// exists is left as it is; `..` in `path` is refused.
     pub(crate) fn create_directories(&self, path: &Path, mode: Mode) -> io::Result<()> {
-        Ok(self
-            .0
-            .create_dir_all(Self::below(path)?, mode.as_raw_mode())?)
+        Ok(self.0.create_dir_all(below(path)?, mode.as_raw_mode())?)
     }
 }
 
@@ -207,18 +229,19 @@ mod tests {
     fn the_root_opens_absolute_paths_only_and_makes_missing_directories() {
         let home = tempfile::tempdir().unwrap();
         let root = authority().tree().clone();
+        let reader = root.reader();
         assert_eq!(
-            root.read(Path::new("etc")).unwrap_err().kind(),
+            reader.read(Path::new("etc")).unwrap_err().kind(),
             io::ErrorKind::InvalidInput
         );
-        assert!(root.is_directory(Path::new("/")));
+        assert!(reader.is_directory(Path::new("/")));
         let deep = home.path().join("a/b/c");
-        assert!(!root.is_directory(&deep));
+        assert!(!reader.is_directory(&deep));
         for _ in 0..2 {
             root.create_directories(&deep, Mode::from_raw_mode(0o700))
                 .unwrap();
         }
-        assert!(root.is_directory(&deep));
+        assert!(reader.is_directory(&deep));
         for made in ["a", "a/b", "a/b/c"] {
             let mode = home.path().join(made).metadata().unwrap().permissions();
             assert_eq!(mode.mode() & 0o777, 0o700, "{made}");
@@ -242,13 +265,13 @@ mod tests {
         let files = authority().files().at(&at("held")).unwrap();
         std::fs::rename(at("held"), at("moved")).unwrap();
         std::fs::create_dir(at("held")).unwrap();
-        assert!(files.root.is_file(Path::new("/file")));
+        assert!(files.root.reader().is_file(Path::new("/file")));
     }
 
     #[test]
     fn a_path_resolves_as_canonicalize_does() {
         let home = tempfile::tempdir().unwrap();
-        let root = authority().tree().clone();
+        let root = authority().system();
         let at = |name: &str| home.path().join(name);
         std::fs::create_dir(at("real")).unwrap();
         std::fs::write(at("real/file"), b"x").unwrap();

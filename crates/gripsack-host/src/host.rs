@@ -6,7 +6,7 @@
 //! not when the snapshot is taken: `check`, `init`, `--version` and a `lock`
 //! that already answers start nothing (#548).
 
-use crate::authority::{Authority, Processes, Root};
+use crate::authority::{Authority, Processes, ReadRoot};
 use crate::proc::{
     Control, FrameByteLimit, InputByteLimit, Limits, RetainedStderrLimit, StderrByteLimit,
     StdoutByteLimit, StopReason,
@@ -26,7 +26,7 @@ pub fn host_facts(authority: &Authority) -> Host {
             .iter()
             .map(|(name, value)| (name.to_owned(), value.to_owned())),
         Arc::new(authority.processes()),
-        library_directories(authority.tree()),
+        library_directories(&authority.system()),
     );
     host.running_as_root = authority.identity().effective_uid() == 0;
     host
@@ -38,7 +38,7 @@ impl GlibcProbe for Processes {
     }
 }
 
-fn library_directories(root: &Root) -> Vec<PathBuf> {
+fn library_directories(root: &ReadRoot) -> Vec<PathBuf> {
     GNU_LIBRARY_DIRECTORIES
         .iter()
         .map(PathBuf::from)

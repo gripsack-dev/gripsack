@@ -127,7 +127,7 @@ mod tests {
     fn loopback_client() -> Client {
         let mut client = Client::from_env(
             crate::authority::authority().clocks(),
-            crate::authority::authority().tree(),
+            &crate::authority::authority().system(),
             &NetEnv::default(),
         );
         client.https_only = false;

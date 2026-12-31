@@ -3,17 +3,17 @@
 //! Snapshot certificate locations without reading them. Loading happens on first
 //! network use; no later repo environment can alter a provisioning context.
 
-use crate::authority::Root;
+use crate::authority::ReadRoot;
 use std::path::PathBuf;
 
 pub(super) struct Locations {
     file: Option<PathBuf>,
     directories: Vec<PathBuf>,
-    root: Root,
+    root: ReadRoot,
 }
 
 impl Locations {
-    pub(super) fn capture(build_env: &crate::net::NetEnv, root: &Root) -> Self {
+    pub(super) fn capture(build_env: &crate::net::NetEnv, root: &ReadRoot) -> Self {
         Self {
             file: build_env.var_os("SSL_CERT_FILE").map(PathBuf::from),
             directories: build_env
@@ -46,7 +46,7 @@ fn append(
     roots.add_parsable_certificates(result.certs);
 }
 
-fn system(root: &Root, roots: &mut rustls::RootCertStore) {
+fn system(root: &ReadRoot, roots: &mut rustls::RootCertStore) {
     // rustls/openssl-probe's Linux bundle order, without its ambient-env lookup.
     const BUNDLES: &[&str] = &[
         "/etc/ssl/certs/ca-certificates.crt",

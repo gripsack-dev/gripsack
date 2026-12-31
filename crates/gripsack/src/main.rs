@@ -122,7 +122,7 @@ fn main() -> ExitCode {
         fs: &RealFs::new(authority.files()),
         host: &host,
         cwd: &cwd,
-        net: &RealNet::from_env(authority.clocks(), authority.tree(), &network),
+        net: &RealNet::from_env(authority.clocks(), &authority.system(), &network),
         network: &network.settings(),
         spool: &TempSpool,
         spawn: &RealSpawn::new(authority.processes(), Limits::default()),

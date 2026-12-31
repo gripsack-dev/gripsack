@@ -118,7 +118,7 @@ permissions or preserved engine identity: verify both and run a retained image.
 | When you write | Use | Enforced by |
 |---|---|---|
 | I/O, a clock, the environment or a process in Rings 0–2 and 4 | A port of `gripsack_engine::port`, passed as a parameter | `TAU-E001` |
-| The same in `gripsack-host` | The narrow part of `gripsack_host::authority::Authority` the adapter was handed (`Files`, `Root`, `Clocks`, `Environment`, `Processes`, over `tauten::cap`). Only `main` calls `Authority::acquire`; a closure captures the part it uses, never the whole | `TAU-S050`, `TAU-E001` |
+| The same in `gripsack-host` | The narrow part of `gripsack_host::authority::Authority` the adapter was handed (`Files`, `Root`, `ReadRoot` for who only reads, `Clocks`, `Environment`, `Processes`, over `tauten::cap`). Only `main` calls `Authority::acquire`; a closure captures the part it uses, never the whole | `TAU-S050`, `TAU-E001` |
 | A type written to disk or sent to another program | `#[tauten::persisted]`, then `cargo tauten persisted --record` | `TAU-P001`, `TAU-P002` |
 | A type that only reads another project's format | An entry in `[persisted].exempt_types`, with the reason | `TAU-P002` |
 | A bounded number or string at a boundary | `#[tauten::refined(expr, serde)]` | the compiler |

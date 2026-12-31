@@ -74,7 +74,7 @@ impl FlockLocks {
     /// has made and checked them when the state directory was opened; this
     /// is for a directory that was removed since.
     fn directory(&self) -> io::Result<()> {
-        if self.root.is_directory(&self.dir) {
+        if self.root.reader().is_directory(&self.dir) {
             return Ok(());
         }
         self.root.create_directories(&self.dir, DIRECTORY)?;
@@ -87,21 +87,21 @@ impl FlockLocks {
 
     /// Open the lock's file, creating it `0600`.
     fn file(&self, name: &Name) -> io::Result<File> {
-        let path = self.dir.join(name.as_path());
-        let created = self
-            .root
-            .open(&path, OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL, LOCK);
-        match created {
+        let dir = self.root.directory(&self.dir)?;
+        match dir.create_file_new(name.as_entry(), LOCK.as_raw_mode()) {
             Ok(file) => {
+                // The umask has no say.
                 rustix::fs::fchmod(&file, LOCK)?;
                 Ok(file)
             }
             // Someone made it first: theirs is the lock. Open to write, which
-            // an exclusive lock on NFS needs.
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
-                self.root.open(&path, OFlags::WRONLY, Mode::empty())
+            // an exclusive lock on NFS needs and the capability does not offer.
+            Err(error) if error.io_kind() == Some(io::ErrorKind::AlreadyExists) => {
+                let flags = OFlags::WRONLY | OFlags::CLOEXEC;
+                let file = rustix::fs::openat(&dir, name.as_os_str(), flags, Mode::empty())?;
+                Ok(file.into())
             }
-            Err(error) => Err(error),
+            Err(error) => Err(error.into()),
         }
     }
 }
@@ -118,7 +118,7 @@ impl Locks for FlockLocks {
     }
 
     fn held(&self, name: &Name) -> io::Result<bool> {
-        let file = match self.root.read(&self.dir.join(name.as_path())) {
+        let file = match self.root.reader().read(&self.dir.join(name.as_path())) {
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
             Err(error) => return Err(error),
