@@ -1,10 +1,8 @@
 //! Spec: docs/spec/cli.md
 //!
-//! The command line as clap types, and nothing else. The 1.0.0 command set is
-//! the RFC's command table and its options are the table of
-//! docs/spec/cli.md; `tests/help.rs` of the binary holds the help this prints
-//! to its snapshots (`CLI-1`). A command that is reserved or not built yet
-//! answers `E0701` (see `commands`).
+//! The command line as clap types, and nothing else. The commands and
+//! their options are the table of docs/spec/cli.md; `tests/help.rs` of the
+//! binary holds the help this prints to its snapshots (`CLI-1`).
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;

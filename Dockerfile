@@ -100,6 +100,8 @@ COPY tools/conda-helper ./tools/conda-helper
 RUN apk add --no-cache python3 build-base cmake perl linux-headers xz-dev bzip2-dev zstd-dev
 # The recorded corpora the kernel's conformance tests read (SEL-8, TREE-4).
 COPY tests ./tests
+# The completeness basis, which crates/gripsack/tests/basis.rs includes.
+COPY docs/basis ./docs/basis
 # Tauten 2.0 MIR/HIR gate stamps from the `tauten` stage above.
 COPY --from=tauten /tmp/tauten-ok /tmp/planted.json /tmp/planted.status /tmp/tauten/
 RUN --mount=type=cache,id=gripsack-cargo-registry,target=/usr/local/cargo/registry \

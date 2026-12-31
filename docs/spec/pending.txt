@@ -1,24 +1,27 @@
-# Claims whose evidence, Code paths whose file and codes of the table in cli.md
-# whose `Code` do not exist yet, each with the open issue that delivers it:
-# `ID-or-path-or-code #issue`. scripts/check_spec.py fails on a line whose
-# evidence, path or code exists, and with --issues on one whose issue is closed,
-# so this file only shrinks. It is empty before 1.0.0 is released
-# (docs/spec/README.md).
+# What the specs promise or need and the tree does not have yet, each with the
+# open issue that delivers it: `KEY #issue`. A KEY is a claim whose evidence, a
+# Code path whose file or a code of cli.md whose `Code` does not exist, or a
+# hole of model.md: `sort:NAME:maker`, `memory:NAME:delete`, `remedy:CODE`.
+# scripts/check_spec.py fails on a line whose hole is filled, and with --issues
+# on one whose issue is closed, so this file only shrinks. It is empty before
+# 2.0.0 is released (docs/spec/README.md).
 
-# select.md
+# model.md: the sort graph
+sort:displaced:taker #955
+sort:plan-digest:maker #951
+sort:plan-digest:taker #951
+sort:patch:maker #951
+sort:records:maker #952
+sort:location:maker #952
 
-# manifest.md
+# model.md: the memory ledger
+memory:displaced:delete #955
+memory:pins:create #955
+memory:pins:delete #955
+memory:units:delete #956
 
-# lock.md
-
-# store.md
-
-# deploy.md
-
-# env.md
-
-# machines.md
-
-# gc.md
-
-# cli.md
+# model.md: remedies that edit the state directory by hand
+remedy:E0602 #953
+remedy:E0603 #953
+remedy:W0510 #955
+remedy:W0512 #955

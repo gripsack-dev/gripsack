@@ -224,7 +224,9 @@ The last row is why `ClearPending` syncs. gc, and the pruning an `apply` ends wi
 
 ## Hooks
 
-A hook is **due** when `hooks/NAME` is absent or is not the digest of the hook: its script, its variables, the tools it names and, from 1.1, the files it watches ([Watched inputs](#watched-inputs)). Every `apply`, every `rollback` and every recovery ends by running the hooks of the current generation that are due, in name order, after `pending` is removed. An `apply` that finds nothing else to do runs them too.
+A hook is **due** when `hooks/NAME` is absent or is not the digest of the hook: its script, its variables, the tools it names and, from 1.1, the files it watches ([Watched inputs](#watched-inputs)). Every `apply`, every `rollback` and every recovery ends by running the hooks of the current generation that are due, after `pending` is removed: every file and command of the generation is in place, but for a destination that was left alone, which holds what the user left there. There is no earlier phase. They run in name order, except that a hook runs after each hook its `inputs` name (`{ hook = "NAME" }`), so a hook that reads what another writes says so there. An `apply` that finds nothing else to do runs them too. When a hook fails the generation stands and `grip` exits 3 ([cli.md](cli.md)); it is not a refused apply, which is 2.
+
+A hook's environment is closed: it is the list under [The launch environment](#generalized-hook-inputs-and-v2-identity-13-795) and nothing else of the shell that ran `grip`. A hook's success is recorded for its script, variables, tools and inputs, and a variable outside that record would change what the hook does without making it run again. `[units]` and `[triggers]` replace this in 2.0 (#956).
 
 A hook variable that names a `path:` tool resolves into its live workspace directory ([env.md](env.md)). Editing a file there does not by itself make the hook due: the tool's contents are not part of the hook digest, unless the hook watches them. When the hook next runs, it reads the current files.
 

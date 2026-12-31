@@ -1,0 +1,709 @@
+# What each command takes and gives (docs/spec/model.md, BASIS-1 to BASIS-3).
+#
+# `status` is `shipped` or the milestone of 2.0 that ships it. A shipped `grip`
+# command names the claim or test that shows it does this in `evidence`; a
+# planned one the issue that delivers it in `issue`. `stages` is what it counts
+# in a chain: 1, or 0 for a shell function that starts no program of its own.
+# `plane` is M for output a program reads and H for a person's. The closure
+# flags `scrapes_structured_prose`, `requires_retype` and `manual_state_edit`
+# are false unless stated; a tool with one is in no chain.
+# The test reads one key a line: strings, integers, booleans and lists of strings.
+
+# Commands of 1.7
+
+[[tool]]
+id = "init"
+command = "grip init"
+input = "directory"
+output = "intent"
+plane = "H"
+effect = "write"
+status = "shipped"
+evidence = "e2e/test_init.py"
+
+[[tool]]
+id = "check"
+command = "grip check"
+input = "intent"
+output = "verdict:intent"
+plane = "H"
+effect = "read"
+status = "shipped"
+evidence = "MACH-10"
+
+[[tool]]
+id = "lock"
+command = "grip lock"
+input = "intent"
+output = "lock"
+plane = "H"
+effect = "write"
+status = "shipped"
+evidence = "LOCK-1"
+
+[[tool]]
+id = "update"
+command = "grip update"
+input = "lock"
+output = "lock:moved"
+plane = "H"
+effect = "write"
+status = "shipped"
+evidence = "LOCK-2"
+
+[[tool]]
+id = "sync"
+command = "grip sync"
+input = "lock"
+output = "environment"
+plane = "H"
+effect = "write"
+status = "shipped"
+evidence = "GC-10"
+
+[[tool]]
+id = "run"
+command = "grip run"
+input = "lock"
+output = "process"
+plane = "H"
+effect = "exec"
+status = "shipped"
+evidence = "ENV-3"
+
+[[tool]]
+id = "shell"
+command = "grip shell"
+input = "lock"
+output = "process:shell"
+plane = "H"
+effect = "exec"
+status = "shipped"
+evidence = "ENV-10"
+
+[[tool]]
+id = "apply"
+command = "grip apply"
+input = "lock"
+output = "generation"
+plane = "H"
+effect = "write"
+status = "shipped"
+evidence = "DEP-2"
+
+[[tool]]
+id = "rollback"
+command = "grip rollback"
+input = "generation"
+output = "generation:earlier"
+plane = "H"
+effect = "write"
+status = "shipped"
+evidence = "MACH-9"
+
+[[tool]]
+id = "generations"
+command = "grip generations"
+input = "generation"
+output = "listing:generations"
+plane = "H"
+effect = "read"
+status = "shipped"
+evidence = "DEP-46"
+
+[[tool]]
+id = "gc"
+command = "grip gc"
+input = "store:unreferenced"
+output = "store:collected"
+plane = "H"
+effect = "write"
+status = "shipped"
+evidence = "T5"
+
+[[tool]]
+id = "add"
+command = "grip add"
+input = "intent"
+output = "intent:tool-added"
+plane = "H"
+effect = "write"
+status = "shipped"
+evidence = "EDIT-1"
+
+[[tool]]
+id = "remove"
+command = "grip remove"
+input = "intent:tool-added"
+output = "intent:tool-removed"
+plane = "H"
+effect = "write"
+status = "shipped"
+evidence = "EDIT-3"
+
+[[tool]]
+id = "hook"
+command = "grip hook bash"
+input = "shell-profile"
+output = "activation"
+plane = "M"
+effect = "read"
+status = "shipped"
+evidence = "ENV-9"
+
+[[tool]]
+id = "env.live"
+command = "grip env --json"
+input = "intent:live-tool"
+output = "report:live-tool"
+plane = "M"
+effect = "read"
+status = "shipped"
+evidence = "ENV-12"
+
+[[tool]]
+id = "status.envelope"
+command = "grip status --json"
+input = "home:drifted"
+output = "envelope:destinations"
+plane = "M"
+effect = "read"
+status = "shipped"
+evidence = "DEP-46"
+
+[[tool]]
+id = "status.path"
+command = "grip status PATH"
+input = "home:path"
+output = "owner:path"
+plane = "H"
+effect = "read"
+status = "shipped"
+evidence = "DEP-46"
+
+[[tool]]
+id = "adopt.path"
+command = "grip adopt"
+input = "path:drifted"
+output = "intent:adopted"
+plane = "H"
+effect = "write"
+status = "shipped"
+evidence = "ADOPT-5"
+
+[[tool]]
+id = "plan"
+command = "grip plan"
+input = "lock"
+output = "preview"
+plane = "H"
+effect = "read"
+status = "shipped"
+evidence = "CLI-7"
+
+[[tool]]
+id = "doctor"
+command = "grip doctor"
+input = "state"
+output = "verdict:state"
+plane = "H"
+effect = "read"
+status = "shipped"
+evidence = "STORE-25"
+
+[[tool]]
+id = "self-update"
+command = "grip self-update"
+input = "release:installed"
+output = "release:newest"
+plane = "H"
+effect = "write"
+status = "shipped"
+evidence = "e2e/test_self_update.py"
+
+# Ways out that 1.7 leaves the user, which do not count
+
+[[tool]]
+id = "jq.destinations"
+command = "jq"
+input = "envelope:destinations"
+output = "records:destinations"
+plane = "M"
+effect = "read"
+status = "shipped"
+
+[[tool]]
+id = "check.prose"
+command = "grip check"
+input = "intent:broken"
+output = "prose:diagnostic"
+plane = "H"
+effect = "read"
+status = "shipped"
+evidence = "CLI-2"
+
+[[tool]]
+id = "editor.retype"
+command = "hx FILE:LINE:COLUMN"
+input = "prose:diagnostic"
+output = "editor:location"
+plane = "H"
+effect = "write"
+status = "shipped"
+requires_retype = true
+scrapes_structured_prose = true
+
+[[tool]]
+id = "mv.generation"
+command = "mv"
+input = "state:unreadable"
+output = "state:whole"
+plane = "H"
+effect = "write"
+status = "shipped"
+manual_state_edit = true
+
+# Collet
+
+[[tool]]
+id = "seam.patch"
+command = "seam"
+input = "patch"
+output = "review"
+plane = "H"
+effect = "read"
+status = "shipped"
+
+[[tool]]
+id = "seam.trust"
+command = "seam"
+input = "records:pins"
+output = "review:pins"
+plane = "H"
+effect = "read"
+status = "shipped"
+
+[[tool]]
+id = "seam.location"
+command = "seam --lens=loc --locate=nul"
+input = "records:location"
+output = "location"
+plane = "H"
+effect = "read"
+status = "shipped"
+
+[[tool]]
+id = "edit.location"
+command = "__collet_edit_loc"
+input = "location"
+output = "editor:location"
+plane = "H"
+effect = "write"
+status = "shipped"
+stages = 0
+
+[[tool]]
+id = "pick.destination"
+command = "stride pick --jsonl"
+input = "records:destinations"
+output = "path:drifted"
+plane = "H"
+effect = "read"
+status = "shipped"
+
+[[tool]]
+id = "pick.lease"
+command = "stride pick --jsonl"
+input = "records:leases"
+output = "lease:chosen"
+plane = "H"
+effect = "read"
+status = "shipped"
+
+# 2.0-M2
+
+[[tool]]
+id = "check.graph"
+command = "grip check"
+input = "intent:layer-graph"
+output = "intent:layer-graph-checked"
+plane = "H"
+effect = "read"
+status = "planned_m2"
+issue = "#941"
+
+[[tool]]
+id = "apply.graph"
+command = "grip apply laptop-docked"
+input = "intent:layer-graph-checked"
+output = "home:layer-graph"
+plane = "H"
+effect = "write"
+status = "planned_m2"
+issue = "#941"
+
+[[tool]]
+id = "apply.mask"
+command = "grip apply laptop-minimal"
+input = "intent:retracted"
+output = "home:retracted"
+plane = "H"
+effect = "write"
+status = "planned_m2"
+issue = "#941"
+
+[[tool]]
+id = "run.extend"
+command = "grip run"
+input = "intent:extended-variable"
+output = "process:extended-variable"
+plane = "H"
+effect = "exec"
+status = "planned_m2"
+issue = "#942"
+
+[[tool]]
+id = "apply.portable-link"
+command = "grip apply"
+input = "intent:portable-link"
+output = "home:portable-link"
+plane = "H"
+effect = "write"
+status = "planned_m2"
+issue = "#942"
+
+[[tool]]
+id = "lock.two-versions"
+command = "grip lock"
+input = "intent:two-versions"
+output = "lock:two-versions"
+plane = "H"
+effect = "write"
+status = "planned_m2"
+issue = "#943"
+
+[[tool]]
+id = "run.two-versions"
+command = "grip run -e py312"
+input = "lock:two-versions"
+output = "process:two-versions"
+plane = "H"
+effect = "exec"
+status = "planned_m2"
+issue = "#943"
+
+[[tool]]
+id = "update.trust"
+command = "grip update --check --jsonl"
+input = "lock:pins"
+output = "records:pins"
+plane = "M"
+effect = "read"
+status = "planned_m2"
+issue = "#943"
+
+[[tool]]
+id = "apply.snapshot"
+command = "grip apply"
+input = "intent:path-tool"
+output = "generation:path-tool"
+plane = "H"
+effect = "write"
+status = "planned_m2"
+issue = "#944"
+
+[[tool]]
+id = "rollback.snapshot"
+command = "grip rollback"
+input = "generation:path-tool"
+output = "home:path-tool-earlier"
+plane = "H"
+effect = "write"
+status = "planned_m2"
+issue = "#944"
+
+[[tool]]
+id = "env.purity"
+command = "grip env --jsonl"
+input = "intent:live-tool"
+output = "report:live-tool"
+plane = "M"
+effect = "read"
+status = "planned_m2"
+issue = "#944"
+
+# 2.0-M3
+
+[[tool]]
+id = "apply.take-over-twice"
+command = "grip apply --take-over"
+input = "home:edited-after-take-over"
+output = "generation:taken-over-twice"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#945"
+
+[[tool]]
+id = "rollback.origin"
+command = "grip rollback"
+input = "generation:taken-over-twice"
+output = "home:origin"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#945"
+
+[[tool]]
+id = "apply.granularity"
+command = "grip apply"
+input = "intent:granularity-changed"
+output = "generation:granularity-changed"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#946"
+
+[[tool]]
+id = "rollback.granularity"
+command = "grip rollback"
+input = "generation:granularity-changed"
+output = "home:granularity-earlier"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#946"
+
+[[tool]]
+id = "apply.empty-directory"
+command = "grip apply"
+input = "intent:last-file-removed"
+output = "home:directory-removed"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#946"
+
+[[tool]]
+id = "apply.seed"
+command = "grip apply"
+input = "intent:seed"
+output = "home:seeded"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#947"
+
+[[tool]]
+id = "plan.seed"
+command = "grip plan --check"
+input = "home:seeded"
+output = "verdict:seed-settled"
+plane = "M"
+effect = "read"
+status = "planned_m3"
+issue = "#947"
+
+[[tool]]
+id = "apply.private"
+command = "grip apply"
+input = "intent:private-copy"
+output = "home:private-copy"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#947"
+
+[[tool]]
+id = "apply.absent"
+command = "grip apply --take-over"
+input = "intent:absent"
+output = "generation:absent"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#947"
+
+[[tool]]
+id = "rollback.absent"
+command = "grip rollback"
+input = "generation:absent"
+output = "home:present-again"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#947"
+
+[[tool]]
+id = "apply.patch"
+command = "grip apply"
+input = "intent:keys"
+output = "home:keys"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#948"
+
+[[tool]]
+id = "plan.patch"
+command = "grip plan --check"
+input = "home:keys"
+output = "verdict:keys-settled"
+plane = "M"
+effect = "read"
+status = "planned_m3"
+issue = "#948"
+
+[[tool]]
+id = "release"
+command = "grip release PATH"
+input = "home:managed-file"
+output = "home:released-file"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#949"
+
+[[tool]]
+id = "adopt.block"
+command = "grip adopt PATH"
+input = "home:edited-block"
+output = "intent:block-adopted"
+plane = "H"
+effect = "write"
+status = "planned_m3"
+issue = "#949"
+
+# 2.0-M4
+
+[[tool]]
+id = "diff.patch"
+command = "grip diff --patch"
+input = "home:drifted"
+output = "patch"
+plane = "M"
+effect = "read"
+status = "planned_m4"
+issue = "#951"
+
+[[tool]]
+id = "diff.generations"
+command = "grip diff gen:12 gen:15 --patch"
+input = "generations:two"
+output = "patch"
+plane = "M"
+effect = "read"
+status = "planned_m4"
+issue = "#951"
+
+[[tool]]
+id = "diff.digest"
+command = "grip diff --jsonl"
+input = "intent:to-review"
+output = "plan-digest"
+plane = "M"
+effect = "read"
+status = "planned_m4"
+issue = "#951"
+
+[[tool]]
+id = "apply.expect"
+command = "grip apply --expect DIGEST"
+input = "plan-digest"
+output = "generation:as-reviewed"
+plane = "H"
+effect = "write"
+status = "planned_m4"
+issue = "#951"
+
+[[tool]]
+id = "status.records"
+command = "grip status --jsonl"
+input = "home:drifted"
+output = "records:destinations"
+plane = "M"
+effect = "read"
+status = "planned_m4"
+issue = "#952"
+
+[[tool]]
+id = "check.records"
+command = "grip check --jsonl"
+input = "intent:broken"
+output = "records:location"
+plane = "M"
+effect = "read"
+status = "planned_m4"
+issue = "#952"
+
+[[tool]]
+id = "why"
+command = "grip why --cmd NAME"
+input = "command:unknown-owner"
+output = "owner:command"
+plane = "H"
+effect = "read"
+status = "planned_m4"
+issue = "#952"
+
+[[tool]]
+id = "doctor.repair"
+command = "grip doctor --repair"
+input = "state:unreadable"
+output = "state:whole"
+plane = "H"
+effect = "write"
+status = "planned_m4"
+issue = "#953"
+
+[[tool]]
+id = "self-update.records"
+command = "grip self-update --check --jsonl"
+input = "release:behind-mirror"
+output = "records:release"
+plane = "M"
+effect = "read"
+status = "planned_m4"
+issue = "#953"
+
+# 2.0-M5
+
+[[tool]]
+id = "run.with"
+command = "grip run --with SPEC"
+input = "tool:undeclared"
+output = "process:undeclared-tool"
+plane = "H"
+effect = "exec"
+status = "planned_m5"
+issue = "#954"
+
+[[tool]]
+id = "shell.pure"
+command = "grip shell -e work,cuda --pure"
+input = "intent:layers-to-compose"
+output = "process:pure-shell"
+plane = "H"
+effect = "exec"
+status = "planned_m5"
+issue = "#954"
+
+[[tool]]
+id = "lease.list"
+command = "grip lease list --jsonl"
+input = "leases"
+output = "records:leases"
+plane = "M"
+effect = "read"
+status = "planned_m5"
+issue = "#955"
+
+[[tool]]
+id = "lease.restore"
+command = "grip lease restore"
+input = "lease:chosen"
+output = "home:lease-restored"
+plane = "H"
+effect = "write"
+status = "planned_m5"
+issue = "#955"
