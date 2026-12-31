@@ -130,16 +130,23 @@ pub(super) fn refused(drifted: &[Drifted]) -> Report {
                     "`{}` holds what gripsack would put there with other permission bits: only the executable or the private bit differs",
                     drifted.destination
                 )
-            } else {
+            } else if drifted.keys.is_empty() {
                 format!(
                     "`{}` holds something gripsack did not put there",
                     drifted.destination
                 )
+            } else {
+                format!(
+                    "`{}` holds values gripsack did not put there: `{}`",
+                    drifted.destination,
+                    drifted.keys.join("`, `")
+                )
             };
             Diagnostic::new(Code::Deploy(DeployCode::ForeignObject), message)
             .help(format!(
-                "`grip apply --take-over {}` replaces it, keeping your version; nothing was changed",
-                drifted.path.display()
+                "`grip apply --take-over {}` replaces {}, keeping your version; nothing was changed",
+                drifted.path.display(),
+                if drifted.keys.is_empty() { "it" } else { "them" }
             ))
         })
         .collect();

@@ -28,3 +28,4 @@ import Kernel.FsPlan
 import Kernel.Inputs
 import Kernel.View
 import Kernel.Adopt
+import Kernel.Patch

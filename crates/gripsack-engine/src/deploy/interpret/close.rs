@@ -5,7 +5,7 @@
 
 use super::super::observe;
 use super::super::retained::{self, Receipt};
-use super::super::{Layout, Warning};
+use super::super::{Layout, Left, Warning};
 use super::{Interpreter, Kind, Switch, exists, records};
 use crate::port::{Fs, Name};
 use gripsack_kernel::converge::Event;
@@ -111,7 +111,10 @@ fn probe_written<F: Fs>(it: &Interpreter<'_, '_, F>) -> io::Result<()> {
         let Some(slot) = turn.to else {
             continue;
         };
-        if !matches!(slot.mode.kernel(), Mode::Copy | Mode::Block | Mode::Seed) {
+        if !matches!(
+            slot.mode.kernel(),
+            Mode::Copy | Mode::Block | Mode::Patch | Mode::Seed
+        ) {
             continue;
         }
         if !it.switch.recovered && !written.contains_key(&turn.place.parent) {
@@ -164,7 +167,24 @@ pub(super) fn announce<F: Fs>(it: &Interpreter<'_, '_, F>) -> io::Result<Event> 
     Ok(Event::Done)
 }
 
-pub(super) fn clear_pending<F: Fs>(fs: &F, layout: &Layout<F::Dir>) -> io::Result<Event> {
+/// The switch is over: first the ledger has the keys that are now in each
+/// file it wrote. A switch cut in between is converged again, from what it
+/// wrote.
+pub(super) fn clear_pending<F: Fs>(it: &Interpreter<'_, '_, F>) -> io::Result<Event> {
+    let (fs, layout) = (it.fs, it.layout);
+    let settled = {
+        let report = it.report.borrow();
+        let left = |destination: &str| {
+            report.left.iter().any(|left| match left {
+                Left::Drift(at) | Left::Raced(at) => at == destination,
+            })
+        };
+        it.origins
+            .settled(it.turns.iter().filter_map(|turn| turn.to), left)
+    };
+    if let Some(settled) = settled {
+        settled.write(fs, &layout.dir)?;
+    }
     exists(fs.unlink(&layout.dir, &Name::new(super::super::commit::PENDING)?))?;
     fs.sync_dir(&layout.dir)?;
     Ok(Event::Done)

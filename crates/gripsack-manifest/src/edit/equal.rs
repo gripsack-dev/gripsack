@@ -30,137 +30,26 @@ fn spanned_vec_eq<T: PartialEq>(a: &[Spanned<T>], b: &[Spanned<T>]) -> bool {
     a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.value == y.value)
 }
 
+/// Two rules that say the same: only a tool's name has a place of its own.
 fn file_rule_eq(a: &FileRule, b: &FileRule) -> bool {
-    match (a, b) {
-        (FileRule::Link(x), FileRule::Link(y)) => x == y,
-        (
-            FileRule::WholeLink {
-                path: p1,
-                exclude: e1,
-            },
-            FileRule::WholeLink {
-                path: p2,
-                exclude: e2,
-            },
-        ) => p1 == p2 && e1 == e2,
-        (
-            FileRule::Copy {
-                from: f1,
-                private: p1,
-            },
-            FileRule::Copy {
-                from: f2,
-                private: p2,
-            },
-        )
-        | (
-            FileRule::Seed {
-                from: f1,
-                private: p1,
-            },
-            FileRule::Seed {
-                from: f2,
-                private: p2,
-            },
-        ) => f1 == f2 && p1 == p2,
-        (FileRule::Block(x), FileRule::Block(y)) => x == y,
-        (
-            FileRule::Tool {
-                tool: t1,
-                path: p1,
-                mode: m1,
-                exclude: e1,
-            },
-            FileRule::Tool {
-                tool: t2,
-                path: p2,
-                mode: m2,
-                exclude: e2,
-            },
-        ) => t1.value == t2.value && p1 == p2 && m1 == m2 && e1 == e2,
-        (FileRule::Symlink(x), FileRule::Symlink(y)) => x == y,
-        (FileRule::Absent, FileRule::Absent) => true,
-        (
-            FileRule::Link(_),
-            FileRule::WholeLink { .. }
-            | FileRule::Copy { .. }
-            | FileRule::Seed { .. }
-            | FileRule::Block(_)
-            | FileRule::Tool { .. }
-            | FileRule::Symlink(_)
-            | FileRule::Absent,
-        )
-        | (
-            FileRule::WholeLink { .. },
-            FileRule::Link(_)
-            | FileRule::Copy { .. }
-            | FileRule::Seed { .. }
-            | FileRule::Block(_)
-            | FileRule::Tool { .. }
-            | FileRule::Symlink(_)
-            | FileRule::Absent,
-        )
-        | (
-            FileRule::Copy { .. },
-            FileRule::Link(_)
-            | FileRule::WholeLink { .. }
-            | FileRule::Seed { .. }
-            | FileRule::Block(_)
-            | FileRule::Tool { .. }
-            | FileRule::Symlink(_)
-            | FileRule::Absent,
-        )
-        | (
-            FileRule::Seed { .. },
-            FileRule::Link(_)
-            | FileRule::WholeLink { .. }
-            | FileRule::Copy { .. }
-            | FileRule::Block(_)
-            | FileRule::Tool { .. }
-            | FileRule::Symlink(_)
-            | FileRule::Absent,
-        )
-        | (
-            FileRule::Block(_),
-            FileRule::Link(_)
-            | FileRule::WholeLink { .. }
-            | FileRule::Copy { .. }
-            | FileRule::Seed { .. }
-            | FileRule::Tool { .. }
-            | FileRule::Symlink(_)
-            | FileRule::Absent,
-        )
-        | (
-            FileRule::Tool { .. },
-            FileRule::Link(_)
-            | FileRule::WholeLink { .. }
-            | FileRule::Copy { .. }
-            | FileRule::Seed { .. }
-            | FileRule::Block(_)
-            | FileRule::Symlink(_)
-            | FileRule::Absent,
-        )
-        | (
-            FileRule::Symlink(_),
-            FileRule::Link(_)
-            | FileRule::WholeLink { .. }
-            | FileRule::Copy { .. }
-            | FileRule::Seed { .. }
-            | FileRule::Block(_)
-            | FileRule::Tool { .. }
-            | FileRule::Absent,
-        )
-        | (
-            FileRule::Absent,
-            FileRule::Link(_)
-            | FileRule::WholeLink { .. }
-            | FileRule::Copy { .. }
-            | FileRule::Seed { .. }
-            | FileRule::Block(_)
-            | FileRule::Tool { .. }
-            | FileRule::Symlink(_),
-        ) => false,
+    if let (
+        FileRule::Tool {
+            tool: t1,
+            path: p1,
+            mode: m1,
+            exclude: e1,
+        },
+        FileRule::Tool {
+            tool: t2,
+            path: p2,
+            mode: m2,
+            exclude: e2,
+        },
+    ) = (a, b)
+    {
+        return t1.value == t2.value && p1 == p2 && m1 == m2 && e1 == e2;
     }
+    a == b
 }
 
 fn hook_eq(a: &crate::model::Hook, b: &crate::model::Hook) -> bool {

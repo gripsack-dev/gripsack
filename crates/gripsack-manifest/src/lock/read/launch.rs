@@ -204,8 +204,8 @@ fn launch_arg(block: &mut Block, node: Node) -> Option<LockedLaunchArg> {
         }
         Value::Integer(_)
         | Value::Boolean(_)
-        | Value::Float
-        | Value::Datetime
+        | Value::Float(_)
+        | Value::Datetime(_)
         | Value::Array(_) => {
             block.wrong_type(
                 &node,

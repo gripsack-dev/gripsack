@@ -249,12 +249,16 @@ or a file that holds the block of `from`. -/
 def Own (f : Option deploy.Entry) (l : deploy.Live) : Prop :=
   l = .Stable ∨ ∃ e, f = some e ∧ (Is e l ∨ l = .Span e.object)
 
+/-- The entry is a part of a file of the user's: a block, or some keys. -/
+@[simp]
+def InFile (m : deploy.Mode) : Prop := m = .Block ∨ m = .Patch
+
 /-- The destination is as the entry wants it. -/
 def Met (e : deploy.Entry) (l : deploy.Live) : Prop :=
   match e.mode with
   | .Link => l = .Stable
   | .Copy => Is e l
-  | .Block => l = .Span e.object
+  | .Block | .Patch => l = .Span e.object
   | .Seed => l ≠ .Absent ∧ l ≠ .Stable
   | .Absent => l = .Absent
 
@@ -355,7 +359,7 @@ theorem met_spec (e : deploy.Entry) (l : deploy.Live) :
     simp only
     step as ⟨ b, hb ⟩
     exact hb
-  | Block =>
+  | Block | Patch =>
     cases l <;> simp only [WP.spec_ok, reduceCtorEq, Bool.false_eq_true]
     rename_i d
     step as ⟨ b, hb ⟩
@@ -566,11 +570,11 @@ def Named (e : Option deploy.Entry) (l : deploy.Live) : Prop :=
 def Consented (e : Option deploy.Entry) (l : deploy.Live) : Prop :=
   ∃ x, e = some x ∧ IsKept x.takeover l
 
-/-- The destination is a block in a file of the user's. -/
-def IsBlock (e : Option deploy.Entry) : Prop := ∃ x, e = some x ∧ x.mode = .Block
+/-- The destination is a block, or some keys, in a file of the user's. -/
+def IsBlock (e : Option deploy.Entry) : Prop := ∃ x, e = some x ∧ InFile x.mode
 
 /-- An object that came out of a destination is known: the stable link, or a
-file that `from` or `to` names, or that this switch takes over. At a block
+file that `from` or `to` names, or that this switch takes over. At a block's or keys'
 destination nothing is known: the file is the user's. -/
 def Known (f t : Option deploy.Entry) (out : deploy.Live) : Prop :=
   ¬ IsBlock f ∧ ¬ IsBlock t ∧ (out = .Stable ∨ Named f out ∨ Named t out ∨ Consented t out)

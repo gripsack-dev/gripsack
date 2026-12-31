@@ -44,7 +44,7 @@ def Spec
     (live : deploy.Live) (source : adopt.Source) (want : adopt.Want)
     (r : adopt.Adopt) : Prop :=
   match planned with
-  | some .Block | some .Seed | some .Absent => r = .Refuse .NotWorkspace
+  | some .Block | some .Patch | some .Seed | some .Absent => r = .Refuse .NotWorkspace
   | none =>
     match live with
     | .Absent => r = .Refuse .Missing
@@ -112,7 +112,7 @@ theorem decide_spec
         step*
   | some m =>
     cases m with
-    | Block | Seed | Absent => simp
+    | Block | Patch | Seed | Absent => simp
     | Link =>
       cases live with
       | Absent => simp
@@ -190,7 +190,7 @@ theorem no_drift
         rcases hact with rfl | rfl <;> simp at hr
     | some m =>
       cases m with
-      | Block | Seed | Absent =>
+      | Block | Patch | Seed | Absent =>
         rcases hact with rfl | rfl <;> simp at hr
       | Link | Copy =>
         cases live with
@@ -280,7 +280,7 @@ theorem overwrite_and_copy_in_guard
       | Absent | Stable | Span _ | Other => simp at hr
     | some m =>
       cases m with
-      | Block | Seed | Absent => simp at hr
+      | Block | Patch | Seed | Absent => simp at hr
       | Link | Copy =>
         cases live with
         | Absent | Span _ | Other => simp at hr
@@ -317,7 +317,7 @@ theorem overwrite_and_copy_in_guard
       | Absent | Stable | Span _ | Other => simp at hr
     | some m =>
       cases m with
-      | Block | Seed | Absent => simp at hr
+      | Block | Patch | Seed | Absent => simp at hr
       | Link | Copy =>
         cases live with
         | Absent | Span _ | Other => simp at hr
@@ -343,7 +343,7 @@ theorem overwrite_and_copy_in_guard
 
 /-- claim: ADOPT-3
 `decide` returns `Refuse` for `Live::Absent`, `Live::Other`, `Live::Stable`
-without a planned entry, `Mode::Block`, `Mode::Seed`, `Mode::Absent`, and
+without a planned entry, `Mode::Block`, `Mode::Patch`, `Mode::Seed`, `Mode::Absent`, and
 `Live::Span`. -/
 theorem refuses_non_regular
     (planned : Option deploy.Mode) (current : Option deploy.Entry)
@@ -352,7 +352,7 @@ theorem refuses_non_regular
       (live = .Absent → ∃ w, r = .Refuse w) ∧
       (live = .Other → ∃ w, r = .Refuse w) ∧
       (live = .Stable ∧ planned = none → ∃ w, r = .Refuse w) ∧
-      (planned = some .Block ∨ planned = some .Seed ∨ planned = some .Absent →
+      (planned = some .Block ∨ planned = some .Patch ∨ planned = some .Seed ∨ planned = some .Absent →
         ∃ w, r = .Refuse w) ∧
       (∀ d, live = .Span d → ∃ w, r = .Refuse w) ⦄ := by
   refine WP.spec_mono (decide_spec planned current live source want) ?_
@@ -369,7 +369,7 @@ theorem refuses_non_regular
     | some m => cases m <;> exact ⟨_, hr⟩
   · rintro ⟨hl, hp⟩; subst hl; subst hp
     exact ⟨_, hr⟩
-  · rintro (hp | hp | hp) <;> subst hp <;> exact ⟨_, hr⟩
+  · rintro (hp | hp | hp | hp) <;> subst hp <;> exact ⟨_, hr⟩
   · intro d hl; subst hl
     cases planned with
     | none => exact ⟨_, hr⟩

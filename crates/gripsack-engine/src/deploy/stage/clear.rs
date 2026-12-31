@@ -5,10 +5,12 @@
 //! (`DEP-52`), and the directories the switch makes (`DEP-63`).
 
 use super::super::generation::{Displaced, Generation, Mode, Slot};
+use super::super::keys::View;
 use super::super::observe::{self, Directories, Place};
 use super::super::origins::{Origins, destinations};
 use super::super::{DeployError, InTheWay};
 use super::decide::{Consent, place, seen_read};
+use super::patch::turns;
 use crate::port::{FsRead, Name, ObjectKind};
 use gripsack_kernel::crossing::{self, Clearance};
 use gripsack_kernel::deploy::Live;
@@ -69,7 +71,8 @@ impl<F: FsRead> Crossing<'_, F> {
     ///
     /// # Errors
     ///
-    /// `E0518`; what the port refuses.
+    /// `E0518`; `E0519` for a path that comes to or from `patch`; what the
+    /// port refuses.
     pub(super) fn clear(
         &self,
         from: Option<&Generation>,
@@ -103,6 +106,7 @@ impl<F: FsRead> Crossing<'_, F> {
             roots.insert(slot.destination.as_str());
         }
         for slot in &to.slots {
+            turns(from.and_then(|from| from.slot(&slot.destination)), slot)?;
             let below = roots
                 .iter()
                 .find(|root| inside(root, &slot.destination))
@@ -152,7 +156,7 @@ impl<F: FsRead> Crossing<'_, F> {
 
     /// A path of the current generation as apply observes it.
     fn live(&self, slot: &Slot, place: &Place) -> io::Result<Live> {
-        let seen = seen_read(self.fs, self.dirs, place, slot)?;
+        let seen = seen_read(self.fs, self.dirs, place, View::leaving(slot))?;
         Ok(match seen.modeless {
             Some((live, directory)) if self.modeless.contains(&directory) => live,
             _ => seen.live,
@@ -221,7 +225,7 @@ impl<F: FsRead> Crossing<'_, F> {
         // Where nothing is deployed no directory is needed.
         let mut at = match slot.mode {
             Mode::Absent => None,
-            Mode::Link | Mode::Whole | Mode::Copy | Mode::Block | Mode::Seed => {
+            Mode::Link | Mode::Whole | Mode::Copy | Mode::Block | Mode::Patch | Mode::Seed => {
                 above(&slot.destination)
             }
         };

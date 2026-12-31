@@ -8,12 +8,13 @@
 mod support;
 
 use gripsack_manifest::diag::{Code, DeclarationCode, FileCode, Sources};
+use gripsack_manifest::document::Format;
 use gripsack_manifest::home::{
     Content, HomePlan, Interpreter, Leaf, Mode, ToolPath, WorkspaceListing, home_plan, matches,
     wanted,
 };
 use gripsack_manifest::lock::{self, Lock};
-use gripsack_manifest::model::Manifest;
+use gripsack_manifest::model::{Manifest, PatchKeys};
 use gripsack_manifest::names::{EnvName, Glob, RelPath, ToolName};
 use support::must_read;
 
@@ -78,6 +79,7 @@ fn rows(plan: &HomePlan) -> Vec<(String, Mode, String)> {
         .map(|d| {
             let from = match &d.content {
                 Content::Absent => "absent".to_owned(),
+                Content::Patch { .. } => "keys".to_owned(),
                 Content::File { path, .. } => path.to_string(),
                 Content::WholeTree { path, .. } => format!("whole:{path}"),
                 Content::Tool { tool, path, .. } => match path {
@@ -346,6 +348,7 @@ fn the_single_layer_rule() {
             .map(|p| match &p.content {
                 Content::File { leaf, .. } => *leaf,
                 Content::Absent
+                | Content::Patch { .. }
                 | Content::WholeTree { .. }
                 | Content::Tool { .. }
                 | Content::External { .. }
@@ -1074,6 +1077,122 @@ fn seeds_absence_and_private_copies() {
     ] {
         assert_eq!(
             support::codes(&format!("[files]\n\"~/.x\" = {entry}\n")),
+            [Code::File(code)],
+            "{entry}"
+        );
+    }
+}
+
+// claim: MAN-22
+#[test]
+fn a_patch_owns_the_keys_it_names() {
+    let files = ["patches/x.json", "conf/tree/a"];
+    let keys = |entry: &str| {
+        let plan = planned(
+            &format!("[files]\n{entry}\n"),
+            &lock_of(&[]),
+            None,
+            &listing(&files),
+        );
+        assert_eq!(plan.destinations.len(), 1);
+        let at = plan.destinations.into_iter().next().unwrap();
+        assert_eq!((at.mode, at.private), (Mode::Patch, false));
+        match at.content {
+            Content::Patch { format, keys } => (format, keys),
+            other => panic!("{other:?}"),
+        }
+    };
+    let inline = |keys: &[(&[&str], &str)]| {
+        PatchKeys::Inline(
+            keys.iter()
+                .map(|(path, value)| {
+                    let path = path.iter().map(|&name| name.to_owned()).collect();
+                    (path, (*value).to_owned())
+                })
+                .collect(),
+        )
+    };
+    // A table is a path, a quoted key is one name, an array is one value.
+    assert_eq!(
+        keys(
+            r#""~/.a.json" = { patch = { theme = "a\"b", "editor.size" = 2, ui.bar = { on = true, at = [1, 2.5, { x = "y" }] } } }"#
+        ),
+        (
+            Format::Json,
+            inline(&[
+                (&["theme"][..], r#""a\"b""#),
+                (&["editor.size"], "2"),
+                (&["ui", "bar", "on"], "true"),
+                (&["ui", "bar", "at"], r#"[1, 2.5, {"x": "y"}]"#),
+            ])
+        )
+    );
+    assert_eq!(
+        keys(r#""~/.a.toml" = { patch = { when = 2026-12-31, n = 1_000 } }"#),
+        (
+            Format::Toml,
+            inline(&[(&["when"][..], "2026-12-31"), (&["n"], "1000")])
+        )
+    );
+    assert_eq!(
+        keys(
+            r#""~/.gitconfig" = { patch = { user = { name = "A B" }, 'remote "o"'.url = "x" }, format = "ini" }"#
+        ),
+        (
+            Format::Ini,
+            inline(&[
+                (&["user", "name"][..], "A B"),
+                (&["remote \"o\"", "url"], "x")
+            ])
+        )
+    );
+    assert_eq!(
+        keys(r#""~/.config/x.jsonc" = { patch = "patches/x.json" }"#),
+        (
+            Format::Json,
+            PatchKeys::File(RelPath::new("patches/x.json").unwrap())
+        )
+    );
+
+    for (at, entry, code) in [
+        ("x", "{ patch = { a = 1 } }", FileCode::WrongType),
+        (
+            "x",
+            "{ patch = { a = 1 }, format = \"yaml\" }",
+            FileCode::WrongType,
+        ),
+        ("x.json", "{ patch = {} }", FileCode::WrongType),
+        ("x.json", "{ patch = { a = {} } }", FileCode::WrongType),
+        ("x.json", "{ patch = 1 }", FileCode::WrongType),
+        ("x.json", "{ patch = \"../x\" }", FileCode::InvalidPath),
+        (
+            "x.json",
+            "{ patch = { a = 2026-12-31 } }",
+            FileCode::WrongType,
+        ),
+        ("x.json", "{ patch = { a = inf } }", FileCode::WrongType),
+        ("x.ini", "{ patch = { a = [1] } }", FileCode::WrongType),
+        (
+            "x.ini",
+            "{ patch = { a = { b = { c = 1 } } } }",
+            FileCode::WrongType,
+        ),
+        ("x.ini", "{ patch = { a = \" b\" } }", FileCode::WrongType),
+        ("x.ini", "{ patch = { \"a=b\" = 1 } }", FileCode::WrongType),
+        (
+            "x.json",
+            "{ patch = { a = 1 }, private = true }",
+            FileCode::UnknownKey,
+        ),
+        (
+            "x.json",
+            "{ patch = { a = 1 }, copy = \"y\" }",
+            FileCode::WrongType,
+        ),
+        ("x.json", "\"patch\"", FileCode::WrongType),
+    ] {
+        assert_eq!(
+            support::codes(&format!("[files]\n\"~/{at}\" = {entry}\n")),
             [Code::File(code)],
             "{entry}"
         );

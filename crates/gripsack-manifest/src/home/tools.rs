@@ -35,6 +35,7 @@ pub(super) fn tools(
             }
             Content::Absent
             | Content::File { .. }
+            | Content::Patch { .. }
             | Content::WholeTree { .. }
             | Content::External { .. } => {}
         }

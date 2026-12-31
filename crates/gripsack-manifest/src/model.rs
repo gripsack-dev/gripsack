@@ -7,6 +7,7 @@
 //! directories hold is added to it by [`crate::snapshot::seen`].
 
 use crate::diag::{Span, Spanned};
+use crate::document::{Format, KeyPath};
 use crate::names::{
     Channel, CommandName, Destination, EnvName, ExternalTarget, GitUrl, GithubHost, Glob, HookName,
     HttpsUrl, MatchSpec, Owner, PackageName, ProjectName, RelPath, Repo, ToolName, UrlPrefix,
@@ -467,6 +468,14 @@ pub enum FileRule {
     },
     /// `block`: the content is spliced into the destination as a marked block.
     Block(Origin),
+    /// `{ patch = … }`: some keys of the destination are Gripsack's, and the
+    /// rest of the file is a program's (#948).
+    Patch {
+        /// How the file is written.
+        format: Format,
+        /// The keys and what they hold.
+        keys: PatchKeys,
+    },
     /// `{ tool = "NAME" }`: the destination is the tree of a tool, or one entry of it.
     Tool {
         /// The tool whose tree is deployed.
@@ -485,6 +494,15 @@ pub enum FileRule {
     /// `{ absent = true }`: nothing is there; what was comes back when the
     /// entry goes (#947).
     Absent,
+}
+
+/// The keys a `patch` owns.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PatchKeys {
+    /// Written in the manifest: each value as the file's format spells it.
+    Inline(Vec<(KeyPath, String)>),
+    /// Every value of this file of the workspace, which has the same format.
+    File(RelPath),
 }
 
 /// Where a file's content comes from.

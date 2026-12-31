@@ -9,7 +9,7 @@ use gripsack_engine::deploy::stage::{self, Reason};
 use gripsack_kernel::deploy::Action;
 use gripsack_kernel::inputs::DiffOp;
 use gripsack_manifest::home::{self, HomePlan};
-use gripsack_manifest::model::Purity;
+use gripsack_manifest::model::{PatchKeys, Purity};
 use gripsack_manifest::resolve;
 
 /// The word `plan --json` gives an action (docs/spec/cli.md).
@@ -41,6 +41,15 @@ fn deployed(at: &home::DestinationPlan) -> Deployed {
         home::Content::Absent => Deployed {
             kind: "absent",
             source: None,
+            tool: None,
+            target: None,
+        },
+        home::Content::Patch { keys, .. } => Deployed {
+            kind: "keys",
+            source: match keys {
+                PatchKeys::File(path) => Some(path.as_str().to_owned()),
+                PatchKeys::Inline(_) => None,
+            },
             tool: None,
             target: None,
         },

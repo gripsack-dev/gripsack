@@ -14,6 +14,7 @@ pub mod generation;
 pub mod hooks;
 pub mod inputs;
 pub mod interpret;
+pub mod keys;
 pub mod observe;
 pub mod origins;
 pub mod overview;
@@ -69,6 +70,17 @@ pub enum InTheWay {
     Spelling,
 }
 
+/// Why a file is not patched (`E0519`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unpatched {
+    /// It is no document of its format, or a key has no place in it.
+    Document(String),
+    /// A link, a directory or a special file is there.
+    NotAFile,
+    /// The path comes from, or goes to, another way of deploying a file.
+    Mode { from: String, to: String },
+}
+
 /// Why a deployment stopped. [`DeployError::code`] is the diagnostic's code.
 #[derive(Debug)]
 pub enum DeployError {
@@ -100,6 +112,8 @@ pub enum DeployError {
         destination: String,
         why: InTheWay,
     },
+    /// `E0519`: the file at a destination of `patch` cannot be patched.
+    Unpatched { destination: String, why: Unpatched },
     /// `E0303`: a whole-directory source tree contains an absolute, escaping,
     /// unresolvable, or cyclic symlink (`#612`).
     UnsafeWholeTree { source: String, why: String },
@@ -116,6 +130,8 @@ pub enum DeployError {
         first: String,
         second: String,
     },
+    /// `E0126`: the file of a `patch` holds no keys in its format (#948).
+    PatchSource { path: String, why: String },
     /// `E0126`: a typed `[env]` tool path glob failed to match one entry, or a
     /// resolved list member contains `:` (`#539`).
     EnvValue { var: String, why: String },
@@ -140,10 +156,13 @@ impl DeployError {
             Self::NoInterpreter { .. } => "E0513",
             Self::ExternalTarget { .. } => "E0516",
             Self::Blocked { .. } => "E0518",
+            Self::Unpatched { .. } => "E0519",
             Self::UnsafeWholeTree { .. } => "E0303",
             Self::InvalidWholePath { .. } => "E0106",
             Self::Launcher { .. } => "E0214",
-            Self::ToolCopySource { .. } | Self::EnvValue { .. } => "E0126",
+            Self::ToolCopySource { .. } | Self::PatchSource { .. } | Self::EnvValue { .. } => {
+                "E0126"
+            }
             Self::ToolCopyClash { .. } => "E0129",
             Self::State(error) => error.code().unwrap_or("E0509"),
             Self::Internal(_) => "E0901",
@@ -173,6 +192,22 @@ impl fmt::Display for DeployError {
                 f,
                 "the Gripsack block of `{destination}` is malformed: its markers cannot be placed"
             ),
+            Self::Unpatched { destination, why } => match why {
+                Unpatched::Document(why) => {
+                    write!(f, "the file at `{destination}` cannot be patched: {why}")
+                }
+                Unpatched::NotAFile => write!(
+                    f,
+                    "`{destination}` cannot be patched: a link, a directory or a special file is there"
+                ),
+                Unpatched::Mode { from, to } => write!(
+                    f,
+                    "`{destination}` cannot go from `{from}` to `{to}` in one step"
+                ),
+            },
+            Self::PatchSource { path, why } => {
+                write!(f, "`{path}` cannot be used as a patch: {why}")
+            }
             Self::NotAFile(destination) => write!(
                 f,
                 "a directory or a special file stands at `{destination}`; it cannot be installed over as requested"

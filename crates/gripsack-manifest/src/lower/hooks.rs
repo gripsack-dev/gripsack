@@ -34,8 +34,8 @@ pub(super) fn lower(l: &mut Lower, table: Table, place: &str) -> Map<HookName, S
             Value::Table(table) => long(l, table, &entry.key.value, place),
             Value::Integer(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_) => {
                 l.wrong_type(
                     &entry.value,
@@ -120,8 +120,8 @@ fn hook_inputs(l: &mut Lower, node: Node) -> Vec<Spanned<InputSelector>> {
             Value::Table(table) => table_input(l, table),
             Value::Integer(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_) => {
                 l.wrong_type(
                     &item,

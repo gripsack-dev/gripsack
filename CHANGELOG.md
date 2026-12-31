@@ -6,6 +6,7 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **`{ patch = { theme = "dark" } }` owns some keys of a JSON, TOML or INI file** (#948, D-0135) and leaves the rest to its program: comments, order and spacing stay, and no change to another key is drift. Each key gets back what it had when it goes. `{ patch = "PATH" }` reads the keys from a workspace file. A path moves between `patch` and another mode in two applies (`E0519`).
 - **`"seed"` puts a file in place once** (#947, D-0134) and leaves it to its program: no later edit is drift. A file that was there already is never touched. When the entry goes, a file nobody changed goes with it.
 - **`{ absent = true }` keeps a path empty** (#947). What stands there needs `--take-over`, and comes back with all its permission bits on a rollback or when the entry goes.
 - **`{ copy = "PATH", private = true }`** (#926, #947) deploys a file as `0600`, or `0700` when it is executable, from the first `grip apply`. `{ seed = "PATH", private = true }` does too.

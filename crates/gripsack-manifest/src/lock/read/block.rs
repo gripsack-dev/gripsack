@@ -69,8 +69,8 @@ impl Block<'_> {
             Value::String(text) => Some(Spanned::new(text, node.span)),
             Value::Integer(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_)
             | Value::Table(_) => {
                 self.wrong_type(&node, key, "a string");
@@ -124,8 +124,8 @@ impl Block<'_> {
             }
             Value::String(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_)
             | Value::Table(_) => {
                 self.wrong_type(&node, key, "a whole number");
@@ -146,8 +146,8 @@ impl Block<'_> {
                 Value::String(text) => strings.push(Spanned::new(text, item.span)),
                 Value::Integer(_)
                 | Value::Boolean(_)
-                | Value::Float
-                | Value::Datetime
+                | Value::Float(_)
+                | Value::Datetime(_)
                 | Value::Array(_)
                 | Value::Table(_) => {
                     self.wrong_type(&item, key, "an array of strings");
@@ -165,8 +165,8 @@ impl Block<'_> {
             Value::String(_)
             | Value::Integer(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_) => {
                 self.wrong_type(&node, key, "a table");
                 None

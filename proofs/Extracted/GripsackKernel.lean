@@ -36,6 +36,8 @@ public import Extracted.GripsackKernel.Lock
 public import Extracted.GripsackKernel.Mirror
 public import Extracted.GripsackKernel.Overlay
 public import Extracted.GripsackKernel.Overlay.Types
+public import Extracted.GripsackKernel.Patch
+public import Extracted.GripsackKernel.Patch.Types
 public import Extracted.GripsackKernel.Prefix
 public import Extracted.GripsackKernel.Prefix.Types
 public import Extracted.GripsackKernel.Publication

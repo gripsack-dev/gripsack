@@ -1,0 +1,1 @@
+{"diagnostics":[{"code":"E0519","severity":"error","message":"the file at `~/.app.json` cannot be patched: line 3: expected `,` or `}` after a value","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"repair the file, or take the key out of the `patch`; nothing was changed"}]}

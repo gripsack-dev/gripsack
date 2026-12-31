@@ -5,13 +5,15 @@
 //! `Node` (its one-entry tree digest, named by the destination's final
 //! component, and its twelve permission bits) for any other link or a
 //! regular file, a `Span` for a file that holds Gripsack's block where the
-//! entry is a block, and `Other` for a directory or a special file.
+//! entry is a block, the reading of a document where it is a patch
+//! ([`keys`]), and `Other` for a directory or a special file.
 //!
 //! A destination's directory is reached following links, as the kernel
 //! does; one that does not exist holds nothing. Where the filesystem keeps
 //! no permission bits (#416), a file is observed with the executable and
 //! the private bit of its entry, so that its bytes alone are compared.
 use super::generation::digest;
+use super::keys::{self, View};
 use crate::port::{Fs, FsRead, Metadata, Name, ObjectId, ObjectKind, Permissions};
 use crate::store::Sha256;
 use crate::store::tree::{self, Node};
@@ -223,7 +225,7 @@ pub fn came_out<F: FsRead>(fs: &F, dir: &F::Dir, place: &Place, bits: Bits) -> i
     node(fs, dir, name, &place.name, bits)
 }
 
-/// The destination as an entry of `mode` sees it.
+/// The destination as the entries of `view` see it.
 ///
 /// # Errors
 ///
@@ -232,7 +234,7 @@ pub fn live<F: FsRead>(
     fs: &F,
     dir: &F::Dir,
     place: &Place,
-    mode: Mode,
+    view: View<'_>,
     bits: Bits,
 ) -> io::Result<Live> {
     let name = &place.name;
@@ -244,7 +246,14 @@ pub fn live<F: FsRead>(
     if meta.kind == ObjectKind::Symlink && fs.read_link(dir, name)? == place.stable {
         return Ok(Live::Stable);
     }
+    let mode = view.slot().map_or(Mode::Copy, |slot| slot.mode.kernel());
     match (mode, meta.kind) {
+        (Mode::Patch, ObjectKind::File) => {
+            // A document that cannot be read or changed is never written.
+            let reading = keys::reading(Some(&fs.read(dir, name)?), view);
+            Ok(reading.map_or(Live::Other, |reading| reading.live))
+        }
+        (Mode::Patch, _) => Ok(Live::Other),
         (Mode::Block, ObjectKind::File) => {
             let bytes = fs.read(dir, name)?;
             match span(&bytes) {

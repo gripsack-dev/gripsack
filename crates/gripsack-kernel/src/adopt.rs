@@ -45,7 +45,7 @@ pub enum Why {
     Private,
     /// The workspace already holds a different file at this path (`E0708`).
     SourceDiffers,
-    /// The destination is a `Block`, a `Seed`, `Absent`, a command, `{ tool }`, or external link.
+    /// The destination is a `Block`, a `Patch`, a `Seed`, `Absent`, a command, `{ tool }`, or external link.
     NotWorkspace,
 }
 
@@ -64,7 +64,7 @@ pub enum Adopt {
 fn is_link_or_copy(mode: &Mode) -> bool {
     match mode {
         Mode::Link | Mode::Copy => true,
-        Mode::Block | Mode::Seed | Mode::Absent => false,
+        Mode::Block | Mode::Patch | Mode::Seed | Mode::Absent => false,
     }
 }
 
@@ -87,7 +87,9 @@ pub fn decide(
     want: Want,
 ) -> Adopt {
     match planned {
-        Some(Mode::Block | Mode::Seed | Mode::Absent) => return Adopt::Refuse(Why::NotWorkspace),
+        Some(Mode::Block | Mode::Patch | Mode::Seed | Mode::Absent) => {
+            return Adopt::Refuse(Why::NotWorkspace);
+        }
         None | Some(Mode::Link | Mode::Copy) => {}
     }
     match live {
@@ -96,7 +98,9 @@ pub fn decide(
         Live::Span { .. } => Adopt::Refuse(Why::NotWorkspace),
         Live::Stable => match planned {
             None => Adopt::Refuse(Why::NotAFile),
-            Some(Mode::Block | Mode::Seed | Mode::Absent) => Adopt::Refuse(Why::NotWorkspace),
+            Some(Mode::Block | Mode::Patch | Mode::Seed | Mode::Absent) => {
+                Adopt::Refuse(Why::NotWorkspace)
+            }
             Some(Mode::Link | Mode::Copy) => match current {
                 Some(cur) if met(cur, live) => Adopt::Nothing,
                 Some(_) | None => Adopt::Refuse(Why::NotAFile),
@@ -120,7 +124,7 @@ pub fn decide(
                         Some(cur) if is_link_or_copy(&cur.mode) => Adopt::Overwrite,
                         Some(_) | None => Adopt::Refuse(Why::SourceDiffers),
                     },
-                    None | Some(Mode::Block | Mode::Seed | Mode::Absent) => {
+                    None | Some(Mode::Block | Mode::Patch | Mode::Seed | Mode::Absent) => {
                         Adopt::Refuse(Why::SourceDiffers)
                     }
                 },

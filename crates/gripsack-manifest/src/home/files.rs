@@ -8,7 +8,7 @@ use super::plan::{Content, Mode, ToolPath};
 use super::stack::{Interner, Layers, Ruled};
 use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Span};
 use crate::layers;
-use crate::model::{FileRule, Manifest, Origin, ToolMode};
+use crate::model::{FileRule, Manifest, Origin, PatchKeys, ToolMode};
 use crate::names::{Destination, Glob, RelPath};
 use gripsack_kernel::overlay::{EntryKind, OverlayClaim, OverlayError, resolve_overlay_sorted};
 use std::collections::BTreeMap;
@@ -203,6 +203,32 @@ pub(super) fn ruled(
             FileRule::Copy { from, private } => (Mode::Copy, *private, from),
             FileRule::Seed { from, private } => (Mode::Seed, *private, from),
             FileRule::Block(origin) => (Mode::Block, false, origin),
+            FileRule::Patch { format, keys } => {
+                if let PatchKeys::File(path) = keys
+                    && !listing.leaves.contains_key(path.as_str().as_bytes())
+                {
+                    diagnostics.push(no_source(
+                        span,
+                        format!("the workspace has no file `{path}` for `{destination}`"),
+                        "name the one file that holds the keys, or write them in the entry: `{ patch = { KEY = VALUE } }`",
+                    ));
+                    continue;
+                }
+                entries.push((
+                    destination.clone(),
+                    Ruled {
+                        mode: Mode::Patch,
+                        private: false,
+                        content: Some(Content::Patch {
+                            format: *format,
+                            keys: keys.clone(),
+                        }),
+                        layer,
+                        span,
+                    },
+                ));
+                continue;
+            }
             FileRule::Absent => {
                 entries.push((
                     destination.clone(),

@@ -4,6 +4,7 @@
 
 use super::super::generation::{Generation, Mode, Slot};
 use super::super::hooks::{DueHook, HookDueReason};
+use super::super::keys::View;
 use super::super::observe::{self, Directories};
 use super::super::origins::Origins;
 use super::super::{DeployError, commit, hooks, read_generation};
@@ -12,6 +13,7 @@ use super::decide::{
     Consent, Decided, Preview, ReadObserved, Reason, RollbackPreview, ledger, place, previewed,
     seen_read,
 };
+use super::patch::entered;
 use super::plan::{CopyAliases, Planned, PreviewPlan, copy_aliases};
 use super::present::{missing, missing_deployable};
 use super::publish::ToolCopyOrigin;
@@ -256,7 +258,7 @@ impl<F: FsRead> Observing<'_, F> {
         } = if self.cleared.is_empty(&slot.destination) {
             ReadObserved::ABSENT
         } else {
-            seen_read(self.fs, self.dirs, &place, slot)?
+            seen_read(self.fs, self.dirs, &place, View::entering(from, slot))?
         };
         let (mut action, mut staged) = previewed(slot, from_entry.as_ref(), held(), &live, aliases);
         let mut modes = differing_modes(&live, action, slot, &staged);
@@ -275,6 +277,10 @@ impl<F: FsRead> Observing<'_, F> {
                 best_effort = differs;
                 (action, staged) = (other, other_slot);
             }
+        }
+        if slot.mode == Mode::Patch {
+            let empty = self.cleared.is_empty(&slot.destination);
+            staged = entered(self.fs, self.dirs, &place, empty, (from, slot))?;
         }
         let managed = from.is_some();
         let link_replaced_by_file = from
@@ -303,7 +309,7 @@ impl<F: FsRead> Observing<'_, F> {
             live,
             modeless,
             regular_file,
-        } = seen_read(self.fs, self.dirs, &place, slot)?;
+        } = seen_read(self.fs, self.dirs, &place, View::leaving(slot))?;
         let entry = slot.entry();
         let mut action = kernel::decide(Some(&entry), None, &live);
         let mut differs = false;

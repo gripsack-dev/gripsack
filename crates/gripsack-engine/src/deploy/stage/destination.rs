@@ -6,6 +6,7 @@ use super::super::DeployError;
 use super::super::generation::{Mode, Slot};
 use super::super::observe::block_digest;
 use super::locate::located;
+use super::patch::patch_keys;
 use super::plan::{Payloads, Scan};
 use super::publish::{Body, Publish, ToolCopyKind, ToolCopyOrigin, entry_path};
 use super::source::{
@@ -75,6 +76,7 @@ pub(super) fn tool_copy_slots<F: FsRead>(
             command: false,
             source: None,
             external_target: None,
+            keys: None,
         };
         let opened = open_source(fs, source_path, &mut scan.previous)?;
         let copy_kind = match &opened {
@@ -178,10 +180,17 @@ pub(super) fn destination<F: FsRead>(
         command: at.command && plan.bin.is_none(),
         source: None,
         external_target: None,
+        keys: None,
     };
     let source_path = match &at.content {
         Content::Absent => {
             slot.object = absent_object();
+            return Ok((slot, None));
+        }
+        Content::Patch { format, keys } => {
+            let keys = patch_keys(fs, workspace, *format, keys)?;
+            slot.object = keys.object();
+            slot.keys = Some(keys);
             return Ok((slot, None));
         }
         Content::File { path, .. } => workspace.join(path.as_str()),
@@ -276,8 +285,9 @@ pub(super) fn destination<F: FsRead>(
     }
     let opened = open_source(fs, &source_path, &mut scan.previous)?;
     let publish = match mode {
-        // `Content::Absent` has returned: absence has no source.
-        Mode::Absent => return Ok((slot, None)),
+        // `Content::Absent` and `Content::Patch` have returned: neither has a
+        // source the store keeps.
+        Mode::Absent | Mode::Patch => return Ok((slot, None)),
         Mode::Link | Mode::Whole | Mode::Copy | Mode::Seed => {
             let body = entry(fs, opened, &name, &mut slot, &mut scan.payloads)?;
             if mode.is_link() {

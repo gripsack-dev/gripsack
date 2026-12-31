@@ -13,6 +13,7 @@ mod files;
 mod home;
 mod hooks;
 mod mirrors;
+mod patch;
 mod removals;
 mod tools;
 mod value;
@@ -74,8 +75,8 @@ impl Lower {
             Value::String(text) => Some(Spanned::new(text, node.span)),
             Value::Integer(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_)
             | Value::Table(_) => {
                 self.wrong_type(&node, what, "a string");
@@ -90,8 +91,8 @@ impl Lower {
             Value::String(_)
             | Value::Integer(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_) => {
                 self.wrong_type(&node, what, "a table");
                 None
@@ -104,8 +105,8 @@ impl Lower {
             Value::Boolean(value) => Some(Spanned::new(value, node.span)),
             Value::String(_)
             | Value::Integer(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_)
             | Value::Table(_) => {
                 self.wrong_type(&node, what, "a boolean (`true` or `false`)");
@@ -299,8 +300,8 @@ fn schema(l: &mut Lower, node: Node) {
         ),
         Value::String(_)
         | Value::Boolean(_)
-        | Value::Float
-        | Value::Datetime
+        | Value::Float(_)
+        | Value::Datetime(_)
         | Value::Array(_)
         | Value::Table(_) => l.wrong_type(&node, "`schema`", "the integer 1"),
     }

@@ -653,3 +653,16 @@ In #637, downloads dominated a cold apply with an empty store. For adjacent GitH
 - **Undeclaring opens nothing.** A generation does not say why a copy is private, and `landing` never widens. To open the file is a `chmod` and an apply.
 
 **Rejected.** The private bit from the workspace file's mode: Git does not keep it (D-0037). `mode = "0640"`: two bits are identity, and the other ten are the user's. A seed that merges later changes of its source: that is a copy.
+
+### D-0135 Some keys of a file (#948) (2026-12-31)
+
+**Context.** A settings file such as `settings.json` is written by its program all day, and a few of its keys belong in dotfiles. A copy makes every such write drift, a seed gives the keys up, and JSON has no comments for a block's markers. **Decision.** `patch` owns keys, each with an origin of its own, and holds nothing else of the file.
+
+- **The laws are the kernel's, the bytes are the codecs'.** Five theorems over one cell for each key and one for the rest. The codecs are not proved. They change text and not a parsed value, and every text is read back and compared with the kernel's answer before it is written, so a mistake in one is a refusal.
+- **A quoted key is one name.** The issue's example writes `"editor.tab_size"` for a nested key. In TOML that is one key with a dot, and in VS Code's `settings.json` it is one too. A path is written `editor.tab_size`.
+- **The keys are in the generation.** They are short, and a rollback needs them with their values. The store keeps nothing for them, so `private/` has only what was in the way.
+- **The ledger changes twice.** What a key had is recorded before the switch, like every origin. That Gripsack has the key, and with which value, is recorded when the switch is over: a file that converge left still has the keys of before, and only so can they be undone later.
+- **Undo leaves the file.** A block does the same.
+- **Two applies between `patch` and another mode.** `E0519` says so.
+
+**Rejected.** Merging parsed values and printing the result: it reorders keys and drops comments, and a program's next write would be the first diff. An owned table with everything in it: a key the program adds would be drift or be deleted. Owning single elements of an array: they have no name. A template language: `check` could not say what a file will hold.

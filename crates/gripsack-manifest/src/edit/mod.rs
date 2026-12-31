@@ -54,10 +54,10 @@ pub struct FileEdit {
 }
 
 mod add;
-mod emit;
+pub(crate) mod emit;
 mod equal;
 mod files;
-mod header;
+pub(crate) mod header;
 mod references;
 mod remove;
 mod repin;

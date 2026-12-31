@@ -1,0 +1,3 @@
+error[E0501]: `~/.app.json` holds values gripsack did not put there: `theme`
+ |
+ = help: `grip apply --take-over /home/u/.app.json` replaces them, keeping your version; nothing was changed

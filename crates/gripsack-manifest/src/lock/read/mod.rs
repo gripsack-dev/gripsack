@@ -71,8 +71,8 @@ pub fn read(file: FileId, text: &str) -> Result<Lock, Report> {
             | Value::String(_)
             | Value::Integer(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime => reader.report(
+            | Value::Float(_)
+            | Value::Datetime(_) => reader.report(
                 Diagnostic::new(
                     Code::Lock(LockCode::IncompleteLockEntry),
                     format!(
@@ -149,8 +149,8 @@ fn version(reader: &mut Reader, root: &mut Table) -> Option<Format> {
             Value::Integer(_)
             | Value::String(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_)
             | Value::Table(_) => reader.report(
                 refused("the `version` of a lock is the integer 2")

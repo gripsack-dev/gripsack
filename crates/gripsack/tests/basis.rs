@@ -13,7 +13,7 @@ const TASKS: &str = include_str!("../../../docs/basis/tasks.toml");
 
 /// The tasks of the 2.0 catalogue, G01 to G28, that this checkout does. It
 /// was 1 in 1.7.4 and only grows: raise it with the tools that ship.
-const SHIPPED: usize = 14;
+const SHIPPED: usize = 15;
 /// The catalogue after each level: 1.7, then 2.0-M2 to 2.0-M5.
 const ROADMAP: [usize; 5] = [1, 8, 17, 25, 28];
 

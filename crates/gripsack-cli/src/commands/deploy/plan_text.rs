@@ -9,6 +9,7 @@ use gripsack_engine::deploy::hooks::{AtomChange, DueHook, HookDueReason};
 use gripsack_engine::deploy::stage::{self, Decided, Reason};
 use gripsack_kernel::deploy::Action;
 use gripsack_manifest::home::{self, HomePlan};
+use gripsack_manifest::model::PatchKeys;
 use gripsack_manifest::resolve;
 
 /// What one destination needs, as `plan` says it.
@@ -31,6 +32,7 @@ fn line(decided: &Decided) -> Option<String> {
         Mode::Link | Mode::Whole => "link",
         Mode::Copy => "copy",
         Mode::Block => "block",
+        Mode::Patch => "patch",
         Mode::Seed => "seed",
         Mode::Absent => "absent",
     };
@@ -95,7 +97,12 @@ fn write_reasons(reasons: &[Reason], plan: Option<&HomePlan>, out: &mut Output<'
                     home::Content::File { path, .. } | home::Content::WholeTree { path, .. } => {
                         Some((at.destination.as_str(), path.as_str()))
                     }
+                    home::Content::Patch {
+                        keys: PatchKeys::File(path),
+                        ..
+                    } => Some((at.destination.as_str(), path.as_str())),
                     home::Content::Absent
+                    | home::Content::Patch { .. }
                     | home::Content::Tool { .. }
                     | home::Content::External { .. }
                     | home::Content::Launcher { .. } => None,

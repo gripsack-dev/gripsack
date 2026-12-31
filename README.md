@@ -93,6 +93,7 @@ Everything under `home/` in the home workspace is linked into `~` file by file. 
 |---|---|---|
 | (a file under `home/`) | A link to read-only content in the store | Configuration the application only reads |
 | `"copy"` | A real file. Later edits are detected and kept | Files the application rewrites |
+| `{ patch = { KEY = VALUE } }` | Those keys of a JSON, TOML or INI file; the others stay its program's | Settings an application writes too |
 | `"seed"` | A real file, written once and yours from then on | State an application starts from |
 | `{ absent = true }` | Nothing. What was there comes back when you go back | Files that should not exist |
 | `"block"` | One section of a file, between markers | Shared files such as `~/.bashrc` |

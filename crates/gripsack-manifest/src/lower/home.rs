@@ -23,8 +23,8 @@ pub(super) fn lower(l: &mut Lower, node: Option<Node>) -> HomeSettings {
             Value::Integer(None)
             | Value::String(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_)
             | Value::Table(_) => None,
         };

@@ -5,7 +5,7 @@
 /// Parses a single-line `[a.b.c]` TOML table header (returning `None` for `[[...]]`
 /// or non-header lines).
 #[tauten::pure]
-pub(super) fn parse_table_header(line: &str) -> Option<Vec<String>> {
+pub(crate) fn parse_table_header(line: &str) -> Option<Vec<String>> {
     let trimmed = line.trim_start();
     if !trimmed.starts_with('[') || trimmed.starts_with("[[") {
         return None;
@@ -48,10 +48,12 @@ pub(super) fn parse_table_header(line: &str) -> Option<Vec<String>> {
         return None;
     }
     let inner = trimmed.get(1..close)?;
-    parse_dotted_key_segments(inner)
+    dotted_key(inner)
 }
 
-fn parse_dotted_key_segments(inner: &str) -> Option<Vec<String>> {
+/// The names of a dotted key.
+#[tauten::pure]
+pub(crate) fn dotted_key(inner: &str) -> Option<Vec<String>> {
     let bytes = inner.as_bytes();
     let mut parts = Vec::new();
     let mut i = 0usize;

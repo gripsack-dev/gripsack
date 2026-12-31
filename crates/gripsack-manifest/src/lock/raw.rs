@@ -252,8 +252,8 @@ fn platform_of(header: &str) -> Option<String> {
         | Value::String(_)
         | Value::Integer(_)
         | Value::Boolean(_)
-        | Value::Float
-        | Value::Datetime => return None,
+        | Value::Float(_)
+        | Value::Datetime(_) => return None,
     };
     Some(table.into_entries().into_iter().next()?.key.value)
 }

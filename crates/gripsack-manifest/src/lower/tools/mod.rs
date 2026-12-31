@@ -81,8 +81,8 @@ pub(super) fn lower(l: &mut Lower, table: Table) -> Map<ToolName, Spanned<Tool>>
             Value::Table(table) => long(l, table, &entry.key.value),
             Value::Integer(_)
             | Value::Boolean(_)
-            | Value::Float
-            | Value::Datetime
+            | Value::Float(_)
+            | Value::Datetime(_)
             | Value::Array(_) => {
                 l.wrong_type(
                     &entry.value,

@@ -21,18 +21,19 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::deploy::Mode]
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 30:0-42:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 30:0-45:1
     Visibility: public -/
 @[discriminant isize]
 inductive deploy.Mode where
 | Link : deploy.Mode
 | Copy : deploy.Mode
 | Block : deploy.Mode
+| Patch : deploy.Mode
 | Seed : deploy.Mode
 | Absent : deploy.Mode
 
 /-- [gripsack_kernel::deploy::Settle]
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 106:0-115:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 110:0-119:1
     Visibility: public -/
 @[discriminant isize]
 inductive deploy.Settle where
@@ -41,7 +42,7 @@ inductive deploy.Settle where
 | Drifted : deploy.Settle
 
 /-- [gripsack_kernel::deploy::Area]
-    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 118:0-123:1
+    Source: 'crates/gripsack-kernel/src/deploy.rs', lines 122:0-127:1
     Visibility: public -/
 @[discriminant isize]
 inductive deploy.Area where

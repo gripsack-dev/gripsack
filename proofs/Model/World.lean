@@ -448,7 +448,7 @@ def interpret (w : WorldState) (c : Cmd) (w' : WorldState) : Prop :=
           TakeStep w w' d .Absent true none ∨
           (w.home d = .Absent ∧ ¬ w.mine d ∧ w' = { w with focus := some d })
       | .Splice d .Upsert =>
-          ∃ t, toEntry w d = some t ∧ t.mode = .Block ∧
+          ∃ t, toEntry w d = some t ∧ InFile t.mode ∧
           w' = { w with
             home := upd w.home d (.Span t.object)
             mine := upd w.mine d True

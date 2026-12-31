@@ -4,7 +4,8 @@
 
 use super::listing::Leaf;
 use crate::diag::{Diagnostic, Span};
-use crate::model::{EnvExpr, Map};
+use crate::document::Format;
+use crate::model::{EnvExpr, Map, PatchKeys};
 use crate::names::{
     CommandName, Destination, EnvName, ExternalTarget, Glob, HookName, RelPath, ToolName,
     UrlPrefix, VarName,
@@ -20,6 +21,8 @@ pub enum Mode {
     Copy,
     /// The lines between Gripsack's markers.
     Block,
+    /// Some keys of a file whose other keys are a program's.
+    Patch,
     /// A real file, written once where nothing is.
     Seed,
     /// Nothing.
@@ -62,6 +65,13 @@ pub enum Content {
         path: RelPath,
         /// What the listing found there.
         leaf: Leaf,
+    },
+    /// `{ patch = … }`: the keys, or the file of the workspace that has them.
+    Patch {
+        /// How the destination is written.
+        format: Format,
+        /// The keys and what they hold.
+        keys: PatchKeys,
     },
     /// `{ link = "dir/", whole = true }` (#612): one real workspace directory
     /// deployed as a single read-only link to a shared store tree.

@@ -1,0 +1,3 @@
+error[E0519]: the file at `~/.app.json` cannot be patched: line 3: expected `,` or `}` after a value
+ |
+ = help: repair the file, or take the key out of the `patch`; nothing was changed

@@ -124,8 +124,8 @@ fn expression(l: &mut Lower, node: Node, var: &str, of: Of) -> Option<EnvExpr> {
         | Value::Array(_)
         | Value::Integer(_)
         | Value::Boolean(_)
-        | Value::Float
-        | Value::Datetime => replacement(l, node, var, of),
+        | Value::Float(_)
+        | Value::Datetime(_) => replacement(l, node, var, of),
     }
 }
 
@@ -189,8 +189,8 @@ fn atom(l: &mut Lower, node: Node, what: &str, of: Of) -> Option<EnvAtom> {
         Value::Table(table) => table_atom(l, table, what, of),
         Value::Integer(_)
         | Value::Boolean(_)
-        | Value::Float
-        | Value::Datetime
+        | Value::Float(_)
+        | Value::Datetime(_)
         | Value::Array(_) => {
             l.wrong_type(
                 &node,

@@ -13,10 +13,12 @@ mod close;
 mod files;
 mod keep;
 mod moves;
+mod patch;
 mod places;
 mod splice;
 
-use super::generation::{self, Displaced, Generation, Interned, Slot};
+use super::generation::{self, Admission, Displaced, Generation, Interned, Slot};
+use super::keys::View;
 use super::observe::{self, Place};
 use super::origins::Origins;
 use super::retained::{self, Receipt, Request};
@@ -26,7 +28,7 @@ use crate::progress::Task;
 use crate::store::{Home, Sha256};
 use gripsack_kernel::DestId;
 use gripsack_kernel::converge::{self, Command, Cut, End, Event, Note};
-use gripsack_kernel::deploy::{Kept, Live, Mode};
+use gripsack_kernel::deploy::{Kept, Live};
 use places::Places;
 use serde::{Deserialize, Serialize};
 use std::cell::{Cell, RefCell};
@@ -142,20 +144,20 @@ struct Turn<'g> {
     /// For a path that leaves: the one of the entered generation above it.
     under: Option<Place>,
     capture: Option<Request>,
-    /// What the switch may replace there, as the store holds it, when the
-    /// destination shows it otherwise.
-    kept: Option<Displaced>,
+    /// What the switch may replace there.
+    admitted: Option<Admission>,
 }
 
 impl Turn<'_> {
-    /// The entry that decides how the destination is observed: `to`'s, or
-    /// `from`'s when the path leaves (#481, note 3).
-    fn slot(&self) -> Option<&Slot> {
-        self.to.or(self.from)
+    fn view(&self) -> View<'_> {
+        View {
+            from: self.from,
+            to: self.to,
+        }
     }
 
-    fn mode(&self) -> Mode {
-        self.slot().map_or(Mode::Copy, |slot| slot.mode.kernel())
+    fn slot(&self) -> Option<&Slot> {
+        self.view().slot()
     }
 
     fn destination(&self) -> &str {
@@ -180,6 +182,7 @@ struct Interpreter<'a, 'g, F: Fs> {
     turns: Vec<Turn<'g>>,
     places: Places<F::Dir>,
     switch: Switch,
+    origins: &'a Origins,
     /// The inode the last splice wrote.
     spliced: Cell<Option<ObjectId>>,
     /// A directory return must never be moved or removed by Keep.
@@ -237,7 +240,10 @@ pub fn run<F: Fs, S: Spawn>(
         };
         write_record(caps.fs, &layout.displaced, &record)?;
     }
-    let from_joined = released.map(|(from, _)| from);
+    let from_joined = match released {
+        Some((from, _)) => Some(from),
+        None => origins.patched(to),
+    };
     let to_joined = origins.joined(to.clone());
     let (from, to) = (from_joined.as_ref(), &to_joined);
     let interned = Interned::new(from.into_iter().chain(Some(to)));
@@ -260,9 +266,7 @@ pub fn run<F: Fs, S: Spawn>(
                     .transpose()?,
             },
             capture: requests.remove(destination),
-            kept: admissions
-                .get(destination)
-                .and_then(|admitted| admitted.kept),
+            admitted: admissions.get(destination).copied(),
         });
         index = index.saturating_add(1);
     }
@@ -279,6 +283,7 @@ pub fn run<F: Fs, S: Spawn>(
             nonce,
             recovered,
         },
+        origins: &origins,
         spliced: Cell::new(None),
         directory_return: Cell::new(false),
         work: Vec::new(),
@@ -359,6 +364,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
                 generation::Mode::Link | generation::Mode::Whole => "deploy link",
                 generation::Mode::Copy => "deploy copy",
                 generation::Mode::Block => "deploy block",
+                generation::Mode::Patch => "deploy patch",
                 generation::Mode::Seed => "deploy seed",
                 generation::Mode::Absent => "deploy absent",
             },
@@ -403,7 +409,7 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             Command::Sync => close::sync(self),
             Command::ForgetHooks => close::forget_hooks(self.fs, self.layout),
             Command::Announce => close::announce(self),
-            Command::ClearPending => close::clear_pending(self.fs, self.layout),
+            Command::ClearPending => close::clear_pending(self),
             // `run` stops before performing a halt.
             Command::Halt(_) => Ok(Event::Done),
         }
@@ -486,7 +492,8 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
             });
         };
         let place = &turn.place;
-        let live = observe::live(self.fs, &dir, place, turn.mode(), bits)?;
+        let live = observe::live(self.fs, &dir, place, turn.view(), bits)?;
+        turn.forsake(self, &dir)?;
         let live = capture::capture(self, turn, &dir, bits, live)?;
         Ok(Event::Observed {
             live,
@@ -496,9 +503,15 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
 
     fn record(&self, dest: DestId, kept: Kept) -> io::Result<Event> {
         let turn = self.turn(dest)?;
+        // As the store holds it, when the destination shows it otherwise.
+        let stored = turn.admitted.and_then(|admitted| admitted.kept);
         let (kept, kind) = match turn.to {
+            // The values in the way are the origins of their keys.
+            Some(slot) if slot.mode == generation::Mode::Patch && stored.is_none() => {
+                return Ok(Event::Stored);
+            }
             Some(_) => (
-                turn.kept.unwrap_or_else(|| Displaced::of(&kept)),
+                stored.unwrap_or_else(|| Displaced::of(&kept)),
                 Kind::TakenOver,
             ),
             None => (Displaced::of(&kept), Kind::Unrestored),

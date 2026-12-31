@@ -270,6 +270,16 @@ const SCENES: &[(&str, Set)] = &[
             )
             .unwrap();
     }),
+    ("E0501-foreign-keys", |scene| {
+        home_workspace(scene);
+        let settings = b"{\"theme\": \"light\", \"size\": 12}\n";
+        world::file(&scene.fs, "/home/u/.app.json", settings, 0o644);
+    }),
+    ("E0519-not-a-document", |scene| {
+        home_workspace(scene);
+        let cut = b"{\n  \"theme\": \"light\"\n  \"size\": 12\n}\n";
+        world::file(&scene.fs, "/home/u/.app.json", cut, 0o644);
+    }),
     // An object of the store whose file was changed after it was sealed.
     ("E0601-corrupt-object", |scene| {
         let state = gripsack_engine::env::open_state(&*scene.fs, Path::new(STATE)).unwrap();

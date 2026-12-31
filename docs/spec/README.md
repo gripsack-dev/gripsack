@@ -22,6 +22,7 @@ Status: adopted on 2026-12-04 with the 1.0 rewrite (#470). The specs describe wh
 | [lock.md](lock.md) | `gripsack.lock`, and `lock`, `update`, `--locked` as decisions |
 | [store.md](store.md) | Fetching, verifying and storing objects; Conda prefixes |
 | [deploy.md](deploy.md) | Generations, the per-destination decision and stage, commit, converge |
+| [patch.md](patch.md) | Some keys of a JSON, TOML or INI file whose other keys are a program's |
 | [env.md](env.md) | Environments, `run`, `shell`, activation |
 | [machines.md](machines.md) | One home workspace on several machines: layers, `home.NAME/`, which environment is applied |
 | [gc.md](gc.md) | Retention and collection |
