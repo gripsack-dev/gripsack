@@ -20,14 +20,14 @@ fn entry(mode: Mode, n: u8) -> Entry {
         object: object(n),
         exec: false,
         private: false,
-        admitting: false,
-        displaced: None,
+        origin: None,
+        takeover: None,
     }
 }
 
 fn took(mode: Mode, n: u8, kept: Kept) -> Entry {
     Entry {
-        displaced: Some(kept),
+        origin: Some(kept),
         ..entry(mode, n)
     }
 }
@@ -386,26 +386,37 @@ fn restore_is_one_step() {
 }
 
 #[test]
-fn what_to_dropped_is_recorded_before_the_decision() {
-    let kept = Kept {
-        object: object(3),
+fn what_a_take_over_evicts_is_recorded_before_the_decision() {
+    let kept = |n| Kept {
+        object: object(n),
         perm: 0o600,
     };
-    // A rollback across a take-over: `to` no longer carries what `from` displaced.
+    let taking = |takeover| Entry {
+        takeover: Some(takeover),
+        ..took(Mode::Link, 2, kept(3))
+    };
+    // An edit of a managed file: only its record will name it.
     replay(
-        manifest(&[(D, took(Mode::Link, 1, kept))]),
-        manifest(&[(D, entry(Mode::Link, 1))]),
+        manifest(&[(D, took(Mode::Link, 1, kept(3)))]),
+        manifest(&[(D, taking(kept(4)))]),
         Command::Observe(d()),
         vec![
-            (seen(Live::Stable), Command::Record(d(), kept)),
+            (seen(node(4, 0o600)), Command::Record(d(), kept(4))),
             (Event::Stored, Command::Observe(d())),
-            (seen(Live::Stable), Command::Sync),
+            (seen(node(4, 0o600)), Command::Exchange(d(), Fill::Link)),
         ],
     );
-    // Carried: no record.
+    // The origin has its name in the ledger: no record.
     replay(
-        manifest(&[(D, took(Mode::Link, 1, kept))]),
-        manifest(&[(D, took(Mode::Link, 2, kept))]),
+        manifest(&[]),
+        manifest(&[(D, taking(kept(3)))]),
+        Command::Observe(d()),
+        vec![(seen(node(3, 0o600)), Command::Exchange(d(), Fill::Link))],
+    );
+    // A rollback carries the origin like any switch: no record.
+    replay(
+        manifest(&[(D, took(Mode::Link, 1, kept(3)))]),
+        manifest(&[(D, took(Mode::Link, 2, kept(3)))]),
         Command::Observe(d()),
         vec![(seen(Live::Stable), Command::Sync)],
     );
@@ -537,7 +548,7 @@ fn a_block_is_spliced() {
 }
 
 #[test]
-fn a_block_that_displaced_a_file_records_it() {
+fn a_block_over_an_origin_records_it() {
     let kept = Kept {
         object: object(3),
         perm: 0o600,
@@ -545,7 +556,7 @@ fn a_block_that_displaced_a_file_records_it() {
     let from = || manifest(&[(D, took(Mode::Block, 1, kept))]);
     let own = Live::Span { digest: object(1) };
     // The file that holds the block is the user's: the block is cut out, and
-    // what was displaced is recorded before, never exchanged in over the file.
+    // the origin is recorded before, never exchanged in over the file.
     replay(
         from(),
         manifest(&[]),
@@ -556,7 +567,7 @@ fn a_block_that_displaced_a_file_records_it() {
             (seen(own), Command::Splice(d(), Cut::Remove)),
         ],
     );
-    // Nothing stands there: what was displaced comes back.
+    // Nothing stands there: the origin comes back.
     replay(
         from(),
         manifest(&[]),

@@ -52,7 +52,8 @@ impl fmt::Debug for Entry {
             .field("object", &self.object)
             .field("exec", &self.exec)
             .field("private", &self.private)
-            .field("displaced", &self.displaced)
+            .field("origin", &self.origin)
+            .field("takeover", &self.takeover)
             .finish()
     }
 }

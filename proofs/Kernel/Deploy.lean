@@ -209,15 +209,15 @@ theorem copy_admission_spec (first same consent : Bool) (perm : U16) (exec : Boo
 @[step]
 theorem copy_base_spec (t : deploy.Entry) (p : Option U16) : deploy.copy_base t p ⦃ r =>
     deploy.copy_base t p = ok r ∧
-    (t.admitting = false → r = p) ∧ (p = none → r = none) ∧
-    (∀ m, t.admitting = true → p = some m → ∃ n, r = some n ∧
+    (t.takeover = none → r = p) ∧ (p = none → r = none) ∧
+    (∀ m, t.takeover ≠ none → p = some m → ∃ n, r = some n ∧
       n.val / 4 = m.val / 4 ∧ n.val % 4 = m.val % 2) ⦄ := by
   have h : deploy.copy_base t p ⦃ r =>
-      (t.admitting = false → r = p) ∧ (p = none → r = none) ∧
-      (∀ m, t.admitting = true → p = some m → ∃ n, r = some n ∧
+      (t.takeover = none → r = p) ∧ (p = none → r = none) ∧
+      (∀ m, t.takeover ≠ none → p = some m → ∃ n, r = some n ∧
         n.val / 4 = m.val / 4 ∧ n.val % 4 = m.val % 2) ⦄ := by
     unfold deploy.copy_base
-    cases p <;> cases h : t.admitting <;> simp [h] <;> step*
+    cases p <;> cases h : t.takeover <;> simp [h] <;> step*
   obtain ⟨r, hr, hp⟩ := spec_exists_ok h
   rw [hr]
   exact (WP.spec_ok _).mpr ⟨rfl, hp⟩
@@ -229,12 +229,16 @@ bit. Any other permission bit may differ. -/
 def Is (e : deploy.Entry) (l : deploy.Live) : Prop :=
   ∃ p, l = .Node e.object p ∧ (Private p ↔ e.private = true)
 
-/-- The live object is exactly what was displaced: its bytes and all twelve
+/-- The live object is exactly this file: its bytes and all twelve
 permission bits. -/
 def Exactly (k : deploy.Kept) (l : deploy.Live) : Prop := l = .Node k.object k.perm
 
-/-- The live object is exactly what the entry records as displaced. -/
-def Taken (e : deploy.Entry) (l : deploy.Live) : Prop := ∃ k, e.displaced = some k ∧ Exactly k l
+/-- The live object is exactly this file, if there is one. -/
+def IsKept (o : Option deploy.Kept) (l : deploy.Live) : Prop := ∃ k, o = some k ∧ Exactly k l
+
+/-- The live object is exactly what the entry has a name for: its origin, or
+what the switch takes over. -/
+def Taken (e : deploy.Entry) (l : deploy.Live) : Prop := IsKept e.origin l ∨ IsKept e.takeover l
 
 /-- Gripsack put the live object there: the stable link, the copy of `from`,
 or a file that holds the block of `from`. -/
@@ -284,15 +288,26 @@ theorem exactly_spec (k : deploy.Kept) (l : deploy.Live) :
     exact absurd h'.symm ho
 
 @[step]
-theorem taken_spec (e : deploy.Entry) (l : deploy.Live) :
-    deploy.taken e l ⦃ b => b = true ↔ Taken e l ⦄ := by
-  unfold deploy.taken Taken
-  cases h : e.displaced with
+theorem is_spec (o : Option deploy.Kept) (l : deploy.Live) :
+    deploy.is o l ⦃ b => b = true ↔ IsKept o l ⦄ := by
+  unfold deploy.is IsKept
+  cases o with
   | none => simp
   | some k =>
     simp only [Option.some.injEq, exists_eq_left']
     step as ⟨ b, hb ⟩
     exact hb
+
+@[step]
+theorem taken_spec (e : deploy.Entry) (l : deploy.Live) :
+    deploy.taken e l ⦃ b => b = true ↔ Taken e l ⦄ := by
+  unfold deploy.taken Taken
+  step as ⟨ b, hb ⟩
+  split_ifs with h
+  · simp [hb.mp h]
+  · step as ⟨ b1, hb1 ⟩
+    rw [hb1]
+    exact ⟨Or.inr, fun h' => h'.resolve_left (fun h1 => h (hb.mpr h1))⟩
 
 @[step]
 theorem absent_spec (l : deploy.Live) : deploy.absent l ⦃ b => b = true ↔ l = .Absent ⦄ := by
@@ -346,15 +361,15 @@ theorem met_spec (e : deploy.Entry) (l : deploy.Live) :
 /-- `DEP-1`: `decide` writes only over what Gripsack may replace. Install is
 returned only when nothing stands there, or the object is Gripsack's own, or
 it already is the entry's file. Remove is returned only over Gripsack's own
-object, and Restore only into absence or over it, with what `from` recorded.
-Displace is returned only when the object is exactly what `to` records as
-displaced, by its bytes and all twelve bits. -/
+object, and Restore only into absence or over it, with the origin. Displace is
+returned only when the object is exactly the origin or what the switch takes
+over, by its bytes and all twelve bits. -/
 theorem decide_writes_only (f t : Option deploy.Entry) (l : deploy.Live) :
     deploy.decide f t l ⦃ a =>
       (a = .Install → ∃ e, t = some e ∧ (l = .Absent ∨ Own f l ∨ Is e l)) ∧
       (a = .Displace → ∃ e, t = some e ∧ Taken e l) ∧
       (a = .Remove → t = none ∧ Own f l) ∧
-      (∀ k, a = .Restore k → t = none ∧ (∃ e, f = some e ∧ e.displaced = some k) ∧
+      (∀ k, a = .Restore k → t = none ∧ (∃ e, f = some e ∧ e.origin = some k) ∧
         (l = .Absent ∨ Own f l)) ⦄ := by
   unfold deploy.decide
   cases t with
@@ -363,14 +378,14 @@ theorem decide_writes_only (f t : Option deploy.Entry) (l : deploy.Live) :
     | none => simp
     | some old =>
       simp only
-      cases hk : old.displaced <;> simp only <;> step* <;> simp_all
+      cases hk : old.origin <;> simp only <;> step* <;> simp_all
   | some e =>
     simp only
     step* <;> simp_all
 
 /-- What stands at the destination once the write `a` has been carried out:
 an install or a displacement leaves the entry `met`, a removal leaves nothing,
-and a restore leaves what was displaced, with all twelve bits. -/
+and a restore leaves the origin, with all twelve bits. -/
 def Carried (t : Option deploy.Entry) (a : deploy.Action) (l' : deploy.Live) : Prop :=
   match a with
   | .Install => ∃ e, t = some e ∧ Met e l'
@@ -395,7 +410,7 @@ theorem decide_idempotent (f t : Option deploy.Entry) (l l' : deploy.Live) :
       step*
     obtain ⟨a, ha, rfl⟩ := spec_exists_ok hs
     exact ha
-  have hgone : ∀ old, t = none → f = some old → old.displaced = none → l' = .Absent →
+  have hgone : ∀ old, t = none → f = some old → old.origin = none → l' = .Absent →
       deploy.decide f t l' = ok .Nothing := by
     intro old ht hf hk hl
     subst ht hf hl
@@ -406,7 +421,7 @@ theorem decide_idempotent (f t : Option deploy.Entry) (l l' : deploy.Live) :
       simp_all [Own, Is]
     obtain ⟨a, ha, rfl⟩ := spec_exists_ok hs
     exact ha
-  have hback : ∀ old k, t = none → f = some old → old.displaced = some k →
+  have hback : ∀ old k, t = none → f = some old → old.origin = some k →
       l' = .Node k.object k.perm → deploy.decide f t l' = ok .Nothing := by
     intro old k ht hf hk hl
     subst ht hf hl
@@ -424,14 +439,14 @@ theorem decide_idempotent (f t : Option deploy.Entry) (l l' : deploy.Live) :
     | none => simp [Carried]
     | some old =>
       simp only
-      cases hk : old.displaced <;> simp only <;> step* <;> simp_all [Carried]
+      cases hk : old.origin <;> simp only <;> step* <;> simp_all [Carried]
   | some e =>
     simp only
     step* <;> simp_all [Carried]
 
 /-- `DEP-10`: a live file whose private bit is not the entry's is not `own`,
 `met` or `same`, whatever its bytes. `decide` writes there only when it is
-exactly what `to` records as displaced. -/
+exactly what `to` has a name for. -/
 theorem decide_bits_are_identity (f t : Option deploy.Entry) (o : ids.Digest) (p : U16)
     (hf : ∀ e, f = some e → ¬ (Private p ↔ e.private = true))
     (ht : ∀ e, t = some e → ¬ (Private p ↔ e.private = true)) :
@@ -459,7 +474,7 @@ theorem decide_bits_are_identity (f t : Option deploy.Entry) (o : ids.Digest) (p
     | none => simp
     | some old =>
       simp only
-      cases hk : old.displaced <;> simp only <;> step*
+      cases hk : old.origin <;> simp only <;> step*
   | some e =>
     simp only
     have h1 := hsame e (ht e rfl)
@@ -476,12 +491,12 @@ theorem same_decision {x y : Result Bool} {P Q : Prop} (hx : x ⦃ b => b = true
 
 /-- `DEP-10`: two live files with one object whose permission bits agree on
 `private` get the same action, whatever their other bits, unless one of them
-is exactly a file that `from` or `to` displaced: that comparison is by all
+is exactly the origin or the file taken over: that comparison is by all
 twelve bits. -/
 theorem decide_ignores_other_bits (f t : Option deploy.Entry) (o : ids.Digest) (p q : U16)
     (hpq : Private p ↔ Private q)
-    (hk : ∀ e k, f = some e ∨ t = some e → e.displaced = some k → k.object = o →
-      k.perm ≠ p ∧ k.perm ≠ q) :
+    (hk : ∀ e k, f = some e ∨ t = some e → e.origin = some k ∨ e.takeover = some k →
+      k.object = o → k.perm ≠ p ∧ k.perm ≠ q) :
     deploy.decide f t (.Node o p) = deploy.decide f t (.Node o q) := by
   have his : ∀ e, Is e (.Node o p) ↔ Is e (.Node o q) := by
     intro e
@@ -493,7 +508,7 @@ theorem decide_ignores_other_bits (f t : Option deploy.Entry) (o : ids.Digest) (
   have hsame : ∀ e, deploy.identical e (.Node o p) = deploy.identical e (.Node o q) := fun e =>
     same_decision (identical_spec _ _) (identical_spec _ _) (his e)
   have habsent : deploy.absent (.Node o p) = deploy.absent (.Node o q) := rfl
-  have hexact : ∀ e k, f = some e ∨ t = some e → e.displaced = some k →
+  have hexact : ∀ e k, f = some e ∨ t = some e → e.origin = some k ∨ e.takeover = some k →
       deploy.exactly k (.Node o p) = deploy.exactly k (.Node o q) := by
     intro e k he hd
     refine same_decision (exactly_spec _ _) (exactly_spec _ _) ?_
@@ -510,35 +525,56 @@ theorem decide_ignores_other_bits (f t : Option deploy.Entry) (o : ids.Digest) (
     | none => rfl
     | some old =>
       simp only
-      cases hd : old.displaced with
+      cases hd : old.origin with
       | none => simp only [hown]
-      | some k => simp only [hown, hexact old k (Or.inl rfl) hd, habsent]
+      | some k => simp only [hown, hexact old k (Or.inl rfl) (Or.inl hd), habsent]
   | some e =>
-    simp only [hown, hmet, hsame, habsent]
-    cases hd : e.displaced with
-    | none => simp only [deploy.taken, hd]
-    | some k => simp only [deploy.taken, hd, hexact e k (Or.inr rfl) hd]
+    have htaken : deploy.taken e (.Node o p) = deploy.taken e (.Node o q) := by
+      have hi : ∀ x, (x = e.origin ∨ x = e.takeover) →
+          deploy.is x (.Node o p) = deploy.is x (.Node o q) := by
+        intro x hx
+        cases x with
+        | none => rfl
+        | some k =>
+          simp only [deploy.is]
+          exact hexact e k (Or.inr rfl) (hx.imp Eq.symm Eq.symm)
+      simp only [deploy.taken, hi _ (Or.inl rfl), hi _ (Or.inr rfl)]
+    simp only [hown, hmet, hsame, habsent, htaken]
 
 /-! ## What converge may discard, and what it must record -/
 
-/-- The entry names the object: it is the entry's file, or exactly what the
-entry displaced. -/
+/-- The entry names the object: it is the entry's file, or exactly its
+origin. -/
 def Named (e : Option deploy.Entry) (l : deploy.Live) : Prop :=
-  ∃ x, e = some x ∧ (Is x l ∨ Taken x l)
+  ∃ x, e = some x ∧ (Is x l ∨ IsKept x.origin l)
+
+/-- The switch to the entry takes exactly this object over. -/
+def Consented (e : Option deploy.Entry) (l : deploy.Live) : Prop :=
+  ∃ x, e = some x ∧ IsKept x.takeover l
 
 /-- The destination is a block in a file of the user's. -/
 def IsBlock (e : Option deploy.Entry) : Prop := ∃ x, e = some x ∧ x.mode = .Block
 
 /-- An object that came out of a destination is known: the stable link, or a
-file that `from` or `to` names. At a block destination nothing is known: the
-file is the user's. -/
+file that `from` or `to` names, or that this switch takes over. At a block
+destination nothing is known: the file is the user's. -/
 def Known (f t : Option deploy.Entry) (out : deploy.Live) : Prop :=
-  ¬ IsBlock f ∧ ¬ IsBlock t ∧ (out = .Stable ∨ Named f out ∨ Named t out)
+  ¬ IsBlock f ∧ ¬ IsBlock t ∧ (out = .Stable ∨ Named f out ∨ Named t out ∨ Consented t out)
 
 @[step]
 theorem named_spec (e : Option deploy.Entry) (l : deploy.Live) :
     deploy.named e l ⦃ b => b = true ↔ Named e l ⦄ := by
   unfold deploy.named Named
+  cases e with
+  | none => simp
+  | some x =>
+    simp only [Option.some.injEq, exists_eq_left']
+    step*
+
+@[step]
+theorem consented_spec (e : Option deploy.Entry) (l : deploy.Live) :
+    deploy.consented e l ⦃ b => b = true ↔ Consented e l ⦄ := by
+  unfold deploy.consented Consented
   cases e with
   | none => simp
   | some x =>
@@ -567,22 +603,24 @@ theorem known_spec (f t : Option deploy.Entry) (out : deploy.Live) :
     split_ifs with h1
     · simp_all
     · cases out with
-      | Absent => simp_all [Named, Is, Taken, Exactly]
+      | Absent => simp_all [Named, Consented, Is, IsKept, Exactly]
       | Stable => simp_all
-      | Other => simp_all [Named, Is, Taken, Exactly]
-      | Span d => simp_all [Named, Is, Taken, Exactly]
+      | Other => simp_all [Named, Consented, Is, IsKept, Exactly]
+      | Span d => simp_all [Named, Consented, Is, IsKept, Exactly]
       | Node o p =>
         simp only
         step*
 
-/-- `to` is present and does not carry what `from` displaced. -/
-def Dropped (f t : Option deploy.Entry) (k : deploy.Kept) : Prop :=
-  ∃ x y, f = some x ∧ x.displaced = some k ∧ t = some y ∧ y.displaced ≠ some k
+/-- The switch to `to` takes `k` over, and `k` is not the origin: nothing but
+its record will name it. -/
+def Evicted (t : Option deploy.Entry) (k : deploy.Kept) : Prop :=
+  ∃ y, t = some y ∧ y.takeover = some k ∧ y.origin ≠ some k
 
-theorem carries_spec (e : deploy.Entry) (k : deploy.Kept) :
-    deploy.carries e k ⦃ b => b = true ↔ e.displaced = some k ⦄ := by
-  unfold deploy.carries
-  cases hd : e.displaced with
+@[step]
+theorem same_kept_spec (o : Option deploy.Kept) (k : deploy.Kept) :
+    deploy.same_kept o k ⦃ b => b = true ↔ o = some k ⦄ := by
+  unfold deploy.same_kept
+  cases o with
   | none => simp
   | some c =>
     simp only [Option.some.injEq]
@@ -592,75 +630,109 @@ theorem carries_spec (e : deploy.Entry) (k : deploy.Kept) :
     simp only [deploy.Kept.mk.injEq] at hb ⊢
     split_ifs with h <;> simp_all
 
-theorem dropped_iff (f t : Option deploy.Entry) :
-    deploy.dropped f t ⦃ r => ∀ k, r = some k ↔ Dropped f t k ⦄ := by
-  unfold deploy.dropped Dropped
-  cases f with
+/-- `DEP-62`: `evicted` is exactly what a take-over evicts that is not the
+origin. Origin and eviction are never confused: the first take-over of a path
+evicts nothing, and a later one always leaves a record. -/
+theorem evicted_iff (t : Option deploy.Entry) :
+    deploy.evicted t ⦃ r => ∀ k, r = some k ↔ Evicted t k ⦄ := by
+  unfold deploy.evicted Evicted
+  cases t with
   | none => simp
-  | some x =>
+  | some y =>
     simp only
-    cases hd : x.displaced with
+    cases hd : y.takeover with
     | none => simp [hd]
     | some kept =>
-      cases t with
-      | none => simp
-      | some y =>
-        simp only
-        step with carries_spec as ⟨ b, hb ⟩
-        split_ifs with h
-        · simp only [WP.spec_ok, reduceCtorEq, false_iff]
-          rintro k ⟨x', y', hx, hk, hy, hne⟩
-          cases hx
+      simp only
+      step as ⟨ b, hb ⟩
+      split_ifs with h
+      · simp only [WP.spec_ok, reduceCtorEq, false_iff]
+        rintro k ⟨y', hy, hk, hne⟩
+        cases hy
+        rw [hd] at hk
+        cases hk
+        exact hne (hb.mp h)
+      · simp only [WP.spec_ok]
+        intro k
+        constructor
+        · intro hk
+          rw [Option.some.injEq] at hk
+          subst hk
+          exact ⟨y, rfl, hd, fun h' => h (hb.mpr h')⟩
+        · rintro ⟨y', hy, hk, hne⟩
           cases hy
           rw [hd] at hk
-          cases hk
-          exact hne (hb.mp h)
-        · simp only [WP.spec_ok, Option.some.injEq]
-          intro k
-          constructor
-          · rintro rfl
-            exact ⟨x, y, rfl, hd, rfl, fun h' => h (hb.mpr h')⟩
-          · rintro ⟨x', y', hx, hk, hy, hne⟩
-            cases hx
-            rw [hd] at hk
-            exact Option.some.inj hk
+          exact hk
 
-/-- `dropped` returns what `to` dropped, and nothing exactly when it dropped
-nothing. -/
+/-- `evicted` returns what the switch evicts, and nothing exactly when it
+evicts nothing. -/
 @[step]
-theorem dropped_spec (f t : Option deploy.Entry) :
-    deploy.dropped f t ⦃ r =>
-      (∀ k, r = some k → Dropped f t k) ∧ (r = none → ∀ k, ¬ Dropped f t k) ⦄ := by
-  refine WP.spec_mono (dropped_iff f t) ?_
+theorem evicted_spec (t : Option deploy.Entry) :
+    deploy.evicted t ⦃ r =>
+      (∀ k, r = some k → Evicted t k) ∧ (r = none → ∀ k, ¬ Evicted t k) ⦄ := by
+  refine WP.spec_mono (evicted_iff t) ?_
   intro r h
   exact ⟨fun k hk => (h k).mp hk, fun hn k hd => by simpa [hn] using (h k).mpr hd⟩
 
-/-- `DEP-4`: `carry` changes nothing but `displaced`, and keeps the
-`displaced` of `from` exactly when the destination is in both manifests. A
-carried entry drops nothing, so no record is owed for it. -/
-theorem carry_keeps_displaced (f : Option deploy.Entry) (t : deploy.Entry) :
-    deploy.carry f t ⦃ r =>
+/-- `DEP-4`: `carry` changes nothing but `origin`. An origin the ledger holds,
+or its absence, is the entry's whatever the switch and whatever is taken
+over. -/
+theorem carry_keeps_origin (h : deploy.Held) (t : deploy.Entry) :
+    deploy.carry h t ⦃ r =>
       r.mode = t.mode ∧ r.object = t.object ∧ r.exec = t.exec ∧ r.private = t.private ∧
-      (∀ e, f = some e → r.displaced = e.displaced) ∧ (f = none → r = t) ∧
-      ∀ k, ¬ Dropped f (some r) k ⦄ := by
-  unfold deploy.carry Dropped
-  cases f with
-  | none => simp
-  | some e => simp
+      r.takeover = t.takeover ∧
+      (∀ k, h = .Node k → r.origin = some k) ∧ (h = .Absent → r.origin = none) ∧
+      (h = .Never → r = t) ⦄ := by
+  unfold deploy.carry
+  cases h <;> simp
 
-/-- `DEP-59`: stage records, without consent, exactly a file or link at a
-destination `from` does not manage, when the switch goes ahead over it. -/
-theorem keeps_spec (f : Option deploy.Entry) (l : deploy.Live) (a : deploy.Action) :
-    deploy.keeps f l a ⦃ r => r = true ↔
-      f = none ∧ (∃ o p, l = .Node o p) ∧ (a = .Nothing ∨ a = .Install) ⦄ := by
+/-- What the ledger holds once the origin of an entry is written to it. -/
+def heldOf : Option deploy.Kept → deploy.Held
+  | none => .Absent
+  | some k => .Node k
+
+/-- `DEP-4`: while a path is managed its origin does not change. Whatever two
+switches ask for, and in whatever order, the second reads the ledger the first
+wrote and gets the same origin. -/
+theorem origin_immutable_while_managed (h : deploy.Held) (t u : deploy.Entry) :
+    ∃ r s, deploy.carry h t = ok r ∧ deploy.carry (heldOf r.origin) u = ok s ∧
+      s.origin = r.origin := by
+  unfold deploy.carry
+  cases h with
+  | Never => cases ho : t.origin <;> simp [heldOf, ho]
+  | Absent => simp [heldOf]
+  | Node k => simp [heldOf]
+
+/-- `DEP-62`: a second take-over at a managed path leaves the origin alone, and
+evicts the user's edit: a record is owed for it. -/
+theorem double_displace_preserves_origin (o : Option deploy.Kept) (k : deploy.Kept)
+    (t : deploy.Entry) (ht : t.takeover = some k) (hne : o ≠ some k) :
+    ∃ r, deploy.carry (heldOf o) t = ok r ∧ r.origin = o ∧ Evicted (some r) k := by
+  unfold deploy.carry
+  cases o with
+  | none => exact ⟨_, rfl, rfl, _, rfl, ht, by simp⟩
+  | some x => exact ⟨_, rfl, rfl, _, rfl, ht, hne⟩
+
+/-- `DEP-59`: stage takes as the origin, without consent, exactly a file or
+link at a path Gripsack never had, when the switch goes ahead over it, and
+never an object Gripsack put there itself. -/
+theorem keeps_spec (h : deploy.Held) (f : Option deploy.Entry) (l : deploy.Live)
+    (a : deploy.Action) :
+    deploy.keeps h f l a ⦃ r => r = true ↔
+      ¬ Own f l ∧ h = .Never ∧ (∃ o p, l = .Node o p) ∧ (a = .Nothing ∨ a = .Install) ⦄ := by
   unfold deploy.keeps
-  cases l <;> cases f <;> cases a <;> simp
+  step with own_spec as ⟨ b, hb ⟩
+  cases b
+  · have hno : ¬ Own f l := fun h => by simpa using hb.mpr h
+    cases l <;> cases h <;> cases a <;> simp [hno]
+  · have hyes : Own f l := hb.mp rfl
+    simp [hyes]
 
 /-- `DEP-59`: undo is exact. When a path is no longer managed and nobody has
-touched it since, what its entry records is put back with all twelve bits, or
-stands there already. In particular nothing recorded is ever removed. -/
+touched it since, its origin is put back with all twelve bits, or stands there
+already. In particular an origin is never removed. -/
 theorem recorded_returns (e : deploy.Entry) (k : deploy.Kept) (l : deploy.Live)
-    (hk : e.displaced = some k) (hl : l = .Absent ∨ Own (some e) l) :
+    (hk : e.origin = some k) (hl : l = .Absent ∨ Own (some e) l) :
     deploy.decide (some e) none l ⦃ a =>
       a = .Restore k ∨ (a = .Nothing ∧ Exactly k l) ⦄ := by
   unfold deploy.decide
@@ -1262,10 +1334,10 @@ theorem same_mode_total (a b : deploy.Mode) : deploy.same_mode a b ⦃ _ => True
   cases a <;> cases b <;> simp
 
 @[step]
-theorem same_displaced_total (a b : Option deploy.Kept) :
-    deploy.same_displaced a b ⦃ _ => True ⦄ := by
-  unfold deploy.same_displaced
-  cases a <;> cases b <;> step*
+theorem same_node_total (a b : Option deploy.Kept) :
+    deploy.same_node a b ⦃ _ => True ⦄ := by
+  unfold deploy.same_node
+  cases b <;> step*
 
 @[step]
 theorem Entry.same_total (a b : deploy.Entry) : deploy.Entry.same a b ⦃ _ => True ⦄ := by
@@ -1723,27 +1795,13 @@ private theorem same_mode_iff (a b : deploy.Mode) :
   unfold deploy.same_mode
   cases a <;> cases b <;> simp
 
-/-- `same_displaced` decides `Option Kept` equality. -/
-private theorem same_displaced_iff (a b : Option deploy.Kept) :
-    deploy.same_displaced a b ⦃ r => r = true ↔ a = b ⦄ := by
-  unfold deploy.same_displaced
-  cases a with
-  | none =>
-    cases b <;> simp
-  | some ka =>
-    cases b with
-    | none => simp
-    | some kb =>
-      cases ka; cases kb
-      step as ⟨ c, hc ⟩
-      by_cases hct : c = true
-      · simp only [hct, ↓reduceIte, WP.spec_ok, Option.some.injEq, deploy.Kept.mk.injEq]
-        have := hc.mp hct
-        simp [this]
-      · simp only [hct, Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff, Option.some.injEq,
-          deploy.Kept.mk.injEq, not_and]
-        intro hobj _
-        exact hct (hc.mpr hobj)
+/-- `same_node` decides `Option Kept` equality. -/
+private theorem same_node_iff (a b : Option deploy.Kept) :
+    deploy.same_node a b ⦃ r => r = true ↔ a = b ⦄ := by
+  unfold deploy.same_node
+  cases b with
+  | none => cases a <;> simp
+  | some k => exact same_kept_spec a k
 
 /-- `Entry.same` decides `Entry` equality. -/
 private theorem entry_same_iff (a b : deploy.Entry) :
@@ -1762,15 +1820,21 @@ private theorem entry_same_iff (a b : deploy.Entry) :
       · simp only [hex, ↓reduceIte]
         by_cases hpr : p1 = p2
         · simp only [hpr, ↓reduceIte]
-          by_cases had : a1 = a2
-          · simp only [had, ↓reduceIte]
-            apply WP.spec_mono (same_displaced_iff d1 d2)
-            intro bd hbd
+          apply WP.spec_bind (same_node_iff d1 d2)
+          intro bd hbd
+          by_cases hbdt : bd = true
+          · simp only [hbdt, ↓reduceIte]
+            apply WP.spec_mono (same_node_iff a1 a2)
+            intro ba hba
             have hm := hbm.mp hbmt
             have ho := hbo.mp hbot
-            subst hm; subst ho; subst hex; subst hpr; subst had
-            simpa [deploy.Entry.mk.injEq] using hbd
-          · simp [had, deploy.Entry.mk.injEq]
+            have hd := hbd.mp hbdt
+            subst hm; subst ho; subst hex; subst hpr; subst hd
+            simpa [deploy.Entry.mk.injEq] using hba
+          · simp only [hbdt, Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff]
+            intro heq
+            cases heq
+            exact hbdt (hbd.mpr rfl)
         · simp [hpr, deploy.Entry.mk.injEq]
       · simp [hex, deploy.Entry.mk.injEq]
     · simp only [hbot, Bool.false_eq_true, ↓reduceIte, WP.spec_ok, false_iff]

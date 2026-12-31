@@ -6,6 +6,7 @@ use super::generations::missing;
 use super::{Finding, Kept, Left, Repaired, examine, open};
 use crate::deploy::generation::Generation;
 use crate::deploy::interpret::Record;
+use crate::deploy::origins::Origins;
 use crate::deploy::{self, DeployError, Phase};
 use crate::gc::{inventory, sweep};
 use crate::port::{Fs, Locks};
@@ -40,8 +41,8 @@ pub fn repair<F: Fs, L: Locks>(
     let Some(opened) = open(fs, state.path())? else {
         return Ok(Repaired::default());
     };
-    let (mut checkup, generations, records) = examine(fs, &opened, home, true)?;
-    let theirs = theirs(&records, &generations);
+    let (mut checkup, generations, records, origins) = examine(fs, &opened, home, true)?;
+    let theirs = theirs(&records, &origins, &generations);
     let visited: Vec<u64> = match deploy::phase(fs, &opened.dir)? {
         Phase::Settled { current } => current.into_iter().collect(),
         Phase::Converging { from, to } => vec![to, from],
@@ -87,9 +88,14 @@ pub fn repair<F: Fs, L: Locks>(
     Ok(repaired)
 }
 
-/// What a record or a generation's `displaced` names.
-fn theirs(records: &[Record], generations: &[(u64, Generation)]) -> BTreeSet<Sha256> {
+/// What a record, the ledger of origins or a generation's `displaced` names.
+fn theirs(
+    records: &[Record],
+    origins: &Origins,
+    generations: &[(u64, Generation)],
+) -> BTreeSet<Sha256> {
     let mut theirs: BTreeSet<Sha256> = records.iter().map(|record| record.object).collect();
+    theirs.extend(origins.objects());
     for (_, generation) in generations {
         theirs.extend(
             generation

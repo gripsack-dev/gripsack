@@ -7,7 +7,7 @@
 pub mod home;
 pub mod roots;
 
-pub use crate::store::format::{FORMAT, StateFormatVersion, check, mark, upgrade_format_v2};
+pub use crate::store::format::{FORMAT, StateFormatVersion, check, mark, upgrade_format};
 
 use crate::port::Host;
 use std::path::PathBuf;

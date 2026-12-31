@@ -5,6 +5,7 @@
 use super::refs::{closed, dependencies, environment, live_proc_envs, unreadable};
 use super::{Dirs, RetainedProcess, RetainedProject, RootSources, optional, sha};
 use crate::deploy::interpret::Record;
+use crate::deploy::origins::{ORIGINS, Origins};
 use crate::gc::GcError;
 use crate::port::{FsRead, Locks, Name};
 use crate::state::roots::{RootFile, parse_root, unfinished};
@@ -75,6 +76,15 @@ fn displaced<F: FsRead>(fs: &F, dirs: &Dirs<F::Dir>) -> Result<Vec<Sha256>, GcEr
         }
     }
     Ok(out)
+}
+
+/// The objects the ledger of origins names: each is the only copy of what
+/// its path goes back to (`DEP-62`).
+fn origins<D>(dirs: &Dirs<D>) -> Result<Vec<Sha256>, GcError> {
+    match &dirs.origins {
+        Ok(ledger) => Ok(ledger.iter().flat_map(Origins::objects).collect()),
+        Err(error) => Err(unreadable(dirs.path.join(ORIGINS), error)),
+    }
 }
 
 /// The environments `workspace/gripsack.toml` declares, `default` among
@@ -173,7 +183,8 @@ pub(super) fn roots<F: FsRead, L: Locks>(
     forgotten: &mut Vec<Name>,
 ) -> Result<(Vec<Digest>, BTreeSet<Sha256>, RootSources), GcError> {
     let displaced_list = displaced(fs, dirs)?;
-    let named: BTreeSet<Sha256> = displaced_list.iter().copied().collect();
+    let mut named: BTreeSet<Sha256> = displaced_list.iter().copied().collect();
+    named.extend(origins(dirs)?);
     let envs: BTreeSet<Sha256> = live_proc_envs(fs);
     let sources = RootSources {
         displaced_files: displaced_list.len(),

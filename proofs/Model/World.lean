@@ -86,9 +86,24 @@ def Fits : Option deploy.Entry → deploy.Live → Prop
 def IsOpt (e : Option deploy.Entry) (l : deploy.Live) : Prop :=
   ∃ x, e = some x ∧ Is x l
 
-/-- A manifest entry records `k` as displaced (bytes + all 12 bits). -/
-def Displaced (e : Option deploy.Entry) (k : deploy.Kept) : Prop :=
-  ∃ x, e = some x ∧ x.displaced = some k
+/-- `k` stood at the destination before Gripsack (bytes + all 12 bits). -/
+def Originated (e : Option deploy.Entry) (k : deploy.Kept) : Prop :=
+  ∃ x, e = some x ∧ x.origin = some k
+
+/-- What does not depend on the switch: the entry without its origin, which
+    the ledger holds, and without what the switch takes over. -/
+def fixed (s : deploy.Slot) : ids.DestId × deploy.Mode × ids.Digest × Bool × Bool :=
+  (s.dest, s.entry.mode, s.entry.object, s.entry.exec, s.entry.private)
+
+/-- `m'` is the stored manifest `m`, read again for a switch: its origins come
+    from the ledger as it is now, and the consent is this switch's. -/
+def Rejoined (m m' : deploy.Manifest) : Prop :=
+  m'.slots.val.map fixed = m.slots.val.map fixed ∧ m'.rest = m.rest ∧ m'.vacant = m.vacant
+
+/-- The ledger law (`DEP-4`, `origin_immutable_while_managed`): a destination
+    both manifests have is managed all along, so both read one origin. -/
+def SameOrigins (f t : deploy.Manifest) : Prop :=
+  ∀ d x y, EntryOf f d = some x → EntryOf t d = some y → x.origin = y.origin
 
 /-- The live object produced by `converge.Fill`. -/
 def fillLive : converge.Fill → deploy.Live
@@ -128,7 +143,7 @@ inductive Cmd where
   | staged (g : Option generation.GenerationId) (m : deploy.Manifest)
   | equalApplied (same : Bool) (how : deploy.Settle)
   | rolledBack (g : Nat)
-  | committed (cmd : converge.Command)
+  | committed (toM : deploy.Manifest) (cmd : converge.Command)
   | recovered (cmd : converge.Command)
   | converged (cmd : converge.Command)
   | pruned (plan : retention.Plan)
@@ -150,7 +165,7 @@ def deployMachine : Tauten.Machine.RMachine MachineState Event Cmd where
       ok (none, .rolledBack g)
     | none, .commit fromM toM => do
       let (st, cmd) ← converge.start fromM toM
-      ok (some st, .committed cmd)
+      ok (some st, .committed toM cmd)
     | none, .recover fromM toM => do
       let (st, cmd) ← converge.start fromM toM
       ok (some st, .recovered cmd)
@@ -250,7 +265,7 @@ def TakeStep (w w' : WorldState) (d : ids.DestId) (newLive : deploy.Live)
     else
       w.owed d' k) ∧
   (w'.restoredExact ↔ w.restoredExact ∧
-    (∀ k, restored = some k → Displaced (fromEntry w d) k))
+    (∀ k, restored = some k → Originated (fromEntry w d) k))
 
 /-- Event delivery constraints: the driver observes the real world faithfully (A3, A5). -/
 def deliver (w : WorldState) : Event → Prop
@@ -260,16 +275,15 @@ def deliver (w : WorldState) : Event → Prop
       (∀ n, obs.newest = some n → n.number.val = w.highest) ∧
       (∀ f, obs.floor = some f → w.highest ≤ f.number.val) ∧
       (obs.current = none → w.current = 0) ∧
-      (obs.newest = none → w.highest = 0) ∧
-      (∀ d k, w.owed d k → Displaced (toEntry w d) k →
-        Displaced (EntryOf m d) k ∨ HasKept w d k)
+      (obs.newest = none → w.highest = 0)
   | .equalApply cur _ _ _ =>
       w.pending = none ∧ cur = w.gens w.current
   | .rollback g =>
       w.pending = none ∧ w.staged = none ∧ g ≤ w.highest ∧ ¬ w.pruned g
   | .commit fromM toM =>
       w.pending = none ∧ (∃ tgt, w.staged = some tgt ∧
-        fromM = w.gens w.current ∧ toM = w.gens tgt)
+        fromM = w.gens w.current ∧ Rejoined (w.gens tgt) toM ∧ SameOrigins fromM toM ∧
+        (tgt = w.current → toM = w.gens tgt))
   | .recover fromM toM =>
       ∃ p, w.pending = some p ∧ fromM = w.gens p ∧ toM = w.gens w.current
   | .converge ev =>
@@ -317,10 +331,11 @@ def interpret (w : WorldState) (c : Cmd) (w' : WorldState) : Prop :=
       (eq = false → w' = w)
   | .rolledBack g =>
       w.pending = none ∧ ¬ w.pruned g ∧ w' = { w with staged := some g }
-  | .committed cmd =>
+  | .committed toM cmd =>
       ∃ tgt planned,
         w.staged = some tgt ∧ ¬ w.pruned tgt ∧
         w' = { w with
+          gens := fun n => if n = tgt then toM else w.gens n
           staged := none
           pending := some w.current
           onDiskPending := some w.current
@@ -370,12 +385,12 @@ def interpret (w : WorldState) (c : Cmd) (w' : WorldState) : Prop :=
   | .converged cmd =>
       match cmd with
       | .Observe d =>
-          -- When moving on after recognizing a restored displaced file at the previous focus,
+          -- When moving on after recognizing a restored origin at the previous focus,
           -- mark that restored file as the user's (`Lifecycle.tla` line 233).
           if ∃ prev k, w.focus = some prev ∧ prev ≠ d ∧ toEntry w prev = none ∧
-              Displaced (fromEntry w prev) k ∧ w.home prev = .Node k.object k.perm then
+              Originated (fromEntry w prev) k ∧ w.home prev = .Node k.object k.perm then
             ∃ prev k, w.focus = some prev ∧ prev ≠ d ∧ toEntry w prev = none ∧
-              Displaced (fromEntry w prev) k ∧ w.home prev = .Node k.object k.perm ∧
+              Originated (fromEntry w prev) k ∧ w.home prev = .Node k.object k.perm ∧
               w' = { w with
                 mine := upd w.mine prev False
                 owed := fun d' k' => w.owed d' k' ∧ ¬ (d' = prev ∧ k' = k)
@@ -405,7 +420,7 @@ def interpret (w : WorldState) (c : Cmd) (w' : WorldState) : Prop :=
                       home := upd w.home d (.Node obj perm)
                       mine := upd w.mine d False
                       owed := fun d' k => w.owed d' k ∧ ¬ (d' = d ∧ k = ⟨obj, perm⟩)
-                      restoredExact := w.restoredExact ∧ Displaced (fromEntry w d) ⟨obj, perm⟩
+                      restoredExact := w.restoredExact ∧ Originated (fromEntry w d) ⟨obj, perm⟩
                       focus := some d }
                 | .Link => False) ∨
           (w.home d ≠ .Absent ∧ ¬ w.mine d ∧ w' = { w with focus := some d })
@@ -441,9 +456,9 @@ def interpret (w : WorldState) (c : Cmd) (w' : WorldState) : Prop :=
             focus := some d }
       | .Sync =>
           if ∃ prev k, w.focus = some prev ∧ toEntry w prev = none ∧
-              Displaced (fromEntry w prev) k ∧ w.home prev = .Node k.object k.perm then
+              Originated (fromEntry w prev) k ∧ w.home prev = .Node k.object k.perm then
             ∃ prev k, w.focus = some prev ∧ toEntry w prev = none ∧
-              Displaced (fromEntry w prev) k ∧ w.home prev = .Node k.object k.perm ∧
+              Originated (fromEntry w prev) k ∧ w.home prev = .Node k.object k.perm ∧
               w' = { w with
                 mine := upd w.mine prev False
                 disk := w.home

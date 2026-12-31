@@ -16,8 +16,9 @@ mod moves;
 mod places;
 mod splice;
 
-use super::generation::{self, Generation, Interned, Slot, sha};
+use super::generation::{self, Displaced, Generation, Interned, Slot};
 use super::observe::{self, Place};
+use super::origins::Origins;
 use super::retained::{self, Receipt, Request};
 use super::{ConvergeReport, DeployCaps, DeployError, Layout, Left, Warning};
 use crate::port::{Fs, Name, ObjectId, Permissions, Spawn};
@@ -44,9 +45,11 @@ const PRIVATE_FILE: Permissions = Permissions::new(0o600);
 pub enum Kind {
     /// An object converge did not expect came out of the destination (`W0510`).
     Displaced,
-    /// What a generation displaced could not be put back, or is no longer
-    /// carried (`W0512`).
+    /// What stood there before Gripsack could not be put back (`W0512`).
     Unrestored,
+    /// `--take-over` replaced it at a path that was managed already.
+    #[serde(rename = "taken-over")]
+    TakenOver,
 }
 
 /// `roots/displaced/NAME`: a gc root and a report.
@@ -137,6 +140,9 @@ struct Turn<'g> {
     from: Option<&'g Slot>,
     to: Option<&'g Slot>,
     capture: Option<Request>,
+    /// What the switch may replace there, as the store holds it, when the
+    /// destination shows it otherwise.
+    kept: Option<Displaced>,
 }
 
 impl Turn<'_> {
@@ -214,6 +220,10 @@ pub fn run<F: Fs, S: Spawn>(
             ),
             _ => (BTreeMap::new(), generation::Admissions::new(), None),
         };
+    let origins = Origins::of(caps.fs, &layout.dir, from.into_iter().chain(Some(to)))?;
+    let from_joined = from.cloned().map(|from| origins.joined(from));
+    let to_joined = origins.joined(to.clone());
+    let (from, to) = (from_joined.as_ref(), &to_joined);
     let interned = Interned::new(from.into_iter().chain(Some(to)));
     let mut turns = Vec::new();
     let mut index = 0u32;
@@ -228,6 +238,9 @@ pub fn run<F: Fs, S: Spawn>(
             from: from_slot,
             to: to_slot,
             capture: requests.remove(destination),
+            kept: admissions
+                .get(destination)
+                .and_then(|admitted| admitted.kept),
         });
         index = index.saturating_add(1);
     }
@@ -433,12 +446,19 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
 
     fn record(&self, dest: DestId, kept: Kept) -> io::Result<Event> {
         let turn = self.turn(dest)?;
+        let (kept, kind) = match turn.to {
+            Some(_) => (
+                turn.kept.unwrap_or_else(|| Displaced::of(&kept)),
+                Kind::TakenOver,
+            ),
+            None => (Displaced::of(&kept), Kind::Unrestored),
+        };
         let record = Record {
             destination: turn.destination().to_owned(),
-            object: sha(&kept.object),
+            object: kept.object,
             perm: kept.perm,
             generation: self.switch.entering,
-            kind: Kind::Unrestored,
+            kind,
             inside: Vec::new(),
         };
         write_record(self.fs, &self.layout.displaced, &record)?;

@@ -2,13 +2,13 @@
 //!
 //! `deploy::decide` against the decision table of deploy.md, written out row
 //! by row, on every combination of a small universe: two objects, the three
-//! modes, both private bits, what was displaced, and permission bits that
+//! modes, both private bits, the origin, the take-over, and permission bits that
 //! agree and differ inside one identity. The permission arithmetic is checked
 //! against the usual masks on all twelve bits.
 use gripsack_kernel::Digest;
 use gripsack_kernel::deploy::{
-    Action, Entry, Kept, Live, Mode, bits, decide, dropped, executable, known, landing, private,
-    written,
+    Action, Entry, Held, Kept, Live, Mode, bits, carry, decide, evicted, executable, keeps, known,
+    landing, private, written,
 };
 
 fn object(n: u8) -> Digest {
@@ -35,15 +35,17 @@ fn entries() -> Vec<Option<Entry>> {
     for mode in [Mode::Link, Mode::Copy, Mode::Block] {
         for n in [1, 2] {
             for private in [false, true] {
-                for displaced in kepts() {
-                    all.push(Some(Entry {
-                        mode,
-                        object: object(n),
-                        exec: false,
-                        private,
-                        admitting: false,
-                        displaced,
-                    }));
+                for origin in kepts() {
+                    for takeover in kepts() {
+                        all.push(Some(Entry {
+                            mode,
+                            object: object(n),
+                            exec: false,
+                            private,
+                            origin,
+                            takeover,
+                        }));
+                    }
                 }
             }
         }
@@ -95,20 +97,21 @@ fn met(to: &Entry, live: &Live) -> bool {
 /// applies, in the column the two entries select.
 fn table(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> Action {
     let absent = matches!(live, Live::Absent);
-    match (to, from.and_then(|from| from.displaced)) {
+    match (to, from.and_then(|from| from.origin)) {
         // `to` present
         (Some(to), _) => {
+            let names = |kept: Option<Kept>| kept.is_some_and(|kept| exactly(&kept, live));
             if met(to, live) {
                 Action::Nothing
             } else if absent || own(from, live) || is(to, live) {
                 Action::Install
-            } else if to.displaced.is_some_and(|kept| exactly(&kept, live)) {
+            } else if names(to.origin) || names(to.takeover) {
                 Action::Displace
             } else {
                 Action::Drift
             }
         }
-        // `to` absent, `from` displaced nothing
+        // `to` absent, nothing stood there
         (None, None) => {
             if !absent && own(from, live) && from.is_some() {
                 Action::Remove
@@ -116,7 +119,7 @@ fn table(from: Option<&Entry>, to: Option<&Entry>, live: &Live) -> Action {
                 Action::Nothing
             }
         }
-        // `to` absent, `from` displaced `kept`
+        // `to` absent, the origin is `kept`
         (None, Some(kept)) => {
             if exactly(&kept, live) {
                 Action::Nothing
@@ -148,7 +151,9 @@ fn rfc_table() {
             }
         }
     }
-    assert_eq!(cases, 85 * 85 * 21);
+    let entries = u32::try_from(entries.len()).expect("entries");
+    assert_eq!(cases, entries * entries * 21);
+    assert_eq!(entries, 1 + 3 * 2 * 2 * 7 * 7);
     // With neither entry, nothing is done, whatever stands there.
     for live in &lives {
         assert_eq!(decide(None, None, live), Action::Nothing);
@@ -162,13 +167,13 @@ fn rows_by_example() {
         object: object(3),
         perm: 0o664,
     };
-    let entry = |mode, n, displaced| Entry {
+    let entry = |mode, n, origin| Entry {
         mode,
         object: object(n),
         exec: false,
         private: false,
-        admitting: false,
-        displaced,
+        origin,
+        takeover: None,
     };
     let node = |n, perm| Live::Node {
         object: object(n),
@@ -190,11 +195,11 @@ fn rows_by_example() {
     assert_eq!(decide(None, Some(&took), &node(3, 0o644)), Action::Drift);
     assert_eq!(decide(None, Some(&link), &node(1, 0o600)), Action::Drift);
     assert_eq!(decide(None, Some(&link), &Live::Other), Action::Drift);
-    // `to` absent, nothing displaced.
+    // `to` absent, nothing stood there.
     assert_eq!(decide(Some(&link), None, &Live::Absent), Action::Nothing);
     assert_eq!(decide(Some(&link), None, &Live::Stable), Action::Remove);
     assert_eq!(decide(Some(&copy), None, &node(2, 0o644)), Action::Nothing);
-    // `to` absent, `from` displaced `kept`.
+    // `to` absent, the origin is `kept`.
     assert_eq!(decide(Some(&took), None, &node(3, 0o664)), Action::Nothing);
     assert_eq!(
         decide(Some(&took), None, &Live::Absent),
@@ -215,18 +220,18 @@ fn rows_by_example() {
 }
 
 #[test]
-fn known_and_dropped_by_example() {
+fn known_and_evicted_by_example() {
     let kept = Kept {
         object: object(3),
         perm: 0o664,
     };
-    let entry = |mode, n, displaced| Entry {
+    let entry = |mode, n, origin| Entry {
         mode,
         object: object(n),
         exec: false,
         private: false,
-        admitting: false,
-        displaced,
+        origin,
+        takeover: None,
     };
     let node = |n, perm| Live::Node {
         object: object(n),
@@ -235,15 +240,23 @@ fn known_and_dropped_by_example() {
     let old = entry(Mode::Copy, 1, Some(kept));
     let new = entry(Mode::Link, 2, None);
     let block = entry(Mode::Block, 2, None);
+    let copy = entry(Mode::Copy, 1, None);
     assert!(known(Some(&old), Some(&new), &Live::Stable));
     assert!(known(Some(&old), Some(&new), &node(1, 0o664)));
     assert!(known(Some(&old), Some(&new), &node(2, 0o644)));
     assert!(known(Some(&old), Some(&new), &node(3, 0o664)));
-    // Other bits than the displaced file had, another private bit, other bytes.
+    // Other bits than the origin had, another private bit, other bytes.
     assert!(!known(Some(&old), Some(&new), &node(3, 0o644)));
     assert!(!known(Some(&old), Some(&new), &node(1, 0o600)));
     assert!(!known(Some(&old), Some(&new), &node(4, 0o644)));
     assert!(!known(Some(&old), Some(&new), &Live::Other));
+    // Only the take-over of this switch vouches for an object.
+    let taking = Entry {
+        takeover: Some(kept),
+        ..copy
+    };
+    assert!(known(None, Some(&taking), &node(3, 0o664)));
+    assert!(!known(Some(&taking), Some(&copy), &node(3, 0o664)));
     // At a block destination the file is the user's.
     assert!(!known(Some(&old), Some(&block), &node(1, 0o644)));
     assert!(!known(
@@ -253,18 +266,50 @@ fn known_and_dropped_by_example() {
     ));
     assert!(!known(Some(&block), None, &Live::Stable));
 
-    assert_eq!(dropped(Some(&old), Some(&new)), Some(kept));
-    assert_eq!(dropped(Some(&old), Some(&old)), None);
-    assert_eq!(dropped(Some(&old), None), None);
-    assert_eq!(dropped(Some(&new), Some(&old)), None);
-    let other = Kept {
+    let evicts = |takeover| evicted(Some(&Entry { takeover, ..old }));
+    let edit = Kept {
         object: object(3),
         perm: 0o644,
     };
-    assert_eq!(
-        dropped(Some(&old), Some(&entry(Mode::Copy, 1, Some(other)))),
-        Some(kept)
-    );
+    // The origin has its name in the ledger; an edit that is taken over has none.
+    assert_eq!(evicts(None), None);
+    assert_eq!(evicts(Some(kept)), None);
+    assert_eq!(evicts(Some(edit)), Some(edit));
+    assert_eq!(evicted(None), None);
+}
+
+/// claim: DEP-4
+/// claim: DEP-59
+#[test]
+fn an_origin_is_kept_once() {
+    let kept = |n| Kept {
+        object: object(n),
+        perm: 0o644,
+    };
+    let to = Entry {
+        mode: Mode::Copy,
+        object: object(1),
+        exec: false,
+        private: false,
+        origin: Some(kept(2)),
+        takeover: Some(kept(3)),
+    };
+    assert_eq!(carry(Held::Never, to).origin, Some(kept(2)));
+    assert_eq!(carry(Held::Absent, to).origin, None);
+    assert_eq!(carry(Held::Node(kept(4)), to).origin, Some(kept(4)));
+    assert_eq!(carry(Held::Node(kept(4)), to).takeover, Some(kept(3)));
+
+    let live = Live::Node {
+        object: object(1),
+        perm: 0o644,
+    };
+    assert!(keeps(&Held::Never, None, &live, &Action::Nothing));
+    assert!(keeps(&Held::Never, None, &live, &Action::Install));
+    assert!(!keeps(&Held::Never, None, &live, &Action::Drift));
+    assert!(!keeps(&Held::Never, Some(&to), &live, &Action::Nothing));
+    assert!(!keeps(&Held::Never, None, &Live::Absent, &Action::Install));
+    assert!(!keeps(&Held::Absent, None, &live, &Action::Install));
+    assert!(!keeps(&Held::Node(kept(4)), None, &live, &Action::Install));
 }
 
 /// The permission functions are written with octal digits so that their
@@ -288,8 +333,8 @@ fn permission_bits_are_the_masks() {
                     object: object(1),
                     exec,
                     private: private_bit,
-                    admitting: false,
-                    displaced: None,
+                    origin: None,
+                    takeover: None,
                 };
                 let landed = landing(Some(perm), exec);
                 let wrote = written(&entry, Some(perm));
@@ -323,8 +368,8 @@ fn permission_bits_are_the_masks() {
         object: object(1),
         exec: false,
         private,
-        admitting: false,
-        displaced: None,
+        origin: None,
+        takeover: None,
     };
     assert_eq!(written(&copy(false), Some(0o664)), 0o664);
     assert_eq!(written(&copy(true), Some(0o600)), 0o600);

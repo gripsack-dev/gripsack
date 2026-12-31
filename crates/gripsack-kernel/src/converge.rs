@@ -9,7 +9,7 @@
 //! One destination at a time, in the order of `deploy::worklist`:
 //!
 //! - `Observe`. A temporary found beside the destination is examined first.
-//! - `Record` of what `from` displaced and `to` does not carry, before
+//! - `Record` of what the turn forsakes, before
 //!   anything else is done there.
 //! - `deploy::decide`, then `Create` into absence, `Exchange` over an object,
 //!   `Withdraw`, or `Splice` for a block; a report for Drift and Unrestored.
@@ -35,7 +35,7 @@ mod list;
 pub use list::turns;
 
 use crate::deploy::{
-    Action, Entry, Kept, Live, Manifest, Mode, absent, copy_base, dropped, exactly, known,
+    Action, Entry, Kept, Live, Manifest, Mode, absent, copy_base, evicted, exactly, known,
     switch_action, written,
 };
 use crate::ids::{DestId, Digest};
@@ -248,7 +248,7 @@ fn asked(entry: &Option<Entry>) -> Option<&Entry> {
     }
 }
 
-/// No consent is passed: it is `displaced` in `to`.
+/// No consent is passed: it is `takeover` in `to`.
 pub fn start(from: Manifest, to: Manifest) -> (Converge, Command) {
     enter(Converge {
         work: turns(&from, &to),
@@ -297,12 +297,13 @@ fn report(state: Converge, dest: DestId, note: Note, then: Then) -> (Converge, C
     )
 }
 
-/// What `from` displaced there and `to` does not carry.
+/// What the turn leaves without a name: what `to` evicts, or the origin of a
+/// path that is no longer managed.
 pub fn forsaken(turn: &Turn) -> Option<Kept> {
     match &turn.to {
-        Some(_) => dropped(asked(&turn.from), asked(&turn.to)),
+        Some(_) => evicted(asked(&turn.to)),
         None => match &turn.from {
-            Some(from) => from.displaced,
+            Some(from) => from.origin,
             None => None,
         },
     }
@@ -324,17 +325,17 @@ fn advance(state: Converge) -> (Converge, Command) {
 }
 
 /// claim: DEP-7
-/// The next destination. What `to` dropped has its record first.
+/// The next destination. What `to` evicts has its record first.
 fn leave(state: Converge, turn: &Turn) -> (Converge, Command) {
-    match outstanding(&state, dropped(asked(&turn.from), asked(&turn.to))) {
+    match outstanding(&state, evicted(asked(&turn.to))) {
         Some(kept) => record(state, turn.dest, kept),
         None => advance(state),
     }
 }
 
 /// claim: DEP-7
-/// Observe the destination once more, or give up on it: what `from`
-/// displaced there and nothing carries has its record first.
+/// Observe the destination once more, or give up on it: what
+/// the turn forsakes has its record first.
 fn again(state: Converge, turn: &Turn) -> (Converge, Command) {
     if state.retries < RETRIES {
         let retries = state.retries + 1;
@@ -417,7 +418,7 @@ fn install(state: Converge, dest: DestId, to: &Entry, live: &Live) -> (Converge,
 }
 
 /// A file stands at a destination where `from` is a block. The file is the
-/// user's: what `from` displaced cannot be exchanged in over it.
+/// user's: the origin cannot be exchanged in over it.
 fn occupied(turn: &Turn, live: &Live) -> bool {
     match &turn.from {
         None => false,
@@ -429,8 +430,8 @@ fn occupied(turn: &Turn, live: &Live) -> bool {
 }
 
 /// What the action owes a record before anything else is done. Unrestored
-/// forsakes what `from` displaced, and so does a restore that cannot put it
-/// back over the user's file; any other action owes what `to` dropped.
+/// forsakes the origin, and so does a restore that cannot put it
+/// back over the user's file; any other action owes what `to` evicts.
 fn owed(turn: &Turn, action: &Action, live: &Live) -> Option<Kept> {
     match action {
         Action::Unrestored(_) => forsaken(turn),
@@ -438,11 +439,11 @@ fn owed(turn: &Turn, action: &Action, live: &Live) -> Option<Kept> {
             if occupied(turn, live) {
                 forsaken(turn)
             } else {
-                dropped(asked(&turn.from), asked(&turn.to))
+                evicted(asked(&turn.to))
             }
         }
         Action::Nothing | Action::Install | Action::Displace | Action::Remove | Action::Drift => {
-            dropped(asked(&turn.from), asked(&turn.to))
+            evicted(asked(&turn.to))
         }
     }
 }
@@ -451,7 +452,7 @@ fn owed(turn: &Turn, action: &Action, live: &Live) -> Option<Kept> {
 /// The destination was observed and no temporary stands beside it: record
 /// what is owed, then do what `decide` says. A restore is one `Create` or one
 /// `Exchange` with all twelve bits; where a block stood in a file of the
-/// user's, the block is cut out and what was displaced stays under its record.
+/// user's, the block is cut out and the origin stays under its record.
 fn act(state: Converge, turn: &Turn, live: &Live) -> (Converge, Command) {
     let action = switch_action(asked(&turn.from), asked(&turn.to), live);
     match outstanding(&state, owed(turn, &action, live)) {

@@ -26,7 +26,7 @@ Checks: `scripts/check_spec.py`. Basis: `crates/gripsack/tests/basis.rs`, over `
 | A1 Layers | Layers fold associatively, with an identity; evaluation has no effect | `MACH-1`, `MACH-2`, `MACH-3`, `MACH-14`, `MACH-15`, `OVR-2`, `OVR-7`, `OVR-8`, `ENV-21`, `ENV-22`, `MAN-1` | One value grammar: #942 |
 | A2 Pins | Completing the lock moves no pin; a mirror changes no digest | `LOCK-1`, `LOCK-2`, `LOCK-25`, `LOCK-27`, `MIR-3` | — |
 | A3 Execution | What a command gets from the host is explicit | `ENV-3`, `ENV-14`, `ENV-15`, `ENV-24` | `--pure`, `--with`, runtime contracts: #954 |
-| A4 Lenses | A settled home is what is managed and the rest, and undo gives back what was there | `DEP-2`, `DEP-14`, `DEP-59`, `T6` | An origin that take-overs keep, six modes, a two-phase switch: #945 to #950 |
+| A4 Lenses | A settled home is what is managed and the rest, and undo gives back what was there | `DEP-2`, `DEP-4`, `DEP-14`, `DEP-59`, `DEP-62`, `T6` | Six modes, a two-phase switch: #946 to #950 |
 | A5 Conservation | No byte of the user's is lost by a crash or a concurrent writer, and every remedy is a command | `T1`, `T2`, `T3`, `DEP-18`, `MODEL-3` | Quarantine instead of a manual move: #953 |
 | A6 Leases | Growth needs shared coordination only; `gc` deletes nothing a lease reaches; what cannot be rebuilt can be created, read, updated and deleted | `T5`, `ENV-4`, `ENV-5`, `MODEL-2` | `grip lease`: #955 |
 | A7 Observation | A preview can be handed to the command it previews, and every daily task takes at most three stages | `CLI-7`, `MODEL-1`, `BASIS-1`, `BASIS-2` | `diff`, `--expect`, `--jsonl`, `why`: #951, #952 |
@@ -61,6 +61,7 @@ A memory is state that no command can make again from the workspace, the lock an
 | `lock` | `gripsack.lock` | `grip lock` | `grip lock --check` | `grip update` | `grip remove` |
 | `generations` | `generations/N` | `grip apply` | `grip generations` | D-0126 | `grip gc --keep N` |
 | `displaced` | `roots/displaced/`, `private/` | `grip apply --take-over` | `grip status` | D-0126 | — |
+| `origins` | `origins`, `private/` | `grip apply` | `grip status PATH` | `grip rollback` | `grip apply` |
 | `pins` | `roots/environments/` | — | `grip gc --dry-run` | D-0126 | — |
 | `units` | `hooks/NAME` | `grip apply` | `grip plan` | `grip apply` | — |
 

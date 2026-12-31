@@ -35,6 +35,7 @@ use self::refs::closed;
 use self::roots::roots;
 use super::GcError;
 use crate::deploy;
+use crate::deploy::origins::Origins;
 use crate::port::{FsRead, Locks, Name};
 use crate::store::{Area, Sha256};
 use gripsack_kernel::retention::{Inventory, Pins};
@@ -54,6 +55,8 @@ pub struct Dirs<D> {
     pub private: Option<D>,
     pub envs: Option<D>,
     pub roots: Option<D>,
+    /// The ledger of origins, or why it cannot be read.
+    pub origins: io::Result<Option<Origins>>,
 }
 
 fn name(text: &str) -> io::Result<Name> {
@@ -83,6 +86,7 @@ impl<D> Dirs<D> {
             private: optional(fs, dir, "private")?,
             envs: optional(fs, dir, "envs")?,
             roots: optional(fs, dir, "roots")?,
+            origins: Origins::read(fs, dir),
         })
     }
 

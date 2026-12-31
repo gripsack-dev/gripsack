@@ -5,9 +5,10 @@
 use super::super::generation::{Generation, Mode, Slot};
 use super::super::hooks::{DueHook, HookDueReason};
 use super::super::observe::{self, Directories};
+use super::super::origins::Origins;
 use super::super::{DeployError, commit, hooks, read_generation};
 use super::decide::{
-    Decided, Preview, ReadObserved, Reason, RollbackPreview, place, previewed, seen_read,
+    Decided, Preview, ReadObserved, Reason, RollbackPreview, ledger, place, previewed, seen_read,
 };
 use super::plan::{CopyAliases, Planned, PreviewPlan, copy_aliases};
 use super::present::{missing, missing_deployable};
@@ -80,10 +81,7 @@ fn compare<F: FsRead>(
 ) -> Result<Preview, DeployError> {
     let dirs = Directories::new(false);
     let recorded = recorded(fs, state)?;
-    let current = match (recorded.current, &recorded.generations) {
-        (Some(number), Some(generations)) => Some(read_generation(fs, generations, number)?),
-        _ => None,
-    };
+    let current = recorded.current;
     check_whole_overlap(current.as_ref(), to)?;
     let mut observing = Observing {
         fs,
@@ -91,6 +89,7 @@ fn compare<F: FsRead>(
         home,
         state,
         modeless: &recorded.modeless,
+        origins: &recorded.origins,
         unprobed: Vec::new(),
     };
     let mut decided = Vec::new();
@@ -151,21 +150,22 @@ fn compare<F: FsRead>(
 
 /// What the state directory says before anything is compared.
 struct Recorded<D> {
-    current: Option<u64>,
+    /// The current generation, with the origins of its paths.
+    current: Option<Generation>,
     pending: bool,
-    generations: Option<D>,
     hooks: Option<D>,
     /// The directories recorded as keeping no permission bits.
     modeless: BTreeSet<PathBuf>,
+    origins: Origins,
 }
 
 fn recorded<F: FsRead>(fs: &F, state: &Path) -> Result<Recorded<F::Dir>, DeployError> {
     let nothing = || Recorded {
         current: None,
         pending: false,
-        generations: None,
         hooks: None,
         modeless: BTreeSet::new(),
+        origins: Origins::default(),
     };
     let mut reached = match workspace::reach(fs, state) {
         Ok(reached) => reached,
@@ -188,12 +188,18 @@ fn recorded<F: FsRead>(fs: &F, state: &Path) -> Result<Recorded<F::Dir>, DeployE
         }
     };
     let modeless = observe::read_modeless(fs, &dir)?;
+    let generations = open("generations")?;
+    let written = match (current, &generations) {
+        (Some(number), Some(generations)) => Some(read_generation(fs, generations, number)?),
+        _ => None,
+    };
+    let origins = Origins::of(fs, &dir, written.as_ref())?;
     Ok(Recorded {
-        current,
+        current: written.map(|written| origins.joined(written)),
         pending,
-        generations: open("generations")?,
         hooks: open("hooks")?,
         modeless,
+        origins,
     })
 }
 
@@ -204,6 +210,7 @@ struct Observing<'a, F: FsRead> {
     home: &'a Path,
     state: &'a Path,
     modeless: &'a BTreeSet<PathBuf>,
+    origins: &'a Origins,
     /// The directories in doubt, each once.
     unprobed: Vec<PathBuf>,
 }
@@ -223,24 +230,26 @@ impl<F: FsRead> Observing<'_, F> {
         aliases: &CopyAliases,
     ) -> Result<(Decided, Slot), DeployError> {
         let from_entry = from.map(Slot::entry);
+        let held = || ledger(self.origins, from.is_some(), &slot.destination);
         let place = place(slot, self.home, self.state)?;
         let ReadObserved {
             live,
             modeless,
             regular_file,
         } = seen_read(self.fs, self.dirs, &place, slot)?;
-        let (mut action, mut staged) = previewed(slot, from_entry.as_ref(), &live, aliases);
+        let (mut action, mut staged) = previewed(slot, from_entry.as_ref(), held(), &live, aliases);
         let mut modes = differing_modes(&live, action, slot, &staged);
         let mut differs = false;
         let mut best_effort = false;
         if let Some((modeless, resolved)) = modeless {
             if self.modeless.contains(&resolved) {
                 best_effort = true;
-                (action, staged) = previewed(slot, from_entry.as_ref(), &modeless, aliases);
+                (action, staged) = previewed(slot, from_entry.as_ref(), held(), &modeless, aliases);
                 modes = differing_modes(&modeless, action, slot, &staged);
             } else {
                 self.doubt(resolved);
-                let (other, other_slot) = previewed(slot, from_entry.as_ref(), &modeless, aliases);
+                let (other, other_slot) =
+                    previewed(slot, from_entry.as_ref(), held(), &modeless, aliases);
                 differs = other != action;
                 best_effort = differs;
                 (action, staged) = (other, other_slot);

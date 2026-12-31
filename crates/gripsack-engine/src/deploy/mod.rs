@@ -15,6 +15,7 @@ pub mod hooks;
 pub mod inputs;
 pub mod interpret;
 pub mod observe;
+pub mod origins;
 pub mod overview;
 pub mod retained;
 pub mod stage;
@@ -26,6 +27,7 @@ use crate::state::home::State;
 use crate::store::{self, Sha256, StoreError};
 use crate::workspace;
 use generation::Generation;
+use origins::Origins;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -274,7 +276,7 @@ pub struct Staged {
     from: Option<u64>,
     to: u64,
     captures: Vec<retained::Request>,
-    admissions: generation::Admissions,
+    entering: origins::Entering,
 }
 
 impl Staged {
@@ -298,9 +300,12 @@ pub struct Converging {
 pub enum Warning {
     /// `W0510`: an object nobody expected came out and is kept.
     Displaced { destination: String, copy: PathBuf },
-    /// `W0512`: what was displaced could not be put back, or is no longer
-    /// carried, and is kept.
+    /// `W0512`: what stood there before Gripsack could not be put back, and
+    /// is kept.
     Unrestored { destination: String, copy: PathBuf },
+    /// What `--take-over` replaced at a path that was managed already: an
+    /// edit, which no unmanaging puts back.
+    TakenOver { destination: String, copy: PathBuf },
     /// `W0511`: the destination's filesystem has no atomic exchange.
     NoExchange { destination: String },
     /// The destination's filesystem keeps no permission bits: its bytes
@@ -328,7 +333,7 @@ pub enum RestoredKind {
     Link(PathBuf),
 }
 
-/// One destination where converge put back what had been displaced (#817).
+/// One destination where converge put its origin back (#817).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Restored {
     pub destination: String,
@@ -538,7 +543,9 @@ pub fn rollback<F: Fs, S>(
     let generation = read_generation(caps.fs, &layout.generations, target)?;
     stage::check_whole_overlap(from.as_ref(), &generation)?;
     stage::present(caps.fs, caps.state, &generation, target)?;
-    commit::switch(caps.fs, &layout, settled.current, target)
+    let entering = stage::reentering(caps, &layout, from.as_ref(), &generation)?;
+    crate::state::upgrade_format(caps.fs, &layout.dir)?;
+    commit::switch(caps.fs, &layout, settled.current, target, entering)
 }
 
 /// What an apply did.
@@ -656,7 +663,9 @@ pub fn current<F: FsRead>(fs: &F, state: &Path) -> Result<Option<(u64, Generatio
         | Phase::Converging { to: number, .. } => number,
     };
     let generations = fs.open_dir(&dir, &Name::new("generations").map_err(io::Error::from)?)?;
-    Ok(Some((number, read_generation(fs, &generations, number)?)))
+    let generation = read_generation(fs, &generations, number)?;
+    let origins = Origins::of(fs, &dir, [&generation])?;
+    Ok(Some((number, origins.joined(generation))))
 }
 
 /// The mirrors of this machine: those of the home's current generation, or

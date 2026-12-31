@@ -146,15 +146,15 @@ theorem decide_spec
 
 /-- The entry an adopted file yields for `deploy.decide` (`ADOPT-1`). -/
 def adoptedEntry (obj : ids.Digest) (exec : Bool) (perm : U16)
-    (want : adopt.Want) (displaced : Option deploy.Kept) : deploy.Entry :=
+    (want : adopt.Want) (origin : Option deploy.Kept) : deploy.Entry :=
   { mode := match want with | .Link => .Link | .Copy => .Copy
     object := obj
     exec := exec
     «private» := match want with
       | .Link => false
       | .Copy => decide (perm.val % 64 = 0)
-    displaced := displaced
-    admitting := false }
+    origin := origin
+    takeover := none }
 
 /-- claim: ADOPT-1
 No drift: if `adopt.decide` returns `CopyIn` or `Overwrite`, then `live` is a
@@ -164,12 +164,12 @@ regular-file `Node` and for the entry `adoptedEntry` that the adopted file yield
 theorem no_drift
     (planned : Option deploy.Mode) (current : Option deploy.Entry)
     (live : deploy.Live) (source : adopt.Source) (want : adopt.Want)
-    (exec : Bool) (displaced : Option deploy.Kept) :
+    (exec : Bool) (origin : Option deploy.Kept) :
     adopt.decide planned current live source want ⦃ r =>
       (r = .CopyIn ∨ r = .Overwrite) →
       ∃ obj perm,
         live = .Node obj perm ∧
-        ∃ act, deploy.decide current (some (adoptedEntry obj exec perm want displaced)) live = ok act ∧
+        ∃ act, deploy.decide current (some (adoptedEntry obj exec perm want origin)) live = ok act ∧
           (act = .Nothing ∨ act = .Install) ⦄ := by
   refine WP.spec_mono (decide_spec planned current live source want) ?_
   intro r hr hact
@@ -221,7 +221,7 @@ theorem no_drift
             rcases hr with ⟨_, hr⟩ | ⟨_, hr⟩ <;> (rcases hact with rfl | rfl <;> contradiction)
   obtain ⟨obj, perm, rfl, hpriv_ok⟩ := hnode
   refine ⟨obj, perm, rfl, ?_⟩
-  let adopted := adoptedEntry obj exec perm want displaced
+  let adopted := adoptedEntry obj exec perm want origin
   have his : Deploy.Is adopted (.Node obj perm) := by
     refine ⟨perm, rfl, ?_⟩
     cases want with

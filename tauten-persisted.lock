@@ -2,7 +2,7 @@
   "format_version": 1,
   "shapes": {
     "gripsack_engine::deploy::commit::Pending": {
-      "sha256": "cc6770264e3a5245cc432260779b38a1be6dd700bb21d60af2909d2868584330",
+      "sha256": "e6f2cd1b6333042ada5c4c677d0a9ff785979bf4342178b7ebd9067e16e1a0dd",
       "covered_adts": {
         "gripsack_engine::deploy::commit::Pending": {
           "kind": "enum",
@@ -38,9 +38,9 @@
                 },
                 {
                   "name": "admissions",
-                  "ty": "std::collections::BTreeMap<std::string::String, deploy::generation::Displaced>",
+                  "ty": "std::collections::BTreeMap<std::string::String, deploy::generation::Admission>",
                   "adt_paths": [
-                    "gripsack_engine::deploy::generation::Displaced",
+                    "gripsack_engine::deploy::generation::Admission",
                     "std::alloc::Global",
                     "std::collections::BTreeMap",
                     "std::string::String"
@@ -52,6 +52,35 @@
                   "adt_paths": [
                     "std::option::Option",
                     "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::generation::Admission": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Admission",
+              "fields": [
+                {
+                  "name": "object",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                },
+                {
+                  "name": "perm",
+                  "ty": "u16"
+                },
+                {
+                  "name": "kept",
+                  "ty": "std::option::Option<deploy::generation::Displaced>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::Displaced",
+                    "std::option::Option"
                   ]
                 }
               ]
@@ -88,6 +117,10 @@
             },
             {
               "name": "Unrestored",
+              "fields": []
+            },
+            {
+              "name": "TakenOver",
               "fields": []
             }
           ]
@@ -765,6 +798,94 @@
         "std::alloc::Global",
         "std::string::String",
         "std::vec::Vec"
+      ]
+    },
+    "gripsack_engine::deploy::origins::Origins": {
+      "sha256": "d5e7ea084cc4f26d2073462c41320b2275323c3416827ba6c5fa100ef721c92a",
+      "covered_adts": {
+        "gripsack_engine::deploy::generation::Displaced": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Displaced",
+              "fields": [
+                {
+                  "name": "object",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                },
+                {
+                  "name": "perm",
+                  "ty": "u16"
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::origins::Origins": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Origins",
+              "fields": [
+                {
+                  "name": "format",
+                  "ty": "deploy::origins::OriginsFormat",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::origins::OriginsFormat"
+                  ]
+                },
+                {
+                  "name": "paths",
+                  "ty": "std::collections::BTreeMap<std::string::String, std::option::Option<deploy::generation::Displaced>>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::Displaced",
+                    "std::alloc::Global",
+                    "std::collections::BTreeMap",
+                    "std::option::Option",
+                    "std::string::String"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::origins::OriginsFormat": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "OriginsFormat",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "u32"
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::store::Sha256": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Sha256",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "[u8; 32]"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "unfollowed_external": [
+        "std::alloc::Global",
+        "std::collections::BTreeMap",
+        "std::option::Option",
+        "std::string::String"
       ]
     },
     "gripsack_engine::deploy::retained::Receipt": {

@@ -145,6 +145,7 @@ pub(super) fn announce<F: Fs>(it: &Interpreter<'_, '_, F>) -> io::Result<Event> 
         it.report.borrow_mut().warnings.push(match record.kind {
             Kind::Displaced => Warning::Displaced { destination, copy },
             Kind::Unrestored => Warning::Unrestored { destination, copy },
+            Kind::TakenOver => Warning::TakenOver { destination, copy },
         });
     }
     for turn in &it.turns {

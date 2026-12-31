@@ -320,7 +320,8 @@ fn an_equal_file_is_restored_exactly() {
 /// A `chmod` that changes the private bit of a managed copy is an edit: when
 /// the source changed too, the apply is refused and nothing moves; with
 /// `--take-over` the new content lands with the user's bits, and what the
-/// user had is kept. A `chmod 664` on a `0644` copy is no edit at all.
+/// user had is kept in `roots/displaced/`: nothing stood there before
+/// Gripsack, so nothing does when the path is no longer managed (`DEP-62`). A `chmod 664` on a `0644` copy is no edit at all.
 #[test]
 fn a_private_bit_on_a_changed_copy_is_drift() {
     let fs = world();
@@ -360,12 +361,15 @@ fn a_private_bit_on_a_changed_copy_is_drift() {
         found(&fs, &home(".vimrc")),
         Found::File(b"v2\n".to_vec(), 0o664)
     );
-    // The user's `0600` file is kept, and returns with its bits.
+    // The user's `0600` file is kept, with its bits.
     assert!(kept(&fs, b"v1\n"));
     converged(apply(&fs, &Plan::new()).unwrap());
+    assert_eq!(found(&fs, &home(".netrc")), Found::Nothing);
+    let records = support::deploy::records(&fs);
+    assert_eq!(records.len(), 1, "{records:?}");
     assert_eq!(
-        found(&fs, &home(".netrc")),
-        Found::File(b"v1\n".to_vec(), 0o600)
+        (records[0].destination.as_str(), records[0].perm),
+        ("~/.netrc", 0o600)
     );
 }
 
@@ -1083,6 +1087,7 @@ fn a_fresh_apply_has_the_state_table_layout() {
         "generations/N/session/env.sh",
         "hooks",
         "locks",
+        "origins",
         "private",
         "private/D",
         "roots",
@@ -1095,7 +1100,7 @@ fn a_fresh_apply_has_the_state_table_layout() {
     ];
     assert_eq!(layout(&fs), wanted);
     assert!(
-        matches!(found(&fs, &format!("{STATE}/format")), Found::File(bytes, 0o600) if bytes == b"1\n")
+        matches!(found(&fs, &format!("{STATE}/format")), Found::File(bytes, 0o600) if bytes == b"3\n")
     );
 }
 
@@ -1143,14 +1148,16 @@ fn state_another_release_wrote_is_refused_and_left_as_it_was() {
         );
         assert_eq!(contents(&fs, STATE), before);
     }
-    // Format 2 is accepted (D-0116, #736); a future format this grip does not read is refused.
+    // Formats 2 and 3 are accepted (D-0116, D-0132); a future format this grip does not read is refused.
     let fs = world();
-    write(&fs, &format!("{STATE}/format"), b"2\n", 0o600);
-    assert!(open_state(&fs, Path::new(STATE)).is_ok());
-    write(&fs, &format!("{STATE}/format"), b"3\n", 0o600);
+    for known in [&b"2\n"[..], b"3\n"] {
+        write(&fs, &format!("{STATE}/format"), known, 0o600);
+        assert!(open_state(&fs, Path::new(STATE)).is_ok());
+    }
+    write(&fs, &format!("{STATE}/format"), b"4\n", 0o600);
     let before = contents(&fs, STATE);
     let error = open_state(&fs, Path::new(STATE)).unwrap_err();
-    assert!(error.to_string().contains("`3`"), "{error}");
+    assert!(error.to_string().contains("`4`"), "{error}");
     assert!(refused(error));
     let error = gripsack_engine::deploy::current(&fs, Path::new(STATE)).unwrap_err();
     assert_eq!(error.code(), "E0502");
@@ -2133,10 +2140,10 @@ fn whole_link_lifecycle_and_overlap_refusal() {
     let whole_toml = "[files]\n\"~/.config/plugin\" = { link = \"plugins/sample/\", whole = true, exclude = [\"*.tmp\"] }\n";
     converged(apply_toml(&fs, whole_toml).unwrap());
 
-    // Format upgraded atomically to `2` (D-0116).
+    // Every generation of this release is of format `3` (D-0132).
     assert_eq!(
         found(&fs, &format!("{STATE}/format")),
-        Found::File(b"2\n".to_vec(), 0o600)
+        Found::File(b"3\n".to_vec(), 0o600)
     );
     // Public link is stable through `current/home/.config/plugin`.
     assert_eq!(

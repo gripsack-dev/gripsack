@@ -2,16 +2,43 @@
 //!
 //! Observing a destination and deciding what it needs.
 
-use super::super::generation::{self, Displaced, Mode, Slot};
+use super::super::generation::{self, Admission, Displaced, Mode, Slot};
 use super::super::hooks::DueHook;
 use super::super::observe::{self, Bits, Directories, Place};
+use super::super::origins::Origins;
 use super::plan::CopyAliases;
 use super::publish::ToolCopyOrigin;
 use crate::port::{Fs, FsRead, ObjectKind};
-use gripsack_kernel::deploy::{self as kernel, Action, Entry, Live};
+use gripsack_kernel::deploy::{self as kernel, Action, Entry, Held, Kept, Live};
 use std::io;
 use std::path::{Path, PathBuf};
 
+/// What the ledger says of a destination: nothing when the current
+/// generation does not have it, whatever an abandoned switch left there.
+#[tauten::pure]
+pub(super) fn ledger(origins: &Origins, managed: bool, destination: &str) -> Held {
+    if managed {
+        origins.held(destination)
+    } else {
+        Held::Never
+    }
+}
+
+/// The right to replace exactly what stands there, stored as `kept`.
+#[tauten::pure]
+pub(super) fn admitted(live: &Live, kept: &Kept) -> Option<Admission> {
+    let Live::Node { object, perm } = live else {
+        return None;
+    };
+    let observed = Displaced {
+        object: generation::sha(object),
+        perm: *perm,
+    };
+    Some(Admission::new(observed, Displaced::of(kept)))
+}
+
+/// The private bit of a copy that is admitted over what stands there, and
+/// that object.
 #[tauten::pure]
 pub(super) fn admission(
     slot: &Slot,
@@ -252,16 +279,14 @@ pub(super) fn seen_read<F: FsRead>(
 pub(super) fn previewed(
     slot: &Slot,
     from: Option<&Entry>,
+    held: Held,
     live: &Live,
     aliases: &CopyAliases,
 ) -> (Action, Slot) {
     let mut slot = slot.clone();
     slot.private = private_bit(&slot, from, live, false);
-    let entry = kernel::carry(from, slot.entry());
-    slot.displaced = entry.displaced.map(|kept| Displaced {
-        object: generation::sha(&kept.object),
-        perm: kept.perm,
-    });
+    let entry = kernel::carry(held, slot.entry());
+    slot.displaced = entry.origin.as_ref().map(Displaced::of);
     if let Some((private, _)) = admission(&slot, from.is_none(), live, false, aliases) {
         slot.private = private;
         return (Action::Install, slot);

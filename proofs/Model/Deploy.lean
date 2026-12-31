@@ -94,26 +94,18 @@ theorem installs_fits {d : ids.DestId} {t : deploy.Entry} {live : deploy.Live}
     simp only [hm] at hi
     rcases hc with h | h <;> rw [h] at hi <;> cases hi
 
-theorem forsaken_unique {turn : converge.Turn} {k1 k2 : deploy.Kept}
-    (h1 : Forsaken turn k1) (h2 : Forsaken turn k2) : k1 = k2 := by
-  obtain ⟨f1, hf1, hd1⟩ := Kernel.Converge.forsaken_displaced h1
-  obtain ⟨f2, hf2, hd2⟩ := Kernel.Converge.forsaken_displaced h2
-  rw [hf1] at hf2; cases hf2
-  rw [hd1] at hd2; cases hd2
-  rfl
-
 theorem decide_nothing_cases (f t : Option deploy.Entry) (live : deploy.Live)
     (h : deploy.decide f t live = ok .Nothing) :
     (∀ e, t = some e → Met e live) ∧
     (t = none → ∀ e, f = some e →
-      (e.displaced = none ∧ (live = .Absent ∨ ¬ Own (some e) live)) ∨
-      (∃ k, e.displaced = some k ∧ live = .Node k.object k.perm)) := by
+      (e.origin = none ∧ (live = .Absent ∨ ¬ Own (some e) live)) ∨
+      (∃ k, e.origin = some k ∧ live = .Node k.object k.perm)) := by
   have hspec : deploy.decide f t live ⦃ a =>
       a = .Nothing →
       (∀ e, t = some e → Met e live) ∧
       (t = none → ∀ e, f = some e →
-        (e.displaced = none ∧ (live = .Absent ∨ ¬ Own (some e) live)) ∨
-        (∃ k, e.displaced = some k ∧ live = .Node k.object k.perm)) ⦄ := by
+        (e.origin = none ∧ (live = .Absent ∨ ¬ Own (some e) live)) ∨
+        (∃ k, e.origin = some k ∧ live = .Node k.object k.perm)) ⦄ := by
     unfold deploy.decide
     cases t with
     | none =>
@@ -121,7 +113,7 @@ theorem decide_nothing_cases (f t : Option deploy.Entry) (live : deploy.Live)
       | none => simp
       | some old =>
         simp only
-        cases hk : old.displaced with
+        cases hk : old.origin with
         | none =>
           simp only
           step*
@@ -141,13 +133,13 @@ theorem switch_action_nothing_cases (f t : Option deploy.Entry) (live : deploy.L
     (h : deploy.switch_action f t live = ok .Nothing) :
     (∀ e, t = some e → Met e live) ∧
     (t = none → ∀ e, f = some e →
-      (e.displaced = none ∧ (live = .Absent ∨ ¬ Own (some e) live)) ∨
-      (∃ k, e.displaced = some k ∧ live = .Node k.object k.perm)) := by
+      (e.origin = none ∧ (live = .Absent ∨ ¬ Own (some e) live)) ∨
+      (∃ k, e.origin = some k ∧ live = .Node k.object k.perm)) := by
   obtain ⟨a, ha, _, _, _, hadm, hdec⟩ :=
     Kernel.spec_exists_ok (Kernel.Converge.switch_action_spec f t live)
   rw [h, Result.ok.injEq] at ha
   subst ha
-  have hnot : ¬ (∃ e, t = some e ∧ e.admitting = true ∧ Taken e live) := by
+  have hnot : ¬ Consented t live := by
     intro h'
     have := hadm h'
     cases this
@@ -166,7 +158,7 @@ theorem decide_drift_or_unrestored_cases (f t : Option deploy.Entry) (live : dep
       | none => simp
       | some old =>
         simp only
-        cases hk : old.displaced with
+        cases hk : old.origin with
         | none =>
           simp only
           step*
@@ -198,7 +190,7 @@ theorem switch_action_drift_or_unrestored_not_fits (f t : Option deploy.Entry) (
     Kernel.spec_exists_ok (Kernel.Converge.switch_action_spec f t live)
   rw [h, Result.ok.injEq] at ha'
   subst ha'
-  have hnot : ¬ (∃ e, t = some e ∧ e.admitting = true ∧ Taken e live) := by
+  have hnot : ¬ Consented t live := by
     intro h'
     have := hadm h'
     rcases ha with h1 | ⟨k, h2⟩ <;> rw [this] at * <;> cases ‹_›
@@ -219,7 +211,7 @@ theorem switch_action_drift_to_some (f t : Option deploy.Entry) (live : deploy.L
       | none => simp
       | some old =>
         simp only
-        cases old.displaced <;> simp only <;> step*
+        cases old.origin <;> simp only <;> step*
     rw [h0, WP.spec_ok] at hspec
     exact absurd rfl hspec
 
@@ -228,7 +220,7 @@ theorem switch_action_drift_to_some (f t : Option deploy.Entry) (live : deploy.L
 /-- A destination's ownership and owed-displacement state agrees with `to`. -/
 def TurnSettled (w : WorldState) (d : ids.DestId) : Prop :=
   (w.mine d → Fits (toEntry w d) (w.home d)) ∧
-  (∀ k, w.owed d k → Displaced (fromEntry w d) k → Displaced (toEntry w d) k ∨ HasKept w d k)
+  (∀ k, w.owed d k → Originated (fromEntry w d) k → Originated (toEntry w d) k ∨ HasKept w d k)
 
 /-- A destination has completely finished its turn: settled and no active temporary. -/
 def TurnDone (w : WorldState) (d : ids.DestId) : Prop :=
@@ -248,6 +240,8 @@ structure DeployInv (x : MachineState × WorldState) : Prop where
   syncPending : x.2.onDiskPending = x.2.pending
   validGens : ∀ g, ValidManifest (x.2.gens g)
   zeroEmpty : ∃ z, x.2.gens 0 = emptyManifest z
+  originsAgree : ∀ d a b, fromEntry x.2 d = some a → toEntry x.2 d = some b →
+    a.origin = b.origin
   curBound : x.2.current ≤ x.2.highest
   pendBound : ∀ p, x.2.pending = some p → p ≤ x.2.highest
   stagedBound : ∀ t, x.2.staged = some t → t ≤ x.2.highest ∧ ¬ x.2.pruned t
@@ -263,13 +257,14 @@ structure DeployInv (x : MachineState × WorldState) : Prop where
     x.2.limbo d = some (.Node k.object k.perm) ∨
     x.2.aside d = some (.Node k.object k.perm) ∨
     HasKept x.2 d k ∨
-    Displaced (toEntry x.2 d) k ∨
-    (x.2.pending ≠ none ∧ Displaced (fromEntry x.2 d) k)
+    Originated (toEntry x.2 d) k ∨
+    (x.2.pending ≠ none ∧ Originated (fromEntry x.2 d) k)
   limboKnownSafe : ∀ d o p, x.2.limbo d = some (.Node o p) →
-    (Own (fromEntry x.2 d) (.Node o p) ∨ IsOpt (toEntry x.2 d) (.Node o p)) →
+    (Own (fromEntry x.2 d) (.Node o p) ∨ IsOpt (toEntry x.2 d) (.Node o p) ∨
+      Consented (toEntry x.2 d) (.Node o p)) →
     x.2.owed d ⟨o, p⟩ →
     x.2.aside d = some (.Node o p) ∨ HasKept x.2 d ⟨o, p⟩ ∨
-    Displaced (toEntry x.2 d) ⟨o, p⟩ ∨ (x.2.pending ≠ none ∧ Displaced (fromEntry x.2 d) ⟨o, p⟩)
+    Originated (toEntry x.2 d) ⟨o, p⟩ ∨ (x.2.pending ≠ none ∧ Originated (fromEntry x.2 d) ⟨o, p⟩)
   unmanagedLimbo : ∀ d, fromEntry x.2 d = none → toEntry x.2 d = none → x.2.limbo d = none
   reported : x.2.pending = none → ∀ r, x.2.kept r → x.2.reported r
   restoredExact : x.2.restoredExact
@@ -311,6 +306,35 @@ structure DeployInv (x : MachineState × WorldState) : Prop where
     (st.phase = .Announcing ∨ st.phase = .Clearing → x.2.announced) ∧
     (x.2.synced → Current st = none) ∧
     (x.2.announced → Current st = none)
+
+/-- Helper: the origin of a destination both manifests have is in both. -/
+theorem origin_carried {x : MachineState × WorldState} (hinv : DeployInv x) {d : ids.DestId}
+    {k : deploy.Kept} {e : deploy.Entry} (hte : toEntry x.2 d = some e)
+    (h : Originated (fromEntry x.2 d) k) : Originated (toEntry x.2 d) k := by
+  obtain ⟨f, hf, hk⟩ := h
+  exact ⟨e, hte, by rw [← hinv.originsAgree d f e hf hte]; exact hk⟩
+
+/-- Helper: a manifest read again has the destinations it had. -/
+theorem rejoined_dests {m m' : deploy.Manifest} (h : Rejoined m m') : Dests m' = Dests m := by
+  have := congrArg (List.map Prod.fst) h.1
+  simpa [Dests, fixed, List.map_map, Function.comp_def] using this
+
+theorem rejoined_valid {m m' : deploy.Manifest} (h : Rejoined m m') (hv : ValidManifest m) :
+    ValidManifest m' := by
+  refine ⟨by rw [rejoined_dests h]; exact hv.1, ?_⟩
+  have := congrArg List.length h.1
+  simp only [List.length_map] at this
+  rw [this]; exact hv.2
+
+theorem rejoined_empty {m' : deploy.Manifest} {z : ids.Digest} (h : Rejoined (emptyManifest z) m') :
+    m' = emptyManifest z := by
+  obtain ⟨hs, hr, hv⟩ := h
+  have hnil : m'.slots.val = [] := by simpa [emptyManifest] using hs
+  cases m' with | mk slots rest vacant =>
+  have hslots : slots = alloc.vec.Vec.new deploy.Slot :=
+    alloc.vec.Vec.ext _ _ (by simpa using hnil)
+  simp only [emptyManifest] at hr hv ⊢
+  rw [hslots, hr, hv]
 
 /-- Helper: if `st.work` covers `from ∪ to` and every turn `i < st.work.length`
     satisfies `TurnDone`, then every destination satisfies `TurnDone`. -/
@@ -365,21 +389,23 @@ theorem takeStep_preserves {st : converge.Converge} {w w' : WorldState} {d : ids
     (hmanaged : fromEntry w d ≠ none ∨ toEntry w d ≠ none)
     (htake : TakeStep w w' d newLive newMine restored)
     (hnew : newMine = true → Fits (toEntry w d) newLive)
-    (hrest_exact : ∀ k, restored = some k → Displaced (fromEntry w d) k)
-    (hrest_owed : ∀ k, Displaced (fromEntry w d) k →
-      Displaced (toEntry w d) k ∨ HasKept w d k ∨ restored = some k) :
+    (hrest_exact : ∀ k, restored = some k → Originated (fromEntry w d) k)
+    (hrest_owed : ∀ k, Originated (fromEntry w d) k →
+      Originated (toEntry w d) k ∨ HasKept w d k ∨ restored = some k)
+    (hevict : ∀ k, Evicted (toEntry w d) k → HasKept w d k) :
     (∀ d', w'.mine d' → Fits (fromEntry w' d') (w'.home d') ∨ Fits (toEntry w' d') (w'.home d')) ∧
     (∀ d' k, w'.owed d' k →
       w'.limbo d' = some (.Node k.object k.perm) ∨
       w'.aside d' = some (.Node k.object k.perm) ∨
       HasKept w' d' k ∨
-      Displaced (toEntry w' d') k ∨
-      (w'.pending ≠ none ∧ Displaced (fromEntry w' d') k)) ∧
+      Originated (toEntry w' d') k ∨
+      (w'.pending ≠ none ∧ Originated (fromEntry w' d') k)) ∧
     (∀ d' o p, w'.limbo d' = some (.Node o p) →
-      (Own (fromEntry w' d') (.Node o p) ∨ IsOpt (toEntry w' d') (.Node o p)) →
+      (Own (fromEntry w' d') (.Node o p) ∨ IsOpt (toEntry w' d') (.Node o p) ∨
+        Consented (toEntry w' d') (.Node o p)) →
       w'.owed d' ⟨o, p⟩ →
       w'.aside d' = some (.Node o p) ∨ HasKept w' d' ⟨o, p⟩ ∨
-      Displaced (toEntry w' d') ⟨o, p⟩ ∨ (w'.pending ≠ none ∧ Displaced (fromEntry w' d') ⟨o, p⟩)) ∧
+      Originated (toEntry w' d') ⟨o, p⟩ ∨ (w'.pending ≠ none ∧ Originated (fromEntry w' d') ⟨o, p⟩)) ∧
     (∀ d', fromEntry w' d' = none → toEntry w' d' = none → w'.limbo d' = none) ∧
     w'.restoredExact ∧
     (∀ d', (w'.limbo d' ≠ none ∨ w'.aside d' ≠ none) →
@@ -434,9 +460,13 @@ theorem takeStep_preserves {st : converge.Converge} {w w' : WorldState} {d : ids
         · exact Or.inr (Or.inr (Or.inl htd))
         · exact Or.inr (Or.inr (Or.inr hfd))
       · rw [hwh] at hfor
-        rcases hkn with hown | his
+        rcases hkn with hown | his | ⟨y, hy, ⟨ko, kp⟩, hk, hex⟩
         · exact absurd hown hfor.1
         · exact absurd his hfor.2
+        · cases hex
+          by_cases hor : y.origin = some ⟨ko, kp⟩
+          · exact Or.inr (Or.inr (Or.inl ⟨y, hy, hor⟩))
+          · exact Or.inr (Or.inl (hevict _ ⟨y, hy, hk, hor⟩))
     · simp only [hdd, ↓reduceIte, upd_ne _ hdd] at hl ho ⊢
       exact hinv.limboKnownSafe d' o p hl hkn ho
   · intro d' hf ht
@@ -488,6 +518,7 @@ private theorem inv_init (x : MachineState × WorldState) (h : Init x) : DeployI
     syncPending := by rw [hodp, hpen]
     validGens := fun g => by rw [hz g]; exact valid_empty z
     zeroEmpty := ⟨z, hz 0⟩
+    originsAgree := fun d a b _ hb => by simp [hte] at hb
     curBound := by dsimp only; omega
     pendBound := fun p hp => by rw [hpen] at hp; cases hp
     stagedBound := fun t ht => by rw [hstg] at ht; cases ht
@@ -532,6 +563,7 @@ private theorem inv_adversary (s : MachineState) (w w' : WorldState)
     syncPending := hinv.syncPending
     validGens := hinv.validGens
     zeroEmpty := hinv.zeroEmpty
+    originsAgree := hinv.originsAgree
     curBound := hinv.curBound
     pendBound := hinv.pendBound
     stagedBound := hinv.stagedBound
@@ -618,6 +650,8 @@ private theorem inv_stage (w w' : WorldState) (m : deploy.Manifest) (obs : publi
         · subst hkg; simp [hdel.2.2.1]
         · simp [hkg]; exact hinv.validGens k
       zeroEmpty := by obtain ⟨z, hz⟩ := hinv.zeroEmpty; exact ⟨z, by dsimp only at hz; simp [h0_ne, hz]⟩
+      originsAgree := fun d a b ha hb => by
+        rw [hfe] at ha; rw [hte] at hb; exact hinv.originsAgree d a b ha hb
       curBound := by dsimp only; omega
       pendBound := fun p hp => by rw [hpen] at hp; cases hp
       stagedBound := fun t ht => by cases ht; exact ⟨Nat.le_refl _, hnot_pr⟩
@@ -677,6 +711,7 @@ private theorem inv_equal_apply (w w' : WorldState) (cur cand : deploy.Manifest)
         syncPending := by rw [hodp', hpen']
         validGens := fun g => by rw [hgens]; exact hinv.validGens g
         zeroEmpty := by rw [hgens]; exact hinv.zeroEmpty
+        originsAgree := fun d a _ ha => by rw [hfe0] at ha; cases ha
         curBound := by rw [hcur, hhigh]; exact hinv.curBound
         pendBound := fun p hp => by rw [hpen'] at hp; cases hp; exact Nat.zero_le _
         stagedBound := fun t ht => by rw [hstg] at ht; rw [hhigh, hpr]; exact hinv.stagedBound t ht
@@ -738,6 +773,7 @@ private theorem inv_rollback (w w' : WorldState) (g : Nat)
     syncPending := hinv.syncPending
     validGens := hinv.validGens
     zeroEmpty := hinv.zeroEmpty
+    originsAgree := hinv.originsAgree
     curBound := hinv.curBound
     pendBound := hinv.pendBound
     stagedBound := fun t ht => by cases ht; exact ⟨hdel.2.2.1, hnotpr⟩
@@ -767,17 +803,19 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
     (hinv : DeployInv (none, w))
     (hdel : deliver w (.commit fromM toM))
     (hstart : converge.start fromM toM = ok (st, cmd))
-    (hint : interpret w (.committed cmd) w') :
+    (hint : interpret w (.committed toM cmd) w') :
     DeployInv (some st, w') := by
-  rcases hdel with ⟨hpen, tgt, hstg, rfl, rfl⟩
+  rcases hdel with ⟨hpen, tgt, hstg, rfl, hrej, horig, hself⟩
   rcases hint with ⟨tgt', planned, hstg', hnotpr, rfl⟩
   rw [hstg] at hstg'; cases hstg'
   obtain ⟨htgt_le, _⟩ := hinv.stagedBound tgt hstg
-  have hst := start_spec (w.gens w.current) (w.gens tgt) (hinv.validGens w.current) (hinv.validGens tgt)
+  have hvalid : ValidManifest toM := rejoined_valid hrej (hinv.validGens tgt)
+  have hst := start_spec (w.gens w.current) toM (hinv.validGens w.current) hvalid
   rw [hstart, WP.spec_ok] at hst
   dsimp only at hst
   obtain ⟨hnx, hrec, hret, hwork, hnodup, hcov, hsome, hnone⟩ := hst
   let w1 : WorldState := { w with
+    gens := fun n => if n = tgt then toM else w.gens n,
     staged := none, pending := some w.current,
     onDiskPending := some w.current, current := tgt, onDiskCurrent := tgt,
     slotted := planned,
@@ -786,8 +824,16 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
     receipts := if cmd = .Sync then (fun d => w.limbo d ≠ none ∨ w.aside d ≠ none) else w.receipts,
     quiet := True, synced := (cmd = .Sync), announced := False,
     focus := cmdDest cmd }
+  have hgcur : (if w.current = tgt then toM else w.gens w.current) = w.gens w.current := by
+    split_ifs with h
+    · rw [hself h.symm, h]
+    · rfl
   have hfe : ∀ d, fromEntry w1 d = toEntry w d := fun d => by
-    simp [w1, fromEntry, fromGen, toEntry]
+    change EntryOf (if w.current = tgt then toM else w.gens w.current) d
+      = EntryOf (w.gens w.current) d
+    rw [hgcur]
+  have hte1 : ∀ d, toEntry w1 d = EntryOf toM d := fun d => by
+    simp [w1, toEntry]
   have hfe_w : ∀ d, fromEntry w d = toEntry w d := fun d => by
     simp [fromEntry, fromGen, hpen, toEntry]
   have hsync_none : cmd = .Sync → Current st = none := by
@@ -795,7 +841,7 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
     cases hc : Current st with
     | none => rfl
     | some t' => rw [(hsome t' hc).2] at hsy; cases hsy
-  have hsync_empty : cmd = .Sync → ∀ d, toEntry w d = none ∧ EntryOf (w.gens tgt) d = none := by
+  have hsync_empty : cmd = .Sync → ∀ d, toEntry w d = none ∧ EntryOf toM d = none := by
     intro hsy d
     have hcn := hsync_none hsy
     have hlen0 : st.work.val.length = 0 := by
@@ -803,7 +849,7 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
       have := (List.getElem?_eq_none_iff).mp hcn
       simp at this; exact List.length_eq_zero_iff.mpr this
     by_contra hne
-    have hor : EntryOf (w.gens w.current) d ≠ none ∨ EntryOf (w.gens tgt) d ≠ none := by
+    have hor : EntryOf (w.gens w.current) d ≠ none ∨ EntryOf toM d ≠ none := by
       simp only [toEntry] at hne; tauto
     obtain ⟨t, ht, _⟩ := hcov d hor
     have := List.length_pos_of_mem ht; omega
@@ -811,8 +857,21 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
   exact {
     syncCurrent := rfl
     syncPending := rfl
-    validGens := hinv.validGens
-    zeroEmpty := hinv.zeroEmpty
+    validGens := fun g => by
+      dsimp only [w1]
+      split_ifs
+      · exact hvalid
+      · exact hinv.validGens g
+    zeroEmpty := by
+      obtain ⟨z, hz⟩ := hinv.zeroEmpty
+      refine ⟨z, ?_⟩
+      dsimp only [w1] at hz ⊢
+      split_ifs with h
+      · subst h; rw [hz] at hrej; exact rejoined_empty hrej
+      · exact hz
+    originsAgree := fun d a b ha hb => by
+      dsimp only at ha hb
+      rw [hfe] at ha; rw [hte1] at hb; exact horig d a b ha hb
     curBound := htgt_le
     pendBound := fun p hp => by cases hp; exact hinv.curBound
     stagedBound := fun t ht => by cases ht
@@ -861,8 +920,8 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
       have hfit := (hinv.settledDone hpen d).1.1 hm
       dsimp only at hfit
       rw [hfe0] at hfit
-      change Fits (EntryOf (w.gens tgt) d) (w.home d)
-      rw [hte0]; exact hfit
+      change Fits (toEntry w1 d) (w.home d)
+      rw [hte1, hte0]; exact hfit
     syncedDone := fun hsy d => by
       dsimp only [w1] at hsy ⊢
       obtain ⟨hfe0, hte0⟩ := hsync_empty hsy d
@@ -870,8 +929,8 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
       · have hfit := (hinv.settledDone hpen d).1.1 hm
         dsimp only at hfit
         rw [hfe0] at hfit
-        change Fits (EntryOf (w.gens tgt) d) (w.home d)
-        rw [hte0]; exact hfit
+        change Fits (toEntry w1 d) (w.home d)
+        rw [hte1, hte0]; exact hfit
       · rw [hfe] at hdisp; rcases hdisp with ⟨x, hx, _⟩; rw [hfe0] at hx; cases hx
     syncedReceipts := fun hsy d ht => by dsimp only [w1] at hsy ht ⊢; simp only [hsy, ↓reduceIte]; exact ht
     announcedKept := fun ha => by cases ha
@@ -890,8 +949,8 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
           (fun h => by rw [hret] at h; simp at h)⟩),
         (fun h => ?_), (fun h => ?_), hsync_none, (fun ha => by cases ha)⟩
       · obtain ⟨hf, ht'⟩ := hwork turn ht
-        exact ⟨by rw [hfe]; exact hf, ht'⟩
-      · rw [hfe] at hd; exact hcov d hd
+        exact ⟨by rw [hfe]; exact hf, by rw [hte1]; exact ht'⟩
+      · rw [hfe, hte1] at hd; exact hcov d hd
       · cases hc : Current st with
         | some t' => rw [(hsome t' hc).1] at h; rcases h with h|h|h|h <;> cases h
         | none => exact (hnone hc).2
@@ -944,6 +1003,7 @@ private theorem inv_recover (st : converge.Converge) (cmd : converge.Command)
     syncPending := hinv.syncPending
     validGens := hinv.validGens
     zeroEmpty := hinv.zeroEmpty
+    originsAgree := hinv.originsAgree
     curBound := hinv.curBound
     pendBound := hinv.pendBound
     stagedBound := hinv.stagedBound
@@ -1033,6 +1093,7 @@ private theorem inv_prune (w w' : WorldState) (inv : retention.Inventory) (keep 
     syncPending := hinv.syncPending
     validGens := hinv.validGens
     zeroEmpty := hinv.zeroEmpty
+    originsAgree := hinv.originsAgree
     curBound := hinv.curBound
     pendBound := hinv.pendBound
     stagedBound := fun t ht => by rw [hstg] at ht; cases ht
@@ -1088,6 +1149,8 @@ private theorem inv_crash (st : converge.Converge) (w w' : WorldState)
     syncPending := by rw [hodp, hpen]
     validGens := fun g => by rw [hgens]; exact hinv.validGens g
     zeroEmpty := by rw [hgens]; exact hinv.zeroEmpty
+    originsAgree := fun d a b ha hb => by
+      rw [hfe] at ha; rw [hte] at hb; exact hinv.originsAgree d a b ha hb
     curBound := by rw [hcur, hhigh]; exact hinv.curBound
     pendBound := fun p hp => by rw [hpen] at hp; rw [hhigh]; exact hinv.pendBound p hp
     stagedBound := fun t ht => by rw [hstg] at ht; cases ht
@@ -1317,7 +1380,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
   have hleave_turn : ActivePhase st.phase → ∀ turn, Current st = some turn → st'.next ≠ st.next →
       TurnDone w turn.dest ∨
         (st.phase = .Observing ∧ w.limbo turn.dest = none ∧
-         toEntry w turn.dest = none ∧ ∃ k, Displaced (fromEntry w turn.dest) k ∧
+         toEntry w turn.dest = none ∧ ∃ k, Originated (fromEntry w turn.dest) k ∧
            w.home turn.dest = .Node k.object k.perm) := by
     intro hact turn hcur hnx
     obtain ⟨hrec_kept, _, _, htd_ph, _, _⟩ := hcur_inv hact turn hcur
@@ -1330,8 +1393,6 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
       subst hd_eq; subst hlive
       have hmem : turn ∈ st.work.val := by unfold Current at hcur; exact List.mem_of_getElem? hcur
       obtain ⟨hft, htt⟩ := hwork_eq hact turn hmem
-      have hdrop_rec : ∀ k, Dropped turn.from turn.to k → st.recorded = true :=
-        ((hrec_turn turn hcur).1 hnx).2
       rw [hft, htt] at hact0
       obtain ⟨ht_some, ht_none⟩ := switch_action_nothing_cases (fromEntry w turn.dest)
         (toEntry w turn.dest) (w.home turn.dest) hact0
@@ -1339,14 +1400,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
       | some e =>
         left
         refine ⟨⟨fun _ => by rw [hte]; exact ht_some e hte, fun k _ hdisp => ?_⟩, hlim.symm⟩
-        by_cases htd : Displaced (some e) k
-        · exact Or.inl (by rw [hte]; exact htd)
-        · right
-          rcases hdisp with ⟨f, hf, hfd⟩
-          have hdrop : Dropped turn.from turn.to k := by
-            rw [hft, htt, hf, hte]
-            exact ⟨f, e, rfl, hfd, rfl, fun he => htd ⟨e, rfl, he⟩⟩
-          exact hrec_kept (hdrop_rec k hdrop) k (Or.inl hdrop)
+        exact Or.inl (origin_carried hinv hte hdisp)
       | none =>
         cases hfe : fromEntry w turn.dest with
         | none =>
@@ -1581,6 +1635,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         syncPending := hinv.syncPending
         validGens := hinv.validGens
         zeroEmpty := hinv.zeroEmpty
+        originsAgree := hinv.originsAgree
         curBound := hinv.curBound
         pendBound := hinv.pendBound
         stagedBound := hinv.stagedBound
@@ -1645,6 +1700,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         syncPending := hinv.syncPending
         validGens := hinv.validGens
         zeroEmpty := hinv.zeroEmpty
+        originsAgree := hinv.originsAgree
         curBound := hinv.curBound
         pendBound := hinv.pendBound
         stagedBound := hinv.stagedBound
@@ -1707,6 +1763,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
       syncPending := hinv.syncPending
       validGens := hinv.validGens
       zeroEmpty := hinv.zeroEmpty
+      originsAgree := hinv.originsAgree
       curBound := hinv.curBound
       pendBound := hinv.pendBound
       stagedBound := hinv.stagedBound
@@ -1745,7 +1802,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
           have hmem : turn ∈ st.work.val := by unfold Current at hcur; exact List.mem_of_getElem? hcur
           obtain ⟨hft, htt⟩ := hwork_eq hact0 turn hmem
           rcases (hd_turn turn hcur).2.2.2.1 hph' with
-            ⟨_, live, a, rfl, hact0', had, hdrop_rec, hunr_rec⟩ | hkp | ⟨hge3, hrec_or, hraced⟩
+            ⟨_, live, a, rfl, hact0', had, _, hunr_rec⟩ | hkp | ⟨hge3, hrec_or, hraced⟩
           · obtain ⟨_, d0, hfoc, hlive, hlim⟩ := hdel
             have hd_eq : d0 = turn.dest := by
               rcases hfoc_some turn hcur with ⟨en, hen⟩ | hf
@@ -1758,17 +1815,12 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
             · rcases hinv.oldOrNewHome turn.dest hm with h1 | h2
               · exact absurd h1 hnf
               · exact absurd h2 hnt
-            · by_cases htd : Displaced (toEntry w turn.dest) k
+            · by_cases htd : Originated (toEntry w turn.dest) k
               · exact Or.inl htd
               · right
                 rcases had with rfl | ⟨k0, rfl⟩
                 · obtain ⟨e, he⟩ := switch_action_drift_to_some _ _ _ hact0'
-                  rcases hdisp with ⟨f, hf, hfd⟩
-                  change fromEntry w turn.dest = some f at hf
-                  have hdrop : Dropped turn.from turn.to k := by
-                    rw [hft, htt, hf, he]
-                    exact ⟨f, e, rfl, hfd, rfl, fun h' => htd ⟨e, he, h'⟩⟩
-                  exact hrec_k (hdrop_rec k hdrop) k (Or.inl hdrop)
+                  exact absurd (origin_carried hinv he hdisp) htd
                 · obtain ⟨a', ha', _, hru, _, _, _⟩ :=
                     Kernel.spec_exists_ok (Kernel.Converge.switch_action_spec (fromEntry w turn.dest) (toEntry w turn.dest) (w.home turn.dest))
                   rw [hact0', Result.ok.injEq] at ha'; subst ha'
@@ -1793,7 +1845,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
               · rcases hret_old (by omega) hm with hf | ⟨hr1, _⟩
                 · exact hf
                 · omega
-              · by_cases htd : Displaced (toEntry w turn.dest) k
+              · by_cases htd : Originated (toEntry w turn.dest) k
                 · exact Or.inl htd
                 · right
                   have hfk : Forsaken turn k := by
@@ -1801,9 +1853,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
                     change fromEntry w turn.dest = some f at hf
                     cases hte : toEntry w turn.dest with
                     | none => exact Or.inr ⟨by rw [htt]; exact hte, f, by rw [hft]; exact hf, hfd⟩
-                    | some e =>
-                      left; rw [hft, htt, hf, hte]
-                      exact ⟨f, e, rfl, hfd, rfl, fun h' => htd ⟨e, hte, h'⟩⟩
+                    | some e => exact absurd (origin_carried hinv hte ⟨f, hf, hfd⟩) htd
                   rcases hrec_or with hsr | hnf
                   · exact hrec_k hsr k hfk
                   · exact absurd hfk (hnf k)
@@ -1811,7 +1861,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
               · rcases hret_old (by omega) hm with hf | ⟨hr1, _⟩
                 · exact hf
                 · omega
-              · by_cases htd : Displaced (toEntry w turn.dest) k
+              · by_cases htd : Originated (toEntry w turn.dest) k
                 · exact Or.inl htd
                 · right
                   have hfk : Forsaken turn k := by
@@ -1819,9 +1869,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
                     change fromEntry w turn.dest = some f at hf
                     cases hte : toEntry w turn.dest with
                     | none => exact Or.inr ⟨by rw [htt]; exact hte, f, by rw [hft]; exact hf, hfd⟩
-                    | some e =>
-                      left; rw [hft, htt, hf, hte]
-                      exact ⟨f, e, rfl, hfd, rfl, fun h' => htd ⟨e, hte, h'⟩⟩
+                    | some e => exact absurd (origin_carried hinv hte ⟨f, hf, hfd⟩) htd
                   rcases hrec_or with hsr | hnf
                   · exact hrec_k hsr k hfk
                   · exact absurd hfk (hnf k))
@@ -1868,6 +1916,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
       syncPending := hinv.syncPending
       validGens := hinv.validGens
       zeroEmpty := hinv.zeroEmpty
+      originsAgree := hinv.originsAgree
       curBound := hinv.curBound
       pendBound := hinv.pendBound
       stagedBound := hinv.stagedBound
@@ -1918,6 +1967,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
       syncPending := hinv.syncPending
       validGens := hinv.validGens
       zeroEmpty := hinv.zeroEmpty
+      originsAgree := hinv.originsAgree
       curBound := hinv.curBound
       pendBound := hinv.pendBound
       stagedBound := hinv.stagedBound
@@ -1961,6 +2011,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
       syncPending := hinv.syncPending
       validGens := hinv.validGens
       zeroEmpty := hinv.zeroEmpty
+      originsAgree := hinv.originsAgree
       curBound := hinv.curBound
       pendBound := hinv.pendBound
       stagedBound := hinv.stagedBound
@@ -2018,6 +2069,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
       syncPending := hinv.syncPending
       validGens := hinv.validGens
       zeroEmpty := hinv.zeroEmpty
+      originsAgree := hinv.originsAgree
       curBound := hinv.curBound
       pendBound := hinv.pendBound
       stagedBound := hinv.stagedBound
@@ -2083,9 +2135,6 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
     subst hd0; subst hlive_eq
     have hmem : turn ∈ st.work.val := by unfold Current at hcur; exact List.mem_of_getElem? hcur
     obtain ⟨hft, htt⟩ := hwork_eq hact0 turn hmem
-    have hdrop_rec : ∀ k, Dropped turn.from turn.to k → st.recorded = true :=
-      ((hd_turn turn hcur).2.1 (Or.inl hph')).2
-    obtain ⟨hrec_k, _, _, _, _, _⟩ := hcur_inv hact0 turn hcur
     rcases hdec with ⟨a, hact_eq, hdec_a⟩
     have hlive_abs : w.home turn.dest = .Absent := by
       cases a with
@@ -2133,21 +2182,14 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
           mine := upd w.mine turn.dest True, focus := some turn.dest }
         have htd_cur : TurnDone w1 turn.dest := by
           refine ⟨⟨fun _ => by dsimp only [w1]; rw [upd_eq]; change Fits (toEntry w turn.dest) (fillLive fill); rw [hte]; exact hmet, fun k _ hdisp => ?_⟩, hlim0.symm⟩
-          by_cases htd : Displaced (toEntry w turn.dest) k
-          · exact Or.inl htd
-          · right
-            rcases hdisp with ⟨f, hf, hfd⟩
-            change fromEntry w turn.dest = some f at hf
-            have hdrop : Dropped turn.from turn.to k := by
-              rw [hft, htt, hf, hte]
-              exact ⟨f, e, rfl, hfd, rfl, fun h' => htd ⟨e, hte, h'⟩⟩
-            exact hrec_k (hdrop_rec k hdrop) k (Or.inl hdrop)
+          exact Or.inl (origin_carried hinv hte hdisp)
         change DeployInv (some st', w1)
         exact {
           syncCurrent := hinv.syncCurrent
           syncPending := hinv.syncPending
           validGens := hinv.validGens
           zeroEmpty := hinv.zeroEmpty
+          originsAgree := hinv.originsAgree
           curBound := hinv.curBound
           pendBound := hinv.pendBound
           stagedBound := hinv.stagedBound
@@ -2197,7 +2239,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         | Link => cases hint1
         | Node obj perm =>
           subst hint1
-          have hdisp_k : Displaced (fromEntry w turn.dest) ⟨obj, perm⟩ := by
+          have hdisp_k : Originated (fromEntry w turn.dest) ⟨obj, perm⟩ := by
             cases a with
             | Install | Displace =>
               rcases hdec_a with ⟨t, ht, _⟩; rw [htt, hte] at ht; cases ht
@@ -2221,7 +2263,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
             home := upd w.home turn.dest (.Node obj perm),
             mine := upd w.mine turn.dest False,
             owed := fun d' k => w.owed d' k ∧ ¬ (d' = turn.dest ∧ k = ⟨obj, perm⟩),
-            restoredExact := w.restoredExact ∧ Displaced (fromEntry w turn.dest) ⟨obj, perm⟩,
+            restoredExact := w.restoredExact ∧ Originated (fromEntry w turn.dest) ⟨obj, perm⟩,
             focus := some turn.dest }
           have htd_cur : TurnDone w1 turn.dest := by
             refine ⟨⟨fun hm => by simp [w1] at hm, fun k ho hdisp => ?_⟩, hlim0.symm⟩
@@ -2237,6 +2279,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
             syncPending := hinv.syncPending
             validGens := hinv.validGens
             zeroEmpty := hinv.zeroEmpty
+            originsAgree := hinv.originsAgree
             curBound := hinv.curBound
             pendBound := hinv.pendBound
             stagedBound := hinv.stagedBound
@@ -2296,7 +2339,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
     subst hd0; subst hlive_eq
     have hmem : turn ∈ st.work.val := by unfold Current at hcur; exact List.mem_of_getElem? hcur
     obtain ⟨hft, htt⟩ := hwork_eq hact0 turn hmem
-    have hdrop_rec : ∀ k, Dropped turn.from turn.to k → st.recorded = true :=
+    have hevict_rec : ∀ k, Evicted turn.to k → st.recorded = true :=
       ((hd_turn turn hcur).2.1 (Or.inr (Or.inl hph'))).2
     obtain ⟨hrec_k, _, _, _, _, _⟩ := hcur_inv hact0 turn hcur
     rcases hdec with ⟨a, hact_eq, hdec_a⟩
@@ -2343,15 +2386,10 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
           | Nothing | Unrestored _ | Drift => cases hdec_a
         have hpres := takeStep_preserves hinv hnp hlim0.symm (Or.inr (by rw [hte]; simp)) hint1
           (fun _ => by rw [hte]; exact hmet) (fun _ h => by cases h)
-          (fun k hdisp => by
-            by_cases htd : Displaced (toEntry w turn.dest) k
-            · exact Or.inl htd
-            · right; left
-              rcases hdisp with ⟨f, hf, hfd⟩
-              have hdrop : Dropped turn.from turn.to k := by
-                rw [hft, htt, hf, hte]
-                exact ⟨f, e, rfl, hfd, rfl, fun h' => htd ⟨e, hte, h'⟩⟩
-              exact hrec_k (hdrop_rec k hdrop) k (Or.inl hdrop))
+          (fun k hdisp => Or.inl (origin_carried hinv hte hdisp))
+          (fun k hev => by
+            rw [← htt] at hev
+            exact hrec_k (hevict_rec k hev) k (Or.inl hev))
         obtain ⟨h1, h2, h3, h4, h5, h6, hts_cur, htd_other⟩ := hpres
         obtain ⟨_, hgens, hhigh, hstg, hcur_w, hpen_w, hodc, hodp, hpr, hkept, hrep, hdisk, hdm,
           haside, hsl, hq, hsy, hann, hfoc', _, _, _, _, _, _⟩ := hint1
@@ -2360,6 +2398,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
           syncPending := by rw [hodp, hpen_w]; exact hinv.syncPending
           validGens := by rw [hgens]; exact hinv.validGens
           zeroEmpty := by rw [hgens]; exact hinv.zeroEmpty
+          originsAgree := by simp only [fromEntry, fromGen, toEntry, hgens, hpen_w, hcur_w]; exact hinv.originsAgree
           curBound := by rw [hcur_w, hhigh]; exact hinv.curBound
           pendBound := by rw [hpen_w, hhigh]; exact hinv.pendBound
           stagedBound := by rw [hstg, hhigh, hpr]; exact hinv.stagedBound
@@ -2403,7 +2442,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         | Link => cases hint1
         | Node obj perm =>
           dsimp only at hint1
-          have hdisp_k : Displaced (fromEntry w turn.dest) ⟨obj, perm⟩ := by
+          have hdisp_k : Originated (fromEntry w turn.dest) ⟨obj, perm⟩ := by
             cases a with
             | Install | Displace =>
               rcases hdec_a with ⟨t, ht, _⟩; rw [htt, hte] at ht; cases ht
@@ -2435,6 +2474,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
                 rcases hdisp_k with ⟨f2, hf2, hd2⟩
                 rw [hf1] at hf2; cases hf2; rw [hd1] at hd2; exact Option.some.inj hd2
               rw [hkeq])
+            (fun k hev => by rcases hev with ⟨y, hy, _⟩; rw [hte] at hy; cases hy)
           obtain ⟨h1, h2, h3, h4, h5, h6, hts_cur, htd_other⟩ := hpres
           obtain ⟨_, hgens, hhigh, hstg, hcur_w, hpen_w, hodc, hodp, hpr, hkept, hrep, hdisk, hdm,
             haside, hsl, hq, hsy, hann, hfoc', _, _, _, _, _, _⟩ := hint1
@@ -2443,6 +2483,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
             syncPending := by rw [hodp, hpen_w]; exact hinv.syncPending
             validGens := by rw [hgens]; exact hinv.validGens
             zeroEmpty := by rw [hgens]; exact hinv.zeroEmpty
+            originsAgree := by simp only [fromEntry, fromGen, toEntry, hgens, hpen_w, hcur_w]; exact hinv.originsAgree
             curBound := by rw [hcur_w, hhigh]; exact hinv.curBound
             pendBound := by rw [hpen_w, hhigh]; exact hinv.pendBound
             stagedBound := by rw [hstg, hhigh, hpr]; exact hinv.stagedBound
@@ -2498,7 +2539,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
     obtain ⟨hft, htt⟩ := hwork_eq hact0 turn hmem
     rcases hdec with ⟨a, hact_eq, hdec_a⟩
     have hrm_info : toEntry w turn.dest = none ∧ (∃ f, fromEntry w turn.dest = some f) ∧
-        ∀ k, ¬ Displaced (fromEntry w turn.dest) k := by
+        ∀ k, ¬ Originated (fromEntry w turn.dest) k := by
       cases a with
       | Remove =>
         rcases hdec_a with ⟨f, hf, _, _⟩
@@ -2533,6 +2574,10 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
     · have hpres := takeStep_preserves hinv hnp hlim0.symm (Or.inl (by rw [hf0]; simp)) hint1
         (fun _ => by rw [hte_none]; rfl) (fun _ h => by cases h)
         (fun k hdisp => absurd hdisp (hnodisp k))
+        (fun k hev => by
+          rw [hte_none] at hev
+          obtain ⟨e, he, _⟩ := hev
+          cases he)
       obtain ⟨h1, h2, h3, h4, h5, h6, hts_cur, htd_other⟩ := hpres
       obtain ⟨_, hgens, hhigh, hstg, hcur_w, hpen_w, hodc, hodp, hpr, hkept, hrep, hdisk, hdm,
         haside, hsl, hq, hsy, hann, hfoc', _, _, _, _, _, _⟩ := hint1
@@ -2541,6 +2586,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         syncPending := by rw [hodp, hpen_w]; exact hinv.syncPending
         validGens := by rw [hgens]; exact hinv.validGens
         zeroEmpty := by rw [hgens]; exact hinv.zeroEmpty
+        originsAgree := by simp only [fromEntry, fromGen, toEntry, hgens, hpen_w, hcur_w]; exact hinv.originsAgree
         curBound := by rw [hcur_w, hhigh]; exact hinv.curBound
         pendBound := by rw [hpen_w, hhigh]; exact hinv.pendBound
         stagedBound := by rw [hstg, hhigh, hpr]; exact hinv.stagedBound
@@ -2586,6 +2632,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         syncPending := hinv.syncPending
         validGens := hinv.validGens
         zeroEmpty := hinv.zeroEmpty
+        originsAgree := hinv.originsAgree
         curBound := hinv.curBound
         pendBound := hinv.pendBound
         stagedBound := hinv.stagedBound
@@ -2635,9 +2682,6 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
     subst hd0; subst hlive_eq
     have hmem : turn ∈ st.work.val := by unfold Current at hcur; exact List.mem_of_getElem? hcur
     obtain ⟨hft, htt⟩ := hwork_eq hact0 turn hmem
-    have hdrop_rec : ∀ k, Dropped turn.from turn.to k → st.recorded = true :=
-      ((hd_turn turn hcur).2.1 (Or.inr (Or.inr hph'))).2
-    obtain ⟨hrec_k, _, _, _, _, _⟩ := hcur_inv hact0 turn hcur
     cases cut with
     | Upsert =>
       rcases hint with ⟨t, hte, htm, rfl⟩
@@ -2646,21 +2690,14 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         mine := upd w.mine turn.dest True, focus := some turn.dest }
       have htd_cur : TurnDone w1 turn.dest := by
         refine ⟨⟨fun _ => by dsimp only [w1]; rw [upd_eq]; change Fits (toEntry w turn.dest) (.Span t.object); rw [hte]; simp [Fits, Met, htm], fun k _ hdisp => ?_⟩, hlim0.symm⟩
-        by_cases htd : Displaced (toEntry w turn.dest) k
-        · exact Or.inl htd
-        · right
-          rcases hdisp with ⟨f, hf, hfd⟩
-          change fromEntry w turn.dest = some f at hf
-          have hdrop : Dropped turn.from turn.to k := by
-            rw [hft, htt, hf, hte]
-            exact ⟨f, t, rfl, hfd, rfl, fun h' => htd ⟨t, hte, h'⟩⟩
-          exact hrec_k (hdrop_rec k hdrop) k (Or.inl hdrop)
+        exact Or.inl (origin_carried hinv hte hdisp)
       change DeployInv (some st', w1)
       exact {
         syncCurrent := hinv.syncCurrent
         syncPending := hinv.syncPending
         validGens := hinv.validGens
         zeroEmpty := hinv.zeroEmpty
+        originsAgree := hinv.originsAgree
         curBound := hinv.curBound
         pendBound := hinv.pendBound
         stagedBound := hinv.stagedBound
@@ -2732,6 +2769,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
             · have := hex ha; cases this
           · cases hi
         | Nothing | Unrestored _ | Drift => cases hdec_a
+      obtain ⟨hrec_k, _, _, _, _, _⟩ := hcur_inv hact0 turn hcur
       have hrec_rem : st.recorded = true ∨ ∀ k, ¬ Forsaken turn k :=
         (hrec_turn turn hcur).2.2.2.2.1 turn.dest rfl
       let w1 : WorldState := { w with
@@ -2752,6 +2790,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         syncPending := hinv.syncPending
         validGens := hinv.validGens
         zeroEmpty := hinv.zeroEmpty
+        originsAgree := hinv.originsAgree
         curBound := hinv.curBound
         pendBound := hinv.pendBound
         stagedBound := hinv.stagedBound
@@ -2808,22 +2847,23 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
     have hkn_safe : ∀ k, w.owed turn.dest k → w.limbo turn.dest = some (.Node k.object k.perm) →
         Known (fromEntry w turn.dest) (toEntry w turn.dest) (.Node k.object k.perm) →
         w.aside turn.dest = some (.Node k.object k.perm) ∨ HasKept w turn.dest k ∨
-        Displaced (toEntry w turn.dest) k ∨ (w.pending ≠ none ∧ Displaced (fromEntry w turn.dest) k) := by
+        Originated (toEntry w turn.dest) k ∨ (w.pending ≠ none ∧ Originated (fromEntry w turn.dest) k) := by
       intro k ho hl ⟨_, _, hkn⟩
       rcases k with ⟨ko, kp⟩
-      rcases hkn with hst | hnf | hnt
+      rcases hkn with hst | hnf | hnt | hct
       · cases hst
       · rcases hnf with ⟨f, hf, his | ⟨⟨k'o, k'p⟩, hfd, hex⟩⟩
         · exact hinv.limboKnownSafe turn.dest ko kp hl (Or.inl (Or.inr ⟨f, hf, Or.inl his⟩)) ho
         · rcases hex with ⟨rfl, rfl⟩
           exact Or.inr (Or.inr (Or.inr ⟨hnp, f, hf, hfd⟩))
       · rcases hnt with ⟨t, ht, his | ⟨⟨k'o, k'p⟩, htd, hex⟩⟩
-        · exact hinv.limboKnownSafe turn.dest ko kp hl (Or.inr ⟨t, ht, his⟩) ho
+        · exact hinv.limboKnownSafe turn.dest ko kp hl (Or.inr (Or.inl ⟨t, ht, his⟩)) ho
         · rcases hex with ⟨rfl, rfl⟩
           exact Or.inr (Or.inr (Or.inl ⟨t, ht, htd⟩))
+      · exact hinv.limboKnownSafe turn.dest ko kp hl (Or.inr (Or.inr hct)) ho
     have hlim_safe : ∀ k, w.owed turn.dest k → w.limbo turn.dest = some (.Node k.object k.perm) →
         w.aside turn.dest = some (.Node k.object k.perm) ∨ HasKept w turn.dest k ∨
-        Displaced (toEntry w turn.dest) k ∨ (w.pending ≠ none ∧ Displaced (fromEntry w turn.dest) k) := by
+        Originated (toEntry w turn.dest) k ∨ (w.pending ≠ none ∧ Originated (fromEntry w turn.dest) k) := by
       intro k ho hl
       rcases hjust with ⟨_, live, stale, rfl, hkn⟩ | ⟨_, out, rfl | rfl, hkn⟩ | ⟨_, _, _, _, rfl, _⟩ | ⟨_, _, _, rfl, _⟩
       · obtain ⟨_, d0, hfoc0, _, htmp⟩ := hdel
@@ -2867,6 +2907,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
       syncPending := hinv.syncPending
       validGens := hinv.validGens
       zeroEmpty := hinv.zeroEmpty
+      originsAgree := hinv.originsAgree
       curBound := hinv.curBound
       pendBound := hinv.pendBound
       stagedBound := hinv.stagedBound
@@ -2989,6 +3030,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
       syncPending := hinv.syncPending
       validGens := hinv.validGens
       zeroEmpty := hinv.zeroEmpty
+      originsAgree := hinv.originsAgree
       curBound := hinv.curBound
       pendBound := hinv.pendBound
       stagedBound := hinv.stagedBound
@@ -3147,6 +3189,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         syncPending := hinv.syncPending
         validGens := hinv.validGens
         zeroEmpty := hinv.zeroEmpty
+        originsAgree := hinv.originsAgree
         curBound := hinv.curBound
         pendBound := hinv.pendBound
         stagedBound := hinv.stagedBound
@@ -3221,6 +3264,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         syncPending := hinv.syncPending
         validGens := hinv.validGens
         zeroEmpty := hinv.zeroEmpty
+        originsAgree := hinv.originsAgree
         curBound := hinv.curBound
         pendBound := hinv.pendBound
         stagedBound := hinv.stagedBound
@@ -3280,6 +3324,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
       syncPending := hinv.syncPending
       validGens := hinv.validGens
       zeroEmpty := hinv.zeroEmpty
+      originsAgree := hinv.originsAgree
       curBound := hinv.curBound
       pendBound := hinv.pendBound
       stagedBound := hinv.stagedBound
@@ -3337,6 +3382,12 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
       syncPending := rfl
       validGens := hinv.validGens
       zeroEmpty := hinv.zeroEmpty
+      originsAgree := fun d a b ha hb => by
+        rw [hfe'] at ha
+        change toEntry w d = some b at hb
+        rw [ha] at hb
+        cases hb
+        rfl
       curBound := hinv.curBound
       pendBound := fun p hp => by cases hp
       stagedBound := hinv.stagedBound
@@ -3407,14 +3458,16 @@ theorem deploy_inv_reachable : ∀ x, Reachable x → DeployInv x := by
         exact inv_rollback w w' g hinv hdel hint
       | commit fromM toM =>
         simp only [deployMachine] at hstep
-        obtain ⟨hpen, tgt, hstg, rfl, rfl⟩ := hdel
+        obtain ⟨hpen, tgt, hstg, rfl, hrej, horig, hself⟩ := hdel
         obtain ⟨⟨st', cmd'⟩, hs, _⟩ := Kernel.spec_exists_ok
-          (start_spec (w.gens w.current) (w.gens tgt) (hinv.validGens w.current) (hinv.validGens tgt))
+          (start_spec (w.gens w.current) toM (hinv.validGens w.current)
+            (rejoined_valid hrej (hinv.validGens tgt)))
         simp only [hs, bind_ok] at hstep
-        change ok (some st', Cmd.committed cmd') = ok (s', c) at hstep
+        change ok (some st', Cmd.committed toM cmd') = ok (s', c) at hstep
         rw [Result.ok.injEq, Prod.mk.injEq] at hstep
         rcases hstep with ⟨rfl, rfl⟩
-        exact inv_commit st' cmd' w w' (w.gens w.current) (w.gens tgt) hinv ⟨hpen, tgt, hstg, rfl, rfl⟩ hs hint
+        exact inv_commit st' cmd' w w' (w.gens w.current) toM hinv
+          ⟨hpen, tgt, hstg, rfl, hrej, horig, hself⟩ hs hint
       | recover fromM toM =>
         simp only [deployMachine] at hstep
         obtain ⟨p, hpen, rfl, rfl⟩ := hdel
@@ -3506,15 +3559,17 @@ theorem repeat_changes_nothing (x : MachineState × WorldState) (hr : Reachable 
     exact hidem (by simpa [Carried, Fits] using hfit)
 
 /-- `T3` (preservation): No user file displaced or evicted during deployment is
-    ever lost — while owed, it lives in `limbo`, in `aside`, in `kept`, in the
-    current manifest's `displaced`, or in the pending `from` manifest. -/
-theorem nothing_lost (x : MachineState × WorldState) (hr : Reachable x) :
+    ever lost — while owed, it lives in `limbo`, in `aside`, under a record in
+    `kept`, or it is the origin of its destination, which the ledger holds. An
+    edit that a later take-over evicts gets a record and never replaces the
+    origin. -/
+theorem nothing_lost_with_origin (x : MachineState × WorldState) (hr : Reachable x) :
     ∀ d k, x.2.owed d k →
       x.2.limbo d = some (.Node k.object k.perm) ∨
       x.2.aside d = some (.Node k.object k.perm) ∨
       HasKept x.2 d k ∨
-      Displaced (toEntry x.2 d) k ∨
-      (x.2.pending ≠ none ∧ Displaced (fromEntry x.2 d) k) :=
+      Originated (toEntry x.2 d) k ∨
+      (x.2.pending ≠ none ∧ Originated (fromEntry x.2 d) k) :=
   (deploy_inv_reachable x hr).nothingLost
 
 /-- `T3` (reporting): Once a transition is settled (`pending = none`), every
@@ -3557,7 +3612,7 @@ theorem equal_manifest_no_gen (x : MachineState × WorldState) (hr : Reachable x
     ht.2.2, fun hm => ht.1.mpr (Or.inl hm)⟩
 
 /-- `DEP-14`: Every restored file written back to a destination matches the
-    exact object digest and all twelve permission bits that `from` displaced. -/
+    exact object digest and all twelve permission bits of the origin. -/
 theorem restored_exact (x : MachineState × WorldState) (hr : Reachable x) :
     x.2.restoredExact :=
   (deploy_inv_reachable x hr).restoredExact

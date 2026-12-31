@@ -67,8 +67,56 @@ pub struct Displaced {
     pub perm: u16,
 }
 
-/// Exact preimages admitted by this switch, never a part of the generation.
-pub(super) type Admissions = std::collections::BTreeMap<String, Displaced>;
+impl Displaced {
+    pub(super) fn kernel(self) -> Kept {
+        Kept {
+            object: digest(&self.object),
+            perm: self.perm,
+        }
+    }
+
+    pub(super) fn of(kept: &Kept) -> Self {
+        Self {
+            object: sha(&kept.object),
+            perm: kept.perm,
+        }
+    }
+}
+
+/// What this switch may replace at one destination: exactly this object. It
+/// is consent, or a file with the entry's bytes, and never a part of the
+/// generation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Admission {
+    /// As converge observes it.
+    pub object: Sha256,
+    pub perm: u16,
+    /// As the store holds it, where the filesystem keeps no permission bits
+    /// and shows the file otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept: Option<Displaced>,
+}
+
+impl Admission {
+    /// What stands at the destination, and the copy the store has of it.
+    pub(super) fn new(observed: Displaced, kept: Displaced) -> Self {
+        Self {
+            object: observed.object,
+            perm: observed.perm,
+            kept: (observed != kept).then_some(kept),
+        }
+    }
+
+    pub(super) fn observed(&self) -> Displaced {
+        Displaced {
+            object: self.object,
+            perm: self.perm,
+        }
+    }
+}
+
+/// By destination.
+pub(super) type Admissions = std::collections::BTreeMap<String, Admission>;
 
 /// One destination of a generation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +129,9 @@ pub struct Slot {
     pub object: Sha256,
     pub exec: bool,
     pub private: bool,
+    /// What stood there before Gripsack, when the generation was written:
+    /// what a rollback may replace there again without asking. Read beside
+    /// the ledger it is the origin of now ([`super::origins`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub displaced: Option<Displaced>,
     /// A command of a tool: its link is `bin/NAME` of the generation.
@@ -107,11 +158,8 @@ impl Slot {
             object: digest(&self.object),
             exec: self.exec,
             private: self.private,
-            admitting: false,
-            displaced: self.displaced.map(|kept| Kept {
-                object: digest(&kept.object),
-                perm: kept.perm,
-            }),
+            origin: self.displaced.map(Displaced::kernel),
+            takeover: None,
         }
     }
 
@@ -339,11 +387,6 @@ impl Generation {
             .and_then(|index| self.slots.get(index))
     }
 
-    /// Whether any slot of this generation is a `mode: "whole"` directory link (#612).
-    pub fn has_whole(&self) -> bool {
-        self.slots.iter().any(|slot| slot.mode == Mode::Whole)
-    }
-
     /// Every object the generation names, displaced ones included.
     pub fn objects(&self) -> Vec<Sha256> {
         let mut out = Vec::new();
@@ -422,12 +465,13 @@ impl Interned {
             .iter()
             .map(|slot| {
                 let mut entry = slot.entry();
-                if let Some(preimage) = admissions.get(&slot.destination) {
-                    entry.admitting = true;
-                    entry.displaced = Some(Kept {
-                        object: digest(&preimage.object),
-                        perm: preimage.perm,
-                    });
+                if let Some(admitted) = admissions.get(&slot.destination) {
+                    let observed = admitted.observed();
+                    // The origin, as this filesystem shows it.
+                    if admitted.kept.is_some() && admitted.kept == slot.displaced {
+                        entry.origin = Some(observed.kernel());
+                    }
+                    entry.takeover = Some(observed.kernel());
                 }
                 self.id(&slot.destination)
                     .map(|dest| KernelSlot { dest, entry })

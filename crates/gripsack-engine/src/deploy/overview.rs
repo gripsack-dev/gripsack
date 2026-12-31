@@ -7,6 +7,7 @@
 
 use super::generation::Generation;
 use super::interpret::{self, Record};
+use super::origins::Origins;
 use super::{DeployError, Phase, stage};
 use crate::port::{FsRead, Locks, Name};
 use crate::state::check;
@@ -145,7 +146,8 @@ fn snapshot<F: FsRead, L: Locks>(
     let mut generations = Vec::new();
     let mut manifest = None;
     let mut current_made = None;
-    if let Some(dir) = optional(fs, &dir, "generations")? {
+    let state = dir;
+    if let Some(dir) = optional(fs, &state, "generations")? {
         let numbers = match view {
             View::Generations => super::commit::numbers(fs, &dir)?,
             View::Status => current.into_iter().collect(),
@@ -187,11 +189,12 @@ fn snapshot<F: FsRead, L: Locks>(
                 && let Ok(generation) = decoded
             {
                 current_made = made;
-                manifest = Some((number, generation));
+                let origins = Origins::of(fs, &state, [&generation])?;
+                manifest = Some((number, origins.joined(generation)));
             }
         }
     }
-    let records = match optional(fs, &dir, "roots")? {
+    let records = match optional(fs, &state, "roots")? {
         Some(roots) => match optional(fs, &roots, "displaced")? {
             Some(displaced) => interpret::records(fs, &displaced)?,
             None => Vec::new(),

@@ -132,20 +132,19 @@ theorem written_spec (e : deploy.Entry) (standing : Option U16) :
   rw [hr]
   exact (WP.spec_ok _).mpr ⟨rfl, hp⟩
 
-/-- `decide` returns. A Restore or an Unrestored names what `from` displaced,
-at a destination `to` does not have; a Remove is of an entry that displaced
-nothing, at a destination `to` does not have. -/
+/-- `decide` returns. A Restore or an Unrestored names the origin, at
+a destination `to` does not have; a Remove is of an entry with no origin, at a destination `to` does not have. -/
 @[step]
 theorem decide_spec (f t : Option deploy.Entry) (l : deploy.Live) :
     deploy.decide f t l ⦃ a =>
       deploy.decide f t l = ok a ∧
       (∀ k, a = .Restore k ∨ a = .Unrestored k →
-        t = none ∧ ∃ e, f = some e ∧ e.displaced = some k) ∧
-      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.displaced ≠ some k) ⦄ := by
+        t = none ∧ ∃ e, f = some e ∧ e.origin = some k) ∧
+      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.origin ≠ some k) ⦄ := by
   have h : deploy.decide f t l ⦃ a =>
       (∀ k, a = .Restore k ∨ a = .Unrestored k →
-        t = none ∧ ∃ e, f = some e ∧ e.displaced = some k) ∧
-      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.displaced ≠ some k) ⦄ := by
+        t = none ∧ ∃ e, f = some e ∧ e.origin = some k) ∧
+      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.origin ≠ some k) ⦄ := by
     unfold deploy.decide
     cases t with
     | none =>
@@ -153,7 +152,7 @@ theorem decide_spec (f t : Option deploy.Entry) (l : deploy.Live) :
       | none => simp
       | some old =>
         simp only
-        cases hk : old.displaced <;> simp only <;> step*
+        cases hk : old.origin <;> simp only <;> step*
         simp_all
         intro e k he
         subst he
@@ -170,20 +169,20 @@ theorem switch_action_spec (f t : Option deploy.Entry) (l : deploy.Live) :
     deploy.switch_action f t l ⦃ a =>
       deploy.switch_action f t l = ok a ∧
       (∀ k, a = .Restore k ∨ a = .Unrestored k →
-        t = none ∧ ∃ e, f = some e ∧ e.displaced = some k) ∧
-      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.displaced ≠ some k) ∧
-      ((∃ e, t = some e ∧ e.admitting = true ∧ Taken e l) → a = .Displace) ∧
-      (¬ (∃ e, t = some e ∧ e.admitting = true ∧ Taken e l) → deploy.decide f t l = ok a) ⦄ := by
+        t = none ∧ ∃ e, f = some e ∧ e.origin = some k) ∧
+      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.origin ≠ some k) ∧
+      (Consented t l → a = .Displace) ∧
+      (¬ Consented t l → deploy.decide f t l = ok a) ⦄ := by
   have h : deploy.switch_action f t l ⦃ a =>
       (∀ k, a = .Restore k ∨ a = .Unrestored k →
-        t = none ∧ ∃ e, f = some e ∧ e.displaced = some k) ∧
-      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.displaced ≠ some k) ∧
-      ((∃ e, t = some e ∧ e.admitting = true ∧ Taken e l) → a = .Displace) ∧
-      (¬ (∃ e, t = some e ∧ e.admitting = true ∧ Taken e l) → deploy.decide f t l = ok a) ⦄ := by
+        t = none ∧ ∃ e, f = some e ∧ e.origin = some k) ∧
+      (a = .Remove → t = none ∧ ∀ e k, f = some e → e.origin ≠ some k) ∧
+      (Consented t l → a = .Displace) ∧
+      (¬ Consented t l → deploy.decide f t l = ok a) ⦄ := by
     unfold deploy.switch_action
     cases t with
-    | none => step* <;> simp_all
-    | some e => cases h : e.admitting <;> simp [h] <;> step* <;> simp_all
+    | none => step* <;> simp_all [Consented]
+    | some e => step* <;> simp_all [Consented]
   obtain ⟨a, ha, hp⟩ := spec_exists_ok h
   rw [ha]
   exact (WP.spec_ok _).mpr ⟨rfl, hp⟩
@@ -225,10 +224,10 @@ theorem outstanding_spec (s : converge.Converge) (o : Option deploy.Kept) :
   unfold converge.outstanding
   split_ifs <;> simp_all
 
-/-- What a turn forsakes when it gives up: what `to` dropped, or what `from`
-displaced at a destination `to` does not have. -/
+/-- What a turn leaves without a name: what the switch evicts, or the origin at
+a destination `to` does not have. -/
 def Forsaken (turn : converge.Turn) (k : deploy.Kept) : Prop :=
-  Dropped turn.from turn.to k ∨ (turn.to = none ∧ ∃ f, turn.from = some f ∧ f.displaced = some k)
+  Evicted turn.to k ∨ (turn.to = none ∧ ∃ f, turn.from = some f ∧ f.origin = some k)
 
 theorem forsaken_iff (turn : converge.Turn) :
     converge.forsaken turn ⦃ r => ∀ k, r = some k ↔ Forsaken turn k ⦄ := by
@@ -236,13 +235,12 @@ theorem forsaken_iff (turn : converge.Turn) :
   cases ht : turn.to with
   | none =>
     cases hf : turn.from with
-    | none => simp [Dropped]
-    | some f => simp [Dropped]
+    | none => simp [Evicted]
+    | some f => simp [Evicted]
   | some t =>
     simp only
     step as ⟨ o, ho ⟩
-    step as ⟨ o1, ho1 ⟩
-    step with dropped_iff as ⟨ r, hr ⟩
+    step with evicted_iff as ⟨ r, hr ⟩
     simp_all
 
 /-- `forsaken` returns what the turn forsakes, and nothing exactly when it
@@ -255,12 +253,11 @@ theorem forsaken_spec (turn : converge.Turn) :
   intro r h
   exact ⟨fun k hk => (h k).mp hk, fun hn k hd => by simpa [hn] using (h k).mpr hd⟩
 
-/-- What is forsaken is what `from` displaced. -/
-theorem forsaken_displaced {turn : converge.Turn} {k : deploy.Kept} (h : Forsaken turn k) :
-    ∃ f, turn.from = some f ∧ f.displaced = some k := by
-  rcases h with ⟨x, y, hx, hk, -, -⟩ | ⟨-, h⟩
-  · exact ⟨x, hx, hk⟩
-  · exact h
+/-- A turn forsakes one file at most. -/
+theorem forsaken_unique {turn : converge.Turn} {k1 k2 : deploy.Kept}
+    (h1 : Forsaken turn k1) (h2 : Forsaken turn k2) : k1 = k2 := by
+  rcases h1 with ⟨x, hx, hk, -⟩ | ⟨hn, x, hx, hk⟩ <;>
+    rcases h2 with ⟨y, hy, hl, -⟩ | ⟨hm, y, hy, hl⟩ <;> simp_all
 
 /-- What an action owes a record is forsaken by the turn. -/
 @[step]

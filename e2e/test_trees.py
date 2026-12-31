@@ -244,10 +244,9 @@ def test_whole_directory_link(sandbox):
         }
     ]
 
-    # 2. Apply installs one stable link, upgrades state format to 2, and serves sibling + internal link + empty dir.
+    # 2. Apply installs one stable link and serves sibling + internal link + empty dir.
     applied = grip("apply", cwd=dots.root)
     assert applied.returncode == 0, applied.stderr
-    assert (dots.state / "format").read_text() == "2\n"
     dest = dots.home / ".config/app/plugin"
     assert dest.is_symlink()
     assert os.readlink(dest) == str(dots.state / "current/home/.config/app/plugin")

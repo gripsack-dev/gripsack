@@ -41,8 +41,11 @@ fn reported(report: &ConvergeReport) -> Vec<Diagnostic> {
                 ),
             )
             .help("an edit made between the two steps is kept and reported"),
-            // Said by [`notes`]: it is how the filesystem is, not a warning.
-            Warning::NoBits { .. } | Warning::Visible { .. } => continue,
+            // Said by [`notes`]: it is how the filesystem is, or what the user
+            // asked for, not a warning.
+            Warning::NoBits { .. } | Warning::Visible { .. } | Warning::TakenOver { .. } => {
+                continue;
+            }
         });
     }
     for left in &report.left {
@@ -70,6 +73,11 @@ fn notes(report: &ConvergeReport, out: &mut Output<'_>) {
             out.say(&format!(
                 "note: `{}` is on a filesystem that keeps no permission bits: its files are compared by their bytes\n",
                 directory.display()
+            ));
+        } else if let Warning::TakenOver { destination, copy } = warning {
+            out.say(&format!(
+                "Took over {destination}; your version is kept at {}\n",
+                copy.display()
             ));
         } else if let Warning::Visible { path, archive } = warning {
             out.say(&format!(
