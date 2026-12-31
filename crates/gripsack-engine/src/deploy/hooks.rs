@@ -15,11 +15,12 @@ use super::generation::{AtomKind, AtomSummary, Generation, Hook};
 use super::{DeployCaps, DeployError, Settled, commit, layout, read_generation};
 use crate::port::{Fs, FsRead, Launch, Name, Spawn};
 use crate::progress::Progress;
+use crate::session::PATH;
 use crate::store::Sha256;
 use gripsack_kernel::inputs::{self, AtomDiff, DiffOp, DueReason, HookDisposition, HookRecord};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 
 /// Current on-disk format of `hooks/NAME` receipts (`#795`, `#815`).
@@ -175,7 +176,7 @@ fn launch<F: Fs, S>(
     hook: &Hook,
 ) -> Launch {
     let home = caps.home.as_os_str().to_owned();
-    let mut path = match generation.bin {
+    let commands = match generation.bin {
         None => caps.home.join(".local/bin").into_os_string(),
         Some(_) => caps
             .state
@@ -185,41 +186,62 @@ fn launch<F: Fs, S>(
             .join("commands")
             .into_os_string(),
     };
-    path.push(":/usr/local/bin:/usr/bin:/bin");
-    if let Some(caller) = caps.host.var("PATH").filter(|value| !value.is_empty()) {
+    let mut path = OsString::from("/usr/local/bin:/usr/bin:/bin");
+    if let Some(caller) = caps.host.var(PATH).filter(|value| !value.is_empty()) {
         path.push(":");
         path.push(caller);
     }
-    let mut env: Vec<(OsString, OsString)> = vec![
-        ("HOME".into(), home),
-        ("PATH".into(), path),
-        (
-            "GRIP_ENV".into(),
-            generation.env.as_deref().unwrap_or("default").into(),
-        ),
-    ];
-    env.extend(
-        caps.host
-            .hook_variables()
-            .map(|(name, value)| (name.into(), value.to_owned())),
+    // What the hook has without the file: the caller's value, for a variable
+    // that extends it.
+    let mut outside: BTreeMap<OsString, OsString> = caps
+        .host
+        .hook_variables()
+        .map(|(name, value)| (name.into(), value.to_owned()))
+        .collect();
+    outside.insert("HOME".into(), home);
+    outside.insert(PATH.into(), path);
+    outside.insert(
+        "GRIP_ENV".into(),
+        generation.env.as_deref().unwrap_or("default").into(),
     );
+    let mut env = outside.clone();
     for (name, value, under) in &generation.vars {
         let value: OsString = if *under {
             caps.home.join(value).into_os_string()
         } else {
             value.into()
         };
-        env.push((name.into(), value));
+        env.insert(name.into(), value);
     }
     for (name, value) in &hook.env {
-        env.push((name.into(), value.into()));
+        env.insert(name.into(), value.into());
     }
+    let own = |name: &str| hook.env.iter().any(|(own, _)| own == name);
+    for (name, value) in generation
+        .over
+        .iter()
+        .filter(|(name, _)| !own(name))
+        .chain(&hook.over)
+    {
+        let key = OsStr::new(name);
+        let callers = outside.get(key).map(OsString::as_os_str);
+        match value.evaluate(Some(caps.home), callers) {
+            Some(text) => env.insert(key.to_owned(), text),
+            None => env.remove(key),
+        };
+    }
+    let rest = env.remove(OsStr::new(PATH)).unwrap_or_default();
+    let mut path = commands;
+    path.push(":");
+    path.push(rest);
+    env.insert(PATH.into(), path);
     let mut args: Vec<OsString> = hook.argument.iter().map(OsString::from).collect();
     args.push(caps.state.path().join(&hook.script).into_os_string());
     Launch {
         program: hook.program.clone().into(),
         args,
-        env,
+        env: env.into_iter().collect(),
+        unset: Vec::new(),
         dir: caps.home.to_path_buf(),
         input: Vec::new(),
     }

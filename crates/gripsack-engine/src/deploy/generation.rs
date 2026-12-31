@@ -10,6 +10,7 @@
 //! The file is JSON, `0600`, beside the generation's `home/`, `root/`,
 //! `bin/` and `session/`. A destination is written as the manifest has it
 //! (`~/P` or `/P`); an object as its 64 hexadecimal digits.
+use crate::session::ResolvedVar;
 use crate::store::Sha256;
 use gripsack_kernel::deploy::{self, Entry, Kept, Manifest, Slot as KernelSlot};
 use gripsack_kernel::inputs::{AtomDigest, HookRecord, InputKind};
@@ -248,6 +249,10 @@ pub struct Hook {
     /// Its own variables, resolved, ascending by name.
     #[serde(default)]
     pub env: Vec<(String, String)>,
+    /// Those of its variables that `PATH` or another value of the hook's
+    /// start is a part of, or that are taken away (2.0, #942).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub over: Vec<(String, ResolvedVar)>,
 }
 
 impl Hook {
@@ -277,6 +282,11 @@ pub struct Generation {
     /// whether it is below `$HOME`.
     #[serde(default)]
     pub vars: Vec<(String, String, bool)>,
+    /// The session's variables that the caller's value is a part of, or that
+    /// are taken away (2.0, #942), ascending by name. Absent when there are
+    /// none, so that such a generation is 1.0's byte for byte.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub over: Vec<(String, ResolvedVar)>,
     #[serde(default)]
     pub hooks: Vec<Hook>,
     /// The command directory when it is not `~/.local/bin` (1.1, #610).
@@ -300,9 +310,10 @@ impl Generation {
             &self.vars,
             &self.hooks,
         );
-        let bytes = match &self.bin {
-            None => serde_json::to_vec(&rest),
-            Some(bin) => serde_json::to_vec(&(rest, bin)),
+        let bytes = match (&self.bin, self.over.as_slice()) {
+            (None, []) => serde_json::to_vec(&rest),
+            (Some(bin), []) => serde_json::to_vec(&(rest, bin)),
+            (bin, over) => serde_json::to_vec(&(rest, bin, over)),
         };
         Sha256::of(&bytes.unwrap_or_default())
     }

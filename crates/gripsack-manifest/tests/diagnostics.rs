@@ -690,11 +690,11 @@ fn hook_inputs_surface() {
         Code::File(FileCode::WrongType),
         "1",
     );
-    // Invalid `{ env }` name (including `PATH`) -> `E0105`; unbound `{ env }` -> `E0132`.
+    // Invalid `{ env }` name -> `E0105`; unbound `{ env }` -> `E0132`.
     refused(
-        "[hooks]\nh = { run = \"h.sh\", inputs = [{ env = \"PATH\" }] }\n",
+        "[hooks]\nh = { run = \"h.sh\", inputs = [{ env = \"1X\" }] }\n",
         Code::File(FileCode::InvalidName),
-        "\"PATH\"",
+        "\"1X\"",
     );
     refused(
         "[hooks]\nh = { run = \"h.sh\", inputs = [{ env = \"MISSING_VAR\" }] }\n",

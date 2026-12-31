@@ -359,8 +359,8 @@ input = "intent:extended-variable"
 output = "process:extended-variable"
 plane = "H"
 effect = "exec"
-status = "planned_m2"
-issue = "#942"
+status = "shipped"
+evidence = "ENV-18"
 
 [[tool]]
 id = "apply.portable-link"
@@ -369,8 +369,8 @@ input = "intent:portable-link"
 output = "home:portable-link"
 plane = "H"
 effect = "write"
-status = "planned_m2"
-issue = "#942"
+status = "shipped"
+evidence = "DEP-60"
 
 [[tool]]
 id = "lock.two-versions"

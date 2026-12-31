@@ -6,69 +6,62 @@
 use super::super::DeployError;
 use super::plan::Roots;
 use crate::port::FsRead;
-use gripsack_manifest::model::{EnvPart, EnvValue};
+use crate::session::{self, ResolvedVar};
+use gripsack_manifest::model::{EnvAtom, EnvExpr, ValueAtom};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// `(name, value, whether the value is under `$HOME`)`.
 type Var = (String, String, bool);
 
-/// `(tool name, tool root)`.
-type ToolLinks = Vec<(String, PathBuf)>;
+/// The variables of a generation and what serves them.
+#[derive(Default)]
+pub(super) struct Vars {
+    /// Those with a value of their own.
+    pub plain: Vec<Var>,
+    /// Those the caller's value is a part of, or that are taken away.
+    pub over: Vec<(String, ResolvedVar)>,
+    /// The links `generations/N/tools/` needs: `(tool name, tool root)`.
+    pub tool_links: Vec<(String, PathBuf)>,
+}
 
-/// Every variable resolved, and the links `generations/N/tools/` needs.
-pub(super) fn vars_of<F: FsRead>(
-    fs: &F,
-    roots: &Roots<'_>,
-) -> Result<(Vec<Var>, ToolLinks), DeployError> {
+/// Every variable resolved.
+pub(super) fn vars_of<F: FsRead>(fs: &F, roots: &Roots<'_>) -> Result<Vars, DeployError> {
     let Roots { plan, home, .. } = *roots;
-    let mut tool_links_map: BTreeMap<String, PathBuf> = BTreeMap::new();
-    let mut resolved_vars: Vec<Var> = Vec::with_capacity(plan.vars.len());
+    let mut links: BTreeMap<String, PathBuf> = BTreeMap::new();
+    let mut vars = Vars::default();
     for (name, value) in plan.vars.iter() {
         let var = name.to_string();
-        match value {
-            EnvValue::Literal(text) => resolved_vars.push((var, text.clone(), false)),
-            EnvValue::UnderHome(rest) => resolved_vars.push((var, rest.clone(), true)),
-            EnvValue::Tool { tool, path } => {
-                let full = through_current(
+        if let EnvExpr::Value(EnvAtom::Value(ValueAtom::Home(rest))) = value {
+            vars.plain.push((var, rest.clone(), true));
+            continue;
+        }
+        let resolved = session::resolve(
+            value,
+            |at| {
+                through_current(
                     fs,
                     roots,
                     &var,
-                    &tool.value,
-                    path.as_ref(),
-                    &mut tool_links_map,
-                )?;
-                resolved_vars.push((var, full, false));
-            }
-            EnvValue::List(parts) => {
-                let mut joined = Vec::with_capacity(parts.len());
-                for part in parts {
-                    let member = match part {
-                        EnvPart::Literal(text) => text.clone(),
-                        EnvPart::UnderHome(rest) => home.join(rest).to_string_lossy().into_owned(),
-                        EnvPart::Tool { tool, path } => through_current(
-                            fs,
-                            roots,
-                            &var,
-                            &tool.value,
-                            path.as_ref(),
-                            &mut tool_links_map,
-                        )?,
-                    };
-                    if member.contains(':') {
-                        return Err(DeployError::EnvValue {
-                            var,
-                            why: format!("resolved list member `{member}` contains `:`"),
-                        });
-                    }
-                    joined.push(member);
-                }
-                resolved_vars.push((var, joined.join(":"), false));
-            }
+                    &at.tool.value,
+                    at.path.as_ref(),
+                    &mut links,
+                )
+            },
+            |why| DeployError::EnvValue {
+                var: var.clone(),
+                why,
+            },
+        )?;
+        if resolved.depends_on_the_caller() {
+            vars.over.push((var, resolved));
+        } else if let Some(text) = resolved.evaluate(Some(home), None) {
+            vars.plain
+                .push((var, text.to_string_lossy().into_owned(), false));
         }
     }
-    let tool_links: Vec<(String, PathBuf)> = tool_links_map.into_iter().collect();
-    Ok((resolved_vars, tool_links))
+    vars.tool_links = links.into_iter().collect();
+    Ok(vars)
 }
 
 /// The path of a tool reference through `current/tools/NAME`, noting the link

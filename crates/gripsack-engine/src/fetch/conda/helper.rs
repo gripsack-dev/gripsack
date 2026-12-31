@@ -129,6 +129,7 @@ impl<'a, S: Spawn + ?Sized> Helper<'a, S> {
             program: self.program.clone(),
             args: Vec::new(),
             env: self.env.clone(),
+            unset: Vec::new(),
             dir: dir.to_owned(),
             input: protocol::encode_request(request).map_err(HelperError::Request)?,
         };

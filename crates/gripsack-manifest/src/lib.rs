@@ -16,6 +16,7 @@ pub mod names;
 pub mod resolve;
 pub mod spec;
 pub mod syntax;
+mod value;
 
 use diag::{FileId, Report};
 use model::Manifest;

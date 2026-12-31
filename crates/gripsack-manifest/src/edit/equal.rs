@@ -3,10 +3,7 @@
 //! Span-insensitive equality of two models.
 
 use crate::diag::Spanned;
-use crate::model::{
-    EnvPart, EnvValue, Environment, FileRule, HookValue, InputSelector, Manifest, Map, Removals,
-    Tool,
-};
+use crate::model::{EnvExpr, Environment, FileRule, InputSelector, Manifest, Map, Removals, Tool};
 use crate::names::ToolName;
 use std::collections::BTreeMap;
 
@@ -31,46 +28,6 @@ fn spanned_opt_eq<T: PartialEq>(a: Option<&Spanned<T>>, b: Option<&Spanned<T>>) 
 
 fn spanned_vec_eq<T: PartialEq>(a: &[Spanned<T>], b: &[Spanned<T>]) -> bool {
     a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.value == y.value)
-}
-
-fn env_value_eq(a: &EnvValue, b: &EnvValue) -> bool {
-    match (a, b) {
-        (EnvValue::Literal(x), EnvValue::Literal(y)) => x == y,
-        (EnvValue::UnderHome(x), EnvValue::UnderHome(y)) => x == y,
-        (EnvValue::Tool { tool: t1, path: p1 }, EnvValue::Tool { tool: t2, path: p2 }) => {
-            t1.value == t2.value && p1 == p2
-        }
-        (EnvValue::List(l1), EnvValue::List(l2)) => {
-            l1.len() == l2.len()
-                && l1.iter().zip(l2.iter()).all(|(x, y)| match (x, y) {
-                    (EnvPart::Literal(a), EnvPart::Literal(b)) => a == b,
-                    (EnvPart::UnderHome(a), EnvPart::UnderHome(b)) => a == b,
-                    (
-                        EnvPart::Tool { tool: t1, path: p1 },
-                        EnvPart::Tool { tool: t2, path: p2 },
-                    ) => t1.value == t2.value && p1 == p2,
-                    (EnvPart::Literal(_), EnvPart::UnderHome(_) | EnvPart::Tool { .. })
-                    | (EnvPart::UnderHome(_), EnvPart::Literal(_) | EnvPart::Tool { .. })
-                    | (EnvPart::Tool { .. }, EnvPart::Literal(_) | EnvPart::UnderHome(_)) => false,
-                })
-        }
-        (
-            EnvValue::Literal(_),
-            EnvValue::UnderHome(_) | EnvValue::Tool { .. } | EnvValue::List(_),
-        )
-        | (
-            EnvValue::UnderHome(_),
-            EnvValue::Literal(_) | EnvValue::Tool { .. } | EnvValue::List(_),
-        )
-        | (
-            EnvValue::Tool { .. },
-            EnvValue::Literal(_) | EnvValue::UnderHome(_) | EnvValue::List(_),
-        )
-        | (
-            EnvValue::List(_),
-            EnvValue::Literal(_) | EnvValue::UnderHome(_) | EnvValue::Tool { .. },
-        ) => false,
-    }
 }
 
 fn file_rule_eq(a: &FileRule, b: &FileRule) -> bool {
@@ -158,18 +115,10 @@ fn hook_eq(a: &crate::model::Hook, b: &crate::model::Hook) -> bool {
     if a.run != b.run || a.env.len() != b.env.len() || a.inputs.len() != b.inputs.len() {
         return false;
     }
-    let env_ok = a.env.iter().all(|(k, v)| {
-        b.env.get(k).is_some_and(|w| match (&v.value, &w.value) {
-            (HookValue::Literal(x), HookValue::Literal(y)) => env_value_eq(x, y),
-            (HookValue::Tool { tool: t1, path: p1 }, HookValue::Tool { tool: t2, path: p2 }) => {
-                t1.value == t2.value && p1 == p2
-            }
-            (HookValue::Destination(d1), HookValue::Destination(d2)) => d1.value == d2.value,
-            (HookValue::Literal(_), HookValue::Tool { .. } | HookValue::Destination(_))
-            | (HookValue::Tool { .. }, HookValue::Literal(_) | HookValue::Destination(_))
-            | (HookValue::Destination(_), HookValue::Literal(_) | HookValue::Tool { .. }) => false,
-        })
-    });
+    let env_ok = a
+        .env
+        .iter()
+        .all(|(k, v)| b.env.get(k).is_some_and(|w| v.value.same(&w.value)));
     let inputs_ok = a
         .inputs
         .iter()
@@ -236,7 +185,7 @@ fn map_eq_by<K: Ord, V>(
 pub(super) fn env_non_tools_eq(a: &Environment, b: &Environment) -> bool {
     spanned_vec_eq(&a.extends, &b.extends)
         && spanned_opt_eq(a.glibc.as_ref(), b.glibc.as_ref())
-        && map_eq_by(&a.env, &b.env, env_value_eq)
+        && map_eq_by(&a.env, &b.env, EnvExpr::same)
         && map_eq_by(&a.files, &b.files, file_rule_eq)
         && map_eq_by(&a.hooks, &b.hooks, hook_eq)
         && map_eq_by(&a.mirrors, &b.mirrors, |x, y| x == y)
@@ -260,7 +209,7 @@ pub(super) fn non_tool_fields_match(a: &Manifest, b: &Manifest) -> bool {
         && a.tool_paths() == b.tool_paths()
         && spanned_opt_eq(a.defaults().libc.as_ref(), b.defaults().libc.as_ref())
         && spanned_opt_eq(a.defaults().glibc.as_ref(), b.defaults().glibc.as_ref())
-        && map_eq_by(a.env(), b.env(), env_value_eq)
+        && map_eq_by(a.env(), b.env(), EnvExpr::same)
         && map_eq_by(a.files(), b.files(), file_rule_eq)
         && spanned_vec_eq(a.files_exclude(), b.files_exclude())
         && map_eq_by(a.mirrors(), b.mirrors(), |x, y| x == y)

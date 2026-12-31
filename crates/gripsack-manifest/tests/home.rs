@@ -498,13 +498,13 @@ fn path_globs() {
     }
 }
 
-/// `{ symlink = "/PATH" }` (#613): an absolute normalized path, kept as
-/// written; every other spelling is `E0106`, and it takes no other key.
+/// `{ symlink = "/PATH" }` (#613): a normalized path from `/` or `~/`, kept
+/// as written; every other spelling is `E0106`, and it takes no other key.
 // claim: MAN-11
 #[test]
-fn an_external_link_names_one_absolute_path() {
+fn an_external_link_names_one_path() {
     let m = must_read(
-        "[files]\n\"~/.local/bin/clangd\" = { symlink = \"/opt/corp/bin/clangd\" }\n\"/etc/x\" = { symlink = \"/srv/other checkout/run.sh\" }\n",
+        "[files]\n\"~/.local/bin/clangd\" = { symlink = \"/opt/corp/bin/clangd\" }\n\"/etc/x\" = { symlink = \"/srv/other checkout/run.sh\" }\n\"~/z\" = { symlink = \"~/src/z/run\" }\n",
     );
     let lock = {
         let text = "version = 1\n";
@@ -525,13 +525,24 @@ fn an_external_link_names_one_absolute_path() {
                 Mode::Link,
                 "symlink:/opt/corp/bin/clangd".to_owned()
             ),
+            (
+                "~/z".to_owned(),
+                Mode::Link,
+                "symlink:~/src/z/run".to_owned()
+            ),
         ]
     );
     // Not in what the engine lists: the target is never read.
     assert!(gripsack_manifest::home::wanted(&m).trees.is_empty());
     for target in [
         "relative/path",
-        "~/bin/tool",
+        "~",
+        "~/",
+        "~/bin/",
+        "~/a/../b",
+        "~/a~",
+        "~user/bin/tool",
+        "/opt/~/tool",
         "/opt/$VERSION/tool",
         "/opt/*/tool",
         "/opt/tool?",
@@ -565,8 +576,8 @@ fn an_external_link_names_one_absolute_path() {
 // claim: MAN-14
 #[test]
 fn hook_inputs_and_schedule() {
-    use gripsack_manifest::home::{HookVar, ResolvedHookInput};
-    use gripsack_manifest::model::EnvValue;
+    use gripsack_manifest::home::ResolvedHookInput;
+    use gripsack_manifest::model::{EnvAtom, EnvExpr, ValueAtom};
     use gripsack_manifest::names::{Destination, HookName, VarName};
 
     let text = r#"
@@ -629,7 +640,9 @@ editor = {
     let editor = &plan.hooks[0];
     assert!(editor.inputs.contains(&ResolvedHookInput::Variable {
         name: VarName::new("EDITOR").unwrap(),
-        value: Some(HookVar::Literal(EnvValue::Literal("hx".to_owned()))),
+        value: Some(EnvExpr::Value(EnvAtom::Value(ValueAtom::Literal(
+            "hx".to_owned()
+        )))),
     }));
     assert!(editor.inputs.contains(&ResolvedHookInput::Variable {
         name: VarName::new("WORK_ONLY").unwrap(),
@@ -640,14 +653,21 @@ editor = {
     let merge = &plan.hooks[1];
     assert_eq!(
         merge.env,
-        vec![(
-            VarName::new("BASE").unwrap(),
-            HookVar::Destination(Destination::new("~/.config/app/base.json").unwrap())
-        )]
+        vec![(VarName::new("BASE").unwrap(), merge.env[0].1.clone())]
     );
+    let base = Destination::new("~/.config/app/base.json").unwrap();
+    assert!(matches!(
+        &merge.env[0].1,
+        EnvExpr::Value(EnvAtom::Destination(dest)) if dest.value == base
+    ));
     assert!(merge.inputs.contains(&ResolvedHookInput::Destination(
         Destination::new("~/.config/app/base.json").unwrap()
     )));
+    let base = Destination::new("~/.config/app/base.json").unwrap();
+    assert!(matches!(
+        &merge.env[0].1,
+        EnvExpr::Value(EnvAtom::Destination(dest)) if dest.value == base
+    ));
     assert!(merge.inputs.contains(&ResolvedHookInput::Destination(
         Destination::new("~/.config/app/extra.json").unwrap()
     )));

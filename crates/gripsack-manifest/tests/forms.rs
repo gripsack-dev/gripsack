@@ -6,7 +6,7 @@
 mod support;
 
 use gripsack_manifest::diag::{Code, DeclarationCode, FileCode, LockCode, Sources};
-use gripsack_manifest::model::{Bin, LaunchArg, Source, Tool};
+use gripsack_manifest::model::{Bin, LaunchArg, LaunchProgram, Source, Tool, ValueAtom};
 use gripsack_manifest::names::ToolName;
 use gripsack_manifest::spec::{SpecDigest, digest};
 use support::{Rng, must_read};
@@ -288,10 +288,19 @@ python = { conda = "python", bin = [
     );
     assert_eq!(run.program.path.as_str(), "bin/node");
     assert_eq!(run.args.len(), 3);
-    assert_eq!(run.args[0], LaunchArg::Literal("--flag".to_owned()));
+    assert_eq!(
+        run.args[0],
+        LaunchArg {
+            prefix: None,
+            value: ValueAtom::Literal("--flag".to_owned())
+        }
+    );
     // Empty prefix canonicalizes to None.
     match &run.args[2] {
-        LaunchArg::Path { tool, path, prefix } => {
+        LaunchArg {
+            prefix,
+            value: ValueAtom::Tool(LaunchProgram { tool, path }),
+        } => {
             assert_eq!(tool.as_ref().map(|t| t.as_str()), Some("runtime"));
             assert_eq!(path.as_str(), "share/data");
             assert_eq!(*prefix, None);
@@ -312,14 +321,20 @@ python = { conda = "python", bin = [
     assert_eq!(run.program.tool, None);
     assert_eq!(run.program.path.as_str(), "bin/python3");
     match &run.args[2] {
-        LaunchArg::Home { path, prefix } => {
+        LaunchArg {
+            prefix,
+            value: ValueAtom::Home(path),
+        } => {
             assert_eq!(path.as_str(), ".cache/grip-py");
             assert_eq!(prefix.as_deref(), Some("pycache_prefix="));
         }
         other => panic!("expected Home arg, got {other:?}"),
     }
     match &run.args[3] {
-        LaunchArg::Home { path, prefix } => {
+        LaunchArg {
+            prefix,
+            value: ValueAtom::Home(path),
+        } => {
             assert_eq!(path.as_str(), ".config/py");
             assert_eq!(*prefix, None);
         }
@@ -555,7 +570,7 @@ inter = { path = "fonts", bin = [] }
 // claim: MAN-19
 #[test]
 fn env_tool_values() {
-    use gripsack_manifest::model::{EnvPart, EnvValue};
+    use gripsack_manifest::model::{EnvAtom, EnvExpr, ToolEntry};
     use gripsack_manifest::names::VarName;
 
     let manifest = must_read(
@@ -586,20 +601,26 @@ PREFIXES = [{ tool = "fmt" }, { tool = "asio" }]
     };
     assert!(matches!(
         get("JAVA_HOME"),
-        EnvValue::Tool { tool, path: None } if tool.value.as_str() == "jdk"
+        EnvExpr::Value(EnvAtom::Value(ValueAtom::Tool(ToolEntry { tool, path: None }))) if tool.value.as_str() == "jdk"
     ));
     assert!(matches!(
         get("JDK_LIB"),
-        EnvValue::Tool { tool, path: Some(p) } if tool.value.as_str() == "jdk" && p.as_str() == "lib/python3.*"
+        EnvExpr::Value(EnvAtom::Value(ValueAtom::Tool(ToolEntry { tool, path: Some(p) }))) if tool.value.as_str() == "jdk" && p.as_str() == "lib/python3.*"
     ));
     match get("CMAKE_PREFIX_PATH") {
-        EnvValue::List(parts) => {
+        EnvExpr::List(parts) => {
             assert_eq!(parts.len(), 3);
             assert!(
-                matches!(&parts[0], EnvPart::Tool { tool, .. } if tool.value.as_str() == "fmt")
+                matches!(&parts[0], EnvAtom::Value(ValueAtom::Tool(ToolEntry { tool, .. })) if tool.value.as_str() == "fmt")
             );
-            assert_eq!(parts[1], EnvPart::UnderHome("local".to_owned()));
-            assert_eq!(parts[2], EnvPart::Literal("/opt/extra".to_owned()));
+            assert_eq!(
+                parts[1],
+                EnvAtom::Value(ValueAtom::Home("local".to_owned()))
+            );
+            assert_eq!(
+                parts[2],
+                EnvAtom::Value(ValueAtom::Literal("/opt/extra".to_owned()))
+            );
         }
         other => panic!("expected list, got {other:?}"),
     }
@@ -637,7 +658,7 @@ PREFIXES = [{ tool = "fmt" }, { tool = "asio" }]
             "[tools]\nfmt = \"path:fmt\"\n[env]\nP = { tool = \"fmt\", extra = 1 }\n",
             Code::File(FileCode::UnknownKey),
         ),
-        // `PATH` refused in table and list forms too
+        // `PATH` is never replaced, in table and list forms too
         (
             "[tools]\nfmt = \"path:fmt\"\n[env]\nPATH = { tool = \"fmt\" }\n",
             Code::Declaration(DeclarationCode::PathInEnv),
@@ -652,6 +673,102 @@ PREFIXES = [{ tool = "fmt" }, { tool = "asio" }]
         assert!(
             report.diagnostics().iter().any(|d| d.code == *expected),
             "expected {expected:?} for:\n{input}\ngot: {report:?}"
+        );
+    }
+}
+
+/// Every form a variable has, and that an environment and a hook read them
+/// alike.
+// claim: MAN-20
+#[test]
+fn one_grammar_of_values() {
+    use gripsack_manifest::model::{EnvAtom, EnvExpr, ToolEntry};
+    use gripsack_manifest::names::{HookName, VarName};
+
+    let text = |text: &str| EnvAtom::Value(ValueAtom::Literal(text.to_owned()));
+    let home = |rest: &str| EnvAtom::Value(ValueAtom::Home(rest.to_owned()));
+    let cases: Vec<(&str, EnvExpr)> = vec![
+        ("\"x:y\"", EnvExpr::Value(text("x:y"))),
+        ("\"~/x\"", EnvExpr::Value(home("x"))),
+        ("{ home = \"x\" }", EnvExpr::Value(home("x"))),
+        ("{ set = \"x\" }", EnvExpr::Value(text("x"))),
+        (
+            "{ set = [\"x\", \"~/y\"] }",
+            EnvExpr::List(vec![text("x"), home("y")]),
+        ),
+        ("{ caller = true }", EnvExpr::Value(EnvAtom::Caller)),
+        (
+            "[\"x\", { caller = true }]",
+            EnvExpr::List(vec![text("x"), EnvAtom::Caller]),
+        ),
+        (
+            "{ prepend = [\"~/a\"], append = [\"b\", { home = \"c\" }] }",
+            EnvExpr::Extend {
+                prepend: vec![home("a")],
+                append: vec![text("b"), home("c")],
+            },
+        ),
+        (
+            "{ append = [\"b\"] }",
+            EnvExpr::Extend {
+                prepend: Vec::new(),
+                append: vec![text("b")],
+            },
+        ),
+        ("{ unset = true }", EnvExpr::Unset),
+    ];
+    let name = VarName::new("A").unwrap();
+    let hook = HookName::new("h").unwrap();
+    for (value, expected) in &cases {
+        let m = must_read(&format!(
+            "[env]\nA = {value}\n[hooks]\nh = {{ run = \"h.sh\", env = {{ A = {value} }} }}\n"
+        ));
+        assert_eq!(m.env().get(&name).unwrap().value, *expected, "{value}");
+        let own = &m.hooks().get(&hook).unwrap().value.env;
+        assert_eq!(own.get(&name).unwrap().value, *expected, "{value}");
+    }
+
+    // A tool is one in every place, and unknown in every place.
+    let m = must_read(
+        "[tools]\nt = \"path:t\"\n[env]\nA = { prepend = [{ tool = \"t\", path = \"man\" }] }\n",
+    );
+    let tools: Vec<&ToolEntry> = m.env().get(&name).unwrap().value.tools().collect();
+    assert_eq!(tools.len(), 1);
+    assert_eq!(tools[0].path.as_ref().unwrap().as_str(), "man");
+
+    let wrong = Code::File(FileCode::WrongType);
+    for (value, code) in [
+        ("{ prepend = [] }", wrong),
+        ("{ prepend = \"x\" }", wrong),
+        ("{ prepend = [{ caller = true }] }", wrong),
+        ("[{ caller = true }, \"x\", { caller = true }]", wrong),
+        ("{ unset = false }", wrong),
+        ("{ caller = false }", wrong),
+        ("{ set = { set = \"x\" } }", wrong),
+        ("{ tool = \"t\", home = \"x\" }", wrong),
+        ("{ dest = \"~/x\" }", wrong),
+        ("{}", wrong),
+        (
+            "{ prepend = [\"x\"], set = \"y\" }",
+            Code::File(FileCode::UnknownKey),
+        ),
+        (
+            "{ unset = true, append = [\"x\"] }",
+            Code::File(FileCode::UnknownKey),
+        ),
+        ("{ home = \"/x\" }", Code::File(FileCode::InvalidPath)),
+        (
+            "{ append = [{ tool = \"ghost\" }] }",
+            Code::Declaration(DeclarationCode::UnknownTool),
+        ),
+    ] {
+        let text = format!("[tools]\nt = \"path:t\"\n[env]\nA = {value}\n");
+        let mut sources = gripsack_manifest::diag::Sources::new();
+        let file = sources.add("gripsack.toml", &text);
+        let report = gripsack_manifest::read(file, &text).expect_err(value);
+        assert!(
+            report.diagnostics().iter().any(|d| d.code == code),
+            "{value}: {report:?}"
         );
     }
 }

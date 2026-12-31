@@ -207,8 +207,7 @@ mod tree;
 pub use listing::{Leaf, Wanted, WholeSource, WorkspaceListing, wanted};
 pub use pattern::{is_excluded, matches};
 pub use plan::{
-    Content, DestinationPlan, HomePlan, HookPlan, HookVar, Interpreter, Mode, ResolvedHookInput,
-    ToolPath,
+    Content, DestinationPlan, HomePlan, HookPlan, Interpreter, Mode, ResolvedHookInput, ToolPath,
 };
 pub use removed::unused_removals;
 

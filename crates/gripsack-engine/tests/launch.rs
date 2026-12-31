@@ -1037,3 +1037,47 @@ fn project_tool_view_lifecycle_and_conflict() {
         Path::new(STATE).join("store").join(tree_v2.to_string())
     );
 }
+
+/// `prepend` and `append` lie around the caller's value, the environment's
+/// commands stay first in `PATH`, and what is unset is taken from `exec`.
+// claim: ENV-18
+#[test]
+fn a_variable_extends_the_callers() {
+    use gripsack_engine::session::{ResolvedPart, ResolvedVar};
+
+    let world = World::new();
+    let mut cpp = prepared(&world, Some("cpp"));
+    let bin = format!("{STATE}/envs/{}/bin", cpp.digest);
+    let literal = |text: &str| ResolvedPart::Literal(text.to_owned());
+    let around = |before: ResolvedPart, after: ResolvedPart| {
+        ResolvedVar::Parts(vec![before, ResolvedPart::Caller, after])
+    };
+    cpp.vars = vec![
+        ("LESS".to_owned(), ResolvedVar::Unset),
+        ("MANPATH".to_owned(), around(literal("/a"), literal("/z"))),
+        ("NOTHING".to_owned(), around(literal("/a"), literal("/z"))),
+        (
+            "PATH".to_owned(),
+            around(
+                ResolvedPart::UnderHome("bin".to_owned()),
+                literal("/opt/bin"),
+            ),
+        ),
+    ];
+    let caller = host(&[
+        ("HOME", "/home/u"),
+        ("PATH", "/usr/bin:/bin"),
+        ("MANPATH", "/man:"),
+        ("NOTHING", ""),
+        ("LESS", "-R"),
+    ]);
+    let plan = launch_plan(&cpp, tool(&[]), &project(), &caller);
+    assert_eq!(seen(&plan, "MANPATH"), Some("/a:/man::/z"));
+    assert_eq!(seen(&plan, "NOTHING"), Some("/a:/z"));
+    assert_eq!(
+        seen(&plan, "PATH"),
+        Some(format!("{bin}:/home/u/bin:/usr/bin:/bin:/opt/bin").as_str())
+    );
+    assert_eq!(seen(&plan, "LESS"), None);
+    assert_eq!(plan.unset, ["LESS"]);
+}

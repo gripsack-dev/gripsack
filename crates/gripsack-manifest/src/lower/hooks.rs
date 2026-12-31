@@ -3,10 +3,11 @@
 //! `[hooks]` and `[environments.NAME.hooks]`: `name = "script"`, or
 //! `{ run = "script", env = { … }, inputs = […] }`.
 
-use super::{Lower, env, files, invalid};
+use super::value::{self, Of};
+use super::{Lower, files, invalid};
 use crate::diag::{Code, Diagnostic, FileCode, Spanned};
-use crate::model::{Hook, HookValue, InputSelector, Map};
-use crate::names::{Destination, Glob, HookName, RelPath, VarName};
+use crate::model::{Hook, InputSelector, Map};
+use crate::names::{Glob, HookName, RelPath};
 use crate::syntax::{Node, Table, Value};
 
 pub(super) fn lower(l: &mut Lower, table: Table, place: &str) -> Map<HookName, Spanned<Hook>> {
@@ -76,34 +77,11 @@ fn long(l: &mut Lower, mut table: Table, hook: &str, place: &str) -> Option<Hook
         &format!("the hook `{hook}`"),
         "`run`, `env` and `inputs`",
     );
-    let mut map = Map::new();
-    if let Some(variables) = variables.and_then(|entry| l.table(entry.value, "`env`")) {
-        for entry in variables.into_entries() {
-            let span = entry.value.span;
-            let name = env::name(l, &entry.key, &format!("the hook `{hook}` of {place}"));
-            let value = match entry.value.value {
-                Value::String(text) => {
-                    env::value(l, Spanned::new(text, span)).map(HookValue::Literal)
-                }
-                Value::Table(table) => table_value(l, table, &entry.key.value),
-                Value::Integer(_)
-                | Value::Boolean(_)
-                | Value::Float
-                | Value::Datetime
-                | Value::Array(_) => {
-                    l.wrong_type(
-                        &entry.value,
-                        &format!("the variable `{}`", entry.key.value),
-                        "a string, a `{ tool = \"NAME\", path = \"…\" }` table, or a `{ dest = \"~/…\" }` table",
-                    );
-                    None
-                }
-            };
-            if let (Some(name), Some(value)) = (name, value) {
-                map.insert(name, Spanned::new(value, span));
-            }
-        }
-    }
+    let env = variables
+        .and_then(|entry| l.table(entry.value, "`env`"))
+        .map_or_else(Map::new, |table| {
+            value::variables(l, table, &format!("the hook `{hook}` of {place}"), Of::Hook)
+        });
     let Some(run) = run else {
         l.report(
             Diagnostic::new(
@@ -118,7 +96,7 @@ fn long(l: &mut Lower, mut table: Table, hook: &str, place: &str) -> Option<Hook
     let run = l.string(run.value, "`run`")?;
     Some(Hook {
         run: script(l, &run)?,
-        env: map,
+        env,
         inputs,
     })
 }
@@ -204,69 +182,22 @@ fn string_input(l: &mut Lower, text: &Spanned<String>) -> Option<InputSelector> 
 fn table_input(l: &mut Lower, mut table: Table) -> Option<InputSelector> {
     const FORMS: &str =
         "write a glob string, `{ env = \"NAME\" }`, `{ tool = \"NAME\" }` or `{ hook = \"NAME\" }`";
-    let mut kinds: Vec<_> = ["env", "tool", "hook"]
-        .iter()
-        .filter_map(|kind| Some((*kind, table.take(kind)?)))
-        .collect();
-    kinds.sort_by_key(|(_, entry)| entry.key.span);
-    let mut kinds = kinds.into_iter();
-    let (kind, entry) = match (kinds.next(), kinds.next()) {
-        (Some(one), None) => one,
-        (None, _) => {
-            l.report(
-                Diagnostic::new(
-                    Code::File(FileCode::WrongType),
-                    "an entry of `inputs` has none of `env`, `tool` and `hook`",
-                )
-                .at(table.span)
-                .help(FORMS),
-            );
-            return None;
-        }
-        (Some((first, _)), Some((second, extra))) => {
-            l.report(
-                Diagnostic::new(
-                    Code::File(FileCode::WrongType),
-                    format!("an entry of `inputs` has both `{first}` and `{second}`"),
-                )
-                .at(extra.key.span)
-                .help("each input selector names one source: keep one of the two"),
-            );
-            return None;
-        }
-    };
+    let (kind, entry) = value::one_of(
+        l,
+        &mut table,
+        "an entry of `inputs`",
+        &["env", "tool", "hook"],
+        FORMS,
+    )?;
     match kind {
         "env" => {
             l.unknown(table, "an `{ env }` input", "`env`");
             let text = l.string(entry.value, "`env`")?;
-            let var = VarName::new(&text.value)
-                .map_err(|why| {
-                    l.report(invalid(
-                        Code::File(FileCode::InvalidName),
-                        "variable name",
-                        &text,
-                        why,
-                    ))
-                })
-                .ok()?;
+            let var = value::name(l, &text)?;
             Some(InputSelector::Variable(var))
         }
         "tool" => {
-            let path = table
-                .take("path")
-                .and_then(|entry| l.string(entry.value, "`path`"))
-                .and_then(|text| {
-                    Glob::path(&text.value)
-                        .map_err(|why| {
-                            l.report(invalid(
-                                Code::File(FileCode::InvalidGlob),
-                                "glob",
-                                &text,
-                                why,
-                            ))
-                        })
-                        .ok()
-                });
+            let path = value::tree_path(l, &mut table);
             l.unknown(table, "a `{ tool }` input", "`tool` and `path`");
             let text = l.string(entry.value, "`tool`")?;
             Some(InputSelector::Tool {
@@ -290,78 +221,5 @@ fn table_input(l: &mut Lower, mut table: Table) -> Option<InputSelector> {
             Some(InputSelector::Hook(hook))
         }
         _ => None,
-    }
-}
-
-/// `{ tool = "NAME", path = "…" }` or `{ dest = "~/…" | "/…" }` as a hook variable.
-fn table_value(l: &mut Lower, mut table: Table, variable: &str) -> Option<HookValue> {
-    let span = table.span;
-    let tool = table.take("tool");
-    let dest = table.take("dest");
-    match (tool, dest) {
-        (Some(_), Some(extra)) => {
-            l.report(
-                Diagnostic::new(
-                    Code::File(FileCode::WrongType),
-                    format!("the variable `{variable}` has both `tool` and `dest`"),
-                )
-                .at(extra.key.span)
-                .help("keep one of `tool` or `dest`"),
-            );
-            None
-        }
-        (Some(tool), None) => {
-            let path = table
-                .take("path")
-                .and_then(|entry| l.string(entry.value, "`path`"))
-                .and_then(|text| {
-                    Glob::path(&text.value)
-                        .map_err(|why| {
-                            l.report(invalid(
-                                Code::File(FileCode::InvalidGlob),
-                                "glob",
-                                &text,
-                                why,
-                            ))
-                        })
-                        .ok()
-                });
-            l.unknown(
-                table,
-                &format!("the variable `{variable}`"),
-                "`tool` and `path`",
-            );
-            let text = l.string(tool.value, "`tool`")?;
-            Some(HookValue::Tool {
-                tool: files::tool(l, &text)?,
-                path,
-            })
-        }
-        (None, Some(dest)) => {
-            l.unknown(table, &format!("the variable `{variable}`"), "`dest`");
-            let text = l.string(dest.value, "`dest`")?;
-            let destination = Destination::new(&text.value)
-                .map_err(|why| {
-                    l.report(
-                        invalid(Code::File(FileCode::InvalidPath), "destination", &text, why)
-                            .help("write a deployed destination as `\"~/PATH\"` or `\"/PATH\"`"),
-                    )
-                })
-                .ok()?;
-            Some(HookValue::Destination(Spanned::new(destination, text.span)))
-        }
-        (None, None) => {
-            l.report(
-                Diagnostic::new(
-                    Code::File(FileCode::WrongType),
-                    format!("the variable `{variable}` names neither `tool` nor `dest`"),
-                )
-                .at(span)
-                .help(
-                    "write a string, `{ tool = \"NAME\", path = \"…\" }`, or `{ dest = \"~/…\" }`",
-                ),
-            );
-            None
-        }
     }
 }

@@ -8,6 +8,7 @@ use super::present::described;
 use super::{FILE, MANIFEST, PRIVATE, SHARED};
 use crate::fs_exec::{self, Slots};
 use crate::port::{Fs, Name, Permissions};
+use crate::session::{ResolvedPart, ResolvedVar};
 use crate::state::home::State;
 use crate::store::object;
 use gripsack_kernel::fs_plan;
@@ -195,20 +196,20 @@ fn command_view<F: Fs>(
 /// `session/`: the files a shell sources, synced in batches.
 fn session_dir<F: Fs>(fs: &F, root: &F::Dir, generation: &Generation) -> io::Result<F::Dir> {
     let session = building(fs, root, &named("session")?, PRIVATE)?;
-    let vars: Vec<(String, crate::session::ResolvedVar)> = generation
+    let mut vars: Vec<(String, ResolvedVar)> = generation
         .vars
         .iter()
         .map(|(name, value, under)| {
-            (
-                name.clone(),
-                if *under {
-                    crate::session::ResolvedVar::UnderHome(value.clone())
-                } else {
-                    crate::session::ResolvedVar::Literal(value.clone())
-                },
-            )
+            let part = if *under {
+                ResolvedPart::UnderHome(value.clone())
+            } else {
+                ResolvedPart::Literal(value.clone())
+            };
+            (name.clone(), ResolvedVar::Parts(vec![part]))
         })
+        .chain(generation.over.iter().cloned())
         .collect();
+    vars.sort_by(|a, b| a.0.cmp(&b.0));
     let file_batch = if fs.sync_batch_limit() <= 2 {
         1
     } else {

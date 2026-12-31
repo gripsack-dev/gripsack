@@ -8,7 +8,7 @@ mod support;
 
 use gripsack_manifest::diag::{Code, Diagnostic, LockCode, Sources, WorkspaceCode};
 use gripsack_manifest::lock::{self, Lock};
-use gripsack_manifest::model::{EnvValue, Manifest};
+use gripsack_manifest::model::{EnvAtom, EnvExpr, Manifest, ValueAtom};
 use gripsack_manifest::names::{CommandName, EnvName, ToolName, VarName};
 use gripsack_manifest::resolve::{HostFacts, ResolvedEnv, resolve};
 use gripsack_manifest::spec;
@@ -107,19 +107,23 @@ fn a_named_environment_is_the_default_and_its_own() {
     assert_eq!(names, ["gcc", "jq", "ripgrep"]);
 
     // The later layer's value wins; `~/` is kept for the launch to expand.
+    let literal = |text: &str| {
+        Some(EnvExpr::Value(EnvAtom::Value(ValueAtom::Literal(
+            text.to_owned(),
+        ))))
+    };
     let var = |resolved: &ResolvedEnv, name: &str| {
         resolved.vars.get(&VarName::new(name).unwrap()).cloned()
     };
-    assert_eq!(
-        var(&default, "EDITOR"),
-        Some(EnvValue::Literal("nvim".into()))
-    );
-    assert_eq!(var(&cpp, "EDITOR"), Some(EnvValue::Literal("hx".into())));
-    assert_eq!(var(&cpp, "CC"), Some(EnvValue::Literal("gcc".into())));
+    assert_eq!(var(&default, "EDITOR"), literal("nvim"));
+    assert_eq!(var(&cpp, "EDITOR"), literal("hx"));
+    assert_eq!(var(&cpp, "CC"), literal("gcc"));
     assert_eq!(var(&default, "CC"), None);
     assert_eq!(
         var(&cpp, "CACHE"),
-        Some(EnvValue::UnderHome(".cache/tools".into()))
+        Some(EnvExpr::Value(EnvAtom::Value(ValueAtom::Home(
+            ".cache/tools".into()
+        ))))
     );
 }
 
@@ -457,6 +461,36 @@ extends = ["common"]
                 "the glibc of `space`, which contains `fmt`"
             );
         }
+    }
+}
+
+// #942: an environment's name on disk separates what gives another value and
+// joins two spellings of one.
+#[test]
+fn the_digest_follows_the_meaning_of_a_variable() {
+    let digest = |value: &str| {
+        let m = must_read(&format!("[env]\nMANPATH = {value}\n"));
+        resolve(&m, &lock_of(&[]), None, &host()).unwrap().digest
+    };
+    let different = [
+        r#""/a""#,
+        r#"{ prepend = ["/a"] }"#,
+        r#"{ append = ["/a"] }"#,
+        r#"{ prepend = ["/a", "/b"] }"#,
+        r#"{ prepend = ["/a"], append = ["/b"] }"#,
+        r#"{ unset = true }"#,
+        r#""~/a""#,
+    ]
+    .map(digest);
+    for (i, one) in different.iter().enumerate() {
+        assert!(!different[i + 1..].contains(one), "{i}");
+    }
+    for (one, other) in [
+        (r#"{ prepend = ["/a"] }"#, r#"["/a", { caller = true }]"#),
+        (r#""~/a""#, r#"{ home = "a" }"#),
+        (r#""/a""#, r#"{ set = "/a" }"#),
+    ] {
+        assert_eq!(digest(one), digest(other), "{one} and {other}");
     }
 }
 

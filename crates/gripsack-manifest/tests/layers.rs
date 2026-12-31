@@ -10,7 +10,7 @@ use gripsack_manifest::home::{
 };
 use gripsack_manifest::layers::{self, Selector, choose, order};
 use gripsack_manifest::lock::{self, Lock};
-use gripsack_manifest::model::EnvValue;
+use gripsack_manifest::model::{EnvAtom, EnvExpr, ValueAtom};
 use gripsack_manifest::names::{EnvName, RelPath};
 use support::{codes, must_read};
 
@@ -109,11 +109,12 @@ fn the_later_layer_wins_and_no_other_key_changes() {
         layers::variables(&manifest, name.map(env).as_ref())
             .into_iter()
             .map(|supplied| {
-                let EnvValue::Literal(text) = &supplied.value.value else {
+                let EnvExpr::Value(EnvAtom::Value(ValueAtom::Literal(text))) = &supplied.value
+                else {
                     panic!("{supplied:?}");
                 };
                 (
-                    supplied.key.to_string(),
+                    supplied.name.to_string(),
                     text.clone(),
                     supplied.layer.map(|layer| layer.to_string()),
                 )
@@ -649,7 +650,7 @@ fn a_layer_removes_what_earlier_layers_gave_and_a_later_one_gives_it_back() {
             .iter()
             .map(|supplied| {
                 let layer = supplied.layer.as_ref().map(ToString::to_string);
-                (supplied.key.to_string(), layer)
+                (supplied.name.to_string(), layer)
             })
             .collect()
     };
@@ -794,4 +795,96 @@ fn a_removal_says_true_and_nothing_else() {
         wrong("{ remove = true, github = \"a/rg\" }"),
         [Code::File(FileCode::UnknownKey)]
     );
+}
+
+/// Layers of one variable compose: each adds outside what the ones before it
+/// gave, and what sets, unsets or removes leaves nothing of them.
+// claim: MACH-20
+#[test]
+fn layers_of_a_variable_compose() {
+    let m = must_read(
+        r#"
+[env]
+MANPATH = { prepend = ["/base"] }
+PLAIN = "/a:/b"
+EMPTY = ""
+SPLIT = "~/a:/b"
+
+[environments.work.env]
+MANPATH = { prepend = ["/work"], append = ["/end"] }
+PLAIN = { append = ["/c"] }
+EMPTY = { prepend = ["/c"] }
+SPLIT = { prepend = ["/c"] }
+
+[environments.laptop]
+extends = ["work"]
+[environments.laptop.env]
+MANPATH = { prepend = ["/laptop"] }
+
+[environments.fixed.env]
+MANPATH = ["/only"]
+
+[environments.around]
+extends = ["fixed"]
+[environments.around.env]
+MANPATH = ["/x", { caller = true }, "/y"]
+
+[environments.gone]
+extends = ["laptop"]
+[environments.gone.env]
+MANPATH = { unset = true }
+
+[environments.back]
+extends = ["gone"]
+[environments.back.env]
+MANPATH = { append = ["/back"] }
+
+[environments.removed]
+extends = ["laptop"]
+[environments.removed.env]
+MANPATH = { remove = true }
+
+[environments.again]
+extends = ["removed"]
+[environments.again.env]
+MANPATH = { prepend = ["/again"] }
+"#,
+    );
+    let words = |atoms: &[EnvAtom]| -> Vec<String> {
+        atoms
+            .iter()
+            .map(|atom| match atom {
+                EnvAtom::Value(ValueAtom::Literal(text)) => text.clone(),
+                EnvAtom::Value(ValueAtom::Home(rest)) => format!("~/{rest}"),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    let of = |layer: &str, name: &str| -> Option<String> {
+        let found = layers::variables(&m, Some(&env(layer)))
+            .into_iter()
+            .find(|variable| variable.name.as_str() == name)?;
+        Some(match &found.value {
+            EnvExpr::Value(atom) => format!("value {}", words(std::slice::from_ref(atom))[0]),
+            EnvExpr::List(atoms) => format!("list {}", words(atoms).join(" ")),
+            EnvExpr::Extend { prepend, append } => {
+                format!("{} * {}", words(prepend).join(" "), words(append).join(" "))
+            }
+            EnvExpr::Unset => "unset".to_owned(),
+        })
+    };
+    let man = |layer: &str| of(layer, "MANPATH");
+    assert_eq!(man("work").as_deref(), Some("/work /base * /end"));
+    assert_eq!(man("laptop").as_deref(), Some("/laptop /work /base * /end"));
+    assert_eq!(man("fixed").as_deref(), Some("list /only"));
+    assert_eq!(man("around").as_deref(), Some("/x * /y"));
+    assert_eq!(man("gone").as_deref(), Some("unset"));
+    assert_eq!(man("back").as_deref(), Some("list /back"));
+    assert_eq!(man("removed"), None);
+    assert_eq!(man("again").as_deref(), Some("/again * "));
+    // A value written as one string is the list its colons make of it.
+    assert_eq!(of("work", "PLAIN").as_deref(), Some("list /a /b /c"));
+    assert_eq!(of("fixed", "PLAIN").as_deref(), Some("value /a:/b"));
+    assert_eq!(of("work", "EMPTY").as_deref(), Some("list /c"));
+    assert_eq!(of("work", "SPLIT").as_deref(), Some("list /c ~/a /b"));
 }

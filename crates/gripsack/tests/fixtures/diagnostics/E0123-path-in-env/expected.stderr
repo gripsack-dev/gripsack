@@ -1,26 +1,26 @@
-error[E0123]: `PATH` cannot be set in `[env]`
+error[E0123]: `PATH` cannot be replaced in `[env]`
  --> gripsack.toml:2:1
   |
 2 | PATH = "~/bin:/usr/bin"
   | ^^^^
   |
-  = note: grip composes `PATH` from the commands of the environment
-  = help: remove the line; add a directory to `PATH` in your shell profile
+  = note: grip puts the commands of the environment first, and keeps the `PATH` it was started with
+  = help: write `PATH = { prepend = ["~/bin"] }` or `PATH = { append = ["~/bin"] }`
 
-error[E0123]: `PATH` cannot be set in `[environments.cpp.env]`
+error[E0123]: `PATH` cannot be replaced in `[environments.cpp.env]`
  --> gripsack.toml:5:1
   |
 5 | PATH = "/opt/gcc/bin"
   | ^^^^
   |
-  = note: grip composes `PATH` from the commands of the environment
-  = help: remove the line; add a directory to `PATH` in your shell profile
+  = note: grip puts the commands of the environment first, and keeps the `PATH` it was started with
+  = help: write `PATH = { prepend = ["~/bin"] }` or `PATH = { append = ["~/bin"] }`
 
-error[E0123]: `PATH` cannot be set in the hook `fonts` of `[hooks]`
+error[E0123]: `PATH` cannot be replaced in the hook `fonts` of `[hooks]`
  --> gripsack.toml:8:43
   |
 8 | fonts = { run = "hooks/fonts.sh", env = { PATH = "/usr/bin" } }
   |                                           ^^^^
   |
-  = note: grip composes `PATH` from the commands of the environment
-  = help: remove the line; add a directory to `PATH` in your shell profile
+  = note: grip puts the commands of the environment first, and keeps the `PATH` it was started with
+  = help: write `PATH = { prepend = ["~/bin"] }` or `PATH = { append = ["~/bin"] }`

@@ -3,9 +3,9 @@
 //! `{ run = [PROGRAM, ARG, …] }`: one command launcher (`#611`).
 
 use crate::diag::{Code, Diagnostic, FileCode, Spanned};
-use crate::lower::{Lower, invalid};
-use crate::model::{LaunchArg, LaunchProgram, LaunchSpec};
-use crate::names::{RelPath, ToolName};
+use crate::lower::{Lower, invalid, value};
+use crate::model::{LaunchArg, LaunchProgram, LaunchSpec, ValueAtom};
+use crate::names::ToolName;
 use crate::syntax::{Node, Table, Value};
 
 /// `{ run = [PROGRAM, ARG, …] }` for one launcher command (`#611`).
@@ -93,7 +93,7 @@ fn launcher_program(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option
     let path = match path_entry {
         Some(entry) => l
             .string(entry.value, "`path`")
-            .and_then(|text| launcher_rel_path(l, &text, "program path")),
+            .and_then(|text| value::relative(l, &text, "program path")),
         None => {
             l.report(
                 Diagnostic::new(
@@ -130,7 +130,10 @@ fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<Lau
                 );
                 return None;
             }
-            Some(LaunchArg::Literal(text))
+            Some(LaunchArg {
+                prefix: None,
+                value: ValueAtom::Literal(text),
+            })
         }
         Value::Table(mut table) => {
             let span = table.span;
@@ -176,11 +179,11 @@ fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<Lau
                 (Some(home), None, None) => {
                     let path = l
                         .string(home.value, "`home`")
-                        .and_then(|text| launcher_rel_path(l, &text, "`home` path"));
+                        .and_then(|text| value::relative(l, &text, "`home` path"));
                     if l.clean_since(mark) {
-                        Some(LaunchArg::Home {
-                            path: path?,
+                        Some(LaunchArg {
                             prefix,
+                            value: ValueAtom::Home(path?),
                         })
                     } else {
                         None
@@ -189,14 +192,13 @@ fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<Lau
                 (None, Some(path_entry), tool_entry) => {
                     let path = l
                         .string(path_entry.value, "`path`")
-                        .and_then(|text| launcher_rel_path(l, &text, "argument path"));
+                        .and_then(|text| value::relative(l, &text, "argument path"));
                     let tool =
                         tool_entry.and_then(|entry| launcher_tool_ref(l, entry.value, owner));
                     if l.clean_since(mark) {
-                        Some(LaunchArg::Path {
-                            tool,
-                            path: path?,
+                        Some(LaunchArg {
                             prefix,
+                            value: ValueAtom::Tool(LaunchProgram { tool, path: path? }),
                         })
                     } else {
                         None
@@ -226,19 +228,6 @@ fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<Lau
                 &node,
                 &format!("an argument of launcher `{cmd}`"),
                 "a string, `{ path = \"REL\" ... }`, or `{ home = \"REL\" ... }`",
-            );
-            None
-        }
-    }
-}
-
-fn launcher_rel_path(l: &mut Lower, text: &Spanned<String>, what: &str) -> Option<RelPath> {
-    match RelPath::new(&text.value) {
-        Ok(path) => Some(path),
-        Err(why) => {
-            l.report(
-                invalid(Code::File(FileCode::InvalidPath), what, text, why)
-                    .help("write a relative path with no leading `/`, `.` or `..`"),
             );
             None
         }

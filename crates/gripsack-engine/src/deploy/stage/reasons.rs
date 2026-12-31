@@ -4,6 +4,7 @@
 
 use super::super::generation::{self, Generation, Hook, Slot};
 use super::decide::Reason;
+use crate::session::ResolvedVar;
 use crate::store::Sha256;
 use gripsack_kernel::deploy as kernel;
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,6 +50,7 @@ pub fn diff_reasons(
         mirrors: to_mirrors,
         tools: to_tools,
         vars: to_vars,
+        over: to_over,
         hooks: to_hooks,
         bin: to_bin,
         slots: to_slots,
@@ -116,11 +118,18 @@ pub fn diff_reasons(
         .iter()
         .map(|(k, v, uh)| (k.as_str(), (v.as_str(), *uh)))
         .collect();
-    out.extend(
-        changed_keys(&from_vars, &to_vars_map)
-            .into_iter()
-            .map(|name| Reason::Env(name.to_owned())),
-    );
+
+    let from_over: BTreeMap<&str, &ResolvedVar> = from
+        .into_iter()
+        .flat_map(|prev| prev.over.iter().map(|(name, value)| (name.as_str(), value)))
+        .collect();
+    let to_over: BTreeMap<&str, &ResolvedVar> = to_over
+        .iter()
+        .map(|(name, value)| (name.as_str(), value))
+        .collect();
+    let mut changed: BTreeSet<&str> = changed_keys(&from_vars, &to_vars_map).into_iter().collect();
+    changed.extend(changed_keys(&from_over, &to_over));
+    out.extend(changed.into_iter().map(|name| Reason::Env(name.to_owned())));
 
     // Environment name
     if let Some(prev) = from

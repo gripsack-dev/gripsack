@@ -970,6 +970,7 @@ python = { url = "https://example.org/py.tar.gz", bin = [{ py = { run = [{ path 
                 ("server".to_owned(), Some(srv_tree)),
             ],
             vars: Vec::new(),
+            over: Vec::new(),
             hooks: Vec::new(),
             bin: None,
             slots: vec![

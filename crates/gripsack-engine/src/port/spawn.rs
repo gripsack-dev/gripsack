@@ -27,6 +27,9 @@ pub struct Launch {
     /// what is set over the environment of this process; a later entry of
     /// one name wins.
     pub env: Vec<(OsString, OsString)>,
+    /// For `exec`, what is taken out of the environment of this process.
+    /// `run` inherits nothing, so there it says nothing.
+    pub unset: Vec<OsString>,
     /// The directory the program starts in. Absolute, or the launch is
     /// refused with `InvalidInput`.
     pub dir: PathBuf,
@@ -192,6 +195,7 @@ mod tests {
             program: program.into(),
             args: Vec::new(),
             env: Vec::new(),
+            unset: Vec::new(),
             dir: "/".into(),
             input: Vec::new(),
         }

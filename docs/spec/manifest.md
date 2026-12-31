@@ -6,7 +6,7 @@ Turn the bytes of a `gripsack.toml` into a `Manifest` value in which every name,
 
 ## Code
 
-`gripsack-manifest`: `lib.rs`, `syntax.rs` (TOML to a spanned tree), `lower/` (tree to model, one file or directory per table), `model.rs` (the types), `names/mod.rs`, `names/declared.rs`, `names/path.rs`, `names/url.rs`, `names/conda.rs`, `names/version.rs`, `names/digest.rs` (the newtypes), `spec.rs` (the spec digest), `resolve/`, `home/candidates.rs`, `home/destinations.rs`, `home/files.rs`, `home/hooks.rs`, `home/interpreter.rs`, `home/listing.rs`, `home/mod.rs`, `home/pattern.rs`, `home/plan.rs`, `home/stack.rs`, `home/tools.rs`, `home/tree.rs`.
+`gripsack-manifest`: `lib.rs`, `syntax.rs` (TOML to a spanned tree), `lower/` (tree to model, one file or directory per table; `lower/value.rs` reads every value), `model.rs` (the types), `value.rs` (the values and their fold), `names/mod.rs`, `names/declared.rs`, `names/path.rs`, `names/url.rs`, `names/conda.rs`, `names/version.rs`, `names/digest.rs` (the newtypes), `spec.rs` (the spec digest), `resolve/`, `home/candidates.rs`, `home/destinations.rs`, `home/files.rs`, `home/hooks.rs`, `home/interpreter.rs`, `home/listing.rs`, `home/mod.rs`, `home/pattern.rs`, `home/plan.rs`, `home/stack.rs`, `home/tools.rs`, `home/tree.rs`.
 
 ## Interface
 
@@ -66,15 +66,41 @@ bytes ──syntax──► Doc (spanned TOML tree) ──lower──► Manifes
 |---|---|---|
 | `syntax` | The `toml` crate's spanned document parser (`toml::de::DeTable::parse`), without `serde`: spans on every key and value, duplicate keys refused | `E0101` |
 | `lower` | One hand-written function per table. Each takes the keys it knows out of the table; what is left is an unknown key. Strings become newtypes through their only constructor | `E0102` to `E0111` |
-| cross-checks, inside `read` | Tool names unique across all environments; every `tool = "NAME"` and hook reference exists; every name in `extends` is another environment, listed once, and none reaches itself; every `{ remove = true }` outside `files` removes something ([machines.md](machines.md)); `PATH` not in `[env]`; `schema`, if present, is `1` | `E0120` to `E0129`, `E0135` |
+| cross-checks, inside `read` | Tool names unique across all environments; every `tool = "NAME"` and hook reference exists; every name in `extends` is another environment, listed once, and none reaches itself; every `{ remove = true }` outside `files` removes something ([machines.md](machines.md)); `PATH` not replaced; `schema`, if present, is `1` | `E0120` to `E0129`, `E0135` |
 
-There is no separate `validate`. A `Manifest` exists only as the result of `read`, so holding one is the proof that it was checked. A file that sets `PATH` is refused, because `grip` puts an environment's commands on it ([env.md](env.md)):
+There is no separate `validate`. A `Manifest` exists only as the result of `read`, so holding one is the proof that it was checked. A file that replaces `PATH` is refused, because a command would not find the system's programs ([env.md](env.md)):
 
 <!-- example: fails E0123 -->
 ```toml
 [env]
 PATH = "~/bin"
 ```
+
+**Values** (#942). A variable of `[env]`, of `[environments.NAME.env]` and of a hook's `env` is read by one function, `lower/value.rs`, into one type, `EnvExpr`:
+
+| Written | Means |
+|---|---|
+| `"TEXT"` | The text. A leading `~/` is the home directory |
+| `{ home = "REL" }` | The same as `"~/REL"` |
+| `{ tool = "NAME" [, path = "GLOB"] }` | A tool's tree, or the one entry of it that `path` names |
+| `{ dest = "~/PATH" }` | In a hook only: a destination the environment deploys |
+| `{ caller = true }` | The value the variable has where the command is started |
+| `[VALUE, …]` | The values, joined by `:`. Not empty, and with the caller's value at most once |
+| `{ set = VALUE }`, `{ set = [VALUE, …] }` | The same as the value or the list |
+| `{ prepend = [VALUE, …], append = [VALUE, …] }` | What the variable is without this line, between the two lists. One of them is enough |
+| `{ unset = true }` | No variable |
+
+```toml
+[env]
+MANPATH = { prepend = ["~/.local/share/man"] }
+PATH = { append = ["~/bin"] }
+LESS = { unset = true }
+
+[environments.work.env]
+MANPATH = { prepend = ["/opt/corp/man"] }     # before what the default put there
+```
+
+How layers of one variable compose is in [machines.md](machines.md); what becomes of the caller's value is in [env.md](env.md). `[files]` and `inputs` read `{ tool, path }` with the same function. An argument of a launcher is the same `ValueAtom` with a `prefix`; its strings stay as written, `~/` included, and its paths are exact.
 
 **Short and table forms.** `"github:OWNER/REPO@VERSION"` and `{ github = "OWNER/REPO", version = "VERSION" }` lower to the same `Tool`. The grammar of the string is `KIND ":" LOCATION ["@" VERSION]` with `KIND` one of `github conda git url path`; any other value is `E0104`. `asset`, `bin`, `with`, `channels`, `glibc` and `host` have no place in the string: a tool that needs one is written as a table.
 
@@ -97,14 +123,15 @@ python  = { conda = "python", bin = [{ py = { run = [{ path = "bin/python3" }, "
 
 **`[environments.NAME] glibc`** (1.1, #632) is the glibc of the machines that apply that environment, in the same grammar. The glibc of an environment is the latest of its layers that states one, the default layer's being `[defaults] glibc`. The glibc a tool is **held to** (`layers::stated_glibc`) is its own `glibc`; else the least glibc of the environments that contain it (an environment contains a tool when the layer that declares it is one of its layers), `default` first and then by name, the first of equal values winning; else none, the locking machine's. A 1.0.x reader refuses the key (`E0102`) and changes nothing (`e2e/test_old_reader.py`, case `environment-glibc`). With no environment `glibc`, that is `[defaults] glibc`, as in 1.0 ([RFC](../rfcs/2026-12-06-environment-glibc.md)).
 
-**An external link** (1.1, #613, [RFC](../rfcs/2026-12-05-external-symlink.md)). `{ symlink = "/PATH" }` deploys a link to a path Gripsack does not manage, such as a vendor's program or a script of another checkout:
+**An external link** (1.1, #613, [RFC](../rfcs/2026-12-05-external-symlink.md)). `{ symlink = "/PATH" }` or `{ symlink = "~/PATH" }` (#942) deploys a link to a path Gripsack does not manage, such as a vendor's program or a script of another checkout:
 
 ```toml
 [files]
 "~/.local/bin/clangd" = { symlink = "/opt/corp/bin/clangd" }
+"~/.local/bin/helper" = { symlink = "~/workspace/tools/helper" }
 ```
 
-The value is an `ExternalTarget`: an absolute normalized path, kept as written and never read, which may not exist yet. A relative path, `~`, `$`, a glob character (`*`, `?`, `[`), an empty, `.` or `..` component, a trailing `/`, a NUL and `/` alone are `E0106`. The table takes no other key (`exclude` is `E0102`; `link`, `copy`, `block` or `tool` beside it is `E0103`). The destination follows every rule of other `[files]` keys, the hidden-file and clash checks included. The target is not in `wanted`: the engine lists nothing for it. That it is the destination itself, or under the state directory, is found when the plan is staged (`E0516`, [deploy.md](deploy.md)); nothing resolves it.
+The value is an `ExternalTarget`: a normalized path from `/` or `~/`, kept as written and never read, which may not exist yet; `~/` becomes the home directory of the machine when the plan is staged. A relative path, any other `~`, `$`, a glob character (`*`, `?`, `[`), an empty, `.` or `..` component, a trailing `/`, a NUL, and `/` or `~/` alone are `E0106`. The table takes no other key (`exclude` is `E0102`; `link`, `copy`, `block` or `tool` beside it is `E0103`). The destination follows every rule of other `[files]` keys, the hidden-file and clash checks included. The target is not in `wanted`: the engine lists nothing for it. That it is the destination itself, or under the state directory, is found when the plan is staged (`E0516`, [deploy.md](deploy.md)); nothing resolves it.
 
 **A whole-directory link** (#612, [RFC](../rfcs/2026-12-05-whole-directory-links.md)). `{ link = "REL/", whole = true }` deploys a workspace directory as one read-only symlink to a shared store tree (`whole = false` is ordinary per-leaf expansion). A single trailing `/` on `link` is accepted in this form and canonicalizes away to `RelPath`; multiple trailing slashes, an absolute path, or empty, `.` or `..` components are `E0106`. `whole` on `copy`, `block`, `{ tool }` or `{ symlink }` is `E0102`, and a non-boolean `whole` is `E0103`; implicit/mirror string rules cannot opt in. The source must be a workspace-relative **real directory** (not a file, missing path, symlink, or behind a symlink ancestor: `E0126`); `exclude` filters entries relative to that directory root before hashing without merging implicit `home.NAME/` descendants, and an empty directory is allowed. Equal destination keys fold by the existing layer rules. Once effective entries are known, any whole-directory link that overlaps a differently keyed ancestor or descendant (including implicit `home/` files, commands, another whole link, or a case alias) is refused before stage with `E0129`, identifying both declarations.
 
@@ -167,7 +194,7 @@ Fields are private. Nothing outside `names/` can build one from a string, so a f
 | `MAN-8` | `resolve` takes every fact about a tool from the lock; a tool missing from the lock is an error, never a default | test | `crates/gripsack-manifest/tests/resolve.rs::no_guessing` |
 | `MAN-9` | An environment's `glibc` changes the spec digest of a `conda:` tool exactly when it changes the glibc the tool is held to; without one, every digest is 1.0's, and a download's digest never carries it | test | `crates/gripsack-manifest/tests/spec.rs::an_environment_glibc_changes_only_the_conda_digests_it_holds` |
 | `MAN-10` | The spec digest of a tool made of parts does not depend on the order of its table and changes when any of its paths or URLs changes; a string `url` keeps 1.0's digest | test | `crates/gripsack-manifest/tests/spec.rs::parts_digest` |
-| `MAN-11` | `{ symlink = "/PATH" }` lowers to an external link of that exact text, which `wanted` does not list; every other spelling of the target is `E0106`, and another key beside it is refused | test | `crates/gripsack-manifest/tests/home.rs::an_external_link_names_one_absolute_path` |
+| `MAN-11` | `{ symlink = "/PATH" }` and `{ symlink = "~/PATH" }` lower to an external link of that exact text, which `wanted` does not list; every other spelling of the target is `E0106`, and another key beside it is refused | test | `crates/gripsack-manifest/tests/home.rs::an_external_link_names_one_path` |
 | `MAN-12` | A `url` table with two paths where one is the other or lies inside it, ASCII case ignored, is `E0129`; an empty one is `E0103`; `asset` beside one is `E0109` | test | `crates/gripsack-manifest/tests/diagnostics.rs::url_parts` |
 | `MAN-13` | `[home] bin` and `[environments.NAME] bin` lower to a `Destination` naming a directory; `/`, `~`, a trailing `/`, `.`, `..`, an empty component and a value that is not a string are refused with the value's span; the commands of the environment are planned in that directory, still as commands, and `~/.local/bin` stated is the default | test | `crates/gripsack-manifest/tests/diagnostics.rs::bin_directory_is_a_destination`, `crates/gripsack-manifest/tests/home.rs::bin_directory_moves_the_commands` |
 | `MAN-14` | `Hook.inputs` accepts workspace globs, destination globs, `{ env }`, `{ tool [, path] }` and `{ hook }`; `Hook.env` accepts `{ dest }` checked against resolved `kernel::overlay` destinations; legacy `watch` is refused as `E0102`; unbound `{ env }`, `{ hook }` or `{ dest }` is `E0132`; hook dependency cycles are `E0133`; `Wanted::hook_globs` collects workspace globs and `HomePlan.hooks` is emitted in scheduled topological order | test | `crates/gripsack-manifest/tests/home.rs::hook_inputs_and_schedule` |
@@ -175,7 +202,8 @@ Fields are private. Nothing outside `names/` can build one from a string, so a f
 | `MAN-16` | `{ link = "REL/", whole = true }` lowers to a whole-directory link with a single trailing `/` canonicalized away (`whole = false` expands leaves as before), refuses `whole` on `copy`/`block`/`{ tool }`/`{ symlink }` (`E0102`) and non-booleans (`E0103`), refuses missing/file/symlink sources (`E0126`), and refuses any intra-generation overlap with a differently keyed ancestor, descendant, implicit home file, command, or case alias (`E0129`) | test | `crates/gripsack-manifest/tests/home.rs::whole_directory_link_forms_and_overlaps` |
 | `MAN-17` | Top-level `[files] exclude = [GLOB…]` filters every workspace-directory `[files]` tree (`link`, `copy`, and `whole = true`, across `[files]` and `[environments.NAME.files]`) via the union with each entry's own `exclude` without altering `home/`, single-file entries, blocks, or `{ tool }` entries; `[environments.NAME.files] exclude` is refused (`E0102`); a manifest without `[files] exclude` yields the exact 1.0 plan | test | `crates/gripsack-manifest/tests/home.rs::shared_exclude` |
 | `MAN-18` | A `{ tool = "NAME" }` entry accepts `as = "link"` (default) or `as = "copy"`, refuses other values including `as = "block"` (`E0103`), and accepts `exclude = [GLOB…]` only with `as = "copy"` (`E0102` otherwise) | test | `crates/gripsack-manifest/tests/forms.rs::tool_copy` |
-| `MAN-19` | `[env]` and `[environments.NAME.env]` accept `{ tool = "NAME" [, path = "GLOB"] }` and non-empty colon-joined lists of strings and tool references, refusing unknown or environment-unreachable tools (`E0121`), empty lists (`E0103`), unknown table keys (`E0102`), and `PATH` in any form (`E0123`) | test | `crates/gripsack-manifest/tests/forms.rs::env_tool_values` |
+| `MAN-19` | `[env]` and `[environments.NAME.env]` accept `{ tool = "NAME" [, path = "GLOB"] }` and non-empty colon-joined lists of strings and tool references, refusing unknown or environment-unreachable tools (`E0121`), empty lists (`E0103`), unknown table keys (`E0102`), and any form of `PATH` without the caller's (`E0123`) | test | `crates/gripsack-manifest/tests/forms.rs::env_tool_values` |
+| `MAN-20` | Every form of a value reads the same in `[env]` and in a hook's `env`; two forms in one table, an empty list, a second caller's value and `{ dest }` outside a hook are refused | test | `crates/gripsack-manifest/tests/forms.rs::one_grammar_of_values` |
 
 ## Errors
 

@@ -2,8 +2,7 @@
 //!
 //! Globs over paths: `exclude` and the part of a tool's tree.
 
-use super::plan::ToolPath;
-use crate::names::{Glob, RelPath};
+use crate::names::Glob;
 use gripsack_kernel::glob;
 
 /// Whether `path` matches `glob`: component by component, `*` and `?`
@@ -40,16 +39,4 @@ pub(super) fn excluded<'g>(globs: impl IntoIterator<Item = &'g Glob>, path: &str
     globs
         .into_iter()
         .any(|glob| prefixes.iter().any(|prefix| matches(glob, prefix)))
-}
-
-/// A glob without `*` and `?` names one path.
-pub(super) fn tool_path(path: Option<&Glob>) -> ToolPath {
-    match path {
-        None => ToolPath::Root,
-        Some(glob) if glob.as_str().contains(['*', '?']) => ToolPath::Glob(glob.clone()),
-        Some(glob) => match RelPath::new(glob.as_str()) {
-            Ok(path) => ToolPath::Path(path),
-            Err(_) => ToolPath::Glob(glob.clone()),
-        },
-    }
 }

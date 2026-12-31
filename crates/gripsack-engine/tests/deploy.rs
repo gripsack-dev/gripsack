@@ -2526,6 +2526,7 @@ fn reasons_explain_every_new_generation() {
         mirrors: Vec::new(),
         tools: vec![("rg".into(), Some(sha(b"rg-v1")))],
         vars: vec![("EDITOR".into(), "vim".into(), false)],
+        over: Vec::new(),
         hooks: vec![Hook {
             name: "setup".into(),
             digest: sha(b"hook-v1"),
@@ -2535,6 +2536,7 @@ fn reasons_explain_every_new_generation() {
             program: "/bin/sh".into(),
             argument: None,
             machine: true,
+            over: Vec::new(),
             env: Vec::new(),
         }],
         bin: None,

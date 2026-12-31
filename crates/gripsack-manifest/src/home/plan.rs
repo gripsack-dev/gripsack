@@ -4,7 +4,7 @@
 
 use super::listing::Leaf;
 use crate::diag::{Diagnostic, Span};
-use crate::model::{EnvValue, Map};
+use crate::model::{EnvExpr, Map};
 use crate::names::{
     CommandName, Destination, EnvName, ExternalTarget, Glob, HookName, RelPath, ToolName,
     UrlPrefix, VarName,
@@ -31,6 +31,20 @@ pub enum ToolPath {
     Path(RelPath),
     /// The one entry the glob matches; the engine finds it in the tree.
     Glob(Glob),
+}
+
+impl ToolPath {
+    /// The part `path` names; a glob without `*` and `?` names one path.
+    pub fn of(path: Option<&Glob>) -> Self {
+        match path {
+            None => ToolPath::Root,
+            Some(glob) if glob.as_str().contains(['*', '?']) => ToolPath::Glob(glob.clone()),
+            Some(glob) => match RelPath::new(glob.as_str()) {
+                Ok(path) => ToolPath::Path(path),
+                Err(_) => ToolPath::Glob(glob.clone()),
+            },
+        }
+    }
 }
 
 /// Where a destination's content comes from.
@@ -126,22 +140,6 @@ pub enum Interpreter {
     },
 }
 
-/// The value of a hook's own variable.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HookVar {
-    /// As written.
-    Literal(EnvValue),
-    /// The path of a tool's tree, or of an entry of it.
-    Tool {
-        /// The tool, one of [`HomePlan::tools`].
-        tool: ToolName,
-        /// The part of its tree.
-        path: ToolPath,
-    },
-    /// A deployed overlay destination (`{ dest = "~/…" | "/…" }`, `#795`).
-    Destination(Destination),
-}
-
 /// One resolved input of a hook (`#795`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ResolvedHookInput {
@@ -154,7 +152,7 @@ pub enum ResolvedHookInput {
         /// The variable name.
         name: VarName,
         /// Its effective value in this environment, or `None` when unset.
-        value: Option<HookVar>,
+        value: Option<EnvExpr>,
     },
     /// A resolved tool (whole tree or glob over entries).
     Tool {
@@ -176,8 +174,8 @@ pub struct HookPlan {
     pub script: RelPath,
     /// What runs the script.
     pub interpreter: Interpreter,
-    /// Its own variables, ascending by name.
-    pub env: Vec<(VarName, HookVar)>,
+    /// Its own variables, ascending by name, each laid over the environment's.
+    pub env: Vec<(VarName, EnvExpr)>,
     /// Resolved inputs across all five namespaces (`#795`).
     pub inputs: Vec<ResolvedHookInput>,
     /// Direct predecessor hooks (`{ hook = "NAME" }`), ascending.
@@ -205,7 +203,7 @@ pub struct HomePlan {
     /// The command directory when it is not `~/.local/bin` (1.1, #610).
     pub bin: Option<Destination>,
     /// The environment's variables, for the session files.
-    pub vars: Map<VarName, EnvValue>,
+    pub vars: Map<VarName, EnvExpr>,
     /// The download mirrors, ascending by upstream prefix.
     pub mirrors: Vec<(UrlPrefix, UrlPrefix)>,
     /// What does not refuse the plan: `W0131`.

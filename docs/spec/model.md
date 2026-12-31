@@ -23,7 +23,7 @@ Checks: `scripts/check_spec.py`. Basis: `crates/gripsack/tests/basis.rs`, over `
 
 | Axiom | Says | Holds today by | 2.0 adds |
 |---|---|---|---|
-| A1 Layers | Layers fold associatively, with an identity; evaluation has no effect | `MACH-1`, `MACH-2`, `MACH-3`, `MACH-14`, `MACH-15`, `OVR-2`, `OVR-7`, `OVR-8`, `MAN-1` | One value grammar: #942 |
+| A1 Layers | Layers fold associatively, with an identity; evaluation has no effect | `MACH-1`, `MACH-2`, `MACH-3`, `MACH-14`, `MACH-15`, `OVR-2`, `OVR-7`, `OVR-8`, `ENV-21`, `ENV-22`, `MAN-1` | One value grammar: #942 |
 | A2 Pins | Completing the lock moves no pin; a mirror changes no digest | `LOCK-1`, `LOCK-2`, `MIR-3` | Pins keyed by platform and declaration, trust grades: #943 |
 | A3 Execution | What a command gets from the host is explicit | `ENV-3`, `ENV-14`, `ENV-15` | `editable:`, `--pure`, `--with`, runtime contracts: #944, #954 |
 | A4 Lenses | A settled home is what is managed and the rest, and undo gives back what was there | `DEP-2`, `DEP-14`, `DEP-59`, `T6` | An origin that take-overs keep, six modes, a two-phase switch: #945 to #950 |

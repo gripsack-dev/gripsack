@@ -5,7 +5,7 @@
 
 use super::{ResolvedLauncher, StorePath};
 use crate::lock::{LockedLaunchArg, LockedTool};
-use crate::model::{EnvPart, EnvValue, Map, Source};
+use crate::model::{EnvAtom, EnvExpr, Map, Source, ToolEntry, ValueAtom};
 use crate::names::{CommandName, Sha256, ToolName, VarName};
 use sha2::Digest as _;
 use std::collections::{BTreeMap, BTreeSet};
@@ -123,23 +123,10 @@ fn frame(hash: &mut sha2::Sha256, tag: u8, bytes: &[u8]) {
     hash.update(bytes);
 }
 
-fn frame_tool_ref(
-    hash: &mut sha2::Sha256,
-    tool: &ToolName,
-    path: Option<&crate::names::Glob>,
-    tool_trees: &BTreeMap<&ToolName, Option<Sha256>>,
-) {
-    frame(hash, b'T', tool.as_str().as_bytes());
-    frame_object(hash, tool_trees.get(tool).copied().flatten(), tool);
-    if let Some(glob) = path {
-        frame(hash, b'p', glob.as_str().as_bytes());
-    }
-}
-
 pub(super) fn digest(
     commands: &Map<CommandName, StorePath>,
     launchers: &Map<CommandName, ResolvedLauncher>,
-    vars: &Map<VarName, EnvValue>,
+    vars: &Map<VarName, EnvExpr>,
     tool_trees: &BTreeMap<&ToolName, Option<Sha256>>,
     tool_paths: bool,
 ) -> EnvDigest {
@@ -186,28 +173,45 @@ fn frame_object(hash: &mut sha2::Sha256, tree: Option<Sha256>, tool: &ToolName) 
 /// One variable's value, as written.
 fn frame_value(
     hash: &mut sha2::Sha256,
-    value: &EnvValue,
+    value: &EnvExpr,
     tool_trees: &BTreeMap<&ToolName, Option<Sha256>>,
 ) {
-    match value {
-        EnvValue::Literal(text) => frame(hash, b'l', text.as_bytes()),
-        EnvValue::UnderHome(rest) => frame(hash, b'h', rest.as_bytes()),
-        EnvValue::Tool { tool, path } => {
-            frame_tool_ref(hash, &tool.value, path.as_ref(), tool_trees);
+    let mut list = |tag: u8, atoms: &[EnvAtom]| {
+        let count = u64::try_from(atoms.len()).unwrap_or(u64::MAX).to_le_bytes();
+        frame(hash, tag, &count);
+        for atom in atoms {
+            frame_atom(hash, atom, tool_trees);
         }
-        EnvValue::List(parts) => {
-            let count = u64::try_from(parts.len()).unwrap_or(u64::MAX).to_le_bytes();
-            frame(hash, b'A', &count);
-            for part in parts {
-                match part {
-                    EnvPart::Literal(text) => frame(hash, b'l', text.as_bytes()),
-                    EnvPart::UnderHome(rest) => frame(hash, b'h', rest.as_bytes()),
-                    EnvPart::Tool { tool, path } => {
-                        frame_tool_ref(hash, &tool.value, path.as_ref(), tool_trees);
-                    }
-                }
+    };
+    match value {
+        EnvExpr::Value(atom) => frame_atom(hash, atom, tool_trees),
+        EnvExpr::List(atoms) => list(b'A', atoms),
+        EnvExpr::Extend { prepend, append } => {
+            list(b'B', prepend);
+            list(b'E', append);
+        }
+        EnvExpr::Unset => frame(hash, b'U', &[]),
+    }
+}
+
+fn frame_atom(
+    hash: &mut sha2::Sha256,
+    atom: &EnvAtom,
+    tool_trees: &BTreeMap<&ToolName, Option<Sha256>>,
+) {
+    match atom {
+        EnvAtom::Value(ValueAtom::Literal(text)) => frame(hash, b'l', text.as_bytes()),
+        EnvAtom::Value(ValueAtom::Home(rest)) => frame(hash, b'h', rest.as_bytes()),
+        EnvAtom::Value(ValueAtom::Tool(ToolEntry { tool, path })) => {
+            let tool = &tool.value;
+            frame(hash, b'T', tool.as_str().as_bytes());
+            frame_object(hash, tool_trees.get(tool).copied().flatten(), tool);
+            if let Some(glob) = path {
+                frame(hash, b'p', glob.as_str().as_bytes());
             }
         }
+        EnvAtom::Destination(at) => frame(hash, b'D', at.value.as_str().as_bytes()),
+        EnvAtom::Caller => frame(hash, b'C', &[]),
     }
 }
 

@@ -74,7 +74,7 @@ pub struct Manifest {
     pub(crate) tool_paths: Option<Spanned<bool>>,
     pub(crate) defaults: Defaults,
     pub(crate) tools: Map<ToolName, Spanned<Tool>>,
-    pub(crate) env: Map<VarName, Spanned<EnvValue>>,
+    pub(crate) env: Map<VarName, Spanned<EnvExpr>>,
     pub(crate) environments: Map<EnvName, Environment>,
     pub(crate) files: Map<Destination, Spanned<FileRule>>,
     pub(crate) files_exclude: Vec<Spanned<Glob>>,
@@ -110,7 +110,7 @@ impl Manifest {
     }
 
     /// `[env]`.
-    pub fn env(&self) -> &Map<VarName, Spanned<EnvValue>> {
+    pub fn env(&self) -> &Map<VarName, Spanned<EnvExpr>> {
         &self.env
     }
 
@@ -286,61 +286,15 @@ pub struct LaunchProgram {
 
 /// One fixed argument word of a launcher recipe (`#611`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum LaunchArg {
-    /// A literal argument string (no NUL byte).
-    Literal(String),
-    /// A file or directory inside a tool's tree, optionally prefixed.
-    Path {
-        /// Another tool of the resolved environment, or `None` for the declaring tool.
-        tool: Option<ToolName>,
-        /// Relative path inside the tool's tree.
-        path: RelPath,
-        /// Non-empty literal prefix joined directly before the resolved path.
-        prefix: Option<String>,
-    },
-    /// A relative path joined to the invoking process's absolute `HOME` at launch.
-    Home {
-        /// Relative path under `HOME`.
-        path: RelPath,
-        /// Non-empty literal prefix joined directly before `$HOME/<path>`.
-        prefix: Option<String>,
-    },
+pub struct LaunchArg {
+    /// `prefix`: what is joined directly before a path. Never empty.
+    pub prefix: Option<String>,
+    /// The word: a string without a NUL byte, a path inside a tool's tree, or
+    /// one under the invoking process's absolute `HOME`.
+    pub value: ValueAtom<LaunchProgram, RelPath>,
 }
 
-/// One element of a colon-joined `[env]` list (`#539`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EnvPart {
-    /// A literal string, used as written.
-    Literal(String),
-    /// What follows `~/`.
-    UnderHome(String),
-    /// `{ tool = "NAME" [, path = "GLOB"] }`: a path inside a tool's tree.
-    Tool {
-        /// The tool whose tree is named.
-        tool: Spanned<ToolName>,
-        /// Optional relative path or single-match glob inside the tool's tree.
-        path: Option<Glob>,
-    },
-}
-
-/// A variable's value: literal, path under `~/`, typed tool path, or
-/// colon-joined list of strings and tool paths (`#539`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EnvValue {
-    /// A literal string, used as written.
-    Literal(String),
-    /// What follows `~/`.
-    UnderHome(String),
-    /// `{ tool = "NAME" [, path = "GLOB"] }`: a path inside a tool's tree (`#539`).
-    Tool {
-        /// The tool whose tree is named.
-        tool: Spanned<ToolName>,
-        /// Optional relative path or single-match glob inside the tool's tree.
-        path: Option<Glob>,
-    },
-    /// Colon-joined ordered list of strings and tool references (`#539`), never empty.
-    List(Vec<EnvPart>),
-}
+pub use crate::value::{EnvAtom, EnvExpr, ToolEntry, ValueAtom};
 
 /// `[environments.NAME]`: what NAME has on top of the default.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -356,7 +310,7 @@ pub struct Environment {
     /// `[environments.NAME.tools]`: the tools this environment adds.
     pub tools: Map<ToolName, Spanned<Tool>>,
     /// `[environments.NAME.env]`: the variables this environment sets.
-    pub env: Map<VarName, Spanned<EnvValue>>,
+    pub env: Map<VarName, Spanned<EnvExpr>>,
     /// `[environments.NAME.files]`: the files this environment deploys.
     pub files: Map<Destination, Spanned<FileRule>>,
     /// `[environments.NAME.hooks]`: the hooks this environment runs.
@@ -462,7 +416,7 @@ pub struct Hook {
     /// `run`: the script of the workspace that the hook runs.
     pub run: RelPath,
     /// `[hooks.NAME.env]`: the variables the script sees.
-    pub env: Map<VarName, Spanned<HookValue>>,
+    pub env: Map<VarName, Spanned<EnvExpr>>,
     /// `inputs`: declared inputs across the five closed namespaces (`#795`).
     /// Empty when absent.
     pub inputs: Vec<Spanned<InputSelector>>,
@@ -486,22 +440,6 @@ pub enum InputSelector {
     },
     /// A predecessor hook (`{ hook = "NAME" }`): orders execution and folds its digest.
     Hook(HookName),
-}
-
-/// The value of a variable of a hook.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HookValue {
-    /// A literal string, or a path under the home directory.
-    Literal(EnvValue),
-    /// A tool's tree, or the one entry of it the glob matches.
-    Tool {
-        /// The tool whose tree the variable points at.
-        tool: Spanned<ToolName>,
-        /// `path`: the glob that picks one entry of the tool's tree, or `None` for the whole tree.
-        path: Option<Glob>,
-    },
-    /// A deployed overlay destination (`{ dest = "~/…" | "/…" }`, `#795`).
-    Destination(Spanned<Destination>),
 }
 
 /// `[home]`.

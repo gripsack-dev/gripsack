@@ -17,6 +17,8 @@ public import Extracted.GripsackKernel.Discover
 public import Extracted.GripsackKernel.Discover.Types
 public import Extracted.GripsackKernel.EnvAdmit
 public import Extracted.GripsackKernel.EnvAdmit.Types
+public import Extracted.GripsackKernel.EnvExpr
+public import Extracted.GripsackKernel.EnvExpr.Types
 public import Extracted.GripsackKernel.FsPlan
 public import Extracted.GripsackKernel.FsPlan.Compile
 public import Extracted.GripsackKernel.FsPlan.Types
