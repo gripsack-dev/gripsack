@@ -1090,16 +1090,20 @@ mod installed {
         let again = apply(&PLAN);
         assert!(matches!(again, Applied::Unchanged(_)), "{again:?}");
 
-        // Unmanaged, the private copies go; a rollback to the generation
-        // whose copies are private writes them into absence `0600` and
-        // `0700`, whatever the umask.
+        // Unmanaged, the private copies give way to the user's own files,
+        // which had the same bytes (`DEP-59`). With those gone, a rollback to
+        // the generation whose copies are private writes them into absence
+        // `0600` and `0700`, whatever the umask.
         let fewer: Vec<File<'_>> = PLAN
             .iter()
             .copied()
             .filter(|(destination, ..)| !destination.starts_with("~/.secret"))
             .collect();
         assert!(matches!(apply(&fewer), Applied::Converged { .. }));
-        assert!(!home(".secret").exists() && !home(".secretx").exists());
+        bits(&[(".secret", 0o600), (".secretx", 0o700)]);
+        assert_eq!(std::fs::read(home(".secret")).unwrap(), b"s\n");
+        std::fs::remove_file(home(".secret")).unwrap();
+        std::fs::remove_file(home(".secretx")).unwrap();
         let held = lifecycle(&locks).unwrap();
         let (settled, _) = recover(&held, &locks, &caps).unwrap();
         let converging = deploy::rollback(&settled, Some(1), &caps).unwrap();
