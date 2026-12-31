@@ -13,6 +13,7 @@ use contained::{ENTRIES, EXPANDED, Entry, audit};
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::fetch::unpack::{UnpackError, unpack};
 use gripsack_engine::port::{Fs, FsRead, MemFs, MemSpool, Name, ObjectKind, Permissions};
+use gripsack_host::authority::Files;
 use gripsack_host::fs::RealFs;
 use std::collections::BTreeMap;
 use std::io::Cursor;
@@ -95,7 +96,7 @@ fn tree<S: Fs>(fs: &S, dir: &S::Dir) -> BTreeMap<PathBuf, Entry> {
     out
 }
 
-pub(crate) fn exercise(s: &Sandbox, input: &[u8]) {
+pub(crate) fn exercise(files: &Files, s: &Sandbox, input: &[u8]) {
     // The input never names a path: both destinations are harness constants.
     let fs = MemFs::new();
     let (a, first) = run(&fs, "out-a", input);
@@ -110,7 +111,7 @@ pub(crate) fn exercise(s: &Sandbox, input: &[u8]) {
         audit(&tree_a);
     }
     // The real adapter agrees with the fake on accept or refuse, and on the tree.
-    let real = RealFs::new(s.home());
+    let real = RealFs::new(&files.at(s.home()).unwrap());
     let (c, third) = run(&real, "out-c", input);
     assert_eq!(shape(&first), shape(&third));
     if third.is_ok() {

@@ -2,6 +2,7 @@
 //!
 //! [`Fs`] over the `*at` syscalls (rustix), one directory descriptor
 //! per pinned directory.
+use crate::authority::Files;
 use gripsack_engine::port::{Fs, FsRead, Metadata, Name, ObjectId, ObjectKind, Permissions};
 use rustix::fd::OwnedFd;
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
@@ -10,11 +11,9 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// The real filesystem below one ambient root.
+/// The real filesystem below the root it was given (#910).
 #[derive(Debug, Clone)]
-pub struct RealFs {
-    root: PathBuf,
-}
+pub struct RealFs(Files);
 
 /// A read-only directory descriptor: a valid `*at` base and fsync-able,
 /// unlike Linux's `O_PATH` handles.
@@ -31,17 +30,9 @@ pub struct RealDir(OwnedFd);
 pub struct RealFile(OwnedFd);
 
 impl RealFs {
-    /// Build from a startup-minted [`tauten::cap::ReadDir`] root capability (`#856`).
-    pub fn from_root_cap(cap: &tauten::cap::ReadDir) -> Self {
-        Self {
-            root: cap.root().to_path_buf(),
-        }
-    }
-
-    /// Ambient authority lives here only: the root is resolved once, every
-    /// later operation is relative to a descriptor.
-    pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+    /// The root is a descriptor already: every operation is relative to one.
+    pub fn new(files: &Files) -> Self {
+        Self(files.clone())
     }
 }
 
@@ -91,11 +82,7 @@ impl FsRead for RealFs {
     type File = RealFile;
 
     fn root(&self) -> io::Result<RealDir> {
-        Ok(RealDir(rustix::fs::open(
-            &self.root,
-            DIR_FLAGS,
-            Mode::empty(),
-        )?))
+        Ok(RealDir(self.0.root.top()?))
     }
 
     fn open_dir(&self, parent: &RealDir, name: &Name) -> io::Result<RealDir> {
@@ -445,7 +432,12 @@ mod tests {
     #[test]
     fn open_file_refuses_a_fifo_without_blocking() {
         let home = tempfile::tempdir().unwrap();
-        let fs = RealFs::new(home.path());
+        let fs = RealFs::new(
+            &crate::authority::authority()
+                .files()
+                .at(home.path())
+                .unwrap(),
+        );
         let root = fs.root().unwrap();
         let fifo = Name::new("pipe").unwrap();
         rustix::fs::mknodat(
@@ -469,7 +461,12 @@ mod tests {
     #[test]
     fn a_directory_that_is_searchable_and_not_readable_is_passed_through() {
         let home = tempfile::tempdir().unwrap();
-        let fs = RealFs::new(home.path());
+        let fs = RealFs::new(
+            &crate::authority::authority()
+                .files()
+                .at(home.path())
+                .unwrap(),
+        );
         let root = fs.root().unwrap();
         let name = |text: &str| Name::new(text).unwrap();
         fs.create_dir(&root, &name("closed"), Permissions::new(0o755))

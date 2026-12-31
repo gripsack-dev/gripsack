@@ -3,10 +3,11 @@
 //! The ambient authority of this process, taken once.
 //!
 //! [`Authority::acquire`] is the only place of this crate that reaches for
-//! the clock, the environment, the filesystem's root or `Command`. It is a
-//! `#[tauten::startup]` boundary: `cargo tauten check` refuses a call to it
-//! outside another one (`TAU-S050`), so only `main` holds an [`Authority`]
-//! and every adapter works with the narrow part it was handed.
+//! the clock, the environment, the user, the filesystem's root or the right
+//! to start programs. It is a `#[tauten::startup]` boundary: `cargo tauten
+//! check` refuses a call to it outside another one (`TAU-S050`), so only
+//! `main` holds an [`Authority`] and every adapter works with the narrow part
+//! it was handed.
 
 use rustix::fs::{AtFlags, Mode, OFlags};
 use rustix::io::Errno;
@@ -18,44 +19,42 @@ use std::os::unix::ffi::OsStringExt as _;
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
-use tauten::cap::{MonotonicClock, ReadDir, WallClock};
+use tauten::cap::{MonotonicClock, WallClock};
 
 /// Everything `main` was given by the system. Deliberately not `Debug`: the
 /// environment holds tokens.
 #[derive(Clone)]
 pub struct Authority {
-    root: ReadDir,
-    tree: Root,
+    files: Files,
     clocks: Clocks,
     programs: Programs,
     environment: Environment,
+    superuser: bool,
 }
 
 impl Authority {
     #[tauten::startup]
     pub fn acquire() -> io::Result<Self> {
-        let root = ReadDir::open("/").map_err(io::Error::other)?;
-        let tree = rustix::fs::open(root.root(), HANDLE, Mode::empty())?;
         Ok(Self {
-            root,
-            tree: Root(Arc::new(tree)),
+            files: Files::acquire()?,
             clocks: Clocks {
                 monotonic: MonotonicClock::system(),
                 wall: WallClock::system(),
             },
             programs: Programs(|program| Command::new(program)),
             environment: Environment(std::env::vars_os().collect()),
+            superuser: rustix::process::geteuid().is_root(),
         })
     }
 
-    /// The root as the engine's filesystem adapter takes it.
-    pub fn root(&self) -> &ReadDir {
-        &self.root
+    /// What the engine's filesystem adapter takes.
+    pub fn files(&self) -> &Files {
+        &self.files
     }
 
-    /// The root as a descriptor, for the files the adapters use themselves.
+    /// The root alone, for the files the adapters use themselves.
     pub fn tree(&self) -> &Root {
-        &self.tree
+        &self.files.root
     }
 
     pub fn clocks(&self) -> Clocks {
@@ -65,7 +64,7 @@ impl Authority {
     /// What starting and supervising a process takes.
     pub fn processes(&self) -> Processes {
         Processes {
-            root: self.tree.clone(),
+            root: self.files.root.clone(),
             clock: self.clocks.monotonic,
             programs: self.programs,
         }
@@ -74,6 +73,37 @@ impl Authority {
     /// The environment as it was at startup.
     pub fn environment(&self) -> &Environment {
         &self.environment
+    }
+
+    /// Whether this process runs as root.
+    pub fn superuser(&self) -> bool {
+        self.superuser
+    }
+}
+
+/// What the filesystem adapter holds: a directory everything it does is
+/// below.
+#[derive(Debug, Clone)]
+pub struct Files {
+    pub(crate) root: Root,
+}
+
+impl Files {
+    /// The files of this machine and nothing else of it, for a program that
+    /// needs no other authority.
+    #[tauten::startup]
+    pub fn acquire() -> io::Result<Self> {
+        Ok(Self {
+            root: Root(Arc::new(rustix::fs::open("/", HANDLE, Mode::empty())?)),
+        })
+    }
+
+    /// The same, with the directory `path` as the root.
+    pub fn at(&self, path: &Path) -> io::Result<Self> {
+        let root = self.root.open(path, HANDLE, Mode::empty())?;
+        Ok(Self {
+            root: Root(Arc::new(root.into())),
+        })
     }
 }
 
@@ -145,6 +175,12 @@ impl Root {
     pub(crate) fn open(&self, path: &Path, flags: OFlags, mode: Mode) -> io::Result<File> {
         let flags = flags | OFlags::CLOEXEC;
         Ok(rustix::fs::openat(&*self.0, Self::below(path)?, flags, mode)?.into())
+    }
+
+    /// The root itself, opened to be read.
+    pub(crate) fn top(&self) -> io::Result<OwnedFd> {
+        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
+        Ok(rustix::fs::openat(&*self.0, ".", flags, Mode::empty())?)
     }
 
     /// Open a file to read it.
@@ -250,6 +286,20 @@ mod tests {
                 .kind(),
             io::ErrorKind::NotADirectory
         );
+    }
+
+    #[test]
+    fn a_held_root_stays_the_directory_it_was_opened_as() {
+        let home = tempfile::tempdir().unwrap();
+        let at = |name: &str| home.path().join(name);
+        std::fs::create_dir(at("held")).unwrap();
+        std::fs::write(at("held/file"), b"x").unwrap();
+        let files = authority().files().at(&at("held")).unwrap();
+        std::fs::rename(at("held"), at("moved")).unwrap();
+        std::fs::create_dir(at("held")).unwrap();
+        let top = files.root.top().unwrap();
+        rustix::fs::statat(&top, "file", AtFlags::empty()).unwrap();
+        assert!(files.root.is_file(Path::new("/file")));
     }
 
     #[test]

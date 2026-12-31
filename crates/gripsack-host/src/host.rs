@@ -25,7 +25,7 @@ pub fn host_facts(authority: &Authority) -> Host {
         Arc::new(authority.processes()),
         library_directories(authority.tree()),
     );
-    host.running_as_root = rustix::process::geteuid().is_root();
+    host.running_as_root = authority.superuser();
     host
 }
 
