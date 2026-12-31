@@ -1,0 +1,416 @@
+# The tasks a workstation has every week (docs/spec/model.md, BASIS-1): the 28 of
+# the 2.0 RFC, G01 to G28, and the 13 workflows 1.7 was built for, W01 to W13.
+#
+# `chain` names tools of tools.toml, in order. `expected_v17_pass` is history and
+# never changes: whether 1.7.4 does the task. `target_milestone` is `v17` or the
+# milestone of 2.0 after which it passes.
+
+[[task]]
+id = "G01"
+title = "Specialize a machine over more than one level of `extends`"
+start_carrier = "intent:layer-graph"
+goal_carrier = "home:layer-graph"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m2"
+chain = ["check.graph", "apply.graph"]
+
+[[task]]
+id = "G02"
+title = "Retract an inherited tool, file or variable in a derived layer"
+start_carrier = "intent:retracted"
+goal_carrier = "home:retracted"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m2"
+chain = ["apply.mask"]
+
+[[task]]
+id = "G03"
+title = "Extend MANPATH, PKG_CONFIG_PATH or PATH across layers"
+start_carrier = "intent:extended-variable"
+goal_carrier = "process:extended-variable"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m2"
+chain = ["run.extend"]
+
+[[task]]
+id = "G04"
+title = "Deploy a link to a path below the home directory on every machine"
+start_carrier = "intent:portable-link"
+goal_carrier = "home:portable-link"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m2"
+chain = ["apply.portable-link"]
+
+[[task]]
+id = "G05"
+title = "Bind two versions of one tool in two environments of one lock"
+start_carrier = "intent:two-versions"
+goal_carrier = "process:two-versions"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m2"
+chain = ["lock.two-versions", "run.two-versions"]
+
+[[task]]
+id = "G06"
+title = "Review the trust grade of every pin"
+start_carrier = "lock:pins"
+goal_carrier = "review:pins"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m2"
+chain = ["update.trust", "seam.trust"]
+
+[[task]]
+id = "G07"
+title = "Roll back a local tool byte for byte"
+start_carrier = "intent:path-tool"
+goal_carrier = "home:path-tool-earlier"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m2"
+chain = ["apply.snapshot", "rollback.snapshot"]
+
+[[task]]
+id = "G08"
+title = "Mount a live tool of the workspace and see that it is live"
+start_carrier = "intent:live-tool"
+goal_carrier = "report:live-tool"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "m2"
+chain = ["env.live"]
+
+[[task]]
+id = "G09"
+title = "Take over an edited file twice and roll back to what stood there first"
+start_carrier = "home:edited-after-take-over"
+goal_carrier = "home:origin"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m3"
+chain = ["apply.take-over-twice", "rollback.origin"]
+
+[[task]]
+id = "G10"
+title = "Switch a directory between one link and a link for each file, and back"
+start_carrier = "intent:granularity-changed"
+goal_carrier = "home:granularity-earlier"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m3"
+chain = ["apply.granularity", "rollback.granularity"]
+
+[[task]]
+id = "G11"
+title = "Remove a directory Gripsack made when its last file leaves"
+start_carrier = "intent:last-file-removed"
+goal_carrier = "home:directory-removed"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m3"
+chain = ["apply.empty-directory"]
+
+[[task]]
+id = "G12"
+title = "Put a file in place once and leave it to its program, without drift"
+start_carrier = "intent:seed"
+goal_carrier = "verdict:seed-settled"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m3"
+chain = ["apply.seed", "plan.seed"]
+
+[[task]]
+id = "G13"
+title = "Deploy a 0600 copy on a fresh machine"
+start_carrier = "intent:private-copy"
+goal_carrier = "home:private-copy"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m3"
+chain = ["apply.private"]
+
+[[task]]
+id = "G14"
+title = "Keep a path absent, and give back what stood there on rollback"
+start_carrier = "intent:absent"
+goal_carrier = "home:present-again"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m3"
+chain = ["apply.absent", "rollback.absent"]
+
+[[task]]
+id = "G15"
+title = "Own some keys of a settings file while its program writes the others"
+start_carrier = "intent:keys"
+goal_carrier = "verdict:keys-settled"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m3"
+chain = ["apply.patch", "plan.patch"]
+
+[[task]]
+id = "G16"
+title = "Stop managing a file and keep it as it is"
+start_carrier = "home:managed-file"
+goal_carrier = "home:released-file"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m3"
+chain = ["release"]
+
+[[task]]
+id = "G17"
+title = "Take an edited block back into the workspace"
+start_carrier = "home:edited-block"
+goal_carrier = "intent:block-adopted"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m3"
+chain = ["adopt.block"]
+
+[[task]]
+id = "G18"
+title = "Review the exact difference between the home and the target"
+start_carrier = "home:drifted"
+goal_carrier = "review"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m4"
+chain = ["diff.patch", "seam.patch"]
+
+[[task]]
+id = "G19"
+title = "Compare two generations"
+start_carrier = "generations:two"
+goal_carrier = "review"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m4"
+chain = ["diff.generations", "seam.patch"]
+
+[[task]]
+id = "G20"
+title = "Apply the reviewed plan and no other"
+start_carrier = "intent:to-review"
+goal_carrier = "generation:as-reviewed"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m4"
+chain = ["diff.digest", "apply.expect"]
+
+[[task]]
+id = "G21"
+title = "Choose a drifted file from a list and adopt it"
+start_carrier = "home:drifted"
+goal_carrier = "intent:adopted"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m4"
+chain = ["status.records", "pick.destination", "adopt.path"]
+
+[[task]]
+id = "G22"
+title = "Open the editor at the place a diagnostic names"
+start_carrier = "intent:broken"
+goal_carrier = "editor:location"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m4"
+chain = ["check.records", "seam.location", "edit.location"]
+
+[[task]]
+id = "G23"
+title = "Find which layer and tool give a command"
+start_carrier = "command:unknown-owner"
+goal_carrier = "owner:command"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m4"
+chain = ["why"]
+
+[[task]]
+id = "G24"
+title = "Recover from an unreadable generation without editing the state directory"
+start_carrier = "state:unreadable"
+goal_carrier = "state:whole"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m4"
+chain = ["doctor.repair"]
+
+[[task]]
+id = "G25"
+title = "Look for a new release behind a mirror, as records"
+start_carrier = "release:behind-mirror"
+goal_carrier = "records:release"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m4"
+chain = ["self-update.records"]
+
+[[task]]
+id = "G26"
+title = "Run a tool once without declaring it"
+start_carrier = "tool:undeclared"
+goal_carrier = "process:undeclared-tool"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m5"
+chain = ["run.with"]
+
+[[task]]
+id = "G27"
+title = "Compose layers in a shell that takes nothing from the host"
+start_carrier = "intent:layers-to-compose"
+goal_carrier = "process:pure-shell"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m5"
+chain = ["shell.pure"]
+
+[[task]]
+id = "G28"
+title = "Choose a displaced file from a list and restore it"
+start_carrier = "leases"
+goal_carrier = "home:lease-restored"
+max_k = 3
+expected_v17_pass = false
+target_milestone = "m5"
+chain = ["lease.list", "pick.lease", "lease.restore"]
+
+[[task]]
+id = "W01"
+title = "Start a workspace"
+start_carrier = "directory"
+goal_carrier = "intent"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["init"]
+
+[[task]]
+id = "W02"
+title = "Check the file"
+start_carrier = "intent"
+goal_carrier = "verdict:intent"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["check"]
+
+[[task]]
+id = "W03"
+title = "Pin every tool"
+start_carrier = "intent"
+goal_carrier = "lock"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["lock"]
+
+[[task]]
+id = "W04"
+title = "Move the pins"
+start_carrier = "lock"
+goal_carrier = "lock:moved"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["update"]
+
+[[task]]
+id = "W05"
+title = "Prepare an environment"
+start_carrier = "lock"
+goal_carrier = "environment"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["sync"]
+
+[[task]]
+id = "W06"
+title = "Run a command with the tools"
+start_carrier = "lock"
+goal_carrier = "process"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["run"]
+
+[[task]]
+id = "W07"
+title = "Start a shell with the tools"
+start_carrier = "lock"
+goal_carrier = "process:shell"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["shell"]
+
+[[task]]
+id = "W08"
+title = "Deploy the home"
+start_carrier = "lock"
+goal_carrier = "generation"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["apply"]
+
+[[task]]
+id = "W09"
+title = "Undo the last deployment"
+start_carrier = "lock"
+goal_carrier = "generation:earlier"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["apply", "rollback"]
+
+[[task]]
+id = "W10"
+title = "List what was deployed"
+start_carrier = "generation"
+goal_carrier = "listing:generations"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["generations"]
+
+[[task]]
+id = "W11"
+title = "Free the space nothing needs"
+start_carrier = "store:unreferenced"
+goal_carrier = "store:collected"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["gc"]
+
+[[task]]
+id = "W12"
+title = "Add a tool and remove it again"
+start_carrier = "intent"
+goal_carrier = "intent:tool-removed"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["add", "remove"]
+
+[[task]]
+id = "W13"
+title = "Let a shell enter environments by itself"
+start_carrier = "shell-profile"
+goal_carrier = "activation"
+max_k = 3
+expected_v17_pass = true
+target_milestone = "v17"
+chain = ["hook"]

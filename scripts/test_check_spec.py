@@ -144,6 +144,47 @@ class Rules(unittest.TestCase):
             self.assertEqual(len(check_spec.check(Path(scratch))), 1)
 
 
+class Model(unittest.TestCase):
+    """The tables of docs/spec/model.md and the basis, on this repository: a
+    hole is known and pending, and the planted ones above are reported."""
+
+    def setUp(self):
+        self.root = SCRIPTS.parent
+        self.specs = {path.name: path.read_text() for path in (self.root / "docs/spec").glob("*.md")}
+        self.claims = {claim.id for name, text in self.specs.items() for claim in check_spec.read_claims(text, name)[0]}
+        self.pending, _ = check_spec.read_pending(self.root)
+
+    def holes(self, kind):
+        holes, issues = check_spec.model_holes(self.specs, self.claims)
+        self.assertEqual(issues, [])
+        return {key for key, (_, missing) in holes.items() if missing and key.startswith(kind)}
+
+    def pends(self, kind):
+        return {key for key in self.pending if key.startswith(kind)}
+
+    # claim: MODEL-1
+    def test_the_sort_graph_is_closed(self):
+        self.assertEqual(self.holes("sort:"), self.pends("sort:"))
+
+    # claim: MODEL-2
+    def test_every_memory_has_its_commands(self):
+        self.assertEqual(self.holes("memory:"), self.pends("memory:"))
+
+    # claim: MODEL-3
+    def test_no_remedy_edits_the_state_directory(self):
+        found, issues = check_spec.remedies(self.root, self.specs["decisions.md"])
+        self.assertEqual(issues, [])
+        self.assertEqual({f"remedy:{code}" for code, reasons in found.items() if reasons}, self.pends("remedy:"))
+        # What is said of the workspace, the home or a mode is no such remedy.
+        for text in ("remove the `[[tool]]` block of `fd`, then run `grip lock`", "run `chmod 700 /state/private`",
+                     "move the object aside or remove the workspace entry", "generations are numbered under `generations/`"):
+            self.assertIsNone(check_spec.by_hand(f"error[E0001]: x\n |\n = help: {text}\n"))
+
+    # claim: BASIS-3
+    def test_the_basis_is_what_the_cli_has(self):
+        self.assertEqual(check_spec.basis_drift(self.root, self.specs["cli.md"], self.claims, None), [])
+
+
 class Repository(unittest.TestCase):
     def test_the_repository_passes(self):
         self.assertEqual(check_spec.check(SCRIPTS.parent), [])

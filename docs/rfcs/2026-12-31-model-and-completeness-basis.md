@@ -2,7 +2,7 @@
 rfc: "2026-12-31-model-and-completeness-basis"
 title: "First-Principles Mathematical Model (M_grip), Axioms A1–A7, Executable Completeness Basis (B_grip), and Decommissioning Map"
 status: accepted
-implementation: not-started
+implementation: in-progress
 authors:
   - tarek
 created: 2026-12-31
@@ -192,3 +192,4 @@ None.
 ## 11. Decision log
 
 - **2026-12-31 (Accepted):** Owner replaced Fable's earlier model with $\mathcal{M}_{\text{grip}}$ / $\mathcal{B}_{\text{grip}}$, accepted all four `2026-12-31-*.md` RFCs, established milestones `2.0-M1`–`2.0-M5`, and mandated zero-leftovers decommissioning per PR plus closing audit [#957](https://github.com/gripsack-dev/gripsack/issues/957).
+- **2026-12-31 (Amended while delivering #940, owner-delegated):** the baseline is 1 of the 28, not 13. The table above has one PASS; the 13 are the core workflows, now tasks `W01` to `W13` beside the 28. `G12` and `G15` use `grip plan --check` until `diff` ships in `2.0-M4` ([D-0127](../spec/decisions.md)).

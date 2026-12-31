@@ -35,7 +35,7 @@ use gripsack_engine::port::{
     Fs, FsRead, Host, MemClock, MemFs, MemLocks, MemNet, MemSpawn, MemSpool, Name, NetSettings,
     Permissions, Status,
 };
-use gripsack_manifest::diag::{Code, CommandCode, DeclarationCode, DeployCode, Diagnostic, Span};
+use gripsack_manifest::diag::{Code, DeclarationCode, DeployCode, Diagnostic, Span};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -592,18 +592,6 @@ const PLANNED: &[Planned] = &[
                 "`home.laptop/` matches no environment of the file",
             )
             .help("add `[environments.laptop]`, or rename the directory after an environment")
-        },
-    },
-    Planned {
-        fixture: "E0701-reserved-command",
-        issue: "#470",
-        at: "",
-        diagnostic: |_| {
-            Diagnostic::new(
-                Code::Command(CommandCode::ReservedCommand),
-                "`grip future` is not in this build",
-            )
-            .help("a release candidate or a build from source can lack a command of its release")
         },
     },
 ];

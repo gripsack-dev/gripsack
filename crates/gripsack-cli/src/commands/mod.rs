@@ -5,7 +5,7 @@
 //! workspace and read it through the filesystem port; `lock` and `update` are in [`lock`]; `sync`, `run` and
 //! `shell` are in [`env`]; `plan`, `apply` and `rollback` are in [`deploy`];
 //! `gc` is in [`gc`]; `generations` and `status` are in [`state`] and
-//! `doctor` in [`doctor`]. The reserved commands answer `E0701`.
+//! `doctor` in [`doctor`].
 
 mod author;
 mod deploy;
@@ -26,8 +26,8 @@ use gripsack_engine::port::{
 };
 use gripsack_engine::workspace::{self, Kind, Scope, Workspace};
 use gripsack_manifest::diag::{
-    BugCode, Code, CommandCode, DeclarationCode, DeployCode, Diagnostic, LockCode, Report,
-    Severity, Sources, Span, WorkspaceCode,
+    BugCode, Code, DeclarationCode, DeployCode, Diagnostic, LockCode, Report, Severity, Sources,
+    Span, WorkspaceCode,
 };
 use gripsack_manifest::lock::Lock;
 use gripsack_manifest::model::Manifest;
@@ -35,32 +35,6 @@ use gripsack_manifest::names::EnvName;
 use gripsack_manifest::resolve::{self, HostFacts};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-
-/// A command whose name is taken and that this build cannot run: its name
-/// and what to do meanwhile.
-struct Later {
-    name: &'static str,
-    until: &'static str,
-}
-
-const UNRELEASED: &str =
-    "a release candidate or a build from source can lack a command of its release";
-
-/// A command of this release that this build lacks.
-fn unbuilt(name: &'static str) -> Later {
-    Later {
-        name,
-        until: UNRELEASED,
-    }
-}
-
-/// `E0701` for a command this build cannot run.
-fn not_here(later: &Later) -> Report {
-    let message = format!("`grip {}` is not in this build", later.name);
-    Report::one(
-        Diagnostic::new(Code::Command(CommandCode::ReservedCommand), message).help(later.until),
-    )
-}
 
 /// The locks of the state directory, which is known once the machine names
 /// one: those of `locks/`, and those whose files are the process roots.
@@ -213,25 +187,25 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     caps: &Caps<'_, F, N, P, S, L>,
     out: &mut Output<'_>,
 ) -> Result<Outcome, Report> {
-    let later = match command {
+    match command {
         Command::Init { directory, home } => {
             let directory = match directory {
                 Some(dir) => told.start.join(dir),
                 None => told.start.clone(),
             };
-            return init(caps.fs, caps.host, &directory, home, out);
+            init(caps.fs, caps.host, &directory, home, out)
         }
         Command::Check { json } => {
             out.set_json(json);
-            return check(caps.fs, caps.host, told, out);
+            check(caps.fs, caps.host, told, out)
         }
         Command::Lock { check, json } => {
             out.set_json(json);
-            return lock::lock(caps, told, &lock::Asked::Lock, check, out);
+            lock::lock(caps, told, &lock::Asked::Lock, check, out)
         }
         Command::Update { names, check, json } => {
             out.set_json(json);
-            return lock::lock(caps, told, &lock::Asked::Update(names), check, out);
+            lock::lock(caps, told, &lock::Asked::Update(names), check, out)
         }
         Command::Sync {
             env: selected,
@@ -239,11 +213,11 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         } => {
             out.set_json(json);
             let selected = selected.env.as_deref();
-            return env::environment(caps, told, selected, env::Action::Sync, out);
+            env::environment(caps, told, selected, env::Action::Sync, out)
         }
         Command::Shell(selected) => {
             let selected = selected.env.as_deref();
-            return env::environment(caps, told, selected, env::Action::Shell, out);
+            env::environment(caps, told, selected, env::Action::Shell, out)
         }
         Command::Run {
             env: selected,
@@ -251,7 +225,7 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             command,
         } => {
             let selected = selected.env.as_deref();
-            return env::environment(
+            env::environment(
                 caps,
                 told,
                 selected,
@@ -260,35 +234,29 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                     declared,
                 },
                 out,
-            );
+            )
         }
         Command::Add { env, name, specs } => {
-            return author::add(caps, told, env.env.as_deref(), name.as_deref(), &specs, out);
+            author::add(caps, told, env.env.as_deref(), name.as_deref(), &specs, out)
         }
-        Command::Remove { names } => {
-            return author::remove(caps, told, &names, out);
-        }
+        Command::Remove { names } => author::remove(caps, told, &names, out),
         Command::Adopt { env, copy, path } => {
-            return author::adopt_cmd(caps, told, env.env.as_deref(), copy, &path, out);
+            author::adopt_cmd(caps, told, env.env.as_deref(), copy, &path, out)
         }
         Command::Env {
             env: selected,
             shell,
             json,
-        } => {
-            return env::env_cmd(
-                caps.fs,
-                caps.host,
-                told,
-                selected.env.as_deref(),
-                shell,
-                json,
-                out,
-            );
-        }
-        Command::Hook { shell } => {
-            return env::hook_cmd(caps.host, shell, out);
-        }
+        } => env::env_cmd(
+            caps.fs,
+            caps.host,
+            told,
+            selected.env.as_deref(),
+            shell,
+            json,
+            out,
+        ),
+        Command::Hook { shell } => env::hook_cmd(caps.host, shell, out),
         Command::Plan {
             env,
             check,
@@ -296,7 +264,7 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             rollback,
         } => {
             out.set_json(json);
-            return deploy::deploy(
+            deploy::deploy(
                 caps,
                 told,
                 deploy::Asked::Plan {
@@ -305,7 +273,7 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                     rollback,
                 },
                 out,
-            );
+            )
         }
         Command::Apply {
             env,
@@ -319,21 +287,21 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
                     "running as root: read-only modes do not protect the store from root writes",
                 )]);
             }
-            return deploy::deploy(caps, told, deploy::Asked::Apply { env, take_over }, out);
+            deploy::deploy(caps, told, deploy::Asked::Apply { env, take_over }, out)
         }
         Command::Rollback { generation, json } => {
             out.set_json(json);
-            return deploy::deploy(caps, told, deploy::Asked::Rollback { generation }, out);
+            deploy::deploy(caps, told, deploy::Asked::Rollback { generation }, out)
         }
         Command::Generations { json } => {
             out.set_json(json);
             let locks = caps.state.as_ref().map(|state| state.locks);
-            return state::generations(caps.fs, caps.host, locks, out);
+            state::generations(caps.fs, caps.host, locks, out)
         }
         Command::Status { path, json } => {
             out.set_json(json);
             let locks = caps.state.as_ref().map(|state| state.locks);
-            return state::status(caps.fs, caps.host, told, locks, path.as_deref(), out);
+            state::status(caps.fs, caps.host, told, locks, path.as_deref(), out)
         }
         Command::Gc {
             dry_run,
@@ -341,7 +309,7 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             json,
         } => {
             out.set_json(json);
-            return gc::gc(caps, told, dry_run, keep, out);
+            gc::gc(caps, told, dry_run, keep, out)
         }
         Command::Doctor {
             store,
@@ -349,13 +317,15 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             json,
         } => {
             out.set_json(json);
-            return doctor::doctor(caps, store, repair, out);
+            doctor::doctor(caps, store, repair, out)
         }
         // `status` runs it, with its own way of failing, and never passes
         // it here.
-        Command::SelfUpdate(_) => unbuilt("self-update"),
-    };
-    Err(not_here(&later))
+        Command::SelfUpdate(_) => Err(Report::one(Diagnostic::new(
+            Code::Bug(BugCode::Internal),
+            "`self-update` was passed to the commands that answer with a report",
+        ))),
+    }
 }
 
 /// `grip init [DIR] [--home]`: says what it made.

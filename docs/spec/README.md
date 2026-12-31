@@ -10,7 +10,7 @@ A **spec** is the current contract of one component: what it takes, what it retu
 
 An RFC is not edited to follow the code, and a spec has no history section. Git has the history; the decision log has the reasons.
 
-Status: adopted on 2026-12-04 with the 1.0 rewrite (#470). The specs describe the 1.0.0 target; the code is being written against them. A check named here that does not exist yet is a review rule until its issue lands.
+Status: adopted on 2026-12-04 with the 1.0 rewrite (#470). The specs describe what `main` does. Whether the commands are complete is said in [model.md](model.md) and nowhere else.
 
 ## Documents
 
@@ -27,6 +27,7 @@ Status: adopted on 2026-12-04 with the 1.0 rewrite (#470). The specs describe th
 | [gc.md](gc.md) | Retention and collection |
 | [authoring.md](authoring.md) | In-place workspace editing (`add`, `remove`) |
 | [cli.md](cli.md) | Commands, diagnostics and exit statuses |
+| [model.md](model.md) | The axioms, and the tables and tasks from which a script tells that the commands are whole |
 
 ## Shape of a spec
 
@@ -82,6 +83,9 @@ theorem select_one_is_least …
 | 6 | A `claim:` marker anywhere in the repository names an ID no spec defines | yes |
 | 7 | A Rust file under `crates/` does not start with `//! Spec: docs/spec/NAME.md`, names a spec that does not exist or does not list it under **Code**, or a spec lists a path that does not exist | yes |
 | 8 | A diagnostic code exists in `gripsack-manifest::diag::Code` and not in the table of [cli.md](cli.md), or the reverse, or a code has no fixture | yes |
+| 9 | A sort of [model.md](model.md) has no maker or no taker, a memory lacks a command that creates, reads, updates or deletes it, or a command named there is not in the table of [cli.md](cli.md) | yes |
+| 10 | The help of a diagnostic's fixture tells the user to change `$GRIPSACK_HOME` by hand, and no decision record exempts the code | yes |
+| 11 | A shipped tool of `docs/basis/tools.toml` is no command or names no claim or test, a planned one names no issue, or a command is not in the basis | yes |
 
 A theorem *reaches* the theorems its statement and proof name, resolved in its namespaces, and, when the proof uses the `step` tactic, every `@[step]` theorem of its file and of the files that file imports; then transitively. That over-approximates what the proof term uses and needs no Lean; the `proofs` gate runs `Tauten.Calibrate` in `Audit.lean` and checks that well-typed perturbations break every calibrated theorem. A theorem is *cited* when a claim's evidence names it, the weaker evidence included.
 
@@ -89,7 +93,7 @@ The script also keeps the corpora of `tests/corpus/assets/` and `tests/corpus/tr
 
 **How the script reads a spec.** Claims are the rows of tables headed `| ID | Statement | Kind | Evidence |`. The evidence it checks is the code spans before the first semicolon: full theorem names starting with `Gripsack.`, `models/FILE.tla:Invariant`, and `PATH::NAME` from the repository root (`PATH` alone for a fuzz target). What follows a semicolon is weaker evidence and is not checked. The **Code** list is the first paragraph under `## Code`: a crate is named as `` `gripsack-engine`: `` and the spans after it that end in `.rs` or `/` are paths under that crate's `src/`; a span that starts with `crates/`, `models/`, `proofs/`, `fuzz/`, `e2e/`, `scripts/` or `tools/` is a path from the root.
 
-**Pending.** While the rewrite is in progress, a claim whose evidence does not exist yet, a **Code** path whose file does not, and a code of the table in [cli.md](cli.md) that is no `Code` yet, is listed in [`pending.txt`](pending.txt) as `ID-or-path-or-code #issue`, with the open issue that delivers it. The script fails on an entry whose evidence, path or code exists and on an entry that names nothing, so the file only shrinks. An entry whose issue is closed fails too when the script is given the closed issues (`--issues FILE`): the `test` image is offline and does not, so `python3 scripts/local_ci.py test` lists them with `gh` on the host and runs the script again, and says it skipped the rule when `gh` cannot answer. The file is empty before 1.0.0 is released.
+**Pending.** While 2.0 is in progress, a claim whose evidence does not exist yet, a **Code** path whose file does not, a code of the table in [cli.md](cli.md) that is no `Code` yet, and a hole that rule 9 or 10 finds, is listed in [`pending.txt`](pending.txt) as `KEY #issue`, with the open issue that delivers it. The script fails on an entry whose evidence, path or code exists or whose hole is filled and on an entry that names nothing, so the file only shrinks. An entry whose issue is closed fails too when the script is given the closed issues (`--issues FILE`): the `test` image is offline and does not, so `python3 scripts/local_ci.py test` lists them with `gh` on the host and runs the script again, and says it skipped the rule when `gh` cannot answer. The file is empty before 2.0.0 is released.
 
 The script has a `--self-check` mode that plants one violation of each checked row in a scratch tree and requires each to be reported, as `scripts/check_architecture.py` does. `scripts/test_check_spec.py` runs the same cases as unit tests.
 

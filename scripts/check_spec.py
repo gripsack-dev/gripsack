@@ -22,6 +22,17 @@ Standard library only. The rules, by their README row:
    `docs/spec/cli.md` and has a fixture under
    `crates/gripsack/tests/fixtures/diagnostics/`; every code of that table is
    a `Code`.
+9. Every sort of docs/spec/model.md has a maker and a taker, and every memory
+   the commands that create, read, update and delete it. A command cited there
+   exists, with its options, in the command table of `docs/spec/cli.md`.
+10. No `help` line of a diagnostic's fixture tells the user to change
+   `$GRIPSACK_HOME` by hand, but for the codes D-0126 exempts.
+11. Every shipped `grip` tool of `docs/basis/tools.toml` is a command of that
+   table and names a claim or a test; every planned one names its issue; every
+   command of the table is a tool.
+
+A hole of rules 9 and 10 is pending like a claim, as `sort:NAME:maker`,
+`memory:NAME:delete` or `remedy:CODE`.
 
 A theorem reaches the theorems its statement and proof name, resolved in its
 namespaces as Lean does, and, when its proof uses the `step` tactic, every
@@ -51,6 +62,7 @@ import hashlib
 import re
 import sys
 import tempfile
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -81,6 +93,24 @@ LEAN_DECLARATION = re.compile(
     r"^\s*(?:@\[([^\]]*)\]\s*)?(?:(?:private|protected|noncomputable|partial|unsafe)\s+)*"
     r"(theorem|lemma|def|abbrev|instance|structure|inductive|class|opaque|axiom|example)\b\s*([^\s({:\[]+)?"
 )
+MODEL_SPEC = SPEC_DIR / "model.md"
+DECISIONS = SPEC_DIR / "decisions.md"
+SORTS_HEADER = ["Sort", "Is", "Makers", "Takers"]
+MEMORY_HEADER = ["Memory", "Where", "Create", "Read", "Update", "Delete"]
+AXIOMS_HEADER = ["Axiom", "Says", "Holds today by", "2.0 adds"]
+# The memories nobody can make again: none may leave the ledger unseen.
+MEMORIES = {"lock", "generations", "displaced", "pins", "units"}
+# Who may take or make a sort besides `grip`.
+OUTSIDE = {"outside:shell", "outside:editor", "outside:filter"}
+HOLE = "—"
+DECISION = re.compile(r"D-\d{4}")
+OPTION = re.compile(r"(?<![\w-])(--?[A-Za-z][\w-]*)")
+COMMANDS_HEADER = "| Command | Arguments and options |"
+# The codes a decision record lets tell the user to change the state directory.
+EXEMPT_REMEDIES = re.compile(r"\*\*Exempt remedies\.\*\* ([^\n]*?)\.(?:\s|$)")
+BY_HAND = re.compile(r"\b(?:move|copy|delete|remove|edit|rename|replace|mv|cp|rm)\b")
+IN_STATE = re.compile(r"\$GRIPSACK_HOME|\bstate directory\b|/state/|(?<![\w./-])(?:generations|roots|private|quarantine|staging|store)/")
+BASIS_TOOLS = Path("docs/basis/tools.toml")
 ASSET_CORPUS = Path("tests/corpus/assets")
 TREE_CORPUS = Path("tests/corpus/trees")
 ASSET_COLUMNS = ["release", "repo", "tag", "result", "pin", "asset"]
@@ -397,6 +427,162 @@ def code_enum(root: Path) -> tuple[dict[str, str], list[str]]:
         else:
             codes[match.group(1)] = variant
     return codes, issues
+
+
+def command_table(text: str) -> dict[str, str]:
+    """The arguments and options of every command, by its name, from cli.md."""
+    if COMMANDS_HEADER not in text:
+        return {}
+    table: dict[str, str] = {}
+    for line in text[text.index(COMMANDS_HEADER):].splitlines()[2:]:
+        row = cells(line)
+        if row is None or len(row) != 2:
+            break
+        table[bare(row[0])] = row[1]
+    return table
+
+
+def command_options(text: str) -> tuple[dict[str, set[str]], set[str]]:
+    """The options each command takes, and those every command takes."""
+    stated = re.search(r"\*\*Global options:\*\* ([^;]+);", text)
+    everywhere = set(OPTION.findall(stated.group(1))) if stated else set()
+    options = {name: set(OPTION.findall(cell)) for name, cell in command_table(text).items()}
+    return options, everywhere
+
+
+def unknown_command(command: str, cli: str) -> str | None:
+    """Why `command` is not one `grip` has, or None. Positionals are not checked."""
+    options, everywhere = command_options(cli)
+    words = re.sub(r"^grip -C \S+ ", "grip ", command).split()
+    if len(words) < 2 or words[0] != "grip" or words[1] not in options:
+        return f"`{command}` is no command of {CODES_SPEC}"
+    unknown = sorted(set(OPTION.findall(" ".join(words[2:]))) - options[words[1]] - everywhere)
+    return f"`{command}`: `grip {words[1]}` has no {', '.join(unknown)}" if unknown else None
+
+
+def model_table(text: str, header: list[str]) -> list[tuple[int, list[str]]]:
+    """(line, cells) of each row of the one table with `header`."""
+    found: list[tuple[int, list[str]]] = []
+    inside = False
+    for number, line in enumerate(text.splitlines(), 1):
+        row = cells(line)
+        if row == header:
+            inside = True
+        elif row is None:
+            inside = False
+        elif inside and not all(set(cell) <= set("-: ") for cell in row):
+            found.append((number, row))
+    return found
+
+
+def unfilled(cell: str, cli: str, decisions: str, *, sort: bool) -> tuple[list[str], list[str]]:
+    """(a hole, what is wrong) of one cell of the sort graph or the ledger."""
+    if cell.strip() == HOLE:
+        return ["nothing does"], []
+    if not sort and DECISION.fullmatch(cell.strip()):
+        known = re.search(rf"^### {cell.strip()} ", decisions, re.M)
+        return [], [] if known else [f"{cell.strip()} is no record of {DECISIONS}"]
+    spans = TICKED.findall(cell)
+    if not spans or TICKED.sub("", cell).strip(", "):
+        return [], [f"{cell!r} is not commands in code spans, a decision record or {HOLE}"]
+    wrong = [unknown_command(span, cli) for span in spans if not (sort and span in OUTSIDE)]
+    return [], [reason for reason in wrong if reason]
+
+
+def model_holes(specs: dict[str, str], claims: set[str]) -> tuple[dict[str, tuple[str, list[str]]], list[str]]:
+    """Rule 9: ({pending key: (where, what is missing)}, what is wrong)."""
+    text = specs.get(MODEL_SPEC.name)
+    if text is None:
+        return {}, [f"{MODEL_SPEC} does not exist"]
+    cli, decisions = specs.get(CODES_SPEC.name, ""), specs.get(DECISIONS.name, "")
+    holes: dict[str, tuple[str, list[str]]] = {}
+    issues: list[str] = []
+    for kind, header in (("sort", SORTS_HEADER), ("memory", MEMORY_HEADER)):
+        table = model_table(text, header)
+        if not table:
+            issues.append(f"{MODEL_SPEC}: no table `| {' | '.join(header)} |`")
+        for number, row in table:
+            where, name = f"{MODEL_SPEC}:{number}", bare(row[0])
+            if len(row) != len(header):
+                issues.append(f"{where}: {name} has {len(row)} cells, not {len(header)}")
+                continue
+            for column, cell in list(zip(header, row))[2:]:
+                key = f"{kind}:{name}:{column.lower().removesuffix('s') if kind == 'sort' else column.lower()}"
+                if key in holes:
+                    issues.append(f"{where}: {kind} {name} is listed twice")
+                missing, wrong = unfilled(cell, cli, decisions, sort=kind == "sort")
+                holes[key] = (where, missing)
+                issues.extend(f"{where}: {key}: {reason}" for reason in wrong)
+    absent = MEMORIES - {key.split(":")[1] for key in holes if key.startswith("memory:")}
+    issues.extend(f"{MODEL_SPEC}: the memory `{name}` is not in the ledger" for name in sorted(absent))
+    for number, row in model_table(text, AXIOMS_HEADER):
+        for identifier in TICKED.findall(row[2] if len(row) > 2 else ""):
+            if identifier not in claims:
+                issues.append(f"{MODEL_SPEC}:{number}: {identifier} is a claim no spec defines")
+    return holes, issues
+
+
+def by_hand(rendered: str) -> str | None:
+    """The help of a rendered diagnostic that sends the user into `$GRIPSACK_HOME`."""
+    for block in re.split(r"\n(?=(?:error|warning)\[)", rendered):
+        headline = block.split("\n", 1)[0]
+        for found in re.finditer(r"^ *= help: (.*(?:\n(?! *= ).+)*)", block, re.M):
+            text = found.group(1)
+            named = IN_STATE.search(text) or (re.search(r"\bfrom there\b", text) and IN_STATE.search(headline))
+            if named and BY_HAND.search(text):
+                return " ".join(text.split())
+    return None
+
+
+def remedies(root: Path, decisions: str) -> tuple[dict[str, list[str]], list[str]]:
+    """Rule 10: ({code: its remedies by hand}, what is wrong with the exemptions)."""
+    exempt = {code for listed in EXEMPT_REMEDIES.findall(decisions) for code in DIAG_CODE.findall(listed)}
+    found: dict[str, list[str]] = {}
+    base = root / FIXTURES
+    for path in sorted(base.glob("*/expected.stderr")) if base.is_dir() else []:
+        code = path.parent.name.split("-", 1)[0]
+        text = by_hand(path.read_text())
+        found.setdefault(code, []).extend([f"{path.parent.name} says {text!r}"] if text else [])
+    issues = [f"{DECISIONS}: {code} is exempt and has no remedy by hand" for code in sorted(exempt) if not found.get(code)]
+    return {code: reasons for code, reasons in found.items() if code not in exempt}, issues
+
+
+def basis_drift(root: Path, cli: str, claims: set[str], closed: set[str] | None) -> list[str]:
+    """Rule 11. The types and chains are the Rust test's (BASIS-1, BASIS-2)."""
+    path = root / BASIS_TOOLS
+    if not path.is_file():
+        return [f"{BASIS_TOOLS} does not exist"]
+    try:
+        tools = tomllib.loads(path.read_text()).get("tool", [])
+    except tomllib.TOMLDecodeError as error:
+        return [f"{BASIS_TOOLS}: {error}"]
+    issues: list[str] = []
+    families: set[str] = set()
+    for tool in tools:
+        name, command = tool.get("id"), tool.get("command", "")
+        where = f"{BASIS_TOOLS}: {name}"
+        if not command.startswith("grip "):
+            continue
+        if tool.get("status") == "shipped":
+            families.add(command.split()[1])
+            wrong = unknown_command(command, cli)
+            if wrong:
+                issues.append(f"{where} is shipped and {wrong}")
+            evidence = tool.get("evidence", "")
+            file, _, test = evidence.partition("::")
+            shown = evidence in claims or (
+                evidence.startswith(REPO_PREFIXES) and (root / file).is_file() and test in (root / file).read_text()
+            )
+            if not shown:
+                issues.append(f"{where} is shipped and its evidence {evidence!r} is no claim or test")
+        else:
+            issue = tool.get("issue", "")
+            if not re.fullmatch(r"#\d+", issue):
+                issues.append(f"{where} is planned and names no issue")
+            elif closed is not None and issue in closed:
+                issues.append(f"{where} is planned by {issue}, which is closed; it shipped, or names the open issue")
+    issues.extend(f"{BASIS_TOOLS}: no shipped tool is `grip {name}`" for name in sorted(set(command_table(cli)) - families))
+    return issues
 
 
 def read_closed(path: Path) -> set[str]:
@@ -717,8 +903,20 @@ def check(root: Path, closed: set[str] | None = None) -> list[str]:
         for code in sorted(table):
             settle(code, [] if code in enum else ["it is no variant of `Code`"], str(CODES_SPEC), f"code {code}")
 
+    # Rules 9, 10 and 11.
+    holes, model_issues = model_holes(specs, set(claims))
+    issues.extend(model_issues)
+    for key, (where, missing) in holes.items():
+        settle(key, missing, where, key)
+    by_code, remedy_issues = remedies(root, specs.get(DECISIONS.name, ""))
+    issues.extend(remedy_issues)
+    for code, reasons in by_code.items():
+        settle(f"remedy:{code}", reasons, str(FIXTURES), f"the remedy of {code}")
+    issues.extend(basis_drift(root, specs.get(CODES_SPEC.name, ""), set(claims), closed))
+
     for key in sorted(set(pending) - used):
-        issues.append(f"{PENDING}: {key} is not a claim with checked evidence, a Code path of any spec or a code of {CODES_SPEC}")
+        issues.append(f"{PENDING}: {key} is not a claim with checked evidence, a Code path of any spec, a code of {CODES_SPEC} "
+                      f"or a hole of {MODEL_SPEC}")
     if closed is not None:
         for key, issue in sorted(pending.items()):
             if issue in closed:
@@ -748,6 +946,13 @@ SCRATCH_SPEC = """# Toy
 """
 SCRATCH_CLI = """# Toy commands
 
+**Global options:** `-C DIR`; and so on.
+
+| Command | Arguments and options |
+|---|---|
+| `make` | `--take` |
+| `look` | `[PATH]`, `--json` |
+
 ## Codes
 
 | Range | Codes |
@@ -755,6 +960,53 @@ SCRATCH_CLI = """# Toy commands
 | `E01xx` | `E0101` bad · `W0102` odd |
 
 ## Next
+"""
+SCRATCH_MODEL = """# Toy model
+
+| Axiom | Says | Holds today by | 2.0 adds |
+|---|---|---|---|
+| A1 | It holds | `TOY-1` | #1 |
+
+| Sort | Is | Makers | Takers |
+|---|---|---|---|
+| `toy` | A toy | `grip make` | `grip look PATH`, `outside:editor` |
+| `plan` | A plan | `grip make --take` | — |
+
+| Memory | Where | Create | Read | Update | Delete |
+|---|---|---|---|---|---|
+| `lock` | a | `grip make` | `grip look` | `grip make` | `grip make` |
+| `generations` | b | `grip make` | `grip look --json` | D-0001 | `grip make` |
+| `displaced` | c | `grip make` | `grip look` | D-0001 | — |
+| `pins` | d | `grip make` | `grip -C DIR look` | D-0001 | `grip make` |
+| `units` | e | `grip make` | `grip look` | D-0001 | `grip make` |
+"""
+SCRATCH_DECISIONS = """# Decisions
+
+### D-0001 Toys do not change (2026-12-31)
+**Exempt remedies.** `W0102`. Only that one.
+"""
+SCRATCH_TOOLS = """[[tool]]
+id = "make"
+command = "grip make"
+status = "shipped"
+evidence = "TOY-2"
+
+[[tool]]
+id = "look"
+command = "grip look PATH"
+status = "shipped"
+evidence = "e2e/test_toy.py::test_flow"
+
+[[tool]]
+id = "jq"
+command = "jq"
+status = "shipped"
+
+[[tool]]
+id = "later"
+command = "grip later --soon"
+status = "planned_m2"
+issue = "#1"
 """
 SCRATCH_DIAG = """//! Spec: docs/spec/toy.md
 pub enum Code {
@@ -792,7 +1044,19 @@ SCRATCH_TREES = "".join("\t".join(row) + "\n" for row in [
 ])
 SCRATCH_FILES = {
     "docs/spec/toy.md": SCRATCH_SPEC,
-    "docs/spec/pending.txt": "# later\nTOY-5 #1\ncrates/gripsack-kernel/src/later.rs #1\n",
+    "docs/spec/pending.txt": (
+        "# later\nTOY-5 #1\ncrates/gripsack-kernel/src/later.rs #1\n"
+        "sort:plan:taker #1\nmemory:displaced:delete #1\nremedy:E0101 #1\n"
+    ),
+    "docs/spec/model.md": SCRATCH_MODEL,
+    "docs/spec/decisions.md": SCRATCH_DECISIONS,
+    "docs/basis/tools.toml": SCRATCH_TOOLS,
+    "crates/gripsack/tests/fixtures/diagnostics/E0101-bad/expected.stderr": (
+        "error[E0101]: bad; it is kept at `/state/private/1`\n |\n = help: copy it back\n         from there\n"
+    ),
+    "crates/gripsack/tests/fixtures/diagnostics/W0102-odd/expected.stderr": (
+        "warning[W0102]: odd\n |\n = help: move the state directory aside\n"
+    ),
     "crates/gripsack-kernel/src/toy.rs": "//! Spec: docs/spec/toy.md\n/// claim: TOY-1\npub fn toy() {}\n",
     "crates/gripsack-kernel/tests/toy.rs": "//! Spec: docs/spec/toy.md\n// claim: TOY-2\n#[test]\nfn runs() {}\n",
     "e2e/test_toy.py": "# claim: TOY-6\ndef test_flow():\n    pass\n",
@@ -882,6 +1146,8 @@ def _both(first, second):
 
 
 SPEC, TEST = "docs/spec/toy.md", "crates/gripsack-kernel/tests/toy.rs"
+MODEL, TOOLS = "docs/spec/model.md", "docs/basis/tools.toml"
+BAD = "crates/gripsack/tests/fixtures/diagnostics/E0101-bad/expected.stderr"
 LISTS = "tests/corpus/assets/"
 TREES = "tests/corpus/trees/"
 EXPECTED = LISTS + "expected.tsv"
@@ -976,6 +1242,34 @@ CASES = [
      _both(_replace(TREES + "expected.tsv", "1\tbin/toy\t1", "1\tbin/toy bin/libtoy.so\t1"), _reseal),
      "command bin/libtoy.so is not a program or script"),
     ("a strip that is not 0 or 1", _both(_replace(TREES + "expected.tsv", "\t1\tbin/toy\t1\t", "\t2\tbin/toy\t1\t"), _reseal), "strip '2' is not 0 or 1"),
+    ("a sort nothing makes", _replace(MODEL, "| `grip make` | `grip look PATH`", "| — | `grip look PATH`"), "sort:toy:maker: nothing does"),
+    ("a sort nothing takes", _replace(MODEL, "`grip look PATH`, `outside:editor`", "—"), "sort:toy:taker: nothing does"),
+    ("a sort made by a command that does not exist", _replace(MODEL, "`grip make --take`", "`grip build`"), "`grip build` is no command"),
+    ("a sort made by an option that does not exist", _replace(MODEL, "`grip make --take`", "`grip make --give`"), "has no --give"),
+    ("a taker that is prose", _replace(MODEL, "`grip look PATH`, `outside:editor`", "the user"), "'the user' is not commands"),
+    ("a program outside that is not known", _replace(MODEL, "outside:editor", "outside:magic"), "`outside:magic` is no command"),
+    ("a sort listed twice", _replace(MODEL, "| `plan` |", "| `toy` |"), "sort toy is listed twice"),
+    ("a filled hole that is still pending", _replace(MODEL, "`grip make --take` | —", "`grip make --take` | `grip look`"),
+     "sort:plan:taker is listed as pending but exists"),
+    ("a hole whose issue is closed", _replace("docs/spec/pending.txt", "sort:plan:taker #1", "sort:plan:taker #2"),
+     "sort:plan:taker waits for #2, which is closed"),
+    ("a memory nothing deletes", _replace(MODEL, "`grip look` | `grip make` | `grip make` |", "`grip look` | `grip make` | — |"),
+     "memory:lock:delete: nothing does"),
+    ("a memory excused by a record that does not exist", _replace(MODEL, "`grip look --json` | D-0001", "`grip look --json` | D-0009"),
+     "D-0009 is no record"),
+    ("a memory left out of the ledger", _replace(MODEL, "| `pins` |", "| `pegs` |"), "the memory `pins` is not in the ledger"),
+    ("a model without its sort graph", _replace(MODEL, "| Sort | Is |", "| Sort | Was |"), "no table `| Sort | Is |"),
+    ("an axiom that rests on no claim", _replace(MODEL, "`TOY-1`", "`TOY-9`"), "TOY-9 is a claim no spec defines"),
+    ("a missing model", _remove(MODEL), "model.md does not exist"),
+    ("a remedy by hand that nothing pends", _replace("docs/spec/pending.txt", "remedy:E0101 #1\n", ""), "the remedy of E0101: E0101-bad says"),
+    ("a remedy that is a command and still pending", _write(BAD, "error[E0101]: bad\n |\n = help: run `grip look`\n"),
+     "remedy:E0101 is listed as pending but exists"),
+    ("an exemption nothing needs", _replace("docs/spec/decisions.md", "`W0102`.", "`W0102`, `E0109`."), "E0109 is exempt and has no remedy"),
+    ("a shipped tool that is no command", _replace(TOOLS, '"grip look PATH"', '"grip look --far"'), "look is shipped and `grip look --far`"),
+    ("a shipped tool without evidence", _replace(TOOLS, '"TOY-2"', '"TOY-9"'), "its evidence 'TOY-9' is no claim or test"),
+    ("a planned tool without an issue", _replace(TOOLS, 'issue = "#1"', 'issue = "soon"'), "later is planned and names no issue"),
+    ("a planned tool whose issue is closed", _replace(TOOLS, 'issue = "#1"', 'issue = "#2"'), "later is planned by #2, which is closed"),
+    ("a command that is not in the basis", _replace("docs/spec/cli.md", "| `look` |", "| `spin` | |\n| `look` |"), "no shipped tool is `grip spin`"),
     ("a listing line without a kind", _both(_replace(TREES + "tools/toy.txt", "other\t", "file\t"), _reseal), "is not `KIND<tab>PATH`"),
 ]
 

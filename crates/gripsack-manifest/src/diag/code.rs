@@ -107,7 +107,6 @@ impl Code {
         Code::Store(StoreCode::CorruptObject),
         Code::Store(StoreCode::UnreadableManifest),
         Code::Store(StoreCode::UnreadableRoot),
-        Code::Command(CommandCode::ReservedCommand),
         Code::Command(CommandCode::InvalidToolSpec),
         Code::Command(CommandCode::AlreadyDeclared),
         Code::Command(CommandCode::UnknownToolToRemove),
@@ -578,9 +577,6 @@ impl StoreCode {
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CommandCode {
-    /// `E0701`: a command that is reserved and not in this release.
-    ReservedCommand = 701,
-
     /// `E0702`: an invalid tool SPEC, or no valid tool name can be derived (`grip add`).
     InvalidToolSpec = 702,
 
@@ -606,8 +602,7 @@ pub enum CommandCode {
 impl CommandCode {
     fn severity(self) -> Severity {
         match self {
-            CommandCode::ReservedCommand
-            | CommandCode::InvalidToolSpec
+            CommandCode::InvalidToolSpec
             | CommandCode::AlreadyDeclared
             | CommandCode::UnknownToolToRemove
             | CommandCode::ToolStillReferenced

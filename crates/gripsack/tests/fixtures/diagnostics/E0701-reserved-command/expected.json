@@ -1,1 +1,0 @@
-{"diagnostics":[{"code":"E0701","severity":"error","message":"`grip future` is not in this build","file":null,"start":null,"end":null,"line":null,"column":null,"notes":[],"help":"a release candidate or a build from source can lack a command of its release"}]}

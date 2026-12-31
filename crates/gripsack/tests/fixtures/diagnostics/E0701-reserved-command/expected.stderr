@@ -1,3 +1,0 @@
-error[E0701]: `grip future` is not in this build
- |
- = help: a release candidate or a build from source can lack a command of its release

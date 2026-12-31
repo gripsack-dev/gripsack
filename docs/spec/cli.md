@@ -43,7 +43,7 @@ A command prints nothing: it writes to the `Output` it is given, and no file of 
 
 ## Commands
 
-Names, arguments and exit statuses are the RFC's. Each command is a thin call:
+This table and the table of arguments and options below are the whole surface; an RFC proposes a command and does not define it once it is here. Each command is a thin call:
 
 | Command | Workspace | Engine entry | Ports beyond `FsRead`, `Host` | Locks |
 |---|---|---|---|---|
@@ -64,7 +64,7 @@ Names, arguments and exit statuses are the RFC's. Each command is a thin call:
 | `env` | project, `activate_in`, or home | `workspace::discover`, `resolve`, `env::activate::activation`, `env::activate::render_env` | — (`ENV-7`) | — |
 | `hook` | — | `env::activate::render_hook_init` | — (`Host` only) | — |
 
-Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: none (all 1.0–1.2 commands are shipped). A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
+No name is reserved. A name earlier versions had (`build`, `why-owns`, `store-verify`, `hooks`, `trust`, …) does not exist: clap's unknown-subcommand message is the answer, with no tombstone.
 
 **Workspace discovery** is a pure function of the starting directory's ancestors and `Host`: the nearest `gripsack.toml` at or above `-C DIR` or the current directory; else the home workspace `${XDG_CONFIG_HOME:-~/.config}/gripsack`; `--home` skips the search. `plan`, `apply`, `rollback`, `generations` and `status` always use the home workspace. On the first `apply --yes`, if there is no home workspace or broken registration and `--home` was not given, discover the nearest project and register it as by `init --home` before applying. An existing home workspace takes precedence over the starting directory.
 
@@ -82,6 +82,14 @@ Reserved in 1.0.0 and answered with `E0701`, whatever follows the name: none (al
 **`grip generations`** lists every generation, newest first, as a result on stdout: its number, when its manifest was written (the file's time; a filesystem without one says so), its environment, `current`, the one a convergence that is not finished is leaving, and whether a rollback can reach it: every object it names is in the store, which is what `rollback` asks before the switch (`E0508`).
 
 **`grip status`** shows on stdout the current generation, a convergence that is not finished, whether the lock answers the file (`lock --check`'s question), whether `apply` would change anything (one call of `PreviewPlan::preview`, the call `plan --check` makes), and any destination that is drifted, foreign, or best-effort with its remedies (`#325`: leave it, `grip adopt` / `cp` for an edited copy, `grip apply --take-over`, and `"copy"` when a link was replaced by a regular file). After a clean apply it prints only the summary. It reads and writes nothing else, and its exit status is 0 whatever it shows.
+
+**Does the lock answer the file.** `grip lock --check` is the way to ask: 0 when it does, 1 when it does not, offline and writing nothing. Two other commands meet the question on the way to their own and answer in their own terms:
+
+| Command | Asks | A lock that does not answer |
+|---|---|---|
+| `lock --check` | Would `grip lock` change the lock? | 1: the difference a `--check` found |
+| `check --locked` | Is the workspace valid as it is committed? | 2: `E0220` beside any other error of the file. For CI |
+| `status` | What does this home look like? | 0: one line of the report. Never for a script |
 
 **Who owns a path.** `grip status PATH` says whether a path is a destination of the current generation, and then its mode, the layer that supplies it and what it displaced. Without a path it also lists the records of `roots/displaced/`: each file that converge displaced without a manifest naming it, or could not put back, with its destination and the path `private/DIGEST/NAME` to copy it from (`DEP-22`). It is what `why-owns` was. With `--json` (#327), `status` emits one JSON object under the `status` member.
 
@@ -190,14 +198,14 @@ A code keeps its meaning forever; codes are added, never reused or renumbered. `
 | `E04xx` | Environments and workspaces | `E0401` to `E0404` ([env.md](env.md)) · `E0405` `init` would replace a `gripsack.toml` or a home workspace that exists, or cannot write · `E0406` `grip run --declared` asked for a path or a command not declared in the selected environment ([env.md](env.md)) |
 | `E05xx` | Deployment | `E0501` to `E0509`, `W0510` to `W0512`, `E0513` to `E0514`, `W0515` (one line per `apply` with effective UID zero: read-only store modes do not protect it from root writes; [store.md](store.md#running-as-root)), `E0516` an external link names itself or the state directory, `W0517` (`doctor`) an external link's target is not found, `E0518` a whole-directory link in one generation overlaps destinations inside it in the other ([deploy.md](deploy.md)) |
 | `E06xx` | State, gc, doctor | `E0601` to `E0603` ([store.md](store.md), [gc.md](gc.md)) |
-| `E07xx` | Command line | `E0701` reserved command, or a command not in this build, with what to do meanwhile · `E0702` invalid tool SPEC or no derived tool name (`grip add`) · `E0703` tool name already declared with a different source or in another environment (`grip add`) · `E0704` `grip remove` names a tool the file does not declare · `E0705` tool is still referenced by `[files]`, `[env]`, `[hooks]` or a launcher (`grip remove`) · `E0706` target table is written in a form `grip` does not edit · `E0707` path cannot be adopted into the home workspace (`grip adopt`) · `E0708` workspace already holds a different file for the adopted path ([authoring.md](authoring.md)) |
+| `E07xx` | Command line | `E0702` invalid tool SPEC or no derived tool name (`grip add`) · `E0703` tool name already declared with a different source or in another environment (`grip add`) · `E0704` `grip remove` names a tool the file does not declare · `E0705` tool is still referenced by `[files]`, `[env]`, `[hooks]` or a launcher (`grip remove`) · `E0706` target table is written in a form `grip` does not edit · `E0707` path cannot be adopted into the home workspace (`grip adopt`) · `E0708` workspace already holds a different file for the adopted path ([authoring.md](authoring.md)) |
 | `E09xx` | Internal | `E0901` an invariant failed; this is a bug in grip |
 
 ## Claims
 
 | ID | Statement | Kind | Evidence |
 |---|---|---|---|
-| `CLI-1` | `grip --help` and every `grip COMMAND --help` equal the checked-in snapshots, which equal the RFC's command table | test | `crates/gripsack/tests/help.rs::snapshots`; the snapshots against the RFC's table and the table of options above in `scripts/test_command_table.py` |
+| `CLI-1` | `grip --help` and every `grip COMMAND --help` equal the checked-in snapshots, which equal the table of commands and options above | test | `crates/gripsack/tests/help.rs::snapshots`; the snapshots against that table in `scripts/test_command_table.py` |
 | `CLI-2` | Every `Code` has a fixture whose rendered text and JSON are checked exactly | test | `crates/gripsack/tests/diagnostics.rs::every_code`: one directory of `tests/fixtures/diagnostics/` or more per code, the workspace as written and the command line, run whole over the in-memory ports |
 | `CLI-3` | No file of `gripsack-cli` names `gripsack-host`, `std::fs`, `std::net`, `std::env` or `std::process` (but `ExitCode`); a command touches the world only through `Caps` | test | `scripts/check_architecture.py::commands_do_not_import_host`, which `--self-check` calibrates |
 | `CLI-4` | The exit status is 1 only for a `--check` difference, 2 for every `Err(Report)` and 3 for the settled generation with failed hooks | test | `crates/gripsack/tests/exit.rs::mapping`, over every code and with the real binary |

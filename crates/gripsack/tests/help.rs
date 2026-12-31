@@ -2,9 +2,9 @@
 //!
 //! `grip --help` and every `grip COMMAND --help` equal the checked-in
 //! snapshots under `tests/snapshots/help/` (`CLI-1`). The snapshots are
-//! what `scripts/test_command_table.py` holds against the RFC's command
-//! table and the options of docs/spec/cli.md, so a name, an argument or an
-//! option cannot change in one of the three alone.
+//! what `scripts/test_command_table.py` holds against the command table of
+//! docs/spec/cli.md, so a name, an argument or an option cannot change in
+//! one of the three alone.
 //!
 //! `BLESS=1 cargo test -p gripsack --test help` rewrites the snapshots; read
 //! the diff before committing it.

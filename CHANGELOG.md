@@ -6,6 +6,10 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **The model and its basis** (#939, #940): `docs/spec/model.md` lists every kind of value and every memory with the commands that make, use and delete it, and the `test` gate fails on a gap no open issue covers. `docs/basis/` holds 28 tasks of a week at a workstation and 13 workflows; 1.7.4 does 1 of the 28 and all 13.
+- **`E0701` is gone** (#939): every name `grip --help` lists is a command, and none is reserved.
+- **Docs** (#935): which command asks whether the lock answers the file, when hooks run, in what order and with which variables, and that a `path:` tool is live and not rolled back.
+
 ## [1.6.0] — Authoring comfort
 
 - **`grip adopt PATH [--copy] [-e ENV]`** (#487, RFC `2026-12-09-adopt-into-home`):
