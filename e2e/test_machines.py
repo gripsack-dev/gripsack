@@ -121,7 +121,7 @@ def test_nested_layers_and_removal(sandbox):
     result = apply("minimal")
     assert result.returncode == 0, result.stderr
     assert not (sandbox / ".work").is_symlink()
-    assert not (sandbox / ".config/nvim").exists()
+    assert not [at for at in (sandbox / ".config/nvim").rglob("*") if not at.is_dir()]
     assert (sandbox / ".laptop").exists() and (sandbox / ".docked").exists()
     assert "HTTPS_PROXY" not in session.read_text() and "EDITOR" in session.read_text()
 

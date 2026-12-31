@@ -189,7 +189,13 @@ dotfiles/
 ```
 
 ```toml
-# gripsack.toml, after [tools], [env] and [files], which every machine has:
+# gripsack.toml. Every machine has the top-level tables, of which two lines are shown:
+[tools]
+docker-cli = "conda:docker-cli"
+
+[files]
+"~/.config/nvim/lazy-lock.json" = "copy"   # the editor writes it; the rest of nvim/ is linked
+
 [environments.work.env]                    # a layer: what both work machines add
 HTTPS_PROXY = "http://proxy.corp.example:3128"
 
