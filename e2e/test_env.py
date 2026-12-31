@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import select
 import subprocess
+import tomllib
 
 import pytest
 from conftest import GRIP
@@ -390,10 +391,12 @@ def test_launchers(sandbox, host):
     res = run("run", "--", "tsserver", *caller_args, cwd=api, host=host, env=extra_env)
     assert res.returncode == 0, res.stderr
     parts = res.stdout.rstrip("\0").split("\0")
+    trees = {pin["name"]: pin["linux-x86_64"].get("tree") for pin in tomllib.loads(lock_text)["pin"]}
+    server = state(sandbox) / "store" / trees["server"]
     assert parts == [
         "--metapath",
-        str(api / "tools/server/meta"),
-        str(api / "tools/server/lib/tsserver.js"),
+        str(server / "meta"),
+        str(server / "lib/tsserver.js"),
         f"--cache={sandbox}/.cache/ts",
         *caller_args,
     ]
@@ -533,7 +536,7 @@ def test_run_declared(sandbox, host):
 
 
 def test_env_id(sandbox, host):
-    """GRIPSACK_ENV_ID tracks managed commands, variables and path: directories (#797, D-0117)."""
+    """GRIPSACK_ENV_ID tracks managed commands, variables and editable: directories (#797, D-0117)."""
     api = project(sandbox, host)
     show = 'printf "%s|%s\\n" "$GRIPSACK_ENV_ID" "$PATH"\n'
 
@@ -589,7 +592,7 @@ def test_env_id(sandbox, host):
     assert query() != id_default
     assert query("-e", "cpp") != id_cpp
 
-    # Two workspaces with one `path:` tool produce distinct GRIPSACK_ENV_IDs.
+    # Two workspaces with one `editable:` tool produce distinct GRIPSACK_ENV_IDs.
     ids = []
     for ws_name in ("ws_a", "ws_b"):
         ws = sandbox / ws_name
@@ -597,10 +600,19 @@ def test_env_id(sandbox, host):
         local_bin.parent.mkdir(parents=True)
         local_bin.write_text("#!/bin/sh\necho local\n")
         local_bin.chmod(0o755)
-        (ws / "gripsack.toml").write_text('[tools]\nlocal = "path:tools/local"\n')
+        (ws / "gripsack.toml").write_text('[tools]\nlocal = "editable:tools/local"\n')
         assert run("lock", cwd=ws).returncode == 0
         ids.append(query(cwd=ws))
     assert ids[0] != ids[1]
+
+    # A `path:` tool is its content, wherever the workspace is.
+    ids = []
+    for ws_name in ("ws_a", "ws_b"):
+        ws = sandbox / ws_name
+        (ws / "gripsack.toml").write_text('[tools]\nlocal = "path:tools/local"\n')
+        assert run("lock", cwd=ws).returncode == 0
+        ids.append(query(cwd=ws))
+    assert ids[0] == ids[1]
 
 
 # claim: ENV-16

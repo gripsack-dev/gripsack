@@ -60,7 +60,7 @@ error[E0104]: unknown source `npm:`
 2 | fish = "npm:fish"
   |        ^^^^^^^^^^
   |
-  = help: write "KIND:LOCATION" or "KIND:LOCATION@VERSION"; the sources are `github:`, `conda:`, `git:`, `url:` and `path:`
+  = help: write "KIND:LOCATION" or "KIND:LOCATION@VERSION"; the sources are `github:`, `conda:`, `git:`, `url:`, `path:` and `editable:`
 
 error[E0111]: `github.com` is not a valid `host`: `github.com` is what no `host` means
  --> gripsack.toml:3:41

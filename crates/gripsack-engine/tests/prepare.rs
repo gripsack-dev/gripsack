@@ -15,6 +15,7 @@ use gripsack_engine::port::{
     NetSettings, ObjectKind, Permissions, Status,
 };
 use gripsack_engine::store::Sha256;
+use gripsack_engine::store::directory;
 use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::names::EnvName;
 use gripsack_manifest::resolve::{HostFacts, resolve};
@@ -384,13 +385,13 @@ fn host_facts_are_the_glibc_and_the_libraries_the_lock_asks_for() {
     );
 }
 
-// ---- `git:` and `path:` tools ---------------------------------------------
+// ---- `git:` and `editable:` tools ---------------------------------------------
 
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 
 /// A repository with the command `hello`, and a directory of the workspace
 /// whose script `hello` is the command `hi`.
-const TREES: &str = "[tools]\nrepo = { git = \"https://example.org/o/repo.git\", bin = [\"hello\"] }\nscripts = { path = \"tools/scripts\", bin = [{ hi = \"hello\" }] }\n";
+const TREES: &str = "[tools]\nrepo = { git = \"https://example.org/o/repo.git\", bin = [\"hello\"] }\nscripts = { editable = \"tools/scripts\", bin = [{ hi = \"hello\" }] }\n";
 
 /// A `git` that makes a checkout where it is started: its own directory and
 /// the script `bin/hello` with the text `body`. `failing` exits with 128.
@@ -475,7 +476,10 @@ impl Machine {
         workspace: &str,
         net: &MemNet,
     ) -> Result<Prepared, EnvError> {
-        let m = manifest(text);
+        let mut m = manifest(text);
+        if !gripsack_manifest::snapshot::directories(&m).is_empty() {
+            m = directory::observed(&*self.fs, &support::world::dir(&self.fs, workspace), m);
+        }
         let lock = read_text(lock);
         let env = resolve(&m, &lock, None, &HostFacts::default()).unwrap();
         let caps = SyncCaps {
@@ -537,7 +541,11 @@ fn a_git_tool_is_checked_out_again_as_the_tree_the_lock_names() {
     let fs = Arc::new(MemFs::new());
     let second = Machine::new(Arc::clone(&fs), git(&fs, HELLO, None));
     let prepared = second.prepare(&lock, "/ws").unwrap();
-    assert_eq!(prepared.objects, [tree], "a `path:` tool has no object");
+    assert_eq!(
+        prepared.objects,
+        [tree],
+        "an `editable:` tool has no object"
+    );
     assert_eq!(second.names("store"), [tree.to_string()]);
     assert!(second.names("staging").is_empty());
     // Sealed, and without git's own directory.
@@ -639,10 +647,10 @@ fn a_git_that_fails_or_is_missing_is_reported_and_leaves_nothing_staged() {
 }
 
 // claim: ENV-12
-// A `path:` tool exposes the commands `bin` names, from the workspace: no
+// An `editable:` tool exposes the commands `bin` names, from the workspace: no
 // object, and a directory under `envs/` that is this workspace's alone.
 #[test]
-fn a_path_tool_links_its_commands_into_the_workspace() {
+fn an_editable_tool_links_its_commands_into_the_workspace() {
     let (machine, lock) = locked_trees();
     let fs = Arc::clone(&machine.fs);
     let first = Machine::new(fs, machine.spawn);
@@ -841,4 +849,36 @@ fn the_link_of_a_bare_download_ends_in_the_last_segment_of_its_url() {
             PathBuf::from(format!("/state/store/{tree}/tool-1.2.0-linux-amd64"))
         );
     }
+}
+
+// claim: ENV-24
+// A `path:` tool runs from the store: the directory is its source on a
+// machine that has only the lock and the workspace.
+#[test]
+fn a_path_tool_is_taken_from_the_workspace_as_the_tree_the_lock_names() {
+    const TAKEN: &str =
+        "[tools]\nscripts = { path = \"tools/scripts\", bin = [{ hi = \"hello\" }] }\n";
+    let machine = support::world::World::new(TAKEN);
+    let script = "/ws/tools/scripts/hello";
+    support::world::file(&machine.fs, script, HELLO, 0o755);
+    machine.lock_with(&MemNet::new()).unwrap();
+    let lock = machine.lock().unwrap();
+    let tree = locked_tree(&lock);
+
+    let fs = Arc::new(MemFs::new());
+    support::world::file(&fs, script, HELLO, 0o755);
+    let second = Machine::new(Arc::clone(&fs), MemSpawn::new());
+    let run = |workspace| second.prepare_from(TAKEN, &lock, workspace, &MemNet::new());
+    let prepared = run("/ws").unwrap();
+    assert_eq!(prepared.objects, [tree]);
+    assert_eq!(second.names("store"), [tree.to_string()]);
+    assert!(second.names("staging").is_empty());
+    let program = second.link(&prepared, "hi");
+    assert!(program.ends_with(format!("{tree}/hello")), "{program:?}");
+
+    // The same directory in another workspace is the same environment.
+    support::world::file(&fs, "/elsewhere/ws/tools/scripts/hello", HELLO, 0o755);
+    let other = run("/elsewhere/ws").unwrap();
+    assert_eq!(other.digest, prepared.digest);
+    assert_eq!(second.names("envs").len(), 1);
 }

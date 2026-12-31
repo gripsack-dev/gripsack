@@ -77,6 +77,16 @@ pub enum EnvError {
         #[source]
         source: Box<CondaError>,
     },
+    /// The directory of a `path:` tool cannot be taken into the store, and
+    /// the store lacks what the lock names (`E0303`, `E0404`).
+    #[error("`{tool}` was not prepared: `{}` of the workspace cannot be taken: {why}", path.display())]
+    Directory {
+        /// The tool's name in the file.
+        tool: String,
+        /// The directory.
+        path: PathBuf,
+        why: Box<crate::store::directory::Refused>,
+    },
     /// A kind of tool the fetch driver does not bring in yet.
     #[error("`{tool}` is {what}, which this development build does not fetch yet")]
     NotBuilt {
@@ -157,6 +167,7 @@ impl EnvError {
             Self::Conda { source, .. } => source.code(),
             Self::State(source) => source.code(),
             Self::Git { .. } => Some("E0305"),
+            Self::Directory { why, .. } => Some(why.code()),
             Self::Launcher { .. } => Some("E0214"),
             Self::EnvValue { .. } => Some("E0126"),
             Self::ViewConflict { .. } => Some("E0501"),
@@ -282,7 +293,7 @@ pub struct SyncCaps<'a, F: Fs, N, P, L, S> {
     pub network: &'a NetSettings,
     /// The state directory, opened.
     pub state: &'a State<F::Dir>,
-    /// The workspace's directory, without a link in it: a `path:` tool's
+    /// The workspace's directory, without a link in it: an `editable:` tool's
     /// tree is below it.
     pub workspace: &'a Path,
     /// How an object the store lacks is downloaded.

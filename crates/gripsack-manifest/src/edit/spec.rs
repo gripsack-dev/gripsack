@@ -111,7 +111,7 @@ fn derive_name(raw: &str, source: &Source) -> Result<ToolName, Diagnostic> {
             let base = last.strip_suffix(".git").unwrap_or(last);
             base.to_ascii_lowercase()
         }
-        Source::Path(rel) => rel
+        Source::Path(rel) | Source::Editable(rel) => rel
             .as_str()
             .rsplit('/')
             .next()

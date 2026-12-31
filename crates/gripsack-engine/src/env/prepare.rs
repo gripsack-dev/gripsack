@@ -10,7 +10,7 @@
 //! A download is requested and unpacked; a `git:` tool is its locked commit,
 //! checked out by `fetch/checkout.rs` as it was when it was locked; a `conda:`
 //! tool is its prefix, built from its packages (`fetch/conda/tool.rs`); a
-//! `path:` tool has no object, and its commands link into the workspace.
+//! `editable:` tool has no object, and its commands link into the workspace.
 
 mod bring;
 mod directory;
@@ -87,7 +87,7 @@ impl Prepared {
 /// there, nothing is requested, no program is started and nothing is
 /// written. The caller holds the store lock, shared.
 ///
-/// The directory of an environment with a `path:` tool is named for the
+/// The directory of an environment with an `editable:` tool is named for the
 /// workspace too ([`EnvDigest::with_trees`]): its links leave the store.
 ///
 /// # Errors

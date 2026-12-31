@@ -38,7 +38,7 @@ impl EnvDigest {
     }
 
     /// The name of the environment's directory on a machine where its
-    /// working trees are at `trees`: each `path:` tool with the directory it
+    /// working trees are at `trees`: each `editable:` tool with the directory it
     /// names, ascending by tool. A command of such a tool links into that
     /// directory and not into the store, so two workspaces that declare the
     /// same environment must not share one directory under `envs/`. Without
@@ -113,7 +113,8 @@ pub(crate) fn object_of(locked: &LockedTool) -> Option<Sha256> {
         | Source::Git { .. }
         | Source::Url(_)
         | Source::UrlParts(_)
-        | Source::Path(_) => locked.platform.tree,
+        | Source::Path(_)
+        | Source::Editable(_) => locked.platform.tree,
     }
 }
 

@@ -119,7 +119,7 @@ impl Trust {
         match source {
             Source::Conda { .. } | Source::Git { .. } => Some(Trust::UpstreamDigest),
             Source::Github { .. } | Source::Url(_) | Source::UrlParts(_) => Some(Trust::MirrorTofu),
-            Source::Path(_) => None,
+            Source::Path(_) | Source::Editable(_) => None,
         }
     }
 }
@@ -145,11 +145,12 @@ pub struct LockedTool {
     /// The spec digest of the declaration this block was locked for; another digest makes the block stale.
     pub spec: SpecDigest,
     /// The release tag, the Conda version, or the commit of a `git:` tool
-    /// (written as `rev`). Empty for a `url:` or `path:` tool without one.
+    /// (written as `rev`). Empty for a `url:`, `path:` or `editable:` tool without one.
     pub version: String,
     /// The facts that were worked out when the tool was locked and not written by the user.
     pub inferred: Vec<Fact>,
-    /// Who vouches for the bytes; none for a `path:` tool, which pins none.
+    /// Who vouches for the bytes; none for a directory of the workspace, which nobody upstream
+    /// has.
     pub trust: Option<Trust>,
     /// The channels of a `conda:` tool.
     pub channels: Vec<Channel>,

@@ -14,11 +14,12 @@ use crate::fetch::github::Repository;
 use crate::fetch::mirrors;
 use crate::fetch::parts::PartFetch;
 use crate::port::{Fs, Name, Net, Spawn, Spool};
-use crate::store::{Area, Sha256, StoreError, object};
+use crate::store::{Area, Sha256, StoreError, directory as source, object};
+use crate::workspace;
 use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::lock::Package;
 use gripsack_manifest::model::Source;
-use gripsack_manifest::names::GithubHost;
+use gripsack_manifest::names::{GithubHost, RelPath};
 use gripsack_manifest::resolve::ResolvedTool;
 
 /// What is not built yet for a tool the driver cannot fetch.
@@ -46,7 +47,10 @@ pub(super) enum Bring<'a> {
     /// A `url:` tool made of parts: each part's download, and the tree
     /// they assemble to (#633).
     Parts(Vec<PartFetch>, Sha256),
-    /// A `path:` tool: its tree is the workspace's own, so nothing is
+    /// A `path:` tool: a directory of the workspace and the tree it held
+    /// when it was locked.
+    Directory { rel: &'a RelPath, tree: Sha256 },
+    /// An `editable:` tool: its tree is the workspace's own, so nothing is
     /// brought.
     Nothing,
 }
@@ -109,7 +113,11 @@ pub(super) fn bring<'t>(tool: &'t ResolvedTool, mirrors: &[Rule]) -> Result<Brin
                 tree,
             });
         }
-        Source::Path(_) => return Ok(Bring::Nothing),
+        Source::Path(rel) => {
+            let tree = tree.ok_or_else(|| not_built(tool, "locked without a tree"))?;
+            return Ok(Bring::Directory { rel, tree });
+        }
+        Source::Editable(_) => return Ok(Bring::Nothing),
     };
     let (Some(url), Some(sha256), Some(tree)) = (&platform.url, platform.sha256, tree) else {
         return Err(not_built(tool, "locked without a download"));
@@ -244,8 +252,64 @@ fn checkout_sealed<F: Fs, N, P, L, S: Spawn>(
         .map_err(|error| refused(error.through(via.as_ref())))
 }
 
+/// The directory of a `path:` tool as the object `tree`. An object the store
+/// holds is the answer, and the workspace is not read.
+fn directory<F: Fs, N, P, L, S>(
+    tool: &ResolvedTool,
+    rel: &RelPath,
+    tree: &Sha256,
+    caps: &SyncCaps<'_, F, N, P, L, S>,
+) -> Result<Sha256, EnvError> {
+    let home = caps.state.home();
+    let refused = |source: StoreError| EnvError::Fetch {
+        tool: tool.name.to_string(),
+        source: Box::new(source),
+        help: None,
+    };
+    if object::present(tree, Area::Shared, home, caps.fs).map_err(|error| refused(error.into()))? {
+        return Ok(*tree);
+    }
+    let sealed = snapshot(tool, rel, tree, caps)?;
+    object::publish(sealed, Area::Shared, home, caps.fs).map_err(refused)
+}
+
+/// The directory as it is now, sealed only if it is the tree the lock names.
+fn snapshot<F: Fs, N, P, L, S>(
+    tool: &ResolvedTool,
+    rel: &RelPath,
+    tree: &Sha256,
+    caps: &SyncCaps<'_, F, N, P, L, S>,
+) -> Result<object::Sealed<F::Dir>, EnvError> {
+    let refused = |why: source::Refused| EnvError::Directory {
+        tool: tool.name.to_string(),
+        path: caps.workspace.join(rel.as_str()),
+        why: Box::new(why),
+    };
+    let held = workspace::reach(caps.fs, caps.workspace)
+        .and_then(|mut reached| {
+            let missing = || std::io::Error::from(std::io::ErrorKind::NotFound);
+            reached.dirs.pop().ok_or_else(missing)
+        })
+        .map_err(|error| refused(error.into()))?;
+    let from = source::Directory {
+        workspace: &held,
+        path: caps.workspace,
+        rel,
+        exclude: &[],
+    };
+    let (_, entries) = source::read(caps.fs, &from, caps.state.path(), true).map_err(refused)?;
+    source::stage(caps.fs, caps.state.home(), &entries)
+        .map_err(StoreError::from)
+        .and_then(|staged| object::seal(staged, Some(tree), caps.state.home(), caps.fs))
+        .map_err(|error| EnvError::Fetch {
+            tool: tool.name.to_string(),
+            source: Box::new(error),
+            help: None,
+        })
+}
+
 /// Build a fresh candidate for a deployed tool, including a recorded Conda
-/// prefix (`#709`). `path:` tools are live references, not store objects.
+/// prefix (`#709`). An `editable:` tool is a live reference and has no object.
 pub fn replacement<F: Fs, N: Net, P: Spool, L, S: Spawn>(
     tool: &ResolvedTool,
     caps: &SyncCaps<'_, F, N, P, L, S>,
@@ -297,6 +361,7 @@ pub fn replacement<F: Fs, N: Net, P: Spool, L, S: Spawn>(
                     source: Box::new(source),
                 })
         }
+        Bring::Directory { rel, tree } => snapshot(tool, rel, &tree, caps).map(Some),
         Bring::Nothing => Ok(None),
     }
 }
@@ -369,6 +434,9 @@ pub(super) fn admit<F: Fs, N: Net, P: Spool, L, S: Spawn>(
             objects.push(prefix);
             // What the prefix is built from: a root keeps them too.
             objects.extend(locked.iter().map(|package| package.sha256));
+        }
+        Bring::Directory { rel, tree } => {
+            objects.push(directory(tool, rel, tree, caps)?);
         }
         Bring::Nothing => {}
     }

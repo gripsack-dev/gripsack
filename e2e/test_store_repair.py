@@ -49,14 +49,14 @@ def test_repair_deployed_tool_and_workspace_file(sandbox):
 
 
 def test_repair_reports_the_missing_path_tool_source(sandbox):
-    dots = Dots(sandbox, '[tools]\nscripts = { path = "tools", bin = ["hi"] }\n')
+    dots = Dots(sandbox, '[tools]\nscripts = { editable = "tools", bin = ["hi"] }\n')
     source = dots.write("tools/bin/hi", "#!/bin/sh\n", 0o755)
     result = apply()
     assert result.returncode == 0, result.stderr
     source.unlink()
     result = grip("doctor", "--repair")
     assert result.returncode == 2 and "E0508" in result.stderr, result.stderr
-    assert "`path:` tool whose source is missing" in result.stderr and str(source) in result.stderr
+    assert "`editable:` tool whose source is missing" in result.stderr and str(source) in result.stderr
     assert dots.current() == 1 and (sandbox / ".local/bin/hi").is_symlink()
 
 

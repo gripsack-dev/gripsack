@@ -26,7 +26,7 @@ pub(super) fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> 
             l.report(
                 Diagnostic::new(Code::File(FileCode::UnknownSource), format!("the tool `{tool}` has no source"))
                     .at(table.span)
-                    .help("add one of `github`, `conda`, `git`, `url` or `path`, as in `{ github = \"OWNER/REPO\" }`"),
+                    .help("add one of `github`, `conda`, `git`, `url`, `path` or `editable`, as in `{ github = \"OWNER/REPO\" }`"),
             );
             return None;
         }
@@ -164,7 +164,7 @@ pub(super) fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> 
     l.unknown(
         table,
         &format!("the tool `{tool}`"),
-        "a source (`github`, `conda`, `git`, `url` or `path`) and `version`, `asset`, `host`, `bin`, `with`, `channels`, `glibc`",
+        "a source (`github`, `conda`, `git`, `url`, `path` or `editable`) and `version`, `asset`, `host`, `bin`, `with`, `channels`, `glibc`",
     );
     // `host` is only taken for a `github` tool, so it is `None` for the others.
     let source = match source? {
@@ -173,7 +173,8 @@ pub(super) fn long(l: &mut Lower, mut table: Table, tool: &str) -> Option<Tool> 
         | Source::Git { .. }
         | Source::Url(_)
         | Source::UrlParts(_)
-        | Source::Path(_)) => other,
+        | Source::Path(_)
+        | Source::Editable(_)) => other,
     };
     Some(Tool {
         source,

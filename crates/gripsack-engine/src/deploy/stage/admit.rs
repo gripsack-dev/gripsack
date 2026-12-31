@@ -5,17 +5,15 @@
 use super::super::DeployError;
 use super::super::generation;
 use super::super::observe::{Bits, Place, one};
-use super::publish::{Body, EXTERNAL_KIND, Publish, WholeEntry, WholeEntryKind};
+use super::publish::{Body, EXTERNAL_KIND, Publish};
 use super::{FILE, PRIVATE};
 use crate::port::{Fs, Name, ObjectKind, Permissions};
 use crate::progress::Task;
 use crate::store::tree::Node;
-use crate::store::{Area, Home, Sha256, object};
+use crate::store::{Area, Home, Sha256, directory, object};
 use gripsack_kernel::admission::{self, Admit};
 use gripsack_kernel::deploy::{self as kernel, Kept, Live};
-use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
 
 /// Store what stands at a destination, under `private/`, as the tree of one
 /// entry named by the destination.
@@ -143,7 +141,7 @@ fn write_source<F: Fs>(
                 fs.write(&mut file, bytes)?;
                 fs.set_mode(&file, if *executable { PRIVATE } else { FILE })
             }),
-        Body::Tree { entries, .. } => write_whole_entries(fs, staged.root(), entries),
+        Body::Tree { entries, .. } => directory::write(fs, staged.root(), entries),
     };
     if let Err(error) = written {
         object::abandon(staged, home, fs);
@@ -182,7 +180,7 @@ pub(super) fn admit_planned<F: Fs>(
         }
     }
 
-    let mut missing_trees: Vec<(Sha256, &[WholeEntry])> = Vec::new();
+    let mut missing_trees: Vec<(Sha256, &[directory::Entry])> = Vec::new();
     let mut missing_flat: Vec<(&Publish, Sha256)> = Vec::new();
     for (item, digest) in missing {
         match &item.body {
@@ -338,89 +336,15 @@ fn write_body<F: Fs>(
     }
 }
 
-/// Populate `root` with the filtered files, symlinks, and empty directories of
-/// a whole-directory source tree (#612).
-fn write_whole_entries<F: Fs>(fs: &F, root: &F::Dir, entries: &[WholeEntry]) -> io::Result<()> {
-    let mut dirs: BTreeMap<String, F::Dir> = BTreeMap::new();
-    for entry in entries {
-        let parts: Vec<&str> = entry.rel.split('/').collect();
-        let Some((leaf, parents)) = parts.split_last() else {
-            continue;
-        };
-        let parent = staged_parent(fs, root, &mut dirs, parents)?;
-        let leaf_name = Name::new(leaf)?;
-        match &entry.kind {
-            WholeEntryKind::EmptyDir => private_dir(fs, parent, &leaf_name)?,
-            WholeEntryKind::File { bytes, executable } => {
-                let mut file = fs.create_file(parent, &leaf_name, FILE)?;
-                fs.write(&mut file, bytes)?;
-                fs.set_mode(&file, if *executable { STORE_EXEC } else { STORE_FILE })?;
-            }
-            WholeEntryKind::Link { target } => {
-                fs.symlink(parent, &leaf_name, Path::new(target.as_str()))?;
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The directory `parents` below `root`, made and held in `dirs`.
-fn staged_parent<'a, F: Fs>(
-    fs: &F,
-    root: &'a F::Dir,
-    dirs: &'a mut BTreeMap<String, F::Dir>,
-    parents: &[&str],
-) -> io::Result<&'a F::Dir> {
-    let missing = || io::Error::other("missing staged parent dir");
-    let mut cur_path = String::new();
-    for part in parents {
-        let next_path = if cur_path.is_empty() {
-            (*part).to_owned()
-        } else {
-            format!("{cur_path}/{part}")
-        };
-        if !dirs.contains_key(&next_path) {
-            let parent = if cur_path.is_empty() {
-                root
-            } else {
-                dirs.get(&cur_path).ok_or_else(missing)?
-            };
-            let name = Name::new(part)?;
-            private_dir(fs, parent, &name)?;
-            let opened = fs.open_dir(parent, &name)?;
-            dirs.insert(next_path.clone(), opened);
-        }
-        cur_path = next_path;
-    }
-    if cur_path.is_empty() {
-        Ok(root)
-    } else {
-        dirs.get(&cur_path).ok_or_else(missing)
-    }
-}
-
-/// The private directory `name` of `parent`, unless it is there.
-fn private_dir<F: Fs>(fs: &F, parent: &F::Dir, name: &Name) -> io::Result<()> {
-    match fs.create_dir(parent, name, PRIVATE) {
-        Ok(()) => Ok(()),
-        Err(err) if err.kind() == io::ErrorKind::AlreadyExists => Ok(()),
-        Err(err) => Err(err),
-    }
-}
-
 /// Materialize a filtered whole-directory tree under `staging/`, seal it with
 /// verified `tree::digest == expected`, and publish it into `store/DIGEST` (#612).
 fn admit_whole_tree<F: Fs>(
     fs: &F,
     home: &Home<F::Dir>,
     expected: Sha256,
-    entries: &[WholeEntry],
+    entries: &[directory::Entry],
 ) -> Result<(), DeployError> {
-    let staged = object::stage(home, fs)?;
-    if let Err(error) = write_whole_entries(fs, staged.root(), entries) {
-        object::abandon(staged, home, fs);
-        return Err(error.into());
-    }
+    let staged = directory::stage(fs, home, entries)?;
     let sealed = object::seal(staged, Some(&expected), home, fs)?;
     object::publish(sealed, Area::Shared, home, fs)?;
     Ok(())

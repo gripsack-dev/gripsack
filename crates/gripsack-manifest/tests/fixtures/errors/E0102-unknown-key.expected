@@ -6,7 +6,7 @@ error[E0102]: unknown key `colour` in the file
   = help: the file takes `schema`, `name`, `tool_paths`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`
 error[E0102]: unknown key `archive_root` in the tool `ripgrep`
  --> 6:44..6:56 `archive_root`
-  = help: the tool `ripgrep` takes a source (`github`, `conda`, `git`, `url` or `path`) and `version`, `asset`, `host`, `bin`, `with`, `channels`, `glibc`
+  = help: the tool `ripgrep` takes a source (`github`, `conda`, `git`, `url`, `path` or `editable`) and `version`, `asset`, `host`, `bin`, `with`, `channels`, `glibc`
 error[E0102]: unknown key `packages` in the file
  --> 8:2..8:10 `packages`
   = help: the file takes `schema`, `name`, `tool_paths`, `[tools]`, `[env]`, `[defaults]`, `[environments.NAME]`, `[files]`, `[hooks]`, `[home]` and `[mirrors]`

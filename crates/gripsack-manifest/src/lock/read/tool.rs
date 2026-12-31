@@ -28,7 +28,7 @@ pub(super) fn at(rest: &str) -> (&str, Option<&str>) {
 /// What a `source` string says.
 fn source(text: &str) -> Result<(Source, Option<VersionReq>), Invalid> {
     const SHAPE: Invalid = Invalid(
-        "a source is `github:OWNER/REPO`, `conda:PACKAGE`, `git:URL`, `url:URL` or `path:DIR`, with `@VERSION` after it when one was declared",
+        "a source is `github:OWNER/REPO`, `conda:PACKAGE`, `git:URL`, `url:URL`, `path:DIR` or `editable:DIR`, with `@VERSION` after it when one was declared",
     );
     let (kind, rest) = text.split_once(':').ok_or(SHAPE)?;
     let (source, version) = match kind {
@@ -58,6 +58,7 @@ fn source(text: &str) -> Result<(Source, Option<VersionReq>), Invalid> {
         "url" if rest.is_empty() => (Source::UrlParts(Map::new()), None),
         "url" => (Source::Url(HttpsUrl::new(rest)?), None),
         "path" => (Source::Path(RelPath::new(rest)?), None),
+        "editable" => (Source::Editable(RelPath::new(rest)?), None),
         _ => return Err(SHAPE),
     };
     let requirement = match version {
@@ -119,6 +120,11 @@ pub(super) fn tool(
     let spec = block.required(&mut table, "spec");
     let spec = block.checked(spec, "spec digest", SpecDigest::new);
     let (mut source, requirement) = declared?;
+    // To version 1 a `path:` tool was the live directory, and its pin says no
+    // more than that: no declaration of today is answered by it.
+    if let (Format::One, Source::Path(path)) = (format, &source) {
+        source = Source::Editable(path.clone());
+    }
 
     let another_github = host.is_some();
     match (&mut source, host) {
@@ -128,7 +134,8 @@ pub(super) fn tool(
             | Source::Git { .. }
             | Source::Url(_)
             | Source::UrlParts(_)
-            | Source::Path(_),
+            | Source::Path(_)
+            | Source::Editable(_),
             None,
         ) => {}
         (
@@ -136,7 +143,8 @@ pub(super) fn tool(
             | Source::Git { .. }
             | Source::Url(_)
             | Source::UrlParts(_)
-            | Source::Path(_),
+            | Source::Path(_)
+            | Source::Editable(_),
             Some(_),
         ) => {
             block.refuse(
@@ -169,7 +177,7 @@ pub(super) fn tool(
     let pinned = match &source {
         Source::Git { .. } => block.required(found, "rev"),
         Source::Github { .. } | Source::Conda { .. } => block.required(found, "version"),
-        Source::Url(_) | Source::UrlParts(_) | Source::Path(_) => {
+        Source::Url(_) | Source::UrlParts(_) | Source::Path(_) | Source::Editable(_) => {
             let mark = block.reader.out.len();
             let stated = block.string(found, "version");
             if block.reader.out.len() == mark {
@@ -199,8 +207,8 @@ pub(super) fn tool(
         Source::Github { .. } | Source::Url(_) => &["url", "sha256", "tree", "strip", "bin"],
         Source::UrlParts(_) => &["tree", "bin", "part"],
         Source::Conda { .. } => &["bin", "packages"],
-        Source::Git { .. } => &["tree", "bin"],
-        Source::Path(_) => &["bin"],
+        Source::Git { .. } | Source::Path(_) => &["tree", "bin"],
+        Source::Editable(_) => &["bin"],
     };
     for key in needs {
         if !present.contains(key) {

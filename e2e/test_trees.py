@@ -1,8 +1,8 @@
-"""`git:` and `path:` tools with the real binary (docs/spec/env.md, lock.md).
+"""`git:`, `path:` and `editable:` tools with the real binary (docs/spec/env.md, lock.md).
 
 A `git:` tool comes from a bare repository on this machine: the file names it
 by an `https://` URL, and git's own `insteadOf`, in the sandbox's `~/.gitconfig`,
-points that URL at the repository. A `path:` tool is a directory of the
+points that URL at the repository. An `editable:` tool is a directory of the
 workspace.
 """
 import os
@@ -100,8 +100,8 @@ def test_a_git_tool_runs_from_the_locked_tree(sandbox):
 
 
 # claim: ENV-12
-def test_a_path_tool_runs_from_the_workspace(sandbox):
-    manifest = '[tools]\nscripts = { path = "tools/scripts", bin = [{ hi = "greet" }] }\n'
+def test_an_editable_tool_runs_from_the_workspace(sandbox):
+    manifest = '[tools]\nscripts = { editable = "tools/scripts", bin = [{ hi = "greet" }] }\n'
     state = sandbox / ".local/share/gripsack"
 
     def workspace(name: str, word: str):
@@ -132,6 +132,74 @@ def test_a_path_tool_runs_from_the_workspace(sandbox):
     assert run("run", "--", "hi", cwd=web).stdout == "hi from web\n"
     assert run("run", "--", "hi", cwd=api).stdout == "edited\n"
     assert len(os.listdir(state / "envs")) == 2
+
+
+# claim: LOCK-31
+def test_a_path_tool_runs_from_the_store(sandbox):
+    """What the directory held when it was locked runs; an edit is a change
+    of the file, which `--locked` refuses and the next command locks."""
+    api = project(sandbox, '[tools]\nscripts = { path = "scripts", bin = ["greet"] }\n', "api")
+    script = api / "scripts/greet"
+    script.parent.mkdir()
+    script.write_text("#!/bin/sh\necho one\n")
+    script.chmod(0o755)
+    state = sandbox / ".local/share/gripsack"
+    assert run("run", "--", "greet", cwd=api).stdout == "one\n"
+    (first,) = objects(state)
+    assert tomllib.loads((api / "gripsack.lock").read_text())["pin"][0]["linux-x86_64"]["tree"] == first
+    assert run("lock", "--check", cwd=api).returncode == 0
+
+    script.write_text("#!/bin/sh\necho two\n")
+    assert run("lock", "--check", cwd=api).returncode == 1
+    refused = run("run", "--locked", "--", "greet", cwd=api)
+    assert refused.returncode == 2 and "E0220" in refused.stderr, refused.stderr
+    assert run("run", "--", "greet", cwd=api).stdout == "two\n"
+    assert len(objects(state)) == 2
+
+    # A link out of the directory cannot be taken; the live kind can use it.
+    (api / "scripts/out").symlink_to("/etc/hostname")
+    refused = run("lock", cwd=api)
+    assert refused.returncode == 2 and "E0303" in refused.stderr and "editable:scripts" in refused.stderr, refused.stderr
+
+
+# claim: DEP-61
+def test_a_path_tool_is_rolled_back_and_an_editable_one_is_not(sandbox):
+    import json
+    from conftest import grip
+    from homes import Dots
+
+    dots = Dots(sandbox, '[tools]\ntaken = { path = "taken", bin = ["taken"] }\n'
+                         'live = { editable = "live", bin = ["live"] }\n')
+
+    def says(command: str) -> str:
+        return subprocess.run([sandbox / ".local/bin" / command], capture_output=True, text=True, check=True).stdout
+
+    def edit(word: str) -> None:
+        for tool in ("taken", "live"):
+            dots.write(f"{tool}/bin/{tool}", f"#!/bin/sh\necho {word}\n", 0o755)
+
+    edit("one")
+    assert grip("apply", cwd=dots.root).returncode == 0
+    edit("two")
+    # Before the apply only the live one has moved.
+    assert (says("taken"), says("live")) == ("one\n", "two\n")
+    assert grip("lock", cwd=dots.root).returncode == 0
+    plan = grip("plan", cwd=dots.root)
+    assert "live    live (live;" in plan.stderr + plan.stdout, plan.stderr + plan.stdout
+    assert grip("apply", cwd=dots.root).returncode == 0
+    planned = json.loads(grip("plan", "--json", cwd=dots.root).stdout)["plan"]["destinations"]
+    assert {at["tool"]: at.get("purity") for at in planned} == {"taken": None, "live": "live_editable"}
+    assert says("taken") == "two\n"
+    status = grip("status", cwd=dots.root)
+    assert "Live: `live` (live)" in status.stdout, status.stdout
+    pins = json.loads(grip("status", "--json", cwd=dots.root).stdout)["status"]["pins"]
+    assert {pin["name"]: pin["purity"] for pin in pins} == {"taken": "hermetic", "live": "live_editable"}
+
+    # Back to the first bytes, exactly, with the directory gone too.
+    import shutil
+    shutil.rmtree(dots.root / "taken")
+    assert grip("rollback", cwd=dots.root).returncode == 0
+    assert (says("taken"), says("live")) == ("one\n", "two\n")
 
 
 # claim: CLI-14

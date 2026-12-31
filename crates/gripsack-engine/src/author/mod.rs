@@ -12,6 +12,7 @@ pub mod adopt;
 
 use crate::lock::driver::{self, Line, Loaded, LockCaps, Request};
 use crate::port::{Fs, FsRead, Locks, Name, Net, ObjectKind, Permissions, Spawn, Spool};
+use crate::store::directory;
 use crate::workspace::{self, LOCK, MANIFEST, Workspace};
 use gripsack_manifest::diag::{
     Code, DeclarationCode, Diagnostic, LockCode, Report, Sources, Span, WorkspaceCode,
@@ -72,6 +73,7 @@ pub fn add<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     let shown = workspace::shown(&ws.path, start, MANIFEST);
     let edited_file = sources.add(shown, edited.text.as_str());
     let edited_manifest = gripsack_manifest::read(edited_file, &edited.text)?;
+    let edited_manifest = directory::observed(caps.fs, &ws.dir, edited_manifest);
 
     let previous_versions: BTreeMap<ToolName, String> = edited
         .repinned
@@ -201,6 +203,7 @@ pub fn remove<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     let shown = workspace::shown(&ws.path, start, MANIFEST);
     let edited_file = sources.add(shown, edited.text.as_str());
     let edited_manifest = gripsack_manifest::read(edited_file, &edited.text)?;
+    let edited_manifest = directory::observed(caps.fs, &ws.dir, edited_manifest);
 
     let had_lock_file = loaded.lock_text.is_some();
     let in_memory = Loaded {
@@ -459,12 +462,13 @@ fn locked_tool_root(locked: &LockedTool, state_path: &Path, ws_path: &Path) -> O
         return Some(state_path.join("store").join(tree.to_string()));
     }
     match &locked.source {
-        Source::Path(rel) => Some(ws_path.join(rel.as_str())),
+        Source::Editable(rel) => Some(ws_path.join(rel.as_str())),
         Source::Github { .. }
         | Source::Conda { .. }
         | Source::Git { .. }
         | Source::Url(_)
-        | Source::UrlParts(_) => None,
+        | Source::UrlParts(_)
+        | Source::Path(_) => None,
     }
 }
 

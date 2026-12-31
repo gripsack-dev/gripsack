@@ -70,6 +70,14 @@ error[E0202]: the lock entry of `python` has no `packages`
    |
    = help: remove the `[[pin]]` block of `python`, then run `grip lock`
 
+error[E0202]: the lock entry of `scripts` has no `tree`
+  --> gripsack.lock:58:1
+   |
+58 | [[pin]]
+   | ^^^^^^^
+   |
+   = help: remove the `[[pin]]` block of `scripts`, then run `grip lock`
+
 error[E0202]: the lock entry of `scripts` says `strip` was inferred and has no `strip`
   --> gripsack.lock:64:13
    |

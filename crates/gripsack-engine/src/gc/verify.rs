@@ -63,7 +63,7 @@ pub enum Finding {
     Manifest { generation: u64, why: String },
     /// `E0508`: a generation names an object the store does not hold.
     Missing { generation: u64, object: Sha256 },
-    /// A `path:` slot points outside the store to a live workspace source.
+    /// An `editable:` slot points outside the store to a live workspace source.
     MissingSource { generation: u64, path: PathBuf },
     /// `E0508`: a record of `roots/displaced/` names an object the store does
     /// not hold: the file it kept is lost.

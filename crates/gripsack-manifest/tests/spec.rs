@@ -400,7 +400,7 @@ fn digest_unchanged_without_launchers() {
             Source::Git { url } => push_field(&mut buf, 3, url.as_str()),
             Source::Url(url) => push_field(&mut buf, 4, url.as_str()),
             Source::Path(path) => push_field(&mut buf, 5, path.as_str()),
-            Source::UrlParts(_) => unreachable!(),
+            Source::UrlParts(_) | Source::Editable(_) => unreachable!(),
         }
         push_opt(&mut buf, tool.version.as_ref().map(|v| v.as_str()));
         push_opt(&mut buf, tool.asset.as_ref().map(|a| a.as_str()));

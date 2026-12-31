@@ -86,7 +86,7 @@ pub fn render(program: &[u8], args: &[RenderedWord]) -> Vec<u8> {
 }
 
 /// Resolve the root directory of a resolved tool on disk: `store/TREE` for a
-/// store-backed or Conda tool, or `workspace/REL` for a `path:` tool.
+/// store-backed or Conda tool, or `workspace/REL` for an `editable:` tool.
 pub fn tool_root(
     tools: &[ResolvedTool],
     name: &ToolName,
@@ -101,12 +101,13 @@ pub fn tool_root(
         return Ok(state_path.join("store").join(tree.to_string()));
     }
     match &tool.locked.source {
-        Source::Path(rel) => Ok(workspace.join(rel.as_str())),
+        Source::Editable(rel) => Ok(workspace.join(rel.as_str())),
         Source::Github { .. }
         | Source::Conda { .. }
         | Source::Git { .. }
         | Source::Url(_)
-        | Source::UrlParts(_) => Err(format!("tool `{name}` has no store tree")),
+        | Source::UrlParts(_)
+        | Source::Path(_) => Err(format!("tool `{name}` has no store tree")),
     }
 }
 

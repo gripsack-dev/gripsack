@@ -2319,7 +2319,7 @@ fn whole_link_lifecycle_and_overlap_refusal() {
 fn tool_copy_equals_workspace_copy() {
     let fs = MemFs::new();
 
-    // Populate identical tree in workspace (`ws-fonts/`) and in a `path:` tool (`tool-fonts/`).
+    // Populate identical tree in workspace (`ws-fonts/`) and in an `editable:` tool (`tool-fonts/`).
     for root in ["ws-fonts", "tool-fonts/extras/otf"] {
         write(
             &fs,
@@ -2350,7 +2350,7 @@ fn tool_copy_equals_workspace_copy() {
 "#;
     let tool_toml = r#"
 [tools]
-inter = { path = "tool-fonts", bin = [] }
+inter = { editable = "tool-fonts", bin = [] }
 
 [files]
 "~/.fonts/inter" = { tool = "inter", path = "extras/otf", as = "copy", exclude = ["*.txt"] }
@@ -2381,7 +2381,7 @@ inter = { path = "tool-fonts", bin = [] }
     let tool_name = gripsack_manifest::names::ToolName::new("inter").unwrap();
     let spec = support::env::spec_of(&m_tool, tool_name.as_str());
     let tool_lock = format!(
-        "version = 2\n\n[[pin]]\nname = \"inter\"\nsource = \"path:tool-fonts\"\nspec = \"{spec}\"\n\n[pin.linux-x86_64]\nbin = {{}}\n"
+        "version = 2\n\n[[pin]]\nname = \"inter\"\nsource = \"editable:tool-fonts\"\nspec = \"{spec}\"\n\n[pin.linux-x86_64]\nbin = {{}}\n"
     );
     let tool_planned = plan_of(tool_toml, &tool_lock).unwrap();
 
@@ -2433,8 +2433,8 @@ fn tool_view() {
 
     let toml = r#"
 [tools]
-jdk = { path = "jdk", bin = [] }
-fmt = { path = "fmt", bin = [] }
+jdk = { editable = "jdk", bin = [] }
+fmt = { editable = "fmt", bin = [] }
 
 [env]
 JAVA_HOME = { tool = "jdk" }
@@ -2449,7 +2449,7 @@ PREFIXES = [{ tool = "fmt" }, { tool = "jdk", path = "lib" }]
         support::env::spec_of(&manifest, name.as_str())
     };
     let lock_toml = format!(
-        "version = 2\n\n[[pin]]\nname = \"fmt\"\nsource = \"path:fmt\"\nspec = \"{}\"\n\n[pin.linux-x86_64]\nbin = {{}}\n\n[[pin]]\nname = \"jdk\"\nsource = \"path:jdk\"\nspec = \"{}\"\n\n[pin.linux-x86_64]\nbin = {{}}\n",
+        "version = 2\n\n[[pin]]\nname = \"fmt\"\nsource = \"editable:fmt\"\nspec = \"{}\"\n\n[pin.linux-x86_64]\nbin = {{}}\n\n[[pin]]\nname = \"jdk\"\nsource = \"editable:jdk\"\nspec = \"{}\"\n\n[pin.linux-x86_64]\nbin = {{}}\n",
         spec_of("fmt"),
         spec_of("jdk")
     );

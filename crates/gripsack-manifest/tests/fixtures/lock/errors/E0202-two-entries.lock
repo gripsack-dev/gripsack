@@ -2,7 +2,7 @@ version = 2
 
 [[pin]]
 name = "scripts"
-source = "path:tools/scripts"
+source = "editable:tools/scripts"
 spec = "0123456789abcdef"
 
 [pin.linux-x86_64]
@@ -10,7 +10,7 @@ bin = {}
 
 [[pin]]
 name = "scripts"
-source = "path:tools/other"
+source = "editable:tools/other"
 spec = "0123456789abcdef"
 
 [pin.linux-x86_64]

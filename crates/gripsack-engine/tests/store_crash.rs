@@ -6,7 +6,7 @@ mod support;
 
 use gripsack_engine::fetch::parts::PartFetch;
 use gripsack_engine::port::{CrashKinds, MemFs, MemNet, PendingBound, explore};
-use gripsack_engine::store::{Sha256, StoreError};
+use gripsack_engine::store::{Area, Sha256, StoreError, directory, object};
 use std::io;
 use support::{Item, URL, complete, fetch_in, finished, home, objects};
 
@@ -280,4 +280,57 @@ fn every_file_of_a_large_tree_is_synced_before_its_name() {
         .count();
     assert_eq!(synced, 600);
     finished(&fs).unwrap();
+}
+
+// claim: STORE-28
+// A directory of the workspace taken into the store, killed or powered off
+// at any step: no object or the whole tree, the workspace as it was, and the
+// next command ends with the object.
+#[test]
+fn a_directory_taken_at_every_cut() {
+    let start = MemFs::new();
+    support::world::file(&start, "/ws/d/bin/tool", b"#!/bin/sh\n", 0o755);
+    support::world::file(&start, "/ws/d/note", b"n\n", 0o644);
+    let start = start.settled();
+    let rel = gripsack_manifest::names::RelPath::new("d").unwrap();
+    let io_error = |error| match error {
+        StoreError::Io(error) => error,
+        other => io::Error::other(other),
+    };
+    let take = |fs: &MemFs| -> io::Result<Sha256> {
+        let workspace = support::world::dir(fs, "/ws");
+        let from = directory::Directory {
+            workspace: &workspace,
+            path: std::path::Path::new("/ws"),
+            rel: &rel,
+            exclude: &[],
+        };
+        let home = home(fs).map_err(io_error)?;
+        let (tree, entries) = directory::read(fs, &from, std::path::Path::new("/state"), true)
+            .map_err(io::Error::other)?;
+        let staged = directory::stage(fs, &home, &entries)?;
+        object::seal(staged, Some(&tree), &home, fs)
+            .and_then(|sealed| object::publish(sealed, Area::Shared, &home, fs))
+            .map_err(io_error)
+    };
+    let digest = take(&start.settled()).unwrap();
+    let exploration = explore(
+        &start,
+        CrashKinds::Both,
+        PendingBound(14),
+        |fs| take(fs).map(drop),
+        |fs, point| {
+            complete(&fs)?;
+            if point.completed && objects(&fs) != [digest.to_string()] {
+                return Err("the directory was taken and its object is not durable".into());
+            }
+            let again = take(&fs).map_err(|error| error.to_string())?;
+            if again != digest || objects(&fs) != [digest.to_string()] {
+                return Err(format!("the next command gave {again}: {:?}", objects(&fs)));
+            }
+            finished(&fs)
+        },
+    )
+    .unwrap_or_else(|violation| panic!("{violation}"));
+    assert!(exploration.cuts > 20, "{exploration:?}");
 }

@@ -265,7 +265,7 @@ mod tests {
                     "2 | fish = \"npm:fish\"",
                     "  |        ^^^^^^^^^^",
                     "  |",
-                    "  = help: write \"KIND:LOCATION\" or \"KIND:LOCATION@VERSION\"; the sources are `github:`, `conda:`, `git:`, `url:` and `path:`",
+                    "  = help: write \"KIND:LOCATION\" or \"KIND:LOCATION@VERSION\"; the sources are `github:`, `conda:`, `git:`, `url:`, `path:` and `editable:`",
                 ]),
                 lines(&[
                     "error[E0102]: unknown key `keep` in `[home]`",

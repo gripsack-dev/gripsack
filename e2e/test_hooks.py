@@ -386,14 +386,14 @@ def test_a_hook_is_due_when_a_watched_input_changes(sandbox):
 def test_generalized_hook_inputs_dag_and_reasons(sandbox, monkeypatch):
     """RFC 2026-12-27-generalized-hook-inputs (#795, #814, #815):
     overlay destinations (layer isolation & drift isolation), `{ dest }` in
-    hook.env, `{ tool }` (including live `path:` edits & custom `bin`),
+    hook.env, `{ tool }` (including live `editable:` edits & custom `bin`),
     manifest `[env]` (never leaking values or reading caller env), 3-hook DAG
     with transitive invalidation, predecessor failure gating (independent hook
     still runs, exit 3), per-input `plan` reasons, and offline rollback."""
     manifest = (
         '[tools]\n'
-        'data = { path = "tools/app-data", bin = [] }\n'
-        'helper = { path = "tools/helper", bin = ["helper"] }\n\n'
+        'data = { editable = "tools/app-data", bin = [] }\n'
+        'helper = { editable = "tools/helper", bin = ["helper"] }\n\n'
         '[files]\n'
         '"~/.config/app/fragments/base.json" = { copy = "configs/base.json" }\n\n'
         '[env]\n'
@@ -512,7 +512,7 @@ def test_generalized_hook_inputs_dag_and_reasons(sandbox, monkeypatch):
     ]
     assert plan_check().returncode == 0
 
-    # 4. Live `path:` tool edit invalidates `merge-settings` (via DATA_DIR) and `verify-app`.
+    # 4. Live `editable:` tool edit invalidates `merge-settings` (via DATA_DIR) and `verify-app`.
     dots.write("tools/app-data/fragments/a.json", '{"frag": 2}\n')
     (sandbox / "ran.log").unlink()
     tool_plan = json.loads(grip("plan", "--json").stdout)["plan"]

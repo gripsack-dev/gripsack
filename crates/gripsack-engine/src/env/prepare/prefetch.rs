@@ -88,6 +88,7 @@ pub(super) fn visit<'a, F: Fs, N: Net, P: Spool>(
                     | Bring::Git { .. }
                     | Bring::Conda(_)
                     | Bring::Parts(..)
+                    | Bring::Directory { .. }
                     | Bring::Nothing => Pending::Serial,
                 })
                 .collect();

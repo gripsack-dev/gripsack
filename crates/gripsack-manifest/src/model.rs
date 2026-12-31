@@ -3,7 +3,8 @@
 //! The typed manifest: what a `gripsack.toml` says, with every name, path and
 //! reference already valid and a span on every node. A `Manifest` is built
 //! only by [`read`](crate::read): it cannot be made or changed from outside
-//! this crate, so holding one is the proof that it was checked.
+//! this crate, so holding one is the proof that it was checked. What the workspace's
+//! directories hold is added to it by [`crate::snapshot::seen`].
 
 use crate::diag::{Span, Spanned};
 use crate::names::{
@@ -11,6 +12,7 @@ use crate::names::{
     HttpsUrl, MatchSpec, Owner, PackageName, ProjectName, RelPath, Repo, ToolName, UrlPrefix,
     VarName, Version, VersionReq,
 };
+use crate::snapshot::Trees;
 use std::collections::BTreeMap;
 
 /// An ordered map keyed by a newtype. Only this crate can insert.
@@ -81,6 +83,8 @@ pub struct Manifest {
     pub(crate) mirrors: Map<UrlPrefix, Spanned<UrlPrefix>>,
     pub(crate) hooks: Map<HookName, Spanned<Hook>>,
     pub(crate) home: HomeSettings,
+    /// What the directories of the `path:` tools hold ([`crate::snapshot::seen`]).
+    pub(crate) trees: Trees,
 }
 
 impl Manifest {
@@ -220,7 +224,7 @@ pub enum Libc {
 /// One tool, the same value for the short and the table form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tool {
-    /// Where the tool comes from: the kind key (`github`, `conda`, `git`, `url` or `path`) and its location.
+    /// Where the tool comes from: the kind key (`github`, `conda`, `git`, `url`, `path` or `editable`) and its location.
     pub source: Source,
     /// `version`: what limits the release, the Conda solve or the Git ref, or `None` for the latest.
     pub version: Option<VersionReq>,
@@ -235,6 +239,48 @@ pub struct Tool {
     /// `glibc`: the glibc the tool is made for, or `None` for the one the
     /// environments that contain it state (`layers::stated_glibc`).
     pub glibc: Option<Version>,
+}
+
+/// Whether what a tool's commands run is what was locked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Purity {
+    /// The bytes the lock names: a rollback brings them back.
+    Hermetic,
+    /// A live directory of the workspace: whatever it holds now.
+    LiveEditable,
+}
+
+impl Purity {
+    /// The word of `purity` under `--json`.
+    pub fn word(self) -> &'static str {
+        match self {
+            Purity::Hermetic => "hermetic",
+            Purity::LiveEditable => "live_editable",
+        }
+    }
+}
+
+impl Source {
+    /// The live directory of an `editable:` tool.
+    pub fn live(&self) -> Option<&RelPath> {
+        match self {
+            Source::Editable(path) => Some(path),
+            Source::Github { .. }
+            | Source::Conda { .. }
+            | Source::Git { .. }
+            | Source::Url(_)
+            | Source::UrlParts(_)
+            | Source::Path(_) => None,
+        }
+    }
+
+    /// Whether a tool from here is what was locked.
+    pub fn purity(&self) -> Purity {
+        match self.live() {
+            Some(_) => Purity::LiveEditable,
+            None => Purity::Hermetic,
+        }
+    }
 }
 
 /// Where a tool is fetched from: the kind key of a `[tools]` entry and its location.
@@ -265,8 +311,12 @@ pub enum Source {
     /// `https`, each placed at its path (#633). Never empty, and no two
     /// paths clash (`gripsack_kernel::overlay::resolve_overlay`).
     UrlParts(Map<RelPath, HttpsUrl>),
-    /// `path = "PATH"`: a directory or file of the workspace.
+    /// `path = "DIR"`: a directory of the workspace, taken into the store as
+    /// it is when it is locked.
     Path(RelPath),
+    /// `editable = "DIR"`: the live directory of the workspace. Nothing is
+    /// copied, so no command brings back what it held.
+    Editable(RelPath),
 }
 
 /// One entry of `bin`: a command under its own name, an alias, or a command

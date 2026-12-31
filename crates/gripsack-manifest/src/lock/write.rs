@@ -90,6 +90,7 @@ pub(super) fn source(tool: &LockedTool) -> String {
         // The parts are in the platform table.
         Source::UrlParts(_) => "url:".to_owned(),
         Source::Path(path) => format!("path:{path}"),
+        Source::Editable(path) => format!("editable:{path}"),
     };
     match &tool.requirement {
         Some(requirement) => format!("{location}@{requirement}"),
@@ -119,7 +120,7 @@ fn block(out: &mut String, tool: &LockedTool) {
         Source::Github { .. } | Source::Conda { .. } => {
             entry(out, "version", &quoted(&tool.version));
         }
-        Source::Url(_) | Source::UrlParts(_) | Source::Path(_) => {
+        Source::Url(_) | Source::UrlParts(_) | Source::Path(_) | Source::Editable(_) => {
             if !tool.version.is_empty() {
                 entry(out, "version", &quoted(&tool.version));
             }

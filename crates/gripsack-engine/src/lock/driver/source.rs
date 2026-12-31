@@ -1,7 +1,7 @@
 //! Spec: docs/spec/lock.md
 //!
-//! The trees that are not downloads: a `git:` checkout and a `path:`
-//! directory of the workspace.
+//! The trees that are not downloads: a `git:` checkout, and a directory of
+//! the workspace, taken as it is (`path:`) or live (`editable:`).
 
 use super::block::{listed, needed_glibc, tree_facts};
 use super::download::{Staged, behind};
@@ -12,11 +12,14 @@ use crate::fetch::checkout as git;
 use crate::fetch::mirrors::{self, Through};
 use crate::fetch::unpack::Payload;
 use crate::lock::infer::{self, Commands};
-use crate::port::{Fs, Locks, Name, Net, ObjectKind, Spawn, Spool};
+use crate::port::{Fs, Locks, Net, Spawn, Spool};
+use crate::store::directory::{self, Directory, Refused};
 use crate::store::{StoreError, object};
 use gripsack_manifest::diag::{Code, Diagnostic, FetchCode, LockCode, WorkspaceCode};
 use gripsack_manifest::lock::{LockedTool, Platform, Trust};
 use gripsack_manifest::names::RelPath;
+use gripsack_manifest::snapshot;
+use std::io;
 
 pub(super) fn git<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     job: &Job<'_, F, N, S, P, L>,
@@ -80,54 +83,98 @@ pub(super) fn git<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     ))
 }
 
+/// Why a directory of the workspace is not taken for a `kind:` tool.
+fn refused<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
+    job: &Job<'_, F, N, S, P, L>,
+    kind: &str,
+    path: &RelPath,
+    why: &Refused,
+) -> Diagnostic {
+    let workspace = Code::Workspace(WorkspaceCode::NoWorkspace);
+    match why {
+        Refused::Linked(link) => job
+            .refuse(
+                workspace,
+                format!("`{kind}:{path}` goes through symlink `{}`", job.ws.path.join(link).display()),
+            )
+            .help(format!("name the physical directory relative to the workspace in `{kind}:`; if the tree is outside the workspace, place it inside first")),
+        Refused::Unsafe(why) => job
+            .refuse(
+                Code::Fetch(FetchCode::UnsafeArchive),
+                format!("`{kind}:{path}` cannot be copied: {why}"),
+            )
+            .help(format!("make the link relative and inside the directory, or use `editable:{path}`, which copies nothing")),
+        Refused::Invalid(_) | Refused::Inside | Refused::Special(_) | Refused::Io(_) => job
+            .refuse(
+                workspace,
+                format!(
+                    "the tree `{}` of the workspace cannot be read: {why}",
+                    job.ws.path.join(path.as_str()).display()
+                ),
+            )
+            .help(format!("a `{kind}:` tool names a directory of the workspace")),
+    }
+}
+
+/// `path:`: the directory as it is now, taken into the store.
 pub(super) fn path<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     job: &Job<'_, F, N, S, P, L>,
     path: &RelPath,
 ) -> Result<(LockedTool, Line), Diagnostic> {
     let caps = job.caps;
-    let unreadable = |error: &dyn std::fmt::Display| {
-        job.refuse(
-            Code::Workspace(WorkspaceCode::NoWorkspace),
-            format!(
-                "the tree `{}` of the workspace cannot be read: {error}",
-                job.ws.path.join(path.as_str()).display()
-            ),
-        )
-        .help("a `path:` tool names a directory of the workspace")
+    let home = &caps.state.home();
+    let from = Directory {
+        workspace: &job.ws.dir,
+        path: &job.ws.path,
+        rel: path,
+        exclude: &[],
     };
-    let mut held: Option<F::Dir> = None;
-    for (depth, part) in path.as_str().split('/').enumerate() {
-        let current = held.as_ref().unwrap_or(&job.ws.dir);
-        let name = Name::new(part).map_err(|error| unreadable(&error))?;
-        let metadata = caps
-            .fs
-            .metadata(current, &name)
-            .map_err(|e| unreadable(&e))?;
-        match metadata.kind {
-            ObjectKind::Dir => {
-                held = Some(
-                    caps.fs
-                        .open_dir(current, &name)
-                        .map_err(|e| unreadable(&e))?,
-                );
-            }
-            ObjectKind::Symlink => {
-                let mut link = job.ws.path.clone();
-                link.extend(path.as_str().split('/').take(depth.saturating_add(1)));
-                return Err(job
-                    .refuse(
-                        Code::Workspace(WorkspaceCode::NoWorkspace),
-                        format!("`path:{path}` goes through symlink `{}`", link.display()),
-                    )
-                    .help("name the physical directory relative to the workspace in `path:`; if the tree is outside the workspace, place it inside first"));
-            }
-            ObjectKind::File | ObjectKind::Other => {
-                return Err(unreadable(&"not a directory"));
-            }
-        }
+    let (tree, taken) = directory::read(caps.fs, &from, caps.state.path(), true)
+        .map_err(|error| refused(job, "path", path, &error))?;
+    let declared = snapshot::tree(job.declared.manifest, path).flatten();
+    if declared.is_some_and(|declared| declared.as_bytes() != tree.as_bytes()) {
+        return Err(refused(
+            job,
+            "path",
+            path,
+            &Refused::Io(io::Error::other("it changed while it was read")),
+        ));
     }
-    let root = held.as_ref().unwrap_or(&job.ws.dir);
-    let entries = infer::entries(caps.fs, root).map_err(|error| unreadable(&error))?;
+    let staged = directory::stage(caps.fs, home, &taken)
+        .map_err(|error| job.state_refusal(&StoreError::Io(error)))?;
+    let entries = match infer::entries(caps.fs, staged.root()) {
+        Ok(entries) => entries,
+        Err(error) => {
+            object::abandon(staged, home, caps.fs);
+            return Err(job.state_refusal(&StoreError::Io(error)));
+        }
+    };
+    let done = job.publish(Staged {
+        staged,
+        entries,
+        strip: 0,
+        payload: Payload::Archive,
+        sha256: None,
+    })?;
+    let platform = job.declared.platform(None, None, &done);
+    let line = job.declared.line("", path.as_str(), &done.bin);
+    let locked = job
+        .declared
+        .locked(String::new(), tree_facts(&done.needs), None, platform);
+    Ok((locked, line))
+}
+
+/// `editable:`: the live directory. Its commands are recorded and nothing of
+/// it is copied.
+pub(super) fn editable<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
+    job: &Job<'_, F, N, S, P, L>,
+    path: &RelPath,
+) -> Result<(LockedTool, Line), Diagnostic> {
+    let caps = job.caps;
+    let unreadable = |error: io::Error| refused(job, "editable", path, &Refused::Io(error));
+    let root = &directory::open(caps.fs, &job.ws.dir, path)
+        .map_err(|error| refused(job, "editable", path, &error))?;
+    let entries = infer::entries(caps.fs, root).map_err(unreadable)?;
     let bin = match &job.declared.tool.value.bin {
         None => Commands::new(),
         Some(bin) => infer::stated(&entries, 0, bin).map_err(|missing| {
@@ -145,7 +192,7 @@ pub(super) fn path<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         })?,
     };
     let needs = infer::needs(caps.fs, root, &entries, &bin)
-        .map_err(|error| unreadable(&error))?
+        .map_err(unreadable)?
         .map_err(|foreign| foreign_program(job, &foreign))?;
     job.runnable(&needs)?;
     let platform = Platform {

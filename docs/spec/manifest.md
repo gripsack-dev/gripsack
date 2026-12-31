@@ -30,7 +30,7 @@ pub enum Bin { Name(CommandName), Alias { name: CommandName, path: RelPath }, La
 pub struct LaunchSpec { pub program: LaunchProgram, pub args: Vec<LaunchArg> }
 pub struct LaunchProgram { pub tool: Option<ToolName>, pub path: RelPath }
 pub enum LaunchArg { Literal(String), Path { tool: Option<ToolName>, path: RelPath, prefix: String }, Home { path: RelPath, prefix: String } }
-pub enum Source { Github { host: Option<GithubHost>, owner: Owner, repo: Repo }, Conda { package: PackageName }, Git { url: GitUrl }, Url(HttpsUrl), UrlParts(Map<RelPath, HttpsUrl>), Path(RelPath) }
+pub enum Source { Github { host: Option<GithubHost>, owner: Owner, repo: Repo }, Conda { package: PackageName }, Git { url: GitUrl }, Url(HttpsUrl), UrlParts(Map<RelPath, HttpsUrl>), Path(RelPath), Editable(RelPath) }
 pub enum FileRule { Link(Origin), WholeLink { path: RelPath, exclude: Vec<Glob> }, Copy(Origin), Block(Origin), Tool { tool: ToolName, path: Option<Glob> }, Symlink(ExternalTarget) }
 pub enum Origin { Mirror, Workspace { path: RelPath, exclude: Vec<Glob> } }   // "link" is Link(Mirror)
 pub struct Hook { pub run: RelPath, pub env: Map<VarName, Spanned<HookValue>>, pub inputs: Vec<Spanned<InputSelector>> }   // inputs: 1.3, #795
@@ -119,7 +119,7 @@ server  = { path = "tools/server", bin = [{ tsserver = { run = [{ tool = "runtim
 python  = { conda = "python", bin = [{ py = { run = [{ path = "bin/python3" }, "-I", "-X", { home = ".cache/grip-py", prefix = "pycache_prefix=" }] } }] }
 ```
 
-**`[defaults]`.** `libc = "musl" | "gnu"` is the preference of [select.md](select.md). `glibc = "2.28"` is the glibc the lock is made for, on whatever machine it is made ([lock.md](lock.md)): the default of a tool's own `glibc`, which a `conda:` tool solves for and a `github:` or `url:` tool may not exceed. A tool's `glibc` on a `git:` or `path:` source is `E0109`.
+**`[defaults]`.** `libc = "musl" | "gnu"` is the preference of [select.md](select.md). `glibc = "2.28"` is the glibc the lock is made for, on whatever machine it is made ([lock.md](lock.md)): the default of a tool's own `glibc`, which a `conda:` tool solves for and a `github:` or `url:` tool may not exceed. A tool's `glibc` on a `git:`, `path:` or `editable:` source is `E0109`.
 
 **`[environments.NAME] glibc`** (1.1, #632) is the glibc of the machines that apply that environment, in the same grammar. The glibc of an environment is the latest of its layers that states one, the default layer's being `[defaults] glibc`. The glibc a tool is **held to** (`layers::stated_glibc`) is its own `glibc`; else the least glibc of the environments that contain it (an environment contains a declaration when, of the layers that give the name, the declaring one is its latest), `default` first and then by name, the first of equal values winning; else none, the locking machine's. A 1.0.x reader refuses the key (`E0102`) and changes nothing (`e2e/test_old_reader.py`, case `environment-glibc`). With no environment `glibc`, that is `[defaults] glibc`, as in 1.0 ([RFC](../rfcs/2026-12-06-environment-glibc.md)).
 

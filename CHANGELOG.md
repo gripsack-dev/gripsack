@@ -6,6 +6,8 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **A `path:` tool is a snapshot** (#944, D-0131). `grip lock` copies the directory into the store, `grip rollback` brings back the bytes that ran then, and an edit makes the lock stale: `grip lock` or `grip apply` takes the directory again, and `--locked` refuses until then. A lock of version 1 with a `path:` tool has to be locked again. A link that leaves the directory is refused (`E0303`).
+- **`editable = "DIR"`, or `editable:DIR`** (#944), is the live directory that `path:` was: edits take effect at once and are not rolled back. Write it where you relied on that. `grip env --json`, `grip status` and `grip plan` say which tools are live.
 - **Two versions of one tool in one lock** (#943, D-0130): two environments may declare one tool name for two versions or sources, and each declaration has its own pin. Where layers meet, the later one's tool is used. `E0120` is gone.
 - **`gripsack.lock` is of version 2** (#943). A lock of version 1 still works as it is, with `--locked` too; `grip check` says so (`W0225`) and `grip lock` rewrites it without moving a pin. A 1.x `grip` refuses the new file with `E0201`: update every machine that shares the lock first.
 - **Every pin has a trust grade** (#943): `attested` when the publisher's `ASSET.sha256` agrees, `upstream_digest` when the service that serves the file states its digest, `mirror_tofu` when only the first download does. `grip update --check --json` and `grip status` show them. A checksum file that disagrees refuses the download (`E0301`).

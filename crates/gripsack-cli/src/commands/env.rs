@@ -17,7 +17,9 @@ use gripsack_engine::port::{Fs, FsRead, Host, Locks, Net, Spawn, Spool};
 use gripsack_engine::state;
 use gripsack_engine::workspace::{self, Kind, Scope};
 use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report, Sources, WorkspaceCode};
+use gripsack_manifest::model::Purity;
 use gripsack_manifest::names::{CommandName, EnvName};
+use gripsack_manifest::resolve::ResolvedTool;
 use gripsack_manifest::{lock::Lock, model::Manifest, resolve};
 use std::convert::Infallible;
 use std::ffi::OsStr;
@@ -55,6 +57,9 @@ pub(super) fn failure(error: &EnvError) -> Report {
     let help = match error {
         EnvError::CommandNotFound { .. } => {
             "add the tool that has it to `[tools]`, or install it on this machine"
+        }
+        EnvError::Directory { .. } => {
+            "run `grip lock` where the directory is as you want it, and commit `gripsack.lock`"
         }
         EnvError::Git { .. } => {
             "check that `git` is installed and that the repository can be reached"
@@ -104,6 +109,7 @@ pub(super) fn failure(error: &EnvError) -> Report {
         EnvError::Fetch { .. }
         | EnvError::Conda { .. }
         | EnvError::Git { .. }
+        | EnvError::Directory { .. }
         | EnvError::Launcher { .. }
         | EnvError::EnvValue { .. }
         | EnvError::ViewConflict { .. }
@@ -398,6 +404,24 @@ pub(super) fn env_cmd<F: FsRead>(
             if act.prepared { "true" } else { "false" }.to_owned(),
         );
         out.member("root", render::quoted(&act.root.to_string_lossy()));
+        let purity = |tool: &ResolvedTool| tool.locked.source.purity();
+        let all = resolved.tools.iter().map(purity).max();
+        out.member(
+            "purity",
+            render::quoted(all.unwrap_or(Purity::Hermetic).word()),
+        );
+        let tools: Vec<String> = resolved
+            .tools
+            .iter()
+            .map(|tool| {
+                format!(
+                    "{{\"name\":{},\"purity\":{}}}",
+                    render::quoted(tool.name.as_str()),
+                    render::quoted(purity(tool).word()),
+                )
+            })
+            .collect();
+        out.member("tools", format!("[{}]", tools.join(",")));
         let commands: Vec<String> = act
             .commands
             .iter()

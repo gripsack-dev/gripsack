@@ -203,9 +203,9 @@ impl Plan {
     pub fn whole(
         mut self,
         destination: &str,
-        entries: Vec<gripsack_engine::deploy::stage::WholeEntry>,
+        entries: Vec<gripsack_engine::store::directory::Entry>,
     ) -> Self {
-        use gripsack_engine::deploy::stage::WholeEntryKind;
+        use gripsack_engine::store::directory::Kind as WholeEntryKind;
         use gripsack_engine::store::tree::{self, Node};
         let tree_entries = entries
             .iter()
