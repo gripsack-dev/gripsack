@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::overlay::OverlayClaim]
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 34:0-45:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 42:0-53:1
     Visibility: public -/
 structure overlay.OverlayClaim where
   path : alloc.vec.Vec Std.U32
@@ -32,7 +32,7 @@ structure overlay.OverlayClaim where
   payload : Std.U32
 
 /-- [gripsack_kernel::overlay::ResolvedEntry]
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 58:0-64:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 66:0-72:1
     Visibility: public -/
 structure overlay.ResolvedEntry where
   path : alloc.vec.Vec Std.U32
@@ -41,8 +41,15 @@ structure overlay.ResolvedEntry where
   kind : overlay.EntryKind
   payload : Std.U32
 
+/-- [gripsack_kernel::overlay::Mask]
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 76:0-80:1
+    Visibility: public -/
+structure overlay.Mask where
+  case_key : alloc.vec.Vec Std.U32
+  layer : Std.U32
+
 /-- [gripsack_kernel::overlay::same_ids]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 72:4-79:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 88:4-95:1
     Visibility: public -/
 @[rust_loop_body]
 def overlay.same_ids_loop.body
@@ -61,7 +68,7 @@ def overlay.same_ids_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::overlay::same_ids]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 72:4-79:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 88:4-95:1
     Visibility: public -/
 @[rust_loop]
 def overlay.same_ids_loop
@@ -71,7 +78,7 @@ def overlay.same_ids_loop
     i
 
 /-- [gripsack_kernel::overlay::same_ids]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 67:0-79:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 83:0-95:1
     Visibility: public -/
 def overlay.same_ids
   (a : Slice Std.U32) (b : Slice Std.U32) : Result Bool := do
@@ -82,7 +89,7 @@ def overlay.same_ids
   else overlay.same_ids_loop a b 0#usize
 
 /-- [gripsack_kernel::overlay::lt_ids]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 84:4-91:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 100:4-107:1
     Visibility: public -/
 @[rust_loop_body]
 def overlay.lt_ids_loop.body
@@ -109,7 +116,7 @@ def overlay.lt_ids_loop.body
        ok (done (i2 < i3))
 
 /-- [gripsack_kernel::overlay::lt_ids]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 84:4-91:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 100:4-107:1
     Visibility: public -/
 @[rust_loop]
 def overlay.lt_ids_loop
@@ -119,14 +126,14 @@ def overlay.lt_ids_loop
     i
 
 /-- [gripsack_kernel::overlay::lt_ids]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 82:0-91:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 98:0-107:1
     Visibility: public -/
 @[reducible]
 def overlay.lt_ids (a : Slice Std.U32) (b : Slice Std.U32) : Result Bool := do
   overlay.lt_ids_loop a b 0#usize
 
 /-- [gripsack_kernel::overlay::strict_prefix]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 100:4-107:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 116:4-123:1
     Visibility: public -/
 @[rust_loop_body]
 def overlay.strict_prefix_loop.body
@@ -145,7 +152,7 @@ def overlay.strict_prefix_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::overlay::strict_prefix]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 100:4-107:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 116:4-123:1
     Visibility: public -/
 @[rust_loop]
 def overlay.strict_prefix_loop
@@ -155,7 +162,7 @@ def overlay.strict_prefix_loop
     i
 
 /-- [gripsack_kernel::overlay::strict_prefix]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 95:0-107:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 111:0-123:1
     Visibility: public -/
 def overlay.strict_prefix
   (a : Slice Std.U32) (b : Slice Std.U32) : Result Bool := do
@@ -166,7 +173,7 @@ def overlay.strict_prefix
   else overlay.strict_prefix_loop a b 0#usize
 
 /-- [gripsack_kernel::overlay::clone_ids]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 113:4-116:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 129:4-132:5 -/
 @[rust_loop_body]
 def overlay.clone_ids_loop.body
   (src : Slice Std.U32) (out : alloc.vec.Vec Std.U32) (i : Std.Usize) :
@@ -183,7 +190,7 @@ def overlay.clone_ids_loop.body
   else ok (done out)
 
 /-- [gripsack_kernel::overlay::clone_ids]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 113:4-116:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 129:4-132:5 -/
 @[rust_loop]
 def overlay.clone_ids_loop
   (src : Slice Std.U32) (out : alloc.vec.Vec Std.U32) (i : Std.Usize) :
@@ -194,14 +201,14 @@ def overlay.clone_ids_loop
     (out, i)
 
 /-- [gripsack_kernel::overlay::clone_ids]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 110:0-118:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 126:0-134:1 -/
 @[reducible]
 def overlay.clone_ids
   (src : Slice Std.U32) : Result (alloc.vec.Vec Std.U32) := do
   overlay.clone_ids_loop src (alloc.vec.Vec.new Std.U32) 0#usize
 
 /-- [gripsack_kernel::overlay::copy_kind]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 121:0-131:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 137:0-147:1 -/
 def overlay.copy_kind
   (kind : overlay.EntryKind) : Result overlay.EntryKind := do
   match kind with
@@ -212,7 +219,7 @@ def overlay.copy_kind
   | overlay.EntryKind.Scalar => ok overlay.EntryKind.Scalar
 
 /-- [gripsack_kernel::overlay::same_kind]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 134:0-169:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 150:0-185:1
     Visibility: public -/
 def overlay.same_kind
   (a : overlay.EntryKind) (b : overlay.EntryKind) : Result Bool := do
@@ -254,7 +261,7 @@ def overlay.same_kind
     | overlay.EntryKind.Scalar => ok true
 
 /-- [gripsack_kernel::overlay::is_tree_leaf]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 171:0-178:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 187:0-194:1 -/
 def overlay.is_tree_leaf (kind : overlay.EntryKind) : Result Bool := do
   match kind with
   | overlay.EntryKind.TreeLeaf => ok true
@@ -264,7 +271,7 @@ def overlay.is_tree_leaf (kind : overlay.EntryKind) : Result Bool := do
   | overlay.EntryKind.Scalar => ok false
 
 /-- [gripsack_kernel::overlay::is_file_rule]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 180:0-185:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 196:0-201:1 -/
 def overlay.is_file_rule (kind : overlay.EntryKind) : Result Bool := do
   match kind with
   | overlay.EntryKind.TreeLeaf => ok false
@@ -274,7 +281,7 @@ def overlay.is_file_rule (kind : overlay.EntryKind) : Result Bool := do
   | overlay.EntryKind.Scalar => ok false
 
 /-- [gripsack_kernel::overlay::is_whole_dir_rule]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 187:0-192:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 203:0-208:1 -/
 def overlay.is_whole_dir_rule (kind : overlay.EntryKind) : Result Bool := do
   match kind with
   | overlay.EntryKind.TreeLeaf => ok false
@@ -284,7 +291,7 @@ def overlay.is_whole_dir_rule (kind : overlay.EntryKind) : Result Bool := do
   | overlay.EntryKind.Scalar => ok false
 
 /-- [gripsack_kernel::overlay::is_scalar]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 194:0-201:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 210:0-217:1 -/
 def overlay.is_scalar (kind : overlay.EntryKind) : Result Bool := do
   match kind with
   | overlay.EntryKind.TreeLeaf => ok false
@@ -294,7 +301,7 @@ def overlay.is_scalar (kind : overlay.EntryKind) : Result Bool := do
   | overlay.EntryKind.Scalar => ok true
 
 /-- [gripsack_kernel::overlay::is_unique_kind]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 203:0-208:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 219:0-224:1 -/
 def overlay.is_unique_kind (kind : overlay.EntryKind) : Result Bool := do
   match kind with
   | overlay.EntryKind.TreeLeaf => ok false
@@ -304,7 +311,7 @@ def overlay.is_unique_kind (kind : overlay.EntryKind) : Result Bool := do
   | overlay.EntryKind.Scalar => ok false
 
 /-- [gripsack_kernel::overlay::to_entry]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 210:0-218:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 226:0-234:1 -/
 def overlay.to_entry
   (claim : overlay.OverlayClaim) : Result overlay.ResolvedEntry := do
   let s := alloc.vec.Vec.deref claim.path
@@ -322,7 +329,7 @@ def overlay.to_entry
     }
 
 /-- [gripsack_kernel::overlay::clone_entry]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 220:0-228:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 236:0-244:1 -/
 def overlay.clone_entry
   (entry : overlay.ResolvedEntry) : Result overlay.ResolvedEntry := do
   let s := alloc.vec.Vec.deref entry.path
@@ -333,7 +340,7 @@ def overlay.clone_entry
   ok { entry with path := v, case_key := v1, kind := ek }
 
 /-- [gripsack_kernel::overlay::same_key_conflict]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 231:0-269:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 247:0-285:1 -/
 def overlay.same_key_conflict
   (a : overlay.OverlayClaim) (b : overlay.OverlayClaim) :
   Result (Option overlay.OverlayError)
@@ -398,7 +405,7 @@ def overlay.same_key_conflict
   else ok (some (overlay.OverlayError.PathClash a.payload b.payload))
 
 /-- [gripsack_kernel::overlay::check_same_key_after]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 274:4-283:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 290:4-299:1 -/
 @[rust_loop_body]
 def overlay.check_same_key_after_loop.body
   (claims : Slice overlay.OverlayClaim) (i : Std.Usize) (j : Std.Usize) :
@@ -424,7 +431,7 @@ def overlay.check_same_key_after_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::overlay::check_same_key_after]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 274:4-283:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 290:4-299:1 -/
 @[rust_loop]
 def overlay.check_same_key_after_loop
   (claims : Slice overlay.OverlayClaim) (i : Std.Usize) (j : Std.Usize) :
@@ -435,7 +442,7 @@ def overlay.check_same_key_after_loop
     j
 
 /-- [gripsack_kernel::overlay::check_same_key_after]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 272:0-283:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 288:0-299:1 -/
 def overlay.check_same_key_after
   (claims : Slice overlay.OverlayClaim) (i : Std.Usize) :
   Result (Option overlay.OverlayError)
@@ -444,7 +451,7 @@ def overlay.check_same_key_after
   overlay.check_same_key_after_loop claims i j
 
 /-- [gripsack_kernel::overlay::check_same_key_conflicts]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 292:4-299:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 308:4-315:1 -/
 @[rust_loop_body]
 def overlay.check_same_key_conflicts_loop.body
   (claims : Slice overlay.OverlayClaim) (limit : Std.Usize) (i : Std.Usize) :
@@ -460,7 +467,7 @@ def overlay.check_same_key_conflicts_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::overlay::check_same_key_conflicts]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 292:4-299:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 308:4-315:1 -/
 @[rust_loop]
 def overlay.check_same_key_conflicts_loop
   (claims : Slice overlay.OverlayClaim) (limit : Std.Usize) (i : Std.Usize) :
@@ -471,7 +478,7 @@ def overlay.check_same_key_conflicts_loop
     i
 
 /-- [gripsack_kernel::overlay::check_same_key_conflicts]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 286:0-299:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 302:0-315:1 -/
 def overlay.check_same_key_conflicts
   (claims : Slice overlay.OverlayClaim) :
   Result (Option overlay.OverlayError)
@@ -485,7 +492,7 @@ def overlay.check_same_key_conflicts
     overlay.check_same_key_conflicts_loop claims limit 0#usize
 
 /-- [gripsack_kernel::overlay::later_entry]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 303:0-309:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 319:0-325:1 -/
 def overlay.later_entry
   (held : overlay.ResolvedEntry) (claim : overlay.OverlayClaim) :
   Result overlay.ResolvedEntry
@@ -495,7 +502,7 @@ def overlay.later_entry
   else overlay.clone_entry held
 
 /-- [gripsack_kernel::overlay::place_winner]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 316:4-322:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 332:4-338:5 -/
 @[rust_loop_body]
 def overlay.place_winner_loop0.body
   (won : Slice overlay.ResolvedEntry) (claim : overlay.OverlayClaim)
@@ -521,7 +528,7 @@ def overlay.place_winner_loop0.body
   else ok (done (claim, out, i))
 
 /-- [gripsack_kernel::overlay::place_winner]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 316:4-322:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 332:4-338:5 -/
 @[rust_loop]
 def overlay.place_winner_loop0
   (won : Slice overlay.ResolvedEntry) (claim : overlay.OverlayClaim)
@@ -534,7 +541,7 @@ def overlay.place_winner_loop0
     (out, i)
 
 /-- [gripsack_kernel::overlay::place_winner]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 334:4-337:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 350:4-353:5 -/
 @[rust_loop_body]
 def overlay.place_winner_loop1.body
   (won : Slice overlay.ResolvedEntry)
@@ -553,7 +560,7 @@ def overlay.place_winner_loop1.body
   else ok (done out)
 
 /-- [gripsack_kernel::overlay::place_winner]: loop 1:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 334:4-337:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 350:4-353:5 -/
 @[rust_loop]
 def overlay.place_winner_loop1
   (won : Slice overlay.ResolvedEntry)
@@ -565,7 +572,7 @@ def overlay.place_winner_loop1
     (out, i)
 
 /-- [gripsack_kernel::overlay::place_winner]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 313:0-339:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 329:0-355:1 -/
 def overlay.place_winner
   (won : Slice overlay.ResolvedEntry) (claim : overlay.OverlayClaim) :
   Result (alloc.vec.Vec overlay.ResolvedEntry)
@@ -601,7 +608,7 @@ def overlay.place_winner
   overlay.place_winner_loop1 won out1 i2
 
 /-- [gripsack_kernel::overlay::collect_winners]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 346:4-349:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 362:4-365:5 -/
 @[rust_loop_body]
 def overlay.collect_winners_loop.body
   (claims : Slice overlay.OverlayClaim)
@@ -620,7 +627,7 @@ def overlay.collect_winners_loop.body
   else ok (done won)
 
 /-- [gripsack_kernel::overlay::collect_winners]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 346:4-349:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 362:4-365:5 -/
 @[rust_loop]
 def overlay.collect_winners_loop
   (claims : Slice overlay.OverlayClaim)
@@ -632,7 +639,7 @@ def overlay.collect_winners_loop
     (won, i)
 
 /-- [gripsack_kernel::overlay::collect_winners]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 343:0-351:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 359:0-367:1 -/
 @[reducible]
 def overlay.collect_winners
   (claims : Slice overlay.OverlayClaim) :
@@ -642,7 +649,7 @@ def overlay.collect_winners
     0#usize
 
 /-- [gripsack_kernel::overlay::find_file_rule_for_key]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 356:4-363:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 372:4-379:1 -/
 @[rust_loop_body]
 def overlay.find_file_rule_for_key_loop.body
   (claims : Slice overlay.OverlayClaim) (case_key : Slice Std.U32)
@@ -667,7 +674,7 @@ def overlay.find_file_rule_for_key_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::overlay::find_file_rule_for_key]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 356:4-363:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 372:4-379:1 -/
 @[rust_loop]
 def overlay.find_file_rule_for_key_loop
   (claims : Slice overlay.OverlayClaim) (case_key : Slice Std.U32)
@@ -679,7 +686,7 @@ def overlay.find_file_rule_for_key_loop
     j
 
 /-- [gripsack_kernel::overlay::find_file_rule_for_key]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 354:0-363:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 370:0-379:1 -/
 @[reducible]
 def overlay.find_file_rule_for_key
   (claims : Slice overlay.OverlayClaim) (case_key : Slice Std.U32) :
@@ -688,7 +695,7 @@ def overlay.find_file_rule_for_key
   overlay.find_file_rule_for_key_loop claims case_key 0#usize
 
 /-- [gripsack_kernel::overlay::check_hidden_winners]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 372:4-384:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 388:4-400:1 -/
 @[rust_loop_body]
 def overlay.check_hidden_winners_loop.body
   (winners : Slice overlay.ResolvedEntry) (claims : Slice overlay.OverlayClaim)
@@ -714,7 +721,7 @@ def overlay.check_hidden_winners_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::overlay::check_hidden_winners]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 372:4-384:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 388:4-400:1 -/
 @[rust_loop]
 def overlay.check_hidden_winners_loop
   (winners : Slice overlay.ResolvedEntry) (claims : Slice overlay.OverlayClaim)
@@ -726,7 +733,7 @@ def overlay.check_hidden_winners_loop
     i
 
 /-- [gripsack_kernel::overlay::check_hidden_winners]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 367:0-384:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 383:0-400:1 -/
 @[reducible]
 def overlay.check_hidden_winners
   (winners : Slice overlay.ResolvedEntry) (claims : Slice overlay.OverlayClaim)
@@ -736,7 +743,7 @@ def overlay.check_hidden_winners
   overlay.check_hidden_winners_loop winners claims 0#usize
 
 /-- [gripsack_kernel::overlay::check_prefixes]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 395:4-412:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 411:4-428:1 -/
 @[rust_loop_body]
 def overlay.check_prefixes_loop.body
   (winners : Slice overlay.ResolvedEntry) (limit : Std.Usize) (i : Std.Usize) :
@@ -770,7 +777,7 @@ def overlay.check_prefixes_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::overlay::check_prefixes]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 395:4-412:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 411:4-428:1 -/
 @[rust_loop]
 def overlay.check_prefixes_loop
   (winners : Slice overlay.ResolvedEntry) (limit : Std.Usize) (i : Std.Usize) :
@@ -781,7 +788,7 @@ def overlay.check_prefixes_loop
     i
 
 /-- [gripsack_kernel::overlay::check_prefixes]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 389:0-412:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 405:0-428:1 -/
 def overlay.check_prefixes
   (winners : Slice overlay.ResolvedEntry) :
   Result (Option overlay.OverlayError)
@@ -795,7 +802,7 @@ def overlay.check_prefixes
     overlay.check_prefixes_loop winners limit 0#usize
 
 /-- [gripsack_kernel::overlay::resolve_overlay]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 415:0-427:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 431:0-443:1
     Visibility: public -/
 def overlay.resolve_overlay
   (claims : Slice overlay.OverlayClaim) :
@@ -819,7 +826,7 @@ def overlay.resolve_overlay
   | some err => ok (core.result.Result.Err err)
 
 /-- [gripsack_kernel::overlay::is_sorted_by_key]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 432:4-439:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 448:4-455:1
     Visibility: public -/
 @[rust_loop_body]
 def overlay.is_sorted_by_key_loop.body
@@ -842,7 +849,7 @@ def overlay.is_sorted_by_key_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::overlay::is_sorted_by_key]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 432:4-439:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 448:4-455:1
     Visibility: public -/
 @[rust_loop]
 def overlay.is_sorted_by_key_loop
@@ -852,7 +859,7 @@ def overlay.is_sorted_by_key_loop
     i
 
 /-- [gripsack_kernel::overlay::is_sorted_by_key]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 430:0-439:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 446:0-455:1
     Visibility: public -/
 @[reducible]
 def overlay.is_sorted_by_key
@@ -860,7 +867,7 @@ def overlay.is_sorted_by_key
   overlay.is_sorted_by_key_loop claims 1#usize
 
 /-- [gripsack_kernel::overlay::group_end]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 444:4-446:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 460:4-462:5 -/
 @[rust_loop_body]
 def overlay.group_end_loop.body
   (claims : Slice overlay.OverlayClaim) (start : Std.Usize)
@@ -882,7 +889,7 @@ def overlay.group_end_loop.body
   else ok (done «end»)
 
 /-- [gripsack_kernel::overlay::group_end]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 444:4-446:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 460:4-462:5 -/
 @[rust_loop]
 def overlay.group_end_loop
   (claims : Slice overlay.OverlayClaim) (start : Std.Usize)
@@ -894,7 +901,7 @@ def overlay.group_end_loop
     «end»
 
 /-- [gripsack_kernel::overlay::group_end]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 442:0-448:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 458:0-464:1 -/
 def overlay.group_end
   (claims : Slice overlay.OverlayClaim) (start : Std.Usize) :
   Result Std.Usize
@@ -903,7 +910,7 @@ def overlay.group_end
   overlay.group_end_loop claims start «end»
 
 /-- [gripsack_kernel::overlay::check_sorted_same_key_after]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 454:4-461:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 470:4-477:1 -/
 @[rust_loop_body]
 def overlay.check_sorted_same_key_after_loop.body
   (claims : Slice overlay.OverlayClaim) (i : Std.Usize) (j : Std.Usize) :
@@ -928,7 +935,7 @@ def overlay.check_sorted_same_key_after_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::overlay::check_sorted_same_key_after]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 454:4-461:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 470:4-477:1 -/
 @[rust_loop]
 def overlay.check_sorted_same_key_after_loop
   (claims : Slice overlay.OverlayClaim) (i : Std.Usize) (j : Std.Usize) :
@@ -939,7 +946,7 @@ def overlay.check_sorted_same_key_after_loop
     j
 
 /-- [gripsack_kernel::overlay::check_sorted_same_key_after]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 452:0-461:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 468:0-477:1 -/
 def overlay.check_sorted_same_key_after
   (claims : Slice overlay.OverlayClaim) (i : Std.Usize) :
   Result (Option overlay.OverlayError)
@@ -948,7 +955,7 @@ def overlay.check_sorted_same_key_after
   overlay.check_sorted_same_key_after_loop claims i j
 
 /-- [gripsack_kernel::overlay::check_sorted_same_key_conflicts]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 471:4-478:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 487:4-494:1 -/
 @[rust_loop_body]
 def overlay.check_sorted_same_key_conflicts_loop.body
   (claims : Slice overlay.OverlayClaim) (limit : Std.Usize) (i : Std.Usize) :
@@ -964,7 +971,7 @@ def overlay.check_sorted_same_key_conflicts_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::overlay::check_sorted_same_key_conflicts]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 471:4-478:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 487:4-494:1 -/
 @[rust_loop]
 def overlay.check_sorted_same_key_conflicts_loop
   (claims : Slice overlay.OverlayClaim) (limit : Std.Usize) (i : Std.Usize) :
@@ -976,7 +983,7 @@ def overlay.check_sorted_same_key_conflicts_loop
     i
 
 /-- [gripsack_kernel::overlay::check_sorted_same_key_conflicts]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 465:0-478:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 481:0-494:1 -/
 def overlay.check_sorted_same_key_conflicts
   (claims : Slice overlay.OverlayClaim) :
   Result (Option overlay.OverlayError)
@@ -990,7 +997,7 @@ def overlay.check_sorted_same_key_conflicts
     overlay.check_sorted_same_key_conflicts_loop claims limit 0#usize
 
 /-- [gripsack_kernel::overlay::best_in_group]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 484:4-489:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 500:4-505:5 -/
 @[rust_loop_body]
 def overlay.best_in_group_loop.body
   (claims : Slice overlay.OverlayClaim) («end» : Std.Usize)
@@ -1009,7 +1016,7 @@ def overlay.best_in_group_loop.body
   else ok (done best)
 
 /-- [gripsack_kernel::overlay::best_in_group]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 484:4-489:5 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 500:4-505:5 -/
 @[rust_loop]
 def overlay.best_in_group_loop
   (claims : Slice overlay.OverlayClaim) («end» : Std.Usize)
@@ -1022,7 +1029,7 @@ def overlay.best_in_group_loop
     (best, i)
 
 /-- [gripsack_kernel::overlay::best_in_group]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 481:0-491:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 497:0-507:1 -/
 def overlay.best_in_group
   (claims : Slice overlay.OverlayClaim) (start : Std.Usize)
   («end» : Std.Usize) :
@@ -1032,7 +1039,7 @@ def overlay.best_in_group
   overlay.best_in_group_loop claims «end» start i
 
 /-- [gripsack_kernel::overlay::find_file_rule_in_group]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 496:4-503:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 512:4-519:1 -/
 @[rust_loop_body]
 def overlay.find_file_rule_in_group_loop.body
   (claims : Slice overlay.OverlayClaim) («end» : Std.Usize) (i : Std.Usize) :
@@ -1049,7 +1056,7 @@ def overlay.find_file_rule_in_group_loop.body
   else ok (done none)
 
 /-- [gripsack_kernel::overlay::find_file_rule_in_group]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 496:4-503:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 512:4-519:1 -/
 @[rust_loop]
 def overlay.find_file_rule_in_group_loop
   (claims : Slice overlay.OverlayClaim) («end» : Std.Usize) (i : Std.Usize) :
@@ -1060,7 +1067,7 @@ def overlay.find_file_rule_in_group_loop
     i
 
 /-- [gripsack_kernel::overlay::find_file_rule_in_group]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 494:0-503:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 510:0-519:1 -/
 @[reducible]
 def overlay.find_file_rule_in_group
   (claims : Slice overlay.OverlayClaim) (start : Std.Usize)
@@ -1070,7 +1077,7 @@ def overlay.find_file_rule_in_group
   overlay.find_file_rule_in_group_loop claims «end» start
 
 /-- [gripsack_kernel::overlay::resolve_group]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 508:0-523:1 -/
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 524:0-539:1 -/
 def overlay.resolve_group
   (claims : Slice overlay.OverlayClaim) (start : Std.Usize)
   («end» : Std.Usize) :
@@ -1092,7 +1099,7 @@ def overlay.resolve_group
        ok (core.result.Result.Ok re)
 
 /-- [gripsack_kernel::overlay::resolve_overlay_sorted]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 538:4-548:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 554:4-564:1
     Visibility: public -/
 @[rust_loop_body]
 def overlay.resolve_overlay_sorted_loop.body
@@ -1126,7 +1133,7 @@ def overlay.resolve_overlay_sorted_loop.body
     | some err => ok (done (core.result.Result.Err err))
 
 /-- [gripsack_kernel::overlay::resolve_overlay_sorted]: loop 0:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 538:4-548:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 554:4-564:1
     Visibility: public -/
 @[rust_loop]
 def overlay.resolve_overlay_sorted_loop
@@ -1141,7 +1148,7 @@ def overlay.resolve_overlay_sorted_loop
     (winners, start)
 
 /-- [gripsack_kernel::overlay::resolve_overlay_sorted]:
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 529:0-548:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 545:0-564:1
     Visibility: public -/
 def overlay.resolve_overlay_sorted
   (claims : Slice overlay.OverlayClaim) :
@@ -1158,5 +1165,136 @@ def overlay.resolve_overlay_sorted
         overlay.ResolvedEntry) 0#usize
     | some err => ok (core.result.Result.Err err)
   else overlay.resolve_overlay claims
+
+/-- [gripsack_kernel::overlay::clears]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 568:0-572:1
+    Visibility: public -/
+def overlay.clears
+  (mask : overlay.Mask) (claim : overlay.OverlayClaim) : Result Bool := do
+  if claim.layer < mask.layer
+  then
+    let s := alloc.vec.Vec.deref mask.case_key
+    let s1 := alloc.vec.Vec.deref claim.case_key
+    let b ← overlay.same_ids s s1
+    if b
+    then ok true
+    else
+      let s2 := alloc.vec.Vec.deref mask.case_key
+      let s3 := alloc.vec.Vec.deref claim.case_key
+      overlay.strict_prefix s2 s3
+  else ok false
+
+/-- [gripsack_kernel::overlay::is_masked]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 577:4-584:1
+    Visibility: public -/
+@[rust_loop_body]
+def overlay.is_masked_loop.body
+  (claim : overlay.OverlayClaim) (masks : Slice overlay.Mask) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len masks
+  if i < i1
+  then
+    let m ← Slice.index_usize masks i
+    let b ← overlay.clears m claim
+    if b
+    then ok (done true)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [gripsack_kernel::overlay::is_masked]: loop 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 577:4-584:1
+    Visibility: public -/
+@[rust_loop]
+def overlay.is_masked_loop
+  (claim : overlay.OverlayClaim) (masks : Slice overlay.Mask) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => overlay.is_masked_loop.body claim masks i1)
+    i
+
+/-- [gripsack_kernel::overlay::is_masked]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 575:0-584:1
+    Visibility: public -/
+@[reducible]
+def overlay.is_masked
+  (claim : overlay.OverlayClaim) (masks : Slice overlay.Mask) :
+  Result Bool
+  := do
+  overlay.is_masked_loop claim masks 0#usize
+
+/-- [gripsack_kernel::overlay::clone_claim]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 586:0-594:1 -/
+def overlay.clone_claim
+  (claim : overlay.OverlayClaim) : Result overlay.OverlayClaim := do
+  let s := alloc.vec.Vec.deref claim.path
+  let v ← overlay.clone_ids s
+  let s1 := alloc.vec.Vec.deref claim.case_key
+  let v1 ← overlay.clone_ids s1
+  let ek ← overlay.copy_kind claim.kind
+  ok { claim with path := v, case_key := v1, kind := ek }
+
+/-- [gripsack_kernel::overlay::unmask]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 600:4-605:5
+    Visibility: public -/
+@[rust_loop_body]
+def overlay.unmask_loop.body
+  (claims : Slice overlay.OverlayClaim) (masks : Slice overlay.Mask)
+  (out : alloc.vec.Vec overlay.OverlayClaim) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec overlay.OverlayClaim) × Std.Usize)
+    (alloc.vec.Vec overlay.OverlayClaim))
+  := do
+  let i1 := Slice.len claims
+  if i < i1
+  then
+    let oc ← Slice.index_usize claims i
+    let b ← overlay.is_masked oc masks
+    let out1 ←
+      if b
+      then ok out
+      else do
+           let oc1 ← overlay.clone_claim oc
+           alloc.vec.Vec.push out oc1
+    let i2 ← i + 1#usize
+    ok (cont (out1, i2))
+  else ok (done out)
+
+/-- [gripsack_kernel::overlay::unmask]: loop 0:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 600:4-605:5
+    Visibility: public -/
+@[rust_loop]
+def overlay.unmask_loop
+  (claims : Slice overlay.OverlayClaim) (masks : Slice overlay.Mask)
+  (out : alloc.vec.Vec overlay.OverlayClaim) (i : Std.Usize) :
+  Result (alloc.vec.Vec overlay.OverlayClaim)
+  := do
+  loop
+    (fun (out1, i1) => overlay.unmask_loop.body claims masks out1 i1)
+    (out, i)
+
+/-- [gripsack_kernel::overlay::unmask]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 597:0-607:1
+    Visibility: public -/
+@[reducible]
+def overlay.unmask
+  (claims : Slice overlay.OverlayClaim) (masks : Slice overlay.Mask) :
+  Result (alloc.vec.Vec overlay.OverlayClaim)
+  := do
+  overlay.unmask_loop claims masks (alloc.vec.Vec.new overlay.OverlayClaim)
+    0#usize
+
+/-- [gripsack_kernel::overlay::resolve_layers]:
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 610:0-615:1
+    Visibility: public -/
+def overlay.resolve_layers
+  (claims : Slice overlay.OverlayClaim) (masks : Slice overlay.Mask) :
+  Result (core.result.Result (alloc.vec.Vec overlay.ResolvedEntry)
+    overlay.OverlayError)
+  := do
+  let v ← overlay.unmask claims masks
+  let s := alloc.vec.Vec.deref v
+  overlay.resolve_overlay_sorted s
 
 end gripsack_kernel

@@ -13,6 +13,14 @@
 //! distinct, prefix-free `case_key`s (`overlay_prefix_free`), and refuses
 //! every same-layer clash, case-folding clash, strict prefix containment,
 //! unique-kind collision, and hidden `TreeLeaf` (`overlay_complete_refusal`).
+//!
+//! A layer may also take away what earlier layers gave (#941): a `Mask` clears
+//! every claim at or below its path from a layer before its own (`unmask`).
+//! With that, layers form a monoid: folding some of them first changes nothing
+//! (`overlay_monoid_assoc`), a layer without claims or masks is the identity
+//! (`overlay_monoid_id`), a mask clears what is before it
+//! (`overlay_mask_clears_prior`) and a claim after it stands
+//! (`overlay_reput_after_mask`).
 
 use alloc::vec::Vec;
 
@@ -61,6 +69,14 @@ pub struct ResolvedEntry {
     pub layer: u32,
     pub kind: EntryKind,
     pub payload: u32,
+}
+
+/// `{ remove = true }` in one layer: a tombstone for what lies at or below
+/// `case_key` in every earlier layer.
+pub struct Mask {
+    /// As `OverlayClaim::case_key`: one component for a scalar key.
+    pub case_key: Vec<u32>,
+    pub layer: u32,
 }
 
 /// Element-wise equality on interned ID paths.
@@ -545,4 +561,55 @@ pub fn resolve_overlay_sorted(claims: &[OverlayClaim]) -> Result<Vec<ResolvedEnt
         return Err(err);
     }
     Ok(winners)
+}
+
+/// Whether `mask` clears `claim`: it is of a later layer, and its path is
+/// `claim`'s or leads to it.
+pub fn clears(mask: &Mask, claim: &OverlayClaim) -> bool {
+    claim.layer < mask.layer
+        && (same_ids(&mask.case_key, &claim.case_key)
+            || strict_prefix(&mask.case_key, &claim.case_key))
+}
+
+/// Whether one of `masks` clears `claim`.
+pub fn is_masked(claim: &OverlayClaim, masks: &[Mask]) -> bool {
+    let mut i = 0;
+    while i < masks.len() {
+        if clears(&masks[i], claim) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+fn clone_claim(claim: &OverlayClaim) -> OverlayClaim {
+    OverlayClaim {
+        path: clone_ids(&claim.path),
+        case_key: clone_ids(&claim.case_key),
+        layer: claim.layer,
+        kind: copy_kind(&claim.kind),
+        payload: claim.payload,
+    }
+}
+
+/// The claims no mask clears, in their order.
+pub fn unmask(claims: &[OverlayClaim], masks: &[Mask]) -> Vec<OverlayClaim> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < claims.len() {
+        if !is_masked(&claims[i], masks) {
+            out.push(clone_claim(&claims[i]));
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Resolve what the layers claim, less what later layers take away.
+pub fn resolve_layers(
+    claims: &[OverlayClaim],
+    masks: &[Mask],
+) -> Result<Vec<ResolvedEntry>, OverlayError> {
+    resolve_overlay_sorted(&unmask(claims, masks))
 }

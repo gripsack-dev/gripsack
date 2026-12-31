@@ -2347,4 +2347,261 @@ theorem resolve_overlay_sorted_equiv (claims : Slice overlay.OverlayClaim) :
       · cases h
     · cases h
 
+/-! ## Layers that take away (#941) -/
+
+/-- `mask` clears `claim`: it is of a later layer and lies at or above it. -/
+def Clears (mask : overlay.Mask) (claim : overlay.OverlayClaim) : Prop :=
+  claim.layer.val < mask.layer.val ∧
+    (mask.case_key.val = claim.case_key.val ∨ StrictPrefix mask.case_key.val claim.case_key.val)
+
+/-- Some mask of `masks` clears `claim`. -/
+def Masked (masks : List overlay.Mask) (claim : overlay.OverlayClaim) : Prop :=
+  ∃ m ∈ masks, Clears m claim
+
+open Classical in
+/-- The claims that `masks` leave. -/
+noncomputable def survivors (claims : List overlay.OverlayClaim) (masks : List overlay.Mask) :
+    List overlay.OverlayClaim :=
+  claims.filter (fun c => decide (¬ Masked masks c))
+
+theorem mem_survivors {claims : List overlay.OverlayClaim} {masks : List overlay.Mask}
+    {c : overlay.OverlayClaim} : c ∈ survivors claims masks ↔ c ∈ claims ∧ ¬ Masked masks c := by
+  simp [survivors]
+
+@[step]
+theorem clears_spec (mask : overlay.Mask) (claim : overlay.OverlayClaim) :
+    overlay.clears mask claim ⦃ b => b = true ↔ Clears mask claim ⦄ := by
+  unfold overlay.clears Clears
+  split_ifs with hlt
+  · have hlt' : claim.layer.val < mask.layer.val := by scalar_tac
+    dsimp only
+    step as ⟨ b, hb ⟩
+    simp only [deref_val] at hb
+    split_ifs with h
+    · simp only [WP.spec_ok, true_iff]
+      exact ⟨hlt', .inl (hb.mp h)⟩
+    · step as ⟨ b2, hb2 ⟩
+      simp only [deref_val] at hb2
+      rw [hb2]
+      exact ⟨fun h2 => ⟨hlt', .inr h2⟩, fun h2 => h2.2.resolve_left (fun h3 => h (hb.mpr h3))⟩
+  · simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+    intro h
+    exact hlt (by have := h.1; scalar_tac)
+
+@[step]
+theorem is_masked_spec (claim : overlay.OverlayClaim) (masks : Slice overlay.Mask) :
+    overlay.is_masked claim masks ⦃ b => b = true ↔ Masked masks.val claim ⦄ := by
+  unfold overlay.is_masked overlay.is_masked_loop
+  apply loop.spec_decr_nat (fun i : Usize => masks.val.length - i.val)
+    (fun i : Usize => i.val ≤ masks.val.length ∧
+      (Masked masks.val claim ↔ Masked (masks.val.drop i.val) claim))
+  · intro i ⟨hi, hmem⟩
+    unfold overlay.is_masked_loop.body
+    dsimp only
+    split_ifs with hlt
+    · have hlt' : i.val < masks.val.length := by scalar_tac
+      step as ⟨ m, hm ⟩
+      rw [List.drop_eq_getElem_cons hlt', ← hm] at hmem
+      step as ⟨ b, hb ⟩
+      split_ifs with h
+      · simp only [WP.spec_ok, true_iff]
+        exact hmem.mpr ⟨m, List.mem_cons_self, hb.mp h⟩
+      · step as ⟨ i2, hi2 ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hmem, hi2]
+        constructor
+        · rintro ⟨x, hx, hc⟩
+          rcases List.mem_cons.mp hx with rfl | hx
+          · exact absurd (hb.mpr hc) h
+          · exact ⟨x, hx, hc⟩
+        · rintro ⟨x, hx, hc⟩
+          exact ⟨x, List.mem_cons_of_mem _ hx, hc⟩
+    · simp only [WP.spec_ok, Bool.false_eq_true, false_iff]
+      rw [hmem, List.drop_eq_nil_of_le (by scalar_tac)]
+      rintro ⟨x, hx, _⟩
+      exact List.not_mem_nil hx
+  · exact ⟨Nat.zero_le _, by simp⟩
+
+@[step]
+theorem clone_claim_spec (c : overlay.OverlayClaim) :
+    overlay.clone_claim c ⦃ r => r = c ⦄ := by
+  unfold overlay.clone_claim
+  step as ⟨ v, hv ⟩
+  step as ⟨ v1, hv1 ⟩
+  step as ⟨ ek, hek ⟩
+  cases c
+  have hv' : v = _ := vec_eq_of_val_eq (by simpa using hv)
+  have hv1' : v1 = _ := vec_eq_of_val_eq (by simpa using hv1)
+  subst hv'; subst hv1'; subst hek
+  rfl
+
+theorem unmask_spec (claims : Slice overlay.OverlayClaim) (masks : Slice overlay.Mask) :
+    overlay.unmask claims masks ⦃ r => r.val = survivors claims.val masks.val ⦄ := by
+  unfold overlay.unmask overlay.unmask_loop
+  apply loop.spec_decr_nat
+    (fun (p : alloc.vec.Vec overlay.OverlayClaim × Usize) => claims.val.length - p.2.val)
+    (fun (p : alloc.vec.Vec overlay.OverlayClaim × Usize) => p.2.val ≤ claims.val.length ∧
+      p.1.val = survivors (claims.val.take p.2.val) masks.val)
+  · rintro ⟨out, i⟩ ⟨hi, hout⟩
+    dsimp only at hi hout
+    unfold overlay.unmask_loop.body
+    dsimp only
+    split_ifs with hlt
+    · have hlt' : i.val < claims.val.length := by scalar_tac
+      step as ⟨ c, hc ⟩
+      step as ⟨ b, hb ⟩
+      have hnext : survivors (claims.val.take (i.val + 1)) masks.val =
+          out.val ++ survivors [c] masks.val := by
+        rw [List.take_succ_eq_append_getElem hlt', ← hc, hout]
+        simp [survivors, List.filter_append]
+      split_ifs with h
+      · have hm := hb.mp h
+        step as ⟨ i2, hi2 ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hi2, hnext]
+        simp [survivors, hm]
+      · have hm : ¬ Masked masks.val c := fun hm => h (hb.mpr hm)
+        have hpush : out.val.length < Usize.max := by
+          have h1 : out.val.length ≤ (claims.val.take i.val).length := by
+            rw [hout]; exact List.length_filter_le _ _
+          rw [List.length_take] at h1
+          scalar_tac
+        step as ⟨ c1, hc1 ⟩
+        step as ⟨ out1, hout1 ⟩
+        step as ⟨ i2, hi2 ⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hi2, hnext, hout1, hc1]
+        simp [survivors, hm]
+    · simp only [WP.spec_ok]
+      rw [hout, List.take_of_length_le (by scalar_tac)]
+  · exact ⟨Nat.zero_le _, by simp [survivors]⟩
+
+/-- `resolve_layers` is `resolve_overlay` on what the masks leave: accepted
+    exactly when that is, with its fold. -/
+theorem resolve_layers_spec (claims : Slice overlay.OverlayClaim) (masks : Slice overlay.Mask) :
+    overlay.resolve_layers claims masks ⦃ r =>
+      (∃ out, r = .Ok out ∧ out.val = folded (survivors claims.val masks.val) ∧
+        ValidOverlay (survivors claims.val masks.val)) ∨
+      (∃ err, r = .Err err ∧ ¬ ValidOverlay (survivors claims.val masks.val)) ⦄ := by
+  unfold overlay.resolve_layers
+  step with unmask_spec as ⟨ v, hv ⟩
+  have h := resolve_overlay_sorted_spec (alloc.vec.Vec.deref v)
+  rw [deref_val, hv] at h
+  exact h
+
+/-- What some layers do to those before them: the claims they make and the
+    masks they carry. -/
+structure Patch where
+  claims : List overlay.OverlayClaim
+  masks : List overlay.Mask
+
+/-- `p`, then `q`. -/
+noncomputable def Patch.then (p q : Patch) : Patch :=
+  ⟨survivors p.claims q.masks ++ q.claims, p.masks ++ q.masks⟩
+
+/-- No mask of `p` reaches a claim of `q`: `q` comes at or after `p`. -/
+def Patch.Spares (p q : Patch) : Prop := ∀ c ∈ q.claims, ¬ Masked p.masks c
+
+theorem survivors_append (a b : List overlay.OverlayClaim) (masks : List overlay.Mask) :
+    survivors (a ++ b) masks = survivors a masks ++ survivors b masks := by
+  simp [survivors, List.filter_append]
+
+theorem survivors_masks_append (a : List overlay.OverlayClaim) (m n : List overlay.Mask) :
+    survivors a (m ++ n) = survivors (survivors a m) n := by
+  unfold survivors
+  rw [List.filter_filter]
+  apply List.filter_congr
+  intro c _
+  have : Masked (m ++ n) c ↔ Masked m c ∨ Masked n c := by
+    unfold Masked
+    constructor
+    · rintro ⟨x, hx, hc⟩
+      rcases List.mem_append.mp hx with hx | hx
+      · exact .inl ⟨x, hx, hc⟩
+      · exact .inr ⟨x, hx, hc⟩
+    · rintro (⟨x, hx, hc⟩ | ⟨x, hx, hc⟩)
+      · exact ⟨x, List.mem_append_left _ hx, hc⟩
+      · exact ⟨x, List.mem_append_right _ hx, hc⟩
+  by_cases h1 : Masked m c <;> by_cases h2 : Masked n c <;> simp [this, h1, h2]
+
+theorem survivors_spared {a : List overlay.OverlayClaim} {m : List overlay.Mask}
+    (h : ∀ c ∈ a, ¬ Masked m c) : survivors a m = a := by
+  unfold survivors
+  rw [List.filter_eq_self]
+  intro c hc; simpa using h c hc
+
+/-- Layers associate, and the shipped `unmask` over all of them at once is
+    either way of folding them. -/
+theorem overlay_monoid_assoc (p q r : Patch) :
+    (p.then q).then r = p.then (q.then r) ∧
+    ∀ (claims : Slice overlay.OverlayClaim) (masks : Slice overlay.Mask),
+      claims.val = p.claims ++ q.claims ++ r.claims → masks.val = p.masks ++ q.masks ++ r.masks →
+      p.Spares p → p.Spares q → p.Spares r → q.Spares q → q.Spares r → r.Spares r →
+      overlay.unmask claims masks ⦃ s => s.val = (p.then (q.then r)).claims ⦄ := by
+  have hassoc : (p.then q).then r = p.then (q.then r) := by
+    unfold Patch.then
+    simp only [survivors_append, survivors_masks_append, List.append_assoc]
+  refine ⟨hassoc, ?_⟩
+  intro claims masks hc hm pp pq pr qq qr rr
+  refine WP.spec_mono (unmask_spec claims masks) ?_
+  intro s hs
+  rw [hs, hc, hm]
+  unfold Patch.then
+  simp only [survivors_append, survivors_masks_append, List.append_assoc]
+  rw [survivors_spared pp, survivors_spared pq, survivors_spared pr, survivors_spared qq,
+    survivors_spared qr, survivors_spared rr]
+
+/-- A layer that claims and masks nothing changes nothing, on either side;
+    without masks `unmask` keeps every claim. -/
+theorem overlay_monoid_id (p : Patch) :
+    p.then ⟨[], []⟩ = p ∧ Patch.then ⟨[], []⟩ p = p ∧
+    ∀ (claims : Slice overlay.OverlayClaim) (masks : Slice overlay.Mask), masks.val = [] →
+      overlay.unmask claims masks ⦃ s => s.val = claims.val ⦄ := by
+  have hnil : ∀ a : List overlay.OverlayClaim, survivors a [] = a := fun a =>
+    survivors_spared (fun c _ => by rintro ⟨x, hx, _⟩; exact List.not_mem_nil hx)
+  refine ⟨?_, ?_, ?_⟩
+  · unfold Patch.then; simp [hnil]
+  · unfold Patch.then; simp [survivors]
+  · intro claims masks hm
+    refine WP.spec_mono (unmask_spec claims masks) ?_
+    intro s hs
+    rw [hs, hm, hnil]
+
+/-- What is resolved at or below a mask comes from its layer or a later one. -/
+theorem overlay_mask_clears_prior (claims : Slice overlay.OverlayClaim)
+    (masks : Slice overlay.Mask) (m : overlay.Mask) (hm : m ∈ masks.val) :
+    overlay.resolve_layers claims masks ⦃ r => ∀ out, r = .Ok out → ∀ w ∈ out.val,
+      (m.case_key.val = w.case_key.val ∨ StrictPrefix m.case_key.val w.case_key.val) →
+      m.layer.val ≤ w.layer.val ⦄ := by
+  refine WP.spec_mono (resolve_layers_spec claims masks) ?_
+  rintro r (⟨out0, rfl, hfold, _⟩ | ⟨err, rfl, _⟩) out hok w hw hat
+  · cases hok
+    rw [hfold] at hw
+    obtain ⟨⟨c, hc, rfl⟩, _⟩ := (latest_folded _).2.1 w hw
+    obtain ⟨_, hnm⟩ := mem_survivors.mp hc
+    by_contra hlt
+    exact hnm ⟨m, hm, by simpa [claimToEntry] using hlt, hat⟩
+  · cases hok
+
+/-- A claim that no later mask covers stands, whatever earlier layers
+    masked: its key is resolved, from its layer or a later one. -/
+theorem overlay_reput_after_mask (claims : Slice overlay.OverlayClaim)
+    (masks : Slice overlay.Mask) (c : overlay.OverlayClaim) (hc : c ∈ claims.val)
+    (hlast : ∀ m ∈ masks.val, m.case_key.val = c.case_key.val ∨
+      StrictPrefix m.case_key.val c.case_key.val → m.layer.val ≤ c.layer.val) :
+    overlay.resolve_layers claims masks ⦃ r => ∀ out, r = .Ok out →
+      ∃ w ∈ out.val, w.case_key.val = c.case_key.val ∧ c.layer.val ≤ w.layer.val ⦄ := by
+  refine WP.spec_mono (resolve_layers_spec claims masks) ?_
+  rintro r (⟨out0, rfl, hfold, _⟩ | ⟨err, rfl, _⟩) out hok
+  · cases hok
+    have hs : c ∈ survivors claims.val masks.val := by
+      refine mem_survivors.mpr ⟨hc, ?_⟩
+      rintro ⟨m, hm, hlt, hat⟩
+      have := hlast m hm hat
+      omega
+    obtain ⟨w, hw, hk⟩ := (latest_folded (survivors claims.val masks.val)).2.2 c hs
+    refine ⟨w, hfold ▸ hw, hk, ?_⟩
+    exact ((latest_folded _).2.1 w hw).2 c hs hk.symm
+  · cases hok
+
 end Gripsack.Kernel.Overlay

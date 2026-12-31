@@ -6,7 +6,7 @@ error[E0127]: `extends` of `laptop` lists `work` twice
   |            |
   |            first listed here
   |
-  = help: list it once; the order of layers is the list as written
+  = help: list it once; the first place in the list is the one that counts
 
 error[E0127]: `loop` extends itself
   --> gripsack.toml:11:12
@@ -16,13 +16,16 @@ error[E0127]: `loop` extends itself
    |
    = help: remove "loop" from the list
 
-error[E0127]: `travel` extends `laptop`, which has an `extends` of its own
-  --> gripsack.toml:14:12
+error[E0127]: `extends` makes a cycle: `desk` extends `travel` extends `docked` extends `desk`
+  --> gripsack.toml:17:12
    |
- 7 | [environments.laptop]
-   |               ------ this environment extends others
+14 | extends = ["laptop", "docked"]
+   |                      -------- `travel` extends `docked` here
 ...
-14 | extends = ["laptop"]
-   |            ^^^^^^^^
+17 | extends = ["desk"]
+   |            ^^^^^^
+...
+20 | extends = ["wsl", "travel"]
+   |                   -------- `desk` extends `travel` here
    |
-   = help: list its layers here instead of "laptop": "work", "wsl", "laptop"
+   = help: a layer comes before what extends it: remove one of these, such as "desk" from the list of `docked`

@@ -14,8 +14,10 @@ mod files;
 mod home;
 mod hooks;
 mod mirrors;
+mod removals;
 mod tools;
 
+pub(crate) use check::nothing_removed;
 pub(crate) use tools::git_ref;
 
 use crate::diag::{Code, DeclarationCode, Diagnostic, FileCode, Span, Spanned};
@@ -192,27 +194,42 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
         .and_then(|entry| l.boolean(entry.value, "`tool_paths`"));
     let defaults = defaults::lower(l, root.take("defaults").map(|entry| entry.value));
     let tools = match root.take("tools").and_then(|e| l.table(e.value, "`tools`")) {
-        Some(table) => tools::lower(l, table, "`[tools]`"),
+        Some(table) => {
+            let table = removals::refuse(l, table, "`[tools]`");
+            tools::lower(l, table, "`[tools]`")
+        }
         None => Map::new(),
     };
     let env = match root.take("env").and_then(|e| l.table(e.value, "`env`")) {
-        Some(table) => env::lower(l, table, "`[env]`"),
+        Some(table) => {
+            let table = removals::refuse(l, table, "`[env]`");
+            env::lower(l, table, "`[env]`")
+        }
         None => Map::new(),
     };
     let (files, files_exclude) = match root.take("files").and_then(|e| l.table(e.value, "`files`"))
     {
-        Some(table) => files::lower_top(l, table, "`[files]`"),
+        Some(table) => {
+            let table = removals::refuse(l, table, "`[files]`");
+            files::lower_top(l, table, "`[files]`")
+        }
         None => (Map::new(), Vec::new()),
     };
     let hooks = match root.take("hooks").and_then(|e| l.table(e.value, "`hooks`")) {
-        Some(table) => hooks::lower(l, table, "`[hooks]`"),
+        Some(table) => {
+            let table = removals::refuse(l, table, "`[hooks]`");
+            hooks::lower(l, table, "`[hooks]`")
+        }
         None => Map::new(),
     };
     let mirrors = match root
         .take("mirrors")
         .and_then(|e| l.table(e.value, "`mirrors`"))
     {
-        Some(table) => mirrors::lower(l, table, "`[mirrors]`"),
+        Some(table) => {
+            let table = removals::refuse(l, table, "`[mirrors]`");
+            mirrors::lower(l, table, "`[mirrors]`")
+        }
         None => Map::new(),
     };
     let home = home::lower(l, root.take("home").map(|entry| entry.value));
@@ -238,6 +255,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
     check::destinations(l, &manifest);
     check::activate_in_clashes(l, &manifest);
     check::hook_env_inputs(l, &manifest);
+    check::removals(l, &manifest);
 
     if lower.out.is_empty() {
         Ok(manifest)

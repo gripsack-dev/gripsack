@@ -40,6 +40,7 @@ pub mod env_admit;
 pub mod fs_plan;
 pub mod glob;
 pub mod inputs;
+pub mod layer_dag;
 pub mod lock;
 pub mod mirror;
 pub mod overlay;

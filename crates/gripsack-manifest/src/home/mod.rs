@@ -199,6 +199,7 @@ mod interpreter;
 mod listing;
 mod pattern;
 mod plan;
+mod removed;
 mod stack;
 mod tools;
 mod tree;
@@ -209,6 +210,7 @@ pub use plan::{
     Content, DestinationPlan, HomePlan, HookPlan, HookVar, Interpreter, Mode, ResolvedHookInput,
     ToolPath,
 };
+pub use removed::unused_removals;
 
 use candidates::{Candidate, CandidateSource, file_candidates};
 use destinations::resolve_candidates;

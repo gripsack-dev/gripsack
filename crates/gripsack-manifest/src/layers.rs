@@ -1,32 +1,87 @@
 //! Spec: docs/spec/machines.md
 //!
 //! Layers: the order of an environment's layers, the folds over them and the
-//! choice of the environment to apply. All pure. Which layer supplies a key
-//! is the kernel's `overlay::resolve_overlay` (`MACH-1` to `MACH-3`, `#840`);
-//! `fold` interns the keys for it.
+//! choice of the environment to apply. All pure. The order is the kernel's
+//! `layer_dag::linearize` (#941); which layer supplies a key is its
+//! `overlay::resolve_layers` (`MACH-1` to `MACH-3`, #840), for which `fold`
+//! interns the keys.
 
 use crate::diag::{Span, Spanned};
 use crate::model::{EnvValue, FileRule, Hook, Manifest, Map, Tool};
 use crate::names::{Destination, EnvName, HookName, ToolName, UrlPrefix, VarName, Version};
-use gripsack_kernel::overlay::{EntryKind, OverlayClaim, resolve_overlay_sorted};
+use gripsack_kernel::layer_dag::{DagError, linearize};
+use gripsack_kernel::overlay::{EntryKind, Mask, OverlayClaim, resolve_layers};
 
-/// The layers of `env`, first to last: the default (`None`), each environment
-/// in its `extends` as written, then the environment itself. An environment
-/// the file does not have contributes nothing; `resolve` refuses it first.
+/// The layers of `env`, first to last: the default (`None`), then every
+/// environment it extends, each after those it extends itself, then `env`.
+/// Of two paths to one layer the first counts, so one level of `extends` is
+/// the list as written. An environment the file does not have contributes
+/// nothing; `resolve` refuses it first.
 #[tauten::pure]
 pub fn order(m: &Manifest, env: Option<&EnvName>) -> Vec<Option<EnvName>> {
     let mut layers = vec![None];
     if let Some(name) = env {
-        let extends = m.environments().get(name).map(|e| e.extends.as_slice());
-        layers.extend(
-            extends
-                .unwrap_or_default()
-                .iter()
-                .map(|layer| Some(layer.value.clone())),
-        );
-        layers.push(Some(name.clone()));
+        let names: Vec<&EnvName> = m.environments().keys().collect();
+        let graph: Vec<(&str, Vec<&str>)> = m
+            .environments()
+            .iter()
+            .map(|(name, e)| {
+                let extends = e.extends.iter().map(|layer| layer.value.as_str());
+                (name.as_str(), extends.collect())
+            })
+            .collect();
+        match linear(&graph, name.as_str()) {
+            Ok(found) => layers.extend(
+                found
+                    .into_iter()
+                    .filter_map(|index| names.get(index).map(|name| Some((*name).clone()))),
+            ),
+            // Not of the file, or in a cycle the reader refuses.
+            Err(_) => layers.push(Some(name.clone())),
+        }
     }
     layers
+}
+
+/// The layers of `target` as positions in `graph`, which holds each
+/// environment with what it extends, ascending by name; a name that is not in
+/// the graph is left out.
+///
+/// # Errors
+///
+/// The cycle `target` reaches, each environment extending the next and the
+/// last the first. Empty when `target` is not in the graph.
+#[tauten::pure]
+pub(crate) fn linear(graph: &[(&str, Vec<&str>)], target: &str) -> Result<Vec<usize>, Vec<usize>> {
+    let id = |name: &str| {
+        let index = graph
+            .binary_search_by(|(other, _)| (*other).cmp(name))
+            .ok()?;
+        u32::try_from(index).ok()
+    };
+    let edges: Vec<(u32, u32)> = graph
+        .iter()
+        .flat_map(|(name, extends)| {
+            extends
+                .iter()
+                .filter_map(|layer| Some((id(name)?, id(layer)?)))
+        })
+        .collect();
+    let positions = |ids: Vec<u32>| -> Vec<usize> {
+        ids.into_iter()
+            .filter_map(|id| usize::try_from(id).ok())
+            .collect()
+    };
+    let Some(target) = id(target) else {
+        return Err(Vec::new());
+    };
+    match linearize(graph.len(), &edges, target) {
+        Ok(order) => Ok(positions(order)),
+        Err(DagError::Unknown) => Err(Vec::new()),
+        Err(DagError::Cycle { path, back_to }) => Err(positions(
+            path.into_iter().skip_while(|id| *id != back_to).collect(),
+        )),
+    }
 }
 
 /// What `plan` and `apply` were told: no argument, `default`, or a name.
@@ -62,52 +117,57 @@ pub struct Supplied<'m, K, V> {
     pub layer: Option<EnvName>,
 }
 
+/// One of the tables of a layer, with the keys the layer takes away.
+type Table<'m, K, V> = (&'m Map<K, V>, Option<&'m Map<K, Span>>);
+
 /// The layers of an environment in order, each with one of its tables, when
 /// the file has that layer.
-type Layers<'m, K, V> = Vec<(Option<EnvName>, Option<&'m Map<K, V>>)>;
+type Layers<'m, K, V> = Vec<(Option<EnvName>, Option<Table<'m, K, V>>)>;
 
-/// Gives each key to the latest layer that has it, as `overlay::resolve_overlay`
-/// decides. Ascending by key.
+/// Gives each key to the latest layer that has it, unless a later one takes
+/// it away, as `overlay::resolve_layers` decides. Ascending by key.
 fn fold<'m, K: Ord, V>(layers: Layers<'m, K, V>) -> Vec<Supplied<'m, K, V>> {
     let mut keys: Vec<&K> = layers
         .iter()
-        .filter_map(|(_, map)| *map)
-        .flat_map(|map| map.keys())
+        .filter_map(|(_, table)| *table)
+        .flat_map(|(map, _)| map.keys())
         .collect();
     keys.sort();
     keys.dedup();
     let id = |index: usize| u32::try_from(index).ok();
-    let mut claims: Vec<OverlayClaim> = layers
-        .iter()
-        .enumerate()
-        .filter_map(|(layer, (_, map))| Some((id(layer)?, (*map)?)))
-        .flat_map(|(layer, map)| {
-            let keys = &keys;
-            map.keys().filter_map(move |key| {
-                let key_id = id(keys.binary_search(&key).ok()?)?;
-                Some(OverlayClaim {
-                    path: vec![key_id],
-                    case_key: vec![key_id],
-                    layer,
-                    kind: EntryKind::Scalar,
-                    payload: key_id,
-                })
-            })
-        })
-        .collect();
+    let mut claims: Vec<OverlayClaim> = Vec::new();
+    let mut masks: Vec<Mask> = Vec::new();
+    for (layer, (_, table)) in layers.iter().enumerate() {
+        let (Some(layer), Some((map, removed))) = (id(layer), *table) else {
+            continue;
+        };
+        let key_id = |key: &K| id(keys.binary_search(&key).ok()?);
+        claims.extend(map.keys().filter_map(key_id).map(|key| OverlayClaim {
+            path: vec![key],
+            case_key: vec![key],
+            layer,
+            kind: EntryKind::Scalar,
+            payload: key,
+        }));
+        let removed = removed.into_iter().flat_map(Map::keys);
+        masks.extend(removed.filter_map(key_id).map(|key| Mask {
+            case_key: vec![key],
+            layer,
+        }));
+    }
     claims.sort_by(|a, b| {
         a.case_key
             .cmp(&b.case_key)
             .then_with(|| a.layer.cmp(&b.layer))
     });
-    let Ok(won) = resolve_overlay_sorted(&claims) else {
+    let Ok(won) = resolve_layers(&claims, &masks) else {
         return Vec::new();
     };
     won.into_iter()
         .filter_map(|entry| {
             let key = keys.get(usize::try_from(entry.payload).ok()?)?;
-            let (name, map) = layers.get(usize::try_from(entry.layer).ok()?)?;
-            let (key, value) = (*map)?.get_key_value(key)?;
+            let (name, table) = layers.get(usize::try_from(entry.layer).ok()?)?;
+            let (key, value) = (*table)?.0.get_key_value(key)?;
             Some(Supplied {
                 key,
                 value,
@@ -121,7 +181,7 @@ fn fold<'m, K: Ord, V>(layers: Layers<'m, K, V>) -> Vec<Supplied<'m, K, V>> {
 fn tables<'m, K, V>(
     m: &'m Manifest,
     env: Option<&EnvName>,
-    part: impl Fn(&'m Manifest, Option<&EnvName>) -> Option<&'m Map<K, V>>,
+    part: impl Fn(&'m Manifest, Option<&EnvName>) -> Option<Table<'m, K, V>>,
 ) -> Layers<'m, K, V> {
     order(m, env)
         .into_iter()
@@ -143,15 +203,62 @@ pub(crate) fn files_of<'m>(
     }
 }
 
-/// The tools of `env`. Names are unique in the file, so layers only add.
+/// A destination a layer removes, with all below it.
+pub(crate) struct RemovedFile<'m> {
+    pub(crate) destination: &'m Destination,
+    pub(crate) span: Span,
+    folded: String,
+}
+
+impl RemovedFile<'_> {
+    /// Whether the destination spelled `folded` in one case is it or lies below it.
+    pub(crate) fn covers(&self, folded: &str) -> bool {
+        folded
+            .strip_prefix(self.folded.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    }
+}
+
+/// The destinations one layer removes: none for the default.
+pub(crate) fn removed_files<'m>(m: &'m Manifest, layer: Option<&EnvName>) -> Vec<RemovedFile<'m>> {
+    layer
+        .and_then(|name| m.environments().get(name))
+        .into_iter()
+        .flat_map(|e| e.removed.files.iter())
+        .map(|(destination, span)| RemovedFile {
+            destination,
+            span: *span,
+            folded: destination.folded(),
+        })
+        .collect()
+}
+
+/// Every layer that comes before the environment `layer` in an environment
+/// of the file: what `layer` can remove from.
+pub(crate) fn before(m: &Manifest, layer: &EnvName) -> Vec<Option<EnvName>> {
+    let mut found = Vec::new();
+    for env in m.environments().keys() {
+        let order = order(m, Some(env));
+        let at = order.iter().position(|other| other.as_ref() == Some(layer));
+        found.extend(order.into_iter().take(at.unwrap_or(0)));
+    }
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The tools of `env`. Names are unique in the file, so no layer replaces one.
 #[tauten::pure]
 pub fn tools<'m>(
     m: &'m Manifest,
     env: Option<&EnvName>,
 ) -> Vec<Supplied<'m, ToolName, Spanned<Tool>>> {
     fold(tables(m, env, |m, layer| match layer {
-        None => Some(m.tools()),
-        Some(name) => m.environments().get(name).map(|e| &e.tools),
+        None => Some((m.tools(), None)),
+        Some(name) => {
+            let e = m.environments().get(name)?;
+            Some((&e.tools, Some(&e.removed.tools)))
+        }
     }))
 }
 
@@ -161,8 +268,11 @@ pub fn variables<'m>(
     env: Option<&EnvName>,
 ) -> Vec<Supplied<'m, VarName, Spanned<EnvValue>>> {
     fold(tables(m, env, |m, layer| match layer {
-        None => Some(m.env()),
-        Some(name) => m.environments().get(name).map(|e| &e.env),
+        None => Some((m.env(), None)),
+        Some(name) => {
+            let e = m.environments().get(name)?;
+            Some((&e.env, Some(&e.removed.env)))
+        }
     }))
 }
 
@@ -172,19 +282,12 @@ pub fn hooks<'m>(
     env: Option<&EnvName>,
 ) -> Vec<Supplied<'m, HookName, Spanned<Hook>>> {
     fold(tables(m, env, |m, layer| match layer {
-        None => Some(m.hooks()),
-        Some(name) => m.environments().get(name).map(|e| &e.hooks),
+        None => Some((m.hooks(), None)),
+        Some(name) => {
+            let e = m.environments().get(name)?;
+            Some((&e.hooks, Some(&e.removed.hooks)))
+        }
     }))
-}
-
-/// The `[files]` entries of `env` as written: the later layer wins, as a
-/// whole entry. Expanding a tree to its files, and laying the result over the
-/// home trees, is `home_plan`'s, which has the listing.
-pub fn files<'m>(
-    m: &'m Manifest,
-    env: Option<&EnvName>,
-) -> Vec<Supplied<'m, Destination, Spanned<FileRule>>> {
-    fold(tables(m, env, files_of))
 }
 
 /// The download mirrors of `env`, by upstream prefix: the later layer wins.
@@ -193,8 +296,11 @@ pub fn mirrors<'m>(
     env: Option<&EnvName>,
 ) -> Vec<Supplied<'m, UrlPrefix, Spanned<UrlPrefix>>> {
     fold(tables(m, env, |m, layer| match layer {
-        None => Some(m.mirrors()),
-        Some(name) => m.environments().get(name).map(|e| &e.mirrors),
+        None => Some((m.mirrors(), None)),
+        Some(name) => {
+            let e = m.environments().get(name)?;
+            Some((&e.mirrors, Some(&e.removed.mirrors)))
+        }
     }))
 }
 
@@ -229,7 +335,7 @@ pub fn bin(m: &Manifest, env: Option<&EnvName>) -> Option<(Spanned<Destination>,
             })
         })
         .collect();
-    let Ok(won) = resolve_overlay_sorted(&claims) else {
+    let Ok(won) = resolve_layers(&claims, &[]) else {
         return None;
     };
     let [winner] = won.as_slice() else {
@@ -281,11 +387,10 @@ pub fn environment_glibc(m: &Manifest, env: Option<&EnvName>) -> Option<Stated> 
 /// glibc of the environments that contain it, `default` first and then by
 /// name, the first of equals winning; else `None`, which is the locking
 /// machine's. An environment contains a tool when the layer that declares it
-/// is one of its layers. Pure: no host fact enters it, so `check` gives the
+/// is one of its layers and no later one removes it. Pure: no host fact enters it, so `check` gives the
 /// same answer on every machine.
 pub fn stated_glibc(m: &Manifest, name: &ToolName) -> Option<Stated> {
-    let (declared, tool) = declaring(m, name)?;
-    if let Some(own) = tool.value.glibc {
+    if let Some(own) = m.tool(name)?.value.glibc {
         return Some(Stated {
             version: own,
             bound: Bound::Tool,
@@ -294,7 +399,7 @@ pub fn stated_glibc(m: &Manifest, name: &ToolName) -> Option<Stated> {
     let environments = std::iter::once(None).chain(m.environments().keys().map(Some));
     let mut least: Option<Stated> = None;
     for env in environments {
-        if !order(m, env).contains(&declared) {
+        if !tools(m, env).iter().any(|supplied| supplied.key == name) {
             continue;
         }
         if let Some(glibc) = environment_glibc(m, env)
@@ -306,15 +411,4 @@ pub fn stated_glibc(m: &Manifest, name: &ToolName) -> Option<Stated> {
         }
     }
     least
-}
-
-/// The layer that declares `name`, and its declaration. Tool names are
-/// unique in the file.
-fn declaring<'m>(m: &'m Manifest, name: &ToolName) -> Option<(Option<EnvName>, &'m Spanned<Tool>)> {
-    if let Some(tool) = m.tools().get(name) {
-        return Some((None, tool));
-    }
-    m.environments()
-        .iter()
-        .find_map(|(env, e)| e.tools.get(name).map(|tool| (Some(env.clone()), tool)))
 }

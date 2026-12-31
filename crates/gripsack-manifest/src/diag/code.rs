@@ -13,7 +13,7 @@ use std::fmt;
 pub enum Code {
     /// What one place of `gripsack.toml` says: `E0101` to `E0111`.
     File(FileCode),
-    /// What the declarations of a workspace say together: `E0120` to `E0134`.
+    /// What the declarations of a workspace say together: `E0120` to `E0135`.
     Declaration(DeclarationCode),
     /// The lock and inference: `E02xx`.
     Lock(LockCode),
@@ -60,6 +60,7 @@ impl Code {
         Code::Declaration(DeclarationCode::UnboundHookInput),
         Code::Declaration(DeclarationCode::HookCycle),
         Code::Declaration(DeclarationCode::ProjectOnlyKey),
+        Code::Declaration(DeclarationCode::NothingRemoved),
         Code::Lock(LockCode::UnsupportedLockVersion),
         Code::Lock(LockCode::IncompleteLockEntry),
         Code::Lock(LockCode::AmbiguousAsset),
@@ -148,6 +149,7 @@ impl Code {
         Code::Declaration(DeclarationCode::InvalidExtends),
         Code::Declaration(DeclarationCode::DestinationClash),
         Code::Declaration(DeclarationCode::UnboundHookInput),
+        Code::Declaration(DeclarationCode::NothingRemoved),
     ];
 
     /// The number of the code, without its letter: 102 for `E0102`.
@@ -252,7 +254,7 @@ impl FileCode {
     }
 }
 
-/// What the declarations of a workspace say together: `E0120` to `E0134`.
+/// What the declarations of a workspace say together: `E0120` to `E0135`.
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DeclarationCode {
@@ -277,7 +279,7 @@ pub enum DeclarationCode {
     /// `E0126`: a `[files]` source is missing, or its glob does not match exactly one entry.
     FilesSource = 126,
 
-    /// `E0127`: an `extends` that names itself, an unknown or extending environment, or one twice.
+    /// `E0127`: an `extends` that names itself, one environment twice, or makes a cycle.
     InvalidExtends = 127,
 
     /// `E0128`: a file under `home/` or `home.NAME/` is hidden by a `[files]` entry.
@@ -300,6 +302,9 @@ pub enum DeclarationCode {
 
     /// `E0134`: a project-only key (`name`) written in the home workspace.
     ProjectOnlyKey = 134,
+
+    /// `E0135`: a `{ remove = true }` of what no earlier layer has.
+    NothingRemoved = 135,
 }
 
 impl DeclarationCode {
@@ -320,7 +325,8 @@ impl DeclarationCode {
             | DeclarationCode::DestinationClash
             | DeclarationCode::UnboundHookInput
             | DeclarationCode::HookCycle
-            | DeclarationCode::ProjectOnlyKey => Severity::Error,
+            | DeclarationCode::ProjectOnlyKey
+            | DeclarationCode::NothingRemoved => Severity::Error,
         }
     }
 }

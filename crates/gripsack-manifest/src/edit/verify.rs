@@ -98,6 +98,7 @@ pub(super) fn verify_add_model(
                     || !new_env.mirrors.is_empty()
                     || new_env.bin.is_some()
                     || !new_env.activate_in.is_empty()
+                    || !new_env.removed.is_empty()
                     || !tools_map_eq(&expected_tools_after_add(&empty, specs_for), &new_env.tools)
                 {
                     return Err(Report::one(uneditable(

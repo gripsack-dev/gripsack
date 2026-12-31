@@ -304,3 +304,34 @@ fn deploy_worklist_and_converge_turns_handle_large_sorted_manifests() {
         assert_eq!(turn.to.as_ref(), to.entry(*dest));
     }
 }
+
+#[test]
+fn a_mask_clears_what_is_before_it_at_or_below_its_path() {
+    use gripsack_kernel::overlay::{Mask, resolve_layers};
+    let leaf = |path: &[u32], layer: u32, payload: u32| {
+        claim(path, path, layer, EntryKind::TreeLeaf, payload)
+    };
+    let claims = [
+        leaf(&[1], 0, 1),
+        leaf(&[2, 1], 0, 2),
+        leaf(&[2, 2], 0, 3),
+        leaf(&[2, 2], 1, 4),
+        leaf(&[2, 3], 2, 5),
+    ];
+    let mask = |path: &[u32], layer| Mask {
+        case_key: path.to_vec(),
+        layer,
+    };
+    let left = |masks: &[Mask]| -> Vec<u32> {
+        let Ok(won) = resolve_layers(&claims, masks) else {
+            panic!("no clash");
+        };
+        won.iter().map(|entry| entry.payload).collect()
+    };
+    assert_eq!(left(&[]), [1, 2, 4, 5]);
+    // The mask's own layer and later ones stand.
+    assert_eq!(left(&[mask(&[2], 1)]), [1, 4, 5]);
+    assert_eq!(left(&[mask(&[2], 2)]), [1, 5]);
+    // Not a component's prefix, and not what lies above.
+    assert_eq!(left(&[mask(&[2, 1, 1], 9), mask(&[3], 9)]), [1, 2, 4, 5]);
+}

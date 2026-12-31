@@ -4,7 +4,8 @@
 
 use crate::diag::Spanned;
 use crate::model::{
-    EnvPart, EnvValue, Environment, FileRule, HookValue, InputSelector, Manifest, Map, Tool,
+    EnvPart, EnvValue, Environment, FileRule, HookValue, InputSelector, Manifest, Map, Removals,
+    Tool,
 };
 use crate::names::ToolName;
 use std::collections::BTreeMap;
@@ -241,6 +242,16 @@ pub(super) fn env_non_tools_eq(a: &Environment, b: &Environment) -> bool {
         && map_eq_by(&a.mirrors, &b.mirrors, |x, y| x == y)
         && spanned_opt_eq(a.bin.as_ref(), b.bin.as_ref())
         && spanned_vec_eq(&a.activate_in, &b.activate_in)
+        && removals_eq(&a.removed, &b.removed)
+}
+
+/// The same keys removed, wherever they are written.
+fn removals_eq(a: &Removals, b: &Removals) -> bool {
+    a.tools.keys().eq(b.tools.keys())
+        && a.env.keys().eq(b.env.keys())
+        && a.files.keys().eq(b.files.keys())
+        && a.hooks.keys().eq(b.hooks.keys())
+        && a.mirrors.keys().eq(b.mirrors.keys())
 }
 
 #[tauten::pure]

@@ -11,4 +11,10 @@ extends = ["work", "wsl", "work"]
 extends = ["loop"]
 
 [environments.travel]
-extends = ["laptop"]
+extends = ["laptop", "docked"]
+
+[environments.docked]
+extends = ["desk"]
+
+[environments.desk]
+extends = ["wsl", "travel"]

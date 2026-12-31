@@ -2,11 +2,11 @@
 
 ## Purpose
 
-One dotfiles repository serves every machine its owner has: mostly the same, slightly different. A machine is an environment that is applied. An environment is built from layers in a fixed order; a later layer adds or replaces, and nothing is removed. Which environment a home has is said once, by name. Gripsack never looks at the machine to decide.
+One dotfiles repository serves every machine its owner has: mostly the same, slightly different. A machine is an environment that is applied. An environment is built from layers in a fixed order; a later layer adds, replaces or removes. Which environment a home has is said once, by name. Gripsack never looks at the machine to decide.
 
 ## Code
 
-`gripsack-kernel`: `overlay.rs`. `gripsack-manifest`: `layers.rs` (the order, the folds, the choice of environment). The reader, `resolve` and `home_plan` belong to [manifest.md](manifest.md) and [env.md](env.md) and call these. What a download mirror does is in [store.md](store.md).
+`gripsack-kernel`: `layer_dag.rs` (the order), `overlay.rs` (who supplies a key, and what a removal clears). `gripsack-manifest`: `layers.rs` (the folds, the choice of environment), `home/removed.rs` (removed destinations), `lower/removals.rs` (the reader of a removal). The reader, `resolve` and `home_plan` belong to [manifest.md](manifest.md) and [env.md](env.md) and call these. What a download mirror does is in [store.md](store.md).
 
 ## Interface
 
@@ -14,6 +14,13 @@ One dotfiles repository serves every machine its owner has: mostly the same, sli
 // gripsack-kernel::overlay — unified layer/path/command/part overlay calculus (#840, #863)
 pub fn resolve_overlay(claims: &[OverlayClaim]) -> Result<Vec<ResolvedEntry>, OverlayError>;
 pub fn resolve_overlay_sorted(claims: &[OverlayClaim]) -> Result<Vec<ResolvedEntry>, OverlayError>;
+pub struct Mask { pub case_key: Vec<u32>, pub layer: u32 }                    // `{ remove = true }` in one layer (#941)
+pub fn unmask(claims: &[OverlayClaim], masks: &[Mask]) -> Vec<OverlayClaim>;  // the claims no later mask covers
+pub fn resolve_layers(claims: &[OverlayClaim], masks: &[Mask]) -> Result<Vec<ResolvedEntry>, OverlayError>;
+
+// gripsack-kernel::layer_dag — an edge is (environment, layer it extends)
+pub fn linearize(count: usize, edges: &[(u32, u32)], target: u32) -> Result<Vec<u32>, DagError>;
+pub enum DagError { Unknown, Cycle { path: Vec<u32>, back_to: u32 } }
 
 // gripsack-manifest::layers — pure
 pub fn order(m: &Manifest, env: Option<&EnvName>) -> Vec<Option<EnvName>>;    // None is the default; it comes first
@@ -21,27 +28,28 @@ pub enum Selector { Remembered, Default, Named(EnvName) }                     //
 pub fn choose(selector: &Selector, current: Option<&EnvName>) -> Option<EnvName>;   // for plan and apply
 ```
 
-`Environment` gains `extends: Vec<Spanned<EnvName>>`. `resolve` and `home_plan` keep their signatures. The `WorkspaceListing` the engine supplies lists `home/` and every `home.NAME/`.
+`Environment` has `extends: Vec<Spanned<EnvName>>` and `removed: Removals`. `resolve` and `home_plan` keep their signatures. The `WorkspaceListing` the engine supplies lists `home/` and every `home.NAME/`.
 
 ## What is written
 
 | Written | Means |
 |---|---|
 | `[environments.NAME]` with `tools`, `env`, `files`, `hooks` | As in the RFC: what NAME has on top of the default |
-| `extends = ["A", "B"]` in `[environments.NAME]` | NAME also has everything environments A and B have |
+| `extends = ["A", "B"]` in `[environments.NAME]` | NAME also has everything environments A and B have, with what those extend |
+| `KEY = { remove = true }` in `tools`, `env`, `files`, `hooks` or `mirrors` of `[environments.NAME]` | NAME does not have the KEY an earlier layer gives |
 | A directory `home.NAME/` beside `home/` | The home tree of environment NAME: the rule of `home/`, deployed only when NAME is a layer |
 | `[mirrors]`, `[environments.NAME.mirrors]` | Home only. `"https://upstream/" = "https://mirror/"`: where a machine downloads from, never what ([store.md](store.md)) |
 | `default` | Reserved. It names the top-level tables: `grip apply default`, `-e default`. `[environments.default]` is `E0105` |
 
 ## Layers
 
-**Order.** The layers of environment `E` are the default (the top-level tables and `home/`), then each environment in `E`'s `extends` in the order written, then `E`. An environment named in `extends` must exist, must not be `E`, must not be listed twice and must not have an `extends` of its own. The order is therefore the list as written, and no cycle can be written.
+**Order.** The layers of environment `E` are the default (the top-level tables and `home/`), then what `E` extends, then `E`. An environment in `extends` may extend others, to any depth: each layer comes after all it extends, and where two paths lead to one layer the first counts, in the order the lists are written. With one level that is the list as written (`MACH-14`, `MACH-18`). An environment named in `extends` must exist (`E0122`), must not be the environment itself and must not be listed twice, and no environment may reach itself; the last is refused with the path of the cycle (`E0127`).
 
-**Fold.** Everything a layer contributes has a key, and `overlay::resolve_overlay` gives each key to the latest layer that has it (`MACH-1` through `MACH-3`, `OVR-1` through `OVR-5`), refusing same-layer duplicates, case-folding clashes, hidden home files, and prefix containment.
+**Fold.** Everything a layer contributes has a key, and `overlay::resolve_layers` gives each key to the latest layer that has it, after a removal cleared the earlier ones (`MACH-1` through `MACH-3`, `OVR-1` through `OVR-5`), refusing same-layer duplicates, case-folding clashes, hidden home files, and prefix containment.
 
 | Contribution | Key | Two layers have the key |
 |---|---|---|
-| Tools | Tool name | Cannot happen: tool names are unique in the file, so tools only add. Two tools exposing one command is `E0215` |
+| Tools | Tool name | Cannot happen: tool names are unique in the file, so no layer replaces a tool. Two tools exposing one command is `E0215` |
 | Variables | Variable name | The later layer wins |
 | Hooks | Hook name | The later layer wins |
 | Home files: `home/`, and `home.NAME/` for each layer, minus `[home] exclude` | Path under `~` | The later layer wins. The result is one merged home tree |
@@ -50,7 +58,9 @@ pub fn choose(selector: &Selector, current: Option<&EnvName>) -> Option<EnvName>
 
 The merged table is then applied to the merged home tree by the single-layer rule of [manifest.md](manifest.md), unchanged: an entry decides its destination; `"link"`, `"copy"` and `"block"` take the merged tree's file; every other home file is a link. So `"~/.bashrc" = "block"` is written once, and `home.space/.bashrc` replaces only the content on that machine.
 
-**Nothing is removed.** No layer can take a tool, a variable, a hook or a file out of an earlier one. The default is what every machine has. What one machine must not have moves into a layer that the other machines extend.
+**A removal clears what came before it.** `KEY = { remove = true }` takes KEY from every layer before its own (`MACH-15`, `MACH-19`). A later layer that gives KEY again brings it back, with what that layer says and nothing of the removed entry. In `files` the KEY is a destination, and all below it goes too, from the home trees and from the tables; what the same layer gives below it stands, so a layer can replace a directory whole. Case does not separate two destinations. A removal cannot reach inside a whole-directory link or a tool's tree, which are one entry, and it does not name a command: remove the tool. A reference to a removed tool is `E0121`, in the environments that lack it.
+
+**A removal removes something.** One that finds nothing before it, in every environment of the file, is `E0135`: a mistyped name would otherwise leave the thing in place without a word (`MACH-16`). A layer made to be extended may remove what it does not inherit itself. The top-level tables are the first layer, so a removal there is `E0135` too. For `files` it is `grip check` that says so, since it needs the home trees.
 
 **A hidden file is refused.** An entry with its own source (`{ copy = "path" }`, `{ tool = "NAME" }`) hides the home file at its destination. From a later layer that is an override. From the same or an earlier layer the home file would be dead: `E0128`. For a file of a later layer the help is the one line that makes it win, `"~/PATH" = "link"` in that layer's table.
 
@@ -106,10 +116,10 @@ Workspace file sources are an exception: `check` reports each missing entry once
 
 | ID | Statement | Kind | Evidence |
 |---|---|---|---|
-| `MACH-1` | `overlay::resolve_overlay` returns exactly one winning entry for every key some layer claims, and no other key: nothing is removed and no key is given twice | lean | `Gripsack.Kernel.Overlay.overlay_total`, `Gripsack.Kernel.Overlay.overlay_prefix_free` |
+| `MACH-1` | `overlay::resolve_overlay` returns exactly one winning entry for every key some layer claims, and no other key: only a removal takes a key away and no key is given twice | lean | `Gripsack.Kernel.Overlay.overlay_total`, `Gripsack.Kernel.Overlay.overlay_prefix_free` |
 | `MACH-2` | The claim returned for a key is the one of the latest layer that claims it | lean | `Gripsack.Kernel.Overlay.overlay_latest_wins` |
 | `MACH-3` | The result does not depend on the order in which the claims are listed | lean | `Gripsack.Kernel.Overlay.overlay_order_independent` |
-| `MACH-4` | The order is the default, `extends` as written, then the environment; with no environment the plan equals the plan of manifest.md | test | `crates/gripsack-manifest/tests/layers.rs::order_and_identity` |
+| `MACH-4` | With one level of `extends` the order is the default, the list as written, then the environment; with no environment the plan equals the plan of manifest.md | test | `crates/gripsack-manifest/tests/layers.rs::order_and_identity` |
 | `MACH-5` | A home file of a later layer replaces the content at its destination and keeps the mode an earlier `[files]` entry gave it | test | `crates/gripsack-manifest/tests/layers.rs::mode_is_written_once` |
 | `MACH-6` | The plan is a function of the manifest, the lock, the name and the listing: no fact about the machine can select a layer | type | `home_plan` and `resolve` take no port; `HostFacts` has no host, user or machine field |
 | `MACH-7` | The lock is the same whichever environment a command names, and moving a tool between layers leaves it byte-identical | test | `crates/gripsack-engine/tests/lock.rs::layers_do_not_enter_the_lock` |
@@ -119,21 +129,29 @@ Workspace file sources are an exception: `check` reports each missing entry once
 | `MACH-11` | From an empty state directory and a home with foreign files, `grip apply NAME --locked --yes --take-over` asks nothing, requests only URLs of the lock, and a second run does nothing | test | `e2e/test_machines.py::new_machine` |
 | `MACH-12` | The glibc a tool is held to is its own; else the least glibc of the environments that contain it, including one that only extends its layer, ignoring those that state none; else none | test | `crates/gripsack-manifest/tests/layers.rs::stated_glibc_is_the_least_of_the_environments_that_contain_the_tool` |
 | `MACH-13` | The command directory of an environment is the `bin` of the last of its layers that states one, `[home] bin` being the default layer's; none is `~/.local/bin` | test | `crates/gripsack-manifest/tests/layers.rs::bin_directory_last_wins` |
+| `MACH-14` | The layers of an environment are what it reaches along `extends`, each once and after all it extends; one level gives the list as written; the order depends only on each environment's own list | lean | `Gripsack.Kernel.LayerDag.layer_dag_topological`, `Gripsack.Kernel.LayerDag.layer_dag_unique`, `Gripsack.Kernel.LayerDag.layer_dag_depth1_compat`, `Gripsack.Kernel.LayerDag.layer_dag_deterministic` |
+| `MACH-15` | A key a layer removes is supplied by that layer or a later one, or by none; a claim that no later layer removes stands | lean | `Gripsack.Kernel.Overlay.overlay_mask_clears_prior`, `Gripsack.Kernel.Overlay.overlay_reput_after_mask` |
+| `MACH-16` | A removal with nothing before it in any environment is `E0135` | test | `crates/gripsack-manifest/tests/layers.rs::a_removal_removes_something` |
+| `MACH-17` | An `extends` graph is refused exactly when the environment reaches a cycle | lean | `Gripsack.Kernel.LayerDag.layer_dag_rejects_cycles` |
+| `MACH-18` | `layers::order` follows `extends` to any depth, and a layer two others share comes once, before both | test | `crates/gripsack-manifest/tests/layers.rs::extends_nests_to_any_depth`, `e2e/test_machines.py::nested_layers_and_removal` |
+| `MACH-19` | Removal and return work in every table; a removed destination goes with all below it, whatever its case | test | `crates/gripsack-manifest/tests/layers.rs::a_layer_removes_what_earlier_layers_gave_and_a_later_one_gives_it_back`, `crates/gripsack-manifest/tests/layers.rs::a_removed_destination_goes_with_all_below_it`, `e2e/test_machines.py::nested_layers_and_removal` |
 | `OVR-1` | `overlay::resolve_overlay` is total over every claim slice | lean | `Gripsack.Kernel.Overlay.overlay_total` |
 | `OVR-2` | `overlay::resolve_overlay` is invariant under any permutation of its input claims and returns a canonical sorted overlay on `Ok` | lean | `Gripsack.Kernel.Overlay.overlay_order_independent` |
 | `OVR-3` | On `Ok`, `overlay::resolve_overlay` returns every claimed `case_key` once with its maximum `layer` | lean | `Gripsack.Kernel.Overlay.overlay_latest_wins` |
 | `OVR-4` | On `Ok`, all winning entries of `overlay::resolve_overlay` have pairwise distinct, prefix-free `case_key`s | lean | `Gripsack.Kernel.Overlay.overlay_prefix_free` |
 | `OVR-5` | `overlay::resolve_overlay` refuses every same-layer clash, case-folding clash, unique-kind (`Command`/`Part`) collision, hidden `TreeLeaf`, and strict prefix containment | lean | `Gripsack.Kernel.Overlay.overlay_complete_refusal` |
 | `OVR-6` | `overlay::resolve_overlay_sorted` is total and agrees with `overlay::resolve_overlay` on `Ok`/`Err` and the canonical sorted entry list for every claim slice | lean | `Gripsack.Kernel.Overlay.resolve_overlay_sorted_equiv` |
+| `OVR-7` | Folding some layers first changes nothing: `unmask` over all layers at once equals either grouping of them | lean | `Gripsack.Kernel.Overlay.overlay_monoid_assoc` |
+| `OVR-8` | A layer that claims and removes nothing is the identity, on either side | lean | `Gripsack.Kernel.Overlay.overlay_monoid_id` |
 
 ## Errors
 
-`E0105` `default` used as an environment's name · `E0110` invalid download mirror · `E0122` `extends` names an environment that is not in the file · `E0127` `extends` names its own environment, a name twice, or an environment that has `extends` · `E0128` a home file is hidden by a `[files]` entry of the same or an earlier layer · `E0129` one destination lies inside another (a file in one layer, a directory in another), or one layer gives a destination twice · `W0131` a `home.NAME/` directory matches no environment and is not deployed · `E0402` unknown environment.
+`E0105` `default` used as an environment's name · `E0110` invalid download mirror · `E0122` `extends` names an environment that is not in the file · `E0127` `extends` names its own environment, a name twice, or makes a cycle · `E0128` a home file is hidden by a `[files]` entry of the same or an earlier layer · `E0129` one destination lies inside another (a file in one layer, a directory in another), or one layer gives a destination twice · `W0131` a `home.NAME/` directory matches no environment and is not deployed · `E0135` a removal removes nothing · `E0402` unknown environment.
 
 ## Design
 
 - **One concept.** An environment is the unit of `shell`, `run` and `apply`; a machine is the one a home is applied with. See D-0015.
-- **Monotone layers.** Add or replace, never remove, in an order that is the list as written. See D-0016.
+- **Layers are a monoid.** A layer adds, replaces or removes by key, and folding some layers first changes nothing. See D-0016 and D-0128.
 - **Convention before configuration.** A directory says which files a machine has; the mode of a destination is written once. See D-0017.
 - **Explicit selection, no new state.** A name on the command line, remembered in the generation. See D-0018.
 - **One marker, one lock.** See D-0019 and D-0020.
@@ -144,9 +162,8 @@ Left for later, each additive because of something fixed now:
 | Later | Arrives as | Fixed now |
 |---|---|---|
 | Another architecture or system | A sibling platform table in the lock; optional `[defaults] platforms`; `asset` per platform. A tool for one platform goes in a layer | The lock names no machine; no platform key means `linux-x86_64` |
-| Layers of layers; a variant of a machine (a Nix specialisation) | `extends` of an environment that extends, in depth-first order | The flat order is the depth-one case |
 | `user@host` names; layers from another repository | New spellings in `extends` and on the command line | `@`, `:` and `/` cannot occur in an `EnvName` |
-| Removal; selection without an argument | An optional key; an input variable | Nothing depends on absence; a plain `apply` has one meaning |
+| Selection without an argument | An input variable | A plain `apply` has one meaning |
 
 Not designed for: templates and conditions (a generator, outside), system configuration and anything needing root, deploying to a remote machine (`ssh` and the script below), several homes for one user.
 
@@ -191,6 +208,15 @@ extends = ["work", "wsl"]
 
 [environments.space]                       # rebuilt every week
 extends = ["work"]
+
+[environments.space-minimal]               # the VM on a small disk: `space`, less two things
+extends = ["space"]
+
+[environments.space-minimal.tools]
+docker-cli = { remove = true }
+
+[environments.space-minimal.files]
+"~/.config/nvim" = { remove = true }       # the directory with all in it
 
 [environments.desktop]                     # home
 extends = ["wsl"]
