@@ -8,8 +8,8 @@
 use super::Lower;
 use crate::diag::{Code, DeclarationCode, Diagnostic, Span};
 use crate::layers;
-use crate::model::{EnvPart, EnvValue, InputSelector, Manifest};
-use crate::names::VarName;
+use crate::model::{EnvPart, EnvValue, InputSelector, Manifest, Map};
+use crate::names::{EnvName, VarName};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `E0121`: a reference to a tool the file does not declare, in any
@@ -148,40 +148,139 @@ pub(super) fn env_tools(l: &mut Lower, manifest: &Manifest) {
 
 /// `E0129`: across the layers of one environment, two spellings of one
 /// destination that differ only in case. Within one table it is found when
-/// the table is lowered.
+/// the table is lowered. A spelling an environment removes is free again.
 pub(super) fn destinations(l: &mut Lower, manifest: &Manifest) {
     let mut reported: BTreeSet<(Span, Span)> = BTreeSet::new();
     for name in manifest.environments.keys() {
         let mut spellings: BTreeMap<String, (&str, Span)> = BTreeMap::new();
-        for (destination, rule) in layers::order(manifest, Some(name))
-            .iter()
-            .filter_map(|layer| layers::files_of(manifest, layer.as_ref()))
-            .flat_map(|files| files.iter())
-        {
-            let written = l.destinations.get(&rule.span).copied().unwrap_or(rule.span);
-            match spellings.get(&destination.folded()) {
-                Some((spelling, first)) if *spelling != destination.as_str() => {
-                    if reported.insert((written, *first)) {
-                        l.report(
-                            Diagnostic::new(
-                                Code::Declaration(DeclarationCode::DestinationClash),
-                                format!(
-                                    "`{destination}` and `{spelling}` differ only in case and are one destination"
-                                ),
-                            )
-                            .at(written)
-                            .label(*first, "the spelling of an earlier layer")
-                            .note(format!("both are layers of the environment `{name}`"))
-                            .help(format!("spell it `{spelling}` in both layers")),
-                        );
+        for layer in layers::order(manifest, Some(name)) {
+            for removed in layers::removed_files(manifest, layer.as_ref()) {
+                spellings.retain(|folded, _| !removed.covers(folded));
+            }
+            let files = layers::files_of(manifest, layer.as_ref());
+            for (destination, rule) in files.into_iter().flat_map(|files| files.iter()) {
+                let written = l.destinations.get(&rule.span).copied().unwrap_or(rule.span);
+                match spellings.get(&destination.folded()) {
+                    Some((spelling, first)) if *spelling != destination.as_str() => {
+                        if reported.insert((written, *first)) {
+                            let first = (*spelling, *first);
+                            l.report(two_spellings(name, (destination.as_str(), written), first));
+                        }
                     }
-                }
-                Some(_) => {}
-                None => {
-                    spellings.insert(destination.folded(), (destination.as_str(), written));
+                    Some(_) => {}
+                    None => {
+                        spellings.insert(destination.folded(), (destination.as_str(), written));
+                    }
                 }
             }
         }
+    }
+}
+
+fn two_spellings(
+    environment: &EnvName,
+    (destination, at): (&str, Span),
+    (spelling, first): (&str, Span),
+) -> Diagnostic {
+    Diagnostic::new(
+        Code::Declaration(DeclarationCode::DestinationClash),
+        format!("`{destination}` and `{spelling}` differ only in case and are one destination"),
+    )
+    .at(at)
+    .label(first, "the spelling of an earlier layer")
+    .note(format!(
+        "both are layers of the environment `{environment}`"
+    ))
+    .help(format!("spell it `{spelling}` in both layers"))
+}
+
+/// `E0135`: a removal of a tool, a variable, a hook or a mirror that no layer
+/// before it has, in any environment. Those of files need the home trees
+/// (`home::unused_removals`).
+pub(super) fn removals(l: &mut Lower, m: &Manifest) {
+    // An entry left out for another error is not missing.
+    if !l.out.is_empty() {
+        return;
+    }
+    let mut found = Vec::new();
+    for (name, e) in m.environments.iter() {
+        let of = |layer: Option<&EnvName>| layer.and_then(|layer| m.environments.get(layer));
+        let mut unused = Unused {
+            m,
+            name,
+            found: &mut found,
+        };
+        unused.look("tools", &e.removed.tools, |layer| {
+            of(layer).map_or(&m.tools, |e| &e.tools).keys().collect()
+        });
+        unused.look("env", &e.removed.env, |layer| {
+            of(layer).map_or(&m.env, |e| &e.env).keys().collect()
+        });
+        unused.look("hooks", &e.removed.hooks, |layer| {
+            of(layer).map_or(&m.hooks, |e| &e.hooks).keys().collect()
+        });
+        unused.look("mirrors", &e.removed.mirrors, |layer| {
+            of(layer)
+                .map_or(&m.mirrors, |e| &e.mirrors)
+                .keys()
+                .collect()
+        });
+    }
+    for diagnostic in found {
+        l.report(diagnostic);
+    }
+}
+
+/// The search for removals of the layer `name` that remove nothing.
+struct Unused<'m, 'f> {
+    m: &'m Manifest,
+    name: &'m EnvName,
+    found: &'f mut Vec<Diagnostic>,
+}
+
+impl<'m> Unused<'m, '_> {
+    fn look<K: Ord + std::fmt::Display + 'm>(
+        &mut self,
+        table: &str,
+        removed: &Map<K, Span>,
+        keys: impl Fn(Option<&EnvName>) -> Vec<&'m K>,
+    ) {
+        if removed.is_empty() {
+            return;
+        }
+        let earlier: BTreeSet<&K> = layers::before(self.m, self.name)
+            .iter()
+            .flat_map(|layer| keys(layer.as_ref()))
+            .collect();
+        for (key, span) in removed.iter().filter(|(key, _)| !earlier.contains(key)) {
+            let names: Vec<String> = earlier.iter().map(ToString::to_string).collect();
+            self.found.push(nothing_removed(
+                &format!("`[environments.{}.{table}]`", self.name),
+                &key.to_string(),
+                *span,
+                names.iter().map(String::as_str),
+            ));
+        }
+    }
+}
+
+/// `E0135`: `place` removes `key`, which no layer before it gives.
+pub(crate) fn nothing_removed<'a>(
+    place: &str,
+    key: &str,
+    at: Span,
+    earlier: impl Iterator<Item = &'a str>,
+) -> Diagnostic {
+    let diagnostic = Diagnostic::new(
+        Code::Declaration(DeclarationCode::NothingRemoved),
+        format!("{place} removes `{key}`, which no layer before it has"),
+    )
+    .at(at);
+    match crate::diag::did_you_mean(key, earlier) {
+        Some(name) => diagnostic.help(format!("did you mean `{name}`?")),
+        None => diagnostic.help(
+            "delete the line; a layer removes only what the default or an environment it extends gives",
+        ),
     }
 }
 

@@ -7,7 +7,7 @@
 mod support;
 
 use gripsack_manifest::diag::{Code, DeclarationCode, DeployCode, FileCode, Severity};
-use support::{codes, diagnostics, refused};
+use support::{codes, diagnostics, must_read, refused};
 
 #[test]
 fn e0101_toml_syntax_or_duplicate_key() {
@@ -502,23 +502,21 @@ fn e0127_invalid_extends() {
         .start as usize,
         twice.rfind("\"b\"").unwrap()
     );
-    let nested = "[environments.c]\n[environments.b]\nextends = [\"c\"]\n[environments.a]\nextends = [\"b\"]\n";
+    // A cycle is reported once, at the edge that closes it, with its path.
+    let cycle = "[environments.c]\nextends = [\"a\"]\n[environments.b]\nextends = [\"c\"]\n[environments.a]\nextends = [\"b\"]\n[environments.d]\nextends = [\"b\"]\n";
     let diagnostic = refused(
-        nested,
+        cycle,
         Code::Declaration(DeclarationCode::InvalidExtends),
-        "\"b\"",
+        "\"a\"",
     );
     assert_eq!(
-        diagnostic.help.as_deref(),
-        Some("list its layers here instead of \"b\": \"c\", \"b\"")
+        diagnostic.message,
+        "`extends` makes a cycle: `a` extends `b` extends `c` extends `a`"
     );
-    // Two environments that extend each other: each is refused, so no cycle can be written.
-    assert_eq!(
-        codes("[environments.a]\nextends = [\"b\"]\n[environments.b]\nextends = [\"a\"]\n"),
-        [
-            Code::Declaration(DeclarationCode::InvalidExtends),
-            Code::Declaration(DeclarationCode::InvalidExtends)
-        ]
+    assert_eq!(diagnostic.labels.len(), 2);
+    // Any depth without one is accepted.
+    must_read(
+        "[environments.c]\n[environments.b]\nextends = [\"c\"]\n[environments.a]\nextends = [\"b\"]\n",
     );
 }
 
@@ -767,7 +765,7 @@ fn codes_are_stable_numbers() {
     for code in Code::READER {
         assert!(Code::ALL.contains(code));
         assert_eq!(code.severity(), Severity::Error);
-        assert!((101..=133).contains(&code.number()));
+        assert!((101..=135).contains(&code.number()));
     }
 }
 

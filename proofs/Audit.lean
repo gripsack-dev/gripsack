@@ -139,6 +139,15 @@ def claims : List Name := [
   ``Gripsack.Kernel.Overlay.overlay_prefix_free,
   ``Gripsack.Kernel.Overlay.overlay_complete_refusal,
   ``Gripsack.Kernel.Overlay.resolve_overlay_sorted_equiv,
+  ``Gripsack.Kernel.Overlay.overlay_monoid_assoc,
+  ``Gripsack.Kernel.Overlay.overlay_monoid_id,
+  ``Gripsack.Kernel.Overlay.overlay_mask_clears_prior,
+  ``Gripsack.Kernel.Overlay.overlay_reput_after_mask,
+  ``Gripsack.Kernel.LayerDag.layer_dag_deterministic,
+  ``Gripsack.Kernel.LayerDag.layer_dag_topological,
+  ``Gripsack.Kernel.LayerDag.layer_dag_unique,
+  ``Gripsack.Kernel.LayerDag.layer_dag_depth1_compat,
+  ``Gripsack.Kernel.LayerDag.layer_dag_rejects_cycles,
   ``Gripsack.Kernel.EnvAdmit.admits_spec,
   ``Gripsack.Kernel.Discover.choose_spec,
   ``Gripsack.Kernel.Discover.home_never_picks_project,
@@ -414,6 +423,25 @@ def calibrationSpecs : List ClaimSpec := [
   { fn := `gripsack_kernel.overlay.resolve_overlay_sorted,
     theorems := [``Gripsack.Kernel.Overlay.resolve_overlay_sorted_equiv],
     total := some ``Gripsack.Kernel.Overlay.resolve_overlay_sorted_equiv },
+  { fn := `gripsack_kernel.overlay.unmask,
+    theorems := [
+      ``Gripsack.Kernel.Overlay.overlay_monoid_assoc,
+      ``Gripsack.Kernel.Overlay.overlay_monoid_id
+    ] },
+  { fn := `gripsack_kernel.overlay.resolve_layers,
+    theorems := [
+      ``Gripsack.Kernel.Overlay.overlay_mask_clears_prior,
+      ``Gripsack.Kernel.Overlay.overlay_reput_after_mask
+    ] },
+  { fn := `gripsack_kernel.layer_dag.linearize,
+    theorems := [
+      ``Gripsack.Kernel.LayerDag.layer_dag_deterministic,
+      ``Gripsack.Kernel.LayerDag.layer_dag_topological,
+      ``Gripsack.Kernel.LayerDag.layer_dag_unique,
+      ``Gripsack.Kernel.LayerDag.layer_dag_depth1_compat,
+      ``Gripsack.Kernel.LayerDag.layer_dag_rejects_cycles
+    ],
+    total := some ``Gripsack.Kernel.LayerDag.linearize_spec },
   { fn := `gripsack_kernel.env_admit.admits,
     theorems := [``Gripsack.Kernel.EnvAdmit.admits_spec],
     total := some ``Gripsack.Kernel.EnvAdmit.admits_spec },

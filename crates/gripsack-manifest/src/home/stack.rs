@@ -23,6 +23,11 @@ impl Layers {
             .flatten()
     }
 
+    /// The layers with their positions, first to last.
+    pub(super) fn numbered(&self) -> impl Iterator<Item = (u32, Option<&EnvName>)> {
+        (0u32..).zip(self.order.iter().map(Option::as_ref))
+    }
+
     /// The position of the layer whose home tree is the directory `top`.
     pub(super) fn of_tree(&self, top: &[u8]) -> Option<u32> {
         let position = self.order.iter().position(|layer| match layer {

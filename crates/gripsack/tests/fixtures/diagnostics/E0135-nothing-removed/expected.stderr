@@ -1,0 +1,15 @@
+error[E0135]: `[environments.minimal.tools]` removes `docker-cl`, which no layer before it has
+ --> gripsack.toml:5:1
+  |
+5 | docker-cl = { remove = true }
+  | ^^^^^^^^^
+  |
+  = help: did you mean `docker-cli`?
+
+error[E0135]: `[environments.minimal.env]` removes `HTTPS_PROXY`, which no layer before it has
+ --> gripsack.toml:8:1
+  |
+8 | HTTPS_PROXY = { remove = true }
+  | ^^^^^^^^^^^
+  |
+  = help: delete the line; a layer removes only what the default or an environment it extends gives

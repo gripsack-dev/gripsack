@@ -329,8 +329,8 @@ input = "intent:layer-graph"
 output = "intent:layer-graph-checked"
 plane = "H"
 effect = "read"
-status = "planned_m2"
-issue = "#941"
+status = "shipped"
+evidence = "MACH-18"
 
 [[tool]]
 id = "apply.graph"
@@ -339,8 +339,8 @@ input = "intent:layer-graph-checked"
 output = "home:layer-graph"
 plane = "H"
 effect = "write"
-status = "planned_m2"
-issue = "#941"
+status = "shipped"
+evidence = "MACH-18"
 
 [[tool]]
 id = "apply.mask"
@@ -349,8 +349,8 @@ input = "intent:retracted"
 output = "home:retracted"
 plane = "H"
 effect = "write"
-status = "planned_m2"
-issue = "#941"
+status = "shipped"
+evidence = "MACH-19"
 
 [[tool]]
 id = "run.extend"

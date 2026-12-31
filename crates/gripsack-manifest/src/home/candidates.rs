@@ -6,6 +6,7 @@ use super::HOME_TREE;
 use super::files::{merge_file_table, no_source, ruled};
 use super::listing::WorkspaceListing;
 use super::plan::{Content, DestinationPlan, Mode};
+use super::removed::{masks, standing};
 use super::stack::{HomeFile, Interner, Layers, Ruled};
 use super::tree::{home_files, merge_home_tree};
 use crate::diag::Diagnostic;
@@ -43,12 +44,15 @@ pub(super) fn file_candidates(
     let mut diagnostics = Vec::new();
     let count = u32::try_from(layers.order.len()).unwrap_or(u32::MAX);
 
+    let masks = masks(m, &layers, &mut interner);
     let files = home_files(m, &layers, listing, &mut diagnostics);
+    let files = standing(&mut interner, files, &masks, |file| file.layer);
     let tree = merge_home_tree(&mut interner, files);
 
     let entries: Vec<(Destination, Ruled)> = (0..count)
         .flat_map(|layer| ruled(m, &layers, layer, listing, &mut diagnostics))
         .collect();
+    let entries = standing(&mut interner, entries, &masks, |entry| entry.layer);
     let table = merge_file_table(&mut interner, &layers, entries, &mut diagnostics);
 
     let mut candidates = Vec::new();

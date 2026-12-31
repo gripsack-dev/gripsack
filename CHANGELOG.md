@@ -6,7 +6,9 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
-- **The model and its basis** (#939, #940): `docs/spec/model.md` lists every kind of value and every memory with the commands that make, use and delete it, and the `test` gate fails on a gap no open issue covers. `docs/basis/` holds 28 tasks of a week at a workstation and 13 workflows; 1.7.4 does 1 of the 28 and all 13.
+- **An environment can extend one that extends** (#941, D-0128): `extends` takes any graph without a cycle. A layer comes after all it extends, once. Files with one level keep their order. `E0127` now names an environment that extends itself, a name listed twice, or a cycle, with its path.
+- **A layer can remove** (#941): `KEY = { remove = true }` in `tools`, `env`, `files`, `hooks` or `mirrors` of an environment takes away what the layers before it gave. In `files` the destination goes with all below it. A later layer can give the key again. A removal of nothing is `E0135`.
+- **The model and its basis** (#939, #940): `docs/spec/model.md` lists every kind of value and every memory with the commands that make, use and delete it, and the `test` gate fails on a gap no open issue covers. `docs/basis/` holds 28 tasks of a week at a workstation and 13 workflows; 1.7.4 does 1 of the 28 and all 13; with nested layers and removal it is 3.
 - **`E0701` is gone** (#939): every name `grip --help` lists is a command, and none is reserved.
 - **Docs** (#935): which command asks whether the lock answers the file, when hooks run, in what order and with which variables, and that a `path:` tool is live and not rolled back.
 

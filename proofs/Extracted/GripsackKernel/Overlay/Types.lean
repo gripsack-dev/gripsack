@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::overlay::EntryKind]
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 20:0-31:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 28:0-39:1
     Visibility: public -/
 @[discriminant isize]
 inductive overlay.EntryKind where
@@ -32,7 +32,7 @@ inductive overlay.EntryKind where
 | Scalar : overlay.EntryKind
 
 /-- [gripsack_kernel::overlay::OverlayError]
-    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 48:0-55:1
+    Source: 'crates/gripsack-kernel/src/overlay.rs', lines 56:0-63:1
     Visibility: public -/
 @[discriminant isize]
 inductive overlay.OverlayError where

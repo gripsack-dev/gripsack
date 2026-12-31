@@ -348,6 +348,7 @@ pub struct Environment {
     /// Where the name is written first.
     pub span: Span,
     /// `extends`: the other environments whose tools, files and variables this one also has, in the order written.
+    /// They may extend others, never this one (`layers::order`).
     pub extends: Vec<Spanned<EnvName>>,
     /// `glibc`: the glibc of the machines that apply this environment (1.1,
     /// #632). The tools it contains are held to it (`layers::stated_glibc`).
@@ -367,6 +368,35 @@ pub struct Environment {
     /// `activate_in`: directories (not projects) where `grip hook` / `grip env`
     /// activates this home environment (#326).
     pub activate_in: Vec<Spanned<Destination>>,
+    /// `KEY = { remove = true }`: what this layer takes from the layers before it.
+    pub removed: Removals,
+}
+
+/// Every `KEY = { remove = true }` of an `[environments.NAME]`, each key with
+/// the place of its value (#941).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removals {
+    /// In `[environments.NAME.tools]`.
+    pub tools: Map<ToolName, Span>,
+    /// In `[environments.NAME.env]`.
+    pub env: Map<VarName, Span>,
+    /// In `[environments.NAME.files]`: the destination and all below it.
+    pub files: Map<Destination, Span>,
+    /// In `[environments.NAME.hooks]`.
+    pub hooks: Map<HookName, Span>,
+    /// In `[environments.NAME.mirrors]`.
+    pub mirrors: Map<UrlPrefix, Span>,
+}
+
+impl Removals {
+    /// Whether the layer removes nothing.
+    pub fn is_empty(&self) -> bool {
+        self.tools.is_empty()
+            && self.env.is_empty()
+            && self.files.is_empty()
+            && self.hooks.is_empty()
+            && self.mirrors.is_empty()
+    }
 }
 
 /// How a `{ tool = "NAME" }` `[files]` entry deploys (`#711`).

@@ -19,6 +19,7 @@ import Kernel.Repair
 import Kernel.Admission
 import Kernel.ScriptNotice
 import Kernel.Overlay
+import Kernel.LayerDag
 import Kernel.EnvAdmit
 import Kernel.Discover
 import Kernel.FsPlan

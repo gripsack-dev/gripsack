@@ -41,6 +41,7 @@ start_from = [
     "gripsack_kernel::discover",
     "gripsack_kernel::fs_plan",
     "gripsack_kernel::inputs",
+    "gripsack_kernel::layer_dag",
     "gripsack_kernel::view",
     "gripsack_kernel::adopt",
 ]

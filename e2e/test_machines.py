@@ -67,6 +67,76 @@ def test_switch_and_back(sandbox):
     assert blocks(bashrc.read_text()) == 1
 
 
+NESTED = """[tools]
+
+[env]
+EDITOR = "nvim"
+HTTPS_PROXY = "http://proxy.corp.example:3128"
+
+[files]
+"~/.config/nvim" = { copy = "nvim" }
+
+[environments.work]
+
+[environments.laptop]
+extends = ["work"]
+
+[environments.docked]
+extends = ["laptop"]
+
+[environments.minimal]
+extends = ["docked"]
+
+[environments.minimal.env]
+HTTPS_PROXY = { remove = true }
+
+[environments.minimal.files]
+"~/.config/nvim" = { remove = true }
+"~/.work" = { remove = true }
+"""
+
+
+# claim: MACH-18
+# claim: MACH-19
+def test_nested_layers_and_removal(sandbox):
+    dots = Dots(sandbox, NESTED)
+    dots.write("nvim/init.lua", "-- editor\n")
+    dots.write("nvim/lua/a.lua", "-- a\n")
+    dots.write("home.work/.work", "work\n")
+    dots.write("home.laptop/.laptop", "laptop\n")
+    dots.write("home.docked/.docked", "docked\n")
+    result = grip("check", cwd=dots.root)
+    assert result.returncode == 0, result.stderr
+
+    # Three levels of `extends`: every layer's files.
+    result = apply("docked")
+    assert result.returncode == 0, result.stderr
+    for name in ("work", "laptop", "docked"):
+        assert (sandbox / f".{name}").read_text() == f"{name}\n"
+    assert (sandbox / ".config/nvim/lua/a.lua").exists()
+    session = sandbox / ".local/share/gripsack/current/session/env.sh"
+    assert "HTTPS_PROXY" in session.read_text()
+
+    # The one that removes: gone from the home and from the session.
+    result = apply("minimal")
+    assert result.returncode == 0, result.stderr
+    assert not (sandbox / ".work").is_symlink()
+    assert not [at for at in (sandbox / ".config/nvim").rglob("*") if not at.is_dir()]
+    assert (sandbox / ".laptop").exists() and (sandbox / ".docked").exists()
+    assert "HTTPS_PROXY" not in session.read_text() and "EDITOR" in session.read_text()
+
+    # And back.
+    result = apply("docked")
+    assert result.returncode == 0, result.stderr
+    assert (sandbox / ".work").exists() and (sandbox / ".config/nvim/init.lua").exists()
+
+    # A removal that removes nothing is an error, not silence.
+    dots.manifest(NESTED.replace('"~/.work" =', '"~/.wrok" ='))
+    result = grip("check", cwd=dots.root)
+    assert result.returncode == 2 and "[E0135]" in result.stderr, result.stderr
+    assert "did you mean `~/.work`?" in result.stderr
+
+
 EVERY_ENVIRONMENT = """[tools]
 
 [environments.work.hooks]

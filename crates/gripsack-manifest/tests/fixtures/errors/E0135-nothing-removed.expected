@@ -1,0 +1,6 @@
+error[E0135]: `[environments.minimal.tools]` removes `docker-cl`, which no layer before it has
+ --> 5:1..5:10 `docker-cl`
+  = help: did you mean `docker-cli`?
+error[E0135]: `[environments.minimal.env]` removes `HTTPS_PROXY`, which no layer before it has
+ --> 8:1..8:12 `HTTPS_PROXY`
+  = help: delete the line; a layer removes only what the default or an environment it extends gives

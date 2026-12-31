@@ -1,0 +1,8 @@
+[tools]
+docker-cli = "github:docker/cli"
+
+[environments.minimal.tools]
+docker-cl = { remove = true }
+
+[environments.minimal.env]
+HTTPS_PROXY = { remove = true }

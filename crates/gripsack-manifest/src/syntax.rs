@@ -83,6 +83,15 @@ impl Table {
         self.entries.iter().any(|entry| entry.key.value == key)
     }
 
+    /// Takes every entry `wanted` accepts out of the table, in the order written.
+    pub fn take_where(&mut self, wanted: impl Fn(&Entry) -> bool) -> Vec<Entry> {
+        let (taken, left) = std::mem::take(&mut self.entries)
+            .into_iter()
+            .partition(wanted);
+        self.entries = left;
+        taken
+    }
+
     /// The entries still in the table, in the order written.
     pub fn entries(&self) -> &[Entry] {
         &self.entries

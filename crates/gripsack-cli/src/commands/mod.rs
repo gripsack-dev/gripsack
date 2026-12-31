@@ -473,7 +473,7 @@ fn home_plans<F: FsRead>(
     let Ok(listing) = stage::listing(fs, &found.path, manifest) else {
         return Vec::new();
     };
-    let mut findings = Vec::new();
+    let mut findings = gripsack_manifest::home::unused_removals(manifest, &listing);
     let environments = std::iter::once(None).chain(manifest.environments().keys().map(Some));
     for environment in environments {
         let Some(report) =
@@ -631,15 +631,24 @@ fn home_only<F: FsRead>(fs: &F, found: &Workspace<F::Dir>, manifest: &Manifest) 
     for (name, environment) in manifest.environments().iter() {
         table(
             format!("environments.{name}.files"),
-            first(&mut environment.files.values().map(|rule| rule.span)),
+            first(
+                &mut (environment.files.values().map(|rule| rule.span))
+                    .chain(environment.removed.files.values().copied()),
+            ),
         );
         table(
             format!("environments.{name}.hooks"),
-            first(&mut environment.hooks.values().map(|hook| hook.span)),
+            first(
+                &mut (environment.hooks.values().map(|hook| hook.span))
+                    .chain(environment.removed.hooks.values().copied()),
+            ),
         );
         table(
             format!("environments.{name}.mirrors"),
-            first(&mut environment.mirrors.values().map(|mirror| mirror.span)),
+            first(
+                &mut (environment.mirrors.values().map(|mirror| mirror.span))
+                    .chain(environment.removed.mirrors.values().copied()),
+            ),
         );
     }
     // An environment's tools are a project's too; its command directory and

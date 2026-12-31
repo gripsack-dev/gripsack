@@ -2,7 +2,7 @@
 rfc: "2026-12-31-monoidal-layers-and-spec-lock"
 title: "Monoidal Layer Algebra, Acyclic DAG extends, Masking, Uniform EnvExpr, and Spec-Addressed Lock"
 status: accepted
-implementation: not-started
+implementation: in-progress
 authors:
   - tarek
 created: 2026-12-31

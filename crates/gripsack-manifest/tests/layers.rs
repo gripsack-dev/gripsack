@@ -4,13 +4,15 @@
 
 mod support;
 
-use gripsack_manifest::diag::{Code, DeclarationCode, Sources};
-use gripsack_manifest::home::{Content, HomePlan, Leaf, Mode, WorkspaceListing, home_plan};
+use gripsack_manifest::diag::{Code, DeclarationCode, FileCode, Sources};
+use gripsack_manifest::home::{
+    Content, HomePlan, Leaf, Mode, WorkspaceListing, home_plan, unused_removals,
+};
 use gripsack_manifest::layers::{self, Selector, choose, order};
 use gripsack_manifest::lock::{self, Lock};
-use gripsack_manifest::model::{EnvValue, FileRule, Origin};
+use gripsack_manifest::model::EnvValue;
 use gripsack_manifest::names::{EnvName, RelPath};
-use support::must_read;
+use support::{codes, must_read};
 
 fn env(name: &str) -> EnvName {
     EnvName::new(name).unwrap()
@@ -101,7 +103,7 @@ fn the_order_is_the_default_then_extends_as_written_then_the_environment() {
 }
 
 #[test]
-fn the_later_layer_wins_and_nothing_is_removed() {
+fn the_later_layer_wins_and_no_other_key_changes() {
     let manifest = must_read(MACHINES);
     let value = |name: Option<&str>| -> Vec<(String, String, Option<String>)> {
         layers::variables(&manifest, name.map(env).as_ref())
@@ -182,26 +184,7 @@ fn the_later_layer_wins_and_nothing_is_removed() {
     );
     assert_eq!(layers::mirrors(&manifest, None).len(), 1);
 
-    // A `[files]` entry is replaced as a whole.
-    let files = layers::files(&manifest, Some(&laptop));
-    let entry = |destination: &str| {
-        files
-            .iter()
-            .find(|file| file.key.as_str() == destination)
-            .unwrap()
-    };
-    assert_eq!(files.len(), 3);
-    assert_eq!(
-        entry("~/.bashrc").value.value,
-        FileRule::Block(Origin::Mirror)
-    );
-    assert_eq!(entry("~/.bashrc").layer, None);
-    assert!(
-        matches!(&entry("~/.config/git/config").value.value, FileRule::Copy(Origin::Workspace { path, .. }) if path.as_str() == "wsl/gitconfig")
-    );
-    assert_eq!(entry("~/.config/git/config").layer, Some(env("wsl")));
-
-    // Tools only add.
+    // Names are unique in the file: no layer replaces a tool.
     let tools: Vec<_> = layers::tools(&manifest, Some(&laptop))
         .into_iter()
         .map(|tool| tool.key.to_string())
@@ -584,4 +567,231 @@ fn stated_glibc_is_the_least_of_the_environments_that_contain_the_tool() {
         "[defaults]\nglibc = \"2.28\"\n[tools]\nrg = \"github:a/rg\"\n[environments.a]\nglibc = \"2.28\"\n",
     );
     assert_eq!(held(&m, "rg"), pair("2.28", "defaults"));
+}
+
+/// The names of an environment's layers, the default first.
+fn names(text: &str, name: &str) -> Vec<String> {
+    order(&must_read(text), Some(&env(name)))
+        .into_iter()
+        .map(|layer| layer.map_or("default".into(), |layer| layer.to_string()))
+        .collect()
+}
+
+// claim: MACH-18
+#[test]
+fn extends_nests_to_any_depth() {
+    let graph = r#"
+[environments.base]
+[environments.work]
+extends = ["base"]
+[environments.wsl]
+extends = ["base"]
+[environments.laptop]
+extends = ["work", "wsl"]
+[environments.docked]
+extends = ["laptop", "base"]
+"#;
+    assert_eq!(names(graph, "work"), ["default", "base", "work"]);
+    // A layer two others share comes once, before both.
+    assert_eq!(
+        names(graph, "laptop"),
+        ["default", "base", "work", "wsl", "laptop"]
+    );
+    assert_eq!(
+        names(graph, "docked"),
+        ["default", "base", "work", "wsl", "laptop", "docked"]
+    );
+}
+
+const REMOVING: &str = r#"
+[tools]
+ripgrep = "github:BurntSushi/ripgrep"
+docker-cli = "github:docker/cli"
+
+[env]
+EDITOR = "nvim"
+HTTPS_PROXY = "http://proxy.corp.example:3128"
+
+[hooks]
+fonts = "hooks/fonts.sh"
+index = "hooks/index.sh"
+
+[mirrors]
+"https://github.com/" = "https://mirror.example/github/"
+
+[environments.minimal.tools]
+docker-cli = { remove = true }
+[environments.minimal.env]
+HTTPS_PROXY = { remove = true }
+[environments.minimal.hooks]
+fonts = { remove = true }
+[environments.minimal.mirrors]
+"https://github.com/" = { remove = true }
+
+[environments.revived]
+extends = ["minimal"]
+[environments.revived.env]
+HTTPS_PROXY = "http://other.example:3128"
+"#;
+
+// claim: MACH-19
+#[test]
+fn a_layer_removes_what_earlier_layers_gave_and_a_later_one_gives_it_back() {
+    let m = must_read(REMOVING);
+    let tools = |name: Option<&str>| -> Vec<String> {
+        layers::tools(&m, name.map(env).as_ref())
+            .iter()
+            .map(|supplied| supplied.key.to_string())
+            .collect()
+    };
+    let variables = |name: Option<&str>| -> Vec<(String, Option<String>)> {
+        layers::variables(&m, name.map(env).as_ref())
+            .iter()
+            .map(|supplied| {
+                let layer = supplied.layer.as_ref().map(ToString::to_string);
+                (supplied.key.to_string(), layer)
+            })
+            .collect()
+    };
+    assert_eq!(tools(None), ["docker-cli", "ripgrep"]);
+    assert_eq!(tools(Some("minimal")), ["ripgrep"]);
+    assert_eq!(tools(Some("revived")), ["ripgrep"]);
+    assert_eq!(variables(Some("minimal")), [("EDITOR".into(), None)]);
+    assert_eq!(
+        variables(Some("revived")),
+        [
+            ("EDITOR".into(), None),
+            ("HTTPS_PROXY".into(), Some("revived".into()))
+        ]
+    );
+    let minimal = env("minimal");
+    let hooks = layers::hooks(&m, Some(&minimal));
+    assert_eq!(hooks.len(), 1);
+    assert_eq!(hooks[0].key.as_str(), "index");
+    assert!(layers::mirrors(&m, Some(&minimal)).is_empty());
+    assert_eq!(layers::mirrors(&m, None).len(), 1);
+}
+
+const REMOVED_FILES: &str = r#"
+[files]
+"~/.bashrc" = "block"
+"~/.config/nvim" = { copy = "nvim" }
+
+[environments.minimal.files]
+"~/.config/nvim" = { remove = true }
+"~/.config/nvim/init.lua" = { copy = "small.lua" }
+"~/.bashrc" = { remove = true }
+"~/.Profile" = { remove = true }
+
+[environments.again]
+extends = ["minimal"]
+"#;
+
+// claim: MACH-19
+#[test]
+fn a_removed_destination_goes_with_all_below_it() {
+    let m = must_read(REMOVED_FILES);
+    let listing = listing(&[
+        "home/.bashrc",
+        "home/.config/nvim/after/x.lua",
+        "home/.config/git/config",
+        "home/.profile",
+        "home.again/.bashrc",
+        "nvim/init.lua",
+        "nvim/lua/a.lua",
+        "small.lua",
+    ]);
+    assert_eq!(unused_removals(&m, &listing), []);
+    let planned = |name: Option<&str>| -> Vec<(String, String)> {
+        let plan = home_plan(&m, &empty_lock(), name.map(env).as_ref(), &listing).unwrap();
+        rows(&plan)
+            .into_iter()
+            .map(|(destination, _, from, _)| (destination, from))
+            .collect()
+    };
+    let row = |to: &str, from: &str| (to.to_owned(), from.to_owned());
+    assert_eq!(planned(None).len(), 6);
+    // The layer's own entry below what it removes stands; case does not
+    // separate `~/.Profile` from `~/.profile`.
+    assert_eq!(
+        planned(Some("minimal")),
+        [
+            row("~/.config/git/config", "home/.config/git/config"),
+            row("~/.config/nvim/init.lua", "small.lua"),
+        ]
+    );
+    // A later home tree brings a destination back, without the mode the
+    // removed entry gave it.
+    let plan = home_plan(&m, &empty_lock(), Some(&env("again")), &listing).unwrap();
+    assert_eq!(
+        rows(&plan)[0],
+        (
+            "~/.bashrc".into(),
+            Mode::Link,
+            "home.again/.bashrc".into(),
+            Some("again".into())
+        )
+    );
+}
+
+// claim: MACH-16
+#[test]
+fn a_removal_removes_something() {
+    let nothing = Code::Declaration(DeclarationCode::NothingRemoved);
+    for table in [
+        "tools]\nrg",
+        "env]\nEDITOR",
+        "hooks]\nfonts",
+        "mirrors]\n\"https://a.example/\"",
+    ] {
+        // Of the first layer, and of a layer whose earlier layers lack it.
+        for place in ["", "environments.a."] {
+            let text = format!("[{place}{table} = {{ remove = true }}\n");
+            assert_eq!(codes(&text), [nothing], "{text}");
+        }
+    }
+    // A layer made to be extended may remove what it does not inherit itself,
+    // after the layer that gives it and not before.
+    let direct = |extends: &str| {
+        format!(
+            r#"
+[environments.work.env]
+HTTPS_PROXY = "http://proxy.corp.example:3128"
+[environments.direct.env]
+HTTPS_PROXY = {{ remove = true }}
+[environments.home]
+extends = {extends}
+"#
+        )
+    };
+    must_read(&direct(r#"["work", "direct"]"#));
+    assert_eq!(codes(&direct(r#"["direct", "work"]"#)), [nothing]);
+    let m = must_read(
+        r#"
+[environments.a.files]
+"~/.bashrcs" = { remove = true }
+"#,
+    );
+    let [diagnostic] = &unused_removals(&m, &listing(&["home/.bashrc"]))[..] else {
+        panic!("one finding");
+    };
+    assert_eq!(diagnostic.code, nothing);
+}
+
+#[test]
+fn a_removal_says_true_and_nothing_else() {
+    let wrong = |value: &str| {
+        codes(&format!(
+            "[tools]\nrg = \"github:a/rg\"\n[environments.a.tools]\nrg = {value}\n"
+        ))
+    };
+    assert_eq!(wrong("{ remove = true }"), []);
+    assert_eq!(
+        wrong("{ remove = false }"),
+        [Code::File(FileCode::WrongType)]
+    );
+    assert_eq!(
+        wrong("{ remove = true, github = \"a/rg\" }"),
+        [Code::File(FileCode::UnknownKey)]
+    );
 }

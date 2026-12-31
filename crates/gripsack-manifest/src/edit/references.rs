@@ -51,7 +51,11 @@ pub(super) fn find_tool_references(
     search.env(manifest.env());
     search.hooks(manifest.hooks());
     search.launchers(manifest.tools());
-    for env in manifest.environments().values() {
+    for (name, env) in manifest.environments().iter() {
+        if let Some(span) = env.removed.tools.get(target) {
+            let place = format!("removed by `[environments.{name}.tools]`");
+            search.refs.push((*span, place));
+        }
         search.files(&env.files);
         search.env(&env.env);
         search.hooks(&env.hooks);
