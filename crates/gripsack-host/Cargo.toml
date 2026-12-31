@@ -25,7 +25,7 @@ url = "2"
 httpdate = "1"
 # Timed mutex acquisition for the per-host cooldown table (try_lock_until).
 parking_lot = "0.12"
-tauten.workspace = true
+tauten = { workspace = true, features = ["dir-fd", "entropy", "identity"] }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

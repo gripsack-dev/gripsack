@@ -5,16 +5,22 @@
 match = ["planted_kernel"]
 effects = []
 allowed_deps = []
+external_deps = []
 
 [components.planted_model]
 match = ["planted_model"]
 effects = []
 allowed_deps = ["planted_kernel"]
+external_deps = []
 
 [components.planted_engine]
 match = ["planted_engine"]
 effects = []
 allowed_deps = ["planted_kernel", "planted_model"]
+external_deps = ["cfg-if"]
+
+[dependencies_policy]
+deny = ["cfg-if"]
 
 [protocol]
 deny_join_handle_drop = true

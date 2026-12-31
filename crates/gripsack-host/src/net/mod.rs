@@ -39,7 +39,7 @@ impl NetEnv {
     /// The variables of this process that the network consults, and no
     /// other: not `HTTP_PROXY` (nothing but `https` is requested) and not
     /// another tool's certificate variable.
-    pub fn capture(environment: &crate::authority::Environment) -> Self {
+    pub fn capture(environment: &tauten::cap::Environment) -> Self {
         const NAMES: &[&str] = &[
             "HTTPS_PROXY",
             "https_proxy",

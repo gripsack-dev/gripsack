@@ -10,12 +10,12 @@
 //! can be held against `apply` and `gc` for ever.
 
 use crate::authority::Root;
-use gripsack_engine::port::{Locks, Name};
+use gripsack_engine::port::{LockDirs, Locks, Name};
 use rustix::fs::{FlockOperation, Mode, OFlags};
 use std::fs::File;
 use std::io;
 use std::os::fd::IntoRawFd as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// `flock` locks on the files `DIR/NAME`. The directory and a lock's file
 /// are created when the lock is first taken, for their owner alone; the
@@ -28,6 +28,24 @@ pub struct FlockLocks {
 
 const DIRECTORY: Mode = Mode::RWXU;
 const LOCK: Mode = Mode::RUSR.union(Mode::WUSR);
+
+/// The [`FlockLocks`] of any directory.
+#[derive(Debug, Clone)]
+pub struct FlockDirs(Root);
+
+impl FlockDirs {
+    pub fn new(root: &Root) -> Self {
+        Self(root.clone())
+    }
+}
+
+impl LockDirs for FlockDirs {
+    type Locks = FlockLocks;
+
+    fn at(&self, dir: &Path) -> FlockLocks {
+        FlockLocks::new(&self.0, dir)
+    }
+}
 
 /// A held `flock`. Closing the file releases it; there is no explicit
 /// unlock, which would also release a duplicate of this description.
@@ -61,8 +79,10 @@ impl FlockLocks {
         }
         self.root.create_directories(&self.dir, DIRECTORY)?;
         // The umask has no say.
-        let made = self.root.directory(&self.dir)?;
-        Ok(rustix::fs::fchmod(&made, DIRECTORY)?)
+        Ok(self
+            .root
+            .directory(&self.dir)?
+            .set_mode(DIRECTORY.as_raw_mode())?)
     }
 
     /// Open the lock's file, creating it `0600`.
@@ -76,7 +96,8 @@ impl FlockLocks {
                 rustix::fs::fchmod(&file, LOCK)?;
                 Ok(file)
             }
-            // Someone made it first: theirs is the lock.
+            // Someone made it first: theirs is the lock. Open to write, which
+            // an exclusive lock on NFS needs.
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 self.root.open(&path, OFlags::WRONLY, Mode::empty())
             }
@@ -156,6 +177,21 @@ mod tests {
         drop(reader);
         wait.recv_timeout(Duration::from_secs(30)).unwrap();
         waiter.join().unwrap();
+    }
+
+    /// `self-update` locks beside the binary it replaces.
+    #[test]
+    fn a_directory_has_locks_of_its_own() {
+        let home = tempfile::tempdir().unwrap();
+        let locks = FlockDirs::new(crate::authority::authority().tree());
+        let beside = locks.at(home.path());
+        let held = beside.exclusive(&name("grip.lock")).unwrap();
+        assert!(home.path().join("grip.lock").is_file());
+        assert!(locks.at(home.path()).held(&name("grip.lock")).unwrap());
+        let other = locks.at(&home.path().join("other"));
+        assert!(!other.held(&name("grip.lock")).unwrap());
+        drop(held);
+        assert!(!beside.held(&name("grip.lock")).unwrap());
     }
 
     /// D-0010: a lock that was passed on stays held without its guard, on a

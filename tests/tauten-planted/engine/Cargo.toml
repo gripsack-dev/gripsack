@@ -6,3 +6,5 @@ publish = false
 
 [dependencies]
 planted-kernel = { path = "../kernel" }
+itoa = "1"
+cfg-if = "1"

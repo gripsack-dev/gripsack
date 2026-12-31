@@ -1,7 +1,7 @@
-# Tauten 2.3 configuration for Gripsack (docs/spec/architecture.md, #853, #856, #906, #910).
+# Tauten 2.11 configuration for Gripsack (docs/spec/architecture.md, #853, #856, #906, #910).
 #
 # Enforced by compiler-backed MIR/HIR analysis (`cargo tauten check`,
-# `ghcr.io/tauten-dev/tauten-cli:v2.3.0`).
+# `ghcr.io/tauten-dev/tauten-cli:v2.11.0`).
 #
 # Rings 0, 1, 2 and 4 (`gripsack-kernel`, `gripsack-manifest`,
 # `gripsack-engine` + all `engine_*` sub-components, and `gripsack-cli`) are
@@ -14,11 +14,13 @@
 match = ["gripsack_kernel"]
 effects = []
 allowed_deps = []
+external_deps = []
 
 [components.gripsack_manifest]
 match = ["gripsack_manifest"]
 effects = []
 allowed_deps = ["gripsack_kernel"]
+external_deps = ["toml", "sha2", "tauten"]
 
 # ---- Ring 2: gripsack_engine + intra-crate sub-component boundaries (#906) ----
 
@@ -26,21 +28,25 @@ allowed_deps = ["gripsack_kernel"]
 match = ["gripsack_engine"]
 effects = []
 allowed_deps = ["gripsack_kernel", "gripsack_manifest", "engine_port", "engine_lock"]
+external_deps = ["tauten"]
 
 [components.engine_port]
 match = ["gripsack_engine::port::**"]
 effects = []
 allowed_deps = ["gripsack_kernel", "gripsack_manifest"]
+external_deps = ["url", "thiserror", "tauten"]
 
 [components.engine_fs_exec]
 match = ["gripsack_engine::fs_exec"]
 effects = []
 allowed_deps = ["gripsack_kernel", "engine_port"]
+external_deps = []
 
 [components.engine_workspace]
 match = ["gripsack_engine::workspace::**"]
 effects = []
 allowed_deps = ["gripsack_kernel", "gripsack_manifest", "engine_port"]
+external_deps = []
 
 [components.engine_store]
 match = ["gripsack_engine::store::**"]
@@ -52,6 +58,7 @@ allowed_deps = [
     "engine_fs_exec",
     "engine_workspace",
 ]
+external_deps = ["sha2", "zip", "hex", "thiserror", "serde", "tauten"]
 
 [components.engine_fetch]
 match = ["gripsack_engine::fetch::**"]
@@ -64,6 +71,22 @@ allowed_deps = [
     "engine_workspace",
     "engine_store",
 ]
+external_deps = [
+    "sha2",
+    "tar",
+    "zip",
+    "flate2",
+    "xz2",
+    "bzip2",
+    "zstd",
+    "crc32fast",
+    "hex",
+    "url",
+    "thiserror",
+    "serde",
+    "serde_json",
+    "tauten",
+]
 
 [components.engine_state]
 match = ["gripsack_engine::state::**"]
@@ -75,6 +98,7 @@ allowed_deps = [
     "engine_workspace",
     "engine_store",
 ]
+external_deps = ["thiserror"]
 
 [components.engine_deploy]
 match = ["gripsack_engine::deploy::**"]
@@ -90,6 +114,7 @@ allowed_deps = [
     "engine_fetch",
     "engine_state",
 ]
+external_deps = ["hex", "thiserror", "serde", "serde_json", "tauten"]
 
 [components.engine_gc]
 match = ["gripsack_engine::gc::**"]
@@ -104,6 +129,7 @@ allowed_deps = [
     "engine_state",
     "engine_deploy",
 ]
+external_deps = ["serde_json", "tauten"]
 
 [components.engine_env]
 match = ["gripsack_engine::env::**"]
@@ -118,6 +144,7 @@ allowed_deps = [
     "engine_fetch",
     "engine_state",
 ]
+external_deps = ["thiserror", "tauten"]
 
 [components.engine_lock]
 match = ["gripsack_engine::lock::**"]
@@ -133,6 +160,7 @@ allowed_deps = [
     "engine_state",
     "engine_env",
 ]
+external_deps = ["tauten"]
 
 [components.engine_author]
 match = ["gripsack_engine::author::**"]
@@ -149,6 +177,7 @@ allowed_deps = [
     "engine_env",
     "engine_lock",
 ]
+external_deps = []
 
 [components.engine_update]
 match = ["gripsack_engine::update::**"]
@@ -162,6 +191,7 @@ allowed_deps = [
     "engine_store",
     "engine_fetch",
 ]
+external_deps = ["sha2", "tar", "flate2", "hex", "serde", "serde_json", "tauten"]
 
 # ---- Ring 3, Ring 4, wiring, and fuzzing ----
 
@@ -177,6 +207,21 @@ allowed_deps = [
     "engine_fetch",
     "host_pure",
 ]
+external_deps = [
+    "rustix",
+    "libc",
+    "ureq",
+    "rustls",
+    "rustls-native-certs",
+    "webpki-roots",
+    "url",
+    "httpdate",
+    "parking_lot",
+    "sha2",
+    "tempfile",
+    "thiserror",
+    "tauten",
+]
 
 # What the adapters decide from values alone: no effect, and nothing of the
 # adapters themselves (D-0122).
@@ -185,11 +230,13 @@ match = [
     "gripsack_host::proc::budget::**",
     "gripsack_host::proc::exec_vector",
     "gripsack_host::proc::descriptors::number",
+    "gripsack_host::fs::found",
     "gripsack_host::net::http::address",
     "gripsack_host::net::http::kind",
 ]
 effects = []
 allowed_deps = ["gripsack_kernel", "engine_port"]
+external_deps = ["url", "tauten"]
 
 [components.gripsack_cli]
 match = ["gripsack_cli"]
@@ -210,6 +257,7 @@ allowed_deps = [
     "engine_author",
     "engine_update",
 ]
+external_deps = ["clap", "owo-colors", "annotate-snippets", "tauten"]
 
 [components.grip]
 match = ["grip"]
@@ -227,10 +275,11 @@ allowed_deps = [
     "gripsack_host",
     "gripsack_cli",
 ]
+external_deps = ["clap", "tauten", "tikv-jemallocator"]
 
 [components.gripsack_fuzz]
 match = ["gripsack_fuzz"]
-effects = ["fs.write", "env", "unsafe"]
+effects = ["fs.read", "fs.write", "env", "unsafe"]
 allow_unsafe = true
 allowed_deps = [
     "gripsack_manifest",
@@ -241,6 +290,7 @@ allowed_deps = [
     "gripsack_host",
     "fuzz_checks",
 ]
+external_deps = ["libfuzzer-sys", "tempfile"]
 
 # The checks of the harness that take bytes or a snapshot (D-0122).
 [components.fuzz_checks]
@@ -253,6 +303,7 @@ match = [
 ]
 effects = []
 allowed_deps = ["gripsack_manifest", "gripsack_engine", "engine_fetch"]
+external_deps = []
 
 [components.replay]
 match = ["replay"]
@@ -264,6 +315,18 @@ allowed_deps = [
     "gripsack_engine",
     "gripsack_host",
 ]
+external_deps = []
+
+# rustls only: none of these anywhere in the resolved graph.
+[dependencies_policy]
+deny = ["openssl", "openssl-sys", "native-tls"]
+
+# `cargo tauten proofs extract` translates the kernel to Lean, one module for
+# each of its own (D-0124).
+[proofs]
+crate = "crates/gripsack-kernel"
+extracted = "proofs/Extracted"
+split = "module"
 
 # Source attributes (`#[tauten::must_finish]`, `#[tauten::startup]`,
 # `#[tauten::persisted]`, `#[tauten::pure]`) survive directly into

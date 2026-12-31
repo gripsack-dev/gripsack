@@ -14,10 +14,11 @@ use gripsack_cli::exit;
 use gripsack_cli::output::{Output, Terminal};
 use gripsack_engine::fetch::conda::helper::HelperProcess;
 use gripsack_engine::fetch::conda::locate;
+use gripsack_engine::port::LockDirs as _;
 use gripsack_host::authority::Authority;
 use gripsack_host::clock::MonotonicClock;
 use gripsack_host::fs::RealFs;
-use gripsack_host::locks::FlockLocks;
+use gripsack_host::locks::{FlockDirs, FlockLocks};
 use gripsack_host::net::spool::TempSpool;
 use gripsack_host::net::{NetEnv, RealNet};
 use gripsack_host::proc::conda::PinnedHelper;
@@ -27,7 +28,7 @@ use gripsack_host::proc::{
 };
 use gripsack_manifest::diag::{Code, Diagnostic, WorkspaceCode};
 use std::io::IsTerminal;
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -105,16 +106,8 @@ fn main() -> ExitCode {
         }
     };
     let host = gripsack_host::host::host_facts(&authority);
-    // Locks take the tree alone: a closure holding `authority` would hold the
-    // right to start programs too.
-    let tree = authority.tree().clone();
-    // The two directories of the state directory whose files are locks.
-    let state = gripsack_engine::state::location(&host).map(|state| {
-        (
-            FlockLocks::new(&tree, state.join("locks")),
-            FlockLocks::new(&tree, state.join("roots/processes")),
-        )
-    });
+    let locks = FlockDirs::new(authority.tree());
+    let state = state_locks(&locks, gripsack_engine::state::location(&host));
     let network = NetEnv::capture(authority.environment());
     // A release starts only the pinned Conda helper. A development build
     // also runs the one `GRIPSACK_CONDA_HELPER` names, which it was built
@@ -138,11 +131,22 @@ fn main() -> ExitCode {
             .as_ref()
             .map(|(locks, roots)| StateLocks { locks, roots }),
         clock: &MonotonicClock::from_cap(authority.clocks().monotonic),
-        installation: Installation {
-            locks_at: &|dir: &Path| FlockLocks::new(&tree, dir),
-            exe: exe.as_deref(),
-            probe: &RealSpawn::new(authority.processes(), probe()),
-        },
     };
-    gripsack_cli::commands::dispatch(cli, &caps, &mut out)
+    let installation = Installation {
+        locks: &locks,
+        exe: exe.as_deref(),
+        probe: &RealSpawn::new(authority.processes(), probe()),
+    };
+    gripsack_cli::commands::dispatch(cli, &caps, &installation, &mut out)
+}
+
+/// The locks of the two directories of the state directory whose files are
+/// locks. A function, because a closure would hold the tree, which is the
+/// right to write to it, and `main` has no such effect.
+fn state_locks(locks: &FlockDirs, state: Option<PathBuf>) -> Option<(FlockLocks, FlockLocks)> {
+    let state = state?;
+    Some((
+        locks.at(&state.join("locks")),
+        locks.at(&state.join("roots/processes")),
+    ))
 }

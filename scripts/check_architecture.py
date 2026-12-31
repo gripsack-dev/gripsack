@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
-"""Enforce the six-crate layout, its rings, its closed third-party dependency
-lists and its Tauten 2.0 configuration (docs/spec/architecture.md, #853).
+"""Enforce the six-crate layout, its rings and its Tauten configuration
+(docs/spec/architecture.md, #853).
 
 Dependencies point down the ring table only: `gripsack` (the binary, wiring) ->
 `gripsack-cli` (4, pure, never the host) and `gripsack-host` (3) ->
 `gripsack-engine` (2) -> `gripsack-manifest` (1) -> `gripsack-kernel` (0).
 Every workspace member declares only the workspace crates in `INWARD` and only
-the third-party dependencies in its closed row of "Third-party dependencies" in
-docs/spec/architecture.md (D-0023). No member may pull an openssl/native-tls
-stack (rustls only, AGENTS.md), no legacy 0.x `[workspace/package.metadata.tauten]`
+the dev-dependencies in `DEV_DEPENDENCIES`. Its other third-party dependencies
+are the closed lists `external_deps` of `tauten.v2.toml`, which `cargo-tauten
+check` holds against the manifests and the code (`TAU-M004`, D-0023, D-0124);
+this script checks that every component has a list, that the kernel's is empty
+and that the openssl/native-tls stack stays denied (rustls only, AGENTS.md;
+`TAU-M005`), and looks for that stack in the Conda helper's own graph. No legacy 0.x `[workspace/package.metadata.tauten]`
 section may reappear, `tauten.v2.toml` locks the pure rings (`gripsack_kernel`,
 `gripsack_manifest`, `gripsack_engine`, `gripsack_cli`) to `effects = []` with
 inward `allowed_deps` and enables protocol checks, and no file of `gripsack-cli`
@@ -23,7 +26,6 @@ import subprocess
 import sys
 import tempfile
 import tomllib
-from dataclasses import dataclass
 from pathlib import Path
 
 # The workspace crates each member may depend on. New edges require a
@@ -68,68 +70,10 @@ PURE_COMPONENTS = frozenset({
     "gripsack_engine",
     "gripsack_cli",
 })
-# The spec that holds each crate's third-party list, and the heading of its table.
-ARCHITECTURE = Path("docs/spec/architecture.md")
 TAUTEN_CONFIG = Path("tauten.v2.toml")
-DEPENDENCY_HEADING = "### Third-party dependencies"
-DEV_BULLET = "- **Dev-dependencies:**"
-TICKED = re.compile(r"`([^`]+)`")
-
-
-@dataclass(frozen=True)
-class Allowed:
-    """One crate's row: what it uses, what it may come to use, and what it
-    still carries from 0.63 (debt, with the issue that removes it)."""
-    in_use: frozenset[str] = frozenset()
-    planned: frozenset[str] = frozenset()
-    carried: frozenset[str] = frozenset()
-
-    @property
-    def required(self) -> frozenset[str]:
-        return self.in_use | self.carried
-
-    @property
-    def admitted(self) -> frozenset[str]:
-        return self.in_use | self.planned | self.carried
-
-
-def read_allowlists(root: Path) -> tuple[dict[str, Allowed], frozenset[str], list[str]]:
-    """(row per crate, dev-dependencies any crate but the kernel may have,
-    problems with the table itself), from architecture.md."""
-    path = root / ARCHITECTURE
-    if not path.is_file():
-        return {}, frozenset(), [f"{ARCHITECTURE}: missing; it holds every crate's third-party list"]
-    lines = path.read_text().splitlines()
-    if DEPENDENCY_HEADING not in lines:
-        return {}, frozenset(), [f"{ARCHITECTURE}: no section {DEPENDENCY_HEADING!r}"]
-    rows: dict[str, Allowed] = {}
-    dev: frozenset[str] = frozenset()
-    issues: list[str] = []
-    for line in lines[lines.index(DEPENDENCY_HEADING) + 1:]:
-        if line.startswith("#"):
-            break
-        if line.startswith(DEV_BULLET):
-            dev = frozenset(TICKED.findall(line))
-        if not line.startswith("| `"):
-            continue
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        crate = cells[0].strip("`")
-        if len(cells) != 4:
-            issues.append(f"{ARCHITECTURE}: the row of {crate} has {len(cells)} cells, not crate, in use, planned, carried")
-            continue
-        in_use, planned, carried = (frozenset(TICKED.findall(cell)) for cell in cells[1:])
-        if crate in rows:
-            issues.append(f"{ARCHITECTURE}: {crate} has two dependency rows")
-        if carried and not re.search(r"#\d+", cells[3]):
-            issues.append(f"{ARCHITECTURE}: {crate} carries dependencies without the issue that removes them")
-        for name in sorted((in_use & planned) | (in_use & carried) | (planned & carried)):
-            issues.append(f"{ARCHITECTURE}: {crate} lists {name} in two columns")
-        rows[crate] = Allowed(in_use, planned, carried)
-    for crate in sorted(set(rows) - set(INWARD)):
-        issues.append(f"{ARCHITECTURE}: dependency row for {crate}, which is not a crate of the layout")
-    for crate in sorted(set(INWARD) - set(rows)):
-        issues.append(f"{ARCHITECTURE}: no dependency row for {crate}")
-    return rows, dev, issues
+# What a test of any crate but the kernel may use. Tauten does not see
+# dev-dependencies.
+DEV_DEPENDENCIES = frozenset({"tempfile", "libc", "tar", "flate2"})
 
 
 # Nothing in the authority-free CLI crate names the host adapters or ambient
@@ -161,11 +105,7 @@ def dependencies(manifest: dict) -> list[tuple[str, str]]:
     return seen
 
 
-def violations(
-    manifest: dict, crate: str, allowed: Allowed | None = Allowed(), dev: frozenset[str] = frozenset(),
-) -> list[str]:
-    """`allowed` is the crate's row of the architecture table; None when the
-    table has no row for it (reported once, by `read_allowlists`)."""
+def violations(manifest: dict, crate: str) -> list[str]:
     issues: list[str] = []
     if crate in RETIRED:
         issues.append(f"{crate}: retired crate is a workspace member again")
@@ -174,30 +114,15 @@ def violations(
     inward = INWARD.get(crate, frozenset())
     if "tauten" in manifest.get("package", {}).get("metadata", {}):
         issues.append(f"{crate}: legacy [package.metadata.tauten] must be removed; configure {TAUTEN_CONFIG}")
-    declared_external: set[str] = set()
     for section, package in dependencies(manifest):
-        if package in FORBIDDEN_TLS:
-            issues.append(f"{crate} {section}: {package} violates rustls-only policy")
-        elif package in RETIRED:
+        if package in RETIRED:
             issues.append(f"{crate} {section}: {package} is a retired crate")
         elif package in WORKSPACE:
             if package not in inward:
                 issues.append(f"{crate} {section}: {package} breaks the inward dependency direction")
         elif section.endswith("dev-dependencies"):
-            if crate == "gripsack-kernel" or (package not in dev and (allowed is None or package not in allowed.admitted)):
+            if crate == "gripsack-kernel" or package not in DEV_DEPENDENCIES:
                 issues.append(f"{crate} {section}: {package} crosses the protected domain boundary")
-        else:
-            declared_external.add(package)
-            if allowed is not None and package not in allowed.admitted:
-                issues.append(
-                    f"{crate} {section}: {package} is not in the crate's row of {ARCHITECTURE}"
-                )
-    if allowed is not None:
-        for package in sorted(allowed.required - declared_external):
-            issues.append(
-                f"{crate}: {ARCHITECTURE} lists {package}, which the crate does not declare;"
-                " remove it from the table"
-            )
     return issues
 
 
@@ -272,6 +197,13 @@ def check_tauten_config(root: Path) -> list[str]:
             issues.append(
                 f"{TAUTEN_CONFIG}: [components.{comp_key}].allowed_deps must equal {sorted(expected_deps)}"
             )
+    for name, comp in components.items():
+        if not isinstance(comp, dict) or not isinstance(comp.get("external_deps"), list):
+            issues.append(f"{TAUTEN_CONFIG}: [components.{name}] has no closed external_deps list (D-0124)")
+    if components.get("gripsack_kernel", {}).get("external_deps"):
+        issues.append(f"{TAUTEN_CONFIG}: [components.gripsack_kernel].external_deps must be empty")
+    for package in sorted(FORBIDDEN_TLS - set(cfg.get("dependencies_policy", {}).get("deny", []))):
+        issues.append(f"{TAUTEN_CONFIG}: [dependencies_policy].deny must name {package} (rustls only)")
     protocol = cfg.get("protocol", {})
     if protocol.get("deny_join_handle_drop") is not True:
         issues.append(f"{TAUTEN_CONFIG}: [protocol].deny_join_handle_drop must be true")
@@ -334,16 +266,14 @@ def commands_do_not_import_host(root: Path) -> list[str]:
 
 
 def check(root: Path) -> list[str]:
-    allowlists, dev, issues = read_allowlists(root)
-    manifests, root_issues = member_manifests(root)
-    issues.extend(root_issues)
+    manifests, issues = member_manifests(root)
     members: set[str] = set()
     for manifest_path in manifests:
         with manifest_path.open("rb") as manifest_file:
             manifest = tomllib.load(manifest_file)
         crate = manifest["package"]["name"]
         members.add(crate)
-        issues.extend(violations(manifest, crate, allowlists.get(crate), dev))
+        issues.extend(violations(manifest, crate))
     for required in INWARD:
         if required not in members:
             issues.append(f"required crate missing from workspace members: {required}")
@@ -375,7 +305,7 @@ def write_crate(directory: Path, name: str, extra: str = "") -> None:
 
 def write_tauten_config(root: Path, overrides: dict[str, dict] | None = None, *,
                         protocol: dict | None = None, startup: dict | None = None,
-                        persisted: dict | None = None) -> None:
+                        persisted: dict | None = None, deny: list[str] | None = None) -> None:
     lines: list[str] = []
     overrides = overrides or {}
     for crate, comp_key in COMPONENT_KEY.items():
@@ -383,6 +313,7 @@ def write_tauten_config(root: Path, overrides: dict[str, dict] | None = None, *,
             "match": [comp_key],
             "effects": [] if comp_key in PURE_COMPONENTS else ["env"],
             "allowed_deps": sorted(COMPONENT_KEY[dep] for dep in INWARD[crate]),
+            "external_deps": [],
         }
         entry = {**base, **overrides.get(comp_key, {})}
         lines.append(f"[components.{comp_key}]")
@@ -393,13 +324,16 @@ def write_tauten_config(root: Path, overrides: dict[str, dict] | None = None, *,
         if "strict_ambient" in entry:
             lines.append(f"strict_ambient = {str(entry['strict_ambient']).lower()}")
         lines.append(f'allowed_deps = {entry["allowed_deps"]!r}'.replace("'", '"'))
+        if entry["external_deps"] is not None:
+            lines.append(f"external_deps = {json.dumps(entry['external_deps'])}")
         lines.append("")
     for part, (parent, _) in PURE_PARTS.items():
-        entry = {"match": [f"{parent}::pure"], "effects": [], "allowed_deps": [], **overrides.get(part, {})}
+        entry = {"match": [f"{parent}::pure"], "effects": [], "allowed_deps": [], "external_deps": [], **overrides.get(part, {})}
         lines.append(f"[components.{part}]")
         lines.extend(f"{key} = {json.dumps(value)}" for key, value in entry.items())
         lines.append("")
     proto = {"deny_join_handle_drop": True, "deny_extern_c_unwind": True, **(protocol or {})}
+    lines += ["[dependencies_policy]", f"deny = {json.dumps(sorted(FORBIDDEN_TLS) if deny is None else deny)}"]
     lines.append("[protocol]")
     for k, v in proto.items():
         lines.append(f"{k} = {'true' if v else 'false'}")
@@ -413,28 +347,11 @@ def write_tauten_config(root: Path, overrides: dict[str, dict] | None = None, *,
     (root / TAUTEN_CONFIG).write_text("\n".join(lines) + "\n")
 
 
-# The clean scratch workspace: one crate with dependencies in use, one with a
-# planned name it does not declare yet, one with carried debt and its issue.
-SCRATCH_ROWS = {
-    "gripsack-manifest": ("`toml`, `sha2`", "—", "—"),
-    "gripsack-cli": ("`clap`", "`annotate-snippets` (#474)", "—"),
-    "gripsack": ("—", "—", "#501: `tar`"),
-}
+# The clean scratch workspace: a crate with dependencies, one with a dev-dependency.
 SCRATCH_EXTRA = {
     "gripsack-manifest": '[dependencies]\ntoml = "0.9"\nsha2 = "0.11"\n',
     "gripsack-engine": '[dev-dependencies]\nlibc = "0.2"\n',
-    "gripsack-cli": '[dependencies]\nclap = "4"\n',
-    "gripsack": '[dependencies]\ntar = "0.4"\n',
 }
-
-
-def write_architecture(root: Path, rows: dict[str, tuple[str, str, str]], *, heading: str = DEPENDENCY_HEADING) -> None:
-    lines = ["# Architecture", "", heading, "", "| Crate | In use | Planned | Carried |", "|---|---|---|---|"]
-    lines += [f"| `{crate}` | {' | '.join(cells)} |" for crate, cells in rows.items()]
-    lines += ["", f"{DEV_BULLET} `tempfile` and `libc`, in any crate but the kernel.", "", "## Next", ""]
-    path = root / ARCHITECTURE
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines))
 
 
 def scratch_workspace(
@@ -443,21 +360,18 @@ def scratch_workspace(
     crates: tuple[str, ...] = tuple(INWARD),
     extra: dict[str, str] | None = None,
     command: str = "use std::process::ExitCode;\n",
-    rows: dict[str, tuple[str, str, str]] | None = None,
-    heading: str = DEPENDENCY_HEADING,
     tauten_overrides: dict[str, dict] | None = None,
     protocol: dict | None = None,
     startup: dict | None = None,
     persisted: dict | None = None,
+    deny: list[str] | None = None,
     root_extra: str = "",
 ) -> None:
     """A minimal mirror of the real workspace shape."""
     extra = {**SCRATCH_EXTRA, **(extra or {})}
     root.mkdir(parents=True, exist_ok=True)
-    table = {crate: ("—", "—", "—") for crate in INWARD} | SCRATCH_ROWS | (rows or {})
-    write_architecture(root, {crate: cells for crate, cells in table.items() if cells is not None}, heading=heading)
     (root / "Cargo.toml").write_text('[workspace]\nmembers = ["crates/*", "fuzz"]\n' + root_extra)
-    write_tauten_config(root, tauten_overrides, protocol=protocol, startup=startup, persisted=persisted)
+    write_tauten_config(root, tauten_overrides, protocol=protocol, startup=startup, persisted=persisted, deny=deny)
     for name in crates:
         directory = root / "fuzz" if name == "gripsack-fuzz" else root / "crates" / name
         write_crate(directory, name, extra.get(name, ""))
@@ -498,15 +412,9 @@ def self_check() -> list[str]:
     expect("retired crate admitted as a dependency",
            violations(crate("gripsack-engine", **{"gripsack-fetch": {"path": "../f"}}), "gripsack-engine"),
            "retired crate")
-    expect("unlisted third-party dependency admitted",
-           violations(crate("gripsack-manifest", serde_json="1"), "gripsack-manifest"),
-           "not in the crate's row")
     expect("dev-dependency admitted in the kernel",
            violations({**crate("gripsack-kernel"), "dev-dependencies": {"tempfile": "3"}}, "gripsack-kernel"),
            "crosses the protected domain boundary")
-    expect("openssl admitted under a renamed dependency alias",
-           violations(crate("gripsack-host", tls={"package": "openssl", "version": "0.10"}), "gripsack-host"),
-           "rustls-only")
     legacy_pkg = {"package": {"name": "gripsack-engine", "metadata": {"tauten": {"tier": "core"}}}}
     expect("legacy package.metadata.tauten admitted", violations(legacy_pkg, "gripsack-engine"), "legacy [package.metadata.tauten]")
 
@@ -518,11 +426,6 @@ def self_check() -> list[str]:
         control_issues = check(clean)
         if control_issues:
             failures.append(f"calibration failed: clean workspace control rejected: {control_issues}")
-
-        fuzz_tls = base / "fuzz_tls"
-        scratch_workspace(fuzz_tls, extra={"gripsack-fuzz": '[dependencies]\nopenssl = "0.10"\n'})
-        expect("openssl admitted in the fuzz workspace member (outside crates/)",
-               check(fuzz_tls), "rustls-only")
 
         host_build_edge = base / "host_build_edge"
         scratch_workspace(host_build_edge, extra={
@@ -558,75 +461,54 @@ def self_check() -> list[str]:
             scratch_workspace(authority, command=command)
             expect(f"command file naming {label} admitted", check(authority), needle)
 
-        def table_case(label: str, needle: str, **changes) -> None:
-            tree = base / f"table{len(list(base.iterdir()))}"
+        def case(label: str, needle: str, **changes) -> None:
+            tree = base / f"case{len(list(base.iterdir()))}"
             scratch_workspace(tree, **changes)
             expect(label, check(tree), needle)
 
-        table_case("a third-party dep outside the row admitted", "serde_json is not in the crate's row",
-                   extra={"gripsack-manifest": '[dependencies]\ntoml = "0.9"\nsha2 = "0.11"\nserde_json = "1"\n'})
-        table_case("a dev-dependency outside the dev list admitted", "rand crosses the protected domain boundary",
+        case("a component without a closed list", "has no closed external_deps list",
+                   tauten_overrides={"gripsack_host": {"external_deps": None}})
+        case("a third-party dependency of the kernel", "external_deps must be empty",
+                   tauten_overrides={"gripsack_kernel": {"external_deps": ["serde"]}})
+        case("openssl no longer denied", "deny must name openssl (rustls only)",
+                   deny=["openssl-sys", "native-tls"])
+        case("a dev-dependency outside the dev list admitted", "rand crosses the protected domain boundary",
                    extra={"gripsack-engine": '[dev-dependencies]\nrand = "0.9"\n'})
-        table_case("a listed dependency the crate no longer declares admitted", "lists sha2, which the crate does not declare",
-                   extra={"gripsack-manifest": '[dependencies]\ntoml = "0.9"\n'})
-        table_case("a carried dependency the crate no longer declares admitted", "lists tar, which the crate does not declare",
-                   extra={"gripsack": ""})
-        table_case("carried debt without an issue admitted", "without the issue that removes them",
-                   rows={"gripsack": ("—", "—", "`tar`")})
-        table_case("a name in two columns admitted", "lists clap in two columns",
-                   rows={"gripsack-cli": ("`clap`", "`clap`", "—")})
-        table_case("a crate without a dependency row admitted", "no dependency row for gripsack-engine",
-                   rows={"gripsack-engine": None})
-        table_case("a row for a crate outside the layout admitted", "which is not a crate of the layout",
-                   rows={"gripsack-sources": ("—", "—", "—")})
-        table_case("an architecture spec without the table admitted", "no section", heading="### Elsewhere")
-        table_case("legacy workspace.metadata.tauten admitted", "legacy [workspace.metadata.tauten]",
+        case("legacy workspace.metadata.tauten admitted", "legacy [workspace.metadata.tauten]",
                    root_extra='\n[workspace.metadata.tauten]\nlayers = ["kernel"]\n')
-        table_case("pure engine granted fs.read in tauten.v2.toml", "must lock effects = []",
+        case("pure engine granted fs.read in tauten.v2.toml", "must lock effects = []",
                    tauten_overrides={"gripsack_engine": {"effects": ["fs.read"]}})
-        table_case("pure manifest granted allow_unsafe in tauten.v2.toml", "must not set allow_unsafe = true",
+        case("pure manifest granted allow_unsafe in tauten.v2.toml", "must not set allow_unsafe = true",
                    tauten_overrides={"gripsack_manifest": {"allow_unsafe": True}})
-        table_case("tauten.v2.toml allowed_deps widened outward", "allowed_deps must equal",
+        case("tauten.v2.toml allowed_deps widened outward", "allowed_deps must equal",
                    tauten_overrides={"gripsack_engine": {"allowed_deps": ["gripsack_kernel", "gripsack_manifest", "gripsack_host"]}})
-        table_case("the host's pure part granted fs.read", "must lock effects = []",
+        case("the host's pure part granted fs.read", "must lock effects = []",
                    tauten_overrides={"host_pure": {"effects": ["fs.read"]}})
-        table_case("the host's pure part granted unsafe", "must lock effects = []",
+        case("the host's pure part granted unsafe", "must lock effects = []",
                    tauten_overrides={"host_pure": {"allow_unsafe": True}})
-        table_case("the host's pure part naming the adapters", "may only name",
+        case("the host's pure part naming the adapters", "may only name",
                    tauten_overrides={"host_pure": {"allowed_deps": ["gripsack_host"]}})
-        table_case("a pure part that matches nothing", "must match modules of gripsack_host",
+        case("a pure part that matches nothing", "must match modules of gripsack_host",
                    tauten_overrides={"host_pure": {"match": []}})
-        table_case("another crate naming the host's pure part", "allowed_deps must equal",
+        case("another crate naming the host's pure part", "allowed_deps must equal",
                    tauten_overrides={"gripsack_cli": {"allowed_deps": ["gripsack_kernel", "gripsack_manifest", "gripsack_engine", "host_pure"]}})
-        table_case("deny_join_handle_drop disabled", "deny_join_handle_drop must be true",
+        case("deny_join_handle_drop disabled", "deny_join_handle_drop must be true",
                    protocol={"deny_join_handle_drop": False})
-        table_case("strict_ambient disabled", "strict_ambient must be true",
+        case("strict_ambient disabled", "strict_ambient must be true",
                    startup={"strict_ambient": False})
-        table_case("ratcheted ambient authority", "strict_ambient must be true",
+        case("ratcheted ambient authority", "strict_ambient must be true",
                    startup={"ratchet_file": "tauten-startup-ratchet.toml"})
-        table_case("a component that opts out of strict_ambient", "must not override strict_ambient",
+        case("a component that opts out of strict_ambient", "must not override strict_ambient",
                    tauten_overrides={"gripsack_host": {"strict_ambient": False}})
-        table_case("unlocked serde boundaries admitted", "require_boundary_annotations must be true",
+        case("unlocked serde boundaries admitted", "require_boundary_annotations must be true",
                    persisted={"require_boundary_annotations": False})
-        table_case("serde boundaries only warned about", "require_boundary_annotations must be true",
+        case("serde boundaries only warned about", "require_boundary_annotations must be true",
                    persisted={"warn_only": True})
-
-        no_spec = base / "no_spec"
-        scratch_workspace(no_spec)
-        (no_spec / ARCHITECTURE).unlink()
-        expect("a workspace without architecture.md admitted", check(no_spec), "missing; it holds")
 
         no_tauten = base / "no_tauten"
         scratch_workspace(no_tauten)
         (no_tauten / TAUTEN_CONFIG).unlink()
         expect("a workspace without tauten.v2.toml admitted", check(no_tauten), "missing Tauten 2.0 configuration")
-
-        # The planned name is declared: still clean.
-        adopted = base / "adopted"
-        scratch_workspace(adopted, extra={"gripsack-cli": '[dependencies]\nclap = "4"\nannotate-snippets = "0.11"\n'})
-        adopted_issues = check(adopted)
-        if adopted_issues:
-            failures.append(f"calibration failed: a declared planned dependency is rejected: {adopted_issues}")
 
     return failures
 
@@ -652,8 +534,8 @@ def main() -> int:
             for failure in failures:
                 print(failure, file=sys.stderr)
             return 1
-        print("ok: direction, third-party lists, tauten.v2.toml, dev-dependency, retired, undeclared, rustls-only, member-discovery, missing-crate and command-authority negatives all rejected")
-    print("ok: six crates, dependencies flow inward (gripsack -> cli|host -> engine -> manifest -> kernel), third-party lists match architecture.md, pure rings locked in tauten.v2.toml")
+        print("ok: direction, closed-list, tauten.v2.toml, dev-dependency, retired, undeclared, member-discovery, missing-crate and command-authority negatives all rejected")
+    print("ok: six crates, dependencies flow inward (gripsack -> cli|host -> engine -> manifest -> kernel), every component has a closed third-party list, pure rings locked in tauten.v2.toml")
     return 0
 
 

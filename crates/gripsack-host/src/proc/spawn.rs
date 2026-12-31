@@ -34,7 +34,7 @@ fn command(processes: &Processes, launch: &Launch) -> io::Result<Command> {
             "a launch needs an absolute directory",
         ));
     }
-    let mut command = processes.programs.command(&launch.program);
+    let mut command = processes.command(&launch.program)?;
     command
         .args(&launch.args)
         .envs(launch.env.iter().map(|(name, value)| (name, value)))

@@ -10,11 +10,11 @@
 #   docker compose --profile proofs run --build --rm proofs   # the gate
 #   sh proofs/refresh.sh                                      # regenerate proofs/Extracted/
 
-FROM ghcr.io/tauten-dev/tauten-lean:v2.3.0@sha256:ceac0ed719480f06e9a22b1973e828f121d0d7bda8024acc5d4dffcf8140ce02 AS gate
+FROM ghcr.io/tauten-dev/tauten-lean:v2.11.0@sha256:72fbea1d84523ecc4b5404e5bb3188971b324e3a4a8574b4f0c321182cc57ed7 AS gate
 ENV CI=1
 
 WORKDIR /work/repo
-COPY Cargo.toml ./Cargo.toml
+COPY Cargo.toml tauten.v2.toml ./
 COPY crates/gripsack-kernel ./crates/gripsack-kernel
 COPY proofs ./proofs
 # Reuse the prebuilt mathlib/Aeneas packages from /work/proofs/.lake/packages

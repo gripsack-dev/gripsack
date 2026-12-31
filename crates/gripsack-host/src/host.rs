@@ -21,11 +21,14 @@ use std::time::Duration;
 /// of the system when it is first needed.
 pub fn host_facts(authority: &Authority) -> Host {
     let mut host = Host::deferred(
-        authority.environment().variables().cloned(),
+        authority
+            .environment()
+            .iter()
+            .map(|(name, value)| (name.to_owned(), value.to_owned())),
         Arc::new(authority.processes()),
         library_directories(authority.tree()),
     );
-    host.running_as_root = authority.superuser();
+    host.running_as_root = authority.identity().effective_uid() == 0;
     host
 }
 
@@ -89,7 +92,7 @@ fn probe(
     let path = paths
         .into_iter()
         .find(|path| processes.root.is_file(Path::new(path)))?;
-    let mut command = processes.programs.command(path.as_ref());
+    let mut command = processes.command(path.as_ref()).ok()?;
     command.arg(arg).env_clear();
     let limits = Limits {
         timeout: Duration::from_secs(10),

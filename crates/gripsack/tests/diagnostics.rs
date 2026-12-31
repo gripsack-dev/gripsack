@@ -705,15 +705,15 @@ fn run(fixture: &Path) -> (String, String, Vec<Code>) {
                 locks: &locks,
                 roots: &roots,
             }),
-            // No fixture runs `self-update`, which has no diagnostic.
             clock: &MemClock::new(),
-            installation: Installation {
-                locks_at: &|_: &Path| MemLocks::new(),
-                exe: None,
-                probe: &MemSpawn::new(),
-            },
         };
-        let status = commands::status(cli, &caps, &mut out);
+        // No fixture runs `self-update`, which has no diagnostic.
+        let installation = Installation {
+            locks: &MemLocks::new(),
+            exe: None,
+            probe: &MemSpawn::new(),
+        };
+        let status = commands::status(cli, &caps, &installation, &mut out);
         let failed = out
             .reported()
             .iter()

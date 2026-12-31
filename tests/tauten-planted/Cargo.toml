@@ -6,7 +6,9 @@
 #
 # - engine/src/lib.rs: `std::fs::read` (TAU-E001), `unsafe` (TAU-E001),
 #   silently dropped `JoinHandle` (TAU-A020), panicking `extern "C"` (TAU-U003);
-# - model/src/lib.rs: calling `planted_engine` violates `allowed_deps` (TAU-M002).
+# - model/src/lib.rs: calling `planted_engine` violates `allowed_deps` (TAU-M002);
+# - engine/Cargo.toml: `itoa` is not in `external_deps` (TAU-M004), `cfg-if` is
+#   listed and denied (TAU-M005).
 [workspace]
 resolver = "3"
 members = ["kernel", "model", "engine"]

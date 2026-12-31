@@ -4,7 +4,7 @@
 `tests/tauten-planted/` is a standalone workspace with this repo's ring
 boundaries (`tauten.v2.toml`) and one planted violation of each v2.0 rule
 the `test` gate stands on (`TAU-E001` direct & transitive, `TAU-M002`,
-`TAU-A020`, `TAU-U003`). This verifies that `cargo-tauten check --json`
+`TAU-M004`, `TAU-M005`, `TAU-A020`, `TAU-U003`). This verifies that `cargo-tauten check --json`
 reports exactly those findings, each where it was planted, and exits 1. A
 checker that stopped seeing a rule, or a configuration that stopped reaching
 it, fails here instead of passing quietly on the real workspace.
@@ -31,6 +31,9 @@ EXPECTED = {
     ("TAU-E001", "planted_engine::first", "engine/src/lib.rs"),
     ("TAU-E001", "planted_model::ambient", "model/src/lib.rs"),
     ("TAU-M002", "planted_model", "model/src/lib.rs"),
+    ("TAU-M004", "planted-engine", ""),
+    ("TAU-M005", "planted-engine", ""),
+    ("TAU-M005", "planted-model", ""),
     ("TAU-U003", "planted_engine::abi_panic", "engine/src/lib.rs"),
 }
 

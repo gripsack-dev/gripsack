@@ -7,18 +7,19 @@
 //! a failure is one `grip: MESSAGE` line on stderr and no diagnostic
 //! (docs/spec/cli.md, D-0083).
 
-use super::Caps;
+use super::{Caps, Installation};
 use crate::cli::SelfUpdateArgs;
 use crate::exit;
 use crate::output::Output;
-use gripsack_engine::port::{Fs, Locks, Net, Spawn};
+use gripsack_engine::port::{Fs, LockDirs, Net, Spawn};
 use gripsack_engine::update::{self, Ports, Request, Version};
 
 /// `grip self-update`: the exit status, 1 when `--check` finds a newer
 /// release.
-pub(super) fn self_update<F: Fs, N: Net, P, S: Spawn, L: Locks>(
+pub(super) fn self_update<F: Fs, N: Net, P, S: Spawn, L, D: LockDirs>(
     args: SelfUpdateArgs,
     caps: &Caps<'_, F, N, P, S, L>,
+    installation: &Installation<'_, S, D>,
     out: &mut Output<'_>,
 ) -> u8 {
     let failed = |out: &mut Output<'_>, why: &str| {
@@ -35,7 +36,7 @@ pub(super) fn self_update<F: Fs, N: Net, P, S: Spawn, L: Locks>(
         reinstall: args.reinstall,
         version,
     };
-    match run(&request, caps) {
+    match run(&request, caps, installation) {
         Ok(answer) => {
             let line = out.result_palette().good(&answer.line);
             out.line(&format!("{line}\n"));
@@ -49,21 +50,21 @@ pub(super) fn self_update<F: Fs, N: Net, P, S: Spawn, L: Locks>(
     }
 }
 
-fn run<F: Fs, N: Net, P, S: Spawn, L: Locks>(
+fn run<F: Fs, N: Net, P, S: Spawn, L, D: LockDirs>(
     request: &Request,
     caps: &Caps<'_, F, N, P, S, L>,
+    installation: &Installation<'_, S, D>,
 ) -> Result<update::Answer, String> {
     let running = Version::parse(env!("CARGO_PKG_VERSION"))
         .ok_or("this build's version is not a release version")?;
-    let exe = caps
-        .installation
+    let exe = installation
         .exe
         .ok_or("the path of the running binary cannot be found")?;
     let ports = Ports {
         fs: caps.fs,
         net: caps.net,
-        spawn: caps.installation.probe,
+        spawn: installation.probe,
         clock: &caps.clock,
     };
-    update::self_update(&ports, caps.installation.locks_at, exe, &running, request)
+    update::self_update(&ports, installation.locks, exe, &running, request)
 }

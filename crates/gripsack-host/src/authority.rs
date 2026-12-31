@@ -9,17 +9,15 @@
 //! `main` holds an [`Authority`] and every adapter works with the narrow part
 //! it was handed.
 
-use rustix::fs::{AtFlags, Mode, OFlags};
-use rustix::io::Errno;
-use std::ffi::{OsStr, OsString};
+use rustix::fs::{Mode, OFlags};
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io;
-use std::os::fd::OwnedFd;
-use std::os::unix::ffi::OsStringExt as _;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Arc;
-use tauten::cap::{MonotonicClock, WallClock};
+use tauten::cap::{
+    DirStat, Entropy, Environment, Identity, MonotonicClock, Subprocess, WallClock, WriteDirFd,
+};
 
 /// Everything `main` was given by the system. Deliberately not `Debug`: the
 /// environment holds tokens.
@@ -27,9 +25,9 @@ use tauten::cap::{MonotonicClock, WallClock};
 pub struct Authority {
     files: Files,
     clocks: Clocks,
-    programs: Programs,
+    programs: Subprocess,
     environment: Environment,
-    superuser: bool,
+    identity: Identity,
 }
 
 impl Authority {
@@ -41,9 +39,10 @@ impl Authority {
                 monotonic: MonotonicClock::system(),
                 wall: WallClock::system(),
             },
-            programs: Programs(|program| Command::new(program)),
-            environment: Environment(std::env::vars_os().collect()),
-            superuser: rustix::process::geteuid().is_root(),
+            // Any program: a workspace names what `grip run` starts.
+            programs: Subprocess::any(),
+            environment: Environment::snapshot(),
+            identity: Identity::system(),
         })
     }
 
@@ -66,7 +65,7 @@ impl Authority {
         Processes {
             root: self.files.root.clone(),
             clock: self.clocks.monotonic,
-            programs: self.programs,
+            programs: self.programs.clone(),
         }
     }
 
@@ -75,17 +74,18 @@ impl Authority {
         &self.environment
     }
 
-    /// Whether this process runs as root.
-    pub fn superuser(&self) -> bool {
-        self.superuser
+    /// Who this process runs as.
+    pub fn identity(&self) -> Identity {
+        self.identity
     }
 }
 
 /// What the filesystem adapter holds: a directory everything it does is
-/// below.
+/// below, and random bytes for the names it makes up.
 #[derive(Debug, Clone)]
 pub struct Files {
     pub(crate) root: Root,
+    pub(crate) entropy: Entropy,
 }
 
 impl Files {
@@ -94,34 +94,18 @@ impl Files {
     #[tauten::startup]
     pub fn acquire() -> io::Result<Self> {
         Ok(Self {
-            root: Root(Arc::new(rustix::fs::open("/", HANDLE, Mode::empty())?)),
+            root: Root(WriteDirFd::open("/")?),
+            entropy: Entropy::system(),
         })
     }
 
-    /// The same, with the directory `path` as the root.
+    /// The same, with the directory `path` as the root. No part of `path`
+    /// may be a symbolic link.
     pub fn at(&self, path: &Path) -> io::Result<Self> {
-        let root = self.root.open(path, HANDLE, Mode::empty())?;
         Ok(Self {
-            root: Root(Arc::new(root.into())),
+            root: Root(self.root.0.open_dir_rel(Root::below(path)?)?),
+            entropy: self.entropy,
         })
-    }
-}
-
-/// The variables this process was started with. Deliberately not `Debug`:
-/// some are tokens.
-#[derive(Clone)]
-pub struct Environment(Arc<[(OsString, OsString)]>);
-
-impl Environment {
-    pub fn variables(&self) -> impl Iterator<Item = &(OsString, OsString)> {
-        self.0.iter()
-    }
-
-    pub fn var(&self, name: &str) -> Option<&OsStr> {
-        self.0
-            .iter()
-            .find(|(key, _)| key.as_os_str() == name)
-            .map(|(_, value)| value.as_os_str())
     }
 }
 
@@ -133,34 +117,27 @@ pub struct Clocks {
     pub wall: WallClock,
 }
 
-/// The right to name a program to start. Holding none, an adapter can
-/// supervise a command it is given and make none itself.
-#[derive(Debug, Clone, Copy)]
-pub struct Programs(fn(&OsStr) -> Command);
-
-impl Programs {
-    pub(crate) fn command(self, program: &OsStr) -> Command {
-        (self.0)(program)
-    }
-}
-
 /// What the process adapters hold.
 #[derive(Debug, Clone)]
 pub struct Processes {
     pub(crate) root: Root,
     pub(crate) clock: MonotonicClock,
-    pub(crate) programs: Programs,
+    programs: Subprocess,
 }
 
-/// A handle that looks names up; it is never listed or read itself.
-const HANDLE: OFlags = OFlags::PATH.union(OFlags::DIRECTORY).union(OFlags::CLOEXEC);
+impl Processes {
+    pub(crate) fn command(&self, program: &OsStr) -> io::Result<Command> {
+        self.programs.command(program).map_err(io::Error::other)
+    }
+}
 
 /// The root directory as a descriptor. Paths are absolute, and symbolic
-/// links in them are followed unless `flags` say otherwise.
+/// links in them are followed: the system's own files are often links.
 #[derive(Debug, Clone)]
-pub struct Root(Arc<OwnedFd>);
+pub struct Root(pub(crate) WriteDirFd);
 
 impl Root {
+    /// `path` as the capability takes it, relative to the root.
     fn below(path: &Path) -> io::Result<&Path> {
         let below = path.strip_prefix("/").map_err(|_| {
             io::Error::new(io::ErrorKind::InvalidInput, "an absolute path is needed")
@@ -172,79 +149,47 @@ impl Root {
         })
     }
 
+    /// Open `path` with `flags`, for what the capability does not offer: a
+    /// file that exists, to write it, and a descriptor that another process
+    /// is given.
     pub(crate) fn open(&self, path: &Path, flags: OFlags, mode: Mode) -> io::Result<File> {
         let flags = flags | OFlags::CLOEXEC;
-        Ok(rustix::fs::openat(&*self.0, Self::below(path)?, flags, mode)?.into())
+        Ok(rustix::fs::openat(&self.0, Self::below(path)?, flags, mode)?.into())
     }
 
-    /// The root itself, opened to be read.
-    pub(crate) fn top(&self) -> io::Result<OwnedFd> {
-        let flags = OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC;
-        Ok(rustix::fs::openat(&*self.0, ".", flags, Mode::empty())?)
-    }
-
-    /// Open a file to read it.
+    /// Open a regular file to read it.
     pub(crate) fn read(&self, path: &Path) -> io::Result<File> {
-        self.open(path, OFlags::RDONLY, Mode::empty())
+        Ok(self.0.open_file_following(Self::below(path)?)?)
     }
 
-    /// Open a directory, to be read or given a mode.
-    pub(crate) fn directory(&self, path: &Path) -> io::Result<File> {
-        self.open(path, OFlags::RDONLY | OFlags::DIRECTORY, Mode::empty())
+    pub(crate) fn directory(&self, path: &Path) -> io::Result<WriteDirFd> {
+        Ok(self.0.open_dir_following(Self::below(path)?)?)
+    }
+
+    fn stat(&self, path: &Path) -> io::Result<DirStat> {
+        Ok(self.0.stat_following(Self::below(path)?)?)
     }
 
     pub(crate) fn is_directory(&self, path: &Path) -> bool {
-        Self::below(path).is_ok_and(|below| {
-            rustix::fs::statat(&*self.0, below, AtFlags::empty())
-                .is_ok_and(|stat| rustix::fs::FileType::from_raw_mode(stat.st_mode).is_dir())
-        })
+        self.stat(path).is_ok_and(|stat| stat.is_dir)
     }
 
     pub(crate) fn is_file(&self, path: &Path) -> bool {
-        Self::below(path).is_ok_and(|below| {
-            rustix::fs::statat(&*self.0, below, AtFlags::empty())
-                .is_ok_and(|stat| rustix::fs::FileType::from_raw_mode(stat.st_mode).is_file())
-        })
+        self.stat(path).is_ok_and(|stat| stat.is_file)
     }
 
-    /// The path of what `path` names, without symbolic links. It is the
-    /// kernel's name for the object that was opened, so it is an error when
-    /// that has been removed.
+    /// The path of what `path` names, without symbolic links: an error when
+    /// that was removed or replaced meanwhile.
     pub(crate) fn resolve(&self, path: &Path) -> io::Result<PathBuf> {
-        use std::os::fd::AsRawFd as _;
-        let opened = self.open(path, OFlags::PATH, Mode::empty())?;
-        let link = format!("proc/self/fd/{}", opened.as_raw_fd());
-        let target = rustix::fs::readlinkat(&*self.0, link, Vec::new())?;
-        let target = PathBuf::from(OsString::from_vec(target.into_bytes()));
-        let named = rustix::fs::statat(&*self.0, Self::below(&target)?, AtFlags::SYMLINK_NOFOLLOW)?;
-        let held = rustix::fs::fstat(&opened)?;
-        if (named.st_dev, named.st_ino) != (held.st_dev, held.st_ino) {
-            return Err(Errno::NOENT.into());
-        }
-        Ok(target)
+        Ok(self.0.resolve(Self::below(path)?)?)
     }
 
     /// Make the directory `path` and the missing ones above it. One that
-    /// exists is left as it is.
+    /// exists is left as it is; `..` in `path` is refused.
     pub(crate) fn create_directories(&self, path: &Path, mode: Mode) -> io::Result<()> {
-        let mut made = PathBuf::new();
-        for component in Self::below(path)?.components() {
-            made.push(component);
-            if matches!(component, Component::CurDir) {
-                continue;
-            }
-            match rustix::fs::mkdirat(&*self.0, &made, mode) {
-                Ok(()) | Err(Errno::EXIST) => {}
-                // An ancestor on a read-only mount, or one this user may
-                // not write to, exists all the same.
-                Err(error) => {
-                    if !self.is_directory(&Path::new("/").join(&made)) {
-                        return Err(error.into());
-                    }
-                }
-            }
-        }
-        Ok(())
+        Ok(self
+            .0
+            .create_dir_all(Self::below(path)?, mode.as_raw_mode())?)
     }
 }
 
@@ -297,8 +242,6 @@ mod tests {
         let files = authority().files().at(&at("held")).unwrap();
         std::fs::rename(at("held"), at("moved")).unwrap();
         std::fs::create_dir(at("held")).unwrap();
-        let top = files.root.top().unwrap();
-        rustix::fs::statat(&top, "file", AtFlags::empty()).unwrap();
         assert!(files.root.is_file(Path::new("/file")));
     }
 
