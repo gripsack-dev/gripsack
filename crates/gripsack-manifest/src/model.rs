@@ -144,8 +144,8 @@ impl Manifest {
         &self.home
     }
 
-    /// A tool by name, from whichever environment declares it. Names are
-    /// unique in the file.
+    /// The first declaration of a tool by name: the default's, else that of
+    /// the first environment by name.
     pub fn tool(&self, name: &ToolName) -> Option<&Spanned<Tool>> {
         self.tools.get(name).or_else(|| {
             self.environments
@@ -154,16 +154,41 @@ impl Manifest {
         })
     }
 
-    /// Every tool of the file, in every environment, ascending by name: what
-    /// the lock holds.
-    pub fn declared(&self) -> Vec<(&ToolName, &Spanned<Tool>)> {
-        let mut all: Vec<_> = self
-            .tools
+    /// Every declaration of a tool, in every layer, ascending by name and of
+    /// one name the default's first: what the lock holds.
+    pub fn declared(&self) -> Vec<Declaration<'_>> {
+        let layers = self
+            .environments
             .iter()
-            .chain(self.environments.values().flat_map(|e| e.tools.iter()))
+            .map(|(layer, environment)| (Some(layer), &environment.tools));
+        let mut all: Vec<Declaration<'_>> = std::iter::once((None, &self.tools))
+            .chain(layers)
+            .flat_map(|(layer, tools)| {
+                tools
+                    .iter()
+                    .map(move |(name, tool)| Declaration { layer, name, tool })
+            })
             .collect();
-        all.sort_by_key(|(name, _)| *name);
+        all.sort_by_key(|declaration| (declaration.name, declaration.layer));
         all
+    }
+}
+
+/// One declaration of a tool. Two layers may give one name two declarations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Declaration<'m> {
+    /// The layer whose table has it; `None` is the default.
+    pub layer: Option<&'m EnvName>,
+    /// The name the tool is declared under.
+    pub name: &'m ToolName,
+    /// What is declared.
+    pub tool: &'m Spanned<Tool>,
+}
+
+impl Declaration<'_> {
+    /// Whether the two are one place of the file.
+    pub(crate) fn is(&self, other: &Declaration<'_>) -> bool {
+        self.layer == other.layer && self.name == other.name
     }
 }
 

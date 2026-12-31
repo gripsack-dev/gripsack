@@ -4,7 +4,7 @@
 
 use super::home::{HomeSummary, home_summary};
 use super::location;
-use super::lock::{LockSummary, lock_summary};
+use super::lock::{LockSummary, Pin, lock_summary, pins};
 use super::owner::owner;
 use super::status_json::status_json;
 use super::status_text::status_text;
@@ -28,6 +28,8 @@ pub(super) struct View {
     pub(super) overview: Option<Overview>,
     pub(super) retained: retained::StatusPaths,
     pub(super) lock: LockSummary,
+    /// The pins of that lock.
+    pub(super) pins: Vec<Pin>,
     /// None when there is no home workspace, or when a convergence has to
     /// be inspected before it can be planned.
     pub(super) home: Option<HomeSummary>,
@@ -81,6 +83,7 @@ pub(in crate::commands) fn status<F: FsRead, L: Locks>(
         .as_ref()
         .map(|found| driver::load(fs, found, &told.start, &mut Sources::new()));
     let lock = lock_summary(loaded.as_ref());
+    let pins = pins(loaded.as_ref());
     let home = match (found.as_ref(), loaded.as_ref()) {
         (Some(found), Some(loaded)) if !must_inspect(overview.as_ref(), &retained) => {
             Some(planned_home(
@@ -99,6 +102,7 @@ pub(in crate::commands) fn status<F: FsRead, L: Locks>(
         overview,
         retained,
         lock,
+        pins,
         home,
     };
     if out.json() {

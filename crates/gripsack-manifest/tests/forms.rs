@@ -8,7 +8,7 @@ mod support;
 use gripsack_manifest::diag::{Code, DeclarationCode, FileCode, LockCode, Sources};
 use gripsack_manifest::model::{Bin, LaunchArg, LaunchProgram, Source, Tool, ValueAtom};
 use gripsack_manifest::names::ToolName;
-use gripsack_manifest::spec::{SpecDigest, digest};
+use gripsack_manifest::spec::SpecDigest;
 use support::{Rng, must_read};
 
 /// The one tool `t` of a file, and its spec digest.
@@ -20,7 +20,7 @@ fn tool(defaults: &str, declaration: &str) -> (Tool, SpecDigest) {
         .unwrap()
         .value
         .clone();
-    let spec = digest(&manifest, &ToolName::new("t").unwrap(), &tool);
+    let spec = support::digest(&manifest, "t");
     (tool, spec)
 }
 

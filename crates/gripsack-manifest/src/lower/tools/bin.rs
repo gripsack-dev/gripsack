@@ -121,7 +121,7 @@ impl Commands<'_> {
                 }
             }
             Value::Table(spec_table) => {
-                if let Some(run) = launcher(l, spec_table, self.owner, &entry.key.value)
+                if let Some(run) = launcher(l, spec_table, &entry.key.value)
                     && let Some(name) = name
                     && self.admit(l, &name, key_span)
                 {

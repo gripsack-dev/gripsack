@@ -176,7 +176,7 @@ class Model(unittest.TestCase):
         self.assertEqual(issues, [])
         self.assertEqual({f"remedy:{code}" for code, reasons in found.items() if reasons}, self.pends("remedy:"))
         # What is said of the workspace, the home or a mode is no such remedy.
-        for text in ("remove the `[[tool]]` block of `fd`, then run `grip lock`", "run `chmod 700 /state/private`",
+        for text in ("remove the `[[pin]]` block of `fd`, then run `grip lock`", "run `chmod 700 /state/private`",
                      "move the object aside or remove the workspace entry", "generations are numbered under `generations/`"):
             self.assertIsNone(check_spec.by_hand(f"error[E0001]: x\n |\n = help: {text}\n"))
 

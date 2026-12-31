@@ -7,7 +7,7 @@ use super::{DEFAULT, HostFacts};
 use crate::diag::{Code, Diagnostic, LockCode, Spanned, WorkspaceCode};
 use crate::layers::{self, Bound};
 use crate::lock::{Lock, LockedTool};
-use crate::model::{Manifest, Tool};
+use crate::model::{Declaration, Manifest, Tool};
 use crate::names::{EnvName, ToolName, Version};
 use crate::spec;
 use gripsack_kernel::env_admit::{self, HostCaps, HostNeeds, Missing};
@@ -55,9 +55,9 @@ pub(super) fn no_such_environment(m: &Manifest, name: &EnvName) -> Diagnostic {
 pub(crate) fn answer<'l>(
     m: &Manifest,
     lock: &'l Lock,
-    name: &ToolName,
-    tool: &Spanned<Tool>,
+    declaration: &Declaration<'_>,
 ) -> Result<&'l LockedTool, Diagnostic> {
+    let (name, tool) = (declaration.name, declaration.tool);
     let stale = |what: &str| {
         Diagnostic::new(
             Code::Lock(LockCode::LockNotSettled),
@@ -66,12 +66,13 @@ pub(crate) fn answer<'l>(
         .at(tool.span)
         .help("run `grip lock` and commit `gripsack.lock`")
     };
-    let locked = lock.tool(name).ok_or_else(|| stale("not in the lock"))?;
-    if locked.spec == spec::digest(m, name, &tool.value) {
-        Ok(locked)
-    } else {
-        Err(stale("changed since it was locked"))
-    }
+    lock.pin(name, spec::digest(m, declaration)).ok_or_else(|| {
+        stale(if lock.tools.iter().any(|tool| tool.name == *name) {
+            "changed since it was locked"
+        } else {
+            "not in the lock"
+        })
+    })
 }
 
 /// `E0401` when the host cannot run what was locked for `name`, decided by
@@ -164,12 +165,12 @@ pub(super) fn host_check(
 /// The same on every machine, and offline: no glibc of the host enters it.
 pub(super) fn stated_glibc(
     m: &Manifest,
-    name: &ToolName,
-    tool: &Spanned<Tool>,
+    declaration: &Declaration<'_>,
     locked: &LockedTool,
 ) -> Option<Diagnostic> {
+    let (name, tool) = (declaration.name, declaration.tool);
     let needs = locked.platform.glibc?;
-    let held = layers::stated_glibc(m, name)?;
+    let held = layers::stated_glibc(m, declaration)?;
     let stated = held.version;
     let parts = |version: Version| [u64::from(version.major()), u64::from(version.minor())];
     if version::admits(&parts(stated), &parts(needs)) {

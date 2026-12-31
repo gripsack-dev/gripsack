@@ -1,9 +1,0 @@
-[tools]
-python = "conda:python@3.13"
-
-[environments.cpp.tools]
-gcc = "conda:gcc"
-
-[environments.data.tools]
-python = { conda = "python", version = "3.12", with = ["pandas"] }
-gcc = "conda:gcc@15"

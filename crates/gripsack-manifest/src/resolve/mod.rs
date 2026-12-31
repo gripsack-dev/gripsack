@@ -52,7 +52,7 @@ pub struct StorePath {
 pub struct ResolvedLauncher {
     /// The tool declaring this launcher in `bin`.
     pub owner: ToolName,
-    /// The canonical recipe from `[tool.linux-x86_64.launch]`.
+    /// The canonical recipe from `[pin.linux-x86_64.launch]`.
     pub launch: LockedLaunch,
     /// The resolved store tree (or `None` for a `path:` tool) for every tool
     /// referenced by `launch.program` and `launch.args`.
@@ -163,14 +163,15 @@ fn joined(
     let mut claims = CommandClaims::default();
     for supplied in layers::tools(m, env) {
         let (name, tool) = (supplied.key, supplied.value);
-        let locked = match answer(m, lock, name, tool) {
+        let declaration = supplied.declaration();
+        let locked = match answer(m, lock, &declaration) {
             Ok(locked) => locked,
             Err(diagnostic) => {
                 diagnostics.push(diagnostic);
                 continue;
             }
         };
-        diagnostics.extend(stated_glibc(m, name, tool, locked));
+        diagnostics.extend(stated_glibc(m, &declaration, locked));
         diagnostics.extend(host.and_then(|host| host_check(name, tool, locked, host)));
         let tree = object_of(locked);
         tool_trees.insert(name, tree);

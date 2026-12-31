@@ -48,7 +48,7 @@ extra = "url:{extra}"
 GREETING = "bonjour"
 """
     )
-    (directory / "gripsack.lock").write_text("version = 1\n" + EXTRA.block(extra) + HELLO.block(hello))
+    (directory / "gripsack.lock").write_text("version = 2\n" + EXTRA.block(extra) + HELLO.block(hello))
     return directory
 
 
@@ -112,7 +112,7 @@ extra = "url:{extra_url}"
 CPP_MODE = "active-cpp"
 """
     )
-    (home_ws / "gripsack.lock").write_text("version = 1\n" + EXTRA.block(extra_url))
+    (home_ws / "gripsack.lock").write_text("version = 2\n" + EXTRA.block(extra_url))
     assert grip("init", "--home", cwd=home_ws).returncode == 0
     assert grip("apply", "--yes", cwd=home_ws).returncode == 0
     assert run("--home", "sync", "-e", "cpp", cwd=home_ws, host=host).returncode == 0

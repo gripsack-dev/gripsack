@@ -15,24 +15,23 @@ use gripsack_manifest::home::{
 use gripsack_manifest::lock::{self, Lock};
 use gripsack_manifest::model::Manifest;
 use gripsack_manifest::names::{EnvName, Glob, RelPath, ToolName};
-use gripsack_manifest::spec;
 use support::must_read;
 
 const FILE: Leaf = Leaf::File { executable: false };
 
 fn block(m: &Manifest, name: &str, digit: char, bin: &str) -> String {
-    let tool = m.tool(&ToolName::new(name).unwrap()).unwrap();
-    let spec = spec::digest(m, &ToolName::new(name).unwrap(), &tool.value);
+    let spec = support::digest(m, name);
     let tree: String = std::iter::repeat_n(digit, 64).collect();
     format!(
         r#"
-[[tool]]
+[[pin]]
 name = "{name}"
 source = "url:https://example.org/dist/{name}"
 spec = "{spec}"
-inferred = ["strip", "bin", "abi"]
 
-[tool.linux-x86_64]
+[pin.linux-x86_64]
+inferred = ["strip", "bin", "abi"]
+trust_grade = "mirror_tofu"
 url = "https://example.org/dist/{name}"
 sha256 = "c84d384f2a25cca2a8fde5eb61b0f81f728e5f778a232211b176ea80143877bc"
 tree = "{tree}"
@@ -43,7 +42,7 @@ bin = {bin}
 }
 
 fn lock_of(blocks: &[String]) -> Lock {
-    let text = format!("version = 1\n{}", blocks.concat());
+    let text = format!("version = 2\n{}", blocks.concat());
     let mut sources = Sources::new();
     lock::read(sources.add("gripsack.lock", text.as_str()), &text)
         .unwrap_or_else(|report| panic!("{text}\n{}", support::render(&text, &report)))
@@ -507,7 +506,7 @@ fn an_external_link_names_one_path() {
         "[files]\n\"~/.local/bin/clangd\" = { symlink = \"/opt/corp/bin/clangd\" }\n\"/etc/x\" = { symlink = \"/srv/other checkout/run.sh\" }\n\"~/z\" = { symlink = \"~/src/z/run\" }\n",
     );
     let lock = {
-        let text = "version = 1\n";
+        let text = "version = 2\n";
         let mut sources = Sources::new();
         lock::read(sources.add("gripsack.lock", text), text).unwrap()
     };

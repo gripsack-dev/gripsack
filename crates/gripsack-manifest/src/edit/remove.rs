@@ -4,7 +4,7 @@
 
 use super::RemoveEdit;
 use super::emit::{format_table_header, uneditable};
-use super::references::{find_declared, find_tool_references};
+use super::references::find_tool_references;
 use super::scan::{LineInfo, Section, line_end_after_nl, line_start_of, scan_lines, scan_sections};
 use super::splice::apply_edits;
 use super::tables::{find_tools_syntax, tools_table_path};
@@ -72,10 +72,11 @@ pub fn remove_tools(
     let mut deletions: Vec<(usize, usize, String)> = Vec::new();
 
     for target in &ordered_remove {
-        let Some((env, _)) = find_declared(&old_manifest, target) else {
-            continue;
-        };
-        deletions.extend(document.deletion(env, target)?);
+        for declaration in old_manifest.declared() {
+            if declaration.name == target {
+                deletions.extend(document.deletion(declaration.layer, target)?);
+            }
+        }
     }
 
     let new_text = apply_edits(text, deletions)?;
@@ -97,7 +98,9 @@ fn named(
     let declared_list: Vec<&str> = old_manifest
         .declared()
         .into_iter()
-        .map(|(n, _)| n.as_str())
+        .map(|declaration| declaration.name.as_str())
+        .collect::<BTreeSet<&str>>()
+        .into_iter()
         .collect();
 
     let mut ordered_remove: Vec<ToolName> = Vec::new();

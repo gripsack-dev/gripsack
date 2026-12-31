@@ -196,19 +196,15 @@ pub fn host_facts_for<F: FsRead>(
     lock: &Lock,
     env: Option<&gripsack_manifest::names::EnvName>,
 ) -> HostFacts {
-    let selected: std::collections::BTreeSet<&gripsack_manifest::names::ToolName> =
-        gripsack_manifest::layers::tools(manifest, env)
-            .into_iter()
-            .map(|supplied| supplied.key)
-            .collect();
-    host_facts_filtered(
-        fs,
-        host,
-        lock.tools
-            .iter()
-            .filter(|tool| selected.contains(&tool.name)),
-        false,
-    )
+    let selected: Vec<_> = gripsack_manifest::layers::tools(manifest, env)
+        .iter()
+        .filter_map(|supplied| {
+            let declaration = supplied.declaration();
+            let spec = gripsack_manifest::spec::digest(manifest, &declaration);
+            lock.pin(declaration.name, spec)
+        })
+        .collect();
+    host_facts_filtered(fs, host, selected.into_iter(), false)
 }
 
 fn host_facts_filtered<'a, F: FsRead>(

@@ -7,7 +7,7 @@
 //! interns the keys.
 
 use crate::diag::{Span, Spanned};
-use crate::model::{EnvExpr, FileRule, Hook, Manifest, Map, Tool};
+use crate::model::{Declaration, EnvExpr, FileRule, Hook, Manifest, Map, Tool};
 use crate::names::{Destination, EnvName, HookName, ToolName, UrlPrefix, VarName, Version};
 use crate::value;
 use gripsack_kernel::layer_dag::{DagError, linearize};
@@ -249,7 +249,7 @@ pub(crate) fn before(m: &Manifest, layer: &EnvName) -> Vec<Option<EnvName>> {
     found
 }
 
-/// The tools of `env`. Names are unique in the file, so no layer replaces one.
+/// The tools of `env`: of one name, the declaration of the latest layer.
 #[tauten::pure]
 pub fn tools<'m>(
     m: &'m Manifest,
@@ -262,6 +262,17 @@ pub fn tools<'m>(
             Some((&e.tools, Some(&e.removed.tools)))
         }
     }))
+}
+
+impl<'m> Supplied<'m, ToolName, Spanned<Tool>> {
+    /// The declaration that supplies the tool.
+    pub fn declaration(&self) -> Declaration<'_> {
+        Declaration {
+            layer: self.layer.as_ref(),
+            name: self.key,
+            tool: self.value,
+        }
+    }
 }
 
 /// One variable of an environment.
@@ -419,14 +430,14 @@ pub fn environment_glibc(m: &Manifest, env: Option<&EnvName>) -> Option<Stated> 
     })
 }
 
-/// The glibc `name` is held to (#632): its own `glibc`; else the least
+/// The glibc a declaration is held to (#632): its own `glibc`; else the least
 /// glibc of the environments that contain it, `default` first and then by
 /// name, the first of equals winning; else `None`, which is the locking
-/// machine's. An environment contains a tool when the layer that declares it
-/// is one of its layers and no later one removes it. Pure: no host fact enters it, so `check` gives the
+/// machine's. An environment contains a declaration when its layer is the one
+/// that supplies the tool there. Pure: no host fact enters it, so `check` gives the
 /// same answer on every machine.
-pub fn stated_glibc(m: &Manifest, name: &ToolName) -> Option<Stated> {
-    if let Some(own) = m.tool(name)?.value.glibc {
+pub fn stated_glibc(m: &Manifest, declaration: &Declaration<'_>) -> Option<Stated> {
+    if let Some(own) = declaration.tool.value.glibc {
         return Some(Stated {
             version: own,
             bound: Bound::Tool,
@@ -435,16 +446,23 @@ pub fn stated_glibc(m: &Manifest, name: &ToolName) -> Option<Stated> {
     let environments = std::iter::once(None).chain(m.environments().keys().map(Some));
     let mut least: Option<Stated> = None;
     for env in environments {
-        if !tools(m, env).iter().any(|supplied| supplied.key == name) {
+        if !tools(m, env)
+            .iter()
+            .any(|supplied| supplied.declaration().is(declaration))
+        {
             continue;
         }
-        if let Some(glibc) = environment_glibc(m, env)
-            && least
-                .as_ref()
-                .is_none_or(|held| glibc.version < held.version)
-        {
-            least = Some(glibc);
+        if let Some(glibc) = environment_glibc(m, env) {
+            least = lesser(least, glibc);
         }
     }
     least
+}
+
+/// The lesser of two stated glibc, the first of equals.
+pub(crate) fn lesser(held: Option<Stated>, other: Stated) -> Option<Stated> {
+    match held {
+        Some(held) if held.version <= other.version => Some(held),
+        Some(_) | None => Some(other),
+    }
 }

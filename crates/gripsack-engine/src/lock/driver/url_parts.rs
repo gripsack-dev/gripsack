@@ -19,7 +19,7 @@ use gripsack_kernel::lock as plan;
 use gripsack_kernel::overlay::{self, EntryKind, OverlayClaim, OverlayError};
 use gripsack_kernel::tree::Entry;
 use gripsack_manifest::diag::{Code, DeclarationCode, Diagnostic, FetchCode};
-use gripsack_manifest::lock::{self as lockfile, Fact, LockedTool};
+use gripsack_manifest::lock::{self as lockfile, Fact, LockedTool, Trust};
 use gripsack_manifest::model;
 use gripsack_manifest::names::{HttpsUrl, RelPath};
 use std::collections::BTreeMap;
@@ -104,11 +104,13 @@ pub(super) fn pin<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         1 => "1 part".to_owned(),
         many => format!("{many} parts"),
     };
-    let line = job.declared.line("", detail, &done.bin);
+    let mut line = job.declared.line("", detail, &done.bin);
+    line.trust = Some(Trust::MirrorTofu);
     let mut inferred = vec![Fact::Strip];
     inferred.extend(tree_facts(&done.needs));
     Ok(Some((
-        job.declared.locked(String::new(), inferred, platform),
+        job.declared
+            .locked(String::new(), inferred, line.trust, platform),
         line,
     )))
 }

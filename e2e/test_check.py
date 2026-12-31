@@ -174,31 +174,33 @@ fd      = "github:sharkdp/fd@10"
 SHA = "4cf9" + "0" * 56 + "4d8e"
 LOCK = f"""\
 # gripsack.lock. Written by grip; do not edit.
-version = 1
+version = 2
 
-[[tool]]
+[[pin]]
 name = "fd"
 source = "github:sharkdp/fd@10"
 spec = "dc703b99f78ced32"
+
+[pin.linux-x86_64]
 version = "v10.2.0"
 inferred = ["asset", "strip", "bin", "abi"]
-
-[tool.linux-x86_64]
+trust_grade = "mirror_tofu"
 url = "https://github.com/sharkdp/fd/releases/download/v10.2.0/fd-v10.2.0-x86_64-unknown-linux-musl.tar.gz"
 sha256 = "{SHA}"
 tree = "{SHA}"
 strip = 1
 bin = {{ fd = "fd" }}
 
-[[tool]]
+[[pin]]
 name = "ripgrep"
 source = "github:BurntSushi/ripgrep"
 spec = "8a6000952a4fa675"
-version = "14.1.1"
-inferred = ["asset", "strip", "bin", "abi"]
 attested = true                      # a key of a later grip
 
-[tool.linux-x86_64]
+[pin.linux-x86_64]
+version = "14.1.1"
+inferred = ["asset", "strip", "bin", "abi"]
+trust_grade = "mirror_tofu"
 url = "https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz"
 sha256 = "{SHA}"
 tree = "{SHA}"
@@ -282,14 +284,14 @@ error[E0220]: the lock is not settled and `--locked` forbids completing it: `bat
 
 
 def test_a_lock_of_another_version_is_one_error(sandbox):
-    directory = locked_workspace(sandbox, lock=LOCK.replace("version = 1", "version = 2"))
+    directory = locked_workspace(sandbox, lock=LOCK.replace("version = 2", "version = 3"))
     result = grip("check", cwd=directory)
     assert result.returncode == 2
     assert result.stderr == """\
-error[E0201]: this lock needs a newer grip: it states a `version` other than 1
+error[E0201]: this lock needs a newer grip: it states a `version` above 2
  --> gripsack.lock:2:11
   |
-2 | version = 2
+2 | version = 3
   |           ^
   |
   = help: update with `grip self-update`
@@ -307,9 +309,9 @@ def test_a_broken_lock_and_a_broken_file_are_both_reported(sandbox):
     text = grip("check", cwd=directory).stderr
     assert "error[E0202]: the lock entry of `fd` has no `strip`\n --> gripsack.lock:4:1\n" in text
     assert "error[E0202]: `4cf9` is not a valid SHA-256: a SHA-256 is 64 lower-case hexadecimal digits\n" in text
-    assert "= help: remove the `[[tool]]` block of `fd`, then run `grip lock`\n" in text
+    assert "= help: remove the `[[pin]]` block of `fd`, then run `grip lock`\n" in text
 
-    not_toml = locked_workspace(sandbox, lock="version = 1\n[[tool]\n", name="not-toml")
+    not_toml = locked_workspace(sandbox, lock="version = 2\n[[pin]\n", name="not-toml")
     result = grip("check", cwd=not_toml)
     assert result.returncode == 2
     assert result.stderr.startswith("error[E0101]: ")

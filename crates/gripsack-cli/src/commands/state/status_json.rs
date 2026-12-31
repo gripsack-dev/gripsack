@@ -5,7 +5,7 @@
 use super::env_name;
 use super::home::{HomeDetails, HomeSummary, StatusDrift, StatusForeign};
 use super::kept::kept_record_json;
-use super::lock::{LockSummary, lock_action_word};
+use super::lock::{LockSummary, lock_action_word, pin_json};
 use super::status::View;
 use crate::render;
 use gripsack_engine::deploy::Phase;
@@ -19,6 +19,7 @@ pub(super) fn status_json(view: &View) -> String {
         _ => "null".to_owned(),
     };
     let lock_json = lock_json(&view.lock);
+    let pin_rows: Vec<String> = view.pins.iter().map(pin_json).collect();
     let home_json = home_json(view.home.as_ref());
     let details = view.home.as_ref().and_then(HomeSummary::details);
     let drifted_rows = rows(details, |d: &HomeDetails| {
@@ -48,7 +49,8 @@ pub(super) fn status_json(view: &View) -> String {
         .map(|(path, detail)| retained_json(path, detail))
         .collect();
     format!(
-        "{{\"format\":1,\"generation\":{gen_num},\"environment\":{gen_env},\"made\":{made},\"pending\":{pending},\"lock\":{lock_json},\"home\":{home_json},\"drifted\":[{}],\"foreign\":[{}],\"best_effort\":[{}],\"kept\":[{}],\"retained\":[{}]}}",
+        "{{\"format\":1,\"generation\":{gen_num},\"environment\":{gen_env},\"made\":{made},\"pending\":{pending},\"lock\":{lock_json},\"pins\":[{}],\"home\":{home_json},\"drifted\":[{}],\"foreign\":[{}],\"best_effort\":[{}],\"kept\":[{}],\"retained\":[{}]}}",
+        pin_rows.join(","),
         drifted_rows.join(","),
         foreign_rows.join(","),
         best_effort_rows.join(","),

@@ -9,12 +9,7 @@ use crate::names::ToolName;
 use crate::syntax::{Node, Table, Value};
 
 /// `{ run = [PROGRAM, ARG, …] }` for one launcher command (`#611`).
-pub(super) fn launcher(
-    l: &mut Lower,
-    mut table: Table,
-    owner: &str,
-    cmd: &str,
-) -> Option<LaunchSpec> {
+pub(super) fn launcher(l: &mut Lower, mut table: Table, cmd: &str) -> Option<LaunchSpec> {
     let span = table.span;
     let mark = l.mark();
     let run_entry = table.take("run");
@@ -54,10 +49,10 @@ pub(super) fn launcher(
         );
         return None;
     };
-    let program = launcher_program(l, first, owner, cmd);
+    let program = launcher_program(l, first, cmd);
     let mut args = Vec::new();
     for item in iter {
-        if let Some(arg) = launcher_arg(l, item, owner, cmd) {
+        if let Some(arg) = launcher_arg(l, item, cmd) {
             args.push(arg);
         }
     }
@@ -72,7 +67,7 @@ pub(super) fn launcher(
 }
 
 /// `PROGRAM` word: `{ path = REL [, tool = NAME] }`.
-fn launcher_program(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<LaunchProgram> {
+fn launcher_program(l: &mut Lower, node: Node, cmd: &str) -> Option<LaunchProgram> {
     let Value::Table(mut table) = node.value else {
         l.wrong_type(
             &node,
@@ -106,7 +101,7 @@ fn launcher_program(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option
             None
         }
     };
-    let tool = tool_entry.and_then(|entry| launcher_tool_ref(l, entry.value, owner));
+    let tool = tool_entry.and_then(|entry| launcher_tool_ref(l, entry.value));
     if l.clean_since(mark) {
         Some(LaunchProgram { tool, path: path? })
     } else {
@@ -116,7 +111,7 @@ fn launcher_program(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option
 
 /// `ARG` word: literal string, `{ path = REL [, tool = NAME] [, prefix = STRING] }`,
 /// or `{ home = REL [, prefix = STRING] }`.
-fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<LaunchArg> {
+fn launcher_arg(l: &mut Lower, node: Node, cmd: &str) -> Option<LaunchArg> {
     match node.value {
         Value::String(text) => {
             if text.contains('\0') {
@@ -193,8 +188,7 @@ fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<Lau
                     let path = l
                         .string(path_entry.value, "`path`")
                         .and_then(|text| value::relative(l, &text, "argument path"));
-                    let tool =
-                        tool_entry.and_then(|entry| launcher_tool_ref(l, entry.value, owner));
+                    let tool = tool_entry.and_then(|entry| launcher_tool_ref(l, entry.value));
                     if l.clean_since(mark) {
                         Some(LaunchArg {
                             prefix,
@@ -234,16 +228,13 @@ fn launcher_arg(l: &mut Lower, node: Node, owner: &str, cmd: &str) -> Option<Lau
     }
 }
 
-fn launcher_tool_ref(l: &mut Lower, node: Node, owner: &str) -> Option<ToolName> {
+fn launcher_tool_ref(l: &mut Lower, node: Node) -> Option<ToolName> {
     let text = l.string(node, "`tool`")?;
     match ToolName::new(&text.value) {
         Ok(name) => {
             let spanned = Spanned::new(name.clone(), text.span);
             l.references.push(spanned.clone());
-            l.launcher_refs
-                .entry(owner.to_owned())
-                .or_default()
-                .push(spanned);
+            l.launching.push(spanned);
             Some(name)
         }
         Err(why) => {

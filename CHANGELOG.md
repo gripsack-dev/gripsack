@@ -6,6 +6,10 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **Two versions of one tool in one lock** (#943, D-0130): two environments may declare one tool name for two versions or sources, and each declaration has its own pin. Where layers meet, the later one's tool is used. `E0120` is gone.
+- **`gripsack.lock` is of version 2** (#943). A lock of version 1 still works as it is, with `--locked` too; `grip check` says so (`W0225`) and `grip lock` rewrites it without moving a pin. A 1.x `grip` refuses the new file with `E0201`: update every machine that shares the lock first.
+- **Every pin has a trust grade** (#943): `attested` when the publisher's `ASSET.sha256` agrees, `upstream_digest` when the service that serves the file states its digest, `mirror_tofu` when only the first download does. `grip update --check --json` and `grip status` show them. A checksum file that disagrees refuses the download (`E0301`).
+- **A tool of another environment need not run on this machine to be locked** (#516): `E0223` is for the environment in use.
 - **An environment can extend one that extends** (#941, D-0128): `extends` takes any graph without a cycle. A layer comes after all it extends, once. Files with one level keep their order. `E0127` now names an environment that extends itself, a name listed twice, or a cycle, with its path.
 - **A layer can remove** (#941): `KEY = { remove = true }` in `tools`, `env`, `files`, `hooks` or `mirrors` of an environment takes away what the layers before it gave. In `files` the destination goes with all below it. A later layer can give the key again. A removal of nothing is `E0135`.
 - **A variable can extend the caller's** (#942, D-0129): `{ prepend = […], append = […] }` in `[env]` puts members around the value the variable has outside, layer over layer; `{ unset = true }` takes it away. `PATH` may be extended too, behind the environment's commands; only replacing it is `E0123`.

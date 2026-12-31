@@ -34,8 +34,10 @@ pub(crate) struct Lower {
     /// Every `tool = "NAME"` of the file.
     references: Vec<Spanned<ToolName>>,
     /// Every `tool = "NAME"` referenced by a launcher inside a tool (`#611`),
-    /// keyed by the declaring tool's name for per-environment scope checks.
-    launcher_refs: BTreeMap<String, Vec<Spanned<ToolName>>>,
+    /// by the span of the declaring tool, for per-environment scope checks.
+    launcher_refs: BTreeMap<Span, Vec<Spanned<ToolName>>>,
+    /// Those of the tool being read.
+    launching: Vec<Spanned<ToolName>>,
     /// Where the destination of each `[files]` entry is written, by the span
     /// of the entry's value.
     destinations: BTreeMap<Span, Span>,
@@ -179,6 +181,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
         declared: BTreeMap::new(),
         references: Vec::new(),
         launcher_refs: BTreeMap::new(),
+        launching: Vec::new(),
         destinations: BTreeMap::new(),
     };
     let l = &mut lower;
@@ -196,7 +199,7 @@ pub(crate) fn manifest(mut root: Table) -> Result<Manifest, Vec<Diagnostic>> {
     let tools = match root.take("tools").and_then(|e| l.table(e.value, "`tools`")) {
         Some(table) => {
             let table = removals::refuse(l, table, "`[tools]`");
-            tools::lower(l, table, "`[tools]`")
+            tools::lower(l, table)
         }
         None => Map::new(),
     };

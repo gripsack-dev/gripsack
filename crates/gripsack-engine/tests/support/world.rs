@@ -20,6 +20,7 @@ use gripsack_engine::store::Sha256;
 use gripsack_engine::workspace::{Kind, Workspace};
 use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::diag::{Code, Report, Sources};
+use gripsack_manifest::names::EnvName;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -87,6 +88,8 @@ pub struct World {
     /// What starts the Conda helper.
     pub helper: MemSpawn,
     pub mirrors: Vec<Rule>,
+    /// The environment in use; `None` is the default.
+    pub environment: Option<EnvName>,
 }
 
 impl World {
@@ -96,6 +99,7 @@ impl World {
             spawn: MemSpawn::new(),
             helper: MemSpawn::new(),
             mirrors: Vec::new(),
+            environment: None,
         };
         world.manifest(manifest);
         world
@@ -159,6 +163,7 @@ impl World {
             host,
             network: &NetSettings::default(),
             state: &state,
+            environment: self.environment.as_ref(),
             downloads: DownloadPolicy {
                 mirrors: &self.mirrors,
                 limits: FetchLimits::default(),

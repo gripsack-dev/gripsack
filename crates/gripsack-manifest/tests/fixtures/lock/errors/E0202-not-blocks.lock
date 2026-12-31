@@ -1,2 +1,2 @@
-version = 1
-tool = [{ name = "scripts", source = "path:tools/scripts", spec = "0123456789abcdef", linux-x86_64 = { bin = {} } }]
+version = 2
+pin = [{ name = "scripts", source = "path:tools/scripts", spec = "0123456789abcdef", linux-x86_64 = { bin = {} } }]

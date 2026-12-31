@@ -232,7 +232,7 @@ fn listing(leaves: &[&str]) -> WorkspaceListing {
 }
 
 fn empty_lock() -> Lock {
-    let text = "version = 1\n";
+    let text = "version = 2\n";
     let mut sources = Sources::new();
     lock::read(sources.add("gripsack.lock", text), text).unwrap()
 }
@@ -521,13 +521,63 @@ x = "github:a/x"
 "#;
 
 fn held(m: &gripsack_manifest::model::Manifest, tool: &str) -> Option<(String, String)> {
-    let stated = layers::stated_glibc(m, &gripsack_manifest::names::ToolName::new(tool).unwrap())?;
+    let declared = m.declared();
+    let declaration = declared
+        .iter()
+        .find(|declaration| declaration.name.as_str() == tool)?;
+    let stated = layers::stated_glibc(m, declaration)?;
     let bound = match stated.bound {
         layers::Bound::Tool => "tool".to_owned(),
         layers::Bound::Defaults(_) => "defaults".to_owned(),
         layers::Bound::Environment(env, _) => env.to_string(),
     };
     Some((stated.version.to_string(), bound))
+}
+
+// claim: MACH-12
+// claim: MACH-21
+#[test]
+fn a_replaced_declaration_is_held_to_the_environments_that_use_it() {
+    let m = must_read(
+        r#"
+[tools]
+jq = "github:jqlang/jq@1.6"
+
+[environments.old]
+glibc = "2.17"
+[environments.old.tools]
+jq = "github:jqlang/jq@1.5"
+
+[environments.new]
+glibc = "2.35"
+"#,
+    );
+    let held: Vec<(Option<String>, Option<String>)> = m
+        .declared()
+        .iter()
+        .map(|declaration| {
+            (
+                declaration.layer.map(ToString::to_string),
+                layers::stated_glibc(&m, declaration).map(|stated| stated.version.to_string()),
+            )
+        })
+        .collect();
+    // `old` replaces the default's `jq`, so its glibc does not hold that one.
+    assert_eq!(
+        held,
+        [
+            (None, Some("2.35".to_owned())),
+            (Some("old".to_owned()), Some("2.17".to_owned())),
+        ]
+    );
+    let version = |name: Option<&str>| {
+        let tools = layers::tools(&m, name.map(env).as_ref());
+        assert_eq!(tools.len(), 1);
+        tools[0].value.value.version.clone().unwrap().to_string()
+    };
+    assert_eq!(version(None), "1.6");
+    assert_eq!(version(Some("new")), "1.6");
+    assert_eq!(version(Some("old")), "1.5");
 }
 
 // claim: MACH-12

@@ -3,14 +3,14 @@
 //! `add_tools`: new and re-pinned entries of one `tools` table.
 
 use super::emit::{format_key, format_table_header, toml_string, uneditable};
-use super::references::find_declared;
 use super::repin::build_repin_edit;
 use super::scan::{LineInfo, Section, detect_newline, scan_lines, scan_sections};
 use super::splice::{apply_edits, build_insert_edit};
 use super::tables::{check_table_entries_editable, find_tools_syntax, tools_table_path};
 use super::verify::verify_add_model;
 use super::{AddEdit, ParsedSpec, SPEC_HELP};
-use crate::diag::{Code, CommandCode, Diagnostic, FileCode, FileId, Report, Span};
+use crate::diag::{Code, CommandCode, Diagnostic, FileCode, FileId, Report};
+use crate::model::Declaration;
 use crate::model::Manifest;
 use crate::names::{EnvName, ToolName};
 use crate::syntax::{self, Table};
@@ -144,19 +144,20 @@ fn sort_specs<'a>(
     let mut to_insert: Vec<&ParsedSpec> = Vec::new();
     let mut to_repin: Vec<&ParsedSpec> = Vec::new();
     for spec in specs {
-        if let Some((existing_env, existing_tool)) = find_declared(old_manifest, &spec.name) {
-            if existing_env == env && existing_tool.value.source == spec.tool.source {
-                to_repin.push(spec);
-            } else {
-                conflicts.push(already_declared(
-                    spec,
-                    env,
-                    existing_env,
-                    existing_tool.span,
-                ));
-            }
-        } else {
-            to_insert.push(spec);
+        let declared: Vec<Declaration<'_>> = old_manifest
+            .declared()
+            .into_iter()
+            .filter(|declaration| *declaration.name == spec.name)
+            .collect();
+        // Another layer may declare the name for another source; the same
+        // source twice says nothing.
+        match declared.iter().find(|held| held.layer == env) {
+            Some(held) if held.tool.value.source == spec.tool.source => to_repin.push(spec),
+            Some(held) => conflicts.push(already_declared(spec, env, held)),
+            None => match declared.iter().find(|held| held.tool.value == spec.tool) {
+                Some(held) => conflicts.push(already_declared(spec, env, held)),
+                None => to_insert.push(spec),
+            },
         }
     }
     if let Some(report) = Report::in_order(conflicts) {
@@ -168,13 +169,14 @@ fn sort_specs<'a>(
     })
 }
 
-/// `E0703`: `spec` names a tool declared elsewhere, or with another source.
+/// `E0703`: the table has the name for another source, or another layer has
+/// the same tool.
 fn already_declared(
     spec: &ParsedSpec,
     env: Option<&EnvName>,
-    existing_env: Option<&EnvName>,
-    span: Span,
+    held: &Declaration<'_>,
 ) -> Diagnostic {
+    let (existing_env, span) = (held.layer, held.tool.span);
     let place = match existing_env {
         None => "`[tools]`".to_owned(),
         Some(other) => format!("`[environments.{other}.tools]`"),

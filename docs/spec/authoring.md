@@ -105,8 +105,8 @@ A crash between the two renames leaves the new `gripsack.toml` with the previous
 ## Errors
 
 - `E0702` (`InvalidToolSpec`): malformed SPEC, `--name` given with multiple SPECs, `url:` without `--name`, or derived name not a valid `ToolName`.
-- `E0703` (`AlreadyDeclared`): tool name already declared in another environment or with a different source, or repeated in one `grip add` invocation.
-- `E0704` (`UnknownToolToRemove`): `grip remove` names a tool `gripsack.toml` does not declare, with did-you-mean help.
+- `E0703` (`AlreadyDeclared`): tool name already declared in the target table with a different source, declared alike in another layer (it needs no second declaration, or `extends`), or repeated in one `grip add` invocation. Another layer that declares the name for another version or source is no obstacle.
+- `E0704` (`UnknownToolToRemove`): `grip remove` names a tool `gripsack.toml` does not declare, with did-you-mean help. A name several layers declare is removed from all of them.
 - `E0705` (`ToolStillReferenced`): `grip remove` names a tool still referenced by `[files]`, `[env]`, `[hooks]` (`env`, `inputs`, or `#!/usr/bin/env NAME`), or a remaining tool's launcher.
 - `E0706` (`UneditableTable`): target table is written as an inline table, dotted key, duplicate header, or other form `grip` does not edit; help shows the exact line to write by hand.
 - `E0707` (`AdoptRefused`): `grip adopt` refuses a path outside `~`, missing, symlink/directory/special file, private (`0600`/`0700`) without `--copy`, or a `block`/command/`{ tool }`/external-link destination; help states what to write or run instead.

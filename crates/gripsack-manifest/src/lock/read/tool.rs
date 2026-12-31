@@ -1,12 +1,13 @@
 //! Spec: docs/spec/lock.md
 //!
-//! One `[[tool]]` block: its name, its source and what the source needs.
+//! One `[[pin]]` block: its name, its source and what the source needs.
 
 use super::block::Block;
 use super::platform::{FACTS, parts_source, platform};
-use super::{REWRITE, Reader};
+use super::{Format, REWRITE, Reader};
 use crate::diag::{Code, Diagnostic, LockCode, Spanned};
-use crate::lock::model::{Fact, LockedTool, PLATFORM, RawBlock};
+use crate::lock::model::{Fact, LockedTool, PLATFORM, RawBlock, Trust};
+use crate::lock::raw;
 use crate::lower::git_ref;
 use crate::model::{Map, Source};
 use crate::names::{
@@ -14,7 +15,7 @@ use crate::names::{
     VersionKind, VersionReq,
 };
 use crate::spec::SpecDigest;
-use crate::syntax::{Node, Value};
+use crate::syntax::{Node, Table, Value};
 
 /// `LOCATION[@VERSION]`.
 pub(super) fn at(rest: &str) -> (&str, Option<&str>) {
@@ -66,15 +67,22 @@ fn source(text: &str) -> Result<(Source, Option<VersionReq>), Invalid> {
     Ok((source, requirement))
 }
 
-/// One `[[tool]]` block, or nothing when a diagnostic was reported.
-pub(super) fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spanned<LockedTool>> {
+/// One block of a file of `format`, or nothing when a diagnostic was
+/// reported. A block of version 1 keeps no `raw`: it is written as version 2.
+pub(super) fn tool(
+    reader: &mut Reader,
+    format: Format,
+    node: Node,
+    raw: RawBlock,
+) -> Option<Spanned<LockedTool>> {
+    let array = format.array();
     let span = node.span;
     let Value::Table(mut table) = node.value else {
         reader.report(
             Diagnostic::new(
                 Code::Lock(LockCode::IncompleteLockEntry),
                 format!(
-                    "an entry of `tool` must be a table, found {}",
+                    "an entry of `{array}` must be a table, found {}",
                     node.value.kind()
                 ),
             )
@@ -87,7 +95,7 @@ pub(super) fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spa
         reader.report(
             Diagnostic::new(
                 Code::Lock(LockCode::IncompleteLockEntry),
-                "a `[[tool]]` block has no `name`",
+                format!("a `[[{array}]]` block has no `name`"),
             )
             .at(span)
             .help("remove the block, then run `grip lock`"),
@@ -96,6 +104,7 @@ pub(super) fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spa
     }
     let mut block = Block {
         reader,
+        format,
         name: String::from("?"),
         span,
     };
@@ -111,19 +120,6 @@ pub(super) fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spa
     let spec = block.checked(spec, "spec digest", SpecDigest::new);
     let (mut source, requirement) = declared?;
 
-    let pinned = match &source {
-        Source::Git { .. } => block.required(&mut table, "rev"),
-        Source::Github { .. } | Source::Conda { .. } => block.required(&mut table, "version"),
-        Source::Url(_) | Source::UrlParts(_) | Source::Path(_) => {
-            let mark = block.reader.out.len();
-            let stated = block.string(&mut table, "version");
-            if block.reader.out.len() == mark {
-                Some(stated.unwrap_or(Spanned::new(String::new(), span)))
-            } else {
-                None
-            }
-        }
-    };
     let another_github = host.is_some();
     match (&mut source, host) {
         (Source::Github { host: place, .. }, host) => *place = host,
@@ -153,7 +149,6 @@ pub(super) fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spa
         }
     }
 
-    let inferred = block.strings(&mut table, "inferred").unwrap_or_default();
     let channels: Vec<Channel> = block
         .strings(&mut table, "channels")
         .unwrap_or_default()
@@ -162,10 +157,33 @@ pub(super) fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spa
         .collect();
 
     if !table.contains(PLATFORM) {
-        block.missing(&format!("[tool.{PLATFORM}]"));
+        block.missing(&format!("[{array}.{PLATFORM}]"));
         return None;
     }
-    let facts = block.table(&mut table, PLATFORM)?;
+    let mut facts = block.table(&mut table, PLATFORM)?;
+    // What was found for the platform is in its table since version 2.
+    let found = match format {
+        Format::One => &mut table,
+        Format::Two => &mut facts,
+    };
+    let pinned = match &source {
+        Source::Git { .. } => block.required(found, "rev"),
+        Source::Github { .. } | Source::Conda { .. } => block.required(found, "version"),
+        Source::Url(_) | Source::UrlParts(_) | Source::Path(_) => {
+            let mark = block.reader.out.len();
+            let stated = block.string(found, "version");
+            if block.reader.out.len() == mark {
+                Some(stated.unwrap_or(Spanned::new(String::new(), span)))
+            } else {
+                None
+            }
+        }
+    };
+    let inferred = block.strings(found, "inferred").unwrap_or_default();
+    let trust = match format {
+        Format::One => Trust::unrecorded(&source),
+        Format::Two => trust(&mut block, found, &source),
+    };
     let present: Vec<&str> = FACTS
         .into_iter()
         .filter(|key| facts.contains(key))
@@ -237,10 +255,26 @@ pub(super) fn tool(reader: &mut Reader, node: Node, raw: RawBlock) -> Option<Spa
             spec: spec?,
             version: pinned?.value,
             inferred: known,
+            trust,
             channels,
             platform,
-            raw: Some(raw),
+            siblings: raw::siblings(raw.as_str(), PLATFORM),
+            raw: (format == Format::Two).then_some(raw),
         },
         span,
     ))
+}
+
+/// `trust_grade`: every pin with a download, a commit or a solve has one.
+fn trust(block: &mut Block, found: &mut Table, source: &Source) -> Option<Trust> {
+    Trust::unrecorded(source)?;
+    let written = block.required(found, "trust_grade");
+    block.checked(written, "trust grade", |text| {
+        Trust::ALL
+            .into_iter()
+            .find(|grade| grade.as_str() == text)
+            .ok_or(Invalid(
+                "a trust grade is `attested`, `upstream_digest` or `mirror_tofu`",
+            ))
+    })
 }

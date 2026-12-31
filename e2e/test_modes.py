@@ -69,7 +69,7 @@ def test_another_user_reads_links_only():
         project.mkdir(parents=True)
         url = host.serve(HELLO)
         (project / "gripsack.toml").write_text(f'[tools]\nhello = "url:{url}"\n')
-        (project / "gripsack.lock").write_text("version = 1\n" + HELLO.block(url))
+        (project / "gripsack.lock").write_text("version = 2\n" + HELLO.block(url))
         for path in (home, project, project / "gripsack.toml", project / "gripsack.lock"):
             owned(path)
         variables = environment(host, {"HOME": str(home)})
@@ -106,7 +106,7 @@ def test_another_user_reads_links_only():
         dots = home / "dots"
         files = {
             "gripsack.toml": MANIFEST.format(url=url),
-            "gripsack.lock": "version = 1\n" + HELLO.block(url),
+            "gripsack.lock": "version = 2\n" + HELLO.block(url),
             "home/.bashrc": "alias ll='ls -l'\n",
             "home/.gitconfig": "[user]\n",
             "home/.config/app.toml": "a = 1\n",

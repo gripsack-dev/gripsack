@@ -13,7 +13,7 @@ use crate::store::{Area, StoreError, object};
 use crate::workspace;
 use gripsack_kernel::version;
 use gripsack_manifest::diag::{Code, Diagnostic, LockCode};
-use gripsack_manifest::layers;
+use gripsack_manifest::lock as lockfile;
 
 fn parts(version: (u32, u32)) -> [u64; 2] {
     [u64::from(version.0), u64::from(version.1)]
@@ -101,8 +101,30 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
     /// that locks (`E0223`, `E0224`).
     pub(super) fn runnable(&self, needs: &Needs) -> Result<(), Diagnostic> {
         let host = self.caps.host;
-        let stated = layers::stated_glibc(self.declared.manifest, self.declared.name)
+        let declared = &self.declared;
+        let stated = lockfile::stated_glibc(declared.manifest, declared.name, declared.spec)
             .map(|glibc| glibc.version);
+        if let Some(stated) = &stated
+            && !version::admits(&parts((stated.major(), stated.minor())), &needs.glibc)
+        {
+            return Err(self
+                .refuse(
+                    Code::Lock(LockCode::GlibcTooNew),
+                    format!(
+                        "its programs need glibc {}, and the file states glibc {stated}",
+                        dotted(&needs.glibc)
+                    ),
+                )
+                .help(format!(
+                    "name an asset built for glibc {stated} or older, or a static one, with `asset = \"…\"`; or raise the stated `glibc`"
+                )));
+        }
+        // A tool only another environment has may be for another machine:
+        // `resolve` compares what is recorded with the machine that uses it
+        // (`E0401`).
+        if !declared.in_use {
+            return Ok(());
+        }
         let cannot = |why: String| {
             self.refuse(
                 Code::Lock(LockCode::AssetCannotRun),
@@ -116,22 +138,7 @@ impl<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks> Job<'_, F, N, S, P, L> {
             )));
         }
         match (stated, host.glibc()) {
-            (Some(stated), _) => {
-                let target = parts((stated.major(), stated.minor()));
-                if !version::admits(&target, &needs.glibc) {
-                    return Err(self
-                        .refuse(
-                            Code::Lock(LockCode::GlibcTooNew),
-                            format!(
-                                "its programs need glibc {}, and the file states glibc {stated}",
-                                dotted(&needs.glibc)
-                            ),
-                        )
-                        .help(format!(
-                            "name an asset built for glibc {stated} or older, or a static one, with `asset = \"…\"`; or raise the stated `glibc`"
-                        )));
-                }
-            }
+            (Some(_), _) => {}
             (None, Some(found)) => {
                 if !version::admits(&parts(found), &needs.glibc) {
                     return Err(cannot(format!(

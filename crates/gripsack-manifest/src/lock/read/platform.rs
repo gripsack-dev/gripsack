@@ -1,6 +1,6 @@
 //! Spec: docs/spec/lock.md
 //!
-//! `[tool.linux-x86_64]`: the facts of a block.
+//! `[pin.linux-x86_64]`: the facts of a block.
 
 use super::block::Block;
 use super::launch::launchers;
@@ -143,7 +143,7 @@ pub(super) fn packages(block: &mut Block, table: &mut Table) -> Vec<Package> {
     packages
 }
 
-/// `[[tool.linux-x86_64.part]]`: `path`, `url`, `sha256`, `strip`, in
+/// `[[pin.linux-x86_64.part]]`: `path`, `url`, `sha256`, `strip`, in
 /// ascending order of path whatever order they were written in.
 pub(super) fn parts(block: &mut Block, table: &mut Table) -> Vec<Part> {
     let Some(node) = table.take("part").map(|entry| entry.value) else {

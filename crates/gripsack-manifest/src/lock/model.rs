@@ -11,17 +11,19 @@ use crate::names::{
 use crate::spec::SpecDigest;
 use std::collections::BTreeMap;
 
-/// The one platform of 1.0. Another platform adds a sibling table.
+/// The platform this `grip` locks for. A pin's other platforms are its
+/// [`Sibling`]s.
 pub const PLATFORM: &str = "linux-x86_64";
 
-/// Refined `gripsack.lock` schema version (`#856`): only version `1` is valid.
-#[tauten::refined(value == 1)]
+/// Refined `gripsack.lock` schema version (`#856`): only version `2` is
+/// written. Version 1 is read (`read::Format`).
+#[tauten::refined(value == 2)]
 pub struct LockFormatVersion(u32);
 
-/// The only lock schema version spoken.
-pub const FORMAT_VERSION: LockFormatVersion = LockFormatVersion::lit::<1>();
+/// The lock schema version written.
+pub const FORMAT_VERSION: LockFormatVersion = LockFormatVersion::lit::<2>();
 
-/// A piece of the file as it was written: a `[[tool]]` block with its
+/// A piece of the file as it was written: a `[[pin]]` block with its
 /// tables, an unknown top-level table, or an unknown top-level key. Only
 /// [`read`](super::read) makes one, so it is always text that parsed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,18 +39,22 @@ impl RawBlock {
 /// A whole `gripsack.lock`.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Lock {
-    /// Sorted by name; a name occurs once.
+    /// Sorted by name and spec; the two together occur once.
     pub tools: Vec<LockedTool>,
     /// Top-level keys this version does not know, as written.
     pub keys: Vec<RawBlock>,
     /// Top-level tables this version does not know, as written.
     pub foreign: Vec<RawBlock>,
+    /// The file is of version 1: whoever writes it writes version 2.
+    pub outdated: bool,
 }
 
 impl Lock {
-    /// The block of the tool called `name`, if the lock has one.
-    pub fn tool(&self, name: &ToolName) -> Option<&LockedTool> {
-        self.tools.iter().find(|tool| &tool.name == name)
+    /// The pin that answers for `name` declared with `spec`, if the lock has it.
+    pub fn pin(&self, name: &ToolName, spec: SpecDigest) -> Option<&LockedTool> {
+        self.tools
+            .iter()
+            .find(|tool| tool.name == *name && tool.spec == spec)
     }
 }
 
@@ -81,7 +87,53 @@ impl Fact {
     }
 }
 
-/// One `[[tool]]` block.
+/// Who vouches for the bytes of a pin besides whoever locked it (#943).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Trust {
+    /// The publisher's own checksum for the file.
+    Attested,
+    /// A digest the upstream service gives with the file: the release API's,
+    /// the channel index's, or the commit itself.
+    UpstreamDigest,
+    /// Nobody: the bytes are those that were served when it was locked.
+    MirrorTofu,
+}
+
+impl Trust {
+    /// Every grade, the strongest first.
+    pub const ALL: [Trust; 3] = [Trust::Attested, Trust::UpstreamDigest, Trust::MirrorTofu];
+
+    /// The word of `trust_grade`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Trust::Attested => "attested",
+            Trust::UpstreamDigest => "upstream_digest",
+            Trust::MirrorTofu => "mirror_tofu",
+        }
+    }
+
+    /// The most that can be said of a pin of version 1, which records no
+    /// grade: a commit and a channel's index always gave a digest, and a
+    /// download may have had none. None for a tool without a download.
+    pub(crate) fn unrecorded(source: &Source) -> Option<Self> {
+        match source {
+            Source::Conda { .. } | Source::Git { .. } => Some(Trust::UpstreamDigest),
+            Source::Github { .. } | Source::Url(_) | Source::UrlParts(_) => Some(Trust::MirrorTofu),
+            Source::Path(_) => None,
+        }
+    }
+}
+
+/// What a pin says of another platform, as written: every table below
+/// `[pin.PLATFORM]`. This `grip` does not read it and never drops it from a
+/// pin that stays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Sibling {
+    pub platform: String,
+    pub raw: RawBlock,
+}
+
+/// One `[[pin]]` block: a tool's name with the spec digest of a declaration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockedTool {
     /// The name the tool is declared under; it joins the block to the declaration.
@@ -97,10 +149,14 @@ pub struct LockedTool {
     pub version: String,
     /// The facts that were worked out when the tool was locked and not written by the user.
     pub inferred: Vec<Fact>,
+    /// Who vouches for the bytes; none for a `path:` tool, which pins none.
+    pub trust: Option<Trust>,
     /// The channels of a `conda:` tool.
     pub channels: Vec<Channel>,
-    /// What was locked for `linux-x86_64`, the one platform of 1.0.
+    /// What was locked for `linux-x86_64`.
     pub platform: Platform,
+    /// What another `grip` locked for other platforms.
+    pub siblings: Vec<Sibling>,
     /// The block as it was read. While it is `Some`, [`write`](super::write)
     /// writes these bytes and not the fields, so a tool that was not resolved
     /// again keeps what a newer `grip` wrote into it (`LOCK-7`, `LOCK-8`).
@@ -108,7 +164,7 @@ pub struct LockedTool {
     pub raw: Option<RawBlock>,
 }
 
-/// `[tool.linux-x86_64]`: the facts of one platform.
+/// `[pin.linux-x86_64]`: the facts of one platform.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Platform {
     /// Upstream's URL of the download, never a mirror's.
@@ -124,7 +180,7 @@ pub struct Platform {
     pub strip: Option<u32>,
     /// Each command and the path of its program inside the tree.
     pub bin: BTreeMap<CommandName, RelPath>,
-    /// Command launchers (`[tool.linux-x86_64.launch]`, `#611`), sorted by
+    /// Command launchers (`[pin.linux-x86_64.launch]`, `#611`), sorted by
     /// command name. Every tool-relative word carries its concrete tool name,
     /// and empty prefixes are omitted.
     pub launch: BTreeMap<CommandName, LockedLaunch>,
@@ -139,7 +195,7 @@ pub struct Platform {
     pub parts: Vec<Part>,
 }
 
-/// One canonical launcher recipe in `[tool.linux-x86_64.launch]` (`#611`).
+/// One canonical launcher recipe in `[pin.linux-x86_64.launch]` (`#611`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockedLaunch {
     /// Executable program word, with `tool` always explicit.

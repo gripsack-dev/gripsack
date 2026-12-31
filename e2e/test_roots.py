@@ -46,7 +46,7 @@ def test_dead_supervisor_live_child(sandbox, host):
     project.mkdir()
     url = host.serve(DAEMON)
     (project / "gripsack.toml").write_text(f'[tools]\ndaemon = "url:{url}"\n')
-    (project / "gripsack.lock").write_text("version = 1\n" + DAEMON.block(url))
+    (project / "gripsack.lock").write_text("version = 2\n" + DAEMON.block(url))
     roots = sandbox / ".local/share/gripsack/roots/processes"
 
     # `grip run` became the tool, the tool started a child and exited: the

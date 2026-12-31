@@ -233,7 +233,7 @@ pub fn quoted(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gripsack_manifest::diag::{Code, DeclarationCode, FileCode, LockCode, WorkspaceCode};
+    use gripsack_manifest::diag::{Code, DeclarationCode, FileCode, LockCode, Span, WorkspaceCode};
 
     fn report(text: &str) -> (Vec<Diagnostic>, Sources) {
         let mut sources = Sources::new();
@@ -285,11 +285,24 @@ mod tests {
         let filler = "\n".repeat(8);
         let source =
             format!("[tools]\na = \"conda:a\"\n{filler}[environments.e.tools]\na = \"conda:b\"\n");
-        let (diagnostics, sources) = report(&source);
+        let mut sources = Sources::new();
+        let file = sources.add("gripsack.toml", source.as_str());
+        let at = |start: usize| Span {
+            file,
+            start: start as u32,
+            end: start as u32 + 1,
+        };
+        let diagnostic = Diagnostic::new(
+            Code::Declaration(DeclarationCode::UnknownTool),
+            "the tool name `a` is used twice",
+        )
+        .at(at(source.rfind("a = ").unwrap()))
+        .label(at(source.find("a = ").unwrap()), "first declared here")
+        .help("use one name");
         assert_eq!(
-            text(&diagnostics[0], &sources, Palette::plain()),
+            text(&diagnostic, &sources, Palette::plain()),
             lines(&[
-                "error[E0120]: the tool name `a` is used twice",
+                "error[E0121]: the tool name `a` is used twice",
                 "  --> gripsack.toml:12:1",
                 "   |",
                 " 2 | a = \"conda:a\"",
@@ -298,8 +311,7 @@ mod tests {
                 "12 | a = \"conda:b\"",
                 "   | ^",
                 "   |",
-                "   = note: tool names are unique in the file, across the default and every environment; this one is in `[environments.e.tools]`",
-                "   = help: give one of the two another name",
+                "   = help: use one name",
             ])
         );
     }
@@ -336,7 +348,7 @@ mod tests {
     fn a_label_in_another_file_is_a_second_excerpt() {
         let mut sources = Sources::new();
         let file = sources.add("gripsack.toml", "[tools]\nrg = \"github:o/r\"\n");
-        let lock = sources.add("gripsack.lock", "version = 1\n");
+        let lock = sources.add("gripsack.lock", "version = 2\n");
         let diagnostic = Diagnostic::new(
             Code::Lock(LockCode::LockNotSettled),
             "the lock is not settled",
@@ -354,7 +366,7 @@ mod tests {
                 "  |",
                 " ::: gripsack.lock:1:1",
                 "  |",
-                "1 | version = 1",
+                "1 | version = 2",
                 "  | ------- no block for `rg`",
             ])
         );

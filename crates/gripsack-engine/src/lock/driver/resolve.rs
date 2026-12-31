@@ -5,7 +5,7 @@
 
 use super::block::Declared;
 use super::job::{Input, Job, Pending};
-use super::plan::{Loaded, plan_of, settled};
+use super::plan::{Loaded, Plan, plan_of};
 use super::report::{Line, Outcome, changed_packages, changed_parts};
 use super::{LockCaps, Request};
 use crate::fetch::workers;
@@ -14,8 +14,11 @@ use crate::progress::Progress;
 use crate::workspace::Workspace;
 use gripsack_kernel::lock::Action;
 use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report};
-use gripsack_manifest::lock::{self as lockfile, Lock, LockedTool};
+use gripsack_manifest::layers;
+use gripsack_manifest::lock::{self as lockfile, Lock, LockedTool, Sibling};
 use gripsack_manifest::model::Source;
+use gripsack_manifest::names::ToolName;
+use gripsack_manifest::spec::{self, SpecDigest};
 use std::collections::VecDeque;
 use std::io;
 use std::thread::Scope;
@@ -56,12 +59,19 @@ pub(crate) fn resolve_loaded<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     caps: &LockCaps<'_, F, N, S, P, L>,
 ) -> Result<(Outcome, Lock, String), Report> {
     let plan = plan_of(loaded, request)?;
-    if settled(&plan) {
-        let text = loaded
-            .lock_text
-            .clone()
-            .unwrap_or_else(|| lockfile::write(&loaded.lock));
-        return Ok((Outcome::default(), loaded.lock.clone(), text));
+    if plan.settled() {
+        let written = loaded.lock_text.clone().filter(|_| !loaded.lock.outdated);
+        let result = Lock {
+            outdated: false,
+            ..loaded.lock.clone()
+        };
+        let text = written.unwrap_or_else(|| lockfile::write(&result));
+        let outcome = Outcome {
+            // A lock of version 1 is written as version 2, its pins unmoved.
+            changed: loaded.lock.outdated,
+            ..Outcome::default()
+        };
+        return Ok((outcome, result, text));
     }
     // Recovery and GC sweep staging under the exclusive store lock. Keep
     // the shared guard until all workers have been joined and the lock written.
@@ -77,11 +87,12 @@ pub(crate) fn resolve_loaded<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     if let Some(report) = Report::new(refused) {
         return Err(report);
     }
-    tools.sort_by(|a, b| a.name.cmp(&b.name));
+    tools.sort_by(|a, b| (&a.name, a.spec).cmp(&(&b.name, b.spec)));
     let result = Lock {
         tools,
         keys: loaded.lock.keys.clone(),
         foreign: loaded.lock.foreign.clone(),
+        outdated: false,
     };
     let text = lockfile::write(&result);
     outcome.changed = loaded.lock_text.as_deref() != Some(text.as_str());
@@ -107,47 +118,83 @@ fn share_store<L: Locks>(locks: &L) -> Result<L::Guard, Report> {
 /// The jobs of the plan. What the plan keeps or drops goes straight into
 /// `resolution`.
 fn jobs_of<'a, F: Fs, N, S, P, L>(
-    plan: &'a [(String, Action)],
+    plan: &'a Plan,
     ws: &'a Workspace<F::Dir>,
     loaded: &'a Loaded,
     caps: &'a LockCaps<'a, F, N, S, P, L>,
     resolution: &mut Resolution,
 ) -> Vec<Planned<'a, F, N, S, P, L>> {
-    let declared = loaded.manifest.declared();
+    let manifest = &loaded.manifest;
+    let declared = manifest.declared();
+    let in_use: Vec<SpecDigest> = layers::tools(manifest, caps.environment)
+        .iter()
+        .map(|supplied| spec::digest(manifest, &supplied.declaration()))
+        .collect();
     let mut jobs = Vec::new();
-    for (name, action) in plan {
-        let held = loaded
-            .lock
-            .tools
-            .iter()
-            .find(|tool| tool.name.as_str() == name);
-        let declared = declared
-            .binary_search_by(|(tool, _)| tool.as_str().cmp(name))
-            .ok()
-            .and_then(|index| declared.get(index).copied());
-        match (action, held, declared) {
+    for step in plan.steps().iter().filter(|step| step.sibling.is_none()) {
+        let held = loaded.lock.pin(&step.name, step.spec);
+        let declaration = declared.iter().find(|declaration| {
+            *declaration.name == step.name && spec::digest(manifest, declaration) == step.spec
+        });
+        match (&step.action, held, declaration) {
             (Action::Keep, Some(held), _) => resolution.tools.push(held.clone()),
-            (Action::Drop, Some(held), _) => resolution.outcome.dropped.push(held.name.clone()),
-            (Action::Resolve | Action::Move, held, Some((name, tool))) => {
+            (Action::Drop, Some(held), _) => {
+                if !plan.replaces(&held.name) {
+                    resolution.outcome.dropped.push(held.name.clone());
+                }
+            }
+            (Action::Resolve | Action::Move, held, Some(declaration)) => {
+                let held = held.or_else(|| replaced(plan, loaded, &step.name));
                 let job = Job {
                     caps,
                     ws,
                     declared: Declared {
-                        manifest: &loaded.manifest,
-                        name,
-                        tool,
+                        manifest,
+                        name: declaration.name,
+                        tool: declaration.tool,
+                        spec: step.spec,
+                        in_use: in_use.contains(&step.spec),
                     },
                     previous_packages: held
                         .filter(|t| matches!(t.source, Source::Conda { .. }))
                         .map_or(&[], |t| t.platform.packages.as_slice()),
+                    siblings: held.map(|held| siblings(plan, held)).unwrap_or_default(),
                 };
-                jobs.push((job, held, action));
+                jobs.push((job, held, &step.action));
             }
             // The plan names only what one of the two lists holds.
             (Action::Keep | Action::Drop, None, _) | (Action::Resolve | Action::Move, _, None) => {}
         }
     }
     jobs
+}
+
+/// The pin of `name` that this plan replaces, when it is the only one: what a
+/// changed declaration is compared with.
+fn replaced<'a>(plan: &Plan, loaded: &'a Loaded, name: &ToolName) -> Option<&'a LockedTool> {
+    let mut dropped = plan.steps().iter().filter(|step| {
+        step.name == *name && step.sibling.is_none() && matches!(step.action, Action::Drop)
+    });
+    match (dropped.next(), dropped.next()) {
+        (Some(step), None) => loaded.lock.pin(name, step.spec),
+        (Some(_), Some(_)) | (None, _) => None,
+    }
+}
+
+/// What the plan keeps of `held` for other platforms (`LOCK-25`).
+fn siblings(plan: &Plan, held: &LockedTool) -> Vec<Sibling> {
+    held.siblings
+        .iter()
+        .filter(|sibling| {
+            plan.steps().iter().any(|step| {
+                step.name == held.name
+                    && step.spec == held.spec
+                    && step.sibling.as_ref() == Some(&sibling.platform)
+                    && matches!(step.action, Action::Keep)
+            })
+        })
+        .cloned()
+        .collect()
 }
 
 /// Start, submit and finish the jobs, a window at a time and in order.
@@ -171,7 +218,8 @@ fn run<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
             for (job, held, action, pending) in next_batch(scope, &mut window) {
                 match job.finish(pending, resolution.refused.len()) {
                     Ok(None) => {}
-                    Ok(Some((tool, line))) => {
+                    Ok(Some((mut tool, line))) => {
+                        tool.siblings.clone_from(&job.siblings);
                         let (tool, line) = against_held(held, action, tool, line);
                         progress.report(crate::progress::Event::Resolved(&line));
                         resolution.tools.push(tool);

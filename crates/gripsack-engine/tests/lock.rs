@@ -16,7 +16,7 @@ use gripsack_engine::port::{
 use gripsack_engine::store::Sha256;
 use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::diag::{Code, FetchCode, FileId, LockCode};
-use gripsack_manifest::lock::{self, Fact, Lock};
+use gripsack_manifest::lock::{self, Fact, Lock, Trust};
 use gripsack_manifest::names::{Owner, Repo};
 use std::io::Cursor;
 use std::sync::Arc;
@@ -179,9 +179,9 @@ const TWO: &str = "[tools]\nalpha = \"github:o/r\"\nbeta = \"github:o/r\"\n";
 
 /// The text of the block of `name` in a lock.
 fn block<'a>(text: &'a str, name: &str) -> &'a str {
-    let start = text.find(&format!("[[tool]]\nname = \"{name}\"")).unwrap();
+    let start = text.find(&format!("[[pin]]\nname = \"{name}\"")).unwrap();
     let rest = &text[start..];
-    let end = rest[1..].find("[[tool]]").map_or(rest.len(), |at| at + 1);
+    let end = rest[1..].find("[[pin]]").map_or(rest.len(), |at| at + 1);
     rest[..end].trim_end()
 }
 
@@ -1510,4 +1510,236 @@ fn a_lookup_wastes_fewer_requests_than_its_width() {
         assert!(asked >= pages, "{full} {last} {width}");
         assert!(asked < pages + width, "{full} {last} {width}: {asked}");
     }
+}
+
+/// github.com with the releases `v1.2.0` and `v1.3.0` of `o/r`.
+fn two_releases(body: &[u8]) -> MemNet {
+    let listed = |tag| Listed {
+        tag,
+        prerelease: false,
+        assets: &[(MUSL, 1, None)],
+    };
+    MemNet::new()
+        .serve(RELEASES, releases(&[listed("v1.3.0"), listed("v1.2.0")]))
+        .serve(&asset_url("v1.2.0", MUSL), body)
+        .serve(&asset_url("v1.3.0", MUSL), body)
+}
+
+const VERSIONS: &str = "[environments.old.tools]\ntool = \"github:o/r@1.2\"\n\n[environments.new.tools]\ntool = \"github:o/r@1.3\"\n";
+
+fn versions(world: &World) -> Vec<String> {
+    let mut versions: Vec<String> = read(&world.lock().unwrap())
+        .tools
+        .iter()
+        .map(|tool| tool.version.clone())
+        .collect();
+    versions.sort();
+    versions
+}
+
+// claim: LOCK-26
+#[test]
+fn two_environments_bind_two_versions_of_one_tool() {
+    let world = World::new(VERSIONS);
+    let net = two_releases(&script());
+    let outcome = world.lock_with(&net).unwrap();
+    assert_eq!(outcome.resolved.len(), 2);
+    assert_eq!(versions(&world), ["v1.2.0", "v1.3.0"]);
+    let locked = world.lock().unwrap();
+    assert_eq!(world.check().ok(), Some(true));
+
+    // One declaration changes: its pin is replaced, which is not a tool that
+    // left the file, and the other's block is not touched.
+    let kept = |text: &str, version: &str| {
+        text.split("[[pin]]")
+            .find(|block| block.contains(&format!("version = \"{version}\"")))
+            .unwrap()
+            .trim_end()
+            .to_owned()
+    };
+    world.manifest(&VERSIONS.replace("@1.2", "@1"));
+    let outcome = world.lock_with(&net).unwrap();
+    assert_eq!(outcome.resolved.len(), 1);
+    assert!(outcome.dropped.is_empty(), "{:?}", outcome.dropped);
+    assert_eq!(versions(&world), ["v1.3.0", "v1.3.0"]);
+    let after = world.lock().unwrap();
+    let new = kept(&locked, "v1.3.0");
+    assert!(after.contains(&new));
+
+    // Declared alike, the two environments share a pin.
+    world.manifest(&VERSIONS.replace("@1.2", "@1.3"));
+    let outcome = world.lock_with(&MemNet::new()).unwrap();
+    assert_eq!(outcome.dropped.len(), 1);
+    assert_eq!(kept(&world.lock().unwrap(), "v1.3.0"), new);
+    assert_eq!(versions(&world), ["v1.3.0"]);
+}
+
+// claim: LOCK-30
+#[test]
+fn another_platforms_tables_survive_every_command() {
+    const OTHER: &str = "[pin.linux-aarch64]\nversion = \"v1.2.0\"   # another grip's\nanything = { it = [\"likes\"] }\n\n[[pin.linux-aarch64.part]]\npath = \"x\"";
+    let world = World::new(TWO);
+    world.lock_with(&github("v1.2.0", &script())).unwrap();
+    let text = world.lock().unwrap();
+    let alpha = block(&text, "alpha").to_owned();
+    world.write_lock(&text.replace(&alpha, &format!("{alpha}\n\n{OTHER}")));
+    let machine = host(Some((2, 39)));
+    for (tag, request) in [
+        ("v1.3.0", Request::UpdateAll),
+        ("v1.4.0", Request::Update(vec!["alpha".to_owned()])),
+    ] {
+        world
+            .ensure(&github(tag, &script()), &machine, &request, Mode::Write)
+            .unwrap();
+        let after = world.lock().unwrap();
+        let alpha = block(&after, "alpha");
+        assert!(alpha.contains(&format!("version = \"{tag}\"")), "{alpha}");
+        assert!(alpha.ends_with(OTHER), "{alpha}");
+        assert!(!block(&after, "beta").contains("aarch64"));
+    }
+    // It leaves with the declaration it answers.
+    world.manifest("[tools]\nbeta = \"github:o/r\"\n");
+    world.lock_with(&MemNet::new()).unwrap();
+    assert!(!world.lock().unwrap().contains("aarch64"));
+}
+
+// claim: LOCK-29
+#[test]
+fn a_lock_of_version_1_is_written_as_version_2_without_a_request() {
+    let world = World::new(ONE);
+    world.lock_with(&github("v1.2.0", &script())).unwrap();
+    let new = world.lock().unwrap();
+    // The same pin as grip 1.x wrote it: what was found beside the source.
+    let facts = "version = \"v1.2.0\"\ninferred = [\"asset\", \"strip\", \"bin\", \"abi\"]\n";
+    let old = new
+        .replace("version = 2\n", "version = 1\n")
+        .replace("[[pin]]", "[[tool]]")
+        .replace(facts, "")
+        .replace("trust_grade = \"upstream_digest\"\n", "")
+        .replace(
+            "\n[pin.linux-x86_64]",
+            &format!("{facts}\n[tool.linux-x86_64]"),
+        );
+    assert_ne!(old, new);
+    world.write_lock(&old);
+
+    // It answers the file as it is.
+    let machine = host(Some((2, 39)));
+    let quiet = MemNet::new();
+    assert_eq!(world.check().ok(), Some(true));
+    world
+        .ensure(&quiet, &machine, &Request::Complete, Mode::Locked)
+        .unwrap();
+    assert_eq!(world.lock().unwrap(), old);
+
+    let outcome = world.lock_with(&quiet).unwrap();
+    assert!(outcome.written && outcome.resolved.is_empty());
+    assert!(quiet.requests().is_empty());
+    // Version 1 did not say who vouched for the bytes.
+    let unknown = new.replace("\"upstream_digest\"", "\"mirror_tofu\"");
+    assert_eq!(world.lock().unwrap(), unknown);
+    // The next update learns it.
+    world
+        .ensure(
+            &github("v1.2.0", &script()),
+            &machine,
+            &Request::UpdateAll,
+            Mode::Write,
+        )
+        .unwrap();
+    assert_eq!(world.lock().unwrap(), new);
+}
+
+// claim: LOCK-27
+#[test]
+fn a_pin_says_who_vouches_for_its_bytes() {
+    let body = script();
+    let sum = Sha256::of(&body).to_string();
+    let beside = format!("{MUSL}.sha256");
+    // The grade when the release lists `digest` for the asset and holds
+    // `checksum` as the file beside it.
+    let locked = |digest: bool, checksum: Option<&str>| {
+        let listed = digest.then_some(body.as_slice());
+        let mut assets = vec![(MUSL, 1, listed)];
+        if checksum.is_some() {
+            assets.push((beside.as_str(), 2, None));
+        }
+        let list = releases(&[Listed {
+            tag: "v1.2.0",
+            prerelease: false,
+            assets: &assets,
+        }]);
+        let mut net = MemNet::new()
+            .serve(RELEASES, list)
+            .serve(&asset_url("v1.2.0", MUSL), body.clone());
+        if let Some(text) = checksum {
+            net = net.serve(&asset_url("v1.2.0", &beside), text.as_bytes());
+        }
+        let world = World::new(ONE);
+        world.lock_with(&net).map(|outcome| {
+            let trust = read(&world.lock().unwrap()).tools[0].trust;
+            assert_eq!(outcome.resolved[0].trust, trust);
+            trust.unwrap()
+        })
+    };
+    assert_eq!(locked(false, None).unwrap(), Trust::MirrorTofu);
+    assert_eq!(locked(true, None).unwrap(), Trust::UpstreamDigest);
+    for stated in [
+        format!("{sum}\n"),
+        format!("{sum}  {MUSL}\n"),
+        format!("{}  other.tar.gz\n{sum} *./dist/{MUSL}\n", "0".repeat(64)),
+        format!("SHA256 ({MUSL}) = {}\n", sum.to_uppercase()),
+    ] {
+        assert_eq!(
+            locked(true, Some(&stated)).unwrap(),
+            Trust::Attested,
+            "{stated}"
+        );
+        assert_eq!(locked(false, Some(&stated)).unwrap(), Trust::Attested);
+    }
+    // A checksum file that says nothing about the asset is no evidence.
+    for silent in ["", "see the website\n", &format!("{sum}  other.tar.gz\n")] {
+        assert_eq!(locked(true, Some(silent)).unwrap(), Trust::UpstreamDigest);
+        assert_eq!(locked(false, Some(silent)).unwrap(), Trust::MirrorTofu);
+    }
+    // One that states another digest refuses the download.
+    let other = "0".repeat(64);
+    let report = locked(true, Some(&other)).unwrap_err();
+    assert_eq!(codes(&report), [Code::Fetch(FetchCode::DownloadDigest)]);
+    assert!(report.diagnostics()[0].message.contains(&other));
+}
+
+// claim: LOCK-28
+#[test]
+fn only_the_tools_in_use_have_to_run_on_this_machine() {
+    // The program needs a library this machine does not have.
+    let program = elf(support::world::Elf {
+        needed: &["libc.so.6", "libdesktop.so.1"],
+        ..gnu(&["GLIBC_2.17"])
+    })
+    .leak();
+    let body = archive(program);
+    let mut world = World::new("[environments.desktop.tools]\ntool = \"github:o/r\"\n");
+    let outcome = world.lock_with(&github("v1.2.0", &body)).unwrap();
+    assert_eq!(outcome.resolved.len(), 1);
+    assert_eq!(
+        read(&world.lock().unwrap()).tools[0]
+            .platform
+            .host_libraries,
+        ["libdesktop.so.1"]
+    );
+    // In the environment that is in use, the machine is asked.
+    let locked = world.lock().unwrap();
+    world.environment = Some(gripsack_manifest::names::EnvName::new("desktop").unwrap());
+    let report = world
+        .ensure(
+            &github("v1.3.0", &body),
+            &host(Some((2, 39))),
+            &Request::UpdateAll,
+            Mode::Write,
+        )
+        .unwrap_err();
+    assert_eq!(codes(&report), [Code::Lock(LockCode::AssetCannotRun)]);
+    assert!(report.diagnostics()[0].message.contains("libdesktop.so.1"));
+    assert_eq!(world.lock().unwrap(), locked);
 }

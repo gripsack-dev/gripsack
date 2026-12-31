@@ -19,9 +19,10 @@ use gripsack_manifest::diag::{
 use gripsack_manifest::edit::{self, ParsedSpec};
 use gripsack_manifest::home;
 use gripsack_manifest::lock::{Lock, LockedTool};
-use gripsack_manifest::model::{EnvExpr, FileRule, InputSelector, Manifest, Source};
+use gripsack_manifest::model::{Declaration, EnvExpr, FileRule, InputSelector, Manifest, Source};
 use gripsack_manifest::names::{EnvName, Glob, RelPath, ToolName};
 use gripsack_manifest::resolve::{self, HostFacts};
+use gripsack_manifest::spec;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -72,11 +73,14 @@ pub fn add<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     let edited_file = sources.add(shown, edited.text.as_str());
     let edited_manifest = gripsack_manifest::read(edited_file, &edited.text)?;
 
-    let previous_versions: BTreeMap<ToolName, String> = loaded
-        .lock
-        .tools
+    let previous_versions: BTreeMap<ToolName, String> = edited
+        .repinned
         .iter()
-        .map(|tool| (tool.name.clone(), tool.version.clone()))
+        .filter_map(|name| {
+            let tool = declared_in(&loaded.manifest, env, name)?;
+            let pin = pin_of(&loaded.manifest, &loaded.lock, &tool)?;
+            Some((name.clone(), pin.version.clone()))
+        })
         .collect();
 
     let in_memory = Loaded {
@@ -91,10 +95,8 @@ pub fn add<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         driver::resolve_loaded(ws, &in_memory, &Request::Complete, caps)?;
 
     // Record `moved_from` for tools that were re-pinned in place (`#800`).
-    let repin_set: BTreeSet<&ToolName> = edited.repinned.iter().collect();
     for line in &mut lock_outcome.resolved {
-        if repin_set.contains(&line.name)
-            && line.moved_from.is_none()
+        if line.moved_from.is_none()
             && let Some(prev) = previous_versions.get(&line.name)
         {
             line.moved_from = Some(prev.clone());
@@ -104,11 +106,19 @@ pub fn add<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     // Verify all environments (`E0215` command clash, `E0224` glibc too new) and
     // every `{ tool = "NAME", path = "…" }` reference for added/re-pinned tools (`#800`).
     let affected: BTreeSet<ToolName> = specs.iter().map(|s| s.name.clone()).collect();
+    let pins: BTreeMap<ToolName, LockedTool> = affected
+        .iter()
+        .filter_map(|name| {
+            let tool = declared_in(&in_memory.manifest, env, name)?;
+            let pin = pin_of(&in_memory.manifest, &new_lock, &tool)?;
+            Some((name.clone(), pin.clone()))
+        })
+        .collect();
     verify_post_edit(
         caps.fs,
         &in_memory.manifest,
         &new_lock,
-        &affected,
+        &pins,
         caps.state.path(),
         &ws.path,
     )?;
@@ -134,6 +144,26 @@ pub fn add<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     })
 }
 
+/// The declaration of `name` in the table that is edited.
+fn declared_in<'m>(
+    manifest: &'m Manifest,
+    env: Option<&EnvName>,
+    name: &ToolName,
+) -> Option<Declaration<'m>> {
+    manifest
+        .declared()
+        .into_iter()
+        .find(|declaration| declaration.layer == env && declaration.name == name)
+}
+
+fn pin_of<'l>(
+    manifest: &Manifest,
+    lock: &'l Lock,
+    declaration: &Declaration<'_>,
+) -> Option<&'l LockedTool> {
+    lock.pin(declaration.name, spec::digest(manifest, declaration))
+}
+
 /// Remove `names` from `gripsack.toml`, drop their blocks from `gripsack.lock`,
 /// and write both files only after all checks pass.
 ///
@@ -152,21 +182,13 @@ pub fn remove<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     let loaded = driver::load(caps.fs, ws, start, sources)?;
 
     let hook_first_lines = read_hook_first_lines(caps.fs, &ws.path, &loaded.manifest);
-    let tool_commands: BTreeMap<ToolName, Vec<String>> = loaded
-        .lock
-        .tools
-        .iter()
-        .map(|tool| {
-            (
-                tool.name.clone(),
-                tool.platform
-                    .bin
-                    .keys()
-                    .map(|c| c.as_str().to_owned())
-                    .collect(),
-            )
-        })
-        .collect();
+    let mut tool_commands: BTreeMap<ToolName, Vec<String>> = BTreeMap::new();
+    for tool in &loaded.lock.tools {
+        tool_commands
+            .entry(tool.name.clone())
+            .or_default()
+            .extend(tool.platform.bin.keys().map(|c| c.as_str().to_owned()));
+    }
     let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let edited = edit::remove_tools(
         loaded.manifest_file,
@@ -289,7 +311,7 @@ fn verify_post_edit<F: FsRead>(
     fs: &F,
     manifest: &Manifest,
     lock: &Lock,
-    affected: &BTreeSet<ToolName>,
+    pins: &BTreeMap<ToolName, LockedTool>,
     state_path: &Path,
     ws_path: &Path,
 ) -> Result<(), Report> {
@@ -312,6 +334,7 @@ fn verify_post_edit<F: FsRead>(
     }
 
     // 2. Verify `{ tool = "NAME", path = "GLOB" }` references against newly locked trees.
+    let affected: &BTreeSet<ToolName> = &pins.keys().cloned().collect();
     let mut refs: Vec<(&ToolName, &Glob, Span)> = Vec::new();
     collect_files_tool_paths(manifest.files(), affected, &mut refs);
     collect_env_map_tool_paths(manifest.env(), affected, &mut refs);
@@ -324,7 +347,7 @@ fn verify_post_edit<F: FsRead>(
 
     let mut tree_cache: BTreeMap<ToolName, Option<Vec<String>>> = BTreeMap::new();
     for (tool_name, glob, span) in refs {
-        let Some(locked) = lock.tools.iter().find(|t| &t.name == tool_name) else {
+        let Some(locked) = pins.get(tool_name) else {
             continue;
         };
         let root = match locked_tool_root(locked, state_path, ws_path) {

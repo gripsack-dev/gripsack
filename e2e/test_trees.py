@@ -65,8 +65,8 @@ def test_a_git_tool_runs_from_the_locked_tree(sandbox):
     # The launch completes the lock (the remote's HEAD), fetches and runs.
     result = run("run", "--", "hello", "a", cwd=api)
     assert (result.returncode, result.stdout) == (0, "hello from git a\n"), result.stderr
-    tool = tomllib.loads((api / "gripsack.lock").read_text())["tool"][0]
-    assert tool["rev"] == commit
+    tool = tomllib.loads((api / "gripsack.lock").read_text())["pin"][0]
+    assert tool["linux-x86_64"]["rev"] == commit
     # The tree is the checkout without git's own directory, by the digest a
     # second implementation computes.
     tree = tree_digest({"bin/hello": (HELLO, True), "README": (README, False)})
@@ -116,7 +116,7 @@ def test_a_path_tool_runs_from_the_workspace(sandbox):
     result = run("run", "--", "hi", "there", cwd=api)
     assert (result.returncode, result.stdout) == (0, "hi from api there\n"), result.stderr
     # Only what `bin` names is a command, and nothing is copied.
-    lock = tomllib.loads((api / "gripsack.lock").read_text())["tool"][0]
+    lock = tomllib.loads((api / "gripsack.lock").read_text())["pin"][0]
     assert lock["linux-x86_64"]["bin"] == {"hi": "greet"}
     assert objects(state) == []
     (environment,) = os.listdir(state / "envs")

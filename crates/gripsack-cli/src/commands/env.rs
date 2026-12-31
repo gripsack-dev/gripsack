@@ -169,14 +169,14 @@ pub(super) fn environment<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
 ) -> Result<Outcome, Report> {
     let start: &Path = &told.start;
     let found = workspace::discover(caps.fs, caps.host, start, told.scope)?;
+    let selected = selected(selected_env).map_err(Report::one)?;
     // Step 1 of the launch protocol: complete the lock if allowed.
     let (manifest, lock) = if told.locked {
         locked(caps.fs, &found, start, out.sources())?
     } else {
-        let completed = lock::complete(caps, &found, start, None, out)?;
+        let completed = lock::complete(caps, &found, start, selected.as_ref(), None, out)?;
         (completed.manifest, completed.lock)
     };
-    let selected = selected(selected_env).map_err(Report::one)?;
     let facts = env::host_facts_for(caps.fs, caps.host, &manifest, &lock, selected.as_ref());
     let environment = resolve::resolve(&manifest, &lock, selected.as_ref(), &facts)?;
     if let Action::Run {

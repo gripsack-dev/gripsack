@@ -22,53 +22,134 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::lock::publish_pin]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 22:0-24:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 25:0-27:1
     Visibility: public -/
 def lock.publish_pin (prior_refusals : Std.Usize) : Result Bool := do
   ok (prior_refusals = 0#usize)
 
-/-- [gripsack_kernel::lock::find]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 57:4-64:1
+/-- [gripsack_kernel::lock::Key]
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 40:0-47:1
+    Visibility: public -/
+structure lock.Key where
+  platform : Std.U32
+  «name» : Std.U32
+  spec : Std.U64
+
+/-- [gripsack_kernel::lock::{impl core::clone::Clone for gripsack_kernel::lock::Key}::clone]:
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 39:9-39:14
+    Visibility: public -/
+def lock.Key.Insts.CoreCloneClone.clone
+  (self : lock.Key) : Result lock.Key := do
+  ok self
+
+/-- Trait implementation: [gripsack_kernel::lock::{impl core::clone::Clone for gripsack_kernel::lock::Key}]
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 39:9-39:14 -/
+@[reducible]
+def lock.Key.Insts.CoreCloneClone : core.clone.Clone lock.Key := {
+  clone := lock.Key.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [gripsack_kernel::lock::{impl core::marker::Copy for gripsack_kernel::lock::Key}]
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 39:16-39:20 -/
+@[reducible]
+def lock.Key.Insts.CoreMarkerCopy : core.marker.Copy lock.Key := {
+  cloneInst := lock.Key.Insts.CoreCloneClone
+}
+
+/-- [gripsack_kernel::lock::declares]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 74:4-81:1
     Visibility: public -/
 @[rust_loop_body]
-def lock.find_loop.body
-  (tools : Slice (Std.U32 × Std.U64)) («name» : Std.U32) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize (Option Std.U64))
+def lock.declares_loop.body
+  (declared : Slice (Std.U32 × Std.U64)) («name» : Std.U32) (spec : Std.U64)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
   := do
-  let i1 := Slice.len tools
+  let i1 := Slice.len declared
   if i < i1
   then
-    let (i2, i3) ← Slice.index_usize tools i
+    let (i2, i3) ← Slice.index_usize declared i
     if i2 = «name»
-    then ok (done (some i3))
+    then
+      if i3 = spec
+      then ok (done true)
+      else let i4 ← i + 1#usize
+           ok (cont i4)
     else let i4 ← i + 1#usize
          ok (cont i4)
-  else ok (done none)
+  else ok (done false)
 
-/-- [gripsack_kernel::lock::find]: loop 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 57:4-64:1
+/-- [gripsack_kernel::lock::declares]: loop 0:
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 74:4-81:1
     Visibility: public -/
 @[rust_loop]
-def lock.find_loop
-  (tools : Slice (Std.U32 × Std.U64)) («name» : Std.U32) (i : Std.Usize) :
-  Result (Option Std.U64)
+def lock.declares_loop
+  (declared : Slice (Std.U32 × Std.U64)) («name» : Std.U32) (spec : Std.U64)
+  (i : Std.Usize) :
+  Result Bool
   := do
   loop
-    (fun i1 => lock.find_loop.body tools «name» i1)
+    (fun i1 => lock.declares_loop.body declared «name» spec i1)
     i
 
-/-- [gripsack_kernel::lock::find]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 55:0-64:1
+/-- [gripsack_kernel::lock::declares]:
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 72:0-81:1
     Visibility: public -/
 @[reducible]
-def lock.find
-  (tools : Slice (Std.U32 × Std.U64)) («name» : Std.U32) :
-  Result (Option Std.U64)
+def lock.declares
+  (declared : Slice (Std.U32 × Std.U64)) («name» : Std.U32) (spec : Std.U64)
+  :
+  Result Bool
   := do
-  lock.find_loop tools «name» 0#usize
+  lock.declares_loop declared «name» spec 0#usize
+
+/-- [gripsack_kernel::lock::holds]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 86:4-96:1
+    Visibility: public -/
+@[rust_loop_body]
+def lock.holds_loop.body
+  (locked : Slice lock.Key) (key : lock.Key) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len locked
+  if i < i1
+  then
+    let k ← Slice.index_usize locked i
+    if k.platform = key.platform
+    then
+      if k.name = key.name
+      then
+        if k.spec = key.spec
+        then ok (done true)
+        else let i2 ← i + 1#usize
+             ok (cont i2)
+      else let i2 ← i + 1#usize
+           ok (cont i2)
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done false)
+
+/-- [gripsack_kernel::lock::holds]: loop 0:
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 86:4-96:1
+    Visibility: public -/
+@[rust_loop]
+def lock.holds_loop
+  (locked : Slice lock.Key) (key : lock.Key) (i : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun i1 => lock.holds_loop.body locked key i1)
+    i
+
+/-- [gripsack_kernel::lock::holds]:
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 84:0-96:1
+    Visibility: public -/
+@[reducible]
+def lock.holds (locked : Slice lock.Key) (key : lock.Key) : Result Bool := do
+  lock.holds_loop locked key 0#usize
 
 /-- [gripsack_kernel::lock::named]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 69:4-76:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 101:4-108:1
     Visibility: public -/
 @[rust_loop_body]
 def lock.named_loop.body
@@ -86,7 +167,7 @@ def lock.named_loop.body
   else ok (done false)
 
 /-- [gripsack_kernel::lock::named]: loop 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 69:4-76:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 101:4-108:1
     Visibility: public -/
 @[rust_loop]
 def lock.named_loop
@@ -98,14 +179,14 @@ def lock.named_loop
     i
 
 /-- [gripsack_kernel::lock::named]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 67:0-76:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 99:0-108:1
     Visibility: public -/
 @[reducible]
 def lock.named (names : Slice Std.U32) («name» : Std.U32) : Result Bool := do
   lock.named_loop names «name» 0#usize
 
 /-- [gripsack_kernel::lock::moves]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 79:0-85:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 111:0-117:1
     Visibility: public -/
 def lock.moves
   (request : lock.Request) («name» : Std.U32) : Result Bool := do
@@ -117,31 +198,25 @@ def lock.moves
     lock.named s «name»
 
 /-- [gripsack_kernel::lock::decide]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 89:0-102:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 121:0-127:1
     Visibility: public -/
-def lock.decide
-  (locked : Option Std.U64) (spec : Std.U64) (moved : Bool) :
-  Result lock.Action
-  := do
-  match locked with
-  | none => ok lock.Action.Resolve
-  | some held =>
-    if held != spec
-    then ok lock.Action.Resolve
-    else if moved
-         then ok lock.Action.Move
-         else ok lock.Action.Keep
+def lock.decide (held : Bool) (moved : Bool) : Result lock.Action := do
+  if held
+  then if moved
+       then ok lock.Action.Move
+       else ok lock.Action.Keep
+  else ok lock.Action.Resolve
 
 /-- [gripsack_kernel::lock::plan]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 113:4-118:5
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 140:4-150:5
     Visibility: public -/
 @[rust_loop_body]
 def lock.plan_loop0.body
-  (declared : Slice (Std.U32 × Std.U64)) (locked : Slice (Std.U32 × Std.U64))
-  (request : lock.Request) (out : alloc.vec.Vec (Std.U32 × lock.Action))
-  (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × lock.Action)) × Std.Usize)
-    (alloc.vec.Vec (Std.U32 × lock.Action)))
+  (platform : Std.U32) (declared : Slice (Std.U32 × Std.U64))
+  (locked : Slice lock.Key) (request : lock.Request)
+  (out : alloc.vec.Vec (lock.Key × lock.Action)) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (lock.Key × lock.Action)) × Std.Usize)
+    (alloc.vec.Vec (lock.Key × lock.Action)))
   := do
   let i1 := Slice.len declared
   if i < i1
@@ -149,84 +224,91 @@ def lock.plan_loop0.body
     let p ← Slice.index_usize declared i
     let («name», _) := p
     let (_, spec) := p
-    let o ← lock.find locked «name»
-    let b ← lock.moves request «name»
-    let action ← lock.decide o spec b
-    let out1 ← alloc.vec.Vec.push out («name», action)
+    let b ← lock.holds locked { platform, «name», spec }
+    let b1 ← lock.moves request «name»
+    let action ← lock.decide b b1
+    let out1 ←
+      alloc.vec.Vec.push out (({ platform, «name», spec } : lock.Key),
+        action)
     let i2 ← i + 1#usize
     ok (cont (out1, i2))
   else ok (done out)
 
 /-- [gripsack_kernel::lock::plan]: loop 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 113:4-118:5
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 140:4-150:5
     Visibility: public -/
 @[rust_loop]
 def lock.plan_loop0
-  (declared : Slice (Std.U32 × Std.U64)) (locked : Slice (Std.U32 × Std.U64))
-  (request : lock.Request) (out : alloc.vec.Vec (Std.U32 × lock.Action))
-  (i : Std.Usize) :
-  Result (alloc.vec.Vec (Std.U32 × lock.Action))
+  (platform : Std.U32) (declared : Slice (Std.U32 × Std.U64))
+  (locked : Slice lock.Key) (request : lock.Request)
+  (out : alloc.vec.Vec (lock.Key × lock.Action)) (i : Std.Usize) :
+  Result (alloc.vec.Vec (lock.Key × lock.Action))
   := do
   loop
-    (fun (out1, i1) => lock.plan_loop0.body declared locked request out1 i1)
+    (fun (out1, i1) => lock.plan_loop0.body platform declared locked request
+      out1 i1)
     (out, i)
 
 /-- [gripsack_kernel::lock::plan]: loop body 1:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 120:4-126:5
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 152:4-160:5
     Visibility: public -/
 @[rust_loop_body]
 def lock.plan_loop1.body
-  (declared : Slice (Std.U32 × Std.U64)) (locked : Slice (Std.U32 × Std.U64))
-  (out : alloc.vec.Vec (Std.U32 × lock.Action)) (j : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (Std.U32 × lock.Action)) × Std.Usize)
-    (alloc.vec.Vec (Std.U32 × lock.Action)))
+  (platform : Std.U32) (declared : Slice (Std.U32 × Std.U64))
+  (locked : Slice lock.Key) (out : alloc.vec.Vec (lock.Key × lock.Action))
+  (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec (lock.Key × lock.Action)) × Std.Usize)
+    (alloc.vec.Vec (lock.Key × lock.Action)))
   := do
   let i := Slice.len locked
   if j < i
   then
-    let («name», _) ← Slice.index_usize locked j
-    let o ← lock.find declared «name»
-    let b := core.option.Option.is_none o
+    let key ← Slice.index_usize locked j
+    let b ← lock.declares declared key.name key.spec
     let out1 ←
       if b
-      then alloc.vec.Vec.push out («name», lock.Action.Drop)
-      else ok out
+      then
+        if key.platform != platform
+        then alloc.vec.Vec.push out (key, lock.Action.Keep)
+        else ok out
+      else alloc.vec.Vec.push out (key, lock.Action.Drop)
     let j1 ← j + 1#usize
     ok (cont (out1, j1))
   else ok (done out)
 
 /-- [gripsack_kernel::lock::plan]: loop 1:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 120:4-126:5
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 152:4-160:5
     Visibility: public -/
 @[rust_loop]
 def lock.plan_loop1
-  (declared : Slice (Std.U32 × Std.U64)) (locked : Slice (Std.U32 × Std.U64))
-  (out : alloc.vec.Vec (Std.U32 × lock.Action)) (j : Std.Usize) :
-  Result (alloc.vec.Vec (Std.U32 × lock.Action))
+  (platform : Std.U32) (declared : Slice (Std.U32 × Std.U64))
+  (locked : Slice lock.Key) (out : alloc.vec.Vec (lock.Key × lock.Action))
+  (j : Std.Usize) :
+  Result (alloc.vec.Vec (lock.Key × lock.Action))
   := do
   loop
-    (fun (out1, j1) => lock.plan_loop1.body declared locked out1 j1)
+    (fun (out1, j1) => lock.plan_loop1.body platform declared locked out1 j1)
     (out, j)
 
 /-- [gripsack_kernel::lock::plan]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 106:0-128:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 132:0-162:1
     Visibility: public -/
 def lock.plan
-  (declared : Slice (Std.U32 × Std.U64)) (locked : Slice (Std.U32 × Std.U64))
-  (request : lock.Request) :
-  Result (alloc.vec.Vec (Std.U32 × lock.Action))
+  (platform : Std.U32) (declared : Slice (Std.U32 × Std.U64))
+  (locked : Slice lock.Key) (request : lock.Request) :
+  Result (alloc.vec.Vec (lock.Key × lock.Action))
   := do
   let out ←
-    lock.plan_loop0 declared locked request (alloc.vec.Vec.new (Std.U32 ×
-      lock.Action)) 0#usize
-  lock.plan_loop1 declared locked out 0#usize
+    lock.plan_loop0 platform declared locked request (alloc.vec.Vec.new
+      (lock.Key × lock.Action)) 0#usize
+  lock.plan_loop1 platform declared locked out 0#usize
 
 /-- [gripsack_kernel::lock::settled]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 133:4-141:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 167:4-175:1
     Visibility: public -/
 @[rust_loop_body]
 def lock.settled_loop.body
-  (plan : Slice (Std.U32 × lock.Action)) (i : Std.Usize) :
+  (plan : Slice (lock.Key × lock.Action)) (i : Std.Usize) :
   Result (ControlFlow Std.Usize Bool)
   := do
   let i1 := Slice.len plan
@@ -243,24 +325,66 @@ def lock.settled_loop.body
   else ok (done true)
 
 /-- [gripsack_kernel::lock::settled]: loop 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 133:4-141:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 167:4-175:1
     Visibility: public -/
 @[rust_loop]
 def lock.settled_loop
-  (plan : Slice (Std.U32 × lock.Action)) (i : Std.Usize) : Result Bool := do
+  (plan : Slice (lock.Key × lock.Action)) (i : Std.Usize) : Result Bool := do
   loop
     (fun i1 => lock.settled_loop.body plan i1)
     i
 
 /-- [gripsack_kernel::lock::settled]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 131:0-141:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 165:0-175:1
     Visibility: public -/
 @[reducible]
-def lock.settled (plan : Slice (Std.U32 × lock.Action)) : Result Bool := do
+def lock.settled (plan : Slice (lock.Key × lock.Action)) : Result Bool := do
   lock.settled_loop plan 0#usize
 
+/-- [gripsack_kernel::lock::named_in]: loop body 0:
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 180:4-187:1
+    Visibility: public -/
+@[rust_loop_body]
+def lock.named_in_loop.body
+  (declared : Slice (Std.U32 × Std.U64)) («name» : Std.U32) (i : Std.Usize)
+  :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i1 := Slice.len declared
+  if i < i1
+  then
+    let (i2, _) ← Slice.index_usize declared i
+    if i2 = «name»
+    then ok (done true)
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done false)
+
+/-- [gripsack_kernel::lock::named_in]: loop 0:
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 180:4-187:1
+    Visibility: public -/
+@[rust_loop]
+def lock.named_in_loop
+  (declared : Slice (Std.U32 × Std.U64)) («name» : Std.U32) (i : Std.Usize)
+  :
+  Result Bool
+  := do
+  loop
+    (fun i1 => lock.named_in_loop.body declared «name» i1)
+    i
+
+/-- [gripsack_kernel::lock::named_in]:
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 178:0-187:1
+    Visibility: public -/
+@[reducible]
+def lock.named_in
+  (declared : Slice (Std.U32 × Std.U64)) («name» : Std.U32) :
+  Result Bool
+  := do
+  lock.named_in_loop declared «name» 0#usize
+
 /-- [gripsack_kernel::lock::unknown]: loop body 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 151:12-156:13
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 197:12-202:13
     Visibility: public -/
 @[rust_loop_body]
 def lock.unknown_loop.body
@@ -275,17 +399,16 @@ def lock.unknown_loop.body
     let i2 ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) names
         i
-    let o ← lock.find declared i2
-    let b := core.option.Option.is_none o
+    let b ← lock.named_in declared i2
     let out1 ← if b
-                 then alloc.vec.Vec.push out i2
-                 else ok out
+                 then ok out
+                 else alloc.vec.Vec.push out i2
     let i3 ← i + 1#usize
     ok (cont (out1, i3))
   else ok (done out)
 
 /-- [gripsack_kernel::lock::unknown]: loop 0:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 151:12-156:13
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 197:12-202:13
     Visibility: public -/
 @[rust_loop]
 def lock.unknown_loop
@@ -298,7 +421,7 @@ def lock.unknown_loop
     (out, i)
 
 /-- [gripsack_kernel::lock::unknown]:
-    Source: 'crates/gripsack-kernel/src/lock.rs', lines 145:0-160:1
+    Source: 'crates/gripsack-kernel/src/lock.rs', lines 191:0-206:1
     Visibility: public -/
 def lock.unknown
   (declared : Slice (Std.U32 × Std.U64)) (request : lock.Request) :

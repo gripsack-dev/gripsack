@@ -1,6 +1,7 @@
 //! Spec: docs/spec/lock.md
 //!
-//! The lock reader. It refuses any `version` but 1 (`E0201`) and a tool
+//! The lock reader. It reads version 2 and the version 1 of grip 1.x,
+//! refuses any other (`E0201`) and a pin's
 //! block that lacks or garbles a fact (`E0202`). A key or a top-level table
 //! it does not know is not an error: it stays in the block's `raw` text, in
 //! `keys` or in `foreign`, and the writer puts it back.
@@ -9,6 +10,7 @@ use super::model::{Lock, LockedTool, RawBlock};
 use super::raw;
 use crate::diag::{Code, Diagnostic, FileCode, FileId, LockCode, Report, Span, Spanned};
 use crate::names::ToolName;
+use crate::spec::SpecDigest;
 use crate::syntax::{self, Table, Value};
 use std::collections::BTreeMap;
 
@@ -46,20 +48,19 @@ pub fn read(file: FileId, text: &str) -> Result<Lock, Report> {
     };
     let mut root = syntax::parse(file, text).map_err(failed)?;
     let mut reader = Reader { out: Vec::new() };
-    version(&mut reader, &mut root);
-    if !reader.out.is_empty() {
+    let Some(format) = version(&mut reader, &mut root) else {
         // The blocks of another format are not this reader's to judge.
         return Err(failed(reader.out));
-    }
-    let pieces = raw::split(text);
+    };
+    let pieces = raw::split(text, format.array());
     let mut tools = Vec::new();
-    match root.take("tool") {
+    match root.take(format.array()) {
         None => {}
         Some(entry) => match entry.value.value {
-            Value::Array(blocks) if !pieces.loose_tools && blocks.len() == pieces.tools.len() => {
-                for (block, written) in blocks.into_iter().zip(pieces.tools) {
+            Value::Array(blocks) if !pieces.loose && blocks.len() == pieces.pins.len() => {
+                for (block, written) in blocks.into_iter().zip(pieces.pins) {
                     let mark = reader.out.len();
-                    let tool = tool(&mut reader, block, RawBlock(written));
+                    let tool = tool(&mut reader, format, block, RawBlock(written));
                     if let (Some(tool), true) = (tool, reader.out.len() == mark) {
                         tools.push(tool);
                     }
@@ -74,22 +75,26 @@ pub fn read(file: FileId, text: &str) -> Result<Lock, Report> {
             | Value::Datetime => reader.report(
                 Diagnostic::new(
                     Code::Lock(LockCode::IncompleteLockEntry),
-                    "the tools of a lock are `[[tool]]` blocks, each followed by its own tables",
+                    format!(
+                        "the pins of a lock are `[[{}]]` blocks, each followed by its own tables",
+                        format.array()
+                    ),
                 )
                 .at(entry.key.span)
                 .help(REWRITE),
             ),
         },
     }
-    duplicates(&mut reader, &tools);
+    duplicates(&mut reader, format, &tools);
     if !reader.out.is_empty() {
         return Err(failed(reader.out));
     }
-    tools.sort_by(|a, b| a.value.name.cmp(&b.value.name));
+    tools.sort_by(|a, b| (&a.value.name, a.value.spec).cmp(&(&b.value.name, b.value.spec)));
     Ok(Lock {
         tools: tools.into_iter().map(|tool| tool.value).collect(),
         keys: pieces.keys.into_iter().map(RawBlock).collect(),
         foreign: pieces.foreign.into_iter().map(RawBlock).collect(),
+        outdated: format == Format::One,
     })
 }
 
@@ -101,8 +106,27 @@ struct Reader {
     out: Vec<Diagnostic>,
 }
 
-/// `version = 1`, and nothing else (`E0201`).
-fn version(reader: &mut Reader, root: &mut Table) {
+/// The two versions that are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Format {
+    /// Of grip 1.x: a `[[tool]]` per name, its version beside its source.
+    One,
+    /// A `[[pin]]` per name and spec, all that was found per platform.
+    Two,
+}
+
+impl Format {
+    /// The name of the blocks.
+    fn array(self) -> &'static str {
+        match self {
+            Format::One => "tool",
+            Format::Two => "pin",
+        }
+    }
+}
+
+/// `version = 2`, or the 1 of grip 1.x, and nothing else (`E0201`).
+fn version(reader: &mut Reader, root: &mut Table) -> Option<Format> {
     let refused =
         |message: &str| Diagnostic::new(Code::Lock(LockCode::UnsupportedLockVersion), message);
     match root.take("version") {
@@ -115,9 +139,10 @@ fn version(reader: &mut Reader, root: &mut Table) {
                 .help(REWRITE),
         ),
         Some(entry) => match entry.value.value {
-            Value::Integer(Some(1)) => {}
-            Value::Integer(Some(newer)) if newer > 1 => reader.report(
-                refused("this lock needs a newer grip: it states a `version` other than 1")
+            Value::Integer(Some(1)) => return Some(Format::One),
+            Value::Integer(Some(2)) => return Some(Format::Two),
+            Value::Integer(Some(newer)) if newer > 2 => reader.report(
+                refused("this lock needs a newer grip: it states a `version` above 2")
                     .at(entry.value.span)
                     .help(UPDATE),
             ),
@@ -128,20 +153,22 @@ fn version(reader: &mut Reader, root: &mut Table) {
             | Value::Datetime
             | Value::Array(_)
             | Value::Table(_) => reader.report(
-                refused("the `version` of a lock is the integer 1")
+                refused("the `version` of a lock is the integer 2")
                     .at(entry.value.span)
                     .help(REWRITE),
             ),
         },
     }
+    None
 }
 
-/// A name occurs once.
-fn duplicates(reader: &mut Reader, tools: &[Spanned<LockedTool>]) {
-    let mut seen: BTreeMap<&ToolName, Span> = BTreeMap::new();
+/// A name occurs once with one spec, and in version 1 once.
+fn duplicates(reader: &mut Reader, format: Format, tools: &[Spanned<LockedTool>]) {
+    let mut seen: BTreeMap<(&ToolName, Option<SpecDigest>), Span> = BTreeMap::new();
     for tool in tools {
         let name = &tool.value.name;
-        match seen.get(name) {
+        let key = (name, (format == Format::Two).then_some(tool.value.spec));
+        match seen.get(&key) {
             Some(first) => reader.report(
                 Diagnostic::new(
                     Code::Lock(LockCode::IncompleteLockEntry),
@@ -150,11 +177,12 @@ fn duplicates(reader: &mut Reader, tools: &[Spanned<LockedTool>]) {
                 .at(tool.span)
                 .label(*first, "the first entry")
                 .help(format!(
-                    "remove one `[[tool]]` block of `{name}`, then run `grip lock`"
+                    "remove one `[[{}]]` block of `{name}`, then run `grip lock`",
+                    format.array()
                 )),
             ),
             None => {
-                seen.insert(name, tool.span);
+                seen.insert(key, tool.span);
             }
         }
     }

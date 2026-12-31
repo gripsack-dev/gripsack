@@ -15,7 +15,7 @@ use crate::lock::infer::{self, Commands};
 use crate::port::{Fs, Locks, Name, Net, ObjectKind, Spawn, Spool};
 use crate::store::{StoreError, object};
 use gripsack_manifest::diag::{Code, Diagnostic, FetchCode, LockCode, WorkspaceCode};
-use gripsack_manifest::lock::{LockedTool, Platform};
+use gripsack_manifest::lock::{LockedTool, Platform, Trust};
 use gripsack_manifest::names::RelPath;
 
 pub(super) fn git<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
@@ -68,12 +68,14 @@ pub(super) fn git<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         sha256: None,
     })?;
     let platform = job.declared.platform(None, None, &done);
-    let line = job
+    let mut line = job
         .declared
         .line(commit.get(..12).unwrap_or(&commit), url, &done.bin);
+    // The commit names its tree.
+    line.trust = Some(Trust::UpstreamDigest);
     Ok((
         job.declared
-            .locked(commit, tree_facts(&done.needs), platform),
+            .locked(commit, tree_facts(&done.needs), line.trust, platform),
         line,
     ))
 }
@@ -156,7 +158,7 @@ pub(super) fn path<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
     let line = job.declared.line("", path.as_str(), &bin);
     Ok((
         job.declared
-            .locked(String::new(), tree_facts(&needs), platform),
+            .locked(String::new(), tree_facts(&needs), None, platform),
         line,
     ))
 }

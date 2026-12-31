@@ -20,7 +20,7 @@ mod resolve;
 mod source;
 mod url_parts;
 
-pub use plan::{Loaded, load, not_settled, planned};
+pub use plan::{Loaded, Plan, Step, load, not_settled, planned};
 pub use report::{Held, Line, Outcome, PackageChange, PackageChanges, PartChange};
 pub(crate) use resolve::resolve_loaded;
 
@@ -33,7 +33,8 @@ use crate::workspace::{self, LOCK, Workspace};
 use gripsack_kernel::lock::Action;
 use gripsack_kernel::mirror::Rule;
 use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report, Sources, WorkspaceCode};
-use plan::{plan_of, settled};
+use gripsack_manifest::names::EnvName;
+use plan::plan_of;
 use std::io;
 use std::path::Path;
 use std::time::Duration;
@@ -80,6 +81,9 @@ pub struct LockCaps<'a, F: Fs, N, S, P, L> {
     /// The proxy and the certificates, for `git`.
     pub network: &'a NetSettings,
     pub state: &'a State<F::Dir>,
+    /// The environment in use, `None` the default: only its tools have to run
+    /// on this machine (`E0223`, `LOCK-27`).
+    pub environment: Option<&'a EnvName>,
     pub downloads: DownloadPolicy<'a>,
 }
 
@@ -115,7 +119,8 @@ pub fn ensure_locked<F: FsRead>(
 
 /// What `request` would do to the lock: every tool the plan does not keep,
 /// with its action, in the plan's order. Empty when the lock already
-/// answers. It stops after the plan, so it needs no network and writes
+/// answers. A pin that is only replaced is not named beside its
+/// replacement. It stops after the plan, so it needs no network and writes
 /// nothing: the signature has no port but `FsRead`.
 pub fn pending<F: FsRead>(
     fs: &F,
@@ -131,9 +136,7 @@ pub fn pending<F: FsRead>(
 /// As [`pending`], without reopening either file. A settled plan certifies
 /// this pair, not whatever its paths name later.
 pub fn pending_in(loaded: &Loaded, request: &Request) -> Result<Vec<(String, Action)>, Report> {
-    let mut plan = plan_of(loaded, request)?;
-    plan.retain(|(_, action)| !matches!(action, Action::Keep));
-    Ok(plan)
+    Ok(plan_of(loaded, request)?.into_told())
 }
 
 /// `lock --check`: whether the lock already answers the file.
@@ -144,8 +147,7 @@ pub fn check<F: FsRead>(
     sources: &mut Sources,
 ) -> Result<bool, Report> {
     let loaded = load(fs, ws, start, sources)?;
-    let plan = plan_of(&loaded, &Request::Complete)?;
-    Ok(settled(&plan))
+    Ok(plan_of(&loaded, &Request::Complete)?.settled())
 }
 
 /// The name of the lock that serializes changes to one `gripsack.lock`:
@@ -201,7 +203,7 @@ pub fn ensure<F: Fs, N: Net, S: Spawn, P: Spool, L: Locks>(
         }
         (Mode::Check, Request::Complete) => {
             let loaded = load(caps.fs, ws, start, sources)?;
-            let changed = !settled(&plan_of(&loaded, request)?);
+            let changed = !plan_of(&loaded, request)?.settled();
             return Ok((
                 Outcome {
                     changed,

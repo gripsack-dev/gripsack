@@ -66,6 +66,7 @@ fn run_add(
         host: &h,
         network: &NetSettings::default(),
         state: &state,
+        environment: env_name,
         downloads: DownloadPolicy {
             mirrors: &world.mirrors,
             limits: FetchLimits::default(),
@@ -101,6 +102,7 @@ fn run_remove(
         host: &h,
         network: &NetSettings::default(),
         state: &state,
+        environment: None,
         downloads: DownloadPolicy {
             mirrors: &world.mirrors,
             limits: FetchLimits::default(),
@@ -273,6 +275,7 @@ HELPER_LIB = { tool = \"helper\", path = \"libhelper.so.1\" }
         spawn: gripsack_engine::port::MemSpawn::new(),
         helper: gripsack_engine::port::MemSpawn::new(),
         mirrors: Vec::new(),
+        environment: None,
     };
     let v_extra = archive_with(&[("tool-1.0/extra", b"#!/bin/sh\necho extra\n", 0o755)]);
     let net_extra = MemNet::new()
@@ -301,6 +304,7 @@ HELPER_LIB = { tool = \"helper\", path = \"libhelper.so.1\" }
             spawn: gripsack_engine::port::MemSpawn::new(),
             helper: gripsack_engine::port::MemSpawn::new(),
             mirrors: Vec::new(),
+            environment: None,
         };
         let _ = run_add(&cut_world, &net_extra, None, &[("github:o/extra", None)]);
         let surviving = cut_world.fs.kill();
@@ -309,6 +313,7 @@ HELPER_LIB = { tool = \"helper\", path = \"libhelper.so.1\" }
             spawn: gripsack_engine::port::MemSpawn::new(),
             helper: gripsack_engine::port::MemSpawn::new(),
             mirrors: Vec::new(),
+            environment: None,
         };
         let m = manifest_text(&after_cut);
         let l = after_cut.lock().unwrap();

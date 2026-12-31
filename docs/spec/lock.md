@@ -12,10 +12,11 @@
 
 ```rust
 // gripsack-kernel::lock — names are interned by the caller
+pub struct Key { pub platform: PlatformId, pub name: NameId, pub spec: SpecDigest }   // what a pin is found by
 pub enum Request { Complete, UpdateAll, Update(Vec<NameId>) }
 pub enum Action { Keep, Resolve, Move, Drop }
-pub fn plan(declared: &[(NameId, SpecDigest)], locked: &[(NameId, SpecDigest)], request: &Request) -> Vec<(NameId, Action)>;
-pub fn settled(plan: &[(NameId, Action)]) -> bool;       // every action is Keep
+pub fn plan(platform: PlatformId, declared: &[(NameId, SpecDigest)], locked: &[Key], request: &Request) -> Vec<(Key, Action)>;
+pub fn settled(plan: &[(Key, Action)]) -> bool;          // every action is Keep
 pub fn unknown(declared: &[(NameId, SpecDigest)], request: &Request) -> Vec<NameId>;   // the names of an Update that are not declared
 
 // gripsack-kernel::version
@@ -26,14 +27,16 @@ pub fn admits(target: &[u64], needs: &[u64]) -> bool;           // `needs` is no
 // gripsack-manifest::lock
 pub fn read(file: FileId, text: &str) -> Result<Lock, Report>;
 pub fn write(lock: &Lock) -> String;
-pub struct Lock { pub tools: Vec<LockedTool>, /* sorted by name */ pub keys: Vec<RawBlock>, pub foreign: Vec<RawBlock> }
+pub struct Lock { pub tools: Vec<LockedTool>, /* sorted by name and spec */ pub keys: Vec<RawBlock>, pub foreign: Vec<RawBlock>,
+                  pub outdated: bool /* read from version 1 */ }
 pub struct LockedTool { pub name: ToolName, pub source: Source, pub requirement: Option<VersionReq>, pub spec: SpecDigest,
-                        pub version: String, pub inferred: Vec<Fact>, pub channels: Vec<Channel>,
-                        pub platform: Platform, pub raw: Option<RawBlock> }
-pub fn declared(m: &Manifest) -> Vec<(&ToolName, SpecDigest)>;   // the two inputs of `plan`, ascending by name
-pub fn locked(lock: &Lock) -> Vec<(&ToolName, SpecDigest)>;
-pub enum Stale { Missing, Changed, Extra }
-pub fn stale(m: &Manifest, lock: &Lock) -> Vec<(&ToolName, Stale)>;   // empty exactly when the lock is settled
+                        pub version: String, pub inferred: Vec<Fact>, pub trust: Option<Trust>, pub channels: Vec<Channel>,
+                        pub platform: Platform, pub siblings: Vec<Sibling>, pub raw: Option<RawBlock> }
+pub enum Trust { Attested, UpstreamDigest, MirrorTofu }
+pub struct Sibling { pub platform: String, pub raw: RawBlock }   // the tables of another platform
+impl Lock { pub fn pin(&self, name: &ToolName, spec: SpecDigest) -> Option<&LockedTool>; }
+pub fn declared(m: &Manifest) -> Vec<(&ToolName, SpecDigest)>;   // each name with each spec it is given, once, ascending
+pub fn stated_glibc(m: &Manifest, name: &ToolName, spec: SpecDigest) -> Option<Stated>;   // the least of the declarations a pin answers
 
 // gripsack-engine::lock::driver — `start` is where the command was started, for the names a diagnostic shows
 pub enum Request { Complete, UpdateAll, Update(Vec<String>) }
@@ -43,22 +46,22 @@ pub fn ensure_locked(fs: &impl FsRead, ws: &Workspace, start: &Path, request: &R
 pub fn pending(fs: &impl FsRead, ws: &Workspace, start: &Path, request: &Request, sources: &mut Sources) -> Result<Vec<(String, Action)>, Report>;   // the plan without its `Keep`s
 pub fn pending_in(loaded: &Loaded, request: &Request) -> Result<Vec<(String, Action)>, Report>;   // the same plan over an existing reading
 pub fn check(fs: &impl FsRead, ws: &Workspace, start: &Path, sources: &mut Sources) -> Result<bool, Report>;   // `lock --check`
-pub struct LockCaps { fs, net, spawn, spool, locks, host, network, state, mirrors, limits, time, progress }   // no clock reading is exposed
+pub struct LockCaps { fs, net, spawn, spool, locks, host, network, state, environment, mirrors, limits, time, progress }   // no clock reading is exposed
 pub struct Outcome { pub resolved: Vec<Line>, pub dropped: Vec<ToolName>, pub changed: bool, pub written: bool }
 ```
 
 ## The plan
 
-`declared` is every tool of the file, in every environment: one lock serves every environment and every machine ([machines.md](machines.md)).
+A **pin** is what the lock holds for one declaration. It is found by its key: a platform, the tool's name and the spec digest of the declaration. So two layers may declare one name for two sources or versions, and each declaration has its own pin; two that declare it alike share one. The name is part of the key because the inferred commands of a tool can depend on it ([select.md](select.md)). `declared` is every such pair of the file, in every layer: one lock serves every environment and every machine ([machines.md](machines.md)).
 
-| Tool is | `Complete` | `UpdateAll` | `Update(names)` |
+| Pin is | `Complete` | `UpdateAll` | `Update(names)` |
 |---|---|---|---|
 | Declared, not in the lock | Resolve | Resolve | Resolve |
-| Declared, in the lock, spec differs | Resolve | Resolve | Resolve |
-| Declared, in the lock, spec equal | Keep | Move | Move if named, else Keep |
+| Declared, in the lock | Keep | Move | Move if named, else Keep |
+| Declared, in the lock for another platform | Keep | Keep | Keep |
 | In the lock, not declared | Drop | Drop | Drop |
 
-A name in `Update(names)` that is not declared is `E0221`: `unknown` lists them. A name occurs once in `declared` and once in `locked`, and the plan lists the declared tools in their order and then the dropped ones. `Resolve` and `Move` do the same work (resolve against the remote); they differ in what is printed (`Locked` or `old → new`).
+A changed declaration has a new spec, so it is the first row for the new pin and the last for the old one. The driver then says only what is locked: a pin that was replaced is not a tool that left the file. A name in `Update(names)` that is not declared is `E0221`: `unknown` lists them; every pin of a named tool moves. A pair occurs once in `declared` and a key once in `locked`, and the plan lists the declared pairs in their order and then the other pins of the lock. `Resolve` and `Move` do the same work (resolve against the remote); they differ in what is printed (`Locked` or `old → new`).
 
 | Mode | Then |
 |---|---|
@@ -74,27 +77,51 @@ tags, assets (Net) ─► version::choose ─► select::select ─► download,
 ```
 
 - **Version choice.** `wanted` is the numeric prefix the manifest gave (`"14"` is `[14]`; none is `[]`). A tag's `parts` are its leading numeric components after an optional `v`. `choose` returns the tag with the greatest `parts` among those that are versions, are not pre-releases and whose `parts` start with `wanted`; equal `parts` resolve to the earlier position in `tags`. Parts are compared as numbers from the left, and a version that continues another is the greater: `1.2` is less than `1.2.0`. A requirement that is not numeric (`@nightly`) selects the tag with exactly that name, pre-release or not, in the driver. No tag: `E0222`. Whether a release is a pre-release is what the release API says of it; a draft is not a release. The list is read in pages of 100, ten at most, and every page is read: the API orders by creation date, so no match settles the choice early. Page 1 is read alone (the API's answer says no more about how many pages follow); the rest are requested concurrently, `width` at a time, where `width` is the window (four) divided by the number of tools being locked, at least one, so a lookup's concurrent pages and the other tools' requests stay within the four-request window (D-0104). The answers are taken in page order: the list is the serial reading's list, ending at the first page that is not full, and the error reported is that of the lowest-numbered page the serial reading would have reached; answers and errors past the first short page are dropped. At most `width - 1` requests are wasted, each past the last page.
-- **Integrity when locking.** The download's SHA-256 is compared with the digest the release API reports for the asset, when it reports one; a mismatch is `E0301`.
+- **Integrity when locking.** The download's SHA-256 is compared with every digest the release states for the asset: the one the release API reports, and the one in the publisher's file `ASSET.sha256` when the release has that file. A mismatch is `E0301`. A checksum file that cannot be fetched, or that says nothing about the asset, is no evidence and no failure. Its forms are one digest alone, the lines of `sha256sum` and those of `shasum --tag`.
+- **Trust.** `trust_grade` says who vouches for the bytes besides whoever locked them: `attested`, the publisher's checksum file; `upstream_digest`, the service that gives the file (the release API, the index of a Conda channel, a commit, which names its tree); `mirror_tofu`, nobody: the bytes are those the first download brought. `attested` is no signature: a publisher whose release was taken over vouches for what the attacker put there. A `path:` tool pins no bytes and has no grade. Every pin's grade is in `update --check --json` and in `status` ([cli.md](cli.md)).
 - **Conda** is one solve by the helper; the lock records every package of the solve. **Git** records the commit and tree digest; a full commit in the manifest never moves, and a tool without one is locked to the remote's `HEAD`. git's own directory is not part of the tree. The checkout is staged by `fetch/checkout.rs` (`Git::tree`), for the lock and for every later fetch of the locked commit ([env.md](env.md)), so both seal the same tree.
 - **Which sources infer.** A download (`github:`, `url:`) gets its `strip`, its commands and its ELF facts from the rules of [select.md](select.md). A working tree (`git:`, `path:`) is taken as it is: nothing is stripped, it exposes only the commands `bin` names, and the ELF facts are read for those.
 - **A `path:` tool is live.** Its `spec` identifies the declaration, not the directory contents. Its lock block records neither `sha256` nor `tree`. Editing a file in that directory does not make the lock stale: `grip lock --check` checks the declaration, and `grip sync` uses the workspace tree without verifying a content pin ([env.md](env.md)). So `grip rollback` brings back the link to the directory and not what the directory held: a `path:` tool is not rolled back in 1.x. #944 makes `path:` a snapshot in the store and gives the live directory a source of its own, `editable:`.
 - **The glibc a tool is locked for** is the glibc it is held to ([manifest.md](manifest.md), `[environments.NAME] glibc`): its own `glibc`, else the least of the environments that contain it, else the glibc of the machine that locks. For a Conda tool it is the `__glibc` of the solve ([store.md](store.md)). For a download it is the most the tool may need: after the ELF facts are read, `version::admits` decides, and a candidate that needs more is refused with the other candidates shown, as `E0224` when the file states the glibc and as `E0223` when it is this machine's. With `[defaults] glibc`, no glibc of the locking machine enters the lock, so a laptop locks for an older machine.
 - **A stated glibc is checked again by `resolve`**, offline, for every tool of every environment: a locked tool that records a greater `glibc` than the one stated for it is `E0224`. Lowering `[defaults] glibc` or an environment's `glibc` therefore names every tool that has to change, and only those, on any machine. The help names the line that holds it: the tool's, `[environments.NAME]` (with a label at its `glibc`) or `[defaults]`.
-- **Other host checks when locking** stay with the machine that locks: host libraries, and that a dynamically linked musl program is not chosen on a glibc host (`E0223`, with the other candidates). #516 narrows them to the environment in use.
+- **Other host checks when locking** are for the machine that locks, so they are made for the tools of the environment in use and for no other: host libraries, that a dynamically linked musl program is not chosen on a glibc host, and this machine's own glibc (`E0223`, with the other candidates). The environment in use is the one a command names, else the default. A tool only another environment has may be for another machine: what its programs need is recorded, and `resolve` compares it with the machine that uses it (`E0401`).
 
 ## The file
 
-The format is the RFC's: `version = 1`, one `[[tool]]` block per tool sorted by name, facts per platform under `[tool.linux-x86_64]`.
+`version = 2`, one `[[pin]]` block per pin sorted by name and then spec. The block's own keys say which declaration it answers; everything that was found for a platform is in that platform's table, `[pin.linux-x86_64]`.
+
+```toml
+# gripsack.lock
+version = 2
+
+[[pin]]
+name = "ripgrep"
+source = "github:BurntSushi/ripgrep"
+spec = "5d0c9e1f2a4b7c88"
+
+[pin.linux-x86_64]
+version = "14.1.1"
+inferred = ["asset", "strip", "bin", "abi"]
+trust_grade = "upstream_digest"
+url = "https://github.com/BurntSushi/ripgrep/releases/download/14.1.1/ripgrep-14.1.1-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb"
+tree = "3e23e8160039594a33894f6564e1b1348bbd7a0088d42c4acb73eeaed59c009d"
+strip = 1
+bin = { rg = "rg" }
+```
+
+- **Other platforms.** Every table of a pin below another platform's name is a sibling. This `grip` does not read it. When it resolves the pin again it writes the siblings back byte for byte, after its own tables, and they leave only with the pin. A pin without `[pin.linux-x86_64]` is `E0202`: this `grip` cannot use it.
+- **Version 1** (grip 1.x) had one `[[tool]]` block per name, with `version` or `rev` and `inferred` beside `source`, and no grade. It is read into the same model, and a settled one is used as it is by every command, `--locked` included. `grip check` says so (`W0225`). `grip lock` and `grip update`, and any command that writes the lock, write version 2; no pin moves and nothing is asked. A grade version 1 did not record is the least that can be true: `upstream_digest` for `conda:` and `git:`, whose digest always came from upstream, and `mirror_tofu` for a download. The next `update` learns the real one. Unknown keys inside a `[[tool]]` block are not carried over; no released `grip` wrote any. A 1.x `grip` refuses version 2 with `E0201`.
 
 - **Another GitHub.** A tool with `host` records `host` after `source`, and `asset_id` in its platform table: the number that host's API gave the asset. Its `url` is composed as for github.com, `https://HOST/OWNER/REPO/releases/download/TAG/NAME`, and names the asset. The bytes are requested from the API, `https://HOST/api/v3/repos/OWNER/REPO/releases/assets/ID`, the one place where the host takes a token ([store.md](store.md), Credentials). The number is a route, like a mirror: it cannot change what `sha256` admits.
 - **Upstream only.** Every URL in the lock is upstream's, composed from the declaration. A download mirror is never written, so the lock is the same behind a mirror and without one ([store.md](store.md)).
-- **A tool block.** `name`, `source`, `host` (another GitHub only), `spec`, `version`, `inferred`, `channels` (Conda only), then `[tool.linux-x86_64]` with `url`, `asset_id`, `sha256`, `tree`, `strip`, `bin`, `glibc`, `host_libraries`, `packages`, optional `[tool.linux-x86_64.launch]` (#611), in this order; a key with nothing to say is left out, but `bin` is always written. `source` is the short form of the declaration, `KIND:LOCATION[@VERSION]`. A `git:` tool has `rev`, its commit, where the others have `version`; a `url:` or `path:` tool may have neither. `bin` maps each direct command to the path of its program in the tree (`{}` when a tool exports only command launchers).
-- **Command launchers** (#611, [RFC](../rfcs/2026-12-05-command-launchers.md)). Optional `[tool.linux-x86_64.launch]` maps each launcher command name (sorted by name) to its canonical `run` array: `[PROGRAM, ARG, …]`, with `tool` explicit on every `{ tool, path }` word, word order preserved, and empty `prefix` omitted. The lock holds no generated script, local store path, or expanded `HOME`. Readers reject duplicate names across `bin` and `launch` (`E0215` / `E0202`), malformed launcher words (`E0202`), and stale recipes via `spec` (`E0220`). **A 1.0.x reader** ignores the unknown `launch` subtable in the lock (and sees `{}` or direct commands in `bin`, never a dummy program), and refuses the manifest's launcher syntax in `bin` (`E0103`), checked by `e2e/test_old_reader.py`, case `command-launcher`.
-- **A tool made of parts** (1.1, #633). `source = "url:"`; its platform table has no `url`, `sha256` or `strip`, and one `[[tool.linux-x86_64.part]]` per part after `packages`, in ascending order of `path`, each with `path`, `url` (upstream's), `sha256` and `strip`. `tree` and `bin` are those of the assembled tree. The writer sorts them, so the bytes do not depend on the order parts were fetched in. A 1.0 reader finds a `url:` tool without `url` and refuses the block (`E0202`); it cannot fetch one part and take it for the tool.
-- **Writer.** One fixed layout: key order, quoting and line breaks are a function of the data. A `Keep` tool is written from its `raw` block, byte for byte, so fields a newer `grip` added survive. A block is the text from its `[[tool]]` line to the next `[[tool]]` line or unknown table, comments included, without the blank lines that end it. Unknown top-level keys follow `version`; unknown tables follow the tools.
-- **Reader.** Refuses any `version` but `1` (`E0201`), and then looks at nothing else. Ignores unknown keys in a known table and unknown top-level tables, and carries them in `raw`, `keys` and `foreign`. A tool whose `inferred` list names a fact that is missing is `E0202`. So is a block that cannot be used: a name twice; a key of the wrong type or a value its type refuses; no `[tool.linux-x86_64]`; a `github:` or `url:` tool without `url`, `sha256`, `tree`, `strip` or `bin` (a tool made of parts: without `tree`, `bin` or a part, or a part without `path`, `url`, `sha256` or `strip`, or with paths that clash), or with `host` and no `asset_id`; a `conda:` tool without `bin` or `packages`; a `git:` tool without `rev`, `tree` or `bin`; a `path:` tool without `bin`; and tools that are not written as `[[tool]]` blocks, each followed by its own tables. Text that is not TOML is `E0101`.
+- **A block.** `name`, `source`, `host` (another GitHub only), `spec`, `channels` (Conda only), then `[pin.linux-x86_64]` with `version`, `inferred`, `trust_grade`, `url`, `asset_id`, `sha256`, `tree`, `strip`, `bin`, `glibc`, `host_libraries`, `packages`, optional `[pin.linux-x86_64.launch]` (#611), in this order; a key with nothing to say is left out, but `bin` is always written. `source` is the short form of the declaration, `KIND:LOCATION[@VERSION]`. A `git:` tool has `rev`, its commit, where the others have `version`; a `url:` or `path:` tool may have neither. `bin` maps each direct command to the path of its program in the tree (`{}` when a tool exports only command launchers).
+- **Command launchers** (#611, [RFC](../rfcs/2026-12-05-command-launchers.md)). Optional `[pin.linux-x86_64.launch]` maps each launcher command name (sorted by name) to its canonical `run` array: `[PROGRAM, ARG, …]`, with `tool` explicit on every `{ tool, path }` word, word order preserved, and empty `prefix` omitted. The lock holds no generated script, local store path, or expanded `HOME`. Readers reject duplicate names across `bin` and `launch` (`E0215` / `E0202`), malformed launcher words (`E0202`), and stale recipes via `spec` (`E0220`). **A 1.0.x reader** refuses the manifest's launcher syntax in `bin` (`E0103`) and the lock's version (`E0201`), checked by `e2e/test_old_reader.py`, case `command-launcher`.
+- **A tool made of parts** (1.1, #633). `source = "url:"`; its platform table has no `url`, `sha256` or `strip`, and one `[[pin.linux-x86_64.part]]` per part after `packages`, in ascending order of `path`, each with `path`, `url` (upstream's), `sha256` and `strip`. `tree` and `bin` are those of the assembled tree. The writer sorts them, so the bytes do not depend on the order parts were fetched in. A 1.0 reader finds a `url:` tool without `url` in a lock of version 1 and refuses the block (`E0202`); it cannot fetch one part and take it for the tool.
+- **Writer.** One fixed layout: key order, quoting and line breaks are a function of the data. A `Keep` tool is written from its `raw` block, byte for byte, so fields a newer `grip` added survive. A block is the text from its `[[pin]]` line to the next `[[pin]]` line or unknown table, comments included, without the blank lines that end it. Unknown top-level keys follow `version`; unknown tables follow the tools.
+- **Reader.** Refuses any `version` but `2` and `1` (`E0201`), and then looks at nothing else. Ignores unknown keys in a known table and unknown top-level tables, and carries them in `raw`, `keys` and `foreign`. A pin whose `inferred` list names a fact that is missing is `E0202`. So is a block that cannot be used: a name twice with one spec; a grade that is none of the three, or none where the pin has bytes; a key of the wrong type or a value its type refuses; no `[pin.linux-x86_64]`; a `github:` or `url:` tool without `url`, `sha256`, `tree`, `strip` or `bin` (a tool made of parts: without `tree`, `bin` or a part, or a part without `path`, `url`, `sha256` or `strip`, or with paths that clash), or with `host` and no `asset_id`; a `conda:` tool without `bin` or `packages`; a `git:` tool without `rev`, `tree` or `bin`; a `path:` tool without `bin`; and tools that are not written as `[[pin]]` blocks, each followed by its own tables. Text that is not TOML is `E0101`.
   A lock whose first non-whitespace byte is `{` has the shape of the pre-1.0 JSON lock, not a TOML document. Report a single `E0101` at the opening brace and ask the user to move the lock away and run `grip lock`. Do not parse or convert the old pins.
-- **Staleness.** `stale` joins `declared` and `locked` by name: a declared tool that is not locked is `Missing`, one locked for another spec digest is `Changed`, a locked tool that is not declared is `Extra`. It is what `plan` under `Complete` resolves and drops; `grip check --locked` reports it as `E0220`.
+- **Staleness** is the plan under `Complete`: a declared pair without a pin is new, or changed when a pin of its name is dropped in the same plan, and a pin whose pair is not declared has left the file. `grip check --locked` reports it as `E0220`.
 - **Atomicity.** The driver writes `gripsack.lock.tmp`, syncs, renames, under the workspace lock: `locks/workspace-HASH` of the state directory, the hash being of the workspace's path. The two files are read after the lock is taken. Every tool that cannot be resolved is in one report, and then nothing is written.
 - **A `conda:` tool** is solved through the helper for the glibc it is locked for, its channels routed through the mirrors, and recorded with upstream's URLs. Its packages are downloaded and its prefix built while it is locked, because its commands are what its own package installs in `bin/` (a hidden file and one that is not executable are not commands), and a stated `bin` must name a file of the prefix (`E0214`). `W0308` follows the `Locked` line when a package of the solve carries scripts ([store.md](store.md)). A tool already locked asks nothing.
 - **Which mirrors.** `lock`, `update` and the step of `sync`, `run` and `shell` that completes the lock route every request through the mirrors of the home's current generation; `apply` through those of the environment it applies ([store.md](store.md), Download mirrors).
@@ -109,9 +136,9 @@ On a project `update` that writes a changed lock, compare resolved environment d
 
 | ID | Statement | Kind | Evidence |
 |---|---|---|---|
-| `LOCK-1` | The plan has exactly one action per name in `declared ∪ locked`; the names that are not `Drop` are exactly the declared ones | lean | `Gripsack.Kernel.Lock.plan_covers` |
-| `LOCK-2` | Minimal change: a locked tool with an equal spec is `Keep` unless the request names it. `Complete` moves no pin and `Update(names)` moves only `names` | lean | `Gripsack.Kernel.Lock.plan_minimal`, `Gripsack.Kernel.Lock.plan_complete_moves_nothing`, `Gripsack.Kernel.Lock.plan_update_moves_named` |
-| `LOCK-3` | `settled` is true exactly when the lock already answers the manifest: same names, equal specs | lean | `Gripsack.Kernel.Lock.settled_iff` |
+| `LOCK-1` | The plan has exactly one action per pin, for the pins declared for this platform and those of the lock and for no other; the pins that are `Drop` are exactly those whose name is not declared with their spec | lean | `Gripsack.Kernel.Lock.plan_keyed_by_spec_covers` |
+| `LOCK-2` | Minimal change: a pin that is still declared is `Keep` unless the request names its tool. `Complete` moves no pin and `Update(names)` moves only pins of `names` | lean | `Gripsack.Kernel.Lock.plan_minimal`, `Gripsack.Kernel.Lock.plan_complete_monotone`, `Gripsack.Kernel.Lock.plan_update_moves_named_specs` |
+| `LOCK-3` | `settled` is true exactly when the lock already answers the manifest: every declared pair has its pin for this platform, and every pin's pair is declared | lean | `Gripsack.Kernel.Lock.settled_iff` |
 | `LOCK-4` | `choose` returns a tag that is a version, is not a pre-release and whose parts start with `wanted`; no such tag has greater parts, and of equal ones it is the first | lean | `Gripsack.Kernel.Version.choose_greatest` |
 | `LOCK-5` | Under `Locked` and under `lock --check` nothing is written and no connection is opened | type | `ensure_locked(&impl FsRead, …)`; no `Fs`, `Net` or `Spawn` parameter |
 | `LOCK-6` | `write` is a function of the lock's data: `write(read(write(l))) = write(l)`, and no clock, host name or absolute path can enter (the optional progress observer returns no time to the driver and `LockedTool` has no path field) | test | `crates/gripsack-manifest/tests/lock.rs::write_is_canonical` |
@@ -132,11 +159,17 @@ On a project `update` that writes a changed lock, compare resolved environment d
 | `LOCK-21` | A lock with a tool made of parts reads and writes back byte for byte, with its parts in ascending order of path whatever order they were read in | test | `crates/gripsack-manifest/tests/lock.rs::parts_round_trip` |
 | `LOCK-22` | The released 1.0.4 refuses a lock with a tool made of parts as `E0202` and writes nothing | test | `e2e/test_old_reader.py::previous_release_reads_or_refuses`, case `url-parts` |
 | `LOCK-23` | Reading the remaining release pages concurrently lists the same releases in the same order as reading them one after another, whatever order the pages answer in and at any width: the last page is never dropped, no page past the tenth is read, the error reported is that of the lowest page the serial reading reaches, and at most `width - 1` requests are wasted | test | `crates/gripsack-engine/tests/lock.rs::pages_answered_out_of_order_list_the_releases_the_serial_reading_lists`, `crates/gripsack-engine/tests/lock.rs::the_last_page_is_listed_whatever_the_width`, `crates/gripsack-engine/tests/lock.rs::a_history_is_read_to_ten_pages_and_no_further`, `crates/gripsack-engine/tests/lock.rs::the_error_of_the_lowest_page_is_the_one_reported`, `crates/gripsack-engine/tests/lock.rs::a_lookup_wastes_fewer_requests_than_its_width` |
-| `LOCK-24` | A lock with `[tool.linux-x86_64.launch]` round-trips canonically (explicit `tool`, preserved word order, empty `prefix` omitted, colliding names across `bin` and `launch` refused); the released 1.0.4 refuses a launcher manifest (`E0103`) and ignores the lock's `launch` table without inventing a dummy command | test | `crates/gripsack-manifest/tests/lock.rs::launch_round_trip`, `e2e/test_old_reader.py::test_previous_release_reads_or_refuses` |
+| `LOCK-24` | A lock with `[pin.linux-x86_64.launch]` round-trips canonically (explicit `tool`, preserved word order, empty `prefix` omitted, colliding names across `bin` and `launch` refused); the released 1.0.4 refuses a launcher manifest (`E0103`) and the lock (`E0201`) | test | `crates/gripsack-manifest/tests/lock.rs::launch_round_trip`, `e2e/test_old_reader.py::test_previous_release_reads_or_refuses` |
+| `LOCK-25` | A pin for another platform is kept while its tool is declared with its spec, whatever is asked | lean | `Gripsack.Kernel.Lock.plan_preserves_other_platforms` |
+| `LOCK-26` | Two layers that declare one name for two versions have two pins in one lock, and a change of one replaces that one and leaves the other's block as it was | test | `crates/gripsack-engine/tests/lock.rs::two_environments_bind_two_versions_of_one_tool`, `crates/gripsack-manifest/tests/lock.rs::two_versions_of_one_tool_have_two_pins`, `e2e/test_two_versions.py::test_two_versions_run_side_by_side` |
+| `LOCK-27` | Every pin with bytes has the grade of the best evidence that agreed with its download, and evidence that disagrees refuses it | test | `crates/gripsack-engine/tests/lock.rs::a_pin_says_who_vouches_for_its_bytes`, `e2e/test_two_versions.py::test_the_grade_of_every_pin_is_reviewed` |
+| `LOCK-28` | A tool the environment in use does not have is locked on a machine that cannot run it, with what it needs recorded; one it has is refused (`E0223`) | test | `crates/gripsack-engine/tests/lock.rs::only_the_tools_in_use_have_to_run_on_this_machine` |
+| `LOCK-29` | A lock of version 1 reads as the same pins, is used as it is when settled, and is written as version 2 without a request and with no pin moved | test | `crates/gripsack-engine/tests/lock.rs::a_lock_of_version_1_is_written_as_version_2_without_a_request`, `crates/gripsack-manifest/tests/lock.rs::version_1_reads_and_is_written_as_version_2` |
+| `LOCK-30` | The tables of another platform are written back byte for byte when their pin is resolved again | test | `crates/gripsack-manifest/tests/lock.rs::siblings_survive`, `crates/gripsack-engine/tests/lock.rs::another_platforms_tables_survive_every_command` |
 
 ## Errors
 
-`E0201` unsupported lock version · `E0202` incomplete tool block · `E0220` lock is not settled under `--locked` · `E0221` update of an undeclared tool · `E0222` no release satisfies the version · `E0223` the chosen asset cannot run on this host · `E0224` a tool needs a newer glibc than the one stated for it · `E0211` to `E0215` from [select.md](select.md).
+`E0201` unsupported lock version · `E0202` incomplete block · `E0220` lock is not settled under `--locked` · `E0221` update of an undeclared tool · `E0222` no release satisfies the version · `E0223` the chosen asset cannot run on this host · `E0224` a tool needs a newer glibc than the one stated for it · `W0225` the lock is of version 1 · `E0211` to `E0215` from [select.md](select.md).
 
 ## Design
 
