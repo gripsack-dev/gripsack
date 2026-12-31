@@ -111,6 +111,11 @@ def claims : List Name := [
   ``Gripsack.Kernel.Deploy.evicted_iff,
   ``Gripsack.Kernel.Deploy.keeps_spec,
   ``Gripsack.Kernel.Deploy.recorded_returns,
+  ``Gripsack.Kernel.Deploy.enters_spec,
+  ``Gripsack.Kernel.Deploy.seed_never_drifts_after_install,
+  ``Gripsack.Kernel.Deploy.absent_preserves_origin_for_rollback,
+  ``Gripsack.Kernel.Deploy.absent_takes_only_with_consent,
+  ``Gripsack.Kernel.Deploy.private_copy_never_world_readable,
   ``Gripsack.Kernel.Deploy.worklist_complete,
   ``Gripsack.Kernel.Deploy.worklist_removes_first,
   ``Gripsack.Kernel.Deploy.area_shared_iff_link,
@@ -316,7 +321,10 @@ def calibrationSpecs : List ClaimSpec := [
       ``Gripsack.Kernel.Deploy.decide_idempotent,
       ``Gripsack.Kernel.Deploy.decide_bits_are_identity,
       ``Gripsack.Kernel.Deploy.decide_ignores_other_bits,
-      ``Gripsack.Kernel.Deploy.recorded_returns
+      ``Gripsack.Kernel.Deploy.recorded_returns,
+      ``Gripsack.Kernel.Deploy.seed_never_drifts_after_install,
+      ``Gripsack.Kernel.Deploy.absent_preserves_origin_for_rollback,
+      ``Gripsack.Kernel.Deploy.absent_takes_only_with_consent
     ],
     total := some ``Gripsack.Kernel.Deploy.decide_writes_only },
   { fn := `gripsack_kernel.deploy.settle,
@@ -351,7 +359,10 @@ def calibrationSpecs : List ClaimSpec := [
     theorems := [``Gripsack.Kernel.Converge.switch_action_spec],
     total := some ``Gripsack.Kernel.Converge.switch_action_spec },
   { fn := `gripsack_kernel.deploy.written,
-    theorems := [``Gripsack.Kernel.Deploy.written_is_the_entry],
+    theorems := [
+      ``Gripsack.Kernel.Deploy.written_is_the_entry,
+      ``Gripsack.Kernel.Deploy.private_copy_never_world_readable
+    ],
     total := some ``Gripsack.Kernel.Deploy.written_is_the_entry },
   { fn := `gripsack_kernel.deploy.carry,
     theorems := [
@@ -366,6 +377,9 @@ def calibrationSpecs : List ClaimSpec := [
   { fn := `gripsack_kernel.deploy.keeps,
     theorems := [``Gripsack.Kernel.Deploy.keeps_spec],
     total := some ``Gripsack.Kernel.Deploy.keeps_spec },
+  { fn := `gripsack_kernel.deploy.enters,
+    theorems := [``Gripsack.Kernel.Deploy.enters_spec],
+    total := some ``Gripsack.Kernel.Deploy.enters_spec },
   { fn := `gripsack_kernel.deploy.worklist,
     theorems := [
       ``Gripsack.Kernel.Deploy.worklist_complete,

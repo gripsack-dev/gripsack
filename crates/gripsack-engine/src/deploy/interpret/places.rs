@@ -3,6 +3,7 @@
 //! The destinations' directories: reached once, made when a write needs
 //! them, and remembered for `Sync`.
 
+use super::super::generation::Mode;
 use super::super::observe::{Bits, Directories, Place};
 use super::super::stage::above;
 use super::Turn;
@@ -89,14 +90,15 @@ impl<D> Places<D> {
             .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
     }
 
-    /// A path that is no longer managed is empty: the directories made for
-    /// it go with it.
+    /// A path that is no longer managed, or where nothing should be, is
+    /// empty: the directories made for it go with it.
     pub(super) fn left<F: Fs<Dir = D>>(&self, fs: &F, turn: &Turn<'_>) -> io::Result<()> {
         let entered = match &turn.under {
             Some(over) => self.entered(fs, over)?,
             None => false,
         };
-        if turn.to.is_some() || entered {
+        let deployed = turn.to.is_some_and(|slot| slot.mode != Mode::Absent);
+        if deployed || entered {
             return Ok(());
         }
         self.prune(fs, &turn.place, turn.destination())

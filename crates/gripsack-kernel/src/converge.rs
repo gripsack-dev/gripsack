@@ -402,7 +402,8 @@ fn install(state: Converge, dest: DestId, to: &Entry, live: &Live) -> (Converge,
     match to.mode {
         Mode::Block => splice(state, dest, Cut::Upsert),
         Mode::Link => put(state, dest, live, Fill::Link),
-        Mode::Copy => {
+        Mode::Absent => (set(state, Phase::Taking), Command::Withdraw(dest)),
+        Mode::Copy | Mode::Seed => {
             let perm = written(to, copy_base(to, standing(live)));
             put(
                 state,
@@ -423,7 +424,7 @@ fn occupied(turn: &Turn, live: &Live) -> bool {
     match &turn.from {
         None => false,
         Some(from) => match from.mode {
-            Mode::Link | Mode::Copy => false,
+            Mode::Link | Mode::Copy | Mode::Seed | Mode::Absent => false,
             Mode::Block => !absent(live),
         },
     }
@@ -474,7 +475,7 @@ fn perform(state: Converge, turn: &Turn, action: &Action, live: &Live) -> (Conve
         Action::Remove => match &turn.from {
             Some(from) => match from.mode {
                 Mode::Block => splice(state, turn.dest, Cut::Remove),
-                Mode::Link | Mode::Copy => {
+                Mode::Link | Mode::Copy | Mode::Seed | Mode::Absent => {
                     (set(state, Phase::Taking), Command::Withdraw(turn.dest))
                 }
             },

@@ -64,6 +64,7 @@ pub(super) fn file_candidates(
                     plan: DestinationPlan {
                         destination: destination.clone(),
                         mode: entry.mode,
+                        private: entry.private,
                         content: content.clone(),
                         command: false,
                         layer: layers.name(entry.layer),
@@ -80,6 +81,7 @@ pub(super) fn file_candidates(
                         plan: DestinationPlan {
                             destination: destination.clone(),
                             mode: entry.mode,
+                            private: entry.private,
                             content: Content::File {
                                 path: file.path.clone(),
                                 leaf: file.leaf,
@@ -116,6 +118,7 @@ pub(super) fn file_candidates(
                 plan: DestinationPlan {
                     destination: destination.clone(),
                     mode: Mode::Link,
+                    private: false,
                     content: Content::File {
                         path: file.path.clone(),
                         leaf: file.leaf,

@@ -115,7 +115,7 @@ pub fn pins(generation: &Generation) -> (Vec<Sha256>, Vec<Sha256>) {
     let mut entries = Vec::new();
     let mut displaced = Vec::new();
     for slot in &generation.slots {
-        entries.push(slot.object);
+        entries.extend(slot.content());
         if let Some(source) = &slot.source {
             entries.extend(named_in(source));
         }

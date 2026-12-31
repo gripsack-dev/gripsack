@@ -20,6 +20,10 @@ pub enum Mode {
     Copy,
     /// The lines between Gripsack's markers.
     Block,
+    /// A real file, written once where nothing is.
+    Seed,
+    /// Nothing.
+    Absent,
 }
 
 /// The part of a tool's tree an entry names.
@@ -50,6 +54,8 @@ impl ToolPath {
 /// Where a destination's content comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Content {
+    /// `{ absent = true }`: no content.
+    Absent,
     /// A file or a link of the workspace, by its path from the root.
     File {
         /// The path from the workspace's root.
@@ -99,6 +105,8 @@ pub struct DestinationPlan {
     pub destination: Destination,
     /// How.
     pub mode: Mode,
+    /// No other user may read it: declared, for a copy or a seed.
+    pub private: bool,
     /// From what.
     pub content: Content,
     /// A command of a tool. In `~/.local/bin` its link resolves through

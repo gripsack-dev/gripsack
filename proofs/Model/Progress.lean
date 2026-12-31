@@ -630,6 +630,7 @@ private theorem install_disc_spec (s : converge.Converge) (d : ids.DestId)
       cmdDest r.2 = some d ∧
       ((r.1.phase = .Creating ∧ ∃ fill, r.2 = .Create d fill) ∨
        (r.1.phase = .Taking ∧ ∃ fill, r.2 = .Exchange d fill) ∨
+       (r.1.phase = .Taking ∧ r.2 = .Withdraw d) ∨
        (r.1.phase = .Splicing ∧ r.2 = .Splice d .Upsert)) ⦄ := by
   converge_walk [converge.install, converge.put] using [cmdDest]
 
@@ -755,13 +756,17 @@ private theorem act_disc_spec (s : converge.Converge) (turn : converge.Turn) (li
         have hnn : Current r.1 ≠ none := fun hn => by
           have : Current s = none := by unfold Current at hn ⊢; rw [← hw, ← hnx]; exact hn
           rw [hcur] at this; cases this
-        rcases hph with ⟨hp, fill, hc⟩ | ⟨hp, fill, hc⟩ | ⟨hp, hc⟩
+        rcases hph with ⟨hp, fill, hc⟩ | ⟨hp, fill, hc⟩ | ⟨hp, hc⟩ | ⟨hp, hc⟩
         · exact ⟨hw, fun t' ht' => Or.inr (hcd' t' ht'), fun hn => absurd hn hnn,
             fun h => absurd hnx h, fun _ => ⟨Or.inl ⟨fill, Or.inl hc⟩, by simpa [hto] using hrec_drop⟩,
             (by rw [hp]; simp), (by rw [hp]; simp), (by rw [hp]; simp), (by rw [hp]; simp), (by rw [hp]; simp),
             (fun h => by rw [hp] at h; cases h), fun _ => hret⟩
         · exact ⟨hw, fun t' ht' => Or.inr (hcd' t' ht'), fun hn => absurd hn hnn,
             fun h => absurd hnx h, fun _ => ⟨Or.inl ⟨fill, Or.inr hc⟩, by simpa [hto] using hrec_drop⟩,
+            (by rw [hp]; simp), (by rw [hp]; simp), (by rw [hp]; simp), (by rw [hp]; simp), (by rw [hp]; simp),
+            (fun h => by rw [hp] at h; cases h), fun _ => hret⟩
+        · exact ⟨hw, fun t' ht' => Or.inr (hcd' t' ht'), fun hn => absurd hn hnn,
+            fun h => absurd hnx h, fun _ => ⟨Or.inr (Or.inl hc), by simpa [hto] using hrec_drop⟩,
             (by rw [hp]; simp), (by rw [hp]; simp), (by rw [hp]; simp), (by rw [hp]; simp), (by rw [hp]; simp),
             (fun h => by rw [hp] at h; cases h), fun _ => hret⟩
         · exact ⟨hw, fun t' ht' => Or.inr (hcd' t' ht'), fun hn => absurd hn hnn,
@@ -794,7 +799,7 @@ private theorem act_disc_spec (s : converge.Converge) (turn : converge.Turn) (li
             fun _ => ⟨Or.inr (Or.inr ⟨.Remove, rfl⟩), by simpa [hfr] using hrec_drop⟩,
             by simp, by simp, by simp, by simp, by simp,
             (fun h => by cases h), fun _ => rfl⟩
-        | Link | Copy =>
+        | Link | Copy | Seed | Absent =>
           simp only
           step as ⟨ c, hc ⟩
           subst hc

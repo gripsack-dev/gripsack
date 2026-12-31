@@ -35,6 +35,10 @@ pub enum Mode {
     Whole,
     Copy,
     Block,
+    /// Written once, where nothing is (2.0, #947).
+    Seed,
+    /// Nothing is there (2.0, #947): `object` names no object.
+    Absent,
 }
 
 impl Mode {
@@ -43,6 +47,8 @@ impl Mode {
             Mode::Link | Mode::Whole => deploy::Mode::Link,
             Mode::Copy => deploy::Mode::Copy,
             Mode::Block => deploy::Mode::Block,
+            Mode::Seed => deploy::Mode::Seed,
+            Mode::Absent => deploy::Mode::Absent,
         }
     }
 
@@ -51,6 +57,8 @@ impl Mode {
             Mode::Link | Mode::Whole => "link",
             Mode::Copy => "copy",
             Mode::Block => "block",
+            Mode::Seed => "seed",
+            Mode::Absent => "absent",
         }
     }
 
@@ -152,6 +160,11 @@ pub struct Slot {
 }
 
 impl Slot {
+    /// The object the store holds for it: none where nothing is deployed.
+    pub fn content(&self) -> Option<Sha256> {
+        (self.mode != Mode::Absent).then_some(self.object)
+    }
+
     pub fn entry(&self) -> Entry {
         Entry {
             mode: self.mode.kernel(),
@@ -391,7 +404,7 @@ impl Generation {
     pub fn objects(&self) -> Vec<Sha256> {
         let mut out = Vec::new();
         for slot in &self.slots {
-            out.push(slot.object);
+            out.extend(slot.content());
             if let Some(kept) = slot.displaced {
                 out.push(kept.object);
             }

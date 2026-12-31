@@ -243,6 +243,7 @@ fn rows(plan: &HomePlan) -> Vec<(String, Mode, String, Option<String>)> {
         .iter()
         .map(|d| {
             let from = match &d.content {
+                Content::Absent => "absent".to_owned(),
                 Content::File { path, .. } => path.to_string(),
                 Content::WholeTree { path, .. } => format!("whole:{path}"),
                 Content::Tool { tool, .. } => format!("tool:{tool}"),

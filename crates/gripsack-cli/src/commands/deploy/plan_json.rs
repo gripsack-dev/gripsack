@@ -38,6 +38,12 @@ struct Deployed {
 /// tool it is in and an external link's target.
 fn deployed(at: &home::DestinationPlan) -> Deployed {
     match &at.content {
+        home::Content::Absent => Deployed {
+            kind: "absent",
+            source: None,
+            tool: None,
+            target: None,
+        },
         home::Content::File { path, leaf } => {
             let kind = match leaf {
                 home::Leaf::File { executable: false } => "file",

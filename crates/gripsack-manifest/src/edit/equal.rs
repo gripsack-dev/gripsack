@@ -43,7 +43,26 @@ fn file_rule_eq(a: &FileRule, b: &FileRule) -> bool {
                 exclude: e2,
             },
         ) => p1 == p2 && e1 == e2,
-        (FileRule::Copy(x), FileRule::Copy(y)) => x == y,
+        (
+            FileRule::Copy {
+                from: f1,
+                private: p1,
+            },
+            FileRule::Copy {
+                from: f2,
+                private: p2,
+            },
+        )
+        | (
+            FileRule::Seed {
+                from: f1,
+                private: p1,
+            },
+            FileRule::Seed {
+                from: f2,
+                private: p2,
+            },
+        ) => f1 == f2 && p1 == p2,
         (FileRule::Block(x), FileRule::Block(y)) => x == y,
         (
             FileRule::Tool {
@@ -60,53 +79,86 @@ fn file_rule_eq(a: &FileRule, b: &FileRule) -> bool {
             },
         ) => t1.value == t2.value && p1 == p2 && m1 == m2 && e1 == e2,
         (FileRule::Symlink(x), FileRule::Symlink(y)) => x == y,
+        (FileRule::Absent, FileRule::Absent) => true,
         (
             FileRule::Link(_),
             FileRule::WholeLink { .. }
-            | FileRule::Copy(_)
+            | FileRule::Copy { .. }
+            | FileRule::Seed { .. }
             | FileRule::Block(_)
             | FileRule::Tool { .. }
-            | FileRule::Symlink(_),
+            | FileRule::Symlink(_)
+            | FileRule::Absent,
         )
         | (
             FileRule::WholeLink { .. },
             FileRule::Link(_)
-            | FileRule::Copy(_)
+            | FileRule::Copy { .. }
+            | FileRule::Seed { .. }
             | FileRule::Block(_)
             | FileRule::Tool { .. }
-            | FileRule::Symlink(_),
+            | FileRule::Symlink(_)
+            | FileRule::Absent,
         )
         | (
-            FileRule::Copy(_),
+            FileRule::Copy { .. },
             FileRule::Link(_)
             | FileRule::WholeLink { .. }
+            | FileRule::Seed { .. }
             | FileRule::Block(_)
             | FileRule::Tool { .. }
-            | FileRule::Symlink(_),
+            | FileRule::Symlink(_)
+            | FileRule::Absent,
+        )
+        | (
+            FileRule::Seed { .. },
+            FileRule::Link(_)
+            | FileRule::WholeLink { .. }
+            | FileRule::Copy { .. }
+            | FileRule::Block(_)
+            | FileRule::Tool { .. }
+            | FileRule::Symlink(_)
+            | FileRule::Absent,
         )
         | (
             FileRule::Block(_),
             FileRule::Link(_)
             | FileRule::WholeLink { .. }
-            | FileRule::Copy(_)
+            | FileRule::Copy { .. }
+            | FileRule::Seed { .. }
             | FileRule::Tool { .. }
-            | FileRule::Symlink(_),
+            | FileRule::Symlink(_)
+            | FileRule::Absent,
         )
         | (
             FileRule::Tool { .. },
             FileRule::Link(_)
             | FileRule::WholeLink { .. }
-            | FileRule::Copy(_)
+            | FileRule::Copy { .. }
+            | FileRule::Seed { .. }
             | FileRule::Block(_)
-            | FileRule::Symlink(_),
+            | FileRule::Symlink(_)
+            | FileRule::Absent,
         )
         | (
             FileRule::Symlink(_),
             FileRule::Link(_)
             | FileRule::WholeLink { .. }
-            | FileRule::Copy(_)
+            | FileRule::Copy { .. }
+            | FileRule::Seed { .. }
             | FileRule::Block(_)
-            | FileRule::Tool { .. },
+            | FileRule::Tool { .. }
+            | FileRule::Absent,
+        )
+        | (
+            FileRule::Absent,
+            FileRule::Link(_)
+            | FileRule::WholeLink { .. }
+            | FileRule::Copy { .. }
+            | FileRule::Seed { .. }
+            | FileRule::Block(_)
+            | FileRule::Tool { .. }
+            | FileRule::Symlink(_),
         ) => false,
     }
 }

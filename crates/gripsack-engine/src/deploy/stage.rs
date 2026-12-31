@@ -133,6 +133,7 @@ pub fn stage_observed<F: Fs, S>(
     };
     let ledger = Origins::read(fs, &layout.dir)?;
     let origins = Origins::of(fs, &layout.dir, current.as_ref())?;
+    let had = current.clone().map(|current| origins.left(current));
     let current = current.map(|current| origins.joined(current));
     let dirs = Directories::new(true);
     let cleared = Crossing {
@@ -144,17 +145,18 @@ pub fn stage_observed<F: Fs, S>(
         consent,
         modeless: &observe::read_modeless(fs, &layout.dir)?,
     }
-    .clear(current.as_ref(), &planned.generation)?;
+    .clear(had.as_ref(), &planned.generation)?;
     let Observed {
         slots,
         drifted,
         actions,
         mut captures,
         admissions,
+        entered,
     } = Observing {
         caps,
         state: &state,
-        current: current.as_ref(),
+        current: had.as_ref(),
         origins: &origins,
         consent,
         cleared: &cleared,
@@ -165,9 +167,14 @@ pub fn stage_observed<F: Fs, S>(
         slots,
         ..planned.generation
     };
+    let switching = origins.switching(had.as_ref(), entered, cleared.made);
+    let entering = Entering {
+        origins: (ledger.as_ref() != Some(&switching)).then_some(switching),
+        admissions,
+    };
     if let (Some(number), Some(current)) = (settled.current, &current)
         && captures.is_empty()
-        && admissions.is_empty()
+        && entering.admissions.is_empty()
         && *current == generation
     {
         let equal = Equal {
@@ -176,6 +183,7 @@ pub fn stage_observed<F: Fs, S>(
             current,
             drifted,
             actions: &actions,
+            entering: &entering,
         };
         return settle_equal(caps, &layout, equal, &planned.publish, &task);
     }
@@ -205,19 +213,11 @@ pub fn stage_observed<F: Fs, S>(
             number,
         )
     })?;
-    let found = generation
-        .slots
-        .iter()
-        .map(|slot| (slot.destination.clone(), slot.displaced));
-    let switching = origins.switching(current.as_ref(), found, cleared.made);
     Ok(StageOutcome::Staged(Staged {
         from: settled.current,
         to: number,
         captures,
-        entering: Entering {
-            origins: (ledger.as_ref() != Some(&switching)).then_some(switching),
-            admissions,
-        },
+        entering,
     }))
 }
 
@@ -228,6 +228,7 @@ struct Equal<'a> {
     current: &'a Generation,
     drifted: Vec<Drifted>,
     actions: &'a [kernel::Action],
+    entering: &'a Entering,
 }
 
 fn settle_equal<F: Fs, S>(
@@ -243,6 +244,7 @@ fn settle_equal<F: Fs, S>(
         current,
         drifted,
         actions,
+        entering,
     } = equal;
     let fs = caps.fs;
     // Every destination of an equal manifest is on the list: none is
@@ -263,6 +265,8 @@ fn settle_equal<F: Fs, S>(
             if missing_current_objects {
                 admit::admit_planned(fs, caps.state.home(), publish, task)?;
             }
+            // A seed that is written again is this one now.
+            entering.save(fs, &layout.dir)?;
             Ok(StageOutcome::Repair(commit::repair(fs, layout, number)?))
         }
     }

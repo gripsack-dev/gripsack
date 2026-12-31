@@ -4,7 +4,7 @@
 //! this switch leaves, or a file of the user's where a directory has to be
 //! (`DEP-52`), and the directories the switch makes (`DEP-63`).
 
-use super::super::generation::{Displaced, Generation, Slot};
+use super::super::generation::{Displaced, Generation, Mode, Slot};
 use super::super::observe::{self, Directories, Place};
 use super::super::origins::{Origins, destinations};
 use super::super::{DeployError, InTheWay};
@@ -218,7 +218,13 @@ impl<F: FsRead> Crossing<'_, F> {
         below: Option<&str>,
         made: &mut BTreeSet<String>,
     ) -> Result<(), DeployError> {
-        let mut at = above(&slot.destination);
+        // Where nothing is deployed no directory is needed.
+        let mut at = match slot.mode {
+            Mode::Absent => None,
+            Mode::Link | Mode::Whole | Mode::Copy | Mode::Block | Mode::Seed => {
+                above(&slot.destination)
+            }
+        };
         while let Some(directory) = at {
             at = above(directory);
             if made.contains(directory) {

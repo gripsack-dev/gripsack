@@ -163,11 +163,18 @@ pub(super) fn tool_object(target: &Path) -> Sha256 {
     Sha256::of(&bytes)
 }
 
+/// What an absent destination names: no live file and no object equals it.
+pub(super) fn absent_object() -> Sha256 {
+    Sha256::of(b"gripsack-absent\0")
+}
+
 pub(super) fn mode(mode: home::Mode) -> Mode {
     match mode {
         home::Mode::Link => Mode::Link,
         home::Mode::Copy => Mode::Copy,
         home::Mode::Block => Mode::Block,
+        home::Mode::Seed => Mode::Seed,
+        home::Mode::Absent => Mode::Absent,
     }
 }
 
@@ -187,7 +194,7 @@ pub(super) fn entry<F: FsRead>(
             if let Payloads::Preview(aliases) = payloads {
                 let content = Sha256::of_file(fs, &file)?;
                 slot.object = file_tree(name, content, executable);
-                if slot.mode == Mode::Copy {
+                if matches!(slot.mode, Mode::Copy | Mode::Seed) {
                     aliases.insert(slot.object, file_tree(name, content, !executable));
                 }
                 return Ok(None);

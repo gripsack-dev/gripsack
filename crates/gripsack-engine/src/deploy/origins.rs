@@ -10,11 +10,11 @@
 //! path only the ledger has is of a switch that never began or is over: it
 //! says nothing. That is why it is only ever read beside a generation.
 
-use super::generation::{Admissions, Displaced, Generation, digest};
+use super::generation::{Admissions, Displaced, Generation, Mode, Slot, digest};
 use crate::port::{Fs, FsRead, Name};
 use crate::store::Sha256;
 use gripsack_kernel::crossing::needed;
-use gripsack_kernel::deploy::{Held, Kept};
+use gripsack_kernel::deploy::{self as kernel, Action, Entry, Held, Kept};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -37,6 +37,57 @@ pub struct Origins {
     /// The directories Gripsack made for its destinations, spelled as they
     /// are (`DEP-63`). One that nothing needs goes when it is empty.
     directories: BTreeSet<String>,
+    /// The seeds Gripsack wrote, as it wrote them (`DEP-66`): the workspace's
+    /// file may be another one since. A seed that is not here found a file,
+    /// and that file is the user's.
+    seeds: BTreeMap<String, Seeded>,
+}
+
+/// A seed as Gripsack wrote it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Seeded {
+    object: Sha256,
+    private: bool,
+}
+
+/// What a switch finds at a destination it has afterwards.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Found {
+    destination: String,
+    origin: Option<Displaced>,
+    seed: Option<Seeded>,
+}
+
+impl Found {
+    /// What the ledger is told of `slot`, observed as `action` says: `None`
+    /// for a seed that found a file. `from` is the entry of the generation
+    /// being left.
+    pub(super) fn of(
+        slot: &Slot,
+        from: Option<&Entry>,
+        held: &Held,
+        action: &Action,
+    ) -> Option<Self> {
+        if !kernel::enters(&slot.entry(), held, action) {
+            return None;
+        }
+        let written = Seeded {
+            object: slot.object,
+            private: slot.private,
+        };
+        let seed = match (action, from) {
+            (Action::Nothing, Some(from)) => Seeded {
+                object: super::generation::sha(&from.object),
+                private: from.private,
+            },
+            _ => written,
+        };
+        Some(Self {
+            destination: slot.destination.clone(),
+            origin: slot.displaced,
+            seed: (slot.mode == Mode::Seed).then_some(seed),
+        })
+    }
 }
 
 impl Default for Origins {
@@ -45,6 +96,7 @@ impl Default for Origins {
             format: OriginsFormat::lit::<1>(),
             paths: BTreeMap::new(),
             directories: BTreeSet::new(),
+            seeds: BTreeMap::new(),
         }
     }
 }
@@ -81,7 +133,8 @@ impl Origins {
             return Ok(origins);
         }
         let mut origins = Self::default();
-        for slot in generations.into_iter().flat_map(|found| &found.slots) {
+        let slots = generations.into_iter().flat_map(|found| &found.slots);
+        for slot in slots.filter(|slot| slot.mode != Mode::Seed) {
             origins
                 .paths
                 .entry(slot.destination.clone())
@@ -112,12 +165,36 @@ impl Origins {
         }
     }
 
+    /// What stood at a destination, if it is managed and anything did.
+    pub fn origin(&self, destination: &str) -> Option<Displaced> {
+        self.paths.get(destination).copied().flatten()
+    }
+
     /// `generation` with the origins of now in place of those it was written
     /// with.
     pub fn joined(&self, mut generation: Generation) -> Generation {
         for slot in &mut generation.slots {
-            slot.displaced = self.paths.get(&slot.destination).copied().flatten();
+            slot.displaced = self.origin(&slot.destination);
         }
+        generation
+    }
+
+    /// `generation` as the one being left: with the origins of now, its seeds
+    /// as they were written, and without those that found a file, which
+    /// Gripsack never had.
+    pub fn left(&self, generation: Generation) -> Generation {
+        let mut generation = self.joined(generation);
+        generation.slots.retain_mut(|slot| {
+            if slot.mode != Mode::Seed {
+                return true;
+            }
+            let Some(seeded) = self.seeds.get(&slot.destination) else {
+                return false;
+            };
+            slot.object = seeded.object;
+            slot.private = seeded.private;
+            true
+        });
         generation
     }
 
@@ -128,7 +205,7 @@ impl Origins {
 
     /// The directories Gripsack made that no destination of `to` needs.
     pub(super) fn leaving(&self, to: &Generation) -> BTreeSet<String> {
-        let needing = destinations(to);
+        let needing = needing(to);
         self.directories
             .iter()
             .filter(|directory| !needed(directory.as_bytes(), &needing))
@@ -136,23 +213,15 @@ impl Origins {
             .collect()
     }
 
-    /// The ledger of the switch from `from` to `to`: the origins held for
-    /// `from` and those `to` found, the directories `from` has and those the
-    /// switch makes.
+    /// The ledger of the switch from `from`, as [`Origins::left`] gives it,
+    /// to what `to` found: the origins and seeds held for `from` and those of
+    /// `to`, the directories `from` has and those the switch makes.
     pub(super) fn switching(
         &self,
         from: Option<&Generation>,
-        to: impl IntoIterator<Item = (String, Option<Displaced>)>,
+        to: impl IntoIterator<Item = Found>,
         made: BTreeSet<String>,
     ) -> Self {
-        let needing = from.map(destinations).unwrap_or_default();
-        let mut directories = made;
-        directories.extend(
-            self.directories
-                .iter()
-                .filter(|directory| needed(directory.as_bytes(), &needing))
-                .cloned(),
-        );
         let mut paths: BTreeMap<_, _> = from
             .into_iter()
             .flat_map(|from| &from.slots)
@@ -162,10 +231,41 @@ impl Origins {
                     .map(|origin| (slot.destination.clone(), *origin))
             })
             .collect();
-        paths.extend(to);
+        let mut seeds: BTreeMap<_, _> = from
+            .into_iter()
+            .flat_map(|from| &from.slots)
+            .filter(|slot| slot.mode == Mode::Seed)
+            .map(|slot| {
+                let seeded = Seeded {
+                    object: slot.object,
+                    private: slot.private,
+                };
+                (slot.destination.clone(), seeded)
+            })
+            .collect();
+        for found in to {
+            if let Some(seed) = found.seed {
+                seeds.insert(found.destination.clone(), seed);
+            }
+            paths.insert(found.destination, found.origin);
+        }
+        let needing = from.map(needing).unwrap_or_default();
+        // One that is still where a destination comes makes way for it.
+        let comes = |directory: &str| {
+            std::iter::successors(Some(directory), |path| super::stage::above(path))
+                .any(|path| paths.contains_key(path))
+        };
+        let mut directories = made;
+        directories.extend(
+            self.directories
+                .iter()
+                .filter(|directory| needed(directory.as_bytes(), &needing) || comes(directory))
+                .cloned(),
+        );
         Self {
             paths,
             directories,
+            seeds,
             ..Self::default()
         }
     }
@@ -188,6 +288,17 @@ pub(super) fn destinations(generation: &Generation) -> Vec<Vec<u8>> {
     generation
         .slots
         .iter()
+        .map(|slot| slot.destination.as_bytes().to_vec())
+        .collect()
+}
+
+/// The destinations that need the directories above them: where nothing is
+/// deployed, none.
+fn needing(generation: &Generation) -> Vec<Vec<u8>> {
+    generation
+        .slots
+        .iter()
+        .filter(|slot| slot.mode != Mode::Absent)
         .map(|slot| slot.destination.as_bytes().to_vec())
         .collect()
 }

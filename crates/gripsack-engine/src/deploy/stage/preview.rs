@@ -92,7 +92,7 @@ fn compare<F: FsRead>(
         consent: &Consent::default(),
         modeless: &recorded.modeless,
     }
-    .clear(current.as_ref(), to)?;
+    .clear(recorded.had.as_ref(), to)?;
     let mut observing = Observing {
         fs,
         dirs: &dirs,
@@ -106,7 +106,8 @@ fn compare<F: FsRead>(
     let mut decided = Vec::new();
     let mut slots: Vec<Slot> = Vec::new();
     for slot in &to.slots {
-        let from = current
+        let from = recorded
+            .had
             .as_ref()
             .and_then(|generation| generation.slot(&slot.destination));
         let (mut item, staged) = observing.entering(slot, from, aliases)?;
@@ -114,8 +115,8 @@ fn compare<F: FsRead>(
         decided.push(item);
         slots.push(staged);
     }
-    if let Some(current) = &current {
-        for slot in &current.slots {
+    if let Some(had) = &recorded.had {
+        for slot in &had.slots {
             if to.slot(&slot.destination).is_some() {
                 continue;
             }
@@ -161,6 +162,8 @@ fn compare<F: FsRead>(
 
 /// What the state directory says before anything is compared.
 struct Recorded<D> {
+    /// The current generation as it is left ([`Origins::left`]).
+    had: Option<Generation>,
     /// The current generation, with the origins of its paths.
     current: Option<Generation>,
     pending: bool,
@@ -176,6 +179,7 @@ fn recorded<F: FsRead>(fs: &F, state: &Path) -> Result<Recorded<F::Dir>, DeployE
         pending: false,
         hooks: None,
         modeless: BTreeSet::new(),
+        had: None,
         origins: Origins::default(),
     };
     let mut reached = match workspace::reach(fs, state) {
@@ -206,6 +210,7 @@ fn recorded<F: FsRead>(fs: &F, state: &Path) -> Result<Recorded<F::Dir>, DeployE
     };
     let origins = Origins::of(fs, &dir, written.as_ref())?;
     Ok(Recorded {
+        had: written.clone().map(|written| origins.left(written)),
         current: written.map(|written| origins.joined(written)),
         pending,
         hooks: open("hooks")?,

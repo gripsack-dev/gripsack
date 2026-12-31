@@ -225,7 +225,7 @@ pub fn run<F: Fs, S: Spawn>(
     let origins = Origins::of(caps.fs, &layout.dir, from.into_iter().chain(Some(to)))?;
     let released = from
         .cloned()
-        .map(|from| super::stage::released(origins.joined(from), to));
+        .map(|from| super::stage::released(origins.left(from), to));
     for (destination, kept) in released.iter().flat_map(|(_, released)| released) {
         let record = Record {
             destination: destination.clone(),
@@ -359,6 +359,8 @@ impl<'g, F: Fs> Interpreter<'_, 'g, F> {
                 generation::Mode::Link | generation::Mode::Whole => "deploy link",
                 generation::Mode::Copy => "deploy copy",
                 generation::Mode::Block => "deploy block",
+                generation::Mode::Seed => "deploy seed",
+                generation::Mode::Absent => "deploy absent",
             },
             None => "deploy state",
         };

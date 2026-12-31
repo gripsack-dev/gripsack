@@ -640,7 +640,7 @@ mod commands {
                     (file.digest(), Some(format!("{STATE}/{}", file.path())))
                 }
                 Mode::Block => (observe::block_digest(bytes), Some(file.path())),
-                Mode::Copy => (file.digest(), None),
+                Mode::Copy | Mode::Seed | Mode::Absent => (file.digest(), None),
             };
             slots.push(Slot {
                 destination: (*destination).to_owned(),
@@ -940,7 +940,7 @@ mod installed {
                     (file.digest(), Some(format!("{STATE}/{}", file.path())))
                 }
                 Mode::Block => (observe::block_digest(bytes), Some(file.path())),
-                Mode::Copy => (file.digest(), None),
+                Mode::Copy | Mode::Seed | Mode::Absent => (file.digest(), None),
             };
             slots.push(Slot {
                 destination: (*destination).to_owned(),

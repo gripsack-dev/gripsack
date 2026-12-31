@@ -254,6 +254,25 @@ impl Plan {
         self
     }
 
+    pub fn seed(self, destination: &str, bytes: &[u8]) -> Self {
+        let mut plan = self.copy(destination, bytes, false);
+        plan.slots.last_mut().unwrap().mode = Mode::Seed;
+        plan
+    }
+
+    pub fn absent(mut self, destination: &str) -> Self {
+        let object = Sha256::of(b"gripsack-absent\0");
+        self.slots
+            .push(Self::slot(destination, Mode::Absent, object, false));
+        self
+    }
+
+    /// The last destination with `private = true`.
+    pub fn private(mut self) -> Self {
+        self.slots.last_mut().unwrap().private = true;
+        self
+    }
+
     pub fn block(mut self, destination: &str, content: &[u8]) -> Self {
         let publish = Publish {
             area: Area::Private,

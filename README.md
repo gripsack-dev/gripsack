@@ -93,9 +93,11 @@ Everything under `home/` in the home workspace is linked into `~` file by file. 
 |---|---|---|
 | (a file under `home/`) | A link to read-only content in the store | Configuration the application only reads |
 | `"copy"` | A real file. Later edits are detected and kept | Files the application rewrites |
+| `"seed"` | A real file, written once and yours from then on | State an application starts from |
+| `{ absent = true }` | Nothing. What was there comes back when you go back | Files that should not exist |
 | `"block"` | One section of a file, between markers | Shared files such as `~/.bashrc` |
 
-Every command of every tool becomes a link in `~/.local/bin` (or the directory an environment names with `bin`) that resolves to the pinned executable. Gripsack writes a destination only when it is absent or still holds what Gripsack last put there; a file it did not write is refused unless you pass `--take-over`.
+Every command of every tool becomes a link in `~/.local/bin` (or the directory an environment names with `bin`) that resolves to the pinned executable. `{ copy = "PATH", private = true }` keeps a copy readable by you alone. Gripsack writes a destination only when it is absent or still holds what Gripsack last put there; a file it did not write is refused unless you pass `--take-over`.
 
 ### The lock
 

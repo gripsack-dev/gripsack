@@ -280,6 +280,44 @@ def crossing.clears
       | deploy.Action.Unrestored _ => ok theirs
       | deploy.Action.Drift => ok theirs
     | deploy.Mode.Block => ok theirs
+    | deploy.Mode.Seed =>
+      let a ← deploy.decide (some «from») none live
+      match a with
+      | deploy.Action.Nothing =>
+        match live with
+        | deploy.Live.Absent => ok crossing.Clearance.Clear
+        | deploy.Live.Stable => ok theirs
+        | deploy.Live.Node _ _ => ok theirs
+        | deploy.Live.Span _ => ok theirs
+        | deploy.Live.Other => ok theirs
+      | deploy.Action.Install => ok theirs
+      | deploy.Action.Displace => ok theirs
+      | deploy.Action.Remove => ok crossing.Clearance.Clear
+      | deploy.Action.Restore _ =>
+        if consented
+        then ok crossing.Clearance.Release
+        else ok crossing.Clearance.Blocked
+      | deploy.Action.Unrestored _ => ok theirs
+      | deploy.Action.Drift => ok theirs
+    | deploy.Mode.Absent =>
+      let a ← deploy.decide (some «from») none live
+      match a with
+      | deploy.Action.Nothing =>
+        match live with
+        | deploy.Live.Absent => ok crossing.Clearance.Clear
+        | deploy.Live.Stable => ok theirs
+        | deploy.Live.Node _ _ => ok theirs
+        | deploy.Live.Span _ => ok theirs
+        | deploy.Live.Other => ok theirs
+      | deploy.Action.Install => ok theirs
+      | deploy.Action.Displace => ok theirs
+      | deploy.Action.Remove => ok crossing.Clearance.Clear
+      | deploy.Action.Restore _ =>
+        if consented
+        then ok crossing.Clearance.Release
+        else ok crossing.Clearance.Blocked
+      | deploy.Action.Unrestored _ => ok theirs
+      | deploy.Action.Drift => ok theirs
   else ok crossing.Clearance.Blocked
 
 end gripsack_kernel

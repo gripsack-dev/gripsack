@@ -77,6 +77,7 @@ fn rows(plan: &HomePlan) -> Vec<(String, Mode, String)> {
         .iter()
         .map(|d| {
             let from = match &d.content {
+                Content::Absent => "absent".to_owned(),
                 Content::File { path, .. } => path.to_string(),
                 Content::WholeTree { path, .. } => format!("whole:{path}"),
                 Content::Tool { tool, path, .. } => match path {
@@ -344,7 +345,8 @@ fn the_single_layer_rule() {
             .find(|p| p.destination.as_str() == d)
             .map(|p| match &p.content {
                 Content::File { leaf, .. } => *leaf,
-                Content::WholeTree { .. }
+                Content::Absent
+                | Content::WholeTree { .. }
                 | Content::Tool { .. }
                 | Content::External { .. }
                 | Content::Launcher { .. } => {
@@ -980,4 +982,100 @@ exclude = [".venv", "__pycache__"]
         "got: {:?}",
         err.diagnostics()[0].help
     );
+}
+
+// claim: MAN-21
+#[test]
+fn seeds_absence_and_private_copies() {
+    let lock = lock_of(&[]);
+    let files = [
+        "home/.state",
+        "home/.old",
+        "conf/one",
+        "conf/tree/a",
+        "conf/tree/sub/b",
+        "conf/tree/skip.txt",
+    ];
+    let text = r#"
+[files]
+"~/.state" = "seed"
+"~/.one" = { seed = "conf/one", private = true }
+"~/.tree" = { seed = "conf/tree", exclude = ["*.txt"] }
+"~/.token" = { copy = "conf/one", private = true }
+"~/.open" = { copy = "conf/one", private = false }
+"~/.none" = { absent = true }
+
+[environments.work.files]
+"~/.old" = { absent = true }
+"~/.none" = { seed = "conf/one" }
+"#;
+    let of = |env: Option<&str>| -> Vec<(String, Mode, bool, String)> {
+        let plan = planned(text, &lock, env, &listing(&files));
+        rows(&plan)
+            .into_iter()
+            .zip(&plan.destinations)
+            .map(|((destination, mode, from), d)| (destination, mode, d.private, from))
+            .collect()
+    };
+    let row = |destination: &str, mode, private, from: &str| {
+        (destination.to_owned(), mode, private, from.to_owned())
+    };
+    let shared = [
+        row("~/.one", Mode::Seed, true, "conf/one"),
+        row("~/.open", Mode::Copy, false, "conf/one"),
+        row("~/.state", Mode::Seed, false, "home/.state"),
+        row("~/.token", Mode::Copy, true, "conf/one"),
+        row("~/.tree/a", Mode::Seed, false, "conf/tree/a"),
+        row("~/.tree/sub/b", Mode::Seed, false, "conf/tree/sub/b"),
+    ];
+    let with = |more: [(String, Mode, bool, String); 2]| {
+        let mut all: Vec<_> = shared.iter().cloned().chain(more).collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    };
+    assert_eq!(
+        of(None),
+        with([
+            row("~/.none", Mode::Absent, false, "absent"),
+            row("~/.old", Mode::Link, false, "home/.old"),
+        ])
+    );
+    // A later layer says otherwise, of a home file too.
+    assert_eq!(
+        of(Some("work")),
+        with([
+            row("~/.none", Mode::Seed, false, "conf/one"),
+            row("~/.old", Mode::Absent, false, "absent"),
+        ])
+    );
+
+    for (entry, code) in [
+        ("{ absent = false }", FileCode::WrongType),
+        ("{ absent = \"yes\" }", FileCode::WrongType),
+        ("{ absent = true, private = true }", FileCode::UnknownKey),
+        (
+            "{ absent = true, copy = \"conf/one\" }",
+            FileCode::WrongType,
+        ),
+        (
+            "{ link = \"conf/one\", private = true }",
+            FileCode::UnknownKey,
+        ),
+        (
+            "{ block = \"conf/one\", private = true }",
+            FileCode::UnknownKey,
+        ),
+        ("{ symlink = \"/x\", private = true }", FileCode::UnknownKey),
+        ("{ copy = \"conf/one\", private = 1 }", FileCode::WrongType),
+        (
+            "{ seed = \"conf/one\", whole = true }",
+            FileCode::UnknownKey,
+        ),
+    ] {
+        assert_eq!(
+            support::codes(&format!("[files]\n\"~/.x\" = {entry}\n")),
+            [Code::File(code)],
+            "{entry}"
+        );
+    }
 }

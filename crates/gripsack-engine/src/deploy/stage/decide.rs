@@ -56,7 +56,7 @@ pub(super) fn admission(
     };
     let object = generation::sha(object);
     let same = object == slot.object || object == *alternate;
-    let private = kernel::copy_admission(first, same, takeover, *perm, slot.exec)?;
+    let private = kernel::copy_admission(first, same, takeover, *perm, slot.exec, slot.private)?;
     Some((
         private,
         Displaced {
@@ -299,13 +299,14 @@ pub(super) fn previewed(
     (kernel::decide(from, Some(&entry), live), slot)
 }
 
-/// A copy is private exactly when `landing(standing, exec)` is, where
+/// A copy that is not declared private is so exactly when
+/// `landing(standing, exec)` is, where
 /// `standing` is the bits of the file stage found when it is `own`, has the
 /// entry's object, or consent was given.
 #[tauten::pure]
 pub(super) fn private_bit(slot: &Slot, from: Option<&Entry>, live: &Live, consented: bool) -> bool {
-    if slot.mode != Mode::Copy {
-        return false;
+    if slot.mode != Mode::Copy || slot.private {
+        return slot.private;
     }
     let Live::Node { object, perm } = live else {
         return false;

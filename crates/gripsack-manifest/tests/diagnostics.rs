@@ -87,7 +87,7 @@ fn e0103_wrong_type() {
         diagnostic
             .help
             .unwrap()
-            .contains("\"link\", \"copy\" or \"block\"")
+            .contains("\"link\", \"copy\", \"seed\" or \"block\"")
     );
     refused(
         "[defaults]\nlibc = \"uclibc\"\n",

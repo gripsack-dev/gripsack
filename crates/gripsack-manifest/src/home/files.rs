@@ -154,8 +154,8 @@ pub(super) fn ruled(
     let mut entries: Vec<(Destination, Ruled)> = Vec::new();
     for (destination, rule) in table.iter() {
         let span = rule.span;
-        let (mode, origin) = match &rule.value {
-            FileRule::Link(origin) => (Mode::Link, origin),
+        let (mode, private, origin) = match &rule.value {
+            FileRule::Link(origin) => (Mode::Link, false, origin),
             FileRule::WholeLink { path, exclude } => {
                 let mut combined: Vec<Glob> = m
                     .files_exclude()
@@ -168,6 +168,7 @@ pub(super) fn ruled(
                         destination.clone(),
                         Ruled {
                             mode: Mode::Link,
+                            private: false,
                             content: Some(Content::WholeTree {
                                 path: path.clone(),
                                 exclude: combined,
@@ -199,8 +200,22 @@ pub(super) fn ruled(
                 }
                 continue;
             }
-            FileRule::Copy(origin) => (Mode::Copy, origin),
-            FileRule::Block(origin) => (Mode::Block, origin),
+            FileRule::Copy { from, private } => (Mode::Copy, *private, from),
+            FileRule::Seed { from, private } => (Mode::Seed, *private, from),
+            FileRule::Block(origin) => (Mode::Block, false, origin),
+            FileRule::Absent => {
+                entries.push((
+                    destination.clone(),
+                    Ruled {
+                        mode: Mode::Absent,
+                        private: false,
+                        content: Some(Content::Absent),
+                        layer,
+                        span,
+                    },
+                ));
+                continue;
+            }
             FileRule::Tool {
                 tool,
                 path,
@@ -215,6 +230,7 @@ pub(super) fn ruled(
                     destination.clone(),
                     Ruled {
                         mode: deploy_mode,
+                        private: false,
                         content: Some(Content::Tool {
                             tool: tool.value.clone(),
                             path: ToolPath::of(path.as_ref()),
@@ -231,6 +247,7 @@ pub(super) fn ruled(
                     destination.clone(),
                     Ruled {
                         mode: Mode::Link,
+                        private: false,
                         content: Some(Content::External {
                             target: target.clone(),
                         }),
@@ -247,6 +264,7 @@ pub(super) fn ruled(
                     destination.clone(),
                     Ruled {
                         mode,
+                        private,
                         content: None,
                         layer,
                         span,
@@ -290,6 +308,7 @@ pub(super) fn ruled(
                     at,
                     Ruled {
                         mode,
+                        private,
                         content: Some(Content::File { path, leaf }),
                         layer,
                         span,

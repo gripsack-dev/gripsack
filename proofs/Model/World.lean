@@ -82,6 +82,16 @@ def Fits : Option deploy.Entry → deploy.Live → Prop
   | none, l => l = .Absent
   | some e, l => Met e l
 
+/-- What a switch comes from still stands: as the entry wants it, and nothing
+    but what Gripsack wrote or nothing at all. -/
+def Stands (f : Option deploy.Entry) (l : deploy.Live) : Prop :=
+  Fits f l ∧ (l = .Absent ∨ Own f l)
+
+/-- A seed that no longer holds what Gripsack wrote there is the user's file
+    (`DEP-66`): the next switch does not count it as Gripsack's. -/
+def LetGo (e : Option deploy.Entry) (l : deploy.Live) : Prop :=
+  ∃ x, e = some x ∧ x.mode = .Seed ∧ ¬ Own e l
+
 /-- A live object is the file of an optional entry (bytes + `private` bit). -/
 def IsOpt (e : Option deploy.Entry) (l : deploy.Live) : Prop :=
   ∃ x, e = some x ∧ Is x l
@@ -342,8 +352,10 @@ def interpret (w : WorldState) (c : Cmd) (w' : WorldState) : Prop :=
           current := tgt
           onDiskCurrent := tgt
           slotted := planned
+          mine := fun d => w.mine d ∧ ¬ LetGo (toEntry w d) (w.home d)
           disk := if cmd = .Sync then w.home else w.disk
-          diskMine := if cmd = .Sync then w.mine else w.diskMine
+          diskMine := if cmd = .Sync then (fun d => w.mine d ∧ ¬ LetGo (toEntry w d) (w.home d))
+            else (fun d => w.diskMine d ∧ ¬ LetGo (toEntry w d) (w.disk d))
           receipts := if cmd = .Sync then (fun d => w.limbo d ≠ none ∨ w.aside d ≠ none) else w.receipts
           quiet := True
           synced := (cmd = .Sync)

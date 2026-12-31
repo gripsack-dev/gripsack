@@ -98,7 +98,7 @@ pub fn clears(from: &Entry, live: &Live, spelled: bool, consented: bool, below: 
     // The file a block is in stays when the block goes.
     match from.mode {
         Mode::Block => return theirs,
-        Mode::Link | Mode::Copy => {}
+        Mode::Link | Mode::Copy | Mode::Seed | Mode::Absent => {}
     }
     match decide(Some(from), None, live) {
         Action::Remove => Clearance::Clear,

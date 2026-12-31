@@ -123,6 +123,18 @@ python  = { conda = "python", bin = [{ py = { run = [{ path = "bin/python3" }, "
 
 **`[environments.NAME] glibc`** (1.1, #632) is the glibc of the machines that apply that environment, in the same grammar. The glibc of an environment is the latest of its layers that states one, the default layer's being `[defaults] glibc`. The glibc a tool is **held to** (`layers::stated_glibc`) is its own `glibc`; else the least glibc of the environments that contain it (an environment contains a declaration when, of the layers that give the name, the declaring one is its latest), `default` first and then by name, the first of equal values winning; else none, the locking machine's. A 1.0.x reader refuses the key (`E0102`) and changes nothing (`e2e/test_old_reader.py`, case `environment-glibc`). With no environment `glibc`, that is `[defaults] glibc`, as in 1.0 ([RFC](../rfcs/2026-12-06-environment-glibc.md)).
 
+**Seeds, absence and private copies** (2.0, #947).
+
+```toml
+[files]
+"~/.config/app/state.json" = "seed"                                       # home/.config/app/state.json, once
+"~/.config/tool/config.toml" = { seed = "tool/config.toml", private = true }
+"~/.config/tool/token" = { copy = "secrets/token", private = true }       # 0600
+"~/.config/old-tool.conf" = { absent = true }
+```
+
+`seed` takes the forms of `copy`: the string, for the file under `home/`, or a workspace path, a file or a tree, with `exclude`. `private` is a boolean of `{ copy }` and `{ seed }` only (`E0102` elsewhere, `E0103` for another value). `absent` is `true` and stands alone: another value is `E0103`, another key beside it `E0102`. It has no source; a file under `home/` at that destination is refused as hidden, like under any entry with a source of its own. What each does is in [deploy.md](deploy.md). An entry of an environment replaces the default's for the same destination; `{ remove = true }` takes an entry away and says nothing about the path, where `{ absent = true }` says that nothing is there.
+
 **An external link** (1.1, #613, [RFC](../rfcs/2026-12-05-external-symlink.md)). `{ symlink = "/PATH" }` or `{ symlink = "~/PATH" }` (#942) deploys a link to a path Gripsack does not manage, such as a vendor's program or a script of another checkout:
 
 ```toml
@@ -131,7 +143,7 @@ python  = { conda = "python", bin = [{ py = { run = [{ path = "bin/python3" }, "
 "~/.local/bin/helper" = { symlink = "~/workspace/tools/helper" }
 ```
 
-The value is an `ExternalTarget`: a normalized path from `/` or `~/`, kept as written and never read, which may not exist yet; `~/` becomes the home directory of the machine when the plan is staged. A relative path, any other `~`, `$`, a glob character (`*`, `?`, `[`), an empty, `.` or `..` component, a trailing `/`, a NUL, and `/` or `~/` alone are `E0106`. The table takes no other key (`exclude` is `E0102`; `link`, `copy`, `block` or `tool` beside it is `E0103`). The destination follows every rule of other `[files]` keys, the hidden-file and clash checks included. The target is not in `wanted`: the engine lists nothing for it. That it is the destination itself, or under the state directory, is found when the plan is staged (`E0516`, [deploy.md](deploy.md)); nothing resolves it.
+The value is an `ExternalTarget`: a normalized path from `/` or `~/`, kept as written and never read, which may not exist yet; `~/` becomes the home directory of the machine when the plan is staged. A relative path, any other `~`, `$`, a glob character (`*`, `?`, `[`), an empty, `.` or `..` component, a trailing `/`, a NUL, and `/` or `~/` alone are `E0106`. The table takes no other key (`exclude` is `E0102`; another mode beside it is `E0103`). The destination follows every rule of other `[files]` keys, the hidden-file and clash checks included. The target is not in `wanted`: the engine lists nothing for it. That it is the destination itself, or under the state directory, is found when the plan is staged (`E0516`, [deploy.md](deploy.md)); nothing resolves it.
 
 **A whole-directory link** (#612, [RFC](../rfcs/2026-12-05-whole-directory-links.md)). `{ link = "REL/", whole = true }` deploys a workspace directory as one read-only symlink to a shared store tree (`whole = false` is ordinary per-leaf expansion). A single trailing `/` on `link` is accepted in this form and canonicalizes away to `RelPath`; multiple trailing slashes, an absolute path, or empty, `.` or `..` components are `E0106`. `whole` on `copy`, `block`, `{ tool }` or `{ symlink }` is `E0102`, and a non-boolean `whole` is `E0103`; implicit/mirror string rules cannot opt in. The source must be a workspace-relative **real directory** (not a file, missing path, symlink, or behind a symlink ancestor: `E0126`); `exclude` filters entries relative to that directory root before hashing without merging implicit `home.NAME/` descendants, and an empty directory is allowed. Equal destination keys fold by the existing layer rules. Once effective entries are known, any whole-directory link that overlaps a differently keyed ancestor or descendant (including implicit `home/` files, commands, another whole link, or a case alias) is refused before stage with `E0129`, identifying both declarations.
 
@@ -204,6 +216,7 @@ Fields are private. Nothing outside `names/` can build one from a string, so a f
 | `MAN-18` | A `{ tool = "NAME" }` entry accepts `as = "link"` (default) or `as = "copy"`, refuses other values including `as = "block"` (`E0103`), and accepts `exclude = [GLOB…]` only with `as = "copy"` (`E0102` otherwise) | test | `crates/gripsack-manifest/tests/forms.rs::tool_copy` |
 | `MAN-19` | `[env]` and `[environments.NAME.env]` accept `{ tool = "NAME" [, path = "GLOB"] }` and non-empty colon-joined lists of strings and tool references, refusing unknown or environment-unreachable tools (`E0121`), empty lists (`E0103`), unknown table keys (`E0102`), and any form of `PATH` without the caller's (`E0123`) | test | `crates/gripsack-manifest/tests/forms.rs::env_tool_values` |
 | `MAN-20` | Every form of a value reads the same in `[env]` and in a hook's `env`; two forms in one table, an empty list, a second caller's value and `{ dest }` outside a hook are refused | test | `crates/gripsack-manifest/tests/forms.rs::one_grammar_of_values` |
+| `MAN-21` | `"seed"`, `{ seed = PATH }` and `{ copy = PATH }` with `private` and `{ absent = true }` lower to their modes and are planned with them, a tree file by file; `private` on another form, a value that is not a boolean, `absent = false` and a key beside `absent` are refused | test | `crates/gripsack-manifest/tests/home.rs::seeds_absence_and_private_copies` |
 
 ## Errors
 

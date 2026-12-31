@@ -6,6 +6,9 @@ User-visible changes per release. Design decisions live in the
 
 ## [Unreleased]
 
+- **`"seed"` puts a file in place once** (#947, D-0134) and leaves it to its program: no later edit is drift. A file that was there already is never touched. When the entry goes, a file nobody changed goes with it.
+- **`{ absent = true }` keeps a path empty** (#947). What stands there needs `--take-over`, and comes back with all its permission bits on a rollback or when the entry goes.
+- **`{ copy = "PATH", private = true }`** (#926, #947) deploys a file as `0600`, or `0700` when it is executable, from the first `grip apply`. `{ seed = "PATH", private = true }` does too.
 - **A directory switches between one link and a link for each file in one command** (#946, D-0133), and back, with `grip apply` or `grip rollback`. Until now `E0518` asked for a generation in between. `E0518` is now only for what would stay in the way: a file of yours, an edit, or the file that was there first, which `--take-over` keeps in the state directory.
 - **Directories Gripsack made are removed when they are empty** (#540, #946) and no longer needed. A directory that was there before, or that you put something in, stays. Those an earlier version made are not known, and stay.
 - **No longer managing a file gives back what was there first** (#945, D-0132), also when you edited it and used `--take-over` more than once: until now the last edit came back and the first file did not. The edit `--take-over` replaces is kept, `apply` names the copy and `grip status` lists it.

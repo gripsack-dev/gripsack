@@ -5,7 +5,7 @@
 
 use super::super::generation::{self, Displaced, Generation, Mode, Slot};
 use super::super::observe::{self, Bits, Directories, Place};
-use super::super::origins::Origins;
+use super::super::origins::{Found, Origins};
 use super::super::retained;
 use super::super::{DeployCaps, DeployError, Layout};
 use super::Consent;
@@ -25,6 +25,7 @@ use std::path::Path;
 pub(super) struct Observing<'a, F: Fs, S> {
     pub(super) caps: &'a DeployCaps<'a, F, S>,
     pub(super) state: &'a Path,
+    /// The generation being left ([`Origins::left`]).
     pub(super) current: Option<&'a Generation>,
     pub(super) origins: &'a Origins,
     pub(super) consent: &'a Consent,
@@ -40,6 +41,8 @@ pub(super) struct Observed {
     pub(super) actions: Vec<Action>,
     pub(super) captures: Vec<retained::Request>,
     pub(super) admissions: generation::Admissions,
+    /// What the ledger is told of the destinations the switch has.
+    pub(super) entered: Vec<Found>,
 }
 
 /// Store what stands at `place`: an origin, or what a take-over evicts.
@@ -109,7 +112,8 @@ impl<F: Fs, S> Observing<'_, F, S> {
         slot.private = private_bit(&slot, from_entry.as_ref(), &live, consented);
         let held = ledger(self.origins, from.is_some(), &slot.destination);
         let first = matches!(held, Held::Never);
-        let mut entry = kernel::carry(held, slot.entry());
+        let carried = ledger(self.origins, from.is_some(), &slot.destination);
+        let mut entry = kernel::carry(carried, slot.entry());
         let mut action = kernel::decide(from_entry.as_ref(), Some(&entry), &live);
         let adopted = admission(&slot, from.is_none(), &live, false, &self.aliases);
         if let Some((private, _)) = adopted {
@@ -153,12 +157,9 @@ impl<F: Fs, S> Observing<'_, F, S> {
                     });
                 }
             }
-        } else if kernel::keeps(
-            &ledger(self.origins, from.is_some(), &slot.destination),
-            from_entry.as_ref(),
-            &live,
-            &action,
-        ) {
+        } else if kernel::enters(&entry, &held, &action)
+            && kernel::keeps(&held, from_entry.as_ref(), &live, &action)
+        {
             let kept = keep(fs, self.caps.state.home(), dirs, &place, bits, &live)?;
             if adopted.is_some()
                 && let Some(admitted) = admitted(&live, &kept)
@@ -168,6 +169,8 @@ impl<F: Fs, S> Observing<'_, F, S> {
             entry.origin = Some(kept);
         }
         slot.displaced = entry.origin.as_ref().map(Displaced::of);
+        let entered = Found::of(&slot, from_entry.as_ref(), &held, &action);
+        found.entered.extend(entered);
         found.actions.push(action);
         found.slots.push(slot);
         Ok(())

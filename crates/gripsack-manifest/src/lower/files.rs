@@ -10,7 +10,7 @@ use crate::names::{Destination, ExternalTarget, Glob, RelPath, ToolName};
 use crate::syntax::{Table, Value};
 use std::collections::BTreeMap;
 
-const FORMS: &str = "write \"link\", \"copy\" or \"block\", or a table: `{ link = \"PATH\" }`, `{ copy = \"PATH\" }`, `{ block = \"PATH\" }`, `{ tool = \"NAME\" }` or `{ symlink = \"/PATH\" }`";
+const FORMS: &str = "write \"link\", \"copy\", \"seed\" or \"block\", or a table: `{ link = \"PATH\" }`, `{ copy = \"PATH\" }`, `{ seed = \"PATH\" }`, `{ block = \"PATH\" }`, `{ tool = \"NAME\" }`, `{ symlink = \"/PATH\" }` or `{ absent = true }`";
 
 pub(super) fn lower_top(
     l: &mut Lower,
@@ -53,7 +53,14 @@ fn lower_entries(l: &mut Lower, table: Table, place: &str) -> Map<Destination, S
         let rule = match entry.value.value {
             Value::String(mode) => match mode.as_str() {
                 "link" => Some(FileRule::Link(Origin::Mirror)),
-                "copy" => Some(FileRule::Copy(Origin::Mirror)),
+                "copy" => Some(FileRule::Copy {
+                    from: Origin::Mirror,
+                    private: false,
+                }),
+                "seed" => Some(FileRule::Seed {
+                    from: Origin::Mirror,
+                    private: false,
+                }),
                 "block" => Some(FileRule::Block(Origin::Mirror)),
                 _ => {
                     l.report(
@@ -128,10 +135,10 @@ fn destination(
     Some(destination)
 }
 
-/// `{ link | copy | block = "path", exclude = […] }`, `{ tool = "NAME", path = "glob" }`
-/// or `{ symlink = "/PATH" }`.
+/// `{ link | copy | seed | block = "path", exclude = […] }`, `{ tool = "NAME", path = "glob" }`,
+/// `{ symlink = "/PATH" }` or `{ absent = true }`.
 fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> {
-    let mut modes: Vec<_> = ["link", "copy", "block", "tool", "symlink"]
+    let mut modes: Vec<_> = ["link", "copy", "seed", "block", "tool", "symlink", "absent"]
         .iter()
         .filter_map(|mode| Some((*mode, table.take(mode)?)))
         .collect();
@@ -143,7 +150,7 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
             l.report(
                 Diagnostic::new(
                     Code::File(FileCode::WrongType),
-                    format!("the entry of `{destination}` has none of `link`, `copy`, `block`, `tool` and `symlink`"),
+                    format!("the entry of `{destination}` has none of `link`, `copy`, `seed`, `block`, `tool`, `symlink` and `absent`"),
                 )
                 .at(table.span)
                 .help(FORMS),
@@ -162,12 +169,37 @@ fn rule(l: &mut Lower, mut table: Table, destination: &str) -> Option<FileRule> 
             return None;
         }
     };
+    if mode == "absent" {
+        return absent_rule(l, table, destination, &entry.value);
+    }
     let text = l.string(entry.value, &format!("`{mode}`"));
     match mode {
         "symlink" => symlink_rule(l, table, destination, text),
         "tool" => tool_rule(l, table, destination, text),
         _ => origin_rule(l, table, destination, mode, text),
     }
+}
+
+/// `{ absent = true }`.
+fn absent_rule(
+    l: &mut Lower,
+    table: Table,
+    destination: &str,
+    value: &crate::syntax::Node,
+) -> Option<FileRule> {
+    l.unknown(table, &format!("the entry of `{destination}`"), "`absent`");
+    if matches!(value.value, Value::Boolean(true)) {
+        return Some(FileRule::Absent);
+    }
+    l.report(
+        Diagnostic::new(
+            Code::File(FileCode::WrongType),
+            format!("`absent` of `{destination}` is not `true`"),
+        )
+        .at(value.span)
+        .help("write `{ absent = true }`, or remove the entry"),
+    );
+    None
 }
 
 /// `{ symlink = "/PATH" }`.
@@ -251,7 +283,7 @@ fn tool_rule(
     })
 }
 
-/// `{ link | copy | block = "path", exclude = […], whole = … }`.
+/// `{ link | copy | seed | block = "path", exclude = […], whole = …, private = … }`.
 fn origin_rule(
     l: &mut Lower,
     mut table: Table,
@@ -260,7 +292,7 @@ fn origin_rule(
     text: Option<Spanned<String>>,
 ) -> Option<FileRule> {
     let exclude = match (mode, table.take("exclude")) {
-        ("link" | "copy", Some(entry)) => home::globs(l, entry.value, "`exclude`")
+        ("link" | "copy" | "seed", Some(entry)) => home::globs(l, entry.value, "`exclude`")
             .into_iter()
             .map(|glob| glob.value)
             .collect(),
@@ -294,13 +326,31 @@ fn origin_rule(
         }
         (_, None) => Some(false),
     };
-    let takes = if mode == "link" {
-        "`link`, `exclude` and `whole`".to_owned()
-    } else {
-        format!("`{mode}` and, for a tree that is linked or copied, `exclude`")
+    let private = match (mode, table.take("private")) {
+        ("copy" | "seed", Some(entry)) => {
+            l.boolean(entry.value, "`private`").map(|flag| flag.value)
+        }
+        (_, Some(entry)) => {
+            l.report(
+                Diagnostic::new(
+                    Code::File(FileCode::UnknownKey),
+                    format!("unknown key `private` in the entry of `{destination}`"),
+                )
+                .at(entry.key.span)
+                .help("`private = true` is for a file of its own: `{ copy = \"PATH\", private = true }` or `{ seed = \"PATH\", private = true }`"),
+            );
+            Some(false)
+        }
+        (_, None) => Some(false),
+    };
+    let takes = match mode {
+        "link" => "`link`, `exclude` and `whole`".to_owned(),
+        "copy" | "seed" => format!("`{mode}`, `exclude` and `private`"),
+        _ => format!("`{mode}`"),
     };
     l.unknown(table, &format!("the entry of `{destination}`"), &takes);
     let whole = whole?;
+    let private = private?;
     let text = text?;
     let raw_path = if whole {
         text.value.strip_suffix('/').unwrap_or(&text.value)
@@ -321,7 +371,14 @@ fn origin_rule(
     match (mode, whole) {
         ("link", true) => Some(FileRule::WholeLink { path, exclude }),
         ("link", false) => Some(FileRule::Link(Origin::Workspace { path, exclude })),
-        ("copy", _) => Some(FileRule::Copy(Origin::Workspace { path, exclude })),
+        ("copy", _) => Some(FileRule::Copy {
+            from: Origin::Workspace { path, exclude },
+            private,
+        }),
+        ("seed", _) => Some(FileRule::Seed {
+            from: Origin::Workspace { path, exclude },
+            private,
+        }),
         ("block", _) => Some(FileRule::Block(Origin::Workspace { path, exclude })),
         // `mode` is one of the four keys taken above.
         _ => None,
