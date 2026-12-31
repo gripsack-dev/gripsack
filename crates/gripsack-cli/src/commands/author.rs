@@ -1,6 +1,6 @@
 //! Spec: docs/spec/authoring.md
 //!
-//! `grip add` and `grip remove`: validate command-line arguments, check
+//! `grip add`, `grip remove` and `grip adopt`: validate command-line arguments, check
 //! `--locked`, hand the edit and lock completion to [`gripsack_engine::author`],
 //! and format the `Added` / `Removed` lines.
 
@@ -10,7 +10,7 @@ use crate::exit::Outcome;
 use crate::output::Output;
 use crate::render::Palette;
 use gripsack_engine::author;
-use gripsack_engine::author::adopt::{self, AdoptRequest};
+use gripsack_engine::author::adopt::{self, AdoptMode, AdoptRequest};
 use gripsack_engine::env;
 use gripsack_engine::fetch::limits::FetchLimits;
 use gripsack_engine::lock::driver::{DownloadPolicy, Line, LockCaps};
@@ -211,7 +211,31 @@ pub(super) fn remove<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     Ok(Outcome::Done)
 }
 
-/// `grip adopt PATH [--copy] [-e ENV]`.
+/// The mode the flags of `grip adopt` ask for; clap lets one of them be given.
+///
+/// # Errors
+///
+/// `E0707` for a text of `--patch` that is not a key.
+pub(super) fn adopt_mode(
+    (copy, seed, block): (bool, bool, bool),
+    patch: &[String],
+) -> Result<Option<AdoptMode>, Report> {
+    if !patch.is_empty() {
+        let keys: Result<Vec<_>, _> = patch.iter().map(|raw| edit::parse_key(raw)).collect();
+        return Ok(Some(AdoptMode::Patch(keys.map_err(Report::one)?)));
+    }
+    Ok(if copy {
+        Some(AdoptMode::Copy)
+    } else if seed {
+        Some(AdoptMode::Seed)
+    } else if block {
+        Some(AdoptMode::Block)
+    } else {
+        None
+    })
+}
+
+/// `grip adopt PATH [--copy | --seed | --block | --patch KEYS] [-e ENV]`.
 ///
 /// Always targets the home workspace; never modifies `$HOME` or `$GRIPSACK_HOME`.
 ///
@@ -223,7 +247,7 @@ pub(super) fn adopt_cmd<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     caps: &Caps<'_, F, N, P, S, L>,
     told: &Told,
     env_arg: Option<&str>,
-    copy_mode: bool,
+    mode: Option<AdoptMode>,
     raw_path: &Path,
     out: &mut Output<'_>,
 ) -> Result<Outcome, Report> {
@@ -239,7 +263,7 @@ pub(super) fn adopt_cmd<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         start,
         raw_path,
         env: env_name.as_ref(),
-        copy_mode,
+        mode,
     };
     let outcome = adopt::adopt(
         caps.fs,
@@ -255,54 +279,47 @@ pub(super) fn adopt_cmd<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
     let total_written = outcome.copied.saturating_add(outcome.overwritten);
     if total_written == 0 {
         if outcome.unchanged > 0 {
-            let word = if outcome.unchanged == 1 {
-                "destination"
-            } else {
-                "destinations"
-            };
             out.say(&format!(
-                "{} {} {word} already met\n",
+                "{} {} already met\n",
                 verb(palette, "Unchanged"),
-                outcome.unchanged
+                counted(outcome.unchanged, "destination")
             ));
         }
         if outcome.left_out > 0 {
-            let word = if outcome.left_out == 1 {
-                "file"
-            } else {
-                "files"
-            };
             out.say(&format!(
-                "{} {} excluded {word}\n",
+                "{} {}\n",
                 verb(palette, "Left out"),
-                outcome.left_out
+                counted(outcome.left_out, "excluded file")
             ));
         }
         return Ok(Outcome::Done);
     }
 
-    let file_word = if total_written == 1 { "file" } else { "files" };
     out.say(&format!(
-        "{} {total_written} {file_word} into {}\n",
+        "{} {} into {}\n",
         verb(palette, "Adopted"),
+        counted(total_written, "file"),
         outcome.target_prefix
     ));
     let mut parts: Vec<String> = Vec::new();
     if outcome.will_link > 0 {
-        let w = if outcome.will_link == 1 {
-            "destination"
-        } else {
-            "destinations"
-        };
-        parts.push(format!("{} {w} will be linked", outcome.will_link));
+        parts.push(format!(
+            "{} will be linked",
+            counted(outcome.will_link, "destination")
+        ));
     }
     if outcome.will_copy > 0 {
-        let w = if outcome.will_copy == 1 {
-            "destination"
+        parts.push(format!(
+            "{} will be copied",
+            counted(outcome.will_copy, "destination")
+        ));
+    }
+    if outcome.will_stay > 0 {
+        parts.push(if outcome.will_stay == 1 {
+            "1 destination will stay as it is".to_owned()
         } else {
-            "destinations"
-        };
-        parts.push(format!("{} {w} will be copied", outcome.will_copy));
+            format!("{} destinations will stay as they are", outcome.will_stay)
+        });
     }
     if !parts.is_empty() {
         out.say(&format!(
@@ -311,19 +328,20 @@ pub(super) fn adopt_cmd<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         ));
     }
     if outcome.left_out > 0 {
-        let word = if outcome.left_out == 1 {
-            "file"
-        } else {
-            "files"
-        };
         out.say(&format!(
-            "{} {} excluded {word}\n",
+            "{} {}\n",
             verb(palette, "Left out"),
-            outcome.left_out
+            counted(outcome.left_out, "excluded file")
         ));
     }
     out.say("   = run `grip apply`\n");
     Ok(Outcome::Done)
+}
+
+/// `1 file`, `2 files`.
+fn counted(number: usize, what: &str) -> String {
+    let plural = if number == 1 { "" } else { "s" };
+    format!("{number} {what}{plural}")
 }
 
 fn format_added_line(

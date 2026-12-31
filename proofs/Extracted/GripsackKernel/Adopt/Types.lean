@@ -21,15 +21,18 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::adopt::Want]
-    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 20:0-23:1
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 22:0-30:1
     Visibility: public -/
 @[discriminant isize]
 inductive adopt.Want where
 | Link : adopt.Want
 | Copy : adopt.Want
+| Seed : adopt.Want
+| Block : adopt.Want
+| Patch : adopt.Want
 
 /-- [gripsack_kernel::adopt::Source]
-    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 27:0-34:1
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 34:0-41:1
     Visibility: public -/
 @[discriminant isize]
 inductive adopt.Source where
@@ -38,7 +41,7 @@ inductive adopt.Source where
 | Other : adopt.Source
 
 /-- [gripsack_kernel::adopt::Why]
-    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 37:0-50:1
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 44:0-60:1
     Visibility: public -/
 @[discriminant isize]
 inductive adopt.Why where
@@ -47,9 +50,10 @@ inductive adopt.Why where
 | Private : adopt.Why
 | SourceDiffers : adopt.Why
 | NotWorkspace : adopt.Why
+| NoPart : adopt.Why
 
 /-- [gripsack_kernel::adopt::Adopt]
-    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 53:0-62:1
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 63:0-72:1
     Visibility: public -/
 @[discriminant isize]
 inductive adopt.Adopt where

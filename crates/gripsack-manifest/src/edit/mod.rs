@@ -54,11 +54,13 @@ pub struct FileEdit {
 }
 
 mod add;
+mod document;
 pub(crate) mod emit;
 mod equal;
 mod files;
 pub(crate) mod header;
 mod references;
+mod release;
 mod remove;
 mod repin;
 mod scan;
@@ -68,6 +70,7 @@ mod tables;
 mod verify;
 
 pub use add::add_tools;
-pub use files::add_file_rules;
+pub use files::{FileValue, add_file_rules};
+pub use release::{ReleaseEdit, Released, release_paths};
 pub use remove::remove_tools;
-pub use spec::parse_spec;
+pub use spec::{parse_key, parse_spec};

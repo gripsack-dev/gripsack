@@ -3,7 +3,7 @@
 //! One function per command. `self-update` is in [`self_update`], the
 //! engine's `update` over the ports (#571). `init` and `check` find their
 //! workspace and read it through the filesystem port; `lock` and `update` are in [`lock`]; `sync`, `run` and
-//! `shell` are in [`env`]; `plan`, `apply` and `rollback` are in [`deploy`];
+//! `shell` are in [`env`]; `plan`, `apply`, `rollback` and `release` are in [`deploy`];
 //! `gc` is in [`gc`]; `generations` and `status` are in [`state`] and
 //! `doctor` in [`doctor`].
 
@@ -162,6 +162,7 @@ pub fn status<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks, D: LockDirs>(
         | Command::Plan { .. }
         | Command::Apply { .. }
         | Command::Rollback { .. }
+        | Command::Release { .. }
         | Command::Generations { .. }
         | Command::Status { .. }
         | Command::Gc { .. }
@@ -241,8 +242,16 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             author::add(caps, told, env.env.as_deref(), name.as_deref(), &specs, out)
         }
         Command::Remove { names } => author::remove(caps, told, &names, out),
-        Command::Adopt { env, copy, path } => {
-            author::adopt_cmd(caps, told, env.env.as_deref(), copy, &path, out)
+        Command::Adopt {
+            env,
+            copy,
+            seed,
+            block,
+            patch,
+            path,
+        } => {
+            let mode = author::adopt_mode((copy, seed, block), &patch)?;
+            author::adopt_cmd(caps, told, env.env.as_deref(), mode, &path, out)
         }
         Command::Env {
             env: selected,
@@ -293,6 +302,9 @@ fn run<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
         Command::Rollback { generation, json } => {
             out.set_json(json);
             deploy::deploy(caps, told, deploy::Asked::Rollback { generation }, out)
+        }
+        Command::Release { paths } => {
+            deploy::deploy(caps, told, deploy::Asked::Release { paths }, out)
         }
         Command::Generations { json } => {
             out.set_json(json);

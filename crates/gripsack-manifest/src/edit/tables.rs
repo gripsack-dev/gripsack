@@ -5,7 +5,7 @@
 
 use super::emit::uneditable;
 use super::scan::Section;
-use crate::diag::{Report, Span};
+use crate::diag::Report;
 use crate::names::EnvName;
 use crate::syntax::{Table, Value};
 
@@ -51,93 +51,50 @@ pub(super) fn find_named_subtable_syntax<'a>(
     header: &str,
     manual: &str,
 ) -> Result<Option<&'a Table>, Report> {
-    let is_inline = |span: Span| -> bool {
-        let start = usize::try_from(span.start).unwrap_or(0);
-        text.as_bytes().get(start) == Some(&b'{')
-    };
-    match env {
-        None => {
-            let Some(entry) = root.entries().iter().find(|e| e.key.value == table_key) else {
-                return Ok(None);
+    let mut path: Vec<String> = env
+        .into_iter()
+        .flat_map(|name| ["environments".to_owned(), name.as_str().to_owned()])
+        .collect();
+    path.push(table_key.to_owned());
+    find_table_syntax(root, &path, text, header, manual)
+}
+
+/// Finds the syntax `Table` at `path`, refusing an inline table along it with
+/// `E0706`.
+pub(super) fn find_table_syntax<'a>(
+    root: &'a Table,
+    path: &[String],
+    text: &str,
+    header: &str,
+    manual: &str,
+) -> Result<Option<&'a Table>, Report> {
+    let mut table = root;
+    let mut above: Vec<&str> = Vec::new();
+    for (left, key) in (1..=path.len()).rev().zip(path) {
+        let Some(entry) = table.entries().iter().find(|e| e.key.value == *key) else {
+            return Ok(None);
+        };
+        above.push(key);
+        let start = usize::try_from(entry.value.span.start).unwrap_or(0);
+        if text.as_bytes().get(start) == Some(&b'{') {
+            let shown = if left == 1 {
+                key.clone()
+            } else {
+                above.join(".")
             };
-            if is_inline(entry.value.span) {
-                return Err(Report::one(uneditable(
-                    header,
-                    &format!("`{table_key}` is written as an inline table"),
-                    manual,
-                    Some(entry.value.span),
-                )));
-            }
-            match &entry.value.value {
-                Value::Table(tbl) => Ok(Some(tbl)),
-                Value::String(_)
-                | Value::Integer(_)
-                | Value::Boolean(_)
-                | Value::Float(_)
-                | Value::Datetime(_)
-                | Value::Array(_) => Ok(None),
-            }
+            return Err(Report::one(uneditable(
+                header,
+                &format!("`{shown}` is written as an inline table"),
+                manual,
+                Some(entry.value.span),
+            )));
         }
-        Some(env_name) => {
-            let Some(envs_entry) = root
-                .entries()
-                .iter()
-                .find(|e| e.key.value == "environments")
-            else {
-                return Ok(None);
-            };
-            if is_inline(envs_entry.value.span) {
-                return Err(Report::one(uneditable(
-                    header,
-                    "`environments` is written as an inline table",
-                    manual,
-                    Some(envs_entry.value.span),
-                )));
-            }
-            let Value::Table(envs_tbl) = &envs_entry.value.value else {
-                return Ok(None);
-            };
-            let Some(env_entry) = envs_tbl
-                .entries()
-                .iter()
-                .find(|e| e.key.value == env_name.as_str())
-            else {
-                return Ok(None);
-            };
-            if is_inline(env_entry.value.span) {
-                return Err(Report::one(uneditable(
-                    header,
-                    &format!("`environments.{env_name}` is written as an inline table"),
-                    manual,
-                    Some(env_entry.value.span),
-                )));
-            }
-            let Value::Table(env_tbl) = &env_entry.value.value else {
-                return Ok(None);
-            };
-            let Some(sub_entry) = env_tbl.entries().iter().find(|e| e.key.value == table_key)
-            else {
-                return Ok(None);
-            };
-            if is_inline(sub_entry.value.span) {
-                return Err(Report::one(uneditable(
-                    header,
-                    &format!("`{table_key}` is written as an inline table"),
-                    manual,
-                    Some(sub_entry.value.span),
-                )));
-            }
-            match &sub_entry.value.value {
-                Value::Table(tbl) => Ok(Some(tbl)),
-                Value::String(_)
-                | Value::Integer(_)
-                | Value::Boolean(_)
-                | Value::Float(_)
-                | Value::Datetime(_)
-                | Value::Array(_) => Ok(None),
-            }
-        }
+        let Value::Table(below) = &entry.value.value else {
+            return Ok(None);
+        };
+        table = below;
     }
+    Ok(Some(table))
 }
 
 /// Ensures every entry in `table` is either inside `target_section` or its own

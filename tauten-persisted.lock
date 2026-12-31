@@ -2,7 +2,7 @@
   "format_version": 1,
   "shapes": {
     "gripsack_engine::deploy::commit::Pending": {
-      "sha256": "e6f2cd1b6333042ada5c4c677d0a9ff785979bf4342178b7ebd9067e16e1a0dd",
+      "sha256": "b4e60c52ef2d3833d9988d2c3f85cdddbcbf9be269a851b3ac47e29451e83bd1",
       "covered_adts": {
         "gripsack_engine::deploy::commit::Pending": {
           "kind": "enum",
@@ -41,6 +41,16 @@
                   "ty": "std::collections::BTreeMap<std::string::String, deploy::generation::Admission>",
                   "adt_paths": [
                     "gripsack_engine::deploy::generation::Admission",
+                    "std::alloc::Global",
+                    "std::collections::BTreeMap",
+                    "std::string::String"
+                  ]
+                },
+                {
+                  "name": "releases",
+                  "ty": "std::collections::BTreeMap<std::string::String, deploy::release::Release>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::release::Release",
                     "std::alloc::Global",
                     "std::collections::BTreeMap",
                     "std::string::String"
@@ -167,6 +177,64 @@
                     "std::alloc::Global",
                     "std::string::String",
                     "std::vec::Vec"
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::release::Letting": {
+          "kind": "enum",
+          "variants": [
+            {
+              "name": "Shown",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "deploy::generation::Displaced",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::Displaced"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Stripped",
+              "fields": [
+                {
+                  "name": "0",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                }
+              ]
+            },
+            {
+              "name": "Untouched",
+              "fields": []
+            }
+          ]
+        },
+        "gripsack_engine::deploy::release::Release": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Release",
+              "fields": [
+                {
+                  "name": "letting",
+                  "ty": "deploy::release::Letting",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::release::Letting"
+                  ]
+                },
+                {
+                  "name": "forsaken",
+                  "ty": "std::option::Option<deploy::generation::Displaced>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::generation::Displaced",
+                    "std::option::Option"
                   ]
                 }
               ]

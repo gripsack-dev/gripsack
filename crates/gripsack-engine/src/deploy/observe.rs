@@ -146,7 +146,7 @@ pub enum Bits {
     },
 }
 
-fn twelve(meta: &Metadata) -> u16 {
+pub(super) fn twelve(meta: &Metadata) -> u16 {
     u16::try_from(meta.permissions.bits() & 0o7777).unwrap_or(0)
 }
 

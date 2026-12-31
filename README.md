@@ -62,6 +62,7 @@ EDITOR = "nvim"
 grip plan                # what would change in $HOME
 grip apply               # make the change: generation 1
 grip rollback            # back to the previous generation
+grip release ~/.bashrc   # stop managing a file and keep it as it is
 ```
 
 The owner's own configuration, 31 tools and 50 files, is about 60 lines. [Get started](https://gripsack.dev/start.html) builds a file one table at a time, and the [reference](https://gripsack.dev/reference.html) lists every table and every command.

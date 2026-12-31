@@ -567,3 +567,23 @@ pub fn resolve(fs: &MemFs, rest: &str) -> Option<Vec<u8>> {
         _ => None,
     }
 }
+
+/// `grip release` of the destinations `asked` names, without the workspace.
+pub fn release(
+    fs: &MemFs,
+    asked: &[&str],
+) -> Result<Option<(ConvergeReport, Vec<String>)>, DeployError> {
+    let state = state(fs)?;
+    let host = host();
+    let spawn = MemSpawn::new();
+    let caps = caps(fs, &spawn, &state, &host);
+    let locks = MemLocks::new();
+    let held = lifecycle(&locks)?;
+    let (settled, _) = recover(&held, &locks, &caps)?;
+    let covers = |destination: &str| asked.contains(&destination);
+    let Some((converging, going)) = deploy::release(&settled, &covers, &caps)? else {
+        return Ok(None);
+    };
+    let (_, report) = deploy::converge(converging, &caps)?;
+    Ok(Some((report, going)))
+}

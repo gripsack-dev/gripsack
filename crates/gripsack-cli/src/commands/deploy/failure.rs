@@ -4,7 +4,7 @@
 //! of an engine failure, and what a command without a state directory says.
 
 use crate::commands::state_help;
-use gripsack_engine::deploy::{self, DeployError, InTheWay, Unpatched};
+use gripsack_engine::deploy::{self, DeployError, InTheWay, Unpatched, Unreleasable};
 use gripsack_engine::port::Host;
 use gripsack_engine::store::{DAMAGED_HELP, INTERNAL_HELP, PREDATES_HELP, StoreError};
 use gripsack_manifest::diag::{Code, DeployCode, Diagnostic, Report, WorkspaceCode};
@@ -63,6 +63,14 @@ pub(in crate::commands) fn failure(error: &DeployError) -> Report {
             }
             Unpatched::Mode { .. } => {
                 "apply once without the entry, then add it as it is to be: whose the rest of the file is changes with it"
+            }
+        },
+        DeployError::Unreleasable { why, .. } => match why {
+            Unreleasable::Command => {
+                "copy the program to another place, or remove the tool with `grip remove`"
+            }
+            Unreleasable::Directory => {
+                "deploy it file by file first: name it with `copy`, or drop `whole`, and apply; then release it"
             }
         },
         DeployError::PatchSource { .. } => {

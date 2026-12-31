@@ -171,8 +171,8 @@ def test_adopt_refusals_and_private_copy(sandbox):
     assert grip("apply", cwd=sandbox).returncode == 0
     assert grip("plan", "--check", cwd=sandbox).returncode == 0
 
-    # 2. Block destination, external link, unmanaged symlink, and outside-~ are refused with E0707.
-    for path in (sandbox / ".profile", sandbox / ".extlink", Path("/etc/hosts")):
+    # 2. External link, unmanaged symlink, and outside-~ are refused with E0707.
+    for path in (sandbox / ".extlink", Path("/etc/hosts")):
         res = grip("adopt", str(path), cwd=sandbox)
         assert res.returncode == 2, f"{path}: {res.stderr}"
         assert "error[E0707]" in res.stderr

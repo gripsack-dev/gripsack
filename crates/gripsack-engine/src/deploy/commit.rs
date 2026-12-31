@@ -78,6 +78,9 @@ pub(super) enum Pending {
             skip_serializing_if = "super::generation::Admissions::is_empty"
         )]
         admissions: super::generation::Admissions,
+        /// What `grip release` does at the paths it lets go.
+        #[serde(default, skip_serializing_if = "super::release::Releases::is_empty")]
+        releases: super::release::Releases,
         /// The switch's nonce, 16 hex digits: it names the working slot of
         /// every destination (`retained::planned`). An apply draws one;
         /// rollback, repair and records written before it have none.
@@ -197,6 +200,7 @@ pub(super) fn switch<F: Fs>(
             to,
             captures: Vec::new(),
             admissions: entering.admissions,
+            releases: entering.releases,
             work: None,
         };
         replace(
@@ -233,6 +237,7 @@ pub fn commit<F: Fs>(
         to,
         captures: staged.captures,
         admissions: staged.entering.admissions,
+        releases: staged.entering.releases,
         work: Some(work),
     };
     replace(

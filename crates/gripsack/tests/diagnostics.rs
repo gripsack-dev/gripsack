@@ -104,6 +104,7 @@ const SCENES: &[(&str, Set)] = &[
         home_workspace(scene);
         world::file(&scene.fs, "/home/u/.bashrc", b"# live\n", 0o644);
     }),
+    ("E0709-release-refused", home_workspace),
     ("E0211-ambiguous-asset", |scene| {
         scene.serve_file(world::RELEASES, "releases.json");
     }),

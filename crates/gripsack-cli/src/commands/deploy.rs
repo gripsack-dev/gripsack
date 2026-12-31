@@ -1,11 +1,12 @@
 //! Spec: docs/spec/deploy.md
 //!
-//! `grip plan`, `grip apply` and `grip rollback`, always on the home
+//! `grip plan`, `grip apply`, `grip rollback` and `grip release`, always on the home
 //! workspace (docs/spec/cli.md). `plan` reads the workspace and the home and
 //! performs nothing; `apply` completes the lock unless `--locked`, prepares
 //! the tools, and hands the home plan to the engine, which recovers, stages,
 //! commits and converges under the lifecycle lock and then runs the hooks
-//! that are due; `rollback` converges to an existing generation.
+//! that are due; `rollback` converges to an existing generation, and
+//! `release` to the current one without some paths.
 
 mod apply;
 mod failure;
@@ -14,6 +15,7 @@ mod load;
 mod plan;
 mod plan_json;
 mod plan_text;
+mod release;
 mod rollback;
 mod said;
 
@@ -30,7 +32,7 @@ pub(super) use load::{home_plan, home_plan_loaded};
 pub(super) use plan::shared_lifecycle;
 pub(super) use said::said;
 
-/// What `plan`, `apply` and `rollback` are asked.
+/// What `plan`, `apply`, `rollback` and `release` are asked.
 pub(super) enum Asked {
     /// `grip plan [ENV] [--check] [--rollback [N]]`.
     Plan {
@@ -45,6 +47,8 @@ pub(super) enum Asked {
     },
     /// `grip rollback [N]`.
     Rollback { generation: Option<u64> },
+    /// `grip release PATH...`.
+    Release { paths: Vec<PathBuf> },
 }
 
 /// Where a deployment is made: the state directory, `$HOME` and the locks of
@@ -55,7 +59,7 @@ struct Place<'a, L> {
     locks: &'a L,
 }
 
-/// `grip plan`, `grip apply` and `grip rollback`.
+/// `grip plan`, `grip apply`, `grip rollback` and `grip release`.
 ///
 /// # Errors
 ///
@@ -95,5 +99,6 @@ pub(super) fn deploy<F: Fs, N: Net, P: Spool, S: Spawn, L: Locks>(
             out,
         ),
         Asked::Rollback { generation } => rollback::rollback(caps, told, &place, generation, out),
+        Asked::Release { paths } => release::release(caps, told, &place, &paths, out),
     }
 }

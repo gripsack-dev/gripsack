@@ -41,6 +41,7 @@ public import Extracted.GripsackKernel.Patch.Types
 public import Extracted.GripsackKernel.Prefix
 public import Extracted.GripsackKernel.Prefix.Types
 public import Extracted.GripsackKernel.Publication
+public import Extracted.GripsackKernel.Release
 public import Extracted.GripsackKernel.Repair
 public import Extracted.GripsackKernel.Repair.Types
 public import Extracted.GripsackKernel.Retention

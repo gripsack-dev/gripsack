@@ -116,6 +116,7 @@ impl Code {
         Code::Command(CommandCode::UneditableTable),
         Code::Command(CommandCode::AdoptRefused),
         Code::Command(CommandCode::AdoptConflict),
+        Code::Command(CommandCode::ReleaseRefused),
         Code::Bug(BugCode::Internal),
     ];
 
@@ -606,6 +607,9 @@ pub enum CommandCode {
 
     /// `E0708`: `grip adopt` found a different file already at the target path in the workspace.
     AdoptConflict = 708,
+
+    /// `E0709`: `grip release` cannot let the path go (not managed, a command, a link to a directory, one file of a tree, or a workspace file with other content).
+    ReleaseRefused = 709,
 }
 
 impl CommandCode {
@@ -617,7 +621,8 @@ impl CommandCode {
             | CommandCode::ToolStillReferenced
             | CommandCode::UneditableTable
             | CommandCode::AdoptRefused
-            | CommandCode::AdoptConflict => Severity::Error,
+            | CommandCode::AdoptConflict
+            | CommandCode::ReleaseRefused => Severity::Error,
         }
     }
 }

@@ -1,0 +1,14 @@
+Stop managing a path and leave what it shows as a plain file
+
+Usage: grip release [OPTIONS] <PATH>...
+
+Arguments:
+  <PATH>...  Managed files, or directories with managed files, to let go
+
+Options:
+  -C <DIR>       Act as if started in DIR
+      --home     Use the home workspace, skipping the search for a gripsack.toml
+      --locked   Fail instead of completing the lock
+      --yes      Answer yes to confirmations
+      --verbose  Show progress in pipes and phase timings for lock and apply
+  -h, --help     Print help

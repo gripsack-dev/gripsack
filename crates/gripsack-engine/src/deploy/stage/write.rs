@@ -63,6 +63,27 @@ pub(super) fn write_generation<F: Fs>(
     Ok(())
 }
 
+/// The links `generations/N/tools/` has.
+pub(super) fn tool_links<F: Fs>(
+    fs: &F,
+    generations: &F::Dir,
+    number: u64,
+) -> io::Result<Vec<(String, PathBuf)>> {
+    let generation = fs.open_dir(generations, &named(&number.to_string())?)?;
+    let tools = match fs.open_dir(&generation, &named("tools")?) {
+        Ok(tools) => tools,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error),
+    };
+    let mut links = Vec::new();
+    for name in fs.read_dir(&tools)? {
+        let target = fs.read_link(&tools, &name)?;
+        links.push((name.as_os_str().to_string_lossy().into_owned(), target));
+    }
+    links.sort();
+    Ok(links)
+}
+
 /// Everything in the generation's directory, synced but for `root` itself.
 fn build_tree<F: Fs>(
     fs: &F,

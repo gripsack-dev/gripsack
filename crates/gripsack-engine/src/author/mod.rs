@@ -9,6 +9,8 @@
 //! (`EDIT-4`).
 
 pub mod adopt;
+mod paths;
+pub mod release;
 
 use crate::lock::driver::{self, Line, Loaded, LockCaps, Request};
 use crate::port::{Fs, FsRead, Locks, Name, Net, ObjectKind, Permissions, Spawn, Spool};

@@ -24,7 +24,7 @@ set_option maxRecDepth 2048
 namespace gripsack_kernel
 
 /-- [gripsack_kernel::adopt::is_link_or_copy]:
-    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 64:0-69:1 -/
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 74:0-79:1 -/
 def adopt.is_link_or_copy (mode : deploy.Mode) : Result Bool := do
   match mode with
   | deploy.Mode.Link => ok true
@@ -35,16 +35,42 @@ def adopt.is_link_or_copy (mode : deploy.Mode) : Result Bool := do
   | deploy.Mode.Absent => ok false
 
 /-- [gripsack_kernel::adopt::want_link]:
-    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 71:0-76:1 -/
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 81:0-86:1 -/
 def adopt.want_link (want : adopt.Want) : Result Bool := do
   match want with
   | adopt.Want.Link => ok true
   | adopt.Want.Copy => ok false
+  | adopt.Want.Seed => ok false
+  | adopt.Want.Block => ok false
+  | adopt.Want.Patch => ok false
 
-/-- [gripsack_kernel::adopt::decide]:
-    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 82:0-134:1
-    Visibility: public -/
-def adopt.decide
+/-- [gripsack_kernel::adopt::is_part]:
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 89:0-101:1 -/
+def adopt.is_part (mode : deploy.Mode) (want : adopt.Want) : Result Bool := do
+  match want with
+  | adopt.Want.Link => ok false
+  | adopt.Want.Copy => ok false
+  | adopt.Want.Seed => ok false
+  | adopt.Want.Block =>
+    match mode with
+    | deploy.Mode.Link => ok false
+    | deploy.Mode.Copy => ok false
+    | deploy.Mode.Block => ok true
+    | deploy.Mode.Patch => ok false
+    | deploy.Mode.Seed => ok false
+    | deploy.Mode.Absent => ok false
+  | adopt.Want.Patch =>
+    match mode with
+    | deploy.Mode.Link => ok false
+    | deploy.Mode.Copy => ok false
+    | deploy.Mode.Block => ok false
+    | deploy.Mode.Patch => ok true
+    | deploy.Mode.Seed => ok false
+    | deploy.Mode.Absent => ok false
+
+/-- [gripsack_kernel::adopt::whole]:
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 104:0-156:1 -/
+def adopt.whole
   (planned : Option deploy.Mode) (current : Option deploy.Entry)
   (live : deploy.Live) (source : adopt.Source) (want : adopt.Want) :
   Result adopt.Adopt
@@ -206,5 +232,103 @@ def adopt.decide
     | deploy.Mode.Patch => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
     | deploy.Mode.Seed => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
     | deploy.Mode.Absent => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
+
+/-- [gripsack_kernel::adopt::seeded]:
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 161:0-189:1 -/
+def adopt.seeded
+  (planned : Option deploy.Mode) (live : deploy.Live) (source : adopt.Source) :
+  Result adopt.Adopt
+  := do
+  match planned with
+  | none =>
+    match live with
+    | deploy.Live.Absent => ok (adopt.Adopt.Refuse adopt.Why.Missing)
+    | deploy.Live.Stable => ok (adopt.Adopt.Refuse adopt.Why.NotAFile)
+    | deploy.Live.Node _ perm =>
+      let b ← deploy.private perm
+      if b
+      then ok (adopt.Adopt.Refuse adopt.Why.Private)
+      else
+        match source with
+        | adopt.Source.Absent => ok adopt.Adopt.CopyIn
+        | adopt.Source.Same => ok adopt.Adopt.Nothing
+        | adopt.Source.Other => ok (adopt.Adopt.Refuse adopt.Why.SourceDiffers)
+    | deploy.Live.Span _ => ok (adopt.Adopt.Refuse adopt.Why.NotAFile)
+    | deploy.Live.Other => ok (adopt.Adopt.Refuse adopt.Why.NotAFile)
+  | some m =>
+    match m with
+    | deploy.Mode.Link => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
+    | deploy.Mode.Copy => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
+    | deploy.Mode.Block => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
+    | deploy.Mode.Patch => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
+    | deploy.Mode.Seed =>
+      match live with
+      | deploy.Live.Absent => ok (adopt.Adopt.Refuse adopt.Why.Missing)
+      | deploy.Live.Stable => ok (adopt.Adopt.Refuse adopt.Why.NotAFile)
+      | deploy.Live.Node _ _ =>
+        match source with
+        | adopt.Source.Absent => ok adopt.Adopt.CopyIn
+        | adopt.Source.Same => ok adopt.Adopt.Nothing
+        | adopt.Source.Other => ok adopt.Adopt.Overwrite
+      | deploy.Live.Span _ => ok (adopt.Adopt.Refuse adopt.Why.NotAFile)
+      | deploy.Live.Other => ok (adopt.Adopt.Refuse adopt.Why.NotAFile)
+    | deploy.Mode.Absent => ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
+
+/-- [gripsack_kernel::adopt::part]:
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 194:0-229:1 -/
+def adopt.part
+  (planned : Option deploy.Mode) (current : Option deploy.Entry)
+  (live : deploy.Live) (source : adopt.Source) (want : adopt.Want) :
+  Result adopt.Adopt
+  := do
+  match planned with
+  | none =>
+    match live with
+    | deploy.Live.Absent => ok (adopt.Adopt.Refuse adopt.Why.Missing)
+    | deploy.Live.Stable => ok (adopt.Adopt.Refuse adopt.Why.NotAFile)
+    | deploy.Live.Node _ _ => ok (adopt.Adopt.Refuse adopt.Why.NoPart)
+    | deploy.Live.Span _ =>
+      match source with
+      | adopt.Source.Absent => ok adopt.Adopt.CopyIn
+      | adopt.Source.Same => ok adopt.Adopt.Nothing
+      | adopt.Source.Other => ok (adopt.Adopt.Refuse adopt.Why.SourceDiffers)
+    | deploy.Live.Other => ok (adopt.Adopt.Refuse adopt.Why.NotAFile)
+  | some mode =>
+    let b ← adopt.is_part mode want
+    if b
+    then
+      let applied ←
+        match current with
+        | none => ok false
+        | some current1 => adopt.is_part current1.mode want
+      match live with
+      | deploy.Live.Absent => ok (adopt.Adopt.Refuse adopt.Why.Missing)
+      | deploy.Live.Stable => ok (adopt.Adopt.Refuse adopt.Why.NotAFile)
+      | deploy.Live.Node _ _ => ok (adopt.Adopt.Refuse adopt.Why.NoPart)
+      | deploy.Live.Span _ =>
+        match source with
+        | adopt.Source.Absent => ok adopt.Adopt.CopyIn
+        | adopt.Source.Same => ok adopt.Adopt.Nothing
+        | adopt.Source.Other =>
+          if applied
+          then ok adopt.Adopt.Overwrite
+          else ok (adopt.Adopt.Refuse adopt.Why.SourceDiffers)
+      | deploy.Live.Other => ok (adopt.Adopt.Refuse adopt.Why.NotAFile)
+    else ok (adopt.Adopt.Refuse adopt.Why.NotWorkspace)
+
+/-- [gripsack_kernel::adopt::decide]:
+    Source: 'crates/gripsack-kernel/src/adopt.rs', lines 235:0-247:1
+    Visibility: public -/
+def adopt.decide
+  (planned : Option deploy.Mode) (current : Option deploy.Entry)
+  (live : deploy.Live) (source : adopt.Source) (want : adopt.Want) :
+  Result adopt.Adopt
+  := do
+  match want with
+  | adopt.Want.Link => adopt.whole planned current live source adopt.Want.Link
+  | adopt.Want.Copy => adopt.whole planned current live source adopt.Want.Copy
+  | adopt.Want.Seed => adopt.seeded planned live source
+  | adopt.Want.Block => adopt.part planned current live source adopt.Want.Block
+  | adopt.Want.Patch => adopt.part planned current live source adopt.Want.Patch
 
 end gripsack_kernel

@@ -5,8 +5,10 @@
 use super::emit::toml_string;
 use super::{ParsedSpec, SPEC_HELP};
 use crate::diag::{Code, CommandCode, Diagnostic, FileId};
+use crate::document::KeyPath;
 use crate::model::Source;
 use crate::names::{Owner, Repo, ToolName};
+use crate::syntax::{self, Value};
 
 /// Parse one command-line `SPEC` (`KIND:LOCATION[@VERSION]` or `OWNER/REPO[@VERSION]`)
 /// and derive or validate its [`ToolName`].
@@ -135,4 +137,44 @@ fn derive_name(raw: &str, source: &Source) -> Result<ToolName, Diagnostic> {
         )
         .help("pass `--name NAME` to choose the tool name")
     })
+}
+
+/// A key path as `gripsack.toml` writes it: `editor.theme`, `a."b.c"`.
+///
+/// # Errors
+///
+/// `E0707` for a text that is not one key.
+pub fn parse_key(raw: &str) -> Result<KeyPath, Diagnostic> {
+    let refused = || {
+        Diagnostic::new(
+            Code::Command(CommandCode::AdoptRefused),
+            format!("`{raw}` is not a key"),
+        )
+        .help("write the names from the top of the file, joined by dots, and quote a name that has one: `editor.\"tab.size\"`")
+    };
+    let table = syntax::parse(FileId(0), &format!("{raw} = 0\n")).map_err(|_| refused())?;
+    let mut path = Vec::new();
+    let mut at = &table;
+    loop {
+        let [entry] = at.entries() else {
+            return Err(refused());
+        };
+        path.push(entry.key.value.clone());
+        match &entry.value.value {
+            Value::Table(below) => at = below,
+            // The value written here, not one the text brought along.
+            Value::Integer(_)
+                if usize::try_from(entry.value.span.start).ok()
+                    == raw.len().checked_add(" = ".len()) =>
+            {
+                return Ok(path);
+            }
+            Value::Integer(_)
+            | Value::String(_)
+            | Value::Boolean(_)
+            | Value::Float(_)
+            | Value::Datetime(_)
+            | Value::Array(_) => return Err(refused()),
+        }
+    }
 }

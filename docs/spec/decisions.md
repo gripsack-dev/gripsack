@@ -666,3 +666,17 @@ In #637, downloads dominated a cold apply with an empty store. For adjacent GitH
 - **Two applies between `patch` and another mode.** `E0519` says so.
 
 **Rejected.** Merging parsed values and printing the result: it reorders keys and drops comments, and a program's next write would be the first diff. An owned table with everything in it: a key the program adds would be drift or be deleted. Owning single elements of an array: they have no name. A template language: `check` could not say what a file will hold.
+
+### D-0136 Release, and adopting parts of a file (#949, #925, #931) (2026-12-31)
+
+**Context.** A path could be taken into management and not out of it: removing an entry undoes it, so the file that was there first comes back, or nothing. And an edit inside a managed block had to be copied into the workspace by hand. **Decision.** `grip release PATH` stops managing a path and keeps what it shows. `grip adopt` takes back an edited block and edited keys, and takes a new file as a seed or by some of its keys.
+
+- **A release is a switch.** It makes a generation without the path, by the machine that was there. What is special is in `pending`, like consent, and is gone with it. A ledger rewritten first would have lost the origin in a crash before the switch.
+- **The origin gives way and is kept.** The user asked for today's content, so what was there first gets a record and `W0512`.
+- **A link to a directory is refused.** Its copy could be gigabytes of a tool. Deployed file by file it can be released.
+- **The home first, then the workspace.** The other order would leave, after a crash, a home whose next apply undoes the path.
+- **No source is lost.** A file under `home/` has to go, or it would be deployed again. It goes only when the home shows its content.
+- **`adopt` still does not touch the state directory** (`ADOPT-5`). So after adopting drift, `grip plan --check` exits 1 until `grip apply` has recorded the content. That apply writes nothing in the home.
+- **`--block` needs markers.** Which lines of a file are meant is the user's to say, by writing them in the workspace.
+
+**Rejected.** An entry `{ released = true }` in the file: the path would be managed as unmanaged. Releasing by removing the entry and an apply with a flag: the entry and the flag are two steps that can be separated. Rewriting the keys of an inline patch in `gripsack.toml`: the editor splices whole lines (`EDIT-2`) and a table may span many.

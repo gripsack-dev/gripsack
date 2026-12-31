@@ -13,6 +13,7 @@ Commands:
   plan         List the change in $HOME
   apply        Make the change in $HOME
   rollback     Return to an earlier generation
+  release      Stop managing a path and leave what it shows as a plain file [alias: detach]
   generations  List the generations
   status       The home generation and the lock at a glance; with a path, who owns it
   gc           Delete what nothing kept needs

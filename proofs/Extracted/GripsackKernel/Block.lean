@@ -698,7 +698,7 @@ inductive block.SpliceRefusal where
 | Unrecognized : block.SpliceRefusal
 
 /-- [gripsack_kernel::block::same_mode]:
-    Source: 'crates/gripsack-kernel/src/block.rs', lines 698:0-703:1 -/
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 724:0-729:1 -/
 def block.same_mode (a : Option Std.U32) (mode : Std.U32) : Result Bool := do
   match a with
   | none => ok false
@@ -2256,6 +2256,51 @@ def block.remove
         let s2 ← lift (Array.to_slice (Std.Array.empty Std.U8))
         let v ← block.splice text s1 s2
         ok (core.result.Result.Ok (some v))
+    else ok (core.result.Result.Err block.SpliceRefusal.Unordered)
+  | core.result.Result.Err failure =>
+    ok (core.result.Result.Err (block.SpliceRefusal.Malformed failure))
+
+/-- [gripsack_kernel::block::strip]:
+    Source: 'crates/gripsack-kernel/src/block.rs', lines 702:0-722:1
+    Visibility: public -/
+def block.strip
+  (text : Slice Std.U8) (owner : Slice Std.U8) :
+  Result (core.result.Result (Option (alloc.vec.Vec Std.U8))
+    block.SpliceRefusal)
+  := do
+  let r ← block.scan text owner
+  match r with
+  | core.result.Result.Ok blocks =>
+    let s := alloc.vec.Vec.deref blocks
+    let i := Slice.len text
+    let b ← block.ordered s i
+    if b
+    then
+      let i1 := alloc.vec.Vec.len blocks
+      if i1 = 0#usize
+      then ok (core.result.Result.Ok none)
+      else
+        let i2 := alloc.vec.Vec.len blocks
+        if i2 != 1#usize
+        then ok (core.result.Result.Err block.SpliceRefusal.Unrecognized)
+        else
+          let b1 ←
+            alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+              block.Block) blocks 0#usize
+          if b1.content_start > b1.content_end
+          then ok (core.result.Result.Err block.SpliceRefusal.Unordered)
+          else
+            let i3 := Slice.len text
+            if b1.content_end > i3
+            then ok (core.result.Result.Err block.SpliceRefusal.Unordered)
+            else
+              let s1 := alloc.vec.Vec.deref blocks
+              let s2 ←
+                core.slice.index.Slice.index
+                  (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) text
+                  { start := b1.content_start, «end» := b1.content_end }
+              let v ← block.splice text s1 s2
+              ok (core.result.Result.Ok (some v))
     else ok (core.result.Result.Err block.SpliceRefusal.Unordered)
   | core.result.Result.Err failure =>
     ok (core.result.Result.Err (block.SpliceRefusal.Malformed failure))

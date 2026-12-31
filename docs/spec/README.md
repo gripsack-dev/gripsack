@@ -26,7 +26,7 @@ Status: adopted on 2026-12-04 with the 1.0 rewrite (#470). The specs describe wh
 | [env.md](env.md) | Environments, `run`, `shell`, activation |
 | [machines.md](machines.md) | One home workspace on several machines: layers, `home.NAME/`, which environment is applied |
 | [gc.md](gc.md) | Retention and collection |
-| [authoring.md](authoring.md) | In-place workspace editing (`add`, `remove`) |
+| [authoring.md](authoring.md) | In-place workspace editing (`add`, `remove`, `adopt`, `release`) |
 | [cli.md](cli.md) | Commands, diagnostics and exit statuses |
 | [model.md](model.md) | The axioms, and the tables and tasks from which a script tells that the commands are whole |
 

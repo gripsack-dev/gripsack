@@ -26,6 +26,7 @@ pub mod convenience;
 pub mod generation;
 pub mod ids;
 pub mod publication;
+pub mod release;
 pub mod retention;
 
 // New in 1.0; each lands with its theorems (docs/spec).
