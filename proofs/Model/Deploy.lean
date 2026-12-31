@@ -40,22 +40,30 @@ theorem valid_empty (z : ids.Digest) : ValidManifest (emptyManifest z) := by
   · simp [emptyManifest, Dests]
   · simp [emptyManifest]
 
-theorem fits_absent_or_own (f : Option deploy.Entry) (l : deploy.Live) (h : Fits f l) :
-    l = .Absent ∨ Own f l := by
+/-- What fits and was not let go of still stands. Only a seed is let go of. -/
+theorem fits_stands (f : Option deploy.Entry) (l : deploy.Live) (h : Fits f l)
+    (hl : ¬ LetGo f l) : Stands f l := by
+  refine ⟨h, ?_⟩
   cases f with
   | none => exact Or.inl h
   | some e =>
-    right
     cases hm : e.mode with
     | Link =>
       simp only [Fits, Met, hm] at h
-      exact Or.inl h
+      exact Or.inr (Or.inl h)
     | Copy =>
       simp only [Fits, Met, hm] at h
-      exact Or.inr ⟨e, rfl, Or.inl h⟩
+      exact Or.inr (Or.inr ⟨e, rfl, Or.inl h⟩)
     | Block =>
       simp only [Fits, Met, hm] at h
-      exact Or.inr ⟨e, rfl, Or.inr h⟩
+      exact Or.inr (Or.inr ⟨e, rfl, Or.inr h⟩)
+    | Seed =>
+      right
+      by_contra hno
+      exact hl ⟨e, rfl, hm, hno⟩
+    | Absent =>
+      simp only [Fits, Met, hm] at h
+      exact Or.inl h
 
 theorem installs_fits {d : ids.DestId} {t : deploy.Entry} {live : deploy.Live}
     {fill : converge.Fill} {c : converge.Command}
@@ -91,6 +99,21 @@ theorem installs_fits {d : ids.DestId} {t : deploy.Entry} {live : deploy.Live}
       · have heq := hex ha; rw [h2] at heq; cases heq
         simp [Met, hm, Is, fillLive, hpriv]
   | Block =>
+    simp only [hm] at hi
+    rcases hc with h | h <;> rw [h] at hi <;> cases hi
+  | Seed =>
+    simp only [hm] at hi
+    rcases hi with ⟨base, p, _, hwr, hcr, hex⟩
+    rcases hc with h1 | h2
+    · by_cases ha : live = .Absent
+      · have heq := hcr ha; rw [h1] at heq; cases heq
+        simp [Met, hm, fillLive]
+      · have heq := hex ha; rw [h1] at heq; cases heq
+    · by_cases ha : live = .Absent
+      · have heq := hcr ha; rw [h2] at heq; cases heq
+      · have heq := hex ha; rw [h2] at heq; cases heq
+        simp [Met, hm, fillLive]
+  | Absent =>
     simp only [hm] at hi
     rcases hc with h | h <;> rw [h] at hi <;> cases hi
 
@@ -148,9 +171,9 @@ theorem switch_action_nothing_cases (f t : Option deploy.Entry) (live : deploy.L
 theorem decide_drift_or_unrestored_cases (f t : Option deploy.Entry) (live : deploy.Live)
     (a : deploy.Action) (h : deploy.decide f t live = ok a)
     (ha : a = .Drift ∨ ∃ k, a = .Unrestored k) :
-    ¬ Fits f live ∧ ¬ Fits t live := by
+    ¬ Stands f live ∧ ¬ Fits t live := by
   have hspec : deploy.decide f t live ⦃ act =>
-      (act = .Drift ∨ ∃ k, act = .Unrestored k) → ¬ Fits f live ∧ ¬ Fits t live ⦄ := by
+      (act = .Drift ∨ ∃ k, act = .Unrestored k) → ¬ Stands f live ∧ ¬ Fits t live ⦄ := by
     unfold deploy.decide
     cases t with
     | none =>
@@ -168,7 +191,7 @@ theorem decide_drift_or_unrestored_cases (f t : Option deploy.Entry) (live : dep
           step*
           all_goals
             (try (intro _; refine ⟨fun hf => ?_, fun ht => ?_⟩
-                  · rcases fits_absent_or_own (some old) live hf with h1 | h2 <;> simp_all
+                  · rcases hf.2 with h1 | h2 <;> simp_all
                   · simp [Fits] at ht; simp_all))
           all_goals simp_all
     | some e =>
@@ -176,7 +199,7 @@ theorem decide_drift_or_unrestored_cases (f t : Option deploy.Entry) (live : dep
       step*
       all_goals
         (try (intro _; refine ⟨fun hf => ?_, fun ht => ?_⟩
-              · rcases fits_absent_or_own f live hf with h1 | h2 <;> simp_all
+              · rcases hf.2 with h1 | h2 <;> simp_all
               · simp [Fits] at ht; simp_all))
       all_goals simp_all
   rw [h, WP.spec_ok] at hspec
@@ -185,7 +208,7 @@ theorem decide_drift_or_unrestored_cases (f t : Option deploy.Entry) (live : dep
 theorem switch_action_drift_or_unrestored_not_fits (f t : Option deploy.Entry) (live : deploy.Live)
     (a : deploy.Action) (h : deploy.switch_action f t live = ok a)
     (ha : a = .Drift ∨ ∃ k, a = .Unrestored k) :
-    ¬ Fits f live ∧ ¬ Fits t live := by
+    ¬ Stands f live ∧ ¬ Fits t live := by
   obtain ⟨a', ha', _, _, _, hadm, hdec⟩ :=
     Kernel.spec_exists_ok (Kernel.Converge.switch_action_spec f t live)
   rw [h, Result.ok.injEq] at ha'
@@ -250,9 +273,9 @@ structure DeployInv (x : MachineState × WorldState) : Prop where
   pendRetained : ∀ p, x.2.pending = some p → ¬ x.2.pruned p
   zeroRetained : ¬ x.2.pruned 0
   oldOrNewHome : ∀ d, x.2.mine d →
-    Fits (fromEntry x.2 d) (x.2.home d) ∨ Fits (toEntry x.2 d) (x.2.home d)
+    Stands (fromEntry x.2 d) (x.2.home d) ∨ Fits (toEntry x.2 d) (x.2.home d)
   oldOrNewDisk : ∀ d, x.2.diskMine d →
-    Fits (fromEntry x.2 d) (x.2.disk d) ∨ Fits (toEntry x.2 d) (x.2.disk d)
+    Stands (fromEntry x.2 d) (x.2.disk d) ∨ Fits (toEntry x.2 d) (x.2.disk d)
   nothingLost : ∀ d k, x.2.owed d k →
     x.2.limbo d = some (.Node k.object k.perm) ∨
     x.2.aside d = some (.Node k.object k.perm) ∨
@@ -339,7 +362,7 @@ theorem rejoined_empty {m' : deploy.Manifest} {z : ids.Digest} (h : Rejoined (em
 /-- Helper: if `st.work` covers `from ∪ to` and every turn `i < st.work.length`
     satisfies `TurnDone`, then every destination satisfies `TurnDone`. -/
 theorem allTurnDone_of_work_finished {w : WorldState} {st : converge.Converge}
-    (hold : ∀ d, w.mine d → Fits (fromEntry w d) (w.home d) ∨ Fits (toEntry w d) (w.home d))
+    (hold : ∀ d, w.mine d → Stands (fromEntry w d) (w.home d) ∨ Fits (toEntry w d) (w.home d))
     (hunm : ∀ d, fromEntry w d = none → toEntry w d = none → w.limbo d = none)
     (hcov : ∀ d, fromEntry w d ≠ none ∨ toEntry w d ≠ none → ∃ turn ∈ st.work.val, turn.dest = d)
     (hdone : ∀ i (hi : i < st.next.val) (hl : i < st.work.val.length), TurnDone w (st.work.val[i]).dest)
@@ -357,7 +380,7 @@ theorem allTurnDone_of_work_finished {w : WorldState} {st : converge.Converge}
   · push_neg at hmem
     refine ⟨⟨fun hm => ?_, fun k _ hdisp => ?_⟩, hunm d hmem.1 hmem.2⟩
     · rcases hold d hm with hf | ht
-      · rw [hmem.1] at hf; rwa [hmem.2]
+      · have hf := hf.1; rw [hmem.1] at hf; rwa [hmem.2]
       · exact ht
     · rcases hdisp with ⟨x, hx, _⟩
       rw [hmem.1] at hx; cases hx
@@ -393,7 +416,7 @@ theorem takeStep_preserves {st : converge.Converge} {w w' : WorldState} {d : ids
     (hrest_owed : ∀ k, Originated (fromEntry w d) k →
       Originated (toEntry w d) k ∨ HasKept w d k ∨ restored = some k)
     (hevict : ∀ k, Evicted (toEntry w d) k → HasKept w d k) :
-    (∀ d', w'.mine d' → Fits (fromEntry w' d') (w'.home d') ∨ Fits (toEntry w' d') (w'.home d')) ∧
+    (∀ d', w'.mine d' → Stands (fromEntry w' d') (w'.home d') ∨ Fits (toEntry w' d') (w'.home d')) ∧
     (∀ d' k, w'.owed d' k →
       w'.limbo d' = some (.Node k.object k.perm) ∨
       w'.aside d' = some (.Node k.object k.perm) ∨
@@ -526,8 +549,8 @@ private theorem inv_init (x : MachineState × WorldState) (h : Init x) : DeployI
     curRetained := hpr w.current
     pendRetained := fun p hp => by rw [hpen] at hp; cases hp
     zeroRetained := hpr 0
-    oldOrNewHome := fun d _ => Or.inl (by simp [hfe, hhome, Fits])
-    oldOrNewDisk := fun d _ => Or.inl (by simp [hfe, hdisk, Fits])
+    oldOrNewHome := fun d _ => Or.inl (by simp [hfe, hhome, Fits, Stands])
+    oldOrNewDisk := fun d _ => Or.inl (by simp [hfe, hdisk, Fits, Stands])
     nothingLost := fun d k ho => absurd ho (howed d k)
     limboKnownSafe := fun d o p hl _ _ => by rw [hlimbo] at hl; cases hl
     unmanagedLimbo := fun d _ _ => hlimbo d
@@ -725,7 +748,7 @@ private theorem inv_equal_apply (w w' : WorldState) (cur cand : deploy.Manifest)
         oldOrNewDisk := fun d hm => by
           rw [hdm] at hm; rw [hte, hdisk]
           rcases hinv.oldOrNewDisk d hm with hf | ht
-          · rw [hfe_w] at hf; exact Or.inr hf
+          · rw [hfe_w] at hf; exact Or.inr hf.1
           · exact Or.inr ht
         nothingLost := fun d k ho => by
           rw [howed] at ho; rw [hlimbo, haside, hte]
@@ -819,8 +842,10 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
     staged := none, pending := some w.current,
     onDiskPending := some w.current, current := tgt, onDiskCurrent := tgt,
     slotted := planned,
+    mine := fun d => w.mine d ∧ ¬ LetGo (toEntry w d) (w.home d),
     disk := if cmd = .Sync then w.home else w.disk,
-    diskMine := if cmd = .Sync then w.mine else w.diskMine,
+    diskMine := if cmd = .Sync then (fun d => w.mine d ∧ ¬ LetGo (toEntry w d) (w.home d))
+      else (fun d => w.diskMine d ∧ ¬ LetGo (toEntry w d) (w.disk d)),
     receipts := if cmd = .Sync then (fun d => w.limbo d ≠ none ∨ w.aside d ≠ none) else w.receipts,
     quiet := True, synced := (cmd = .Sync), announced := False,
     focus := cmdDest cmd }
@@ -879,17 +904,17 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
     curRetained := hnotpr
     pendRetained := fun p hp => by cases hp; exact hinv.curRetained
     zeroRetained := hinv.zeroRetained
-    oldOrNewHome := fun d hm => by dsimp only at hm ⊢; rw [hfe]; exact Or.inl ((hinv.settledDone hpen d).1.1 hm)
+    oldOrNewHome := fun d hm => by dsimp only at hm ⊢; rw [hfe]; exact Or.inl (fits_stands _ _ ((hinv.settledDone hpen d).1.1 hm.1) hm.2)
     oldOrNewDisk := fun d hm => by
       dsimp only [w1] at hm ⊢
       rw [show fromEntry w1 d = toEntry w d from hfe d]
       by_cases hsy : cmd = .Sync
       · simp only [hsy, ↓reduceIte] at hm ⊢
-        exact Or.inl ((hinv.settledDone hpen d).1.1 hm)
+        exact Or.inl (fits_stands _ _ ((hinv.settledDone hpen d).1.1 hm.1) hm.2)
       · simp only [hsy, ↓reduceIte] at hm ⊢
-        rcases hinv.oldOrNewDisk d hm with hf | ht
+        rcases hinv.oldOrNewDisk d hm.1 with hf | ht
         · rw [hfe_w] at hf; exact Or.inl hf
-        · exact Or.inl ht
+        · exact Or.inl (fits_stands _ _ ht hm.2)
     nothingLost := fun d k ho => by
       dsimp only at ho ⊢; rw [hfe]
       rcases hinv.nothingLost d k ho with h | h | h | h | ⟨hnp, _⟩
@@ -917,7 +942,7 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
       dsimp only [w1] at hsy hm ⊢
       simp only [hsy, ↓reduceIte] at hm ⊢
       obtain ⟨hfe0, hte0⟩ := hsync_empty hsy d
-      have hfit := (hinv.settledDone hpen d).1.1 hm
+      have hfit := (hinv.settledDone hpen d).1.1 hm.1
       dsimp only at hfit
       rw [hfe0] at hfit
       change Fits (toEntry w1 d) (w.home d)
@@ -926,7 +951,7 @@ private theorem inv_commit (st : converge.Converge) (cmd : converge.Command)
       dsimp only [w1] at hsy ⊢
       obtain ⟨hfe0, hte0⟩ := hsync_empty hsy d
       refine ⟨⟨fun hm => ?_, fun k _ hdisp => ?_⟩, (hinv.settledDone hpen d).2⟩
-      · have hfit := (hinv.settledDone hpen d).1.1 hm
+      · have hfit := (hinv.settledDone hpen d).1.1 hm.1
         dsimp only at hfit
         rw [hfe0] at hfit
         change Fits (toEntry w1 d) (w.home d)
@@ -1036,7 +1061,7 @@ private theorem inv_recover (st : converge.Converge) (cmd : converge.Command)
       simp only [hsy, ↓reduceIte] at hm ⊢
       obtain ⟨hfe0, hte0⟩ := hsync_empty hsy d
       rcases hinv.oldOrNewHome d hm with hf | ht
-      · dsimp only at hf; rw [hfe0] at hf
+      · have hf := hf.1; dsimp only at hf; rw [hfe0] at hf
         change Fits (toEntry w d) (w.home d); rw [hte0]; exact hf
       · exact ht
     syncedDone := fun hsy d => by
@@ -1044,7 +1069,7 @@ private theorem inv_recover (st : converge.Converge) (cmd : converge.Command)
       obtain ⟨hfe0, hte0⟩ := hsync_empty hsy d
       refine ⟨⟨fun hm => ?_, fun k _ hdisp => ?_⟩, hinv.unmanagedLimbo d hfe0 hte0⟩
       · rcases hinv.oldOrNewHome d hm with hf | ht
-        · dsimp only at hf; rw [hfe0] at hf
+        · have hf := hf.1; dsimp only at hf; rw [hfe0] at hf
           change Fits (toEntry w d) (w.home d); rw [hte0]; exact hf
         · exact ht
       · rw [hfe] at hdisp
@@ -1225,7 +1250,7 @@ private theorem inv_crash (st : converge.Converge) (w w' : WorldState)
         · simp only [hs, ↓reduceIte] at hm ⊢; exact (hinv.settledDone hp d).1.1 hm
         · simp only [hs, ↓reduceIte] at hm ⊢
           rcases hinv.oldOrNewDisk d hm with h1 | h2
-          · rwa [hfe_w] at h1
+          · have h1 := h1.1; rwa [hfe_w] at h1
           · exact h2
       · simp only [howed, hfe, hte, hhk] at ho hdisp ⊢
         exact (hinv.settledDone hp d).1.2 k ho hdisp
@@ -1408,7 +1433,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
           refine ⟨⟨fun hm => ?_, fun k _ hdisp => ?_⟩, hlim.symm⟩
           · rw [hte]
             rcases hinv.oldOrNewHome turn.dest hm with h1 | h2
-            · dsimp only at h1; rw [hfe] at h1; exact h1
+            · have h1 := h1.1; dsimp only at h1; rw [hfe] at h1; exact h1
             · dsimp only at h2; rw [hte] at h2; exact h2
           · rcases hdisp with ⟨x, hx, _⟩; rw [hfe] at hx; cases hx
         | some f =>
@@ -1421,7 +1446,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
             · rw [hte]
               rcases hinv.oldOrNewHome turn.dest hm with h1 | h2
               · dsimp only at h1
-                rcases fits_absent_or_own (some f) (w.home turn.dest) (by rw [← hfe]; exact h1) with h' | h'
+                rcases (by rw [← hfe]; exact h1.2 : w.home turn.dest = .Absent ∨ Own (some f) (w.home turn.dest)) with h' | h'
                 · exact h'
                 · exact absurd h' hnown
               · dsimp only at h2; rw [hte] at h2; exact h2
@@ -2145,6 +2170,8 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         · by_contra hne; have := hi.2 hne; cases this
         · rcases hi with ⟨_, _, _, _, _, hex⟩; by_contra hne; have := hex hne; cases this
         · cases hi
+        · rcases hi with ⟨_, _, _, _, _, hex⟩; by_contra hne; have := hex hne; cases this
+        · cases hi
       | Restore k =>
         by_contra hne
         by_cases hocc : Occupied turn (w.home turn.dest)
@@ -2353,6 +2380,8 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
         · have := hi.1 habs; cases this
         · rcases hi with ⟨_, _, _, _, hcr, _⟩; have := hcr habs; cases this
         · cases hi
+        · rcases hi with ⟨_, _, _, _, hcr, _⟩; have := hcr habs; cases this
+        · cases hi
       | Restore k =>
         by_cases hocc : Occupied turn (w.home turn.dest)
         · have := hdec_a.1 hocc; cases this
@@ -2538,8 +2567,13 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
     have hmem : turn ∈ st.work.val := by unfold Current at hcur; exact List.mem_of_getElem? hcur
     obtain ⟨hft, htt⟩ := hwork_eq hact0 turn hmem
     rcases hdec with ⟨a, hact_eq, hdec_a⟩
-    have hrm_info : toEntry w turn.dest = none ∧ (∃ f, fromEntry w turn.dest = some f) ∧
-        ∀ k, ¬ Originated (fromEntry w turn.dest) k := by
+    have hevict_rec : ∀ k, Evicted turn.to k → st.recorded = true :=
+      ((hd_turn turn hcur).2.1 (Or.inr (Or.inl hph'))).2
+    obtain ⟨hrec_k, _, _, _, _, _⟩ := hcur_inv hact0 turn hcur
+    -- Nothing is wanted here, and what the turn owes is not what it takes.
+    have hgo_info : Fits (toEntry w turn.dest) .Absent ∧
+        (fromEntry w turn.dest ≠ none ∨ toEntry w turn.dest ≠ none) ∧
+        ∀ k, Originated (fromEntry w turn.dest) k → Originated (toEntry w turn.dest) k := by
       cases a with
       | Remove =>
         rcases hdec_a with ⟨f, hf, _, _⟩
@@ -2547,11 +2581,11 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
           Kernel.spec_exists_ok (Kernel.Converge.switch_action_spec turn.from turn.to (w.home turn.dest))
         rw [hact_eq, Result.ok.injEq] at ha'; subst ha'
         obtain ⟨hto, hnodisp⟩ := hrm rfl
-        refine ⟨by rw [← htt]; exact hto, ⟨f, by rw [← hft]; exact hf⟩, fun k hd => ?_⟩
+        refine ⟨by rw [← htt, hto]; rfl, Or.inl (by rw [← hft, hf]; simp), fun k hd => ?_⟩
         rcases hd with ⟨e, he, hed⟩
-        exact hnodisp e k (by rw [hft]; exact he) hed
+        exact absurd hed (hnodisp e k (by rw [hft]; exact he))
       | Install | Displace =>
-        rcases hdec_a with ⟨t, _, hi⟩
+        rcases hdec_a with ⟨t, ht, hi⟩
         unfold Installs at hi
         cases hm : t.mode <;> simp only [hm] at hi
         · by_cases ha : w.home turn.dest = .Absent
@@ -2562,6 +2596,13 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
           · have := hcr ha; cases this
           · have := hex ha; cases this
         · cases hi
+        · rcases hi with ⟨_, _, _, _, hcr, hex⟩
+          by_cases ha : w.home turn.dest = .Absent
+          · have := hcr ha; cases this
+          · have := hex ha; cases this
+        · rw [htt] at ht
+          exact ⟨by rw [ht]; simp [Fits, Met, hm], Or.inr (by rw [ht]; simp),
+            fun k hd => origin_carried hinv ht hd⟩
       | Restore k =>
         by_cases hocc : Occupied turn (w.home turn.dest)
         · have := hdec_a.1 hocc; cases this
@@ -2569,15 +2610,14 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
           · have := (hdec_a.2 hocc).1 ha; cases this
           · have := (hdec_a.2 hocc).2 ha; cases this
       | Nothing | Unrestored _ | Drift => cases hdec_a
-    obtain ⟨hte_none, ⟨f0, hf0⟩, hnodisp⟩ := hrm_info
+    obtain ⟨hfit, hman, hcarry⟩ := hgo_info
     rcases hint with hint1 | ⟨habs, _, rfl⟩
-    · have hpres := takeStep_preserves hinv hnp hlim0.symm (Or.inl (by rw [hf0]; simp)) hint1
-        (fun _ => by rw [hte_none]; rfl) (fun _ h => by cases h)
-        (fun k hdisp => absurd hdisp (hnodisp k))
+    · have hpres := takeStep_preserves hinv hnp hlim0.symm hman hint1
+        (fun _ => hfit) (fun _ h => by cases h)
+        (fun k hdisp => Or.inl (hcarry k hdisp))
         (fun k hev => by
-          rw [hte_none] at hev
-          obtain ⟨e, he, _⟩ := hev
-          cases he)
+          rw [← htt] at hev
+          exact hrec_k (hevict_rec k hev) k (Or.inl hev))
       obtain ⟨h1, h2, h3, h4, h5, h6, hts_cur, htd_other⟩ := hpres
       obtain ⟨_, hgens, hhigh, hstg, hcur_w, hpen_w, hodc, hodp, hpr, hkept, hrep, hdisk, hdm,
         haside, hsl, hq, hsy, hann, hfoc', _, _, _, _, _, _⟩ := hint1
@@ -2625,8 +2665,8 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
           (fun ha => absurd (by rw [← hann]; exact ha) hnann)
       }
     · have hts_cur : TurnSettled { w with focus := some turn.dest } turn.dest :=
-        ⟨fun _ => by change Fits (toEntry w turn.dest) (w.home turn.dest); rw [hte_none, habs]; rfl,
-         fun k _ hd => absurd hd (hnodisp k)⟩
+        ⟨fun _ => by change Fits (toEntry w turn.dest) (w.home turn.dest); rw [habs]; exact hfit,
+         fun k _ hd => Or.inl (hcarry k hd)⟩
       exact {
         syncCurrent := hinv.syncCurrent
         syncPending := hinv.syncPending
@@ -2763,6 +2803,11 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
           · by_cases ha : w.home turn.dest = .Absent
             · have := hi.1 ha; cases this
             · have := hi.2 ha; cases this
+          · rcases hi with ⟨_, _, _, _, hcr, hex⟩
+            by_cases ha : w.home turn.dest = .Absent
+            · have := hcr ha; cases this
+            · have := hex ha; cases this
+          · cases hi
           · rcases hi with ⟨_, _, _, _, hcr, hex⟩
             by_cases ha : w.home turn.dest = .Absent
             · have := hcr ha; cases this
@@ -3174,7 +3219,7 @@ private theorem inv_converge (st st' : converge.Converge) (cmd : converge.Comman
               rw [hf1] at hf2; cases hf2; rw [hd1] at hd2; exact Option.some.inj hd2.symm
             exact absurd ⟨rfl, hk_eq⟩ ho2.2)
       have hold' : ∀ d', w1.mine d' →
-          Fits (fromEntry w1 d') (w1.home d') ∨ Fits (toEntry w1 d') (w1.home d') := by
+          Stands (fromEntry w1 d') (w1.home d') ∨ Fits (toEntry w1 d') (w1.home d') := by
         intro d' hm
         by_cases hdp : d' = prev
         · subst hdp; simp [w1] at hm
@@ -3518,7 +3563,8 @@ theorem old_or_new (x : MachineState × WorldState) (hr : Reachable x) :
     (∀ d, x.2.mine d → Fits (fromEntry x.2 d) (x.2.home d) ∨ Fits (toEntry x.2 d) (x.2.home d)) ∧
     (∀ d, x.2.diskMine d → Fits (fromEntry x.2 d) (x.2.disk d) ∨ Fits (toEntry x.2 d) (x.2.disk d)) :=
   let h := deploy_inv_reachable x hr
-  ⟨h.oldOrNewHome, h.oldOrNewDisk⟩
+  ⟨fun d hm => (h.oldOrNewHome d hm).imp And.left id,
+   fun d hm => (h.oldOrNewDisk d hm).imp And.left id⟩
 
 /-- `T2` (convergence): From any reachable pending state, `converge.start`
     and bounded `converge.step` execution always halts within `39 * work.length + 4`
@@ -3549,14 +3595,13 @@ theorem repeat_changes_nothing (x : MachineState × WorldState) (hr : Reachable 
     rfl
   | some e =>
     rw [hte] at hfit
-    have hidem := Kernel.Deploy.decide_idempotent (some e) (some e) .Absent (x.2.home d)
-    have hdec_spec : deploy.decide (some e) (some e) .Absent ⦃ a => a = .Install ⦄ := by
+    have hmet : Met e (x.2.home d) := hfit
+    have hdec : deploy.decide (some e) (some e) (x.2.home d) ⦃ a => a = .Nothing ⦄ := by
       unfold deploy.decide
       step*
-      all_goals (cases hm' : e.mode <;> simp_all [Met, Is])
-    obtain ⟨a, ha, rfl⟩ := Kernel.spec_exists_ok hdec_spec
-    rw [ha, WP.spec_ok] at hidem
-    exact hidem (by simpa [Carried, Fits] using hfit)
+      all_goals simp_all
+    obtain ⟨a, ha, rfl⟩ := Kernel.spec_exists_ok hdec
+    exact ha
 
 /-- `T3` (preservation): No user file displaced or evicted during deployment is
     ever lost — while owed, it lives in `limbo`, in `aside`, under a record in
@@ -3588,7 +3633,7 @@ theorem atomic_link_switch (x : MachineState × WorldState) (hr : Reachable x) :
     (∀ st ev, converge.step st ev ⦃ r => Kernel.Converge.WritesOnly r.2 (fun d =>
       ∃ turn live, Current st = some turn ∧ d = turn.dest ∧ st.phase = .Observing ∧
         ev = .Observed live none ∧ Kernel.Converge.Decided turn live r.2) ⦄) :=
-  ⟨(deploy_inv_reachable x hr).oldOrNewHome, Kernel.Converge.step_writes_as_decided⟩
+  ⟨fun d hm => ((deploy_inv_reachable x hr).oldOrNewHome d hm).imp And.left id, Kernel.Converge.step_writes_as_decided⟩
 
 /-- `T7` (equal manifest): An `equalApply` transition never allocates a
     generation, never changes `highest`, `gens`, `current`, or `staged`, and

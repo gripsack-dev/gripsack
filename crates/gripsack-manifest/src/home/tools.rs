@@ -33,7 +33,10 @@ pub(super) fn tools(
                 named.insert(owner);
                 named.extend(launcher.trees.keys());
             }
-            Content::File { .. } | Content::WholeTree { .. } | Content::External { .. } => {}
+            Content::Absent
+            | Content::File { .. }
+            | Content::WholeTree { .. }
+            | Content::External { .. } => {}
         }
     }
     for hook in hooks {

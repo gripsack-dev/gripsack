@@ -9,7 +9,8 @@ use super::locate::located;
 use super::plan::{Payloads, Scan};
 use super::publish::{Body, Publish, ToolCopyKind, ToolCopyOrigin, entry_path};
 use super::source::{
-    Opened, entry, external, files, mode, open_source, tool_object, tool_path, tool_path_with_rel,
+    Opened, absent_object, entry, external, files, mode, open_source, tool_object, tool_path,
+    tool_path_with_rel,
 };
 use super::whole::{read_whole_tree, whole_object};
 use crate::port::{FsRead, Name, ObjectKind};
@@ -170,7 +171,7 @@ pub(super) fn destination<F: FsRead>(
         mode,
         object: Sha256::of(b""),
         exec: false,
-        private: false,
+        private: at.private,
         displaced: None,
         // In a command directory a command is a plain link slot, served
         // at its path, as a 1.0 reader serves it too (#610).
@@ -179,6 +180,10 @@ pub(super) fn destination<F: FsRead>(
         external_target: None,
     };
     let source_path = match &at.content {
+        Content::Absent => {
+            slot.object = absent_object();
+            return Ok((slot, None));
+        }
         Content::File { path, .. } => workspace.join(path.as_str()),
         Content::WholeTree { path, exclude } => {
             let capture = matches!(scan.payloads, Payloads::Capture(_));
@@ -271,7 +276,9 @@ pub(super) fn destination<F: FsRead>(
     }
     let opened = open_source(fs, &source_path, &mut scan.previous)?;
     let publish = match mode {
-        Mode::Link | Mode::Whole | Mode::Copy => {
+        // `Content::Absent` has returned: absence has no source.
+        Mode::Absent => return Ok((slot, None)),
+        Mode::Link | Mode::Whole | Mode::Copy | Mode::Seed => {
             let body = entry(fs, opened, &name, &mut slot, &mut scan.payloads)?;
             if mode.is_link() {
                 slot.source = Some(

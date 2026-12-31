@@ -62,6 +62,7 @@ pub(super) struct HomeFile {
 #[derive(Debug, Clone)]
 pub(super) struct Ruled {
     pub(super) mode: Mode,
+    pub(super) private: bool,
     /// `None`: the file of the merged home tree.
     pub(super) content: Option<Content>,
     pub(super) layer: u32,

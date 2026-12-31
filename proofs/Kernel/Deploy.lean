@@ -187,24 +187,28 @@ theorem adoption_base_spec (p : U16) : deploy.adoption_base p ⦃ r =>
   step* <;> scalar_tac
 
 /-- Admission is possible only for a matching unmanaged copy or explicit
-consent. Its privacy comes from the actual landing, never from source mode. -/
-theorem copy_admission_spec (first same consent : Bool) (perm : U16) (exec : Bool) :
-    deploy.copy_admission first same consent perm exec ⦃ r =>
+consent. Its privacy is declared (`DEP-68`) or comes from the actual landing,
+never from source mode. -/
+theorem copy_admission_spec (first same consent : Bool) (perm : U16) (exec declared : Bool) :
+    deploy.copy_admission first same consent perm exec declared ⦃ r =>
       ∃ base landed, deploy.adoption_base perm = ok base ∧
       deploy.landing (some base) exec = ok landed ∧
       (∀ b, r = some b ↔ (consent = true ∨ first = true ∧ same = true ∧
-        (landed ≠ perm ∨ ¬ (Executable perm ↔ exec = true))) ∧ (b = true ↔ Private landed)) ⦄ := by
+        (landed ≠ perm ∨ ¬ (Executable perm ↔ exec = true) ∨
+          declared = true ∧ ¬ Private perm)) ∧
+        (b = true ↔ declared = true ∨ Private landed)) ⦄ := by
   obtain ⟨base, hb, _⟩ := spec_exists_ok (adoption_base_spec perm)
   obtain ⟨landed, hl, _⟩ := spec_exists_ok (landing_never_widens (some base) exec)
   obtain ⟨x, hx, hX⟩ := spec_exists_ok (executable_spec perm)
   obtain ⟨p, hp, hP⟩ := spec_exists_ok (private_spec landed)
+  obtain ⟨q, hq, hQ⟩ := spec_exists_ok (private_spec perm)
   have sameExec : (Executable perm ↔ exec = true) ↔ x = exec := by
     rw [← hX]; cases x <;> cases exec <;> simp
-  have samePrivate (b : Bool) : (b = true ↔ Private landed) ↔ b = p := by
-    rw [← hP]; cases b <;> cases p <;> simp
   unfold deploy.copy_admission
-  simp [hb, hl, hx, hp, sameExec, samePrivate, bind_tc_ok]
-  split_ifs <;> simp_all [WP.spec_ok]
+  simp only [sameExec, ← hP, ← hQ]
+  cases declared <;> cases p <;> cases q <;>
+    simp [hb, hl, hx, hp, hq, bind_tc_ok] <;>
+    split_ifs <;> simp_all [WP.spec_ok]
 
 @[step]
 theorem copy_base_spec (t : deploy.Entry) (p : Option U16) : deploy.copy_base t p ⦃ r =>
@@ -251,6 +255,8 @@ def Met (e : deploy.Entry) (l : deploy.Live) : Prop :=
   | .Link => l = .Stable
   | .Copy => Is e l
   | .Block => l = .Span e.object
+  | .Seed => l ≠ .Absent ∧ l ≠ .Stable
+  | .Absent => l = .Absent
 
 @[step]
 theorem identical_spec (e : deploy.Entry) (l : deploy.Live) :
@@ -355,6 +361,11 @@ theorem met_spec (e : deploy.Entry) (l : deploy.Live) :
     step as ⟨ b, hb ⟩
     simp only [hb, deploy.Live.Span.injEq]
     exact eq_comm
+  | Seed => cases l <;> simp
+  | Absent =>
+    simp only
+    step as ⟨ b, hb ⟩
+    exact hb
 
 /-! ## The decision -/
 
@@ -446,12 +457,14 @@ theorem decide_idempotent (f t : Option deploy.Entry) (l l' : deploy.Live) :
 
 /-- `DEP-10`: a live file whose private bit is not the entry's is not `own`,
 `met` or `same`, whatever its bytes. `decide` writes there only when it is
-exactly what `to` has a name for. -/
+exactly what `to` has a name for. A seed asks nothing of a file that is there
+(`DEP-66`). -/
 theorem decide_bits_are_identity (f t : Option deploy.Entry) (o : ids.Digest) (p : U16)
     (hf : ∀ e, f = some e → ¬ (Private p ↔ e.private = true))
     (ht : ∀ e, t = some e → ¬ (Private p ↔ e.private = true)) :
     deploy.decide f t (.Node o p) ⦃ a =>
-      (a = .Nothing ∧ t = none) ∨ a = .Drift ∨ (∃ k, a = .Unrestored k) ∨
+      (a = .Nothing ∧ ∀ e, t = some e → e.mode = .Seed) ∨ a = .Drift ∨
+        (∃ k, a = .Unrestored k) ∨
         (a = .Displace ∧ ∃ e, t = some e ∧ Taken e (.Node o p)) ⦄ := by
   have hsame : ∀ e, ¬ (Private p ↔ e.private = true) → ¬ Is e (.Node o p) := by
     rintro e hne ⟨q, hq, hp⟩
@@ -462,11 +475,12 @@ theorem decide_bits_are_identity (f t : Option deploy.Entry) (o : ids.Digest) (p
     · cases h
     · exact hsame e (hf e he) h
     · cases h
-  have hmet : ∀ e, ¬ (Private p ↔ e.private = true) → ¬ Met e (.Node o p) := by
+  have hmet : ∀ e, ¬ (Private p ↔ e.private = true) → Met e (.Node o p) → e.mode = .Seed := by
     intro e hne h
     unfold Met at h
     cases hm : e.mode <;> simp only [hm, reduceCtorEq] at h
-    exact hsame e hne h
+    · exact absurd h (hsame e hne)
+    · rfl
   unfold deploy.decide
   cases t with
   | none =>
@@ -479,7 +493,7 @@ theorem decide_bits_are_identity (f t : Option deploy.Entry) (o : ids.Digest) (p
     simp only
     have h1 := hsame e (ht e rfl)
     have h2 := hmet e (ht e rfl)
-    step*
+    step* <;> simp_all
 
 /-- Two computations that decide equivalent propositions return the same. -/
 theorem same_decision {x y : Result Bool} {P Q : Prop} (hx : x ⦃ b => b = true ↔ P ⦄)
@@ -1530,6 +1544,64 @@ theorem settle_spec (actions : Slice deploy.Action) (missing_current_objects : B
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
     exact settle_loop_spec actions 0#usize false (by simp) (by simp) (by simp)
+
+/-! ## Seeds, absence and declared privacy (`DEP-66` to `DEP-68`, #947) -/
+
+/-- claim: DEP-66: whatever is at a seeded path is no drift, and nothing is
+done about it. -/
+theorem seed_never_drifts_after_install (f : Option deploy.Entry) (t : deploy.Entry)
+    (l : deploy.Live) (hm : t.mode = .Seed) (ha : l ≠ .Absent) (hs : l ≠ .Stable) :
+    deploy.decide f (some t) l = ok .Nothing := by
+  have h : deploy.decide f (some t) l ⦃ a => a = .Nothing ⦄ := by
+    unfold deploy.decide
+    simp only
+    step as ⟨ b, hb ⟩
+    have : b = true := hb.mpr (by unfold Met; rw [hm]; exact ⟨ha, hs⟩)
+    simp [this]
+  obtain ⟨a, ha, rfl⟩ := spec_exists_ok h
+  exact ha
+
+/-- claim: DEP-66: Gripsack has a seeded path exactly when it had it before
+or writes it now: a file it found there is never its own to remove. -/
+theorem enters_spec (t : deploy.Entry) (h : deploy.Held) (a : deploy.Action) :
+    deploy.enters t h a ⦃ r => r = false ↔ t.mode = .Seed ∧ h = .Never ∧ a = .Nothing ⦄ := by
+  unfold deploy.enters
+  cases hm : t.mode <;> cases h <;> cases a <;> simp
+
+/-- claim: DEP-67: a path that has to be empty gives its origin back when it
+is no longer managed: the same object with all its bits. -/
+theorem absent_preserves_origin_for_rollback (t : deploy.Entry) (k : deploy.Kept)
+    (_ : t.mode = .Absent) (hk : t.origin = some k) :
+    deploy.decide (some t) none .Absent = ok (.Restore k) := by
+  have h : deploy.decide (some t) none .Absent ⦃ a => a = .Restore k ⦄ := by
+    unfold deploy.decide deploy.exactly deploy.absent
+    simp [hk]
+  obtain ⟨a, ha, rfl⟩ := spec_exists_ok h
+  exact ha
+
+/-- claim: DEP-67: what is in the way of absence is taken away only when it
+is Gripsack's own, or exactly the origin or what the switch takes over. -/
+theorem absent_takes_only_with_consent (f : Option deploy.Entry) (t : deploy.Entry)
+    (l : deploy.Live) (hm : t.mode = .Absent) (hl : l ≠ .Absent) (ho : ¬ Own f l)
+    (hi : ¬ Is t l) (hc : ¬ Taken t l) :
+    deploy.decide f (some t) l = ok .Drift := by
+  have h : deploy.decide f (some t) l ⦃ a => a = .Drift ⦄ := by
+    have hmet : ¬ Met t l := by unfold Met; rw [hm]; exact hl
+    unfold deploy.decide
+    simp only
+    step*
+    all_goals simp_all
+  obtain ⟨a, ha, rfl⟩ := spec_exists_ok h
+  exact ha
+
+/-- claim: DEP-68: a copy that is declared private is written without a bit
+for group or others, whatever stood there. -/
+theorem private_copy_never_world_readable (t : deploy.Entry) (standing : Option U16)
+    (hp : t.private = true) :
+    deploy.written t standing ⦃ p => Private p ⦄ := by
+  refine WP.spec_mono (written_is_the_entry t standing) ?_
+  intro p h
+  exact h.2.1.mpr hp
 
 /-! ## Changed slots (`DEP-58`, #793 / #794) -/
 

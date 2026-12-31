@@ -34,6 +34,11 @@ pub enum Mode {
     Copy,
     /// The lines between Gripsack's markers in a file of the user's.
     Block,
+    /// A real file with the object's bytes where nothing is; whatever is
+    /// there later is the user's (#947).
+    Seed,
+    /// Nothing: what stood there is the origin (#947).
+    Absent,
 }
 
 /// What stood at a destination, with all its permission bits.
@@ -138,7 +143,7 @@ pub struct Manifest {
 pub fn area(mode: Mode) -> Area {
     match mode {
         Mode::Link => Area::Shared,
-        Mode::Copy | Mode::Block => Area::Private,
+        Mode::Copy | Mode::Block | Mode::Seed | Mode::Absent => Area::Private,
     }
 }
 
@@ -215,18 +220,21 @@ pub fn adoption_base(perm: u16) -> u16 {
 }
 
 /// The private bit to stage for an admitted copy. A matching unmanaged
-/// file only needs admission when the landing changes its mode. Managed
-/// edits require explicit takeover. `perm` is the witnessed preimage.
+/// file only needs admission when the landing, or the declared privacy,
+/// changes its mode. Managed edits require explicit takeover. `perm` is the
+/// witnessed preimage.
 pub fn copy_admission(
     first: bool,
     same_bytes: bool,
     takeover: bool,
     perm: u16,
     exec: bool,
+    declared: bool,
 ) -> Option<bool> {
     let landed = landing(Some(adoption_base(perm)), exec);
-    if takeover || first && same_bytes && (landed != perm || executable(perm) != exec) {
-        Some(private(landed))
+    let closes = declared && !private(perm);
+    if takeover || first && same_bytes && (landed != perm || executable(perm) != exec || closes) {
+        Some(declared || private(landed))
     } else {
         None
     }
@@ -287,6 +295,12 @@ pub fn met(to: &Entry, live: &Live) -> bool {
             Live::Span { digest } => to.object.same(digest),
             Live::Absent | Live::Stable | Live::Node { .. } | Live::Other => false,
         },
+        // The stable link is Gripsack's, from when the path was a link.
+        Mode::Seed => match live {
+            Live::Node { .. } | Live::Span { .. } | Live::Other => true,
+            Live::Absent | Live::Stable => false,
+        },
+        Mode::Absent => absent(live),
     }
 }
 
@@ -378,7 +392,7 @@ fn block(entry: Option<&Entry>) -> bool {
     match entry {
         Some(entry) => match entry.mode {
             Mode::Block => true,
-            Mode::Link | Mode::Copy => false,
+            Mode::Link | Mode::Copy | Mode::Seed | Mode::Absent => false,
         },
         None => false,
     }
@@ -469,6 +483,28 @@ pub fn keeps(held: &Held, from: Option<&Entry>, live: &Live, action: &Action) ->
             },
         },
         Live::Absent | Live::Stable | Live::Span { .. } | Live::Other => false,
+    }
+}
+
+/// claim: DEP-66
+/// Whether Gripsack has the path once the switch is over. A seed that found
+/// something there does not: the path stays the user's, and leaving it does
+/// nothing.
+pub fn enters(to: &Entry, held: &Held, action: &Action) -> bool {
+    match to.mode {
+        Mode::Link | Mode::Copy | Mode::Block | Mode::Absent => true,
+        Mode::Seed => match held {
+            Held::Absent | Held::Node(_) => true,
+            Held::Never => match action {
+                Action::Nothing => false,
+                Action::Install
+                | Action::Displace
+                | Action::Remove
+                | Action::Restore(_)
+                | Action::Unrestored(_)
+                | Action::Drift => true,
+            },
+        },
     }
 }
 
@@ -636,10 +672,16 @@ pub fn worklist(from: &Manifest, to: &Manifest) -> Vec<DestId> {
 
 fn same_mode(a: &Mode, b: &Mode) -> bool {
     match (a, b) {
-        (Mode::Link, Mode::Link) | (Mode::Copy, Mode::Copy) | (Mode::Block, Mode::Block) => true,
-        (Mode::Link, Mode::Copy | Mode::Block)
-        | (Mode::Copy, Mode::Link | Mode::Block)
-        | (Mode::Block, Mode::Link | Mode::Copy) => false,
+        (Mode::Link, Mode::Link)
+        | (Mode::Copy, Mode::Copy)
+        | (Mode::Block, Mode::Block)
+        | (Mode::Seed, Mode::Seed)
+        | (Mode::Absent, Mode::Absent) => true,
+        (Mode::Link, Mode::Copy | Mode::Block | Mode::Seed | Mode::Absent)
+        | (Mode::Copy, Mode::Link | Mode::Block | Mode::Seed | Mode::Absent)
+        | (Mode::Block, Mode::Link | Mode::Copy | Mode::Seed | Mode::Absent)
+        | (Mode::Seed, Mode::Link | Mode::Copy | Mode::Block | Mode::Absent)
+        | (Mode::Absent, Mode::Link | Mode::Copy | Mode::Block | Mode::Seed) => false,
     }
 }
 

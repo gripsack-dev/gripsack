@@ -42,7 +42,7 @@ impl StatusDrift {
             } else {
                 out.push(format!("grip adopt --copy {}", self.destination));
             }
-        } else {
+        } else if self.mode != Mode::Absent {
             out.push(format!("grip adopt {}", self.destination));
         }
         out.push(format!("grip apply --take-over {}", self.destination));
@@ -57,11 +57,12 @@ pub(super) struct StatusForeign {
 
 impl StatusForeign {
     pub(super) fn remedies(&self) -> Vec<String> {
-        vec![
-            String::from("leave it"),
-            format!("grip adopt {}", self.destination),
-            format!("grip apply --take-over {}", self.destination),
-        ]
+        let mut out = vec![String::from("leave it")];
+        if self.mode != Mode::Absent {
+            out.push(format!("grip adopt {}", self.destination));
+        }
+        out.push(format!("grip apply --take-over {}", self.destination));
+        out
     }
 }
 
@@ -118,7 +119,8 @@ fn collect_details(
             gripsack_manifest::home::Content::File { path, .. } => {
                 Some((at.destination.as_str(), workspace.join(path.as_str())))
             }
-            gripsack_manifest::home::Content::WholeTree { .. }
+            gripsack_manifest::home::Content::Absent
+            | gripsack_manifest::home::Content::WholeTree { .. }
             | gripsack_manifest::home::Content::Tool { .. }
             | gripsack_manifest::home::Content::External { .. }
             | gripsack_manifest::home::Content::Launcher { .. } => None,

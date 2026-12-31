@@ -51,7 +51,8 @@ pub fn present<F: Fs>(
     };
     for slot in &generation.slots {
         match (slot.mode, &slot.source) {
-            (Mode::Copy, _) => {
+            (Mode::Absent, _) => {}
+            (Mode::Copy | Mode::Seed, _) => {
                 if !held(&slot.object)? {
                     return Err(missing(slot.object));
                 }
@@ -176,7 +177,8 @@ fn served<F: FsRead>(
     }
     *previous = None;
     match (slot.mode, &slot.source) {
-        (Mode::Copy, _) => held(fs, state, &slot.object),
+        (Mode::Absent, _) => Ok(true),
+        (Mode::Copy | Mode::Seed, _) => held(fs, state, &slot.object),
         (Mode::Link | Mode::Whole | Mode::Block, Some(source)) => there(fs, &state.join(source)),
         (Mode::Link | Mode::Whole | Mode::Block, None) => Ok(false),
     }

@@ -256,7 +256,9 @@ pub fn live<F: FsRead>(
                 Err(_) => Ok(Live::Other),
             }
         }
-        (Mode::Link | Mode::Copy | Mode::Block, _) => node(fs, dir, name, name, bits),
+        (Mode::Link | Mode::Copy | Mode::Block | Mode::Seed | Mode::Absent, _) => {
+            node(fs, dir, name, name, bits)
+        }
     }
 }
 

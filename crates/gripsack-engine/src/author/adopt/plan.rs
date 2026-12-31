@@ -89,7 +89,7 @@ impl<F: FsRead> Deciding<'_, F> {
                     Want::Link
                 }
             }
-            Some(KernelMode::Block) => Want::Link,
+            Some(KernelMode::Block | KernelMode::Seed | KernelMode::Absent) => Want::Link,
         };
 
         let overwrite = match kernel::decide(planned_mode, current_entry, &live, source, want) {
@@ -146,16 +146,19 @@ impl<F: FsRead> Deciding<'_, F> {
                     HomeMode::Link => KernelMode::Link,
                     HomeMode::Copy => KernelMode::Copy,
                     HomeMode::Block => KernelMode::Block,
+                    HomeMode::Seed => KernelMode::Seed,
+                    HomeMode::Absent => KernelMode::Absent,
                 };
                 Ok((Some(km), path.clone()))
             }
-            Content::Tool { .. }
+            Content::Absent
+            | Content::Tool { .. }
             | Content::External { .. }
             | Content::Launcher { .. }
             | Content::WholeTree { .. } => Err(Diagnostic::new(
                 Code::Command(CommandCode::AdoptRefused),
                 format!(
-                    "`{dest}` is managed as a command, tool, or external link and cannot be adopted"
+                    "`{dest}` is managed as absent, a command, a tool or an external link and cannot be adopted"
                 ),
             )
             .help("only workspace files can be adopted; edit `gripsack.toml` instead")),

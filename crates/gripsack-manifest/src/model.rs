@@ -451,7 +451,20 @@ pub enum FileRule {
         exclude: Vec<Glob>,
     },
     /// `copy`: the destination is a copy of the content.
-    Copy(Origin),
+    Copy {
+        /// The content.
+        from: Origin,
+        /// `private = true`: no other user may read it (#947).
+        private: bool,
+    },
+    /// `seed`: the content is written once, where nothing is; from then on
+    /// the file is the user's (#947).
+    Seed {
+        /// The content.
+        from: Origin,
+        /// `private = true`: it is written so that no other user may read it.
+        private: bool,
+    },
     /// `block`: the content is spliced into the destination as a marked block.
     Block(Origin),
     /// `{ tool = "NAME" }`: the destination is the tree of a tool, or one entry of it.
@@ -469,6 +482,9 @@ pub enum FileRule {
     /// names an absolute path Gripsack does not manage; the target is never
     /// read.
     Symlink(ExternalTarget),
+    /// `{ absent = true }`: nothing is there; what was comes back when the
+    /// entry goes (#947).
+    Absent,
 }
 
 /// Where a file's content comes from.

@@ -111,7 +111,7 @@ fn probe_written<F: Fs>(it: &Interpreter<'_, '_, F>) -> io::Result<()> {
         let Some(slot) = turn.to else {
             continue;
         };
-        if !matches!(slot.mode.kernel(), Mode::Copy | Mode::Block) {
+        if !matches!(slot.mode.kernel(), Mode::Copy | Mode::Block | Mode::Seed) {
             continue;
         }
         if !it.switch.recovered && !written.contains_key(&turn.place.parent) {

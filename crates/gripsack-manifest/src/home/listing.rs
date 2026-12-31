@@ -96,7 +96,10 @@ pub fn wanted(m: &Manifest) -> Wanted {
     let mut whole_trees = Vec::new();
     for rule in tables.flat_map(Map::values) {
         match &rule.value {
-            FileRule::Link(origin) | FileRule::Copy(origin) | FileRule::Block(origin) => {
+            FileRule::Link(origin)
+            | FileRule::Copy { from: origin, .. }
+            | FileRule::Seed { from: origin, .. }
+            | FileRule::Block(origin) => {
                 if let Origin::Workspace { path, .. } = origin {
                     trees.push(path.clone());
                 }
@@ -104,7 +107,7 @@ pub fn wanted(m: &Manifest) -> Wanted {
             FileRule::WholeLink { path, .. } => {
                 whole_trees.push(path.clone());
             }
-            FileRule::Tool { .. } | FileRule::Symlink(_) => {}
+            FileRule::Tool { .. } | FileRule::Symlink(_) | FileRule::Absent => {}
         }
     }
     trees.sort();

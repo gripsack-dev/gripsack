@@ -253,6 +253,7 @@ def Empties (f : deploy.Entry) (l : deploy.Live) : Prop :=
 def Returns (f : deploy.Entry) (l : deploy.Live) : Prop :=
   f.mode ≠ .Block ∧ ∃ k, deploy.decide (some f) none l = ok (.Restore k)
 
+set_option maxHeartbeats 400000 in
 /-- claim: DEP-52: a leaving path is clear exactly when converge leaves
 nothing there, its origin gives way only with consent, and what the user has
 there moves aside only with the directory they gave. -/
@@ -265,8 +266,10 @@ theorem clears_spec (f : deploy.Entry) (l : deploy.Live) (spelled consented belo
   obtain ⟨a, ha, -⟩ := Kernel.spec_exists_ok (decide_writes_only (some f) none l)
   unfold crossing.clears Empties Returns
   rw [ha]
-  cases spelled <;> cases consented <;> cases below <;> cases hm : f.mode <;>
-    cases a <;> cases l <;> simp_all
+  cases spelled
+  · simp
+  · cases hm : f.mode <;> cases a <;> simp only [] <;>
+      cases consented <;> cases below <;> cases l <;> simp_all
 
 /-- `DEP-52`: with its origin in a record, a released path is empty after
 converge, whether it held Gripsack's object or nothing. -/

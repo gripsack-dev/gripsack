@@ -355,7 +355,7 @@ def converge.splice
   ok (c, converge.Command.Splice dest cut)
 
 /-- [gripsack_kernel::converge::install]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 401:0-418:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 401:0-419:1 -/
 def converge.install
   (state : converge.Converge) (dest : ids.DestId) («to» : deploy.Entry)
   (live : deploy.Live) :
@@ -369,9 +369,17 @@ def converge.install
     let perm ← deploy.written «to» o1
     converge.put state dest live (converge.Fill.Node «to».object perm)
   | deploy.Mode.Block => converge.splice state dest converge.Cut.Upsert
+  | deploy.Mode.Seed =>
+    let o ← converge.standing live
+    let o1 ← deploy.copy_base «to» o
+    let perm ← deploy.written «to» o1
+    converge.put state dest live (converge.Fill.Node «to».object perm)
+  | deploy.Mode.Absent =>
+    let c ← converge.set state converge.Phase.Taking
+    ok (c, converge.Command.Withdraw dest)
 
 /-- [gripsack_kernel::converge::occupied]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 422:0-430:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 423:0-431:1 -/
 def converge.occupied
   (turn : converge.Turn) (live : deploy.Live) : Result Bool := do
   match turn.from with
@@ -382,9 +390,11 @@ def converge.occupied
     | deploy.Mode.Copy => ok false
     | deploy.Mode.Block => let b ← deploy.absent live
                            ok (¬ b)
+    | deploy.Mode.Seed => ok false
+    | deploy.Mode.Absent => ok false
 
 /-- [gripsack_kernel::converge::owed]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 435:0-449:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 436:0-450:1 -/
 def converge.owed
   (turn : converge.Turn) (action : deploy.Action) (live : deploy.Live) :
   Result (Option deploy.Kept)
@@ -409,7 +419,7 @@ def converge.owed
                            deploy.evicted o
 
 /-- [gripsack_kernel::converge::perform]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 465:0-499:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 466:0-500:1 -/
 def converge.perform
   (state : converge.Converge) (turn : converge.Turn) (action : deploy.Action)
   (live : deploy.Live) :
@@ -438,6 +448,12 @@ def converge.perform
         ok (c, converge.Command.Withdraw turn.dest)
       | deploy.Mode.Block =>
         converge.splice state turn.dest converge.Cut.Remove
+      | deploy.Mode.Seed =>
+        let c ← converge.set state converge.Phase.Taking
+        ok (c, converge.Command.Withdraw turn.dest)
+      | deploy.Mode.Absent =>
+        let c ← converge.set state converge.Phase.Taking
+        ok (c, converge.Command.Withdraw turn.dest)
   | deploy.Action.Restore kept =>
     let b ← converge.occupied turn live
     if b
@@ -451,7 +467,7 @@ def converge.perform
     converge.report state turn.dest converge.Note.Drift converge.Then.Next
 
 /-- [gripsack_kernel::converge::act]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 456:0-462:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 457:0-463:1 -/
 def converge.act
   (state : converge.Converge) (turn : converge.Turn) (live : deploy.Live) :
   Result (converge.Converge × converge.Command)
@@ -466,7 +482,7 @@ def converge.act
   | some kept => converge.record state turn.dest kept
 
 /-- [gripsack_kernel::converge::observed]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 501:0-519:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 502:0-520:1 -/
 def converge.observed
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -489,7 +505,7 @@ def converge.observed
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::recorded]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 521:0-543:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 522:0-544:1 -/
 def converge.recorded
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -511,7 +527,7 @@ def converge.recorded
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::created]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 545:0-560:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 546:0-561:1 -/
 def converge.created
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -531,7 +547,7 @@ def converge.created
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::took]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 562:0-576:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 563:0-577:1 -/
 def converge.took
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -553,7 +569,7 @@ def converge.took
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::spliced]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 582:0-608:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 583:0-609:1 -/
 def converge.spliced
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -582,7 +598,7 @@ def converge.spliced
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::reverted]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 613:0-643:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 614:0-644:1 -/
 def converge.reverted
   (state : converge.Converge) (turn : converge.Turn) (wrote : deploy.Kept)
   (event : converge.Event) :
@@ -620,7 +636,7 @@ def converge.reverted
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::acknowledged]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 646:0-661:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 647:0-662:1 -/
 def converge.acknowledged
   (state : converge.Converge) (turn : converge.Turn) («then» : converge.Then)
   (event : converge.Event) :
@@ -641,7 +657,7 @@ def converge.acknowledged
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::kept]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 663:0-678:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 664:0-679:1 -/
 def converge.kept
   (state : converge.Converge) (turn : converge.Turn) («then» : converge.Then)
   (event : converge.Event) :
@@ -663,7 +679,7 @@ def converge.kept
   | converge.Event.Failed => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::ended]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 713:0-730:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 714:0-731:1 -/
 def converge.ended
   (state : converge.Converge) : Result (Option converge.End) := do
   match state.phase with
@@ -683,7 +699,7 @@ def converge.ended
   | converge.Phase.Halted «end» => ok (some «end»)
 
 /-- [gripsack_kernel::converge::failed]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 733:0-748:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 734:0-749:1 -/
 def converge.failed (event : converge.Event) : Result Bool := do
   match event with
   | converge.Event.Observed _ _ => ok false
@@ -781,7 +797,7 @@ def converge.ending.finish
   | converge.Phase.Halted _ => converge.halt state converge.End.Refused
 
 /-- [gripsack_kernel::converge::visit]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 681:0-710:1 -/
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 682:0-711:1 -/
 def converge.visit
   (state : converge.Converge) (turn : converge.Turn) (event : converge.Event) :
   Result (converge.Converge × converge.Command)
@@ -805,7 +821,7 @@ def converge.visit
   | converge.Phase.Halted _ => converge.ending.finish state event
 
 /-- [gripsack_kernel::converge::step]:
-    Source: 'crates/gripsack-kernel/src/converge.rs', lines 753:0-766:1
+    Source: 'crates/gripsack-kernel/src/converge.rs', lines 754:0-767:1
     Visibility: public -/
 def converge.step
   (state : converge.Converge) (event : converge.Event) :

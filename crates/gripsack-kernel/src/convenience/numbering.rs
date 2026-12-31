@@ -180,7 +180,13 @@ unit_debug!(
         Unclosed
     },
     Newline { Lf, CrLf },
-    Mode { Link, Copy, Block },
+    Mode {
+        Link,
+        Copy,
+        Block,
+        Seed,
+        Absent
+    },
     Area { Shared, Private },
     Cut { Upsert, Remove },
     Note {

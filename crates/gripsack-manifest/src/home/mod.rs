@@ -124,6 +124,7 @@ fn resolved_home_plan(
             plan: DestinationPlan {
                 destination,
                 mode: Mode::Link,
+                private: false,
                 content: Content::Tool {
                     tool: program.tool.clone(),
                     path: ToolPath::Path(program.path.clone()),
@@ -151,6 +152,7 @@ fn resolved_home_plan(
             plan: DestinationPlan {
                 destination,
                 mode: Mode::Link,
+                private: false,
                 content: Content::Launcher {
                     owner: launcher.owner.clone(),
                     command: command.clone(),

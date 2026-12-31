@@ -16,6 +16,8 @@ fn line(decided: &Decided) -> Option<String> {
     let verb = match &decided.action {
         Action::Nothing if !decided.unprobed => return None,
         Action::Nothing => "leave",
+        Action::Install if decided.mode == Mode::Absent => "remove",
+        Action::Displace if decided.mode == Mode::Absent => "remove (keeping yours)",
         Action::Install => "install",
         Action::Displace => "replace (keeping yours)",
         Action::Remove => "remove",
@@ -29,6 +31,8 @@ fn line(decided: &Decided) -> Option<String> {
         Mode::Link | Mode::Whole => "link",
         Mode::Copy => "copy",
         Mode::Block => "block",
+        Mode::Seed => "seed",
+        Mode::Absent => "absent",
     };
     let difference = decided.modes.map_or_else(String::new, |(reads, wants)| {
         format!("; reads {reads:04o}; the entry wants {wants:04o}")
@@ -91,7 +95,8 @@ fn write_reasons(reasons: &[Reason], plan: Option<&HomePlan>, out: &mut Output<'
                     home::Content::File { path, .. } | home::Content::WholeTree { path, .. } => {
                         Some((at.destination.as_str(), path.as_str()))
                     }
-                    home::Content::Tool { .. }
+                    home::Content::Absent
+                    | home::Content::Tool { .. }
                     | home::Content::External { .. }
                     | home::Content::Launcher { .. } => None,
                 })

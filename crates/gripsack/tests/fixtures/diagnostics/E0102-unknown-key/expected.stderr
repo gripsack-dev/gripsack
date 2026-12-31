@@ -68,7 +68,7 @@ error[E0102]: unknown key `mode` in the entry of `~/.vimrc`
 22 | "~/.vimrc" = { copy = "vim/vimrc", mode = "0600" }
    |                                    ^^^^
    |
-   = help: the entry of `~/.vimrc` takes `copy` and, for a tree that is linked or copied, `exclude`
+   = help: the entry of `~/.vimrc` takes `copy`, `exclude` and `private`
 
 error[E0102]: unknown key `include` in the entry of `~/.local/lib/tool`
   --> gripsack.toml:23:43

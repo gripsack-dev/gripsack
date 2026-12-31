@@ -31,15 +31,16 @@ theorem WritesOnly.mono {c : converge.Command} {P Q : ids.DestId → Prop} (h : 
 
 /-- The command that installs an entry: the stable link, the entry's object
 with the bits `written` gives, or the entry's block. Into absence it is a
-`Create`, and over anything else an `Exchange`. -/
+`Create`, and over anything else an `Exchange`. Absence is a `Withdraw`. -/
 def Installs (d : ids.DestId) (t : deploy.Entry) (live : deploy.Live) (c : converge.Command) :
     Prop :=
   match t.mode with
   | .Link => (live = .Absent → c = .Create d .Link) ∧ (live ≠ .Absent → c = .Exchange d .Link)
-  | .Copy => ∃ base p, deploy.copy_base t (Standing live) = ok base ∧ deploy.written t base = ok p ∧
+  | .Copy | .Seed => ∃ base p, deploy.copy_base t (Standing live) = ok base ∧ deploy.written t base = ok p ∧
       (live = .Absent → c = .Create d (.Node t.object p)) ∧
       (live ≠ .Absent → c = .Exchange d (.Node t.object p))
   | .Block => c = .Splice d .Upsert
+  | .Absent => c = .Withdraw d
 
 /-- The command is what `decide` says for the turn and the object observed.
 An Install or a Displace installs the entry of `to`. A Remove withdraws, or

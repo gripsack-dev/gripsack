@@ -222,7 +222,7 @@
       ]
     },
     "gripsack_engine::deploy::generation::Generation": {
-      "sha256": "7531d02aad70ecfd07ff12a86a8d0cd00e6dd91f93a53e0f59ca2c777e4eb4ef",
+      "sha256": "6ae99f469f7149cf7c7c29d0cefe6945cb4676e75669d6c194ff51379ad83311",
       "covered_adts": {
         "gripsack_engine::deploy::generation::AtomKind": {
           "kind": "enum",
@@ -526,6 +526,14 @@
             {
               "name": "Block",
               "fields": []
+            },
+            {
+              "name": "Seed",
+              "fields": []
+            },
+            {
+              "name": "Absent",
+              "fields": []
             }
           ]
         },
@@ -801,7 +809,7 @@
       ]
     },
     "gripsack_engine::deploy::origins::Origins": {
-      "sha256": "50dff1fb28c76fe231cba4fcffe6ad366ebbc2486450595d6127b55d88fc45ef",
+      "sha256": "923407e32154a5607d54750a400626a9ef64caa8dc01946ba2b68ae99aa545a8",
       "covered_adts": {
         "gripsack_engine::deploy::generation::Displaced": {
           "kind": "struct",
@@ -856,6 +864,16 @@
                     "std::collections::BTreeSet",
                     "std::string::String"
                   ]
+                },
+                {
+                  "name": "seeds",
+                  "ty": "std::collections::BTreeMap<std::string::String, deploy::origins::Seeded>",
+                  "adt_paths": [
+                    "gripsack_engine::deploy::origins::Seeded",
+                    "std::alloc::Global",
+                    "std::collections::BTreeMap",
+                    "std::string::String"
+                  ]
                 }
               ]
             }
@@ -870,6 +888,27 @@
                 {
                   "name": "0",
                   "ty": "u32"
+                }
+              ]
+            }
+          ]
+        },
+        "gripsack_engine::deploy::origins::Seeded": {
+          "kind": "struct",
+          "variants": [
+            {
+              "name": "Seeded",
+              "fields": [
+                {
+                  "name": "object",
+                  "ty": "store::Sha256",
+                  "adt_paths": [
+                    "gripsack_engine::store::Sha256"
+                  ]
+                },
+                {
+                  "name": "private",
+                  "ty": "bool"
                 }
               ]
             }

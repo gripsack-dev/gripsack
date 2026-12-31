@@ -24,7 +24,7 @@ error[E0102]: unknown key `exclude` in the entry of `~/.bashrc`
   = help: a block comes from one file; `exclude` is for a tree that is linked or copied
 error[E0102]: unknown key `mode` in the entry of `~/.vimrc`
  --> 22:36..22:40 `mode`
-  = help: the entry of `~/.vimrc` takes `copy` and, for a tree that is linked or copied, `exclude`
+  = help: the entry of `~/.vimrc` takes `copy`, `exclude` and `private`
 error[E0102]: unknown key `include` in the entry of `~/.local/lib/tool`
  --> 23:43..23:50 `include`
   = help: the entry of `~/.local/lib/tool` takes `tool`, `path` and `as`
