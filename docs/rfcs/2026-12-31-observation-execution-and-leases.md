@@ -80,9 +80,9 @@ grip run -e work,cuda --pure -- python3 train.py
 grip run --with github:sharkdp/hyperfine -- hyperfine 'grip status'
 ```
 
-- `-e L1,L2,...` and `grip apply L1,L2,...` fold `default ▷ linearize(L1) ▷ linearize(L2) ...` in $(\mathcal{L}, \triangleright, \mathbf{0})$.
-- `--with SPEC...` creates an anonymous top layer in memory, fetches into `store/` under a process lease, and leaves workspace files untouched.
-- `--pure` strips ambient `PATH`/environment except declared `[env]`, declarative tool `runtime_contract` exports (e.g. `CONDA_PREFIX` when declared), and explicit host pass-throughs (`TERM`, `LANG`, `HOME`), implying `--declared`.
+- `-e L1,L2,...` and `grip apply L1,L2,...` construct an **anonymous synthetic environment with `extends = ["L1", "L2", ...]`** and evaluate it via a **single topological pass of `layer_dag::linearize`** so every shared ancestor layer `B` (`B <- L1, B <- L2`) is applied **at most once**, before both `L1` and `L2` (never `default ▷ linearize(L1) ▷ linearize(L2)`, which would re-apply `B` after `L1`, undoing `L1`'s overrides/masks and duplicating `B`'s `prepend` entries — verified in `models/relational/GripsackModel.als` `DiamondLayerLinearizedOnce` / `Mutant_NaiveConcatReappliesSharedBase`).
+- `--with SPEC...` creates an anonymous top layer in memory extending the selected environment list, fetches into `store/` under a process lease, and leaves workspace files untouched.
+- `--pure` strips ambient caller `PATH`/environment variables except declared `[env]`, declarative tool `runtime_contract` exports (e.g. `CONDA_PREFIX` when declared), and explicit fixed host pass-throughs (`TERM`, `LANG`, `HOME`), implying `--declared` (note: `--pure` isolates environment variables, not OS filesystem/network namespaces).
 - `grip env --jsonl` reports explicit `purity: "hermetic" | "live_editable" | "impure_host"`.
 
 ### 5. Unified Typed Lease Graph CRUD (`grip lease`) & generation provenance (`M5.2`, #955)

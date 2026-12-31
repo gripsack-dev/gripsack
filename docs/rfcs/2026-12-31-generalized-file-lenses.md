@@ -34,28 +34,32 @@ This RFC repairs the lens algebra cleanly and proves the honest refinement squar
 
 ## Observable behaviour
 
-### 1. Immutable pre-Gripsack baseline $k_0$ (`M3.1`, #945)
+### 1. Per-destination origin ledger $k_0$ OUTSIDE immutable generations (`M3.1`, #945, #950)
 
-- Cell state is $c = (\ell_{\text{live}}, b_{\text{managed}}, k_0, R_{\text{displaced}})$.
-- $k_0$ (`origin`) is captured **only** on `unmanaged → managed` (including equal-byte adoption, #921), carried **unchanged** across every `managed → managed` transition (even consented `--take-over` over a drifted edit!), and cleared **only** on return to `unmanaged` (restoring $k_0$ to `$HOME`).
-- An intermediate drifted edit $y$ overwritten by `--take-over` is archived directly to `roots/displaced/` ($R_{\text{displaced}}$) and reported (`W0510`/`W0512`), never overwriting $k_0$.
+- **Why `origin` cannot live inside immutable generation manifests:** If `origin` were stored inside `generations/N/manifest` while `rollback` moves `current` to an older immutable generation `G1`, then the 4-step sequence `manage(x) in G1 -> unmanage (restores x) -> user edits x to z -> manage again in G3 (origin z) -> rollback(G1) -> unmanage` would read stale `x` from `G1` instead of the user's latest edited origin `z`, making `abs (rollback s) = switch g (abs s)` mathematically false (`Mutant_GenerationScopedOriginResurrectsStaleX` in `models/relational/GripsackModel.als`).
+- **Settled design:** $k_0$ (`origin`) lives in a **per-destination origin ledger under `$GRIPSACK_HOME` (`origins/`) outside immutable generations**:
+  - Captured **only** on `unmanaged → managed` (including equal-byte adoption, #921),
+  - Carried **unchanged** across every `managed → managed` transition — **both** consented `--take-over` over drifted edits **and** `rollback` to older generations while the path remains managed,
+  - Cleared **only** on `managed → unmanaged` (restoring $k_0$ to `$HOME`, or archiving $k_0$ to `roots/displaced/` if the live file was modified).
+- Any intermediate drifted edit $y$ overwritten by `--take-over` is archived directly to `roots/displaced/` ($R_{\text{displaced}}$) and reported (`W0510`/`W0512`), never overwriting $k_0$.
 
-### 2. Two-phase prefix-tree switch & empty directory cleanup (`M3.2`, #946)
+### 2. Tree-structured two-phase switch, `E0518` collision refusal, & empty directory cleanup (`M3.2`, #946)
 
-- Switching `~/.config/nvim` from `{ link = "nvim/", whole = true }` to per-leaf `home/.config/nvim/init.lua` (or the reverse, on `apply` or `rollback`) succeeds in **one transaction** with zero `E0518` refusal:
-  - **Phase 1 (Withdraw / Restore, deepest-first):** removes/restores every path in `from` absent from `to` or prefix-conflicting with `to`, then runs non-recursive `rmdir` deepest-first on Gripsack-created directories that are now empty.
-  - **Phase 2 (Install / Displace, shallowest-first):** creates needed parent directories (recording newly created ones) and installs `to`.
+- Paths are modeled as a **true filesystem tree** (`Node ::= Absent | File | Link | Dir | Other`; no node can exist strictly below a `File` or `Link`, including `whole = true` symlinks):
+  - **Phase 1 (Withdraw / Restore, deepest-first):** removes/restores every path in `from` absent from `to` or changing out of `whole`, then runs non-recursive `rmdir` deepest-first on Gripsack-created directories (`created-dirs`) that are now empty.
+  - **Phase 2 (Install / Displace, shallowest-first):** computes decisions against the **post-Phase-1 tree state**. When switching `whole = true` ↔ per-leaf entries over Gripsack-created paths (`origin = None`), Phase 1 empties the subtree so Phase 2 succeeds in **one transaction** without `--take-over`.
+  - **When a restored `origin` (or foreign user file) blocks an incoming ancestor/descendant** (e.g., `~/.config/foo` had a pre-Gripsack regular file `x` restored in Phase 1, and `to` manages `~/.config/foo/bar`): default strict `grip apply` **refuses cleanly before any write** (retaining `E0518` for genuine live/restored path-tree collisions!), whereas `grip apply --take-over` archives the blocking restored `origin` into `roots/displaced/` and installs `to`.
 
-### 3. The six orthogonal home lens modes (`M3.3` #947, `M3.4` #948)
+### 3. The six home modes & honest lens / complement-write boundaries (`M3.3` #947, `M3.4` #948)
 
-| Mode | Manifest Syntax | Ownership Split ($K$ vs $K^c$) | Drift / Rollback Contract |
+| Mode | Manifest Syntax | Lens / Complement Classification | Drift / Unmanage / Rollback Contract |
 |---|---|---|---|
-| `link` | `"~/P" = "link"` / `{ link = "REL/", whole = true }` | Gripsack owns entire immutable file or whole tree | Any live edit is drift; rollback restores $k_0$ |
-| `seed` | `"~/P" = "seed"` / `{ seed = "REL" [, private = true] }` | Gripsack installs iff `Absent`; complement owns thereafter | Zero drift under app/user edits; unmanage preserves user file |
-| `copy` | `{ copy = "REL" [, private = true] }` | Gripsack tracks mutable file (3-way diff, explicit `0600`/`0700` when `private = true`) | Never silently clobbered without `--take-over`; rollback restores $k_0$ |
-| `block` | `"~/P" = "block"` / `{ block = "REL" }` | Gripsack owns 1D marked span; user/app owns outside bytes | Concurrent splice preserves outside bytes + 12-bit mode; rollback removes span |
-| `patch` | `{ patch = "REL" }` / `{ patch = { k = v } }` | Gripsack owns declared JSON/TOML/INI key paths $K$; app owns $K^c$ | Zero drift on $K^c$ mutations; drift only on $K$; rollback restores $M_0(K)$ verbatim |
-| `absent` | `{ absent = true }` | Gripsack asserts path absence | Pre-existing node captured into $k_0$ (with `--take-over`); rollback restores $k_0$ |
+| `link` | `"~/P" = "link"` / `{ link = "REL/", whole = true }` | **Exact-undo lens** | Any live edit is drift; rollback/unmanage restores $k_0$ |
+| `seed` | `"~/P" = "seed"` / `{ seed = "REL" [, private = true] }` | **Write-once complement initializer** *(not an exact-undo lens)* | Installs iff `Absent` (recording `gripsack_created` + seed digest); zero drift under edits; **unmanage removes iff `gripsack_created` and bytes still equal seed** (preserving pre-existing equal-byte user files and any modified file) |
+| `copy` | `{ copy = "REL" [, private = true] }` | **Exact-undo lens (when untouched)** | Compared up to `(bytes, exec, private)`; never silently clobbered without `--take-over` (no 3-way merge claimed); rollback/unmanage restores 12-bit $k_0$ |
+| `block` | `"~/P" = "block"` / `{ block = "REL" }` | **Byte-exact 1D sub-lens** *(at most one block per file, D-0019)* | Preserves all outside bytes + 12-bit mode verbatim; unmanage/rollback removes span |
+| `patch` | `{ patch = "REL" }` / `{ patch = { k = v } }` | **Key-map sub-lens** with per-key origin $M_0(K)$ | Zero drift on $K^c$ mutations; preserves $K^c$ values up to parsed JSON/TOML/INI document (against by-path writers, Assumption H6; open-FD writers noted); unmanage/key-removal restores $M_0(K)$ |
+| `absent` | `{ absent = true }` | **Exact-undo lens** | Pre-existing node captured into $k_0$ (requires `--take-over` if occupied); unmanage/rollback restores $k_0$ |
 
 ### 4. Bidirectional authoring symmetry (`M3.5`, #949)
 
@@ -103,4 +107,4 @@ None.
 
 ## Decision log
 
-- **2026-12-31 (Accepted):** Owner accepted the repaired constant-complement lens with immutable $k_0$, 6-mode basis, 2-phase prefix-tree switch, and honest Lean 4 refinement square.
+- **Decision log amendment (2026-12-31):** Settled per-destination `origin` ledger outside immutable generations (`#945`, `#950`), write-once/unchanged-only-remove `seed` with `gripsack_created` bit outside A4 exact-undo isomorphism (`#947`), narrowed `E0518` refusal when a Phase-1 restored `origin` blocks a descendant unless `--take-over` (`#946`), per-key origin $M_0(K)$ and parsed-document/by-path-writer scope for `patch` (`#948`), and moving the Lean model specification into `proofs/` under CI verification (`#950`).
