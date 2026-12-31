@@ -44,8 +44,9 @@ def dots(sandbox):
 
 
 def shown(path):
-    if path.is_symlink() and "gripsack" not in os.readlink(path):
-        return os.readlink(path)
+    """What a path shows, through Gripsack's link or without it."""
+    if os.path.realpath(path) == os.path.realpath("/usr/share"):
+        return "/usr/share"
     if path.is_dir():
         return {name: shown(path / name) for name in sorted(os.listdir(path))}
     return path.read_bytes(), os.stat(path).st_mode & 0o111 != 0
@@ -77,7 +78,7 @@ def test_a_released_path_is_as_it_was_and_nobody_elses(sandbox, dots, path, word
     assert dots.generations() == generations
     assert shown(target) == after
     status = grip("status", str(target))
-    assert "not managed" in (status.stdout + status.stderr).lower(), status.stdout + status.stderr
+    assert f"~/{path} is not a destination of generation 2" in status.stdout, status.stderr
     # Another time there is nothing to release.
     again = grip("release", str(target))
     assert again.returncode == 2 and "error[E0709]" in again.stderr

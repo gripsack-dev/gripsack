@@ -4,7 +4,7 @@ from conftest import grip
 
 # docs/spec/cli.md and the RFC's command table, in order.
 COMMANDS = ["init", "check", "lock", "update", "sync", "run", "shell", "plan", "apply",
-            "rollback", "generations", "status", "gc", "doctor", "self-update", "add", "remove",
+            "rollback", "release", "generations", "status", "gc", "doctor", "self-update", "add", "remove",
             "adopt", "env", "hook"]
 RESERVED = []
 
